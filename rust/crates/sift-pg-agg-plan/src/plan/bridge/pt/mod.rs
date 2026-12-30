@@ -113,30 +113,25 @@ pub fn plan_bridge_dispatch(
     match op {
         500 => match b {
             0 => {
-                let (tp, tm, cl) = expr_type_mod_coll(a as usize as *mut sift_abi::PgNode)?;
+                let (tp, tm, cl) = expr_type_mod_coll(crate::pg::node_ptr(a))?;
                 out = [
                     u64::from(tp),
                     tm as u32 as u64,
                     u64::from(cl),
-                    tag_of(a as usize as *mut sift_abi::PgNode),
+                    tag_of(crate::pg::node_ptr(a)),
                 ];
             }
-            1 => out[0] = copy_object(a as usize as *mut sift_abi::PgNode)?,
+            1 => out[0] = copy_object(crate::pg::node_ptr(a))?,
             3 => {
                 let d = in_i32.first().copied().unwrap_or(0);
                 let _ = throwing::increment_levels(a, c as i64 as u64, d as i64 as u64)?;
             }
-            6 => out[0] = throwing::vars_at_level(a as usize as *mut sift_abi::PgNode, c as u64)?,
-            15 => {
-                out[0] = u64_p(throwing::strip_relabel(
-                    a as usize as *mut sift_abi::PgNode,
-                )?)
-            }
+            6 => out[0] = throwing::vars_at_level(crate::pg::node_ptr(a), c as u64)?,
+            15 => out[0] = u64_p(throwing::strip_relabel(crate::pg::node_ptr(a))?),
             16 => {
-                out[0] = u64_p(throwing::negate(
-                    copy_object(a as usize as *mut sift_abi::PgNode)? as usize
-                        as *mut sift_abi::PgNode,
-                )?)
+                out[0] = u64_p(throwing::negate(crate::pg::node_ptr(copy_object(
+                    crate::pg::node_ptr(a),
+                )?))?)
             }
             _ => {}
         },
@@ -149,22 +144,18 @@ pub fn plan_bridge_dispatch(
                 } else {
                     0
                 };
-                collect_node_tag(
-                    a as usize as *mut sift_abi::PgNode,
-                    TAG_QUERY,
-                    Some(fl),
-                    unsafe { &mut *(&raw mut acc).cast() },
-                )?;
+                collect_node_tag(crate::pg::node_ptr(a), TAG_QUERY, Some(fl), unsafe {
+                    &mut *(&raw mut acc).cast()
+                })?;
             } else if b == 3 {
-                acc = (throwing::walk_expr_children(a as usize as *mut sift_abi::PgNode)?).cast();
+                acc = (throwing::walk_expr_children(crate::pg::node_ptr(a))?).cast();
             } else if b == 4 {
                 let flags =
                     PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-                acc = (throwing::var_clause(a as usize as *mut sift_abi::PgNode, flags as u64)?)
-                    .cast();
+                acc = (throwing::var_clause(crate::pg::node_ptr(a), flags as u64)?).cast();
             } else if b == 1 || b == 2 {
                 collect_node_tag(
-                    a as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(a),
                     if b == 1 { TAG_AGGREF } else { TAG_VAR },
                     None,
                     unsafe { &mut *(&raw mut acc).cast() },
@@ -246,7 +237,7 @@ pub fn plan_bridge_dispatch(
                 let co = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())?;
                 set::coalesce_type(
                     co,
-                    u64::from(expr_type_mod_coll(a as usize as *mut sift_abi::PgNode)?.0),
+                    u64::from(expr_type_mod_coll(crate::pg::node_ptr(a))?.0),
                     0,
                 );
                 set::coalesce_args(co, list_make2(a, in_u64[0])?);
@@ -262,7 +253,7 @@ pub fn plan_bridge_dispatch(
                 )?;
                 set::operator_function(oe, catalog::operator_info(in_u64[0])?[0]);
                 if c == 1 {
-                    set::distinct_tag(oe as usize as *mut sift_abi::PgNode);
+                    set::distinct_tag(crate::pg::node_ptr(oe));
                 }
                 out[0] = oe;
             }
@@ -295,7 +286,7 @@ pub fn plan_bridge_dispatch(
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,
             7 => {
-                let et = expr_type_mod_coll(a as usize as *mut sift_abi::PgNode)?.0;
+                let et = expr_type_mod_coll(crate::pg::node_ptr(a))?.0;
                 out[0] = throwing::coerce(
                     a,
                     u64::from(et),
@@ -307,11 +298,11 @@ pub fn plan_bridge_dispatch(
             _ => {}
         },
         504 if a != 0 => {
-            let t = tag_of(a as usize as *mut sift_abi::PgNode);
+            let t = tag_of(crate::pg::node_ptr(a));
             match b {
                 0 if t == TAG_AGGREF => {
-                    let a0 = nodes::aggregate(a as usize as *mut sift_abi::PgNode);
-                    let a1 = nodes::aggregate_options(a as usize as *mut sift_abi::PgNode);
+                    let a0 = nodes::aggregate(crate::pg::node_ptr(a));
+                    let a1 = nodes::aggregate_options(crate::pg::node_ptr(a));
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 {
                         list_nth_oid(a1[0], 0)?
@@ -332,15 +323,15 @@ pub fn plan_bridge_dispatch(
                     put_cstr(io_u8, fi.0);
                 }
                 1 if t == TAG_CASE_EXPR => {
-                    let ce = nodes::case_expr(a as usize as *mut sift_abi::PgNode);
+                    let ce = nodes::case_expr(crate::pg::node_ptr(a));
                     out = [1, ce[0], ce[1], ce[2]];
                 }
                 2 => {
-                    let cw = nodes::case_when(a as usize as *mut sift_abi::PgNode);
+                    let cw = nodes::case_when(crate::pg::node_ptr(a));
                     out = [cw[0], cw[1], 0, 0];
                 }
                 6 if t == TAG_CONST => {
-                    let k = nodes::constant(a as usize as *mut sift_abi::PgNode);
+                    let k = nodes::constant(crate::pg::node_ptr(a));
                     let tx = catalog::packed_bytes(k[3])?;
                     let len = tx.1 as usize;
                     out[0] = 1;
@@ -352,7 +343,7 @@ pub fn plan_bridge_dispatch(
                 }
                 7 => {
                     if t == TAG_BOOL_EXPR {
-                        let be = nodes::boolean(a as usize as *mut sift_abi::PgNode);
+                        let be = nodes::boolean(crate::pg::node_ptr(a));
                         out = [be[0], be[1], 0, 0];
                     } else {
                         out[0] = 99;
@@ -360,9 +351,9 @@ pub fn plan_bridge_dispatch(
                 }
                 8 if (c == 0 && t == TAG_RELABEL) || (c == 1 && t == TAG_COERCE_IO) => {
                     let r = if c == 1 {
-                        nodes::coerce_io(a as usize as *mut sift_abi::PgNode)
+                        nodes::coerce_io(crate::pg::node_ptr(a))
                     } else {
-                        nodes::relabel(a as usize as *mut sift_abi::PgNode)
+                        nodes::relabel(crate::pg::node_ptr(a))
                     };
                     out = [r[0], r[1], r[3], 1];
                 }

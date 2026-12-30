@@ -218,13 +218,21 @@ pub fn operator_info(a: u64, b: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftE
 }
 #[inline]
 pub fn target(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    use crate::plan::join::pg::u64_p;
     Ok([
-        u64_p(read::tle_expr(a)),
+        fd_get(a, FD_TARGETENTRY_EXPR),
         read::tle_resno(a),
         read::tle_resjunk(a),
         read::tle_sortgroupref(a),
     ])
+}
+#[inline]
+pub(crate) fn target_fields(a: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, u64, u64, u64) {
+    (
+        read::tle_expr(a),
+        read::tle_resno(a),
+        read::tle_resjunk(a),
+        read::tle_sortgroupref(a),
+    )
 }
 pub fn sort_group(
     a: *mut sift_abi::PgNode,
@@ -235,8 +243,8 @@ pub fn sort_group(
     let ex = ap;
     let ap = pg::sort_tle(p, u2p(b))?;
     let tle = ap;
-    let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP) as usize as *mut sift_abi::PgNode;
-    let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF) as usize as *mut sift_abi::PgNode;
+    let so = crate::pg::node_ptr(fd_get(p, FD_SORTGROUPCLAUSE_SORTOP));
+    let rf = crate::pg::node_ptr(fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF));
     Ok([ex, tle, so, rf])
 }
 #[inline]
@@ -418,16 +426,19 @@ pub fn planner(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn planner_relids(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let p = a;
-    Ok(fd_batch(
-        p,
+    Ok(planner_relids_ptrs(a).map(crate::plan::join::pg::u64_pm))
+}
+#[inline]
+pub(crate) fn planner_relids_ptrs(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    ap_host::fd_ptrs(
+        a,
         [
             FD_PLANNERINFO_ALL_BASERELS,
             FD_PLANNERINFO_OUTER_JOIN_RELS,
             FD_PLANNERINFO_JOIN_INFO_LIST,
             FD_PLANNERINFO_EQ_CLASSES,
         ],
-    ))
+    )
 }
 pub fn planner_costs(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -446,8 +457,19 @@ pub fn planner_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
 }
 pub fn planner_params(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let p = a;
-    Ok(fd_batch(p, PLANNER_PARAMS_FIELDS))
+    Ok(planner_params_ptrs(a).map(crate::plan::join::pg::u64_pm))
+}
+#[inline]
+pub(crate) fn planner_params_ptrs(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    ap_host::fd_ptrs(
+        a,
+        [
+            FD_PLANNERINFO_QUERY_PATHKEYS,
+            FD_PLANNERINFO_PLAN_PARAMS,
+            FD_PLANNERINFO_INIT_PLANS,
+            FD_PLANNERINFO_CTE_PLAN_IDS,
+        ],
+    )
 }
 #[inline]
 pub fn planner_relation(
@@ -461,9 +483,9 @@ pub fn planner_relation(
     let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
     let bi = b as i32;
     if bi >= 0 && bi < sz as i32 {
-        out[0] = (ap_host::arr_rw(sra, 8, b, false, 0) as usize as *mut sift_abi::PgNode).cast();
+        out[0] = crate::pg::node_ptr(ap_host::arr_rw(sra, 8, b, false, 0)).cast();
         out[1] = if !srte.is_null() {
-            (ap_host::arr_rw(srte, 8, b, false, 0) as usize as *mut sift_abi::PgNode).cast()
+            crate::pg::node_ptr(ap_host::arr_rw(srte, 8, b, false, 0)).cast()
         } else {
             ptr::null_mut::<sift_abi::PgNode>()
         };
@@ -509,17 +531,31 @@ pub fn relation_size(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn relation_paths(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    use crate::plan::join::pg::u64_p;
-    Ok([
-        u64_p(read::relopt_pathlist(a)),
-        u64_p(read::relopt_partial_paths(a)),
-        u64_p(read::relopt_cheapest_total_path(a)),
-        u64_p(read::relopt_joininfo(a)),
-    ])
+    Ok(relation_paths_ptrs(a).map(crate::plan::join::pg::u64_pm))
+}
+#[inline]
+pub(crate) fn relation_paths_ptrs(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    [
+        read::relopt_pathlist(a).cast(),
+        read::relopt_partial_paths(a).cast(),
+        read::relopt_cheapest_total_path(a).cast(),
+        read::relopt_joininfo(a).cast(),
+    ]
 }
 pub fn relation_subquery(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let p = a;
-    Ok(fd_batch(p, REL_SUBQUERY_FIELDS))
+    Ok(relation_subquery_ptrs(a).map(crate::plan::join::pg::u64_pm))
+}
+#[inline]
+pub(crate) fn relation_subquery_ptrs(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    ap_host::fd_ptrs(
+        a,
+        [
+            FD_RELOPTINFO_SUBROOT,
+            FD_RELOPTINFO_LATERAL_RELIDS,
+            FD_RELOPTINFO_INDEXLIST,
+            FD_RELOPTINFO_LIVE_PARTS,
+        ],
+    )
 }
 pub fn relation_partitions(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
     let p = a;
@@ -543,16 +579,4 @@ const PLANNER_KEYS_FIELDS: [u16; 4] = [
     FD_PLANNERINFO_DISTINCT_PATHKEYS,
     FD_PLANNERINFO_SORT_PATHKEYS,
     FD_PLANNERINFO_GROUP_PATHKEYS,
-];
-const PLANNER_PARAMS_FIELDS: [u16; 4] = [
-    FD_PLANNERINFO_QUERY_PATHKEYS,
-    FD_PLANNERINFO_PLAN_PARAMS,
-    FD_PLANNERINFO_INIT_PLANS,
-    FD_PLANNERINFO_CTE_PLAN_IDS,
-];
-const REL_SUBQUERY_FIELDS: [u16; 4] = [
-    FD_RELOPTINFO_SUBROOT,
-    FD_RELOPTINFO_LATERAL_RELIDS,
-    FD_RELOPTINFO_INDEXLIST,
-    FD_RELOPTINFO_LIVE_PARTS,
 ];

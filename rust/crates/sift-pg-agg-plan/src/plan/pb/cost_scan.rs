@@ -65,8 +65,10 @@ pub fn range_prune_rs(indexoid: u32, quals: *const sift_abi::PgList) -> Result<f
     if quals.is_null() {
         return Ok(1.0);
     }
-    let ca =
-        backend::sift_range::index_paths::range_prune(quals.cast_mut().cast(), indexoid as u64)?;
+    let ca = backend::sift_range::index_paths::range_prune(
+        quals as *mut sift_abi::PgNode,
+        indexoid as u64,
+    )?;
     Ok(ca)
 }
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
@@ -166,8 +168,10 @@ pub fn spec_cols_keys_derive_rs(
     filter = pull_attnos_into(sp.filter.cast(), INDEX_VAR, filter)?.cast();
     let virt = pull_attnos_into(sp.vqual.cast(), SIFT_AGG_BQ_RELID, ptr::null_mut())?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
-        let vj =
-            backend::sift_range::index_paths::json_leaf(spec.cast_mut().cast(), i64::from(att))?;
+        let vj = backend::sift_range::index_paths::json_leaf(
+            spec as *mut sift_abi::PgNode,
+            i64::from(att),
+        )?;
         Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
@@ -226,7 +230,7 @@ pub fn spec_cols_keys_derive_rs(
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
                 root.cast(),
-                spec.cast_mut().cast(),
+                spec as *mut sift_abi::PgNode,
                 read,
                 i as i64,
             )?;
@@ -457,7 +461,8 @@ pub fn open_cost_rs(
         || (!qi.limit_count.is_null()
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup.cast(), is_table)?);
-    let sp = backend::sift_range::index_paths::open_flags(root.cast(), spec.cast_mut().cast())?;
+    let sp =
+        backend::sift_range::index_paths::open_flags(root.cast(), spec as *mut sift_abi::PgNode)?;
     let has_route_sum = (sp.flags & 1) != 0;
     let is_unnest = (sp.flags & 2) != 0;
     let base_cached_ok = (sp.flags & 4) != 0;

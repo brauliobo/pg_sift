@@ -11,8 +11,8 @@ use crate::hooks::{sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_rs_sip_same
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_OPEXPR, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, list_append,
-    list_append_int, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in, pg_globals,
-    tree_mutate, u64_ptr,
+    list_append_int, list_first, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in,
+    pg_globals, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::host::client::bitmap;
@@ -103,7 +103,7 @@ fn sip_path(
     let rows = native::clamp_rows(rel_rows * j.kept);
     let mut sys: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        let cl = native::restriction_raw(item)?[0] as usize as *mut sift_abi::PgNode;
+        let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
         sys = (native::attributes_ptr(cl, u64::from(rel_relid), sys as *mut _)?).cast();
     }
     let rtw = native::rel_paths_raw(rel as *mut _)?;
@@ -487,7 +487,7 @@ pub(crate) fn sip_rel_paths_impl(
     if g.planning_without_sift_agg
         || (rw[3] & 1) == 0
         || !native::eligible_bool(0, root.cast(), rel.cast())?
-        || native::eligible_bool(1, rw[6] as usize as *mut sift_abi::PgNode, ptr::null_mut())?
+        || native::eligible_bool(1, crate::pg::node_ptr(rw[6]), ptr::null_mut())?
     {
         return Ok(());
     }
@@ -546,7 +546,7 @@ fn sip_rel_paths_body(
             continue;
         }
         if (ecw[5] & 4) == 0
-            || native::eligible_bool(1, ecw[2] as usize as *mut sift_abi::PgNode, ptr::null_mut())?
+            || native::eligible_bool(1, crate::pg::node_ptr(ecw[2]), ptr::null_mut())?
         {
             return Ok(());
         }
@@ -569,7 +569,7 @@ fn sip_rel_paths_body(
             let fl = native::bitmap_bool(riw[2], 1, u64::from(rel_relid))?;
             let args = pg_fields::op_args((riw[0]) as *const _).cast::<c_void>();
             let icoll = pg_fields::op_collation((riw[0]) as *const _) as u32;
-            let a0 = list_nth(args.cast_const().cast(), 0);
+            let a0 = list_first(args.cast_const().cast());
             let a1 = list_nth(args.cast_const().cast(), 1);
             let (la, ra) = if fl { (a0, a1) } else { (a1, a0) };
             if sip_try_join(root, rel.cast(), la, ra, icoll, (riw[6] & 4) != 0)? {
@@ -697,7 +697,7 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         let max_a = (rw[1] as i32).max(1) as usize;
         let a_ptr =
             pg_alloc_in(ptr::null_mut(), max_a * mem::size_of::<i16>(), false)?.cast::<i16>();
-        let csw = native::custom_state_raw(cs.cast_mut().cast(), 2, ptr::null_mut())?;
+        let csw = native::custom_state_raw(cs as *mut sift_abi::PgNode, 2, ptr::null_mut())?;
         let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
         exprs = list_append(exprs, u64_ptr(csw[1]))?;
         let na = sip_read_attrs_impl(rel.cast(), exprs, csw[2] as u32, a_ptr)?;

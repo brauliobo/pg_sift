@@ -3,7 +3,7 @@ use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
     agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields,
-    func_expr_fields, group_by_distinct, list_len, list_nth, node_kind, pg_str_eq_ci,
+    func_expr_fields, group_by_distinct, list_first, list_len, list_nth, node_kind, pg_str_eq_ci,
     planner_fields, query_fields, range_table_fields, relation_fields, rte_inherits,
     starts_with_const, strip_relabel_node, sublink_is_any_or_exists, var_fields,
 };
@@ -38,7 +38,7 @@ fn grain_unit_from_const(
     is_field: bool,
 ) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
-        let Some(datum) = crate::plan::bridge::support::text_const_datum(list_nth(args, 0)) else {
+        let Some(datum) = crate::plan::bridge::support::text_const_datum(list_first(args)) else {
             return Ok(None);
         };
         let mut name_p = ptr::null_mut();
@@ -62,7 +62,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
         let mut fi = [0u64; 5];
         let _ = func_expr_fields(n, fi.as_mut_ptr().cast());
         let fid = fi[0] as u32;
-        let args = fi[4] as usize as *const sift_abi::PgList;
+        let args = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
         let nargs = list_len(args.cast());
         if nargs == 0 {
             return Ok(None);
@@ -128,7 +128,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
             F_TIMEZONE_TEXT_TIMESTAMPTZ => {
                 in_clock = PG_CK_UTC;
                 own.clock = PG_CK_PLAIN;
-                if nargs != 2 || !unsafe { sift_agg_utc_zone(list_nth(args.cast(), 0).cast()) } {
+                if nargs != 2 || !unsafe { sift_agg_utc_zone(list_first(args.cast()).cast()) } {
                     return Ok(None);
                 }
             }
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
             let mut fi = [0u64; 5];
             let _ = func_expr_fields(expr.cast(), fi.as_mut_ptr().cast());
             let fid = fi[0] as u32;
-            let args = fi[4] as usize as *const PgList;
+            let args = crate::pg::u64_const::<PgList>(fi[4]);
             let nargs = list_len(args.cast());
             let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
                 && nargs == 3
@@ -293,16 +293,16 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
                 let mut cfi = [0u64; 5];
                 let _ = func_expr_fields(src, cfi.as_mut_ptr().cast());
                 let cfid = cfi[0] as u32;
-                let cargs = cfi[4] as usize as *const PgList;
+                let cargs = crate::pg::u64_const::<PgList>(cfi[4]);
                 if cfid == F_TIMESTAMP_DATE {
-                    src = list_nth(cargs.cast(), 0);
+                    src = list_first(cargs.cast());
                 } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
-                    && const_text_eq(list_nth(cargs.cast(), 0), "Etc/UTC")?
+                    && const_text_eq(list_first(cargs.cast()), "Etc/UTC")?
                 {
                     src = list_nth(cargs.cast(), 1);
                 }
             }
-            let unit_node = list_nth(args.cast(), 0);
+            let unit_node = list_first(args.cast());
             if node_kind(unit_node) == 2 {
                 let mut uc = [0u64; 4];
                 let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
@@ -494,7 +494,7 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let fromlist = qi[7].cast_const();
     let flen = list_len(fromlist.cast());
     let joined =
-        (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_nth(fromlist.cast(), 0)) == 13);
+        (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_first(fromlist.cast())) == 13);
     let bad = 2048 | 1024 | 8192 | 32 | 128 | 16 | 4096 | 256 | 1;
     if u64_p(qi[0]) != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
@@ -563,10 +563,8 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
                     let saved = w.in_sublink;
                     w.in_sublink = 0;
-                    let _ = sift_rs_plan_distinct_walker_node(
-                        (ri[6] as usize as *mut sift_abi::PgNode).cast(),
-                        ctx,
-                    );
+                    let _ =
+                        sift_rs_plan_distinct_walker_node(crate::pg::node_ptr(ri[6]).cast(), ctx);
                     w.in_sublink = saved;
                 }
             }

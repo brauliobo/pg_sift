@@ -68,21 +68,21 @@ pub fn jpg_path_tag_and_sub(p: *const sift_abi::PgNode) -> (u64, u64, bool) {
 }
 pub fn make_list(inp: &[u64]) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
-    let input = inp.as_ptr().cast_mut().cast();
+    let input = inp.as_ptr() as *mut sift_abi::PgNode;
     let count = inp.len() as u64;
     out[0] = pg::make_list(input, count)?.cast();
     Ok(out)
 }
 pub fn make_ints(inp: &[u64]) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
-    let input = inp.as_ptr().cast_mut().cast();
+    let input = inp.as_ptr() as *mut sift_abi::PgNode;
     let count = inp.len() as u64;
     out[0] = pg::make_ints(input, count)?.cast();
     Ok(out)
 }
 pub fn make_bitmap(inp: &[u64]) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
-    let input = inp.as_ptr().cast_mut().cast();
+    let input = inp.as_ptr() as *mut sift_abi::PgNode;
     let count = inp.len() as u64;
     out[0] = pg::make_bitmap(input, count)?.cast();
     Ok(out)

@@ -194,8 +194,8 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                 add_rows(&active)?;
                 if max_w > 1 {
                     let gi = exec::host_operation(exec::HostOperation::Group, group.cast(), 4, [])?;
-                    let spec_ptr = (gi[0] as usize as *mut sift_abi::PgNode).cast::<CSiftAggSpec>();
-                    let takes_cells = !(gi[1] as usize as *mut sift_abi::PgNode).is_null();
+                    let spec_ptr = crate::pg::node_ptr(gi[0]).cast::<CSiftAggSpec>();
+                    let takes_cells = !crate::pg::node_ptr(gi[1]).is_null();
                     if let Some(sp) = spec_ptr.as_ref() {
                         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();

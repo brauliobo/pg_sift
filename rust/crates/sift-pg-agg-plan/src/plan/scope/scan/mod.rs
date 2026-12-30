@@ -11,7 +11,8 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_count, bms_is_member, cost_snapshot, cstr_to_pg, expr_type_mod_coll,
-    guc_snapshot, lappend, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call, u2p,
+    guc_snapshot, lappend, list_first, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call,
+    u2p,
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
 use core::ffi::{c_char, c_int};
@@ -40,12 +41,12 @@ const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers {
 pub struct ScopeScanSource {
     spec: *mut CScopeSpec,
     scan_spec: *mut CSiftAggSpec,
-    ops: u64,
-    rel: u64,
-    heap: u64,
+    ops: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::PgNode,
+    heap: *mut sift_abi::PgNode,
     keys: *mut sift_abi::handles::ScanKeyData,
     nkeys: c_int,
-    table_quals: u64,
+    table_quals: *mut sift_abi::PgNode,
     rtkeys: *mut sift_abi::handles::IndexRuntimeKeyInfo,
     nrt: c_int,
     router: u64,
@@ -62,12 +63,12 @@ impl Default for ScopeScanSource {
         Self {
             spec: ptr::null_mut(),
             scan_spec: ptr::null_mut(),
-            ops: 0,
-            rel: 0,
-            heap: 0,
+            ops: ptr::null_mut(),
+            rel: ptr::null_mut(),
+            heap: ptr::null_mut(),
             keys: ptr::null_mut(),
             nkeys: 0,
-            table_quals: 0,
+            table_quals: ptr::null_mut(),
             rtkeys: ptr::null_mut(),
             nrt: 0,
             router: 0,
@@ -85,16 +86,16 @@ impl Default for ScopeScanSource {
 pub struct ScopeScanRt {
     sources: Vec<ScopeScanSource>,
     nsources: usize,
-    key: u64,
+    key: *mut sift_abi::PgNode,
     key_type: u32,
     started: bool,
     serial_why: *const c_char,
     par_workers: i32,
     workers: i32,
     serial_because: *const c_char,
-    gcx: u64,
-    group: u64,
-    groups: *mut u64,
+    gcx: *mut sift_abi::PgNode,
+    group: *mut sift_abi::PgNode,
+    groups: *mut *mut sift_abi::PgNode,
     scope_keys: *mut u64,
     key_at: i64,
     stats: CSiftAggScanStats,
@@ -156,7 +157,7 @@ pub unsafe fn sift_agg_scope_weight_str(
 ) -> u32 {
     unsafe {
         scope_pg_call(0, || {
-            let td = tail::text_with_len(s.cast_mut().cast(), len as u64)?;
+            let td = tail::text_with_len(s as *mut sift_abi::PgNode, len as u64)?;
             let cnt = (*weight_entry(w, (td) as usize as u64)?).count;
             pg_free(td)?;
             Ok(cnt)
@@ -198,7 +199,7 @@ fn row_weight(
         }
         let cnt = (*weight_entry(w, dr[0])?).count;
         if !wt.byval && mv.r#type != SVEC_DATUM {
-            pg_free(dr[0] as usize as *mut sift_abi::PgNode)?;
+            pg_free(crate::pg::node_ptr(dr[0]))?;
         }
         Ok(cnt)
     }
@@ -388,12 +389,14 @@ pub fn scan_fold_scaled(
     args: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp_ptr = crate::plan::scope::pg::exec::host_operation(
-            crate::plan::scope::pg::exec::HostOperation::Group,
-            group,
-            4,
-            [],
-        )?[0] as usize as *mut sift_abi::PgNode;
+        let sp_ptr = crate::pg::node_ptr(
+            crate::plan::scope::pg::exec::host_operation(
+                crate::plan::scope::pg::exec::HostOperation::Group,
+                group,
+                4,
+                [],
+            )?[0],
+        );
         let spec = &*sp_ptr.cast::<CSiftAggSpec>();
         let naggs = spec.naggs.max(0) as usize;
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;

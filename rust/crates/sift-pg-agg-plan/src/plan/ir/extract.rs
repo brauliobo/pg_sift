@@ -235,7 +235,7 @@ pub fn extract_expr_ir(
                     ir,
                     nid,
                     spec,
-                    be[1] as usize as *const PgList,
+                    crate::pg::u64_const::<PgList>(be[1]),
                     next_pg_id,
                     depth,
                 )
@@ -243,7 +243,7 @@ pub fn extract_expr_ir(
             9 => {
                 let mut ar = [0u64; 5];
                 let _ = aggref_fields(node, ar.as_mut_ptr().cast());
-                let al = ar[1] as usize as *const PgList;
+                let al = crate::pg::u64_const::<PgList>(ar[1]);
                 let mut args = [0u32; 4];
                 let mut n = 0usize;
                 for i_item in list_iter_ptr::<sift_abi::PgNode>(al.cast()) {
@@ -278,7 +278,7 @@ pub fn extract_expr_ir(
                 let mut oi = [0u64; 4];
                 let _ = op_expr_fields(node, oi.as_mut_ptr().cast());
                 let spec = (oi[2] as u32, 1, 0, oi[0] as u32, 2);
-                let al = oi[3] as usize as *const PgList;
+                let al = crate::pg::u64_const::<PgList>(oi[3]);
                 extract_list_node_expr(ir, nid, spec, al, next_pg_id, depth)
             }
             3 => {
@@ -296,7 +296,7 @@ pub fn extract_expr_ir(
                     F_JSONB_ARRAY_LENGTH => 7,
                     _ => 0,
                 };
-                let al = fi[4] as usize as *const PgList;
+                let al = crate::pg::u64_const::<PgList>(fi[4]);
                 let mut args = [0u32; 4];
                 let iter = list_iter_ptr::<sift_abi::PgNode>(al.cast());
                 let n = iter.len().min(args.len());
@@ -363,7 +363,7 @@ pub fn extract_query_ir_impl(
         let q = if !parse.is_null() {
             parse
         } else {
-            rinfo[0] as usize as *const sift_abi::PgNode
+            crate::pg::u64_const::<sift_abi::PgNode>(rinfo[0])
         };
         let qlevel = rinfo[1] as u16;
         let mut qflags = 0u32;
@@ -414,7 +414,7 @@ pub fn extract_query_ir_impl(
             if !q.is_null() {
                 let rtable = qi[2].cast_const();
                 let sra_sz = rinfo[2] as usize;
-                let sra = rinfo[3] as usize as *const *const sift_abi::PgNode;
+                let sra = crate::pg::u64_const::<*const sift_abi::PgNode>(rinfo[3]);
                 for (i, rte) in list_iter_ptr::<sift_abi::PgNode>(rtable.cast()).enumerate() {
                     let mut ri = [0u64; 7];
                     let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
@@ -448,7 +448,7 @@ pub fn extract_query_ir_impl(
                         desc.reltarget_width = sr[4] as i64 as i32;
                         desc.is_partitioned = sr[5] != 0;
                         desc.lateral_relid_mask = sr[11];
-                        let ctp = sr[6] as usize as *const sift_abi::PgNode;
+                        let ctp = crate::pg::u64_const::<sift_abi::PgNode>(sr[6]);
                         if !ctp.is_null() {
                             let mut cpi = [0u64; 6];
                             let _ = path_fields(ctp, cpi.as_mut_ptr().cast());
@@ -487,8 +487,8 @@ pub fn extract_query_ir_impl(
                         desc.sift_source_oid = desc.rel_oid;
                         desc.sift_index_id = idx_id;
                     }
-                    let name = ri[4] as usize as *const c_char;
-                    let cname = ri[5] as usize as *const c_char;
+                    let name = crate::pg::u64_const::<c_char>(ri[4]);
+                    let cname = crate::pg::u64_const::<c_char>(ri[5]);
                     let _ = sift_rs_query_ir_add_rel(
                         ir,
                         &desc,
@@ -502,13 +502,13 @@ pub fn extract_query_ir_impl(
                 for i_item in list_iter_ptr::<sift_abi::PgNode>(ctes.cast()) {
                     let mut ci = [0u64; 5];
                     let _ = cte_fields(i_item, ci.as_mut_ptr().cast());
-                    let cq = ci[4] as usize as *const sift_abi::PgNode;
+                    let cq = crate::pg::u64_const::<sift_abi::PgNode>(ci[4]);
                     let (mut has_scan, mut dim_like) = (false, false);
                     if !cq.is_null() && node_kind(cq) == 11 {
                         let mut bqi = [0u64; 8];
                         let _ = query_fields(cq, bqi.as_mut_ptr().cast());
                         dim_like = (bqi[1] & 1024) == 0 && (bqi[1] & 8192) == 0;
-                        let brt = bqi[2] as usize as *const PgList;
+                        let brt = crate::pg::u64_const::<PgList>(bqi[2]);
                         for brte in list_iter_ptr::<sift_abi::PgNode>(brt.cast()) {
                             let mut bri = [0u64; 7];
                             let _ = range_table_fields(brte, bri.as_mut_ptr().cast());
@@ -518,7 +518,7 @@ pub fn extract_query_ir_impl(
                             }
                         }
                     }
-                    let cname = ci[0] as usize as *const c_char;
+                    let cname = crate::pg::u64_const::<c_char>(ci[0]);
                     sift_rs_query_ir_add_cte(crate::plan::ir::builder::SiftRsQueryIrAddCteArgs {
                         ir,
                         name_ptr: cname,
@@ -540,11 +540,11 @@ pub fn extract_query_ir_impl(
                     let _ = target_entry_fields(i_item, te.as_mut_ptr().cast());
                     let eid = extract_expr_ir(
                         ir,
-                        te[0] as usize as *const sift_abi::PgNode,
+                        crate::pg::u64_const::<sift_abi::PgNode>(te[0]),
                         &mut next_pg_id,
                         0,
                     )?;
-                    let tname = te[4] as usize as *const c_char;
+                    let tname = crate::pg::u64_const::<c_char>(te[4]);
                     sift_rs_query_ir_add_target(
                         ir,
                         te[1] as i64 as i16,

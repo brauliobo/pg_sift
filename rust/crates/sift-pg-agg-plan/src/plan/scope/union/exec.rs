@@ -24,9 +24,9 @@ pub fn find_join_eq_outer(
         if list_len(op.0)? != 2 {
             continue;
         }
-        let l = list_nth(op.0, 0)?;
+        let l = list_first(op.0)?;
         let r = list_nth(op.0, 1)?;
-        let lr = nodes::restrictinfo_left_relids_fields(ri as usize as *mut PgNode)?;
+        let lr = nodes::restrictinfo_left_relids_fields(crate::pg::node_ptr(ri))?;
         let (iv, oe, oe_relids) = if tag(l)? == 1
             && scope_pg::variable(l, 0)?[0] == in_id
             && scope_pg::variable(l, 0)?[1] as i16 == 1
@@ -84,7 +84,7 @@ fn union_probe_outer_runs(opath: u64, outer_expr: u64, oe_relids: u64) -> Result
 }
 pub fn is_union_subquery_rel(rel: *mut PgNode) -> Result<bool, SiftError> {
     let r3 = scope_pg::relation_shape(rel)?;
-    let sr = scope_pg::relation_size(rel)?[3] as usize as *mut PgNode;
+    let sr = crate::pg::node_ptr(scope_pg::relation_size(rel)?[3]);
     if (r3.0 & 3) != 3 || sr.is_null() {
         return Ok(false);
     }
@@ -115,7 +115,7 @@ pub fn inner_var_bad_walk(
     if t == 24 {
         return bms_is_member(
             inner_relid as i32,
-            nodes::placeholdervar_phrels(node as usize as *mut PgNode)?,
+            nodes::placeholdervar_phrels(crate::pg::node_ptr(node))?,
         );
     }
     let kids = cat::walk_expr_children(node)?;
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             };
             let pi3 = scope_pg::relation_shape(probe_inner.cast())?;
             let po3 = scope_pg::relation_shape(probe_outer.cast())?;
-            let pi_sr = scope_pg::relation_size(probe_inner.cast())?[3] as usize as *mut PgNode;
+            let pi_sr = crate::pg::node_ptr(scope_pg::relation_size(probe_inner.cast())?[3]);
             if (pi3.0 & 3) != 3
                 || pi_sr.is_null()
                 || po3.3 == 0
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                 opath = (cat::unique_path(
                     root.cast(),
                     probe_outer.cast(),
-                    opath as usize as *mut PgNode,
+                    crate::pg::node_ptr(opath),
                     sjinfo,
                 )?) as usize as u64;
             }
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                 for p in crate::plan::scope::pg_leaf::list_ptrs(plist) {
                     let pf = nodes::path_startup_cost_fields(p)?;
                     if (pf.3 & 2) != 0 && f64::from_bits(pf.2) < est_rows {
-                        let _ = cat::set_path_rows(p as usize as *mut PgNode, est_rows.to_bits())?;
+                        let _ = cat::set_path_rows(crate::pg::node_ptr(p), est_rows.to_bits())?;
                     }
                 }
             }
@@ -304,11 +304,9 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                 (f64::from_bits(op2.1) + probe_cost).to_bits(),
                 est_rows.to_bits(),
                 core::ptr::null_mut(),
-                cpriv as usize as *mut PgNode,
+                crate::pg::node_ptr(cpriv),
                 list_make1(opath)?,
-                (&raw const sift_agg_scope_union_path_methods)
-                    .cast_mut()
-                    .cast(),
+                (&raw const sift_agg_scope_union_path_methods) as *mut sift_abi::PgNode,
             )?;
             let _ = cat::add_path(joinrel.cast(), cp)?;
             Ok(())
@@ -334,8 +332,7 @@ pub fn same_legs(a: &[CSiftScopeLeg; 2], b: &[CSiftScopeLeg; 2]) -> bool {
 }
 pub fn memo_find(pr: &CSiftScopeUnionProbe) -> Result<*mut CUnionMemberMemo, SiftError> {
     for i in 0..UNION_MEMO_N {
-        let m =
-            exec::union_member_memo(i as u64 as usize as *mut PgNode)?.cast::<CUnionMemberMemo>();
+        let m = exec::union_member_memo(crate::pg::node_ptr(i as u64))?.cast::<CUnionMemberMemo>();
         let mr = unsafe { &*m };
         if !mr.cx.is_null()
             && mr.index == pr.scope_ix
@@ -372,10 +369,7 @@ pub(crate) fn probe_members_recall(
         scope_ix as usize as u64,
         probe.scope_ord as u64,
         snap,
-        (&raw const probe.target_key)
-            .cast_mut()
-            .cast::<c_void>()
-            .cast(),
+        (&raw const probe.target_key) as *mut sift_abi::PgNode,
         (changed as *mut CSiftConnKeys).cast(),
     )? != 0;
     if ok {
@@ -408,11 +402,7 @@ pub(crate) fn probe_members_load(
     let cx = exec::current_context()?;
     let scratch = exec::create_context(
         cx,
-        c"sift scope union member read"
-            .as_ptr()
-            .cast_mut()
-            .cast::<c_void>()
-            .cast(),
+        c"sift scope union member read".as_ptr() as *mut sift_abi::PgNode,
     )?;
     let mr = {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
@@ -421,10 +411,7 @@ pub(crate) fn probe_members_load(
             scope_ix as usize as u64,
             key_name,
             snap_u,
-            (&raw const probe.target_key)
-                .cast_mut()
-                .cast::<c_void>()
-                .cast(),
+            (&raw const probe.target_key) as *mut sift_abi::PgNode,
         )?
     };
     let nmembers = mr.1 as u32;
@@ -490,11 +477,7 @@ pub(crate) fn probe_covers_sorted(
             let cur_cx = exec::current_context()?;
             let scratch = exec::create_context(
                 cur_cx,
-                c"sift scope union cover read"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>()
-                    .cast(),
+                c"sift scope union cover read".as_ptr() as *mut sift_abi::PgNode,
             )?;
             let mut changed: CSiftConnKeys = FromZeros::new_zeroed();
             let loaded = (|| -> Result<(*mut i64, u32), SiftError> {
@@ -589,12 +572,11 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                 Some(UnionProbeStep::Plan) => {
                     let bp4 = nodes::custompath_custom_paths_fields(c.cast())?;
                     let cpriv_in = bp4.1;
-                    let outer_plan = list_nth((f) as usize as u64, 0)?;
-                    let mut scan_tlist = copy_obj(
-                        nodes::plan_lefttree_fields(outer_plan as usize as *mut PgNode)?.3,
-                    )?;
+                    let outer_plan = list_first((f) as usize as u64)?;
+                    let mut scan_tlist =
+                        copy_obj(nodes::plan_lefttree_fields(crate::pg::node_ptr(outer_plan))?.3)?;
                     if list_len(cpriv_in)? > 9 {
-                        let iv = copy_obj(list_nth(cpriv_in, 9)?)? as usize as *mut PgNode;
+                        let iv = crate::pg::node_ptr(copy_obj(list_nth(cpriv_in, 9)?)?);
                         let te = cat::target_entry(iv, (list_len(scan_tlist)? + 1) as u64)?;
                         scan_tlist = lappend(scan_tlist, te as usize as u64)?;
                     }
@@ -615,8 +597,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         list_make1(outer_expr)?,
                         outer_plan,
                         (&raw const sift_agg_scope_union_semi_probe_methods)
-                            .cast_mut()
-                            .cast(),
+                            as *mut sift_abi::PgNode,
                         0,
                     )?;
                     *out_ptr = plan.cast();
@@ -627,17 +608,16 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let ps1 = exec::scan_state(nd.cast())?;
                     let cscan = ps0.3;
                     let priv_l = nodes::plan_initplan_fields(cscan)?.3;
-                    let outer_plan = nodes::plan_lefttree_fields(cscan)?.0 as usize as *mut PgNode;
+                    let outer_plan = crate::pg::node_ptr(nodes::plan_lefttree_fields(cscan)?.0);
                     let outer_ps_u = exec::init_node(outer_plan, b.cast(), g as u64)?;
                     let _ = exec::set_child_state(nd.cast(), outer_ps_u)?;
-                    let outer_ps = outer_ps_u as usize as *mut PgNode;
+                    let outer_ps = crate::pg::node_ptr(outer_ps_u);
                     let outer_natts = exec::result_count(ps1.0, outer_ps)? as usize;
                     let scan_natts = exec::slot_cells(ps1.0)?.1 as usize;
-                    let outer_expr =
-                        list_nth(nodes::scan_flags(cscan)?.1, 0)? as usize as *mut PgNode;
+                    let outer_expr = crate::pg::node_ptr(list_first(nodes::scan_flags(cscan)?.1)?);
                     let outer_expr_state = exec::init_expression(outer_expr, nd.cast())?;
                     let mut probe = CSiftScopeUnionProbe::default();
-                    let scope_ix_oid = scope_pg::constant(list_nth(priv_l, 0)?, 0)?[2] as u32;
+                    let scope_ix_oid = scope_pg::constant(list_first(priv_l)?, 0)?[2] as u32;
                     let scope_ord = scope_pg::constant(list_nth(priv_l, 1)?, 0)?[2] as i32;
                     let target_key = scope_pg::constant(list_nth(priv_l, 2)?, 0)?[2] as i64;
                     sift_agg_scope_union_probe_open(
@@ -727,7 +707,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         }
                         let _ = exec::set_expression_tuples(econtext.cast(), scan_slot, slot)?;
                         let ev = exec::evaluate(
-                            st.outer_expr_state as usize as *mut PgNode,
+                            crate::pg::node_ptr(st.outer_expr_state),
                             econtext.cast(),
                         )?;
                         if ev.1 != 0 {

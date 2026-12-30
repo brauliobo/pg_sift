@@ -113,8 +113,7 @@ pub fn members_flags(p: *mut sift_abi::PgNode, ok: bool) -> Result<u64, SiftErro
     let jb_fl = bridge::tail::json_flags(ops)?;
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
-    for i in 0..list_length(jm.cast()) as i64 {
-        let m = list_node(jm.cast(), i);
+    for m in crate::plan::host::client::list_ptrs(jm) {
         let ty = inspect::integer_value(list_node(m.cast(), 2).cast());
         let len = list_length(m.cast()) as i64;
         let last = list_node(m.cast(), len - 1).cast();
@@ -158,7 +157,7 @@ pub(crate) fn named_context(
     parent: *mut sift_abi::HostMemCtx,
     name: &str,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let nm = pg::duplicate_n(name.as_ptr().cast_mut().cast(), name.len() as u64)?;
+    let nm = pg::duplicate_n(name.as_ptr().cast(), name.len() as u64)?;
     Ok(pg::create_context(parent.cast(), nm)?.cast())
 }
 pub(crate) fn init_walk(
@@ -228,8 +227,7 @@ pub(crate) fn read_cte(
     let n = list_length(bcs.cast()) as usize;
     let bc = pg::alloc((n.max(1) * 4) as u64)?;
     let be = pg::alloc((n.max(1) * 4) as u64)?;
-    for i in 0..n {
-        let e = list_node(bcs.cast(), i as i64).cast();
+    for (i, e) in crate::plan::host::client::list_ptrs(bcs).enumerate() {
         let ec = fd_get(e, FD_CTECOPIES_COPIES);
         let er = fd_ptr(e, FD_CTECOPIES_READ);
         let ex = fd_get(er, FD_CTEREAD_EXPANDED_COPIES);
@@ -489,8 +487,7 @@ pub(crate) fn inline_cte(
     if sh && inl != 0 {
         fd_set(rd, FD_CTEREAD_EXPANDED_COPIES, copies as i64 as u64);
         if copies > 1 {
-            for i in 0..list_length(r_bc.cast()) as i64 {
-                let e = list_node(r_bc.cast(), i).cast();
+            for e in crate::plan::host::client::list_ptrs(r_bc) {
                 let ec = fd_get(e, FD_CTECOPIES_COPIES);
                 let er_ = fd_ptr(e, FD_CTECOPIES_READ);
                 let cur = fd_get(er_, FD_CTEREAD_EXPANDED_COPIES) as i64;

@@ -26,7 +26,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema(p.sch.leaves.cast_mut().cast());
+        let sch_info = nodes::schema(p.sch.leaves as *mut sift_abi::PgNode);
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
         let d0 = nodes::table(rel);
@@ -36,7 +36,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             return Ok(Vec::new());
         }
         let sc = if !p.ops.is_null() {
-            nodes::store_ops(p.ops.cast())[3] as usize as *mut sift_abi::PgNode
+            crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[3])
         } else {
             core::ptr::null_mut()
         };
@@ -85,7 +85,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         }
         s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
         let sc_read = !sc.is_null() && {
-            let rfn = nodes::store_ops(p.ops.cast())[3] as usize as *mut sift_abi::PgNode;
+            let rfn = crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[3]);
             let readable_fn: *mut sift_abi::PgNode = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
@@ -114,7 +114,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         }
         if fl[5] != 0 {
             let n = if !p.colrel.is_null() {
-                nodes::column_relation(p.colrel.cast_mut().cast())[1] as i32
+                nodes::column_relation(p.colrel.cast())[1] as i32
             } else {
                 p.sch.natts
             };

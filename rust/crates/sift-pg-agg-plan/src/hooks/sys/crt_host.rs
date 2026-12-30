@@ -91,7 +91,7 @@ pub fn pg_children_iter(
         });
     }
     if kind == 0 {
-        let ptr = node as usize as *mut sift_abi::PgNode;
+        let ptr = crate::pg::node_ptr(node);
         if skip_const_list
             && crate::plan::host::client::node_tags(ptr, false).1 == 46
             && crate::plan::host::rewrite::throwing::is_const_list(ptr)

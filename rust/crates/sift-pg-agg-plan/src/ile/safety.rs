@@ -8,7 +8,7 @@ use crate::hooks::{
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_len, list_nth, node_tag,
+    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_first, list_len, node_tag,
     u64_ptr,
 };
 use crate::ile_pg_entry;
@@ -140,7 +140,7 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
     let aw = fields::aggregate((a.cast_mut()).cast());
     let args = u64_ptr::<c_void>(aw[3]);
     let arg = if list_len(args.cast_const().cast()) == 1 {
-        pg_fields::target_expr((list_nth(args.cast_const().cast(), 0)) as *const _)
+        pg_fields::target_expr((list_first(args.cast_const().cast())) as *const _)
             .cast::<sift_abi::PgNode>()
     } else {
         ptr::null_mut()
@@ -209,7 +209,7 @@ pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError
         && list_len(args.cast_const().cast()) == 1
     {
         return Ok(!json_value_type_safe(
-            expr_type(list_nth(args.cast_const().cast(), 0))?,
+            expr_type(list_first(args.cast_const().cast()))?,
             false,
         ));
     }
@@ -410,7 +410,7 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     }
     let host = super::safety_host::RlsSafetyHost::new();
     has = query_has_rls(&host, parse as usize as u64)?;
-    leaf::memoize_rls(root, (rls_memo_cb as *const ()).cast_mut().cast())?;
+    leaf::memoize_rls(root, (rls_memo_cb as *const ()) as *mut sift_abi::PgNode)?;
     sift_rs_rls_memo_put(root.cast(), parse.cast(), has);
     Ok(has)
 }
@@ -456,7 +456,7 @@ pub(crate) fn query_reads_rls_impl(q: *const sift_abi::PgNode) -> Result<bool, S
         return Ok(false);
     }
     let epoch = crate::plan::host::snapshot::ast_memo_gen();
-    let q_u = u64_p(q.cast_mut());
+    let q_u = u64_p(q);
     let key = (q_u, u64_p(crate::plan::host::client::read::query_rtable(q)));
     sift_pg_base::pg_backend_local! {
         static QUERY_RLS_MEMO: core::cell::RefCell<PlanMemo<(u64, u64), 128>> =
@@ -528,7 +528,7 @@ pub fn initplan_of_impl(
     let inits = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[3]);
     let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
     for sp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((inits).cast()) } {
-        let set_p = fields::subplan((sp).cast())[7] as usize as *mut sift_abi::PgNode;
+        let set_p = crate::pg::node_ptr(fields::subplan((sp).cast())[7]);
         if native::expression_bool(set_p, 9, pid as i64 as u64)? {
             return Ok(sp);
         }

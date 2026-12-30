@@ -4,11 +4,11 @@
 //! `sift_pg_pl_cte_leaf` in `src/host_pg/agg_plan_pg_pl_cte.c`.
 pub use sift_plan_ir::cte_leaf_consts::*;
 
-use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
+use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
 use std::collections::{HashMap, HashSet};
@@ -80,21 +80,26 @@ pub fn cstr_eq_str(a: *mut sift_abi::PgNode, b: &str) -> bool {
 /// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
 #[inline]
 pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
-    if p == 0 {
+    small_cstr_ptr(crate::pg::u64_const::<PgNode>(p))
+}
+
+/// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
+#[inline]
+pub fn small_cstr_ptr(p: *const PgNode) -> sift_host::SmallStr {
+    if p.is_null() {
         return sift_host::SmallStr::new();
     }
     // SAFETY: `p` is a valid NUL-terminated PG string pointer.
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p as usize as *const c_char) };
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p.cast::<c_char>()) };
     sift_host::SmallStr::from_str_lossy_bytes(bytes)
 }
 
 /// Reads a nullable C string pointer into an owned Rust `String`.
-pub fn cstr_u64(p: u64) -> String {
-    let ptr = p as usize as *const c_char;
-    if ptr.is_null() {
+pub fn cstr_string(p: *const PgNode) -> String {
+    if p.is_null() {
         return String::new();
     }
-    let cstr = unsafe { CStr::from_ptr(ptr) };
+    let cstr = unsafe { CStr::from_ptr(p.cast::<c_char>()) };
     match cstr.to_str() {
         Ok(s) => s.to_owned(),
         Err(_) => cstr.to_string_lossy().into_owned(),
@@ -110,10 +115,10 @@ pub fn with_cstr<T>(
     if bytes.len() < 128 && !bytes.contains(&0) {
         let mut buf = [0u8; 128];
         buf[..bytes.len()].copy_from_slice(bytes);
-        return f(buf.as_ptr().cast_mut().cast::<PgNode>());
+        return f(buf.as_ptr() as *mut sift_abi::PgNode);
     }
     let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
-    f((cs.as_ptr().cast_mut().cast::<c_void>()).cast::<PgNode>())
+    f(cs.as_ptr() as *mut sift_abi::PgNode)
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
@@ -196,20 +201,33 @@ pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
     unsafe { (ptr.raw.cast::<DeferredFenceRs>().cast_const()).as_ref() }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ProbedRelRs {
-    pub first_rel: u64,
-    pub shadows: Vec<(u64, u64, u64)>, // (root, rel, shadow)
+    pub first_rel: *mut PgNode,
+    pub shadows: Vec<(*mut PgNode, *mut PgNode, *mut PgNode)>, // (root, rel, shadow)
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ProbeOnceState {
     pub active: bool,
-    pub prev_hook: u64,
-    pub mcxt: u64,
-    pub subquery_vardata: u64,
-    pub subquery_root: u64,
+    pub prev_hook: *mut PgNode,
+    pub mcxt: *mut PgNode,
+    pub subquery_vardata: *mut PgNode,
+    pub subquery_root: *mut PgNode,
     pub probed: Vec<(u32, ProbedRelRs)>,
+}
+
+impl Default for ProbeOnceState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            prev_hook: ptr::null_mut(),
+            mcxt: ptr::null_mut(),
+            subquery_vardata: ptr::null_mut(),
+            subquery_root: ptr::null_mut(),
+            probed: Vec::new(),
+        }
+    }
 }
 
 sift_pg_base::pg_backend_local! {
@@ -264,8 +282,8 @@ pub fn p_bms_free(b: *mut sift_abi::PgNode) {
 }
 
 #[inline]
-pub fn p_list_slice<'a>(l: *mut sift_abi::PgNode) -> &'a [u64] {
-    ap_host::ptr_list_slice(l.cast())
+pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
+    ap_host::ptr_list_ptrs(l.cast())
 }
 
 pub fn child(node: PgPtr, field: u16) -> PgPtr {
@@ -289,11 +307,17 @@ pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr,
         orig_locs: locs,
     })
 }
-pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
-    expressions::append(pg_ptr(l), pg_ptr(v)).map(ptr_u)
+pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.raw)
 }
-pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {
-    ptrs.iter().try_fold(0, |list, &elem| p_lappend(list, elem))
+pub fn p_ptrs_to_list(ptrs: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
+    ptrs.iter()
+        .try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem))
+}
+pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
+    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| {
+        p_lappend(list, crate::pg::node_ptr(elem))
+    })
 }
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
@@ -311,82 +335,63 @@ pub fn arr_set(
     ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }
-pub fn p_list_len(l: *mut sift_abi::PgNode) -> usize {
+pub fn p_list_len(l: *const PgNode) -> usize {
     ap_host::list_length(l.cast()) as usize
 }
-pub fn p_list_nth(l: *mut sift_abi::PgNode, i: usize) -> *mut PgNode {
+pub fn p_list_nth(l: *const PgNode, i: usize) -> *mut PgNode {
     ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
 }
-pub fn p_list_nth_int(l: *mut sift_abi::PgNode, i: usize) -> i32 {
+pub fn p_list_nth_int(l: *const PgNode, i: usize) -> i32 {
     crate::plan::host::client::list_int(l.cast(), i as i64) as i32
 }
-pub fn p_list_nth_oid(l: *mut sift_abi::PgNode, i: usize) -> u32 {
+pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
-pub fn p_list_append_unique_ptr(
-    l: *mut PgNode,
-    v: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    (expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>()))
-        .map(|p| p.cast())
+pub fn p_list_append_unique_ptr(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    expressions::append_unique(PgPtr::new(l), PgPtr::new(v)).map(|p| p.raw)
 }
-pub fn p_list_member_ptr(l: *mut PgNode, v: *mut PgNode) -> bool {
-    ap_host::contains_ptr(PgPtr::new(l).raw.cast(), PgPtr::new(v).raw.cast()) != 0
+pub fn p_list_member_ptr(l: *const PgNode, v: *const PgNode) -> bool {
+    ap_host::contains_ptr(l.cast(), v) != 0
 }
-pub fn p_bms_member(b: *mut PgNode, x: i32) -> bool {
-    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b), x)
+pub fn p_bms_member(b: *const PgNode, x: i32) -> bool {
+    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b.cast_mut()), x)
 }
-pub fn p_bms_empty(b: *mut sift_abi::PgNode) -> bool {
+pub fn p_bms_empty(b: *const PgNode) -> bool {
     b.is_null()
 }
-pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<u64, SiftError> {
-    expressions::bitmap_add(PgPtr::new(b), x as u64).map(ptr_u)
+pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
+    expressions::bitmap_add(PgPtr::new(b), x as u64).map(|p| p.raw)
 }
-pub fn p_bms_members(b: *mut PgNode) -> Vec<u32> {
-    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b))
+pub fn p_bms_members(b: *const PgNode) -> Vec<u32> {
+    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b.cast_mut()))
 }
-pub fn p_list_vec(l: *mut sift_abi::PgNode) -> Vec<u64> {
-    ap_host::ptr_list_vec(l.cast())
+pub fn p_list_vec(l: *const PgNode) -> Vec<*mut PgNode> {
+    p_list_slice(l).to_vec()
 }
-pub fn p_list_make2(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[(a) as usize as u64, b])
+pub fn p_list_make2(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    p_ptrs_to_list(&[a, b])
 }
 pub fn p_list_make3(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    c: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[
-        (a) as usize as u64,
-        (b) as usize as u64,
-        (c) as usize as u64,
-    ])
+    a: *mut PgNode,
+    b: *mut PgNode,
+    c: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    p_ptrs_to_list(&[a, b, c])
 }
 pub fn p_list_make4(
-    a: *mut sift_abi::PgNode,
-    b: u64,
-    c: *mut sift_abi::PgNode,
-    d: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[
-        (a) as usize as u64,
-        b,
-        (c) as usize as u64,
-        (d) as usize as u64,
-    ])
+    a: *mut PgNode,
+    b: *mut PgNode,
+    c: *mut PgNode,
+    d: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    p_ptrs_to_list(&[a, b, c, d])
 }
 pub fn p_list_make5(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    c: u64,
-    d: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[
-        (a) as usize as u64,
-        (b) as usize as u64,
-        c,
-        (d) as usize as u64,
-        (e) as usize as u64,
-    ])
+    a: *mut PgNode,
+    b: *mut PgNode,
+    c: *mut PgNode,
+    d: *mut PgNode,
+    e: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    p_ptrs_to_list(&[a, b, c, d, e])
 }

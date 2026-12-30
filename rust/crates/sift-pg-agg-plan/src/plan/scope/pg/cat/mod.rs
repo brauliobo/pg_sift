@@ -234,7 +234,7 @@ pub fn rel_misc_try_index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftErro
         a,
         sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw() as u64,
     )?;
-    Ok(out[0] as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(out[0]))
 }
 pub fn cat_ap_sublink_id_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     let mut scx = SublinkIdCtx {
@@ -473,7 +473,11 @@ pub fn relation_close(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())
 }
-pub fn source_enter(a: u64, value0: u64, value1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn source_enter(
+    a: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     cat_ops::source_enter(a, value0, value1)?;
     Ok(())
 }

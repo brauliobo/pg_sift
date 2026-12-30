@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
             let mut out_u = 0;
             let res = planner::call_host(|e| {
                 planner::sift_pg_plan_sift_damage_other_data(
-                    s.cast_mut().cast(),
+                    s as *mut sift_abi::PgNode,
                     code,
                     u64::from(km.typid),
                     u64::from(len),
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
         for att in [member, key] {
             if column_is_keymap_type(
                 rel.cast_const().cast(),
-                att as usize as *const sift_abi::PgNode,
+                crate::pg::u64_const::<sift_abi::PgNode>(att as u64),
             ) != 0
             {
                 keys = planner::keystore_need(keys.cast(), rel.cast(), att)?.cast();
@@ -563,7 +563,9 @@ pub unsafe extern "C" fn sift_scope_keystores(
             })?;
             let (member, key) = (member as i16, key as i16);
             for att in [member, key] {
-                if column_is_keymap_type(rel, att as usize as *const sift_abi::PgNode) != 0 {
+                if column_is_keymap_type(rel, crate::pg::u64_const::<sift_abi::PgNode>(att as u64))
+                    != 0
+                {
                     keys = planner::keystore_need(keys, rel, att)?;
                 }
             }

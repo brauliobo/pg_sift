@@ -135,7 +135,7 @@ pub fn add_join_path_impl(
         };
         let num_paths = invoke::ptr_ptr(
             sift_agg_numeric_paths as *mut sift_abi::PgNode,
-            (&raw const ap.spec).cast_mut().cast(),
+            (&raw const ap.spec) as *mut sift_abi::PgNode,
         )?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
         let postgres = path_avgs > 0 || !num_paths.is_null();
@@ -173,7 +173,7 @@ pub fn add_join_path_impl(
         }
         if invoke::bool_ptr_f64(
             sift_agg_gen_fits as *mut sift_abi::PgNode,
-            (&raw const ap.spec).cast_mut().cast(),
+            (&raw const ap.spec) as *mut sift_abi::PgNode,
             held.to_bits(),
         )? == 0
         {
@@ -196,9 +196,9 @@ pub fn add_join_path_impl(
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
                 let _ = invoke::void_ptr_u32_ptr_f64_f64(
                     sift_agg_refuse as *mut sift_abi::PgNode,
-                    SIFT_AGG_ARM_SEARCH.as_ptr().cast_mut().cast(),
+                    SIFT_AGG_ARM_SEARCH.as_ptr() as *mut sift_abi::PgNode,
                     u64::from(AGG_REFUSE_COST),
-                    msg.as_ptr().cast_mut().cast(),
+                    msg.as_ptr() as *mut sift_abi::PgNode,
                     0.0f64.to_bits(),
                     (-1.0f64).to_bits(),
                 )?;
@@ -213,7 +213,7 @@ pub fn add_join_path_impl(
             } else {
                 rel
             };
-            let tgt = nodes::relation_target(out_rel.cast())[0] as usize as *mut sift_abi::PgNode;
+            let tgt = crate::pg::node_ptr(nodes::relation_target(out_rel.cast())[0]);
             postgres_path_for(root, inp.cast(), out_rel.cast(), tgt, having, groups, false)?
         } else {
             ptr::null_mut()
@@ -259,7 +259,7 @@ pub fn add_join_path_impl(
         set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
         ap.spec.prune_share_ppm = if !ap.scan.is_null() {
             single_prune_share_ppm(f64::from_bits(
-                nodes::range_prune(ap.scan.cast_mut().cast())[0],
+                nodes::range_prune(ap.scan as *mut sift_abi::PgNode)[0],
             ))
         } else {
             0
@@ -275,7 +275,7 @@ pub fn add_join_path_impl(
                 rel.cast(),
                 u64::from(ap.relid),
                 (&raw mut ap.spec).cast(),
-                ap.scan.cast_mut().cast(),
+                ap.scan as *mut sift_abi::PgNode,
                 groups.to_bits(),
                 agg_rows.to_bits(),
                 cp,
@@ -371,8 +371,8 @@ pub fn add_join_path_impl(
             sift_agg_threads_price as *mut sift_abi::PgNode,
             root,
             rel.cast(),
-            (&raw const ap.spec).cast_mut().cast(),
-            ap.scan.cast_mut().cast(),
+            (&raw const ap.spec) as *mut sift_abi::PgNode,
+            ap.scan as *mut sift_abi::PgNode,
             groups.to_bits(),
             (open_c + extra_startup + passes_extra + spill).to_bits(),
             cp,
@@ -384,8 +384,8 @@ pub fn add_join_path_impl(
                 root,
                 rel.cast(),
                 out_rel.cast(),
-                (&raw const ap.spec).cast_mut().cast(),
-                ap.scan.cast_mut().cast(),
+                (&raw const ap.spec) as *mut sift_abi::PgNode,
+                ap.scan as *mut sift_abi::PgNode,
                 gm.cast(),
                 ap.scan_tlist.cast(),
                 having,
@@ -410,7 +410,7 @@ pub fn add_join_path_impl(
                 root,
                 rel.cast(),
                 out_rel.cast(),
-                (&raw const ap.spec).cast_mut().cast(),
+                (&raw const ap.spec) as *mut sift_abi::PgNode,
                 having,
                 child_paths,
             )? != 0;
@@ -429,7 +429,7 @@ pub fn add_join_path_impl(
             && q3[0] == 0
             && p4[2] == 0
             && ((q0[0] >> 2) & 1) == 0
-            && bms_membership(p1[1] as usize as *mut sift_abi::PgBitmapset) == 1
+            && bms_membership(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1])) == 1
         {
             ap.spec.may_raise = false;
         } else {
@@ -502,7 +502,7 @@ pub fn scan_paths_impl(
     if nsrc == 0 {
         let _ = invoke::void_ptr_u32_ptr_f64_f64(
             sift_agg_refuse as *mut sift_abi::PgNode,
-            SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
+            SIFT_AGG_ARM_SINGLE.as_ptr() as *mut sift_abi::PgNode,
             u64::from(AGG_REFUSE_NO_SOURCE),
             ptr::null_mut(),
             0.0f64.to_bits(),
@@ -663,7 +663,7 @@ pub fn upper_paths_impl(
             )
         }?;
     } else if kind == RELOPT_JOINREL {
-        if relids_have_index_fast(root, ir0[1] as usize as *mut sift_abi::PgNode)? {
+        if relids_have_index_fast(root, crate::pg::node_ptr(ir0[1]))? {
             let group_exprs = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
@@ -711,12 +711,8 @@ pub fn upper_paths_impl(
             } else {
                 let top_id = bms_singleton_member(nodes::lateral_relations(input_rel)[1].cast())?;
                 let top_rel = catalog::base_rel(root, top_id as u64)?;
-                (catalog::adjust_appendrel(
-                    root,
-                    e as usize as *mut sift_abi::PgNode,
-                    input_rel,
-                    top_rel,
-                )?) as usize as u64
+                (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?)
+                    as usize as u64
             };
             group_exprs = lappend(group_exprs.cast(), adj)?.cast();
         }

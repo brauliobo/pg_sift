@@ -35,7 +35,7 @@ fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
         }
         let tag = pg_fields::tag(cur as *const _) as u32;
         let is_extra = if tag == 99 {
-            let ea = snapshot::expression(cur as usize as *mut sift_abi::PgNode)?;
+            let ea = snapshot::expression(cur)?;
             (ea.case_or_array, ea.case_when)
         } else {
             (false, false)
@@ -50,7 +50,7 @@ fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             }
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut sift_abi::PgNode);
+            stack.push(crate::pg::node_ptr(ch));
         }
     }
     Ok(false)

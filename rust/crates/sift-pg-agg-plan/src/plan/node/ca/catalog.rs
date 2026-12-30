@@ -9,7 +9,7 @@ pub fn numeric_datum(
     let mut val = 0u64;
     unsafe {
         sift_pg_base::host_result!(sift_ca_numeric(
-            digits.cast_mut().cast(),
+            digits as *mut sift_abi::PgNode,
             len,
             &raw mut val,
             len as u32,

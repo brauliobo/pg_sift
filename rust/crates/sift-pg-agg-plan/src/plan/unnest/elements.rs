@@ -22,9 +22,10 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
-    expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_len, list_make1,
-    list_nth, list_nth_cell_ptr_addr, make_const, make_string_cstr, make_var, mcxt_alloc_aligned,
-    node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
+    expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_first, list_len,
+    list_make1, list_nth, list_nth_cell_ptr_addr, make_const, make_string_cstr, make_var,
+    mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel,
+    text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, agg_plan_view, rel_info};
 use crate::plan::unnest::jsonb::unnest_array_rte_inner;
@@ -54,7 +55,7 @@ fn call_sides(
     if list_len(en.ptrs[0].cast())? != 2 {
         return Ok(None);
     }
-    let l = strip_relabel(list_nth(en.ptrs[0].cast(), 0)?.cast())?;
+    let l = strip_relabel(list_first(en.ptrs[0].cast())?.cast())?;
     let r = strip_relabel(list_nth(en.ptrs[0].cast(), 1)?.cast())?;
     if l.is_null() {
         return Ok(None);
@@ -232,7 +233,7 @@ fn member_name(
         return Ok(ptr::null_mut());
     }
     let (v, k) = (
-        node_inspect(list_nth(ni.ptrs[0].cast(), 0)?)?,
+        node_inspect(list_first(ni.ptrs[0].cast())?)?,
         node_inspect(list_nth(ni.ptrs[0].cast(), 1)?)?,
     );
     let pv = agg_plan_view(p);
@@ -258,7 +259,7 @@ fn counts_nulls(n: *const sift_abi::PgNode, e: *const sift_abi::PgNode) -> Resul
     {
         return Ok(false);
     }
-    let te = node_inspect(list_nth(ni.ptrs[0].cast(), 0)?)?;
+    let te = node_inspect(list_first(ni.ptrs[0].cast())?)?;
     pg_equal(te.ptrs[0].cast_const().cast(), e.cast())
 }
 fn null_reads_walk(

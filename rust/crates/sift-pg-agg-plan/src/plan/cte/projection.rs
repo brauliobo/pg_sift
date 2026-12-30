@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::{pg_ptr, ptr_u};
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
@@ -79,8 +79,8 @@ impl CteProjectionHost for PgCteHost {
         Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::implicit_ands(quals)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
+        let lp = expressions::implicit_ands(quals)?.raw;
+        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
     }
     fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, SiftError> {
         let ns = expressions::is_not(clause)? != 0;
@@ -155,23 +155,23 @@ impl CteProjectionHost for PgCteHost {
         let mut vars = Vec::new();
         let mut coalesce_pairs = Vec::new();
         let mut subqueries = Vec::new();
-        walk_expr((expr.raw) as usize as u64, true, &mut |n| {
-            let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
+        walk_expr(expr.raw, true, &mut |n| {
+            let (_, k, _) = node_tags(n);
             match k {
                 NK_QUERY => {
-                    subqueries.push(pg_ptr(n));
+                    subqueries.push(PgPtr::new(n));
                     Ok(WalkCtrl::Skip)
                 }
                 NK_VAR => {
-                    vars.push(pg_ptr(n));
+                    vars.push(PgPtr::new(n));
                     Ok(WalkCtrl::Skip)
                 }
                 NK_COALESCE if want_coalesce => {
-                    let args = fd_ptr(n as usize as *mut sift_abi::PgNode, FD_COALESCE_ARGS);
+                    let args = fd_ptr(n, FD_COALESCE_ARGS);
                     if p_list_len(args) == 2 {
                         let a0 = p_list_nth(args, 0);
                         let a1 = p_list_nth(args, 1);
-                        if node_tags(a0.cast()).1 == NK_VAR && node_tags(a1.cast()).1 == NK_VAR {
+                        if node_tags(a0).1 == NK_VAR && node_tags(a1).1 == NK_VAR {
                             coalesce_pairs.push((PgPtr::new(a0), PgPtr::new(a1)));
                             return Ok(WalkCtrl::Skip);
                         }
@@ -188,10 +188,10 @@ impl CteProjectionHost for PgCteHost {
         })
     }
     fn collect_query_proj_exprs(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let p = q.raw.cast::<c_void>();
+        let p = q.raw;
         let mut out = Vec::new();
         for &f in &[FD_Q_TLIST, FD_Q_LIMIT_OFF, FD_Q_LIMIT_CNT, FD_Q_WCLAUSE] {
-            let v = fd_get(p, f) as usize as *mut PgNode;
+            let v = fd_ptr(p, f);
             if !v.is_null() {
                 out.push(PgPtr::new(v));
             }
@@ -231,29 +231,22 @@ impl CteProjectionHost for PgCteHost {
         let mut sublinks = Vec::new();
         let mut joins = Vec::new();
         fn visit_node(
-            n: u64,
+            n: *mut PgNode,
             sublinks: &mut Vec<(bool, PgPtr, PgPtr)>,
             joins: &mut Vec<PgPtr>,
         ) -> Result<(), SiftError> {
             walk_expr(n, true, &mut |x| {
-                let (_, k, _) = node_tags(x as usize as *mut sift_abi::PgNode);
+                let (_, k, _) = node_tags(x);
                 if k == NK_SUBLINK {
-                    let is_any =
-                        fd_get(x as usize as *mut sift_abi::PgNode, FD_SL_TYPE) == PG_SL_ANY;
-                    let sub = PgPtr::new(
-                        fd_ptr(x as usize as *mut sift_abi::PgNode, FD_SL_SUBSELECT)
-                            .cast::<PgNode>(),
-                    );
-                    let test = PgPtr::new(
-                        fd_ptr(x as usize as *mut sift_abi::PgNode, FD_SL_TESTEXPR)
-                            .cast::<PgNode>(),
-                    );
+                    let is_any = fd_get(x, FD_SL_TYPE) == PG_SL_ANY;
+                    let sub = PgPtr::new(fd_ptr(x, FD_SL_SUBSELECT));
+                    let test = PgPtr::new(fd_ptr(x, FD_SL_TESTEXPR));
                     sublinks.push((is_any, sub, test));
-                    visit_node((test.raw) as usize as u64, sublinks, joins)?;
+                    visit_node(test.raw, sublinks, joins)?;
                     return Ok(WalkCtrl::Skip);
                 }
                 if k == NK_JOIN {
-                    joins.push(pg_ptr(x));
+                    joins.push(PgPtr::new(x));
                 }
                 if k == NK_QUERY {
                     return Ok(WalkCtrl::Skip);
@@ -263,7 +256,7 @@ impl CteProjectionHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.raw.cast(),
+            q.raw,
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {

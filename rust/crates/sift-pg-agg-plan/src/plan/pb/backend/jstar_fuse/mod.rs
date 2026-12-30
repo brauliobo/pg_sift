@@ -86,11 +86,7 @@ pub fn rel_opf(rel: *mut sift_abi::PgNode, tb: bool, att: i64, ty: u64) -> Resul
     let relation_info = inspect::relation_info(rel);
     let rid = relation_info.oid;
     let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((rid) as u32, true))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode)
     }?;
     if !ops.is_null() {
         let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
@@ -164,8 +160,10 @@ pub(crate) fn series_plan(
     }
     let root = fd_ptr(p, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
     let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
-    for sd in 0..2 {
-        let bd = list_node(args.cast(), sd);
+    for (sd, bd) in crate::plan::host::client::list_ptrs(args)
+        .take(2)
+        .enumerate()
+    {
         let e = unsafe {
             pg_try_call(|| (sift_agg_pair_expr(p.cast(), bd.cast())).cast::<sift_abi::PgNode>())
         }?;
@@ -417,7 +415,7 @@ pub(crate) fn equivalences(
     let mut rz = false;
     let rl_bms = crate::plan::host::client::bitmap(relation.cast());
     for &ec_u in crate::plan::host::client::ptr_list_slice(ecs.cast()) {
-        let ec = ec_u as usize as *mut sift_abi::PgNode;
+        let ec = crate::pg::node_ptr(ec_u);
         let srcs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_SOURCES);
         let hc = fd_get(ec, FD_EQUIVALENCECLASS_EC_HAS_CONST);
         let opfs = fd_ptr(ec, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
@@ -429,7 +427,7 @@ pub(crate) fn equivalences(
         let ms_slice = crate::plan::host::client::ptr_list_slice(ms.cast());
         let mut inn = 0i32;
         for &em_u in ms_slice {
-            let em = em_u as usize as *mut sift_abi::PgNode;
+            let em = crate::pg::node_ptr(em_u);
             let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
             let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
             if !er.is_null() && crate::plan::host::client::bitmap(er.cast()).subset(rl_bms) {
@@ -440,7 +438,7 @@ pub(crate) fn equivalences(
             }
         }
         for &ri_u in crate::plan::host::client::ptr_list_slice(srcs.cast()) {
-            let ri = ri_u as usize as *mut sift_abi::PgNode;
+            let ri = crate::pg::node_ptr(ri_u);
             let cr = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE_RELIDS);
             let pc = fd_get(ri, FD_RESTRICTINFO_PSEUDOCONSTANT);
             let rr = fd_ptr(ri, FD_RESTRICTINFO_REQUIRED_RELIDS);
@@ -461,15 +459,11 @@ pub(crate) fn equivalences(
                     if rz {
                         break;
                     }
-                    let da = fd_get(
-                        em_a as usize as *mut sift_abi::PgNode,
-                        FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                    ) as u32;
+                    let da =
+                        fd_get(crate::pg::node_ptr(em_a), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
                     for &em_b in ms_slice {
-                        let db = fd_get(
-                            em_b as usize as *mut sift_abi::PgNode,
-                            FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                        ) as u32;
+                        let db = fd_get(crate::pg::node_ptr(em_b), FD_EQUIVALENCEMEMBER_EM_DATATYPE)
+                            as u32;
                         if btree_pair_user_proc_impl(opf, da, db)? {
                             rz = true;
                             break;
@@ -479,10 +473,8 @@ pub(crate) fn equivalences(
             }
             if !rz {
                 for &em_u in ms_slice {
-                    let dt = fd_get(
-                        em_u as usize as *mut sift_abi::PgNode,
-                        FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                    ) as u32;
+                    let dt =
+                        fd_get(crate::pg::node_ptr(em_u), FD_EQUIVALENCEMEMBER_EM_DATATYPE) as u32;
                     if type_user_compared_impl(dt)? {
                         rz = true;
                         break;

@@ -29,8 +29,8 @@ pub fn cb_mutate_remap_join_vars(ctx: *mut PgNode, n: u64) -> Result<u64, SiftEr
         return Ok(0);
     }
     let rm = unsafe { &*ctx.cast::<JoinRemap>() };
-    if pg_node_tag(n as usize as *mut PgNode)? == 1 {
-        let (_, _, ty, _, tm, co, _) = pg_var_info(n as usize as *mut PgNode)?;
+    if pg_node_tag(crate::pg::node_ptr(n))? == 1 {
+        let (_, _, ty, _, tm, co, _) = pg_var_info(crate::pg::node_ptr(n))?;
         let sides = [
             (OUTER_VAR, if rm.only_inner { 0 } else { rm.otlist }),
             (INNER_VAR, rm.itlist),

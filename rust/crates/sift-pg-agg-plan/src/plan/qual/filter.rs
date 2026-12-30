@@ -6,8 +6,8 @@ use crate::plan::abi::rewrite::{
     TAG_OPER_EXPR, zero_col,
 };
 use crate::plan::bridge::pg::{
-    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
-    list_nth, make_var, run_pg, tag_of,
+    bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_first, list_len, list_make1,
+    list_make2, list_nth, make_var, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
@@ -31,21 +31,21 @@ fn run_ql(entry: u32, args: &[u64]) -> Result<*mut sift_abi::PgNode, SiftError> 
     let host = PlanRestHost::new(&ql_ext_dispatch);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
-    Ok(out[0] as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(out[0]))
 }
 pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
     let ap = unsafe { &*p };
     if ap.index.is_null() {
         return Ok(true);
     }
-    let indpred = nodes::index(ap.index.cast())[3] as usize as *mut sift_abi::PgNode;
+    let indpred = crate::pg::node_ptr(nodes::index(ap.index.cast())[3]);
     if indpred.is_null() {
         return Ok(true);
     }
     let mut cl = ptr::null_mut::<sift_abi::PgNode>();
     for ri in unsafe {
         sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-            (nodes::relation(ap.rel.cast())[3] as usize as *const PgList).cast(),
+            crate::pg::u64_const::<PgList>(nodes::relation(ap.rel.cast())[3]).cast(),
         )
     } {
         cl = lappend(
@@ -100,26 +100,24 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     );
     for ri in unsafe {
         sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-            (r0[3] as usize as *const PgList).cast(),
+            crate::pg::u64_const::<PgList>(r0[3]).cast(),
         )
     } {
         let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
             || !bms_equal(rf[3], r0[1])?
-            || tag_of(rf[0] as usize as *mut sift_abi::PgNode) != TAG_OPER_EXPR
+            || tag_of(crate::pg::node_ptr(rf[0])) != TAG_OPER_EXPR
         {
             return Ok(false);
         }
-        let eo = nodes::operator(rf[0] as usize as *mut sift_abi::PgNode);
+        let eo = nodes::operator(crate::pg::node_ptr(rf[0]));
         let opno = eo[0] as u32;
-        if opno >= sift_abi::pg::FIRST_NORMAL_OID
-            || list_len(eo[3] as usize as *mut sift_abi::PgNode) != 2
-        {
+        if opno >= sift_abi::pg::FIRST_NORMAL_OID || list_len(crate::pg::node_ptr(eo[3])) != 2 {
             return Ok(false);
         }
-        let a0 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 0)?.cast::<c_void>();
-        let a1 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 1)?.cast::<c_void>();
+        let a0 = list_first(crate::pg::node_ptr(eo[3]))?.cast::<c_void>();
+        let a1 = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
         let (v, kc, swapped) = match (tag_of(a0.cast()), tag_of(a1.cast())) {
             (TAG_VAR, TAG_CONST) => (a0, a1, false),
             (TAG_CONST, TAG_VAR) => (a1, a0, true),
@@ -175,13 +173,13 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         {
             return Ok(false);
         }
-        let q = copy_object(rf[0] as usize as *mut sift_abi::PgNode)?;
+        let q = copy_object(crate::pg::node_ptr(rf[0]))?;
         let args = if swapped {
             list_make2(copy_object(v.cast())?, copy_object(kc.cast())?)?.cast::<PgList>()
         } else {
-            read::op_args(q as usize as *mut sift_abi::PgNode)
+            read::op_args(crate::pg::node_ptr(q))
         };
-        let iv = idx_var_rs(v.cast(), col.attno - 1)? as usize as *mut sift_abi::PgNode;
+        let iv = crate::pg::node_ptr(idx_var_rs(v.cast(), col.attno - 1)?);
         crate::plan::host::client::list_replace(args, 0, iv);
         set::operator_args(q, args.cast(), u64::from(eff_op));
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
@@ -192,11 +190,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
                 kqs = lappend(kqs.cast(), crate::plan::join::pg::u64_p(ri))?.cast();
             }
         }
-        fqs = (lappend(
-            fqs.cast(),
-            copy_object(rf[0] as usize as *mut sift_abi::PgNode)?,
-        )?)
-        .cast();
+        fqs = (lappend(fqs.cast(), copy_object(crate::pg::node_ptr(rf[0]))?)?).cast();
     }
     let _ = throwing::change_vars(fqs.cast(), u64::from(relid))?;
     ap.spec.fact_quals = fqs.cast();
@@ -220,7 +214,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
     att: *mut c_int,
 ) -> *mut c_void {
     unsafe {
-        (run_pg(0u64, || {
+        crate::pg::node_ptr(run_pg(0u64, || {
             let ap = &*p;
             if (!ap.is_table && ap.colrel.is_null()) || ap.ops.is_null() {
                 return Ok(0);
@@ -237,8 +231,8 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             let mut a_out: c_int = 0;
             if invoke::bool_ptr_ptr_ptr(
                 sift_agg_json_doc_att as *mut sift_abi::PgNode,
-                (&raw const rel).cast_mut().cast(),
-                doc.cast_mut().cast(),
+                (&raw const rel) as *mut sift_abi::PgNode,
+                doc as *mut sift_abi::PgNode,
                 (&raw mut a_out).cast(),
             )? == 0
             {
@@ -258,8 +252,8 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
                 0,
                 0,
             )
-        }) as usize as *mut sift_abi::PgNode)
-            .cast()
+        }))
+        .cast()
     }
 }
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
@@ -278,8 +272,7 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     if ri.is_null() {
         return ptr::null_mut();
     }
-    let cl =
-        nodes::restriction((ri.cast_mut()) as usize as u64)[0] as usize as *mut sift_abi::PgNode;
+    let cl = crate::pg::node_ptr(nodes::restriction((ri.cast_mut()) as usize as u64)[0]);
     if tag_of(cl) != TAG_CASE_EXPR {
         return cl.cast();
     }

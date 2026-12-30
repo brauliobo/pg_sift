@@ -1,7 +1,8 @@
 use super::backend;
 use super::backend::query;
 use super::{
-    bms_iter, bms_membership, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut,
+    bms_iter, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
+    pg_expr_mut,
 };
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok,
@@ -203,7 +204,7 @@ pub(super) fn series_rte_rs(
     {
         return Ok(false);
     }
-    let mi = query::node_fields::range_function(list_nth(rti.functions, 0));
+    let mi = query::node_fields::range_function(list_first(rti.functions));
     let f = mi;
     if node_tag(f) != TAG_FUNCEXPR {
         return Ok(false);
@@ -215,7 +216,7 @@ pub(super) fn series_rte_rs(
     ) {
         return Ok(false);
     }
-    if !series_bound_ok(root, fri.relids, list_nth(fi.args, 0))?
+    if !series_bound_ok(root, fri.relids, list_first(fi.args))?
         || !series_bound_ok(root, fri.relids, list_nth(fi.args, 1))?
         || series_step_of(f).is_none()
     {
@@ -391,11 +392,9 @@ pub(super) fn star_lazy_match_const_col_rs(
         if list_len(oi.args) != 2 {
             continue;
         }
-        for side in 0..2 {
-            let st = backend::sift_range::strip_operands(
-                list_nth(oi.args, side),
-                list_nth(oi.args, 1 - side),
-            )?;
+        let (left, right) = crate::plan::pb::list_pair(oi.args);
+        for (side, (a, b)) in [(left, right), (right, left)].into_iter().enumerate() {
+            let st = backend::sift_range::strip_operands(a, b)?;
             let lhs = st.left;
             let rhs = st.right;
             if lhs.is_null() || rhs.is_null() || node_tag(rhs) != TAG_CONST {

@@ -16,7 +16,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    lappend, list_len, list_make1, list_nth, make_bool_expr, mcxt_alloc, mcxt_repalloc,
+    lappend, list_first, list_len, list_make1, list_nth, make_bool_expr, mcxt_alloc, mcxt_repalloc,
     node_inspect, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
@@ -80,7 +80,7 @@ pub fn unnest_or_arms_inner(
     arms: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if list_len(arms.cast_const().cast())? == 1 {
-        list_nth(arms.cast_const().cast(), 0)
+        list_first(arms.cast_const().cast())
     } else {
         make_bool_expr(OR_EXPR, arms.cast(), -1)
     }
@@ -117,7 +117,7 @@ unsafe fn elem_eval_open_exec(
                 st.pg = pgexpr_open(
                     cx,
                     ptr::null_mut(),
-                    list_nth(q.cast(), 0)?,
+                    list_first(q.cast())?,
                     nin,
                     pin.as_ptr(),
                 )?
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     pg_call_ret(ptr::null_mut(), || unsafe {
         let mut er = requests::TupleExec::default();
         er.i32s[0] = 4;
-        er.arg0 = spec.cast_mut().cast();
+        er.arg0 = spec as *mut sift_abi::PgNode;
         let er_out = er.execute()?;
         let (estate, params, x) = (er_out.arg0, er_out.arg1, (*spec).ext);
         let t = mcxt_alloc(cx, size_of::<SiftAggRowTests>(), true)?.cast::<SiftAggRowTests>();
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
         (*t).rs_buf = sift_rs_un_row_tests_buf_new();
         let _ = rs_own(cx, (*t).rs_buf.cast(), sift_rs_un_row_tests_buf_drop)?;
         for (k, tq) in crate::plan::unnest::host::list_ptrs((*x).test_quals.cast()).enumerate() {
-            let parts = list_nth(tq.cast(), 0)?;
+            let parts = list_first(tq.cast())?;
             for quals in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                 let idx = (*t).nparts[k] as usize;
                 (*t).nparts[k] += 1;
@@ -671,7 +671,7 @@ fn test_required(x: &CSiftAggExt, k: c_int) -> Result<bool, SiftError> {
     for q in crate::plan::unnest::host::list_ptrs(x.r#where.cast()) {
         let qn = node_inspect(q)?;
         if qn.tag == TAG_OPEXPR && qn.u32s[0] == BOOLEAN_EQUAL_OPERATOR {
-            let v = node_inspect(list_nth(qn.ptrs[0].cast(), 0)?)?;
+            let v = node_inspect(list_first(qn.ptrs[0].cast())?)?;
             let c = node_inspect(list_nth(qn.ptrs[0].cast(), 1)?)?;
             if v.tag == TAG_VAR
                 && v.i32s[1] == SIFT_AGG_XFLAG_VATT + k
@@ -695,7 +695,7 @@ fn part_equalities(
             break;
         }
         if qn.tag == TAG_OPEXPR && list_len(qn.ptrs[0].cast())? == 2 {
-            let v = node_inspect(list_nth(qn.ptrs[0].cast(), 0)?)?;
+            let v = node_inspect(list_first(qn.ptrs[0].cast())?)?;
             let c = node_inspect(list_nth(qn.ptrs[0].cast(), 1)?)?;
             if v.tag == TAG_VAR
                 && v.i32s[1] >= SIFT_AGG_ELEM_VATT
@@ -734,7 +734,7 @@ pub unsafe extern "C" fn sift_agg_ext_required_elems(
         for (k, tq) in crate::plan::unnest::host::list_ptrs(x.test_quals.cast()).enumerate() {
             let n = list_len(eqs.cast())?;
             if x.test[k].stream == s && test_required(x, k as c_int)? {
-                let parts = list_nth(tq.cast(), 0)?;
+                let parts = list_first(tq.cast())?;
                 for item in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                     eqs = part_equalities(item.cast(), eqs)?;
                 }
@@ -753,7 +753,7 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
     pg_call_ret(false, || unsafe {
         let el = &*el_ptr;
         let eqn = node_inspect(eq.cast())?;
-        let vn = node_inspect(list_nth(eqn.ptrs[0].cast(), 0)?)?;
+        let vn = node_inspect(list_first(eqn.ptrs[0].cast())?)?;
         let c = (vn.i32s[1] - SIFT_AGG_ELEM_VATT) as usize;
         if el.image != 0 || el.col_kind[c] || el.col_leaf[c] < 0 {
             return Ok(false);
@@ -761,7 +761,7 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
         let mut r = requests::PlanOutput::default();
         r.i32s[0] = 5;
         r.i32s[1] = el.col_leaf[c];
-        r.arg0 = eq.cast_mut().cast();
+        r.arg0 = eq as *mut sift_abi::PgNode;
         r.arg1 = p.cast();
         r.arg2 = v.cast();
         Ok(r.execute()?.u64s[0] != 0)

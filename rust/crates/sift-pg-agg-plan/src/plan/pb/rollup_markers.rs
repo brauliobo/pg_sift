@@ -302,7 +302,7 @@ pub fn marker_take_rs(
             backend::win_scope::scope_summary::MarkerKeysResult::Reason(w) => w,
         }
     };
-    backend::win_scope::scope_summary::marker_note(p, why.cast_mut().cast())?;
+    backend::win_scope::scope_summary::marker_note(p, why as *mut sift_abi::PgNode)?;
     Ok(false)
 }
 pub fn marker_pack_rs(m: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {

@@ -248,7 +248,7 @@ pub(crate) fn copy_values(
             plan_cx.cast(),
             caller_cx.cast(),
             plain.cast_mut(),
-            rewritten.cast_mut().cast(),
+            rewritten as *mut sift_abi::PgNode,
         ],
     );
     ap.kind = pp.cursor_options as i64;

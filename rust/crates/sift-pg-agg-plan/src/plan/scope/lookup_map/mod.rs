@@ -25,9 +25,9 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
     bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, collect_rtis, copy_obj,
-    expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend, list_len,
-    list_make1, list_member_oid, list_nth, make_text_const_cstr, rel_at, rte_fetch, scope_pg_call,
-    strip_relabel, tag, u2p,
+    expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend, list_first,
+    list_len, list_make1, list_member_oid, list_nth, make_text_const_cstr, rel_at, rte_fetch,
+    scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use crate::plan::views::ScopePlanView;
@@ -76,7 +76,7 @@ fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
 pub(crate) fn lookup_unique_covered(lrel: *mut PgNode, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
     let ixs = scope_pg::relation_size(lrel)?[2];
     for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = item as usize as *mut PgNode;
+        let ix = crate::pg::node_ptr(item);
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         let nkey = ((fl >> 8) & 0xFFFF) as u16 as i32;
@@ -180,7 +180,7 @@ fn extract_left_key(
     let rinfo = nodes::restrict_info_fields(ri)?;
     if tag(rinfo.0)? != 3
         || bms_is_member(ojrelid as i32, rinfo.2)?
-        || nodes::volatile(rinfo.0 as usize as *mut PgNode)? != 0
+        || nodes::volatile(crate::pg::node_ptr(rinfo.0))? != 0
     {
         return Ok(false);
     }
@@ -805,7 +805,7 @@ fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), 
         return Ok(());
     }
     let pl = unsafe { &*p };
-    let np = n as usize as *mut PgNode;
+    let np = crate::pg::node_ptr(n);
     for lg in ScopePlanView::new(pl).lookup_groups() {
         if expr_eq(lg.expr.cast(), np)? {
             return Ok(());
@@ -893,7 +893,7 @@ pub fn lookup_fk_col(p: *const CScopePlan, fk_att: i16) -> Result<i32, SiftError
 pub fn lookup_rel_cost_rows(p: *const CScopePlan, k: i32) -> Result<(f64, f64), SiftError> {
     let pl = unsafe { &*p };
     let lrel = ScopePlanView::new(pl).lookup_rels()[k as usize].rel;
-    let ch = scope_pg::relation_shape(lrel.cast())?.3 as usize as *mut PgNode;
+    let ch = crate::pg::node_ptr(scope_pg::relation_shape(lrel.cast())?.3);
     let dim_cost = f64::from_bits(summary::dim_cost(pl.root.cast(), ch, pl.fact.cast())?);
     let rows = f64::from_bits(scope_pg::relation_size(lrel.cast())?[0]);
     Ok((dim_cost, rows))

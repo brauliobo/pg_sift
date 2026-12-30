@@ -109,9 +109,7 @@ impl ConvCtx {
     fn node_base_type(&self, e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
         let mut type_typid: u64 = Default::default();
         unsafe {
-            sift_pg_base::host_result!(
-                vx::sift_vx_type(e.cast_mut().cast(), &raw mut type_typid,)
-            )?;
+            sift_pg_base::host_result!(vx::sift_vx_type(e.cast_mut(), &raw mut type_typid,))?;
         }
         Ok(type_typid as u32)
     }
@@ -201,7 +199,7 @@ impl ConvCtx {
         unsafe {
             sift_pg_base::host_result!(vx::sift_vx_pattern(
                 self.keep.cast(),
-                p_ptr.cast_mut().cast(),
+                p_ptr as *mut i8,
                 u64::from(pl),
                 ic,
                 &raw mut pattern_result,
@@ -292,7 +290,7 @@ impl ConvCtx {
         let mut function_variadic: bool = Default::default();
         call_host(|_| unsafe {
             vx::sift_vx_function(
-                func_expr.cast_mut().cast(),
+                func_expr as *mut _,
                 &raw mut function_coll,
                 &raw mut function_variadic,
             )
@@ -368,11 +366,7 @@ impl ConvCtx {
         if kind == ExtFuncKind::Concat {
             let mut elements_items = core::ptr::null_mut();
             call_host(|_| unsafe {
-                vx::sift_vx_elements(
-                    args.cast_mut().cast(),
-                    i64::from(nargs),
-                    &raw mut elements_items,
-                )
+                vx::sift_vx_elements(args as *mut _, i64::from(nargs), &raw mut elements_items)
             })?;
             let el_list = elements_items;
             let mut length_count: i64 = Default::default();
@@ -461,7 +455,7 @@ impl ConvCtx {
         let mut array_flags = core::ptr::null_mut();
         unsafe {
             sift_pg_base::host_result!(vx::sift_vx_array(
-                sa_expr.cast_mut().cast(),
+                sa_expr as *mut _,
                 max_elems.min(max_by_alloc),
                 &raw mut array_isnull,
                 &raw mut array_typid,

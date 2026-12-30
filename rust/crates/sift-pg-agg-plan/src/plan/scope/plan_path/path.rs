@@ -17,7 +17,7 @@ pub fn path_ext(
         let mut out = [0u64; 4];
         match op {
             105 => match c {
-                0 => out[0] = scope_pg::relation_paths(a as usize as *mut sift_abi::PgNode)?.1,
+                0 => out[0] = scope_pg::relation_paths(crate::pg::node_ptr(a))?.1,
                 1 => {
                     let p2 = nodes::path_startup_cost_fields(a)?;
                     out[0] = u64::from((p2.3 & 4) != 0);
@@ -27,19 +27,17 @@ pub fn path_ext(
                 }
                 2 => {
                     let pl = list_delete_ptr(
-                        scope_pg::relation_paths(a as usize as *mut sift_abi::PgNode)?.1 as usize
-                            as *mut sift_abi::PgNode,
-                        b as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(scope_pg::relation_paths(crate::pg::node_ptr(a))?.1),
+                        crate::pg::node_ptr(b),
                     )?;
-                    let _ = cat::set_reloptinfo_pathlist(a as usize as *mut sift_abi::PgNode, pl)?;
+                    let _ = cat::set_reloptinfo_pathlist(crate::pg::node_ptr(a), pl)?;
                 }
                 3 => {
                     let p2 = nodes::path_startup_cost_fields(a)?;
                     let p3 = nodes::path_pathtarget_fields(a)?;
-                    let rt = scope_pg::relation_paths(b as usize as *mut sift_abi::PgNode)?.0
-                        as usize as *mut sift_abi::PgNode;
-                    let has_custom =
-                        summary::join_has_custom_path(a as usize as *mut sift_abi::PgNode)? != 0;
+                    let rt =
+                        crate::pg::node_ptr(scope_pg::relation_paths(crate::pg::node_ptr(b))?.0);
+                    let has_custom = summary::join_has_custom_path(crate::pg::node_ptr(a))? != 0;
                     out[0] = u64::from((p2.3 & 2) != 0)
                         | (u64::from(p3.0 == rt) << 1)
                         | (u64::from((p2.3 & 4) == 0) << 2)
@@ -51,7 +49,7 @@ pub fn path_ext(
                     let cpk = nodes::path_pathtarget_fields(b)?.1;
                     let mut ok = spk.is_null() || nodes::pathkeys_contained(spk, cpk)? != 0;
                     if !ok {
-                        let pk0_ec = nodes::descending(list_nth(spk as usize as u64, 0)?)?.0;
+                        let pk0_ec = nodes::descending(list_first(spk as usize as u64)?)?.0;
                         let mems = scope_pg::equivalence(pk0_ec, 1)?[1];
                         let cpar = nodes::path_pathtarget_fields(b)?.2;
                         let cexprs = nodes::pathtarget_exprs(scope_pg::relation_paths(cpar)?.0)?;
@@ -66,10 +64,8 @@ pub fn path_ext(
                     out[0] = u64::from(ok);
                 }
                 5 => {
-                    let cpaths =
-                        nodes::custompath_custom_paths_fields(a as usize as *mut sift_abi::PgNode)?
-                            .0;
-                    let fb = if cpaths != 0 { list_nth(cpaths, 0)? } else { 0 };
+                    let cpaths = nodes::custompath_custom_paths_fields(crate::pg::node_ptr(a))?.0;
+                    let fb = if cpaths != 0 { list_first(cpaths)? } else { 0 };
                     out[0] = fb;
                     out[1] = if fb != 0 {
                         nodes::path_startup_cost_fields(fb)?.1
@@ -79,22 +75,20 @@ pub fn path_ext(
                 }
                 _ => {}
             },
-            106 => out[0] = (cat::copy_path(a as usize as *mut sift_abi::PgNode)?) as usize as u64,
+            106 => out[0] = (cat::copy_path(crate::pg::node_ptr(a))?) as usize as u64,
             107 => {
-                let cpriv =
-                    nodes::custompath_custom_paths_fields(a as usize as *mut sift_abi::PgNode)?.1;
+                let cpriv = nodes::custompath_custom_paths_fields(crate::pg::node_ptr(a))?.1;
                 if cpriv != 0 {
-                    let scopes = list_nth(cpriv, 0)?;
+                    let scopes = list_first(cpriv)?;
                     if scopes != 0 {
-                        let sp_ptr = summary::scope_spec_unpack(
-                            list_nth(scopes, 0)? as usize as *mut sift_abi::PgNode
-                        )?;
+                        let sp_ptr =
+                            summary::scope_spec_unpack(crate::pg::node_ptr(list_first(scopes)?))?;
                         let sp = &*sp_ptr.cast::<CScopeSpec>();
                         if !sp.scan {
                             out[0] = 1;
                             if c != 0 {
                                 let keys_bound = sp.key_given || sp.key_rel;
-                                let sexprs = list_nth(cpriv, 3)? as usize as *mut sift_abi::PgNode;
+                                let sexprs = crate::pg::node_ptr(list_nth(cpriv, 3)?);
                                 let has_p = nodes::has_param(sexprs.cast())? != 0;
                                 out[1] = u64::from(!sp.has_member_subset && keys_bound && !has_p);
                             }
@@ -107,7 +101,7 @@ pub fn path_ext(
                     let (cur, cost) = DETACHED_SKIP_PREAGG.with(Cell::get);
                     out[0] = if c == 0 { u64::from(a == cur) } else { cur };
                     out[1] = if a != 0 {
-                        summary::normal_cost(a as usize as *mut sift_abi::PgNode)?
+                        summary::normal_cost(crate::pg::node_ptr(a))?
                     } else {
                         (-1.0f64).to_bits()
                     };
@@ -116,22 +110,22 @@ pub fn path_ext(
                 2 => DETACHED_SKIP_PREAGG.with(|cell| cell.set((a, f64::from_bits(b)))),
                 3 => {
                     out[0] = summary::scope_out_float_sum_has_nan(
-                        a as usize as *mut sift_abi::PgNode,
-                        b as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(a),
+                        crate::pg::node_ptr(b),
                     )?
                 }
                 _ => {}
             },
             109 => {
-                let cp = in_u64[0] as usize as *mut sift_abi::PgNode;
+                let cp = crate::pg::node_ptr(in_u64[0]);
                 let mut alt = in_u64[1];
                 if alt != 0 {
                     let cpk = nodes::path_pathtarget_fields((cp) as usize as u64)?.1;
                     let apk = nodes::path_pathtarget_fields(alt)?.1;
                     if !cpk.is_null() && nodes::pathkeys_contained(cpk, apk)? == 0 {
                         alt = cat::sort_path(
-                            a as usize as *mut sift_abi::PgNode,
-                            b as usize as *mut sift_abi::PgNode,
+                            crate::pg::node_ptr(a),
+                            crate::pg::node_ptr(b),
                             alt,
                             cpk,
                         )? as usize as u64;
@@ -142,17 +136,16 @@ pub fn path_ext(
                     let a2 = nodes::path_startup_cost_fields(alt)?;
                     let psafe = ((cp2.3 & 1) != 0) && ((a2.3 & 1) != 0) && ((a2.3 & 2) != 0);
                     let _ = cat::set_path_startup_cost_fields(cp, cp2.0, cp2.1, u64::from(psafe))?;
-                    let scopes = list_nth(cp4.1, 0)?;
+                    let scopes = list_first(cp4.1)?;
                     let mut ns = 0u64;
                     for item in crate::plan::scope::pg_leaf::list_ptrs(scopes) {
-                        let sp_ptr =
-                            summary::scope_spec_unpack(item as usize as *mut sift_abi::PgNode)?;
+                        let sp_ptr = summary::scope_spec_unpack(crate::pg::node_ptr(item))?;
                         (*sp_ptr.cast::<CScopeSpec>()).fallback_final = true;
                         ns = lappend(ns, summary::scope_spec_pack(sp_ptr)? as usize as u64)?;
                     }
                     linitial_set(cp4.1, ns)?;
                 }
-                let _ = cat::add_path(b as usize as *mut sift_abi::PgNode, cp)?;
+                let _ = cat::add_path(crate::pg::node_ptr(b), cp)?;
             }
             _ => {}
         }
@@ -202,10 +195,8 @@ pub fn scan_price(
     let psafe = (p2.2 & 1) != 0;
     let pw = (p2.2 >> 1) as u32 as i32;
     let fid = scope_pg::relation_base(pl.fact.cast())?.0;
-    let join_c = f64::from_bits(summary::scope_join_cost(
-        in_ch as usize as *mut sift_abi::PgNode,
-        fid,
-    )?) + f64::from_bits(nodes::path_startup_cost_fields(fallback)?.1)
+    let join_c = f64::from_bits(summary::scope_join_cost(crate::pg::node_ptr(in_ch), fid)?)
+        + f64::from_bits(nodes::path_startup_cost_fields(fallback)?.1)
         - f64::from_bits(nodes::path_startup_cost_fields(in_ch)?.1);
     let cached = !pl.summary_index.is_null()
         && !ix.is_null()
@@ -305,16 +296,16 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
         }
         x.agg = xa.as_mut_ptr();
         y.agg = ya.as_mut_ptr();
-        let sx = (summary::scope_spec_pack((&raw const x).cast_mut().cast())? as usize as u64)
-            as usize as *mut sift_abi::PgNode;
-        let sy = (summary::scope_spec_pack((&raw const y).cast_mut().cast())? as usize as u64)
-            as usize as *mut sift_abi::PgNode;
+        let sx =
+            crate::pg::node_ptr(summary::scope_spec_pack((&raw const x).cast())? as usize as u64);
+        let sy =
+            crate::pg::node_ptr(summary::scope_spec_pack((&raw const y).cast())? as usize as u64);
         if !expr_eq(sx, sy)?
             || pa.once != pb.once
             || !bms_equal((pa.f8_aggs) as usize as u64, (pb.f8_aggs).cast())?
             || !expr_eq(
-                scope_exprs(pa)? as usize as *mut sift_abi::PgNode,
-                scope_exprs(pb)? as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(scope_exprs(pa)?),
+                crate::pg::node_ptr(scope_exprs(pb)?),
             )?
         {
             return Ok(false);
@@ -330,10 +321,8 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
         let _ = exec::clear_spec_relation(sb.as_mut_ptr().cast())?;
         Ok(expr_eq(pa.fact_tlist.cast(), pb.fact_tlist.cast())?
             && expr_eq(
-                (summary::spec_pack(sa.as_ptr().cast_mut().cast())? as usize as u64) as usize
-                    as *mut sift_abi::PgNode,
-                (summary::spec_pack(sb.as_ptr().cast_mut().cast())? as usize as u64) as usize
-                    as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(summary::spec_pack(sa.as_ptr().cast())? as usize as u64),
+                crate::pg::node_ptr(summary::spec_pack(sb.as_ptr().cast())? as usize as u64),
             )?)
     }
 }
@@ -350,7 +339,7 @@ pub fn compile_scan_fact(
     let root = pl.root;
     let parse = scope_pg::planner_query(root.cast())?.0;
     let saved_tlist = scope_pg::query_shape(parse)?[3];
-    let saved_target = scope_pg::relation_paths(out_rel)?.0 as usize as *mut sift_abi::PgNode;
+    let saved_target = crate::pg::node_ptr(scope_pg::relation_paths(out_rel)?.0);
     let saved_upper = scope_pg::upper_targets(root.cast())?.0;
     let saved_having = nodes::grouppathextradata_havingqual(extra.cast())?;
     let masked = pl.spec.by_key && !pl.scan_key_var.is_null();
@@ -435,7 +424,7 @@ pub fn scope_exprs(p: &CScopePlan) -> Result<u64, SiftError> {
     if p.spec.scan {
         let mut lp: *mut sift_abi::PgNode = u2p(l);
         let _ = cat::tail::collect_spec_params(
-            (&raw const p.scan_spec).cast_mut().cast(),
+            (&raw const p.scan_spec) as *mut sift_abi::PgNode,
             (&raw mut lp).cast(),
         )?;
         l = (lp) as usize as u64;
@@ -631,7 +620,7 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
         fact_pages
     };
     let cold = f64::from_bits(
-        cat::tail::plan_scan_cost(core::ptr::from_ref(p).cast_mut().cast(), 0, cold_pgs)?.1,
+        cat::tail::plan_scan_cost(core::ptr::from_ref(p) as *mut sift_abi::PgNode, 0, cold_pgs)?.1,
     );
     let parts = if p.spec.excl_col != 0 && !p.spec.topk && !src.is_null() {
         f64::from_bits(cat::tail::index_part_count(src.cast())?)

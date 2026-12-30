@@ -9,7 +9,7 @@ use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, backend};
 use super::{
-    list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk,
+    list_first, list_len, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk,
 };
 use core::ptr;
 use sift_abi::PgNode;
@@ -343,7 +343,7 @@ pub(super) fn plan_dim_alt_rs(
                 if !skip_plain {
                     skip_plain = !backend::cte_gsets::cte_dependencies::competing_index(
                         trial.stmt.cast(),
-                        orig_parse.cast_mut().cast(),
+                        orig_parse.cast_mut(),
                     )?;
                 }
                 if skip_plain {
@@ -528,7 +528,7 @@ fn query_matches_union_buckets_shape(q: *mut PgNode) -> bool {
         if aqi.command != CMD_SELECT || (aqi.flags & 1) == 0 || list_len(aqi.rtable.cast()) != 1 {
             return false;
         }
-        let base_rti = query::rte_info(list_nth(aqi.rtable.cast(), 0));
+        let base_rti = query::rte_info(list_first(aqi.rtable.cast()));
         if base_rti.kind != RTE_RELATION {
             return false;
         }

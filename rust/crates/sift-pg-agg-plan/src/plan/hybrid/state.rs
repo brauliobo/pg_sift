@@ -371,22 +371,22 @@ pub fn hyb_state_attach(
     let mut st = Box::new(RustHybState::default());
     st.cs = p[1];
     st.estate = p[3];
-    st.es_query_cxt = p[7] as usize as *mut sift_abi::PgNode;
-    st.vis_ptr = p[8] as usize as *mut sift_abi::PgNode;
+    st.es_query_cxt = crate::pg::node_ptr(p[7]);
+    st.vis_ptr = crate::pg::node_ptr(p[8]);
     st.par_ptr = p[9];
-    st.matches_ptr = p[10] as usize as *mut CSiftMatchKeys;
+    st.matches_ptr = crate::pg::u64_ptr::<CSiftMatchKeys>(p[10]);
     st.pm_ptr = p[11];
     st.out_tid_ptr = p[13];
-    st.scan_slot = p[14] as usize as *mut sift_abi::PgNode;
-    st.tuple_cx = p[18] as usize as *mut sift_abi::PgNode;
-    st.snap = p[22] as usize as *mut sift_abi::PgNode;
+    st.scan_slot = crate::pg::node_ptr(p[14]);
+    st.tuple_cx = crate::pg::node_ptr(p[18]);
+    st.snap = crate::pg::node_ptr(p[22]);
     st.scanrelid = (p[23] & 0xffff_ffff) as u32;
     let raw = Box::into_raw(st);
     let _ = crate::plan::s1::hybrid::exec::attach_state(
         sh,
         raw.cast(),
         estate,
-        (hyb_state_drop as *const ()).cast_mut().cast(),
+        (hyb_state_drop as *const ()) as *mut sift_abi::PgNode,
     )?;
     Ok((raw, p))
 }
@@ -400,7 +400,7 @@ pub fn hyb_state_detach(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn hyb_run_stats(run: u64) -> Result<CSiftHybridStats, SiftError> {
-    let p = crate::plan::s1::hybrid::exec::hybrid_stats(run as usize as *mut sift_abi::PgNode)?
+    let p = crate::plan::s1::hybrid::exec::hybrid_stats(crate::pg::node_ptr(run))?
         .cast::<CSiftHybridStats>();
     Ok(unsafe { *p })
 }
@@ -408,7 +408,7 @@ pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
     if plan == 0 {
         return false;
     }
-    unsafe { hooks::sift_plan_recheck_needed(plan as usize as *const _) }
+    unsafe { hooks::sift_plan_recheck_needed(crate::pg::u64_const(plan)) }
 }
 pub fn hyb_explain_text(
     es: *mut sift_abi::PgNode,
@@ -417,8 +417,8 @@ pub fn hyb_explain_text(
 ) -> Result<(), SiftError> {
     let _ = crate::plan::s1::hybrid::exec::explain_text(
         es,
-        label.as_ptr().cast_mut().cast(),
-        val.cast_mut().cast(),
+        label.as_ptr() as *mut sift_abi::PgNode,
+        val as *mut sift_abi::PgNode,
     )?;
     Ok(())
 }
@@ -429,11 +429,11 @@ pub fn hyb_explain_int(
     val: i64,
 ) -> Result<(), SiftError> {
     let up = unit.map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |u| {
-        u.as_ptr().cast_mut().cast()
+        u.as_ptr() as *mut sift_abi::PgNode
     });
     let _ = crate::plan::s1::hybrid::exec::join_exec(
         es,
-        label.as_ptr().cast_mut().cast(),
+        label.as_ptr() as *mut sift_abi::PgNode,
         val as u64,
         up.cast(),
     )?;
@@ -446,7 +446,7 @@ pub fn hyb_explain_bool(
 ) -> Result<(), SiftError> {
     let _ = crate::plan::s1::hybrid::exec::put_group_value(
         es,
-        label.as_ptr().cast_mut().cast(),
+        label.as_ptr() as *mut sift_abi::PgNode,
         u64::from(val),
     )?;
     Ok(())
@@ -511,5 +511,5 @@ pub fn hyb_matches_ptr(ptr: &RustHybState) -> *mut CSiftMatchKeys {
     ptr.matches_ptr
 }
 pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
-    ptr.pm_ptr as usize as *mut CSiftPageMatch
+    crate::pg::u64_ptr::<CSiftPageMatch>(ptr.pm_ptr)
 }

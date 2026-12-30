@@ -11,7 +11,7 @@ use super::{
     PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN,
     TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT,
-    bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete,
+    bms_is_empty, list_first, list_len, list_nth, node_tag, pg_mcxt_delete,
 };
 use crate::plan::consts::{
     BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH,
@@ -179,7 +179,7 @@ fn is_lateral_jsonb_unnest(stmt: *const sift_abi::PgNode, fs: *const sift_abi::P
     if list_len(funcs) != 1 {
         return false;
     }
-    let mi = query::node_fields::range_function(list_nth(funcs, 0));
+    let mi = query::node_fields::range_function(list_first(funcs));
     let fe = mi;
     if node_tag(fe) != crate::plan::consts::TAG_FUNCEXPR {
         return false;
@@ -303,7 +303,7 @@ fn same_cte_self_join(node: *const sift_abi::PgNode) -> bool {
         if list_len(oi.args) != 2 {
             return false;
         }
-        let a0 = list_nth(oi.args, 0);
+        let a0 = list_first(oi.args);
         let a1 = list_nth(oi.args, 1);
         if node_tag(a0) != TAG_VAR || node_tag(a1) != TAG_VAR {
             return false;
@@ -576,10 +576,8 @@ pub fn plan_no_costlier_plain_rs(
         pa.right_cost,
     );
     let (has_equiv, equiv) = if da == db && db == 0 {
-        let scratch = pg::create_context(
-            core::ptr::null_mut(),
-            c"sift cost compare".as_ptr().cast_mut().cast(),
-        )?;
+        let scratch =
+            pg::create_context(core::ptr::null_mut(), c"sift cost compare".as_ptr().cast())?;
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
         let res = plan_equiv_cost_rs(plain, rewritten);
         drop(_old_mcxt);

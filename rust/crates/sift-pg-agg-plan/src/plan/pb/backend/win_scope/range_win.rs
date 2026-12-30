@@ -89,11 +89,14 @@ pub(crate) fn window_dimension_quals(
     quals: *mut sift_abi::PgNode,
     count: i64,
 ) {
-    for k in 0..count {
+    for (k, qual) in crate::plan::host::client::list_ptrs(quals)
+        .take(count as usize)
+        .enumerate()
+    {
         fd_set_ptr(
-            bridge::topk_dimension(spec, k),
+            bridge::topk_dimension(spec, k as i64),
             FD_SCOPETOPKDIM_QUALS,
-            list_ptr(quals.cast(), k).cast::<c_void>(),
+            qual,
         );
     }
 }

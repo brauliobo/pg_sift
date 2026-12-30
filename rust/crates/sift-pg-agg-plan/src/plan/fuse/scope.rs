@@ -4,7 +4,7 @@ use crate::hooks::pg_alloc_in;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
     arm_has_marker, bms_member, estate_query_context, fuse_cohort_arms_offset, has_many_members,
-    list_len, list_nth, sift_agg_scope_route_same, sift_agg_spec_part_info, two_input_states,
+    list_len, sift_agg_scope_route_same, sift_agg_spec_part_info, two_input_states,
 };
 pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SIFT_SLDIM_INT};
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
@@ -258,8 +258,7 @@ pub unsafe fn fuse_dependencies(qd: *mut sift_abi::PgNode) {
             nested: false,
         };
         sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
-        for i in 0..count {
-            let arm = list_nth(arms.cast(), i).cast::<CSiftAggFuseArm>();
+        for arm in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms.cast()) {
             (*arm).dependency = walk
                 .visited
                 .get(&((*arm).owner as usize))
@@ -289,12 +288,10 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
             let _ = two_input_states(ps.cast_const().cast(), psi.as_mut_ptr().cast());
             if !psi[0].is_null() {
                 let inputs = psi[1].cast_const();
-                let n = list_len(inputs.cast());
-                for i in 0..n {
+                for input in crate::plan::node::pg_list_ptrs(inputs.cast()) {
                     (*walk).scope = key;
                     (*walk).nested = child_nested;
-                    let _ =
-                        sift_rs_plan_fuse_visit_deps_node(list_nth(inputs.cast(), i).cast(), ctx);
+                    let _ = sift_rs_plan_fuse_visit_deps_node(input.cast(), ctx);
                 }
             }
             if !psi[2].is_null() {
@@ -358,7 +355,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             let arms_list = (*r).arms;
             let nlist = list_len(arms_list.cast()) as usize;
             let hdr_off = fuse_cohort_arms_offset() as usize;
-            let qcxt = estate_query_context(estate.cast()) as usize as *mut sift_abi::PgNode;
+            let qcxt = crate::pg::node_ptr(estate_query_context(estate.cast()));
             let c = pg_alloc_in(
                 qcxt.cast(),
                 hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(),
@@ -374,8 +371,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 (*c).union_time = lead.time_win;
             }
             let lead_has_marker = arm_has_marker(arm.cast()) != 0;
-            for i in 0..nlist {
-                let b_ptr = list_nth(arms_list.cast(), i as i32).cast::<CSiftAggFuseArm>();
+            for b_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms_list.cast()) {
                 if b_ptr == arm {
                     continue;
                 }
@@ -609,9 +605,9 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
             let mut n_u64 = 0;
             planner::call_host(|e| unsafe {
                 planner::sift_pg_plan_arm_mask(
-                    ops.cast_mut().cast(),
+                    ops as *mut sift_abi::PgNode,
                     ctx.cast(),
-                    live.cast_mut().cast(),
+                    live as *mut sift_abi::PgNode,
                     mask.as_mut_ptr().cast(),
                     i64::from(i),
                     &raw mut n_u64,
@@ -624,7 +620,7 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
             }
             planner::call_host(|e| unsafe {
                 planner::sift_pg_plan_consume(
-                    ops.cast_mut().cast(),
+                    ops as *mut sift_abi::PgNode,
                     ctx.cast(),
                     mask.as_mut_ptr().cast(),
                     i64::from(i),

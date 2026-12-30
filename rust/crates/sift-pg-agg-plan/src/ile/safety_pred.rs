@@ -16,8 +16,8 @@ use crate::ile_pg_entry;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_abi::{PgList, PgNode};
 use sift_col_am::agg_heavy::may_raise::{Call, RaiseWalk, WalkFlags};
 use sift_col_am::agg_heavy::tree::{OuterRefs, Seek, contains};
 use sift_host::SiftError;
@@ -143,7 +143,7 @@ pub(crate) fn outer_refs_impl(
     }
     let epoch = crate::plan::host::snapshot::ast_memo_gen();
     let root_u = u64_p(root);
-    let node_u = u64_p(node.cast_mut());
+    let node_u = u64_p(node);
     let d_u = depth.max(0) as u32;
     let key_meta = (d_u << 1) | u32::from(is_query);
     let aux = if is_query {
@@ -282,7 +282,7 @@ pub fn indexed_expr_impl(
     {
         return Ok(false);
     }
-    let q = queries[queries.len() - 1 - (t.lup as usize)] as usize as *mut PgNode;
+    let q = crate::pg::node_ptr(queries[queries.len() - 1 - (t.lup as usize)]);
     let rt = pg_fields::rtable(q.cast_const()).cast::<sift_abi::PgNode>();
     if t.varno as i32 > list_len(rt) {
         return Ok(false);
@@ -589,7 +589,7 @@ pub fn planned_expr_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let parse = fields::planner((root).cast())[1] as usize as *mut PgNode;
+    let parse = crate::pg::node_ptr(fields::planner((root).cast())[1]);
     let q = u64_ptr::<sift_abi::PgNode>(native_ast::quals(parse.cast_const()));
     planned_expr_may_raise_after_impl(root, n, q.cast())
 }
@@ -781,7 +781,7 @@ fn sp_runs_at_start(
 ) -> Result<bool, SiftError> {
     let glob = fields::planner((root).cast())[2];
     let subroots = u64_ptr::<sift_abi::PgNode>(
-        fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
+        fields::global(crate::pg::u64_const::<sift_abi::PgNode>(glob).cast())[0],
     );
     let plan_id = fields::subplan((sp).cast())[0] as i32;
     if plan_id < 1 || plan_id > list_len(subroots.cast_const().cast()) {
@@ -789,7 +789,7 @@ fn sp_runs_at_start(
     }
     let sub = list_nth(subroots.cast_const().cast(), plan_id - 1);
     let sparse = fields::planner((sub).cast())[1];
-    let qfl = fields::query((sparse as usize as *const sift_abi::PgNode).cast())[7];
+    let qfl = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(sparse).cast())[7];
     if (qfl & 8) != 0 || native_ast::volatile(sparse as *const _)? != 0 {
         return Ok(false);
     }
@@ -830,7 +830,7 @@ pub fn initplan_ok_impl(
     if kind == EXPR_SUBLINK {
         let glob = fields::planner((root).cast())[2];
         let subroots = u64_ptr::<sift_abi::PgNode>(
-            fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
+            fields::global(crate::pg::u64_const::<sift_abi::PgNode>(glob).cast())[0],
         );
         let sub = list_nth(subroots.cast_const().cast(), (w[0] as i32) - 1);
         let sparse = u64_ptr::<sift_abi::PgNode>(fields::planner((sub).cast())[1]);
@@ -845,7 +845,7 @@ pub unsafe extern "C" fn initplan_ok(
     ile_pg_entry!(false, { initplan_ok_impl(root, prm) })
 }
 fn contains_seek(n: *const sift_abi::PgNode, seek: Seek) -> Result<bool, SiftError> {
-    contains(&IleSafetyHost, u64_p(n.cast_mut()), seek)
+    contains(&IleSafetyHost, u64_p(n), seek)
 }
 pub(crate) fn node_has_extern_param_impl(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     contains_seek(

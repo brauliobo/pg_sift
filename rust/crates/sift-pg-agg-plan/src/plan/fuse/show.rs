@@ -4,7 +4,8 @@ use crate::plan::bridge::shells::CSiftAggLeaves;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
     array_op_fields, bind_relation_leaves, const_fields, err_internal, func_expr_fields,
-    heap_vet_stats, list_len, list_nth, node_kind, scope_show_fields, strip_relabel_node,
+    heap_vet_stats, list_first, list_len, list_nth, node_kind, scope_show_fields,
+    strip_relabel_node,
 };
 use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repair_reason};
 use crate::plan::fuse::scope::*;
@@ -22,11 +23,11 @@ pub unsafe fn sift_agg_scope_compile_dim_set(
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 4];
         let _ = array_op_fields(sa, si.as_mut_ptr().cast());
-        let args = si[0] as usize as *const sift_abi::PgList;
+        let args = crate::pg::u64_const::<sift_abi::PgList>(si[0]);
         if list_len(args.cast()) != 2 {
             return Ok(());
         }
-        let l = strip_relabel_node(list_nth(args.cast(), 0));
+        let l = strip_relabel_node(list_first(args.cast()));
         let r = strip_relabel_node(list_nth(args.cast(), 1));
         let opno = si[1] as u32;
         let use_or = si[2] != 0;
@@ -59,7 +60,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(
             }
             let mut fi = [0u64; 5];
             let _ = func_expr_fields(l, fi.as_mut_ptr().cast());
-            let fargs = fi[4] as usize as *const sift_abi::PgList;
+            let fargs = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
             if list_len(fargs.cast()) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
             }
@@ -71,7 +72,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(
             }
             let (d1, kind1) = planner::agg_scope_scalar_dim(
                 p,
-                strip_relabel_node(list_nth(fargs.cast(), 0)).cast_mut(),
+                strip_relabel_node(list_first(fargs.cast())).cast_mut(),
             )?;
             d = d1 as c_int;
             kind = kind1 as u32;
@@ -135,7 +136,7 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
                 (ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0);
             planner::call_host(|e| {
                 planner::sift_pg_plan_get_element_type_25_3(
-                    c.cast_mut().cast(),
+                    c as *mut sift_abi::PgNode,
                     &raw mut vals_p,
                     &raw mut nulls_p,
                     &raw mut n_i,
@@ -201,14 +202,14 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 fallback_w,
             ] = si;
             let summary_oid = summary_w as u32;
-            let rel = rel_w as usize as *mut sift_abi::PgNode;
+            let rel = crate::pg::node_ptr(rel_w);
             let ord = ord_w as c_int;
             let key_rel = key_rel_w != 0;
-            let key = key_w as usize as *const sift_abi::PgNode;
+            let key = crate::pg::u64_const::<sift_abi::PgNode>(key_w);
             let nkeys = nkeys_w as i64;
             let once = once_w != 0;
             let show_grp = show_grp_w != 0;
-            let fallback = fallback_w as usize as *const c_char;
+            let fallback = crate::pg::u64_const::<c_char>(fallback_w);
             let summary = if summary_oid != 0 {
                 planner::pg_try(|| {
                     sift_pg_base::pg::server::index_open(
@@ -235,12 +236,16 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 planner::call_host(|e| {
                     planner::sift_pg_plan_psprintf(
                         summary.cast(),
-                        name.cast_mut().cast(),
+                        name.cast_mut(),
                         &raw mut fa_out,
                         e,
                     )
                 })?;
-                explain_text(c"Scope Index", fa_out as usize as *const c_char, es)?;
+                explain_text(
+                    c"Scope Index",
+                    crate::pg::u64_const::<c_char>(fa_out),
+                    es,
+                )?;
                 if key_rel {
                     explain_text(c"Scope Keys From", c"Joined relations".as_ptr(), es)?;
                 }
@@ -265,7 +270,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                             e,
                         )
                     })?;
-                    explain_text(c"Scope Key", da_out as usize as *const c_char, es)?;
+                    explain_text(c"Scope Key", crate::pg::u64_const::<c_char>(da_out), es)?;
                     if nkeys >= 0 {
                         explain_int(c"Scope Key Count", nkeys, es)?;
                     }
@@ -310,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
             si[0],
             si[1],
             si[2],
-            si[3] as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(si[3]),
             si[4],
             si[5],
             si[6],
@@ -407,12 +412,12 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if (fi[0] as u32) != F_JSONB_ARRAY_LENGTH {
             return Ok(());
         }
-        let fargs = fi[4] as usize as *const sift_abi::PgList;
+        let fargs = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
         let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_agg_doc_chain(
-                list_nth(fargs.cast(), 0),
-                rel.cast_mut().cast(),
+                list_first(fargs.cast()),
+                rel as *mut sift_abi::PgNode,
                 &raw mut chain_p,
                 &raw mut att_i,
                 &raw mut found_v,
@@ -452,7 +457,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
         let (mut n_out, mut ok_out) = (0, 0);
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_memory_context_alloc(
-                payload.cast_mut().cast(),
+                payload as *mut sift_abi::PgNode,
                 cx.cast(),
                 &raw mut n_out,
                 u64::from(len),
@@ -474,7 +479,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
     crate::plan::bridge::support::pg_call(|| {
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_direct_function_call1(
-                payload.cast_mut().cast(),
+                payload as *mut sift_abi::PgNode,
                 cx.cast(),
                 u64::from(len),
                 e,

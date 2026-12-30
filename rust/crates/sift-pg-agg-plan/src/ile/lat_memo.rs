@@ -5,8 +5,8 @@ use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR,
-    TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_len,
-    list_nth, node_tag, tree_mutate, u64_ptr,
+    TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_first,
+    list_len, node_tag, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
@@ -207,7 +207,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     let kperms = fields::query((keys).cast())[2];
     let sub = native::upper_ptr(14, sub_rtes, kperms, sub_from, 0, 0, 0, 0)?;
-    let kquals = native_ast::quals(keys.cast()) as usize as *mut sift_abi::PgNode;
+    let kquals = crate::pg::node_ptr(native_ast::quals(keys.cast()));
     let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(kquals.cast_const())?);
     let mut sub_quals: *mut PgList = ptr::null_mut();
     let mut out_quals: *mut PgList = ptr::null_mut();
@@ -355,23 +355,12 @@ pub struct IleMemoBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleMemoBridge);
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
-        let glob = fields::planner((root as usize as *const sift_abi::PgNode).cast())[2];
+        let glob = fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(root).cast())[2];
         let cxt = leaf::chunk_context(glob)?;
         Ok((glob, cxt))
     }
     fn register_glob_cb(&mut self, glob: PgPtr, cxt: PgPtr) -> Result<(), SiftError> {
-        native::upper(
-            3,
-            cxt,
-            (sift_rs_lat_memo_gone as *const ())
-                .cast_mut()
-                .cast::<c_void>(),
-            glob,
-            0,
-            0,
-            0,
-            0,
-        )?;
+        native::upper(3, cxt, sift_rs_lat_memo_gone as *const (), glob, 0, 0, 0, 0)?;
         Ok(())
     }
     fn call_superset(
@@ -385,8 +374,8 @@ impl LateralMemoHost for IleMemoBridge {
         }
         leaf::build_superset(
             build_sup,
-            have as usize as *mut sift_abi::PgNode,
-            sup_arg as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(have),
+            crate::pg::node_ptr(sup_arg),
         )
     }
     fn copy_in_cxt(
@@ -427,9 +416,9 @@ impl LateralMemoHost for IleMemoBridge {
     ) -> Result<(bool, LatKeyedPlanSnap), SiftError> {
         let planned = leaf::plan_subquery(root, kq, aliasname)?;
         let fw = native::upper_raw(4, planned, 1, 0, 0, 0, 0, 0)?;
-        let fp = fw[2] as usize as *mut sift_abi::PgNode;
+        let fp = crate::pg::node_ptr(fw[2]);
         let loop_p = if node_tag(fp) == TAG_PROJECTION_PATH {
-            native::path_info_raw(fp)?[1] as usize as *mut sift_abi::PgNode
+            crate::pg::node_ptr(native::path_info_raw(fp)?[1])
         } else {
             fp
         };
@@ -455,7 +444,7 @@ impl LateralMemoHost for IleMemoBridge {
         if rt.is_null() {
             return Ok(false);
         }
-        let krte = list_nth(rt.cast_const().cast(), 0);
+        let krte = list_first(rt.cast_const().cast());
         let rw = fields::rte((krte).cast());
         if rw[0] == u64::from(RTE_SUBQUERY) {
             let sub = pg_fields::subquery(krte.cast());
@@ -464,13 +453,13 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(false)
     }
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[0])
+        Ok(fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(root).cast())[0])
     }
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         native::change_bool(a, 3, b, 0)
     }
     fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        native::expression_bool(a as usize as *mut sift_abi::PgNode, 7, b)
+        native::expression_bool(crate::pg::node_ptr(a), 7, b)
     }
     fn path_has_func_scan(&mut self, path: PgPtr) -> Result<bool, SiftError> {
         path_has_func_scan(u64_ptr(path))
@@ -497,12 +486,12 @@ pub fn lateral_memo_find_dim_impl(
             sift_agg_vexpr::lateral_memo::MemoFindDimArgs {
                 reg,
                 root: u64_p(root),
-                dq: u64_p(dq.cast_mut()),
+                dq: u64_p(dq),
                 ix_oid,
-                attrs: u64_p(attrs.cast_mut()),
+                attrs: u64_p(attrs),
                 unread,
                 ranked,
-                build_sup: u64_p(build_sup.cast_mut()),
+                build_sup: u64_p(build_sup),
                 sup_arg: u64_p(sup_arg),
             },
             &mut h,
@@ -547,9 +536,9 @@ pub fn lateral_memo_put_dim_impl(
             sift_agg_vexpr::lateral_memo::MemoPutDimArgs {
                 reg,
                 root: u64_p(root),
-                dq: u64_p(dq.cast_mut()),
+                dq: u64_p(dq),
                 ix_oid,
-                attrs: u64_p(attrs.cast_mut()),
+                attrs: u64_p(attrs),
                 unread,
                 ranked,
                 ok,
@@ -576,10 +565,10 @@ pub fn lateral_memo_plan_keyed_impl(
                 reg,
                 root: u64_p(root),
                 kq: u64_p(kq),
-                keys: u64_p(keys.cast_mut()),
-                attrs: u64_p(attrs.cast_mut()),
-                aliasname: u64_p(aliasname.cast_mut().cast::<c_void>()),
-                build_sup: u64_p(build_sup.cast_mut()),
+                keys: u64_p(keys),
+                attrs: u64_p(attrs),
+                aliasname: u64_p(aliasname),
+                build_sup: u64_p(build_sup),
                 sup_arg: u64_p(sup_arg),
             },
             &mut h,

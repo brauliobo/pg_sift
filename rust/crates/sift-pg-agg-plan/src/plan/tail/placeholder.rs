@@ -8,8 +8,8 @@ use crate::plan::bridge::ast_helpers::{
     tree_any, ungroup_expr_impl,
 };
 use crate::plan::bridge::pg::{
-    copy_node, copy_object, expr_kid_ptrs, expr_replace_kids, expr_type_mod_coll, lappend,
-    lappend_int, lappend_oid, list_copy, list_len, list_make1_oid, list_member_int, list_nth,
+    copy_node, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend, lappend_int,
+    lappend_oid, list_copy, list_first, list_len, list_make1_oid, list_member_int, list_nth,
     list_nth_oid, list_ptrs, make_and_qual, make_arg_list, make_string_node, make_tlist_entry,
     make_var, pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of,
 };
@@ -38,12 +38,12 @@ fn to_arm_mut(n: *mut PgNode, rti: u32, cols: *mut PgNode) -> Result<*mut PgNode
             return copy_node(list_nth(cols, (v0[1] as i64 as i32) - 1)?.cast());
         }
     }
-    let kids = expr_kid_ptrs(n, true)?;
+    let kids = expr_kids(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(u64_p(to_arm_mut(k, rti, cols)?));
     }
-    Ok(expr_replace_kids(n, &nkids)? as usize as *mut PgNode)
+    Ok(crate::pg::node_ptr(expr_replace_kids(n, &nkids)?))
 }
 fn to_comb_mut(
     n: *mut PgNode,
@@ -76,7 +76,7 @@ fn to_comb_mut(
             *ok = false;
         }
     }
-    let kids = expr_kid_ptrs(n, true)?;
+    let kids = expr_kids(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(to_comb_mut(k, rti, keys, aggs, combs, ok)?);
@@ -99,8 +99,9 @@ fn collect_plain_arms(s: *mut PgNode) -> Result<(bool, u64), SiftError> {
     }
     let rt = read::query_rtable(s).cast::<c_void>();
     for r in list_ptrs(refs.cast()) {
-        let sub = nodes::rte_source(rt_fetch(read::range_index(r) as u32, rt.cast())?.cast())[0]
-            as usize as *mut PgNode;
+        let sub = crate::pg::node_ptr(
+            nodes::rte_source(rt_fetch(read::range_index(r) as u32, rt.cast())?.cast())[0],
+        );
         if !query_is_simple_arm_impl(sub, false, true) {
             return Ok((false, 0));
         }
@@ -117,7 +118,7 @@ fn up_ext_dispatch(
     _io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let (ap, bp) = (a as usize as *mut PgNode, b as usize as *mut PgNode);
+    let (ap, bp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b));
     match op {
         100 => {
             let (q0, q1, q2) = (nodes::query(ap), nodes::grouping(ap), nodes::ordering(ap));
@@ -131,7 +132,7 @@ fn up_ext_dispatch(
         102 => {
             let tl = read::query_target_list(ap).cast::<c_void>();
             let ge = throwing::sort_expression(b, tl.cast())?;
-            out[0] = copy_object(ungroup_expr_impl(ap, ge)? as usize as *mut PgNode)?;
+            out[0] = copy_object(crate::pg::node_ptr(ungroup_expr_impl(ap, ge)?))?;
             out[1] = nodes::sort_group(b)[0];
         }
         103 => {
@@ -141,7 +142,7 @@ fn up_ext_dispatch(
                 s0[3],
                 s1[0],
                 s1[1],
-                list_len(s0[3] as usize as *mut PgNode) as u64,
+                list_len(crate::pg::node_ptr(s0[3])) as u64,
             ];
         }
         105 => {
@@ -160,8 +161,8 @@ fn up_ext_dispatch(
         }
         107 => {
             let a1 = nodes::aggregate_options(ap);
-            out[0] = list_len(a1[0] as usize as *mut PgNode) as u64;
-            out[1] = list_len(a1[1] as usize as *mut PgNode) as u64;
+            out[0] = list_len(crate::pg::node_ptr(a1[0])) as u64;
+            out[1] = list_len(crate::pg::node_ptr(a1[1])) as u64;
         }
         110 => out[0] = u64::from(has_cte_ref_walk(ap)?),
         111 => {
@@ -170,7 +171,7 @@ fn up_ext_dispatch(
             let rec = ((ct[2] >> 8) & 1) != 0;
             let rc = ct[3] as i64 as i32;
             out[0] = u64::from(
-                !rec && rc == 1 && mat != 1 && tag_of(ct[1] as usize as *mut PgNode) == TAG_QUERY,
+                !rec && rc == 1 && mat != 1 && tag_of(crate::pg::node_ptr(ct[1])) == TAG_QUERY,
             );
             out[1] = ct[1];
         }
@@ -186,8 +187,7 @@ fn up_ext_dispatch(
             } else {
                 b"count\0".as_slice()
             };
-            let fnoid =
-                catalog::lookup_function(fnm.as_ptr().cast_mut().cast(), u64::from(argt))? as u32;
+            let fnoid = catalog::lookup_function(fnm.as_ptr().cast(), u64::from(argt))? as u32;
             let rett = catalog::function_info(u64::from(fnoid))?.2 as u32;
             set::agg_function(cp, u64::from(fnoid), u64::from(rett));
             set::agg_collations(cp, 0, nodes::aggregate(cp)[1] >> 32);
@@ -199,7 +199,7 @@ fn up_ext_dispatch(
             let ag_type = (a0[0] >> 32) as u32;
             let ag_coll = a0[1] as u32;
             if c == 0 {
-                let te = list_nth((read::agg_args(cp)).cast(), 0)?.cast::<c_void>();
+                let te = list_first((read::agg_args(cp)).cast())?.cast::<c_void>();
                 set::target_expr(te.cast(), b);
             } else {
                 let att = if c > 0 { c } else { -c } as i16;
@@ -209,10 +209,9 @@ fn up_ext_dispatch(
                 set::agg_transition(cp, u64::MAX, 0);
                 set::agg_types(cp, nodes::aggregate_options(cp)[0], 0);
                 if c > 0 {
-                    let fnoid = catalog::lookup_function(
-                        b"sum\0".as_ptr().cast_mut().cast(),
-                        u64::from(ag_type),
-                    )? as u32;
+                    let fnoid =
+                        catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(ag_type))?
+                            as u32;
                     let rett = catalog::function_info(u64::from(fnoid))?.2 as u32;
                     set::agg_function(cp, u64::from(fnoid), u64::from(rett));
                     set::agg_types(cp, list_make1_oid(ag_type)?, 0);
@@ -223,13 +222,13 @@ fn up_ext_dispatch(
             out[1] = u64::from(is_pg_count_agg_impl(ap)?);
         }
         114 => {
-            let keys: Vec<_> = list_ptrs(in_u64[0] as usize as *const PgNode).collect();
-            let aggs: Vec<_> = list_ptrs(in_u64[1] as usize as *const PgNode).collect();
-            let combs: Vec<_> = list_ptrs(in_u64[2] as usize as *const PgNode).collect();
+            let keys: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[0])).collect();
+            let aggs: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[1])).collect();
+            let combs: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[2])).collect();
             let mut ok = true;
             let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
             out[1] = to_comb_mut(
-                q0[3] as usize as *mut PgNode,
+                crate::pg::node_ptr(q0[3]),
                 b as u32,
                 &keys,
                 &aggs,
@@ -237,7 +236,7 @@ fn up_ext_dispatch(
                 &mut ok,
             )?;
             out[2] = to_comb_mut(
-                q1[2] as usize as *mut PgNode,
+                crate::pg::node_ptr(q1[2]),
                 b as u32,
                 &keys,
                 &aggs,
@@ -254,7 +253,7 @@ fn up_ext_dispatch(
         115 => {
             let rte = rt_fetch(c as u32, read::query_rtable(ap).cast())?.cast::<c_void>();
             let ct = nodes::cte(b);
-            let s = copy_node(ct[1] as usize as *mut PgNode)?;
+            let s = copy_node(crate::pg::node_ptr(ct[1]))?;
             let (_, arms) = collect_plain_arms(s)?;
             set::cte_refs(bp, ((ct[3] as i64) - 1) as u64);
             set::rte_kind(rte.cast(), 2);
@@ -278,17 +277,17 @@ fn up_ext_dispatch(
         117 => {
             let (rti, arms, keys, de) = (
                 in_u64[0] as u32,
-                in_u64[1] as usize as *mut sift_abi::PgList,
-                in_u64[2] as usize as *mut PgNode,
-                in_u64[3] as usize as *mut PgNode,
+                crate::pg::u64_ptr::<sift_abi::PgList>(in_u64[1]),
+                crate::pg::node_ptr(in_u64[2]),
+                crate::pg::node_ptr(in_u64[3]),
             );
             let (q1, q2) = (nodes::grouping(ap), nodes::ordering(ap));
             let clauses = if c != 0 { q2[0] } else { q1[0] };
-            let lm = read::range_index(list_nth(arms.cast(), 0)?.cast::<c_void>()) as u32;
+            let lm = read::range_index(list_first(arms.cast())?.cast::<c_void>()) as u32;
             let (mut stl, mut names) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
             let klen = list_len(keys);
             let nk = klen + i32::from(!de.is_null());
-            for (i, col) in list_ptrs(in_u64[5] as usize as *const PgNode).enumerate() {
+            for (i, col) in list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[5])).enumerate() {
                 let rn = (i + 1) as i16;
                 let ch = if (i as i32) < klen {
                     'k'
@@ -310,12 +309,12 @@ fn up_ext_dispatch(
             set::target_list(bp, stl.cast());
             let srt = read::query_rtable(bp).cast::<c_void>();
             let key_vec: Vec<_> = list_ptrs(keys).collect();
-            let cl_vec: Vec<_> = list_ptrs(clauses as usize as *const PgNode).collect();
-            let pt_vec: Vec<_> = list_ptrs(in_u64[4] as usize as *const PgNode).collect();
+            let cl_vec: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(clauses)).collect();
+            let pt_vec: Vec<_> = list_ptrs(crate::pg::u64_const::<PgNode>(in_u64[4])).collect();
             let q_qual = read::from_quals(read::query_jointree(ap));
             for rf in list_ptrs(arms.cast()) {
                 let arm = rt_fetch(read::range_index(rf) as u32, srt.cast())?.cast::<c_void>();
-                let orig_sub = nodes::rte_source(arm.cast())[0] as usize as *mut PgNode;
+                let orig_sub = crate::pg::node_ptr(nodes::rte_source(arm.cast())[0]);
                 let mut acols = ptr::null_mut::<PgNode>();
                 for te in list_ptrs(read::query_target_list(orig_sub).cast()) {
                     let t = nodes::target_entry(u64_p(te));
@@ -379,7 +378,7 @@ fn up_ext_dispatch(
             }
             let qrte = rt_fetch(rti, read::query_rtable(ap).cast())?.cast::<c_void>();
             set::alias_columns(qrte.cast(), names.cast(), 0);
-            set::target_list(ap, in_u64[6] as usize as *mut PgNode);
+            set::target_list(ap, crate::pg::node_ptr(in_u64[6]));
             set::having(a, in_u64[7]);
             set::query_quals(ap, 0);
             let gep = unsafe { group_exprs_ptr(ap.cast()) };
@@ -387,7 +386,7 @@ fn up_ext_dispatch(
                 unsafe { *gep = in_u64[8] as *mut sift_pg_sys::List };
             }
             if c != 0 {
-                set::group_clause(ap, copy_node(q2[0] as usize as *mut PgNode)?);
+                set::group_clause(ap, copy_node(crate::pg::node_ptr(q2[0]))?);
                 set::distinct_clause(ap, 0);
                 set::has_aggs(ap, 1);
             }

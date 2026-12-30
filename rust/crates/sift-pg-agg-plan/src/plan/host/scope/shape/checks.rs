@@ -69,13 +69,7 @@ pub(crate) fn body_raises(
     )?))
 }
 pub(crate) fn agg_raises(node: u64) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| {
-            u64::from(agg_aggref_raises(
-                (node as usize as *mut sift_abi::PgNode).cast(),
-            ))
-        })
-    }?)
+    Ok(unsafe { pg_try_call(|| u64::from(agg_aggref_raises(crate::pg::node_ptr(node).cast()))) }?)
 }
 pub(crate) fn limit_raises(node: PgPtr) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::limit_raises_impl(node.raw.cast())?))
@@ -129,7 +123,7 @@ pub(crate) fn number_cast(node: u64) -> Result<u64, SiftError> {
 pub(crate) fn placeholder_above(node: u64) -> Result<*mut PgNode, SiftError> {
     Ok(unsafe {
         pg_try_call(|| {
-            (sift_agg_placeholder_above_join((node as usize as *mut sift_abi::PgNode).cast()))
+            (sift_agg_placeholder_above_join(crate::pg::node_ptr(node).cast()))
                 .cast::<sift_abi::PgNode>()
         })
     }?
@@ -169,11 +163,7 @@ pub(crate) fn range_ref(node: u64) -> Result<u64, SiftError> {
 }
 pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((node) as u32, other != 0))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((node) as u32, other != 0)) as *mut sift_abi::PgNode)
     }?)
 }
 pub(crate) fn derives_raising(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -220,7 +210,9 @@ pub(crate) fn ungroup_expr(
     node: *mut sift_abi::PgNode,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(ast_helpers::ungroup_expr_impl(node, other)? as usize as *mut PgNode)
+    Ok(crate::pg::node_ptr(ast_helpers::ungroup_expr_impl(
+        node, other,
+    )?))
 }
 pub(crate) fn outer_vars(node: *mut sift_abi::PgNode, other: u64) -> Result<u64, SiftError> {
     Ok(u64::from(ast_helpers::has_outer_vars_impl(
@@ -307,7 +299,9 @@ pub(crate) fn case_when(
     node: u64,
     other: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(ast_helpers::case_when_impl(node, other)? as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(ast_helpers::case_when_impl(
+        node, other,
+    )?))
 }
 pub(crate) fn single_rel_query(
     node: *mut sift_abi::PgNode,
@@ -320,7 +314,7 @@ pub(crate) fn single_rel_query(
                 node.cast(),
                 ptr::null_mut(),
                 other.cast(),
-                (third as usize as *mut sift_abi::PgNode).cast(),
+                crate::pg::node_ptr(third).cast(),
             ))
             .cast::<sift_abi::PgNode>()
         })

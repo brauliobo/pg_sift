@@ -351,12 +351,15 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 *wslot = ptr::null();
             }
             let legs_arr = [*legs, *legs.add(1)];
-            if scope_pg::query_clauses(q.cast_mut().cast())?.0.is_null() {
-                res = match_left_paths(q.cast_mut().cast(), &legs_arr)?;
+            if scope_pg::query_clauses(q as *mut sift_abi::PgNode)?
+                .0
+                .is_null()
+            {
+                res = match_left_paths(q as *mut sift_abi::PgNode, &legs_arr)?;
                 return Ok(());
             }
             let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-                match_union_inspect(q.cast_mut().cast(), &legs_arr)?;
+                match_union_inspect(q as *mut sift_abi::PgNode, &legs_arr)?;
             if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);

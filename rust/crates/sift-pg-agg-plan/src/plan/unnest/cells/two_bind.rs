@@ -7,9 +7,9 @@ use crate::plan::common::pg_call;
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len, list_member,
-    list_nth, mutator_recurse, node_children, node_inspect, pg_copy, requests, strip_relabel_const,
-    text_bytes_equal,
+    TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len,
+    list_member, list_nth, mutator_recurse, node_children, node_inspect, pg_copy, requests,
+    strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host::{
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
@@ -223,14 +223,10 @@ fn collect_key_qual(
         1,
     )?
     .ptrs[0];
-    for side in 0..2 {
-        let v =
-            node_inspect(strip_relabel_const(list_nth(op.ptrs[0].cast(), side)?.cast())?.cast())?;
-        let Some(nlp) = key_param(
-            nest_params.cast_const().cast(),
-            list_nth(op.ptrs[0].cast(), 1 - side)?.cast(),
-        )?
-        else {
+    let (left, right) = crate::plan::unnest::host::list_pair(op.ptrs[0].cast())?;
+    for (a, b) in [(left, right), (right, left)] {
+        let v = node_inspect(strip_relabel_const(a.cast())?.cast())?;
+        let Some(nlp) = key_param(nest_params.cast_const().cast(), b.cast())? else {
             continue;
         };
         let pval = node_inspect(nlp.ptrs[0].cast_const().cast())?;
@@ -525,7 +521,7 @@ fn jexpr_build_obj_rcol(x: &CSiftAggExt, n: *const sift_abi::PgNode) -> Result<c
     {
         return Ok(-1);
     }
-    let k = node_inspect(strip_relabel_const(list_nth(f.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let k = node_inspect(strip_relabel_const(list_first(f.ptrs[0].cast())?.cast())?.cast())?;
     if k.tag != TAG_CONST || k.i32s[2] != 0 {
         return Ok(-1);
     }
@@ -563,7 +559,7 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
             if !en.ptrs[0].is_null() || list_len(en.ptrs[1].cast())? != 1 {
                 return Ok(false);
             }
-            let w = node_inspect(list_nth(en.ptrs[1].cast(), 0)?)?;
+            let w = node_inspect(list_first(en.ptrs[1].cast())?)?;
             let cond = node_inspect(strip_relabel_const(w.ptrs[0].cast())?.cast())?;
             if cond.tag != TAG_NULLTEST || cond.i32s[1] != 0 {
                 return Ok(false);
@@ -631,7 +627,7 @@ pub fn elem_single_eq_slot_inner(s: *const sift_abi::PgNode) -> Result<c_int, Si
     let mut coll = 0u32;
     let mut slot = -1;
     if sn.tag == TAG_OPEXPR && list_len(sn.ptrs[0].cast())? == 2 {
-        let l = strip_relabel_const(list_nth(sn.ptrs[0].cast(), 0)?.cast())?;
+        let l = strip_relabel_const(list_first(sn.ptrs[0].cast())?.cast())?;
         let r = strip_relabel_const(list_nth(sn.ptrs[0].cast(), 1)?.cast())?;
         let ln = node_inspect(l.cast())?;
         let rn = node_inspect(r.cast())?;
@@ -652,7 +648,7 @@ pub fn elem_single_eq_slot_inner(s: *const sift_abi::PgNode) -> Result<c_int, Si
         ar.i32s[0] = 4;
         ar.arg0 = list_nth(sn.ptrs[0].cast(), 1)?;
         if ar.execute()?.u64s[0] as i32 == 1 {
-            slot = elem_var_slot(list_nth(sn.ptrs[0].cast(), 0)?, &mut vt)?;
+            slot = elem_var_slot(list_first(sn.ptrs[0].cast())?, &mut vt)?;
             if slot >= 0 {
                 opno = sn.u32s[0];
                 coll = sn.u32s[2];

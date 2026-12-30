@@ -192,11 +192,9 @@ fn pgexpr_open_pg(
     xr.eval_typlen = (tb & 0xffff) as u16 as i16;
     xr.eval_byval = ((tb >> 16) & 1) != 0;
     if !xr.eval_byval {
-        let rcx = crate::plan::host::pg::create_context(
-            cx,
-            c"sift expression results".as_ptr().cast_mut().cast(),
-        )?
-        .cast::<sift_abi::HostMemCtx>();
+        let rcx =
+            crate::plan::host::pg::create_context(cx, c"sift expression results".as_ptr().cast())?
+                .cast::<sift_abi::HostMemCtx>();
         xr.result_cx = rcx;
     }
     Ok(())
@@ -238,11 +236,9 @@ pub fn pgexpr_open(
             let vc_ptr =
                 crate::plan::host::pg::context_zero(cx, size_of::<CSiftValCache>() as u64)?
                     .cast::<CSiftValCache>();
-            let ccx = crate::plan::host::pg::create_context(
-                cx,
-                c"sift expr cache".as_ptr().cast_mut().cast(),
-            )?
-            .cast::<sift_abi::HostMemCtx>();
+            let ccx =
+                crate::plan::host::pg::create_context(cx, c"sift expr cache".as_ptr().cast())?
+                    .cast::<sift_abi::HostMemCtx>();
             let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
             let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?
                 .cast::<CSiftValSlot>();
@@ -267,7 +263,7 @@ pub fn pgexpr_of(
     if !s.exec.is_null() {
         let cached = executor::aggregate_item(s.exec.cast(), (d.aux) as u64);
         if cached != 0 {
-            return Ok(cached as usize as *mut CSiftAggPgExpr);
+            return Ok(crate::pg::u64_ptr::<CSiftAggPgExpr>(cached));
         }
     }
     let xp = pgexpr_open(cx, ptr::null_mut(), (it.expr).cast(), it.nin, pin)?;
@@ -336,9 +332,7 @@ pub fn spec_expr_serial_why(
     if !s.ext.is_null() {
         // SAFETY: `s.ext` is valid when non-null.
         let ext = unsafe { &*s.ext };
-        if !ext.test_inits.is_null()
-            || leader_only(root_u, ext_exprs(ext)? as usize as *mut sift_abi::PgNode)?
-        {
+        if !ext.test_inits.is_null() || leader_only(root_u, crate::pg::node_ptr(ext_exprs(ext)?))? {
             return Ok(WHY_COND_UNSAFE.as_ptr());
         }
     }
@@ -396,18 +390,15 @@ pub fn pgexpr_renumber(
 
 fn renum_step(n: *mut sift_abi::PgNode, ctx: &RenumCtx) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
-        if pg_fields::tag(x as *const _) == TAG_VAR {
-            let vp = pg_fields::var_info(x as *const _);
+        if pg_fields::tag(x.cast_const()) == TAG_VAR {
+            let vp = pg_fields::var_info(x.cast_const());
             let vno = (vp & 0xffff) as u32;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             if vno == ctx.relid || (ctx.elem_relid != 0 && vno == ctx.elem_relid) {
                 for (k, w) in unsafe { list_iter_ptr::<PgNode>(ctx.vars.cast()) }.enumerate() {
                     let wp = pg_fields::var_info(w.cast_const());
                     if (wp & 0xffff) as u32 == vno && ((wp >> 16) & 0xffff) as i16 == vatt {
-                        return Ok(Some(
-                            (ast::copy(x as usize as *mut sift_abi::PgNode, k as i64 + 1)?) as usize
-                                as u64,
-                        ));
+                        return Ok(Some(ast::copy(x, k as i64 + 1)?));
                     }
                 }
                 return Err(SiftError::invalid(
@@ -417,6 +408,7 @@ fn renum_step(n: *mut sift_abi::PgNode, ctx: &RenumCtx) -> Result<u64, SiftError
         }
         Ok(None)
     })
+    .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
 fn num_mut_step(
@@ -424,18 +416,19 @@ fn num_mut_step(
     rewrite: fn(u64) -> Result<u64, SiftError>,
 ) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
-        if pg_fields::tag(x as *const _) == TAG_AGGREF {
-            let r = if aggref_is_plain_var_or_star(x as usize as *mut PgNode)? {
-                native_ast::copy(x as *const _)?
+        if pg_fields::tag(x.cast_const()) == TAG_AGGREF {
+            let r = if aggref_is_plain_var_or_star(x)? {
+                native_ast::copy(x.cast_const())?
             } else {
-                rewrite(x)?
+                rewrite(crate::plan::join::pg::u64_p(x))?
             };
             if r != 0 {
-                return Ok(Some(r));
+                return Ok(Some(crate::pg::node_ptr(r)));
             }
         }
         Ok(None)
     })
+    .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
 fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -449,8 +442,8 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::Pg
     {
         return Ok(expr.cast());
     }
-    let m3 = num_mut_step(expr.cast(), expr_case_aggregate)? as usize as *mut sift_abi::PgNode;
-    let m4 = num_mut_step(m3, expr_null_aggregate)? as usize as *mut sift_abi::PgNode;
+    let m3 = crate::pg::node_ptr(num_mut_step(expr.cast(), expr_case_aggregate)?);
+    let m4 = crate::pg::node_ptr(num_mut_step(m3, expr_null_aggregate)?);
     Ok(ast::collapse_offset_sums(m4)?)
 }
 
@@ -487,8 +480,8 @@ pub fn case_count_pred(
 ) -> Result<(*const PgNode, *const PgNode), SiftError> {
     let (pred, res) = expr_case_count_pred(u64_p(e), sum)?.unwrap_or_default();
     Ok((
-        pred as usize as *const PgNode,
-        res as usize as *const PgNode,
+        crate::pg::u64_const::<PgNode>(pred),
+        crate::pg::u64_const::<PgNode>(res),
     ))
 }
 pub fn pgexpr_vars(
@@ -497,7 +490,7 @@ pub fn pgexpr_vars(
     elem_relid: u32,
 ) -> Result<(bool, *mut PgList), SiftError> {
     let (vars, ok) = expr_collect_vars(u64_p(e), relid, elem_relid)?;
-    Ok((ok, vars as usize as *mut PgList))
+    Ok((ok, crate::pg::u64_ptr::<PgList>(vars)))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn pgexpr_derive_of(
@@ -543,12 +536,7 @@ pub fn pgexpr_derive_of(
                 col.slot as u32 as u64,
             )?;
         }
-        let renum = pgexpr_renumber(
-            e,
-            u64::from(relid),
-            elem_relid,
-            vars as usize as *mut sift_abi::PgNode,
-        )?;
+        let renum = pgexpr_renumber(e, u64::from(relid), elem_relid, crate::pg::node_ptr(vars))?;
         let item = ast::list2(renum, ints)?.cast::<PgNode>();
         let items = *items_ptr.cast::<*mut sift_abi::PgList>();
         let iter = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(items.cast());
@@ -605,7 +593,7 @@ pub fn spec_serial_why(
         }
         if distinct {
             for i in 0..(s.nkeys.max(0) as usize) {
-                if ast::key_generic(s_ptr.cast_mut().cast(), s.key.add(i).cast())? != 0 {
+                if ast::key_generic(s_ptr as *mut sift_abi::PgNode, s.key.add(i).cast())? != 0 {
                     return Ok(WHY_GENERIC_DIST.as_ptr());
                 }
             }
@@ -794,7 +782,7 @@ pub fn sift_vn_filter_to_case_rs(a: *const PgNode) -> Result<*mut PgNode, SiftEr
     if a.is_null() || pg_fields::agg_filter(a).is_null() {
         Ok(ptr::null_mut())
     } else {
-        Ok(expr_filter_to_case(u64_p(a))? as usize as *mut PgNode)
+        Ok(crate::pg::node_ptr(expr_filter_to_case(u64_p(a))?))
     }
 }
 pub fn sift_vn_bind_agg_rs(
@@ -804,7 +792,10 @@ pub fn sift_vn_bind_agg_rs(
     if aggref_is_plain_var_or_star(a.cast_mut())? {
         Ok(ptr::null_mut())
     } else {
-        Ok(expr_bind_aggregate(u64_p(a), nonempty_groups)? as usize as *mut PgNode)
+        Ok(crate::pg::node_ptr(expr_bind_aggregate(
+            u64_p(a),
+            nonempty_groups,
+        )?))
     }
 }
 fn pg_list_from_ptrs(nodes: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
@@ -867,7 +858,9 @@ pub fn pgexpr_exec_ptr(e: *const PgNode) -> Result<bool, SiftError> {
     expr_executable(u64_p(e))
 }
 pub fn strip_zero_interval(e: *const PgNode) -> Result<*const PgNode, SiftError> {
-    Ok(expr_strip_zero_interval(u64_p(e))? as usize as *const PgNode)
+    Ok(crate::pg::u64_const::<PgNode>(expr_strip_zero_interval(
+        u64_p(e),
+    )?))
 }
 pub fn pgexpr_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,

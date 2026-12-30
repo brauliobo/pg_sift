@@ -20,8 +20,8 @@ use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member,
     bms_singleton_member, collect_rtis, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
-    extract_plain_var_op2, lappend, list_len, list_make1, list_member, list_member_oid, list_nth,
-    list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
+    extract_plain_var_op2, lappend, list_first, list_len, list_make1, list_member, list_member_oid,
+    list_nth, list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
     text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
@@ -52,7 +52,7 @@ pub fn pack_special_joins(
         };
         let r = tail::pack_scope_joins(
             (&raw mut c_pool).cast(),
-            join_info_list as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(join_info_list),
         )?;
         let nsjs = r.1 as usize;
         let raw_sjs = u2p::<CRsSpecialJoin>(r.0);
@@ -231,7 +231,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         } else if fid != F_JSONB_PATH_EXISTS_OPR || nargs != 2 {
             return Ok(None);
         }
-        let (dt, doc) = strip_relabel(list_nth(args, 0)?)?;
+        let (dt, doc) = strip_relabel(list_first(args)?)?;
         let (pt, path_arg) = strip_relabel(list_nth(args, 1)?)?;
         if dt != 1 || pt != 2 {
             return Ok(None);
@@ -303,7 +303,7 @@ pub fn dim_match_arr_filter(
         let be = nodes::boolexpr_args_fields(inner)?;
         if be.1 == 2 && list_len(be.0)? == 1 {
             *neg_out = true;
-            inner = list_nth(be.0, 0)?;
+            inner = list_first(be.0)?;
         }
     }
     if let Some((d, b)) = match_arr_flag_call(p, inner)? {
@@ -327,7 +327,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         {
             return Ok(None);
         }
-        let (dt, doc) = strip_relabel(list_nth(op.0, 0)?)?;
+        let (dt, doc) = strip_relabel(list_first(op.0)?)?;
         let (kt, key) = strip_relabel(list_nth(op.0, 1)?)?;
         if dt != 1 || kt != 2 {
             return Ok(None);
@@ -430,7 +430,7 @@ pub fn dim_extract_pred(
     if t == 7 {
         let be = nodes::boolexpr_args_fields(cl)?;
         if be.1 == 2 && list_len(be.0)? == 1 {
-            let (at, arg) = strip_relabel(list_nth(be.0, 0)?)?;
+            let (at, arg) = strip_relabel(list_first(be.0)?)?;
             if at == 1 && scope_pg::variable(arg, 1)?[0] as u32 == OID_BOOL {
                 return bool_var_dim_pred(p, arg, true);
             }
@@ -483,7 +483,7 @@ pub fn dim_extract_pred(
     if t == 3 {
         let op = nodes::op_expr_fields(cl)?;
         if list_len(op.0)? == 2 {
-            let (mut lt, mut l) = strip_relabel(list_nth(op.0, 0)?)?;
+            let (mut lt, mut l) = strip_relabel(list_first(op.0)?)?;
             let (mut rt, mut r) = strip_relabel(list_nth(op.0, 1)?)?;
             let lhs_ty = expr_type_mod_coll(if lt == 2 { r } else { l })?.0;
             let st = nodes::default_operator_strategy(op.1, u64::from(lhs_ty))? as i32;
@@ -555,11 +555,11 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
     for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
-        let e = rewrite_lookup_subplans(root.cast(), strip_nullingrels(item)? as usize as *mut sift_abi::PgNode)?;
+        let e = rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
         let _ = cat::add_column(pt, e)?;
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
-        let e = strip_nullingrels(item)? as usize as *mut sift_abi::PgNode;
+        let e = crate::pg::node_ptr(strip_nullingrels(item)?);
         let _ = cat::add_column(pt, e)?;
     }
     let _ = cat::cost_target(root.cast(), pt)?;
@@ -583,7 +583,7 @@ fn find_unique_1col_index(
 ) -> Result<u32, SiftError> {
     let ixs = scope_pg::relation_size(drel)?[2];
     for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = item as usize as *mut sift_abi::PgNode;
+        let ix = crate::pg::node_ptr(item);
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         if (fl & 7) == 3 && info.3 == 0 && ((fl >> 8) & 0xFFFF) == 1 {

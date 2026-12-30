@@ -192,7 +192,7 @@ impl PgFuseHost {
             let mut user_compared = false;
             unsafe {
                 sift_pg_base::host_result!(api::sift_fuse_ordering(
-                    (&raw const s.ord_expr).cast_mut().cast(),
+                    (&raw const s.ord_expr) as *mut *const sift_abi::PgList,
                     &mut (i as i64),
                     &mut user_compared,
                     operators.as_mut_ptr(),

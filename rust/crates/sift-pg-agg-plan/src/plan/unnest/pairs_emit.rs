@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_un_emit_cells(
             r.arg0 = em.pipe.cast();
             r.arg1 = em.out.cast();
             r.arg2 = bs.cast();
-            r.arg3 = acc.cast_mut().cast();
+            r.arg3 = acc as *mut sift_abi::PgNode;
             r.execute()?;
         }
         Ok(())
@@ -330,17 +330,17 @@ unsafe extern "C" fn reach_late_cb(
             let mut r = requests::PipeExec::default();
             if !pipe.sink.is_null() {
                 r.i32s[0] = 8;
-                r.arg0 = pipe.sink.cast_mut().cast();
+                r.arg0 = pipe.sink as *mut sift_abi::PgNode;
                 r.arg1 = pipe.sink_arg.cast();
-                r.arg2 = bs.cast_mut().cast();
-                r.arg3 = keyvec.cast_mut().cast();
-                r.arg4 = argvec.cast_mut().cast();
+                r.arg2 = bs as *mut sift_abi::PgNode;
+                r.arg3 = keyvec as *mut sift_abi::PgNode;
+                r.arg4 = argvec as *mut sift_abi::PgNode;
             } else {
                 r.i32s[0] = 7;
                 r.arg0 = pipe.group.cast();
-                r.arg1 = bs.cast_mut().cast();
-                r.arg2 = keyvec.cast_mut().cast();
-                r.arg3 = argvec.cast_mut().cast();
+                r.arg1 = bs as *mut sift_abi::PgNode;
+                r.arg2 = keyvec as *mut sift_abi::PgNode;
+                r.arg3 = argvec as *mut sift_abi::PgNode;
             }
             r.execute()?;
             Ok(())
@@ -571,7 +571,7 @@ unsafe fn pair_buf_ensure_init(
         let mut cr = requests::Allocate::default();
         cr.i32s[0] = 6;
         cr.arg0 = parent;
-        cr.arg1 = c"sift unnest pair buf strings".as_ptr().cast_mut().cast();
+        cr.arg1 = c"sift unnest pair buf strings".as_ptr() as *mut sift_abi::PgNode;
         (*buf).str_cx = cr.execute()?.arg0.cast();
         let mut types = [0u32; SIFT_AGG_XELEM_COLS];
         let mut widths = [0usize; SIFT_AGG_XELEM_COLS];

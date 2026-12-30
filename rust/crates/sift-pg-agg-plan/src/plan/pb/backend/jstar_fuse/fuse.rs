@@ -36,11 +36,7 @@ pub(crate) fn arm_keys(
 ) -> Result<(i32, *mut sift_abi::PgNode, u32), sift_host::SiftError> {
     let rid = inspect::relation_info(rl).oid;
     let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((rid) as u32, tb))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, tb)) as *mut sift_abi::PgNode)
     }?;
     let np = fd_get(sp, FD_SIFTAGGSPEC_NPARTS);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
@@ -53,7 +49,7 @@ pub(crate) fn arm_keys(
             action: 7,
             mode: 12,
             scope: ops.cast(),
-            context: ins.as_ptr().cast_mut().cast(),
+            context: ins.as_ptr() as *mut _,
             ..Default::default()
         };
         operations::scope_exec(&mut la_a)?;
@@ -100,10 +96,7 @@ pub(crate) fn calendar_step(
 pub(crate) fn gate_context(
     cohort: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, bool, usize, usize), sift_host::SiftError> {
-    let cx = pg::small_context(
-        ptr::null_mut(),
-        c"sift fuse gate check".as_ptr().cast_mut().cast(),
-    )?;
+    let cx = pg::small_context(ptr::null_mut(), c"sift fuse gate check".as_ptr().cast())?;
     let same_keys = (fd_get(cohort, FD_SIFTAGGFUSECOHORT_SAME_KEYS) & 1) != 0;
     let narms = fd_get(cohort, FD_SIFTAGGFUSECOHORT_NARMS) as usize;
     let union_n = fd_get(cohort, FD_SIFTAGGFUSECOHORT_UNION_KEYS_N) as usize;

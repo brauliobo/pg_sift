@@ -121,5 +121,5 @@ ile_leaves! {
     count_scan(index: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::close(6, index.cast_mut(), 0);
     closing_dimension(shape: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::upper(10, shape.cast_mut(), 0, 0, 0, 0, 0, 0);
     parallel_workers(relation: *const sift_abi::PgNode, pages: u64) -> Result<u64, SiftError> => native::worker_count(relation as *mut _, pages);
-    append_named_target(tlist: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, name: &str) -> Result<*mut sift_abi::PgNode, SiftError> => native::upper_ptr( 17, tlist, expr, name.as_ptr().cast_mut().cast::<sift_abi::PgNode>(), 0, 0, 0, 0, );
+    append_named_target(tlist: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, name: &str) -> Result<*mut sift_abi::PgNode, SiftError> => native::upper_ptr( 17, tlist, expr, name.as_ptr() as *mut sift_abi::PgNode, 0, 0, 0, 0, );
 }

@@ -155,7 +155,7 @@ pub fn plain_var(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), Sift
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
         let ex = fd_get(a0, FD_EQUIVALENCEMEMBER_EM_EXPR);
         let ic = fd_get(a0, FD_EQUIVALENCEMEMBER_EM_IS_CHILD);
-        let v = ast_helpers::plain_var_impl(ex as usize as *mut sift_abi::PgNode);
+        let v = ast_helpers::plain_var_impl(crate::pg::node_ptr(ex));
         let eq = if !v.is_null() {
             let tc = pg::type_cache(read::var_type(v), 1)?;
             tc.eq
@@ -429,7 +429,7 @@ pub fn planner_settings(
         out[1..3].copy_from_slice(&[il.cast(), fd_ptr(a1, FD_RELOPTINFO_PATHLIST).cast()]);
         Ok(u64::from(force || ps != 0))
     };
-    out[0] = (value? as usize as *mut sift_abi::PgNode).cast();
+    out[0] = crate::pg::node_ptr(value?).cast();
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
 pub fn store_ops_for_oid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

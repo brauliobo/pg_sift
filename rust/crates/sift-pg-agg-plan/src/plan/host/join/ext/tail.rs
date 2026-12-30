@@ -16,7 +16,7 @@ pub fn scope_route_explain_choice(
     ap.action = 7;
     ap.mode = 10;
     ap.scope = u2p(a).cast();
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_ptr() as *mut _;
     operations::scope_exec(&mut ap)?;
     Ok(ap.action)
 }
@@ -39,8 +39,8 @@ pub fn scope_route_probe(
             value0,
             value1,
             value2,
-            value3 as usize as *mut sift_abi::PgNode,
-            value4 as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(value3),
+            crate::pg::node_ptr(value4),
             value5,
             value6,
             value7,
@@ -50,7 +50,7 @@ pub fn scope_route_probe(
         ap.action = 6;
         ap.mode = 7;
         ap.scope = a.cast();
-        ap.context = args.as_ptr().cast_mut().cast();
+        ap.context = args.as_ptr() as *mut _;
         operations::scope_exec(&mut ap)?;
         if ap.action != 0 {
             unsafe {
@@ -77,9 +77,9 @@ pub fn callback(
     let g = |i: usize| inp.get(i).copied().unwrap_or(ptr::null_mut());
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     if c == 0 {
-        out[0] = (invoke::bool_ptr_ptr(a, b, g(0))? as usize as *mut sift_abi::PgNode).cast();
+        out[0] = crate::pg::node_ptr(invoke::bool_ptr_ptr(a, b, g(0))?).cast();
     } else if c == 1 {
-        out[0] = (invoke::bool_ptr_ptr(a, b, g(0))? as usize as *mut sift_abi::PgNode).cast();
+        out[0] = crate::pg::node_ptr(invoke::bool_ptr_ptr(a, b, g(0))?).cast();
     } else {
         out = [
             join_cb(7)?.cast(),
@@ -329,11 +329,7 @@ pub fn exec_reset(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn source_enter(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {
     unsafe {
         pg_try_call(|| {
-            sift_agg_source_enter(
-                a.cast(),
-                (b) != 0,
-                (value0 as usize as *mut sift_abi::PgNode).cast(),
-            )
+            sift_agg_source_enter(a.cast(), (b) != 0, crate::pg::node_ptr(value0).cast())
         })
     }?;
     Ok(0)
@@ -419,7 +415,7 @@ pub fn source(
                     sift_agg_source_enter(
                         a.cast(),
                         ((b) as usize as u64) != 0,
-                        (g(0) as usize as *mut sift_abi::PgNode).cast(),
+                        crate::pg::node_ptr(g(0)).cast(),
                     )
                 })
             }?;
@@ -450,7 +446,7 @@ pub fn source(
                 b.cast(),
                 g(0) as u32,
                 g(1) != 0,
-                g(2) as usize as *const u8,
+                crate::pg::u64_const::<u8>(g(2)),
                 g(3) as u32,
             )?;
         },
@@ -463,7 +459,7 @@ pub fn source(
                 b.cast(),
                 g(0) as u32,
                 g(1) != 0,
-                g(2) as usize as *const u8,
+                crate::pg::u64_const::<u8>(g(2)),
                 g(3) as u32,
             )?;
         },
@@ -853,7 +849,7 @@ pub fn join_rel_raises(
         crate::plan::pb::join_safety::join_rel_raises_impl(
             a.cast(),
             b.cast(),
-            value0 as usize as *mut sift_abi::PgBitmapset,
+            crate::pg::u64_ptr::<sift_abi::PgBitmapset>(value0),
         )?,
     ))
 }
@@ -892,14 +888,10 @@ pub fn join_dim_raises(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        sift_agg_join_dim_raises(
-            (a as usize as *mut sift_abi::PgNode).cast(),
-            b.cast(),
-            value0.cast(),
-        )
-    }
-    .map(u64::from)?)
+    Ok(
+        unsafe { sift_agg_join_dim_raises(crate::pg::node_ptr(a).cast(), b.cast(), value0.cast()) }
+            .map(u64::from)?,
+    )
 }
 pub fn join_memoize_params_may_raise(
     a: *mut sift_abi::PgNode,
@@ -919,10 +911,7 @@ pub fn initplan_of(
 }
 pub fn join_fact_probe_quals(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe {
-        sift_agg_join_fact_probe_quals(
-            (a as usize as *mut sift_abi::PgNode).cast(),
-            (b as usize as *mut sift_abi::PgNode).cast(),
-        )
+        sift_agg_join_fact_probe_quals(crate::pg::node_ptr(a).cast(), crate::pg::node_ptr(b).cast())
     }
     .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
@@ -933,11 +922,7 @@ pub fn explain_count(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
-            sift_agg_explain_count(
-                state.cast(),
-                label.as_ptr().cast_mut().cast(),
-                (count) as i64,
-            )
+            sift_agg_explain_count(state.cast(), label.as_ptr().cast_mut(), (count) as i64)
         })
     }?;
     Ok(())

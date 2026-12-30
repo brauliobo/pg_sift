@@ -129,7 +129,7 @@ fn fold_rows(
             hyb_point_fold_loop_impl(sh, ptr, true)?;
             let agg_it = {
                 (*ptr).point_rows = true;
-                let it = (*ptr).agg_it as usize as *mut sift_abi::PgNode;
+                let it = crate::pg::node_ptr((*ptr).agg_it);
                 (*ptr).agg_it = 0;
                 it
             };
@@ -161,8 +161,7 @@ fn fold_rows(
             (*ptr).run = run;
             ((*ptr).dir, (*ptr).plan)
         };
-        let plan_docs =
-            crate::plan::hybrid::state::hyb_plan_docs(plan2 as usize as *mut sift_abi::PgNode)?;
+        let plan_docs = crate::plan::hybrid::state::hyb_plan_docs(crate::pg::node_ptr(plan2))?;
         let pc_ok = setup_point_cols(sh, ptr, cols_p, ncols)?;
         if cur_dir == SIFT_HYB_COL_TO_BM25 {
             let a_run = crate::plan::s1::hybrid::exec::begin_hybrid(
@@ -173,10 +172,8 @@ fn fold_rows(
                 0,
                 0,
             )?;
-            let ar = crate::plan::s1::hybrid::exec::hybrid_a_bridge(
-                a_run as usize as *mut sift_abi::PgNode,
-            )?;
-            let cand = ar.0 as usize as *mut sift_abi::PgNode;
+            let ar = crate::plan::s1::hybrid::exec::hybrid_a_bridge(crate::pg::node_ptr(a_run))?;
+            let cand = crate::pg::node_ptr(ar.0);
             let is_empty = (ar.1 & 1) != 0;
             let is_point = (ar.1 & 2) != 0;
             if !is_empty {
@@ -265,11 +262,11 @@ fn agg_par_shutdown(
             (
                 true,
                 par.run,
-                par.agg_hdr as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(par.agg_hdr),
                 par.hdr,
                 par.have_total,
                 par.dir_dp,
-                par.dir_buf as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(par.dir_buf),
             )
         };
         if !has_par {
@@ -330,10 +327,10 @@ fn agg_par_init_or_reinit(
             (
                 (*ptr).heap,
                 (*ptr).text_index,
-                par.mcx as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(par.mcx),
                 par.run,
                 par.dir_dp,
-                par.dir_buf as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(par.dir_buf),
             )
         };
         if reinit {
@@ -390,12 +387,12 @@ fn agg_par_init_or_reinit(
         if dir_buf != 0 && dir_len > 0 {
             let da = crate::plan::s1::hybrid::exec::scan_quals(
                 sh,
-                dir_buf as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(dir_buf),
                 dir_len as u64,
             )?;
             if da.0 != INVALID_DSA_POINTER {
                 dp = da.0;
-                let _ = crate::plan::host::pg::free(dir_buf as usize as *mut sift_abi::PgNode)?;
+                let _ = crate::plan::host::pg::free(crate::pg::node_ptr(dir_buf))?;
                 if let Some(par) = (*ptr).agg_par.as_mut() {
                     par.dir_buf = 0;
                     par.dir_dp = dp;
@@ -411,7 +408,7 @@ fn agg_par_init_or_reinit(
             if reinit { mcx } else { core::ptr::null_mut() },
             mem::size_of::<CHybridParHdr>() as i64,
         )?;
-        let hdr = io_out.0 as usize as *mut CHybridParHdr;
+        let hdr = crate::pg::u64_ptr::<CHybridParHdr>(io_out.0);
         let agg_hdr = io_out.1;
         let agg_off = io_out.2 as usize;
         if !reinit {

@@ -2,8 +2,8 @@ use crate::c::sift_host_free;
 use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{
-    const_fields, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci, sift_agg_param_value,
-    sift_f4_datum_wide, strip_relabel_node,
+    const_fields, list_first, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci,
+    sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
@@ -117,7 +117,7 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         if typid == NUMERICOID {
             let mut v = val as u64;
             planner::call_host(|e| planner::sift_pg_plan_datum_get_cstring(&raw mut v, e))?;
-            let s = v as usize as *mut c_char;
+            let s = crate::pg::u64_ptr::<c_char>(v);
             let (mut y, mut frac) = (0i64, false);
             let ok = sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac);
             sift_host_free(s);
@@ -152,7 +152,7 @@ pub fn tb_extract_year_init(
         F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ => TIMESTAMPTZOID,
         _ => return Ok(None),
     };
-    let Some((_, uname)) = tb_text_const_cstring(list_nth(args, 0))? else {
+    let Some((_, uname)) = tb_text_const_cstring(list_first(args))? else {
         return Ok(None);
     };
     let is_yr = pg_str_eq_ci(uname, "year") || pg_str_eq_ci(uname, "years");
@@ -284,7 +284,7 @@ pub fn tb_peel_trunc(
             }
             let mut c = [0u64; 4];
             let _ = const_fields(tzc, c.as_mut_ptr().cast());
-            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut().cast()) {
+            if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut()) {
                 return Ok(None);
             }
             tz_d = c[2] as usize;
@@ -292,7 +292,7 @@ pub fn tb_peel_trunc(
         } else {
             return Ok(None);
         };
-        let Some((unit_d, us)) = tb_text_const_cstring(list_nth(args, 0))? else {
+        let Some((unit_d, us)) = tb_text_const_cstring(list_first(args))? else {
             return Ok(None);
         };
         let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
@@ -365,7 +365,7 @@ pub fn tb_peel_datebin(
     {
         return Ok(None);
     }
-    let Some((st_t, st_v)) = tb_eval_const(list_nth(args, 0), params) else {
+    let Some((st_t, st_v)) = tb_eval_const(list_first(args), params) else {
         return Ok(None);
     };
     let Some((or_t, or_v)) = tb_eval_const(list_nth(args, 2), params) else {
@@ -430,7 +430,7 @@ pub fn tb_peel_cast(
     if list_len(args) != 1 {
         return Ok(None);
     }
-    let next = list_nth(args, 0);
+    let next = list_first(args);
     if funcid == F_DATE_TIMESTAMP && ti.typ == DATEOID {
         if ti.may_raise {
             let (lo, hi) = (

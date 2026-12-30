@@ -178,7 +178,7 @@ fn pgqual_open_expr(
     crate::plan::expr::compile::pgexpr_open(
         cx,
         ps,
-        renum as usize as *mut PgNode,
+        crate::pg::node_ptr(renum),
         n as c_int,
         pin.as_ptr(),
     )
@@ -192,7 +192,10 @@ fn pgqual_conj(quals: *mut PgNode) -> Result<(*mut PgList, *mut PgList), SiftErr
             "the batch quals of the aggregate scan read too many columns",
         ));
     }
-    Ok((e as usize as *mut PgList, vars as usize as *mut PgList))
+    Ok((
+        crate::pg::u64_ptr::<PgList>(e),
+        crate::pg::u64_ptr::<PgList>(vars),
+    ))
 }
 pub fn pgqual_open(
     cx: *mut PgNode,
@@ -219,11 +222,7 @@ pub fn pgqual_open(
         pgqual_open_expr(cx, ptr::null_mut(), e.cast(), vars)?
     };
     let raw = Box::into_raw(Box::new(RustPgQual { x, slots }));
-    let _ = crate::plan::host::pg::own(
-        cx,
-        raw.cast(),
-        (drop_pgqual as *const ()).cast_mut().cast(),
-    )?;
+    let _ = crate::plan::host::pg::own(cx, raw.cast(), (drop_pgqual as *const ()).cast())?;
     Ok(raw)
 }
 pub fn pgqual_filter(
@@ -326,7 +325,7 @@ pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
         return Ok(0);
     }
-    Ok(crate::plan::s1::qual::qual_text_qual_of(clause as usize as *mut PgNode)? as i64)
+    Ok(crate::plan::s1::qual::qual_text_qual_of(crate::pg::node_ptr(clause))? as i64)
 }
 pub fn bq_plan_ok(
     root: *mut PgNode,
@@ -406,7 +405,7 @@ pub fn bq_uncast(quals: *const PgList) -> Result<*mut PgNode, SiftError> {
         }
     }
     if kept.len() < n {
-        Ok(pg_list(&kept)? as usize as *mut PgNode)
+        Ok(crate::pg::node_ptr(pg_list(&kept)?))
     } else {
         Ok(ptr::null_mut())
     }
@@ -428,9 +427,9 @@ pub fn pgqual_prepare(
     let mut x = ptr::null_mut();
     if !xq.is_empty() {
         let target = if ordered {
-            quals.cast_mut().cast()
+            quals as *mut sift_abi::PgNode
         } else {
-            pg_list(&xq)? as usize as *mut PgNode
+            crate::pg::node_ptr(pg_list(&xq)?)
         };
         let (e, vars) = pgqual_conj(target)?;
         x = pgqual_open_expr(cx, ps, e.cast(), vars)?;
@@ -463,10 +462,8 @@ pub fn bq_vx_stable(in_ptr: *const CSiftAggInput, quals: *const PgList) -> Resul
         return Ok(true);
     }
     let cur = executor::current_context();
-    let tr = crate::plan::host::pg::small_context(
-        cur,
-        c"sift batch qual stage probe".as_ptr().cast_mut().cast(),
-    )?;
+    let tr =
+        crate::plan::host::pg::small_context(cur, c"sift batch qual stage probe".as_ptr().cast())?;
     let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(&mach)?, u64_p(in_ptr), 1)? != 0;
     let _ = crate::plan::host::pg::delete_context(tr)?;
     Ok(ok)
@@ -492,7 +489,7 @@ pub fn bq_pg_clauses(ix: *const PgNode, vqual: *const PgList) -> Result<*mut PgN
             pg.push(c_u);
         }
     }
-    Ok(pg_list(&pg)? as usize as *mut PgNode)
+    Ok(crate::pg::node_ptr(pg_list(&pg)?))
 }
 pub fn bq_open_rs(
     cx: *mut PgNode,
@@ -589,7 +586,7 @@ pub fn qual_like_exact(pattern: *const PgNode) -> Result<bool, SiftError> {
         }
         let cv = ast::const_value(pattern.cast_mut())?;
         let dt = executor::packed_bytes(cv)?;
-        let bytes = crate::guard::opt_slice(dt.0 as usize as *const u8, dt.1 as usize);
+        let bytes = crate::guard::opt_slice(dt.0.cast::<u8>().cast_const(), dt.1 as usize);
         Ok(qual_like_exact_bytes(bytes))
     }
 }
@@ -630,7 +627,7 @@ pub fn qual_scankeys(
         let built = crate::plan::s1::qual::build_scan_keys(
             ps,
             index,
-            pg_list(&std_l)? as usize as *mut PgNode,
+            crate::pg::node_ptr(pg_list(&std_l)?),
             cap_extra as u64,
             own_l.len() as u64,
         )?;
@@ -657,16 +654,16 @@ pub fn qual_scankeys(
                 nrt += 1;
             }
         }
-        *keys_out = dst_keys as usize as *mut PgNode;
+        *keys_out = crate::pg::node_ptr(dst_keys);
         *nkeys_out = at;
-        *rtkeys_out = dst_rt as usize as *mut PgNode;
+        *rtkeys_out = crate::pg::node_ptr(dst_rt);
         *nrt_out = nrt;
         let reloid = crate::plan::s1::qual::relation_info(index)?;
         eval::json_append_scankeys(
             jsonqual,
             reloid as u32,
             false,
-            dst_keys as usize as *mut PgNode,
+            crate::pg::node_ptr(dst_keys),
             nkeys_out,
         )?;
     }
@@ -676,7 +673,7 @@ pub fn qual_optional_param(cl: *const PgNode) -> Result<(*mut PgNode, *mut PgNod
     if pg_fields::tag(cl) != TAG_BOOLEXPR || native_ast::bool_kind(cl) != OR_EXPR {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
-    let args = native_ast::bool_args(cl) as usize as *mut PgList;
+    let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(cl));
     if pg_fields::length(args.cast_const()) != 2 {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
@@ -728,8 +725,8 @@ pub fn qual_plan_optional(
             return Ok(None);
         };
         let cp = ast::copy_list(spec.indexqual.cast())?;
-        let iq = ast::concat(cp, pg_list(&extra)? as usize as *mut PgNode)?;
-        let vq = pg_list(&out)? as usize as *mut PgNode;
+        let iq = ast::concat(cp, crate::pg::node_ptr(pg_list(&extra)?))?;
+        let vq = crate::pg::node_ptr(pg_list(&out)?);
         Ok(Some((iq, vq, pn as c_int)))
     }
 }
@@ -759,7 +756,7 @@ pub fn qual_specialize_optional(
             spec.vqual_prune_n,
             !index.is_null(),
         )? {
-            spec.vqual = (pg_list(&out)? as usize as *mut PgNode).cast();
+            spec.vqual = crate::pg::node_ptr(pg_list(&out)?).cast();
             spec.vqual_prune_n = pn;
             return Ok(true);
         }
@@ -823,11 +820,8 @@ pub fn source_over_quals(
             sel: sift_pg_base::zero::FromZeros::new_zeroed(),
             mask: [0u64; SIFT_VEC_WORDS],
         }));
-        let _ = crate::plan::host::pg::own(
-            cx,
-            rs_raw.cast(),
-            (drop_qual_source as *const ()).cast_mut().cast(),
-        )?;
+        let _ =
+            crate::plan::host::pg::own(cx, rs_raw.cast(), (drop_qual_source as *const ()).cast())?;
         let wrapped = crate::plan::s1::qual::wrap_filtered_source(cx, inner, rs_raw.cast())?;
         let rs = &mut *rs_raw;
         let bq = bq_open(
@@ -846,15 +840,15 @@ pub fn source_over_quals(
 pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         if crate::plan::s1::qual::join_exec(
-            r.subject as usize as *mut PgNode,
-            r.context as usize as *mut PgNode,
+            crate::pg::node_ptr(r.subject),
+            crate::pg::node_ptr(r.context),
         )? == 0
         {
             r.out[0] = 0;
             return Ok(());
         }
-        let rs = &mut *(r.input as usize as *mut RustQualSource);
-        let out = &mut *(r.context as usize as *mut CSiftAggBatchHead);
+        let rs = &mut *crate::pg::u64_ptr::<RustQualSource>(r.input);
+        let out = &mut *crate::pg::u64_ptr::<CSiftAggBatchHead>(r.context);
         for i in 0..(rs.inp.ncols as usize) {
             rs.held[i] = *out.col.add(i);
         }
@@ -877,11 +871,11 @@ pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn residual_held_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        let rs = &*(r.subject as usize as *const RustQualSource);
+        let rs = &*crate::pg::u64_const::<RustQualSource>(r.subject);
         let att = r.mode as i16;
         for i in 0..(rs.inp.ncols as usize) {
             if rs.inp.col[i].attno == att {
-                r.out[0] = ((&raw const rs.held[i]).cast_mut().cast::<c_void>()) as usize as u64;
+                r.out[0] = crate::pg::p2u((&raw const rs.held[i]));
                 return Ok(());
             }
         }
@@ -915,7 +909,7 @@ pub fn bq_text_slot(
     tq_out: *mut PgNode,
 ) -> Result<c_int, SiftError> {
     Ok(
-        crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut PgNode, tq_out)? as i64
+        crate::plan::s1::qual::text_qual_of(in_ptr, crate::pg::node_ptr(clause), tq_out)? as i64
             as c_int,
     )
 }

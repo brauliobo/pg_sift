@@ -6,6 +6,7 @@ use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_base::pg::{ast, externs, float4, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
+type ConstPtr = *const sift_abi::PgNode;
 
 #[inline]
 fn try_pg<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
@@ -174,7 +175,7 @@ pg_direct!(pub(crate) make_ints(values: Ptr, count: u64) -> Ptr => {
 pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
 pg_nothrow!(pub free(value: Ptr) -> Ptr => { externs::pfree(value.cast()); value });
 #[inline]
-pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
+pub(crate) fn duplicate(value: ConstPtr) -> Result<Ptr, SiftError> {
     // SAFETY: `value` is a valid NUL-terminated C string.
     let bytes = unsafe { sift_pg_base::cstr::cstr_bytes_with_nul(value.cast()) };
     let cp = mcxt::pg_alloc_cur(bytes.len(), false)?;
@@ -183,7 +184,7 @@ pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
     Ok(cp.cast())
 }
 #[inline]
-pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+pub(crate) fn duplicate_n(value: ConstPtr, bytes: u64) -> Result<Ptr, SiftError> {
     let (max, src) = (bytes as usize, value.cast::<u8>());
     // SAFETY: `src` is readable up to the first NUL or `max` bytes.
     let len = (0..max)
@@ -202,13 +203,13 @@ pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
 pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(context), bytes as usize, align as usize, flags as c_int).cast());
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
 pg_direct!(pub reset_context(context: Ptr) -> Ptr => { externs::MemoryContextReset(context.cast()); context });
-pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: Ptr), Ptr);
-pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: Ptr), Ptr);
+pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: ConstPtr), Ptr);
+pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: ConstPtr), Ptr);
 pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned_drop(owned.cast()); owned });
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
 pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
-pg_direct!(pub small_context(context: Ptr, label: Ptr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
+pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
 unsafe extern "C" {
     #[link_name = "sift_pg_mcxt_chunk_ctx"]
     fn sift_ap_chunk_context(p: Ptr) -> Ptr;

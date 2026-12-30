@@ -12,7 +12,7 @@ use crate::plan::star::probe::{
     sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
 use crate::plan::unnest::host::{
-    agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_len, list_nth,
+    agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_first, list_nth,
     mcxt_alloc, mcxt_alloc_aligned, node_inspect, requests,
 };
 use crate::plan::unnest::host_plan::{
@@ -162,7 +162,7 @@ unsafe fn open_pred(
         (*pr).pg = pgexpr_open(
             cx,
             ptr::null_mut(),
-            list_nth(spec.cast(), 0)?,
+            list_first(spec.cast())?,
             nin,
             pin.as_ptr(),
         )?
@@ -197,7 +197,7 @@ pub unsafe fn dim_test_open_inner(
             .cast();
         }
         (*dr).res = open_pred(cx, x, res.cast(), params.cast(), &mut (*dr).need_main_dim)?;
-        let on_len = list_len(on_list.cast())?;
+        let mut on_specs = crate::plan::node::pg_list_ptrs(on_list);
         for li in 0..(*dr).nlookups as usize {
             let lk = &mut *(*dr).lookups.add(li);
             let xd = &x.dim[(xt_dim as usize) + li];
@@ -265,17 +265,14 @@ pub unsafe fn dim_test_open_inner(
                 }
             }
             lk.r#match = mcxt_alloc(cx, VEC_LEN * size_of::<u32>(), true)?.cast();
-            if !on_list.is_null() && (li as i32) < on_len {
-                let on_spec = list_nth(on_list.cast(), li as i32)?;
-                if !on_spec.is_null() {
-                    lk.on_pred = open_pred(
-                        cx,
-                        x,
-                        on_spec.cast(),
-                        params.cast(),
-                        &mut (*dr).need_main_dim,
-                    )?;
-                }
+            if let Some(on_spec) = on_specs.next().filter(|p| !p.is_null()) {
+                lk.on_pred = open_pred(
+                    cx,
+                    x,
+                    on_spec.cast(),
+                    params.cast(),
+                    &mut (*dr).need_main_dim,
+                )?;
             }
         }
         for md in 0..x.nmain as usize {

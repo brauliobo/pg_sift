@@ -9,7 +9,7 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
     agg_plan_seed_fields, column_has_array_length, const_fields, err_limit, func_expr_fields,
-    list_len, list_nth, node_kind, sift_bytes_free, sift_rs_owned_drop, var_fields,
+    list_first, list_len, list_nth, node_kind, sift_bytes_free, sift_rs_owned_drop, var_fields,
 };
 use crate::plan::join::grace::{
     sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter,
@@ -42,7 +42,7 @@ pub unsafe fn sift_gjoin_create(
     })?;
     unsafe {
         (*j).rs = rs;
-        (*j).owned = (owned as usize as *mut sift_abi::PgNode).cast();
+        (*j).owned = crate::pg::node_ptr(owned).cast();
     }
     Ok(j)
 }
@@ -166,9 +166,9 @@ pub unsafe fn sift_agg_elems_rte(
         pg_global::call(|eb| {
             let (mut n1, mut v0) = (0, 0);
             let st = planner::sift_pg_plan_agg_unnest_array_rte(
-                v.cast_mut().cast(),
+                v as *mut sift_abi::PgNode,
                 out.cast(),
-                rtf.cast_mut().cast(),
+                rtf as *mut sift_abi::PgNode,
                 &raw mut n1,
                 &raw mut v0,
                 eb,
@@ -255,10 +255,10 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
             if !n.is_null() && node_kind(n.cast_const().cast()) == 3 {
                 let mut fi = [0u64; 5];
                 let _ = func_expr_fields(n.cast_const().cast(), fi.as_mut_ptr().cast());
-                let args = fi[4] as usize as *const sift_abi::PgList;
+                let args = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
                 let lane = length_lane(fi[0] as u32, args.cast());
                 if lane != 0 && list_len(args.cast()) >= 1 {
-                    let arg = list_nth(args.cast(), 0);
+                    let arg = list_first(args.cast());
                     let mut pi = [0u64; 11];
                     let _ = agg_plan_seed_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
                     let relid = pi[4] as u32;
@@ -270,9 +270,9 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                         let levelsup = vi[2] as u32;
                         if varno == relid && levelsup == 0 && varattno > 0 {
                             let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
-                            let ikeys = pi[6] as usize as *const c_int;
-                            let first_p = pi[8] as usize as *const c_int;
-                            let schema_p = pi[9] as usize as *const sift_abi::PgNode;
+                            let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
+                            let first_p = crate::pg::u64_const::<c_int>(pi[8]);
+                            let schema_p = crate::pg::u64_const::<sift_abi::PgNode>(pi[9]);
                             let mut first = [0; INDEX_MAX_KEYS];
                             let mut arrlen = [false; INDEX_MAX_KEYS];
                             for a_i in 0..nc {
@@ -280,7 +280,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                 first[a_i] = f;
                                 arrlen[a_i] = column_has_array_length(
                                     schema_p,
-                                    f as usize as *const sift_abi::PgNode,
+                                    crate::pg::u64_const::<sift_abi::PgNode>(f as u64),
                                 ) != 0;
                             }
                             let leaf =
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
             crate::guard::call_host(|e| {
                 planner::sift_pg_plan_expression_tree_mutator(n.cast(), p.cast(), &raw mut v, e)
             })?;
-            out = v as usize as *mut sift_abi::PgNode;
+            out = crate::pg::node_ptr(v);
             Ok(())
         });
         out.cast()

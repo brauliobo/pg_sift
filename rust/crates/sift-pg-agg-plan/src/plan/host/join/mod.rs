@@ -176,7 +176,7 @@ pub fn mutate(
         out[0] = pg::raw_walk_query(u2p(a), join_cb(15)?, b)?;
     } else {
         let cb = join_cb(14)?;
-        let mut a5 = [a as usize as *mut sift_abi::PgNode, cb, b, g(0), g(1)];
+        let mut a5 = [crate::pg::node_ptr(a), cb, b, g(0), g(1)];
         out[0] = (ext::call_short_mutator(&mut a5)?) as usize as u64;
     };
     Ok(out)
@@ -427,22 +427,22 @@ pub fn close_index(
 }
 pub fn explain(
     a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
     c: u64,
     inp: &[u64],
 ) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| inp.get(i).copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
+    let g = |i: usize| crate::pg::node_ptr(inp.get(i).copied().unwrap_or(0));
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     let out = [0u64; 4];
     if c == 0 {
-        pg::explain_text(a, b, g(0))?;
+        pg::explain_text(a, b.cast_mut(), g(0))?;
     } else {
         host_op!(
             ap,
             join_exec,
             u = [7],
             i = [c as i64],
-            p = [a, b, inp.as_ptr().cast_mut().cast()]
+            p = [a, b.cast_mut(), inp.as_ptr() as *mut sift_abi::PgNode]
         )?;
     };
     Ok(out)
@@ -461,9 +461,7 @@ pub fn update_expression(
     };
     Ok(out)
 }
-pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
+pub use crate::pg::node_ptr as u2p;
 pub fn join_cb(idx: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::join_callback(idx)
 }
@@ -612,7 +610,10 @@ pub fn call_binary_bool(
 pub fn equivalenceclass_ec_relids(
     a: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_get(a, FD_EQUIVALENCECLASS_EC_RELIDS) as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(fd_get(
+        a,
+        FD_EQUIVALENCECLASS_EC_RELIDS,
+    )))
 }
 pub fn rangetblref_rtindex(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a, FD_RANGETBLREF_RTINDEX))
@@ -620,7 +621,7 @@ pub fn rangetblref_rtindex(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn rangetblfunction_funcexpr(
     a: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_get(a, FD_RANGETBLFUNCTION_FUNCEXPR) as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(fd_get(a, FD_RANGETBLFUNCTION_FUNCEXPR)))
 }
 pub fn base_rel(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::base_rel(a, b as i64)
@@ -654,7 +655,7 @@ pub fn index_operand(
     pg::index_operand(a, b, value0 as i64)
 }
 pub fn pathkey_pk_eclass(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_get(a, FD_PATHKEY_PK_ECLASS) as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(fd_get(a, FD_PATHKEY_PK_ECLASS)))
 }
 pub fn pathkeys_contained(a: u64, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     pg::pathkeys_contained(u2p(a), b)
@@ -745,7 +746,7 @@ pub fn null_tuple(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sif
 }
 pub fn create_context(
     a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     Ok(pg::create_context(a, b)?.cast())
 }
@@ -757,9 +758,9 @@ pub fn context_zero(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::P
 }
 pub fn create_child_context(
     a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pointer_op(operations::join_exec, 8, &[a, b])?)
+    Ok(pointer_op(operations::join_exec, 8, &[a, b.cast_mut()])?)
 }
 pub fn memory_copy_string(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(copy_string(a)?)
@@ -772,18 +773,12 @@ pub fn explain_count(
     label: &core::ffi::CStr,
     value: u64,
 ) -> Result<(), SiftError> {
-    explain(state, label.as_ptr().cast_mut().cast(), 2, &[0, value]).map(|_| ())
+    explain(state, label.as_ptr().cast(), 2, &[0, value]).map(|_| ())
 }
 pub fn explain_text(
     state: *mut sift_abi::PgNode,
     label: &core::ffi::CStr,
     text: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
-    explain(
-        state,
-        label.as_ptr().cast_mut().cast(),
-        0,
-        &[text as usize as u64],
-    )
-    .map(|_| ())
+    explain(state, label.as_ptr().cast(), 0, &[text as usize as u64]).map(|_| ())
 }

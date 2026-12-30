@@ -252,8 +252,7 @@ pub(crate) fn range_clause_selec(
     let (mut uc, mut cls) = (ptr::null_mut(), ptr::null_mut());
     let ti = pg::type_layout(cl_ty as u32)?;
     let nrgs = list_length(rgs.cast());
-    for i in 0..nrgs as i64 {
-        let r = list_node(rgs.cast(), i);
+    for r in crate::plan::host::client::list_ptrs(rgs) {
         if read::const_type(r) != rn_ty {
             return Ok(());
         }
@@ -317,8 +316,8 @@ pub(crate) fn range_clause_selec(
                 sm = pg::ast_equal(field_pointer(r0.cast(), FD_RESTRICTINFO_CLAUSE), orc)? != 0;
                 if sm {
                     let arms = field_pointer(r0_or, FD_BOOLEXPR_ARGS);
-                    for j in 0..list_length(arms.cast()) as i64 {
-                        if pg::ast_is_and(list_node(arms.cast(), j).cast()) == 0 {
+                    for arm in crate::plan::host::client::list_ptrs(arms) {
+                        if pg::ast_is_and(arm) == 0 {
                             sm = false;
                         }
                     }
@@ -329,15 +328,12 @@ pub(crate) fn range_clause_selec(
                 let mut al = 0.0f64;
                 if sm {
                     let arms = field_pointer(r0_or, FD_BOOLEXPR_ARGS);
-                    for j in 0..list_length(arms.cast()) as i64 {
-                        al += sel(field_pointer(
-                            list_node(arms.cast(), j).cast(),
-                            FD_BOOLEXPR_ARGS,
-                        ))?;
+                    for arm in crate::plan::host::client::list_ptrs(arms) {
+                        al += sel(field_pointer(arm, FD_BOOLEXPR_ARGS))?;
                     }
                 } else {
-                    for j in 0..list_length(cls.cast()) as i64 {
-                        al += sel(list_node(cls.cast(), j).cast())?;
+                    for clause in crate::plan::host::client::list_ptrs(cls) {
+                        al += sel(clause)?;
                     }
                 }
                 tg = (al / ov).max(1.0);
@@ -346,8 +342,7 @@ pub(crate) fn range_clause_selec(
     }
     if tg < 0.0 {
         tg = 0.0;
-        for j in 0..list_length(cls.cast()) as i64 {
-            let cd = list_node(cls.cast(), j).cast();
+        for cd in crate::plan::host::client::list_ptrs(cls) {
             let cp = pg::copy_list(rs)?;
             let cat = pg::concat(cp, cd)?;
             tg += (sel(cat)? / bs).min(1.0);
@@ -532,10 +527,8 @@ pub(crate) fn range_index(
             }
             let ec = list_node(ecs.cast(), eci);
             let ms = field_pointer(ec, FD_EQUIVALENCECLASS_EC_MEMBERS);
-            let nm = list_length(ms.cast()) as i64;
             let mut hc = false;
-            for j in 0..nm {
-                let em = list_node(ms.cast(), j).cast();
+            for em in crate::plan::host::client::list_ptrs(ms) {
                 let (_, vt, _, _, v) =
                     node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
                 if vt == 6
@@ -549,8 +542,7 @@ pub(crate) fn range_index(
             if !hc {
                 continue;
             }
-            for j in 0..nm {
-                let em = list_node(ms.cast(), j).cast();
+            for em in crate::plan::host::client::list_ptrs(ms) {
                 let (_, vt, _, _, ot) =
                     node_tags(field_pointer(em, FD_EQUIVALENCEMEMBER_EM_EXPR), true);
                 if vt != 6 || read::var_levelsup(ot) != 0 {
@@ -604,8 +596,7 @@ pub(crate) fn range_index(
                     }
                 }
                 let (mut hl, mut hh, mut lo, mut hi) = (false, false, 0i64, 0i64);
-                for qi in 0..list_length(qs.cast()) as i64 {
-                    let nd = list_node(qs.cast(), qi).cast();
+                for nd in crate::plan::host::client::list_ptrs(qs) {
                     let cl = if node_tags(nd, false).1 == 42 {
                         field_pointer(nd, FD_RESTRICTINFO_CLAUSE)
                     } else {
@@ -617,8 +608,7 @@ pub(crate) fn range_index(
                         } else {
                             pg::list1(cl)?
                         };
-                    for ai in 0..list_length(arms.cast()) as i64 {
-                        let am = list_node(arms.cast(), ai).cast();
+                    for am in crate::plan::host::client::list_ptrs(arms) {
                         if node_tags(am, false).1 != 9 {
                             continue;
                         }

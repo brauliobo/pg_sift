@@ -5,8 +5,8 @@ use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    bms_is_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
-    pg_list_free, pg_list_make1,
+    bms_is_member, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut,
+    pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{
     SCP_EQ, SCP_IN, SCP_RANGE, SIFT_CSTAT_HAS_MSTATS, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE,
@@ -36,7 +36,7 @@ fn own_quals_sel(
         let ex = backend::run::expression_vars(rii.clause.cast())?;
         let vars = ex;
         if list_len(vars.cast()) == 1 {
-            let vi = query::var_info(list_nth(vars.cast(), 0).cast());
+            let vi = query::var_info(list_first(vars.cast()).cast());
             if vi.attno as i16 == v_attno {
                 own = pg_lappend(own, ri)?;
             }
@@ -143,7 +143,7 @@ fn calendar_groups(
 ) -> Result<f64, SiftError> {
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let ex = backend::run::expression_vars(e.cast_mut().cast())?;
+    let ex = backend::run::expression_vars(e.cast_mut())?;
     let vars = ex;
     let mut v: *const sift_abi::PgNode = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
@@ -196,7 +196,7 @@ fn calendar_groups(
             }
         }
         let mut strip_ok = true;
-        cal_e = strip_other_vars(e.cast_mut().cast(), relid, &mut strip_ok)?.cast();
+        cal_e = strip_other_vars(e.cast_mut(), relid, &mut strip_ok)?.cast();
         if !strip_ok {
             return Ok(-1.0);
         }
@@ -271,7 +271,7 @@ fn modulo_groups(
         return Ok(-1.0);
     }
     let ri = query::rel_info(rel.cast());
-    let leaf = leaf_of(ix, ri.relid as u32, list_nth(oi.args, 0).cast())?;
+    let leaf = leaf_of(ix, ri.relid as u32, list_first(oi.args).cast())?;
     let sv = unsafe { &*view };
     let Some(cs) = leaf_stats(sv, leaf)? else {
         return Ok(-1.0);
@@ -440,7 +440,7 @@ pub fn card_groups_rs(
         return Ok(-1.0);
     }
     if nge > 1 && card_ndistinct_stats_rs(rel) {
-        let eg = pg::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
+        let eg = pg::estimate_groups(root.cast(), group_exprs as *mut sift_abi::PgNode, rows)?;
         return Ok(card_ndv_multi(&d, rows, 0.0).min(eg));
     }
     Ok(if nge == 0 {

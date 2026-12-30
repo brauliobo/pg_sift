@@ -21,7 +21,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     agg_key_generic, agg_type_native, contain_subplans, contain_volatile, expr_type, get_base_type,
-    get_commutator, get_element_type, get_negator, list_len, list_nth, node_inspect,
+    get_commutator, get_element_type, get_negator, list_first, list_len, list_nth, node_inspect,
     strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
@@ -50,7 +50,7 @@ fn vqual_atom_ok(
     if an.tag != TAG_OPEXPR || list_len(an.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
-    let lhs = list_nth(an.ptrs[0].cast(), 0)?;
+    let lhs = list_first(an.ptrs[0].cast())?;
     let rhs = list_nth(an.ptrs[0].cast(), 1)?;
     let mut opno = an.u32s[0];
     let mut vn_ptr = strip_relabel_const(lhs.cast())?;
@@ -105,7 +105,7 @@ pub fn vqual_absent_leaf_inner(clause: *const sift_abi::PgNode) -> Result<c_int,
     if cn.tag != TAG_BOOLEXPR || cn.i32s[0] != NOT_EXPR || list_len(cn.ptrs[0].cast())? == 0 {
         return Ok(-1);
     }
-    let vn = node_inspect(list_nth(cn.ptrs[0].cast(), 0)?)?;
+    let vn = node_inspect(list_first(cn.ptrs[0].cast())?)?;
     if vn.tag == TAG_VAR
         && vn.i32s[0] == SIFT_AGG_BQ_RELID
         && vn.i32s[2] == 0
@@ -156,7 +156,7 @@ fn vqual_param_array_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftErr
     {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let lhs = node_inspect(strip_relabel_const(list_first(cn.ptrs[0].cast())?.cast())?.cast())?;
     let rhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 1)?.cast())?.cast())?;
     if lhs.tag != TAG_VAR || rhs.tag != TAG_PARAM || rhs.i32s[0] != PARAM_EXEC {
         return Ok(false);
@@ -168,7 +168,7 @@ fn vqual_excl_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if cn.tag != TAG_SAOP || cn.i32s[0] != 0 || list_len(cn.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
-    let lhs = node_inspect(strip_relabel_const(list_nth(cn.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let lhs = node_inspect(strip_relabel_const(list_first(cn.ptrs[0].cast())?.cast())?.cast())?;
     let c = node_inspect(list_nth(cn.ptrs[0].cast(), 1)?)?;
     if lhs.tag != TAG_VAR || c.tag != TAG_CONST || c.i32s[2] != 0 {
         return Ok(false);
@@ -491,7 +491,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 let mut mr = requests::PlanOutput::default();
                 mr.i32s[0] = 1;
                 mr.i32s[1] = i;
-                mr.arg0 = spec_ptr.cast_mut().cast();
+                mr.arg0 = spec_ptr as *mut sift_abi::PgNode;
                 if mr.execute()?.u64s[0] != 0 {
                     ok = !has_month;
                     has_month = true;

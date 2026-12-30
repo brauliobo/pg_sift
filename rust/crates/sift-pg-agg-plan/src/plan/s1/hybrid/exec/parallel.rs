@@ -11,8 +11,8 @@ pub fn fold_end(
         ap,
         p = [
             a0,
-            a1 as usize as *mut sift_abi::PgNode,
-            a3 as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a1),
+            crate::pg::node_ptr(a3),
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -140,7 +140,7 @@ pub fn parallel_end(
     out[0] = {
         pack!(
             ap,
-            p = [a0, a2 as usize as *mut sift_abi::PgNode, a3].map(|p| p.cast::<c_void>()),
+            p = [a0, crate::pg::node_ptr(a2), a3].map(|p| p.cast::<c_void>()),
             u[1] = [8, 4],
             i = [10]
         );
@@ -335,7 +335,7 @@ pub fn group_finish(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn group_free(a2: u64) -> Result<(), SiftError> {
     invoke::void_ptr(
         sift_agg_group_free as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
     )?;
     Ok(())
 }

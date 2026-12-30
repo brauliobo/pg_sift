@@ -29,10 +29,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub use crate::pg::p2u as ptr_u64;
-#[inline]
-pub fn u64_ptr<T>(v: u64) -> *mut T {
-    v as usize as *mut T
-}
+pub use crate::pg::u64_ptr;
 #[derive(Debug)]
 pub enum MutAction {
     Replace(*mut sift_abi::PgNode),
@@ -131,13 +128,9 @@ pub fn children_of(
             return Ok(out);
         }
     }
-    sift_pg_core::sys::crt::host_cb::with_pg_children(
-        u64_p(n.cast_mut()),
-        kind,
-        flags,
-        false,
-        |items| Ok(sift_host::StackVec::from_slice(items)),
-    )
+    sift_pg_core::sys::crt::host_cb::with_pg_children(u64_p(n), kind, flags, false, |items| {
+        Ok(sift_host::StackVec::from_slice(items))
+    })
 }
 #[inline]
 pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
@@ -300,6 +293,10 @@ pub(super) fn reset_subquery(rte: *mut sift_abi::PgNode) {
 }
 pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
     client::list_node(l.cast(), i64::from(idx)).cast()
+}
+#[inline]
+pub fn list_first(l: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    list_nth(l, 0)
 }
 pub fn list_nth_int(l: *const PgList, idx: i32) -> i32 {
     client::list_int(l, i64::from(idx)) as i32

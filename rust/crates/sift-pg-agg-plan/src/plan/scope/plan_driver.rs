@@ -51,8 +51,8 @@ pub unsafe fn sift_rs_scope_plan_add_col(
             for te in
                 sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast())
             {
-                let te_expr = nodes::target_entry_fields(te as usize as u64)?.0 as usize
-                    as *mut sift_abi::PgNode;
+                let te_expr =
+                    crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
                 if expr_eq(te_expr, e)? {
                     return Ok(());
                 }
@@ -94,8 +94,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
                         .enumerate()
                 {
                     if expr_eq(
-                        nodes::target_entry_fields(te as usize as u64)?.0 as usize
-                            as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0),
                         e,
                     )? {
                         *tm = i as i32;
@@ -115,10 +114,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             let mut sorted = 0u64;
             for (i, &pi) in perm.iter().enumerate().take(n) {
                 let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
-                let _ = nodes::set_targetentry_resno(
-                    te as usize as *mut sift_abi::PgNode,
-                    (i + 1) as u64,
-                )?;
+                let _ = nodes::set_targetentry_resno(crate::pg::node_ptr(te), (i + 1) as u64)?;
                 sorted = lappend(sorted, te)?;
             }
             opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
@@ -354,7 +350,7 @@ impl ScopeCandidateHost for DirectCandHost {
                 Ok(crate::plan::host::scope::summary::scope_candidate(
                     self.cand.cast(),
                     self.rel,
-                    ix as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(ix),
                 )? != 0)
             })
             .unwrap_or(false)

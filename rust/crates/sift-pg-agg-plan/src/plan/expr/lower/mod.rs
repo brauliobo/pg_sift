@@ -264,7 +264,7 @@ pub fn vx_param_eval(
     let (mut found, mut isnull, mut val) = (false, false, 0u64);
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_param(
-            p.cast_mut().cast(),
+            p as *mut _,
             params.cast(),
             estate.cast(),
             &raw mut found,
@@ -285,7 +285,7 @@ pub fn vx_zone_resolve(
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_zone(
             keep.cast(),
-            name.cast_mut().cast(),
+            name.cast_mut(),
             explicit,
             &raw mut found,
             &raw mut utc,
@@ -303,7 +303,7 @@ pub fn vx_date_coerced(
     let (mut typid, mut arg) = (0u64, ptr::null_mut::<sift_abi::PgNode>());
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_date(
-            expr.cast_mut().cast(),
+            expr.cast_mut(),
             allow_tz,
             &raw mut typid,
             (&raw mut arg).cast(),
@@ -317,7 +317,7 @@ pub fn vx_unwrap_const(expr: *const sift_abi::PgNode) -> Result<Option<(u64, boo
     let (mut found, mut val, mut isnull) = (false, 0u64, false);
     sift_pg_base::guard::call_host(|_| unsafe {
         vx::sift_vx_constant(
-            expr.cast_mut().cast(),
+            expr.cast_mut(),
             &raw mut found,
             &raw mut val,
             &raw mut isnull,
@@ -387,7 +387,7 @@ pub fn vx_text_const(expr: *const sift_abi::PgNode) -> Result<Option<*const c_ch
     let (mut ok, mut res) = (false, ptr::null_mut::<sift_abi::PgNode>());
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_cstring(
-            expr.cast_mut().cast(),
+            expr.cast_mut(),
             &raw mut ok,
             (&raw mut res).cast(),
         ))?;
@@ -676,7 +676,7 @@ unsafe fn input_add_var_mode(
             let mut var_typmod: i64 = Default::default();
             let mut var_typid: u64 = Default::default();
             let st = vx::sift_vx_var(
-                v.cast_mut().cast(),
+                v as *mut _,
                 &raw mut var_att,
                 &raw mut var_typmod,
                 &raw mut var_typid,
@@ -806,9 +806,9 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
                         let mut filter_result: u64 = Default::default();
                         let st = vx::sift_vx_filter(
                             ctx.cast(),
-                            (&raw const q.prog).cast_mut().cast(),
-                            br.col.cast_mut().cast(),
-                            br.masks.cast_mut().cast(),
+                            (&raw const q.prog) as *mut _,
+                            br.col as *mut _,
+                            br.masks as *mut _,
                             out.cast(),
                             u64::from(br.n),
                             &raw mut filter_result,

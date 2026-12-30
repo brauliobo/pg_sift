@@ -65,7 +65,7 @@ pub unsafe fn spill_put(
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_spill_put(
             s,
-            bytes.cast_mut().cast(),
+            bytes as *mut sift_abi::PgNode,
             u64::from(part),
             tag,
             u64::from(len),
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
                     call_host(|e| {
                         planner::sift_pg_plan_sift_asof_retain(
-                            (*s).retain.cast_mut().cast(),
+                            (*s).retain as *mut sift_abi::PgNode,
                             (*s).ctx.cast(),
                             retain_tag,
                             e,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_asof_probe(
                 let mut more = 0u64;
                 call_host(|e| {
                     planner::sift_pg_plan_sift_asof_next(
-                        (*s).next.cast_mut().cast(),
+                        (*s).next as *mut sift_abi::PgNode,
                         (*s).ctx.cast(),
                         (&raw mut (*s).b).cast(),
                         &raw mut more,
@@ -316,8 +316,8 @@ pub unsafe extern "C" fn sift_star_probe(
     unsafe {
         if !(*d).lazy.is_null() {
             return crate::plan::star::host::sift_star_lazy_probe(
-                d.cast_mut().cast(),
-                p.cast_mut().cast(),
+                d.cast_mut(),
+                p.cast_mut(),
                 match_out.cast(),
             );
         }
@@ -427,13 +427,13 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 if fit {
                     let mut ok_v = 0;
                     planner::call_host(|e| {
-                        let a0 = (xd as *const CSiftAggXDim).cast_mut().cast();
-                        let a1 = dm.cast_mut().cast();
+                        let a0 = (xd as *const CSiftAggXDim) as *mut sift_abi::PgNode;
+                        let a1 = dm as *mut sift_abi::PgNode;
                         if item.used {
                             planner::sift_pg_plan_agg_star_fit_raw_push(
                                 a0,
                                 a1,
-                                (&raw const item.push).cast_mut().cast(),
+                                (&raw const item.push) as *mut sift_abi::PgNode,
                                 (&raw mut out_p).cast(),
                                 item.key_idx as i64,
                                 &raw mut ok_v,

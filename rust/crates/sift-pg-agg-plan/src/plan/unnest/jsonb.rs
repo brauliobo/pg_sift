@@ -19,8 +19,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
-    get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
-    make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos,
+    get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len,
+    list_nth, make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos,
     text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
@@ -74,7 +74,7 @@ fn field_key(
     let ni = node_inspect(e.cast())?;
     if ni.tag == TAG_SUBSCRIPTING {
         let mut jr = requests::PlanCosts::default();
-        jr.arg0 = e.cast_mut().cast();
+        jr.arg0 = e as *mut sift_abi::PgNode;
         jr.i32s[0] = 0;
         let out = jr.execute()?;
         if out.u64s[0] == 0 {
@@ -93,7 +93,7 @@ fn field_key(
     if kn.tag != TAG_CONST || kn.i32s[2] != 0 || kn.u32s[0] != TEXTOID {
         return Ok(ptr::null());
     }
-    *doc = unwrap_unnulled_phv(list_nth(ni.ptrs[0].cast(), 0)?.cast())?.cast();
+    *doc = unwrap_unnulled_phv(list_first(ni.ptrs[0].cast())?.cast())?.cast();
     Ok(text_datum_to_cstr(kn.u64s[0])?)
 }
 pub fn unnest_rte_col_inner(
@@ -170,8 +170,8 @@ pub fn unnest_rte_function_inner(
     }
     if fe.u32s[0] == F_JSONB_ARRAY_ELEMENTS_TEXT {
         let r = requests::PlanAction {
-            arg0: rtf.cast_mut().cast(),
-            arg1: v.cast_mut().cast(),
+            arg0: rtf.cast_mut(),
+            arg1: v as *mut sift_abi::PgNode,
             arg2: core::ptr::from_mut(out).cast(),
             ..Default::default()
         };
@@ -250,13 +250,13 @@ pub fn unnest_rte_joined_inner(
     {
         return Ok(false);
     }
-    let rtf_ptr = list_nth(rte.ptrs[0].cast(), 0)?;
+    let rtf_ptr = list_first(rte.ptrs[0].cast())?;
     let rtf = node_inspect(rtf_ptr)?;
     let fe = node_inspect(rtf.ptrs[0].cast_const().cast())?;
     if fe.tag != TAG_FUNCEXPR || list_len(fe.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
-    let arg = list_nth(fe.ptrs[0].cast(), 0)?;
+    let arg = list_first(fe.ptrs[0].cast())?;
     if !unnest_array_ok_inner(root, fact.cast(), arg.cast())?
         || !unnest_rte_function_inner(rtf_ptr.cast(), arg, out)?
     {
@@ -323,7 +323,7 @@ pub fn unnest_exists_rte_inner(
     if rte.i32s[0] != RTE_FUNCTION || rte.i32s[2] != 0 || list_len(functions)? != 1 {
         return Ok(false);
     }
-    let rtf_ptr = list_nth(functions, 0)?;
+    let rtf_ptr = list_first(functions)?;
     let rtf = node_inspect(rtf_ptr)?;
     let fe = node_inspect(rtf.ptrs[0].cast_const().cast())?;
     if fe.tag != TAG_FUNCEXPR || list_len(fe.ptrs[0].cast())? != 1 {
@@ -337,7 +337,7 @@ pub fn unnest_exists_rte_inner(
     };
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let arg0 = list_nth(fe.ptrs[0].cast(), 0)?;
+    let arg0 = list_first(fe.ptrs[0].cast())?;
     let array = unsafe { outer_terms_cb(arg0.cast(), (&raw mut ctx).cast(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
@@ -415,7 +415,7 @@ fn array_column(
     exprs: bool,
 ) -> Result<c_int, SiftError> {
     let mut r = requests::PathInfo::default();
-    r.arg0 = ix.cast_mut().cast();
+    r.arg0 = ix as *mut sift_abi::PgNode;
     let info = r.execute()?;
     let ncols = info.i32s[0];
     let keys = info.arg0.cast::<i32>();

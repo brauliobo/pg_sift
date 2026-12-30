@@ -193,7 +193,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             pg_try_call(|| {
                 sift_api_check_desc(
                     sd.cast(),
-                    tys.as_ptr().cast_mut().cast(),
+                    tys.as_ptr().cast_mut(),
                     (tys.len() as u64) as i32,
                     (tys.len() as u64) as i32,
                 );

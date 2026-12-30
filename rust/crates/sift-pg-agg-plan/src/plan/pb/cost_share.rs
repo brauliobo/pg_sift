@@ -7,8 +7,8 @@ use super::cost::{
 };
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_len, list_member_ptr, list_nth,
-    node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_member_ptr,
+    list_nth, node_tag, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
@@ -41,7 +41,7 @@ fn const_keys_clause(
         let oi = query::tail::op_func_info(c);
         if list_len(oi.args) == 2
             && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
-            && same_var(list_nth(oi.args, 0), vno, vatt)
+            && same_var(list_first(oi.args), vno, vatt)
             && node_tag(list_nth(oi.args, 1)) == TAG_CONST
         {
             let ci = query::const_info(list_nth(oi.args, 1));
@@ -53,7 +53,7 @@ fn const_keys_clause(
         let oi = query::tail::op_func_info(c);
         if oi.use_or != 0
             && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
-            && same_var(list_nth(oi.args, 0), vno, vatt)
+            && same_var(list_first(oi.args), vno, vatt)
         {
             keys = const_array_len_rs(list_nth(oi.args, 1))? as f64;
         }

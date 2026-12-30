@@ -11,7 +11,7 @@ use crate::plan::abi::join::{
 use crate::plan::host::{client, fields, join as join_host};
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, p_u64, pg_call,
+    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call,
     pg_call_ret, pg_expr_type, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push::push_small_side;
@@ -39,7 +39,7 @@ fn shape_ok(
     rows: bool,
 ) -> Result<bool, SiftError> {
     if !dim_rels_ok(root, sh)?
-        || !equivalence_keys(root, base as usize as *mut sift_abi::PgNode, sh)?
+        || !equivalence_keys(root, crate::pg::node_ptr(base), sh)?
         || (!sh.series.is_null() && join_host::ext::series_quals(ptr::from_mut(sh).cast())? == 0)
     {
         return Ok(false);
@@ -79,8 +79,7 @@ fn shape_ok(
     let preagg_am = join_host::ext::catalog()?[1] as u32;
     let mut has_preagg = false;
     if preagg_am != 0 {
-        let ixs = join_host::structs::relation_subquery(sh.fact.cast())?[2] as usize
-            as *mut sift_abi::PgNode;
+        let ixs = join_host::structs::relation_subquery_ptrs(sh.fact.cast())[2];
         for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
             if (join_host::structs::tail::index(ix)?[1] as u32) == preagg_am {
                 has_preagg = true;
@@ -114,10 +113,10 @@ fn shape_ok(
             if d.null_safe[k]
                 || !d.kexpr[k].is_null()
                 || pg_node_tag(pr.cast())? != 1
-                || join_role(ptr::from_ref(sh).cast_mut().cast(), pr.cast())? != ROLE_FACT
+                || join_role(ptr::from_ref(sh).cast(), pr.cast())? != ROLE_FACT
                 || !join_int_key(pcls, pty)
                 || (d.mode == SAGG_J_SEMI_EQUI
-                    && date_ts_pair(pty, pg_var_info(d.key[k].cast_mut().cast())?.2))
+                    && date_ts_pair(pty, pg_var_info(d.key[k].cast())?.2))
             {
                 k_needs = true;
             }
@@ -135,10 +134,8 @@ fn shape_ok(
         unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast()) };
     let mut rvars = Vec::with_capacity(resid_iter.len());
     for ri in resid_iter {
-        let cl = join_host::structs::restriction(ri, 0)?[0] as usize as *mut sift_abi::PgNode;
-        rvars.push(bms_relmask(
-            pg_pull_varnos(root, cl)? as usize as *mut sift_abi::PgNode
-        )?);
+        let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
+        rvars.push(bms_relmask(crate::pg::node_ptr(pg_pull_varnos(root, cl)?))?);
     }
     Ok(validate_join_shape(&ir, &rvars))
 }
@@ -151,8 +148,8 @@ fn shape_of(
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<bool, SiftError> {
-    let nbase = bms_num_members(base as usize as *mut sift_abi::PgBitmapset)?;
-    if (nbase == 1 || join_make_dims(root, base as usize as *mut sift_abi::PgNode, sh)?)
+    let nbase = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))?;
+    if (nbase == 1 || join_make_dims(root, crate::pg::node_ptr(base), sh)?)
         && shape_ok(root, base, output_rel, extra, sh, rows)?
     {
         return Ok(true);
@@ -177,7 +174,7 @@ fn plan_dims(root: *mut sift_abi::PgNode, sh: &mut CSiftAggJoinShape) -> Result<
         let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
         let mut has_kexpr = false;
         for k in 0..jd.nkeys.max(0) as usize {
-            let v = pg_plain_var(jd.probe[k].cast_mut().cast())?;
+            let v = pg_plain_var(jd.probe[k].cast())?;
             if !v.is_null() && jd.kexpr[k].is_null() {
                 let (vno, vatt, _, _, _, _, _) = pg_var_info(v)?;
                 if vno == frelid {
@@ -193,23 +190,22 @@ fn plan_dims(root: *mut sift_abi::PgNode, sh: &mut CSiftAggJoinShape) -> Result<
                 jd.rel.cast(),
                 u64::from(jd.mode),
                 jd.nkeys as u64,
-                probe_attno.as_ptr().cast_mut().cast(),
-                jd.key.as_ptr().cast_mut().cast(),
+                probe_attno.as_ptr() as *mut sift_abi::PgNode,
+                jd.key.as_ptr() as *mut sift_abi::PgNode,
             )?
             .cast();
         } else if jd.path.is_null() {
-            jd.path = p_u64(join_host::structs::relation_paths(jd.rel.cast())?[2]);
+            jd.path = join_host::structs::relation_paths_ptrs(jd.rel.cast())[2].cast();
         }
         if has_kexpr {
-            let cur_pt = join_host::structs::tail::path_keys(jd.path.cast())?[0] as usize
-                as *mut sift_abi::PgNode;
+            let cur_pt =
+                crate::pg::node_ptr(join_host::structs::tail::path_keys(jd.path.cast())?[0]);
             let target = join_host::copy_target(cur_pt)?;
             for k in 0..jd.nkeys.max(0) as usize {
                 if !jd.kexpr[k].is_null() {
-                    let exprs =
-                        join_host::pathtarget_exprs(target)? as usize as *mut sift_abi::PgNode;
+                    let exprs = crate::pg::node_ptr(join_host::pathtarget_exprs(target)?);
                     jd.kpos[k] = (list_len(exprs.cast())? + 1) as i32;
-                    join_host::add_column(target, jd.kexpr[k].cast_mut().cast())?;
+                    join_host::add_column(target, jd.kexpr[k] as *mut sift_abi::PgNode)?;
                 }
             }
             join_host::cost_target(root, target)?;
@@ -259,34 +255,26 @@ pub fn cb_join_compile(
             p,
             js.input_rel,
             (p3[0] >> 5) & 1,
-            sh.sub_qual.cast_mut().cast(),
+            sh.sub_qual as *mut sift_abi::PgNode,
         )?;
         if !join_seed_dims(
             u64_p(p),
-            u64_p(ptr::from_ref(sh).cast_mut().cast::<sift_abi::PgNode>()),
+            u64_p(ptr::from_ref(sh)),
             u64_p(js.extra),
             allow_tests,
         )? {
             return Ok(0);
         }
         let compiled = if js.topk > 0 {
-            join_rows_quiet(
-                u64_p(p),
-                u64_p(ptr::from_ref(sh).cast_mut().cast::<sift_abi::PgNode>()),
-            )? && join_host::ext::rows_compile(p, u64::from(js.topk))? != 0
+            join_rows_quiet(u64_p(p), u64_p(ptr::from_ref(sh)))?
+                && join_host::ext::rows_compile(p, u64::from(js.topk))? != 0
         } else {
             join_host::ext::compile_on(p, js.extra, js.group_exprs)? != 0
         };
-        if !compiled
-            || !join_seed_resid(
-                u64_p(p),
-                u64_p(ptr::from_ref(sh).cast_mut().cast::<sift_abi::PgNode>()),
-            )?
-        {
+        if !compiled || !join_seed_resid(u64_p(p), u64_p(ptr::from_ref(sh)))? {
             return Ok(0);
         }
-        let x_ptr =
-            join_host::structs::tail::aggregate_plan(p)?[3] as usize as *mut sift_abi::PgNode;
+        let x_ptr = crate::pg::node_ptr(join_host::structs::tail::aggregate_plan(p)?[3]);
         let x = &*x_ptr.cast::<CSiftAggExt>();
         if has_join_conds(x)
             && join_host::ext::json_cast_order_ok(p)? == 0
@@ -294,11 +282,7 @@ pub fn cb_join_compile(
         {
             return Ok(0);
         }
-        if !join_raise_order_ok(
-            u64_p(p),
-            u64_p(ptr::from_ref(sh).cast_mut().cast::<sift_abi::PgNode>()),
-            u64_p(js.cut),
-        )? {
+        if !join_raise_order_ok(u64_p(p), u64_p(ptr::from_ref(sh)), u64_p(js.cut))? {
             return Ok(0);
         }
         Ok(u64::from(
@@ -311,8 +295,7 @@ pub fn cb_join_add(arg: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Resu
         let js = &*arg.cast::<JoinStmt>();
         let sh = &*js.sh;
         let p0 = join_host::structs::tail::aggregate_plan(p)?;
-        let (xt0, xs) =
-            join_lookup_cost(p0[0] as usize as *mut sift_abi::PgNode, sh, js.input_rel)?;
+        let (xt0, xs) = join_lookup_cost(crate::pg::node_ptr(p0[0]), sh, js.input_rel)?;
         let mut children = 0u64;
         let nd = sh.nd.max(0) as usize;
         let mut ctot = [0.0f64; SIFT_STAR_MAX_DIMS];
@@ -327,7 +310,7 @@ pub fn cb_join_add(arg: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Resu
             ctot[d] = f64::from_bits(join_host::structs::tail::path_costs(child)?[2]);
             cdim[d] = if js.topk > 0 {
                 f64::from_bits(join_host::ext::dim_cost(
-                    p0[0] as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(p0[0]),
                     child,
                     sh.fact.cast(),
                 )?)
@@ -342,21 +325,16 @@ pub fn cb_join_add(arg: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Resu
             ) {
                 for k in 0..jd.nkeys.max(0) as usize {
                     let fvar = if jd.kexpr[k].is_null() {
-                        pg_plain_var(jd.probe[k].cast_mut().cast())?
+                        pg_plain_var(jd.probe[k].cast())?
                     } else {
                         ptr::null_mut()
                     };
                     if !fvar.is_null()
                         && pg_var_info(fvar)?.0 == frelid
                         && !jd.key[k].is_null()
-                        && bms_is_member(jd.rels, pg_var_info(jd.key[k].cast_mut().cast())?.0)?
+                        && bms_is_member(jd.rels, pg_var_info(jd.key[k].cast())?.0)?
                     {
-                        join_key_prune_one(
-                            u64_p(p),
-                            u64_p(fvar),
-                            u64_p(jd.rel),
-                            u64_p(jd.key[k].cast_mut()),
-                        )?;
+                        join_key_prune_one(u64_p(p), u64_p(fvar), u64_p(jd.rel), u64_p(jd.key[k]))?;
                     }
                 }
             }
@@ -392,7 +370,7 @@ pub fn cb_join_add(arg: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Resu
         };
         let (dead_tot, dead_start) = if dead_dim_idx >= 0 && (dead_dim_idx as usize) < nd {
             join_dim_lookup_cost(
-                p0[0] as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(p0[0]),
                 sh,
                 js.input_rel,
                 dead_dim_idx as usize,
@@ -504,7 +482,7 @@ fn try_fact(
         root,
         fact,
         output_rel,
-        (&raw const js).cast_mut().cast(),
+        (&raw const js) as *mut sift_abi::PgNode,
     )?;
     Ok(())
 }
@@ -514,15 +492,15 @@ fn try_facts(
     js: &JoinStmt,
 ) -> Result<(), SiftError> {
     let base = join_host::ext::plan_base_relids(root, js.input_rel)?;
-    let nrels = bms_num_members(base as usize as *mut sift_abi::PgBitmapset)?;
+    let nrels = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))?;
     if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(u64_p(root), base)?
     {
         return Ok(());
     }
     let (lat_fns, lat_non_subq) = join_collect_lateral(u64_p(root), base, js.topk > 0)?;
-    let lat_fn_ids = bms_members(lat_fns as usize as *mut sift_abi::PgNode)?;
+    let lat_fn_ids = bms_members(crate::pg::node_ptr(lat_fns))?;
     let res = (|| -> Result<(), SiftError> {
-        for f in bms_members(base as usize as *mut sift_abi::PgNode)? {
+        for f in bms_members(crate::pg::node_ptr(base))? {
             let fact = join_host::structs::planner_relation(root, u64::from(f))?[0];
             if fact.is_null()
                 || (nrels == 1
@@ -533,7 +511,7 @@ fn try_facts(
             }
             let plan_ok = join_host::ext::plan_fact_ok(root, fact)? != 0;
             if (!plan_ok && join_host::ext::partitioned_rel_ok(root, fact)? == 0)
-                || join_demotes_lateral_fact(root, base as usize as *mut sift_abi::PgNode, fact)?
+                || join_demotes_lateral_fact(root, crate::pg::node_ptr(base), fact)?
             {
                 continue;
             }
@@ -549,10 +527,7 @@ fn try_facts(
                     if erel.is_null() {
                         continue;
                     }
-                    let lrels = bms_members(
-                        join_host::structs::relation_subquery(erel)?[1] as usize
-                            as *mut sift_abi::PgNode,
-                    )?;
+                    let lrels = bms_members(join_host::structs::relation_subquery_ptrs(erel)[1])?;
                     if lrels.len() == 1 && lrels[0] == f {
                         try_fact(root, output_rel, fact, erel, js)?;
                     }
@@ -569,7 +544,7 @@ pub extern "C" fn sift_agg_join_role(
     sh: *const CSiftAggJoinShape,
     v: *const sift_abi::PgNode,
 ) -> c_int {
-    pg_call_ret(ROLE_NONE, || join_role(sh.cast_mut().cast(), v.cast_mut()))
+    pg_call_ret(ROLE_NONE, || join_role(sh.cast(), v.cast_mut()))
 }
 pub extern "C" fn sift_agg_join_expr_role(
     sh: *const CSiftAggJoinShape,
@@ -604,7 +579,9 @@ pub extern "C" fn sift_agg_join_unique_on_keys(
     root: *mut sift_abi::HostPlannerInfo,
     d: *const CSiftAggJoinDim,
 ) -> bool {
-    pg_call_ret(false, || unique_on_keys(root.cast(), d.cast_mut().cast()))
+    pg_call_ret(false, || {
+        unique_on_keys(root.cast(), d as *mut sift_abi::PgNode)
+    })
 }
 pub extern "C" fn sift_agg_join_rows_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -656,7 +633,7 @@ pub(crate) fn lookup_paths_impl(
     } else {
         stack_charge.as_mut_ptr()
     };
-    let cut = join_cut_rels(u64_p(r), u64_p(out_r))? as usize as *mut sift_abi::PgNode;
+    let cut = crate::pg::node_ptr(join_cut_rels(u64_p(r), u64_p(out_r))?);
     if is_jrel {
         join_host::ext::tail::star_upper_paths(r, in_r, out_r, ex, ge, charge_ptr.cast(), cut)?;
     }

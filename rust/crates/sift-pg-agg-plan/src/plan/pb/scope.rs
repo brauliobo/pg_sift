@@ -2,7 +2,7 @@ use super::backend::query;
 use super::refuse::{arm_candidate_refused_rs, arms_noted};
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{
-    list_len, list_nth, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
+    list_first, list_len, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
 };
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 use crate::plan::consts::{
@@ -27,7 +27,7 @@ pub fn scope_compile_bin_qual_rs(
     p: *mut sift_abi::PgNode,
     clause: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    backend::win_scope::scope_clause(p, clause.cast_mut().cast())
+    backend::win_scope::scope_clause(p, clause.cast_mut())
 }
 pub fn scope_compile_bin_band_rs(
     p: *mut sift_abi::PgNode,
@@ -220,7 +220,7 @@ fn scope_float_nan_walk(
             F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
         ) && list_len(ai.args) == 1
         {
-            let ti = query::tail::tle_info(list_nth(ai.args, 0).cast());
+            let ti = query::tail::tle_info(list_first(ai.args).cast());
             let st = backend::sift_range::strip_operands(ti.expr.cast(), core::ptr::null_mut())?;
             let arg = st.left;
             if !arg.is_null() && node_tag(arg.cast()) == TAG_VAR {
@@ -274,7 +274,7 @@ pub(super) fn marker_joins_rs(p: *mut sift_abi::PgNode) -> Result<(), SiftError>
         let rii = query::restrict_info(ri.cast());
         if backend::win_scope::scope_summary::marker_flags(rii.clause)?.0 {
             let why = sift_rs_f6_marker_join_reason(scope_en, (rii.flags & 2) != 0);
-            backend::win_scope::scope_summary::marker_note(p, why.cast_mut().cast())?;
+            backend::win_scope::scope_summary::marker_note(p, why as *mut sift_abi::PgNode)?;
         }
     }
     Ok(())

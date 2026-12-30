@@ -25,9 +25,7 @@ pub fn op_d(sub: u64, k: u64, mut a: ApPlanHooks) -> Result<ApPlanHooks, SiftErr
     operations::plan_hooks(&mut a)?;
     Ok(a)
 }
-pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    core::ptr::with_exposed_provenance_mut(v as usize)
-}
+pub use crate::pg::node_ptr as u2p;
 pub fn pb_cb(idx: u32) -> *mut sift_abi::PgNode {
     unsafe { sift_ap_pb_cb(idx).cast() }
 }

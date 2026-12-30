@@ -353,8 +353,8 @@ pub fn int_key(a0: u64, a1: u64) -> Result<u64, SiftError> {
 pub fn star_lazy_rewrite_ios_expr(a0: u64, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe {
         sift_star_lazy_rewrite_ios_expr(
-            (a0 as usize as *mut sift_abi::PgNode).cast(),
-            (a1 as usize as *mut sift_abi::PgNode).cast(),
+            crate::pg::node_ptr(a0).cast(),
+            crate::pg::node_ptr(a1).cast(),
         )
     }
     .map(|p| p.cast::<sift_abi::PgNode>())?)
@@ -588,8 +588,8 @@ pub fn match_index_keys(
             (a3).cast(),
             (a4).cast(),
             (a5).cast(),
-            ((i2 as u64) as usize as *mut sift_abi::PgNode).cast(),
-            ((i3 as u64) as usize as *mut sift_abi::PgNode).cast(),
+            crate::pg::node_ptr(i2 as u64).cast(),
+            crate::pg::node_ptr(i3 as u64).cast(),
         )
     }
     .map(u64::from)

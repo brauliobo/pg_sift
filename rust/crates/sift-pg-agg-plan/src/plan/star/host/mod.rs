@@ -67,8 +67,8 @@ pub fn fill_probe_view(
         v.nkeys = spec.nkeys;
         v.npay = npay;
         v.can_range = (f2.0 & 1) != 0;
-        let c2k = opt_slice(m8.1 as usize as *const u8, spec.nkeys.max(0) as usize);
-        let spm = opt_slice(m8.2 as usize as *const i8, npay.max(0) as usize);
+        let c2k = opt_slice(crate::pg::u64_const::<u8>(m8.1), spec.nkeys.max(0) as usize);
+        let spm = opt_slice(crate::pg::u64_const::<i8>(m8.2), npay.max(0) as usize);
         for k in 0..(spec.nkeys as usize) {
             let ki = star_lazy::cell_flags(lz, k as u64)?;
             v.key_cls[k] = ki as u8;
@@ -79,16 +79,16 @@ pub fn fill_probe_view(
             v.pay_cls[p] = ((pi >> 16) & 0xff) as u8;
             v.shared_pay_map[p] = spm[p];
         }
-        v.memo = m8.3 as usize as *mut *mut CLazyMemoEntry;
+        v.memo = crate::pg::u64_ptr::<*mut CLazyMemoEntry>(m8.3);
         v.memo_cap = f1[1].cast();
         v.memo_used = f1[2].cast();
         v.memo_arena = f1[3].cast();
         v.memo_arena_used = f1[0].cast();
-        v.memo_arena_cap = f2.1 as usize as *mut u64;
+        v.memo_arena_cap = crate::pg::u64_ptr::<u64>(f2.1);
         v.orig_budget = f2.3;
         v.shared_pay_mask = (f2.0 >> 32) as u32;
         if f2.2 != 0 {
-            let sh = &mut *(f2.2 as usize as *mut CLazyShared);
+            let sh = &mut *crate::pg::u64_ptr::<CLazyShared>(f2.2);
             v.sh_present = true;
             v.sh_cx = sh.cx.cast();
             v.sh_ht = (&raw mut sh.ht).cast();
@@ -110,7 +110,7 @@ pub fn add_star_row(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dim_cx.cast());
         let dp = d.cast();
-        let row_ptr = (row as *const CSiftStarRow).cast_mut().cast();
+        let row_ptr = (row as *const CSiftStarRow) as *mut sift_abi::PgNode;
         match star_leaves::star_dim_add(dp, row_ptr) {
             Ok(r) if r != 0 => Ok((*d).nrows),
             Ok(_) => {
@@ -229,7 +229,8 @@ pub unsafe fn shared_lookup_host(
         let _ = crate::plan::host::pg::reset_context(probe_cx)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.cast());
         let fetched =
-            star_lazy::fetch_row_version(lz, (&raw const ent_ref.tid).cast_mut().cast())? != 0;
+            star_lazy::fetch_row_version(lz, (&raw const ent_ref.tid) as *mut sift_abi::PgNode)?
+                != 0;
         if !fetched {
             return Ok(None);
         }
@@ -600,11 +601,8 @@ pub fn first_row_open(
                 let _ = crate::plan::host::pg::ast_check_stack()?;
                 let _ = executor::reset_expression_context(ec)?;
                 let _ = crate::plan::host::pg::copy_slot(row, slot)?;
-                if crate::plan::host::pg::exec_qual(
-                    fq as usize as *mut sift_abi::PgNode,
-                    ec,
-                    ptr::null_mut(),
-                )? != 0
+                if crate::plan::host::pg::exec_qual(crate::pg::node_ptr(fq), ec, ptr::null_mut())?
+                    != 0
                 {
                     break;
                 }
@@ -633,11 +631,7 @@ pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1Sta
 }
 pub unsafe fn sift_agg_star_map(r: *mut sift_abi::handles::SiftAggStarRun, src: *const c_char) {
     let r: *mut sift_abi::PgNode = r.cast();
-    unsafe {
-        s1_pg_call((), || {
-            star_map_impl(r, (src.cast_mut().cast::<c_void>()) as usize as u64)
-        })
-    };
+    unsafe { s1_pg_call((), || star_map_impl(r, crate::pg::p2u(src))) };
 }
 pub unsafe fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).passes }
@@ -647,12 +641,12 @@ pub fn zero_svals() -> [CSiftStrView; SIFT_STAR_MAX_KEYS] {
 }
 fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {
     star_lazy::init_scan_key(
-        a[0] as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a[0]),
         a[1],
         a[2],
         a[3],
         a[4],
-        a[5] as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a[5]),
         i64::from(coll),
     )?;
     Ok(())

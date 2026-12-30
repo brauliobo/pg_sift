@@ -98,8 +98,7 @@ fn first_keys(
         return Ok(None);
     }
     let mut k = CSiftAggFirstKeys::default();
-    for i in 0..nd {
-        let sgc = pg_list_nth(dist.cast(), i)?;
+    for sgc in crate::plan::node::pg_list_ptrs(dist.cast()) {
         let Some((att, coll)) = first_col(pathtarget, exprs, sgc)? else {
             return Ok(None);
         };
@@ -116,8 +115,7 @@ fn first_keys(
         k.key_eqop[idx] = eqop;
         k.nkey += 1;
     }
-    for i in 0..ns {
-        let sgc = pg_list_nth(sort.cast(), i)?;
+    for (i, sgc) in crate::plan::node::pg_list_ptrs(sort.cast()).enumerate() {
         let sidx = k.nsort as usize;
         if sidx >= max_cols {
             return Ok(None);

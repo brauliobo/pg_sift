@@ -56,8 +56,8 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
             super::direct::tuplestore_put(
                 store.cast(),
                 desc.cast(),
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
+                values as *mut sift_abi::PgNode,
+                isnull as *mut sift_abi::PgNode,
             )?;
             sift_r3_mcxt_reset(row_cx);
             Ok(())
@@ -135,8 +135,9 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
                 // WindowFunc -> Aggref via op 25
                 let (w_flt, w_fn, w_ty, w_coll, w_icoll, w_loc, w_star) =
                     ca::window_info(expr.cast())?;
-                let wargs =
-                    native_ast::window_args(expr as *const _) as usize as *const sift_abi::PgNode;
+                let wargs = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::window_args(
+                    expr as *const _,
+                ));
                 let mut a_args = ptr::null_mut();
                 let mut a_types = ptr::null_mut();
                 for (j, arg) in unsafe {
@@ -261,8 +262,8 @@ fn reset_pgexpr_arr(arr: *mut *mut sift_abi::PgNode, list: *const PgList) -> Res
     if arr.is_null() {
         return Ok(());
     }
-    for i in 0..pg_list_len(list)? {
-        snapshot::reset_expr_cache(unsafe { *arr.add(i) })?;
+    for &expr in unsafe { crate::guard::opt_slice(arr, pg_list_len(list)?) } {
+        snapshot::reset_expr_cache(expr)?;
     }
     Ok(())
 }
@@ -284,8 +285,9 @@ pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
     if !spec.ext.is_null() {
         let ext = unsafe { &*spec.ext };
         if !x.joined.is_null() {
-            for j in 0..pg_list_len(ext.jexpr.cast())? {
-                snapshot::reset_key(unsafe { (*x.joined.add(j)).cast() })?;
+            for &key in unsafe { crate::guard::opt_slice(x.joined, pg_list_len(ext.jexpr.cast())?) }
+            {
+                snapshot::reset_key(key.cast())?;
             }
         }
         reset_pgexpr_arr(x.map_joined.cast(), ext.jexpr.cast())?;
@@ -302,7 +304,7 @@ pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mu
     rs_out(|| {
         Ok(ca::eval(
             true,
-            spec.cast_mut().cast(),
+            spec as *mut sift_abi::PgNode,
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -434,9 +436,7 @@ fn builtin_fid_raises_core(
         return Ok(true);
     }
     let queries_ptr = match queries_slice {
-        Some(sl) if !sl.is_empty() => {
-            crate::hooks::pg_node_list(sl, false)? as usize as *mut sift_abi::PgNode
-        }
+        Some(sl) if !sl.is_empty() => crate::pg::node_ptr(crate::hooks::pg_node_list(sl, false)?),
         Some(_) => ptr::null_mut(),
         None => queries.cast(),
     };

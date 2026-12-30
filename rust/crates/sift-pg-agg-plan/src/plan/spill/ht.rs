@@ -205,8 +205,8 @@ pub unsafe fn rec_flush_ht(
     arg: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_flush_ht(
-        ht.cast_mut().cast(),
-        shape.cast_mut().cast(),
+        ht as *mut sift_abi::PgNode,
+        shape as *mut sift_abi::PgNode,
         buf.cast(),
         core::ptr::with_exposed_provenance_mut(put as usize),
         arg,
@@ -217,16 +217,16 @@ pub unsafe fn rec_table_init(
     slots: u32,
     shape: *const CSiftRadixShape,
 ) -> Result<(), SiftError> {
-    crate::plan::node::direct::ht_init_radix(ht.cast(), shape.cast_mut().cast(), slots)
+    crate::plan::node::direct::ht_init_radix(ht.cast(), shape as *mut sift_abi::PgNode, slots)
 }
 pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), SiftError> {
-    crate::plan::node::direct::rec_merge(m.cast(), rec.cast_mut().cast())
+    crate::plan::node::direct::rec_merge(m.cast(), rec as *mut sift_abi::PgNode)
 }
 pub unsafe fn rec_merge_state(
     m: *mut CSiftRecMerge,
     rec: *const u8,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
-    Ok(crate::plan::node::direct::rec_merge_state(m.cast(), rec.cast_mut().cast())?.cast())
+    Ok(crate::plan::node::direct::rec_merge_state(m.cast(), rec as *mut sift_abi::PgNode)?.cast())
 }
 pub unsafe fn rec_distinct_count(
     m: *mut CSiftRecMerge,
@@ -236,10 +236,10 @@ pub unsafe fn rec_distinct_count(
     crate::plan::node::direct::rec_distinct_count(m.cast(), slot.cast(), count)
 }
 pub unsafe fn shape_part_begin(sh: *const CSiftRadixShape) -> Result<(), SiftError> {
-    crate::plan::node::direct::radix_part_begin(sh.cast_mut().cast())
+    crate::plan::node::direct::radix_part_begin(sh as *mut sift_abi::PgNode)
 }
 pub unsafe fn shape_held(sh: *const CSiftRadixShape) -> Result<u64, SiftError> {
-    crate::plan::node::direct::radix_held(sh.cast_mut().cast())
+    crate::plan::node::direct::radix_held(sh as *mut sift_abi::PgNode)
 }
 pub unsafe fn bsort_begin_raw(
     cxt: *mut HostMemCtx,
@@ -260,7 +260,7 @@ pub unsafe fn bsort_put_raw(
     rec: *const u8,
     len: u32,
 ) -> Result<(), SiftError> {
-    crate::plan::node::direct::bsort_put_raw(bs, hash, rec.cast_mut().cast(), len)
+    crate::plan::node::direct::bsort_put_raw(bs, hash, rec as *mut sift_abi::PgNode, len)
 }
 pub unsafe fn bsort_finish(bs: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     crate::plan::node::direct::bsort_finish(bs)

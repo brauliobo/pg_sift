@@ -188,7 +188,7 @@ pub fn sort_next_raw(
         (&raw mut raw).cast(),
         (&raw mut len).cast(),
     )?;
-    Ok((found, raw.cast_mut().cast()))
+    Ok((found, raw as *mut sift_abi::PgNode))
 }
 pub fn current_context() -> *mut sift_abi::PgNode {
     snapshot::planner_settings().current_context.cast()

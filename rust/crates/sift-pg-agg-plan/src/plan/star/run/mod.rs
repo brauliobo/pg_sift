@@ -116,8 +116,7 @@ pub unsafe fn star_fill_shape(
     budget: u64,
 ) -> Result<CSiftStarShape, SiftError> {
     let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-    let _ =
-        star_leaves::star_shape_of(x.cast_mut().cast(), d as u64, budget, (&raw mut sh).cast())?;
+    let _ = star_leaves::star_shape_of(x.cast(), d as u64, budget, (&raw mut sh).cast())?;
     Ok(sh)
 }
 #[inline]
@@ -132,7 +131,7 @@ unsafe fn star_radix_load_checked(
     let ld = star_leaves::star_radix_load(
         rx,
         u64::from(part),
-        (sh as *const CSiftStarShape).cast_mut().cast(),
+        (sh as *const CSiftStarShape) as *mut sift_abi::PgNode,
         dim.cast(),
         fl,
     )?;
@@ -152,8 +151,12 @@ fn star_radix_put_row<T>(
     row_ptr: *mut sift_abi::PgNode,
     is_null: u64,
 ) -> Result<(), SiftError> {
-    let _ =
-        star_leaves::star_radix_put(radix, rd_buf.as_ptr().cast_mut().cast(), row_ptr, is_null)?;
+    let _ = star_leaves::star_radix_put(
+        radix,
+        rd_buf.as_ptr() as *mut sift_abi::PgNode,
+        row_ptr,
+        is_null,
+    )?;
     Ok(())
 }
 pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftError> {
@@ -188,18 +191,13 @@ pub fn star_dim_budget_impl(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<u6
             has_found[e] = !r.found[e].is_null();
             dim_bytes[e] = r.dim[e].bytes;
             if !r.have[e] && r.found[e].is_null() && e != d {
-                let _ = star_leaves::star_shape_of(
-                    r.x.cast_mut().cast(),
-                    e as u64,
-                    0,
-                    (&raw mut sh).cast(),
-                )?;
+                let _ = star_leaves::star_shape_of(r.x.cast(), e as u64, 0, (&raw mut sh).cast())?;
                 min_hash[e] = sift_star_min_hash_bytes(&sh);
             }
         }
-        let _ =
-            star_leaves::star_shape_of(r.x.cast_mut().cast(), d as u64, 0, (&raw mut sh).cast())?;
-        let dense_shape = star_leaves::star_dense_shape((&raw const sh).cast_mut().cast())? != 0;
+        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, 0, (&raw mut sh).cast())?;
+        let dense_shape =
+            star_leaves::star_dense_shape((&raw const sh) as *mut sift_abi::PgNode)? != 0;
         let room = star_leaves::budget_room(r.exec_budget.cast(), r.tracked_dim)?;
         Ok(star_dim_budget(
             r.budget.min(room),
@@ -357,7 +355,7 @@ fn star_load_radix(
         let fit = star_leaves::star_radix_fit(
             rx.cast(),
             u64::from(r.pass[d].part),
-            (&raw const sh).cast_mut().cast(),
+            (&raw const sh) as *mut sift_abi::PgNode,
             (&raw mut r.dim[d]).cast(),
             u64::from(r.pass[d].part == 0 && pass == 0),
             (&raw mut r.pass[d].nparts).cast(),
@@ -422,7 +420,8 @@ pub fn star_set_pair_empty(
         found: (r.found.as_ptr() as *const *const sift_abi::PgNode).cast(),
         budget: r.budget,
     };
-    r.pair_empty = star_leaves::star_intersect_empty((&raw const isin).cast_mut().cast())? != 0;
+    r.pair_empty =
+        star_leaves::star_intersect_empty((&raw const isin) as *mut sift_abi::PgNode)? != 0;
     Ok(())
 }
 pub fn star_shape_preserves_dim(m: u32) -> bool {

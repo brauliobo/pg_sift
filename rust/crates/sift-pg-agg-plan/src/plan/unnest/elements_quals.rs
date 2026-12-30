@@ -18,7 +18,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator, get_opcode, lappend,
-    lappend_int, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current,
+    lappend_int, list_first, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current,
     mutator_recurse, node_inspect, pg_copy, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_renumber, pgexpr_vars, rel_info};
@@ -61,7 +61,7 @@ unsafe fn each_jnull_qual(
     if (fn_id != F_JSONB_EQ && fn_id != F_JSONB_NE) || list_len(op_node.ptrs[0].cast())? != 2 {
         return Ok(ptr::null_mut());
     }
-    let l = list_nth(op_node.ptrs[0].cast(), 0)?;
+    let l = list_first(op_node.ptrs[0].cast())?;
     let r = list_nth(op_node.ptrs[0].cast(), 1)?;
     let ln = node_inspect(l)?;
     let (cn, other) = if ln.tag == TAG_CONST {
@@ -104,7 +104,7 @@ unsafe fn each_numeric_qual(
         {
             return Ok(ptr::null_mut());
         }
-        let l = list_nth(op_node.ptrs[0].cast(), 0)?;
+        let l = list_first(op_node.ptrs[0].cast())?;
         let r = list_nth(op_node.ptrs[0].cast(), 1)?;
         let ln = node_inspect(l)?;
         let rn = node_inspect(r)?;
@@ -125,7 +125,7 @@ unsafe fn each_numeric_qual(
         {
             return Ok(ptr::null_mut());
         }
-        let vn = node_inspect(list_nth(fe.ptrs[0].cast(), 0)?)?;
+        let vn = node_inspect(list_first(fe.ptrs[0].cast())?)?;
         let elem_relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
         if vn.tag != TAG_VAR
             || vn.i32s[0] != elem_relid
@@ -190,7 +190,7 @@ pub unsafe fn elem_qual_inner(
         if cn.tag == TAG_OPEXPR && list_len(cn.ptrs[0].cast())? == 2 {
             let q = pg_copy(clause.cast())?;
             let qn = node_inspect(q)?;
-            let mut l = list_nth(qn.ptrs[0].cast(), 0)?;
+            let mut l = list_first(qn.ptrs[0].cast())?;
             let mut r = list_nth(qn.ptrs[0].cast(), 1)?;
             let mut opno = qn.u32s[0];
             let mut opfuncid = qn.u32s[1];
@@ -221,7 +221,7 @@ pub unsafe fn elem_qual_inner(
         if cn.tag == TAG_SAOP && list_len(cn.ptrs[0].cast())? == 2 {
             let q = pg_copy(clause.cast())?;
             let qn = node_inspect(q)?;
-            let lhs = list_nth(qn.ptrs[0].cast(), 0)?;
+            let lhs = list_first(qn.ptrs[0].cast())?;
             let rhs = list_nth(qn.ptrs[0].cast(), 1)?;
             let var = elem_var(p, lhs.cast(), true)?;
             if var.is_null() || !text_compares_bytes(lhs.cast(), qn.u32s[2])? {
@@ -356,7 +356,7 @@ pub unsafe fn unnest_elem_clause_exec_inner(
         r.i32s[0] = 1;
         r.i32s[1] = i32::from(allow_unbound);
         r.arg0 = cx.cast();
-        r.arg1 = quals.cast_mut().cast();
+        r.arg1 = quals as *mut sift_abi::PgNode;
         r.arg2 = (&raw mut tmp).cast();
         r.arg3 = params;
         r.arg4 = estate.cast();
@@ -419,8 +419,8 @@ fn agg_refused_elem(
         let mut r1 = requests::PricePlan::default();
         r1.i32s[0] = 1;
         r1.u32s[1] = AGG_REFUSE_WHERE;
-        r1.arg0 = detail.as_ptr().cast_mut().cast();
-        r1.arg1 = c"single".as_ptr().cast_mut().cast();
+        r1.arg0 = detail.as_ptr() as *mut sift_abi::PgNode;
+        r1.arg1 = c"single".as_ptr() as *mut sift_abi::PgNode;
         r1.f64s[0] = tuples;
         r1.execute()?;
     }

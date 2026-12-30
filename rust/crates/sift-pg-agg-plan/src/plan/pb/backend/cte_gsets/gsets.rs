@@ -80,8 +80,7 @@ pub(crate) fn deparse_quals(
     let mut vn = ptr::null_mut();
     if !remap && !dp.is_null() {
         let vs = pull_vars(quals, 0)?;
-        for i in 0..list_length(vs.cast()) as i64 {
-            let v = list_node(vs.cast(), i);
+        for v in crate::plan::host::client::list_ptrs(vs) {
             let an_a = pg::attribute_name(oid, read::var_attno(v) as i64, 1)?;
             if !an_a.is_null() {
                 vn = an_a;
@@ -111,8 +110,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
                     .is_null(),
             )
         };
-        for i in 0..list_length(bri.cast()) as i64 {
-            let cl = field_pointer(list_node(bri.cast(), i).cast(), FD_RESTRICTINFO_CLAUSE);
+        for restriction in crate::plan::host::client::list_ptrs(bri) {
+            let cl = field_pointer(restriction, FD_RESTRICTINFO_CLAUSE);
             if node_tags(cl, false).1 != 9 {
                 continue;
             }
@@ -152,8 +151,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             let parse = fd_ptr(rt, FD_PLANNERINFO_PARSE);
             let ptl = fd_ptr(rt, FD_PLANNERINFO_PROCESSED_TLIST);
             let gc = field_pointer(parse, FD_QUERY_GROUPCLAUSE);
-            for i in 0..list_length(gc.cast()) as i64 {
-                let ga = pg::sort_expression(list_node(gc.cast(), i).cast(), ptl)?;
+            for clause in crate::plan::host::client::list_ptrs(gc) {
+                let ga = pg::sort_expression(clause, ptl)?;
                 let v = ast_helpers::plain_var_impl(ga);
                 if v.is_null() {
                     continue;
@@ -191,7 +190,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             qatt(dm_oid, mb)?,
             qatt(dm_oid, ky)?
         );
-        let ql = pg::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
+        let ql = pg::literal(pairs.as_ptr().cast(), pairs.len() as u64)?;
         let qls = sift_pg_base::guard::cstr_or_empty(ql.cast());
         let sql = format!(
             "CREATE INDEX ON {} USING sift_scope ({}) WITH (pairs = {})\0",
@@ -204,7 +203,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         pg_try_call(|| {
             sift_stats_index_advice(
                 (tb) as u32,
-                c"scope_join_missing".as_ptr().cast_mut().cast(),
+                c"scope_join_missing".as_ptr().cast_mut(),
                 (rows as u64) as i64,
                 sql_p.cast(),
             );
@@ -358,11 +357,7 @@ pub(crate) fn compile_head(
         )?;
         let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
         let ops = unsafe {
-            pg_try_call(|| {
-                (sift_store_ops_for_oid((rid) as u32, true))
-                    .cast_mut()
-                    .cast::<sift_abi::PgNode>()
-            })
+            pg_try_call(|| (sift_store_ops_for_oid((rid) as u32, true)) as *mut sift_abi::PgNode)
         }?;
         fd_set(p, FD_AGGPLAN_RELID, rid);
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);
@@ -432,10 +427,8 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
         pg::list1(ptr::null_mut())?
     };
     let mut ar = ptr::null_mut();
-    for i in 0..list_length(base.cast()) as i64 {
-        let am = list_node(base.cast(), i).cast();
-        for j in 0..list_length(br) as i64 {
-            let q = list_node(br, j).cast();
+    for am in crate::plan::host::client::list_ptrs(base) {
+        for q in crate::plan::node::pg_list_ptrs(br) {
             let cp = pg::copy_list(am)?;
             let nw = pg::append(cp, q)?;
             ar = pg::append(ar, nw)?;

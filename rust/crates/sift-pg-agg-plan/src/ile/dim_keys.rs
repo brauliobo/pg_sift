@@ -13,8 +13,8 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH,
     TAG_INDEX_SCAN, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR,
-    children_of, copy_object, expr_type, list_append, list_concat, list_len, list_nth, node_tag,
-    nodes_equal, opexpr_binary, pg_globals, saop_or_binary, u64_ptr,
+    children_of, copy_object, expr_type, list_append, list_concat, list_first, list_len, list_nth,
+    node_tag, nodes_equal, opexpr_binary, pg_globals, saop_or_binary, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
@@ -200,7 +200,7 @@ pub unsafe fn sift_agg_dim_path(
                 continue;
             }
             let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-            let col = list_nth(sa_args.cast_const().cast(), 0);
+            let col = list_first(sa_args.cast_const().cast());
             let arr_node = list_nth(sa_args.cast_const().cast(), 1);
             if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
                 || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
@@ -326,7 +326,7 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
     if (native::rel_info_raw(jd.rel as *mut _)?[3] & 1) == 0 {
         return Ok(false);
     }
-    let v = native::plain_var_ptr(jd.probe[0].cast_mut().cast())?;
+    let v = native::plain_var_ptr(jd.probe[0].cast())?;
     if v.is_null() {
         return Ok(false);
     }
@@ -349,7 +349,7 @@ fn nloops(
         let pw = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?;
         if (pw[0] & 1) != 0
             && matches!(node_tag(p), TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
-            && native::expression_bool(pw[6] as usize as *mut sift_abi::PgNode, 7, o_relids)?
+            && native::expression_bool(crate::pg::node_ptr(pw[6]), 7, o_relids)?
         {
             let nl = native::join_path_ptr(7, root, jr, o, p, 0, 0, 0, 0)?;
             j = list_append(j, nl)?;
@@ -398,15 +398,14 @@ pub unsafe fn sift_agg_dim_keys_join(
     for d in 0..nd {
         let jd = s.dim[d];
         if !keyed_dim(s, &jd)?
-            || native::join_path_raw(2, jd.path, 0, 0, 0, 0, 0, 0, 0)?[7] as usize
-                as *mut sift_abi::PgNode
+            || crate::pg::node_ptr(native::join_path_raw(2, jd.path, 0, 0, 0, 0, 0, 0, 0)?[7])
                 != jd.rel.cast()
             || native::scan_cost_bool(10, jd.path, ptr::null_mut(), 0, 0, 0, 0)?
             || !indexed_tbl(root, jd.rel.cast())?
         {
             continue;
         }
-        let probe = native::plain_var_ptr(jd.probe[0].cast_mut().cast())?;
+        let probe = native::plain_var_ptr(jd.probe[0].cast())?;
         let probe_att = ((pg_fields::var_info(probe.cast()) >> 16) & 0xffff) as i16;
         let mut best_e: Option<usize> = None;
         let mut best_rows = 0.0f64;
@@ -416,7 +415,7 @@ pub unsafe fn sift_agg_dim_keys_join(
             }
             let je = &s.dim[e];
             if (je.mode == SAGG_J_INNER_EQUI || je.mode == SAGG_J_SEMI_EQUI) && keyed_dim(s, je)? {
-                let ep = native::plain_var_ptr(je.probe[0].cast_mut().cast())?;
+                let ep = native::plain_var_ptr(je.probe[0].cast())?;
                 let e_att = ((pg_fields::var_info(ep.cast()) >> 16) & 0xffff) as i16;
                 let erows = f64::from_bits(native::rel_info_raw(je.rel as *mut _)?[5]);
                 if e_att == probe_att && (best_e.is_none() || erows < best_rows) {
@@ -477,7 +476,7 @@ pub unsafe fn sift_agg_dim_keys_join(
             u64::from(fk_c),
             0,
         )?;
-        let te = native::state_ptr(mv, 8, 1, c"key".as_ptr().cast_mut().cast(), 0)?;
+        let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut sift_abi::PgNode, 0)?;
         let qn = if quals.is_null() {
             0
         } else {
@@ -489,22 +488,12 @@ pub unsafe fn sift_agg_dim_keys_join(
             fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
         }
         let q = native::upper_ptr(15, rte, perms, qn, tl, 0, 0, 0)?;
-        let sub = native::join_path_ptr(
-            9,
-            root,
-            q,
-            c"keys".as_ptr().cast_mut().cast::<c_void>(),
-            0,
-            0,
-            0,
-            0,
-            0,
-        )?;
+        let sub = native::join_path_ptr(9, root, q, c"keys".as_ptr(), 0, 0, 0, 0, 0)?;
         let kp = native::checked_ptr(2, sub, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
         let kpw = native::join_path_raw(2, kp, 0, 0, 0, 0, 0, 0, 0)?;
         let kp_tot = f64::from_bits(kpw[4]);
         let kp_rows = f64::from_bits(kpw[5]);
-        let eq_opr = native::type_cache_raw(u64::from(dk_t))?[5] as usize as *mut sift_abi::PgNode;
+        let eq_opr = crate::pg::node_ptr(native::type_cache_raw(u64::from(dk_t))?[5]);
         let prm = native::join_path_ptr(10, root, u64::from(arr), u64::from(dk_c), 0, 0, 0, 0, 0)?;
         let sa_args = native::expression_ptr(copy_object(dk.cast())?, 13, prm)?;
         let sa = native::copy_index_ptr(eq_opr, 2, u64::from(dk_c), sa_args, 0)?;
@@ -633,7 +622,7 @@ fn push_key_to_leaves(
             let sa = fact_key_list(fact, fatt)?;
             if !sa.is_null() {
                 let sa_args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-                let a0 = list_nth(sa_args.cast_const().cast(), 0);
+                let a0 = list_first(sa_args.cast_const().cast());
                 if dt == pg_fields::var_type(a0.cast()) as u32
                     && dc == pg_fields::var_collation(a0.cast()) as u32
                 {

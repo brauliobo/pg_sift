@@ -147,7 +147,7 @@ pub fn doc_nulls_as_presence_rs(p: *mut sift_abi::PgNode, e: u64) -> Result<u64,
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
-    col_mut_rs(p, e, 2)
+    col_mut_rs(p, crate::pg::node_ptr(e), 2).map(|r| u64_p(r))
 }
 pub fn plan_rows_notnull_rs(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);
@@ -171,12 +171,12 @@ pub fn plan_rows_notnull_rs(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
         nn = expressions::bitmap_copy(PgPtr::new(nn))?.raw;
     }
     if att > 0 {
-        nn = p_bms_add(nn, att)? as usize as *mut PgNode;
+        nn = p_bms_add(nn, att)?;
     }
     if pair_doc > 0 {
-        nn = p_bms_add(nn, pair_doc)? as usize as *mut PgNode;
+        nn = p_bms_add(nn, pair_doc)?;
     }
-    Ok(nn.cast())
+    Ok(nn)
 }
 pub fn plan_opfamily_rs(p: *mut sift_abi::PgNode, att: i32) -> u32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
@@ -310,7 +310,7 @@ pub fn read_numeric_path_rs(
     let ex = if fd_ptr(p, FD_AP_COLREL).is_null() {
         e
     } else {
-        col_mut_rs(p, e, 0)?
+        u64_p(col_mut_rs(p, crate::pg::node_ptr(e), 0)?)
     };
     if cte::columns(&[4, u64_p(p), u64_p(co), ex, 2, 1, 0, 0])?[0] != 0 {
         return Ok(true);
@@ -339,10 +339,8 @@ pub fn resolve_column_rs(
     num_ok: bool,
     co: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    Ok(
-        plan_column_rs(p, e as usize as *mut sift_abi::PgNode, num_ok, co)?
-            || cte::columns(&[4, u64_p(p), u64_p(co), e, 10, 0, 0, 0])?[0] != 0,
-    )
+    Ok(plan_column_rs(p, crate::pg::node_ptr(e), num_ok, co)?
+        || cte::columns(&[4, u64_p(p), u64_p(co), e, 10, 0, 0, 0])?[0] != 0)
 }
 pub fn resolve_datum_col_rs(
     p: *mut sift_abi::PgNode,
@@ -353,7 +351,7 @@ pub fn resolve_datum_col_rs(
     Ok(
         with_cols_host(co, |h| cols::run_datum_column_of(h, u64_p(p), e))?
             || plan_doc_column_rs(p, e, co)?
-            || plan_read_column_rs(p, e as usize as *mut sift_abi::PgNode, num_ok, co)?
+            || plan_read_column_rs(p, crate::pg::node_ptr(e), num_ok, co)?
             || cte::columns(&[4, u64_p(p), u64_p(co), e, 10, 0, 0, 0])?[0] != 0,
     )
 }

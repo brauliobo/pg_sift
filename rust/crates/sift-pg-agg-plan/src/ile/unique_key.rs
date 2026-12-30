@@ -8,8 +8,8 @@ use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_len,
-    list_nth, node_tag, nodes_equal, opexpr_binary, pg_free, u64_ptr,
+    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_first,
+    list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
@@ -136,7 +136,7 @@ pub fn unique_index_on(
             && nkeyatts <= max_keys
             && (fl & 32) != 0
             && (pred.is_null()
-                || native::scan_cost_bool(8, pred, quals.cast_mut().cast(), 0, 0, 0, 0)?);
+                || native::scan_cost_bool(8, pred, quals as *mut sift_abi::PgNode, 0, 0, 0, 0)?);
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -399,7 +399,7 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     }
     let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
     if list_len(rt.cast_const().cast()) == 1 {
-        let r0 = list_nth(rt.cast_const().cast(), 0);
+        let r0 = list_first(rt.cast_const().cast());
         if (native_ast::rte_flags(r0.cast())? & 0xff) as u32 == RTE_RESULT {
             return Ok(true);
         }
@@ -416,7 +416,7 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     {
         return Ok(false);
     }
-    let t = list_nth(rt.cast_const().cast(), 0);
+    let t = list_first(rt.cast_const().cast());
     let rfl = native_ast::rte_flags(t.cast())?;
     if (rfl & 0xff) as u32 != RTE_RELATION || ((rfl >> 8) & 0xff) as u32 != RELKIND_RELATION {
         return Ok(false);
@@ -511,7 +511,7 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
             }
         }
         let key = [CSiftAggKey {
-            expr: list_nth(args.cast_const().cast(), 0).cast(),
+            expr: list_first(args.cast_const().cast()).cast(),
             opno: s0 as u32,
             collid: native_ast::scalar_collation(cl.cast()) as u32,
             null_safe: false,

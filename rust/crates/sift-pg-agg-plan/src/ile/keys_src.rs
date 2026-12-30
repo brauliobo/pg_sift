@@ -126,7 +126,7 @@ fn qual_cols(rel: *mut sift_abi::PgNode, key: i16) -> Result<*mut sift_abi::PgNo
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        let cl = native::restriction_raw(item)?[0] as usize as *mut sift_abi::PgNode;
+        let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
         cols = native::attributes_ptr(cl, rw[0], cols as *mut _)?;
     }
     Ok(cols)
@@ -160,7 +160,7 @@ fn tbl_scan_price(
     };
     let res = native::scan_cost_raw(
         1,
-        (&raw const ci).cast_mut().cast::<sift_abi::PgNode>(),
+        (&raw const ci) as *mut sift_abi::PgNode,
         ptr::null_mut(),
         0,
         0,
@@ -180,7 +180,7 @@ pub(super) fn source_price(
         let mut cols = qual_cols(rel, key)?;
         if !filter_only {
             let rti = native::rel_info_raw(rel as *mut _)?[0];
-            let exprs = native::rel_paths_raw(rel as *mut _)?[1] as usize as *mut sift_abi::PgNode;
+            let exprs = crate::pg::node_ptr(native::rel_paths_raw(rel as *mut _)?[1]);
             cols = native::attributes_ptr(exprs, rti, cols as *mut _)?;
         }
         tbl_scan_price(root, rel, sr.reloid, cols.cast())
@@ -227,15 +227,7 @@ fn table_qual_cost_impl(
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
     for cl in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vqual).cast()) } {
-        if native::scan_cost_bool(
-            7,
-            (&raw const inp).cast_mut().cast::<sift_abi::PgNode>(),
-            cl,
-            0,
-            0,
-            0,
-            0,
-        )? {
+        if native::scan_cost_bool(7, (&raw const inp) as *mut sift_abi::PgNode, cl, 0, 0, 0, 0)? {
             let qc = native::scan_cost_raw(3, cl, root.cast(), 0, 0, 0, 0)?;
             per += f64::from_bits(qc[1]);
         }
@@ -264,7 +256,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                     1,
                     root.cast(),
                     rel,
-                    spec.cast_mut().cast::<sift_abi::PgNode>(),
+                    spec as *mut sift_abi::PgNode,
                     u64::from(relid),
                     0,
                 )?,
@@ -288,19 +280,12 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                         2,
                         root.cast(),
                         rel,
-                        spec.cast_mut().cast::<sift_abi::PgNode>(),
+                        spec as *mut sift_abi::PgNode,
                         granules.to_bits(),
                         0,
                     )?;
-                    ci.qual_row += native::scan_cost_f64(
-                        5,
-                        3,
-                        rw[6] as usize as *mut sift_abi::PgNode,
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?;
+                    ci.qual_row +=
+                        native::scan_cost_f64(5, 3, crate::pg::node_ptr(rw[6]), 0, 0, 0, 0)?;
                 }
             }
             let off_sel = if sp.key_runs > 0.0 {
@@ -330,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
             );
             let res = native::scan_cost_raw(
                 1,
-                (&raw const ci).cast_mut().cast::<sift_abi::PgNode>(),
+                (&raw const ci) as *mut sift_abi::PgNode,
                 ptr::null_mut(),
                 0,
                 0,
@@ -499,9 +484,8 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            let plan = u64_ptr::<c_void>(
-                native::state_raw(ps.cast_mut().cast(), 2, 0, ptr::null_mut(), 0)?[0],
-            );
+            let plan =
+                u64_ptr::<c_void>(native::state_raw(ps.cast_mut(), 2, 0, ptr::null_mut(), 0)?[0]);
             match node_tag(plan.cast_const().cast()) {
                 TAG_SEQ_SCAN => {
                     let qual = u64_ptr::<c_void>(
@@ -512,7 +496,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
                     Ok(true)
                 }
                 TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN => {
-                    let w = native::state_raw(ps.cast_mut().cast(), 3, 0, ptr::null_mut(), 0)?;
+                    let w = native::state_raw(ps.cast_mut(), 3, 0, ptr::null_mut(), 0)?;
                     *conds = u64_ptr(w[0]);
                     *pred = u64_ptr(w[1]);
                     Ok(true)
@@ -526,8 +510,7 @@ pub fn rescan_child_impl(
     node: *mut sift_abi::PgNode,
     child: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let n_chg =
-        native::state_raw(node, 2, 0, ptr::null_mut(), 0)?[1] as usize as *mut sift_abi::PgNode;
+    let n_chg = crate::pg::node_ptr(native::state_raw(node, 2, 0, ptr::null_mut(), 0)?[1]);
     if !n_chg.is_null() {
         leaf::change_params(child, n_chg)?;
     }
@@ -575,7 +558,7 @@ pub(crate) fn plan_bind_impl(
     s: *const CSiftAggRelSource,
     rel: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    native::json_bool(9, p, s.cast_mut().cast::<sift_abi::PgNode>(), rel, 0, 0, 0)
+    native::json_bool(9, p, s as *mut sift_abi::PgNode, rel, 0, 0, 0)
 }
 fn prune_fraction(
     root: *mut sift_abi::HostPlannerInfo,

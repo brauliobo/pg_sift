@@ -14,8 +14,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, requests,
 };
 use crate::plan::unnest::host::{
-    func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_nth,
-    make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
+    func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_first,
+    list_nth, make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
@@ -186,7 +186,7 @@ pub fn path_head(
         let item_buf = any_buf.to_vec();
         let mut r3 = requests::JsonPath::default();
         r3.i32s[0] = 2;
-        r3.arg0 = item_buf.as_ptr().cast_mut().cast();
+        r3.arg0 = item_buf.as_ptr() as *mut sift_abi::PgNode;
         r3.arg1 = any_buf.as_mut_ptr().cast();
         let o3 = r3.execute()?;
         if o3.u64s[0] == 0 {
@@ -231,7 +231,7 @@ fn json_field(
         u64::from(JSONBOID),
         u64::from(TEXTOID),
         1,
-        c"->".as_ptr().cast_mut().cast(),
+        c"->".as_ptr() as *mut sift_abi::PgNode,
     )? as u32;
     let kc = make_const(
         TEXTOID,
@@ -280,7 +280,7 @@ pub fn unnest_path_array_inner(
     if !path_head(jp, &mut any_buf, &mut key)? {
         return Ok(ptr::null());
     }
-    let doc = strip_relabel(list_nth(args.cast(), 0)?.cast())?;
+    let doc = strip_relabel(list_first(args.cast())?.cast())?;
     if key.is_null() {
         Ok(doc.cast())
     } else {

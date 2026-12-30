@@ -361,12 +361,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let sd = fd_ptr(rsi.cast_const().cast(), FD_RETURNSETINFO_SETDESC);
                 let tys: [u32; 4] = [25, 25, 25, 25];
                 pg_try_call(|| {
-                    sift_api_check_desc(
-                        sd.cast(),
-                        tys.as_ptr().cast_mut().cast(),
-                        (3) as i32,
-                        (4) as i32,
-                    );
+                    sift_api_check_desc(sd.cast(), tys.as_ptr().cast_mut(), (3) as i32, (4) as i32);
                 })?;
                 a.query = sr.cast();
                 a.sql = sd.cast();
@@ -380,7 +375,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 };
                 let v = [
                     (cstr_to_text(a.statement.cast())?) as usize as u64,
-                    (cstr_to_text(cat.cast_mut().cast())?) as usize as u64,
+                    (cstr_to_text(cat as *mut sift_abi::PgNode)?) as usize as u64,
                     (cstr_to_text(a.store.cast())?) as usize as u64,
                     (cstr_to_text(a.descriptor.cast())?) as usize as u64,
                 ];
@@ -429,7 +424,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 a.query = (pg_try_call(|| {
                     (sift_cache_create_context_in(
                         g0.current_context.cast(),
-                        c"sift cache scope specs".as_ptr().cast_mut().cast(),
+                        c"sift cache scope specs".as_ptr().cast_mut(),
                     ))
                     .cast::<sift_abi::PgNode>()
                 })?)
@@ -510,7 +505,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let cx = pg_try_call(|| {
                     (sift_cache_create_context_in(
                         g0.current_context.cast(),
-                        c"sift cache scope legs".as_ptr().cast_mut().cast(),
+                        c"sift cache scope legs".as_ptr().cast_mut(),
                     ))
                     .cast::<sift_abi::PgNode>()
                 })?;
@@ -556,7 +551,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     !pg_try_call(|| {
                         (hash_search(
                             ctes.cast(),
-                            (&raw const k).cast_mut().cast(),
+                            (&raw const k).cast(),
                             (0) as i32,
                             core::ptr::null_mut(),
                         ))
@@ -665,8 +660,8 @@ fn put_values(
             tuplestore_putvalues(
                 a.query.cast(),
                 a.sql.cast(),
-                v.as_ptr().cast_mut().cast(),
-                n.as_ptr().cast_mut().cast(),
+                v.as_ptr() as *mut _,
+                n.as_ptr().cast_mut(),
             );
         })
     }?;

@@ -143,7 +143,7 @@ pub fn bms_free(b: u64) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = a as usize as *mut sift_abi::PgNode;
+    let p = crate::pg::node_ptr(a);
     Ok(if c == 0 {
         [
             read::var_no(p),
@@ -162,7 +162,7 @@ pub fn variable(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
 }
 #[inline]
 pub fn constant(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = a as usize as *mut sift_abi::PgNode;
+    let p = crate::pg::node_ptr(a);
     Ok([
         if c == 1 {
             read::const_collid(p)
@@ -207,7 +207,7 @@ pub fn query_shape(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn query_fields(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = a as usize as *mut sift_abi::PgNode;
+    let p = crate::pg::node_ptr(a);
     let word = |id| crate::plan::host::client::fd_get(p, id);
     Ok(match c {
         0 => query_shape(p)?,
@@ -253,7 +253,7 @@ pub fn range_entry(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftErro
     ))
 }
 pub fn range_table(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let p = a as usize as *mut sift_abi::PgNode;
+    let p = crate::pg::node_ptr(a);
     let word = |id| crate::plan::host::client::fd_get(p, id);
     Ok(match c {
         0 => {
@@ -335,8 +335,8 @@ pub fn upper_targets(
     let out;
     let p = a;
     out = {
-        let u_ga = inspect::upper_target(p, 2) as usize as *mut sift_abi::PgNode;
-        let u_ord = inspect::upper_target(p, 6) as usize as *mut sift_abi::PgNode;
+        let u_ga = crate::pg::node_ptr(inspect::upper_target(p, 2));
+        let u_ord = crate::pg::node_ptr(inspect::upper_target(p, 6));
         [
             u_ga,
             u_ord,
@@ -405,6 +405,10 @@ pub fn list_len(l: u64) -> Result<i32, SiftError> {
 }
 pub fn list_nth(l: u64, i: i32) -> Result<u64, SiftError> {
     Ok((list_ptr(l as *const _, i.into())) as usize as u64)
+}
+#[inline]
+pub fn list_first(l: u64) -> Result<u64, SiftError> {
+    list_nth(l, 0)
 }
 pub fn list_nth_int(l: u64, i: i32) -> Result<i32, SiftError> {
     Ok(ap_host::list_int(l as *const _, i.into()) as i32)
@@ -486,7 +490,7 @@ pub fn expression(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     nodes::scope_expr(a, b, c)
 }
 pub fn node_fields(a: u64, _: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    nodes::scope_node(a as usize as *mut sift_abi::PgNode, c)
+    nodes::scope_node(crate::pg::node_ptr(a), c)
 }
 pub fn list_copy(l: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::copy_list(l)?) as usize as u64)

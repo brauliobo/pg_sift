@@ -230,7 +230,7 @@ pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut sift_abi::PgNode, Sif
         f64::from_bits(value1)
     );
     if let Ok(cs) = CString::new(msg) {
-        out = pg::duplicate(cs.as_ptr().cast_mut().cast())?.cast();
+        out = pg::duplicate(cs.as_ptr().cast())?.cast();
     }
     Ok(out.cast())
 }
@@ -260,10 +260,8 @@ pub fn pg_try_cat_format_string(
     value1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let msg = {
-        c"%s OVER () is not an aggregate the scan computes over its arguments and filter"
-            .as_ptr()
-            .cast_mut()
-            .cast()
+        c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr()
+            as *mut sift_abi::PgNode
     };
     pg::format_string(msg, value1)
 }
@@ -384,7 +382,7 @@ pub fn check_stack() -> Result<(), SiftError> {
 }
 pub fn lookup_operator(
     value0: u64,
-    value1: *mut sift_abi::PgNode,
+    value1: *const sift_abi::PgNode,
     value2: u64,
     value3: u64,
 ) -> Result<u64, SiftError> {
@@ -392,11 +390,11 @@ pub fn lookup_operator(
         value2,
         value3,
         u64::from(value0 != 0),
-        value1,
+        value1.cast_mut(),
     )?)
 }
-pub fn lookup_function(value0: *mut sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
-    pg::lookup_function(value1, value0)
+pub fn lookup_function(value0: *const sift_abi::PgNode, value1: u64) -> Result<u64, SiftError> {
+    pg::lookup_function(value1, value0.cast_mut())
 }
 pub fn implied(
     value0: *mut sift_abi::PgNode,
@@ -571,7 +569,7 @@ pub fn upper_rel(
     pg::upper_rel(value0, value1, ptr::null_mut())
 }
 pub fn format_string(value1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr().cast_mut().cast(),value1)
+    pg::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr() as *mut sift_abi::PgNode,value1)
 }
 pub(crate) use pg::ast_add_nulling as add_nulling;
 pub(crate) use pg::outer_nulling;

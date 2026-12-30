@@ -176,7 +176,7 @@ pub fn stmt_collect_derived_rs(
 ) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
     let scratch = pg::create_context(
         core::ptr::null_mut(),
-        c"sift explain derived".as_ptr().cast_mut().cast(),
+        c"sift explain derived".as_ptr().cast(),
     )?;
     let mut oids = Vec::new();
     let mut ams = Vec::new();
@@ -242,15 +242,15 @@ pub(super) fn place_date_shift_key_rs(
     }
     let context = [p, has_var, add_var];
     let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| {
-        let context = context.as_ptr().cast_mut().cast();
+        let context = context.as_ptr() as *mut sift_abi::PgNode;
         match op {
             1 => backend::run::path_properties::shift_plan(context),
             2 => Ok([
                 backend::run::path_properties::in_date_range(
-                    a as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(a),
                     ints,
-                    b as usize as *mut sift_abi::PgNode,
-                    c as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(b),
+                    crate::pg::node_ptr(c),
                 )?,
                 0,
                 0,
@@ -258,8 +258,8 @@ pub(super) fn place_date_shift_key_rs(
             ]),
             3 => Ok([
                 u64_p(backend::run::path_properties::append_quals(
-                    a as usize as *mut sift_abi::PgNode,
-                    b as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(a),
+                    crate::pg::node_ptr(b),
                 )?),
                 0,
                 0,
@@ -279,7 +279,7 @@ pub(super) fn place_date_shift_key_rs(
         }
     });
     let host = PtRestHost::new(&_ext);
-    date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs.cast_mut()))
+    date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs))
 }
 fn id_check(kind: u64, ptr: *const sift_abi::PgNode) -> u64 {
     query::node_fields::sift_id_check(ptr.cast_mut(), kind)

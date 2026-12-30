@@ -12,8 +12,8 @@ use crate::hooks::{
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
-    copy_object, expr_type, list_append, list_len, list_nth, node_tag, pg_alloc_in, pg_free,
-    pg_globals, u64_ptr,
+    copy_object, expr_type, list_append, list_first, list_len, list_nth, node_tag, pg_alloc_in,
+    pg_free, pg_globals, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::{
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if list_len(op_args.cast_const().cast()) != 2 {
                 return Ok(false);
             }
-            let mut l = list_nth(op_args.cast_const().cast(), 0);
+            let mut l = list_first(op_args.cast_const().cast());
             let mut r = list_nth(op_args.cast_const().cast(), 1);
             if node_tag(l) != TAG_FUNCEXPR {
                 mem::swap(&mut l, &mut r);
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 | F_EXTRACT_TEXT_TIMESTAMPTZ
                 | F_DATE_PART_TEXT_TIMESTAMP
                 | F_DATE_PART_TEXT_TIMESTAMPTZ => {
-                    let k = list_nth(f_args, 0);
+                    let k = list_first(f_args);
                     if node_tag(k) != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
                         return Ok(false);
                     }
@@ -492,7 +492,7 @@ pub unsafe fn sift_agg_search_key_first(
                     if list_len(oargs.cast_const().cast()) == 2
                         && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
                     {
-                        let a0 = list_nth(oargs.cast_const().cast(), 0);
+                        let a0 = list_first(oargs.cast_const().cast());
                         let a1 = list_nth(oargs.cast_const().cast(), 1);
                         if node_tag(a0) == TAG_VAR
                             && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
@@ -754,8 +754,13 @@ pub unsafe fn sift_agg_text_open(
                 leaf::count_scan(index)?;
                 let ist = native::rank_ptr(0, index, cx, 0, 0)?;
                 let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
-                let scored =
-                    native::rank_bool(1, spec.cast_mut().cast(), core::ptr::null_mut(), 0, 0)?;
+                let scored = native::rank_bool(
+                    1,
+                    spec as *mut sift_abi::PgNode,
+                    core::ptr::null_mut(),
+                    0,
+                    0,
+                )?;
                 let t = Box::new(RsAggText {
                     own: ptr::null_mut(),
                     cx,
@@ -781,7 +786,7 @@ pub unsafe fn sift_agg_text_open(
                 let own = native::owned_ptr(
                     cx,
                     raw as *mut _,
-                    (drop_agg_text_mem as *const ()).cast_mut().cast(),
+                    (drop_agg_text_mem as *const ()) as *mut sift_abi::PgNode,
                     0,
                 )?;
                 let tr = &mut *raw;
@@ -792,7 +797,7 @@ pub unsafe fn sift_agg_text_open(
                             "sift agg text score requires a single query arm",
                         ));
                     }
-                    let arm0 = list_nth(sp.text_queries.cast_const().cast(), 0);
+                    let arm0 = list_first(sp.text_queries.cast_const().cast());
                     let plan = native::rank_ptr(2, ist, arm0, SIFT_BIND_SCORE, 0)?;
                     tr.plans[0] = plan;
                     if !plan.is_null() {
@@ -802,7 +807,7 @@ pub unsafe fn sift_agg_text_open(
                         tr.rank = native::rank_ptr(
                             4,
                             plan,
-                            (text_rank_verify as *const ()).cast_mut().cast(),
+                            (text_rank_verify as *const ()) as *mut sift_abi::PgNode,
                             raw.cast::<c_void>(),
                             0,
                         )?;
@@ -845,11 +850,11 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
         ile_pg_entry!(false, {
             let t = &mut *arg.cast::<RsAggText>();
             let next_fn = if t.scored {
-                (text_scored_next as *const ()).cast_mut().cast::<c_void>()
+                text_scored_next as *mut sift_abi::PgNode
             } else {
-                (text_union_next as *const ()).cast_mut().cast::<c_void>()
+                text_union_next as *mut sift_abi::PgNode
             };
-            if !native::rank_bool(8, t.run, next_fn.cast(), arg, u64::from(t.scored))? {
+            if !native::rank_bool(8, t.run, next_fn, arg, u64::from(t.scored))? {
                 return Ok(false);
             }
             let br = native::rank_ptr(9, t.run, core::ptr::null_mut(), 0, 0)?;

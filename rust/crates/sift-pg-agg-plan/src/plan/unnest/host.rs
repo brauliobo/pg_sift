@@ -110,25 +110,9 @@ pub(crate) mod requests {
     request!(JsonPath { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
 }
 /* ---- List & Bitmapset convenience wrappers ---- */
+pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
-#[inline]
-pub(crate) fn list_ptrs(
-    l: *const sift_abi::PgNode,
-) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
-}
-#[inline]
-pub(crate) fn list_ints(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListIntIter {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `IntList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }
-}
-#[inline]
-pub(crate) fn list_oids(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListOidIter {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `OidList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_oid(l.cast()) }
-}
 #[inline]
 pub(crate) fn bms_members<'a>(b: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
     // SAFETY: Caller guarantees `b` is null or a live PostgreSQL `Bitmapset`.
@@ -227,8 +211,8 @@ pub fn agg_key_generic(
     k: *const CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let r = requests::CatalogCheck {
-        arg0: spec.cast_mut().cast(),
-        arg1: k.cast_mut().cast(),
+        arg0: spec as *mut sift_abi::PgNode,
+        arg1: k as *mut sift_abi::PgNode,
         ..Default::default()
     };
     Ok(r.execute(36)?.u64s[0] != 0)
@@ -387,7 +371,7 @@ pub fn text_datum_to_cstr(d: u64) -> Result<*mut c_char, SiftError> {
 pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
     let mut r = requests::Datum::default();
     r.i32s[0] = 1;
-    r.arg0 = s.as_ptr().cast_mut().cast();
+    r.arg0 = s.as_ptr() as *mut sift_abi::PgNode;
     Ok(r.execute()?.u64s[0])
 }
 pub fn jb_lit(jbv: *const sift_abi::PgNode, out: *mut CLit) -> Result<bool, SiftError> {
@@ -417,6 +401,16 @@ pub fn list_len(l: *const sift_abi::PgNode) -> Result<i32, SiftError> {
 }
 pub fn list_nth(l: *const sift_abi::PgNode, i: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(client::list_ptr(l.cast(), i.into()).cast())
+}
+#[inline]
+pub fn list_first(l: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    list_nth(l, 0)
+}
+#[inline]
+pub fn list_pair(
+    l: *const sift_abi::PgNode,
+) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+    Ok((list_nth(l, 0)?, list_nth(l, 1)?))
 }
 pub fn list_nth_int(l: *const sift_abi::PgNode, i: i32) -> Result<i32, SiftError> {
     Ok(crate::plan::host::client::list_int(l.cast(), i.into()) as i32)
@@ -564,7 +558,7 @@ pub fn make_ands_implicit(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::P
     pg::ast_ands_implicit(e.cast_mut())
 }
 pub fn make_string_cstr(s: *const c_char) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::make_string(s.cast_mut().cast(), 1)
+    pg::make_string(s as *mut sift_abi::PgNode, 1)
 }
 pub fn pull_var_clause(
     n: *const sift_abi::PgNode,

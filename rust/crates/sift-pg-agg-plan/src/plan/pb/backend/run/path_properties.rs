@@ -295,9 +295,9 @@ pub(crate) fn materialize_scope(
 ) -> Result<(), SiftError> {
     let vw = unsafe { &*view.cast::<SiftRsScopeSpecView>() };
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-    let kn = copy_string(vw.key_name.cast_mut().cast())?;
-    let fk = copy_string(vw.fk.cast_mut().cast())?;
-    let txt = copy_string(vw.raw_text.cast_mut().cast())?;
+    let kn = copy_string(vw.key_name.cast())?;
+    let fk = copy_string(vw.fk.cast())?;
+    let txt = copy_string(vw.raw_text.cast())?;
     fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
     let jn = if vw.has_joined {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
@@ -343,7 +343,7 @@ pub(crate) fn scope_message(
         let s0 = sift_pg_base::guard::cstr_or_empty(query.cast());
         let s1 = sift_pg_base::guard::cstr_or_empty(pairs.cast());
         let msg = format!("_scope: {s0} -> {s1}\0");
-        Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
+        Ok(copy_string(msg.as_ptr().cast())?)
     }
 }
 pub(crate) fn memo_matches(
@@ -582,7 +582,7 @@ pub(crate) fn shift_date(
     base: *mut sift_abi::PgNode,
     shift: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr().cast_mut().cast())?;
+    let op = pg::lookup_operator(1082, 23, 0, c"+".as_ptr() as *mut sift_abi::PgNode)?;
     pg::make_op(op, 1082, 0, base, shift, 0, 0, 1)
 }
 pub(crate) fn freg_own(
@@ -645,24 +645,12 @@ pub(crate) fn new_specs() -> Result<*mut sift_abi::PgNode, SiftError> {
 pub(crate) fn scope_pairs(
     index: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_scope_am_pairs(index.cast())
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
-    }
+    unsafe { pg_try_call(|| sift_scope_am_pairs(index.cast()) as *mut sift_abi::PgNode) }
 }
 pub(crate) fn column_scope(
     index: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_col_options_scope(index.cast())
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
-    }
+    unsafe { pg_try_call(|| sift_col_options_scope(index.cast()) as *mut sift_abi::PgNode) }
 }
 pub(crate) fn table_scope(
     index: *mut sift_abi::PgNode,

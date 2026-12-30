@@ -21,8 +21,9 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_is_member, bms_members, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation,
-    expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth, make_ands_explicit,
-    make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
+    expr_typmod, get_tle_by_resno, lappend, list_first, list_len, list_make2, list_nth,
+    make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy,
+    pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, agg_plan_view, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -78,7 +79,7 @@ fn cte_semi_key_rtr(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     }
     if ni.tag == TAG_FROMEXPR {
         if list_len(ni.ptrs[0].cast())? == 1 {
-            return cte_semi_key_rtr(list_nth(ni.ptrs[0].cast(), 0)?.cast());
+            return cte_semi_key_rtr(list_first(ni.ptrs[0].cast())?.cast());
         }
         return Ok(0);
     }
@@ -107,7 +108,7 @@ fn test_dim_cte_source(
     }
     let jt = node_inspect(qn.ptrs[0].cast_const().cast())?;
     if list_len(jt.ptrs[0].cast())? == 1
-        && cte_semi_key_rtr(list_nth(jt.ptrs[0].cast(), 0)?.cast())? > 0
+        && cte_semi_key_rtr(list_first(jt.ptrs[0].cast())?.cast())? > 0
     {
         Ok(source)
     } else {
@@ -155,7 +156,7 @@ unsafe fn test_dim_outer_ok(
                 }
                 let sparse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
                 let sjt = node_inspect(node_inspect(sparse)?.ptrs[0].cast_const().cast())?;
-                let kr = cte_semi_key_rtr(list_nth(sjt.ptrs[0].cast(), 0)?.cast())?;
+                let kr = cte_semi_key_rtr(list_first(sjt.ptrs[0].cast())?.cast())?;
                 let mut br = requests::PlannerRelation::default();
                 br.arg0 = source.cast();
                 br.i32s[0] = 2;
@@ -577,7 +578,7 @@ unsafe fn compile_test_clauses(
         }
         let mut br = requests::Datum::default();
         br.i32s[0] = 6;
-        br.arg0 = ctx.cols.as_ptr().cast_mut().cast();
+        br.arg0 = ctx.cols.as_ptr() as *mut sift_abi::PgNode;
         br.u64s[0] = (ctx.ncols * size_of::<CSiftAggCol>()) as u64;
         let ccols = br.execute()?.arg0;
         list_make2(expr.cast(), ccols).map(|p| p.cast())
@@ -633,7 +634,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(
                     if !sh.is_null() {
                         for li in 0..td.ndims {
                             let mut sr = requests::PlanAction::default();
-                            sr.arg0 = sh.cast_mut().cast();
+                            sr.arg0 = sh as *mut sift_abi::PgNode;
                             sr.i32s[0] = td.dim + li;
                             has_on |= !sr.execute(12)?.arg0.is_null();
                         }
@@ -642,7 +643,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(
                     if has_on {
                         for li in 0..td.ndims {
                             let mut sr = requests::PlanAction::default();
-                            sr.arg0 = sh.cast_mut().cast();
+                            sr.arg0 = sh as *mut sift_abi::PgNode;
                             sr.i32s[0] = td.dim + li;
                             let on_rinfos = sr.execute(12)?.arg0;
                             let compiled = if !on_rinfos.is_null() {

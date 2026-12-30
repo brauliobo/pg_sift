@@ -109,7 +109,10 @@ fn why_arms_rs(ps: *const sift_abi::handles::PlanState) -> Result<bool, SiftErro
                 a.used = if a.candidate_oid != 0 {
                     used_oids.contains(&a.candidate_oid)
                 } else {
-                    let am = pg::index_am(a.name.as_ptr().cast_mut().cast(), a.name.len() as u64)?;
+                    let am = pg::index_am(
+                        a.name.as_ptr() as *mut sift_abi::PgNode,
+                        a.name.len() as u64,
+                    )?;
                     used_ams.contains(&(am as u32))
                 };
                 if a.used && a.candidate_oid != 0 && !winners.iter().any(|w| w.name == a.name) {

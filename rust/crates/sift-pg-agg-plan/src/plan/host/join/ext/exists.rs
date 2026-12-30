@@ -100,7 +100,7 @@ pub fn exists_test_dim(
 }
 pub fn exists_subplan(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(
-        crate::ile::exists_plan::exists_subplan_impl(a as usize as *const sift_abi::PgNode)?
+        crate::ile::exists_plan::exists_subplan_impl(crate::pg::u64_const::<sift_abi::PgNode>(a))?
             .cast_mut(),
     )
 }
@@ -117,9 +117,5 @@ pub fn exists_test_dim_of(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(
-        crate::ile::exists_split::exists_test_dim_of_impl(a.cast(), b)?
-            .cast_mut()
-            .cast(),
-    )
+    Ok(crate::ile::exists_split::exists_test_dim_of_impl(a.cast(), b)? as *mut sift_abi::PgNode)
 }

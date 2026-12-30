@@ -38,7 +38,7 @@ impl LateGateHost for PgLateGates {
     type Err = SiftError;
     fn node(&mut self, n: PgPtr) -> Result<GateNode, SiftError> {
         let [kind, kids, len] = self.call(LateGatesOp::OpNode as u32, n)?;
-        let kids = unsafe { opt_slice(kids as usize as *const u64, len as usize) }.to_vec();
+        let kids = unsafe { opt_slice(crate::pg::u64_const::<u64>(kids), len as usize) }.to_vec();
         Ok(GateNode {
             kind: KINDS[kind as usize],
             kids,

@@ -12,7 +12,7 @@ use crate::hooks::{
     sift_rs_sip_next_active_row,
 };
 use crate::ile::leaf;
-use crate::ile::pg::{get_base_type, list_nth, list_nth_int, pg_alloc_in, u64_ptr};
+use crate::ile::pg::{get_base_type, list_first, list_nth, list_nth_int, pg_alloc_in, u64_ptr};
 use crate::ile_pg_entry;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
@@ -164,7 +164,7 @@ pub fn sip_emit_row_impl(
                     let vec_p = br.col.add(sl_s[i] as usize);
                     let fv = native::bind(
                         5,
-                        vec_p.cast_mut().cast(),
+                        vec_p as *mut sift_abi::PgNode,
                         r as u64,
                         u64::from(col_s[i].typid),
                         i64::from(col_s[i].scale) as u64,
@@ -194,7 +194,7 @@ pub fn sip_emit_row_impl(
         native::slot_ptr(
             7,
             slot.cast(),
-            attnos.cast_mut().cast::<c_void>(),
+            attnos,
             fvals.cast(),
             fnull as *mut _,
             na as u64,
@@ -248,7 +248,7 @@ fn sip_build(
     max_bytes: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let ints = list_nth(st.priv_list.cast(), 0);
+        let ints = list_first(st.priv_list.cast());
         let dim_oid = list_nth_int(ints.cast(), 2) as u32;
         let key_att = list_nth_int(ints.cast(), 5) as i16;
         let est_rows = f64::from(list_nth_int(ints.cast(), 6));
@@ -353,7 +353,7 @@ fn sip_key_input(
     enter: bool,
     inp: &mut SiftAggInputC,
 ) -> Result<c_int, SiftError> {
-    let ints = list_nth(st.priv_list.cast(), 0);
+    let ints = list_first(st.priv_list.cast());
     let src_oid = list_nth_int(ints.cast(), 0) as u32;
     let fact_rti = list_nth_int(ints.cast(), 1) as u32;
     let fact_key = list_nth_int(ints.cast(), 4) as i16;
@@ -390,7 +390,7 @@ fn sip_run(
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ints = list_nth(st.priv_list.cast(), 0);
+        let ints = list_first(st.priv_list.cast());
         let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS);
         let src_oid = list_nth_int(ints.cast(), 0) as u32;
         let fact_rti = list_nth_int(ints.cast(), 1) as u32;
@@ -511,8 +511,9 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
             let cs = u64_ptr::<c_void>(csw[1]);
             let cur_rel = u64_ptr::<c_void>(csw[2]);
             let priv_l = u64_ptr::<c_void>(csw[6]);
-            let qcx = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0] as usize
-                as *mut sift_abi::PgNode;
+            let qcx = crate::pg::node_ptr(
+                native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0],
+            );
             let mut st = Box::new(RsSipState::new_empty());
             st.priv_list = priv_l.cast();
             let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS);
@@ -529,7 +530,7 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
             let own = native::owned_ptr(
                 qcx,
                 raw as *mut _,
-                (drop_sip_state_mem as *const ()).cast_mut().cast(),
+                (drop_sip_state_mem as *const ()) as *mut sift_abi::PgNode,
                 0,
             )?;
             (*raw).own = own;
@@ -548,11 +549,8 @@ pub unsafe extern "C" fn sift_ile_sip_next(
             let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
             let estate = u64_ptr::<c_void>(csw[3]);
             let scan_slot = u64_ptr::<c_void>(csw[4]);
-            let per_tuple = native::custom_state_ptr(
-                csw[5] as usize as *mut sift_abi::PgNode,
-                4,
-                ptr::null_mut(),
-            )?;
+            let per_tuple =
+                native::custom_state_ptr(crate::pg::node_ptr(csw[5]), 4, ptr::null_mut())?;
             if !st.ran {
                 sip_run(st, ss.cast(), estate.cast())?;
             }
@@ -853,7 +851,7 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
         } else {
             &st.stats
         };
-        let ints = list_nth(st.priv_list.cast(), 0);
+        let ints = list_first(st.priv_list.cast());
         let src_oid = list_nth_int(ints.cast(), 0) as u32;
         let dim_oid = list_nth_int(ints.cast(), 2) as u32;
         let is_table = list_nth_int(ints.cast(), 7) != 0;
@@ -865,34 +863,10 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
                 leaf::explain_fetches(es, st.fetches)?;
             }
             if ss.granules_pruned > 0 {
-                native::explain(
-                    6,
-                    es,
-                    4,
-                    c"Granules Pruned".as_ptr().cast_mut().cast::<c_void>(),
-                    ss.granules_pruned,
-                )?;
+                native::explain(6, es, 4, c"Granules Pruned".as_ptr(), ss.granules_pruned)?;
             }
-            native::explain(
-                6,
-                es,
-                4,
-                c"Rows Before Join Filter"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>(),
-                ss.rows_in,
-            )?;
-            native::explain(
-                6,
-                es,
-                4,
-                c"Rows After Join Filter"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>(),
-                ss.rows_out,
-            )?;
+            native::explain(6, es, 4, c"Rows Before Join Filter".as_ptr(), ss.rows_in)?;
+            native::explain(6, es, 4, c"Rows After Join Filter".as_ptr(), ss.rows_out)?;
         }
         Ok(())
     })

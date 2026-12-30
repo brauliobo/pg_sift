@@ -19,9 +19,9 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_is_empty, cb_finish, check_stack_and_interrupts, contain_volatile, expr_type,
-    get_base_type, get_commutator, get_opcode, lappend, list_concat, list_copy, list_len,
-    list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
-    node_children, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
+    get_base_type, get_commutator, get_opcode, lappend, list_concat, list_copy, list_first,
+    list_len, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const,
+    mutator_recurse, node_children, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
@@ -212,7 +212,7 @@ pub fn fn_rte_ok(rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if rte.i32s[0] != RTE_FUNCTION || rte.i32s[2] != 0 || list_len(rte.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
-    let rtf = node_inspect(list_nth(rte.ptrs[0].cast(), 0)?)?;
+    let rtf = node_inspect(list_first(rte.ptrs[0].cast())?)?;
     let fe = node_inspect(rtf.ptrs[0].cast_const().cast())?;
     if fe.tag != TAG_FUNCEXPR
         || fe.u32s[0] != F_JSONB_TO_RECORDSET
@@ -220,7 +220,7 @@ pub fn fn_rte_ok(rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let arg = list_nth(fe.ptrs[0].cast(), 0)?;
+    let arg = list_first(fe.ptrs[0].cast())?;
     if crate::plan::host::pg::ast_sublink(arg)? != 0 || safety_flag(4, arg, ptr::null(), 1)? {
         return Ok(false);
     }
@@ -332,7 +332,7 @@ fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool
         let alen = list_len(ni.ptrs[0].cast())?;
         if ni.i32s[0] == NOT_EXPR {
             return Ok(
-                alen > 0 && clause_null_on_rel(list_nth(ni.ptrs[0].cast(), 0)?.cast(), lk_rti)?
+                alen > 0 && clause_null_on_rel(list_first(ni.ptrs[0].cast())?.cast(), lk_rti)?
             );
         }
         if ni.i32s[0] == AND_EXPR || ni.i32s[0] == OR_EXPR {
@@ -393,7 +393,7 @@ fn clause_rejects_null_rel(
         }
         if ni.i32s[0] == NOT_EXPR {
             return Ok(
-                alen > 0 && clause_null_on_rel(list_nth(ni.ptrs[0].cast(), 0)?.cast(), lk_rti)?
+                alen > 0 && clause_null_on_rel(list_first(ni.ptrs[0].cast())?.cast(), lk_rti)?
             );
         }
         return Ok(false);
@@ -417,7 +417,7 @@ fn clause_rejects_null_rel(
             return Ok(false);
         }
         return Ok((op_strict(ni.u32s[0])?
-            && clause_null_on_rel(list_nth(ni.ptrs[0].cast(), 0)?.cast(), lk_rti)?)
+            && clause_null_on_rel(list_first(ni.ptrs[0].cast())?.cast(), lk_rti)?)
             || clause_null_on_rel(list_nth(ni.ptrs[0].cast(), 1)?.cast(), lk_rti)?);
     }
     Ok(false)
@@ -434,7 +434,7 @@ pub fn make_array_saop(
     r.i32s[1] = location;
     r.u32s[0] = eq_opno;
     r.u32s[1] = inputcollid;
-    r.arg0 = e_var.cast_mut().cast();
+    r.arg0 = e_var as *mut sift_abi::PgNode;
     r.arg1 = arr_q.cast();
     Ok(r.execute(35)?.arg0.cast())
 }
@@ -484,7 +484,13 @@ fn build_array_saop(
             lk_rte.cast(),
         )?)?)?
     };
-    let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr().cast_mut().cast(), 0, 0)?;
+    let te = crate::plan::host::pg::target_entry(
+        target,
+        1,
+        c"k".as_ptr() as *mut sift_abi::PgNode,
+        0,
+        0,
+    )?;
     let arr_q = requests::PlanAction {
         arg0: lk_copy,
         arg1: perms,
@@ -510,7 +516,7 @@ fn match_join_eq(
     {
         return Ok(None);
     }
-    let l = list_nth(op.ptrs[0].cast(), 0)?;
+    let l = list_first(op.ptrs[0].cast())?;
     let r = list_nth(op.ptrs[0].cast(), 1)?;
     let ln = node_inspect(l)?;
     let rn = node_inspect(r)?;
@@ -596,8 +602,8 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut fn_rti;
     let mut lk_rti;
     let mut on_quals = ptr::null_mut();
-    if flen == 1 && node_inspect(list_nth(jt.ptrs[0].cast(), 0)?)?.tag == TAG_JOINEXPR {
-        let j = node_inspect(list_nth(jt.ptrs[0].cast(), 0)?)?;
+    if flen == 1 && node_inspect(list_first(jt.ptrs[0].cast())?)?.tag == TAG_JOINEXPR {
+        let j = node_inspect(list_first(jt.ptrs[0].cast())?)?;
         let la = node_inspect(j.ptrs[0].cast_const().cast())?;
         let ra = node_inspect(j.ptrs[1].cast_const().cast())?;
         if (j.i32s[0] != JOIN_INNER && j.i32s[0] != JOIN_LEFT)
@@ -619,7 +625,7 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             core::mem::swap(&mut fn_rti, &mut lk_rti);
         }
     } else if flen == 2 {
-        let r0 = node_inspect(list_nth(jt.ptrs[0].cast(), 0)?)?;
+        let r0 = node_inspect(list_first(jt.ptrs[0].cast())?)?;
         let r1 = node_inspect(list_nth(jt.ptrs[0].cast(), 1)?)?;
         if r0.tag != TAG_RTR || r1.tag != TAG_RTR {
             return Ok(false);

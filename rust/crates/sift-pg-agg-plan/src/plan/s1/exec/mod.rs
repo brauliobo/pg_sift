@@ -164,7 +164,7 @@ pub fn copy_transition_value(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Resul
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(
         ap,
-        p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
         u[1] = [a2, 0, 0],
         i = [0, 0]
     );
@@ -186,7 +186,7 @@ pub fn open_mode_table(
     a3: u64,
 ) -> Result<(), SiftError> {
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, a1);
-    let md = unsafe { agg_mode_new(a0.cast(), a2 as usize as *mut _, a3 as i32) }?;
+    let md = unsafe { agg_mode_new(a0.cast(), crate::pg::u64_ptr(a2), a3 as i32) }?;
     fd_set_ptr(a0, FD_AGGGENAGG_MODE, md.cast::<PgNode>());
     Ok(())
 }
@@ -200,7 +200,7 @@ pub fn set_transition_argument(
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(
         ap,
-        p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
         u[1] = [a2, a3, a4],
         i = [1, 0]
     );
@@ -216,7 +216,7 @@ pub fn call_transition(
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(
         ap,
-        p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
         u[1] = [a2, 0, 0],
         i = [2, a5 as i64]
     );
@@ -234,7 +234,7 @@ pub fn call_combine(
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(
         ap,
-        p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
         u[1] = [a3, a4, a4],
         i = [3, a5 as i64]
     );
@@ -250,7 +250,7 @@ pub fn begin_final_call(
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(
         ap,
-        p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2)].map(|p| p.cast::<c_void>()),
         u[1] = [0],
         i = [0]
     );
@@ -437,7 +437,7 @@ fn scan_state(a0: *mut PgNode, kind: i64) -> Result<[*mut PgNode; 4], SiftError>
         .with_i(&[kind]);
     let r = op_e(operations::star_exec, 2, args)?;
     out[1..].copy_from_slice(&[r.state.cast(), r.input.cast(), r.context.cast()]);
-    out[0] = (r.action as usize as *mut PgNode).cast();
+    out[0] = crate::pg::node_ptr(r.action).cast();
     Ok(out)
 }
 pub fn fold_approx_row(
@@ -450,7 +450,7 @@ pub fn fold_approx_row(
         sift_approx_fold_vec_row as *mut PgNode,
         a0,
         a1,
-        a2 as usize as *mut PgNode,
+        crate::pg::node_ptr(a2),
         a3,
     )?;
     Ok(())
@@ -471,15 +471,15 @@ pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftE
     )?))
 }
 pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
-    unsafe { agg_mode_finish(a0.cast(), a1.cast(), a2 as usize as *mut _, a3 as u32) }
+    unsafe { agg_mode_finish(a0.cast(), a1.cast(), crate::pg::u64_ptr(a2), a3 as u32) }
 }
 pub fn osa_put(a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
     Ok(u64::from(unsafe {
         agg_osa_put(
             a1.cast(),
             a2 as u32,
-            a3 as usize as *mut _,
-            a4 as usize as *mut _,
+            crate::pg::u64_ptr(a3),
+            crate::pg::u64_ptr(a4),
         )
     }?))
 }
@@ -503,8 +503,8 @@ pub fn take_ordered_state(
         agg_osa_take(
             a0.cast(),
             a1.cast(),
-            a2 as usize as *mut _,
-            a3 as usize as *const _,
+            crate::pg::u64_ptr(a2),
+            crate::pg::u64_const(a3),
         )
     }? as usize as u64)
 }

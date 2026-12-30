@@ -6,8 +6,8 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_ALT_SUBPLAN, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_SUBPLAN, TAG_VAR,
-    copy_object, expr_type, list_append, list_len, list_nth, node_tag, pg_globals, tree_mutate,
-    u64_ptr,
+    copy_object, expr_type, list_append, list_first, list_len, list_nth, node_tag, pg_globals,
+    tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{remap_var, reset_subquery};
 use crate::plan::abi::join::CSiftAggJoinShape;
@@ -120,7 +120,7 @@ fn clause_has_later_dim(
         let r = if vno == relid {
             at
         } else {
-            leaf::join_role(sh.cast_mut().cast(), v)? as i64 as i32
+            leaf::join_role(sh as *mut sift_abi::PgNode, v)? as i64 as i32
         };
         roles.push(r);
     }
@@ -160,13 +160,13 @@ fn add_rel_equi_keys(
                 && native::operand_bool(
                     22,
                     u64::from(on),
-                    u64::from(expr_type(list_nth(args.cast_const().cast(), 0))?),
+                    u64::from(expr_type(list_first(args.cast_const().cast()))?),
                     0,
                     ptr::null_mut(),
                 )?;
             let (a0, a1) = if ok {
                 (
-                    list_nth(args.cast_const().cast(), 0),
+                    list_first(args.cast_const().cast()),
                     list_nth(args.cast_const().cast(), 1),
                 )
             } else {
@@ -314,7 +314,7 @@ pub fn exists_plain_rel_dim_impl(
     let tbl = native::close_ptr(0, rw[1], ACCESS_SHARE_LOCK as u64)?;
     let tw = native::close_raw(4, tbl, 0)?;
     let natts = tw[1] as i32;
-    let desc = tw[2] as usize as *mut sift_abi::PgNode;
+    let desc = crate::pg::node_ptr(tw[2]);
     let mut tlist: *mut PgList = ptr::null_mut();
     for att in 1..=natts {
         let aw = native::close_raw(5, desc, att as u64)?;
@@ -345,7 +345,7 @@ pub fn exists_plain_rel_dim_impl(
         fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
         let sp = fields::planner((sub_home).cast())[1];
         let rps = u64_ptr::<sift_abi::PgNode>(
-            fields::query((sp as usize as *const sift_abi::PgNode).cast())[2],
+            fields::query(crate::pg::u64_const::<sift_abi::PgNode>(sp).cast())[2],
         );
         list_append(
             ptr::null_mut(),
@@ -362,10 +362,7 @@ pub fn exists_plain_rel_dim_impl(
         leaf::report(
             0,
             2,
-            c"plain relation lookup child has no plan"
-                .as_ptr()
-                .cast_mut()
-                .cast(),
+            c"plain relation lookup child has no plan".as_ptr() as *mut sift_abi::PgNode,
         )?;
         return Ok(false);
     }
@@ -373,10 +370,7 @@ pub fn exists_plain_rel_dim_impl(
         leaf::report(
             1,
             1,
-            c"plain relation lookup subquery may raise"
-                .as_ptr()
-                .cast_mut()
-                .cast(),
+            c"plain relation lookup subquery may raise".as_ptr() as *mut sift_abi::PgNode,
         )?;
         return Ok(false);
     }
@@ -386,10 +380,7 @@ pub fn exists_plain_rel_dim_impl(
         leaf::report(
             0,
             2,
-            c"plain relation lookup child has no path"
-                .as_ptr()
-                .cast_mut()
-                .cast(),
+            c"plain relation lookup child has no path".as_ptr() as *mut sift_abi::PgNode,
         )?;
         return Ok(false);
     }
@@ -409,7 +400,7 @@ pub fn exists_plain_rel_dim_impl(
         if jd.kexpr[k].is_null() {
             leaf::add_new_column(target, copy_object(jd.key[k].cast())?)?;
         } else {
-            let vars = native::vars_ptr(jd.kexpr[k].cast_mut().cast())?;
+            let vars = native::vars_ptr(jd.kexpr[k] as *mut sift_abi::PgNode)?;
             for v in
                 unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
             {
@@ -422,7 +413,7 @@ pub fn exists_plain_rel_dim_impl(
     }
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jd.on).cast()) }
     {
-        let cl = native::restriction_raw(item)?[0] as usize as *mut sift_abi::PgNode;
+        let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
         let vars = native::vars_ptr(cl)?;
         for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
         {
@@ -450,7 +441,7 @@ pub fn exists_plain_rel_dim_impl(
         let sjw = leaf::node_parts(9, item)?;
         if sjw[0] == JOIN_ANTI
             && bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON
-            && leaf::singleton_member(sjw[2] as usize as *mut sift_abi::PgNode)? as u32 == r_id
+            && leaf::singleton_member(crate::pg::node_ptr(sjw[2]))? as u32 == r_id
         {
             is_anti = true;
             break;
@@ -504,10 +495,8 @@ pub fn exists_plain_rel_dim_impl(
         leaf::report(
             0,
             0,
-            c"plain relation lookup dimension exceeds memory budget"
-                .as_ptr()
-                .cast_mut()
-                .cast(),
+            c"plain relation lookup dimension exceeds memory budget".as_ptr()
+                as *mut sift_abi::PgNode,
         )?;
         return Ok(false);
     }

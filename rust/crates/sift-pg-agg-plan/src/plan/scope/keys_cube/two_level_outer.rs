@@ -6,7 +6,7 @@ use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{CScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{list_len, list_nth, strip_relabel, tag};
+use crate::plan::scope::pg_leaf::{list_first, list_len, list_nth, strip_relabel, tag};
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -140,7 +140,7 @@ fn match_pf_bin_atom(
     if list_len(op.0)? != 2 {
         return Ok(None);
     }
-    let lhs = list_nth(op.0, 0)?;
+    let lhs = list_first(op.0)?;
     let rhs = list_nth(op.0, 1)?;
     let mut cval = 0.0f64;
     let (vidx, swapped) = if let Some(InnerCol::FactAvg(v)) = resolve_sub_var(lhs, sub_rti, cols)?
@@ -256,7 +256,7 @@ unsafe fn compile_outer_agg(
                 }
                 let ak = cat::tail::unfiltered_aggregate_kind(agg)?;
                 let kind = ak.1 as u32;
-                let arg = nodes::target_entry_fields(list_nth(af.0, 0)?)?.0;
+                let arg = nodes::target_entry_fields(list_first(af.0)?)?.0;
                 let arg_col = resolve_sub_var(arg, sub_rti, cols)?;
                 if has_distinct {
                     if ak.0 == 0
@@ -295,7 +295,7 @@ unsafe fn compile_outer_agg(
                 return Ok(false);
             }
             let kind = ak.1 as u32;
-            let arg = nodes::target_entry_fields(list_nth(af.0, 0)?)?.0;
+            let arg = nodes::target_entry_fields(list_first(af.0)?)?.0;
             let Some(ic) = resolve_sub_var(arg, sub_rti, cols)? else {
                 return Ok(false);
             };

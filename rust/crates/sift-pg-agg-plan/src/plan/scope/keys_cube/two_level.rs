@@ -614,7 +614,7 @@ unsafe fn try_two_level_pair(
         // Iterate candidate scope indexes on `fact`.
         let ixs = scope_pg::relation_size(fact)?[2];
         for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-            let ixinfo = item as usize as *mut sift_abi::PgNode;
+            let ixinfo = crate::pg::node_ptr(item);
             let Some((mut cand, nscopes)) = open_scope_candidate(&p, fact, ixinfo)? else {
                 continue;
             };

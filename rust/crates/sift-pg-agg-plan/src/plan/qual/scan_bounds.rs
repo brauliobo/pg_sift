@@ -130,7 +130,10 @@ fn tb_peel_to_var(
         let next = if k == 3 {
             let mut fi = [0u64; 5];
             let _ = func_expr_fields(expr, fi.as_mut_ptr().cast());
-            let (fid, args) = (fi[0] as u32, fi[4] as usize as *const sift_abi::PgList);
+            let (fid, args) = (
+                fi[0] as u32,
+                crate::pg::u64_const::<sift_abi::PgList>(fi[4]),
+            );
             if let Some(n) = tb_peel_trunc(fid, args.cast(), ti)? {
                 n
             } else if let Some(n) = tb_peel_datebin(fid, args.cast(), params, ti)? {
@@ -161,7 +164,7 @@ fn time_bound_of_impl(
         return Ok(None);
     }
     if node_kind(clause) == 10 {
-        clause = restrict_clause(clause) as usize as *const sift_abi::PgNode;
+        clause = crate::pg::u64_const::<sift_abi::PgNode>(restrict_clause(clause));
     }
     if node_kind(clause) != 4 {
         return Ok(None);
@@ -204,7 +207,7 @@ fn time_bound_of_impl(
         let _ = func_expr_fields(lhs, fi.as_mut_ptr().cast());
         if let Some((inner, mut ti)) = tb_extract_year_init(
             fi[0] as u32,
-            (fi[4] as usize as *const sift_abi::PgList).cast(),
+            crate::pg::u64_const::<sift_abi::PgList>(fi[4]).cast(),
             strat,
             rhs_type,
             rhs_val,
@@ -339,12 +342,12 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         let mut vars_u64 = 0;
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_contain_volatile_functions(
-                clause.cast_mut().cast(),
+                clause as *mut sift_abi::PgNode,
                 &raw mut vars_u64,
                 e,
             )
         })?;
-        let vars = vars_u64 as usize as *mut sift_abi::PgList;
+        let vars = crate::pg::u64_ptr::<sift_abi::PgList>(vars_u64);
         if vars.is_null() {
             return Ok(());
         }
@@ -458,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     }
                     xe.col_leaf[c] = -1;
                     xe.col_type[c] = t;
-                    let sptr = string_value(snode) as usize as *mut sift_abi::PgNode;
+                    let sptr = crate::pg::node_ptr(string_value(snode));
                     *names = planner::lappend_str((*names).cast(), sptr.cast())?.cast();
                     ncols = (c + 1) as i32;
                 }

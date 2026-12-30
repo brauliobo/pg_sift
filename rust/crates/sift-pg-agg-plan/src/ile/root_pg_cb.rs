@@ -7,7 +7,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::remap_var;
 use crate::ile::pg::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, copy_object, list_len, list_nth, node_tag,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, copy_object, list_first, list_len, node_tag,
     pg_free, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
@@ -131,7 +131,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[1] = w[1];
             }
             45 => {
-                let qw = fields::query((a as usize as *const sift_abi::PgNode).cast());
+                let qw = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
                 out[0] = qw[1];
                 out[1] = native_ast::targets(a as *const _);
                 out[2] = qw[0];
@@ -139,7 +139,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[4] = (native_ast::query_flags(a as *const _) >> 4) & 1;
             }
             46 => {
-                let rw = fields::rte((b as usize as *const sift_abi::PgNode).cast());
+                let rw = fields::rte(crate::pg::u64_const::<sift_abi::PgNode>(b).cast());
                 let rfl = native_ast::rte_flags(b as *const _)?;
                 let is_lat = ((rfl >> 19) & 1) != 0;
                 let has_rls = a != 0 && root_rte_has_rls_impl(u64_ptr(a), u64_ptr(b))?;
@@ -162,7 +162,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             47 => {
                 if list_len(u64_ptr(a)) == 1 {
-                    let fe = fields::range_function((list_nth(u64_ptr(a), 0)).cast())[0]
+                    let fe = fields::range_function((list_first(u64_ptr(a))).cast())[0]
                         as *mut sift_abi::PgNode;
                     if node_tag(fe) == TAG_FUNCEXPR {
                         out[0] = u64_p(fe);
@@ -170,7 +170,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 }
             }
             48 => {
-                let cw = fields::cte((a as usize as *const sift_abi::PgNode).cast());
+                let cw = fields::cte(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
                 out[0] = cw[0];
                 out[1] = cw[1];
                 out[2] = if node_tag(u64_ptr(cw[2])) == TAG_QUERY {
@@ -180,7 +180,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 };
             }
             49 => {
-                let te = native::expression_ptr(a as usize as *mut sift_abi::PgNode, 15, b)?;
+                let te = native::expression_ptr(crate::pg::node_ptr(a), 15, b)?;
                 if !te.is_null() {
                     out[0] = pg_fields::target_info(te.cast()) & 1;
                     out[1] = native_ast::target_expr(te.cast());
@@ -195,10 +195,10 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             60 => out[0] = u64::from(super::jsonb::jp_const_numeric_impl(u64_ptr(a), u64_ptr(b))?),
             61 => out[0] = leaf::check_constraints(a)?,
-            62 => out[0] = leaf::fetch_rte(a as usize as *mut sift_abi::PgNode, b)?,
+            62 => out[0] = leaf::fetch_rte(crate::pg::node_ptr(a), b)?,
             63 => out[0] = leaf::collect_queries(a)?,
             70 => {
-                let rw = fields::planner((a as usize as *const sift_abi::PgNode).cast());
+                let rw = fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
                 let r2 = native::make_raw(11, a, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                 let parse = rw[1];
                 out[0] = rw[7];
@@ -211,21 +211,21 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[3] = r2[3];
                 out[4] = rw[0];
                 out[5] = if parse != 0 {
-                    fields::query((parse as usize as *const sift_abi::PgNode).cast())[0]
+                    fields::query(crate::pg::u64_const::<sift_abi::PgNode>(parse).cast())[0]
                 } else {
                     0
                 };
             }
             71 => {
                 let arr = u64_ptr::<*mut sift_abi::PgNode>(
-                    fields::planner((a as usize as *const sift_abi::PgNode).cast())[6],
+                    fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(a).cast())[6],
                 );
                 out[0] = u64_p(*arr.add(b as usize));
             }
             72 => {
                 let r1 = native::rel_info_raw(a as *mut _)?;
                 let r2 = native::join_path_raw(0, a, 0, 0, 0, 0, 0, 0, 0)?;
-                let r3 = fields::relation((a as usize as *const sift_abi::PgNode).cast());
+                let r3 = fields::relation(crate::pg::u64_const::<sift_abi::PgNode>(a).cast());
                 out[0] = r1[0];
                 out[1] = r2[7];
                 out[2] = (r3[3] << 32) | (r1[3] & 1) | (u64::from(r2[5] != 0) << 1);
@@ -264,21 +264,16 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                     }
                 }
             }
-            76 => {
-                out[0] = leaf::join_role(
-                    a as usize as *mut sift_abi::PgNode,
-                    b as usize as *mut sift_abi::PgNode,
-                )?
-            }
+            76 => out[0] = leaf::join_role(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?,
             77 => match c {
                 1 => out[0] = u64::from(bitmap(u64_ptr(b)).member(a as i32)),
-                2 => out[0] = leaf::bitmap_subset(a as usize as *mut sift_abi::PgNode, b)?,
+                2 => out[0] = leaf::bitmap_subset(crate::pg::node_ptr(a), b)?,
                 3 => out[0] = u64::from(bitmap(u64_ptr(a)).overlaps(bitmap(u64_ptr(b)))),
                 4 => out[0] = bitmap(u64_ptr(a)).count(),
                 5 => {
                     if bitmap(u64_ptr(a)).membership() == 1 {
                         out[0] = 1;
-                        out[1] = leaf::singleton_member(a as usize as *mut sift_abi::PgNode)?;
+                        out[1] = leaf::singleton_member(crate::pg::node_ptr(a))?;
                     }
                 }
                 6 => out[0] = u64_p(pg::bms_add_member(u64_ptr(a), b as i64)?),
@@ -309,7 +304,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 let p = &*u64_ptr::<[u64; 4]>(a);
                 out[0] = leaf::implied_equalities(p[0], p[1], p[2], p[3])?;
             }
-            82 => out[0] = leaf::pull_vars(a as usize as *mut sift_abi::PgNode)?,
+            82 => out[0] = leaf::pull_vars(crate::pg::node_ptr(a))?,
             83 => {
                 out[0] = u64::from(match b {
                     1 => rinfos_may_raise_impl(u64_ptr(a))?,
@@ -324,7 +319,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             84 => out[0] = u64::from(native::children_ptr(a)?.is_null() == false),
             85 => {
-                let qfl = fields::query((a as usize as *const sift_abi::PgNode).cast())[7];
+                let qfl = fields::query(crate::pg::u64_const::<sift_abi::PgNode>(a).cast())[7];
                 out[0] = u64::from((qfl & 2) != 0 || (qfl & 8) != 0);
             }
             86 => {

@@ -202,11 +202,8 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
             }?;
             let mcx = unsafe {
                 pg_try_call(|| {
-                    (sift_mem_allocset_create(
-                        qcx.cast(),
-                        c"sift hybrid scan".as_ptr().cast_mut().cast(),
-                    ))
-                    .cast::<sift_abi::PgNode>()
+                    (sift_mem_allocset_create(qcx.cast(), c"sift hybrid scan".as_ptr().cast_mut()))
+                        .cast::<sift_abi::PgNode>()
                 })
             }?;
             *a = crate::plan::host::operations::ApStarExec::default().ptrs((ec1, ec2, hs, mcx));
@@ -325,7 +322,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let dst = pg::context_alloc(a.context.cast(), u64::from(cv.len.max(1)))?;
                 unsafe {
                     sift_pg_base::guard::copy_opt(
-                        cv.v as usize as *const u8,
+                        crate::pg::u64_const::<u8>(cv.v),
                         dst.cast::<u8>(),
                         cv.len as usize,
                     )
@@ -664,7 +661,7 @@ fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut sift_abi::PgNode, SiftE
     let context = snapshot::planner_settings().current_context;
     Ok(unsafe {
         pg_try_call(|| {
-            (sift_mem_allocset_create(context.cast(), name.as_ptr().cast_mut().cast()))
+            (sift_mem_allocset_create(context.cast(), name.as_ptr().cast_mut()))
                 .cast::<sift_abi::PgNode>()
         })
     }?)

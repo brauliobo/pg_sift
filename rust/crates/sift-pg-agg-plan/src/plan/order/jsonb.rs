@@ -187,15 +187,10 @@ impl OrderBridge {
         if !s.vqual.is_null() && has_jsonb((s.vqual) as usize as u64)? {
             return Ok(true);
         }
-        let rinfos = unsafe {
-            u64_p(pg::pg_relopt_baserestrictinfo(
-                (*(p as *const CAggPlan)).rel.cast(),
-            ))
-        };
-        let nr = self.0.list_len(rinfos)?;
-        for i in 0..nr {
-            let ri = self.0.list_nth(rinfos, i)?;
-            let (_, clause, _, _, _) = self.ri_info(p, ri)?;
+        let rinfos =
+            unsafe { pg::pg_relopt_baserestrictinfo((*(p as *const CAggPlan)).rel.cast()) };
+        for ri in crate::plan::node::pg_list_ptrs(rinfos.cast()) {
+            let (_, clause, _, _, _) = self.ri_info(p, u64_p(ri))?;
             if has_jsonb(clause)? {
                 return Ok(true);
             }
@@ -285,11 +280,7 @@ impl JsonOrderHost for OrderBridge {
         let list = read(|out, err| unsafe {
             sift_json_order_reads(p as *const _, derive_1based, out, err)
         })?;
-        let n = self.0.list_len(list)?;
-        let mut v = Vec::with_capacity(n);
-        for i in 0..n {
-            v.push(self.0.list_nth_int(list, i)?);
-        }
+        let v = crate::plan::scope::pg_leaf::list_ints(list).collect();
         self.0.list_free(list)?;
         Ok(v)
     }
@@ -397,7 +388,7 @@ impl JsonOrderHost for OrderBridge {
         }
         let mut out = sift_host::StackVec::new();
         if crate::plan::host::client::try_expr_children_fast(
-            n as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(n),
             false,
             &mut out,
         ) {

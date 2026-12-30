@@ -5,7 +5,7 @@ use crate::hooks::{
 };
 use crate::ile::pg::{
     TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
-    list_len, list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
+    list_first, list_len, list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             if cstr_ref(opname) != Some("=") {
                 return Ok(false);
             }
-            let var = list_nth(args.cast_const().cast(), 0);
+            let var = list_first(args.cast_const().cast());
             if node_tag(var) != TAG_VAR {
                 return Ok(false);
             }

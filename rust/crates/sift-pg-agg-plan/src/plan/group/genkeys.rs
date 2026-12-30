@@ -627,7 +627,7 @@ pub unsafe fn sift_agg_genkeys_get(
             let g = &mut *g_ptr;
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
-                let (next_p, val, _) = ca::serialize(false, (*p).cast_mut().cast(), 0, 0, 1)?;
+                let (next_p, val, _) = ca::serialize(false, (*p) as *mut sift_abi::PgNode, 0, 0, 1)?;
                 let code = genkey_intern_res((g.agen[k as usize]).cast(), val as usize)?;
                 *p = next_p.cast::<c_char>();
                 Ok(i64::from(code))
@@ -649,7 +649,7 @@ pub unsafe fn sift_agg_genkeys_equal(
             let res = (|| {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                    let (next_p, val, _) = ca::serialize(false, (*pp).cast_mut().cast(), 0, 0, 1)?;
+                    let (next_p, val, _) = ca::serialize(false, (*pp) as *mut sift_abi::PgNode, 0, 0, 1)?;
                     *pp = next_p.cast::<c_char>();
                     Ok(val as usize)
                 };

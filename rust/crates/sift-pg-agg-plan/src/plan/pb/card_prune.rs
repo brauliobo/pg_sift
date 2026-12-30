@@ -6,7 +6,7 @@ use super::card::{
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, backend};
-use super::{bms_membership, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
+use super::{bms_membership, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE,
     TAG_OPEXPR, TAG_VAR,
@@ -134,7 +134,7 @@ fn or_clause_kept(
     view: *const SiftCardStatsView,
     out_kept: &mut [bool],
 ) -> Result<bool, SiftError> {
-    let mi = query::node_fields::boolean_expr(or_expr.cast_mut().cast());
+    let mi = query::node_fields::boolean_expr(or_expr as *mut sift_abi::PgNode);
     let arms = mi.args;
     if arms.is_null() {
         return Ok(false);
@@ -271,7 +271,7 @@ pub fn card_shape_prune_rs(
                     && ordering_op_rs(oi.op_or_result_type as u32)?
                     && bms_membership(rii.clause_relids) == BMS_SINGLETON
                 {
-                    let a0 = int_order_kept(list_nth(oi.args, 0).cast())?;
+                    let a0 = int_order_kept(list_first(oi.args).cast())?;
                     let side = if node_tag(a0.cast()) == TAG_VAR { 0 } else { 1 };
                     let vnode = if side == 0 {
                         a0

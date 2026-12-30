@@ -297,14 +297,14 @@ impl PgAstRead for PlIrHost {
         PgPtr::new(if u.is_null() {
             ptr::null_mut::<PgNode>()
         } else {
-            nodes::window_clause((u) as usize as u64)[1] as usize as *mut PgNode
+            crate::pg::node_ptr(nodes::window_clause((u) as usize as u64)[1])
         })
     }
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
         let mut out = Vec::new();
         for sl in list_to_vec(l.cast())? {
-            let sq = read::sublink_select(sl as usize as *mut sift_abi::PgNode).cast::<PgNode>();
+            let sq = read::sublink_select(crate::pg::node_ptr(sl)).cast::<PgNode>();
             if !sq.is_null() && tag_of((sq).cast()) == TAG_QUERY {
                 out.push(PgPtr::new(sq));
             }

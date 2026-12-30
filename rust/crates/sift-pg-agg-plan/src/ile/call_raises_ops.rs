@@ -6,7 +6,8 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_len, list_nth, node_tag, u64_ptr,
+    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_first, list_len, list_nth,
+    node_tag, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::{
@@ -51,7 +52,7 @@ pub(crate) fn unplanned_const_call_impl(
         return Ok(false);
     }
     let widen = list_len(args) == 1
-        && node_tag(list_nth(args, 0)) == TAG_CONST
+        && node_tag(list_first(args)) == TAG_CONST
         && matches!(
             fid,
             F_INT8_INT4
@@ -92,7 +93,7 @@ pub fn hashed_test_raises_with(
             continue;
         }
         let icoll = pg_fields::op_collation(t.cast()) as u32;
-        let a0 = list_nth(args, 0);
+        let a0 = list_first(args);
         let a1 = list_nth(args, 1);
         let l1 = native::expression_ptr(a0, 12, 0)?;
         let r1 = native::expression_ptr(a1, 12, 0)?;
@@ -123,7 +124,7 @@ pub fn op_support_raises_with(
     if opno < FIRST_NORMAL_OID || list_len(args) != 2 {
         return Ok(false);
     }
-    let l = list_nth(args, 0);
+    let l = list_first(args);
     let r = list_nth(args, 1);
     let icoll = pg_fields::op_collation(op.cast()) as u32;
     let mut raising = false;
@@ -189,7 +190,7 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
             let args = pg_fields::op_args(n.cast()).cast::<sift_abi::PgNode>();
             if list_len(args) == 2 {
                 let opno = pg_fields::operator(n.cast()) as u32;
-                let lt = expr_type(list_nth(args, 0))?;
+                let lt = expr_type(list_first(args))?;
                 if native_ast::mergeable(u32::from(opno), u32::from(lt))? != 0 {
                     ops.push(n);
                 }
@@ -210,7 +211,7 @@ pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     for op in ops {
         let opno = pg_fields::operator(op.cast()) as u32;
         let args = pg_fields::op_args(op.cast()).cast::<sift_abi::PgNode>();
-        let lt = expr_type(list_nth(args, 0))?;
+        let lt = expr_type(list_first(args))?;
         let rt = expr_type(list_nth(args, 1))?;
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
         for i_item in unsafe { list_iter_oid(fams.cast()) } {
@@ -361,7 +362,7 @@ pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
     if q.is_null() {
         Ok(ptr::null_mut())
     } else if list_len(q.cast()) == 1 {
-        Ok(list_nth(q.cast(), 0))
+        Ok(list_first(q.cast()))
     } else {
         native::boolean_ptr(0, q as *mut _)
     }

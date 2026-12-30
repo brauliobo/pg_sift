@@ -5,8 +5,8 @@ use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
-    list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
-    pg_pstrdup,
+    list_first, list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk,
+    pg_list_make3, pg_pstrdup,
 };
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
@@ -21,7 +21,7 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::pb::leaf::is_widening_int_cast;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::{
     FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ,
@@ -56,7 +56,7 @@ fn having_disallowed_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     pg_check_interrupts()?;
     let tag = node_tag(n);
-    if tag == TAG_LIST && list_len(n) > 0 && node_tag(list_nth(n, 0)) == TAG_CONST {
+    if tag == TAG_LIST && list_len(n) > 0 && node_tag(list_first(n)) == TAG_CONST {
         return Ok(false);
     }
     if matches!(tag, TAG_SUBLINK | TAG_SUBPLAN | TAG_WINDOWFUNC) {
@@ -109,7 +109,7 @@ fn const_finite_bound(n: *const sift_abi::PgNode) -> Result<Option<(ArithBound, 
     if tag == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(n);
         if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, true) {
-            return const_finite_bound(list_nth(fi.args, 0));
+            return const_finite_bound(list_first(fi.args));
         }
     }
     Ok(None)
@@ -148,7 +148,7 @@ fn nullif_zero_arg(
         return Ok(ptr::null());
     }
     match const_finite_bound(list_nth(oi.args, 1))? {
-        Some((_, v)) if v == 0.0 => Ok(list_nth(oi.args, 0)),
+        Some((_, v)) if v == 0.0 => Ok(list_first(oi.args)),
         _ => Ok(ptr::null()),
     }
 }
@@ -203,7 +203,7 @@ fn bounded_int_expr(
         let fi = query::tail::op_func_info(n);
         if list_len(fi.args) == 1 && matches!(fi.function, F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4)
         {
-            return bounded_int_expr(q, list_nth(fi.args, 0));
+            return bounded_int_expr(q, list_first(fi.args));
         }
     }
     Ok(None)
@@ -237,7 +237,7 @@ fn bounded_real_expr(
             )
         };
         if list_len(fi.args) == 1 && ok_cast {
-            return bounded_int_expr(q, list_nth(fi.args, 0));
+            return bounded_int_expr(q, list_first(fi.args));
         }
         return Ok(None);
     }
@@ -260,12 +260,12 @@ fn bounded_real_expr(
         };
         let um = if is_f8 { F_FLOAT8UM } else { F_NUMERIC_UMINUS };
         if fn_oid == um && list_len(oi.args) == 1 {
-            return bounded_real_expr(q, list_nth(oi.args, 0), want_type);
+            return bounded_real_expr(q, list_first(oi.args), want_type);
         }
         if list_len(oi.args) != 2 {
             return Ok(None);
         }
-        let Some(a) = bounded_real_expr(q, list_nth(oi.args, 0), want_type)? else {
+        let Some(a) = bounded_real_expr(q, list_first(oi.args), want_type)? else {
             return Ok(None);
         };
         let Some(b) = bounded_real_expr(q, list_nth(oi.args, 1), want_type)? else {
@@ -442,13 +442,13 @@ pub(super) fn index_advice_rs(
             measures.as_str()
         };
         let qmeas = {
-            let ql = pg::literal(meas_s.as_ptr().cast_mut().cast(), meas_s.len() as u64)?;
+            let ql = pg::literal(meas_s.as_ptr().cast(), meas_s.len() as u64)?;
             super::cstr_opt(ql.cast()).unwrap_or("").to_string()
         };
         let opts = if is_index {
             let qr = pg::qualified_name(base_oid as u64)?;
             let qbase = super::cstr_opt(qr.cast()).unwrap_or("");
-            let ql = pg::literal(qbase.as_ptr().cast_mut().cast(), qbase.len() as u64)?;
+            let ql = pg::literal(qbase.as_ptr().cast(), qbase.len() as u64)?;
             format!(", base = {}", super::cstr_opt(ql.cast()).unwrap_or(""))
         } else {
             String::new()
@@ -472,7 +472,7 @@ fn asked_walk(n: *mut sift_abi::PgNode, asked: &mut i32) -> Result<bool, SiftErr
         return Ok(false);
     }
     let tag = node_tag(n);
-    if tag == TAG_LIST && list_len(n) > 0 && node_tag(list_nth(n, 0)) == TAG_CONST {
+    if tag == TAG_LIST && list_len(n) > 0 && node_tag(list_first(n)) == TAG_CONST {
         return Ok(false);
     }
     if tag == TAG_SUBLINK {
@@ -526,14 +526,14 @@ fn bounded_numeric(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         let mi = query::node_fields::sublink(n);
         if mi.kind == EXPR_SUBLINK {
             let ql = query::query_lists(mi.query);
-            let ti = query::tail::tle_info(list_nth(ql.targets.cast(), 0));
+            let ti = query::tail::tle_info(list_first(ql.targets.cast()));
             return bounded_numeric(ti.expr);
         }
     }
     if tag == TAG_AGGREF {
         let ai = query::tail::aggref_info(n);
         if ai.function == F_SUM_NUMERIC {
-            let ti = query::tail::tle_info(list_nth(ai.args, 0));
+            let ti = query::tail::tle_info(list_first(ai.args));
             return bounded_column(ti.expr);
         }
     }
@@ -554,13 +554,13 @@ fn factor_mut(
             && ai.order.is_null()
             && ai.kind == AGGKIND_NORMAL
         {
-            let ti = query::tail::tle_info(list_nth(ai.args, 0));
+            let ti = query::tail::tle_info(list_first(ai.args));
             let mul = ti.expr;
             if node_tag(mul) == TAG_OPEXPR {
                 let _ex = pg::ast_set_op(mul)?;
                 let oi = query::tail::op_func_info(mul);
                 if oi.function == F_NUMERIC_MUL {
-                    let l = list_nth(oi.args, 0);
+                    let l = list_first(oi.args);
                     let r = list_nth(oi.args, 1);
                     if bounded_numeric(l)? && bounded_numeric(r)? {
                         let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(l, 0)? != 0) {
@@ -610,24 +610,25 @@ fn other_score_walk(
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for OtherScoreVisitor {
         #[inline(always)]
-        fn visit(&mut self, node: u64) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
-            let p = crate::plan::join::pg::p_u64::<c_void>(node);
+        fn visit(
+            &mut self,
+            p: *mut sift_abi::PgNode,
+        ) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
             let ast =
                 sift_pg_sys::pg_ap_tags(crate::plan::host::client::read::node_tag(p) as i32)[0];
-            self.visit_tagged(node, ast)
+            self.visit_tagged(p, ast)
         }
 
         #[inline(always)]
         fn visit_tagged(
             &mut self,
-            node: u64,
+            p: *mut sift_abi::PgNode,
             ast: u8,
         ) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
             if ast == 10 {
-                let p = crate::plan::join::pg::p_u64::<c_void>(node);
                 let fid = crate::plan::host::client::read::func_id(p);
                 if fid == self.score_fn || fid == self.max_score_fn {
-                    return Ok(if !group::is_score(p.cast(), u64::from(self.relid))? {
+                    return Ok(if !group::is_score(p, u64::from(self.relid))? {
                         crate::plan::cte::tree_walk::WalkCtrl::Stop
                     } else {
                         crate::plan::cte::tree_walk::WalkCtrl::Skip
@@ -638,7 +639,7 @@ fn other_score_walk(
         }
     }
     crate::plan::cte::tree_walk::deep_walk_with(
-        crate::plan::join::pg::u64_p(n),
+        n,
         None,
         0,
         true,

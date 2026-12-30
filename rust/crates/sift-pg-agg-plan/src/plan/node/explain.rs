@@ -51,9 +51,9 @@ fn explain_int(
     let u = unit.map(cstring_lossy);
     super::direct::explain_int(
         es.cast(),
-        p.as_ptr().cast_mut().cast(),
+        p.as_ptr() as *mut sift_abi::PgNode,
         u.as_ref()
-            .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+            .map_or(ptr::null_mut(), |c| c.as_ptr() as *mut sift_abi::PgNode),
         val,
     )
 }
@@ -154,7 +154,7 @@ fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             continue;
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut sift_abi::PgNode);
+            stack.push(crate::pg::node_ptr(ch));
         }
     }
     Ok(false)
@@ -630,7 +630,7 @@ fn collect_aggs_preorder(
         return Ok(());
     }
     for ch in pg_children_iter(node as usize as u64, 0, 0, false)? {
-        collect_aggs_preorder(ch as usize as *mut sift_abi::PgNode, out)?;
+        collect_aggs_preorder(crate::pg::node_ptr(ch), out)?;
     }
     Ok(())
 }

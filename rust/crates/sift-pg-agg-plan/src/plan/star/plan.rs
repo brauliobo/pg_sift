@@ -46,41 +46,34 @@ fn hoist_subplan(sp: *mut sift_abi::PgNode, c: &mut HoistCtx) -> Result<u64, Sif
     }
     let pl = c.subparams.len();
     c.has_subplan = true;
-    let np = ast::subplan_paramids(sp)? as i64;
-    for i in 0..np {
-        c.subparams.push(ast::ast_list_int(sp, i)? as i32);
-    }
+    c.subparams.extend(ast::subplan_paramids(sp));
     let out = tree::mutate_expr(sp, &mut |x| {
-        if x as usize as *mut sift_abi::PgNode == sp {
-            Ok(None)
-        } else {
-            hoist_node(x as usize as *mut PgNode, c)
-        }
+        if x == sp { Ok(None) } else { hoist_node(x, c) }
     })?;
     c.subparams.truncate(pl);
-    Ok(out)
+    Ok(crate::plan::join::pg::u64_p(out))
 }
 
-fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError> {
+fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<*mut PgNode>, SiftError> {
     if !c.ok {
-        return Ok(Some(0));
+        return Ok(Some(ptr::null_mut()));
     }
     match pg_fields::tag(n.cast_const()) {
         STAR_TAG_ALT_SUBPLAN => {
-            let sps = star_plan::alternativesubplan_subplans(n.cast())?.cast::<PgList>();
+            let sps = star_plan::alternativesubplan_subplans(n)?.cast::<PgList>();
             for i in 0..(pg_fields::length(sps.cast_const()) as i64) {
-                let sp = pg_fields::nth(sps.cast_const(), i).cast::<PgNode>();
-                if ast::ast_initplan_ok(c.root, sp.cast())? != 0 {
-                    return Ok(Some(hoist_subplan(
-                        native_ast::copy(sp.cast_const())? as usize as *mut sift_abi::PgNode,
+                let sp = pg_fields::nth(sps.cast_const(), i);
+                if ast::ast_initplan_ok(c.root, sp)? != 0 {
+                    return Ok(Some(crate::pg::node_ptr(hoist_subplan(
+                        crate::pg::node_ptr(native_ast::copy(sp.cast_const())?),
                         c,
-                    )?));
+                    )?)));
                 }
             }
             c.ok = false;
-            Ok(Some(0))
+            Ok(Some(ptr::null_mut()))
         }
-        STAR_TAG_SUBPLAN => Ok(Some(hoist_subplan(n.cast(), c)?)),
+        STAR_TAG_SUBPLAN => Ok(Some(crate::pg::node_ptr(hoist_subplan(n, c)?))),
         TAG_PARAM => {
             let pp = native_ast::param(n.cast_const());
             let kind = pp & 0xff;
@@ -89,17 +82,13 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
                 kind == 0,
                 kind == 1,
                 c.subparams.contains(&pid),
-                kind == 1
-                    && ast::plan_init_is_simple(
-                        c.root as usize as *mut sift_abi::PgNode,
-                        n.cast(),
-                    )? != 0,
+                kind == 1 && ast::plan_init_is_simple(crate::pg::node_ptr(c.root), n)? != 0,
             );
             if ok {
-                Ok(Some(native_ast::copy(n.cast_const())?))
+                Ok(Some(crate::pg::node_ptr(native_ast::copy(n.cast_const())?)))
             } else {
                 c.ok = false;
-                Ok(Some(0))
+                Ok(Some(ptr::null_mut()))
             }
         }
         TAG_VAR => {
@@ -107,10 +96,10 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
             let att = ((vp >> 16) & 0xffff) as i16;
             let ls = (vp >> 32) & 0xffff;
             if ls == 0 && att > 0 {
-                Ok(Some(native_ast::copy(n.cast_const())?))
+                Ok(Some(crate::pg::node_ptr(native_ast::copy(n.cast_const())?)))
             } else {
                 c.ok = false;
-                Ok(Some(0))
+                Ok(Some(ptr::null_mut()))
             }
         }
         TAG_SUBLINK
@@ -122,31 +111,27 @@ fn hoist_node(n: *mut PgNode, c: &mut HoistCtx) -> Result<Option<u64>, SiftError
         | TAG_NEXTVALUE
         | STAR_TAG_QUERY => {
             c.ok = false;
-            Ok(Some(0))
+            Ok(Some(ptr::null_mut()))
         }
         _ => Ok(None),
     }
 }
 
-pub fn hoist_step(n: *mut sift_abi::PgNode, c: &mut HoistCtx) -> Result<u64, SiftError> {
+pub fn hoist_step(n: *mut PgNode, c: &mut HoistCtx) -> Result<u64, SiftError> {
     if n.is_null() || !c.ok {
         return Ok(0);
     }
-    tree::mutate_expr(n, &mut |x| hoist_node(x as usize as *mut PgNode, c))
+    tree::mutate_expr(n, &mut |x| hoist_node(x, c)).map(|p| crate::plan::join::pg::u64_p(p))
 }
 
-pub fn dim_nulling_step(
-    n: *mut sift_abi::PgNode,
-    dim_rel: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
+pub fn dim_nulling_step(n: *mut PgNode, dim_rel: *mut PgNode) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
-        if pg_fields::tag(x as *const _) == TAG_VAR {
-            return Ok(Some(
-                (star_plan::copy(x as usize as *mut sift_abi::PgNode, dim_rel)?) as usize as u64,
-            ));
+        if pg_fields::tag(x.cast_const()) == TAG_VAR {
+            return Ok(Some(star_plan::copy(x, dim_rel)?));
         }
         Ok(None)
     })
+    .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
 fn dim_expr_strict_on_nulls(n: *mut PgNode) -> Result<bool, SiftError> {
@@ -214,8 +199,10 @@ pub fn hoist_dim_expr(
         has_subplan: false,
         ok: true,
     };
-    let resolved = hoist_step(star_plan::placeholder_above_join(e.cast())?, &mut hc)? as usize
-        as *mut sift_abi::PgNode;
+    let resolved = crate::pg::node_ptr(hoist_step(
+        star_plan::placeholder_above_join(e.cast())?,
+        &mut hc,
+    )?);
     if !hc.ok
         || !hc.has_subplan
         || resolved.is_null()
@@ -252,7 +239,7 @@ pub fn hoist_dim_expr(
     }
     let strict = dim_expr_strict_on_nulls(resolved.cast())?;
     let dr = pg_fields::nth(dim_rels.cast_const(), i64::from(d));
-    let resolved2 = dim_nulling_step(resolved, dr)? as usize as *mut PgNode;
+    let resolved2 = crate::pg::node_ptr(dim_nulling_step(resolved, dr)?);
     let xd = &mut x.dim[d as usize];
     let mut existing = -1i32;
     for c in 0..xd.npay {

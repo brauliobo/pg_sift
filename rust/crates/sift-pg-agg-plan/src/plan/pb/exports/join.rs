@@ -84,11 +84,7 @@ pub unsafe extern "C" fn sift_agg_step_runs(
     })
 }
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
-    planner_entry(|| {
-        Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?
-            .cast_mut()
-            .cast())
-    })
+    planner_entry(|| Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?.cast_mut()))
 }
 pub unsafe extern "C" fn sift_agg_json_exception_read(
     ty: u32,

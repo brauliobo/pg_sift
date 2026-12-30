@@ -28,10 +28,7 @@ pub fn store_open(
     out[0] = {
         pack!(ap, p = [a0], u[1] = [a1, a2], i = [2]);
         let r = op_e(operations::star_exec, 4, ap)?;
-        out[1..3].copy_from_slice(&[
-            r.input.cast(),
-            (r.action as usize as *mut sift_abi::PgNode).cast(),
-        ]);
+        out[1..3].copy_from_slice(&[r.input.cast(), crate::pg::node_ptr(r.action).cast()]);
         r.state.cast()
     };
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
@@ -137,7 +134,7 @@ pub fn scope_catalog(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode,
         ..Default::default()
     };
     operations::scope_catalog(&mut ap)?;
-    Ok(ap.action as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(ap.action))
 }
 pub fn explainstate_analyze_fields(a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let an = fd_get(a2, FD_EXPLAINSTATE_ANALYZE);
@@ -212,12 +209,7 @@ pub fn emit_chunk(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [
-            a0,
-            a1 as usize as *mut sift_abi::PgNode,
-            a3 as usize as *mut sift_abi::PgNode
-        ]
-        .map(|p| p.cast::<c_void>()),
+        p = [a0, crate::pg::node_ptr(a1), crate::pg::node_ptr(a3)].map(|p| p.cast::<c_void>()),
         u[1] = [6, a2, a3, a4],
         i = [10, a4 as i64]
     );
@@ -245,9 +237,9 @@ pub fn hybrid_fields(
     invoke::void_ptr_ptr_ptr_ptr_u32(
         sift_vis_begin as *mut sift_abi::PgNode,
         fields.vis.cast(),
-        a2 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
         snap,
-        a3 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a3),
         a4,
     )?;
     Ok(())
@@ -286,7 +278,7 @@ pub fn worker_count(a2: u64, a3: *mut sift_abi::PgNode) -> Result<(u64, u64), Si
         };
         invoke::u32_ptr(
             sift_vis_nblocks as *mut sift_abi::PgNode,
-            a2 as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a2),
         )
     };
     out[0] = value?;
@@ -509,7 +501,7 @@ pub fn scope_exec(
     ap.action = 7;
     ap.mode = 14;
     ap.scope = a2.cast();
-    ap.context = ins.as_ptr().cast_mut().cast();
+    ap.context = ins.as_ptr() as *mut _;
     operations::scope_exec(&mut ap)?;
     Ok(ap.action)
 }
@@ -540,7 +532,7 @@ pub fn scan_key_info(
     out[0] = {
         pack!(
             ap,
-            p = [a0, a1 as usize as *mut sift_abi::PgNode, a3].map(|p| p.cast::<c_void>()),
+            p = [a0, crate::pg::node_ptr(a1), a3].map(|p| p.cast::<c_void>()),
             u[1] = [a2],
             u[3] = [a4],
             i = [5]
@@ -561,7 +553,7 @@ pub fn copy_scan_key(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, a2, a4 as usize as *mut sift_abi::PgNode].map(|p| p.cast::<c_void>()),
+        p = [a0, a2, crate::pg::node_ptr(a4)].map(|p| p.cast::<c_void>()),
         u[1] = [8, 10, 8, a3, a5],
         i = [10]
     );
@@ -645,12 +637,12 @@ pub fn join_exec(
     a5: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    let ins = [a5, a4 as usize as *mut sift_abi::PgNode];
+    let ins = [a5, crate::pg::node_ptr(a4)];
     host_op!(
         ap,
         join_exec,
         u = [7],
-        p = [a0, a3, ins.as_ptr().cast_mut().cast()],
+        p = [a0, a3, ins.as_ptr() as *mut sift_abi::PgNode],
         i = [2]
     )?;
     Ok(())
@@ -666,7 +658,7 @@ pub fn put_group_value(
         ap,
         join_exec,
         u = [7],
-        p = [a0, a3, ins.as_ptr().cast_mut().cast()],
+        p = [a0, a3, ins.as_ptr() as *mut sift_abi::PgNode],
         i = [1]
     )?;
     Ok(())
@@ -771,13 +763,7 @@ pub fn recheck_row(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [
-            a0,
-            a1,
-            a2 as usize as *mut sift_abi::PgNode,
-            a3 as usize as *mut sift_abi::PgNode
-        ]
-        .map(|p| p.cast::<c_void>()),
+        p = [a0, a1, crate::pg::node_ptr(a2), crate::pg::node_ptr(a3)].map(|p| p.cast::<c_void>()),
         u[1] = [1, a4, a3],
         i = [10]
     );
@@ -823,14 +809,14 @@ pub fn scan_store(
 pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(
         sift_iter_next as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
-        a3 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
+        crate::pg::node_ptr(a3),
     )?)
 }
 pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
     Ok(invoke::u32_ptr(
         sift_plan_dir_version as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
     )?)
 }
 pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
@@ -861,7 +847,7 @@ pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
     invoke::void_ptr(
         sift_hybrid_end as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
     )?;
     Ok(())
 }
@@ -905,7 +891,7 @@ pub fn float4_datum(f: &mut [f64; 4]) -> Result<u64, SiftError> {
     pg::float4(f[0])
 }
 pub fn hybrid_stats(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::hybrid_stats(a2)? as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(invoke::hybrid_stats(a2)?))
 }
 pub fn explain_text(
     a0: *mut sift_abi::PgNode,

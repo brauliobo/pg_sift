@@ -10,7 +10,7 @@ pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(relid))?;
     let ixlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut found = false;
-    for i_item in unsafe { list_iter_oid(ixlist as usize as *const _) } {
+    for i_item in unsafe { list_iter_oid(crate::pg::u64_const(ixlist)) } {
         let ixoid = i_item;
         let r = cat::tail::lookup_index(u64::from(ixoid))?;
         if r.0 != 0 && r.1 as i16 == attno {
@@ -40,7 +40,7 @@ pub fn rel_has_scope_pairs_index(
             if !frel.is_null() && fact_ok(root, frel.cast())? {
                 let ixs = scope_pg::relation_size(frel)?[2];
                 for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-                    let ixinfo = item as usize as *mut sift_abi::PgNode;
+                    let ixinfo = crate::pg::node_ptr(item);
                     let info = nodes::indexoptinfo_indexoid_fields(ixinfo)?;
                     if info.1 as u32 != scope_am {
                         continue;
@@ -96,11 +96,11 @@ pub fn cover_semi_rel_ok(
     {
         return Ok(false);
     }
-    let subroot = scope_pg::relation_size(rel)?[3] as usize as *mut sift_abi::PgNode;
+    let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel)?[3]);
     let sub = if !subroot.is_null() {
         scope_pg::planner_query(subroot)?.0
     } else {
-        r0.1 as usize as *mut sift_abi::PgNode
+        crate::pg::node_ptr(r0.1)
     };
     if sub.is_null() {
         return Ok(false);
@@ -111,7 +111,7 @@ pub fn cover_semi_rel_ok(
         && nodes::volatile(sub)? == 0
         && nodes::vars_at_level(sub)? == 0
         && nodes::rel_security_ok(root.cast(), rel)? != 0
-        && nodes::volatile(r0_info.1 as usize as *mut sift_abi::PgNode)? == 0)
+        && nodes::volatile(crate::pg::node_ptr(r0_info.1))? == 0)
 }
 pub fn exec_scope_key_op(
     p: &CScopePlan,
@@ -124,7 +124,7 @@ pub fn exec_scope_key_op(
         u64::from(p.spec.relid),
         u64::from(p.spec.summary_oid),
         p.spec.ord as u64,
-        (keys.cast_mut().cast::<c_void>()) as usize as u64,
+        crate::pg::p2u(keys),
         nkeys as u64,
         0,
         0,
@@ -146,13 +146,7 @@ pub fn cover_ext(
     unsafe {
         let mut out = [0u64; 4];
         match op {
-            101 => {
-                out[0] = u64::from(plain_select(
-                    a as usize as *mut sift_abi::PgNode,
-                    b != 0,
-                    c != 0,
-                )?)
-            }
+            101 => out[0] = u64::from(plain_select(crate::pg::node_ptr(a), b != 0, c != 0)?),
             102 => {
                 if c < 0 {
                     let leg = &*u2p::<CSiftScopeLeg>(a);
@@ -168,11 +162,7 @@ pub fn cover_ext(
                         out[1] = (leg.via_pred) as usize as u64;
                     }
                 } else {
-                    out[0] = u64::from(plain_rel_rte(
-                        a as usize as *mut sift_abi::PgNode,
-                        c,
-                        b as u32,
-                    )?);
+                    out[0] = u64::from(plain_rel_rte(crate::pg::node_ptr(a), c, b as u32)?);
                 }
             }
             103..=110 => {
@@ -184,7 +174,7 @@ pub fn cover_ext(
                     106 => u64::from(only_varno(a, c)?),
                     107 => u64::from(key_clause(a, c, in_i32[0] as i16, &mut k)?),
                     108 => u64::from(pred_exact(
-                        a as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(a),
                         b,
                         c,
                         in_i32[0] as i16,
@@ -250,11 +240,9 @@ pub fn cover_ext(
                 }
             }
             114 => {
-                let has_rls = c != 0
-                    && (scope_pg::query_features(a as usize as *mut sift_abi::PgNode)?.0 & 8) != 0;
-                out[0] = u64::from(
-                    has_rls || nodes::query_reads_rls(a as usize as *mut sift_abi::PgNode)? != 0,
-                );
+                let has_rls =
+                    c != 0 && (scope_pg::query_features(crate::pg::node_ptr(a))?.0 & 8) != 0;
+                out[0] = u64::from(has_rls || nodes::query_reads_rls(crate::pg::node_ptr(a))? != 0);
             }
             115 => {
                 let p = &*u2p::<CScopePlan>(a);
@@ -355,21 +343,21 @@ pub fn cover_ext(
                 }
             }
             119 => {
-                let parse = scope_pg::planner_query(a as usize as *mut sift_abi::PgNode)?.0;
+                let parse = scope_pg::planner_query(crate::pg::node_ptr(a))?.0;
                 let tlist = scope_pg::query_shape(parse)?[3];
                 let hv = scope_pg::query_clauses(parse)?.2;
                 out[0] = bms_union(
-                    nodes::varnos(a as usize as *mut sift_abi::PgNode, tlist)?,
-                    nodes::varnos(a as usize as *mut sift_abi::PgNode, hv as usize as u64)?,
+                    nodes::varnos(crate::pg::node_ptr(a), tlist)?,
+                    nodes::varnos(crate::pg::node_ptr(a), hv as usize as u64)?,
                 )?;
-                let r1 = scope_pg::planner_join_info(a as usize as *mut sift_abi::PgNode)?;
+                let r1 = scope_pg::planner_join_info(crate::pg::node_ptr(a))?;
                 out[1] = r1.0;
                 out[2] = r1.1;
             }
             120 => {
-                let rel = rel_at(a as usize as *mut sift_abi::PgNode, c)?;
+                let rel = rel_at(crate::pg::node_ptr(a), c)?;
                 if !rel.is_null()
-                    && cover_semi_rel_ok(a as usize as *mut sift_abi::HostPlannerInfo, rel)?
+                    && cover_semi_rel_ok(crate::pg::u64_ptr::<sift_abi::HostPlannerInfo>(a), rel)?
                     && scope_pg::relation_shape(rel)?.3 != 0
                     && sift_agg_scope_rel_is_semi(u2p(a), c as u32)
                     && member_equality(b, in_i32[0] as u32)?
@@ -381,7 +369,7 @@ pub fn cover_ext(
             }
             121 => {
                 out[0] = u64::from(rel_has_scope_pairs_index(
-                    a as usize as *mut sift_abi::HostPlannerInfo,
+                    crate::pg::u64_ptr::<sift_abi::HostPlannerInfo>(a),
                     b,
                     c,
                 )?)
@@ -417,7 +405,7 @@ pub fn match_mat_cte(
     if let Some(m) = run_match_mat_cte(
         &h,
         (p.cast::<c_void>()) as usize as u64,
-        (legs.cast_mut().cast::<c_void>()) as usize as u64,
+        crate::pg::p2u(legs),
         nlegs,
     )? {
         unsafe { *matched_out = u2p(m) };
@@ -476,7 +464,7 @@ pub fn resolve_semi(
     out: *mut CSiftScopeSemi,
 ) -> Result<(), SiftError> {
     let base = bms_intersect(
-        scope_pg::relation_shape(input_rel.cast_mut().cast())?.1,
+        scope_pg::relation_shape(input_rel as *mut sift_abi::PgNode)?.1,
         scope_pg::planner_query(root.cast())?.1,
     )?;
     let mut folded = sift_agg_scope_folded_semi(root, u2p(base));
@@ -488,7 +476,7 @@ pub fn resolve_semi(
         folded = best;
         folded_att = att;
     }
-    let rels = bms_del(bms_copy(base)?, folded as i32)? as usize as *mut sift_abi::PgNode;
+    let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
     unsafe {
         (*out).base = u2p(base);
         (*out).rels = rels.cast();
@@ -514,14 +502,14 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
         let crte = rte_fetch(pl.root.cast(), pl.folded)?;
         let r0 = scope_pg::range_entry(crte)?;
         let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
-            let subroot = scope_pg::relation_size(crel)?[3] as usize as *mut sift_abi::PgNode;
+            let subroot = crate::pg::node_ptr(scope_pg::relation_size(crel)?[3]);
             let sub = if !subroot.is_null() {
                 scope_pg::planner_query(subroot)?.0
             } else {
-                r0.1 as usize as *mut sift_abi::PgNode
+                crate::pg::node_ptr(r0.1)
             };
             let te = if !sub.is_null() {
-                let tl = scope_pg::query_shape(sub)?[3] as usize as *mut sift_abi::PgNode;
+                let tl = crate::pg::node_ptr(scope_pg::query_shape(sub)?[3]);
                 cat::tle_by_resno(tl, pl.folded_member_att as u64)?
             } else {
                 core::ptr::null_mut()
@@ -574,7 +562,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
     }
 }
 pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
-    let jinfo = scope_pg::planner_join_info(root.cast_mut().cast())?.1;
+    let jinfo = scope_pg::planner_join_info(root as *mut sift_abi::PgNode)?.1;
     run_outer_join(&pg_only_host(), jinfo)
 }
 pub fn semi_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {

@@ -18,9 +18,10 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_equal, bms_make_singleton, cb_finish, check_stack_and_interrupts, contain_volatile,
-    get_commutator, lappend, list_concat, list_len, list_make1, list_make2, list_member_int,
-    list_nth, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
-    node_children, node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
+    get_commutator, lappend, list_concat, list_first, list_len, list_make1, list_make2,
+    list_member_int, list_nth, list_set_nth, make_ands_explicit, make_ands_implicit, make_const,
+    mutator_recurse, node_children, node_inspect, pg_copy, pull_var_clause, pull_varnos_of_level,
+    text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
 use core::ffi::c_void;
@@ -45,7 +46,7 @@ fn rewrite_in_sublink(
     if op.tag != TAG_OPEXPR || lk_q.tag != TAG_QUERY || list_len(op.ptrs[0].cast())? != 2 {
         return Ok(ptr::null_mut());
     }
-    let a0 = list_nth(op.ptrs[0].cast(), 0)?;
+    let a0 = list_first(op.ptrs[0].cast())?;
     let a1 = list_nth(op.ptrs[0].cast(), 1)?;
     let n0 = node_inspect(a0)?;
     let n1 = node_inspect(a1)?;
@@ -111,7 +112,7 @@ fn try_rewrite_in(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if list_len(jt.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
-    let r0 = node_inspect(list_nth(jt.ptrs[0].cast(), 0)?)?;
+    let r0 = node_inspect(list_first(jt.ptrs[0].cast())?)?;
     if r0.tag != TAG_RTR {
         return Ok(false);
     }
@@ -192,7 +193,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     if list_len(jt.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
-    let join_ptr = list_nth(jt.ptrs[0].cast(), 0)?;
+    let join_ptr = list_first(jt.ptrs[0].cast())?;
     let join = node_inspect(join_ptr)?;
     if join.tag != TAG_JOINEXPR || join.i32s[0] != JOIN_LEFT {
         return Ok(false);
@@ -222,7 +223,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     {
         return Ok(false);
     }
-    let rtf = node_inspect(list_nth(fn_rte.ptrs[0].cast(), 0)?)?;
+    let rtf = node_inspect(list_first(fn_rte.ptrs[0].cast())?)?;
     let fexpr = node_inspect(rtf.ptrs[0].cast_const().cast())?;
     if fexpr.tag != TAG_FUNCEXPR || fexpr.u32s[0] != F_JSONB_ARRAY_ELEMENTS {
         return Ok(false);
@@ -243,7 +244,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
         {
             return Ok(false);
         }
-        let a0 = list_nth(op.ptrs[0].cast(), 0)?;
+        let a0 = list_first(op.ptrs[0].cast())?;
         let a1 = list_nth(op.ptrs[0].cast(), 1)?;
         let mut key_opt = lookup_var_of(a0.cast())?;
         let mut key_ptr = a0;
@@ -292,7 +293,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     uqr.u32s[0] = rte.u32s[0];
     uqr.u32s[1] = lookup;
     uqr.i32s[0] = nkeys as i32;
-    uqr.arg0 = keys.as_ptr().cast_mut().cast();
+    uqr.arg0 = keys.as_ptr() as *mut sift_abi::PgNode;
     if uqr.execute(31)?.u64s[0] == 0 {
         return Ok(false);
     }
@@ -329,7 +330,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
         .zip(crate::plan::unnest::host::list_ptrs(cols.cast()))
         .enumerate()
     {
-        let name = node_inspect(name_node)?.cstr.cast_mut().cast();
+        let name = node_inspect(name_node)?.cstr as *mut sift_abi::PgNode;
         tlist = lappend(
             tlist,
             crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?,
@@ -553,7 +554,7 @@ pub unsafe fn exists_collect_inits_inner(
     clause: *const sift_abi::PgNode,
     inits: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast_mut().cast());
+    let pv = agg_plan_view(p as *mut _);
     let root = unsafe { *pv.root };
     let par_param = node_inspect(sp.cast())?.ptrs[1];
     fn walk(
@@ -576,17 +577,17 @@ pub unsafe fn exists_collect_inits_inner(
                 return Ok(true);
             }
             if ni.i32s[0] == PARAM_EXEC && !list_member_int(par_param.cast(), ni.i32s[1])? {
-                let isp = initplan_of(sub.cast(), n.cast_mut().cast())?;
+                let isp = initplan_of(sub.cast(), n as *mut _)?;
                 if !isp.is_null() {
-                    if !adopt_initplan_ok(sub.cast(), n.cast_mut().cast(), isp.cast())? {
+                    if !adopt_initplan_ok(sub.cast(), n as *mut _, isp.cast())? {
                         return Ok(false);
                     }
                     append_init_unique(inits, isp)?;
                     return Ok(true);
                 }
-                let isp2 = initplan_of(root, n.cast_mut().cast())?;
+                let isp2 = initplan_of(root, n as *mut _)?;
                 if !isp2.is_null() {
-                    return adopt_initplan_ok(root, n.cast_mut().cast(), isp2.cast());
+                    return adopt_initplan_ok(root, n as *mut _, isp2.cast());
                 }
                 if outer_exec_param(root, ni.i32s[1])? {
                     return Ok(true);
@@ -636,8 +637,9 @@ pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
         }
         unsafe {
             if !(*ext).test_inits.is_null() {
-                let cur_inits = crate::plan::unnest::host::planner_info(root.cast())?.u64s[1]
-                    as usize as *mut u8;
+                let cur_inits = crate::pg::u64_ptr::<u8>(
+                    crate::plan::unnest::host::planner_info(root.cast())?.u64s[1],
+                );
                 let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
                 let mut sr = requests::PlannerRelation::default();
                 sr.arg0 = root.cast();

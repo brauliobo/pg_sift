@@ -9,7 +9,7 @@ use crate::plan::join::batch_pipe::{
     pipe_batch_slot_cols, sift_batch_unregister,
 };
 use crate::plan::join::pg::{
-    CSiftBatchFilter, cscan_end_owned, list_append, list_len, list_make_ptrs, list_nth,
+    CSiftBatchFilter, cscan_end_owned, list_append, list_first, list_len, list_make_ptrs, list_nth,
     list_nth_int, mcxt_delete, mcxt_reset, p_u64, pg_cfi, pg_equal, pg_expr_type, pg_own_box,
     pump_pipe_batch,
 };
@@ -162,7 +162,7 @@ fn eval_batch_col(
     idx: usize,
 ) -> Result<*mut CSiftVec, SiftError> {
     unsafe {
-        let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
+        let ecxt = u64_p(join_host::structs::tail::plan_state(st.node)?.3);
         let ce = if is_agg {
             &mut st.aggs[idx]
         } else {
@@ -240,7 +240,7 @@ fn eval_batch_col(
                     (ev.0, ev.1 != 0)
                 } else {
                     let d = join_host::complex::tail::vec_datum_res(
-                        src_ptr.cast_mut().cast(),
+                        src_ptr.cast(),
                         u64::from(r),
                         u64::from(ce.typid),
                         0,
@@ -268,24 +268,22 @@ fn eval_batch_col(
 }
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
     unsafe {
-        let estate =
-            join_host::structs::tail::plan_state(st.node)?[2] as usize as *mut sift_abi::PgNode;
-        let qcx =
-            join_host::structs::tail::executor(estate, 0)?[0] as usize as *mut sift_abi::PgNode;
+        let estate = join_host::structs::tail::plan_state(st.node)?.2;
+        let qcx = join_host::structs::tail::executor(estate, 0)?.0;
         let scan_slot = join_host::structs::tail::update_state(st.node, ptr::null_mut(), 0)?[0];
         let desc = join_host::complex::tail::slot_values(scan_slot, 0)?.2;
         {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
             st.run_cx =
-                join_host::create_context(qcx, c"sift batch agg run".as_ptr().cast_mut().cast())?
+                join_host::create_context(qcx, c"sift batch agg run".as_ptr().cast())?.cast();
+            st.eval_cx =
+                join_host::create_context(st.run_cx, c"sift batch agg eval".as_ptr().cast())?
                     .cast();
-            st.eval_cx = join_host::create_context(
+            st.group = join_host::ext::group_new(
+                (&raw const st.spec) as *mut sift_abi::PgNode,
                 st.run_cx,
-                c"sift batch agg eval".as_ptr().cast_mut().cast(),
-            )?
-            .cast();
-            st.group =
-                join_host::ext::group_new((&raw const st.spec).cast_mut().cast(), st.run_cx, desc)?;
+                desc,
+            )?;
         }
         while batch_pull(&mut st.puller, &mut st.in_batch)? {
             pg_cfi(false)?;
@@ -296,7 +294,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             mcxt_reset(st.eval_cx.cast())?;
             st.rows_in += u64::from(n_active);
             if st.nfilters > 0 {
-                let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
+                let ecxt = u64_p(join_host::structs::tail::plan_state(st.node)?.3);
                 pipe_batch_eval_filters(
                     &st.in_batch,
                     ecxt,
@@ -322,8 +320,8 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
                 join_host::ext::tail::group_update(
                     st.group,
                     st.in_batch.sel.cast(),
-                    st.keyvec.as_ptr().cast_mut().cast(),
-                    st.argvec.as_ptr().cast_mut().cast(),
+                    st.keyvec.as_ptr() as *mut sift_abi::PgNode,
+                    st.argvec.as_ptr() as *mut sift_abi::PgNode,
                 )?;
             }
         }
@@ -389,25 +387,20 @@ pub fn bagg_cscan_exec(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     match op {
         JoinScanStep::Begin => {
-            let plan =
-                join_host::structs::tail::plan_state(node)?[1] as usize as *mut sift_abi::PgNode;
+            let plan = join_host::structs::tail::plan_state(node)?.1;
             let p2 = join_host::structs::tail::scan(plan)?;
-            let priv_l = p2[3] as usize as *mut sift_abi::PgNode;
-            let keys_in = list_nth(priv_l.cast(), 0)?.cast::<c_void>();
+            let priv_l = p2.3;
+            let keys_in = list_first(priv_l.cast())?.cast::<c_void>();
             let aggs_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
             let groups_est = (join_host::integer_value(list_nth(priv_l.cast(), 2)?.cast())? as i64
                 as i32)
                 .max(1) as u32;
-            let child = join_host::init_node(
-                list_nth(p2[2] as usize as *mut sift_abi::PgList, 0)?.cast(),
-                a,
-                i64::from(flags) as u64,
-            )?;
+            let child =
+                join_host::init_node(list_first(p2.2.cast())?.cast(), a, i64::from(flags) as u64)?;
             join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(child)])?, 1)?[0];
             let rdesc = join_host::result_desc(child)?;
             let in_slot = join_host::single_slot(rdesc, 0)?;
-            let qcx =
-                join_host::structs::tail::executor(a, 0)?[0] as usize as *mut sift_abi::HostMemCtx;
+            let qcx = join_host::structs::tail::executor(a, 0)?.0.cast();
             let nkeys = list_len(keys_in.cast())?;
             let naggs = list_len(aggs_in.cast())?;
             let (raw, own_slot) = unsafe { pg_own_box(qcx, BaggState::new_zeroed()) }?;
@@ -440,7 +433,7 @@ pub fn bagg_cscan_exec(
             {
                 let expr = list_nth(item, 2)?;
                 let typid = pg_expr_type(expr.cast())?;
-                let dres = join_host::integer_value(list_nth(item, 0)?.cast())? as i64 as i32;
+                let dres = join_host::integer_value(list_first(item)?.cast())? as i64 as i32;
                 let coll = join_host::integer_value(list_nth(item, 1)?.cast())? as u32;
                 let (scale, attno) = setup_col(
                     st,
@@ -469,7 +462,7 @@ pub fn bagg_cscan_exec(
                     .take(naggs)
                     .enumerate()
             {
-                let meta = list_nth(item, 0)?;
+                let meta = list_first(item)?;
                 let kind = list_nth_int(meta.cast(), 0)? as u32;
                 let atyp = list_nth_int(meta.cast(), 1)? as u32;
                 let rtyp = list_nth_int(meta.cast(), 2)? as u32;
@@ -517,8 +510,7 @@ pub fn bagg_cscan_exec(
             bagg_next_group(unsafe { &mut *cs[2].cast::<BaggState>() })
         }
         JoinScanStep::End => {
-            let estate = join_host::structs::tail::plan_state(node)?[2] as usize
-                as *mut sift_abi::PgExecutorState;
+            let estate = join_host::structs::tail::plan_state(node)?.2.cast();
             sift_batch_unregister(estate, node);
             cscan_end_owned::<BaggState, _>(node, |_, raw| {
                 cb_bagg_batch_reset(raw.cast())?;

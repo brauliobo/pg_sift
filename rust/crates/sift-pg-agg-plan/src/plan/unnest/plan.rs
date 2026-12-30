@@ -15,9 +15,9 @@ use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{UNNEST_TAG_VAR as TAG_VAR, requests};
 use crate::plan::unnest::host::{
-    bms_equal, bms_make_singleton, expr_type, get_base_type, lappend, list_free, list_insert_nth,
-    list_len, list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy,
-    pull_var_clause, pull_varnos,
+    bms_equal, bms_make_singleton, expr_type, get_base_type, lappend, list_first, list_free,
+    list_insert_nth, list_len, list_make2, list_nth, make_null_const, mcxt_current, node_inspect,
+    pg_copy, pull_var_clause, pull_varnos,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             {
                 return Ok(a.cast());
             }
-            let te = node_inspect(list_nth(an.ptrs[0].cast(), 0)?)?;
+            let te = node_inspect(list_first(an.ptrs[0].cast())?)?;
             let expr = te.ptrs[0];
             let elem_id = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
             if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR

@@ -12,3 +12,15 @@ pub fn pg_special_vars() -> (u32, u32, u32) {
 pub fn p2u<T>(p: *const T) -> u64 {
     p.expose_provenance() as u64
 }
+#[inline]
+pub fn u64_ptr<T>(word: u64) -> *mut T {
+    core::ptr::with_exposed_provenance_mut(word as usize)
+}
+#[inline]
+pub fn u64_const<T>(word: u64) -> *const T {
+    core::ptr::with_exposed_provenance(word as usize)
+}
+#[inline]
+pub fn node_ptr(word: u64) -> *mut sift_abi::PgNode {
+    u64_ptr(word)
+}

@@ -21,6 +21,19 @@ fn padded<const N: usize>(values: [u64; N]) -> [u64; 16] {
     args[..N].copy_from_slice(&values);
     args
 }
+pub fn host_pointer_operation<const N: usize>(
+    operation: HostOperation,
+    target: *const sift_abi::PgNode,
+    action: u64,
+    args: [*mut sift_abi::PgNode; N],
+) -> Result<[u64; 4], SiftError> {
+    host_operation(
+        operation,
+        target,
+        action,
+        args.map(crate::plan::join::pg::u64_pm),
+    )
+}
 pub fn host_operation<const N: usize>(
     operation: HostOperation,
     target: *const sift_abi::PgNode,

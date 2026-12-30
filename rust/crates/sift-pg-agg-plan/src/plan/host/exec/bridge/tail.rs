@@ -204,22 +204,10 @@ pub fn star_keys(
     let indnatts = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNATTS) as i64;
     for i in 0..np {
         let ki = key[i] as u64;
-        let at = arr_rw(
-            fd_addr(xd[i].cast_mut().cast(), FD_SIFTAGGXDIM_FATT),
-            4,
-            ki,
-            false,
-            1,
-        ) as i64;
-        let ty = arr_rw(
-            fd_addr(xd[i].cast_mut().cast(), FD_SIFTAGGXDIM_FTYPE),
-            4,
-            ki,
-            false,
-            0,
-        );
+        let at = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FATT), 4, ki, false, 1) as i64;
+        let ty = arr_rw(fd_addr(xd[i].cast(), FD_SIFTAGGXDIM_FTYPE), 4, ki, false, 0);
         let ii = arr_rw(
-            fd_addr(dm[i].cast_mut().cast(), FD_SIFTSTARDIM_SHAPE_KCLS),
+            fd_addr(dm[i].cast(), FD_SIFTSTARDIM_SHAPE_KCLS),
             4,
             ki,
             false,
@@ -253,8 +241,7 @@ pub fn star_keys(
                 unsafe {
                     pg_try_call(|| {
                         ScanKeyEntryInitialize(
-                            ((p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode)
-                                .cast(),
+                            crate::pg::node_ptr(p2u(out) + (no * sk_sz) as u64).cast(),
                             0,
                             at as i16,
                             strategy as u16,
@@ -285,14 +272,7 @@ pub fn star_keys(
                 if ii {
                     ptr::null()
                 } else {
-                    u2p(arr_rw(
-                        fd_addr(dm[i].cast_mut().cast(), field),
-                        8,
-                        ki,
-                        false,
-                        0,
-                    ))
-                    .cast_const()
+                    u2p(arr_rw(fd_addr(dm[i].cast(), field), 8, ki, false, 0)).cast_const()
                 }
             };
             let col_arr = column(FD_SIFTSTARDIM_COL).cast::<u64>();
@@ -307,7 +287,7 @@ pub fn star_keys(
                         (unsafe {
                             pg_try_call(|| {
                                 (cstring_to_text_with_len(
-                                    (ptr_j as usize as *mut sift_abi::PgNode).cast(),
+                                    crate::pg::node_ptr(ptr_j).cast(),
                                     (u64::from(*len_arr.add(row))) as i32,
                                 ))
                                 .cast::<sift_abi::PgNode>()
@@ -332,7 +312,7 @@ pub fn star_keys(
             unsafe {
                 pg_try_call(|| {
                     ScanKeyEntryInitialize(
-                        ((p2u(out) + (no * sk_sz) as u64) as usize as *mut sift_abi::PgNode).cast(),
+                        crate::pg::node_ptr(p2u(out) + (no * sk_sz) as u64).cast(),
                         0x0020,
                         at as i16,
                         3,

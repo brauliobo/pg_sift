@@ -30,8 +30,8 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         && (gm_all & (1u32 << d)) == 0
     {
         r.found[d] = (star_leaves::found_open(
-            (&raw const r.fact).cast_mut().cast(),
-            r.x.cast_mut().cast(),
+            (&raw const r.fact).cast(),
+            r.x.cast(),
             d as u64,
             r.ps[d].cast(),
             r.cx.cast(),
@@ -60,11 +60,11 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         && (gm_any & (1u32 << d)) == 0
         && star_lazy_try(
             r.ps[d].cast(),
-            r.x.cast_mut().cast(),
+            r.x.cast(),
             d as i32,
             budget,
             r.unfiltered_fact_rows,
-            r.fact_src.cast_mut().cast(),
+            r.fact_src.cast(),
             r.cx.cast(),
             (&raw mut r.dim[d]).cast(),
             prefer_lazy,
@@ -81,16 +81,11 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
     }
     let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     if pass == 0 {
-        let _ = star_leaves::star_shape_of(
-            r.x.cast_mut().cast(),
-            d as u64,
-            budget,
-            (&raw mut sh).cast(),
-        )?;
+        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, budget, (&raw mut sh).cast())?;
         r.dc[d] = star_leaves::dimcache_try(
             r.ps[d].cast(),
-            (&raw const x.dim[d]).cast_mut().cast(),
-            (&raw const sh).cast_mut().cast(),
+            (&raw const x.dim[d]).cast(),
+            (&raw const sh).cast(),
             r.cx.cast(),
         )?
         .cast();
@@ -110,11 +105,11 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         sh = unsafe { star_fill_shape(r.x, d, budget) }?;
         let so = star_leaves::shared_dim_open(
             r.ps[d].cast(),
-            (&raw const x.dim[d]).cast_mut().cast(),
-            (&raw const sh).cast_mut().cast(),
+            (&raw const x.dim[d]).cast(),
+            (&raw const sh).cast(),
             (&raw mut r.dim[d]).cast(),
         )?;
-        share = (so.0 as usize as *mut sift_abi::PgNode).cast();
+        share = crate::pg::node_ptr(so.0).cast();
         hit = so.1 != 0;
         if keep && !hit && !share.is_null() {
             let _ = star_leaves::shared_dim_abort(share.cast())?;
@@ -140,7 +135,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
     }
     let mut rd_buf = [0u64; 256];
     let _ = star_lazy::star_read_of(
-        r.x.cast_mut().cast(),
+        r.x as *mut sift_abi::PgNode,
         budget,
         rd_buf.as_mut_ptr().cast(),
         d as i64,
@@ -181,9 +176,9 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         let anynull = {
             let _mcxt_row = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.rowcx.cast()) };
             star_leaves::star_take_row(
-                r.x.cast_mut().cast(),
+                r.x as *mut sift_abi::PgNode,
                 d as u64,
-                rd_buf.as_ptr().cast_mut().cast(),
+                rd_buf.as_ptr() as *mut sift_abi::PgNode,
                 slot.cast(),
                 u64::from(pres),
                 (&raw mut row).cast(),
@@ -199,7 +194,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
                 star_radix_put_row(
                     r.radix[d].cast(),
                     &rd_buf,
-                    (&raw const row).cast_mut().cast(),
+                    (&raw const row) as *mut sift_abi::PgNode,
                     1,
                 )?;
             }
@@ -209,7 +204,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             star_radix_put_row(
                 r.radix[d].cast(),
                 &rd_buf,
-                (&raw const row).cast_mut().cast(),
+                (&raw const row) as *mut sift_abi::PgNode,
                 0,
             )?;
             continue;
@@ -221,7 +216,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         };
         let added = add(
             (&raw mut r.dim[d]).cast(),
-            (&raw const row).cast_mut().cast(),
+            (&raw const row) as *mut sift_abi::PgNode,
         )?;
         if !added {
             let mut nparts = 1u32;
@@ -248,7 +243,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             }
             let _ = star_leaves::star_radix_spill_dim(
                 r.radix[d].cast(),
-                (&raw const r.dim[d]).cast_mut().cast(),
+                (&raw const r.dim[d]) as *mut sift_abi::PgNode,
                 u64::from(nparts),
             )?;
             let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
@@ -260,7 +255,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             star_radix_put_row(
                 r.radix[d].cast(),
                 &rd_buf,
-                (&raw const row).cast_mut().cast(),
+                (&raw const row) as *mut sift_abi::PgNode,
                 0,
             )?;
             r.pass[d].nparts = nparts;
@@ -306,7 +301,7 @@ pub fn star_record_and_pair(r_u64: *mut sift_abi::PgNode) -> Result<(), SiftErro
             if r.have[d] {
                 live += r.dim[d].bytes;
                 peak = peak.max(star_leaves::star_dim_peak_extra(
-                    (&raw const r.dim[d]).cast_mut().cast(),
+                    (&raw const r.dim[d]) as *mut sift_abi::PgNode,
                 )?);
             }
         }
@@ -460,7 +455,7 @@ pub fn star_open_impl(
                 return if empty_none {
                     Ok(SSO_EMPTY)
                 } else {
-                    first_row_open(r.x.cast_mut().cast(), r.first.cast())
+                    first_row_open(r.x as *mut sift_abi::PgNode, r.first.cast())
                 };
             }
         }
@@ -468,7 +463,7 @@ pub fn star_open_impl(
             return Ok(SSO_EMPTY);
         }
         if !pres && star_joins_none_impl(r)? {
-            return first_row_open(r.x.cast_mut().cast(), r.first.cast());
+            return first_row_open(r.x as *mut sift_abi::PgNode, r.first.cast());
         }
         Ok(SSO_SCAN)
     }

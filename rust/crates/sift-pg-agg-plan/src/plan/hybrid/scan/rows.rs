@@ -8,8 +8,7 @@ use crate::plan::s1::hybrid::exec;
 pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
         let cxt = (*ptr).cxt;
-        let _mcxt =
-            sift_pg_base::pg::PgMcxtGuard::switch((cxt as usize as *mut sift_abi::PgNode).cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(crate::pg::node_ptr(cxt).cast());
         if !hybrid_bind(sh)? {
             return Ok(());
         }
@@ -62,7 +61,7 @@ pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(
                 (*ptr).exact_quals,
                 (*ptr).host,
                 (*ptr).is_table,
-                (*ptr).plan as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr((*ptr).plan),
             );
             let a = dir2 == SIFT_HYB_COL_TO_BM25;
             let plan_docs = state::hyb_plan_docs(plan2)?;
@@ -82,13 +81,9 @@ pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(
             let run = exec::begin_hybrid(sh, cxt, u64::from(dir2), budget, 0, lim_and_bc)?;
             (*ptr).run = run;
             if a {
-                let br = exec::hybrid_a_bridge(run as usize as *mut sift_abi::PgNode)?;
+                let br = exec::hybrid_a_bridge(crate::pg::node_ptr(run))?;
                 if (br.1 & 1) == 0 {
-                    hybrid_bind_candidates(
-                        sh,
-                        br.0 as usize as *mut sift_abi::PgNode,
-                        ranked || scored,
-                    )?;
+                    hybrid_bind_candidates(sh, crate::pg::node_ptr(br.0), ranked || scored)?;
                     hybrid_open_visibility(sh)?;
                     if ranked || scored {
                         let p3 = (*ptr).plan;
@@ -290,19 +285,19 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
             250 => {
-                let (sh, estate) = (r.subject as usize as *mut sift_abi::PgNode, r.input);
+                let (sh, estate) = (crate::pg::node_ptr(r.subject), r.input);
                 let (_, p) = hyb_shell_ptrs(sh)?;
-                let ptr = hybrid_open(sh, estate, p[2] as usize as *mut sift_abi::PgNode)?;
+                let ptr = hybrid_open(sh, estate, crate::pg::node_ptr(p[2]))?;
                 setup_columns(sh, ptr)?;
             }
             251 => {
                 r.out[0] = u64_p(hybrid_next(
-                    r.subject as usize as *mut sift_abi::PgNode,
-                    r.input as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.subject),
+                    crate::pg::node_ptr(r.input),
                 )?)
             }
             252 => {
-                let sh = r.subject as usize as *mut sift_abi::PgNode;
+                let sh = crate::pg::node_ptr(r.subject);
                 let ptr = hyb_state_ptr(sh)?;
                 hybrid_finish(sh)?;
                 let cxt = {
@@ -320,21 +315,21 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         st.dir = SIFT_HYB_ADAPTIVE;
                         st.resolved = false;
                     }
-                    st.cxt as usize as *mut sift_abi::PgNode
+                    crate::pg::node_ptr(st.cxt)
                 };
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::custom_rescan(sh)?;
             }
             253 => {
-                let sh = r.subject as usize as *mut sift_abi::PgNode;
+                let sh = crate::pg::node_ptr(r.subject);
                 hybrid_finish(sh)?;
                 hybrid_close(sh)?;
             }
             254 => {
                 let (sh, ancestors, es) = (
-                    r.subject as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.subject),
                     r.input,
-                    r.context as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.context),
                 );
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let fl = exec::explainstate_analyze_fields(es)?;
@@ -389,12 +384,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             255 => {
                 let (sh, pcxt, chunk) = (r.subject, r.input, r.context);
-                let ptr = hyb_state_ptr(sh as usize as *mut sift_abi::PgNode)?;
+                let ptr = hyb_state_ptr(crate::pg::node_ptr(sh))?;
                 let (heap, text_index) = ((*ptr).heap, (*ptr).text_index);
                 match r.mode {
                     0 => {
-                        let nw =
-                            exec::worker_count(heap, pcxt as usize as *mut sift_abi::PgNode)?.1;
+                        let nw = exec::worker_count(heap, crate::pg::node_ptr(pcxt))?.1;
                         r.out[0] = exec::par_estimate(nw)?;
                     }
                     1 => {
@@ -413,29 +407,23 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             256 => {
                 if r.mode == 0 {
-                    row_sink(
-                        r.subject as usize as *mut sift_abi::PgNode,
-                        r.input as usize as *mut sift_abi::PgNode,
-                    )?;
+                    row_sink(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?;
                 } else {
-                    or_sink_scan(
-                        r.subject as usize as *mut sift_abi::PgNode,
-                        r.input as usize as *mut sift_abi::PgNode,
-                    )?;
+                    or_sink_scan(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?;
                 }
             }
             257 => {
                 let ok = if r.mode == 0 {
                     match_keys_next_impl(
-                        r.subject as usize as *mut CSiftMatchKeys,
-                        r.input as usize as *mut u64,
-                        r.context as usize as *mut f32,
+                        crate::pg::u64_ptr::<CSiftMatchKeys>(r.subject),
+                        crate::pg::u64_ptr::<u64>(r.input),
+                        crate::pg::u64_ptr::<f32>(r.context),
                     )?
                 } else {
                     match_pages_next_impl(
-                        r.subject as usize as *mut CSiftMatchKeys,
-                        r.input as usize as *mut u32,
-                        r.context as usize as *mut u64,
+                        crate::pg::u64_ptr::<CSiftMatchKeys>(r.subject),
+                        crate::pg::u64_ptr::<u32>(r.input),
+                        crate::pg::u64_ptr::<u64>(r.context),
                     )?
                 };
                 r.out[0] = u64::from(ok);

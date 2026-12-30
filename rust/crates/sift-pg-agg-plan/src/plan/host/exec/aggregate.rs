@@ -310,7 +310,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     (resolve_aggregate_transtype(
                         (fnoid) as u32,
                         (ag_tty) as u32,
-                        in_t.as_ptr().cast_mut().cast(),
+                        in_t.as_ptr().cast_mut(),
                         (n_a as u64) as i32,
                     )) as u64
                 })
@@ -337,7 +337,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             unsafe {
                 pg_try_call(|| {
                     build_aggregate_transfn_expr(
-                        in_t.as_ptr().cast_mut().cast(),
+                        in_t.as_ptr().cast_mut(),
                         (n_a as u64) as i32,
                         (ndirect as u64) as i32,
                         avar != 0,
@@ -368,7 +368,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 unsafe {
                     pg_try_call(|| {
                         build_aggregate_finalfn_expr(
-                            in_t.as_ptr().cast_mut().cast(),
+                            in_t.as_ptr().cast_mut(),
                             (nfinal as u64) as i32,
                             (tty) as u32,
                             (aty) as u32,
@@ -431,7 +431,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 }?;
                 let cs = unsafe {
                     pg_try_call(|| {
-                        (text_to_cstring((init_txt as usize as *mut PgNode).cast()))
+                        (text_to_cstring(crate::pg::node_ptr(init_txt).cast()))
                             .cast::<sift_abi::PgNode>()
                     })
                 }?;
@@ -592,7 +592,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     let (raw, _) = gen_invoke(gn.cast(), ga.cast(), sfc, false, false)?;
                     let r = unsafe {
                         pg_try_call(|| {
-                            (pg_detoast_datum_packed((raw as usize as *mut PgNode).cast()))
+                            (pg_detoast_datum_packed(crate::pg::node_ptr(raw).cast()))
                                 .cast::<sift_abi::PgNode>()
                         })
                     }?;

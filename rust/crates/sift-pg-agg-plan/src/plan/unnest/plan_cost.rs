@@ -213,7 +213,8 @@ pub unsafe fn unnest_pairs_cost_inner(
     let pv = agg_plan_view(p.cast());
     unsafe {
         let rel_i = crate::plan::unnest::host::rel_paths(*pv.rel)?;
-        let in_rows = crate::plan::unnest::host::rel_paths(input_rel.cast_mut().cast())?.f64s[0];
+        let in_rows =
+            crate::plan::unnest::host::rel_paths(input_rel as *mut sift_abi::PgNode)?.f64s[0];
         let guess = crate::plan::host::pg::clauselist_selectivity(
             (*pv.root).cast(),
             quals_of(rel_i.arg3, true)?,
@@ -365,8 +366,8 @@ pub(crate) fn unnest_native_wins_impl(
             let mut ref_r = requests::PricePlan::default();
             ref_r.i32s[0] = 3;
             ref_r.u32s[0] = AGG_REFUSE_COST;
-            ref_r.arg0 = c"single".as_ptr().cast_mut().cast();
-            ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr().cast_mut().cast();
+            ref_r.arg0 = c"single".as_ptr() as *mut sift_abi::PgNode;
+            ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr() as *mut sift_abi::PgNode;
             ref_r.f64s[0] = 0.0;
             ref_r.f64s[1] = -1.0;
             ref_r.execute()?;

@@ -73,7 +73,7 @@ pub fn fn_rel_path(
     }
     let mut path = 0u64;
     let var = map_arg_chain(
-        list_nth(fe.0, 0)?,
+        list_first(fe.0)?,
         if path_out.is_some() {
             Some(&mut path)
         } else {
@@ -273,7 +273,7 @@ pub fn map_key_walk(
             return Ok(bad);
         }
         16 => {
-            let coll = nodes::casetestexpr_collation(n as usize as *mut sift_abi::PgNode)?;
+            let coll = nodes::casetestexpr_collation(crate::pg::node_ptr(n))?;
             return Ok(*case_depth <= 0 || nodes::collation_deterministic(coll)? == 0);
         }
         10 | 44 => {
@@ -316,7 +316,7 @@ pub fn map_key_walk(
             }
         }
         39 => {
-            let mm = nodes::minmaxexpr_minmaxcollid_fields(n as usize as *mut sift_abi::PgNode)?;
+            let mm = nodes::minmaxexpr_minmaxcollid_fields(crate::pg::node_ptr(n))?;
             if nodes::collation_deterministic(mm as u32 as u64)? == 0
                 || nodes::collation_deterministic((mm >> 32) as u32 as u64)? == 0
             {
@@ -324,8 +324,8 @@ pub fn map_key_walk(
             }
         }
         40 => {
-            let colls = nodes::rowcompareexpr_inputcollids(n as usize as *mut sift_abi::PgNode)?;
-            for i_item in unsafe { list_iter_oid(colls as usize as *const _) } {
+            let colls = nodes::rowcompareexpr_inputcollids(crate::pg::node_ptr(n))?;
+            for i_item in unsafe { list_iter_oid(crate::pg::u64_const(colls)) } {
                 if nodes::collation_deterministic(u64::from(i_item))? == 0 {
                     return Ok(true);
                 }
@@ -412,8 +412,7 @@ pub fn expected_path(
         for c in 0..ncols {
             let ci = cat::tail::schema_col(p.cast(), 0, c as u64)?;
             if (ci[1] as u16 as i16 as i32) == att {
-                let np = cat::tail::schema_col(p.cast(), 1, c as u64)?[0] as usize
-                    as *mut sift_abi::PgNode;
+                let np = crate::pg::node_ptr(cat::tail::schema_col(p.cast(), 1, c as u64)?[0]);
                 if !np.is_null() {
                     col_name = Some((guard::cstr_or_empty(np.cast::<c_char>())).to_owned());
                     break;
@@ -534,10 +533,7 @@ pub fn is_empty_text_array(n: u64) -> Result<bool, SiftError> {
             return Ok(cat::tail::array_is_empty(kc[2])? != 0);
         }
     }
-    Ok(t == 30
-        && list_len(nodes::arrayexpr_elements(
-            b as usize as *mut sift_abi::PgNode,
-        )?)? == 0)
+    Ok(t == 30 && list_len(nodes::arrayexpr_elements(crate::pg::node_ptr(b))?)? == 0)
 }
 pub fn is_map_var(p: &CScopePlan, n: u64, attno: i16) -> Result<bool, SiftError> {
     let (t, b) = strip_relabel(n)?;
@@ -584,7 +580,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
                     | F_INT4_JSONB
                     | F_INT2_JSONB
             ) && !null_cast_raises
-                && is_map_var(p, list_nth(fe.0, 0)?, 2)?
+                && is_map_var(p, list_first(fe.0)?, 2)?
                 && map_leaf_cast_ok_pg(p, rty)?
             {
                 return Ok(Some(rty));
@@ -621,7 +617,7 @@ pub fn match_map_val_extract(p: &CScopePlan, n: u64) -> Result<Option<u32>, Sift
         };
         if fname == "jsonb_extract_path_text"
             && list_len(args)? == 2
-            && is_map_var(p, list_nth(args, 0)?, 2)?
+            && is_map_var(p, list_first(args)?, 2)?
             && is_empty_text_array(list_nth(args, 1)?)?
             && map_leaf_cast_ok_pg(p, typid)?
         {
@@ -675,7 +671,7 @@ pub fn map_inspect_bin_node(
     if t == 3 {
         let op = nodes::op_expr_fields(n)?;
         if list_len(op.0)? == 2 {
-            let mut l = list_nth(op.0, 0)?;
+            let mut l = list_first(op.0)?;
             let mut r = list_nth(op.0, 1)?;
             *swapped_out = tag(l)? == 2;
             if *swapped_out {
@@ -736,7 +732,7 @@ pub fn map_agg_inspect(
     let kr = cat::tail::unfiltered_aggregate_kind(a_raw.cast_mut())?;
     *plain_valid_out = list_len(ar.0)? == 1 && (ar.3 & 3) == 0 && kr.0 != 0;
     if *plain_valid_out {
-        let arg = nodes::target_entry_fields(list_nth(ar.0, 0)?)?.0;
+        let arg = nodes::target_entry_fields(list_first(ar.0)?)?.0;
         *kind_out = kr.1 as u32;
         *arg_expr_out = u2p(arg);
         *arg_is_map_var_out = is_map_var(pl, arg, 1)? || is_map_var(pl, arg, 2)?;

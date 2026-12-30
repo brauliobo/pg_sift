@@ -10,7 +10,7 @@ use crate::ile::pg::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY, TAG_SCALAR_ARRAY_OP, TAG_SUBLINK,
     TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, index_opt_keys, list_append,
-    list_copy, list_len, list_nth, node_tag, opexpr_binary, tree_mutate, u64_ptr,
+    list_copy, list_first, list_len, list_nth, node_tag, opexpr_binary, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var};
 use crate::plan::bridge::ast::PgAstBridge;
@@ -158,11 +158,11 @@ pub fn subquery_rte_impl(
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let cname = if rn.is_null() {
-                c"c".as_ptr().cast_mut().cast::<c_void>()
+                c"c".as_ptr() as *mut sift_abi::PgNode
             } else {
                 rn.cast()
             };
-            let s = native::string_ptr(cname.cast())?;
+            let s = native::string_ptr(cname)?;
             cols = list_append(cols, s)?;
         }
     }
@@ -171,7 +171,7 @@ pub fn subquery_rte_impl(
         2,
         sub,
         u64::from(lateral),
-        name.cast_mut().cast::<c_void>(),
+        name,
         cols,
         ptr::null_mut(),
         0,
@@ -243,7 +243,7 @@ pub fn keys_order_impl(
         u64_p(cols),
         u64_p(keys),
         u64_p(probes),
-        u64_p(scan.cast_mut()),
+        u64_p(scan),
     )
 }
 pub fn keys_rows_impl(
@@ -264,7 +264,7 @@ pub fn key_rels_impl(
     Ok(u64_ptr(key_rels(
         &mut h,
         u64_p(root),
-        u64_p(sh.cast_mut()),
+        u64_p(sh),
         at.max(0) as usize,
         u64_p(cols),
     )?))
@@ -349,7 +349,7 @@ pub fn filter_dim_keys_unique(
                     if !native::bitmap_bool(riw[1], 2, rel_relids)? {
                         continue;
                     }
-                    if !native::expression_bool(riw[1] as usize as *mut sift_abi::PgNode, 7, both)?
+                    if !native::expression_bool(crate::pg::node_ptr(riw[1]), 7, both)?
                         || node_may_raise_impl(u64_ptr(riw[0]))?
                         || native_ast::volatile((riw[0]) as *const _)? != 0
                     {
@@ -361,7 +361,7 @@ pub fn filter_dim_keys_unique(
                         continue;
                     }
                     let args = pg_fields::op_args(op.cast()).cast::<c_void>();
-                    let a = list_nth(args.cast_const().cast(), 0);
+                    let a = list_first(args.cast_const().cast());
                     let b = list_nth(args.cast_const().cast(), 1);
                     let va = native::varnos_ptr(ptr::null_mut(), a as *mut _)?;
                     let vb = native::varnos_ptr(ptr::null_mut(), b as *mut _)?;
@@ -494,7 +494,7 @@ fn keys_rte(
     if rw[3] != 0 {
         let rparse = fields::planner((root).cast())[1];
         let rperms = u64_ptr::<c_void>(
-            fields::query((rparse as usize as *const sift_abi::PgNode).cast())[2],
+            fields::query(crate::pg::u64_const::<sift_abi::PgNode>(rparse).cast())[2],
         );
         let perm = copy_object(list_nth(rperms.cast_const().cast(), (rw[3] as i32) - 1))?;
         let mut qperms = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[2]);

@@ -267,8 +267,7 @@ pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftErr
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zero();
-    let stripped =
-        unsafe { strip_subplans_cb(e.cast_mut().cast(), ptr::null_mut(), &mut st, &mut eb) };
+    let stripped = unsafe { strip_subplans_cb(e.cast_mut(), ptr::null_mut(), &mut st, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }

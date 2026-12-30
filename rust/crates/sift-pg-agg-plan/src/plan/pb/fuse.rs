@@ -1,6 +1,8 @@
 use super::backend::query;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete};
+use super::{
+    bms_is_member, list_first, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete,
+};
 use crate::plan::consts::{
     BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
@@ -50,7 +52,7 @@ fn bounded_keys_rs(
             if list_len(oi.args) != 2 {
                 return Ok(None);
             }
-            let a0 = list_nth(oi.args, 0);
+            let a0 = list_first(oi.args);
             let a1 = list_nth(oi.args, 1);
             let Some(v) = int_of_const(a1) else {
                 return Ok(None);
@@ -69,7 +71,7 @@ fn bounded_keys_rs(
         } else if !has_array && tag == TAG_SAOP {
             let oi = query::tail::op_func_info(q);
             if oi.use_or == 0
-                || !lead_var(list_nth(oi.args, 0).cast(), att)
+                || !lead_var(list_first(oi.args).cast(), att)
                 || pg::operator_strategy(oi.op_or_result_type, family as u64)? != BT_EQUAL_STRAT
             {
                 return Ok(None);
@@ -78,8 +80,7 @@ fn bounded_keys_rs(
             if node_tag(arr.cast()) != TAG_CONST {
                 return Ok(None);
             }
-            let Some(values) = backend::run::constant_array(arr, Some(list_nth(oi.args, 0)))?
-            else {
+            let Some(values) = backend::run::constant_array(arr, Some(list_first(oi.args)))? else {
                 return Ok(None);
             };
             for value in values {
@@ -153,8 +154,12 @@ pub fn fuse_describe_rs(
     is_table: bool,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
-    let (lead_att, indexqual, opf) =
-        backend::jstar_fuse::fuse::arm_keys(arm, rel.cast(), spec.cast_mut().cast(), is_table)?;
+    let (lead_att, indexqual, opf) = backend::jstar_fuse::fuse::arm_keys(
+        arm,
+        rel.cast(),
+        spec as *mut sift_abi::PgNode,
+        is_table,
+    )?;
     if lead_att <= 0 || opf == 0 {
         return Ok(());
     }
@@ -177,8 +182,8 @@ pub fn fuse_describe_rs(
         }
         crate::plan::host::exec::bridge::tail::set_key_spans(
             arm,
-            lo_v.as_ptr().cast_mut().cast(),
-            hi_v.as_ptr().cast_mut().cast(),
+            lo_v.as_ptr() as *mut sift_abi::PgNode,
+            hi_v.as_ptr() as *mut sift_abi::PgNode,
             n as i64,
         )?;
     }
@@ -265,7 +270,7 @@ pub fn fuse_prep_pass_rs(
         }
         common = common_quals_from_sets(&qsets)?;
         quals = if !is_part {
-            backend::jstar_fuse::fuse::arm_quals(c, src.cast_mut().cast(), common.cast())?
+            backend::jstar_fuse::fuse::arm_quals(c, src as *mut sift_abi::PgNode, common.cast())?
         } else {
             common.cast()
         };
@@ -273,7 +278,7 @@ pub fn fuse_prep_pass_rs(
     let keys = crate::plan::host::exec::bridge::scan_keys(
         ps.cast(),
         cx.cast(),
-        src.cast_mut().cast(),
+        src as *mut sift_abi::PgNode,
         quals,
         nkeys_out.cast(),
         u64::from(same_keys),
@@ -306,7 +311,7 @@ pub fn json_exc_read_rs(
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
         let v = crate::plan::host::exec::bridge::extract_json(
-            payload.cast_mut().cast(),
+            payload as *mut sift_abi::PgNode,
             out,
             typid as u64,
             (cls as u64) | (u64::from(jsonb_cast) << 8),

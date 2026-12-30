@@ -49,7 +49,7 @@ impl FBuild {
         if !self.canon.is_null() && !bytes.is_empty() {
             let _ = ast::bytes_put(
                 self.canon,
-                bytes.as_ptr().cast_mut().cast(),
+                bytes.as_ptr() as *mut sift_abi::PgNode,
                 bytes.len() as u64,
             )?;
         }
@@ -74,7 +74,7 @@ impl FBuild {
                 let existing = self.fcol.add(i).cast::<c_void>();
                 let same = ast::col_same(
                     existing.cast(),
-                    (&col as *const CSiftAggCol).cast_mut().cast(),
+                    (&col as *const CSiftAggCol) as *mut sift_abi::PgNode,
                 )?;
                 if same != 0 {
                     return Ok(i as i32);
@@ -91,7 +91,7 @@ impl FBuild {
     fn str_of(&self, datum: u64) -> Result<CSiftPredStr, SiftError> {
         let out = ast::packed_bytes(datum, self.cx.cast())?;
         Ok(CSiftPredStr {
-            bytes: out.0 as usize as *const u8,
+            bytes: crate::pg::u64_const::<u8>(out.0),
             len: out.1 as u32,
         })
     }
@@ -189,7 +189,7 @@ impl FBuild {
             let hdr = native_ast::scalar_op(sa.cast_const());
             let opno = hdr as u32;
             let use_or = (hdr >> 32) != 0;
-            let args = native_ast::scalar_args(sa.cast_const()) as usize as *mut PgList;
+            let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa.cast_const()));
             if pg_fields::length(args.cast_const()) != 2 {
                 return Ok(false);
             }
@@ -364,7 +364,7 @@ impl FBuild {
                     self.ngroups += 1;
                     grp = self.ngroups;
                 }
-                let args = native_ast::bool_args(q.cast_const()) as usize as *mut PgList;
+                let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(q.cast_const()));
                 for arm in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(args.cast()) {
                     if !self.add_pred(arm.cast(), grp, out)? {
                         return Ok(false);
@@ -467,7 +467,7 @@ impl FBuild {
                 let nf = native_ast::null_test(q.cast_const());
                 let ntt = (nf & 0xff) as u32;
                 let isrow = ((nf >> 8) & 1) != 0;
-                let arg = native_ast::null_arg(q.cast_const()) as usize as *mut PgNode;
+                let arg = crate::pg::node_ptr(native_ast::null_arg(q.cast_const()));
                 if !isrow && pg_fields::tag(arg.cast_const()) == TAG_VAR {
                     pred.vec = self.fcol_idx(arg)?;
                     if pred.vec >= 0 {
@@ -482,7 +482,7 @@ impl FBuild {
             } else if tag == TAG_BOOLTEST {
                 let bi = ast::booleantest_arg_fields(q.cast())?;
                 let btt = bi.0 as u32;
-                let arg = bi.1 as usize as *mut PgNode;
+                let arg = crate::pg::node_ptr(bi.1);
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
                     let cval = ast::const_value(arg.cast())?;
                     let vec = (cval as i32) - 1;
@@ -613,7 +613,7 @@ pub fn bind_clause(
             },
         }
     };
-    b.build_clause(quals.cast_mut().cast(), out)
+    b.build_clause(quals as *mut _, out)
 }
 pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let args = pg_fields::agg_args(a.cast_const()).cast::<PgList>();
@@ -627,7 +627,7 @@ pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
         return Ok(ptr::null_mut());
     }
     let arg = if is_star {
-        pg_make_i32_const(1)? as usize as *mut PgNode
+        crate::pg::node_ptr(pg_make_i32_const(1)?)
     } else {
         pg_fields::target_expr((pg_fields::nth(args.cast_const(), 0)).cast())
     };

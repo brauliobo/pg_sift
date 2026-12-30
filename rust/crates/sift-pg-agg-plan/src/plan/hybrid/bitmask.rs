@@ -164,7 +164,7 @@ pub unsafe fn hybrid_visible_batch_impl(
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
     let _ = exec::vis_blocks_allvisible(
         vis,
-        blocks.as_ptr().cast_mut().cast(),
+        blocks.as_ptr() as *mut sift_abi::PgNode,
         m as u64,
         allvis.as_mut_ptr().cast(),
     )?;

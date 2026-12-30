@@ -259,7 +259,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
         23 => pg::operator_strategy(a, b),
         24 => pg::btree_family(a as u32),
         25 => pg::family_proc(a, b, b, 1),
-        26 => checks::plain_var(a as usize as *mut PgNode),
+        26 => checks::plain_var(crate::pg::node_ptr(a)),
         27 => {
             host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
             Ok(ap.action)
@@ -360,7 +360,7 @@ pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
 }
 pub fn string_value(a: u64) -> Result<*mut PgNode, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(inspect::string_value(n.cast_mut().cast_const().cast()))
+    Ok(inspect::string_value(n.cast()))
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
@@ -474,7 +474,7 @@ pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let ec = fd_get(n.cast(), FD_PATHKEY_PK_ECLASS);
     let opf = fd_get(n.cast(), FD_PATHKEY_PK_OPFAMILY);
     let nf = fd_get(n.cast(), FD_PATHKEY_PK_NULLS_FIRST);
-    let desc = inspect::descending(n.cast_mut().cast_const().cast());
+    let desc = inspect::descending(n.cast());
     Ok((ec, opf, u64::from(nf != 0) | (u64::from(desc != 0) << 1)))
 }
 pub fn param_paramkind_fields(a: *mut PgNode) -> Result<u64, SiftError> {
@@ -490,11 +490,11 @@ pub fn sortgroupclause_sortop_fields(a: u64) -> Result<(u64, u64), SiftError> {
 }
 pub fn integer_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(inspect::integer_value(n.cast_mut().cast_const().cast()))
+    Ok(inspect::integer_value(n.cast()))
 }
 pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(inspect::boolean_value(n.cast_mut().cast_const().cast()))
+    Ok(inspect::boolean_value(n.cast()))
 }
 pub fn restrictinfo_left_relids_fields(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let n = a as *const PgNode;
@@ -508,7 +508,7 @@ pub fn placeholdervar_phrels(a: *mut PgNode) -> Result<u64, SiftError> {
 }
 pub fn float_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(inspect::float_value(n.cast_mut().cast_const().cast()))
+    Ok(inspect::float_value(n.cast()))
 }
 pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
     Ok(match kind {

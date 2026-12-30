@@ -66,7 +66,7 @@ pub(crate) fn index_relation(
         ..Default::default()
     };
     operations::index_relation(&mut ap)?;
-    Ok(ap.predicate as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(ap.predicate))
 }
 pub(crate) fn relation_oid(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let relation_info = inspect::relation_info(node);
@@ -161,7 +161,7 @@ cte_expr_ops! {
     copy_node(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_copy(node.raw.cast())?));
     alloc_zero(node: u64) -> Result<*mut sift_abi::PgNode, SiftError> => pg::alloc_zero(node);
     copy_string(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(super::copy_string(node)?);
-    proof_context(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(pg::create_context( node, c"sift cte proof".as_ptr().cast_mut().cast(), )?);
+    proof_context(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(pg::create_context( node, c"sift cte proof".as_ptr().cast(), )?);
     append(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::append(node.raw.cast(), other.raw.cast())?));
     append_unique(node: PgPtr, other: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::unique_ptr(node.raw.cast(), other.raw.cast())?));
     copy_list(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::copy_list(node.raw.cast())?));
@@ -193,7 +193,7 @@ cte_expr_ops! {
     vars_of_level(node: PgPtr, other: u64) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_vars_of_level( node.raw.cast(), other as i64, )?));
     is_not(node: PgPtr) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.raw.cast()));
     not_arg(node: PgPtr) -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::ast_not_arg(node.raw.cast())));
-    strip_below_join(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(rows_out::below_join_strip_mut(node)? as usize as *mut sift_abi::PgNode);
+    strip_below_join(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::pg::node_ptr(rows_out::below_join_strip_mut(node)?));
     list_slot(node: PgPtr, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::plan::host::client::list_slot( node.raw.cast(), other as i64, ));
     new_query() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(1, ptr::null_mut())?));
     new_rte() -> Result<PgPtr, SiftError> => Ok(from_ptr(pg::make_or_copy(2, ptr::null_mut())?));

@@ -133,7 +133,7 @@ pub(crate) fn dimension_quals(
         }? != 0;
     let probes = fd_addr(d, FD_SIFTAGGJOINDIM_PROBE);
     for k in 0..nk as i64 {
-        let pr = arr_rw(probes, 8, k as u64, false, 0) as usize as *mut sift_abi::PgNode;
+        let pr = crate::pg::node_ptr(arr_rw(probes, 8, k as u64, false, 0));
         rz |= safety_pred::planned_expr_may_raise_after_impl(rt.cast(), pr, pq)?;
     }
     Ok(rz)
@@ -439,7 +439,7 @@ pub(crate) fn dimension(
     idx: i32,
 ) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode, i32) {
     let dim_base = fd_addr(shape, FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
-    let d = (dim_base + (idx as u64) * 384) as usize as *mut sift_abi::PgNode;
+    let d = crate::pg::node_ptr(dim_base + (idx as u64) * 384);
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
     let rel = fd_ptr(d, FD_SIFTAGGJOINDIM_REL);
     let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS) as i32;
@@ -454,9 +454,14 @@ pub(crate) fn probe_safety(
     key: i32,
 ) -> Result<bool, sift_host::SiftError> {
     let dim_base = fd_addr(shape, FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
-    let d = (dim_base + (dim as u64) * 384) as usize as *mut sift_abi::PgNode;
-    let pr = arr_rw(fd_addr(d, FD_SIFTAGGJOINDIM_PROBE), 8, key as u64, false, 0) as usize
-        as *mut sift_abi::PgNode;
+    let d = crate::pg::node_ptr(dim_base + (dim as u64) * 384);
+    let pr = crate::pg::node_ptr(arr_rw(
+        fd_addr(d, FD_SIFTAGGJOINDIM_PROBE),
+        8,
+        key as u64,
+        false,
+        0,
+    ));
     safety_pred::planned_expr_may_raise_after_impl(root.cast(), pr, quals)
 }
 pub(crate) fn has_tests(plan: *mut sift_abi::PgNode) -> bool {

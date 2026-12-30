@@ -28,7 +28,7 @@ fn handle_col_view_datum(
                 (unsafe {
                     pg_try_call(|| {
                         (cstring_to_text_with_len(
-                            (*cv.s.add(r)).cast_mut().cast(),
+                            (*cv.s.add(r)).cast(),
                             (u64::from(*cv.slen.add(r))) as i32,
                         ))
                         .cast::<sift_abi::PgNode>()
@@ -138,7 +138,7 @@ fn handle_rank_and_par(
                     sift_state_open_dir as *mut PgNode,
                     p1.cast(),
                     p2.cast(),
-                    sd.cast_mut().cast(),
+                    sd.cast_mut(),
                 )?)
                 .cast()
             } else if a.flags == 2 {
@@ -445,7 +445,7 @@ fn handle_state_flags_low(
                 }?;
                 crate::plan::host::invoke::void_ptr_ptr(
                     sift_par_worker_attach_custom as *mut PgNode,
-                    (p2u(ah) + coff) as usize as *mut PgNode,
+                    crate::pg::node_ptr(p2u(ah) + coff),
                     seg,
                 )?;
                 *a = crate::plan::host::operations::ApStarExec::default().ptrs((hdr, ah));
@@ -479,7 +479,7 @@ fn handle_state_flags_low(
                 let b = sift_agg_par_dsm_block(blk_p);
                 unsafe {
                     pg_try_call(|| {
-                        sift_agg_par_dsm_reinit(b.cast(), g.as_ptr().cast_mut().cast());
+                        sift_agg_par_dsm_reinit(b.cast(), g.as_ptr().cast_mut());
                     })
                 }?;
                 b
@@ -491,7 +491,7 @@ fn handle_state_flags_low(
                             blk_p.cast(),
                             seg.cast(),
                             shape.cast(),
-                            g.as_ptr().cast_mut().cast(),
+                            g.as_ptr().cast_mut(),
                         ))
                         .cast::<sift_abi::PgNode>()
                     })

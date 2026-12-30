@@ -11,7 +11,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_QUERY,
     TAG_RANGETBLREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, copy_object, cstr_ref, list_append,
-    list_len, list_nth, node_tag, nodes_equal, u64_ptr,
+    list_first, list_len, node_tag, nodes_equal, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
@@ -138,7 +138,7 @@ pub fn exact_schema_covers_path_impl(
     let want = if path.is_null() {
         None
     } else {
-        cstr_ref(native::string_value_ptr(list_nth(path.cast(), 0))?.cast())
+        cstr_ref(native::string_value_ptr(list_first(path.cast()))?.cast())
     };
     let ncols = native::json_raw(8, cs.cast_mut(), 0, 0, 0, 0, 0)?[0] as i32;
     for l in 0..ncols {
@@ -173,7 +173,7 @@ fn index_exact_and_bounded(
     if sw[0] == 0 {
         return Ok(false);
     }
-    let cs = sw[1] as usize as *mut sift_abi::PgNode;
+    let cs = crate::pg::node_ptr(sw[1]);
     let ncols = native::json_raw(8, cs, 0, 0, 0, 0, 0)?[0] as i32;
     let mut exact: *mut sift_abi::PgNode = ptr::null_mut();
     let mut f8: *mut sift_abi::PgNode = ptr::null_mut();
@@ -234,7 +234,7 @@ fn index_exact_and_bounded(
     };
     if !arm_q.is_null() && !arm_quals.is_null() {
         cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
-        exact_expr_walk(arm_quals.cast_mut().cast(), &mut cx)?;
+        exact_expr_walk(arm_quals as *mut sift_abi::PgNode, &mut cx)?;
         crate::plan::host::pg::free_list(cx.stack.cast())?;
         cx.stack = ptr::null_mut();
     }
@@ -260,7 +260,7 @@ pub fn rel_exact_bounded_impl(
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, heap, 0)?;
-        for i_item in unsafe { list_iter_oid(ixs as usize as *const _) } {
+        for i_item in unsafe { list_iter_oid(ixs.cast()) } {
             let ix = u64::from(i_item) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am
                 || native::relation_bool(10, u64::from(ix), 0)?
@@ -306,7 +306,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         w.stack.insert(0, n);
         let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
-        let res = check_cte_body_query(&mut h, n, u64_p(w.top.cast_mut()), stk_l)?;
+        let res = check_cte_body_query(&mut h, n, u64_p(w.top), stk_l)?;
         crate::plan::host::pg::free_list(stk_l as *mut sift_abi::PgNode)?;
         w.saw_raising |= res.saw_raising;
         if !res.ok {
@@ -377,8 +377,9 @@ fn open_exact_host(p: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
     let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
     if !is_table && !ix.is_null() && fields::index((ix).cast())[1] != 0 {
         let rw = native::rel_info_raw((pw[1]) as *mut _)?;
-        let parse = fields::planner(((pw[0]) as usize as *const sift_abi::PgNode).cast())[1]
-            as usize as *mut sift_abi::PgNode;
+        let parse = crate::pg::node_ptr(
+            fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(pw[0]).cast())[1],
+        );
         let actual = native::clauses_ptr((rw[6]) as *mut _)?;
         let quals = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(actual.cast())?);
         if !indpred_checked_before(host, rw[0] as u32, parse, quals.cast_const().cast())? {
@@ -499,7 +500,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let mut n =
-        fields::query((sub as usize as *const sift_abi::PgNode).cast())[4] as usize as *mut PgNode;
+        crate::pg::node_ptr(fields::query(crate::pg::u64_const::<sift_abi::PgNode>(sub).cast())[4]);
     if n.is_null() {
         return Ok(sub);
     }
@@ -508,7 +509,7 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
         if w[0] != SET_COMBINE_UNION || w[1] == 0 {
             return Ok(0);
         }
-        n = w[2] as usize as *mut PgNode;
+        n = crate::pg::node_ptr(w[2]);
     }
     if node_tag(n.cast_const().cast()) != TAG_RANGETBLREF {
         return Ok(0);
@@ -555,15 +556,14 @@ impl JsonbExactHost for IleExactBridge {
             match typid {
                 INT2OID | INT4OID | INT8OID => int_val = pg_fields::const_int(n as *const _) as i64,
                 FLOAT4OID => {
-                    let raw = leaf::constant_value(n as usize as *mut sift_abi::PgNode)?;
+                    let raw = leaf::constant_value(crate::pg::node_ptr(n))?;
                     f64_val = native::relation_f64(17, raw, 0)?;
                 }
                 FLOAT8OID => {
-                    f64_val =
-                        f64::from_bits(leaf::constant_value(n as usize as *mut sift_abi::PgNode)?)
+                    f64_val = f64::from_bits(leaf::constant_value(crate::pg::node_ptr(n))?)
                 }
                 TEXTARRAYOID => {
-                    let raw = leaf::constant_value(n as usize as *mut sift_abi::PgNode)?;
+                    let raw = leaf::constant_value(crate::pg::node_ptr(n))?;
                     let aw = native::array_raw(raw)?;
                     is_empty_text_array = leaf::array_length(aw[0])? == 0;
                     if aw[1] != 0 {
@@ -586,13 +586,7 @@ impl JsonbExactHost for IleExactBridge {
         Ok((w[0], w[1] as u32))
     }
     fn fieldselect_info(&mut self, n: PgPtr) -> Result<(PgPtr, i16), SiftError> {
-        let w = native::state_raw(
-            n as usize as *mut sift_abi::PgNode,
-            6,
-            0,
-            ptr::null_mut(),
-            0,
-        )?;
+        let w = native::state_raw(crate::pg::node_ptr(n), 6, 0, ptr::null_mut(), 0)?;
         Ok((w[0], w[1] as i64 as i16))
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
@@ -638,7 +632,7 @@ impl JsonbExactHost for IleExactBridge {
         Ok(native_ast::coalesce_args(n as *const _))
     }
     fn nullif_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
-        leaf::nullif_args(n as usize as *mut sift_abi::PgNode)
+        leaf::nullif_args(crate::pg::node_ptr(n))
     }
     fn json_build_object_catalog_oid(&mut self) -> Result<u32, SiftError> {
         Ok(native::catalog_raw()?[2] as u32)

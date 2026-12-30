@@ -105,9 +105,9 @@ pub fn map_var_step(node: u64, ctx: *mut sift_abi::PgNode) -> Result<u64, SiftEr
     }
     // SAFETY: `ctx` points to live `VarMapCtx` on caller stack.
     let m = unsafe { &*ctx.cast::<VarMapCtx<'_>>() };
-    tree::mutate_expr(node as usize as *mut sift_abi::PgNode, &mut |x| {
-        if pg_fields::tag(x as *const _) == TAG_VAR {
-            let vp = pg_fields::var_info(x as *const _);
+    tree::mutate_expr(crate::pg::node_ptr(node), &mut |x| {
+        if pg_fields::tag(x.cast_const()) == TAG_VAR {
+            let vp = pg_fields::var_info(x.cast_const());
             if (vp & 0xffff) == m.index_var16 {
                 let idx = (((vp >> 16) & 0xffff) as i16 - 1) as i64;
                 let te = pg_fields::nth(m.tlist.cast_const(), idx).cast::<PgNode>();
@@ -125,17 +125,18 @@ pub fn map_var_step(node: u64, ctx: *mut sift_abi::PgNode) -> Result<u64, SiftEr
                 let vt = native_ast::expr_type(v.cast_const())?;
                 let vtm = native_ast::typmod(v.cast_const())? as i32 as i64;
                 let vc = native_ast::collation(v.cast_const())?;
-                return Ok(Some(ast::make_var(
+                return Ok(Some(crate::pg::node_ptr(ast::make_var(
                     m.target_varno,
                     vt,
                     vc,
                     i64::from(att),
                     vtm,
-                )?));
+                )?)));
             }
         }
         Ok(None)
     })
+    .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
 fn ext_init(
@@ -147,7 +148,7 @@ fn ext_init(
     has_arrlen: bool,
 ) -> Result<Box<RustHybExt>, SiftError> {
     let (collid, akind, col_op, rhs_expr) = if kind == SHQ_IIN {
-        let args = native_ast::scalar_args(clause.cast_const()) as usize as *mut PgList;
+        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.cast_const()));
         let f = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
         (
             pg_fields::func_collation(f.cast_const()) as u32,
@@ -156,7 +157,7 @@ fn ext_init(
             pg_fields::nth(args.cast_const(), 1).cast::<PgNode>(),
         )
     } else if kind == SHQ_NOTIN {
-        let args = native_ast::scalar_args(clause.cast_const()) as usize as *mut PgList;
+        let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(clause.cast_const()));
         (
             native_ast::scalar_collation(clause.cast_const()) as u32,
             0u64,
@@ -221,7 +222,7 @@ fn ext_eval(
     unsafe {
         ext.preds.clear();
         ext.iin_vals.clear();
-        let ev = executor::evaluate(ext.rhs_state as usize as *mut sift_abi::PgNode, rt_econtext)?;
+        let ev = executor::evaluate(crate::pg::node_ptr(ext.rhs_state), rt_econtext)?;
         if ev.1 != 0 {
             return Ok((true, false));
         }
@@ -229,7 +230,7 @@ fn ext_eval(
         match ext.kind {
             SHQ_IPREFIX | SHQ_IEQ => {
                 let txt = executor::packed_bytes(d)?;
-                let src = txt.0 as usize as *const c_char;
+                let src = txt.0.cast::<c_char>().cast_const();
                 let len = txt.1 as u32;
                 let lit = crate::plan::host::pg::context_alloc(cxt, u64::from(len.max(1)))?
                     .cast::<c_char>();
@@ -279,7 +280,7 @@ fn ext_eval(
                     }
                     let txt = executor::packed_bytes(els[i] as u64)?;
                     let len = txt.1 as u32;
-                    let cls = hybrid_iin_elem_class_core(txt.0 as usize as *const c_char, len);
+                    let cls = hybrid_iin_elem_class_core(txt.0.cast::<c_char>().cast_const(), len);
                     if cls == 1 {
                         return Ok((false, true));
                     }
@@ -290,7 +291,7 @@ fn ext_eval(
                         .cast::<u8>();
                     if len > 0 {
                         sift_pg_base::guard::copy_opt(
-                            txt.0 as usize as *const u8,
+                            txt.0.cast::<u8>().cast_const(),
                             cp,
                             len as usize,
                         );
@@ -461,11 +462,11 @@ pub fn hybrid_open(
     estate: u64,
     heap: *mut sift_abi::PgNode,
 ) -> Result<*mut RustHybState, SiftError> {
-    let (ptr, p) = hyb_state_attach(sh, estate as usize as *mut sift_abi::PgNode)?;
+    let (ptr, p) = hyb_state_attach(sh, crate::pg::node_ptr(estate))?;
     let (cpriv, cexprs, scan_tlist) = (
-        p[4] as usize as *mut PgList,
-        p[5] as usize as *mut PgList,
-        p[6] as usize as *mut PgList,
+        crate::pg::u64_ptr::<PgList>(p[4]),
+        crate::pg::u64_ptr::<PgList>(p[5]),
+        crate::pg::u64_ptr::<PgList>(p[6]),
     );
     let ints = pg_fields::nth(cpriv.cast_const(), 0).cast::<PgList>();
     let qinfo = pg_fields::nth(cpriv.cast_const(), 1);
@@ -546,7 +547,7 @@ pub fn hybrid_open(
             target_varno,
             index_var16: u64::from(index_var & 0xffff),
         };
-        map_var_step(q, (&raw const ctx).cast_mut().cast())
+        map_var_step(q, (&raw const ctx) as *mut sift_abi::PgNode)
     };
 
     let mut pushed = Vec::new();
@@ -602,7 +603,7 @@ pub fn hybrid_open(
                     sh,
                     kind,
                     third != 0,
-                    q as usize as *mut PgNode,
+                    crate::pg::node_ptr(q),
                     leaf,
                     has_arrlen,
                 )?);
@@ -619,13 +620,13 @@ pub fn hybrid_open(
     let hl = to_l(&heap_forms)?;
     let rl = to_l(&rel_forms)?;
     let has_ep = has_extern_param(hl)?;
-    let res_l = to_l(&res_forms)? as usize as *mut sift_abi::PgNode;
-    let ex_l = to_l(&ex_forms)? as usize as *mut sift_abi::PgNode;
+    let res_l = crate::pg::node_ptr(to_l(&res_forms)?);
+    let ex_l = crate::pg::node_ptr(to_l(&ex_forms)?);
     let pushed_l = to_l(&pushed)?;
-    let std_l = to_l(&std_quals)? as usize as *mut sift_abi::PgNode;
-    let hint_l = to_l(&hint_quals)? as usize as *mut sift_abi::PgNode;
+    let std_l = crate::pg::node_ptr(to_l(&std_quals)?);
+    let hint_l = crate::pg::node_ptr(to_l(&hint_quals)?);
 
-    let heap_quals = crate::plan::host::pg::init_qual(hl as usize as *mut sift_abi::PgNode, sh)?;
+    let heap_quals = crate::plan::host::pg::init_qual(crate::pg::node_ptr(hl), sh)?;
     let residual_state = crate::plan::host::pg::init_qual(res_l, sh)?;
     let exists_state = crate::plan::host::pg::init_qual(ex_l, sh)?;
 
@@ -676,7 +677,7 @@ pub fn hybrid_open(
     st.queries = queries;
     st.pushed_quals = pushed_l;
     st.priced_quals = if has_ep {
-        rl as usize as *mut sift_abi::PgNode
+        crate::pg::node_ptr(rl)
     } else {
         ptr::null_mut()
     };
@@ -688,7 +689,7 @@ pub fn hybrid_open(
     st.rt_econtext = rt_econtext;
     st.heapslot = heapslot;
     st.cxt = u64_p(cxt);
-    st.table_quals = table_quals as usize as *mut sift_abi::PgNode;
+    st.table_quals = crate::pg::node_ptr(table_quals);
     st.keys = keys;
     st.rtkeys = rtkeys;
     st.nkeys = nkeys;
@@ -712,8 +713,8 @@ pub fn eval_quals(
     unsafe {
         let (rt_ec, cxt, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
             (*ptr).rt_econtext,
-            (*ptr).cxt as usize as *mut sift_abi::PgNode,
-            (*ptr).store_index as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr((*ptr).cxt),
+            crate::pg::node_ptr((*ptr).store_index),
             (*ptr).keys,
             (*ptr).rtkeys,
             (*ptr).nkeys,

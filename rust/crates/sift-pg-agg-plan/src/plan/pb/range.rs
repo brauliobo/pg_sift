@@ -2,7 +2,7 @@ use super::backend::query;
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
-use super::{list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
+use super::{list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
 use crate::plan::consts::{
     F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE,
     F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
@@ -46,9 +46,9 @@ pub fn range_join_clause_vars(
         return None;
     }
     let (a, b) = if oi.function == F_RANGE_CONTAINS_ELEM {
-        (list_nth(oi.args, 1), list_nth(oi.args, 0))
+        (list_nth(oi.args, 1), list_first(oi.args))
     } else {
-        (list_nth(oi.args, 0), list_nth(oi.args, 1))
+        (list_first(oi.args), list_nth(oi.args, 1))
     };
     let col = range_join_strip_var(a);
     let rng = range_join_strip_var(b);
@@ -187,7 +187,7 @@ fn sample_intervals_share(
         let samples = opt_slice(sv.sample, ns);
         for (g, samp) in samples.iter().enumerate() {
             let (nulls, flags, min, max) = backend::sift_range::range::range_stats(
-                view.cast_mut().cast(),
+                view as *mut sift_abi::PgNode,
                 leaf as u64,
                 g as u64,
             )?;
@@ -260,7 +260,7 @@ fn prune_ranges_share(
         let merged = backend::sift_range::range::merge_clause(
             root.cast(),
             col.cast(),
-            raw.as_ptr().cast_mut().cast(),
+            raw.as_ptr() as *mut sift_abi::PgNode,
             raw.len(),
         )?;
         if merged.is_null() {
@@ -286,9 +286,9 @@ fn const_range_qual(
             return Ok(None);
         }
         let (a, b) = if oi.function == F_RANGE_CONTAINS_ELEM {
-            (list_nth(oi.args, 1), list_nth(oi.args, 0))
+            (list_nth(oi.args, 1), list_first(oi.args))
         } else if oi.function == F_ELEM_CONTAINED_BY_RANGE {
-            (list_nth(oi.args, 0), list_nth(oi.args, 1))
+            (list_first(oi.args), list_nth(oi.args, 1))
         } else {
             return Ok(None);
         };
@@ -309,7 +309,7 @@ fn const_range_qual(
         return Ok(Some((v.cast_mut(), rngs)));
     }
     if tag == TAG_BOOLEXPR {
-        let mi = query::node_fields::boolean_expr(q.cast_mut().cast());
+        let mi = query::node_fields::boolean_expr(q.cast_mut());
         if mi.kind == OR_EXPR {
             let mut col: *mut sift_abi::PgNode = ptr::null_mut();
             let mut col_att = 0i16;
@@ -371,10 +371,8 @@ pub fn range_join_prune_rs(
                 root.cast(),
                 rel.cast(),
                 ix.cast_mut(),
-                (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim)
-                    .cast_mut()
-                    .cast(),
-                view.cast_mut().cast(),
+                (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim) as *mut sift_abi::PgNode,
+                view as *mut sift_abi::PgNode,
                 granules,
             )? {
                 backend::sift_range::range::RangeIndexHit::Sample { leaf, lo, hi } => {

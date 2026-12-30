@@ -24,7 +24,7 @@ use crate::plan::hybrid::store::{
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
 use crate::plan::s1::hybrid::custom_scan;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
@@ -42,7 +42,7 @@ fn setup_columns(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<()
             (
                 st.scan_tlist.cast::<sift_abi::PgList>(),
                 st.is_table,
-                st.store_index as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(st.store_index),
                 st.tsch_att_first,
                 st.scanrelid,
             )
@@ -188,12 +188,10 @@ fn decode_view_cell(
     views: *const CColView,
     r: usize,
 ) -> Result<Option<(usize, bool)>, SiftError> {
-    let cv_ptr = (unsafe { views.add(col.leaf as usize) })
-        .cast_mut()
-        .cast::<c_void>();
+    let cv_ptr = unsafe { views.add(col.leaf as usize) };
     let io_out = crate::plan::s1::hybrid::exec::view_value_datum(
         sh,
-        cv_ptr.cast(),
+        cv_ptr as *mut _,
         r as u64,
         u64::from(col.typid),
         i64::from(col.scale),
@@ -320,7 +318,7 @@ fn or_sink_scan(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Resu
             (*ptr).chunk_cxt,
             (*ptr).covered,
             (*ptr).exact_quals,
-            (*ptr).heap as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr((*ptr).heap),
             (*ptr).heapslot,
             (*ptr).or_rows,
             (*ptr).out_tid_ptr,

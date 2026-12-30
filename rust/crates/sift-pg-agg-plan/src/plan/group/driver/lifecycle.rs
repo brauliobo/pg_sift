@@ -51,7 +51,7 @@ pub unsafe fn group_new_run(
             budget = ba.u64_a;
         }
         let mut na = CGrpArgs {
-            ptr_a: spec.cast_mut().cast(),
+            ptr_a: spec as *mut _,
             ptr_b: cx.cast(),
             ptr_c: desc.cast(),
             u64_a: budget,
@@ -107,7 +107,7 @@ pub unsafe fn group_new_run(
         }
         let mut fin = CGrpArgs {
             g,
-            ptr_a: spec.cast_mut().cast(),
+            ptr_a: spec as *mut _,
             ..CGrpArgs::default()
         };
         host_new_tail(&mut fin)?;

@@ -22,7 +22,7 @@ use crate::plan::cte::leaf::{
     PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_RELATION, PG_RTE_SUBQUERY,
     PG_RTE_VALUES, PG_SET_COMBINE_UNION, PL_FIRST_NORMAL_OID, fd_get, fd_set, node_tags, p_bms_add,
     p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_free, p_list_len, p_list_nth,
-    p_list_nth_oid, p_ptrs_to_list, pg_is_18_plus,
+    p_list_nth_oid, p_u64s_to_list, pg_is_18_plus,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
@@ -122,9 +122,9 @@ fn pack_qflags_rs(q: *mut sift_abi::PgNode) -> u64 {
 pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0; 4];
     let n = if b == 1 {
-        unwrap_relabel(a as usize as *mut sift_abi::PgNode)
+        unwrap_relabel(crate::pg::node_ptr(a))
     } else {
-        a as usize as *mut PgNode
+        crate::pg::node_ptr(a)
     };
     if !n.is_null() {
         if expressions::is_not(PgPtr::new(n))? != 0 {
@@ -255,27 +255,23 @@ impl PgAstHost for SeriesHost {
         _io_u8: &mut [u8],
     ) -> Result<[u64; 4], SiftError> {
         let mut out = [0u64; 4];
+        let a_ptr = crate::pg::node_ptr(a);
+        let b_ptr = crate::pg::node_ptr(b);
         match op {
             300 => {
-                let (mut count, mut series, mut bad) = (0u64, 0u64, false);
-                walk_expr(a, true, &mut |n| {
+                let (mut count, mut series, mut bad) = (0u64, ptr::null_mut(), false);
+                walk_expr(a_ptr, true, &mut |n| {
                     if bad {
                         return Ok(WalkCtrl::Stop);
                     }
-                    let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
-                    if k == NK_QUERY
-                        || (k == NK_OP
-                            && fd_get(n as usize as *mut sift_abi::PgNode, FD_OPER_RETSET) != 0)
-                    {
+                    let (_, k, _) = node_tags(n);
+                    if k == NK_QUERY || (k == NK_OP && fd_get(n, FD_OPER_RETSET) != 0) {
                         bad = true;
                         return Ok(WalkCtrl::Stop);
                     }
-                    if k == NK_FUNC
-                        && fd_get(n as usize as *mut sift_abi::PgNode, FD_FE_RETSET) != 0
-                    {
-                        let na =
-                            p_list_len(read::func_args(n as usize as *mut sift_abi::PgNode).cast());
-                        let id = read::func_id(n as usize as *mut sift_abi::PgNode) as u32;
+                    if k == NK_FUNC && fd_get(n, FD_FE_RETSET) != 0 {
+                        let na = p_list_len(read::func_args(n).cast());
+                        let id = read::func_id(n) as u32;
                         let ok = (na == 2
                             && matches!(
                                 id,
@@ -301,70 +297,60 @@ impl PgAstHost for SeriesHost {
                     }
                     Ok(WalkCtrl::Recurse)
                 })?;
-                out = [count, series, u64::from(bad), 0];
+                out = [count, u64_p(series), u64::from(bad), 0];
             }
             301 => {
                 let mut ok = true;
-                let rlen = p_list_len(b as usize as *mut sift_abi::PgNode) as i32;
-                let res = mutate_expr(a as usize as *mut sift_abi::PgNode, &mut |n| {
+                let rlen = p_list_len(b_ptr) as i32;
+                let res = mutate_expr(a_ptr, &mut |n| {
                     if !ok {
-                        return Ok(Some(0));
+                        return Ok(Some(ptr::null_mut()));
                     }
-                    if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_VAR {
-                        let att = read::var_attno(n as usize as *mut sift_abi::PgNode) as i32;
-                        if read::var_levelsup(n as usize as *mut sift_abi::PgNode) != 0
-                            || read::var_no(n as usize as *mut sift_abi::PgNode) as i32 != c
+                    if node_tags(n).1 == NK_VAR {
+                        let att = read::var_attno(n) as i32;
+                        if read::var_levelsup(n) != 0
+                            || read::var_no(n) as i32 != c
                             || att < 1
                             || att > rlen
                         {
                             ok = false;
-                            return Ok(Some(0));
+                            return Ok(Some(ptr::null_mut()));
                         }
                         return Ok(Some(
-                            (expressions::copy_node(PgPtr::new(p_list_nth(
-                                b as usize as *mut sift_abi::PgNode,
+                            expressions::copy_node(PgPtr::new(p_list_nth(
+                                b_ptr,
                                 (att - 1) as usize,
                             )))?
-                            .raw) as usize as u64,
+                            .raw,
                         ));
                     }
                     Ok(None)
                 })?;
                 out[0] = u64::from(ok);
-                out[1] = res;
+                out[1] = u64_p(res);
             }
             302 => {
-                let repl = in_u64.first().copied().unwrap_or(0) as usize as *mut PgNode;
-                out[0] = mutate_expr(a as usize as *mut sift_abi::PgNode, &mut |n| {
-                    if n == b {
-                        Ok(Some(
-                            (expressions::copy_node(PgPtr::new(repl))?.raw) as usize as u64,
-                        ))
+                let repl = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
+                out[0] = u64_p(mutate_expr(a_ptr, &mut |n| {
+                    if n == b_ptr {
+                        Ok(Some(expressions::copy_node(PgPtr::new(repl))?.raw))
                     } else {
                         Ok(None)
                     }
-                })?;
+                })?);
             }
             303 => {
-                if let Some(f) = fold_values_expr(a as usize as *mut PgNode)? {
+                if let Some(f) = fold_values_expr(a_ptr)? {
                     out[0] = 1;
-                    out[1] = (f) as usize as u64;
+                    out[1] = u64_p(f);
                 }
             }
             304 => {
-                let ct = expressions::new_case_test()?.raw.cast::<c_void>();
-                fd_set(
-                    ct,
-                    FD_CTEST_TYPID,
-                    fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_RETTYPE),
-                );
+                let ct = expressions::new_case_test()?.raw;
+                fd_set(ct, FD_CTEST_TYPID, fd_get(a_ptr, FD_FE_RETTYPE));
                 fd_set(ct, FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
-                fd_set(
-                    ct,
-                    FD_CTEST_COLL,
-                    fd_get(a as usize as *mut sift_abi::PgNode, FD_FE_COLLID),
-                );
-                out[0] = (ct) as usize as u64;
+                fd_set(ct, FD_CTEST_COLL, fd_get(a_ptr, FD_FE_COLLID));
+                out[0] = u64_p(ct);
             }
             305 => {
                 let id = a as u32;
@@ -380,12 +366,12 @@ impl PgAstHost for SeriesHost {
             }
             306 => {
                 let c2 = if c != 0 {
-                    in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode
+                    crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0))
                 } else {
                     ptr::null_mut()
                 };
-                let f0 = pg::constant_value(a as *mut _, 0)?.finite != 0;
-                let f1 = pg::constant_value(b as *mut _, 0)?.finite != 0;
+                let f0 = pg::constant_value(a_ptr, 0)?.finite != 0;
+                let f1 = pg::constant_value(b_ptr, 0)?.finite != 0;
                 let f2 = c2.is_null() || pg::constant_value(c2, 0)?.finite != 0;
                 let bad = !(f0 && f1 && f2);
                 out[0] = u64::from(bad);
@@ -396,24 +382,20 @@ impl PgAstHost for SeriesHost {
                     } else {
                         pg::numeric_compare(const_value(c2), 0, 0)? as u64
                     };
-                    out[2] = pg::numeric_compare(
-                        const_value(a as usize as *mut sift_abi::PgNode),
-                        const_value(b as usize as *mut sift_abi::PgNode),
-                        0,
-                    )? as u64;
+                    out[2] = pg::numeric_compare(const_value(a_ptr), const_value(b_ptr), 0)? as u64;
                 } else {
                     out[1] = 1;
                 }
             }
             307 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
-                let r = pg::evaluate_step(u64::from(c != 0), 0, a as *mut _, b as *mut _, c2)?;
-                out[..3].copy_from_slice(&[r.ok, r.comparison, (r.node) as usize as u64]);
+                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
+                let r = pg::evaluate_step(u64::from(c != 0), 0, a_ptr, b_ptr, c2)?;
+                out[..3].copy_from_slice(&[r.ok, r.comparison, u64_p(r.node)]);
             }
             308 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
-                let i0 = pg::constant_value(a as *mut _, 0)?;
-                let i1 = pg::constant_value(b as *mut _, 0)?;
+                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
+                let i0 = pg::constant_value(a_ptr, 0)?;
+                let i1 = pg::constant_value(b_ptr, 0)?;
                 let i2 = pg::constant_value(c2, 0)?;
                 let bad = i0.finite == 0 || i1.finite == 0 || i2.finite == 0;
                 let month = (i2.months_days >> 32) as u32;
@@ -424,39 +406,39 @@ impl PgAstHost for SeriesHost {
                 out[2] = i2.time;
             }
             309 => {
-                let c2 = in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
-                let r = pg::evaluate_step(c as u64, 1, a as *mut _, b as *mut _, c2)?;
-                out[..3].copy_from_slice(&[r.ok, r.comparison, (r.node) as usize as u64]);
+                let c2 = crate::pg::node_ptr(in_u64.first().copied().unwrap_or(0));
+                let r = pg::evaluate_step(c as u64, 1, a_ptr, b_ptr, c2)?;
+                out[..3].copy_from_slice(&[r.ok, r.comparison, u64_p(r.node)]);
             }
             310 => {
-                out[0] = (make_int_const(a as u32, c == 1, b as i64)?) as usize as u64;
+                out[0] = u64_p(make_int_const(a as u32, c == 1, b as i64)?);
             }
             311 => {
-                if a != 0 && read::tle_resjunk(a as usize as *mut sift_abi::PgNode) == 0 {
-                    let row = if p_list_len(b as usize as *mut sift_abi::PgNode) == 1 {
-                        p_list_nth(b as usize as *mut sift_abi::PgNode, 0).cast::<c_void>()
+                if !a_ptr.is_null() && read::tle_resjunk(a_ptr) == 0 {
+                    let row = if p_list_len(b_ptr) == 1 {
+                        p_list_nth(b_ptr, 0)
                     } else {
                         ptr::null_mut()
                     };
                     let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
                     let expr = if row.is_null() {
-                        Some(read::tle_expr(a as usize as *mut sift_abi::PgNode).cast())
+                        Some(read::tle_expr(a_ptr))
                     } else {
                         series_subst_mutator(
-                            read::tle_expr(a as usize as *mut sift_abi::PgNode).cast(),
+                            read::tle_expr(a_ptr),
                             c as u32,
                             keep_v,
                             0,
                             ptr::null_mut(),
                             ptr::null_mut(),
-                            row.cast(),
+                            row,
                         )?
                     };
                     if let Some(ex) = expr {
                         let mut host = PgCteHost;
-                        let (ok, f) = run_fold_consts(&mut host, PgPtr::new(ex.cast()), 2, 0)?;
+                        let (ok, f) = run_fold_consts(&mut host, PgPtr::new(ex), 2, 0)?;
                         out[0] = u64::from(ok);
-                        out[1] = (f.raw) as usize as u64;
+                        out[1] = u64_p(f.raw);
                     }
                 }
             }
@@ -552,7 +534,7 @@ pub fn run_series_nonempty_direct(
     q: *mut PgNode,
     outer: &[u64],
 ) -> Result<bool, SiftError> {
-    let oq = p_ptrs_to_list(outer)? as usize as *mut PgNode;
+    let oq = p_u64s_to_list(outer)?;
     let ok = run_series_nonempty_ex(
         host,
         PgPtr::new(q),

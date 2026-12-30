@@ -136,7 +136,7 @@ pub(crate) fn rescan(
         FD_SIFTSTARLAZY_ISCAN
     };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let mut sc = fd_get(lz, fd_sp) as usize as *mut sift_abi::PgNode;
+    let mut sc = crate::pg::node_ptr(fd_get(lz, fd_sp));
     if sc.is_null() {
         sc = inlines::sift_index_beginscan(hp, ix, snap.cast(), count as i64)?;
         fd_set(lz, fd_sp, (sc) as usize as u64);
@@ -247,15 +247,15 @@ pub(crate) fn write_payload(
     let pn = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_NULL)) + (k as u64);
     crate::plan::host::invoke::void_ptr_u64_bool_bool_bool_ptr_ptr_ptr_ptr(
         sift_star_put_cell as *mut sift_abi::PgNode,
-        c as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(c),
         sa.value,
         sa.is_null,
         0,
         0,
-        pi as usize as *mut sift_abi::PgNode,
-        pp as usize as *mut sift_abi::PgNode,
-        pl as usize as *mut sift_abi::PgNode,
-        pn as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(pi),
+        crate::pg::node_ptr(pp),
+        crate::pg::node_ptr(pl),
+        crate::pg::node_ptr(pn),
     )?;
     Ok(())
 }

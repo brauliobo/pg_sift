@@ -13,9 +13,7 @@ fn hash_enter<T>(
 ) -> Result<(*mut T, bool), SiftError> {
     let mut found = false;
     let ptr = unsafe {
-        pg_try_call(|| {
-            hash_search(tab.cast(), key.cast_mut().cast(), 1, &raw mut found).cast::<T>()
-        })
+        pg_try_call(|| hash_search(tab.cast(), key.cast(), 1, &raw mut found).cast::<T>())
     }?;
     Ok((ptr, found))
 }
@@ -417,7 +415,7 @@ pub(crate) fn missing_column(
     }?;
     let s = unsafe { sift_pg_base::guard::cstr_or_empty(an.cast()) };
     let msg = format!("the index does not hold the column \"{s}\"\0");
-    pg::duplicate(msg.as_ptr().cast_mut().cast())
+    pg::duplicate(msg.as_ptr().cast())
 }
 pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool, SiftError> {
     match a.action {
@@ -447,7 +445,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 pg_try_call(|| {
                     (hash_search(
                         names.cast(),
-                        (&raw const nm).cast_mut().cast(),
+                        (&raw const nm).cast(),
                         (u64::from(insert)) as i32,
                         core::ptr::null_mut(),
                     ))
@@ -469,7 +467,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                         pg_try_call(|| {
                             (hash_search(
                                 ctes.cast(),
-                                (&raw const ck).cast_mut().cast(),
+                                (&raw const ck).cast(),
                                 (0) as i32,
                                 core::ptr::null_mut(),
                             ))
@@ -479,7 +477,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 } else {
                     ptr::null_mut()
                 };
-                a.plan = cte.cast_mut().cast();
+                a.plan = cte as *mut u8;
                 a.action = rec;
                 a.input = rd.cast();
             } else {
@@ -495,7 +493,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 bci = unsafe {
                     pg_try_call(|| {
                         (sift_cte_scan_memo_table(
-                            c"sift CTE body copies".as_ptr().cast_mut().cast(),
+                            c"sift CTE body copies".as_ptr().cast_mut(),
                             (mem::size_of::<*mut sift_abi::PgNode>() as u64) as usize,
                             (mem::size_of::<CteCopies>() as u64) as usize,
                         ))
@@ -547,7 +545,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let ok = if a.mode == 0 {
                 crate::plan::host::invoke::bool_ptr_ptr_bool_ptr_ptr(
                     sift_agg_derive_of as *mut sift_abi::PgNode,
-                    (&raw const rs).cast_mut().cast(),
+                    (&raw const rs) as *mut sift_abi::PgNode,
                     a.context.cast(),
                     u64::from(a.flags != 0),
                     a.input.cast(),
@@ -565,7 +563,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 crate::plan::host::invoke::bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr(
                     sift_agg_pgexpr_derive_of as *mut sift_abi::PgNode,
                     rt_p,
-                    (&raw const rs).cast_mut().cast(),
+                    (&raw const rs) as *mut sift_abi::PgNode,
                     read::relopt_relid(rl),
                     a.context.cast(),
                     u64::from(a.flags != 0),

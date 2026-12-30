@@ -12,8 +12,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat,
-    list_concat_copy, list_copy, list_len, list_make1, list_make2, list_nth, make_bool_const,
-    mcxt_alloc, mutator_recurse, node_children, node_inspect, pg_copy, pull_var_clause,
+    list_concat_copy, list_copy, list_first, list_len, list_make1, list_make2, list_nth,
+    make_bool_const, mcxt_alloc, mutator_recurse, node_children, node_inspect, pg_copy,
+    pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -236,7 +237,7 @@ unsafe fn late_gate_cb(
 ) -> SiftStatus {
     let _f = || {
         let p = ctx;
-        let n = a as usize as *mut sift_abi::PgNode;
+        let n = crate::pg::node_ptr(a);
         unsafe {
             if op == LateGateOp::Node as u32 {
                 let (kind, kids) = gate_node(p, n)?;
@@ -487,7 +488,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
             if !r#where.is_null() {
                 let mut wr = requests::TupleExec::default();
                 wr.i32s[0] = 6;
-                wr.arg0 = r#where.cast_mut().cast();
+                wr.arg0 = r#where as *mut sift_abi::PgNode;
                 wr.arg1 = estate.cast();
                 (*lp).r#where = wr.execute()?.arg0.cast();
             }
@@ -510,7 +511,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 };
                 let mut qr = requests::TupleExec::default();
                 qr.i32s[0] = 6;
-                qr.arg0 = list_make1(list_nth(it, 0)?)?;
+                qr.arg0 = list_make1(list_first(it)?)?;
                 qr.arg1 = estate.cast();
                 li.filter = qr.execute()?.arg0.cast();
                 li.raises = it_len == 1;

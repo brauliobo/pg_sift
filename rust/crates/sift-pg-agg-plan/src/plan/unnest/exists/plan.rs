@@ -184,7 +184,7 @@ unsafe fn build_exists(
             b.elem_rel = sub_rel(c.sub.cast())?.cast();
             let relid = crate::plan::unnest::host::rel_paths(b.elem_rel.cast())?.i32s[0] as u32;
             let mut rter = requests::PlannerRelation::default();
-            rter.arg0 = c.sub.cast_mut().cast();
+            rter.arg0 = c.sub as *mut sift_abi::PgNode;
             rter.i32s[0] = 1;
             rter.u32s[0] = relid;
             let rte = rter.execute()?.arg0;
@@ -612,7 +612,7 @@ pub unsafe fn unnest_test_ri_inner(
     p: *const sift_abi::PgNode,
     ri: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast_mut().cast());
+    let pv = agg_plan_view(p as *mut _);
     unsafe {
         if ri == (*pv.sub_qual).cast() {
             return Ok(true);

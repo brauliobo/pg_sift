@@ -64,14 +64,14 @@ pub fn plan(a: &[u64]) -> Result<[*mut PgNode; 8], SiftError> {
                 out[0] = (ap.plan).cast();
                 out[1] = (ap.input).cast();
             }
-            5 => out[0] = ap.action as usize as *mut PgNode,
+            5 => out[0] = crate::pg::node_ptr(ap.action),
             6 => {
                 if a[2] == 2 {
-                    out[0] = ap.action as usize as *mut PgNode;
+                    out[0] = crate::pg::node_ptr(ap.action);
                     out[1] = (ap.plan).cast();
                 } else if a[2] == 3 {
                     out[0] = (ap.plan).cast();
-                    out[1] = ap.action as usize as *mut PgNode;
+                    out[1] = crate::pg::node_ptr(ap.action);
                     out[2] = (ap.input).cast();
                 }
             }

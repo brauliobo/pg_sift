@@ -36,7 +36,7 @@ pub fn setup_point_cols(
                 let ptr: *const CSiftAggFoldCol = cols_p.cast();
                 opt_slice(ptr, ncols)
             },
-            (*ptr).store_index as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr((*ptr).store_index),
         );
         let indkey_p = if !store_index.is_null() {
             exec::index_key_columns(store_index)?.cast::<i16>()
@@ -226,7 +226,7 @@ pub fn hyb_fold_sink_impl(
     is_or: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let b = &*(b_ptr as usize as *const CSiftHybridBatch);
+        let b = &*crate::pg::u64_const::<CSiftHybridBatch>(b_ptr);
         if !b.sel.is_null() {
             if (*b.sel).kind == 0 {
                 return Ok(());
@@ -261,7 +261,7 @@ pub fn hyb_fold_sink_impl(
             ops,
             fold,
             b_ptr,
-            lo.as_ptr().cast_mut().cast(),
+            lo.as_ptr() as *mut sift_abi::PgNode,
             mo.as_ptr() as usize as i64,
             &mut io_f,
         )?;
@@ -283,7 +283,7 @@ pub fn hyb_fold_sink_impl(
             if is_maybe {
                 (*ptr).or_overflow = true;
             } else {
-                hybrid_or_remember(sh as usize as *mut sift_abi::PgNode, t)?;
+                hybrid_or_remember(crate::pg::node_ptr(sh), t)?;
             }
         }
         Ok(())
@@ -420,7 +420,7 @@ fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
                     .cast::<u8>();
                     if len > 0 {
                         sift_pg_base::guard::copy_opt(
-                            txt.0 as usize as *const u8,
+                            txt.0.cast::<u8>().cast_const(),
                             cp,
                             len as usize,
                         );
@@ -455,8 +455,8 @@ fn flush_point_batch(
         sh,
         ops,
         fold,
-        keys.as_ptr().cast_mut().cast(),
-        live.as_ptr().cast_mut().cast(),
+        keys.as_ptr() as *mut sift_abi::PgNode,
+        live.as_ptr() as *mut sift_abi::PgNode,
         views_p,
         scores.as_ptr() as usize as i64,
         &mut io_f,

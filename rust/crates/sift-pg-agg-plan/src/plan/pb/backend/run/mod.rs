@@ -18,9 +18,9 @@ use crate::plan::cte::exports::{
     sift_cte_quals_ec_safe,
 };
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, pull_vars, read, struct_size,
+    arr_rw, fd_addr, fd_get, fd_set, list_ptr, pull_vars, read, struct_size,
 };
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_node};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
@@ -128,8 +128,8 @@ pub fn clause_vars(
 pub fn unique_vars(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let vars = expression_vars(expr)?;
     let mut unique = ptr::null_mut();
-    for i in 0..list_length(vars.cast()) as i64 {
-        unique = pg::append_unique(unique, list_node(vars.cast(), i).cast())?;
+    for var in crate::plan::host::client::list_ptrs(vars) {
+        unique = pg::append_unique(unique, var)?;
     }
     Ok(unique)
 }
@@ -216,7 +216,7 @@ pub(crate) fn parameter_value(
         let ti = pg::type_layout(pt as u32)?;
         let (len, bv) = (ti.len, ti.byval != 0);
         let val = if pt == 25 || pt == 1043 || pt == 1042 {
-            let ta = pg::text_datum(c"".as_ptr().cast_mut().cast())?;
+            let ta = pg::text_datum(c"".as_ptr() as *mut sift_abi::PgNode)?;
             ta
         } else if pt == 2950 {
             (pg::alloc_zero(16)?) as usize as u64

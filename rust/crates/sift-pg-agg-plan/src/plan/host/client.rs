@@ -267,6 +267,23 @@ pub fn node_tags(mut n: *const PgNode, strip_relabel: bool) -> (u32, u8, u8, u8,
     (0, 0, 0, 0, ptr::null_mut())
 }
 #[inline]
+pub(crate) fn list_ptrs(
+    l: *const sift_abi::PgNode,
+) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
+}
+#[inline]
+pub(crate) fn list_ints(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListIntIter {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `IntList`.
+    unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }
+}
+#[inline]
+pub(crate) fn list_oids(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListOidIter {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `OidList`.
+    unsafe { sift_pg_base::pg::ast::list_iter_oid(l.cast()) }
+}
+#[inline]
 pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut PgNode] {
     let n = list_length(l) as usize;
     if n == 0 {
@@ -314,46 +331,38 @@ fn emit_list<E>(
     }
     Ok(false)
 }
-pub(crate) fn extra_expr_children(node: *mut PgNode, ast: u8) -> Option<([u64; 2], [u64; 2])> {
+pub(crate) fn extra_expr_children(
+    node: *const PgNode,
+    ast: u8,
+) -> Option<([*mut PgNode; 2], [*mut PgNode; 2])> {
     use crate::plan::host::fields::{
         FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_RANGETBLFUNCTION_FUNCEXPR, FD_SETOPERATIONSTMT_LARG,
         FD_SETOPERATIONSTMT_RARG, FD_SUBPLAN_ARGS, FD_SUBPLAN_TESTEXPR, FD_WINDOWCLAUSE_ENDOFFSET,
         FD_WINDOWCLAUSE_ORDERCLAUSE, FD_WINDOWCLAUSE_PARTITIONCLAUSE, FD_WINDOWCLAUSE_STARTOFFSET,
     };
+    let n = ptr::null_mut();
     Some(match ast {
         5 => (
-            [0, 0],
+            [n, n],
             [
-                fd_get(node.cast_const().cast(), FD_SETOPERATIONSTMT_LARG),
-                fd_get(node.cast_const().cast(), FD_SETOPERATIONSTMT_RARG),
+                fd_ptr(node, FD_SETOPERATIONSTMT_LARG),
+                fd_ptr(node, FD_SETOPERATIONSTMT_RARG),
             ],
         ),
-        26 => (
-            [0, 0],
-            [
-                fd_get(node.cast_const().cast(), FD_RANGETBLFUNCTION_FUNCEXPR),
-                0,
-            ],
-        ),
+        26 => ([n, n], [fd_ptr(node, FD_RANGETBLFUNCTION_FUNCEXPR), n]),
         27 => (
-            [fd_get(node.cast_const().cast(), FD_SUBPLAN_ARGS), 0],
-            [fd_get(node.cast_const().cast(), FD_SUBPLAN_TESTEXPR), 0],
+            [fd_ptr(node, FD_SUBPLAN_ARGS), n],
+            [fd_ptr(node, FD_SUBPLAN_TESTEXPR), n],
         ),
-        28 => (
-            [
-                fd_get(node.cast_const().cast(), FD_ALTERNATIVESUBPLAN_SUBPLANS),
-                0,
-            ],
-            [0, 0],
-        ),
+        28 => ([fd_ptr(node, FD_ALTERNATIVESUBPLAN_SUBPLANS), n], [n, n]),
         63 => (
             [
-                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_PARTITIONCLAUSE),
-                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_ORDERCLAUSE),
+                fd_ptr(node, FD_WINDOWCLAUSE_PARTITIONCLAUSE),
+                fd_ptr(node, FD_WINDOWCLAUSE_ORDERCLAUSE),
             ],
             [
-                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_STARTOFFSET),
-                fd_get(node.cast_const().cast(), FD_WINDOWCLAUSE_ENDOFFSET),
+                fd_ptr(node, FD_WINDOWCLAUSE_STARTOFFSET),
+                fd_ptr(node, FD_WINDOWCLAUSE_ENDOFFSET),
             ],
         ),
         _ => return None,
@@ -454,23 +463,31 @@ pub(crate) fn try_visit_expr_children<E>(
                 || emit_node(ptr_at(l.agg_filter), false, &mut visit)?
         }
         5 | 26 | 27 | 28 | 63 if !mutate => {
-            let Some((lists, nodes)) = extra_expr_children(node.cast(), ast) else {
+            let Some((lists, nodes)) = extra_expr_children(node, ast) else {
                 return Ok(None);
             };
-            emit_list(
-                lists[0] as usize as *mut sift_abi::PgList,
-                false,
-                &mut visit,
-            )? || emit_list(
-                lists[1] as usize as *mut sift_abi::PgList,
-                false,
-                &mut visit,
-            )? || emit_node(nodes[0] as usize as *mut PgNode, false, &mut visit)?
-                || emit_node(nodes[1] as usize as *mut PgNode, false, &mut visit)?
+            emit_list(lists[0].cast(), false, &mut visit)?
+                || emit_list(lists[1].cast(), false, &mut visit)?
+                || emit_node(nodes[0], false, &mut visit)?
+                || emit_node(nodes[1], false, &mut visit)?
         }
         _ => return Ok(None),
     };
     Ok(Some(stopped))
+}
+#[inline]
+pub fn try_expr_children_ptrs(
+    node: *mut PgNode,
+    mutate: bool,
+    out: &mut sift_host::StackVec<*mut PgNode, 16>,
+) -> bool {
+    matches!(
+        try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
+            out.push(val);
+            Ok(false)
+        }),
+        Ok(Some(_))
+    )
 }
 #[inline]
 pub fn try_expr_children_fast(
@@ -618,14 +635,14 @@ pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
 pub fn fd_set(p: *mut PgNode, id: u16, val: u64) {
     unsafe { pg::pg_ap_field(id).write(p.cast(), val) }
 }
-pub fn fd_addr(p: *mut PgNode, id: u16) -> *mut PgNode {
-    pg::pg_ap_field(id).addr(p.cast()).cast()
+pub fn fd_addr(p: *const PgNode, id: u16) -> *mut PgNode {
+    pg::pg_ap_field(id).addr(p as *mut u8).cast()
 }
 pub fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut PgNode) {
     unsafe { list_slot(l, idx).cast::<*mut PgNode>().write(value) }
 }
-pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut PgNode) -> u64 {
-    u64::from(ptr_list_ptrs(l).contains(&v))
+pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *const PgNode) -> u64 {
+    u64::from(ptr_list_ptrs(l).contains(&v.cast_mut()))
 }
 pub fn pull_vars(node: *mut PgNode, flags: c_int) -> Result<*mut PgNode, SiftError> {
     Ok(host_pg::ast_var_clause(node, i64::from(flags))?)

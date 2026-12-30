@@ -87,8 +87,7 @@ pub(crate) fn marker_keys(
                 FD_SIFTAGGMARKER_LEFT,
                 c"second scope qual: a scan reads one scope"
                     .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>(),
+                    .cast_mut(),
             );
         }
         return Ok(MarkerKeysResult::Skip);
@@ -260,10 +259,10 @@ pub(crate) fn explain_scope_marker(
     let left = fd_ptr(m, FD_SIFTAGGMARKER_LEFT);
     let exp_txt =
         |k: &'static core::ffi::CStr, v: *mut sift_abi::PgNode| -> Result<(), SiftError> {
-            pg::explain_text(es, k.as_ptr().cast_mut().cast(), v)
+            pg::explain_text(es, k.as_ptr() as *mut sift_abi::PgNode, v)
         };
     let exp_int = |k: &'static core::ffi::CStr, v: i64| -> Result<(), SiftError> {
-        pg::explain_integer(es, k.as_ptr().cast_mut().cast(), v)
+        pg::explain_integer(es, k.as_ptr() as *mut sift_abi::PgNode, v)
     };
     if (ord as i64) >= 0 {
         let ix = pg::index_open(index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
@@ -293,7 +292,7 @@ pub(crate) fn explain_scope_marker(
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(
             c"Scope Row Matching",
-            c"Once per member".as_ptr().cast_mut().cast(),
+            c"Once per member".as_ptr() as *mut sift_abi::PgNode,
         )?;
         if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && !qual.is_null() {
             exp_int(c"Scope Members", mems as i64)?;

@@ -76,13 +76,13 @@ pub fn pg_make_op(
     }: PgMakeOpArgs,
 ) -> Result<u64, SiftError> {
     let nptr = name.map_or(ptr::null_mut::<sift_abi::PgNode>(), |s| {
-        s.as_ptr().cast_mut().cast()
+        s.as_ptr() as *mut sift_abi::PgNode
     });
     Ok(ast::make_operator(
         u64::from(opno),
         u64::from(restype),
         l,
-        r as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r),
         u64::from(collid),
         nptr.cast(),
         i64::from(lt),
@@ -134,7 +134,7 @@ pub fn pg_make_const(
         u64::from(ty),
         val,
         u64::from(isnull),
-        u64::from(byval) as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(u64::from(byval)),
         u64::from(collid),
         u64::from(num_from_i64),
         i64::from(typmod),

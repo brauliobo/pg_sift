@@ -270,7 +270,7 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
             dtail: &dtail,
         });
         let ints_raw = ints_to_list(&buf)?;
-        let ints = native::unpack_ptr(0, ints_raw, s.cast_mut().cast(), 0)?;
+        let ints = native::unpack_ptr(0, ints_raw, s as *mut sift_abi::PgNode, 0)?;
         let ext_l = ext_pack(sp.ext)?;
         let sb_l = if !sp.serial_because.is_null() {
             let str_node = native::string_ptr(sp.serial_because as *mut _)?;
@@ -278,7 +278,7 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
         } else {
             ptr::null_mut()
         };
-        let prune_l = native::unpack_ptr(2, s.cast_mut().cast(), ptr::null_mut(), 0)?;
+        let prune_l = native::unpack_ptr(2, s as *mut sift_abi::PgNode, ptr::null_mut(), 0)?;
         let marker_l = native::unpack_ptr(4, sp.marker.cast(), ptr::null_mut(), 0)?;
         let route_l = native::unpack_ptr(6, sp.route.cast(), ptr::null_mut(), 0)?;
         let ab =
@@ -750,7 +750,7 @@ pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
     Ok(pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExt>(), true)?.cast())
 }
 fn ints_to_list(buf: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::int_list_ptr(buf.as_ptr().cast_mut().cast(), buf.len() as u64)
+    native::int_list_ptr(buf.as_ptr() as *mut sift_abi::PgNode, buf.len() as u64)
 }
 fn list_nth(list: *const sift_abi::PgNode, index: i32) -> *mut sift_abi::PgNode {
     list_ptr(list.cast(), i64::from(index))

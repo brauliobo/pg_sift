@@ -10,7 +10,7 @@ use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_is_member, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
+    bms_count, bms_is_member, list_first, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
 };
 use core::ptr;
 use sift_host::SiftError;
@@ -213,8 +213,7 @@ pub(super) fn verify_lookup_entity_join(
         if list_len(op.0)? != 2 {
             continue;
         }
-        for side in 0..2 {
-            let arg = list_nth(op.0, side)?;
+        for arg in crate::plan::scope::pg_leaf::list_ptrs(op.0) {
             let (at, abare) = strip_relabel(arg)?;
             if at == ST_VAR {
                 let v = scope_pg::variable(abare, 0)?;
@@ -245,7 +244,7 @@ pub(super) fn match_lookup_case_str(
     if ce[0] != 0 || ce[2] == 0 || list_len(ce[1])? != 1 {
         return Ok(None);
     }
-    let cw = scope_pg::node_fields(list_nth(ce[1], 0)?, 0, 5)?;
+    let cw = scope_pg::node_fields(list_first(ce[1])?, 0, 5)?;
     // Verify WHEN condition is `jsonb_exists(fact_var, text_const)`.
     let (wt, wbare) = strip_relabel(cw[0])?;
     if wt != ST_FUNCEXPR {
@@ -255,7 +254,7 @@ pub(super) fn match_lookup_case_str(
     if fe[1] as u32 != F_JSONB_EXISTS || list_len(fe[0])? != 2 {
         return Ok(None);
     }
-    let (a0t, a0b) = strip_relabel(list_nth(fe[0], 0)?)?;
+    let (a0t, a0b) = strip_relabel(list_first(fe[0])?)?;
     let (a1t, a1b) = strip_relabel(list_nth(fe[0], 1)?)?;
     if a0t != ST_VAR || a1t != ST_CONST {
         return Ok(None);

@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
                 s1_filter::ParamSource::Detached,
                 cx.cast(),
                 q.cast(),
-                s.cast_mut().cast(),
+                s as *mut _,
                 o.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -153,12 +153,12 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
     unsafe {
         s1_pg_ptr(|| {
             s1_expr::pgexpr_renumber(
-                e.cast_mut().cast(),
+                e as *mut sift_abi::PgNode,
                 u64::from(relid),
                 u64::from(elem_relid),
-                vars.cast_mut().cast(),
+                vars as *mut sift_abi::PgNode,
             )
-            .map(|node| node as usize as *mut sift_abi::PgNode)
+            .map(|node| crate::pg::node_ptr(node))
         })
         .cast()
     }

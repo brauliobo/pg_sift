@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_equal};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
@@ -15,7 +14,7 @@ use crate::plan::cte::leaf::{
     FD_RTF_COLCNT, FD_RTF_COLCOLLS, FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS,
     FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
     NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY,
-    NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_u64, fd_get,
+    NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_string, fd_get,
     fd_set, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth,
     p_list_slice,
 };
@@ -50,7 +49,7 @@ pub fn trunc_unit_year_or_finer_rs(n: *mut sift_abi::PgNode) -> Result<bool, Sif
     if ci.is_null != 0 || ci.ty as u32 != TEXTOID || ci.value == 0 {
         return Ok(false);
     }
-    let s = cstr_u64(ci.value);
+    let s = cstr_string(crate::pg::u64_const::<PgNode>(ci.value));
     pg::free(ci.value as *mut _)?;
     Ok(is_trunc_unit_year_or_finer(&s))
 }
@@ -279,14 +278,14 @@ impl CtePropsHost for PgCteHost {
             } else {
                 expressions::operator_function(read::op_no(p))? as u32
             };
-            let args = fd_get(
+            let args = fd_ptr(
                 p,
                 if k == NK_FUNC {
                     FD_FE_ARGS
                 } else {
                     FD_OPER_ARGS
                 },
-            ) as usize as *mut sift_abi::PgNode;
+            );
             let na = p_list_len(args);
             if matches!(
                 fid,
@@ -339,27 +338,24 @@ impl CtePropsHost for PgCteHost {
         flags: u8,
         seen: &mut Vec<PgPtr>,
     ) -> Result<bool, SiftError> {
-        let in_l = pg_list_from(seen.iter().copied())?
-            .raw
-            .cast::<sift_abi::PgNode>();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw.cast(), flags, in_l)?;
-        *seen = p_list_slice(new_l as usize as *mut sift_abi::PgNode)
+        let in_l = pg_list_from(seen.iter().copied())?.raw;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw, flags, in_l)?;
+        let new_ptr = crate::pg::node_ptr(new_l);
+        *seen = p_list_slice(new_ptr)
             .iter()
             .copied()
-            .map(pg_ptr)
+            .map(PgPtr::new)
             .collect();
-        p_list_free(new_l as usize as *mut sift_abi::PgNode);
+        p_list_free(new_ptr);
         Ok(ok)
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::implicit_ands(quals)?
-            .raw
-            .cast::<sift_abi::PgNode>();
-        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
+        let lp = expressions::implicit_ands(quals)?.raw;
+        Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?.raw.cast::<sift_abi::PgNode>();
-        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
+        let lp = expressions::pull_vars(expr)?.raw;
+        Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
     }
     fn remap_seen_lhs_step(
         &mut self,
@@ -370,45 +366,37 @@ impl CtePropsHost for PgCteHost {
     ) -> Result<Option<(PgPtr, bool)>, SiftError> {
         let mut ok = true;
         let mut other = false;
-        let mapped = mutate_expr((prev.raw).cast::<sift_abi::PgNode>(), &mut |n| {
+        let mapped = mutate_expr(prev.raw, &mut |n| {
             if !ok {
-                return Ok(Some(0));
+                return Ok(Some(ptr::null_mut()));
             }
-            let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
+            let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                if read::var_levelsup(n as usize as *mut sift_abi::PgNode) != 0
-                    || read::var_no(n as usize as *mut sift_abi::PgNode) as u32 != cur_rti
-                {
-                    let outer = expressions::copy_node(pg_ptr(n))?
-                        .raw
-                        .cast::<sift_abi::PgNode>();
+                if read::var_levelsup(n) != 0 || read::var_no(n) as u32 != cur_rti {
+                    let outer = expressions::copy_node(PgPtr::new(n))?.raw;
                     fd_set(outer, FD_VAR_LVLSUP, read::var_levelsup(outer) + 1);
                     other = true;
-                    return Ok(Some((outer) as usize as u64));
+                    return Ok(Some(outer));
                 }
-                let att = read::var_attno(n as usize as *mut sift_abi::PgNode) as i32;
+                let att = read::var_attno(n) as i32;
                 let te = if att > 0 {
-                    expressions::target_by_resno(sub_tlist, att as u64)?
-                        .raw
-                        .cast::<sift_abi::PgNode>()
+                    expressions::target_by_resno(sub_tlist, att as u64)?.raw
                 } else {
                     ptr::null_mut()
                 };
                 if te.is_null() || read::tle_resjunk(te) != 0 {
                     ok = false;
-                    return Ok(Some(0));
+                    return Ok(Some(ptr::null_mut()));
                 }
-                let e = unwrap_relabel(read::tle_expr(te).cast());
-                return Ok(Some(
-                    (expressions::copy_node(PgPtr::new(e))?.raw) as usize as u64,
-                ));
+                let e = unwrap_relabel(read::tle_expr(te));
+                return Ok(Some(expressions::copy_node(PgPtr::new(e))?.raw));
             }
             if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY) {
                 ok = false;
-                return Ok(Some(0));
+                return Ok(Some(ptr::null_mut()));
             }
             Ok(None)
-        })? as usize as *mut PgNode;
+        })?;
         if !ok || mapped.is_null() {
             return Ok(None);
         }
@@ -416,7 +404,7 @@ impl CtePropsHost for PgCteHost {
         if !fok || expressions::vars_at_level(folded, 0)? == 0 {
             return Ok(None);
         }
-        Ok(Some((PgPtr::new(unwrap_relabel(folded.raw.cast())), other)))
+        Ok(Some((PgPtr::new(unwrap_relabel(folded.raw)), other)))
     }
     fn match_srf_rte(
         &mut self,
@@ -504,15 +492,12 @@ impl CtePropsHost for PgCteHost {
             return Ok(false);
         }
         let er_args_raw = read::func_args(er_fn).cast::<PgNode>();
-        let bad_ev = walk_expr((er_args_raw) as usize as u64, true, &mut |n| {
-            let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
+        let bad_ev = walk_expr(er_args_raw, true, &mut |n| {
+            let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                let bad = (read::var_levelsup(n as usize as *mut sift_abi::PgNode) as i32)
-                    != er_depth
-                    || (read::var_attno(n as usize as *mut sift_abi::PgNode) as i32) <= 0
-                    || !p_bms_empty(
-                        (read::var_nulling(n as usize as *mut sift_abi::PgNode)).cast(),
-                    );
+                let bad = (read::var_levelsup(n) as i32) != er_depth
+                    || (read::var_attno(n) as i32) <= 0
+                    || !p_bms_empty(read::var_nulling(n).cast());
                 return Ok(if bad { WalkCtrl::Stop } else { WalkCtrl::Skip });
             }
             if matches!(
@@ -566,9 +551,9 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        let l1 = p_lappend(0, (chk_sq) as usize as u64)? as usize as *mut PgNode;
+        let l1 = p_lappend(ptr::null_mut(), chk_sq)?;
         let raises = checks::body_raises(parents_tf, body, PgPtr::new(l1), safe_queries, 0)? != 0;
-        p_list_free(l1.cast());
+        p_list_free(l1);
         Ok(!raises)
     }
     fn rte_values_lists(&self, rte: PgPtr) -> PgPtr {

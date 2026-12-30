@@ -68,9 +68,7 @@ pub fn path_startup_cost_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftErro
     let (_, _, _, pt, _) = node_tags(n.cast(), false);
     let is_scope = pt == 10
         && fd_ptr(n.cast(), FD_CUSTOMPATH_METHODS)
-            == (&raw const pg_leaf::sift_agg_scope_path_methods)
-                .cast_mut()
-                .cast();
+            == (&raw const pg_leaf::sift_agg_scope_path_methods) as *mut sift_abi::PgNode;
     Ok((
         sc,
         tc,
@@ -109,8 +107,8 @@ pub fn path_pathtarget_fields(
     SiftError,
 > {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let ptg = fd_get(n.cast(), FD_PATH_PATHTARGET) as usize as *mut sift_abi::PgNode;
-    let pk = fd_get(n.cast(), FD_PATH_PATHKEYS) as usize as *mut sift_abi::PgNode;
+    let ptg = crate::pg::node_ptr(fd_get(n.cast(), FD_PATH_PATHTARGET));
+    let pk = crate::pg::node_ptr(fd_get(n.cast(), FD_PATH_PATHKEYS));
     let par = fd_ptr(n.cast(), FD_PATH_PARENT);
     Ok((ptg, pk, par))
 }

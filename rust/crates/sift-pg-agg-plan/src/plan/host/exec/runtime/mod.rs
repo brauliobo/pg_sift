@@ -181,7 +181,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
             }
             12 => {
                 let doc = pg_try_call(|| {
-                    (pg_detoast_datum((a.u64s[0] as usize as *mut PgNode).cast()))
+                    (pg_detoast_datum(crate::pg::node_ptr(a.u64s[0]).cast()))
                         .cast::<sift_abi::PgNode>()
                 })?;
                 let vsz = u32::from_ne_bytes([

@@ -14,7 +14,7 @@ pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
         both = lappend(both, (nt) as usize as u64)?;
     }
     let checks = cat::tail::check_constraints(rel)?;
-    let excl = nodes::refuted(both as usize as *mut sift_abi::PgNode, checks)? != 0;
+    let excl = nodes::refuted(crate::pg::node_ptr(both), checks)? != 0;
     let _ = cat::table_close(rel, PG_LOCK_NO_LOCK)?;
     Ok(excl)
 }
@@ -29,13 +29,13 @@ pub fn match_left_paths(
     } else {
         0
     };
-    let j = if list_len(fl)? == 1 && tag(list_nth(fl, 0)?)? == 32 {
-        list_nth(fl, 0)?
+    let j = if list_len(fl)? == 1 && tag(list_first(fl)?)? == 32 {
+        list_first(fl)?
     } else {
         0
     };
     let co = if list_len(q0[3])? == 1 {
-        nodes::target_entry_fields(list_nth(q0[3], 0)?)?.0 as usize as *mut sift_abi::PgNode
+        crate::pg::node_ptr(nodes::target_entry_fields(list_first(q0[3])?)?.0)
     } else {
         core::ptr::null_mut()
     };
@@ -60,7 +60,7 @@ pub fn match_left_paths(
     for x in crate::plan::scope::pg_leaf::list_ptrs(jquals) {
         let is_co_nn = tag(x)? == 6 && {
             let nt = nodes::nulltest_arg_fields(x)?;
-            nt.1 == 1 && nt.2 == 0 && expr_eq(nt.0 as usize as *mut sift_abi::PgNode, co)?
+            nt.1 == 1 && nt.2 == 0 && expr_eq(crate::pg::node_ptr(nt.0), co)?
         };
         if !is_co_nn {
             where_l = lappend(where_l, x)?;
@@ -70,13 +70,13 @@ pub fn match_left_paths(
     let m = nodes::rangetblref_rtindex(ji.2)? as i32;
     if !plain_rel_rte(q, g, legs[0].rel)?
         || !plain_rel_rte(q, m, legs[1].via_rel)?
-        || !is_var_att(list_nth(co_args, 0)?, g, legs[0].member)?
+        || !is_var_att(list_first(co_args)?, g, legs[0].member)?
         || !is_var_att(list_nth(co_args, 1)?, m, legs[1].via_member)?
     {
         return Ok(core::ptr::null_mut());
     }
     let (mut on_via, mut joined) = (0u64, false);
-    let jq = scope_quals(ji.3 as usize as *mut sift_abi::PgNode)?;
+    let jq = scope_quals(crate::pg::node_ptr(ji.3))?;
     for x in crate::plan::scope::pg_leaf::list_ptrs(jq) {
         if join_clause(x, g, legs[1].member, m, legs[1].via_join)? {
             joined = true;
@@ -101,7 +101,7 @@ pub fn match_left_paths(
     let att = cat::tail::attribute_layout(u64::from(legs[0].rel), legs[0].member as u64)?;
     let quals = copy_obj(lcons(c.clause, c.rest)? as usize as u64)?;
     let _ = cat::change_vars(quals, g as u64, 1)?;
-    let rte_cp = copy_obj(list_nth(q0[1], g - 1)?)? as usize as *mut sift_abi::PgNode;
+    let rte_cp = crate::pg::node_ptr(copy_obj(list_nth(q0[1], g - 1)?)?);
     let v = cat::make_var(1, att.0, att.1, att.2, legs[0].member as u64)?;
     let te = cat::target_entry(v, 1)?;
     Ok(cat::single_rel_query(
@@ -156,8 +156,7 @@ pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError
                 let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
                     (false, true, pl.folded_member_att == 0, 0u32);
                 for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
-                    let em_expr =
-                        scope_pg::equivalence(mem, 2)?[0] as usize as *mut sift_abi::PgNode;
+                    let em_expr = crate::pg::node_ptr(scope_pg::equivalence(mem, 2)?[0]);
                     let v = nodes::plain_var(em_expr)?;
                     if v == 0 || !bms_is_empty(scope_pg::variable(v, 0)?[3])? {
                         is_vars = false;
@@ -224,10 +223,10 @@ pub fn single_table_query(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let fl = nodes::fromexpr_fromlist_fields(q0[2])?.0 as usize as u64;
-    if list_len(fl)? != 1 || tag(list_nth(fl, 0)?)? != 34 {
+    if list_len(fl)? != 1 || tag(list_first(fl)?)? != 34 {
         return Ok(false);
     }
-    let rte = list_nth(q0[1], 0)? as usize as *mut sift_abi::PgNode;
+    let rte = crate::pg::node_ptr(list_first(q0[1])?);
     let r0 = scope_pg::range_entry(rte)?;
     let r1 = scope_pg::range_relation(rte)?;
     let r2 = scope_pg::range_details(rte)?;
@@ -284,13 +283,11 @@ pub fn cte_query(
             let ci = nodes::commontableexpr_ctename_fields(item)?;
             let cname = guard::cstr_or_empty(u2p::<c_char>(ci.0));
             if cname == rname {
-                return Ok(
-                    if nodes::vars_at_level(ci.2 as usize as *mut sift_abi::PgNode)? != 0 {
-                        core::ptr::null_mut()
-                    } else {
-                        ci.2 as usize as *mut sift_abi::PgNode
-                    },
-                );
+                return Ok(if nodes::vars_at_level(crate::pg::node_ptr(ci.2))? != 0 {
+                    core::ptr::null_mut()
+                } else {
+                    crate::pg::node_ptr(ci.2)
+                });
             }
         }
         Ok(core::ptr::null_mut())
@@ -319,7 +316,7 @@ pub fn written_semi(n: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     if (jt == 4 || (jt == 0 && rtidx == 0))
         && bms_is_member(
             pairs_relid as i32,
-            (nodes::jointree_relids(j.2 as usize as *mut sift_abi::PgNode)?) as usize as u64,
+            (nodes::jointree_relids(crate::pg::node_ptr(j.2))?) as usize as u64,
         )?
     {
         return Ok(true);
@@ -384,7 +381,7 @@ pub fn match_covers(
     if (b3.0 & 1) == 0
         || !plain_table(rte_b)?
         || scope_pg::range_relation(rte_a)?.0 != scope_pg::range_relation(rte_b)?.0
-        || nodes::volatile(a0.1 as usize as *mut sift_abi::PgNode)? != 0
+        || nodes::volatile(crate::pg::node_ptr(a0.1))? != 0
     {
         return Ok(false);
     }
@@ -393,8 +390,8 @@ pub fn match_covers(
         let _ = cat::change_vars(c, a0.0, b0.0)?;
         let mut found = false;
         for bitem in crate::plan::scope::pg_leaf::list_ptrs(b0.1) {
-            let rb = nodes::restrict_info_fields(bitem)?.0 as usize as *mut sift_abi::PgNode;
-            if expr_eq(c as usize as *mut sift_abi::PgNode, rb)? {
+            let rb = crate::pg::node_ptr(nodes::restrict_info_fields(bitem)?.0);
+            if expr_eq(crate::pg::node_ptr(c), rb)? {
                 found = true;
                 break;
             }
@@ -430,7 +427,7 @@ pub fn match_folded_semi_target(
     if list_len(jinfo)? != 1 {
         return Ok((core::ptr::null_mut(), 0));
     }
-    let sj = nodes::specialjoininfo_jointype_fields(list_nth(jinfo, 0)?)?;
+    let sj = nodes::specialjoininfo_jointype_fields(list_first(jinfo)?)?;
     if sj.0 != 4 || bms_count(sj.2)? != 1 {
         return Ok((core::ptr::null_mut(), 0));
     }
@@ -460,7 +457,7 @@ pub fn barrier_view_ok(
     let rte = rte_fetch(root, r0.0 as u32)?;
     let re0 = scope_pg::range_entry(rte)?;
     let q = if (re0.0 & 0xF) == 2 {
-        re0.1 as usize as *mut sift_abi::PgNode
+        crate::pg::node_ptr(re0.1)
     } else {
         core::ptr::null_mut()
     };
@@ -503,12 +500,12 @@ pub fn match_pairs_ok_eval(
         return Ok(Some((true, core::ptr::null_mut(), core::ptr::null_mut())));
     }
     let re0 = scope_pg::range_entry(rte)?;
-    let subroot = scope_pg::relation_size(rel.cast())?[3] as usize as *mut sift_abi::PgNode;
+    let subroot = crate::pg::node_ptr(scope_pg::relation_size(rel.cast())?[3]);
     let pq = if (re0.0 & 0xF) == 2 {
         if !subroot.is_null() {
             scope_pg::planner_query(subroot)?.0
         } else {
-            re0.1 as usize as *mut sift_abi::PgNode
+            crate::pg::node_ptr(re0.1)
         }
     } else {
         cte_query(pl.root, rte)?
@@ -532,8 +529,7 @@ pub fn match_planned(
         let pl = &mut *p;
         let root = pl.root;
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
-        let written = scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1 as usize
-            as *mut sift_abi::PgNode;
+        let written = crate::pg::node_ptr(scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1);
         let (mut why, mut ignored) = (ptr::null(), ptr::null());
         let q = sift_agg_scope_match_two_paths(pl.pairs_raw.cast(), legs, pl.once, &mut why);
         let rel0 = (*legs).rel;
@@ -549,7 +545,8 @@ pub fn match_planned(
             ))
             .is_null()
         {
-            let key = summary::scope_union_key_col(written, legs.cast_mut().cast())? as i64 as i16;
+            let key =
+                summary::scope_union_key_col(written, legs as *mut sift_abi::PgNode)? as i64 as i16;
             why = ptr::null();
             let jt = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[2];
             let jquals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
@@ -559,8 +556,7 @@ pub fn match_planned(
                 if bms_equal(nodes::varnos(root.cast(), c)?, psgl.cast())?
                     && !key_clause(c, pid as i32, key, &mut k)?
                 {
-                    let dp =
-                        cat::deparse_planning(root.cast(), c as usize as *mut sift_abi::PgNode, 1)?;
+                    let dp = cat::deparse_planning(root.cast(), crate::pg::node_ptr(c), 1)?;
                     let txt = guard::cstr_or_empty(dp.cast::<c_char>());
                     why = cstr_to_pg(&format!(
                         "the union of the two paths of the scope has another condition: {txt}"
@@ -578,8 +574,7 @@ pub fn match_planned(
 }
 pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {
     let rte = if !p.pairs_query.is_null() {
-        list_nth(scope_pg::query_shape(p.pairs_query.cast())?[1], 0)? as usize
-            as *mut sift_abi::PgNode
+        crate::pg::node_ptr(list_first(scope_pg::query_shape(p.pairs_query.cast())?[1])?)
     } else {
         let pid = scope_pg::relation_base(p.pairs.cast())?.0 as u32;
         rte_fetch(p.root.cast(), pid)?
@@ -590,13 +585,13 @@ pub fn match_refuse_flags(p: *const CScopePlan, leg0_rel: u32) -> Result<(bool, 
     let pl = unsafe { &*p };
     let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
     let rte = rte_fetch(pl.root.cast(), pid)?;
-    let written = scope_pg::range_entry(rte)?.1 as usize as *mut sift_abi::PgNode;
+    let written = crate::pg::node_ptr(scope_pg::range_entry(rte)?.1);
     let pairs_eq = scope_pg::range_relation(rte)?.0 as u32 == leg0_rel;
     let mut only_bad = false;
     if !pl.pairs_raw.is_null() && !written.is_null() {
         let rtab = scope_pg::query_shape(written)?[1];
         if list_len(rtab)? == 1 {
-            let only = list_nth(rtab, 0)? as usize as *mut sift_abi::PgNode;
+            let only = crate::pg::node_ptr(list_first(rtab)?);
             let r0 = scope_pg::range_entry(only)?;
             let r1 = scope_pg::range_relation(only)?;
             let r2 = scope_pg::range_details(only)?;

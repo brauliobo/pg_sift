@@ -207,8 +207,8 @@ pub unsafe fn sift_jpar_buf_append(
         sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
             data_base: dsm.cast::<u8>().add(info[9] as usize),
             buf_cap: info[1],
-            buf_used: info[4] as usize as *mut u64,
-            rec_count: info[5] as usize as *mut u64,
+            buf_used: crate::pg::u64_ptr::<u64>(info[4]),
+            rec_count: crate::pg::u64_ptr::<u64>(info[5]),
             key: key.cast(),
             klen,
             key_null,

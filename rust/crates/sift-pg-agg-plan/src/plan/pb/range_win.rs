@@ -4,8 +4,8 @@ use super::range::{
     range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var,
 };
 use super::{
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, node_tag,
-    pg_equal, walk_query_tree,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_first, list_len, list_nth,
+    node_tag, pg_equal, walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
 use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
@@ -119,7 +119,7 @@ pub(super) fn range_join_periods_rs(
                     }
                     continue;
                 }
-                let col = range_join_strip_var(list_nth(oi.args, 0));
+                let col = range_join_strip_var(list_first(oi.args));
                 let other = range_join_strip_var(list_nth(oi.args, 1));
                 if col.is_null() || other.is_null() {
                     continue;
@@ -288,7 +288,7 @@ pub(super) fn win_compat_order_rs(
     target_exprs: *const PgList,
     best_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut best = list_nth(wcs.cast(), 0);
+    let mut best = list_first(wcs.cast());
     let get_wc = |w: *mut sift_abi::PgNode| {
         let wi = query::node_fields::window(w);
         (
@@ -317,7 +317,7 @@ pub(super) fn win_compat_order_rs(
             if ord.is_null() {
                 return Ok(false);
             }
-            let ex = backend::run::window_vars(target_exprs.cast_mut().cast())?;
+            let ex = backend::run::window_vars(target_exprs as *mut sift_abi::PgNode)?;
             let wfs = ex;
             for e in unsafe { list_iter_ptr::<sift_abi::PgNode>((wfs).cast()) } {
                 if node_tag(e) != TAG_WINDOWFUNC {
@@ -379,9 +379,9 @@ pub fn scope_spec_unpack_rs(
     packed: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let v = scope_list_to_i32(list_nth(packed, 0));
+        let v = scope_list_to_i32(list_first(packed));
         let mut counts: [c_int; 3] = [0; 3];
-        let s = backend::win_scope::range_win::new_spec(packed.cast_mut().cast())?;
+        let s = backend::win_scope::range_win::new_spec(packed as *mut _)?;
         let err = sift_rs_scope_spec_unpack_prim_hdr(
             v.as_ptr(),
             v.len() as i32,
@@ -398,7 +398,7 @@ pub fn scope_spec_unpack_rs(
         if list_len(packed) >= 5 && !list_nth(packed, 4).is_null() {
             let extra = list_nth(packed, 4);
             let quals = list_nth(extra, 1);
-            let ev = scope_list_to_i32(list_nth(extra, 0));
+            let ev = scope_list_to_i32(list_first(extra));
             let mut ec: [c_int; 5] = [0; 5];
             let nper = backend::win_scope::range_win::set_periods(s.cast(), extra);
             let qlen = list_len(quals);
@@ -417,7 +417,7 @@ pub fn scope_spec_unpack_rs(
                 ));
             }
             let [keys, dimensions, intervals, joins, groups] =
-                bridge::allocate_groups(s.cast(), ec.as_ptr().cast_mut().cast())?;
+                bridge::allocate_groups(s.cast(), ec.as_ptr() as *mut sift_abi::PgNode)?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as i32,
@@ -438,7 +438,7 @@ pub fn scope_spec_unpack_rs(
             }
         }
         let [columns, strategies, calls] =
-            bridge::allocate_columns(s.cast(), counts.as_ptr().cast_mut().cast())?;
+            bridge::allocate_columns(s.cast(), counts.as_ptr() as *mut sift_abi::PgNode)?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
             v.len() as i32,

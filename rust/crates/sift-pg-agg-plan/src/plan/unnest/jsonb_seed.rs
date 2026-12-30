@@ -25,8 +25,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    expr_type, get_opcode, lappend, list_len, list_make1, list_nth, list_nth_cell_ptr_addr,
-    make_string_cstr, node_inspect, pg_copy, text_datum_to_cstr,
+    expr_type, get_opcode, lappend, list_first, list_len, list_make1, list_nth,
+    list_nth_cell_ptr_addr, make_string_cstr, node_inspect, pg_copy, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::agg_plan_view;
 use crate::plan::unnest::jsonb::{rte_column, seed_recordset, table_column};
@@ -125,7 +125,7 @@ fn fn_seed(
                 let mut r = requests::PlanAction {
                     arg0: pv.leaves.cast(),
                     arg1: core::ptr::from_mut(e).cast(),
-                    arg2: key.cast_mut().cast(),
+                    arg2: key as *mut sift_abi::PgNode,
                     arg3: core::ptr::from_mut(names).cast(),
                     ..Default::default()
                 };
@@ -185,7 +185,7 @@ pub unsafe fn unnest_elem_seed_inner(
         let r = requests::PlanAction {
             arg0: p,
             arg1: core::ptr::from_mut(e).cast(),
-            arg2: core::ptr::from_ref(rte).cast_mut().cast(),
+            arg2: core::ptr::from_ref(rte) as *mut sift_abi::PgNode,
             arg3: core::ptr::from_mut(names).cast(),
             ..Default::default()
         };
@@ -267,7 +267,7 @@ fn is_value_text(
     if op.tag != TAG_OPEXPR
         || get_opcode(op.u32s[0])? != F_JSONB_EXTRACT_PATH_TEXT
         || list_len(op.ptrs[0].cast())? != 2
-        || !is_value_var(p, list_nth(op.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
+        || !is_value_var(p, list_first(op.ptrs[0].cast())?.cast(), JSONBOID)?
     {
         return Ok(false);
     }
@@ -292,13 +292,13 @@ fn is_typeof_number(
     {
         return Ok(false);
     }
-    let a0 = list_nth(op.ptrs[0].cast(), 0)?;
+    let a0 = list_first(op.ptrs[0].cast())?;
     let a1 = list_nth(op.ptrs[0].cast(), 1)?;
     let a0_is_c = node_inspect(a0)?.tag == TAG_CONST;
     let (mut l, r) = if a0_is_c { (a1, a0) } else { (a0, a1) };
     if !arg.is_null() {
         l = if node_inspect(l)?.tag == TAG_CASETESTEXPR {
-            arg.cast_mut().cast()
+            arg as *mut sift_abi::PgNode
         } else {
             ptr::null_mut()
         };
@@ -307,7 +307,7 @@ fn is_typeof_number(
     let rn = node_inspect(r)?;
     if ln.tag != TAG_FUNCEXPR
         || ln.u32s[0] != F_JSONB_TYPEOF
-        || !is_value_var(p, list_nth(ln.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
+        || !is_value_var(p, list_first(ln.ptrs[0].cast())?.cast(), JSONBOID)?
         || rn.tag != TAG_CONST
         || rn.i32s[2] != 0
     {
@@ -330,11 +330,11 @@ fn is_number_guard(
             return Ok(false);
         }
     }
-    let w = node_inspect(list_nth(c.ptrs[1].cast(), 0)?)?;
+    let w = node_inspect(list_first(c.ptrs[1].cast())?)?;
     let cast = node_inspect(w.ptrs[1].cast_const().cast())?;
     Ok(cast.tag == TAG_FUNCEXPR
         && cast.u32s[0] == F_FLOAT8_JSONB
-        && is_value_var(p, list_nth(cast.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
+        && is_value_var(p, list_first(cast.ptrs[0].cast())?.cast(), JSONBOID)?
         && is_typeof_number(p, c.ptrs[0].cast(), w.ptrs[0].cast())?)
 }
 fn value_read(
@@ -355,7 +355,7 @@ fn value_read(
         }
         if el.r#fn == SAGG_E_EACH
             && cast != SAGG_V_NONE
-            && is_value_var(p, list_nth(en.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
+            && is_value_var(p, list_first(en.ptrs[0].cast())?.cast(), JSONBOID)?
         {
             return Ok(
                 if cast == SAGG_V_CAST
@@ -417,7 +417,7 @@ fn present_column(
             el.col_type[at] = INT8OID;
             el.col_kind[at] = true;
             el.ncols += 1;
-            let n0 = node_inspect(list_nth((*names_ptr).cast(), 0)?)?.cstr;
+            let n0 = node_inspect(list_first((*names_ptr).cast())?)?.cstr;
             *names_ptr = lappend(*names_ptr, make_string_cstr(n0)?)?;
         }
         *out = crate::plan::unnest::host::elem_col(el.attno, INT8OID, at as i32);

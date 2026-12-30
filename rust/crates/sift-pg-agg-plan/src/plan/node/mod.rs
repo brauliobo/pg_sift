@@ -221,7 +221,7 @@ pub fn pg_mcxt_create(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    Ok(direct::alloc_context(kind, parent.cast(), name.as_ptr().cast_mut().cast())?.cast())
+    Ok(direct::alloc_context(kind, parent.cast(), name.as_ptr() as *mut sift_abi::PgNode)?.cast())
 }
 #[inline]
 pub fn base_type(typid: u32) -> Result<u32, SiftError> {

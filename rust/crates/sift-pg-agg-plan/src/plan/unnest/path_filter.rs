@@ -19,9 +19,9 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
-    get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
-    list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc,
-    node_children, node_inspect, requests, strip_relabel,
+    get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_first, list_len,
+    list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var,
+    mcxt_alloc, node_children, node_inspect, requests, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -50,7 +50,7 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
             let mut tr = requests::Datum::default();
             tr.i32s[0] = 3;
             tr.i32s[1] = l.len;
-            tr.arg0 = l.s.cast_mut().cast();
+            tr.arg0 = l.s as *mut sift_abi::PgNode;
             Ok((tr.execute()?.arg0) as usize as u64)
         }
         BOOLOID => Ok(u64::from(lit.is_some_and(|l| l.b))),
@@ -154,7 +154,7 @@ unsafe fn fill_atom_spec(
         let mut dr = requests::Datum::default();
         dr.i32s[0] = 4;
         dr.i32s[1] = lit.len;
-        dr.arg0 = lit.s.cast_mut().cast();
+        dr.arg0 = lit.s as *mut sift_abi::PgNode;
         let dup = dr.execute()?.arg0;
         let mut ur = requests::PlanAction::default();
         ur.arg0 = dup;
@@ -561,7 +561,7 @@ fn part_quals(clauses: *const sift_abi::PgList) -> Result<*mut sift_abi::PgList,
     let mut quals = ptr::null_mut();
     for clause in crate::plan::unnest::host::list_ptrs(clauses.cast()) {
         let q = if list_len(clause.cast())? == 1 {
-            list_nth(clause.cast(), 0)?
+            list_first(clause.cast())?
         } else {
             make_bool_expr(OR_EXPR, clause, -1)?
         };
@@ -714,7 +714,7 @@ fn collect_path_bound(
     }
     let en = node_inspect(expr.cast())?;
     if en.tag == TAG_OPEXPR && list_len(en.ptrs[0].cast())? == 2 {
-        let v = node_inspect(list_nth(en.ptrs[0].cast(), 0)?)?;
+        let v = node_inspect(list_first(en.ptrs[0].cast())?)?;
         let c = node_inspect(list_nth(en.ptrs[0].cast(), 1)?)?;
         if v.tag == TAG_VAR
             && v.u32s[0] == FLOAT8OID
@@ -750,7 +750,7 @@ pub unsafe extern "C" fn sift_agg_unnest_path_bounds(
         for (i, test) in crate::plan::unnest::host::list_ptrs(x.test_quals.cast()).enumerate() {
             if !list_nth(test.cast(), 1)?.is_null() {
                 collect_path_bound(
-                    list_nth(test.cast(), 0)?.cast(),
+                    list_first(test.cast())?.cast(),
                     x.test[i].stream,
                     &mut bounds,
                 )?;

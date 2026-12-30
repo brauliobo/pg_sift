@@ -692,8 +692,8 @@ pub(super) fn clauses_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
 pub(super) fn cons_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
     crate::plan::bridge::pg::lcons(arg0, u64_p(arg1))
 }
-pub(super) fn string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
-    host_pg::make_string(arg0, 1)
+pub(super) fn string_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
+    host_pg::make_string(arg0.cast_mut(), 1)
 }
 pub(super) fn varnos_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_varnos(arg1, arg0)
@@ -719,7 +719,7 @@ pub(super) fn current() -> Result<Ptr, SiftError> {
 pub(super) fn placeholder_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { sys::pg_phv_expr(arg0.cast()).cast() })
 }
-pub(super) fn plain_var_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+pub(super) fn plain_var_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
     Ok(unsafe { crate::plan::bridge::ast_helpers::sift_agg_plain_var(arg0).cast_mut() })
 }
 pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {

@@ -24,9 +24,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
             260 => {
-                let (sh, estate) = (r.subject as usize as *mut sift_abi::PgNode, r.input);
+                let (sh, estate) = (crate::pg::node_ptr(r.subject), r.input);
                 let (_, p) = hyb_shell_ptrs(sh)?;
-                let cpriv = p[4] as usize as *mut sift_abi::PgList;
+                let cpriv = crate::pg::u64_ptr::<sift_abi::PgList>(p[4]);
                 let ints = pg_fields::nth(cpriv.cast_const(), 0);
                 let host = ast::list_int(ints, 1)? as u32;
                 let store_oid = ast::list_int(ints, 3)? as u32;
@@ -41,7 +41,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let ng_node = pg_fields::nth(cpriv.cast_const(), 4);
                 let sp = exec::integer_value(sh, spec_list.cast(), ng_node)?;
                 let spec = sp.0;
-                let group_desc = sp.1 as usize as *mut sift_abi::PgNode;
+                let group_desc = crate::pg::node_ptr(sp.1);
                 let reads_score = (sp.2 & 1) != 0;
                 let ngroup = (sp.2 >> 32) as i32;
                 let par_workers = (sp.3 & 0xffff_ffff) as i32;
@@ -70,10 +70,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             261 => {
-                let (sh, slot) = (
-                    r.subject as usize as *mut sift_abi::PgNode,
-                    r.input as usize as *mut sift_abi::PgNode,
-                );
+                let (sh, slot) = (crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input));
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let natts = p[17] as i32;
                 let (par_attached, par_info, ran, ngroup, spec, group_desc, tuple_cx) = {
@@ -130,21 +127,19 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     let gcx = pg::create_context(
                         es_query_cxt,
-                        c"sift hybrid agg groups".as_ptr().cast_mut().cast(),
+                        c"sift hybrid agg groups".as_ptr().cast(),
                     )?;
-                    let batch_cx = pg::create_context(
-                        gcx,
-                        c"sift hybrid agg heap batch".as_ptr().cast_mut().cast(),
-                    )?;
+                    let batch_cx =
+                        pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
                     let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                     let group = exec::group_new(
-                        spec as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(spec),
                         gcx,
-                        group_desc as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(group_desc),
                     )?;
                     let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                     let fold = fio_out[0];
-                    let cols_p = fio_out[1] as usize as *mut sift_abi::PgNode;
+                    let cols_p = crate::pg::node_ptr(fio_out[1]);
                     let ncols = fio_out[2] as usize;
                     let fcols = {
                         let ptr: *const CSiftAggFoldCol = cols_p.cast();
@@ -179,11 +174,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             262 => {
-                let sh = r.subject as usize as *mut sift_abi::PgNode;
+                let sh = crate::pg::node_ptr(r.subject);
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_shutdown(sh, ptr, true)?;
                 hybrid_finish(sh)?;
-                let cxt = (*ptr).cxt as usize as *mut sift_abi::PgNode;
+                let cxt = crate::pg::node_ptr((*ptr).cxt);
                 release_groups((*ptr).group, (*ptr).gcx)?;
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::add_scan_stats(sh, 1)?;
@@ -212,26 +207,26 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let _ = exec::custom_rescan(sh)?;
             }
             263 => {
-                let sh = r.subject as usize as *mut sift_abi::PgNode;
+                let sh = crate::pg::node_ptr(r.subject);
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_publish(sh, ptr)?;
                 agg_par_shutdown(sh, ptr, false)?;
                 hybrid_finish(sh)?;
-                let heap = (*ptr).heap as usize as *mut sift_abi::PgNode;
+                let heap = crate::pg::node_ptr((*ptr).heap);
                 release_groups((*ptr).group, (*ptr).gcx)?;
                 hybrid_close(sh)?;
                 let _ = exec::table_close(heap)?;
             }
             264 => {
                 let (sh, ancestors, es) = (
-                    r.subject as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.subject),
                     r.input,
-                    r.context as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.context),
                 );
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let wm_kb = p[19] as i64;
-                let store_index = (*ptr).store_index as usize as *mut sift_abi::PgNode;
+                let store_index = crate::pg::node_ptr((*ptr).store_index);
                 if !store_index.is_null() {
                     let name = exec::scope_catalog(store_index)?;
                     hyb_explain_text(es, c"Index", name.cast())?;
@@ -312,9 +307,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             265 => {
                 let (sh, pcxt, chunk) = (
-                    r.subject as usize as *mut sift_abi::PgNode,
-                    r.input as usize as *mut sift_abi::PgNode,
-                    r.context as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(r.subject),
+                    crate::pg::node_ptr(r.input),
+                    crate::pg::node_ptr(r.context),
                 );
                 let ptr = hyb_state_ptr(sh)?;
                 if (*ptr).agg_par.is_none() {
@@ -328,10 +323,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 .as_ref()
                                 .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
                             (
-                                (*ptr).spec as usize as *mut sift_abi::PgNode,
-                                (*ptr).heap as usize as *mut sift_abi::PgNode,
+                                crate::pg::node_ptr((*ptr).spec),
+                                crate::pg::node_ptr((*ptr).heap),
                                 (*ptr).text_index,
-                                par.mcx as usize as *mut sift_abi::PgNode,
+                                crate::pg::node_ptr(par.mcx),
                                 par.dir_buf,
                                 par.dir_len,
                             )
@@ -377,7 +372,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 pcxt,
                                 spec,
                                 io_out.3,
-                                dir_buf as usize as *mut sift_abi::PgNode,
+                                crate::pg::node_ptr(dir_buf),
                                 dir_len as u64,
                                 mem::size_of::<CHybridParHdr>() as i64,
                                 &mut fio_f,
@@ -419,8 +414,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             266 => match r.mode {
                 0 => {
                     let (sh, group, first, n) = (
-                        r.subject as usize as *mut sift_abi::PgNode,
-                        r.input as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(r.subject),
+                        crate::pg::node_ptr(r.input),
                         r.context as u32,
                         r.target as u32,
                     );
@@ -462,7 +457,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     if gcx.is_null() {
                         gcx = pg::create_context(
                             es_query_cxt,
-                            c"sift hybrid agg par fold".as_ptr().cast_mut().cast(),
+                            c"sift hybrid agg par fold".as_ptr().cast(),
                         )?;
                         (*ptr).gcx = gcx;
                     }
@@ -483,7 +478,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                             let fold = fio_out[0];
                             let fcols = opt_slice(
-                                fio_out[1] as usize as *const CSiftAggFoldCol,
+                                crate::pg::u64_const::<CSiftAggFoldCol>(fio_out[1]),
                                 fio_out[2] as usize,
                             );
                             let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
@@ -551,7 +546,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let _ = pg::reset_context(gcx)?;
                 }
                 1 => {
-                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
+                    let ptr = hyb_state_ptr(crate::pg::node_ptr(r.subject))?;
                     let res = if (*ptr).par_range_done {
                         None
                     } else {
@@ -565,30 +560,30 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         Some((lo, hi))
                     };
                     if let Some((lo, hi)) = res {
-                        ptr::write_unaligned(r.input as usize as *mut u32, lo);
-                        ptr::write_unaligned(r.context as usize as *mut u32, hi);
+                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.input), lo);
+                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.context), hi);
                         r.out[0] = 1;
                     }
                 }
                 2 => {
-                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
+                    let ptr = hyb_state_ptr(crate::pg::node_ptr(r.subject))?;
                     let has = hyb_par_iter_hit_impl(
-                        r.subject as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(r.subject),
                         ptr,
-                        r.input as usize as *mut u64,
-                        r.context as usize as *mut f32,
+                        crate::pg::u64_ptr::<u64>(r.input),
+                        crate::pg::u64_ptr::<f32>(r.context),
                     )?;
                     r.out[0] = u64::from(has);
                 }
                 _ => {
-                    let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
+                    let ptr = hyb_state_ptr(crate::pg::node_ptr(r.subject))?;
                     let (it, pm_u) = ((*ptr).agg_it, (*ptr).pm_ptr);
                     if exec::iter_next(it, pm_u)? != 0 {
                         let pm_ref = &*hyb_pm_ptr(&*ptr);
-                        ptr::write_unaligned(r.input as usize as *mut u32, pm_ref.blk);
+                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.input), pm_ref.blk);
                         sift_pg_base::guard::copy_opt(
                             pm_ref.offmask.as_ptr(),
-                            r.context as usize as *mut u64,
+                            crate::pg::u64_ptr::<u64>(r.context),
                             SIFT_OFFMASK_WORDS,
                         );
                         r.out[0] = 1;
@@ -596,7 +591,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             },
             267 => {
-                let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
+                let ptr = hyb_state_ptr(crate::pg::node_ptr(r.subject))?;
                 hyb_fold_sink_impl(r.subject, ptr, r.input, r.mode != 0)?;
             }
             _ => {

@@ -6,7 +6,7 @@ use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat,
-    pg_list_copy, pg_list_len, pg_list_nth, rs_out,
+    pg_list_copy, pg_list_len, rs_out,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -144,7 +144,7 @@ fn make_var_or_te(
 }
 impl LatestHost for RsLatestHost {
     fn q_quals_implicit(&mut self, q: u64) -> Result<u64, SiftError> {
-        let raw = native_ast::quals(q as *const _) as usize as *mut PgNode;
+        let raw = crate::pg::node_ptr(native_ast::quals(q as *const _));
         if raw.is_null() {
             return Ok(0);
         }
@@ -215,7 +215,7 @@ impl LatestHost for RsLatestHost {
             }
             pg_fields::nth(wlist, 0).cast::<PgNode>()
         } else {
-            sub_or_wc as usize as *mut PgNode
+            crate::pg::node_ptr(sub_or_wc)
         };
         Ok(Some((
             (wc) as usize as u64,
@@ -224,7 +224,7 @@ impl LatestHost for RsLatestHost {
         )))
     }
     fn beyond_window_node(&mut self, sub: u64, wc: u64) -> Result<bool, SiftError> {
-        let fl = native_ast::fromlist(sub as *const _) as usize as *mut PgList;
+        let fl = crate::pg::u64_ptr::<PgList>(native_ast::fromlist(sub as *const _));
         if pg_fields::length(fl.cast_const()) != 1
             || pg_fields::tag((pg_fields::nth(fl.cast_const(), 0)).cast()) != LATEST_TAG_RTR
         {
@@ -232,14 +232,16 @@ impl LatestHost for RsLatestHost {
         }
         let tlist = pg_fields::targets(sub as *const _).cast::<PgList>();
         for list in [
-            native_ast::partition(wc as *const _) as usize as *mut PgList,
-            native_ast::order(wc as *const _) as usize as *mut PgList,
+            crate::pg::u64_ptr::<PgList>(native_ast::partition(wc as *const _)),
+            crate::pg::u64_ptr::<PgList>(native_ast::order(wc as *const _)),
         ] {
             let n = pg_fields::length(list.cast_const()) as usize;
             for i in 0..n {
                 let sgc = pg_fields::nth(list.cast_const(), i as i64).cast::<PgNode>();
-                let ex = native_ast::sort_expr(sgc.cast_const(), tlist.cast_const())? as usize
-                    as *mut PgNode;
+                let ex = crate::pg::node_ptr(native_ast::sort_expr(
+                    sgc.cast_const(),
+                    tlist.cast_const(),
+                )?);
                 if pg_fields::tag(ex.cast_const()) != TAG_VAR {
                     return Ok(true);
                 }
@@ -286,7 +288,7 @@ impl LatestHost for RsLatestHost {
         let is_rt = (tf & 2) != 0;
         let is_re = pg_fields::tag(expr as *const _) == LATEST_TAG_ROW_EXPR;
         let fc = if is_re {
-            field_count_res(expr as usize as *mut PgNode)?
+            field_count_res(crate::pg::node_ptr(expr))?
         } else {
             1
         };
@@ -303,9 +305,9 @@ impl LatestHost for RsLatestHost {
         cols: &[u64],
         nfields: i32,
     ) -> Result<u64, SiftError> {
-        let sub_ptr = sub as usize as *mut sift_abi::PgNode;
+        let sub_ptr = crate::pg::node_ptr(sub);
         let elem = if cols.len() == 1 {
-            cols[0] as usize as *mut sift_abi::PgNode
+            crate::pg::node_ptr(cols[0])
         } else {
             let mut rargs = ptr::null_mut();
             for &c in cols {
@@ -315,14 +317,14 @@ impl LatestHost for RsLatestHost {
                         false,
                         false,
                         ptr::null_mut(),
-                        c as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(c),
                         ptr::null_mut(),
                         0,
                         0,
                     )?;
                     rargs = pg_list_concat(rargs, pg_list_copy(ra.cast())?)?;
                 } else {
-                    rargs = (pg_lappend(rargs, c as usize as *mut sift_abi::PgNode)?).cast();
+                    rargs = (pg_lappend(rargs, crate::pg::node_ptr(c))?).cast();
                 }
             }
             ca::row_expr(rargs.cast())?
@@ -330,17 +332,17 @@ impl LatestHost for RsLatestHost {
         let et = native_ast::expr_type(elem as *const _)? as u32;
         let ec = native_ast::collation(elem as *const _)? as u32;
         let arr_t = native_ast::array_type(u32::from(et))? as u32;
-        let part = native_ast::partition(wc as *const _) as usize as *mut sift_abi::PgNode;
-        let ord = native_ast::order(wc as *const _) as usize as *mut sift_abi::PgNode;
+        let part = crate::pg::node_ptr(native_ast::partition(wc as *const _));
+        let ord = crate::pg::node_ptr(native_ast::order(wc as *const _));
         let mut gtlist = ptr::null_mut();
         let mut gnames = ptr::null_mut();
-        for i in 0..pg_list_len(part.cast())? {
+        for (i, key) in crate::plan::node::pg_list_ptrs(part.cast()).enumerate() {
             let (a3, a4) = ca::group_target(
                 false,
                 true,
                 false,
                 sub_ptr,
-                pg_list_nth(part.cast(), i)?,
+                key,
                 ptr::null_mut(),
                 (i + 1) as i32,
                 0,
@@ -361,7 +363,7 @@ impl LatestHost for RsLatestHost {
         let mut agg_order = ptr::null_mut();
         let mut ridx = 0u32;
         for o in crate::plan::node::pg_list_ptrs(ord.cast()) {
-            let sc = native_ast::copy(o as *const _)? as usize as *mut sift_abi::PgNode;
+            let sc = crate::pg::node_ptr(native_ast::copy(o as *const _)?);
             ridx += 1;
             let (a3, _) = ca::group_target(
                 false,
@@ -411,9 +413,9 @@ impl LatestHost for RsLatestHost {
             if resjunk && cut_kind == SIFT_CUT_ROWS {
                 continue;
             }
-            let new_expr = if te == rn as usize as *mut sift_abi::PgNode {
+            let new_expr = if te == crate::pg::node_ptr(rn) {
                 if cut_kind != SIFT_CUT_ROWS {
-                    native_ast::copy(e_u64 as *const _)? as usize as *mut sift_abi::PgNode
+                    crate::pg::node_ptr(native_ast::copy(e_u64 as *const _)?)
                 } else {
                     make_var_or_te(
                         2,
@@ -460,7 +462,7 @@ impl LatestHost for RsLatestHost {
                     }
                     let mut field = 1i32;
                     for &cv in &cols[..col_idx] {
-                        field += field_count_res(cv as usize as *mut PgNode)?;
+                        field += field_count_res(crate::pg::node_ptr(cv))?;
                     }
                     if pg_fields::tag(e_u64 as *const _) == LATEST_TAG_ROW_EXPR {
                         let (orig_args, _) = ca::group_target(
@@ -468,14 +470,13 @@ impl LatestHost for RsLatestHost {
                             false,
                             false,
                             ptr::null_mut(),
-                            e_u64 as usize as *mut sift_abi::PgNode,
+                            crate::pg::node_ptr(e_u64),
                             ptr::null_mut(),
                             0,
                             0,
                         )?;
                         let mut nargs = ptr::null_mut();
-                        for j in 0..pg_list_len(orig_args.cast())? {
-                            let arg = (pg_list_nth(orig_args.cast(), j)?).cast::<PgNode>();
+                        for arg in crate::plan::node::pg_list_ptrs(orig_args.cast()) {
                             let t = native_ast::expr_type(arg.cast_const())? as u32;
                             let m = (native_ast::typmod(arg.cast_const())? as i64) as i32;
                             let co = native_ast::collation(arg.cast_const())? as u32;
@@ -536,7 +537,7 @@ impl LatestHost for RsLatestHost {
             gnames.cast(),
             elem,
             top_tlist.cast(),
-            wc as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(wc),
             keys.len() as i32,
         )?;
         Ok(tq as usize as u64)
@@ -552,14 +553,14 @@ impl LatestHost for RsLatestHost {
         let mut keep = ptr::null_mut();
         if drop_bounds {
             for &kq in keep_quals {
-                keep = (pg_lappend(keep, kq as usize as *mut sift_abi::PgNode)?).cast();
+                keep = (pg_lappend(keep, crate::pg::node_ptr(kq))?).cast();
             }
         }
         ca::subquery(
             drop_bounds,
-            q as usize as *mut sift_abi::PgNode,
-            rte as usize as *mut sift_abi::PgNode,
-            new_sub as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(q),
+            crate::pg::node_ptr(rte),
+            crate::pg::node_ptr(new_sub),
             keep.cast(),
         )
     }
@@ -607,7 +608,7 @@ impl LatestHost for RsLatestHost {
             return Ok(false);
         }
         let p = native_ast::window(expr as *const _);
-        let args = native_ast::window_args(expr as *const _) as usize as *mut PgList;
+        let args = crate::pg::u64_ptr::<PgList>(native_ast::window_args(expr as *const _));
         Ok((p & 0xffff_ffff) as u32 == F_FIRST_VALUE
             && (p >> 33) as u32 == winref
             && pg_fields::length(args.cast_const()) == 1
@@ -615,10 +616,10 @@ impl LatestHost for RsLatestHost {
     }
     fn apply_fvd(&mut self, q: u64, wc: u64, outputs: &[u64]) -> Result<(), SiftError> {
         for &te in outputs {
-            ca::unwrap_te(te as usize as *mut sift_abi::PgNode)?;
+            ca::unwrap_te(crate::pg::node_ptr(te))?;
         }
-        let part = native_ast::partition(wc as *const _) as usize as *mut sift_abi::PgNode;
-        let ord = native_ast::order(wc as *const _) as usize as *mut sift_abi::PgNode;
+        let part = crate::pg::node_ptr(native_ast::partition(wc as *const _));
+        let ord = crate::pg::node_ptr(native_ast::order(wc as *const _));
         let mut sort = pg_fields::sort(q as *const _).cast::<c_void>();
         let npart = pg_list_len(part.cast())?;
         for list in [part, ord] {
@@ -630,13 +631,13 @@ impl LatestHost for RsLatestHost {
             }
         }
         ca::set_distinct(
-            q as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(q),
             sort.cast(),
             npart as i32,
         )
     }
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError> {
-        let k = ca::query_limit(q as usize as *mut sift_abi::PgNode)? as i32;
+        let k = ca::query_limit(crate::pg::node_ptr(q))? as i32;
         if k <= 0 {
             return Ok(None);
         }
@@ -661,14 +662,12 @@ impl LatestHost for RsLatestHost {
         sort_clause: u64,
         tlist: u64,
     ) -> Result<Option<bool>, SiftError> {
-        let sc_list = sort_clause as usize as *const sift_abi::PgNode;
-        let nsc = pg_list_len(sc_list.cast())?;
-        let mut keys = Vec::with_capacity(nsc);
-        for i in 0..nsc {
-            let sc = pg_list_nth(sc_list.cast(), i)?;
+        let sc_list = crate::pg::u64_const::<sift_abi::PgNode>(sort_clause);
+        let clauses = crate::plan::node::pg_list_ptrs(sc_list.cast());
+        let mut keys = Vec::with_capacity(clauses.len());
+        for sc in clauses {
             let (_, eqop, _, _) = sgc_meta(sc)?;
-            let v =
-                native_ast::sort_expr(sc as *const _, tlist as *const _)? as usize as *mut PgNode;
+            let v = crate::pg::node_ptr(native_ast::sort_expr(sc as *const _, tlist as *const _)?);
             let vt = native_ast::expr_type(v.cast_const())? as u32;
             let vc = native_ast::collation(v.cast_const())? as u32;
             let tc = ca::type_info(vt, ptr::null_mut(), ptr::null_mut())?;
@@ -690,13 +689,13 @@ impl LatestHost for RsLatestHost {
         let rte = pg_fields::rte(q as *const _, 1).cast::<PgNode>();
         let relid = pg_fields::relid(rte.cast_const()) as u32;
         Ok(Some(ca::is_unique(
-            keys.as_ptr().cast_mut().cast(),
+            keys.as_ptr() as *mut sift_abi::PgNode,
             keys.len() as i32,
             relid,
         )?))
     }
     fn grouped_topk_prepare(&mut self, sub: u64, unique: bool) -> Result<u64, SiftError> {
-        let sub_ptr = sub as usize as *mut sift_abi::PgNode;
+        let sub_ptr = crate::pg::node_ptr(sub);
         let part = pg_fields::groups(sub as *const _);
         let mut order = pg_fields::sort(sub as *const _).cast::<c_void>();
         if !unique {
@@ -738,7 +737,7 @@ impl LatestHost for RsLatestHost {
         Ok(((native_ast::query_flags(sub as *const _) >> 2) & 1) != 0)
     }
     fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
-        row_bound_res(qual as usize as *mut PgNode, rti)
+        row_bound_res(crate::pg::node_ptr(qual), rti)
     }
     fn sub_tlist(&mut self, sub: u64) -> Result<u64, SiftError> {
         Ok(native_ast::targets(sub as *const _))
@@ -780,10 +779,12 @@ pub unsafe extern "C" fn sift_agg_grouped_topk(
     unique: bool,
 ) -> *mut c_void {
     (rs_out(|| {
-        Ok(
-            run_grouped_topk(&mut RsLatestHost, u64_p(sub), k, unique)? as usize
-                as *mut sift_abi::PgNode,
-        )
+        Ok(crate::pg::node_ptr(run_grouped_topk(
+            &mut RsLatestHost,
+            u64_p(sub),
+            k,
+            unique,
+        )?))
     }))
     .cast()
 }

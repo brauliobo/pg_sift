@@ -269,8 +269,8 @@ pub unsafe extern "C" fn sift_un_setup(
             types[derived as usize + k] = if d.kind == SVD_PG_EXPR {
                 let mut r = requests::VectorExpr::default();
                 r.i32s[0] = 0;
-                r.arg0 = em.spec.cast_mut().cast();
-                r.arg1 = (d as *const CSiftAggDerive).cast_mut().cast();
+                r.arg0 = em.spec as *mut sift_abi::PgNode;
+                r.arg1 = (d as *const CSiftAggDerive) as *mut sift_abi::PgNode;
                 r.execute()?.u64s[0] as u32
             } else {
                 SVEC_F64
@@ -283,10 +283,10 @@ pub unsafe extern "C" fn sift_un_setup(
         pr.i32s[0] = 0;
         pr.i32s[1] = nslots;
         pr.arg0 = cur_cx.cast();
-        pr.arg1 = em.spec.cast_mut().cast();
+        pr.arg1 = em.spec as *mut sift_abi::PgNode;
         pr.arg2 = group.cast();
         pr.arg3 = em.rows.cast();
-        pr.arg4 = types.as_ptr().cast_mut().cast();
+        pr.arg4 = types.as_ptr() as *mut sift_abi::PgNode;
         em.pipe = pr.execute()?.arg0.cast();
         if em.row_slot >= 0 {
             let mut sr = requests::PipeExec::default();
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_un_setup(
         if !star.is_null() {
             let mut ar = requests::PipeExec::default();
             ar.i32s[0] = 2;
-            ar.arg0 = star.cast_mut().cast();
+            ar.arg0 = star as *mut sift_abi::PgNode;
             ar.arg1 = em.pipe.cast();
             ar.execute()?;
         }
@@ -371,10 +371,10 @@ pub unsafe extern "C" fn sift_un_setup(
                     let mut ofr = requests::VectorExpr::default();
                     ofr.i32s[0] = 2;
                     ofr.arg0 = cur_cx.cast();
-                    ofr.arg1 = em.spec.cast_mut().cast();
-                    ofr.arg2 = (d as *const CSiftAggDerive).cast_mut().cast();
-                    ofr.arg3 = (&raw const it).cast_mut().cast();
-                    ofr.arg4 = pin.as_ptr().cast_mut().cast();
+                    ofr.arg1 = em.spec as *mut sift_abi::PgNode;
+                    ofr.arg2 = (d as *const CSiftAggDerive) as *mut sift_abi::PgNode;
+                    ofr.arg3 = (&raw const it) as *mut sift_abi::PgNode;
+                    ofr.arg4 = pin.as_ptr() as *mut sift_abi::PgNode;
                     *em.pg.add(k) = ofr.execute()?.arg0.cast();
                     crate::hooks::sift_vx_out_init(em.pgout.cast::<CSiftVxOut>().add(k), cur_cx);
                 } else {
@@ -690,7 +690,7 @@ pub unsafe fn late_row_gate_inner(
             };
             let mut fr = requests::PipeExec::default();
             fr.i32s[0] = 6;
-            fr.arg0 = pipe_ptr.cast_mut().cast();
+            fr.arg0 = pipe_ptr as *mut sift_abi::PgNode;
             fr.arg1 = (pairs_slot_raising_cb as *mut u8).cast();
             fr.arg2 = (&raw mut ctx).cast();
             g.filter_col = fr.execute()?.arg0.cast();

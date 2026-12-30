@@ -4,7 +4,7 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
-use crate::plan::unnest::host::{list_len, list_nth, mcxt_pfree, node_inspect};
+use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -279,7 +279,7 @@ pub fn agg_node_may_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
 pub fn elem_where_may_raise(ew: *const sift_abi::PgList) -> Result<bool, SiftError> {
     for q in crate::plan::unnest::host::list_ptrs(ew.cast()) {
         let target = if node_inspect(q)?.tag == TAG_LIST {
-            list_nth(q.cast(), 0)?
+            list_first(q.cast())?
         } else {
             q
         };
@@ -328,8 +328,8 @@ pub fn pgexpr_item(
 ) -> Result<(), SiftError> {
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 1;
-    r.arg0 = spec.cast_mut().cast();
-    r.arg1 = d.cast_mut().cast();
+    r.arg0 = spec as *mut sift_abi::PgNode;
+    r.arg1 = d as *mut sift_abi::PgNode;
     r.arg2 = out.cast();
     r.execute()?;
     Ok(())
@@ -376,7 +376,7 @@ pub fn pgexpr_open(
     r.arg0 = cx.cast();
     r.arg1 = ps.cast();
     r.arg2 = e;
-    r.arg3 = pin.cast_mut().cast();
+    r.arg3 = pin as *mut sift_abi::PgNode;
     Ok(r.execute()?.arg0)
 }
 pub fn pgexpr_eval(
@@ -387,8 +387,8 @@ pub fn pgexpr_eval(
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 4;
     r.arg0 = pg;
-    r.arg1 = in_vecs.cast_mut().cast();
-    r.arg2 = bs.cast_mut().cast();
+    r.arg1 = in_vecs as *mut sift_abi::PgNode;
+    r.arg2 = bs as *mut sift_abi::PgNode;
     r.execute()?;
     Ok(())
 }
@@ -401,8 +401,8 @@ pub fn pgexpr_derive(
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 5;
     r.arg0 = pg;
-    r.arg1 = in_vecs.cast_mut().cast();
-    r.arg2 = bs.cast_mut().cast();
+    r.arg1 = in_vecs as *mut sift_abi::PgNode;
+    r.arg2 = bs as *mut sift_abi::PgNode;
     r.arg3 = out.cast();
     r.execute()?;
     Ok(())
@@ -429,8 +429,8 @@ pub fn clause_bind(
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
     r.arg0 = cx.cast();
-    r.arg1 = quals.cast_mut().cast();
-    r.arg2 = spec.cast_mut().cast();
+    r.arg1 = quals as *mut sift_abi::PgNode;
+    r.arg2 = spec as *mut sift_abi::PgNode;
     r.arg3 = out.cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
@@ -439,7 +439,7 @@ pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftE
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 12;
     r.i32s[1] = k;
-    r.arg0 = d.cast_mut().cast();
+    r.arg0 = d as *mut sift_abi::PgNode;
     r.arg1 = (&raw mut col).cast();
     r.execute()?;
     Ok(col)
@@ -468,8 +468,8 @@ pub fn star_probe(
 ) -> Result<(), SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 10;
-    r.arg0 = dim.cast_mut().cast();
-    r.arg1 = pr.cast_mut().cast();
+    r.arg0 = dim as *mut sift_abi::PgNode;
+    r.arg1 = pr as *mut sift_abi::PgNode;
     r.arg2 = out.cast();
     r.execute()?;
     Ok(())
@@ -482,7 +482,7 @@ pub fn pipe_run(
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 3;
     r.arg0 = pipe.cast();
-    r.arg1 = out.cast_mut().cast();
+    r.arg1 = out as *mut sift_abi::PgNode;
     r.arg2 = bs.cast();
     r.execute()?;
     Ok(())
@@ -496,7 +496,7 @@ pub fn pipe_gated(
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 5;
     r.arg0 = pipe.cast();
-    r.arg1 = g.cast_mut().cast();
+    r.arg1 = g as *mut sift_abi::PgNode;
     r.arg2 = (cb as *mut u8).cast();
     r.arg3 = arg;
     r.execute()?;
@@ -509,6 +509,6 @@ pub fn agg_key_unique_on(
     let mut r = requests::PlanAction::default();
     r.arg0 = rel.cast();
     r.i32s[0] = keys.len() as i32;
-    r.arg1 = keys.as_ptr().cast_mut().cast();
+    r.arg1 = keys.as_ptr() as *mut sift_abi::PgNode;
     Ok(r.execute(30)?.u64s[0] != 0)
 }

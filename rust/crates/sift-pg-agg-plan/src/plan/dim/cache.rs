@@ -277,7 +277,7 @@ fn has_unstable_node(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             return Ok(true);
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(ch as usize as *mut sift_abi::PgNode);
+            stack.push(crate::pg::node_ptr(ch));
         }
     }
     Ok(false)
@@ -363,7 +363,14 @@ pub(crate) fn dim_locator(
     stamp: *const CSiftConnStamp,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    Ok(ca::locator(op, index, heap.cast(), stamp.cast_mut().cast(), snap.cast())?.0)
+    Ok(ca::locator(
+        op,
+        index,
+        heap.cast(),
+        stamp as *mut sift_abi::PgNode,
+        snap.cast(),
+    )?
+    .0)
 }
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
     dim_locator(4, t.index, t.heap, stamp, t.snap)

@@ -4,7 +4,7 @@ use crate::plan::bridge::support;
 use crate::plan::host::client::{
     fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size,
 };
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_node};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, operations, pg, snapshot};
 use crate::plan::s1::exports;
@@ -503,7 +503,7 @@ pub fn sift_bytes_put(
             if need > MAX_ALLOC {
                 pg::report_error(
                     0x2015_0000,
-                    c"a key is over 1 GB".as_ptr().cast_mut().cast(),
+                    c"a key is over 1 GB".as_ptr() as *mut sift_abi::PgNode,
                 )?;
             }
             let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
@@ -653,8 +653,7 @@ pub fn sift_scope_pack_sjs(
         ptr::null_mut()
     };
     let pp = pool.cast::<SiftScopeRtiPool>();
-    for i in 0..n {
-        let sj = list_node(list, i).cast();
+    for (i, sj) in crate::plan::node::pg_list_ptrs(list).enumerate() {
         let jt = fd_get(sj, FD_SPECIALJOININFO_JOINTYPE);
         let oj = fd_get(sj, FD_SPECIALJOININFO_OJRELID);
         let mlh = fd_ptr(sj, FD_SPECIALJOININFO_MIN_LEFTHAND);
@@ -669,7 +668,7 @@ pub fn sift_scope_pack_sjs(
             min_rh: rti_pool_add(pp, mrh.cast())?,
             syn_rh: rti_pool_add(pp, srh.cast())?,
         };
-        unsafe { *sjs.add(i as usize) = entry };
+        unsafe { *sjs.add(i) = entry };
     }
     *nsjs_out = n as i32;
     Ok(sjs.cast())
@@ -695,7 +694,7 @@ pub fn sift_star_dim_peak_extra(d: *const sift_abi::PgNode) -> u64 {
 }
 pub fn sift_strip_relabel_const(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     // SAFETY: `n` is null or a live PG `Expr`.
-    unsafe { ast::strip_relabel(n.cast_mut().cast()).cast() }
+    unsafe { ast::strip_relabel(n as *mut _).cast() }
 }
 pub fn sift_vec_cell_size(t: u64) -> u64 {
     match t {

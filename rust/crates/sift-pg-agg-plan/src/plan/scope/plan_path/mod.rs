@@ -28,9 +28,9 @@ use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, collect_rtis,
     copy_obj, cost_snapshot, cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend,
-    linitial_set, list_concat, list_copy_tail, list_delete_ptr, list_len, list_make1, list_member,
-    list_member_ptr, list_nth, list_nth_int, p2u, pg_alloc_typed, pg_free, pg_only_host, rte_fetch,
-    scope_pg_call, sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
+    linitial_set, list_concat, list_copy_tail, list_delete_ptr, list_first, list_len, list_make1,
+    list_member, list_member_ptr, list_nth, list_nth_int, p2u, pg_alloc_typed, pg_free,
+    pg_only_host, rte_fetch, scope_pg_call, sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
@@ -281,7 +281,7 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
         }
         let kids = cat::walk_expr_children((n) as usize as u64)?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-            if compile_walk(item as usize as *mut sift_abi::PgNode, p)? {
+            if compile_walk(crate::pg::node_ptr(item), p)? {
                 return Ok(true);
             }
         }
@@ -309,7 +309,7 @@ pub fn plan_fact_rinfo_clause(
     if in_ix || in_sum {
         return Ok((ptr::null_mut(), true));
     }
-    Ok((cl as usize as *mut sift_abi::PgNode, false))
+    Ok((crate::pg::node_ptr(cl), false))
 }
 pub fn plan_inspect_qual(
     p: &CScopePlan,
@@ -333,9 +333,8 @@ pub fn plan_out_walk_and_exprs(
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(bool, *const sift_abi::PgNode), SiftError> {
-    let exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(out)?.0)? as usize
-        as *mut sift_abi::PgNode;
-    let hv = nodes::grouppathextradata_havingqual(extra.cast())? as usize as *mut sift_abi::PgNode;
+    let exprs = crate::pg::node_ptr(nodes::pathtarget_exprs(scope_pg::relation_paths(out)?.0)?);
+    let hv = crate::pg::node_ptr(nodes::grouppathextradata_havingqual(extra.cast())?);
     let ok = !compile_walk(exprs, p)? && (hv.is_null() || !compile_walk(hv, p)?);
     Ok((ok, exprs))
 }
@@ -358,7 +357,7 @@ pub fn plan_agg_prep(
     let restype = wr.2 as u32;
     let has_distinct = (wr.3 & 1) != 0;
     let single_arg = if list_len(wr.0)? == 1 {
-        nodes::target_entry_fields(list_nth(wr.0, 0)?)?.0
+        nodes::target_entry_fields(list_first(wr.0)?)?.0
     } else {
         0
     };
@@ -490,7 +489,7 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
     if limit == 0 {
         return Ok(false);
     }
-    let b = nodes::strip_coercions(limit as usize as *mut sift_abi::PgNode)?;
+    let b = nodes::strip_coercions(crate::pg::node_ptr(limit))?;
     Ok(!b.is_null() && tag((b) as usize as u64)? == 9 && nodes::param_paramkind_fields(b)? == 0)
 }
 pub fn plan_topk_precheck(
@@ -560,7 +559,7 @@ pub fn plan_topk_precheck(
     };
     Ok(Some((
         collect_rtis(brels)?,
-        brels as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(brels),
         target,
         limit,
         offset,
@@ -652,7 +651,7 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let ixs = scope_pg::relation_size(pl.fact.cast())?[2];
     let irel_oid = tail::relation_info(pl.irel.cast())?[0];
     for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
-        let ix = item as usize as *mut sift_abi::PgNode;
+        let ix = crate::pg::node_ptr(item);
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         let nkey = ((fl >> 8) & 0xFFFF) as u16;
@@ -816,7 +815,7 @@ pub fn plan_topk_step(
                     && (pl.summary.is_null() || pl.layout.topk > 0)
             }
             1 => (compile_fact_quals_rs(p)) && pl.spec.ndim_filters == 0,
-            2 => topk_order(p, list_nth(sort_cl, 0)?)?,
+            2 => topk_order(p, list_first(sort_cl)?)?,
             3 => !pl.spec.ranged || pl.spec.ring_col == pl.layout.time_col,
             4 => list_len(sort_cl)? == 1 || topk_tie(p, list_nth(sort_cl, 1)?)?,
             _ => topk_output(p, target)?,
@@ -868,7 +867,7 @@ pub fn plan_topk_emit(
                 lappend(
                     list_make1(list_make1(
                         crate::plan::host::scope::summary::scope_spec_pack(
-                            (&raw const pl.spec).cast_mut().cast(),
+                            (&raw const pl.spec).cast(),
                         )? as usize as u64,
                     )?)?,
                     (pl.fact_tlist) as usize as u64,
@@ -877,8 +876,8 @@ pub fn plan_topk_emit(
             )?,
             scope_exprs(pl)?,
         )?,
-        crate::plan::host::scope::summary::spec_pack((&raw const pl.scan_spec).cast_mut().cast())?
-            as usize as u64,
+        crate::plan::host::scope::summary::spec_pack((&raw const pl.scan_spec).cast())? as usize
+            as u64,
     )?;
     let _ = cat::set_path_startup_cost_fields(cp, st.to_bits(), tot.to_bits(), 0)?;
     let _ = cat::cat_ap_set_path_pathkeys_fields(
@@ -906,7 +905,7 @@ pub fn plan_topk_emit(
     }
     let _ = cat::add_path(out_rel, cp)?;
     if !list_member_ptr(
-        scope_pg::relation_paths(out_rel)?.1 as usize as *mut sift_abi::PgList,
+        crate::pg::u64_ptr::<sift_abi::PgList>(scope_pg::relation_paths(out_rel)?.1),
         cp,
     )? {
         let _ = cat::add_path(out_rel, join)?;

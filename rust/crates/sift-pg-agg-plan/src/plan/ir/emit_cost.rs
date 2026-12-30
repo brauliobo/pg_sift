@@ -62,8 +62,16 @@ fn leaves_alike(p: *const sift_abi::PgNode, part_leaves: *const PgList) -> Resul
             Ok(att)
         };
         for c in 0..nc {
-            let k1 = index_key_at(leaf, oid as usize as *const sift_abi::PgNode, i64::from(c));
-            let k0 = index_key_at(lead, oid0 as usize as *const sift_abi::PgNode, i64::from(c));
+            let k1 = index_key_at(
+                leaf,
+                crate::pg::u64_const::<sift_abi::PgNode>(u64::from(oid)),
+                i64::from(c),
+            );
+            let k0 = index_key_at(
+                lead,
+                crate::pg::u64_const::<sift_abi::PgNode>(u64::from(oid0)),
+                i64::from(c),
+            );
             if top_att(leaf, k1)? != top_att(lead, k0)? {
                 return Ok(false);
             }
@@ -238,7 +246,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
                 let mut share = (join_rows / denom).min(1.0).to_bits();
                 planner::call_host(|e| {
                     planner::sift_pg_plan_agg_scope_plan_route_share(
-                        p.cast_mut().cast(),
+                        p as *mut sift_abi::PgNode,
                         &raw mut share,
                         e,
                     )
@@ -259,7 +267,7 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
         if pi[3] != 0 {
             let _ = sum_leaves_rs(p.cast(), 1, 0.0, &mut open, &mut scan)?;
         } else {
-            (open, scan) = planner::agg_rows_source_scan_price(p.cast_mut().cast(), 0, 0)?;
+            (open, scan) = planner::agg_rows_source_scan_price(p as *mut sift_abi::PgNode, 0, 0)?;
         }
         Ok(())
     });
@@ -463,9 +471,9 @@ fn rank_sort_ok(
 ) -> Result<bool, SiftError> {
     unsafe {
         let num_cols = pi[6] as i64 as i32;
-        let col_idx = pi[7] as usize as *const i16;
-        let sort_ops = pi[8] as usize as *const u32;
-        let colls = pi[9] as usize as *const u32;
+        let col_idx = crate::pg::u64_const::<i16>(pi[7]);
+        let sort_ops = crate::pg::u64_const::<u32>(pi[8]);
+        let colls = crate::pg::u64_const::<u32>(pi[9]);
         let mut keys_ok = (1..=RANK_MAX_KEYS).contains(&num_cols);
         let _ = srt;
         for i in 0..(num_cols.max(0) as usize) {
@@ -538,16 +546,16 @@ fn rank_walk(
     let tag = pi[5];
     let below = tag == 1 || (bound && matches!(tag, 2 | 3 | 4 | 5));
     let par = parallel || matches!(tag, 4 | 5);
-    let lt = rank_walk(pi[0] as usize as *mut sift_abi::PgNode, below, par)?;
+    let lt = rank_walk(crate::pg::node_ptr(pi[0]), below, par)?;
     let _ = set_left_plan(p, lt);
-    let rt = rank_walk(pi[1] as usize as *mut sift_abi::PgNode, false, par)?;
+    let rt = rank_walk(crate::pg::node_ptr(pi[1]), false, par)?;
     let _ = set_right_plan(p, rt);
     match tag {
         2 => {
-            let sub = rank_walk(pi[6] as usize as *mut sift_abi::PgNode, below, par)?;
+            let sub = rank_walk(crate::pg::node_ptr(pi[6]), below, par)?;
             let _ = set_subquery_plan(p, sub);
         }
-        6..=8 => rank_walk_list(pi[6] as usize as *mut PgList, par)?,
+        6..=8 => rank_walk_list(crate::pg::u64_ptr::<PgList>(pi[6]), par)?,
         9 => {
             if !lt.is_null() && rank_sort_ok(p, lt, &pi, bound, par)? {
                 let mut node = ptr::null_mut();

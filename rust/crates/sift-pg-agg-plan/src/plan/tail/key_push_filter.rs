@@ -1,8 +1,8 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
-    copy_node, copy_object, list_make1, list_make2, list_nth, make_ands_explicit, make_string_node,
-    make_tlist_entry, pstrdup_bytes, run_pg,
+    copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit,
+    make_string_node, make_tlist_entry, pstrdup_bytes, run_pg,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
@@ -36,7 +36,12 @@ fn make_key_subquery(
         rte,
         perminfos,
         make_ands_explicit(quals)?,
-        list_make1(make_tlist_entry(u64_p(out), 1, kn, false)? as usize as *mut sift_abi::PgNode)?,
+        list_make1(crate::pg::node_ptr(make_tlist_entry(
+            u64_p(out),
+            1,
+            kn,
+            false,
+        )?))?,
     )
 }
 pub fn key_sublink_impl(
@@ -52,7 +57,7 @@ pub fn key_sublink_impl(
     let perms = if pinfo == 0 {
         ptr::null_mut::<sift_abi::PgNode>()
     } else {
-        let qp = read::query_rteperminfos(q as usize as *mut sift_abi::PgNode).cast::<c_void>();
+        let qp = read::query_rteperminfos(crate::pg::node_ptr(q)).cast::<c_void>();
         (list_make1(copy_node(throwing::permissions(qp.cast(), drte)?)?)?).cast()
     };
     let k = make_key_subquery(drte, perms.cast(), d, dv, dconds)?;
@@ -63,7 +68,7 @@ pub fn key_sublink_impl(
     let v1 = nodes::var_source(dv);
     set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
     set::param_collation(p, v0[3] & 0xFFFF_FFFF);
-    let a0 = list_nth((read::op_args(op)).cast(), 0)?.cast::<c_void>();
+    let a0 = list_first((read::op_args(op)).cast())?.cast::<c_void>();
     let s0 = throwing::strip_relabel(a0.cast())?;
     let new_args = if (read::var_no(s0) as u32) == d {
         list_make2(u64_p(p), copy_object(key)?)?
@@ -76,7 +81,7 @@ pub fn key_sublink_impl(
     set::sublink_body(sl_u, k, u64_p(op));
     set::operator_name(
         sl,
-        list_make1(make_string_node(b"=")? as usize as *mut sift_abi::PgNode)?,
+        list_make1(crate::pg::node_ptr(make_string_node(b"=")?))?,
     );
     set::sublink_location(sl_u, (-1i64) as u64);
     Ok(sl_u)
@@ -109,17 +114,16 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                 if op == 1 {
                     out[0] = key_sublink_impl(
                         a,
-                        b as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(b),
                         c as u32,
-                        in_u64[0] as usize as *mut sift_abi::PgNode,
-                        in_u64[1] as usize as *mut sift_abi::PgNode,
-                        in_u64[2] as usize as *mut sift_abi::PgNode,
-                        in_u64[3] as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(in_u64[0]),
+                        crate::pg::node_ptr(in_u64[1]),
+                        crate::pg::node_ptr(in_u64[2]),
+                        crate::pg::node_ptr(in_u64[3]),
                     )?;
                 } else if op == 2 {
-                    let bp = b as usize as *mut sift_abi::PgNode;
-                    let qp = read::query_rteperminfos(a as usize as *mut sift_abi::PgNode)
-                        .cast::<c_void>();
+                    let bp = crate::pg::node_ptr(b);
+                    let qp = read::query_rteperminfos(crate::pg::node_ptr(a)).cast::<c_void>();
                     let perms = if d == 1 {
                         copy_node(qp.cast())?
                     } else if nodes::rte(bp)[3] == 0 {
@@ -131,11 +135,11 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                         bp,
                         perms,
                         c as u32,
-                        in_u64[0] as usize as *mut sift_abi::PgNode,
-                        in_u64[1] as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(in_u64[0]),
+                        crate::pg::node_ptr(in_u64[1]),
                         in_u64[2] as u32,
                         in_u64[3] as u32,
-                        in_u64[4] as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(in_u64[4]),
                     )?;
                 }
                 Ok(out)

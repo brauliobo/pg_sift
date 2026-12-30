@@ -154,7 +154,13 @@ pub fn init_dim_query(
             .enumerate()
     {
         let nm = format!("sift_key{}\0", i + 1);
-        let te = native::state_ptr(copy_object(key)?, 8, 0, nm.as_ptr().cast_mut().cast(), 0)?;
+        let te = native::state_ptr(
+            copy_object(key)?,
+            8,
+            0,
+            nm.as_ptr() as *mut sift_abi::PgNode,
+            0,
+        )?;
         tl = list_append(tl.cast(), te)?.cast();
         keys_out = list_append(keys_out, te)?;
     }
@@ -170,7 +176,13 @@ fn make_tid_te() -> Result<*mut sift_abi::PgNode, SiftError> {
         0,
         0,
     )?;
-    native::state_ptr(tid_v, 8, 0, c"sift_tid".as_ptr().cast_mut().cast(), 1)
+    native::state_ptr(
+        tid_v,
+        8,
+        0,
+        c"sift_tid".as_ptr() as *mut sift_abi::PgNode,
+        1,
+    )
 }
 pub fn dimension_query(
     attrs: *const sift_abi::PgNode,
@@ -233,8 +245,13 @@ pub fn dimension_query(
                 if found.is_null() {
                     let aw = native::atttype_raw(relid, i64::from(ik16) as u64)?;
                     let mv = native::var_ptr(1, i64::from(ik16) as u64, aw[0], aw[1], aw[2], 0)?;
-                    found =
-                        native::state_ptr(mv, 8, 0, c"sift_order".as_ptr().cast_mut().cast(), 1)?;
+                    found = native::state_ptr(
+                        mv,
+                        8,
+                        0,
+                        c"sift_order".as_ptr() as *mut sift_abi::PgNode,
+                        1,
+                    )?;
                     tl = list_append(tl.cast(), found)?.cast();
                     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
                 }
@@ -277,7 +294,7 @@ pub fn ranked_query(
         rank.cast(),
         8,
         0,
-        c"sift_rank".as_ptr().cast_mut().cast(),
+        c"sift_rank".as_ptr() as *mut sift_abi::PgNode,
         0,
     )?;
     let mut in_tl = pg_fields::targets(inn.cast());
@@ -293,8 +310,9 @@ pub fn ranked_query(
     if !add_sort_clause(inn, tid, &mut ord)? {
         return Ok(ptr::null_mut());
     }
-    let wc2 = native::make_raw(8, 3, part, ord, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0]
-        as usize as *mut sift_abi::PgNode;
+    let wc2 = crate::pg::node_ptr(
+        native::make_raw(8, 3, part, ord, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0],
+    );
     let _ = wc;
     native::make(
         6,
@@ -317,7 +335,7 @@ pub fn ranked_query(
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let cn = if rn.is_null() {
-                c"c".as_ptr().cast_mut().cast::<sift_abi::PgNode>()
+                c"c".as_ptr() as *mut sift_abi::PgNode
             } else {
                 rn
             };
@@ -333,10 +351,7 @@ pub fn ranked_query(
         2,
         inn,
         0,
-        c"sift_ranked"
-            .as_ptr()
-            .cast_mut()
-            .cast::<sift_abi::PgNode>(),
+        c"sift_ranked".as_ptr() as *mut sift_abi::PgNode,
         cols,
         ptr::null_mut(),
         0,
@@ -433,7 +448,11 @@ pub fn keyed_query(
     {
         let nm = format!("sift_key{}\0", i + 1);
         let p = key_cols_impl(pr, cols)?;
-        leaf::add_target((&raw mut tl).cast(), p, nm.as_ptr().cast_mut().cast())?;
+        leaf::add_target(
+            (&raw mut tl).cast(),
+            p,
+            nm.as_ptr() as *mut sift_abi::PgNode,
+        )?;
     }
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
     Ok(q)

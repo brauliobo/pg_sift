@@ -22,10 +22,10 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                     tuplesort_begin_heap(
                         p0.cast(),
                         2,
-                        cols.as_ptr().cast_mut().cast(),
-                        ops.as_ptr().cast_mut().cast(),
-                        colls.as_ptr().cast_mut().cast(),
-                        nf.as_ptr().cast_mut().cast(),
+                        cols.as_ptr().cast_mut(),
+                        ops.as_ptr().cast_mut(),
+                        colls.as_ptr().cast_mut(),
+                        nf.as_ptr().cast_mut(),
                         g0.work_mem as i32,
                         ptr::null_mut(),
                         0,
@@ -222,9 +222,7 @@ pub fn join_exec(a: &mut crate::plan::host::operations::ApJoinExec) -> Result<bo
                 }
                 let rtr = unsafe {
                     pg_try_call(|| {
-                        sift_agg_scope_router(scope_in_p(ctx, 0).cast())
-                            .cast_mut()
-                            .cast::<PgNode>()
+                        sift_agg_scope_router(scope_in_p(ctx, 0).cast()) as *mut sift_abi::PgNode
                     })
                 }?;
                 invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(

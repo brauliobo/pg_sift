@@ -289,7 +289,10 @@ pub unsafe extern "C" fn sift_agg_contains_quals(
 ) -> *mut sift_abi::PgNode {
     unsafe {
         s1_pg_ptr(|| {
-            Ok(contains_quals(u64_p(rel), u64_p(clause))? as usize as *mut sift_abi::PgNode)
+            Ok(crate::pg::node_ptr(contains_quals(
+                u64_p(rel),
+                u64_p(clause),
+            )?))
         })
     }
 }

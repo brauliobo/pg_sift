@@ -1,7 +1,7 @@
 use super::backend::query;
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{list_len, list_nth, node_tag, pg_lappend};
+use super::{list_first, list_len, list_nth, node_tag, pg_lappend};
 use crate::plan::consts::{IS_NULL, PARAM_EXTERN_WORD as PARAM_EXTERN};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST,
@@ -132,14 +132,14 @@ fn leaf_units(typid: u32) -> i32 {
     }
 }
 pub fn strip_relabel(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = backend::sift_range::strip_operands(e.cast_mut().cast(), core::ptr::null_mut())?;
+    let a = backend::sift_range::strip_operands(e.cast_mut(), core::ptr::null_mut())?;
     Ok(a.left.cast())
 }
 pub fn int_order_kept(e: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     if !e.is_null() && node_tag(e.cast()) == TAG_FUNCEXPR {
         let fi = query::tail::op_func_info(e.cast());
         if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, false) {
-            return Ok(strip_relabel(list_nth(fi.args, 0).cast())?);
+            return Ok(strip_relabel(list_first(fi.args).cast())?);
         }
     }
     Ok(strip_relabel(e.cast())?)
@@ -189,7 +189,7 @@ fn real_pred(
     let c = match ci.typid as u32 {
         FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
-            let (_, number) = backend::run::constant_double(k.cast_mut().cast())?;
+            let (_, number) = backend::run::constant_double(k as *mut sift_abi::PgNode)?;
             number
         }
         _ => return Ok(false),
@@ -224,7 +224,7 @@ fn op_pred(
     if op_code == 255 {
         return Ok(false);
     }
-    let mut l: *const sift_abi::PgNode = list_nth(oi.args, 0);
+    let mut l: *const sift_abi::PgNode = list_first(oi.args);
     let mut r: *const sift_abi::PgNode = list_nth(oi.args, 1);
     let swapped = node_tag(l.cast()) == TAG_CONST;
     if swapped {
@@ -255,8 +255,7 @@ fn op_pred(
             && lvi.levelsup == 0
             && (ltype == TEXTOID || ltype == VARCHAROID)
         {
-            let ca =
-                backend::sift_range::hashed_column(ix.cast_mut(), r.cast_mut().cast(), lvi.attno)?;
+            let ca = backend::sift_range::hashed_column(ix.cast_mut(), r.cast_mut(), lvi.attno)?;
             if ca.matched != 0 {
                 let tleaf = ca.leaf as i32;
                 let hash = ca.hash;
@@ -280,7 +279,7 @@ fn is_param_list(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(list_nth(oi.args, 1).cast()) != TAG_PARAM {
         return Ok(false);
     }
-    let ca = backend::sift_range::external_param(list_nth(oi.args, 0).cast())?;
+    let ca = backend::sift_range::external_param(list_first(oi.args).cast())?;
     Ok(ca == 0)
 }
 fn in_pred(
@@ -293,7 +292,7 @@ fn in_pred(
     if oi.use_or == 0 || list_len(oi.args) != 2 {
         return Ok(false);
     }
-    let leaf = leaf_of(ix, relid, list_nth(oi.args, 0).cast())?;
+    let leaf = leaf_of(ix, relid, list_first(oi.args).cast())?;
     if leaf < 0 {
         return Ok(false);
     }
@@ -337,7 +336,7 @@ fn null_pred(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let mi = query::node_fields::null_test(nt.cast_mut().cast());
+    let mi = query::node_fields::null_test(nt as *mut sift_abi::PgNode);
     if mi.row != 0 {
         return Ok(false);
     }
@@ -358,7 +357,7 @@ fn key_pred(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let ka = backend::sift_range::json_column(e.cast_mut().cast(), ix.cast_mut(), relid as u64)?;
+    let ka = backend::sift_range::json_column(e.cast_mut(), ix.cast_mut(), relid as u64)?;
     if ka.matched == 0 {
         return Ok(false);
     }
@@ -392,7 +391,7 @@ pub fn card_expr_pred(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let ep = backend::sift_range::external_param(e.cast_mut().cast())?;
+    let ep = backend::sift_range::external_param(e.cast_mut())?;
     if ep != 0 && !is_param_list(e)? {
         return Ok(false);
     }
@@ -463,11 +462,11 @@ pub fn fill_c_card_query(
 ) -> Result<(), SiftError> {
     backend::sift_range::write_card_query(
         out_c,
-        buf.preds.as_ptr().cast_mut().cast(),
-        buf.vals.as_ptr().cast_mut().cast(),
+        buf.preds.as_ptr() as *mut sift_abi::PgNode,
+        buf.vals.as_ptr() as *mut sift_abi::PgNode,
         buf.rest,
-        buf.eq.as_ptr().cast_mut().cast(),
-        buf.val_offsets.as_ptr().cast_mut().cast(),
+        buf.eq.as_ptr() as *mut sift_abi::PgNode,
+        buf.val_offsets.as_ptr() as *mut sift_abi::PgNode,
         buf.npreds as u64,
         buf.vals.len() as u64,
     )?;

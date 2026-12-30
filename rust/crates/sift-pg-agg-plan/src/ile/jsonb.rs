@@ -293,7 +293,7 @@ pub unsafe fn sift_agg_fact_numeric_paths(
     let rel = u64_ptr::<c_void>(pw[1]);
     let relid = pw[3] as u32;
     let ix = u64_ptr::<c_void>(pw[4]);
-    let ops = pw[5] as usize as *mut sift_abi::PgNode;
+    let ops = crate::pg::node_ptr(pw[5]);
     let is_table = (pw[6] & 1) != 0;
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
@@ -395,7 +395,7 @@ pub fn json_check_safe_impl(
         if guarded_numeric_path(spec, col)? {
             return Ok(true);
         }
-        let schema = pw[7] as usize as *mut sift_abi::PgNode;
+        let schema = crate::pg::node_ptr(pw[7]);
         if (col.typid != FLOAT8OID && col.typid != FLOAT4OID) || schema.is_null() {
             return Ok(false);
         }
@@ -413,7 +413,7 @@ pub fn json_check_safe_impl(
             heap_att = if is_table {
                 col.attno as i16
             } else {
-                let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
+                let iks = crate::pg::node_ptr(fields::index((ix).cast())[4]);
                 ptr::read_unaligned(iks.cast::<i32>().add((col.attno - 1) as usize)) as i16
             };
         } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
@@ -423,14 +423,14 @@ pub fn json_check_safe_impl(
             heap_att = if is_table {
                 d_att
             } else {
-                let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
+                let iks = crate::pg::node_ptr(fields::index((ix).cast())[4]);
                 ptr::read_unaligned(iks.cast::<i32>().add((d_att - 1) as usize)) as i16
             };
             if let Some(ps) = cstr_ref(u64_ptr(dw[3])) {
                 if let Some(pos) = ps.find('.') {
                     let mut rest = ps[pos + 1..].as_bytes().to_vec();
                     rest.push(0);
-                    let s = native::string_ptr(rest.as_ptr().cast_mut().cast())?;
+                    let s = native::string_ptr(rest.as_ptr().cast())?;
                     path = list_append(ptr::null_mut(), s)?;
                 }
             }
@@ -467,14 +467,13 @@ fn json_check_vatt_safe_impl(p: *const sift_abi::PgNode, attno: i32) -> Result<b
     let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
         leaf::member_column(
-            p1[0] as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(p1[0]),
             i64::from(attno) as u64,
             (&raw mut c).cast(),
         )?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-        let schema =
-            native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7] as usize as *mut sift_abi::PgNode;
+        let schema = crate::pg::node_ptr(native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?[7]);
         if schema.is_null() || leaf < 0 {
             return Ok(false);
         }
@@ -580,7 +579,7 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
             u64_p(root),
             fact_relid,
             fact_varno,
-            u64_p(expr.cast_mut()),
+            u64_p(expr),
             unsafe { cstr_or_empty(want_type) },
         )
     })
@@ -588,7 +587,7 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
 pub unsafe fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
         let mut h = PgAstBridge;
-        query_has_jsonb_srf(&mut h, u64_p(q.cast_mut()))
+        query_has_jsonb_srf(&mut h, u64_p(q))
     })
 }
 pub(crate) fn strip_srfs(

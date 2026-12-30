@@ -178,7 +178,7 @@ pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_a
                 u64_p(name)
             },
         ];
-        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 5);
     }
     1
 }
@@ -193,7 +193,7 @@ pub(crate) fn sort_group_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi
             u64::from(sys::pg_sgc_nulls_first(sgc)),
             u64::from(sys::pg_sgc_hashable(sgc)),
         ];
-        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 5);
     }
     1
 }
@@ -206,7 +206,7 @@ pub(crate) fn restrict_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::
             bms_to_u64(sys::pg_rinfo_required_relids(ri)),
             u64::from(sys::pg_rinfo_is_pushed_down(ri)),
         ];
-        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 3);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 3);
     }
     1
 }
@@ -235,12 +235,12 @@ pub(crate) fn plan_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNo
 }
 pub(crate) fn set_left_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
-    unsafe { sys::pg_set_plan_lefttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
+    unsafe { sys::pg_set_plan_lefttree(p0 as *mut _, p1 as *mut _) };
     1
 }
 pub(crate) fn set_right_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
-    unsafe { sys::pg_set_plan_righttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
+    unsafe { sys::pg_set_plan_righttree(p0 as *mut _, p1 as *mut _) };
     1
 }
 pub(crate) fn arm_has_marker(p0: *const sift_abi::PgNode) -> u64 {

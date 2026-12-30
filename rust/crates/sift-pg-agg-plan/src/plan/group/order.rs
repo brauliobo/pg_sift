@@ -132,7 +132,7 @@ unsafe fn sort_groups(
                 slot.cast(),
                 o.in_slot.cast(),
                 o.econtext.cast(),
-                o.expr.as_ptr().cast_mut().cast(),
+                o.expr.as_ptr() as *mut _,
                 arg.cast(),
                 i64::from(o.natts),
                 i64::from(nord),
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             let mut order_count: i64 = Default::default();
             st_try!(vx::sift_vx_order(
                 cx.cast(),
-                spec.cast_mut().cast(),
+                spec as *mut _,
                 slot.cast(),
                 order.expr.as_mut_ptr().cast(),
                 (&raw mut order_desc).cast(),
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             order.desc = order_desc.cast();
             order.in_slot = order_input.cast();
             order.out_slot = core::ptr::with_exposed_provenance_mut(order_minimal as usize);
-            order.econtext = order_context as usize as *mut PgExprContext;
+            order.econtext = crate::pg::u64_ptr::<PgExprContext>(order_context);
             order.natts = order_count as c_int;
             if sweep.is_null() {
                 st_try!(sort_groups(
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             let mut meta_indexed: bool = Default::default();
             let mut meta_limit: f64 = Default::default();
             st_try!(vx::sift_vx_meta(
-                src.cast_mut().cast(),
+                src.cast_mut(),
                 &raw mut meta_indexed,
                 &raw mut meta_limit
             ));
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 let mut spread_found: bool = Default::default();
                 let mut spread_rows: u64 = Default::default();
                 st_try!(vx::sift_vx_spread(
-                    src.cast_mut().cast(),
+                    src as *mut _,
                     i64::from(lead.attno),
                     &raw mut spread_freq,
                     &raw mut spread_distinct,
@@ -380,10 +380,10 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                     return SiftStatus::Ok;
                 }
             }
-            let mut begin_handle: *mut sift_abi::PgNode = spec.cast_mut().cast();
+            let mut begin_handle: *mut sift_abi::PgNode = spec as *mut sift_abi::PgNode;
             st_try!(vx::sift_vx_begin(
                 (&raw mut begin_handle).cast(),
-                src.cast_mut().cast(),
+                src as *mut _,
                 snap,
                 stats.cast(),
                 desc.cast(),

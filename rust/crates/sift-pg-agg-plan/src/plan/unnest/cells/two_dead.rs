@@ -19,8 +19,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_len, list_nth,
-    make_var, mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
+    ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_first, list_len,
+    list_nth, make_var, mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
 use core::ffi::c_int;
@@ -95,11 +95,7 @@ unsafe fn expr_false_when_mapped(
         }
         let ni = node_inspect(s.cast())?;
         if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.ptrs[0].cast())? > 0 {
-            return expr_true_when_mapped(
-                list_nth(ni.ptrs[0].cast(), 0)?.cast(),
-                x,
-                mapped_rcol_io,
-            );
+            return expr_true_when_mapped(list_first(ni.ptrs[0].cast())?.cast(), x, mapped_rcol_io);
         }
         if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
             return expr_true_when_mapped(ni.ptrs[0].cast(), x, mapped_rcol_io);
@@ -151,7 +147,7 @@ unsafe fn gated_key(
     if def.tag != TAG_CONST || def.i32s[2] == 0 {
         return Ok(ptr::null_mut());
     }
-    let w = node_inspect(list_nth(ce.ptrs[1].cast(), 0)?)?;
+    let w = node_inspect(list_first(ce.ptrs[1].cast())?)?;
     if unsafe { expr_false_when_mapped(w.ptrs[0].cast(), x, mapped_rcol, exact)? } {
         Ok(w.ptrs[1].cast())
     } else {
@@ -272,7 +268,7 @@ unsafe fn mapped_elem<'a>(
     if ce.tag != TAG_CASEEXPR || !ce.ptrs[0].is_null() || list_len(ce.ptrs[1].cast())? != 1 {
         return Ok(None);
     }
-    let w = node_inspect(list_nth(ce.ptrs[1].cast(), 0)?)?;
+    let w = node_inspect(list_first(ce.ptrs[1].cast())?)?;
     let mut mr1 = mapped_rcol;
     let mut mr2 = mapped_rcol;
     let branch = if unsafe { expr_true_when_mapped(w.ptrs[0].cast(), x, &mut mr1)? } {
@@ -322,7 +318,7 @@ fn resid_arg(q_raw: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Si
         && coll_det(qn.u32s[3])?
         && node_inspect(list_nth(qn.ptrs[0].cast(), 1)?)?.tag == TAG_CONST
     {
-        return list_nth(qn.ptrs[0].cast(), 0).map(|p| p.cast());
+        return list_first(qn.ptrs[0].cast()).map(|p| p.cast());
     }
     if qn.tag == TAG_SAOP
         && qn.i32s[0] != 0
@@ -332,7 +328,7 @@ fn resid_arg(q_raw: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Si
         && coll_det(qn.u32s[2])?
         && node_inspect(list_nth(qn.ptrs[0].cast(), 1)?)?.tag == TAG_CONST
     {
-        return list_nth(qn.ptrs[0].cast(), 0).map(|p| p.cast());
+        return list_first(qn.ptrs[0].cast()).map(|p| p.cast());
     }
     Ok(ptr::null_mut())
 }

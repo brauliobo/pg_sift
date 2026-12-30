@@ -23,7 +23,7 @@ pub fn strview_bytes(sv: &ApStrView2) -> *const sift_abi::PgNode {
     if sv.len <= 12 {
         sv.prefix.as_ptr().cast()
     } else {
-        sv.u as usize as *const sift_abi::PgNode
+        crate::pg::u64_const::<sift_abi::PgNode>(sv.u)
     }
 }
 use crate::hooks::sift_agg_exec_detach_bypassed;
@@ -304,7 +304,7 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                             ))
                         })
                     }?;
-                    a.state = raw.cast_mut().cast();
+                    a.state = raw.cast_mut();
                 }
                 13 => {
                     invoke::void_ptr_u32_u64_i64(

@@ -291,13 +291,12 @@ pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
         true,
         &mut |n| {
-            let (_, kind, _) = node_tags(n as usize as *mut sift_abi::PgNode);
+            let (_, kind, _) = node_tags(n);
             if kind == NK_QUERY {
                 return Ok(WalkCtrl::Skip);
             }
             if kind == NK_SUBLINK {
-                let sub = fd_ptr(n as usize as *mut sift_abi::PgNode, FD_SL_SUBSELECT)
-                    .cast::<sift_abi::PgNode>();
+                let sub = fd_ptr(n, FD_SL_SUBSELECT).cast::<sift_abi::PgNode>();
                 if !sub.is_null() && node_tags(sub.cast()).1 == NK_QUERY {
                     out.push(PgPtr::new(sub));
                 }
@@ -356,9 +355,7 @@ impl PgAstRead for PgCteHost {
         let ctename = if r.ctename.is_null() {
             Default::default()
         } else {
-            crate::plan::cte::leaf::small_cstr_u64(
-                (r.ctename.cast_mut().cast::<c_void>()) as usize as u64,
-            )
+            crate::plan::cte::leaf::small_cstr_ptr(r.ctename.cast())
         };
         PgRteInfo {
             kind: r.kind,
@@ -384,9 +381,7 @@ impl PgAstRead for PgCteHost {
     }
     fn cte_info(&self, cte: PgPtr) -> PgCteInfo {
         let c = cte_fields(cte);
-        let name = crate::plan::cte::leaf::small_cstr_u64(
-            (c.name.cast_mut().cast::<c_void>()) as usize as u64,
-        );
+        let name = crate::plan::cte::leaf::small_cstr_ptr(c.name.cast());
         PgCteInfo {
             mat: c.mat,
             recursive: c.recursive,
@@ -463,9 +458,7 @@ pub fn to_ptr(p: PgPtr) -> *mut sift_abi::PgNode {
     p.raw.cast()
 }
 pub fn from_ptr(p: *const sift_abi::PgNode) -> PgPtr {
-    PgPtr {
-        raw: p.cast_mut().cast(),
-    }
+    PgPtr { raw: p.cast_mut() }
 }
 pub fn list_len(list: PgPtr) -> usize {
     client::list_length(list.raw.cast()) as usize

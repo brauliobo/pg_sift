@@ -232,7 +232,8 @@ fn bound_of_op(
         };
         (lhs, v)
     } else if lhstag == 11 {
-        let cargs = native_ast::coalesce_args(lhs as *const _) as usize as *const sift_abi::PgNode;
+        let cargs =
+            crate::pg::u64_const::<sift_abi::PgNode>(native_ast::coalesce_args(lhs as *const _));
         if pg_list_len(cargs.cast())? != 2 {
             return Ok(());
         }
@@ -286,7 +287,7 @@ fn scalar_array_ints(
     if name != "=" {
         return Ok(None);
     }
-    let args = native_ast::scalar_args(sa as *const _) as usize as *const sift_abi::PgNode;
+    let args = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::scalar_args(sa as *const _));
     let var = pg_list_nth(args.cast(), 0)?;
     if pg_fields::tag(var as *const _) != 1 {
         return Ok(None);
@@ -320,7 +321,8 @@ fn bounds_of_res(
         }
     } else if tag == 6 {
         let bop = native_ast::bool_kind(clause as *const _);
-        let args = native_ast::bool_args(clause as *const _) as usize as *const sift_abi::PgNode;
+        let args =
+            crate::pg::u64_const::<sift_abi::PgNode>(native_ast::bool_args(clause as *const _));
         if bop == 2 && pg_list_len(args.cast())? == 1 {
             let de = pg_list_nth(args.cast(), 0)?;
             if pg_fields::tag(de as *const _) == 28 {
@@ -412,7 +414,8 @@ fn ranges_of(
         let d = unwrap_rinfo(raw_d)?;
         let tag = pg_fields::tag(d as *const _);
         if tag == 6 && native_ast::bool_kind(d as *const _) == 1 {
-            let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
+            let args =
+                crate::pg::u64_const::<sift_abi::PgNode>(native_ast::bool_args(d as *const _));
             for item in crate::plan::node::pg_list_ptrs(args.cast()) {
                 if !ranges_of(c, item, out)? {
                     return Ok(false);
@@ -446,7 +449,8 @@ fn ranges_of(
         let is_and = tag == 6 && native_ast::bool_kind(d as *const _) == 0;
         let mut items = Vec::new();
         if is_and {
-            let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
+            let args =
+                crate::pg::u64_const::<sift_abi::PgNode>(native_ast::bool_args(d as *const _));
             for item in crate::plan::node::pg_list_ptrs(args.cast()) {
                 items.push(item as *const sift_abi::PgNode);
             }
@@ -459,7 +463,7 @@ fn ranges_of(
                 let nt_type = nt & 0xff;
                 let argisrow = (nt >> 8) != 0;
                 let inner =
-                    native_ast::null_arg(arg as *const _) as usize as *const sift_abi::PgNode;
+                    crate::pg::u64_const::<sift_abi::PgNode>(native_ast::null_arg(arg as *const _));
                 if nt_type == 0 && !argisrow && pg_fields::tag(inner as *const _) == 1 {
                     bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
                     continue;

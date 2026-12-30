@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::{pg_ptr, ptr_u};
+use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::engines::{
@@ -8,7 +8,7 @@ use crate::plan::cte::engines::{
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
-    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64, fd_get, fd_set,
+    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_set,
     join_origins_new, join_origins_ref, p_list_free, p_list_slice, with_cstr,
     with_join_origins_mut,
 };
@@ -40,7 +40,7 @@ impl CteJoinPinHost for PgCteHost {
         let raises = body_may_raise(resolved.cast())?
             && !run_values_query_quiet_direct(
                 (q.raw) as usize as u64,
-                crate::plan::cte::leaf::p_list_slice(anc_list.cast()),
+                crate::plan::host::client::ptr_list_slice(anc_list.cast()),
             )?
             && !run_series_query_safe(self, q, PgPtr::new(anc_list))?;
         p_list_free(anc_list.cast());
@@ -125,8 +125,7 @@ impl CteJoinPinHost for PgCteHost {
                 cte_ancestors: cte_ancestors.to_vec(),
                 orig_alias,
             });
-            let stable_ptr =
-                (ptr::from_ref(boxed.as_ref()).cast_mut().cast::<c_void>()).cast::<PgNode>();
+            let stable_ptr = ptr::from_ref(boxed.as_ref()) as *mut PgNode;
             o.scans.push(boxed);
             (PgPtr::new(stable_ptr), id)
         })
@@ -190,8 +189,8 @@ impl CteJoinPinHost for PgCteHost {
         }
     }
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = checks::sublinks(node.raw.cast(), u64::from(is_query))?;
-        Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
+        let lp = checks::sublinks(node.raw, u64::from(is_query))?;
+        Ok(p_list_slice(lp).iter().copied().map(PgPtr::new).collect())
     }
     fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, SiftError> {
         let sub = client::fd_ptr(sl.raw.cast(), FD_SL_SUBSELECT);
@@ -216,12 +215,12 @@ impl CteJoinPinHost for PgCteHost {
         PinRteAliasInfo {
             alias_ptr: PgPtr::new(alias),
             alias_name: if !alias.is_null() {
-                cstr_u64(fd_get(alias, FD_ALIAS_NAME))
+                cstr_string(fd_ptr(alias, FD_ALIAS_NAME))
             } else {
                 String::new()
             },
             eref_aliasname: if !eref.is_null() {
-                cstr_u64(fd_get(eref, FD_ALIAS_NAME))
+                cstr_string(fd_ptr(eref, FD_ALIAS_NAME))
             } else {
                 String::new()
             },
@@ -277,6 +276,6 @@ pub fn scan_origin_id_rs(rte: *mut sift_abi::PgNode) -> i32 {
     if al.is_null() {
         return -1;
     }
-    let nm = cstr_u64(fd_get(al, FD_ALIAS_NAME));
+    let nm = cstr_string(fd_ptr(al, FD_ALIAS_NAME));
     parse_scan_origin_id(&nm)
 }

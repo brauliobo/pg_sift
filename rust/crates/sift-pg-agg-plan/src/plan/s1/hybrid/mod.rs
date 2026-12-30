@@ -142,19 +142,17 @@ pub fn plannerinfo_processed_tlist_fields(
 
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
         out[1] = fd_ptr(a0, FD_PLANNERINFO_PROCESSED_TLIST).cast();
-        out[2] = (fd_get(u2p(a2), FD_GROUPPATHEXTRADATA_HAVINGQUAL) as usize
-            as *mut sift_abi::PgNode)
-            .cast();
+        out[2] = crate::pg::node_ptr(fd_get(u2p(a2), FD_GROUPPATHEXTRADATA_HAVINGQUAL)).cast();
         out[3] = if !a1.is_null() {
             fd_ptr(a1, FD_RELOPTINFO_BASERESTRICTINFO).cast()
         } else {
             ptr::null_mut()
         };
         Ok(if !a1.is_null() {
-            fd_get(
+            crate::pg::node_ptr(fd_get(
                 field_pointer(a1, FD_RELOPTINFO_RELTARGET),
                 FD_PATHTARGET_EXPRS,
-            ) as usize as *mut sift_abi::PgNode
+            ))
         } else {
             ptr::null_mut()
         })
@@ -195,12 +193,12 @@ pub fn match_clause(
     a1: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut q = ptr::null_mut::<sift_abi::PgNode>();
-    let ok = invoke::bool_ptr_ptr_ptr(
+    let ok = crate::pg::node_ptr(invoke::bool_ptr_ptr_ptr(
         sift_match_clause as *mut sift_abi::PgNode,
         a0,
         a1,
         (&raw mut q).cast(),
-    )? as usize as *mut sift_abi::PgNode;
+    )?);
     Ok((ok, q.cast()))
 }
 pub fn const_isnull(a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -400,7 +398,7 @@ pub fn compile_grouped_aggregate(
     );
     let r = op_d(11, ap)?;
     out[1..3].copy_from_slice(&[r.plan.cast(), r.input.cast()]);
-    out[0] = (r.action as usize as *mut sift_abi::PgNode).cast();
+    out[0] = crate::pg::node_ptr(r.action).cast();
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
 pub fn plannerinfo_init_plans_fields(
@@ -544,7 +542,7 @@ pub fn pushdown_estimate(
             sift_agg_index_prune(
                 (a0).cast(),
                 (a1).cast(),
-                (a3 as usize as *mut sift_abi::PgNode).cast(),
+                crate::pg::node_ptr(a3).cast(),
                 (a2).cast(),
             )
         }?
@@ -578,12 +576,10 @@ pub fn store_table_qual(
 pub fn refuse() -> Result<(), SiftError> {
     invoke::void_ptr_u32_ptr_f64_f64(
         sift_agg_refuse as *mut sift_abi::PgNode,
-        c"search".as_ptr().cast_mut().cast(),
+        c"search".as_ptr() as *mut sift_abi::PgNode,
         11,
         c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings"
-            .as_ptr()
-            .cast_mut()
-            .cast(),
+            .as_ptr() as *mut sift_abi::PgNode,
         0.0f64.to_bits(),
         (-1.0f64).to_bits(),
     )?;

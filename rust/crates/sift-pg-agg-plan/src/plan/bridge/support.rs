@@ -108,8 +108,8 @@ pub use self::strip_relabel_node as sift_strip_relabel_const;
 #[inline]
 pub fn sift_stat_add(stat: c_int, delta: i64) {
     let _ = add_statistic(
-        stat as usize as *const sift_abi::PgNode,
-        delta as usize as *const sift_abi::PgNode,
+        crate::pg::u64_const::<sift_abi::PgNode>(stat as u64),
+        crate::pg::u64_const::<sift_abi::PgNode>(delta as u64),
     );
 }
 #[inline]
@@ -161,7 +161,7 @@ pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {
 #[inline]
 pub fn strip_relabel_node(mut n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while !n.is_null() && node_kind(n) == 5 {
-        n = relabel_arg(n) as usize as *const sift_abi::PgNode;
+        n = crate::pg::u64_const::<sift_abi::PgNode>(relabel_arg(n));
     }
     n
 }
@@ -270,13 +270,17 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
         && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
 pub fn cur_mcxt() -> *mut HostMemCtx {
-    current_context() as usize as *mut HostMemCtx
+    crate::pg::u64_ptr::<HostMemCtx>(current_context())
 }
 pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
     leaf::p_list_len(l.cast_mut()) as i32
 }
 pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {
-    (leaf::p_list_nth(l.cast_mut(), idx.max(0) as usize).cast::<c_void>()).cast()
+    leaf::p_list_nth(l, idx.max(0) as usize)
+}
+#[inline]
+pub fn list_first(l: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    list_nth(l, 0)
 }
 pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
     leaf::p_list_nth_oid((l.cast_mut()).cast(), idx.max(0) as usize)
@@ -328,5 +332,5 @@ pub unsafe fn sift_agg_param_value(
     val: *mut usize,
     isnull: *mut bool,
 ) -> bool {
-    unsafe { granule_bounds::sift_agg_param_value(params.cast_mut().cast(), p.cast(), val, isnull) }
+    unsafe { granule_bounds::sift_agg_param_value(params as *mut _, p.cast(), val, isnull) }
 }

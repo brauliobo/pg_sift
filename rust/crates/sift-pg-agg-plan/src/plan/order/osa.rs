@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const sift_abi::handles::Agg
     rs_out(|| {
         Ok(ca::eval(
             false,
-            a.cast_mut().cast(),
+            a as *mut sift_abi::PgNode,
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -414,7 +414,7 @@ pub unsafe fn agg_osa_take(
                     4,
                 );
                 let (_, val_u64, _) =
-                    ca::serialize(false, tail.add(12).cast_mut().cast(), 0, 0, 1)?;
+                    ca::serialize(false, tail.add(12) as *mut sift_abi::PgNode, 0, 0, 1)?;
                 let value = val_u64 as usize;
                 (*dst).aux += count;
                 let cur_mode = ga_mode_info(ga)?.arg1;

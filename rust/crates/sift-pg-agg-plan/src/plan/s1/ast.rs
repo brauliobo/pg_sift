@@ -353,17 +353,10 @@ pub fn bms_free(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let _ = pg::bms_free(a0)?;
     Ok(0)
 }
-pub fn subplan_paramids(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
-    Ok(list_length(pids.cast()))
-}
-pub fn ast_list_int(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
-    let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
-    Ok(if i1 < 0 {
-        list_length(pids.cast())
-    } else {
-        crate::plan::host::client::list_int(pids.cast(), i1)
-    })
+pub(crate) fn subplan_paramids(
+    node: *mut sift_abi::PgNode,
+) -> sift_pg_base::pg::ast::PgListIntIter {
+    crate::plan::host::client::list_ints(field_pointer(node, FD_SUBPLAN_PARAMIDS))
 }
 pub fn volatile(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     if pg::ast_volatile(node)? != 0 {
@@ -397,24 +390,23 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let lvl = fd_get(u2p(a1), FD_AGGREF_AGGLEVELSUP);
     let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
     out[1..3].copy_from_slice(&[da, list_length(dd.cast())]);
-    let ffs = unsafe { sift_agg_float_factor_sum((a1 as usize as *mut sift_abi::PgNode).cast()) }
-        .map(u64::from)?
-        != 0;
+    let ffs =
+        unsafe { sift_agg_float_factor_sum(crate::pg::node_ptr(a1).cast()) }.map(u64::from)? != 0;
     let osa = invoke::bool_ptr(
         sift_agg_osa_eligible as *mut sift_abi::PgNode,
-        a1 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a1),
     )?;
     out[0] = u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1);
     Ok((out[0], out[1], out[2]))
 }
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
-        let jv = cols_api::plan_json_vars_or_test_rs(
-            a0 as usize as *mut sift_abi::PgNode,
+        let jv = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(
+            crate::pg::node_ptr(a0),
             a2,
             true,
             false,
-        )? as usize as *mut sift_abi::PgNode;
+        )?);
         let st = invoke::ptr_ptr(
             sift_agg_placeholder_strip_strict as *mut sift_abi::PgNode,
             jv,
@@ -437,8 +429,8 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
         let dep = invoke::ptr_ptr_ptr_bool(
             sift_agg_deparse_planning as *mut sift_abi::PgNode,
-            a0 as usize as *mut sift_abi::PgNode,
-            a1 as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a0),
+            crate::pg::node_ptr(a1),
             1,
         )?;
         let s1 = if dep.is_null() {
@@ -455,7 +447,7 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
         };
         let mut msg = format!("{s1}: {s2}");
         msg.push('\0');
-        let p = copy_string(msg.as_ptr().cast_mut().cast())?;
+        let p = copy_string(msg.as_ptr().cast())?;
         Ok(p)
     };
     Ok(value? as usize as u64)
@@ -708,10 +700,10 @@ pub fn planner_settings() -> Result<u64, SiftError> {
 pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr_bool_ptr(
         sift_agg_plan_read_column as *mut sift_abi::PgNode,
-        a0 as usize as *mut sift_abi::PgNode,
-        a1 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a0),
+        crate::pg::node_ptr(a1),
         1,
-        a2 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a2),
     )
 }
 pub fn generated_variables(a0: u64) -> Result<u64, SiftError> {
@@ -796,7 +788,7 @@ pub fn next(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
 pub fn ast_initplan_ok(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr(
         lut_subplan_ok as *mut sift_abi::PgNode,
-        a0 as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(a0),
         a1,
     )
 }
@@ -846,11 +838,7 @@ pub fn overlaps(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError> {
     ))
 }
 pub fn set_target_expression(a0: u64, a1: u64) -> Result<(), SiftError> {
-    fd_set_ptr(
-        u2p(a0),
-        FD_TARGETENTRY_EXPR,
-        a1 as usize as *mut sift_abi::PgNode,
-    );
+    fd_set_ptr(u2p(a0), FD_TARGETENTRY_EXPR, crate::pg::node_ptr(a1));
     Ok(())
 }
 pub fn set_generated_variables(a0: u64, a1: u64) -> Result<(), SiftError> {

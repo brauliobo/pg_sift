@@ -36,8 +36,13 @@ unsafe extern "C" {
 pub fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
     let ss =
         unsafe { pg_try_call(|| (sift_scope_specs(target.cast())).cast::<sift_abi::PgNode>()) }?;
-    let sp = arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0) as usize
-        as *mut sift_abi::PgNode;
+    let sp = crate::pg::node_ptr(arr_rw(
+        fd_addr(ss, FD_SIFTSCOPESPECS_S),
+        8,
+        value0,
+        false,
+        0,
+    ));
     crate::plan::host::invoke::bool_ptr_ptr(
         sift_scope_pairs_multiset as *mut sift_abi::PgNode,
         target,
@@ -84,15 +89,11 @@ pub fn free_spec(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn why_subselect() -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_agg_scope_why_subselect.cast_mut().cast() })
+    Ok(unsafe { sift_agg_scope_why_subselect as *mut sift_abi::PgNode })
 }
 pub fn store_ops_require(target: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        pg_try_call(|| {
-            sift_store_ops_require(target as u32, value0 != 0)
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| sift_store_ops_require(target as u32, value0 != 0) as *mut sift_abi::PgNode)
     }
 }
 pub fn scope_compile_member_rollup(
@@ -187,10 +188,14 @@ pub fn quals_sel(
         pg_try_call(|| (sift_agg_quals_sel(target.cast(), value0.cast(), (0) as i32)).to_bits())
     }
 }
-pub fn scope_spec_pack(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| (sift_agg_scope_spec_pack(target.cast())).cast::<sift_abi::PgNode>()) }
+pub fn scope_spec_pack(
+    target: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe {
+        pg_try_call(|| (sift_agg_scope_spec_pack(target as *mut _)).cast::<sift_abi::PgNode>())
+    }
 }
-pub fn spec_pack(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn spec_pack(target: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     host_spec::spec_pack_impl(target.cast())
 }
 pub fn force_price(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {

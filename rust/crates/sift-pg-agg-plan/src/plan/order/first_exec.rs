@@ -110,7 +110,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
         st.first = crate::plan::node::direct::first_new(
             st.cx.cast(),
             desc,
-            (&raw const st.keys).cast_mut().cast(),
+            (&raw const st.keys) as *mut sift_abi::PgNode,
             half_hash,
         )?;
         Ok(())
@@ -141,7 +141,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
                 },
                 st.cx.cast(),
                 desc,
-                (&raw const st.keys).cast_mut().cast(),
+                (&raw const st.keys) as *mut sift_abi::PgNode,
                 7,
                 half_kb * 1024,
             )?;
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_ca_first_explain(
         let emit_i = |prop: &'static CStr, v: i64| -> Result<(), SiftError> {
             crate::plan::node::direct::explain_int(
                 es.cast(),
-                prop.as_ptr().cast_mut().cast(),
+                prop.as_ptr() as *mut sift_abi::PgNode,
                 ptr::null_mut(),
                 v,
             )

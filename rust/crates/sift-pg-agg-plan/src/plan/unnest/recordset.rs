@@ -97,7 +97,7 @@ fn td_init_entry(
     r.i32s[0] = 1;
     r.i32s[1] = attno;
     r.arg0 = f;
-    r.arg1 = name.cast_mut().cast();
+    r.arg1 = name as *mut sift_abi::PgNode;
     r.u32s[0] = typid;
     r.u32s[1] = coll;
     r.execute()?;
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     let mut tr = requests::Datum::default();
                     tr.i32s[0] = 3;
                     tr.i32s[1] = slen;
-                    tr.arg0 = s.cast_mut().cast();
+                    tr.arg0 = s as *mut sift_abi::PgNode;
                     let txt = tr.execute()?.arg0;
                     *rv.member.add(c as usize) = txt;
                     let mut dr = requests::Datum::default();
@@ -426,7 +426,7 @@ unsafe fn recfn_next_inner(
                                 kr.i32s[0] = 3;
                                 kr.i32s[1] = *rv.mkeylen.add(c);
                                 kr.arg0 = cont;
-                                kr.arg1 = (*rv.mkey.add(c)).cast_mut().cast();
+                                kr.arg1 = (*rv.mkey.add(c)) as *mut sift_abi::PgNode;
                                 let kout = kr.execute()?;
                                 let ftype = kout.i32s[0];
                                 if ftype >= 0 && ftype != JBV_NULL {
@@ -637,7 +637,7 @@ unsafe fn put_cstr_cast(
     r.i32s[0] = 10;
     r.i32s[1] = c as i32;
     r.arg0 = f;
-    r.arg1 = cstr.cast_mut().cast();
+    r.arg1 = cstr as *mut sift_abi::PgNode;
     let out = r.execute()?;
     if out.u64s[0] != 0 {
         unsafe {
@@ -689,7 +689,7 @@ unsafe fn member_casts(
                     kr.i32s[0] = 3;
                     kr.i32s[1] = *rv.mkeylen.add(c);
                     kr.arg0 = cont;
-                    kr.arg1 = (*rv.mkey.add(c)).cast_mut().cast();
+                    kr.arg1 = (*rv.mkey.add(c)) as *mut sift_abi::PgNode;
                     let kout = kr.execute()?;
                     let ftype = kout.i32s[0];
                     if ftype < 0 || ftype == JBV_NULL {
@@ -735,7 +735,7 @@ unsafe fn member_casts(
                     if !cstr.is_null() {
                         put_cstr_cast(f, rv, c, k, cx, ev, cstr, error)?;
                         if need_free {
-                            mcxt_pfree(cstr.cast_mut().cast())?;
+                            mcxt_pfree(cstr as *mut sift_abi::PgNode)?;
                         }
                     }
                 }

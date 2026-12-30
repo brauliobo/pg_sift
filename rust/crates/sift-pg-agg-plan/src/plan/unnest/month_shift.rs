@@ -23,8 +23,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host::{
-    contain_volatile, expr_type, get_opcode, list_len, list_nth, mcxt_pfree, node_inspect,
-    strip_relabel_const, text_datum_to_cstr,
+    contain_volatile, expr_type, get_opcode, list_first, list_len, list_nth, mcxt_pfree,
+    node_inspect, strip_relabel_const, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::load_derive_pgexpr;
 use core::ffi::c_int;
@@ -96,7 +96,7 @@ fn match_month_trunc(
         return Ok(false);
     }
     let Some(targs) = strip_func(
-        list_nth(fi.ptrs[0].cast(), 0)?.cast(),
+        list_first(fi.ptrs[0].cast())?.cast(),
         if tz {
             F_DATE_TRUNC_TEXT_TIMESTAMPTZ
         } else {
@@ -107,7 +107,7 @@ fn match_month_trunc(
     else {
         return Ok(false);
     };
-    let u = node_inspect(strip_relabel_const(list_nth(targs.cast(), 0)?.cast())?.cast())?;
+    let u = node_inspect(strip_relabel_const(list_first(targs.cast())?.cast())?.cast())?;
     if u.tag != TAG_CONST || u.i32s[2] != 0 || u.u32s[0] != TEXTOID {
         return Ok(false);
     }
@@ -131,7 +131,7 @@ fn match_month_trunc(
         return Ok(false);
     };
     match_date_var(
-        list_nth(sargs.cast(), 0)?,
+        list_first(sargs.cast())?,
         cols,
         munit,
         unit_out,
@@ -158,7 +158,7 @@ fn split_shifted_month_op(
         };
         if opfn == F_DATE_PLI || opfn == F_DATE_MII {
             return Ok(Some((
-                list_nth(ni.ptrs[0].cast(), 0)?,
+                list_first(ni.ptrs[0].cast())?,
                 list_nth(ni.ptrs[0].cast(), 1)?,
                 true,
                 opfn == F_DATE_MII,
@@ -167,7 +167,7 @@ fn split_shifted_month_op(
         if opfn == F_INTEGER_PL_DATE {
             return Ok(Some((
                 list_nth(ni.ptrs[0].cast(), 1)?,
-                list_nth(ni.ptrs[0].cast(), 0)?,
+                list_first(ni.ptrs[0].cast())?,
                 true,
                 false,
             )));
@@ -178,7 +178,7 @@ fn split_shifted_month_op(
     {
         return Ok(None);
     }
-    let inner = node_inspect(strip_relabel_const(list_nth(ni.ptrs[0].cast(), 0)?.cast())?.cast())?;
+    let inner = node_inspect(strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?.cast())?;
     if inner.tag != TAG_OPEXPR || list_len(inner.ptrs[0].cast())? != 2 {
         return Ok(None);
     }
@@ -189,7 +189,7 @@ fn split_shifted_month_op(
     };
     if opfn == F_DATE_PL_INTERVAL {
         return Ok(Some((
-            list_nth(inner.ptrs[0].cast(), 0)?,
+            list_first(inner.ptrs[0].cast())?,
             list_nth(inner.ptrs[0].cast(), 1)?,
             false,
             false,
@@ -198,7 +198,7 @@ fn split_shifted_month_op(
     if opfn == F_INTERVAL_PL_DATE {
         return Ok(Some((
             list_nth(inner.ptrs[0].cast(), 1)?,
-            list_nth(inner.ptrs[0].cast(), 0)?,
+            list_first(inner.ptrs[0].cast())?,
             false,
             false,
         )));
@@ -457,7 +457,7 @@ fn node_is_date_var(
         if (ni.u32s[0] == F_TIMESTAMP_DATE || ni.u32s[0] == F_TIMESTAMPTZ_DATE)
             && list_len(ni.ptrs[0].cast())? == 1
         {
-            s = strip_relabel_const(list_nth(ni.ptrs[0].cast(), 0)?.cast())?;
+            s = strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?;
             ni = node_inspect(s.cast())?;
         }
     }
@@ -512,7 +512,7 @@ fn month_inv_node(
                 | F_EXTRACT_TEXT_TIMESTAMPTZ
                 | F_DATE_PART_TEXT_TIMESTAMPTZ
         ) && list_len(ni.ptrs[0].cast())? == 2
-            && extract_unit_month_inv(list_nth(ni.ptrs[0].cast(), 0)?.cast())?
+            && extract_unit_month_inv(list_first(ni.ptrs[0].cast())?.cast())?
             && node_is_date_var(
                 list_nth(ni.ptrs[0].cast(), 1)?.cast(),
                 date_attno,
@@ -523,7 +523,7 @@ fn month_inv_node(
         }
         if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
             && list_len(ni.ptrs[0].cast())? == 2
-            && extract_unit_month_inv(list_nth(ni.ptrs[0].cast(), 0)?.cast())?
+            && extract_unit_month_inv(list_first(ni.ptrs[0].cast())?.cast())?
             && node_is_date_var(list_nth(ni.ptrs[0].cast(), 1)?.cast(), date_attno, true)?
         {
             return Ok(true);
@@ -544,7 +544,7 @@ fn month_inv_node(
         if list_len(ni.ptrs[0].cast())? == 2
             && matches!(opfn, F_DATE_GE | F_DATE_LT | F_DATE_LE | F_DATE_GT)
         {
-            let a = strip_relabel_const(list_nth(ni.ptrs[0].cast(), 0)?.cast())?;
+            let a = strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?;
             let b = strip_relabel_const(list_nth(ni.ptrs[0].cast(), 1)?.cast())?;
             let an = node_inspect(a.cast())?;
             let bn = node_inspect(b.cast())?;

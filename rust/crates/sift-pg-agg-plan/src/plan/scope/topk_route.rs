@@ -88,7 +88,7 @@ impl ScopeTopkHost for DirectTopkHost {
                 Ok(crate::plan::host::scope::summary::scope_candidate(
                     self.plan.cast(),
                     fact.cast(),
-                    ix as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(ix),
                 )? != 0)
             })
             .unwrap_or(false)

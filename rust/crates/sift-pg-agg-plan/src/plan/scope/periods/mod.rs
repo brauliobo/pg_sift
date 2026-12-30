@@ -25,9 +25,9 @@ use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del,
     bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_union,
-    copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int, list_len,
-    list_make1, list_member, list_nth, make_time_const, p2u, pg_alloc_typed, pg_free, pg_only_host,
-    rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int, list_first,
+    list_len, list_make1, list_member, list_nth, make_time_const, p2u, pg_alloc_typed, pg_free,
+    pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -87,7 +87,7 @@ pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
     if list_len(o.0)? != 2 {
         return Ok(false);
     }
-    let l = list_nth(o.0, 0)?;
+    let l = list_first(o.0)?;
     let r = list_nth(o.0, 1)?;
     let lt = expr_type_mod_coll(l)?.0;
     let rt = expr_type_mod_coll(r)?.0;
@@ -188,7 +188,7 @@ fn periods_ext(
                 (*a.cast::<CScopePlan>()).period_or = u2p(b);
             }
             107 => {
-                let relid = scope_pg::relation_base(b as usize as *mut PgNode)?.0 as u32;
+                let relid = scope_pg::relation_base(crate::pg::node_ptr(b))?.0 as u32;
                 let rte = rte_fetch(a, relid)?.cast::<PgNode>();
                 let r0 = scope_pg::range_entry(rte.cast())?;
                 let k = r0.0 & 0xF;
@@ -325,11 +325,11 @@ fn periods_ext(
                     0,
                     ptr::null_mut(),
                     vrow,
-                    in_u64.as_ptr().cast_mut().cast(),
-                    in_u64.as_ptr().wrapping_add(c as usize).cast_mut().cast(),
+                    in_u64.as_ptr() as *mut sift_abi::PgNode,
+                    in_u64.as_ptr().wrapping_add(c as usize) as *mut sift_abi::PgNode,
                     c as u64,
                 )?;
-                let subst = mr.0 as usize as *mut PgNode;
+                let subst = crate::pg::node_ptr(mr.0);
                 if mr.1 != 0
                     && !subst.is_null()
                     && nodes::volatile(subst)? == 0
@@ -378,9 +378,7 @@ fn periods_ext(
                         }
                         if joined && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out) {
                             add_path_parts(
-                                list_make1(
-                                    ((&raw const p).cast_mut().cast::<c_void>()) as usize as u64,
-                                )?,
+                                list_make1(crate::pg::p2u((&raw const p)))?,
                                 tc.input_rel,
                                 tc.out,
                                 tc.extra,
@@ -411,13 +409,13 @@ fn periods_ext(
 }
 pub fn period_col(p: *mut CScopePlan, n: *const PgNode) -> Result<i32, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
+        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     run_period_col(&h, p2u(p), p2u(n))
 }
 pub fn periods_begin(p: *mut CScopePlan) -> Result<(), SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
+        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     run_periods_begin(&h, p2u(p))
 }
@@ -426,20 +424,20 @@ pub fn period_rel_rows(
     rel: *const PgNode,
 ) -> Result<u64, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
+        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     run_period_rel_rows(&h, (root) as usize as u64, (rel.cast_mut()) as usize as u64)
 }
 pub fn compile_periods(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&|op, a, b, c, iu, ii, ib| {
-        periods_ext(None, op, a as usize as *mut PgNode, b, c, iu, ii, ib)
+        periods_ext(None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     run_compile_periods(&h, p2u(p))
 }
 pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     let (rels, folded) = unsafe { (((*tc.semi).rels) as usize as u64, (*tc.semi).folded) };
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
-        periods_ext(Some(tc), op, a as usize as *mut PgNode, b, c, iu, ii, ib)
+        periods_ext(Some(tc), op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     let h = PgScopeHost::new(&_ext);
     run_try_periods(&h, p2u(tc.root), rels, folded)
@@ -454,7 +452,7 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
     }
     let t = tag(n)?;
     if t == 21 {
-        let ar = nodes::aggref_args_fields(n as usize as *mut PgNode)?;
+        let ar = nodes::aggref_args_fields(crate::pg::node_ptr(n))?;
         let a_args = nodes::varnos(ptr::null_mut(), ar.0)?;
         let bad = bms_overlap(rels, a_args)?
             || (ar.1 != 0 && bms_overlap(rels, nodes::varnos(ptr::null_mut(), ar.1)?)?);
@@ -471,7 +469,7 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
         }
         return Ok(false);
     }
-    let vnos = nodes::varnos(root as usize as *mut PgNode, n)?;
+    let vnos = nodes::varnos(crate::pg::node_ptr(root), n)?;
     let ov = bms_overlap(vnos, rels)?;
     let sub = ov && bms_is_subset(vnos, rels)?;
     bms_free(vnos)?;
@@ -505,15 +503,15 @@ pub fn try_key_rels(
         let mut res = [0u64; 4];
         match op {
             200 => {
-                let rel = rel_at(a as usize as *mut PgNode, c)?;
+                let rel = rel_at(crate::pg::node_ptr(a), c)?;
                 let mut ok = !rel.is_null()
                     && plain_relation(u2p(a), rel.cast())?
                     && scope_pg::relation_shape(rel)?.3 != 0
-                    && nodes::rel_security_ok(a as usize as *mut PgNode, rel)? != 0;
+                    && nodes::rel_security_ok(crate::pg::node_ptr(a), rel)? != 0;
                 if ok {
                     let br = scope_pg::relation_base(rel)?.1;
                     for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
-                        let cl = nodes::restrict_info_fields(item)?.0 as usize as *mut PgNode;
+                        let cl = crate::pg::node_ptr(nodes::restrict_info_fields(item)?.0);
                         if nodes::volatile(cl)? != 0 || nodes::subplans(cl)? != 0 {
                             ok = false;
                             break;
@@ -526,13 +524,13 @@ pub fn try_key_rels(
                 res[0] = u64::from(if c == 0 {
                     scope_ec_equality(a, b as u32)?
                 } else {
-                    let r = rel_at(a as usize as *mut PgNode, in_i32[0])?;
+                    let r = rel_at(crate::pg::node_ptr(a), in_i32[0])?;
                     !r.is_null() && scope_unique_col(r, in_i32[1] as i16, b)?
                 });
             }
             202 => {
                 let grps = in_u64[2];
-                let out_tgt = scope_pg::relation_paths(in_u64[0] as usize as *mut PgNode)?.0;
+                let out_tgt = scope_pg::relation_paths(crate::pg::node_ptr(in_u64[0]))?.0;
                 let out_exprs = nodes::pathtarget_exprs(out_tgt)?;
                 let mut bad = key_side_out_walk(a, b, grps, out_exprs)?;
                 if !bad && in_u64[1] != 0 {
@@ -569,8 +567,8 @@ pub fn try_key_rels(
                             && unsafe { sift_agg_scope_pairs_joined(&mut p) },
                     );
                 } else {
-                    let krels = in_u64[0] as usize as *mut PgNode;
-                    let pcol = in_u64[1] as usize as *mut PgNode;
+                    let krels = crate::pg::node_ptr(in_u64[0]);
+                    let pcol = crate::pg::node_ptr(in_u64[1]);
                     let rvar = in_u64[2];
                     let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
                     p.scope = scope.cast();
@@ -598,7 +596,7 @@ pub fn try_key_rels(
                                 p.key_rel_group_exprs.cast(),
                             )
                         } {
-                            let ge = copy_obj(item as usize as u64)? as usize as *mut PgNode;
+                            let ge = crate::pg::node_ptr(copy_obj(item as usize as u64)?);
                             let _ = cat::add_column(pt, ge)?;
                         }
                         let _ = cat::cost_target(root.cast(), pt)?;
@@ -623,10 +621,7 @@ pub fn try_key_rels(
                             );
                             if ok {
                                 add_path_parts(
-                                    list_make1(
-                                        ((&raw const p).cast_mut().cast::<c_void>()) as usize
-                                            as u64,
-                                    )?,
+                                    list_make1(crate::pg::p2u((&raw const p)))?,
                                     input_rel,
                                     out_rel,
                                     extra,
@@ -638,9 +633,9 @@ pub fn try_key_rels(
                 }
             }
             204 => {
-                let p_parse = scope_pg::planner_query(a as usize as *mut PgNode)?.0;
+                let p_parse = scope_pg::planner_query(crate::pg::node_ptr(a))?.0;
                 let tlist = scope_pg::query_shape(p_parse)?[3];
-                let gc = (scope_pg::planner_query(a as usize as *mut PgNode)?.2) as usize as u64;
+                let gc = (scope_pg::planner_query(crate::pg::node_ptr(a))?.2) as usize as u64;
                 let mut l = 0u64;
                 for sgc in crate::plan::scope::pg_leaf::list_ptrs(gc) {
                     let e = cat::sort_expression(sgc, tlist)?;
@@ -661,5 +656,5 @@ pub fn is_int_type(t: u32) -> bool {
     t == 20 || t == 21 || t == 23
 }
 pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
-    Ok(cat::eval_const(expr as usize as *mut PgNode, like)?)
+    Ok(cat::eval_const(crate::pg::node_ptr(expr), like)?)
 }

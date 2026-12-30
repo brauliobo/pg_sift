@@ -6,7 +6,8 @@ use super::{
     PB_TAG_PROJ_PATH as TAG_PROJ_PATH, backend,
 };
 use super::{
-    TAG_GATHER_PATH, bms_membership, list_len, list_nth, list_nth_oid, node_tag, pg_lappend,
+    TAG_GATHER_PATH, bms_membership, list_first, list_len, list_nth, list_nth_oid, node_tag,
+    pg_lappend,
 };
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_SUM_FLOAT4, F_SUM_FLOAT8, PG_CATALOG_NAMESPACE,
@@ -102,7 +103,7 @@ pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftEr
     if c < 0.0 {
         return Ok(());
     }
-    let mc = crate::plan::host::pg::chunk_context(rel.cast_mut().cast());
+    let mc = crate::plan::host::pg::chunk_context(rel as *mut sift_abi::PgNode);
     let cx = mc;
     let need_reg = NORMAL_RELS.with(|r| r.borrow().cx != cx.cast());
     if need_reg {
@@ -143,7 +144,7 @@ pub fn arm_plan_note_rs(
     join_rows: f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pa = backend::sift_range::read_estimate(p.cast_mut().cast(), join_rows)?;
+        let pa = backend::sift_range::read_estimate(p.cast_mut(), join_rows)?;
         if !arms_noted() {
             return Ok(());
         }
@@ -193,7 +194,7 @@ fn tid_bound(relid: u32, clause: *const sift_abi::PgNode) -> Option<(u8, u64)> {
     if list_len(oi.args) != 2 {
         return None;
     }
-    let l = list_nth(oi.args, 0);
+    let l = list_first(oi.args);
     let r = list_nth(oi.args, 1);
     let is_tid_var = |n: *const sift_abi::PgNode| -> bool {
         if node_tag(n.cast()) != TAG_VAR {
@@ -286,7 +287,7 @@ pub fn tid_qual_rs(
 }
 fn float_special_factor(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(n.cast()) != TAG_CONST {
-        return Ok(!(pg::ast_has_vars(n.cast_mut().cast())? != 0)); // !contain_var_clause
+        return Ok(!(pg::ast_has_vars(n.cast_mut())? != 0)); // !contain_var_clause
     }
     let ci = query::const_info(n.cast());
     if ci.is_null != 0 {
@@ -300,7 +301,7 @@ pub fn float_factor_sum_rs(a: *const sift_abi::PgNode) -> Result<bool, SiftError
     if ai.function != F_SUM_FLOAT4 && ai.function != F_SUM_FLOAT8 {
         return Ok(false);
     }
-    let te = list_nth(ai.args, 0);
+    let te = list_first(ai.args);
     let ti = query::tail::tle_info(te.cast());
     let op = ti.expr;
     if node_tag(op) != TAG_OPEXPR {
@@ -314,7 +315,7 @@ pub fn float_factor_sum_rs(a: *const sift_abi::PgNode) -> Result<bool, SiftError
     ) {
         return Ok(false);
     }
-    Ok(float_special_factor(list_nth(oi.args, 0).cast())?
+    Ok(float_special_factor(list_first(oi.args).cast())?
         || float_special_factor(list_nth(oi.args, 1).cast())?)
 }
 fn distinct_int_extrema(a: *const sift_abi::PgNode) -> Result<Option<u32>, SiftError> {
@@ -341,8 +342,8 @@ fn distinct_int_extrema(a: *const sift_abi::PgNode) -> Result<Option<u32>, SiftE
         F_MAX_INT8 => (INT8OID, F_INT8EQ, F_INT8LT, SAGG_MAX),
         _ => return Ok(None),
     };
-    let ti = query::tail::tle_info(list_nth(args, 0).cast());
-    let si = query::tail::sgc_info(list_nth(aggdistinct.cast(), 0).cast());
+    let ti = query::tail::tle_info(list_first(args).cast());
+    let si = query::tail::sgc_info(list_first(aggdistinct.cast()).cast());
     let et = pg::expression_info(ti.expr.cast())?.ty;
     if aggtype != typid
         || list_nth_oid(aggargtypes.cast(), 0) != typid

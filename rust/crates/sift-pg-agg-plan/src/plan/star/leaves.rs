@@ -77,19 +77,19 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    tree::mutate_expr(n as usize as *mut sift_abi::PgNode, &mut |x| {
+    tree::mutate_expr(crate::pg::node_ptr(n), &mut |x| {
         if !c.ok {
-            return Ok(Some(0));
+            return Ok(Some(ptr::null_mut()));
         }
-        if pg_fields::tag(x as *const _) == TAG_VAR {
-            let vp = pg_fields::var_info(x as *const _);
+        if pg_fields::tag(x.cast_const()) == TAG_VAR {
+            let vp = pg_fields::var_info(x.cast_const());
             let vno = (vp & 0xffff) as u32;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             let vls = ((vp >> 32) & 0xffff) as u32;
             let itl_len = pg_fields::length(c.indextlist.cast_const()) as i32;
             let (_, _, index_v) = s1_special_vars()?;
             match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
-                1 => return Ok(Some(native_ast::copy(x as *const _)?)),
+                1 => return Ok(Some(crate::pg::node_ptr(native_ast::copy(x.cast_const())?))),
                 2 => {
                     let ite = pg_fields::nth(c.indextlist.cast_const(), i64::from(vatt - 1))
                         .cast::<PgNode>();
@@ -100,17 +100,20 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
                         let tvatt = ((tvp >> 16) & 0xffff) as i16;
                         let tvls = ((tvp >> 32) & 0xffff) as u32;
                         if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
-                            return Ok(Some(native_ast::copy(te.cast_const())?));
+                            return Ok(Some(crate::pg::node_ptr(native_ast::copy(
+                                te.cast_const(),
+                            )?)));
                         }
                     }
                 }
                 _ => {}
             }
             c.ok = false;
-            return Ok(Some(0));
+            return Ok(Some(ptr::null_mut()));
         }
         Ok(None)
     })
+    .map(|p| crate::plan::join::pg::u64_p(p))
 }
 
 fn ios_rw_list(
@@ -123,21 +126,21 @@ fn ios_rw_list(
         return Ok(ptr::null_mut());
     }
     let mut ctx = IosRwCtx {
-        indextlist: itl as usize as *mut PgList,
+        indextlist: crate::pg::u64_ptr::<PgList>(itl),
         relid,
         ok: true,
     };
-    let out = ios_rw_step(exprs, &mut ctx)? as usize as *mut sift_abi::PgNode;
+    let out = crate::pg::node_ptr(ios_rw_step(exprs, &mut ctx)?);
     *ok &= ctx.ok;
     Ok(out)
 }
 
 fn ix_pred(ix: u64, varno: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let pred = star_leaves::index_predicate(ix as usize as *mut sift_abi::PgNode)?.cast::<PgNode>();
+    let pred = star_leaves::index_predicate(crate::pg::node_ptr(ix))?.cast::<PgNode>();
     if pred.is_null() {
         return Ok(ptr::null_mut());
     }
-    let cp = native_ast::copy(pred.cast_const())? as usize as *mut sift_abi::PgNode;
+    let cp = crate::pg::node_ptr(native_ast::copy(pred.cast_const())?);
     if varno != 1 {
         let _ = crate::plan::s1::qual::change_vars(cp, 1, u64::from(varno))?;
     }
@@ -145,7 +148,7 @@ fn ix_pred(ix: u64, varno: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
 }
 
 fn bm_preds(bm: u64, varno: u32, preds: &mut *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let info = star_leaves::bitmap_node_info(bm as usize as *mut sift_abi::PgNode)?;
+    let info = star_leaves::bitmap_node_info(crate::pg::node_ptr(bm))?;
     match info.0 {
         1 => {
             if info.1 == 0 {
@@ -156,7 +159,7 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut *mut sift_abi::PgNode) -> Result<bo
         }
         2 | 3 => {
             let is_or = info.0 == 3;
-            let plans = info.1 as usize as *const u64;
+            let plans = crate::pg::u64_const::<u64>(info.1);
             let n = info.2 as usize;
             for &ch in unsafe { opt_slice(plans, n) } {
                 let mut sub = ptr::null_mut::<sift_abi::PgNode>();
@@ -394,10 +397,10 @@ impl LeavesHost for S1LeavesHost<'_> {
                         }
                     }
                 }
-                let vec_p = self.l.batch.col.add(c).cast_mut().cast::<c_void>();
+                let vec_p = self.l.batch.col.add(c);
                 let col = &self.l.cur_in.col[c];
                 let dv = executor::vector_datum(
-                    vec_p.cast(),
+                    vec_p as *mut _,
                     u64::from(row),
                     u64::from(col.typid),
                     i32::from(col.scale) as u32 as u64,
@@ -441,7 +444,7 @@ pub fn dim_leaves_open(
     let is_seq = kind == 1;
     let sc = star_leaves::star_leaves_planstate_plan_fields(ps, kind)?;
     if kind == 1 {
-        quals = ast::copy_list(sc.0 as usize as *mut sift_abi::PgNode)?;
+        quals = ast::copy_list(crate::pg::node_ptr(sc.0))?;
     } else if kind == 2 || kind == 3 {
         let head = if kind == 2 {
             if sc.0 == 0 {
@@ -459,8 +462,8 @@ pub fn dim_leaves_open(
             preds.cast()
         };
         let q1 = ast::concat(
-            ast::copy_list(sc.1 as usize as *mut sift_abi::PgNode)?,
-            ast::copy_list(sc.2 as usize as *mut sift_abi::PgNode)?,
+            ast::copy_list(crate::pg::node_ptr(sc.1))?,
+            ast::copy_list(crate::pg::node_ptr(sc.2))?,
         )?;
         quals = ast::concat(head, q1)?;
     } else {
@@ -557,8 +560,8 @@ pub fn dim_leaves_open(
         return Ok(ptr::null_mut());
     };
     host.l.indexoid = picked;
-    host.l.qualcx = pg::create_context(cx, c"sift agg star leaf quals".as_ptr().cast_mut().cast())?;
-    host.l.rowcx = pg::create_context(cx, c"sift agg star leaf row".as_ptr().cast_mut().cast())?;
+    host.l.qualcx = pg::create_context(cx, c"sift agg star leaf quals".as_ptr().cast())?;
+    host.l.rowcx = pg::create_context(cx, c"sift agg star leaf row".as_ptr().cast())?;
     leaves_split_quals_drive(&mut host, nquals)?;
     let residual = host.residual;
     let l = host.l;

@@ -3,8 +3,8 @@ use super::backend::query;
 use super::card_groups::card_groups_rs;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_len, list_nth, node_tag, pg_expr_mut,
-    pg_lappend, pg_list_free, pg_list_make1,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_nth, node_tag,
+    pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
@@ -72,7 +72,7 @@ pub fn card_mixed_groups_rs(
             *slot = eg;
         }
     }
-    let eg = pg::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
+    let eg = pg::estimate_groups(root.cast(), group_exprs as *mut sift_abi::PgNode, rows)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg))
 }
 pub fn card_group_estimate_rs(
@@ -107,7 +107,7 @@ pub fn group_spill_cost_rs(
 ) -> Result<f64, SiftError> {
     unsafe {
         let p = PgCostParams::from(snapshot_cost_params());
-        let sp = backend::sift_range::index_paths::cost_settings(spec.cast_mut().cast())?;
+        let sp = backend::sift_range::index_paths::cost_settings(spec as *mut sift_abi::PgNode)?;
         let (nkeys, naggs) = (sp.keys as i32, sp.aggregates as i32);
         let (slot64_bytes, acc_bytes) = (sp.slot64_bytes as usize, sp.acc_bytes as usize);
         let relid = sp.relid as u32;
@@ -209,7 +209,7 @@ pub fn preagg_answered_rs(
         root.cast(),
         rel.cast_mut(),
         ix.cast_mut(),
-        spec.cast_mut().cast(),
+        spec as *mut sift_abi::PgNode,
     )?;
     if ca == 0 {
         return Ok(0.0);
@@ -224,7 +224,7 @@ pub fn preagg_answered_rs(
     }
     let ans = backend::sift_range::index_paths::index_selectivity(
         ix.cast_mut(),
-        spec.cast_mut().cast(),
+        spec as *mut sift_abi::PgNode,
         quals.cast(),
     )?;
     Ok(ans)
@@ -282,7 +282,7 @@ fn filter_counted(
     }
     let sa = pg::restriction_stats(root.cast(), args.cast(), 0)?;
     if sa.found == 0 {
-        return Ok((pg::ast_has_vars(list_nth(args, 0))? != 0)
+        return Ok((pg::ast_has_vars(list_first(args))? != 0)
             && (pg::ast_has_vars(list_nth(args, 1))? != 0));
     }
     Ok(sa.has_stats != 0)
@@ -308,7 +308,7 @@ fn lookup_counted(
         return Ok(true);
     }
     if rti.kind == RTE_FUNCTION && list_len(rti.functions.cast()) == 1 {
-        let mi = query::node_fields::range_function(list_nth(rti.functions.cast(), 0));
+        let mi = query::node_fields::range_function(list_first(rti.functions.cast()));
         if node_tag(mi.cast()) == TAG_FUNCEXPR {
             let fi = query::tail::op_func_info(mi);
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((fi.args).cast()) } {
@@ -334,7 +334,7 @@ fn scan_filtered_bases(
     p: *const sift_abi::PgNode,
     relids: *const sift_abi::PgBitmapset,
 ) -> (bool, f64) {
-    let pi = query::planner_info(p.cast_mut().cast());
+    let pi = query::planner_info(p as *mut _);
     let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);
     let mut min_rows = 0.0f64;
@@ -342,7 +342,7 @@ fn scan_filtered_bases(
         if !relids.is_null() && !bms_is_member(r, relids) {
             continue;
         }
-        let pr = query::planner_rel(p.cast_mut().cast(), r as i64);
+        let pr = query::planner_rel(p as *mut _, r as i64);
         if pr.is_null() {
             continue;
         }

@@ -157,9 +157,9 @@ impl S1HybPlanHost {
                 false,
             ));
         }
-        let ixi = crate::plan::s1::hybrid::store_ops_may_own(ix as usize as *mut sift_abi::PgNode)?;
+        let ixi = crate::plan::s1::hybrid::store_ops_may_own(crate::pg::node_ptr(ix))?;
         let nkey = (ixi.1 >> 32) as usize;
-        let keys = unsafe { opt_slice(ixi.2 as usize as *const c_int, nkey) };
+        let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ixi.2), nkey) };
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
             return Ok(false);
         };
@@ -232,8 +232,10 @@ impl S1HybPlanHost {
         let nsets = (io_out.2 >> 32) as i32;
         let strategy = hybrid_par_choose_strategy(count_distinct, nkeys, nsets, groups, fio_out.1);
         let par_cost = hybrid_par_total_cost(io_f[0], cost, fio_f[0], io_f[1], io_f[2], groups);
-        let pack = pg_node_list(&[priv_base, exprs, u64_p(atlist), having], false)? as usize
-            as *mut sift_abi::PgNode;
+        let pack = crate::pg::node_ptr(pg_node_list(
+            &[priv_base, exprs, u64_p(atlist), having],
+            false,
+        )?);
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio_f: [f64; 4] = [par_cost, groups, fio_f[0], 0.0];
         custom_scan::add_parallel_path(
@@ -259,7 +261,7 @@ fn prepare_hybrid(
     if (sh.2 >> 32) == 0 {
         return Ok(false);
     }
-    let ixl = sh.3 as usize as *mut PgList;
+    let ixl = crate::pg::u64_ptr::<PgList>(sh.3);
     for i in 0..(pg_fields::length(ixl.cast_const()) as i64) {
         if (crate::plan::s1::hybrid::store_ops_may_own(pg_fields::nth(ixl.cast_const(), i))?.1 & 1)
             != 0
@@ -274,10 +276,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
         210 => {
             let (root, rel, rte, scratch) = (
-                r.subject as usize as *mut sift_abi::PgNode,
-                r.input as usize as *mut sift_abi::PgNode,
-                r.context as usize as *mut sift_abi::PgNode,
-                r.target as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(r.subject),
+                crate::pg::node_ptr(r.input),
+                crate::pg::node_ptr(r.context),
+                crate::pg::node_ptr(r.target),
             );
             if !prepare_hybrid(root, rel, scratch)? {
                 return Ok(());
@@ -299,11 +301,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         211 => {
             let (root, rel, out, extra, scratch) = (
-                r.subject as usize as *mut sift_abi::PgNode,
-                r.input as usize as *mut sift_abi::PgNode,
-                r.context as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(r.subject),
+                crate::pg::node_ptr(r.input),
+                crate::pg::node_ptr(r.context),
                 r.target,
-                r.data as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(r.data),
             );
             if !prepare_hybrid(root, rel, scratch)? {
                 return Ok(());
@@ -326,23 +328,23 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         212 => {
             r.out[0] = u64_p(build_scan_plan(
-                r.subject as usize as *mut sift_abi::PgNode,
-                r.input as usize as *mut sift_abi::PgNode,
-                r.context as usize as *mut sift_abi::PgNode,
-                r.target as usize as *mut sift_abi::PgNode,
-                r.data as usize as *mut PgList,
+                crate::pg::node_ptr(r.subject),
+                crate::pg::node_ptr(r.input),
+                crate::pg::node_ptr(r.context),
+                crate::pg::node_ptr(r.target),
+                crate::pg::u64_ptr::<PgList>(r.data),
             )?)
         }
         213 => {
             r.out[0] = u64_p(build_agg_plan(
-                r.subject as usize as *mut sift_abi::PgNode,
-                r.input as usize as *mut sift_abi::PgNode,
+                crate::pg::node_ptr(r.subject),
+                crate::pg::node_ptr(r.input),
                 r.context,
             )?)
         }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
-            let st = custom_scan::query_has_extern_param(parse as usize as *mut sift_abi::PgNode)?;
+            let st = custom_scan::query_has_extern_param(crate::pg::node_ptr(parse))?;
             let alt = if st.0 != 0 {
                 run_exists_as_arrays(&S1SemiHost, parse)?
             } else {
@@ -358,7 +360,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     true
                 } else {
                     let cost = |tree: u64| {
-                        let plan = tree as usize as *mut sift_abi::PgNode;
+                        let plan = crate::pg::node_ptr(tree);
                         f64::from_bits(client::fd_get(plan, FD_PLAN_TOTAL_COST))
                     };
                     cost(hyb_pt) <= cost(std_pt)

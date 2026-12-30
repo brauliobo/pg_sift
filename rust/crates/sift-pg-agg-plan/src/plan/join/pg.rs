@@ -111,7 +111,7 @@ where
     F: FnMut(u64) -> Result<*mut PgNode, SiftError>,
 {
     unsafe {
-        let ecxt = join_host::structs::tail::plan_state(node)?[3];
+        let ecxt = u64_p(join_host::structs::tail::plan_state(node)?.3);
         let ps1 = join_host::structs::tail::state_exprs(node, 0)?;
         batch_pipe::sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < sift_abi::agg::SIFT_VEC_LEN {
@@ -152,22 +152,13 @@ pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     }
     ret
 }
-#[inline]
-pub fn u64_p<T>(p: *const T) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u as u64_p;
 #[inline]
 pub fn u64_pm<T>(p: *mut T) -> u64 {
-    p as usize as u64
+    u64_p(p)
 }
-#[inline]
-pub fn p_u64<T>(v: u64) -> *mut T {
-    v as usize as *mut T
-}
-#[inline]
-pub fn pc_u64<T>(v: u64) -> *const T {
-    v as usize as *const T
-}
+pub use crate::pg::u64_const as pc_u64;
+pub use crate::pg::u64_ptr as p_u64;
 use crate::plan::host::client;
 pub use crate::plan::scope::pg::{
     bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap,
@@ -204,7 +195,7 @@ pub fn pg_copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::copy(n).map(|v| u64_p(v[0]))
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
-    let p = join_host::node_string(n as usize as *mut PgNode)?;
+    let p = join_host::node_string(crate::pg::node_ptr(n))?;
     if p.is_null() {
         return Ok(String::new());
     }
@@ -218,8 +209,8 @@ pub fn pg_expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftErro
     let o = join_host::structs::expression_type(n)?;
     Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
 }
-pub fn pg_var_info(v: *mut PgNode) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
-    let o = join_host::structs::variable(v)?;
+pub fn pg_var_info(v: *const PgNode) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
+    let o = join_host::structs::variable(v.cast_mut())?;
     Ok((
         o[0] as u32,
         (o[0] >> 32) as i32 as i16,
@@ -473,6 +464,10 @@ pub fn list_nth(
 ) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
     Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
 }
+#[inline]
+pub fn list_first(l: *mut sift_abi::PgList) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+    list_nth(l, 0)
+}
 pub fn list_nth_oid(l: *mut PgList, idx: usize) -> Result<u32, SiftError> {
     Ok(client::list_oid(l.cast_const(), idx as i64) as u32)
 }
@@ -488,11 +483,11 @@ pub fn bms_num_members(bms: *mut sift_abi::PgBitmapset) -> Result<usize, SiftErr
 pub fn pg_node_tag(n: *mut PgNode) -> Result<u32, SiftError> {
     Ok(join_host::node_kind(n)?[0] as u32)
 }
-pub fn pg_equal(a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(join_host::equal(a, b)? != 0)
+pub fn pg_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
+    Ok(join_host::equal(a.cast_mut(), b.cast_mut())? != 0)
 }
-pub fn pg_expr_type(n: *mut PgNode) -> Result<u32, SiftError> {
-    Ok(join_host::structs::expression_type(n)?[0] as u32)
+pub fn pg_expr_type(n: *const PgNode) -> Result<u32, SiftError> {
+    Ok(join_host::structs::expression_type(n.cast_mut())?[0] as u32)
 }
 pub fn pg_pull_varnos(root: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::variables(root, n, 0).map(|v| v[0])
@@ -500,8 +495,8 @@ pub fn pg_pull_varnos(root: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftErro
 pub fn pg_pull_var_clause(n: *mut PgNode) -> Result<u64, SiftError> {
     join_host::variables(n, ptr::null_mut(), 1).map(|v| v[0])
 }
-pub fn pg_plain_var(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    join_host::ext::is_plain_var(n).map(|v| v[0] as usize as *mut PgNode)
+pub fn pg_plain_var(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    join_host::ext::is_plain_var(n.cast_mut()).map(|v| crate::pg::node_ptr(v[0]))
 }
 pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
     join_host::ext::tail::count(u64::from(check_stack))?[0];

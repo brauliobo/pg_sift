@@ -40,12 +40,12 @@ pub unsafe extern "C" fn sift_agg_star_begin(
             r.qcx = cx.cast();
             r.cx = crate::plan::host::pg::create_context(
                 cx.cast(),
-                c"sift agg star dimensions".as_ptr().cast_mut().cast(),
+                c"sift agg star dimensions".as_ptr().cast(),
             )?
             .cast();
             r.rowcx = crate::plan::host::pg::create_context(
                 cx.cast(),
-                c"sift agg star row".as_ptr().cast_mut().cast(),
+                c"sift agg star row".as_ptr().cast(),
             )?
             .cast();
             let _ = star_leaves::mem_init((&raw mut r.mt).cast(), r.cx.cast())?;
@@ -75,7 +75,11 @@ pub unsafe extern "C" fn sift_agg_star_fact(
         s1_pg_call((), || {
             let r = &mut *r;
             r.fact_src = src;
-            if star_leaves::found_serves(spec.cast_mut().cast(), fact.cast_mut().cast())? != 0 {
+            if star_leaves::found_serves(
+                spec as *mut sift_abi::PgNode,
+                fact as *mut sift_abi::PgNode,
+            )? != 0
+            {
                 r.fact = *fact;
             }
             let (sp, f) = (&*spec, &*fact);
@@ -108,7 +112,7 @@ pub unsafe fn sift_agg_star_reusable(r: *const CSiftAggStarRun) -> bool {
             for d in 0..(x.ndims as usize) {
                 if star_shape_preserves_dim(x.dim[d].mode)
                     || star_leaves::star_run_aggstarrun_ps_fields_2_2(
-                        r.cast_mut().cast(),
+                        r as *mut sift_abi::PgNode,
                         d as u64,
                     )? != 0
                 {
@@ -233,9 +237,11 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
     }
     unsafe {
         s1_pg_call(ptr::null(), || {
-            Ok(star_leaves::aggstarrun_css_fields(r.cast_mut().cast())?
-                .cast_const()
-                .cast())
+            Ok(
+                star_leaves::aggstarrun_css_fields(r as *mut sift_abi::PgNode)?
+                    .cast_const()
+                    .cast(),
+            )
         })
     }
 }
@@ -261,7 +267,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                     let sh = crate::plan::star::run::star_fill_shape(r.x, d, b)?;
                     let _ = star_leaves::s1_cb(
                         r.radix[d].cast(),
-                        (&raw const sh).cast_mut().cast(),
+                        (&raw const sh) as *mut sift_abi::PgNode,
                         d as u64,
                         p.cast(),
                     )?;
@@ -281,7 +287,7 @@ pub unsafe extern "C" fn sift_agg_star_attach(r: *const CSiftAggStarRun, p: *mut
                 let _ = star_leaves::bind_pipe(
                     p.cast(),
                     d as u64,
-                    (&raw const r.dim[d]).cast_mut().cast(),
+                    (&raw const r.dim[d]) as *mut sift_abi::PgNode,
                     r.found[d].cast(),
                     u64::from(r.pass[d].nparts),
                     u64::from(r.pass[d].part),
@@ -356,7 +362,7 @@ unsafe fn build_intersect_in(
         let rr = &*r;
         let ndims = ((*rr.x).ndims) as usize;
         for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
-            *slot = star_filters_fact_impl(r.cast_mut().cast(), d)?;
+            *slot = star_filters_fact_impl(r as *mut sift_abi::PgNode, d)?;
         }
         Ok(CSiftStarIntersectIn {
             x: rr.x,
@@ -382,7 +388,7 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
             let isin = build_intersect_in(r, &mut pushes)?;
 
             Ok(star_leaves::intersect_pushes(
-                (&raw const isin).cast_mut().cast(),
+                (&raw const isin) as *mut sift_abi::PgNode,
                 1 as *mut sift_abi::PgNode,
                 att.cast(),
                 xdim.cast(),
@@ -405,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_star_elem_pushes(
             let mut pushes = [false; SIFT_STAR_MAX_DIMS];
             let isin = build_intersect_in(r, &mut pushes)?;
             Ok(star_leaves::star_intersect_pushes(
-                (&raw const isin).cast_mut().cast(),
+                (&raw const isin) as *mut sift_abi::PgNode,
                 elem.cast(),
                 dim.cast(),
                 key.cast(),

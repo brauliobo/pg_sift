@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
 ) {
     unsafe {
         rs_void(|| {
-            let g = (*sh).ctx.cast_mut().cast::<CSiftAggGroup>();
+            let g = (*sh).ctx as *mut CSiftAggGroup;
             let spec = &*(*g).spec;
             let naggs = spec.naggs.max(0) as usize;
             for j in 0..naggs {
@@ -63,7 +63,7 @@ fn held_any(g: *const CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
             if ca::overflow(
                 raise,
                 false,
-                g.cast_mut().cast(),
+                g as *mut sift_abi::PgNode,
                 gr.set.add(s).cast(),
                 ptr::null_mut(),
             )? {
@@ -73,7 +73,7 @@ fn held_any(g: *const CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
         ca::overflow(
             raise,
             true,
-            g.cast_mut().cast(),
+            g as *mut sift_abi::PgNode,
             ptr::null_mut(),
             ptr::null_mut(),
         )
@@ -110,7 +110,7 @@ pub fn host_genkeys_apply(a: &mut CGrpArgs) -> Result<(), SiftError> {
             a.ptr_b.cast::<*const CSiftVec>(),
             !frozen,
         )?;
-        a.ptr_c = out.cast_mut().cast();
+        a.ptr_c = out as *mut _;
         Ok(())
     }
 }
@@ -347,7 +347,7 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
                         false,
                         g_ptr.cast(),
                         g.set.add(s).cast(),
-                        ht.cast_mut().cast(),
+                        ht as *mut sift_abi::PgNode,
                     )?;
                 }
                 gspill_iter_end_res(it);

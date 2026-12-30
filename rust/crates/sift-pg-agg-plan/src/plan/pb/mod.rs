@@ -97,25 +97,22 @@ fn walk_query_tree(
     visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
 ) -> Result<bool, SiftError> {
     fn step(
-        n: *mut ::core::ffi::c_void,
+        node: *mut sift_abi::PgNode,
         flags: i32,
         visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
     ) -> Result<WalkCtrl, SiftError> {
-        let node = n;
-        let tag = node_tag(node.cast_const().cast());
-        match visit(node.cast(), tag)? {
+        let tag = node_tag(node.cast_const());
+        match visit(node, tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
-                let hit = walk_query(n.cast(), flags as u64, false, &mut |child| {
-                    step(child as usize as *mut ::core::ffi::c_void, flags, visit)
+                let hit = walk_query(node, flags as u64, false, &mut |child| {
+                    step(child, flags, visit)
                 })?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
             }
             ctrl => Ok(ctrl),
         }
     }
-    walk_expr((node) as usize as u64, false, &mut |child| {
-        step(child as usize as *mut ::core::ffi::c_void, flags, visit)
-    })
+    walk_expr(node, false, &mut |child| step(child, flags, visit))
 }
 pub fn pg_expr_walk(
     node: *mut sift_abi::PgNode,
@@ -193,7 +190,15 @@ pub fn list_len(list: *const sift_abi::PgNode) -> i32 {
     client::list_length(list.cast()) as i32
 }
 pub fn list_nth(list: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
-    (client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()).cast()
+    client::list_ptr(list.cast(), idx as i64).cast()
+}
+#[inline]
+pub fn list_first(list: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    list_nth(list, 0)
+}
+#[inline]
+pub fn list_pair(list: *const sift_abi::PgNode) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
+    (list_nth(list, 0), list_nth(list, 1))
 }
 pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
     client::list_int(list, idx as i64) as i32
@@ -202,7 +207,7 @@ pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
     client::list_oid(list, idx as i64) as u32
 }
 pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
-    client::contains_ptr(list, ptr.cast_mut()) != 0
+    client::contains_ptr(list, ptr) != 0
 }
 pub fn list_member_int(list: *const PgList, v: i32) -> bool {
     client::contains_int(list, v as i64) != 0

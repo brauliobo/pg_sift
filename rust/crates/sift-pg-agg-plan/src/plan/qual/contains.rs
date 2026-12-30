@@ -81,13 +81,13 @@ struct Lower {
 impl Lower {
     fn vatt(&self, base: i32, leaf: i32, typid: u32) -> Result<*mut PgNode, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
-        Ok(ast::make_var(
+        Ok(crate::pg::node_ptr(ast::make_var(
             self.relid,
             u64::from(typid),
             u64::from(coll),
             i64::from(base + leaf),
             -1,
-        )? as usize as *mut PgNode)
+        )?))
     }
     fn equals_expr(&self, var: *mut PgNode, typid: u32, value: u64) -> Result<u64, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
@@ -124,7 +124,7 @@ impl Lower {
         ne: bool,
         value: u64,
     ) -> Result<u64, SiftError> {
-        let e = self.equals_expr(var, typid, value)? as usize as *mut PgNode;
+        let e = crate::pg::node_ptr(self.equals_expr(var, typid, value)?);
         if ne {
             let opno = pg_fields::operator(e.cast_const()) as u32;
             let neg = native_ast::negator(u32::from(opno))? as u32;
@@ -155,8 +155,9 @@ impl Lower {
                 && d.kind == SIFT_COLK_SCALAR
                 && d.parent < 0
                 && col_def_has_kinds(d)
-                && let Some(fmt) = format_leaf_path(cstr_from_u64(d.name.cast_mut().cast()), &kstrs)
-                && fmt == cstr_from_u64(d.path.cast_mut().cast())
+                && let Some(fmt) =
+                    format_leaf_path(cstr_from_u64(d.name as *mut sift_abi::PgNode), &kstrs)
+                && fmt == cstr_from_u64(d.path as *mut sift_abi::PgNode)
             {
                 return Ok(c);
             }
@@ -251,7 +252,7 @@ impl Lower {
             2 => {
                 self.type_test(leaf, "string")?;
                 let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
-                let s = unsafe { opt_slice(vi.2 as usize as *const u8, vi.3 as usize) };
+                let s = unsafe { opt_slice(crate::pg::u64_const::<u8>(vi.2), vi.3 as usize) };
                 self.tests
                     .push(self.equals_expr(v, TEXTOID, cstring_text_datum(s)?)?);
                 Ok(true)
@@ -280,7 +281,7 @@ impl Lower {
     fn lower_object(&mut self, path: &[Vec<u8>], obj_ptr: u64) -> Result<bool, SiftError> {
         let mut it_state = [0u64; 4];
         if crate::plan::s1::qual::jsonb::json_iter(
-            obj_ptr as usize as *mut PgNode,
+            crate::pg::node_ptr(obj_ptr),
             it_state.as_mut_ptr().cast(),
         )? == 0
         {
@@ -296,14 +297,14 @@ impl Lower {
                 return Ok(true);
             }
             let kbytes =
-                unsafe { opt_slice(step.1 as usize as *const u8, step.2 as usize) }.to_vec();
+                unsafe { opt_slice(crate::pg::u64_const::<u8>(step.1), step.2 as usize) }.to_vec();
             let mut at = path.to_vec();
             at.push(kbytes);
             if step.3 != 0 {
                 if step.3 == 1 || !self.lower_object(&at, step.3)? {
                     return Ok(false);
                 }
-            } else if !self.lower_scalar(&at, val_buf.as_ptr().cast_mut().cast(), true)? {
+            } else if !self.lower_scalar(&at, val_buf.as_ptr() as *mut sift_abi::PgNode, true)? {
                 return Ok(false);
             }
         }
@@ -315,7 +316,7 @@ impl Lower {
         let Some(att) = doc_of(self.rel, p.doc.0)? else {
             return Ok(None);
         };
-        self.doc = p.doc.0 as usize as *mut PgNode;
+        self.doc = crate::pg::node_ptr(p.doc.0);
         self.att = att;
         Ok(Some(p.keys))
     }
@@ -362,7 +363,7 @@ impl Lower {
             if path.is_empty() {
                 return Ok(false);
             }
-            self.lower_scalar(&path, val_buf.as_ptr().cast_mut().cast(), false)
+            self.lower_scalar(&path, val_buf.as_ptr() as *mut sift_abi::PgNode, false)
         } else {
             Ok(false)
         }
@@ -461,7 +462,7 @@ impl Lower {
             if init.0 == 0 {
                 return Ok(false);
             }
-            let jp_vars = init.1 as usize as *mut PgNode;
+            let jp_vars = crate::pg::node_ptr(init.1);
             let Some(mut path) = self.doc_path(pg_fields::nth(args.cast_const(), 0))? else {
                 return Ok(false);
             };
@@ -471,7 +472,7 @@ impl Lower {
                     jp_nx.as_mut_ptr().cast(),
                 )?;
                 if st.0 == 1 {
-                    path.push(opt_slice(st.1 as usize as *const u8, st.2 as usize).to_vec());
+                    path.push(opt_slice(crate::pg::u64_const::<u8>(st.1), st.2 as usize).to_vec());
                 } else if st.0 == 2 {
                     break;
                 } else {
@@ -491,7 +492,7 @@ impl Lower {
             let lit_kind = out_jp[2] as u8;
             let num_ok = out_jp[3] != 0;
             let iv = out_jp[4] as i64;
-            let lit_s = out_jp[5] as usize as *mut PgNode;
+            let lit_s = crate::pg::node_ptr(out_jp[5]);
             let lit_len = out_jp[6] as usize;
             let lit_b = out_jp[7] != 0;
             let leaf = self.path_leaf(&path)?;
@@ -540,10 +541,10 @@ impl Lower {
                     let held = self
                         .vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?
                         .cast::<PgNode>();
-                    let nt = ast::make_boolean_test(
+                    let nt = crate::pg::node_ptr(ast::make_boolean_test(
                         native_ast::copy(held.cast_const())?,
                         IS_NOT_NULL_TEST,
-                    )? as usize as *mut PgNode;
+                    )?);
                     (nt, self.compare_expr(held.cast(), INT8OID, ne, iv as u64)?)
                 };
                 let w_expr = if cond.is_null() {
@@ -586,11 +587,11 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
         let bt = ast::booleantest_arg_fields(e.cast())?;
         if bt.0 == BOOL_IS_TRUE {
             l.lower_path_exists(pg_fields::strip(bt.1 as *const _))?
-                || l.lower_positive(bt.1 as usize as *mut PgNode)?
+                || l.lower_positive(crate::pg::node_ptr(bt.1))?
         } else if bt.0 == BOOL_IS_FALSE {
-            l.lower_negated(bt.1 as usize as *mut PgNode)?
+            l.lower_negated(crate::pg::node_ptr(bt.1))?
         } else if bt.0 == BOOL_IS_NOT_TRUE {
-            l.lower_none(bt.1 as usize as *mut PgNode)?
+            l.lower_none(crate::pg::node_ptr(bt.1))?
         } else {
             false
         }
@@ -611,7 +612,7 @@ pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
     if is_nt {
         let nf = native_ast::null_test(n.cast_const());
         direct_is_not_null = (nf & 0xff) == IS_NOT_NULL_TEST;
-        let arg = native_ast::null_arg(n.cast_const()) as usize as *mut PgNode;
+        let arg = crate::pg::node_ptr(native_ast::null_arg(n.cast_const()));
         if ((nf >> 8) & 1) == 0 && pg_fields::tag(arg.cast_const()) == TAG_VAR {
             let vp = pg_fields::var_info(arg.cast_const());
             let relid = crate::plan::s1::qual::jsonb::features(rel)?.0 & 0xffff_ffff;
@@ -627,7 +628,7 @@ pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
     }
     let (arg, bt_t) = if is_bt {
         let bt = ast::booleantest_arg_fields(n.cast())?;
-        (bt.1 as usize as *mut PgNode, bt.0 as i32)
+        (crate::pg::node_ptr(bt.1), bt.0 as i32)
     } else {
         (
             crate::plan::s1::qual::jsonb::is_not(n.cast())?.cast::<PgNode>(),
@@ -638,7 +639,7 @@ pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
         && pg_fields::tag(arg.cast_const()) == TAG_NULLTEST
         && ((native_ast::null_test(arg.cast_const()) >> 8) & 1) == 0;
     let disc = if arg_nt {
-        let inner = native_ast::null_arg(arg.cast_const()) as usize as *mut PgNode;
+        let inner = crate::pg::node_ptr(native_ast::null_arg(arg.cast_const()));
         !(native_ast::raises(inner.cast_const())? != 0)
             && !(native_ast::volatile(inner.cast_const())? != 0)
             && !(native_ast::subplans(inner.cast_const())? != 0)
@@ -688,7 +689,7 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
     let relid = crate::plan::s1::qual::jsonb::features(vs.rel)?.0 & 0xffff_ffff;
     let mut it_state = [0u64; 4];
     if crate::plan::s1::qual::jsonb::json_iter(
-        jb.0 as usize as *mut PgNode,
+        crate::pg::node_ptr(jb.0),
         it_state.as_mut_ptr().cast(),
     )? == 0
     {
@@ -707,7 +708,7 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
         if step.3 != 0 {
             return Ok(0);
         }
-        let kbytes = unsafe { opt_slice(step.1 as usize as *const u8, step.2 as usize) };
+        let kbytes = unsafe { opt_slice(crate::pg::u64_const::<u8>(step.1), step.2 as usize) };
         let kconst =
             make_varlena_const(TEXTOID, cstring_text_datum(kbytes)?, DEFAULT_COLLATION_OID)?;
         let arrow = crate::plan::s1::qual::jsonb::lookup_operator(doc.cast(), kconst)?;
@@ -717,7 +718,8 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
             return Ok(0);
         }
         let v = ast::make_var(relid, u64::from(JSONBOID), 0, i64::from(att), -1)?;
-        let jbd = crate::plan::s1::qual::jsonb::json_datum(val_buf.as_ptr().cast_mut().cast())?;
+        let jbd =
+            crate::plan::s1::qual::jsonb::json_datum(val_buf.as_ptr() as *mut sift_abi::PgNode)?;
         let vc = make_varlena_const(JSONBOID, jbd, 0)?;
         let fargs = ast::list2(v, vc)?;
         tests.push(ast::make_function(
@@ -729,5 +731,7 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
     pg_node_list(&tests, true)
 }
 fn make_varlena_const(ty: u32, val: u64, collid: u32) -> Result<*mut PgNode, SiftError> {
-    Ok(pg_make_const(ty, val, -1, -1, false, false, collid, false)? as usize as *mut PgNode)
+    Ok(crate::pg::node_ptr(pg_make_const(
+        ty, val, -1, -1, false, false, collid, false,
+    )?))
 }

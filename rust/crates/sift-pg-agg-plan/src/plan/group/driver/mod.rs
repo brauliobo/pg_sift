@@ -142,7 +142,7 @@ pub unsafe fn group_append_key_str_run(
 ) -> Result<(), SiftError> {
     let mut ha = CGrpArgs {
         g,
-        ptr_a: p.cast_mut().cast(),
+        ptr_a: p as *mut _,
         u32_a: len,
         ..CGrpArgs::default()
     };
@@ -166,9 +166,9 @@ pub unsafe fn group_update_set_run(
         let cap = wide_slice_cap(grp.budget, grp.dist_budget, PG_MAX_ALLOC_SIZE as u64);
         let mut ha = CGrpArgs {
             g,
-            ptr_a: bs.cast_mut().cast(),
-            ptr_b: keyvec.cast_mut().cast(),
-            ptr_c: argvec.cast_mut().cast(),
+            ptr_a: bs as *mut _,
+            ptr_b: keyvec as *mut _,
+            ptr_c: argvec as *mut _,
             u64_a: cap,
             i32_a: only,
             ..CGrpArgs::default()
@@ -200,9 +200,9 @@ pub unsafe fn group_merge_acc_run(
         if is_gen_kind(call.kind) {
             let mut ha = CGrpArgs {
                 g,
-                ptr_a: a.cast_mut().cast(),
+                ptr_a: a as *mut _,
                 ptr_b: d.cast(),
-                ptr_c: s.cast_mut().cast(),
+                ptr_c: s as *mut _,
                 ..CGrpArgs::default()
             };
             return host_gen_combine(&mut ha);

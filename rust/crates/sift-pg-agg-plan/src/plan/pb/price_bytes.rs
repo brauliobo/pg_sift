@@ -8,8 +8,8 @@ use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{
-    TAG_RINFO, bms_is_member, bms_iter, list_iter_ptr, list_nth, node_tag, pg_copy_object,
-    pg_expr_walk, pg_lappend,
+    TAG_RINFO, bms_is_member, bms_iter, list_first, list_iter_ptr, list_nth, node_tag,
+    pg_copy_object, pg_expr_walk, pg_lappend,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{SiftCardStatsView, SiftCostInputs};
@@ -277,7 +277,7 @@ pub fn in_lists_cost(
         if oi.use_or == 0 {
             continue;
         }
-        let arg = list_nth(oi.args, 0);
+        let arg = list_first(oi.args);
         let len = const_array_len_rs(list_nth(oi.args, 1))? as f64;
         if len <= 1.0 {
             continue;
@@ -507,7 +507,10 @@ fn fill_scan_price_inputs(
         b.pages,
         &p,
     );
-    let bu = pg::bms_union(filter.cast_mut().cast(), measure.cast_mut().cast())?;
+    let bu = pg::bms_union(
+        filter as *mut sift_abi::PgNode,
+        measure as *mut sift_abi::PgNode,
+    )?;
     let gc = query::guc_costs();
     let qual_row = pg_qual_cost(root, pg_vquals)?
         + in_lists_cost(b.view, ix, index_cols, in_clauses.cast())?
@@ -598,9 +601,9 @@ pub fn agg_price_rs(
     if answered > 0.0 {
         let g_rows = b.table_rows / b.granules;
         let gc_a = backend::sift_range::index_paths::granule_cells(
-            b.view.cast_mut().cast(),
+            b.view as *mut sift_abi::PgNode,
             ix.cast_mut(),
-            spec.cast_mut().cast(),
+            spec as *mut sift_abi::PgNode,
             g_rows,
         )?;
         let scale = preagg_scale_exact(answered, gc_a, g_rows);
@@ -674,7 +677,7 @@ pub(super) fn scan_price_rs(
     let sa = backend::sift_range::index_paths::read_columns(
         rel,
         ix.cast_mut(),
-        vqual.cast_mut().cast(),
+        vqual.cast_mut(),
         key as i64,
     )?;
     let (filter, measure, read, pg_vquals) = (sa.filter, sa.measure, sa.combined, sa.clauses);

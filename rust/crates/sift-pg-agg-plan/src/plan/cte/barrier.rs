@@ -1,11 +1,10 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
-    FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len,
-    p_list_nth, p_list_vec,
+    FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, fd_ptr, node_tags, p_list_free,
+    p_list_len, p_list_nth, p_list_vec,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
@@ -17,7 +16,6 @@ use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
@@ -28,12 +26,12 @@ use std::collections::BTreeSet;
 impl CteBarrierHost for PgCteHost {
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
-        collect_and_clauses(quals.raw.cast(), &mut out)?;
-        Ok(out.into_iter().map(pg_ptr).collect())
+        collect_and_clauses(quals.raw, &mut out)?;
+        Ok(out.into_iter().map(PgPtr::new).collect())
     }
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
-        let p = expr.raw.cast::<c_void>();
-        let is_sa = node_tags(p.cast()).1 == NK_SAOP;
+        let p = expr.raw;
+        let is_sa = node_tags(p).1 == NK_SAOP;
         let opno = fd_get(
             p,
             if is_sa {
@@ -42,14 +40,14 @@ impl CteBarrierHost for PgCteHost {
                 FD_OPER_NO
             },
         ) as u32;
-        let args = fd_get(
+        let args = fd_ptr(
             p,
             if is_sa {
                 FD_SCALAR_ARR_ARGS
             } else {
                 FD_OPER_ARGS
             },
-        ) as usize as *mut sift_abi::PgNode;
+        );
         if p_list_len(args) != 2 {
             return Ok(BarrierOpInfo::default());
         }
@@ -99,14 +97,12 @@ impl CteBarrierHost for PgCteHost {
     }
     fn expr_flags(&mut self, expr: PgPtr) -> Result<u32, SiftError> {
         let p = expr.raw;
-        let has_const = walk_expr((p) as usize as u64, false, &mut |n| {
-            Ok(
-                if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_CONST {
-                    WalkCtrl::Stop
-                } else {
-                    WalkCtrl::Recurse
-                },
-            )
+        let has_const = walk_expr(p, false, &mut |n| {
+            Ok(if node_tags(n).1 == NK_CONST {
+                WalkCtrl::Stop
+            } else {
+                WalkCtrl::Recurse
+            })
         })?;
         let mut f = 0u32;
         if pg_contain_volatile(expr)? {
@@ -136,8 +132,8 @@ impl CteBarrierHost for PgCteHost {
         Ok(f)
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?.raw.cast::<c_void>();
-        Ok(p_list_vec(lp.cast()).into_iter().map(pg_ptr).collect())
+        let lp = expressions::pull_vars(expr)?.raw;
+        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
     }
     fn quals_ec_safe_seen(
         &mut self,
@@ -145,18 +141,16 @@ impl CteBarrierHost for PgCteHost {
         flags: u8,
         seen: &mut Vec<PgPtr>,
     ) -> Result<bool, SiftError> {
-        let in_l = pg_list_from(seen.iter().copied())?.raw.cast::<c_void>();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.raw.cast(), flags, in_l.cast())?;
-        *seen = p_list_vec(new_l as usize as *mut sift_abi::PgNode)
-            .into_iter()
-            .map(pg_ptr)
-            .collect();
-        p_list_free(new_l as usize as *mut sift_abi::PgNode);
+        let in_l = pg_list_from(seen.iter().copied())?.raw;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.raw, flags, in_l)?;
+        let new_ptr = crate::pg::node_ptr(new_l);
+        *seen = p_list_vec(new_ptr).into_iter().map(PgPtr::new).collect();
+        p_list_free(new_ptr);
         Ok(ok)
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
         let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.raw.cast(), flags, ptr::null_mut())?;
-        p_list_free(new_l as usize as *mut sift_abi::PgNode);
+        p_list_free(crate::pg::node_ptr(new_l));
         Ok(ok)
     }
     fn fold_consts(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {

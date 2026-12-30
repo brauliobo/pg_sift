@@ -35,8 +35,8 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
-    init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth, p2u, pg_alloc_typed,
-    rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    init_aux_scope_plan, lappend, lcons, list_first, list_len, list_make1, list_nth, p2u,
+    pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -111,7 +111,7 @@ fn de_ext(
                 if c == 0 {
                     if nodes::lookup_subplan_ok(a, b)? != 0 {
                         out[0] = 1;
-                        out[1] = nodes::subplan_paramids(b as usize as *mut sift_abi::PgNode)?;
+                        out[1] = nodes::subplan_paramids(crate::pg::node_ptr(b))?;
                     }
                 } else {
                     let sps = nodes::alternativesubplan_subplans(b)?;
@@ -167,7 +167,7 @@ fn de_ext(
                 out[1] = seg;
             }
             205 => {
-                let r = cat::tail::cte_columns(a as usize as *mut sift_abi::PgNode)?;
+                let r = cat::tail::cte_columns(crate::pg::node_ptr(a))?;
                 let v = r.0;
                 let sub = r.1;
                 let mut ok = v != 0 && scope_pg::variable(v, 0)?[2] == 0;
@@ -249,7 +249,7 @@ pub fn derived_dim_match(
     }
     walk_dim_rec(
         &h,
-        p.cast_mut().cast(),
+        p as *mut sift_abi::PgNode,
         root,
         (g.cast_mut()) as usize as u64,
         &mut state,
@@ -276,8 +276,8 @@ fn apply_dim_rewrites(
         0,
         ptr::null_mut(),
         0,
-        origs.as_ptr().cast_mut().cast(),
-        vals.as_ptr().cast_mut().cast(),
+        origs.as_ptr() as *mut sift_abi::PgNode,
+        vals.as_ptr() as *mut sift_abi::PgNode,
         origs.len() as u64,
     )?
     .0)
@@ -302,7 +302,7 @@ fn collect_dim_rewrites(
                 if !collect_dim_rewrites(p, cp, &mut o2, &mut v2)? {
                     return Ok(false);
                 }
-                let repl = apply_dim_rewrites(cp, &o2, &v2)? as usize as *mut sift_abi::PgNode;
+                let repl = crate::pg::node_ptr(apply_dim_rewrites(cp, &o2, &v2)?);
                 origs.push(n);
                 vals.push(repl);
                 return Ok(true);
@@ -531,9 +531,7 @@ pub(super) fn lc_ext(
             102 => {
                 let p = a.cast::<CScopePlan>();
                 if c == 0 || c == 1 {
-                    if let Some(idx) =
-                        lc_var_col_idx(p, b as usize as *mut sift_abi::PgNode, c == 1)?
-                    {
+                    if let Some(idx) = lc_var_col_idx(p, crate::pg::node_ptr(b), c == 1)? {
                         out[0] = 1;
                         out[1] = idx as i64 as u64;
                     } else {
@@ -598,17 +596,7 @@ pub(super) fn lc_ext(
 pub fn try_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     let (rels, folded) = unsafe { (((*tc.semi).rels) as usize as u64, (*tc.semi).folded) };
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
-        lc_ext(
-            Some(tc),
-            None,
-            op,
-            a as usize as *mut sift_abi::PgNode,
-            b,
-            c,
-            iu,
-            ii,
-            ib,
-        )
+        lc_ext(Some(tc), None, op, crate::pg::node_ptr(a), b, c, iu, ii, ib)
     });
     let h = PgScopeHost::new(&_ext);
     if run_try_list_cube(&h, p2u(tc.root), rels, folded)? {
@@ -623,7 +611,7 @@ pub fn list_cube_prepare(p: *mut CScopePlan) -> Result<bool, SiftError> {
             None,
             Some(&matched),
             op,
-            a as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a),
             b,
             c,
             iu,
@@ -682,17 +670,7 @@ pub fn list_cube_out_col(p: *mut CScopePlan, n: *const sift_abi::PgNode) -> Resu
 }
 pub(super) fn with_lc_host<R>(f: impl FnOnce(&PgScopeHost<'_>) -> R) -> R {
     let h = PgScopeHost::new(&|op, x, y, c, iu, ii, ib| {
-        lc_ext(
-            None,
-            None,
-            op,
-            x as usize as *mut sift_abi::PgNode,
-            y,
-            c,
-            iu,
-            ii,
-            ib,
-        )
+        lc_ext(None, None, op, crate::pg::node_ptr(x), y, c, iu, ii, ib)
     });
     f(&h)
 }

@@ -62,8 +62,7 @@ pub fn can_use_index(
         unsafe {
             pg_try_call(|| {
                 (sift_store_ops_for_oid((fd_get(ix, FD_INDEXOPTINFO_INDEXOID)) as u32, false))
-                    .cast_mut()
-                    .cast::<sift_abi::PgNode>()
+                    as *mut sift_abi::PgNode
             })
         }?
     } else {
@@ -95,21 +94,13 @@ pub fn index_selectivity(
 ) -> Result<f64, SiftError> {
     let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
     let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((ioid) as u32, false))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((ioid) as u32, false)) as *mut sift_abi::PgNode)
     }?;
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
 pub fn range_prune(quals: *mut sift_abi::PgNode, index_id: u64) -> Result<f64, SiftError> {
     let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((index_id) as u32, false))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((index_id) as u32, false)) as *mut sift_abi::PgNode)
     }?;
     bridge::tail::prune_fraction(ops, quals, index_id)
 }
@@ -162,9 +153,7 @@ pub fn open_flags(
 pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let ops = unsafe {
         pg_try_call(|| {
-            (sift_store_ops_for_oid((relid) as u32, is_table != 0))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
+            (sift_store_ops_for_oid((relid) as u32, is_table != 0)) as *mut sift_abi::PgNode
         })
     }?;
     let features = inspect::features(ops);
@@ -174,7 +163,7 @@ pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
             action: 7,
             mode: 11,
             scope: ops.cast(),
-            context: ins.as_ptr().cast_mut().cast(),
+            context: ins.as_ptr() as *mut _,
             ..Default::default()
         };
         operations::scope_exec(&mut ca)?;
@@ -284,11 +273,7 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     let nc = fd_get(index.cast(), FD_INDEXOPTINFO_NCOLUMNS);
     let ik = fd_ptr(index.cast(), FD_INDEXOPTINFO_INDEXKEYS);
     let ops = unsafe {
-        pg_try_call(|| {
-            (sift_store_ops_for_oid((ioid) as u32, false))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| (sift_store_ops_for_oid((ioid) as u32, false)) as *mut sift_abi::PgNode)
     }?;
     let features = inspect::features(ops);
     let mut res = 0i64;
@@ -298,7 +283,7 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
             action: 7,
             mode: 12,
             scope: ops.cast(),
-            context: ins.as_ptr().cast_mut().cast(),
+            context: ins.as_ptr() as *mut _,
             ..Default::default()
         };
         operations::scope_exec(&mut la)?;
@@ -445,8 +430,7 @@ pub fn read_columns(
     } else {
         ptr::null_mut()
     };
-    for i in 0..list_length(bri.cast()) as i64 {
-        let ri = list_node(bri.cast(), i).cast();
+    for ri in crate::plan::host::client::list_ptrs(bri) {
         let vs = pg::ast_varattnos(field_pointer(ri, FD_RESTRICTINFO_CLAUSE), rid)?;
         f = pg::bms_add_members(f, vs)?;
     }

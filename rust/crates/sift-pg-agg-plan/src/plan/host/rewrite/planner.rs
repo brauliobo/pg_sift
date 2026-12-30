@@ -284,7 +284,7 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
             (sift_pg_sys::pg_relopt_baserestrictinfo(node).cast::<c_void>()) as usize as u64,
         ]
     };
-    let ds = inspect::rel_flags(node.cast_mut().cast());
+    let ds = inspect::rel_flags(node.cast());
     [
         rid | (rok << 16)
             | (rk << 24)

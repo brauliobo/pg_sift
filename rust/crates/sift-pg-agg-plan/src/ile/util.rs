@@ -14,7 +14,7 @@ use crate::ile::pg::{
     TAG_FLOAT, TAG_FUNCEXPR, TAG_INTEGER, TAG_INTLIST, TAG_LIST, TAG_NEXT_VALUE_EXPR, TAG_OIDLIST,
     TAG_OPEXPR, TAG_PARAM, TAG_PART_PRUNE_INFO, TAG_PART_PRUNE_STEP_COMBINE,
     TAG_PART_PRUNE_STEP_OP, TAG_PART_REL_PRUNE_INFO, TAG_SQL_VALUE_FUNC, TAG_STRING, TAG_VAR,
-    TAG_XIDLIST, children_of, expr_type, list_len, list_nth, node_tag, pg_alloc_in, pg_free,
+    TAG_XIDLIST, children_of, expr_type, list_first, list_len, node_tag, pg_alloc_in, pg_free,
     u64_ptr,
 };
 use crate::ile_pg_entry;
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut si
                 let own = native::owned_ptr(
                     cx,
                     rs as *mut _,
-                    (sift_rs_gj_bits_drop_mem as *const ()).cast_mut().cast(),
+                    (sift_rs_gj_bits_drop_mem as *const ()) as *mut sift_abi::PgNode,
                     0,
                 )?;
                 (*b).rs = rs.cast();
@@ -222,7 +222,7 @@ pub(crate) fn rel_sorted_by_impl(
         ord,
         u64::from(relid),
         u64::from(is_table),
-        atts.cast_mut().cast::<sift_abi::PgNode>(),
+        atts as *mut sift_abi::PgNode,
         n as i64 as u64,
         0,
     )
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_agg_rel_open(
             u64::from(i.indexoid),
             u64::from(i.is_table),
             estate,
-            inp.cast_mut().cast::<sift_abi::PgNode>(),
+            inp as *mut sift_abi::PgNode,
             quals.cast_mut(),
             u64::from(sorted),
         )?
@@ -322,15 +322,7 @@ pub fn rel_par_plan_impl(
             i.indexoid
         )));
     }
-    native::store_stats(
-        7,
-        ops,
-        estate,
-        inp.cast_mut().cast::<sift_abi::PgNode>(),
-        out,
-        0,
-        0,
-    )?;
+    native::store_stats(7, ops, estate, inp as *mut sift_abi::PgNode, out, 0, 0)?;
     Ok(())
 }
 /* ---- node_hash & list_hash ---- */
@@ -380,7 +372,7 @@ pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
                 ),
                 _ => (
                     native_ast::bool_kind(n as *const _),
-                    native_ast::bool_args(n as *const _) as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(native_ast::bool_args(n as *const _)),
                 ),
             };
             let head = head & 0xffff_ffff;
@@ -456,7 +448,7 @@ fn session_value_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
                 if list_len(args) != 1 {
                     return Ok(true);
                 }
-                let a0_t = expr_type(list_nth(args, 0))?;
+                let a0_t = expr_type(list_first(args))?;
                 if !native::guc_bool(0, u64::from(a0_t))? {
                     return Ok(true);
                 }

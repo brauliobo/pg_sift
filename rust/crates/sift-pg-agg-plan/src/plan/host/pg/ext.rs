@@ -106,7 +106,7 @@ pg_call!(lookup_not_null, sift_ap_lookup_not_null, (oid:u64, att:i64), u64);
 pg_call!(lookup_column_stats, sift_ap_lookup_column_stats, (oid:u64, att:i64, ty:u64), ApColumnStats);
 pg_call!(index_am, sift_ap_index_am, (name:Ptr, len:u64), u64);
 pg_call!(qualified_name, sift_ap_qualified_name, (oid:u64), Ptr);
-pg_call!(literal, sift_ap_literal, (value:Ptr, len:u64), Ptr);
+pg_call!(literal, sift_ap_literal, (value:ConstPtr, len:u64), Ptr);
 pg_call!(namespace, sift_ap_namespace, (name:Ptr), u64);
 pg_call!(average_width, sift_ap_average_width, (oid:u64, att:u64), i64);
 pg_direct!(pub(crate) clauselist_selectivity(root: Ptr, clauses: Ptr, rel: i64, join_type: i64, join_info: Ptr) -> f64 => server::clauselist_selectivity(root.cast(), clauses.cast(), rel as c_int, join_type as c_int, join_info.cast()));

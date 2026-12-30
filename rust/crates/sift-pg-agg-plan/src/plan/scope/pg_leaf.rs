@@ -220,10 +220,7 @@ pub const fn pg_only_host() -> PgOnlyHost {
     PgOnlyHost
 }
 pub use crate::pg::p2u;
-#[inline]
-pub fn u2p<T>(u: u64) -> *mut T {
-    u as usize as *mut T
-}
+pub use crate::pg::u64_ptr as u2p;
 /* ---- Frequently used PG AST / List / BMS / Expr / Catalog leaf helpers ---- */
 #[inline]
 pub fn tag(n: u64) -> Result<u64, SiftError> {
@@ -245,8 +242,9 @@ pub use scope_pg::{
     bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect,
     bms_is_empty, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member,
     bms_union, lappend, lappend_int, lappend_oid, lcons, linitial_set, list_append_unique_oid,
-    list_concat, list_copy, list_copy_tail, list_delete_ptr, list_free, list_len, list_make1,
-    list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int, list_nth_oid,
+    list_concat, list_copy, list_copy_tail, list_delete_ptr, list_first, list_free, list_len,
+    list_make1, list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int,
+    list_nth_oid,
 };
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
@@ -276,7 +274,7 @@ pub fn cstr_to_pg(s: &str) -> Result<*mut c_char, SiftError> {
     let mut bytes = Vec::with_capacity(s.len() + 1);
     bytes.extend_from_slice(s.as_bytes());
     bytes.push(0);
-    Ok(crate::plan::host::pg::duplicate(bytes.as_ptr().cast_mut().cast())?.cast())
+    Ok(crate::plan::host::pg::duplicate(bytes.as_ptr().cast())?.cast())
 }
 #[inline]
 pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
@@ -454,12 +452,12 @@ pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
 #[inline]
 pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
     // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `IntList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_int(l as usize as *const sift_pg_sys::List) }
+    unsafe { sift_pg_base::pg::ast::list_iter_int(crate::pg::u64_const::<sift_pg_sys::List>(l)) }
 }
 #[inline]
 pub(crate) fn list_oids(l: u64) -> sift_pg_base::pg::ast::PgListOidIter {
     // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `OidList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_oid(l as usize as *const sift_pg_sys::List) }
+    unsafe { sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const::<sift_pg_sys::List>(l)) }
 }
 #[inline]
 pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {

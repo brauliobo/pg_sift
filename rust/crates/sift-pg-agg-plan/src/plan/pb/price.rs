@@ -3,7 +3,7 @@ use super::card_prune::{card_prune_rs, card_shape_prune_rs};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
 use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{bms_iter, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
+use super::{bms_iter, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST,
     TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
@@ -64,7 +64,7 @@ pub fn ordering_op_rs(opno: u32) -> Result<bool, SiftError> {
 fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     match node_tag(clause.cast()) {
         TAG_BOOLEXPR => {
-            let mi = query::node_fields::boolean_expr(clause.cast_mut().cast());
+            let mi = query::node_fields::boolean_expr(clause.cast_mut());
             if mi.kind != OR_EXPR && mi.kind != AND_EXPR {
                 return Ok(false);
             }
@@ -99,7 +99,7 @@ fn clause_share(
     if node_tag(cl.cast()) == TAG_OPEXPR {
         let oi = query::tail::op_func_info(cl.cast());
         if list_len(oi.args) == 2 {
-            let a0 = list_nth(oi.args, 0);
+            let a0 = list_first(oi.args);
             let a1 = list_nth(oi.args, 1);
             let t0 = node_tag(a0.cast());
             let t1 = node_tag(a1.cast());
@@ -115,7 +115,7 @@ fn clause_share(
     } else {
         let ex = backend::run::unique_vars(cl.cast())?;
         if list_len(ex.cast()) == 1 {
-            var_correlation(root, list_nth(ex.cast(), 0).cast(), lead_att, strict_lead)?
+            var_correlation(root, list_first(ex.cast()).cast(), lead_att, strict_lead)?
         } else {
             0.0
         }
@@ -189,7 +189,7 @@ pub fn sets_groups_rs(
     let root = api.root;
     let rel = api.rel;
     let spec = api.spec;
-    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut().cast())?;
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
     let ix = ix_a.index;
     let lock_k = ix_a.lock_key;
     let sp = query::node_fields::spec_info(spec);
@@ -251,7 +251,7 @@ pub(super) fn reported_groups_rs(
 ) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let sp = query::node_fields::spec_info(api.spec);
-    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut().cast())?;
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
     let lift_rows = ix_a.lift_rows;
     if lift_rows <= 0.0 || sp.keys == 0 {
         return Ok(groups);
@@ -413,7 +413,7 @@ fn param_zone_clause(ri: *const sift_abi::handles::RestrictInfo) -> Result<bool,
     let cl = rii.clause;
     let ex = backend::run::expression_vars(cl.cast())?;
     let t = if list_len(ex.cast()) == 1 {
-        let et = pg::expression_info(list_nth(ex.cast(), 0))?.ty;
+        let et = pg::expression_info(list_first(ex.cast()))?.ty;
         et as u32
     } else {
         0

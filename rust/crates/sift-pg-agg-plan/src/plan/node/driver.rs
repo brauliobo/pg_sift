@@ -273,7 +273,7 @@ fn run_fused_inner(
     let mut ka = CExecArgs {
         st: st.cast(),
         ptr_a: cohort.cast(),
-        ptr_b: final_kept.as_ptr().cast_mut().cast(),
+        ptr_b: final_kept.as_ptr() as *mut _,
         i32_a: narms as c_int,
         ..CExecArgs::default()
     };
@@ -458,7 +458,7 @@ pub unsafe fn exec_end_run(
             ];
             let mut ap = CExecArgs {
                 st: st.cast(),
-                ptr_a: vals.as_ptr().cast_mut().cast(),
+                ptr_a: vals.as_ptr() as *mut _,
                 ..CExecArgs::default()
             };
             exec_end_apply_stats(&mut ap)?;

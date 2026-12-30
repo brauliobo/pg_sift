@@ -116,8 +116,8 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     ))
                 })
             }?;
-            a.root = v.cast_mut().cast();
-            a.relation = k.cast_mut().cast();
+            a.root = v as *mut _;
+            a.relation = k as *mut _;
         }
         9 => match a.kind {
             0 => a.action = u64::from(refuse::arms_noted()),
@@ -223,7 +223,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     (&raw mut o).cast(),
                 )?)
                 .cast();
-                a.relation = o.cast_mut().cast();
+                a.relation = o as *mut _;
             }
             1 => {
                 a.action = crate::plan::host::invoke::bool_ptr_int(
@@ -235,9 +235,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             2 => {
                 a.root = (unsafe {
                     pg_try_call(|| {
-                        sift_agg_cells_vqual_dict_var(a.root.cast())
-                            .cast_mut()
-                            .cast::<sift_abi::PgNode>()
+                        sift_agg_cells_vqual_dict_var(a.root.cast()) as *mut sift_abi::PgNode
                     })
                 }?)
                 .cast()
@@ -273,8 +271,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             9 => {
                 a.root =
                     crate::ile::util::rel_card_view_impl(a.expression as u32, a.attribute != 0)?
-                        .cast_mut()
-                        .cast()
+                        as *mut _
             }
             10 | 11 => {
                 a.action = i64::from(crate::ile::util::rel_card_leaf_impl(

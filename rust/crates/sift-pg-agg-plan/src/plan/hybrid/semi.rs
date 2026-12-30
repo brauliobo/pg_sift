@@ -56,7 +56,7 @@ pub fn score_outside(root: *mut sift_abi::PgNode, relid: u64) -> Result<bool, Si
             return Ok(true);
         }
         for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-            st.push(ch as usize as *mut sift_abi::PgNode);
+            st.push(crate::pg::node_ptr(ch));
         }
     }
     Ok(false)
@@ -66,13 +66,13 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if pg_fields::tag(n as *const _) == TAG_BOOLTEST {
-        let bt = ast::booleantest_arg_fields(n as usize as *mut sift_abi::PgNode)?;
+        let bt = ast::booleantest_arg_fields(crate::pg::node_ptr(n))?;
         if bt.0 == BOOL_IS_TRUE {
             n = bt.1;
         }
     }
     loop {
-        let sp = custom_scan::hyb_plan_list_ptr(n as usize as *mut sift_abi::PgNode)?;
+        let sp = custom_scan::hyb_plan_list_ptr(crate::pg::node_ptr(n))?;
         if sp.0 == 1 {
             n = sp.1;
         } else {
@@ -91,11 +91,11 @@ pub fn hybrid_key_set(clause: *mut PgNode) -> Result<(bool, *mut sift_abi::PgNod
     if bti.0 != BOOL_IS_NOT_UNKNOWN || (bti.1 as i64) != KEYSET_LOC {
         return Ok((false, ptr::null_mut()));
     }
-    let arg = ast::booleantest_arg_fields(clause.cast())?.1 as usize as *mut PgNode;
+    let arg = crate::pg::node_ptr(ast::booleantest_arg_fields(clause.cast())?.1);
     if arg.is_null() || pg_fields::tag(arg.cast_const()) != TAG_SAOP {
         return Ok((false, ptr::null_mut()));
     }
-    let args = native_ast::scalar_args(arg.cast_const()) as usize as *mut PgList;
+    let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(arg.cast_const()));
     let set = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
     let ok = !set.is_null()
         && pg_fields::tag(set.cast_const()) == TAG_PARAM
@@ -114,7 +114,7 @@ pub fn commuted_op(op: *mut PgNode) -> Result<u64, SiftError> {
     if !a1.is_null() && pg_fields::tag(a1.cast_const()) == TAG_VAR {
         let comm = native_ast::commutator(u32::from(opno))? as u32;
         if comm != 0 {
-            let _ = jsonb::set_op(cp as usize as *mut sift_abi::PgNode, u64::from(comm))?;
+            let _ = jsonb::set_op(crate::pg::node_ptr(cp), u64::from(comm))?;
             let swapped = ast::list2(
                 native_ast::nth(args.cast_const(), 1),
                 pg_fields::nth(args.cast_const(), 0),
@@ -125,7 +125,7 @@ pub fn commuted_op(op: *mut PgNode) -> Result<u64, SiftError> {
     Ok(cp)
 }
 pub fn commuted_fold_collation(op: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    let q = commuted_op(op.cast())? as usize as *mut PgNode;
+    let q = crate::pg::node_ptr(commuted_op(op.cast())?);
     let l = pg_fields::nth((pg_fields::op_args(q.cast_const())).cast_const(), 0).cast::<PgNode>();
     if pg_fields::tag(l.cast_const()) == TAG_FUNCEXPR
         && (pg_fields::function(l.cast_const()) as u32) == F_LOWER_TEXT
@@ -162,9 +162,9 @@ impl HybridQualsHost for S1HybQualsHost {
         Ok((((p >> 32) & 0xffff) == 0).then_some(((p >> 16) & 0xffff) as i16))
     }
     fn store_column(&self, attno: i16) -> Result<i32, SiftError> {
-        let ix = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?;
+        let ix = hybrid::store_ops_may_own(crate::pg::node_ptr(self.ix))?;
         let nkey = (ix.1 >> 32) as usize;
-        let keys = unsafe { opt_slice(ix.2 as usize as *const c_int, nkey) };
+        let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ix.2), nkey) };
         for (i, &k) in keys.iter().enumerate() {
             if k == c_int::from(attno) {
                 return Ok(i as i32);
@@ -173,8 +173,7 @@ impl HybridQualsHost for S1HybQualsHost {
         Ok(-1)
     }
     fn op_strat_for_col(&self, opno: u32, col: i32) -> Result<i32, SiftError> {
-        let opf = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?.3 as usize
-            as *mut sift_abi::PgNode;
+        let opf = crate::pg::node_ptr(hybrid::store_ops_may_own(crate::pg::node_ptr(self.ix))?.3);
         Ok(hybrid::operator_strategy(opf, u64::from(opno), col as u32 as u64)? as i32)
     }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
@@ -225,28 +224,26 @@ impl HybridQualsHost for S1HybQualsHost {
         hybrid_type_usable(typid)
     }
     fn bool_qual_to_op(&self, clause: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(hybrid::store_bool_qual(
-            clause as usize as *mut sift_abi::PgNode,
-        )?))
+        Ok(u64_p(hybrid::store_bool_qual(crate::pg::node_ptr(clause))?))
     }
     fn commuted_op(&self, op: u64) -> Result<u64, SiftError> {
-        commuted_op(op as usize as *mut PgNode)
+        commuted_op(crate::pg::node_ptr(op))
     }
     fn op_strat_int(&self, opno: u32) -> Result<i32, SiftError> {
         Ok(hybrid::integer_operator_strategy(u64::from(opno))? as i32)
     }
     fn runtime_value(&self, node: u64) -> Result<bool, SiftError> {
-        Ok(hybrid::const_isnull(node as usize as *mut sift_abi::PgNode)? != 0)
+        Ok(hybrid::const_isnull(crate::pg::node_ptr(node))? != 0)
     }
     fn numeric_stored_and_fits(&self, col: i32, rhs: u64) -> Result<bool, SiftError> {
         Ok(hybrid::numeric_const_fits(
-            self.indexrel as usize as *mut sift_abi::PgNode,
-            rhs as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(self.indexrel),
+            crate::pg::node_ptr(rhs),
             col as u32 as u64,
         )? != 0)
     }
     fn float_rhs_ok(&self, rhs: u64) -> Result<bool, SiftError> {
-        Ok(hybrid::widen(rhs as usize as *mut sift_abi::PgNode)? != 0)
+        Ok(hybrid::widen(crate::pg::node_ptr(rhs))? != 0)
     }
     fn leaf_array_image(&self, col: i32) -> Result<bool, SiftError> {
         Ok(
@@ -348,7 +345,7 @@ impl SemiPlanHost for S1SemiHost {
             }
             let ix = star_leaves::index_open(u64::from(ixid))?.0;
             let hdr = crate::plan::s1::qual::index_key_columns(ix)?;
-            let keys = unsafe { opt_slice(hdr.0 as usize as *const i16, hdr.1 as usize) };
+            let keys = unsafe { opt_slice(crate::pg::u64_const::<i16>(hdr.0), hdr.1 as usize) };
             if keys.contains(&attno) {
                 found = true;
             }
@@ -381,10 +378,10 @@ impl SemiPlanHost for S1SemiHost {
         let rest_list = if copied.is_empty() {
             ptr::null_mut::<sift_abi::PgNode>()
         } else {
-            (pg_node_list(&copied, false)? as usize as *mut sift_abi::PgNode).cast()
+            crate::pg::node_ptr(pg_node_list(&copied, false)?).cast()
         };
         let te = ast::make_target(
-            native_ast::copy(inner_var as *const _)? as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(native_ast::copy(inner_var as *const _)?),
             1,
         )?;
         let lim = pg_make_const(
@@ -398,10 +395,10 @@ impl SemiPlanHost for S1SemiHost {
             false,
         )?;
         Ok(u64_p(custom_scan::hyb_plan_copy(
-            sub as usize as *mut sift_abi::PgNode,
-            join_op as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(sub),
+            crate::pg::node_ptr(join_op),
             te,
-            outer_var as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(outer_var),
             rest_list.cast(),
             lim,
         )?))
@@ -421,8 +418,8 @@ impl SemiPlanHost for S1SemiHost {
                 qs.push(ast::make_null_test(set, BOOL_IS_NOT_UNKNOWN, KEYSET_LOC)?);
             }
         }
-        let ql = pg_node_list(&qs, false)? as usize as *mut sift_abi::PgNode;
-        let _ = custom_scan::ands_explicit(alt as usize as *mut sift_abi::PgNode, ql)?;
+        let ql = crate::pg::node_ptr(pg_node_list(&qs, false)?);
+        let _ = custom_scan::ands_explicit(crate::pg::node_ptr(alt), ql)?;
         Ok(())
     }
     fn and_list(&self, quals: u64) -> Result<u64, SiftError> {
@@ -549,8 +546,8 @@ pub fn build_scan_plan(
             tlexprs = custom_scan::append_unique(tlexprs.cast(), v.cast())?.cast();
         }
     }
-    let ses = hybrid::plan_shape(root, rel, ptr::null_mut(), ptr::null_mut(), 0)?.1 as usize
-        as *mut sift_abi::PgNode;
+    let ses =
+        crate::pg::node_ptr(hybrid::plan_shape(root, rel, ptr::null_mut(), ptr::null_mut(), 0)?.1);
     tlexprs = ast::concat(tlexprs.cast(), ast::copy_list(ses)?)?.cast();
     let mut stlist = ptr::null_mut::<sift_abi::PgNode>();
     for i in 0..(pg_fields::length(tlexprs.cast_const()) as i64) {
@@ -566,7 +563,7 @@ pub fn build_scan_plan(
         ],
         false,
     )?;
-    let pack = pg_node_list(
+    let pack = crate::pg::node_ptr(pg_node_list(
         &[
             ints,
             u64_p(out_tl),
@@ -576,7 +573,7 @@ pub fn build_scan_plan(
             priv_l,
         ],
         false,
-    )? as usize as *mut sift_abi::PgNode;
+    )?);
     Ok(custom_scan::make_or_copy(root, best, pack, relid)?)
 }
 pub fn build_agg_plan(
@@ -601,7 +598,7 @@ pub fn build_agg_plan(
         ],
         false,
     )?;
-    let pack = pg_node_list(
+    let pack = crate::pg::node_ptr(pg_node_list(
         &[
             ints,
             tlist,
@@ -611,6 +608,6 @@ pub fn build_agg_plan(
             priv_l,
         ],
         false,
-    )? as usize as *mut sift_abi::PgNode;
+    )?);
     Ok(custom_scan::hyb_plan_make_or_copy(root, best, pack)?)
 }

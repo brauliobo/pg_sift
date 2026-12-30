@@ -40,7 +40,7 @@ pub fn is_marker(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if fa.name.is_null() || unsafe { CStr::from_ptr(fa.name.cast()) }.to_bytes() != b"in_scope" {
         return Ok(false);
     }
-    let ns = pg::namespace(c"sift".as_ptr().cast_mut().cast())?;
+    let ns = pg::namespace(c"sift".as_ptr() as *mut sift_abi::PgNode)?;
     Ok(fa.namespace == ns)
 }
 pub unsafe extern "C" fn holds_marker_walk(
@@ -509,9 +509,7 @@ pub(crate) fn union_column(query: *mut sift_abi::PgNode, group: *mut sift_abi::P
 fn bind_ops(sp: *mut sift_abi::PgNode, oid: u64, table: u64) -> Result<bool, SiftError> {
     let ops = unsafe {
         pg_try_call(|| {
-            (sift_store_ops_for_oid((oid) as u32, (table) != 0))
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
+            (sift_store_ops_for_oid((oid) as u32, (table) != 0)) as *mut sift_abi::PgNode
         })
     }?;
     fd_set_ptr(sp, FD_SCOPEPLAN_OPS, ops);

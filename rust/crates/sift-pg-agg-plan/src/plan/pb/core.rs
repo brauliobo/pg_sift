@@ -121,7 +121,7 @@ fn card_ensure_query_cols(
             return Ok(());
         }
         let call_ensure = |col: u32| -> Result<(), SiftError> {
-            backend::run::path_properties::card_ensure_col(s.cast_mut().cast(), col as u64)
+            backend::run::path_properties::card_ensure_col(s as *mut sift_abi::PgNode, col as u64)
         };
         let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
         if !qv.preds.is_null() {
@@ -173,7 +173,7 @@ pub(super) fn freg_create_rs(
     backend::run::path_properties::freg_own(
         cx.cast(),
         rs.cast(),
-        (sift_rs_freg_drop as *const ()).cast_mut().cast(),
+        (sift_rs_freg_drop as *const ()) as *mut sift_abi::PgNode,
     )
     .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
@@ -365,8 +365,7 @@ fn dependent_cols_walk(
     if node.is_null() {
         return Ok(false);
     }
-    crate::plan::cte::tree::walk_expr(node.addr() as u64, false, &mut |cur| {
-        let p = core::ptr::with_exposed_provenance_mut(cur as usize);
+    crate::plan::cte::tree::walk_expr(node, false, &mut |p| {
         if list_has_member((*keys).cast(), p)? {
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
         }
@@ -479,7 +478,7 @@ fn materialize_scope_parsed(
             }
             backend::run::path_properties::materialize_scope(
                 all,
-                (&raw const view).cast_mut().cast(),
+                (&raw const view) as *mut sift_abi::PgNode,
                 cols_list,
             )?;
         }
@@ -533,7 +532,8 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     if text_str.is_empty() || text_str == "off" {
         return Ok(ptr::null_mut());
     }
-    let cached = backend::run::path_properties::cached_specs(relid, text_ptr.cast_mut().cast())?;
+    let cached =
+        backend::run::path_properties::cached_specs(relid, text_ptr as *mut sift_abi::PgNode)?;
     if !cached.is_null() {
         return Ok(cached);
     }
@@ -543,7 +543,10 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     let specs = scope_parse_rs(text_ptr, &raw mut parse_err)?;
     if specs.is_null() {
         drop(_mcxt);
-        backend::run::scope_error(text_ptr.cast_mut().cast(), parse_err.cast_mut().cast())?;
+        backend::run::scope_error(
+            text_ptr as *mut sift_abi::PgNode,
+            parse_err as *mut sift_abi::PgNode,
+        )?;
         return Ok(ptr::null_mut());
     }
     let kept_text = pg_pstrdup(text_str)?;

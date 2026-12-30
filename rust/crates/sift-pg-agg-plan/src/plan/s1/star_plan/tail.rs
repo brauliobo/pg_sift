@@ -12,7 +12,7 @@ fn refuse_single(message: &str) -> Result<(), SiftError> {
     let reason = pb::pg_pstrdup(message)?;
     invoke::void_ptr_u32_ptr(
         sift_agg_arm_refused_by as *mut sift_abi::PgNode,
-        c"single".as_ptr().cast_mut().cast(),
+        c"single".as_ptr() as *mut sift_abi::PgNode,
         12,
         reason.cast(),
     )?;
@@ -467,8 +467,8 @@ pub fn star_lift_rows(
         sift_agg_lookups_guess as *mut sift_abi::PgNode,
         root,
         fact,
-        atts.as_ptr().cast_mut().cast(),
-        dims.as_ptr().cast_mut().cast(),
+        atts.as_ptr() as *mut sift_abi::PgNode,
+        dims.as_ptr() as *mut sift_abi::PgNode,
         dims.len() as u64,
         input_rows.to_bits(),
     )?;

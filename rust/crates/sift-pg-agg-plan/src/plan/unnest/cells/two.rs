@@ -29,8 +29,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members,
-    contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_len, list_nth,
-    mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
+    contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first, list_len,
+    list_nth, mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
     text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{
@@ -56,7 +56,7 @@ fn unwrap_num_cast(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
         {
             break;
         }
-        let arg = strip_relabel_const(list_nth(ni.ptrs[0].cast(), 0)?.cast())?;
+        let arg = strip_relabel_const(list_first(ni.ptrs[0].cast())?.cast())?;
         let atyp = expr_type(arg.cast())?;
         if !matches!(atyp, INT2OID | INT4OID | INT8OID | FLOAT4OID | FLOAT8OID) {
             break;
@@ -125,8 +125,8 @@ pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
             return Ok(false);
         }
     }
-    let has_agg = crate::plan::host::pg::ast_agg(n.cast_mut().cast())? != 0;
-    let has_win = crate::plan::host::pg::ast_window(n.cast_mut().cast())? != 0;
+    let has_agg = crate::plan::host::pg::ast_agg(n.cast_mut())? != 0;
+    let has_win = crate::plan::host::pg::ast_window(n.cast_mut())? != 0;
     Ok(!has_agg && !has_win && !contain_subplans(n.cast())? && !contain_volatile(n.cast())?)
 }
 fn elem_var_cols_walk(n: *const sift_abi::PgNode, cols: &mut u64) -> Result<(), SiftError> {
@@ -306,7 +306,7 @@ unsafe fn two_bin_atom(
         if list_len(ni.ptrs[0].cast())? != 2 {
             return Ok(false);
         }
-        let a0 = list_nth(ni.ptrs[0].cast(), 0)?;
+        let a0 = list_first(ni.ptrs[0].cast())?;
         let a1 = list_nth(ni.ptrs[0].cast(), 1)?;
         let (vn, swapped) = if let Some(d) = two_const_double(a1)? {
             *val_out = d;
@@ -438,7 +438,7 @@ pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, S
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 1;
     r.i32s[1] = key_idx;
-    r.arg0 = spec.cast_mut().cast();
+    r.arg0 = spec as *mut sift_abi::PgNode;
     Ok(r.execute()?.u64s[0] != 0)
 }
 pub unsafe fn two_inner_ok(
@@ -769,7 +769,7 @@ pub unsafe fn two_filter_eq_ok(
         if list_len(quals.cast())? != 1 {
             return Ok(false);
         }
-        let qn = node_inspect(list_nth(quals.cast(), 0)?)?;
+        let qn = node_inspect(list_first(quals.cast())?)?;
         if qn.tag != TAG_OPEXPR || !text_bytes_equal(qn.u32s[3])? {
             return Ok(false);
         }
@@ -802,7 +802,7 @@ pub fn case_count_pred(
     let mut r = requests::PlanOutput::default();
     r.i32s[0] = 0;
     r.i32s[1] = i32::from(is_sum);
-    r.arg0 = expr.cast_mut().cast();
+    r.arg0 = expr.cast_mut();
     let out = r.execute()?;
     if out.arg0.is_null() {
         Ok(None)

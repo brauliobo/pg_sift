@@ -4,9 +4,9 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids,
-    expr_replace_kids, lappend_int, list_len, list_make1, list_make1_oid, list_member_int,
-    list_member_oid, list_nth, make_arg_list, make_int8_const, make_null_const, make_opclause,
-    run_pg, tag_of,
+    expr_replace_kids, lappend_int, list_first, list_len, list_make1, list_make1_oid,
+    list_member_int, list_member_oid, make_arg_list, make_int8_const, make_null_const,
+    make_opclause, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -30,7 +30,7 @@ use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     let op = catalog::lookup_operator(
         0,
-        nm.as_ptr().cast_mut().cast(),
+        nm.as_ptr().cast(),
         u64::from(INT8OID),
         u64::from(INT8OID),
     )? as u32;
@@ -53,8 +53,8 @@ fn rw_ext_dispatch(
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let a_p = a as usize as *mut PgNode;
-    let b_p = b as usize as *mut PgNode;
+    let a_p = crate::pg::node_ptr(a);
+    let b_p = crate::pg::node_ptr(b);
     match op {
         600 => {
             if b == 1 {
@@ -63,16 +63,14 @@ fn rw_ext_dispatch(
                 let kids = expr_kids(a_p, true)?;
                 let mut nkids = Vec::with_capacity(kids.len());
                 for k in kids {
-                    nkids.push(
-                        (collapse_offset_sums_impl(k as usize as *mut PgNode)?) as usize as u64,
-                    );
+                    nkids.push((collapse_offset_sums_impl(k)?) as usize as u64);
                 }
                 out[0] = expr_replace_kids(a_p, &nkids)?;
             }
         }
         601 => {
-            let sum = copy_object(a_p)? as usize as *mut PgNode;
-            let cnt = copy_object(a_p)? as usize as *mut PgNode;
+            let sum = crate::pg::node_ptr(copy_object(a_p)?);
+            let cnt = crate::pg::node_ptr(copy_object(a_p)?);
             set::agg_function(sum, u64::from(F_SUM_INT2), nodes::aggregate(sum)[0] >> 32);
             set::agg_types(
                 sum,
@@ -122,8 +120,7 @@ fn rw_ext_dispatch(
             1 => {
                 let p0 = nodes::planner(a_p.cast());
                 let eqc = read::planner_classes(a_p).cast::<c_void>();
-                let gsets =
-                    read::query_grouping_sets(p0[0] as usize as *mut PgNode).cast::<c_void>();
+                let gsets = read::query_grouping_sets(crate::pg::node_ptr(p0[0])).cast::<c_void>();
                 out = [(eqc) as usize as u64, p0[2], (gsets) as usize as u64, 0];
             }
             2 => {
@@ -156,7 +153,7 @@ fn rw_ext_dispatch(
                 } else {
                     ((i0[1] >> 32) & 1) != 0
                         && catalog::implied(
-                            i0[3] as usize as *mut PgNode,
+                            crate::pg::node_ptr(i0[3]),
                             catalog::actual_clauses(b_p)?,
                         )? != 0
                 };
@@ -187,7 +184,7 @@ fn rw_ext_dispatch(
                 let has_v = ((ec[0] >> 1) & 1) != 0;
                 let ok = has_c
                     && !has_v
-                    && list_member_oid(ec[1] as usize as *mut sift_abi::PgList, b as u32)?
+                    && list_member_oid(crate::pg::u64_ptr::<sift_abi::PgList>(ec[1]), b as u32)?
                     && (c == 0 || ec[2] == c as u32 as u64);
                 out[0] = u64::from(ok);
                 out[1] = ec[3];
@@ -206,10 +203,10 @@ fn rw_ext_dispatch(
             }
             1 => out[0] = u64::from(list_member_int(a, b as i32)?),
             _ => {
-                let dist = nodes::aggregate_options(a_p)[1] as usize as *mut PgNode;
+                let dist = crate::pg::node_ptr(nodes::aggregate_options(a_p)[1]);
                 if list_len(dist) == 1 {
                     out[0] = 1;
-                    out[1] = nodes::sort_group(list_nth(dist, 0)? as usize as u64)[1];
+                    out[1] = nodes::sort_group(list_first(dist)? as usize as u64)[1];
                 }
             }
         },
@@ -219,8 +216,8 @@ fn rw_ext_dispatch(
                 let pushed = ((r[1] >> 1) & 1) != 0;
                 let ok = !pushed
                     && !bms_is_empty(r[2])
-                    && !bms_is_member(b as i32, r[2] as usize as *mut sift_abi::PgBitmapset)?
-                    && tag_of(r[0] as usize as *mut PgNode) == TAG_OPER_EXPR;
+                    && !bms_is_member(b as i32, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(r[2]))?
+                    && tag_of(crate::pg::node_ptr(r[0])) == TAG_OPER_EXPR;
                 out = [u64::from(ok), r[0], 0, 0];
             } else if b == 0 {
                 out[0] = nodes::restriction(a)[0];
@@ -334,7 +331,7 @@ fn run_rw(
     });
     let host = PlanRestHost::new(&_ext);
     dispatch_entry(entry, &host, args, out)?;
-    Ok(out.first().copied().unwrap_or(0) as usize as *mut PgNode)
+    Ok(crate::pg::node_ptr(out.first().copied().unwrap_or(0)))
 }
 fn has_offset_sum_cand(n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
@@ -343,15 +340,15 @@ fn has_offset_sum_cand(n: *mut PgNode) -> Result<bool, SiftError> {
     if tag_of(n) == TAG_AGGREF {
         let a0 = nodes::aggregate(n);
         let a1 = nodes::aggregate_options(n);
-        if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(a0[2] as usize as *mut PgNode) == 1 {
-            let te = list_nth(a0[2] as usize as *mut PgNode, 0)?.cast::<c_void>();
+        if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(crate::pg::node_ptr(a0[2])) == 1 {
+            let te = list_first(crate::pg::node_ptr(a0[2]))?.cast::<c_void>();
             if tag_of((read::tle_expr(te)).cast()) == TAG_OPER_EXPR {
                 return Ok(true);
             }
         }
     }
     for k in expr_kids(n, false)? {
-        if has_offset_sum_cand(k as usize as *mut PgNode)? {
+        if has_offset_sum_cand(k)? {
             return Ok(true);
         }
     }
@@ -395,7 +392,7 @@ pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     if run_rw(11, None, &[e], &mut out)?.is_null() {
         return Ok((ptr::null_mut(), 0, 0));
     }
-    Ok((out[0] as usize as *mut PgNode, out[1] as i64, out[2] as u32))
+    Ok((crate::pg::node_ptr(out[0]), out[1] as i64, out[2] as u32))
 }
 pub fn date_trunc_bin_impl(
     rs: *mut PgNode,

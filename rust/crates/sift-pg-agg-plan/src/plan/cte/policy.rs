@@ -1,10 +1,9 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::keys_src;
-use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
-    p_list_len, p_list_nth, p_list_nth_oid,
+    p_list_len, p_list_nth,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client;
@@ -32,9 +31,7 @@ impl CtePolicyHost for PgCteHost {
                 let list =
                     cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
                 if !list.is_null() {
-                    let n = p_list_len(list.cast());
-                    for i in 0..n {
-                        let oid = p_list_nth_oid(list.cast(), i);
+                    for oid in client::list_oids(list.cast()) {
                         if seen.insert(oid) {
                             out.push(oid);
                         }
@@ -62,11 +59,9 @@ impl CtePolicyHost for PgCteHost {
             expressions::table_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let res = (|| -> Result<RelIndexLeads, SiftError> {
             let idxs = expressions::relation_indexes(rel)?;
-            let n = p_list_len(idxs);
             let mut has_expr_index = false;
             let mut lead_attnos = Vec::new();
-            for i in 0..n {
-                let idxoid = p_list_nth_oid(idxs, i);
+            for idxoid in client::list_oids(idxs) {
                 let ir = expressions::index_open(u64::from(idxoid))?;
                 let index = inspect::index_relation(ir.cast_const());
                 pg::index_close(ir, sift_pg_base::pg::LockMode::NO_LOCK)?;
@@ -92,9 +87,9 @@ impl CtePolicyHost for PgCteHost {
         struct CollectVars<'a>(&'a mut Vec<PgPtr>);
         impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
             #[inline(always)]
-            fn visit(&mut self, n: u64) -> Result<WalkCtrl, SiftError> {
-                if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_VAR {
-                    self.0.push(pg_ptr(n));
+            fn visit(&mut self, n: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
+                if node_tags(n).1 == NK_VAR {
+                    self.0.push(PgPtr::new(n));
                     return Ok(WalkCtrl::Skip);
                 }
                 Ok(WalkCtrl::Recurse)
@@ -102,7 +97,7 @@ impl CtePolicyHost for PgCteHost {
         }
         let mut vars = Vec::new();
         crate::plan::cte::tree_walk::deep_walk_with(
-            expr.raw as usize as u64,
+            expr.raw,
             None,
             0,
             false,

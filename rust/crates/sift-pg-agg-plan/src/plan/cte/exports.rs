@@ -19,7 +19,7 @@ use crate::plan::cte::lateral::{
     lateral_drop_unused_rs, lateral_inline_laterals_rs, lateral_inline_mappings_rs,
     lateral_place_dimension_unnests_rs, lateral_raising_ok_rs,
 };
-use crate::plan::cte::leaf::{folded_cache_new, join_origins_new, p_list_free, p_list_vec};
+use crate::plan::cte::leaf::{folded_cache_new, join_origins_new, p_list_free};
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::read::run_cte_readers_raise_alike_rs;
 use crate::plan::cte::scan::{plan_has_repeated_lateral_work_rs, tuplestore_cost_rs};
@@ -272,7 +272,7 @@ pub unsafe fn sift_cte_quals_ec_safe(
     fl: u8,
 ) -> Result<bool, sift_host::SiftError> {
     let (ok, seen) = run_quals_ec_safe_seen_rs(q, fl, ptr::null_mut())?;
-    p_list_free(seen as usize as *mut sift_abi::PgNode);
+    p_list_free(crate::pg::node_ptr(seen));
     Ok(ok)
 }
 pub unsafe extern "C" fn sift_cte_readers_raise_alike(
@@ -331,8 +331,8 @@ pub unsafe fn sift_cte_resolve_rte_values_rows(
     ro: *mut sift_abi::PgNode,
 ) -> bool {
     planner_entry(|| {
-        let outer = p_list_vec(oq);
-        let rows = run_resolve_rte_values_rows_rs(q, r, &outer, d)? as usize as *mut PgList;
+        let outer = crate::plan::host::client::ptr_list_vec(oq.cast());
+        let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(q, r, &outer, d)?);
         unsafe {
             store(ro.cast(), rows);
         }
@@ -424,9 +424,9 @@ pub unsafe extern "C" fn sift_rs_cte_adaptive_plan(
             *out = try_adaptive_key_plan_rs(
                 cx.cast(),
                 parse.cast(),
-                alt.cast_mut().cast(),
-                plain.cast_mut().cast(),
-                rewritten.cast_mut().cast(),
+                alt.cast_mut(),
+                plain.cast_mut(),
+                rewritten.cast_mut(),
             )? as *mut _;
             Ok(())
         })
@@ -527,12 +527,7 @@ pub unsafe extern "C" fn sift_rs_cte_probe_stats(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = probe_once_stats_hook_rs(
-                (root) as usize as u64,
-                rte.cast(),
-                att,
-                (stats) as usize as u64,
-            )?;
+            *out = probe_once_stats_hook_rs(root.cast(), rte.cast(), att, stats)?;
             Ok(())
         })
     }

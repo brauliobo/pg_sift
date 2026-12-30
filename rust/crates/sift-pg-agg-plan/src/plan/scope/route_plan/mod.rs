@@ -16,8 +16,8 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
-    list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth, p2u, pg_alloc_typed,
-    pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    list_append_unique_oid, list_first, list_len, list_make1, list_member_oid, list_nth, p2u,
+    pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -162,8 +162,8 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
             if n < 0 {
                 return Ok(ptr::null());
             }
-            let r = route_build_one(
-                ops.cast_mut().cast(),
+            let r = crate::pg::node_ptr(route_build_one(
+                ops as *mut sift_abi::PgNode,
                 index.cast(),
                 summary_oid,
                 ord,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
                 n,
                 snap.cast(),
                 cx.cast(),
-            )? as usize as *mut sift_abi::PgNode;
+            )?);
             if !k.is_null() && k != stack.as_mut_ptr() {
                 pg_free(k.cast())?;
             }
@@ -236,16 +236,18 @@ fn route_combine_step(
             *w = r;
         }
     } else if (exec::host_operation(exec::HostOperation::Store, ops, 100, [])?[0] & 16) != 0 {
-        *combined = exec::host_operation(
-            exec::HostOperation::Store,
-            ops,
-            2,
-            [
-                (*combined) as usize as u64,
-                (router) as usize as u64,
-                (cx) as usize as u64,
-            ],
-        )?[0] as usize as *mut sift_abi::PgNode;
+        *combined = crate::pg::node_ptr(
+            exec::host_operation(
+                exec::HostOperation::Store,
+                ops,
+                2,
+                [
+                    (*combined) as usize as u64,
+                    (router) as usize as u64,
+                    (cx) as usize as u64,
+                ],
+            )?[0],
+        );
     }
     Ok(())
 }
@@ -279,10 +281,9 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                         let mut stack = [0i64; 64];
                         let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;
                         if n >= 0 {
-                            let router =
-                                shared_route_lookup(ops, index, r, false, k, n, ps0.1, ps0.2)?
-                                    as usize
-                                    as *mut sift_abi::PgNode;
+                            let router = crate::pg::node_ptr(shared_route_lookup(
+                                ops, index, r, false, k, n, ps0.1, ps0.2,
+                            )?);
                             if !k.is_null() && k != stack.as_mut_ptr() {
                                 pg_free(k.cast())?;
                             }
@@ -380,7 +381,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 if r.keys.is_null() {
                     let dr = tail::star_dimension(star.cast(), r.dim as u64)?;
                     if dr.0 != 0 {
-                        let router = shared_route_lookup(
+                        let router = crate::pg::node_ptr(shared_route_lookup(
                             ops,
                             index,
                             r,
@@ -389,7 +390,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                             dr.2 as i32,
                             snap.cast(),
                             cx.cast(),
-                        )? as usize as *mut sift_abi::PgNode;
+                        )?);
                         if !router.is_null() {
                             route_combine_step(
                                 ops,
@@ -454,10 +455,10 @@ pub unsafe fn sift_agg_scope_routers_equal(
 fn scope_router_inner(spec: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let sp = tail::spec_route_fields(spec.cast_mut())?;
     if sp.1 != 0 {
-        return Ok(sp.1 as usize as *mut sift_abi::PgNode);
+        return Ok(crate::pg::node_ptr(sp.1));
     }
     if sp.0 != 0 {
-        return Ok(unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).router.cast_mut().cast() });
+        return Ok(unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).router as *mut sift_abi::PgNode });
     }
     Ok(core::ptr::null_mut())
 }
@@ -533,7 +534,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
-            Ok(u2p(nodes::plan_lefttree_fields(p.cast_mut().cast())?.2))
+            Ok(u2p(nodes::plan_lefttree_fields(
+                p as *mut sift_abi::PgNode,
+            )?
+            .2))
         })
     }
 }
@@ -544,13 +548,9 @@ fn reads_scope_cscan(cs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let is_sc = (cs7.3 & 4) != 0;
     if is_push || has_spec {
         let priv_l = nodes::plan_initplan_fields(cs)?.3;
-        let src = if is_push {
-            list_nth(priv_l, 0)?
-        } else {
-            priv_l
-        };
+        let src = if is_push { list_first(priv_l)? } else { priv_l };
         let spec = crate::plan::host::scope::summary::spec_unpack(
-            src as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(src),
             core::ptr::null_mut(),
         )?;
         let sp = tail::spec_route_fields(spec)?;
@@ -598,7 +598,7 @@ fn host_ext(
             out[1] = ps.1;
         }
         300 | 303 => {
-            let p5 = nodes::plan_lefttree_fields(a as usize as *mut sift_abi::PgNode)?;
+            let p5 = nodes::plan_lefttree_fields(crate::pg::node_ptr(a))?;
             let t = tag(a)?;
             let mut kids = p5.2;
             if kids == 0 && t == 50 {
@@ -608,14 +608,12 @@ fn host_ext(
             out[2] = p5.1;
             out[3] = kids;
             if op == 303 {
-                let p6 = nodes::plan_initplan_fields(a as usize as *mut sift_abi::PgNode)?;
+                let p6 = nodes::plan_initplan_fields(crate::pg::node_ptr(a))?;
                 let mut found = -1i64;
                 for list in [p6.0, p5.3, p6.1, p6.2] {
                     if list != 0 {
-                        let r = cat::cat_ap_sublink_id_cb(
-                            list as usize as *mut sift_abi::PgNode,
-                            c as u64,
-                        )? as i64;
+                        let r =
+                            cat::cat_ap_sublink_id_cb(crate::pg::node_ptr(list), c as u64)? as i64;
                         if r >= 0 {
                             found = r;
                             break;
@@ -625,34 +623,26 @@ fn host_ext(
                 out[0] = found as u64;
             } else if (1..=3).contains(&c) && t == 65 {
                 out[0] = match c {
-                    1 => u64::from(reads_scope_cscan(a as usize as *mut sift_abi::PgNode)?),
-                    2 => u64::from(
-                        (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 4) != 0,
-                    ),
-                    _ => u64::from(
-                        (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 8) != 0,
-                    ),
+                    1 => u64::from(reads_scope_cscan(crate::pg::node_ptr(a))?),
+                    2 => u64::from((nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 4) != 0),
+                    _ => u64::from((nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 8) != 0),
                 };
             } else if c == 10 {
                 let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
                 let rels = in_u64[0];
                 let rti = nodes::scan_scanrelid(a)? as i32;
                 if rti > 0 {
-                    let roid = scope_pg::range_relation(
-                        list_nth(rtab, rti - 1)? as usize as *mut sift_abi::PgNode
-                    )?
-                    .0 as u32;
+                    let roid =
+                        scope_pg::range_relation(crate::pg::node_ptr(list_nth(rtab, rti - 1)?))?.0
+                            as u32;
                     if list_member_oid(rels, roid)? {
                         out[0] = 1;
                     }
                 }
-                if out[0] == 0
-                    && t == 65
-                    && (nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.3 & 2) != 0
+                if out[0] == 0 && t == 65 && (nodes::scan_flags(crate::pg::node_ptr(a))?.3 & 2) != 0
                 {
                     let spec = crate::plan::host::scope::summary::spec_unpack(
-                        (nodes::plan_initplan_fields(a as usize as *mut sift_abi::PgNode)?.3)
-                            as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(nodes::plan_initplan_fields(crate::pg::node_ptr(a))?.3),
                         core::ptr::null_mut(),
                     )?;
                     let sp = tail::spec_route_fields(spec)?;
@@ -668,11 +658,12 @@ fn host_ext(
                     let _ = crate::plan::host::scope::summary::free_spec(spec)?;
                 }
                 if out[0] == 0 && t == 65 {
-                    let crelids = nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.2;
+                    let crelids = nodes::scan_flags(crate::pg::node_ptr(a))?.2;
                     for r in crate::plan::scope::pg_leaf::bms_members(crelids) {
-                        let roid = scope_pg::range_relation(
-                            list_nth(rtab, r - 1)? as usize as *mut sift_abi::PgNode
-                        )?
+                        let roid = scope_pg::range_relation(crate::pg::node_ptr(list_nth(
+                            rtab,
+                            r - 1,
+                        )?))?
                         .0 as u32;
                         if list_member_oid(rels, roid)? {
                             out[0] = 1;
@@ -684,10 +675,8 @@ fn host_ext(
                 let rti = nodes::scan_scanrelid(a)? as i32;
                 let rtab = nodes::plannedstmt_plantree_fields(b)?.2;
                 if rti > 0
-                    && (scope_pg::range_entry(
-                        list_nth(rtab, rti - 1)? as usize as *mut sift_abi::PgNode
-                    )?
-                    .0 & 16)
+                    && (scope_pg::range_entry(crate::pg::node_ptr(list_nth(rtab, rti - 1)?))?.0
+                        & 16)
                         != 0
                 {
                     out[0] = p5.3;
@@ -698,7 +687,7 @@ fn host_ext(
             let rtab = nodes::plannedstmt_plantree_fields(a)?.2;
             let mut rels = core::ptr::null_mut::<sift_abi::PgNode>();
             for item in crate::plan::scope::pg_leaf::list_ptrs(rtab) {
-                let rte = item as usize as *mut sift_abi::PgNode;
+                let rte = crate::pg::node_ptr(item);
                 let r0 = scope_pg::range_entry(rte)?;
                 let r1 = scope_pg::range_relation(rte)?;
                 if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {
@@ -708,7 +697,7 @@ fn host_ext(
                 let heap = cat::relation_open(oid)?;
                 let ixs =
                     crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-                for j_item in unsafe { list_iter_oid(ixs as usize as *const _) } {
+                for j_item in unsafe { list_iter_oid(crate::pg::u64_const(ixs)) } {
                     let ix = cat::index_open(u64::from(j_item))?;
                     rels = collect_index_scope_rels(ix, rels.cast())?.cast();
                     let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
@@ -788,8 +777,9 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
             if col_am == 0 || sift_agg_scope_planned(ps) {
                 return Ok(ptr::null());
             }
-            let rtab = nodes::plannedstmt_plantree_fields((ps.cast_mut()) as usize as u64)?.2
-                as usize as *const sift_pg_sys::List;
+            let rtab = crate::pg::u64_const::<sift_pg_sys::List>(
+                nodes::plannedstmt_plantree_fields((ps.cast_mut()) as usize as u64)?.2,
+            );
             let guc = guc_snapshot()?.0;
             for rtab_item in list_iter_ptr::<sift_abi::PgNode>(rtab) {
                 let Some(rel_oid) = unread_plain_rel_oid(rtab_item)? else {
@@ -800,7 +790,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                 let ixs =
                     crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
                 let mut why: *const c_char = ptr::null();
-                for j_item in list_iter_oid(ixs as usize as *const _) {
+                for j_item in list_iter_oid(crate::pg::u64_const(ixs)) {
                     if !why.is_null() {
                         continue;
                     }

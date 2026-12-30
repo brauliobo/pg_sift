@@ -109,7 +109,11 @@ fn equivalence_keys(
         if eci.0 == 0 {
             continue;
         }
-        let (members, coll, std_ops) = (eci.1 as usize as *mut PgList, eci.2 as u32, eci.3 != 0);
+        let (members, coll, std_ops) = (
+            crate::pg::u64_ptr::<PgList>(eci.1),
+            eci.2 as u32,
+            eci.3 != 0,
+        );
         let nm = pg_fields::length(members.cast_const()) as i64;
         let (mut rels, mut fvar, mut computed) = (
             ptr::null_mut::<sift_abi::PgNode>(),
@@ -122,10 +126,7 @@ fn equivalence_keys(
             if mo.1 != 0 {
                 continue;
             }
-            let vr = ast::bms_intersect(
-                ast::varnos(root, mo.3 as usize as *mut sift_abi::PgNode)?,
-                base,
-            )?;
+            let vr = ast::bms_intersect(ast::varnos(root, crate::pg::node_ptr(mo.3))?, base)?;
             rels = ast::bms_add_members(rels.cast(), vr)?.cast();
             if mo.0 == 0 && ast::members_empty(vr)? == 0 {
                 computed = true;
@@ -134,7 +135,7 @@ fn equivalence_keys(
                 && fvar.is_null()
                 && (pg_fields::var_info(mo.0 as *const _) & 0xffff) as u32 == fact
             {
-                fvar = (mo.0 as usize as *mut sift_abi::PgNode).cast();
+                fvar = crate::pg::node_ptr(mo.0).cast();
             }
         }
         if ast::membership(rels.cast())? != BMS_MULTIPLE {
@@ -146,7 +147,7 @@ fn equivalence_keys(
         for mi in 0..nm {
             let em = pg_fields::nth(members.cast_const(), mi);
             let mi_out = star_plan::plain_var(em)?;
-            let v = mi_out.0 as usize as *mut PgNode;
+            let v = crate::pg::node_ptr(mi_out.0);
             if v.is_null() || mi_out.1 != 0 {
                 continue;
             }
@@ -196,7 +197,7 @@ fn seed_dims(p: *mut sift_abi::PgNode, dims: &[StarDim]) -> Result<bool, SiftErr
         let _ = star_plan::membership(
             p,
             dim.rel,
-            keys.as_ptr().cast_mut().cast(),
+            keys.as_ptr() as *mut sift_abi::PgNode,
             u64::from(dim.nkeys),
         )?;
         xd.span = dim.span;
@@ -443,7 +444,7 @@ fn try_fact(
     let er = star_plan::tail::join_fact_empty_reads(root, output_rel, goal.cut, fact, sh)?;
     let empty_reads = er.0 as u32;
     let cut_equi_only = er.1 != 0;
-    let none_rels = er.2 as usize as *mut sift_abi::PgNode;
+    let none_rels = crate::pg::node_ptr(er.2);
     let mut none_bits = [0u64; 4];
     let (mut overflow, mut rti) = (false, -1i64);
     loop {
@@ -499,8 +500,8 @@ fn try_fact(
             root,
             fact,
             dims[d].rel,
-            dims[d].fatt.as_ptr().cast_mut().cast(),
-            dims[d].dvar.as_ptr().cast_mut().cast(),
+            dims[d].fatt.as_ptr() as *mut sift_abi::PgNode,
+            dims[d].dvar.as_ptr() as *mut sift_abi::PgNode,
             u64::from(d_modes[d]) | (u64::from(dims[d].nkeys) << 32),
         )?;
         atts[d] = if dims[d].left || dims[d].nkeys != 1 {
@@ -548,14 +549,14 @@ fn try_facts(
     goal: &StarGoal,
 ) -> Result<(), SiftError> {
     let info = star_plan::tail::plan_base_relids(root, input_rel)?;
-    let base = info.0 as usize as *mut sift_abi::PgNode;
+    let base = crate::pg::node_ptr(info.0);
     let nrels = ast::count(base)? as usize;
     if nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || info.3 != 0 {
         return Ok(());
     }
     let (ph_list, ji_list) = (
-        info.1 as usize as *mut PgList,
-        info.2 as usize as *mut PgList,
+        crate::pg::u64_ptr::<PgList>(info.1),
+        crate::pg::u64_ptr::<PgList>(info.2),
     );
     for pi in 0..(pg_fields::length(ph_list.cast_const()) as i64) {
         let phi = star_plan::tail::placeholderinfo_ph_eval_at_fields(pg_fields::nth(
@@ -632,16 +633,16 @@ pub(crate) fn dim_project_pexprs(
 }
 pub fn star_upper_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
     let (root, input_rel, output_rel, extra, group_exprs, charge) = (
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
-        r.context as usize as *mut sift_abi::PgNode,
-        r.target as usize as *mut sift_abi::PgNode,
-        r.data as usize as *mut sift_abi::PgNode,
-        r.callback as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.subject),
+        crate::pg::node_ptr(r.input),
+        crate::pg::node_ptr(r.context),
+        crate::pg::node_ptr(r.target),
+        crate::pg::node_ptr(r.data),
+        crate::pg::node_ptr(r.callback),
     );
     let cut = r.mode as u64;
     let info = star_plan::tail::plan_base_relids(root, input_rel)?;
-    let nrels = ast::count(info.0 as usize as *mut sift_abi::PgNode)? as i64;
+    let nrels = ast::count(crate::pg::node_ptr(info.0))? as i64;
     let lat = (info.3 & 1) as i64;
     let refuse_n = if nrels > 1 + (SIFT_STAR_MAX_DIMS as i64) + lat {
         nrels
@@ -670,9 +671,9 @@ pub fn star_rows_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
         cut: r.target,
     };
     try_facts(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
-        r.context as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.subject),
+        crate::pg::node_ptr(r.input),
+        crate::pg::node_ptr(r.context),
         &goal,
     )?;
     Ok(())
@@ -680,9 +681,9 @@ pub fn star_rows_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (p, e, out_ptr) = (
-            r.subject as usize as *mut sift_abi::PgNode,
-            r.input as usize as *mut PgNode,
-            r.context as usize as *mut CSiftAggCol,
+            crate::pg::node_ptr(r.subject),
+            crate::pg::node_ptr(r.input),
+            crate::pg::u64_ptr::<CSiftAggCol>(r.context),
         );
         let out = &mut *out_ptr;
         if hoist_dim_expr(p, e, r.mode != 0, out)? {
@@ -734,14 +735,13 @@ pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn star_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (p, e, out_ptr) = (
-            r.subject as usize as *mut sift_abi::PgNode,
-            r.input as usize as *mut sift_abi::PgNode,
-            r.context as usize as *mut CSiftAggCol,
+            crate::pg::node_ptr(r.subject),
+            crate::pg::node_ptr(r.input),
+            crate::pg::u64_ptr::<CSiftAggCol>(r.context),
         );
         let v = ast::plain_var(e)?.cast::<PgNode>();
         if !v.is_null()
-            && star_plan::series_column(p, v.cast(), r.context as usize as *mut sift_abi::PgNode)?
-                != 0
+            && star_plan::series_column(p, v.cast(), crate::pg::node_ptr(r.context))? != 0
         {
             r.out[0] = 1;
             return Ok(());
@@ -837,14 +837,11 @@ pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match r.mode {
             1 => {
-                let cctx = &mut *(r.input as usize as *mut ClauseKeyCtx<'_>);
-                let ci = star_plan::tail::join_key_op(r.subject as usize as *mut sift_abi::PgNode)?;
+                let cctx = &mut *crate::pg::u64_ptr::<ClauseKeyCtx<'_>>(r.input);
+                let ci = star_plan::tail::join_key_op(crate::pg::node_ptr(r.subject))?;
                 let fl = ci.0 as u32;
-                let (a, b, opno_coll) = (
-                    ci.1 as usize as *mut PgNode,
-                    ci.2 as usize as *mut PgNode,
-                    ci.3,
-                );
+                let (a, b, opno_coll) =
+                    (crate::pg::node_ptr(ci.1), crate::pg::node_ptr(ci.2), ci.3);
                 let avno = if !a.is_null() {
                     (pg_fields::var_info(a.cast_const()) & 0xffff) as u32
                 } else {
@@ -882,25 +879,20 @@ pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 );
             }
             2 => {
-                let s = &*(r.input as usize as *const StarStmt<'_>);
-                r.out[0] = u64::from(star_compile(
-                    r.subject as usize as *mut sift_abi::PgNode,
-                    s,
-                )?);
+                let s = &*crate::pg::u64_const::<StarStmt<'_>>(r.input);
+                r.out[0] = u64::from(star_compile(crate::pg::node_ptr(r.subject), s)?);
             }
             3 => {
-                let s = &*(r.input as usize as *const StarStmt<'_>);
-                star_add(r.subject as usize as *mut sift_abi::PgNode, s)?;
+                let s = &*crate::pg::u64_const::<StarStmt<'_>>(r.input);
+                star_add(crate::pg::node_ptr(r.subject), s)?;
             }
             5 => {
-                let hc = &mut *(r.input as usize as *mut HoistCtx);
-                r.out[0] = hoist_step(r.subject as usize as *mut sift_abi::PgNode, hc)?;
+                let hc = &mut *crate::pg::u64_ptr::<HoistCtx>(r.input);
+                r.out[0] = hoist_step(crate::pg::node_ptr(r.subject), hc)?;
             }
             6 => {
-                r.out[0] = dim_nulling_step(
-                    r.subject as usize as *mut sift_abi::PgNode,
-                    r.input as usize as *mut sift_abi::PgNode,
-                )?;
+                r.out[0] =
+                    dim_nulling_step(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?;
             }
             _ => {
                 let _ = ptr::null::<sift_abi::PgNode>();
@@ -911,29 +903,28 @@ pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn dim_project_pexprs_entry(r: &mut S1Io) -> Result<(), SiftError> {
     r.out[0] = (dim_project_pexprs(
-        r.subject as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.subject),
         r.mode as c_int,
-        r.input as usize as *mut sift_abi::PgNode,
-        r.context as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.input),
+        crate::pg::node_ptr(r.context),
     )?) as usize as u64;
     Ok(())
 }
 pub fn compile_snap_entry(r: &mut S1Io) -> Result<(), SiftError> {
     crate::plan::star::plan::star_compile_snap(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.subject),
+        crate::pg::node_ptr(r.input),
     )?;
     Ok(())
 }
 pub fn compile_restore_entry(r: &mut S1Io) -> Result<(), SiftError> {
     crate::plan::star::plan::star_compile_restore(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(r.subject),
+        crate::pg::node_ptr(r.input),
     )?;
     Ok(())
 }
 pub fn group_key_resno_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] =
-        star_plan::tail::query_target_list(r.subject as usize as *mut sift_abi::PgNode, r.mode)?;
+    r.out[0] = star_plan::tail::query_target_list(crate::pg::node_ptr(r.subject), r.mode)?;
     Ok(())
 }

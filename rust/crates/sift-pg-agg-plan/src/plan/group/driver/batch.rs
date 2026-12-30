@@ -170,7 +170,7 @@ pub unsafe fn grouped_slots_inner(
             let mut ua = CGrpArgs {
                 g,
                 set,
-                ptr_a: keyvec.cast_mut().cast(),
+                ptr_a: keyvec as *mut _,
                 u32_a: u32::from(n),
                 ..CGrpArgs::default()
             };
@@ -246,7 +246,7 @@ unsafe fn grouped_slice_inner(
         let mut ga = CGrpArgs {
             g,
             set,
-            ptr_a: argvec.cast_mut().cast(),
+            ptr_a: argvec as *mut _,
             u32_a: u32::from(n),
             ..CGrpArgs::default()
         };
@@ -306,9 +306,9 @@ unsafe fn grouped_batch_inner(
         let mut cmp_a = CGrpArgs {
             g,
             set,
-            ptr_a: bs.cast_mut().cast(),
-            ptr_b: keyvec.cast_mut().cast(),
-            ptr_c: argvec.cast_mut().cast(),
+            ptr_a: bs as *mut _,
+            ptr_b: keyvec as *mut _,
+            ptr_c: argvec as *mut _,
             ..CGrpArgs::default()
         };
         host_compact_batch(&mut cmp_a)?;
@@ -406,8 +406,8 @@ pub unsafe fn update_slice_inner(
             if !grp.gkeys.is_null() {
                 let mut ka = CGrpArgs {
                     g,
-                    ptr_a: bs.cast_mut().cast(),
-                    ptr_b: keyvec.cast_mut().cast(),
+                    ptr_a: bs as *mut _,
+                    ptr_b: keyvec as *mut _,
                     ..CGrpArgs::default()
                 };
                 host_genkeys_apply(&mut ka)?;

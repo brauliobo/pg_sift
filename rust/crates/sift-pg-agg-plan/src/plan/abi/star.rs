@@ -421,7 +421,7 @@ pub unsafe fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
         each_array(out, |field, _len| {
             if !field.is_null() {
                 let off = (*field) as usize;
-                *field = base.add(off).cast::<u8>().cast_mut().cast();
+                *field = base.add(off).cast::<u8>() as *mut sift_abi::PgNode;
             }
         });
         out.shared_matches = !out.matched.is_null();

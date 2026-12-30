@@ -64,7 +64,7 @@ pub fn pstrdup_bytes(s: &[u8]) -> Result<*mut sift_abi::PgNode, SiftError> {
     if v.last() != Some(&0) {
         v.push(0);
     }
-    pg::duplicate(v.as_ptr().cast_mut().cast())
+    pg::duplicate(v.as_ptr().cast())
 }
 #[inline]
 pub fn make_var(
@@ -95,7 +95,7 @@ pub fn tlist_add(
     let resno = (list_len((*tlist).cast()) + 1) as i16;
     let te = make_tlist_entry(expr, resno, name, junk)?;
     *tlist = lappend((*tlist).cast(), te)?.cast();
-    Ok(te as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(te))
 }
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
@@ -116,7 +116,7 @@ pub fn make_alias(name: &[u8], colnames: *mut sift_abi::PgNode) -> Result<u64, S
         v.push(0);
     }
     Ok(throwing::make_alias(
-        v.as_ptr().cast_mut().cast(),
+        v.as_ptr() as *mut sift_abi::PgNode,
         colnames,
     )?)
 }
@@ -189,7 +189,7 @@ pub fn make_named_binop(
 ) -> Result<u64, SiftError> {
     let opno = crate::plan::host::rewrite::catalog::lookup_operator(
         u64::from(pg_cat),
-        name.as_ptr().cast_mut().cast(),
+        name.as_ptr().cast(),
         u64::from(ltype),
         u64::from(rtype),
     )? as u32;
@@ -238,10 +238,7 @@ where
     }
 }
 pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(p_list_nth_oid(
-        l as usize as *mut sift_abi::PgNode,
-        idx as usize,
-    ))
+    Ok(p_list_nth_oid(crate::pg::node_ptr(l), idx as usize))
 }
 pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_int(l as *mut _, i64::from(v)) != 0)
@@ -299,15 +296,18 @@ pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u
     Ok((throwing::make_op(
         u64::from(opno),
         u64::from(ret),
-        l as usize as *mut sift_abi::PgNode,
-        r as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(l),
+        crate::pg::node_ptr(r),
         u64::from(coll),
     )?) as usize as u64)
 }
 pub fn make_arg_list(expr: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    list_make1(
-        make_tlist_entry(expr, 1, core::ptr::null_mut(), false)? as usize as *mut sift_abi::PgNode,
-    )
+    list_make1(crate::pg::node_ptr(make_tlist_entry(
+        expr,
+        1,
+        core::ptr::null_mut(),
+        false,
+    )?))
 }
 pub fn make_null_const(typ: u32, typmod: i32, coll: u32) -> Result<u64, SiftError> {
     Ok(
@@ -340,6 +340,10 @@ pub fn list_len(l: *mut sift_abi::PgNode) -> i32 {
 }
 pub fn list_nth(l: *mut sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgList, SiftError> {
     Ok((p_list_nth(l, idx as usize)).cast())
+}
+#[inline]
+pub fn list_first(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
+    list_nth(l, 0)
 }
 pub fn list_nth_int(l: *mut sift_abi::PgNode, idx: i32) -> Result<i32, SiftError> {
     Ok(p_list_nth_int(l, idx as usize))
@@ -445,7 +449,7 @@ pub fn make_tlist_entry(
     junk: bool,
 ) -> Result<u64, SiftError> {
     Ok((throwing::target_entry(
-        expr as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(expr),
         resno as i64 as u64,
         name,
         u64::from(junk),
@@ -455,10 +459,7 @@ pub fn make_from_expr(
     fromlist: *mut sift_abi::PgNode,
     quals: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(throwing::from_expr(
-        fromlist,
-        quals as usize as *mut sift_abi::PgNode,
-    )?)
+    Ok(throwing::from_expr(fromlist, crate::pg::node_ptr(quals))?)
 }
 pub fn make_ands_implicit(q: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(throwing::ands_implicit(q)?)
@@ -488,7 +489,7 @@ pub fn rte_kids(rte: *mut sift_abi::PgNode, flags: i32) -> Result<Vec<u64>, Sift
 pub fn expr_replace_kids(n: *mut sift_abi::PgNode, vals: &[u64]) -> Result<u64, SiftError> {
     Ok(throwing::mutate_expr_buffer(
         n,
-        vals.as_ptr().cast_mut().cast(),
+        vals.as_ptr() as *mut sift_abi::PgNode,
         vals.len() as u64,
     )?)
 }
@@ -499,7 +500,7 @@ pub fn query_replace_kids(
 ) -> Result<u64, SiftError> {
     Ok(throwing::mutate_query_buffer(
         q,
-        vals.as_ptr().cast_mut().cast(),
+        vals.as_ptr() as *mut sift_abi::PgNode,
         vals.len() as u64,
         flags as u64,
     )?)
@@ -511,20 +512,7 @@ pub(crate) fn copy_node(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
     }
     throwing::copy(n)
 }
-#[inline]
-pub(crate) fn list_ptrs(
-    l: *const sift_abi::PgNode,
-) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
-    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
-}
-#[inline]
-pub(crate) fn expr_kid_ptrs(
-    n: *mut sift_abi::PgNode,
-    mutator: bool,
-) -> Result<impl ExactSizeIterator<Item = *mut sift_abi::PgNode>, SiftError> {
-    Ok(expr_kids(n, mutator)?.map(|k| k as usize as *mut sift_abi::PgNode))
-}
+pub(crate) use crate::plan::host::client::list_ptrs;
 pub fn list_to_vec(l: *mut PgList) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
     Ok(sift_host::StackVec::from_slice(ap_host::ptr_list_slice(
         l.cast_const(),

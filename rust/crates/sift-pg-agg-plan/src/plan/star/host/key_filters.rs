@@ -55,10 +55,10 @@ pub fn star_try_scope_probe(
         let nm = members.len();
         let mut keep = vec![false; nm];
         let ok = star_leaves::scope_probe_members(
-            r.fact_src.cast_mut().cast(),
+            r.fact_src as *mut sift_abi::PgNode,
             u64::from(xd.scope_summary_oid),
             kexpr.cast(),
-            members.as_ptr().cast_mut().cast(),
+            members.as_ptr() as *mut sift_abi::PgNode,
             nm as u64,
             keep.as_mut_ptr().cast(),
             i64::from(xd.scope_ord),
@@ -67,12 +67,7 @@ pub fn star_try_scope_probe(
             return Ok(false);
         }
         let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-        let _ = star_leaves::star_shape_of(
-            r.x.cast_mut().cast(),
-            d as u64,
-            budget,
-            (&raw mut sh).cast(),
-        )?;
+        let _ = star_leaves::star_shape_of(r.x.cast(), d as u64, budget, (&raw mut sh).cast())?;
         sift_star_dim_init(&mut r.dim[d as usize], &sh);
         let mut kept = 0u32;
         for i in 0..nm {
@@ -81,7 +76,7 @@ pub fn star_try_scope_probe(
                 row.key_i[0] = members[i];
                 let _ = star_leaves::star_dim_add_key(
                     (&raw mut r.dim[d as usize]).cast(),
-                    (&raw const row).cast_mut().cast(),
+                    (&raw const row) as *mut sift_abi::PgNode,
                 )?;
                 kept += 1;
             }
@@ -101,7 +96,7 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
             return Ok(());
         };
         let ndims = x.ndims.max(0) as usize;
-        let offs = crate::guard::opt_slice(src as usize as *const u64, ndims * 2);
+        let offs = crate::guard::opt_slice(crate::pg::u64_const::<u64>(src), ndims * 2);
         for (d, pair) in offs.chunks_exact(2).enumerate() {
             let (off, tag) = (pair[0], pair[1]);
             if tag == 2 {
@@ -113,11 +108,11 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                     let budget = star_dim_budget_impl(r_u64, d)?;
                     if !star_lazy_try(
                         r.ps[d].cast(),
-                        r.x.cast_mut().cast(),
+                        r.x.cast(),
                         d as i32,
                         budget,
                         0.0,
-                        r.fact_src.cast_mut().cast(),
+                        r.fact_src.cast(),
                         r.cx.cast(),
                         (&raw mut r.dim[d]).cast(),
                         false,
@@ -141,7 +136,10 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                 r.have[d] = is_dim;
                 r.shared[d] = is_dim;
                 if is_dim {
-                    sift_star_dim_flat_map(&mut r.dim[d], (src + off) as usize as *const c_char);
+                    sift_star_dim_flat_map(
+                        &mut r.dim[d],
+                        crate::pg::u64_const::<c_char>(src + off),
+                    );
                 }
             }
         }

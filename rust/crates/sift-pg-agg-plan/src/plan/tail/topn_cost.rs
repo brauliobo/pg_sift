@@ -11,7 +11,8 @@ use crate::plan::abi::rewrite::{
     agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg::{
-    lappend, list_copy_head, list_len, list_make3, list_nth, list_ptrs, make_var, tag_of,
+    lappend, list_copy_head, list_first, list_len, list_make3, list_nth, list_ptrs, make_var,
+    tag_of,
 };
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
@@ -43,7 +44,7 @@ pub fn rows_sorted(
     let spks = read::planner_sort_keys(root).cast::<c_void>();
     let p0 = nodes::path(path.cast());
     let lim = nodes::planner_limits(root.cast())[0];
-    let cnt = catalog::pathkeys_prefix(spks.cast(), p0[3] as usize as *mut sift_abi::PgNode)?;
+    let cnt = catalog::pathkeys_prefix(spks.cast(), crate::pg::node_ptr(p0[3]))?;
     if cnt.0 != 0 {
         return Ok(path);
     }
@@ -107,7 +108,7 @@ fn is_att(n: *mut sift_abi::PgNode, relid: u32, att: i32) -> bool {
 }
 fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let lead = if !p.ops.is_null() {
-        let ord = nodes::store_ops(p.ops.cast())[1] as usize as *mut sift_abi::PgNode;
+        let ord = crate::pg::node_ptr(nodes::store_ops(p.ops.cast())[1]);
         if !ord.is_null() {
             let lf = field_pointer(ord, FD_SIFTORDEROPS_LEAD_ATT);
             invoke::int_u32_bool(lf, u64::from(p.relid), u64::from(p.is_table))? as i64 as i32
@@ -132,16 +133,15 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let r0 = nodes::relation(p.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let mut bound = false;
-    for ri in list_ptrs(r0[3] as usize as *const sift_abi::PgNode) {
-        let op = nodes::restriction(crate::plan::join::pg::u64_p(ri))[0] as usize
-            as *mut sift_abi::PgNode;
+    for ri in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(r0[3])) {
+        let op = crate::pg::node_ptr(nodes::restriction(crate::plan::join::pg::u64_p(ri))[0]);
         if tag_of(op) != TAG_OPER_EXPR {
             continue;
         }
         let eo = nodes::operator(op);
-        let e_args = eo[3] as usize as *mut sift_abi::PgNode;
+        let e_args = crate::pg::node_ptr(eo[3]);
         if list_len(e_args) == 2 && catalog::pg_try_cat_operator_info(eo[0])?.1 as u32 == F_EQSEL {
-            let x0 = list_nth(e_args, 0)?.cast::<c_void>();
+            let x0 = list_first(e_args)?.cast::<c_void>();
             let x1 = list_nth(e_args, 1)?.cast::<c_void>();
             bound |= (is_att(x0.cast(), relid, lead) && tag_of(x1.cast()) == TAG_CONST)
                 || (tag_of(x0.cast()) == TAG_CONST && is_att(x1.cast(), relid, lead));
@@ -319,7 +319,7 @@ pub fn rows_path(
                     sift_agg_par_add_rows as *mut sift_abi::PgNode,
                     root.cast(),
                     ap.rel.cast(),
-                    (&raw const ap.spec).cast_mut().cast(),
+                    (&raw const ap.spec) as *mut sift_abi::PgNode,
                     bscan,
                     path,
                     ap.scan_tlist.cast(),
@@ -386,7 +386,7 @@ fn rows_target_add(
         if !ix.is_null() {
             let i0 = nodes::index(ix.cast_const());
             if col.attno <= (i0[1] & 0xFFFF) as i32 {
-                let ik = nodes::index_columns(ix.cast_const())[0] as usize as *mut sift_abi::PgNode;
+                let ik = crate::pg::node_ptr(nodes::index_columns(ix.cast_const())[0]);
                 unsafe { *ik.cast::<c_int>().add((col.attno - 1) as usize) }
             } else {
                 0
@@ -448,8 +448,8 @@ pub fn rows_scan_target(
             let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
             let _ = invoke::void_ptr_ptr_ptr(
                 sift_agg_pgexpr_item as *mut sift_abi::PgNode,
-                spec.cast_mut().cast(),
-                ptr::from_ref(d).cast_mut().cast(),
+                spec as *mut sift_abi::PgNode,
+                ptr::from_ref(d) as *mut sift_abi::PgNode,
                 (&raw mut it).cast(),
             )?;
             for k in 0..it.nin as usize {

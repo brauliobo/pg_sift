@@ -350,14 +350,14 @@ pub fn run_parallel_join(
     value0: u64,
     value1: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let args = [value0 as usize as *mut PgNode, value1];
+    let args = [crate::pg::node_ptr(value0), value1];
     let mut ap = operations::ApJoinExec {
         action: 10,
         tag: b,
         join: a.cast(),
         context: join_cb(4)?.cast(),
         output: join_cb(5)?.cast(),
-        input: args.as_ptr().cast_mut().cast(),
+        input: args.as_ptr() as *mut u8,
         ..Default::default()
     };
     operations::join_exec(&mut ap)?;
@@ -432,7 +432,7 @@ pub fn planned_qual_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> 
     Ok(u64::from(
         crate::ile::safety_pred::planned_expr_may_raise_after_impl(
             a.cast(),
-            b as usize as *mut PgNode,
+            crate::pg::node_ptr(b),
             ptr::null_mut(),
         )?,
     ))
@@ -479,7 +479,7 @@ pub fn planned_virtual_expr_may_raise_after(
 }
 pub fn planned_rinfos_may_raise(a: u64, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(
-        crate::ile::safety::planned_rinfos_may_raise_impl(a as usize as *mut _, b.cast())?,
+        crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(a), b.cast())?,
     ))
 }
 pub fn root_rte_has_rls(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
@@ -544,7 +544,7 @@ pub fn pgexpr_plan_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> 
 pub fn spec_unpack(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::ile::host_spec::spec_unpack_impl(a.cast(), b.cast()).map(|p| p.cast())
 }
-pub fn spec_pack(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn spec_pack(a: *const PgNode) -> Result<*mut PgNode, SiftError> {
     crate::ile::host_spec::spec_pack_impl(a.cast())
 }
 pub fn session_dependent(a: *mut PgNode) -> Result<u64, SiftError> {
@@ -736,7 +736,7 @@ pub fn jsonb_expr_typeof_checked(
                 a.cast(),
                 b.cast(),
                 (value0) as u32,
-                (value1 as usize as *mut PgNode).cast(),
+                crate::pg::node_ptr(value1).cast(),
                 value2.cast(),
             ))
         })
@@ -784,7 +784,7 @@ pub fn plan_scan_quals(
 pub fn input_add_var(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     Ok(unsafe {
         pg_try_call(|| {
-            (sift_agg_input_add_var(a.cast(), (b as usize as *mut PgNode).cast())) as i64 as u64
+            (sift_agg_input_add_var(a.cast(), crate::pg::node_ptr(b).cast())) as i64 as u64
         })
     }?)
 }
@@ -836,11 +836,7 @@ pub fn gjoin_create(
     Ok(unsafe { sift_gjoin_create(a, b as u32, value0, value1) }?.cast())
 }
 pub fn gjoin_stats(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(
-        unsafe { sift_rs_gjoin_stats((*a.cast::<CSiftGraceJoin>()).rs) }
-            .cast_mut()
-            .cast(),
-    )
+    Ok(unsafe { sift_rs_gjoin_stats((*a.cast::<CSiftGraceJoin>()).rs) } as *mut sift_abi::PgNode)
 }
 pub fn jpar_buf_append(
     a: *mut PgNode,

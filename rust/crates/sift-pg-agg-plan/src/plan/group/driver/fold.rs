@@ -291,8 +291,8 @@ pub unsafe fn plain_batch_inner(
                     g,
                     set,
                     ptr_a: acc_ptr.cast(),
-                    ptr_b: argvec.cast_mut().cast(),
-                    ptr_c: mk.cast_mut().cast(),
+                    ptr_b: argvec as *mut _,
+                    ptr_c: mk as *mut _,
                     u32_a: u32::from(n_raw),
                     i32_a: j as i32,
                     ..CGrpArgs::default()

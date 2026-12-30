@@ -114,8 +114,8 @@ pub unsafe extern "C" fn var_mut_cb(
             if m.mode == 4 {
                 for i in 0..m.npairs {
                     let (o, v) = (
-                        (*m.origs.add(i as usize)) as usize as *mut sift_abi::PgNode,
-                        (*m.vals.add(i as usize)) as usize as *mut sift_abi::PgNode,
+                        crate::pg::node_ptr(*m.origs.add(i as usize)),
+                        crate::pg::node_ptr(*m.vals.add(i as usize)),
                     );
                     if pg::ast_equal(n.cast(), o)? != 0 {
                         return Ok(pg::ast_copy(v)?);
@@ -271,7 +271,7 @@ pub fn match_lax_jsonpath_filter(
     if fld.is_null() || lit.kind != b's' as c_char {
         return Ok(0);
     }
-    let val_dup = pg::duplicate_n(lit.s.cast_mut().cast(), lit.len as u64)?;
+    let val_dup = pg::duplicate_n(lit.s.cast(), lit.len as u64)?;
     out[1] = (ak) as usize as u64;
     out[2] = (fld) as usize as u64;
     out[3] = (val_dup) as usize as u64;

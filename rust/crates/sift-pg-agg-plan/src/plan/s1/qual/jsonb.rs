@@ -61,7 +61,7 @@ pub fn json_literal(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), S
         match lit.kind {
             b'z' => Ok(0),
             b's' => {
-                out[2] = (lit.s.cast_mut().cast::<c_void>()) as usize as u64;
+                out[2] = crate::pg::p2u(lit.s);
                 out[3] = lit.len as u32 as u64;
                 Ok(1)
             }
@@ -302,7 +302,7 @@ pub fn path_arg(
                 o[4] = 0;
             }
             o[5] = if lit.kind == b's' {
-                (lit.s.cast_mut().cast::<c_void>()) as usize as u64
+                crate::pg::p2u(lit.s)
             } else {
                 0
             };
@@ -328,7 +328,7 @@ pub fn lookup_operator(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr().cast_mut().cast())?;
+    let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr() as *mut sift_abi::PgNode)?;
     pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)
 }
 pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
@@ -336,12 +336,8 @@ pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<(u64, u6
 
     out[0] = {
         let mut ty: u32 = 0;
-        let r = invoke::int_ptr_ptr_ptr(
-            u2p(a0),
-            a1 as usize as *mut sift_abi::PgNode,
-            a2,
-            (&raw mut ty).cast(),
-        )?;
+        let r =
+            invoke::int_ptr_ptr_ptr(u2p(a0), crate::pg::node_ptr(a1), a2, (&raw mut ty).cast())?;
         out[1] = u64::from(ty);
         r
     };
@@ -446,7 +442,10 @@ pub fn aggrel_relid_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, 
     out[0] = value? as usize as u64;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn duplicate_n(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn duplicate_n(
+    a0: *const sift_abi::PgNode,
+    a1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let s = pg::duplicate_n(a0, a1)?;
     pg::make_string(s, 0)
 }
@@ -458,29 +457,21 @@ pub fn text_cstring(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftEr
             let ct = fd_get(a0, FD_CONST_CONSTTYPE);
             let cv = fd_get(a0, FD_CONST_CONSTVALUE);
             if ct == 25 {
-                let raw = cv as usize as *const u8;
+                let raw = crate::pg::u64_const::<u8>(cv);
                 if !raw.is_null() {
                     let b0 = *raw;
                     if (b0 & 0x01) != 0 && b0 != 0x01 {
                         let total = usize::from(b0 >> 1);
                         if total >= 1 {
                             out[1] = (total - 1) as u64;
-                            return Ok((
-                                crate::plan::join::pg::u64_p(raw.add(1).cast_mut()),
-                                out[1],
-                                out[2],
-                            ));
+                            return Ok((crate::plan::join::pg::u64_p(raw.add(1)), out[1], out[2]));
                         }
                     } else if (b0 & 0x03) == 0 {
                         let hdr = raw.cast::<u32>().read_unaligned();
                         let total = (hdr >> 2) as usize;
                         if total >= 4 {
                             out[1] = (total - 4) as u64;
-                            return Ok((
-                                crate::plan::join::pg::u64_p(raw.add(4).cast_mut()),
-                                out[1],
-                                out[2],
-                            ));
+                            return Ok((crate::plan::join::pg::u64_p(raw.add(4)), out[1], out[2]));
                         }
                     }
                 }

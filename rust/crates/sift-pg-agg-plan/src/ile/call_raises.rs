@@ -10,7 +10,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR,
-    TAG_VAR, expr_type, list_len, list_nth, node_tag, pg_free, u64_ptr,
+    TAG_VAR, expr_type, list_first, list_len, list_nth, node_tag, pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
@@ -289,7 +289,7 @@ fn setting_raises(args: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if list_len(args) < 1 {
         return Ok(true);
     }
-    let nm = list_nth(args, 0);
+    let nm = list_first(args);
     if node_tag(nm) != TAG_CONST {
         return Ok(true);
     }
@@ -406,7 +406,7 @@ fn series_ts_safe(
     if rw[0] != RTE_FUNCTION || list_len(fns.cast_const().cast()) != 1 {
         return Ok(false);
     }
-    let f = fields::range_function((list_nth(fns.cast_const().cast(), 0)).cast())[0]
+    let f = fields::range_function((list_first(fns.cast_const().cast())).cast())[0]
         as *mut sift_abi::PgNode;
     if node_tag(f) != TAG_FUNCEXPR {
         return Ok(false);
@@ -437,7 +437,7 @@ fn series_ts_safe(
     Ok(slo >= -200_000
         && shi <= 200_000
         && time_in_range_impl(
-            list_nth(fargs, 0),
+            list_first(fargs),
             lo_us,
             hi_us,
             false,

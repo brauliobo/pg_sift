@@ -129,7 +129,7 @@ pub fn jb_exc_text(pl: *mut sift_abi::PgNode, ln: u64) -> Result<*mut sift_abi::
                 pg_try_call(|| {
                     sift_pg_base::pg::externs::MemoryContextStrdup(
                         sift_pg_base::pg::externs::CurrentMemoryContext,
-                        s.cast_mut().cast(),
+                        s.cast_mut(),
                     )
                     .cast::<sift_abi::PgNode>()
                 })
@@ -643,7 +643,7 @@ pub fn average_numeric(average: *mut sift_abi::PgNode) -> Result<u64, SiftError>
     let ws = na.mag;
     let result = crate::plan::host::invoke::u64_ptr_int_bool_int(
         sift_agg_numeric_from_words as *mut sift_abi::PgNode,
-        ws.as_ptr().cast_mut().cast(),
+        ws.as_ptr() as *mut sift_abi::PgNode,
         2,
         u64::from(na.neg),
         na.scale as u64,

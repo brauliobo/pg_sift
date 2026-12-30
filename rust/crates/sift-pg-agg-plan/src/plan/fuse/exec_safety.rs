@@ -349,7 +349,7 @@ impl FusePlanHost for RsFusePlanHost {
         rv: bool,
         allow_cte: bool,
     ) -> Result<PlanNodeView, SiftError> {
-        let p = plan.0 as usize as *const sift_abi::PgNode;
+        let p = crate::pg::u64_const::<sift_abi::PgNode>(plan.0);
         let m = if rv { 2 } else { 1 };
         let p0 = snapshot::plan_tree(p.cast_mut(), self.planned.cast_mut())?;
         let p1 = snapshot::plan_details(p.cast_mut())?;
@@ -496,12 +496,14 @@ impl FusePlanHost for RsFusePlanHost {
                         bad = true;
                     }
                     let hops = p1.secondary.cast::<u32>();
-                    for i in 0..(nkeys.max(0) as usize) {
+                    for (i, e) in crate::plan::node::pg_list_ptrs(p1.expressions.cast())
+                        .take(nkeys.max(0) as usize)
+                        .enumerate()
+                    {
                         if bad {
                             break;
                         }
                         let hop = unsafe { *hops.add(i) };
-                        let e = pg_list_nth(p1.expressions.cast(), i)?;
                         let et = native_ast::expr_type(e as *const _)? as u32;
                         if win_op_raises(hop)? || type_user_compared(et)? {
                             bad = true;
@@ -532,8 +534,7 @@ impl FusePlanHost for RsFusePlanHost {
                     let p2 = snapshot::sort_keys(p.cast_mut(), false)?;
                     if p2.count > 0 {
                         let mut bad = list_len == 0;
-                        for i in 0..list_len {
-                            let ch = pg_list_nth(list.cast(), i)?;
+                        for ch in crate::plan::node::pg_list_ptrs(list.cast()) {
                             bad |= cols_may_raise(
                                 ch,
                                 p2.count,
@@ -645,7 +646,7 @@ impl FusePlanHost for RsFusePlanHost {
         })
     }
     fn inspect_init(&mut self, list: PlanId, idx: usize) -> Result<InitPlanView, SiftError> {
-        let sp = pg_list_nth(list.0 as usize as *const PgList, idx)?;
+        let sp = pg_list_nth(crate::pg::u64_const::<PgList>(list.0), idx)?;
         let a = snapshot::subplan(self.planned.cast_mut(), sp, 0)?;
         let pid = a.id;
         let subplans = a.subplans;
@@ -664,7 +665,7 @@ impl FusePlanHost for RsFusePlanHost {
     }
     fn list_plan(&mut self, list: PlanId, idx: usize) -> Result<PlanId, SiftError> {
         Ok(PlanId(
-            (pg_list_nth(list.0 as usize as *const PgList, idx)?) as usize as u64,
+            (pg_list_nth(crate::pg::u64_const::<PgList>(list.0), idx)?) as usize as u64,
         ))
     }
     fn cte_subplan(&mut self, cte_id: i32) -> Result<PlanId, SiftError> {
@@ -684,7 +685,7 @@ impl FusePlanHost for RsFusePlanHost {
         plan: PlanId,
         target_mask: u8,
     ) -> Result<(bool, bool), SiftError> {
-        let p1 = snapshot::plan_details(plan.0 as usize as *mut sift_abi::PgNode)?;
+        let p1 = snapshot::plan_details(crate::pg::node_ptr(plan.0))?;
         let (f0, f1, _, _, _, _, _) = ca::append_op(
             false,
             false,
@@ -703,7 +704,7 @@ impl FusePlanHost for RsFusePlanHost {
         target_mask: u8,
         dim_idx: i32,
     ) -> Result<bool, SiftError> {
-        let p1 = snapshot::plan_details(plan.0 as usize as *mut sift_abi::PgNode)?;
+        let p1 = snapshot::plan_details(crate::pg::node_ptr(plan.0))?;
         let priv_list = p1.secondary;
         let dp = if pg_list_len(priv_list.cast())? >= 5 {
             pg_list_nth(priv_list.cast(), 4)?
@@ -728,12 +729,12 @@ impl FusePlanHost for RsFusePlanHost {
         Ok(bad)
     }
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, ch: PlanId) -> Result<bool, SiftError> {
-        let p0 = snapshot::plan_tree(agg.0 as usize as *mut sift_abi::PgNode, ptr::null_mut())?;
-        let p2 = snapshot::sort_keys(ch.0 as usize as *mut sift_abi::PgNode, false)?;
+        let p0 = snapshot::plan_tree(crate::pg::node_ptr(agg.0), ptr::null_mut())?;
+        let p2 = snapshot::sort_keys(crate::pg::node_ptr(ch.0), false)?;
         cols_may_raise(p0.left, p2.count, p2.columns.cast(), p2.operators.cast())
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
-        let p1 = snapshot::plan_details(keys_cs.0 as usize as *mut sift_abi::PgNode)?;
+        let p1 = snapshot::plan_details(crate::pg::node_ptr(keys_cs.0))?;
         let (f0, _, _, _, _, _, _) = ca::append_op(
             false,
             false,
@@ -778,7 +779,7 @@ pub unsafe extern "C" fn agg_lookup_skip_unsafe(
     fact: *const c_void,
 ) -> bool {
     rs_out(|| {
-        let a = snapshot::plan_state(state.cast_mut().cast(), false)?;
+        let a = snapshot::plan_state(state as *mut sift_abi::PgNode, false)?;
         let mut host = RsFusePlanHost {
             estate: ptr::null_mut(),
             planned: a.statement,
@@ -796,7 +797,7 @@ pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
         if planned.is_null() || plan.is_null() {
             return Ok(false);
         }
-        let p0 = snapshot::plan_tree(plan.cast_mut().cast(), ptr::null_mut())?;
+        let p0 = snapshot::plan_tree(plan as *mut sift_abi::PgNode, ptr::null_mut())?;
         if p0.has_external_params {
             return Ok(false);
         }

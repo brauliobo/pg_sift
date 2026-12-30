@@ -63,7 +63,7 @@ fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
 }
 
 fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
-    Ok(super::direct::cstring_to_text(ptr.cast_mut().cast(), len)? as usize)
+    Ok(super::direct::cstring_to_text(ptr as *mut sift_abi::PgNode, len)? as usize)
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {

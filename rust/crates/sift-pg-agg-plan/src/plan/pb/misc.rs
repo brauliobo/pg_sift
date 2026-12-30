@@ -1,7 +1,7 @@
 use super::backend::query;
 use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{
-    TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
+    TAG_SUBSCR, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
     pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_holds};
@@ -79,7 +79,7 @@ fn bound_of(e: *const sift_abi::PgNode) -> i32 {
     }
 }
 fn first_n(s: *const sift_abi::handles::SubscriptingRef) -> i32 {
-    let si = query::tail::subscr_info(s.cast_mut().cast());
+    let si = query::tail::subscr_info(s as *mut sift_abi::PgNode);
     let refassgnexpr = si.assignment;
     let refupper = si.upper;
     let reflower = si.lower;
@@ -90,12 +90,12 @@ fn first_n(s: *const sift_abi::handles::SubscriptingRef) -> i32 {
         if list_len(reflower.cast()) != 1 {
             return 0;
         }
-        let lo = list_nth(reflower.cast(), 0);
+        let lo = list_first(reflower.cast());
         if !lo.is_null() && bound_of(lo.cast()) != 1 {
             return 0;
         }
     }
-    bound_of(list_nth(refupper.cast(), 0).cast()).max(0)
+    bound_of(list_first(refupper.cast()).cast()).max(0)
 }
 fn uses_walk(
     node: *mut sift_abi::PgNode,
@@ -360,7 +360,7 @@ pub fn text_qual_of_rs(
         return Ok(false);
     }
     let strip =
-        backend::sift_range::strip_operands(list_nth(args.cast(), 0), list_nth(args.cast(), 1))?;
+        backend::sift_range::strip_operands(list_first(args.cast()), list_nth(args.cast(), 1))?;
     let l = strip.left;
     let r = strip.right;
     if l.is_null()

@@ -245,7 +245,7 @@ pub(crate) fn scan_flags(p: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_ap_scan_flags(p.cast()) }
 }
 pub(crate) fn part_count(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    unsafe { sift_ap_part_count(p.cast()) as usize as *mut sift_abi::PgNode }
+    unsafe { crate::pg::node_ptr(sift_ap_part_count(p.cast())) }
 }
 pub(crate) fn part_key(p: *const sift_abi::PgNode, idx: i64) -> ApPartKey {
     unsafe { sift_ap_part_key(p.cast(), idx) }
@@ -263,7 +263,7 @@ pub(crate) fn interval(p: *const sift_abi::PgNode) -> ApInterval {
     unsafe { sift_ap_interval(p.cast()) }
 }
 pub(crate) fn source(p: *const sift_abi::PgNode, idx: i64) -> *mut sift_abi::PgNode {
-    unsafe { sift_ap_source(p.cast(), idx) as usize as *mut sift_abi::PgNode }
+    unsafe { crate::pg::node_ptr(sift_ap_source(p.cast(), idx)) }
 }
 pub(crate) fn tid(p: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_ap_tid(p.cast()) }

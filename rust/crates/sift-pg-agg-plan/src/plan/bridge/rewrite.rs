@@ -55,6 +55,8 @@ pub use crate::ile::util::{
     sift_agg_force_price, sift_agg_rel_owned, sift_agg_rel_row_frac, sift_agg_rel_sorted_by,
 };
 pub use crate::pg::p2u;
+pub use crate::pg::u64_ptr as u2p;
+pub use crate::plan::bridge::pg::*;
 pub use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 pub use crate::plan::cte::exports::{
     sift_agg_lateral_raising_ok, sift_agg_pg_derived_col, sift_agg_plan_index,
@@ -63,6 +65,7 @@ pub use crate::plan::cte::exports::{
 };
 pub use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 pub use crate::plan::fuse::show::sift_agg_json_length_qual;
+pub use crate::plan::host::rewrite::set;
 pub use crate::plan::ir::emit_cost::{
     sift_agg_partition_rows_cost, sift_agg_plan_bound_scan, sift_agg_star_pass_cost,
 };
@@ -122,9 +125,3 @@ pub use crate::plan::unnest::exists::plan::{
 pub use crate::plan::unnest::plan::{
     sift_agg_quals_in_order, sift_agg_unnest_filter_as_case, sift_agg_unnest_ready,
 };
-#[inline]
-pub fn u2p<T>(u: u64) -> *mut T {
-    u as usize as *mut T
-}
-pub use crate::plan::bridge::pg::*;
-pub use crate::plan::host::rewrite::set;

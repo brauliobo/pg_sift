@@ -97,7 +97,7 @@ pub fn cte_plan_query_op(
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_cte_plan_root(pctx, q.cast(), &raw mut out, e)
     })?;
-    Ok(out as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(out))
 }
 pub fn cte_prepare_variant(
     parse: *mut sift_abi::PgNode,
@@ -111,7 +111,7 @@ pub fn cte_prepare_variant(
     let (q, _guard) = crate::plan::pb::cte::cte_prepare_variant_guard(
         parse,
         caller.cast(),
-        name.as_ptr().cast_mut().cast(),
+        name.as_ptr().cast(),
         has_cte,
         mark_dims,
         w.cast(),
@@ -145,7 +145,7 @@ pub fn cte_plan_dim_alt(
             e,
         )
     })?;
-    Ok(v as usize as *mut sift_abi::PgNode)
+    Ok(crate::pg::node_ptr(v))
 }
 
 pub fn plan_kept_dimensions(
@@ -316,7 +316,7 @@ pub fn plan_statement_impl(
         let mut memo = CScanMemo::default();
         let mut rels_u = 0;
         planner::call_host(|e| planner::sift_pg_plan_cte_scan_memo_table(&raw mut rels_u, e))?;
-        memo.rels = rels_u as usize as *mut sift_abi::PgNode;
+        memo.rels = crate::pg::node_ptr(rels_u);
         let mut discovery = CScanDiscovery {
             memo: &mut memo,
             scannable: false,
@@ -398,7 +398,7 @@ pub fn plan_statement_impl(
                         e,
                     )
                 })?;
-                best = out as usize as *mut sift_abi::PgNode;
+                best = crate::pg::node_ptr(out);
                 if !best.is_null() {
                     return Ok(());
                 }
@@ -496,7 +496,7 @@ pub fn plan_statement_impl(
                         e,
                     )
                 })?;
-                plain = plain_u as usize as *mut sift_abi::PgNode;
+                plain = crate::pg::node_ptr(plain_u);
                 best = cte_plan_dim_alt(
                     pctx,
                     dimensions,
@@ -561,13 +561,13 @@ pub fn plan_statement_impl(
                             e,
                         )
                     })?;
-                    best = best_u as usize as *mut sift_abi::PgNode;
+                    best = crate::pg::node_ptr(best_u);
                 }
             }
             if !lat.is_null() {
                 if sift_cte_plan_has_repeated_lateral_work(
                     best,
-                    (&raw const memo).cast_mut().cast(),
+                    (&raw const memo) as *mut sift_abi::PgNode,
                 ) {
                     let mut best_u = u64_p(plain);
                     planner::call_host(|e| {
@@ -585,7 +585,7 @@ pub fn plan_statement_impl(
                             e,
                         )
                     })?;
-                    best = best_u as usize as *mut sift_abi::PgNode;
+                    best = crate::pg::node_ptr(best_u);
                 } else {
                     pg_mcxt_delete(lcx.cast());
                 }

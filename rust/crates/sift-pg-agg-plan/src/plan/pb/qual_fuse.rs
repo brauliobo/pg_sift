@@ -1,6 +1,6 @@
 use super::backend::query;
 use super::{PB_TAG_RELABEL as TAG_RELABEL, backend};
-use super::{list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup};
+use super::{list_first, list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
@@ -55,7 +55,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
     if fi.args.is_null() {
         return Ok(None);
     }
-    let k = list_nth(fi.args, 0);
+    let k = list_first(fi.args);
     if node_tag(k.cast()) != TAG_CONST {
         return Ok(None);
     }
@@ -73,7 +73,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
 }
 fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
     let fi = query::tail::op_func_info(f.cast());
-    let s = list_nth(fi.args, 0);
+    let s = list_first(fi.args);
     let o = list_nth(fi.args, 2);
     if node_tag(s.cast()) != TAG_CONST || node_tag(o.cast()) != TAG_CONST {
         return Ok(0);
@@ -141,7 +141,7 @@ fn column_of(
         let fi = query::tail::op_func_info(n);
         if fi.function == F_TIMEZONE_TEXT_TSTZ
             && list_len(fi.args) == 2
-            && utc_zone_rs(list_nth(fi.args, 0))?
+            && utc_zone_rs(list_first(fi.args))?
         {
             instant = true;
             n = list_nth(fi.args, 1);
@@ -236,7 +236,7 @@ pub fn calendar_step_rs(
         step: i64::MAX,
         ok: true,
     };
-    let _ = step_walk(e.cast_mut().cast(), &mut c)?;
+    let _ = step_walk(e.cast_mut(), &mut c)?;
     if !c.ok || c.col.is_null() {
         return Ok((0, ptr::null(), false));
     }
@@ -255,7 +255,7 @@ fn call_unit(n: *const sift_abi::PgNode) -> Result<Option<StepUnit>, SiftError> 
     let fi = query::tail::op_func_info(n.cast());
     match fi.function {
         F_DATE_TS | F_DATE_TSTZ => {
-            if let Some(inner) = call_unit(list_nth(fi.args, 0).cast())?
+            if let Some(inner) = call_unit(list_first(fi.args).cast())?
                 && inner.len > USECS_PER_DAY as f64
             {
                 return Ok(Some(inner));
@@ -298,7 +298,7 @@ fn units_walk(n: *mut sift_abi::PgNode, cu: &mut CalUnits) -> Result<bool, SiftE
 }
 pub fn calendar_values_rs(e: *const sift_abi::PgNode, span_us: f64) -> Result<f64, SiftError> {
     let mut cu = CalUnits::default();
-    let _ = units_walk(e.cast_mut().cast(), &mut cu)?;
+    let _ = units_walk(e.cast_mut(), &mut cu)?;
     let Some(f) = cu.finest else {
         return Ok(0.0);
     };
@@ -317,7 +317,7 @@ pub(super) fn step_runs_rs(
     let batch = crate::plan::host::exec::bridge::prepare_batch(
         st.cast_mut(),
         v.cast_mut(),
-        bs.cast_mut().cast(),
+        bs.cast_mut(),
         heads,
     )?;
     let n_raw = batch.rows as u16;

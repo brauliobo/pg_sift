@@ -115,7 +115,9 @@ pub(crate) fn set_columns(a: *mut sift_abi::PgNode) -> [u64; 4] {
 }
 
 pub(crate) fn sort_group(a: u64) -> [u64; 4] {
-    let p = u2p(a).cast_const();
+    sort_group_fields(u2p(a))
+}
+pub(crate) fn sort_group_fields(p: *const sift_abi::PgNode) -> [u64; 4] {
     let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
     let eq = fd_get(p, FD_SORTGROUPCLAUSE_EQOP);
     let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP);
@@ -583,9 +585,9 @@ pub(crate) fn scan(node: *const sift_pg_sys::Plan) -> [u64; 4] {
 
 pub(crate) fn planned_statement(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgList; 4] {
     let p = a.cast_const();
-    let pt = fd_get(p, FD_PLANNEDSTMT_PLANTREE) as usize as *mut sift_abi::PgNode;
-    let sp = fd_get(p, FD_PLANNEDSTMT_SUBPLANS) as usize as *mut sift_abi::PgNode;
-    let rt = fd_get(p, FD_PLANNEDSTMT_RTABLE) as usize as *mut sift_abi::PgNode;
+    let pt = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_PLANTREE));
+    let sp = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_SUBPLANS));
+    let rt = crate::pg::node_ptr(fd_get(p, FD_PLANNEDSTMT_RTABLE));
     [
         pt.cast::<sift_abi::PgList>(),
         sp.cast::<sift_abi::PgList>(),
@@ -631,8 +633,7 @@ pub(crate) fn schema(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [nc, cn, cs, 0]
 }
 
-pub(crate) fn column_relation(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let p = a.cast_const();
+pub(crate) fn column_relation(p: *const sift_abi::PgNode) -> [u64; 4] {
     let sc = fd_get(p, FD_SIFTCOLREL_SCHEMA);
     let na = fd_get(p, FD_SIFTCOLREL_NATTS);
     [sc, na, 0, 0]
@@ -764,14 +765,14 @@ pub(crate) fn from(a: *mut sift_abi::PgNode) -> [u64; 4] {
 pub(crate) fn target_entry(a: u64) -> [u64; 4] {
     [
         crate::plan::host::client::fd_get(
-            a as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a),
             crate::plan::host::fields::FD_TARGETENTRY_EXPR,
         ),
-        read::tle_resno(a as usize as *mut sift_abi::PgNode),
-        read::tle_sortgroupref(a as usize as *mut sift_abi::PgNode)
-            | (read::tle_resjunk(a as usize as *mut sift_abi::PgNode) << 32),
+        read::tle_resno(crate::pg::node_ptr(a)),
+        read::tle_sortgroupref(crate::pg::node_ptr(a))
+            | (read::tle_resjunk(crate::pg::node_ptr(a)) << 32),
         crate::plan::host::client::fd_get(
-            a as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(a),
             crate::plan::host::fields::FD_TARGETENTRY_RESNAME,
         ),
     ]

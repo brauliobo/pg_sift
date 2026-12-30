@@ -14,7 +14,8 @@ use crate::plan::scope::dimension_filters::{
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{
-    expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, scope_pg_call, tag, u2p,
+    expr_eq, expr_type_mod_coll, lappend, lappend_int, list_first, list_len, list_nth,
+    scope_pg_call, tag, u2p,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -326,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mu
             if packed.is_null() {
                 return Ok(());
             }
-            let ints_list = list_nth((packed.cast_mut()) as usize as u64, 0)?;
+            let ints_list = list_first((packed.cast_mut()) as usize as u64)?;
             spec.dim_strs = u2p(list_nth((packed.cast_mut()) as usize as u64, 1)?);
             spec.join_filter_refs = u2p(list_nth((packed.cast_mut()) as usize as u64, 2)?);
             let buf: Vec<i32> = crate::plan::scope::pg_leaf::list_ints(ints_list).collect();

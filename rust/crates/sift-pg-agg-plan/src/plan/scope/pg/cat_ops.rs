@@ -122,7 +122,7 @@ pub fn plan_cost_op(
         invoke::void_ptr_ptr(
             sift_agg_spec_collect_params as *mut sift_abi::PgNode,
             a,
-            g(0) as usize as *mut sift_abi::PgNode,
+            crate::pg::node_ptr(g(0)),
         )?;
         return Ok([0; 4]);
     }
@@ -131,9 +131,9 @@ pub fn plan_cost_op(
             0 => {
                 invoke::void_ptr_ptr_ptr_ptr(
                     sift_agg_part_prune_plan as *mut sift_abi::PgNode,
-                    g(1) as usize as *mut sift_abi::PgNode,
-                    g(2) as usize as *mut sift_abi::PgNode,
-                    g(3) as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(g(1)),
+                    crate::pg::node_ptr(g(2)),
+                    crate::pg::node_ptr(g(3)),
                     a,
                 )?;
                 Ok([0; 4])
@@ -141,7 +141,7 @@ pub fn plan_cost_op(
             1 => Ok([
                 invoke::f64_ptr_ptr_int(
                     sift_agg_part_prune_start_share as *mut sift_abi::PgNode,
-                    g(1) as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(g(1)),
                     a,
                     g(2),
                 )?,
@@ -160,9 +160,9 @@ pub fn plan_cost_op(
                 let mut kept = ptr::null_mut::<sift_abi::PgNode>();
                 let ok = invoke::bool_ptr_int_ptr_int_ptr(
                     sift_agg_part_prune_packed as *mut sift_abi::PgNode,
-                    g(1) as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(g(1)),
                     g(2),
-                    g(3) as usize as *mut sift_abi::PgNode,
+                    crate::pg::node_ptr(g(3)),
                     g(4),
                     (&raw mut kept).cast(),
                 )?;
@@ -504,10 +504,14 @@ pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
         0,
     ])
 }
-pub fn source_enter(a: u64, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn source_enter(
+    a: *mut sift_abi::PgNode,
+    g0: u64,
+    g1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     invoke::void_ptr_bool_ptr(
         sift_agg_source_enter as *mut sift_abi::PgNode,
-        a as usize as *mut sift_abi::PgNode,
+        a,
         u64::from(g0 != 0),
         g1,
     )?;

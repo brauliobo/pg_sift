@@ -4,7 +4,6 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::inlines;
 use crate::plan::host::operations::ApScopeExec;
 use crate::plan::host::{invoke, pg};
-use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 pub(super) fn scope_in_p(ctx: *const sift_abi::HostMemCtx, i: usize) -> *mut PgNode {
@@ -47,14 +46,14 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
         unsafe {
             pg_try_call(|| {
                 sift_agg_scope_member_key(
-                    (sk_n as usize as *mut PgNode).cast(),
+                    crate::pg::node_ptr(sk_n).cast(),
                     (in_u(8)) as i16,
                     m.cast(),
                 )
             })
         }?;
     }
-    let in_p = |k| in_u(k) as usize as *mut PgNode;
+    let in_p = |k| crate::pg::node_ptr(in_u(k));
     let scan_callback = |group, method| field_pointer(field_pointer(ops, group), method);
     if in_u(12) != 0 {
         invoke::void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
@@ -111,7 +110,7 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
         )?;
     }
     a.action = w as u64;
-    a.mode = (sb.cast_mut().cast::<c_void>()) as usize as u64;
+    a.mode = crate::pg::p2u(sb);
     Ok(())
 }
 fn scope_exec_store_ops(
@@ -172,24 +171,24 @@ fn scope_exec_store_ops(
         m |= (u64::from(co != 0) << 13) | (u64::from(ord != 0) << 14);
         a.action = m;
     } else if b <= 1 {
-        let fp = fd_get(
+        let fp = crate::pg::node_ptr(fd_get(
             u2p(sc),
             if b != 0 {
                 FD_SIFTSCOPEOPS_BUILD_MEMBER_ROUTER
             } else {
                 FD_SIFTSCOPEOPS_BUILD_ROUTER
             },
-        ) as usize as *mut PgNode;
+        ));
         let [a0, a1, a2, a3, a4, a5, a6] = core::array::from_fn(in_u);
         a.action = (invoke::ptr_ptr_ptr_int_ptr_ptr_int_ptr(
             fp,
-            a0 as usize as *mut PgNode,
-            a1 as usize as *mut PgNode,
+            crate::pg::node_ptr(a0),
+            crate::pg::node_ptr(a1),
             a2,
-            a3 as usize as *mut PgNode,
-            a4 as usize as *mut PgNode,
+            crate::pg::node_ptr(a3),
+            crate::pg::node_ptr(a4),
             a5,
-            a6 as usize as *mut PgNode,
+            crate::pg::node_ptr(a6),
         )?) as usize as u64;
     } else if b == 2 {
         a.action = (invoke::ptr_ptr_ptr_ptr(
@@ -231,7 +230,7 @@ fn scope_exec_store_ops(
                 a0,
                 a1,
                 a2,
-                a3 as usize as *mut PgNode,
+                crate::pg::node_ptr(a3),
                 a4,
                 (&raw mut rw).cast(),
             )?
@@ -332,7 +331,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
                         a0,
                         a1,
                         a2,
-                        a3 as usize as *mut PgNode,
+                        crate::pg::node_ptr(a3),
                         a4,
                         a5,
                         a6,
@@ -359,7 +358,7 @@ fn scope_exec_summary(a: &mut ApScopeExec, b: u64) -> Result<(), SiftError> {
             _ => fd_get(a.scope.cast_const().cast(), FD_SIFTSTOREOPS_SCOPE),
         };
     } else {
-        let arg = |i| in_u(i) as usize as *mut PgNode;
+        let arg = |i| crate::pg::node_ptr(in_u(i));
         let none = ptr::null_mut();
         let o = a.scope;
         a.action = match b {
@@ -514,7 +513,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                 unsafe {
                     pg_try_call(|| {
                         sift_agg_scope_show(
-                            (&raw const sh).cast_mut().cast(),
+                            (&raw const sh).cast(),
                             scope_in_p(ctx, 5).cast(),
                             scope_in_p(ctx, 6).cast(),
                             p0.cast(),
@@ -582,7 +581,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                 pg_try_call(|| {
                     index_rescan(
                         sc.cast(),
-                        sk.as_ptr().cast_mut().cast(),
+                        sk.as_ptr() as *mut _,
                         nk as i32,
                         ptr::null_mut(),
                         0,
@@ -676,7 +675,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         })
                     }?,
                     5 => {
-                        let in_p = |k| in_u(k) as usize as *mut PgNode;
+                        let in_p = |k| crate::pg::node_ptr(in_u(k));
                         invoke::void_ptr_ptr_ptr_ptr(
                             sift_agg_group_update as *mut PgNode,
                             p0.cast(),
@@ -687,7 +686,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         0
                     }
                     6 => {
-                        let in_p = |k| in_u(k) as usize as *mut PgNode;
+                        let in_p = |k| crate::pg::node_ptr(in_u(k));
                         invoke::void_ptr_ptr_ptr_ptr_ptr(
                             sift_agg_group_update_cells as *mut PgNode,
                             p0.cast(),

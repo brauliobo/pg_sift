@@ -201,9 +201,7 @@ pub fn scan_fraction(scan: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
             if un != 0 && (gl as i64) >= 0 && img == 0 {
                 let vw = unsafe {
                     pg_try_call(|| {
-                        sift_agg_rel_card_view(rid as u32, it != 0)
-                            .cast_mut()
-                            .cast::<sift_abi::PgNode>()
+                        sift_agg_rel_card_view(rid as u32, it != 0) as *mut sift_abi::PgNode
                     })
                 }?;
                 if !vw.is_null() {
@@ -416,11 +414,7 @@ pub fn hashed_column(
     let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
     let vw = if hyp == 0 && lf >= 0 {
         unsafe {
-            pg_try_call(|| {
-                sift_agg_rel_card_view(ioid as u32, false)
-                    .cast_mut()
-                    .cast::<sift_abi::PgNode>()
-            })
+            pg_try_call(|| sift_agg_rel_card_view(ioid as u32, false) as *mut sift_abi::PgNode)
         }?
     } else {
         ptr::null_mut()
@@ -502,8 +496,8 @@ pub fn json_column(
                 })
             }? != 0
             {
-                dc = pg::ast_strip_relabel(v.cast_mut().cast());
-                ky = k.cast_mut().cast();
+                dc = pg::ast_strip_relabel(v.cast_mut());
+                ky = k as *mut sift_abi::PgNode;
             }
         }
     }
@@ -519,9 +513,7 @@ pub fn json_column(
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops = unsafe {
                     pg_try_call(|| {
-                        (sift_store_ops_for_oid((ioid) as u32, false))
-                            .cast_mut()
-                            .cast::<sift_abi::PgNode>()
+                        (sift_store_ops_for_oid((ioid) as u32, false)) as *mut sift_abi::PgNode
                     })
                 }?;
                 let features = inspect::features(ops);
@@ -533,7 +525,7 @@ pub fn json_column(
                         action: 7,
                         mode: 13,
                         scope: ops.cast(),
-                        context: ins.as_ptr().cast_mut().cast(),
+                        context: ins.as_ptr() as *mut _,
                         ..Default::default()
                     };
                     operations::scope_exec(&mut ka)?;
@@ -615,11 +607,7 @@ pub fn inheritors(relid: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
 }
 pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        pg_try_call(|| {
-            sift_agg_rel_card_view(relid as u32, is_table != 0)
-                .cast_mut()
-                .cast::<sift_abi::PgNode>()
-        })
+        pg_try_call(|| sift_agg_rel_card_view(relid as u32, is_table != 0) as *mut sift_abi::PgNode)
     }
 }
 pub fn nulled_placeholder(

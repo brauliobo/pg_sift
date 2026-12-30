@@ -93,7 +93,7 @@ pub fn host_att(p: *mut sift_abi::PgNode, attno: i16) -> i32 {
     0
 }
 
-fn unmatched_ns(p: *mut sift_abi::PgNode, e: u64) -> Result<bool, SiftError> {
+fn unmatched_ns(p: *mut PgNode, e: *mut PgNode) -> Result<bool, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);
     if x.is_null() || fd_get(p, FD_AP_UNMATCHED_NULL) != 0 {
         return Ok(false);
@@ -107,22 +107,24 @@ fn unmatched_ns(p: *mut sift_abi::PgNode, e: u64) -> Result<bool, SiftError> {
             FD_XDIM_MODE,
         );
         if run::native_kind(mode)? != 0 {
-            let above = checks::placeholder_above(e)?;
+            let above = checks::placeholder_above(u64_p(e))?;
             return Ok(checks::nonstrict(PgPtr::new(above))? != 0);
         }
     }
     Ok(false)
 }
 
-pub fn col_mut_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<u64, SiftError> {
-    if node == 0 {
-        return Ok(0);
+pub fn col_mut_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<*mut PgNode, SiftError> {
+    if node.is_null() {
+        return Ok(ptr::null_mut());
     }
     if mode == 3 {
-        return Ok(cte::columns(&[6, (p) as usize as u64, node, 0, 0, 0, 0, 0])?[0]);
+        return Ok(crate::pg::node_ptr(
+            cte::columns(&[6, u64_p(p), u64_p(node), 0, 0, 0, 0, 0])?[0],
+        ));
     }
-    mutate_expr(node as usize as *mut sift_abi::PgNode, &mut |n| {
-        let (_, k, _) = node_tags(n as usize as *mut sift_abi::PgNode);
+    mutate_expr(node, &mut |n| {
+        let (_, k, _) = node_tags(n);
         if mode == 0 {
             let idx = fd_ptr(p, FD_AP_INDEX);
             if k == NK_VAR || idx.is_null() || fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
@@ -137,7 +139,7 @@ pub fn col_mut_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<u64,
                 if arr_get(keys, 4, i as u64, true) == 0 {
                     let pe = p_list_nth(prs, j);
                     j += 1;
-                    if pg_equal(pg_ptr(n), PgPtr::new(pe))?
+                    if pg_equal(PgPtr::new(n), PgPtr::new(pe))?
                         && arr_get(json, 1, (i + 1) as u64, false) != 0
                         && !unmatched_ns(p, n)?
                     {
@@ -150,17 +152,17 @@ pub fn col_mut_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<u64,
                             0,
                             0,
                         )?;
-                        return Ok(Some(v));
+                        return Ok(Some(crate::pg::node_ptr(v)));
                     }
                 }
             }
         } else if mode == 1 {
             if k == NK_FUNC || k == NK_OP {
                 let mut col = zero_col();
-                let cp = ptr::from_mut(&mut col).cast::<c_void>();
-                if plan_expr_column_rs(p, n, cp.cast())? {
+                let cp = ptr::from_mut(&mut col).cast::<PgNode>();
+                if plan_expr_column_rs(p, u64_p(n), cp)? {
                     let relid = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_RELID) as u32;
-                    let ti = expressions::expression_info(pg_ptr(n))?;
+                    let ti = expressions::expression_info(PgPtr::new(n))?;
                     let v = make_var(
                         relid,
                         (PL_IXPR_VATT + col.attno) as i16,
@@ -169,42 +171,32 @@ pub fn col_mut_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<u64,
                         ti[2] as u32,
                         0,
                     )?;
-                    return Ok(Some(v));
+                    return Ok(Some(crate::pg::node_ptr(v)));
                 }
             }
-        } else if mode == 2
-            && k == NK_NULLTEST
-            && fd_get(n as usize as *mut sift_abi::PgNode, FD_NTEST_ISROW) == 0
-        {
-            let pr = cte::columns(&[
-                4,
-                (p) as usize as u64,
-                0,
-                fd_get(n as usize as *mut sift_abi::PgNode, FD_NTEST_ARG),
-                9,
-                0,
-                0,
-                0,
-            ])?[0] as usize as *mut sift_abi::PgNode;
+        } else if mode == 2 && k == NK_NULLTEST && fd_get(n, FD_NTEST_ISROW) == 0 {
+            let pr = crate::pg::node_ptr(
+                cte::columns(&[4, u64_p(p), 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0],
+            );
             if !pr.is_null() {
-                let nt = expressions::copy_node(pg_ptr(n))?.raw.cast::<c_void>();
+                let nt = expressions::copy_node(PgPtr::new(n))?.raw;
                 fd_set_ptr(nt, FD_NTEST_ARG, pr);
-                return Ok(Some((nt) as usize as u64));
+                return Ok(Some(nt));
             }
         }
         Ok(None)
     })
 }
 
-fn doc_check_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<bool, SiftError> {
+fn doc_check_rs(p: *mut PgNode, node: *mut PgNode, mode: i32) -> Result<bool, SiftError> {
     let relid = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_RELID) as u32;
     let is_tab = fd_get(p, FD_AP_IS_TABLE) != 0;
     let jflags = expressions::json_features(p)?;
     walk_expr(node, false, &mut |n| {
         if mode == 0 {
-            let dc = cte::columns(&[4, (p) as usize as u64, 0, n, 8, 0, 0, 0])?;
-            let doc = dc[0] as usize as *mut sift_abi::PgNode;
-            let path = dc[1] as usize as *mut sift_abi::PgNode;
+            let dc = cte::columns(&[4, u64_p(p), 0, u64_p(n), 8, 0, 0, 0])?;
+            let doc = crate::pg::node_ptr(dc[0]);
+            let path = crate::pg::node_ptr(dc[1]);
             if doc.is_null() || read::var_no(doc) as u32 != relid || read::var_levelsup(doc) != 0 {
                 return Ok(WalkCtrl::Recurse);
             }
@@ -232,21 +224,11 @@ fn doc_check_rs(p: *mut sift_abi::PgNode, node: u64, mode: i32) -> Result<bool, 
                 WalkCtrl::Skip
             });
         }
-        if node_tags(n as usize as *mut sift_abi::PgNode).1 == NK_FUNC {
-            let args = read::func_args(n as usize as *mut sift_abi::PgNode).cast::<c_void>();
-            if p_list_len(args.cast()) == 1
-                && checks::number_cast(read::func_id(n as usize as *mut sift_abi::PgNode))? != 0
-                && cte::columns(&[
-                    4,
-                    (p) as usize as u64,
-                    0,
-                    (p_list_nth(args.cast(), 0)) as usize as u64,
-                    8,
-                    0,
-                    0,
-                    0,
-                ])?[0]
-                    != 0
+        if node_tags(n).1 == NK_FUNC {
+            let args = read::func_args(n).cast::<PgNode>();
+            if p_list_len(args) == 1
+                && checks::number_cast(read::func_id(n))? != 0
+                && cte::columns(&[4, u64_p(p), 0, u64_p(p_list_nth(args, 0)), 8, 0, 0, 0])?[0] != 0
             {
                 return Ok(WalkCtrl::Stop);
             }
@@ -260,13 +242,13 @@ pub fn plan_unnest_keys_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> 
     Ok(!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && (expressions::json_features(p)? & 1) != 0)
 }
 
-pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub fn load_generated_cols_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if fd_get(p, FD_AP_GEN_LOADED) != 0 {
-        return Ok(fd_get(p, FD_AP_GEN));
+        return Ok(fd_ptr(p, FD_AP_GEN));
     }
     let relid = fd_get(p, FD_AP_RELID);
     let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    let res = (|| -> Result<u64, SiftError> {
+    let res = (|| -> Result<*mut PgNode, SiftError> {
         let natts = inspect::relation_info(rel.cast_const()).natts as usize;
         let mp = expressions::attrmap(natts as u64)?;
         let attnums = run::attr_numbers(mp)?;
@@ -289,7 +271,7 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
                 }
             }
         }
-        let mut gen_list = fd_get(p, FD_AP_GEN);
+        let mut gen_list = fd_ptr(p, FD_AP_GEN);
         let rti = fd_get(prel, FD_REL_RELID) as u32;
         for i in 1..=natts {
             let mapped_att = arr_get(attnums, 2, (i - 1) as u64, true) as i16;
@@ -304,7 +286,7 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
             let ats = pg::ast_varattnos(ex, 1)?;
             let first_low = consts::FIRST_LOW_INVALID_HEAP_ATT;
             let mut ok = true;
-            for k in p_bms_members(ats.cast()) {
+            for k in p_bms_members(ats) {
                 let att = (k as i32) + first_low;
                 if att <= 0 || arr_get(attnums, 2, (att - 1) as u64, true) == 0 {
                     ok = false;
@@ -316,17 +298,17 @@ pub fn load_generated_cols_rs(p: *mut sift_abi::PgNode) -> Result<u64, SiftError
             }
             let me = pg::ast_map_attnos(ex, mp, 0, 1, 0)?;
             pg::ast_change_vars(me, 1, u64::from(rti), 0)?;
-            let v = make_var(
+            let v = crate::pg::node_ptr(make_var(
                 rti,
                 mapped_att,
                 ai.ty as u32,
                 ai.typmod as i32,
                 ai.collation as u32,
                 0,
-            )?;
+            )?);
             gen_list = p_lappend(gen_list, p_list_make2(me, v)?)?;
         }
-        fd_set(p, FD_AP_GEN, gen_list);
+        fd_set_ptr(p, FD_AP_GEN, gen_list);
         fd_set(p, FD_AP_GEN_LOADED, 1);
         Ok(gen_list)
     })();
@@ -380,7 +362,7 @@ fn cols_ext(
     c: i32,
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let p = a as usize as *mut sift_abi::PgNode;
+    let p = crate::pg::node_ptr(a);
 
     match op {
         800 => {
@@ -427,7 +409,7 @@ fn cols_ext(
         }
         803 => {
             if c == 0 {
-                let vatt = read::var_attno(b as usize as *mut sift_abi::PgNode) as i32;
+                let vatt = read::var_attno(crate::pg::node_ptr(b)) as i32;
                 if vatt >= PL_JMEMBER_VATT {
                     cte::columns(&[
                         3,
@@ -462,7 +444,7 @@ fn cols_ext(
                 let ex = if fd_ptr(p, FD_AP_COLREL).is_null() {
                     b
                 } else {
-                    col_mut_rs(p, b, 0)?
+                    u64_p(col_mut_rs(p, crate::pg::node_ptr(b), 0)?)
                 };
                 out[0] =
                     cte::columns(&[4, (p) as usize as u64, (co) as usize as u64, ex, 2, 0, 0, 0])?
@@ -478,7 +460,7 @@ fn cols_ext(
                     checks::may_raise(pg_ptr(b))?
                 };
             } else if c == 3 {
-                out[0] = u64::from(unmatched_ns(p, b)?);
+                out[0] = u64::from(unmatched_ns(p, crate::pg::node_ptr(b))?);
             } else {
                 let mut d = zero_derive();
                 let dp = ptr::from_mut(&mut d).cast::<c_void>();
@@ -498,15 +480,8 @@ fn cols_ext(
                     } else {
                         0
                     };
-                    if commit_derive_col(
-                        p,
-                        b as usize as *mut PgNode,
-                        &d,
-                        r[1] as u32,
-                        scale,
-                        0,
-                        co,
-                    )? {
+                    if commit_derive_col(p, crate::pg::node_ptr(b), &d, r[1] as u32, scale, 0, co)?
+                    {
                         out[0] = 1;
                     }
                 }
@@ -518,10 +493,10 @@ fn cols_ext(
                 let jleaf = (fd_get(co, FD_COL_JLEAF) as i32 - 1) as i64 as u64;
                 let typid = fd_get(co, FD_COL_TYPID);
                 let head = p_list_make3(
-                    expressions::make_integer(attno)?.raw.cast(),
-                    expressions::make_integer(jleaf)?.raw.cast(),
-                    expressions::make_integer(typid)?.raw.cast(),
-                )? as usize as *mut PgNode;
+                    expressions::make_integer(attno)?.raw,
+                    expressions::make_integer(jleaf)?.raw,
+                    expressions::make_integer(typid)?.raw,
+                )?;
                 let mem = expressions::concat(PgPtr::new(head), pg_ptr(b))?.raw;
                 let spec = fd_addr(p, FD_AP_SPEC);
                 let jmembers = fd_ptr(spec, FD_SPEC_JMEMBERS);
@@ -530,7 +505,7 @@ fn cols_ext(
                     .iter()
                     .enumerate()
                 {
-                    if pg_equal(pg_ptr(kn), PgPtr::new(mem))? {
+                    if pg_equal(PgPtr::new(kn), PgPtr::new(mem))? {
                         fd_set(co, FD_COL_JMEMBER, (idx + 1) as u64);
                         out[0] = 1;
                         found = true;
@@ -538,8 +513,7 @@ fn cols_ext(
                     }
                 }
                 if !found && p_list_len(jmembers) < PL_MAX_JMEMBERS {
-                    let nj = p_lappend((jmembers) as usize as u64, (mem) as usize as u64)? as usize
-                        as *mut sift_abi::PgNode;
+                    let nj = p_lappend(jmembers, mem)?;
                     fd_set_ptr(spec, FD_SPEC_JMEMBERS, nj);
                     fd_set(co, FD_COL_JMEMBER, p_list_len(nj) as u64);
                     out[0] = 1;
@@ -549,11 +523,8 @@ fn cols_ext(
                 let mut path = ptr::null_mut::<sift_abi::PgNode>();
                 let mut len = false;
                 if c == 1 && (jfl & 4) != 0 {
-                    let a0 = p_list_nth(
-                        read::func_args(b as usize as *mut sift_abi::PgNode).cast(),
-                        0,
-                    )
-                    .cast::<c_void>();
+                    let a0 = p_list_nth(read::func_args(crate::pg::node_ptr(b)).cast(), 0)
+                        .cast::<c_void>();
                     let dc = cte::columns(&[
                         4,
                         (p) as usize as u64,
@@ -565,7 +536,7 @@ fn cols_ext(
                         0,
                     ])?;
                     let doc = dc[0];
-                    path = (dc[1] as usize as *mut sift_abi::PgNode).cast();
+                    path = crate::pg::node_ptr(dc[1]).cast();
                     if doc != 0 && p_list_len(path.cast()) <= 1 {
                         let s0 = if !path.is_null() {
                             p_list_nth(path.cast(), 0).cast::<c_void>()
@@ -608,7 +579,7 @@ fn cols_ext(
                             0,
                             0,
                         ])?;
-                        path = (mm[1] as usize as *mut sift_abi::PgNode).cast();
+                        path = crate::pg::node_ptr(mm[1]).cast();
                         mm[0] != 0
                     });
                 if matched {
@@ -667,46 +638,32 @@ fn cols_ext(
                 ];
             } else {
                 let dim_sz = (expressions::store_sizes()? >> 16) & 0xffff;
-                let dptr = (fd_addr(x, FD_EXT_DIM) as usize as u64) + b * dim_sz;
+                let dptr = fd_addr(x, FD_EXT_DIM).wrapping_byte_add((b * dim_sz) as usize);
                 let on_val = arr_get(fd_addr(x, FD_EXT_ON), 8, b, false);
                 out = [
-                    fd_get(dptr as usize as *mut sift_abi::PgNode, FD_XDIM_MODE),
+                    fd_get(dptr, FD_XDIM_MODE),
                     u64::from(on_val != 0),
-                    fd_get(dptr as usize as *mut sift_abi::PgNode, FD_XDIM_FIRST_ROW),
-                    fd_get(dptr as usize as *mut sift_abi::PgNode, FD_XDIM_PROBED),
+                    fd_get(dptr, FD_XDIM_FIRST_ROW),
+                    fd_get(dptr, FD_XDIM_PROBED),
                 ];
             }
         }
         807 => {
-            let args = read::agg_args(a as usize as *mut sift_abi::PgNode).cast::<PgNode>();
-            let dargs =
-                fd_ptr(a as usize as *mut sift_abi::PgNode, FD_AGG_DIRECTARGS).cast::<PgNode>();
+            let args = read::agg_args(p).cast::<PgNode>();
+            let dargs = fd_ptr(p, FD_AGG_DIRECTARGS);
             let raises = checks::may_raise(PgPtr::new(args))? != 0
                 || checks::may_raise(PgPtr::new(dargs))? != 0
-                || checks::may_raise(PgPtr::new(
-                    fd_ptr(a as usize as *mut sift_abi::PgNode, FD_AGG_FILTER).cast::<PgNode>(),
-                ))? != 0
-                || checks::sort_raises(
-                    PgPtr::new(
-                        fd_ptr(a as usize as *mut sift_abi::PgNode, FD_AGG_ORDER).cast::<PgNode>(),
-                    ),
-                    PgPtr::new(args),
-                )? != 0
-                || checks::sort_raises(
-                    PgPtr::new(
-                        fd_ptr(a as usize as *mut sift_abi::PgNode, FD_AGG_DISTINCT)
-                            .cast::<PgNode>(),
-                    ),
-                    PgPtr::new(args),
-                )? != 0
-                || (fd_get(a as usize as *mut sift_abi::PgNode, FD_AGG_KIND) != PG_AGGKIND_NORMAL
-                    && !dargs.is_null())
-                || checks::transition_raises(a as usize as *mut sift_abi::PgNode)? != 0;
+                || checks::may_raise(PgPtr::new(fd_ptr(p, FD_AGG_FILTER)))? != 0
+                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_ORDER)), PgPtr::new(args))? != 0
+                || checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_DISTINCT)), PgPtr::new(args))?
+                    != 0
+                || (fd_get(p, FD_AGG_KIND) != PG_AGGKIND_NORMAL && !dargs.is_null())
+                || checks::transition_raises(p)? != 0;
             out[0] = u64::from(raises);
-            out[1] = read::agg_fnoid(a as usize as *mut sift_abi::PgNode);
+            out[1] = read::agg_fnoid(p);
         }
         808 => {
-            let mut e = b;
+            let mut e = crate::pg::node_ptr(b);
             let idx = fd_ptr(p, FD_AP_INDEX);
             if !idx.is_null() && !fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
                 e = col_mut_rs(p, e, 1)?;
@@ -719,27 +676,19 @@ fn cols_ext(
                 e = col_mut_rs(p, e, 3)?;
             }
             if expressions::planner_enabled()? == 0 || !doc_check_rs(p, e, 1)? {
-                let sp = checks::tests_split(p, e as usize as *mut sift_abi::PgNode)?;
-                let jv = cte::columns(&[
-                    4,
-                    (p) as usize as u64,
-                    0,
-                    (sp) as usize as u64,
-                    7,
-                    1,
-                    0,
-                    0,
-                ])?[0] as usize as *mut sift_abi::PgNode;
+                let sp = checks::tests_split(p, e)?;
+                let jv =
+                    crate::pg::node_ptr(cte::columns(&[4, u64_p(p), 0, u64_p(sp), 7, 1, 0, 0])?[0]);
                 let ev = checks::elem_reads(p, jv)?;
-                e = col_mut_rs(p, (ev) as usize as u64, 2)?;
+                e = col_mut_rs(p, ev, 2)?;
                 out[0] = u64::from(!doc_check_rs(p, e, 0)?);
-                out[1] = e;
+                out[1] = u64_p(e);
             }
         }
         809 => {
             if c >= 2 {
                 let ok = fd_get(p, FD_AP_UNMATCHED_NULL) == 0
-                    && checks::placeholder_below(b as usize as *mut sift_abi::PgNode)? == 0
+                    && checks::placeholder_below(crate::pg::node_ptr(b))? == 0
                     && cte::columns(&[
                         4,
                         (p) as usize as u64,
@@ -755,8 +704,7 @@ fn cols_ext(
             } else {
                 let key = c != 0;
                 let below = !pg_equal(pg_ptr(b), PgPtr::new(checks::placeholder_above(b)?))?;
-                let ex = expressions::strip_below_join(b as usize as *mut sift_abi::PgNode)?
-                    .cast::<PgNode>();
+                let ex = expressions::strip_below_join(crate::pg::node_ptr(b))?.cast::<PgNode>();
                 let mut d = zero_derive();
                 let dp = ptr::from_mut(&mut d).cast::<c_void>();
                 let allow = !below && (key || !fd_ptr(p, FD_AP_XSEED).is_null());
@@ -815,19 +763,19 @@ fn cols_ext(
             }
         },
         811 => {
-            let mut e = b;
+            let mut e = crate::pg::node_ptr(b);
             let x = fd_ptr(p, FD_AP_XSEED);
             if (c & 2) == 0
                 && (c & 1) != 0
                 && !fd_ptr(p, FD_AP_ELEM_REL).is_null()
                 && !x.is_null()
                 && (fd_get(x, FD_EXT_ELEM_FN) as i32) >= PL_SAGG_E_EACH
-                && expressions::expression_info(pg_ptr(e))?[0] as u32 == NUMERICOID
+                && expressions::expression_info(PgPtr::new(e))?[0] as u32 == NUMERICOID
             {
                 e = col_mut_rs(p, e, 3)?;
             }
             if !x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0 && !plan_unnest_keys_rs(p)? {
-                out[0] = e;
+                out[0] = u64_p(e);
             } else {
                 let ex = if (!x.is_null() && fd_get(x, FD_EXT_UNNEST) != 0)
                     || fd_ptr(p, FD_AP_COLREL).is_null()
@@ -840,7 +788,7 @@ fn cols_ext(
                     4,
                     u64_p(p),
                     0,
-                    ex,
+                    u64_p(ex),
                     7,
                     u64::from((c & 1) != 0),
                     u64::from((c & 2) != 0),
@@ -849,6 +797,7 @@ fn cols_ext(
             }
         }
         812 => {
+            let b_ptr = crate::pg::node_ptr(b);
             if c == 0 {
                 let idx = fd_ptr(p, FD_AP_INDEX);
                 if !idx.is_null() && !fd_ptr(idx, FD_IDXOPT_PRS).is_null() {
@@ -860,8 +809,8 @@ fn cols_ext(
                         if arr_get(keys, 4, i as u64, true) == 0 {
                             let pe = p_list_nth(prs, k);
                             k += 1;
-                            if pg_equal(pg_ptr(b), PgPtr::new(pe))? {
-                                if !unmatched_ns(p, b)? {
+                            if pg_equal(PgPtr::new(b_ptr), PgPtr::new(pe))? {
+                                if !unmatched_ns(p, b_ptr)? {
                                     out[0] = 1;
                                     out[1] = (i + 1) as u64;
                                 }
@@ -870,19 +819,14 @@ fn cols_ext(
                         }
                     }
                 }
-            } else if c == 1
-                && fd_get(p, FD_AP_IS_TABLE) != 0
-                && node_tags(b as usize as *mut sift_abi::PgNode).1 != NK_VAR
-            {
-                let gens = load_generated_cols_rs(p)? as usize as *mut sift_abi::PgNode;
+            } else if c == 1 && fd_get(p, FD_AP_IS_TABLE) != 0 && node_tags(b_ptr).1 != NK_VAR {
+                let gens = load_generated_cols_rs(p)?;
                 for &pair in crate::plan::cte::leaf::p_list_slice(gens) {
-                    if pg_equal(
-                        pg_ptr(b),
-                        PgPtr::new(p_list_nth(pair as usize as *mut sift_abi::PgNode, 0)),
-                    )? && !unmatched_ns(p, b)?
+                    if pg_equal(PgPtr::new(b_ptr), PgPtr::new(p_list_nth(pair, 0)))?
+                        && !unmatched_ns(p, b_ptr)?
                     {
                         out[0] = 1;
-                        out[1] = u64_p(p_list_nth(pair as usize as *mut sift_abi::PgNode, 1));
+                        out[1] = u64_p(p_list_nth(pair, 1));
                         break;
                     }
                 }

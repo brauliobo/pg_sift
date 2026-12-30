@@ -7,7 +7,7 @@ use crate::plan::pb::leaf::pb_slice_ro;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 fn plain_agg_cte_body(body: *const sift_abi::handles::Query) -> bool {
-    let qi = query::query_info(body.cast_mut().cast());
+    let qi = query::query_info(body as *mut sift_abi::PgNode);
     let ql = query::query_lists(body.cast());
     if qi.command != CMD_SELECT
         || !ql.set_operations.is_null()

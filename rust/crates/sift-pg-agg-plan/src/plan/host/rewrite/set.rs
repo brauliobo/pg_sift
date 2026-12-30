@@ -10,11 +10,7 @@ fn fields<const N: usize>(node: *mut sift_abi::PgNode, values: [(u16, u64); N]) 
 }
 pub(crate) fn query_quals(node: *mut sift_abi::PgNode, value: u64) {
     let jt = field_pointer(node, FD_QUERY_JOINTREE);
-    fd_set_ptr(
-        jt,
-        FD_FROMEXPR_QUALS,
-        value as usize as *mut sift_abi::PgNode,
-    );
+    fd_set_ptr(jt, FD_FROMEXPR_QUALS, crate::pg::node_ptr(value));
 }
 pub(crate) fn from_list(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     let jt = field_pointer(node, FD_QUERY_JOINTREE);
@@ -69,7 +65,7 @@ pub(crate) fn join_alias_vars(node: *mut sift_abi::PgNode, value: u64, extra: u6
 }
 pub(crate) fn sublink_type(node: u64, value: u64) {
     field(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         FD_SUBLINK_SUBLINKTYPE,
         match value {
             0 => 0,
@@ -106,17 +102,9 @@ pub(crate) fn placeholder(node: *mut sift_abi::PgNode, nulling_rels: u64, value:
     }
 }
 pub(crate) fn operator_args(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
-    field(
-        node as usize as *mut sift_abi::PgNode,
-        FD_OPEXPR_ARGS,
-        u64_p(value),
-    );
+    field(crate::pg::node_ptr(node), FD_OPEXPR_ARGS, u64_p(value));
     if extra != 0 {
-        field(
-            node as usize as *mut sift_abi::PgNode,
-            FD_OPEXPR_OPNO,
-            extra,
-        );
+        field(crate::pg::node_ptr(node), FD_OPEXPR_OPNO, extra);
     }
 }
 pub(crate) fn json_defaults(node: *mut sift_abi::PgNode, value: u64, extra: *mut sift_abi::PgNode) {
@@ -178,7 +166,7 @@ pub(crate) fn relation_oids(node: *mut sift_abi::PgNode, value: u64) {
     fd_set_ptr(
         glob,
         FD_PLANNERGLOBAL_RELATIONOIDS,
-        value as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(value),
     );
 }
 
@@ -186,9 +174,9 @@ macro_rules! set_fields {
     (raw: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: u64) { field(node, $fd, value) })*};
     (bool: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: u64) { field(node, $fd, u64::from(value != 0)) })*};
     (ptr: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) { field(node, $fd, value as usize as u64) })*};
-    (u64_raw: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(node as usize as *mut sift_abi::PgNode, $fd, value) })*};
-    (u64_bool: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(node as usize as *mut sift_abi::PgNode, $fd, u64::from(value != 0)) })*};
-    (u64_ptr: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: *mut sift_abi::PgNode) { field(node as usize as *mut sift_abi::PgNode, $fd, value as usize as u64) })*};
+    (u64_raw: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(crate::pg::node_ptr(node), $fd, value) })*};
+    (u64_bool: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: u64) { field(crate::pg::node_ptr(node), $fd, u64::from(value != 0)) })*};
+    (u64_ptr: $($name:ident => $fd:ident;)*) => {$(pub(crate) fn $name(node: u64, value: *mut sift_abi::PgNode) { field(crate::pg::node_ptr(node), $fd, value as usize as u64) })*};
 }
 set_fields!(raw:
     set_operations => FD_QUERY_SETOPERATIONS;
@@ -235,34 +223,26 @@ set_fields!(ptr:
     operator_name => FD_SUBLINK_OPERNAME;
 );
 pub(crate) fn having(node: u64, value: u64) {
-    field(
-        node as usize as *mut sift_abi::PgNode,
-        FD_QUERY_HAVINGQUAL,
-        value,
-    )
+    field(crate::pg::node_ptr(node), FD_QUERY_HAVINGQUAL, value)
 }
 pub(crate) fn sublink_location(node: u64, value: u64) {
-    field(
-        node as usize as *mut sift_abi::PgNode,
-        FD_SUBLINK_LOCATION,
-        value,
-    )
+    field(crate::pg::node_ptr(node), FD_SUBLINK_LOCATION, value)
 }
 pub(crate) fn var_source(node: u64, value: u64, extra: u64) {
     fields(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)],
     )
 }
 pub(crate) fn var_syntax(node: u64, value: u64, extra: u64) {
     fields(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)],
     )
 }
 pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
     fields(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         [
             (FD_TARGETENTRY_RESNO, value),
             (FD_TARGETENTRY_RESSORTGROUPREF, extra),
@@ -270,18 +250,14 @@ pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
     )
 }
 pub(crate) fn operator_function(node: u64, value: u64) {
-    field(
-        node as usize as *mut sift_abi::PgNode,
-        FD_OPEXPR_OPFUNCID,
-        value,
-    )
+    field(crate::pg::node_ptr(node), FD_OPEXPR_OPFUNCID, value)
 }
 fn field(node: *mut sift_abi::PgNode, id: u16, value: u64) {
     fd_set(node, id, value);
 }
 pub(crate) fn cte_list(node: u64, value: *mut sift_abi::PgNode) {
     field(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         FD_QUERY_CTELIST,
         (value) as usize as u64,
     )
@@ -352,7 +328,7 @@ pub(crate) fn functions(node: *mut sift_abi::PgNode, value: u64, extra: u64) {
 }
 pub(crate) fn sublink_body(node: u64, value: *mut sift_abi::PgNode, extra: u64) {
     fields(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         [
             (FD_SUBLINK_SUBSELECT, value as usize as u64),
             (FD_SUBLINK_TESTEXPR, extra),
@@ -411,7 +387,7 @@ pub(crate) fn agg_location(node: *mut sift_abi::PgNode, value: u64, extra: u64) 
 }
 pub(crate) fn var_nulling(node: u64, value: *mut sift_abi::PgNode) {
     field(
-        node as usize as *mut sift_abi::PgNode,
+        crate::pg::node_ptr(node),
         FD_VAR_VARNULLINGRELS,
         u64_p(value),
     )
