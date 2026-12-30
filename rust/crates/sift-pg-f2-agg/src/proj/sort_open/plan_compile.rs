@@ -129,29 +129,34 @@ unsafe fn ps_rel_var(relid: c_int, n: *const c_void) -> Option<(i16, u32)> {
     (v.kind == 5 && v.varno == relid && v.varlevelsup == 0 && v.subkind > 0)
         .then_some((v.subkind as i16, v.typid))
 }
+enum QualKey {
+    Reject,
+    Residual,
+    Key(*mut c_void, c_int),
+}
 unsafe fn qual_key_of(
     ctx: &SortPlanCtx,
     ri: *mut c_void,
     att_first: *const c_int,
-) -> Result<Option<(*mut c_void, c_int)>, SiftError> {
+) -> Result<QualKey, SiftError> {
     unsafe {
         let mut cvf = leaf::custom_scan::ContainVolatileFunctions::new(ri);
         sift_pg_base::pg::error::pg_try(|eb| cvf.call(eb))?;
         if !cvf.flag0 {
-            return Ok(None);
+            return Ok(QualKey::Reject);
         }
         let clause = cvf.arg0;
         let cv = ps_node(clause, false);
         if cv.kind == 3 {
             if cv.flag {
-                return Ok(None);
+                return Ok(QualKey::Residual);
             }
             let Some((ha, typid)) = ps_rel_var(ctx.sh.relid, cv.inner) else {
-                return Ok(None);
+                return Ok(QualKey::Residual);
             };
             let att = ctx.store_att(ha);
             if att <= 0 || *att_first.add(att as usize) < 0 {
-                return Ok(None);
+                return Ok(QualKey::Residual);
             }
             let nf = SK_ISNULL
                 | if cv.subkind == 0 {
@@ -166,7 +171,7 @@ unsafe fn qual_key_of(
                     &mut *eb,
                 )
             })?;
-            return Ok(Some((key, att)));
+            return Ok(QualKey::Key(key, att));
         }
         let (opno, collid, l, r, fl, synth_bool) = if cv.kind == 5 && cv.typid == BOOLOID {
             (
@@ -200,10 +205,10 @@ unsafe fn qual_key_of(
                 false,
             )
         } else {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         };
         if opno == 0 {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         }
         let (is_const, r_ok) = if synth_bool {
             (true, true)
@@ -218,28 +223,28 @@ unsafe fn qual_key_of(
             }
         };
         if !r_ok {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         }
         let Some((ha, _)) = ps_rel_var(ctx.sh.relid, l) else {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         };
         let r_typid = if synth_bool {
             BOOLOID
         } else {
             let Some(ty) = call_eb(|eb| ps_expr_type_check(r, !is_const, &mut *eb))? else {
-                return Ok(None);
+                return Ok(QualKey::Residual);
             };
             ty
         };
         let att = ctx.store_att(ha);
         if att <= 0 || *att_first.add(att as usize) < 0 {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         }
         let Some((st, func)) = call_eb(|eb| ps_op_strategy(opno, &mut *eb))? else {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         };
         if st == 0 || (fl != 0 && st != BT_EQUAL_STRATEGY) {
-            return Ok(None);
+            return Ok(QualKey::Residual);
         }
         let mut sub = r_typid;
         if fl != 0 {
@@ -250,7 +255,7 @@ unsafe fn qual_key_of(
         let key = call_eb(|eb| {
             ps_make_scan_key([att, st, sub as i32, collid as i32, fl, func], r, &mut *eb)
         })?;
-        Ok(Some((key, att)))
+        Ok(QualKey::Key(key, att))
     }
 }
 impl SortPlanCtx {
@@ -263,38 +268,42 @@ impl SortPlanCtx {
             for i in 0..nri {
                 let ri = pg_list_nth(self.sh.baserestrictinfo.cast(), i);
                 let mut accepted = false;
-                if let Some((k, att)) = qual_key_of(self, ri, att_first)? {
-                    if !k.is_null() {
-                        let lf = *att_first.add(att as usize) as usize;
-                        if self.kept.is_empty() || self.kept[lf] {
-                            let mut sk = [0u8; SCAN_KEY_SIZE];
-                            call_eb(|eb| {
-                                sift_pg_ps_key_init(
-                                    k,
-                                    ptr::null_mut(),
-                                    sk.as_mut_ptr().cast(),
-                                    ptr::null_mut(),
-                                    &mut *eb,
-                                );
-                            })?;
-                            let mut pred = CSiftProjPred::default();
-                            let mut ok_p = false;
-                            call_eb(|eb| {
-                                sift_r3_rs_proj_pred_of_key(
-                                    self.store,
-                                    owner_td.cast_mut().cast(),
-                                    sk.as_ptr().cast(),
-                                    &mut pred,
-                                    sift_host_current_mcxt(),
-                                    &mut ok_p,
-                                    eb,
-                                );
-                            })?;
-                            if ok_p {
-                                self.keys = call_eb(|eb| {
-                                    pg_list_append_ptr(self.keys.cast(), k, &mut *eb).cast()
+                match qual_key_of(self, ri, att_first)? {
+                    QualKey::Reject => return Ok(false),
+                    QualKey::Residual => {}
+                    QualKey::Key(k, att) => {
+                        if !k.is_null() {
+                            let lf = *att_first.add(att as usize) as usize;
+                            if self.kept.is_empty() || self.kept[lf] {
+                                let mut sk = [0u8; SCAN_KEY_SIZE];
+                                call_eb(|eb| {
+                                    sift_pg_ps_key_init(
+                                        k,
+                                        ptr::null_mut(),
+                                        sk.as_mut_ptr().cast(),
+                                        ptr::null_mut(),
+                                        &mut *eb,
+                                    );
                                 })?;
-                                accepted = true;
+                                let mut pred = CSiftProjPred::default();
+                                let mut ok_p = false;
+                                call_eb(|eb| {
+                                    sift_r3_rs_proj_pred_of_key(
+                                        self.store,
+                                        owner_td.cast_mut().cast(),
+                                        sk.as_ptr().cast(),
+                                        &mut pred,
+                                        sift_host_current_mcxt(),
+                                        &mut ok_p,
+                                        eb,
+                                    );
+                                })?;
+                                if ok_p {
+                                    self.keys = call_eb(|eb| {
+                                        pg_list_append_ptr(self.keys.cast(), k, &mut *eb).cast()
+                                    })?;
+                                    accepted = true;
+                                }
                             }
                         }
                     }

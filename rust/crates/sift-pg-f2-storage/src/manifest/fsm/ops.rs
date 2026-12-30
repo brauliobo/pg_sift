@@ -89,6 +89,7 @@ unsafe fn plan_victims_with_dir<T: Copy, G, P>(
     cap: u32,
     out_n: *mut u32,
     out_scanned: *mut bool,
+    out_has_chain: *mut bool,
     err: &mut SiftErrBuf,
     fn_name: &str,
     should_scan: G,
@@ -105,6 +106,9 @@ where
                 let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> =
                     FsmEngine::new(&CAbiHost, rel_h);
                 let root = eng.read_root()?;
+                if let Some(hc) = out_has_chain.as_mut() {
+                    *hc = root.chain != 0;
+                }
                 if !should_scan(&root) {
                     {
                         write_out_slice::<T>(&[], out, cap as usize, out_n, fn_name)?;
@@ -196,6 +200,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_empty_slabs(
     cap: u32,
     out_n: *mut u32,
     out_scanned: *mut bool,
+    out_has_chain: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -206,6 +211,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_empty_slabs(
             cap,
             out_n,
             out_scanned,
+            out_has_chain,
             &mut *err,
             "sift_rs_fsm_plan_empty_slabs",
             |root| root.chain != 0 || (root.slabs.len() as u32) > SIFT_FSM_KEEP_SLABS,
@@ -242,6 +248,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_suffix_trims(
             cap,
             out_n,
             out_scanned,
+            core::ptr::null_mut(),
             &mut *err,
             "sift_rs_fsm_plan_suffix_trims",
             |root| {
@@ -271,6 +278,7 @@ pub(crate) struct RsOnlineReclaimPlan {
     pub suffix: Vec<CRsSuffixVictim>,
     pub sparse_floor: Option<BlockNo>,
     pub root_lsn: u64,
+    pub meta_free: u64,
     pub scanned: bool,
 }
 
@@ -323,6 +331,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_online_reclaim(
             .collect(),
         sparse_floor: plan.sparse_floor,
         root_lsn: plan.root_lsn,
+        meta_free: u64::from(root.meta.meta_free_count),
         scanned: plan.scanned,
     })
 }

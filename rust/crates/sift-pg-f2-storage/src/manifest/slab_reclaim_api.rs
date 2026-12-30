@@ -168,6 +168,7 @@ where
         u32,
         *mut u32,
         *mut bool,
+        *mut bool,
         *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus,
     E: FnMut(&mut [T]) -> (u32, bool),
@@ -178,11 +179,21 @@ where
         while left > 0 {
             let mut plan = [T::default(); N];
             let cap = left.min(N as u32);
+            let mut has_chain = false;
             let (nplan, _) = run_plan(c.cast(), |rel, hw, out_n, out_sc, eb| {
-                plan_fn(rel, hw, plan.as_mut_ptr(), cap, out_n, out_sc, eb)
+                plan_fn(
+                    rel,
+                    hw,
+                    plan.as_mut_ptr(),
+                    cap,
+                    out_n,
+                    out_sc,
+                    &mut has_chain,
+                    eb,
+                )
             });
             if nplan == 0 {
-                if try_host_move && relocate_empty_chain_host(c.cast()) {
+                if try_host_move && has_chain && relocate_empty_chain_host(c.cast()) {
                     left -= 1;
                     continue;
                 }
@@ -195,7 +206,7 @@ where
             }
             left -= nplan;
             if nplan < cap {
-                if try_host_move && left > 0 && relocate_empty_chain_host(c.cast()) {
+                if try_host_move && has_chain && left > 0 && relocate_empty_chain_host(c.cast()) {
                     left -= 1;
                     continue;
                 }
@@ -212,8 +223,10 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
             c.cast(),
             limit,
             true,
-            |rel, hw, ptr, cap, out_n, out_sc, eb| {
-                sift_rs_fsm_plan_empty_slabs(rel, hw, truncating, ptr, cap, out_n, out_sc, eb)
+            |rel, hw, ptr, cap, out_n, out_sc, out_hc, eb| {
+                sift_rs_fsm_plan_empty_slabs(
+                    rel, hw, truncating, ptr, cap, out_n, out_sc, out_hc, eb,
+                )
             },
             |slice| exec_empty_plan(c, slice, truncating),
         )
@@ -225,7 +238,7 @@ pub(crate) unsafe fn sift_fsm_trim_slab_suffixes(c: *mut c_void, limit: u32) -> 
             c.cast(),
             limit,
             false,
-            |rel, hw, ptr, cap, out_n, out_sc, eb| {
+            |rel, hw, ptr, cap, out_n, out_sc, _out_hc, eb| {
                 sift_rs_fsm_plan_suffix_trims(rel, hw, ptr, cap, out_n, out_sc, eb)
             },
             |slice| {
@@ -346,7 +359,11 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
                 }
             }
         }
-        let meta_free = pg_call_res(rel.cast(), || stats_fast_inner(rel.cast())).meta_free;
+        let meta_free = if did_work {
+            pg_call_res(rel.cast(), || stats_fast_inner(rel.cast())).meta_free
+        } else {
+            plan.meta_free
+        };
         let large = meta_free > SIFT_FSM_LARGE_META_FREE;
         let max_pages = if large {
             SIFT_FSM_SPARSE_PAGES_LARGE
