@@ -1,6 +1,7 @@
 //! Safe Rust `PartList` edit orchestration (`part_edit.c`) and `PartTail`
 //! snapshot/in-place record helpers (`tail.c`).
 
+use sift_abi::xid::fxid_older;
 use std::collections::HashSet;
 
 use sift_f2_wire::page::BLCKSZ;
@@ -33,17 +34,6 @@ pub struct EditedPartsOutcome {
     pub set_cd_dir: bool,
     pub new_min_xid: u64,
     pub least_gen: u64,
-}
-
-#[inline]
-fn older_active(a: u64, b: u64) -> u64 {
-    if b == 0 {
-        a
-    } else if a == 0 || b < a {
-        b
-    } else {
-        a
-    }
 }
 
 /// Applies `drop_gens`, `update_parts`/`expect_parts`, `add_parts`, and optional
@@ -85,7 +75,7 @@ pub fn apply_full_partlist_edit(
             )));
         }
         cur_parts.push(*p);
-        new_min_xid = older_active(new_min_xid, p.min_xid);
+        new_min_xid = fxid_older(new_min_xid, p.min_xid);
     }
 
     let mut anchor = cur_anchor;
@@ -99,7 +89,7 @@ pub fn apply_full_partlist_edit(
                 entry.part_id
             )));
         }
-        new_min_xid = older_active(new_min_xid, anchor.min_xid);
+        new_min_xid = fxid_older(new_min_xid, anchor.min_xid);
         set_cd_dir = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
     }
 

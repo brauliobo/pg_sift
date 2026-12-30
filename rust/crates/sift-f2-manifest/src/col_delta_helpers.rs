@@ -51,11 +51,6 @@ pub const fn fxid_max(a: u64, b: u64) -> u64 {
 }
 
 #[inline]
-pub const fn fxid_min(a: u64, b: u64) -> u64 {
-    if a == 0 || b < a { b } else { a }
-}
-
-#[inline]
 pub fn xid_fxid_at(next: u64, xid: u32) -> u64 {
     let next_xid = next as u32;
     let next_epoch = (next >> 32) as u32;

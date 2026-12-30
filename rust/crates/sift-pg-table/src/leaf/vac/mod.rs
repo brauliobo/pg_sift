@@ -10,12 +10,15 @@ use sift_pg_core::sys::runtime::spool::{
 };
 mod io;
 mod io_run;
+pub mod oldest;
+use self::oldest::{Oldest, chain_oldest, partition_oldest, slab_oldest, table_frozen_fxid};
 use crate::am::vac::{
     CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
     sift_tbl_vacuum_tid_limit,
 };
 use crate::am::vm_clear_orphan::CSiftVmOrphanSeen;
-use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc, sift_rs_col_delta_min_xid};
+use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc};
+use crate::common::sift_tbl_f2_pg_log;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_vacuum_run_c, sift_vac_cutoff_fx, sift_vac_needs_compaction, sift_vac_part_mem, sift_vac_settle_run_c,
@@ -34,13 +37,12 @@ use crate::host::{
     collect_range_inner, find_key_ver_inner, part_tail_read_inner, pg_mcxt_delete, pg_mcxt_reset, read_parts_vec,
     sift_col_meta_note_ok, sift_compact_batch_begin, sift_compact_batch_end, sift_compact_batch_publish,
     sift_compact_plan_rewrites_cut, sift_del_bulk, sift_dv_consolidate, sift_dv_settle_due, sift_dv_settle_part,
-    sift_f2_compact_policy, sift_f2_pace_reset, sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release,
-    sift_f2_pg_page_expect_try, sift_f2_pin_cache_off, sift_f2_scope_refresh, sift_f2_step_budget, sift_f2_store_cut,
-    sift_f2_tail_relocate_ex, sift_f2_tier_maintain, sift_f2_vac_can_rewrite, sift_f2_vac_compact_group,
-    sift_f2_vac_output_budget, sift_f2_vac_settle_or_seal_parts, sift_f2_vac_stage_chunk, sift_f2d_read_next_fxid,
-    sift_f2s_bridge_needed, sift_f2s_bridge_prune, sift_f2s3_chk_mcxt_create_try, sift_fsm_reclaim,
-    sift_fsm_reclaim_exclusive, sift_fsm_stats_fast, sift_fsm_tail_shrink, sift_horizon_vacuum_read_end,
-    sift_l0_dir_pages, sift_l0_slab_flush, sift_l0_slab_is_dir, sift_l0_slab_rows, sift_lease_gen_cursor,
+    sift_f2_compact_policy, sift_f2_pace_reset, sift_f2_pin_cache_off, sift_f2_scope_refresh, sift_f2_step_budget,
+    sift_f2_store_cut, sift_f2_tail_relocate_ex, sift_f2_tier_maintain, sift_f2_vac_can_rewrite,
+    sift_f2_vac_compact_group, sift_f2_vac_output_budget, sift_f2_vac_settle_or_seal_parts, sift_f2_vac_stage_chunk,
+    sift_f2d_read_next_fxid, sift_f2s_bridge_needed, sift_f2s_bridge_prune, sift_f2s3_chk_mcxt_create_try,
+    sift_fsm_reclaim, sift_fsm_reclaim_exclusive, sift_fsm_stats_fast, sift_fsm_tail_shrink,
+    sift_horizon_vacuum_read_end, sift_l0_slab_flush, sift_l0_slab_rows, sift_lease_gen_cursor,
     sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end, sift_maint_standby_streams, sift_maint_step_active,
     sift_maint_step_begin, sift_maint_step_can_write_est, sift_maint_step_end, sift_maint_step_spent,
     sift_maint_window, sift_manifest_batch_expect, sift_manifest_batch_put, sift_manifest_batch_retire,
@@ -63,7 +65,7 @@ use crate::types::{
     CSiftSourceCursor, CSiftSourcePage, CXidHorizonCache, sift_f2_pg_horizon_vac_begin_try,
     sift_f2_pg_vac_delay_point_try,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -80,12 +82,12 @@ const SIFT_VAC_L0_FLUSH_ROWS: u64 = 2048;
 const VAC_PROGRESS_STEPS: i32 = 1024;
 use crate::common::SIFT_PART_COMPACT;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
-use sift_pg_base::abi::consts_shared::{SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL};
+use sift_pg_base::abi::consts_shared::SIFT_PT_PEND_DEL;
 const SIFT_PT_DELVEC: u16 = 36;
-use crate::common::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_H_ABORTED, SIFT_PAGE_HDR_SIZE};
-use sift_pg_base::abi::consts::{BUFFER_LOCK_SHARE, MAX_ALLOC_SIZE};
-use sift_pg_base::abi::consts_shared::{SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_MAGIC, SIFT_PART_ID_ANY};
-const FIRST_NORMAL_FXID: u64 = 3;
+use crate::common::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_H_ABORTED};
+use sift_host::pg_consts_shared::PG_WARNING;
+use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
+const SIFT_F2_GATE_VACUUM_INTERIM: c_int = 146;
 const PROGRESS_VACUUM_PHASE_VACUUM_HEAP: u32 = 3;
 const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: u32 = 6;
 const PROGRESS_VACUUM_PHASE_TRUNCATE: u32 = 5;
@@ -161,6 +163,8 @@ struct VacRunCtx {
     raw_o: u64,
     frz_fx: u64,
     tgt_fx: u64,
+    frozen_fx: u64,
+    doubt_said: bool,
     vc: VacCtx,
     entries: Vec<CSiftPartitionEntry>,
     elevel: c_int,
@@ -206,10 +210,6 @@ pub fn vac_cutoff_allowable(nx: u64, x: u32) -> u64 {
     let mut io = CSiftF2PgIo { u0: nx, a: x, ..Default::default() };
     let _ = d2_op(9, &mut io);
     io.u0
-}
-#[inline]
-fn fx_older(l: u64, x: u64) -> u64 {
-    if x >= FIRST_NORMAL_FXID && x < l { x } else { l }
 }
 fn vc_max_b() -> u64 {
     sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64
@@ -263,96 +263,23 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
     unsafe { sift_r3_l0_pace_pay_try() }?;
     Ok(!orphans.deferred)
 }
-fn vc_chain_old(rel: *mut HostRel, pid: u64, mut blk: u32, tp: u16, mut lo: u64) -> Result<u64, SiftError> {
-    let mut steps = 0u32;
-    while blk != INVALID_BLOCK_NUMBER && steps < 10_000_000 {
-        steps += 1;
-        let mut buf = 0i32;
-        let mut page = ptr::null_mut();
-        unsafe { sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page) }?;
-        let exp = unsafe { sift_f2_pg_page_expect_try(rel, page, blk, tp, 0, pid as u32) };
-        if let Err(e) = exp {
-            unsafe { sift_f2_pg_buf_unlock_release(buf) };
-            return Err(e);
-        }
-        let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
-        let min_x = unsafe { chain_min_xid(data, tp) };
-        let next_b = unsafe { data.add(12).cast::<u32>().read_unaligned() };
-        unsafe { sift_f2_pg_buf_unlock_release(buf) };
-        lo = fx_older(lo, min_x);
-        blk = next_b;
+/// The most that `relfrozenxid` may become as far as one partition is concerned.
+fn vc_partition_limit(vr: &mut VacRunCtx, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
+    let mut oldest = Oldest::below(vr.old_fx);
+    partition_oldest(vr.rel, e, &mut oldest)?;
+    if oldest.certain {
+        return Ok(oldest.xid);
     }
-    Ok(lo)
-}
-unsafe fn chain_min_xid(data: *const u8, page_type: u16) -> u64 {
-    let offset = if page_type == SIFT_PT_L0_SLAB { 24 } else { 16 };
-    unsafe { data.add(offset).cast::<u64>().read_unaligned() }
-}
-unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char) {
-    let p = pg.cast::<u8>();
-    let pt = sift_f2_wire::page::SiftPageOpaque::decode(unsafe { &*p.cast() }).page_type;
-    let data = unsafe { p.add(SIFT_PAGE_HDR_SIZE) };
-    let flags = unsafe { data.add(4).cast::<u16>().read_unaligned() };
-    if (pt == SIFT_PT_L0_SLAB && (flags & (1 << 1)) == 0) || pt == SIFT_PT_PEND_DEL {
-        let min_x = unsafe { chain_min_xid(data, pt) };
-        let lo = ctx.cast::<u64>();
-        unsafe { lo.write_unaligned(fx_older(lo.read_unaligned(), min_x)) };
+    if !vr.doubt_said {
+        vr.doubt_said = true;
+        let msg = format!(
+            "sift table vacuum: partition {} does not tell its oldest transaction id, relfrozenxid does not advance",
+            e.part_id
+        );
+        let msg = std::ffi::CString::new(msg).map_err(|_| SiftError::invariant("vacuum message holds a zero byte"))?;
+        unsafe { sift_tbl_f2_pg_log(PG_WARNING, msg.as_ptr()) };
     }
-}
-fn vc_slab_old(rel: *mut HostRel, pid: u64, hd: u32, mut lo: u64) -> Result<u64, SiftError> {
-    if hd == INVALID_BLOCK_NUMBER || !unsafe { sift_l0_slab_is_dir(rel, pid, hd) } {
-        return vc_chain_old(rel, pid, hd, SIFT_PT_L0_SLAB, lo);
-    }
-    unsafe { sift_l0_dir_pages(rel, pid, hd, vc_dir_old_cb, ptr::from_mut(&mut lo).cast()) };
-    Ok(lo)
-}
-fn vc_part_old(rel: *mut HostRel, e: &CSiftPartitionEntry, mut lo: u64) -> Result<u64, SiftError> {
-    unsafe {
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        part_tail_read_inner(rel, &*ptr::from_ref(e).cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
-        lo = vc_slab_old(rel, e.part_id, tv.l0_head, lo)?;
-        lo = vc_chain_old(rel, e.part_id, tv.pd_head, SIFT_PT_PEND_DEL, lo)?;
-        if tv.has_col_delta {
-            let mut cd_min = 0u64;
-            sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min)?;
-            lo = fx_older(lo, cd_min);
-        }
-        let mut cur: CSiftSourceCursor = FromZeros::new_zeroed();
-        let mut pg: CSiftSourcePage = FromZeros::new_zeroed();
-        sift_source_begin(&mut cur, ptr::from_ref(e).cast());
-        while sift_source_next(rel, ptr::from_ref(e).cast(), &mut cur, &mut pg) {
-            for j in 0..pg.n as usize {
-                let d = &*ptr::from_ref(&pg.parts[j]).cast::<CSiftPartDesc>();
-                if (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0 {
-                    lo = fx_older(lo, d.min_xid);
-                }
-                if d.dv_blk != INVALID_BLOCK_NUMBER {
-                    let mut buf = 0i32;
-                    let mut page = ptr::null_mut();
-                    sift_f2_pg_blk_read_try(rel, d.dv_blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
-                    let exp =
-                        sift_f2_pg_page_expect_try(rel, page, d.dv_blk, SIFT_PT_DELVEC, d.dv_gen, SIFT_PART_ID_ANY);
-                    if let Err(err) = exp {
-                        sift_f2_pg_buf_unlock_release(buf);
-                        sift_source_close(&mut cur);
-                        return Err(err);
-                    }
-                    let data = page.add(SIFT_PAGE_HDR_SIZE);
-                    let (magic, flags, xid_min) = (
-                        data.cast::<u32>().read_unaligned(),
-                        data.add(6).cast::<u16>().read_unaligned(),
-                        data.add(16).cast::<u64>().read_unaligned(),
-                    );
-                    sift_f2_pg_buf_unlock_release(buf);
-                    if magic == SIFT_DV_MAGIC && (flags & SIFT_DV_FLAG_ALL_SETTLED) == 0 {
-                        lo = fx_older(lo, xid_min);
-                    }
-                }
-            }
-        }
-        sift_source_close(&mut cur);
-        Ok(lo)
-    }
+    Ok(oldest.xid.min(vr.frozen_fx))
 }
 fn vc_cmp_grp(
     r: *mut c_void,
@@ -476,24 +403,25 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             )?;
             let has_l0 = tv.l0_head != INVALID_BLOCK_NUMBER;
             let has_pd = tv.pd_head != INVALID_BLOCK_NUMBER;
-            let lt_old = has_l0 && has_pd && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.old_fx)? < vr.old_fx;
-            let lt_raw = has_l0 && !has_pd && vc_slab_old(vr.rel, cand.part_id, tv.l0_head, vr.raw_o)? < vr.raw_o;
+            let mut slab = Oldest::below(vr.raw_o);
+            slab_oldest(vr.rel, cand.part_id, tv.l0_head, &mut slab)?;
+            let lt_raw = !has_pd && slab.xid < vr.raw_o;
             let srows = if lt_raw && !vr.ag { sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head) } else { 0 };
             if sift_table_am::f2_vac_orch::vac_should_flush_l0(
                 has_l0,
                 vr.ag,
                 has_pd,
-                lt_old,
+                !slab.certain || slab.xid < vr.frozen_fx,
+                slab.xid < vr.old_fx,
                 lt_raw,
                 srows,
                 SIFT_VAC_L0_FLUSH_ROWS,
             ) {
                 sift_l0_slab_flush(vr.rel, cand.part_id, cand.key_lo.as_ptr(), ptr::from_ref(&(*vr.store).spec));
             }
-            if !sift_maint_step_spent(bdg)
-                && has_pd
-                && (vr.ag || vc_chain_old(vr.rel, cand.part_id, tv.pd_head, SIFT_PT_PEND_DEL, vr.old_fx)? < vr.old_fx)
-            {
+            let mut dels = Oldest::below(vr.old_fx);
+            chain_oldest(vr.rel, cand.part_id, tv.pd_head, SIFT_PT_PEND_DEL, &mut dels)?;
+            if !sift_maint_step_spent(bdg) && has_pd && (vr.ag || !dels.certain || dels.xid < vr.old_fx) {
                 sift_del_bulk(
                     vr.rel,
                     cand.part_id,

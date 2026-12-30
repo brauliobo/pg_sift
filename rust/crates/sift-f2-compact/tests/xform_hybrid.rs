@@ -342,6 +342,8 @@ fn hybrid_ops_layout_zones_dicts_and_splice() {
     let ed = compute_emit_dir_layout(&grans, &[1]);
     assert_eq!(ed.nrows, 25);
     assert!(!ed.all_concat);
+    let mixed = [EmitGranSummary { min_xid: 2, ..grans[0] }, EmitGranSummary { min_xid: 700, ..grans[1] }];
+    assert_eq!(compute_emit_dir_layout(&mixed, &[1]).pmin, 700);
     let mut cur_at = 0u32;
     let (_reset, chunks) = plan_hyb_fill_chunks(&[0, 104], &[100, 120], &mut cur_at, 0, 224);
     assert_eq!(chunks.len(), 2);

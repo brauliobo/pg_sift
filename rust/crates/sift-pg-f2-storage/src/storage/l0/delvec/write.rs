@@ -19,6 +19,7 @@ use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::xid::fxid_older;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -137,9 +138,7 @@ fn note_deleters(b: &mut CDvBuilder, ent_idx: usize, recs: *const u8, n: usize) 
             }
             let mut fx = 0u64;
             sift_r3_dv_ops_fxid(b.ops, x.xmax, &mut fx)?;
-            if lo == 0 || fx < lo {
-                lo = fx;
-            }
+            lo = fxid_older(lo, fx);
             if b.ent[ent_idx].xid_max == 0 || fx > b.ent[ent_idx].xid_max {
                 b.ent[ent_idx].xid_max = fx;
             }
@@ -153,9 +152,7 @@ fn note_deleters(b: &mut CDvBuilder, ent_idx: usize, recs: *const u8, n: usize) 
         b.flags |= SIFT_DV_FLAG_HAS_XMAX
             | if (ek & SIFT_DVG_SINGLE_XMAX) != 0 { SIFT_DV_FLAG_SINGLE_XMAX } else { 0 }
             | if (ek & SIFT_DVG_RLE_XMAX) != 0 { SIFT_DV_FLAG_RLE_XMAX } else { 0 };
-        if lo != 0 && (b.xmin == 0 || lo < b.xmin) {
-            b.xmin = lo;
-        }
+        b.xmin = fxid_older(b.xmin, lo);
         let emx = b.ent[ent_idx].xid_max;
         if emx != 0 && (b.xmax == 0 || emx > b.xmax) {
             b.xmax = emx;

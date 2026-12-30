@@ -39,6 +39,7 @@ sift-f2-fsm = { workspace = true, optional = true }
 sift-f2-preagg = { workspace = true, optional = true }
 sift-f1-store.workspace = true
 sift-f2-manifest = { workspace = true, optional = true }
+sift-f2-l0 = { workspace = true }
 sift-f2-part = { workspace = true, optional = true }
 sift-shm.workspace = true
 sift-col-api.workspace = true

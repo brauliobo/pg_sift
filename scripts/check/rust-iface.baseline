@@ -116,7 +116,7 @@ sift-pg-runtime raw_ptr 1998
 sift-pg-table extern_c 362
 sift-pg-table many_args 34
 sift-pg-table out_param 323
-sift-pg-table raw_ptr 2364
+sift-pg-table raw_ptr 2366
 sift-plan-ir many_args 39
 sift-plan-ir out_param 9
 sift-plan-ir raw_ptr 2
@@ -128,7 +128,7 @@ sift-simd many_args 4
 sift-simd out_param 34
 sift-simd raw_ptr 7
 sift-sketches out_param 5
-sift-table-am many_args 3
+sift-table-am many_args 4
 sift-table-f1 many_args 1
 sift-table-f2 many_args 6
 sift-table-f2 out_param 4

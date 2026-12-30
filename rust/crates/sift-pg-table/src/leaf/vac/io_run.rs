@@ -23,7 +23,8 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let safe = if vr.ag { vr.raw_o } else { sift_standby_safe_horizon(vr.rel, false) };
                 vr.old_fx = safe.min(vr.raw_o);
                 vr.frz_fx = sift_vac_cutoff_fx(next, cio.b).value;
-                vr.tgt_fx = if vr.ag { vr.old_fx } else { vr.frz_fx };
+                vr.frozen_fx = table_frozen_fxid(vr.rel)?;
+                vr.tgt_fx = if vr.ag { vr.old_fx } else { vr.frz_fx.max(vr.frozen_fx.min(vr.old_fx)) };
                 vr.vc.cx = sift_r3_mcxt_current();
                 vr.vc.rel = vr.rel;
                 vr.vc.strategy = vr.bs.cast();
@@ -130,7 +131,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let res = (|| -> Result<u64, SiftError> {
                     crate::leaf::check_interrupts()?;
                     if let Some(e) = crate::leaf::find_manifest_entry_res(vr.rel, cand.part_id, cand.key_lo.as_ptr())? {
-                        vc_part_old(vr.rel, &e, vr.old_fx)
+                        vc_partition_limit(vr, &e)
                     } else {
                         Ok(vr.old_fx)
                     }
@@ -193,6 +194,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     },
                 )?;
+                crate::leaf::sift_f2_pg_gate(SIFT_F2_GATE_VACUUM_INTERIM);
             }
             29 => sift_vacuum_say_deferred(vr.elevel, vr.rb),
             30 => {
@@ -268,7 +270,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     let mut lo = vr.old_fx;
                     for e in &m2 {
                         crate::leaf::check_interrupts()?;
-                        lo = vc_part_old(vr.rel, &*ptr::from_ref(e).cast::<CSiftPartitionEntry>(), lo)?;
+                        lo = lo.min(vc_partition_limit(vr, &*ptr::from_ref(e).cast::<CSiftPartitionEntry>())?);
                     }
                     let h = if lo < vr.old_fx { lo } else { 0 };
                     d2_op(15, &mut CSiftF2PgIo { p0: vr.rel.cast(), u0: h, ..Default::default() })?;
@@ -557,6 +559,8 @@ pub unsafe extern "C" fn sift_rs_f2_vacuum_entry(
         raw_o: 0,
         frz_fx: 0,
         tgt_fx: 0,
+        frozen_fx: 0,
+        doubt_said: false,
         vc: VacCtx {
             cx: ptr::null_mut(),
             rel: r.cast(),

@@ -8,13 +8,14 @@ use crate::f2::storage::l0::delvec::{
     DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_NGRANULES_OFF, DESC_PART_GEN_OFF, INVALID_BLOCK_NUMBER,
     SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP, SIFT_DV_MAX_EXTENTS, SIFT_DVG_KIND_MASK, SIFT_FSM_MAX_EXTENT, SIFT_H_ABORTED,
     SIFT_PAGE_PAYLOAD, desc_u32_mut, desc_u64_mut, dv_entries_off, dv_horizon_open, fxid_follows, fxid_is_valid,
-    fxid_precedes, payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try,
-    sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at, xid_is_normal, xid_is_valid,
+    payload_bytes, sift_r3_dv_horizon_status_try, sift_r3_dv_read_page_try, sift_r3_dv_vis_deleted_cached_try,
+    sift_r3_dv_xid_fxid_at, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::xid::fxid_older;
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
 #[derive(Copy, Clone)]
@@ -48,9 +49,7 @@ pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
         let xm = unsafe { (*g.xmax.add(r)).xmax };
         if xid_is_valid(xm) {
             let f = sift_r3_dv_xid_fxid_at(next, xm);
-            if !fxid_is_valid(lo) || fxid_precedes(f, lo) {
-                lo = f;
-            }
+            lo = fxid_older(lo, f);
             if !fxid_is_valid(hi) || fxid_follows(f, hi) {
                 hi = f;
             }

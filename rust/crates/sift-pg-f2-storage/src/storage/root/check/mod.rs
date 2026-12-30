@@ -7,7 +7,7 @@ use self::chunks::{ChunkCheckState, check_chunks};
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary, pg_free};
-use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
+use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_PART_F24_COMPACT_VERS};
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
@@ -34,6 +34,7 @@ use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::xid::{fxid_is_normal, fxid_older};
 use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
 use sift_host::SiftError;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
@@ -407,9 +408,10 @@ pub(crate) unsafe fn check_part_impl(
         let nint = spec_int_keys(&spec);
         let mut checker = PartKeyChecker::new(d.key_lo, d.key_hi, e.key_lo, e.key_hi);
         let granule_rows = pg_alloc_cur((ng as usize).max(1) * size_of::<u16>(), false)?.cast::<u16>();
+        let (mut oldest, mut unfrozen) = (0u64, 0u64);
         for g in 0..ng {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.0.cast());
-            let gres = (|| -> Result<u16, SiftError> {
+            let gres = (|| -> Result<CGranuleDesc, SiftError> {
                 let want_n = (part.hdr.ncols as usize).max(1);
                 let want = pg_alloc_cur(want_n, false)?;
                 sift_pg_base::guard::opt_slice_mut(want, want_n).fill(1);
@@ -441,7 +443,7 @@ pub(crate) unsafe fn check_part_impl(
                     &null_slices[..nint],
                     tids_sl,
                 ) {
-                    Ok(()) => Ok(gd.nrows),
+                    Ok(()) => Ok(gd),
                     Err(PartKeyErr::NotAscending { row }) => Err(corrupt_err(format!(
                         "Part {}: the keys of its rows do not ascend at granule {g} row {row}.",
                         d.part_gen
@@ -454,7 +456,12 @@ pub(crate) unsafe fn check_part_impl(
             })();
             drop(_mcxt);
             pg_mcxt_reset(gran_cx.0.cast());
-            let nr = gres?;
+            let gd = gres?;
+            let nr = gd.nrows;
+            oldest = fxid_older(oldest, gd.min_xid);
+            if gd.flags & SIFT_GDESC_ALL_FROZEN == 0 {
+                unfrozen = fxid_older(unfrozen, gd.min_xid);
+            }
             *granule_rows.add(g as usize) = nr;
             *rows += u64::from(nr);
             *granules += 1;
@@ -466,6 +473,12 @@ pub(crate) unsafe fn check_part_impl(
             return Err(corrupt_err(format!(
                 "Part {}: its key range in the manifest is not that of its least and greatest row.",
                 d.part_gen
+            )));
+        }
+        if fxid_is_normal(unfrozen) && !(oldest..=unfrozen).contains(&d.min_xid) {
+            return Err(corrupt_err(format!(
+                "Part {}: its oldest transaction is {} in the manifest and {unfrozen} in its granules.",
+                d.part_gen, d.min_xid
             )));
         }
         check_sketches(rel, &spec, part, d)?;

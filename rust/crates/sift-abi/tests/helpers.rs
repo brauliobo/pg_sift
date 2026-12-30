@@ -17,7 +17,9 @@ use sift_abi::hash::{
 };
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
-use sift_abi::xid::{xid_follows, xid_follows_or_equals, xid_precedes, xid_precedes_or_equals};
+use sift_abi::xid::{
+    fxid_is_normal, fxid_older, xid_follows, xid_follows_or_equals, xid_precedes, xid_precedes_or_equals,
+};
 
 fn random(n: u64) -> impl Iterator<Item = u64> {
     (0..n).map(splitmix64).map(|x| x >> (x % 64))
@@ -215,4 +217,17 @@ fn bitmaps_address_the_right_word() {
     assert_eq!(popcount(&words), 4);
     bit_clear(&mut words, 64);
     assert!(bit_test(&words, 63) && !bit_test(&words, 64) && bit_test(&words, 129));
+}
+
+#[test]
+fn older_full_xid_is_the_oldest_normal_one_in_any_order() {
+    let ids: Vec<u64> = random(4000).map(|x| if x % 3 == 0 { x % 4 } else { x >> (x % 32) }).collect();
+    for chunk in ids.chunks(5) {
+        let folded = chunk.iter().copied().fold(0, fxid_older);
+        let backwards = chunk.iter().rev().copied().fold(0, fxid_older);
+        match chunk.iter().copied().filter(|&x| fxid_is_normal(x)).min() {
+            Some(oldest) => assert_eq!((folded, backwards), (oldest, oldest), "{chunk:?}"),
+            None => assert!(!fxid_is_normal(folded) && (folded != 0 || chunk.iter().all(|&x| x == 0)), "{chunk:?}"),
+        }
+    }
 }

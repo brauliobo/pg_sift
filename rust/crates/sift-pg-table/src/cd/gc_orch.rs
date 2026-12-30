@@ -24,12 +24,18 @@ use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
 use crate::cd::orch::{sift_col_delta_chain_out_begin, sift_col_delta_chain_out_seal};
 use crate::cd::trail::{
     sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents, sift_rs_trail_info,
-    sift_rs_trail_page_meta, sift_rs_trail_set_from,
+    sift_rs_trail_page_meta, sift_rs_trail_read_page, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::common::init_page_recs;
+use crate::host::{sift_col_delta_recs_next, sift_f2d_read_next_fxid};
+use crate::leaf::lock::xid_fxid_at;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::xid::fxid_older;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::wire::xid_is_valid;
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -213,21 +219,45 @@ pub unsafe fn cdfo_gc_run_rs(
         sift_rs_cdfo_gc_run((&raw mut g).cast(), gc_op_cb, &mut (*out).gone, &mut (*out).bytes_written)
     }
 }
-pub unsafe fn cdfo_min_xid_rs(
+/// Oldest writer of the column deltas of a partition, 0 without one, or `None` when a page does not tell.
+pub unsafe fn sift_rs_col_delta_oldest(
     rel: *mut HostRel,
     entry: *const c_void,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<u64>, sift_host::SiftError> {
     unsafe {
-        let mut t = crate::cd::fold_orch::Trail::default();
+        let mut t = Trail::default();
         if !trail_open(&mut t, rel, entry, None) {
-            *out = 0;
-        } else {
-            *out = sift_rs_trail_info(t.rs.cast()).min_xid;
-            trail_free(&mut t);
+            return Ok(Some(0));
+        }
+        let info = sift_rs_trail_info(t.rs.cast());
+        let oldest =
+            if info.min_xid_hidden { oldest_record_writer(&mut t, info.npages) } else { Ok(Some(info.min_xid)) };
+        trail_free(&mut t);
+        oldest
+    }
+}
+unsafe fn oldest_record_writer(t: &mut Trail, npages: c_int) -> Result<Option<u64>, sift_host::SiftError> {
+    let mut oldest = 0;
+    for i in 0..npages {
+        unsafe {
+            let read = sift_rs_trail_read_page(t.rs.cast(), i, trail_read_blk_cb, ptr::from_mut(t).cast())?;
+            if !read.why.is_null() {
+                return Ok(None);
+            }
+            let (_, mut it) = init_page_recs(read.page, true);
+            let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
+            while sift_col_delta_recs_next(&mut it, &mut rec, &mut h) {
+                if !xid_is_valid(h.xmin) {
+                    return Ok(None);
+                }
+                oldest = fxid_older(oldest, xid_fxid_at(sift_f2d_read_next_fxid(), h.xmin));
+            }
+            if it.p < it.end {
+                return Ok(None);
+            }
         }
     }
-    Ok(())
+    Ok(Some(oldest))
 }
 pub unsafe fn cdfo_fold_gens_collect_rs(
     rel: *mut HostRel,

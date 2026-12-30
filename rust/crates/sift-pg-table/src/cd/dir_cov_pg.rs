@@ -15,6 +15,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::pg::BLCKSZ;
+use sift_abi::xid::fxid_older;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_CDDIR_VER_V2: u16 = 2;
@@ -138,9 +139,7 @@ fn widen_xids(h: &mut CSiftColDeltaDirHdr, lo: u64, hi: u64) {
     if lo == 0 {
         return;
     }
-    if h.min_xid == 0 || lo < h.min_xid {
-        h.min_xid = lo;
-    }
+    h.min_xid = fxid_older(h.min_xid, lo);
     if hi > h.max_xid {
         h.max_xid = hi;
     }

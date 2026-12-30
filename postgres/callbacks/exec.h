@@ -339,7 +339,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_check_maintain ((void (*)(Oid relid)) sift_vtbl_runtime_crt_host[98])
 #define sift_check_step ((bool (*)(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)) sift_vtbl_runtime_crt_host[19])
 #define sift_col_am_oid ((Oid (*)(void)) sift_vtbl_col_am[17])
-#define sift_col_delta_check ((void (*)(Relation rel, const SiftPartitionEntry *entry)) sift_vtbl_table_cd[3])
+#define sift_partition_check ((void (*)(Relation rel, const SiftPartitionEntry *entry)) sift_vtbl_table_cd[3])
 #define sift_col_delta_part_att_bloom ((uint64 (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver, uint64 inputs)) sift_vtbl_table_cd[9])
 #define sift_col_delta_patches_all ((void (*)(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm)) sift_vtbl_f2_storage_host_pg[26])
 #define sift_col_format_major ((uint16 (*)(Relation index)) sift_vtbl_col_am[18])

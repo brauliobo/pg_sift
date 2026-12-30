@@ -94,11 +94,11 @@ static Relation mt_open_f2(Oid relid, LOCKMODE lock, bool worker)
 }
 static void check_fsm(void *arg) { (void) sift_fsm_check(arg); }
 static void check_manifest(void *arg) { (void) sift_manifest_check(arg); }
-static void check_delta(void *arg)
+static void check_partitions(void *arg)
 {
 	SiftManifestRead mr = sift_manifest_read_range(arg, NULL, NULL);
 	for (int i = 0; i < mr.n; i++)
-		sift_col_delta_check(arg, &mr.entries[i]);
+		sift_partition_check(arg, &mr.entries[i]);
 }
 static void check_tier(void *arg) { (void) sift_tier_check_remote(arg); }
 static void check_blocks(void *arg) { (void) sift_f2_check_blocks(arg); }
@@ -108,7 +108,7 @@ static void check_heap(void *arg) { (void) sift_f2_check_heap(arg); }
 SiftStatus f2e_check_relation(SiftCheck *ck, Relation rel, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		SiftCheckStep steps[] = {check_fsm,	 check_manifest, check_delta,
+		SiftCheckStep steps[] = {check_fsm,	 check_manifest, check_partitions,
 								 check_tier, check_blocks,	 check_keys};
 		for (int i = 0; i < lengthof(steps); i++)
 			if (!sift_check_step(ck, SIFT_CHECK_WHOLE, steps[i], rel))
@@ -119,7 +119,7 @@ SiftStatus f2e_check_heap(SiftCheck *ck, Relation rel, SiftErrBuf *err) { SIFT_L
 SiftStatus f2e_verify(Relation rel, bool heap, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		check_fsm(rel);
 		check_manifest(rel);
-		check_delta(rel);
+		check_partitions(rel);
 		check_tier(rel);
 		check_blocks(rel);
 		ereport(NOTICE, (errmsg("sift_col index \"%s\": %s", RelationGetRelationName(rel),

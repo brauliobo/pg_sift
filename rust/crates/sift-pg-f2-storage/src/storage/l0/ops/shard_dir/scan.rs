@@ -1,5 +1,6 @@
 use super::*;
 use sift_abi::handles::SiftL0HotTable;
+use sift_abi::xid::fxid_older;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(crate) fn l0_scan_impl(
     io: *const CL0PageIO,
@@ -244,9 +245,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
                 d._mid[..2].copy_from_slice(&cpages.to_le_bytes());
                 d.slab_rows[0] = crows as u64;
             }
-            if smn != 0 && (min_xid == 0 || smn < min_xid) {
-                min_xid = smn;
-            }
+            min_xid = fxid_older(min_xid, smn);
             blk = prev;
             steps += 1;
         }

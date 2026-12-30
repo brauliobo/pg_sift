@@ -583,6 +583,12 @@ fn fold_btree_spill_trail_disk_ops_page_ops_and_fold_engine() {
     assert!(t2.finish_open(&mut th, anc, None, Vec::new(), Some(&t1)).unwrap().is_none());
     assert!(t2.prefix_held);
     assert_eq!(t2.nrecords, 10);
+    assert!(!t2.min_xid_hidden);
+    let mut frozen =
+        MockTrailHost { pages: vec![(10, make_cd_pg(100, u32::MAX, 4, 500)), (11, make_cd_pg(101, 10, 6, 2))] };
+    let mut t3 = TrailState::new(1);
+    assert!(t3.finish_open(&mut frozen, anc, None, Vec::new(), None).unwrap().is_none());
+    assert_eq!((t3.min_xid, t3.min_xid_hidden), (500, true));
 
     // 3. disk_ops, page_ops, watch_exec math, and fold_engine GC/density.
     assert!(promote_fits_v2(4, 10));

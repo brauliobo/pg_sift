@@ -12,6 +12,7 @@ use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
 
 use sift_abi::SIFT_RS_BLCKSZ;
+use sift_abi::xid::fxid_older;
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_shred::crc32c;
 
@@ -536,9 +537,7 @@ pub fn cov_page_append(
     h.nentries += n_entries as u32;
     h.total_delta_pages += n_entries as u32;
     if min_xid != 0 {
-        if h.min_xid == 0 || min_xid < h.min_xid {
-            h.min_xid = min_xid;
-        }
+        h.min_xid = fxid_older(h.min_xid, min_xid);
         if max_xid > h.max_xid {
             h.max_xid = max_xid;
         }

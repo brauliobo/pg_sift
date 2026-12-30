@@ -408,7 +408,7 @@ pub struct GranuleXidSummary {
     pub single_cmin: u32,
 }
 
-use sift_abi::xid::{xid_follows, xid_is_normal, xid_precedes};
+use sift_abi::xid::{fxid_older, xid_follows, xid_is_normal, xid_precedes};
 
 /// Classifies `xmin`/`cmin` arrays of a re-encoded granule into frozen / single-xact / multi-xact.
 pub fn classify_granule_xids(xmin: &[u32], cmin: &[u32]) -> GranuleXidSummary {
@@ -698,9 +698,7 @@ pub fn compute_emit_dir_layout(grans: &[EmitGranSummary], in_ngranules: &[u32]) 
         row_bases.push(nrows);
         gtotal = gtotal.saturating_add(align8_u64(u64::from(g.data_len)));
         nrows = nrows.saturating_add(u64::from(g.nrows));
-        if g.min_xid != 0 && (pmin == 0 || g.min_xid < pmin) {
-            pmin = g.min_xid;
-        }
+        pmin = fxid_older(pmin, g.min_xid);
         if g.max_xid != 0 && (pmax == 0 || g.max_xid > pmax) {
             pmax = g.max_xid;
         }

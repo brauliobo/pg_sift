@@ -5,8 +5,9 @@ use crate::f2::storage::l0::del::{
     SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, sift_r3_del_page_get_used, sift_r3_del_page_init_pend,
     sift_r3_del_page_set_used_seal, sift_r3_del_xid_to_fxid,
 };
-use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid, fxid_precedes};
+use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid};
 use core::ffi::c_int;
+use sift_abi::xid::fxid_older;
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
     if n <= 1 {
@@ -82,9 +83,7 @@ pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, r: &mut CXlPdAppend) 
             if (item.tid & SIFT_PD_TID_UPDATED) == 0 {
                 r.add_flags |= SIFT_PEND_DEL_PLAIN;
             }
-            if !fxid_is_valid(r.min_xid) || fxid_precedes(f, r.min_xid) {
-                r.min_xid = f;
-            }
+            r.min_xid = fxid_older(r.min_xid, f);
             if !fxid_is_valid(r.max_xid) || fxid_follows(f, r.max_xid) {
                 r.max_xid = f;
             }
@@ -120,9 +119,7 @@ pub unsafe fn sift_r3_pd_apply(
         }
         pd.nrecs = pd.nrecs.wrapping_add(rec.take);
         pd.flags |= rec.add_flags;
-        if fxid_is_valid(rec.min_xid) && (!fxid_is_valid(pd.min_xid) || fxid_precedes(rec.min_xid, pd.min_xid)) {
-            pd.min_xid = rec.min_xid;
-        }
+        pd.min_xid = fxid_older(pd.min_xid, rec.min_xid);
         if fxid_is_valid(rec.max_xid) && (!fxid_is_valid(pd.max_xid) || fxid_follows(rec.max_xid, pd.max_xid)) {
             pd.max_xid = rec.max_xid;
         }

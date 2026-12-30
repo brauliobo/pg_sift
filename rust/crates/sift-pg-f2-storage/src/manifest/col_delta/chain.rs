@@ -9,6 +9,7 @@ use crate::manifest::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::xid::fxid_older;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
@@ -339,7 +340,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
                 anchor.delta_head_blkno = data_head;
             }
             anchor.npages += 1;
-            anchor.min_xid = fxid_min(anchor.min_xid, bmin);
+            anchor.min_xid = fxid_older(anchor.min_xid, bmin);
             anchor.max_xid = fxid_max(anchor.max_xid, bmax);
         }
         if !added.is_empty() {

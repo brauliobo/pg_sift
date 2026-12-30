@@ -126,8 +126,13 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut sift_abi::handles::
 pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
     unsafe { crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| sift_rs_col_delta_sorted_gens(p, n, o)) }
 }
-pub unsafe extern "C" fn sift_col_delta_check(r: *mut sift_abi::HostRel, e: *const SiftPartitionEntry) {
-    unsafe { crate::common::tbl_pg_void(r.cast(), || crate::leaf::cd_disk::cdxl_check_try(r, e.cast())) };
+pub unsafe extern "C" fn sift_partition_check(r: *mut sift_abi::HostRel, e: *const SiftPartitionEntry) {
+    unsafe {
+        crate::common::tbl_pg_void(r.cast(), || {
+            crate::leaf::cd_disk::cdxl_check_try(r, e.cast())?;
+            crate::leaf::vac::oldest::check_partition_oldest(r, &*e.cast())
+        })
+    };
 }
 pub unsafe fn sift_cddir_read_entries(
     e: *const CSiftColDeltaDirEntry,

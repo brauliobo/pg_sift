@@ -18,6 +18,7 @@ pub mod l0_ops_shard_dir_apply_records;
 pub mod l0_stage_algo;
 pub mod l0_vers_codec_wire_types;
 pub mod l0_wire;
+pub mod oldest;
 pub mod p1_observe;
 pub mod pend_del;
 pub mod proj_algo;

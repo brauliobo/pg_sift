@@ -2,6 +2,7 @@
 //! `PartTail` edit/head-commit/padding state machines (`tail.c`, `part_edit.c`),
 //! and `PartList` edit planner (`part_edit.c`).
 
+use sift_abi::xid::fxid_older;
 use sift_f2_wire::caps::{
     SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PART_TAIL, SIFT_F2_FMT_2_3, SIFT_F23_CDDIR_V2, SIFT_F23_PTAL_V2,
 };
@@ -661,9 +662,7 @@ pub fn eval_fast_add_path(
     let mut min_xid = 0u64;
     for p in add_parts {
         check_part_in_partition(ent, p)?;
-        if p.min_xid != 0 && (min_xid == 0 || p.min_xid < min_xid) {
-            min_xid = p.min_xid;
-        }
+        min_xid = fxid_older(min_xid, p.min_xid);
     }
     Ok(Some(min_xid))
 }

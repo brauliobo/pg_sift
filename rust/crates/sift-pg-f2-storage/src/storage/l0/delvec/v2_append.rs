@@ -14,6 +14,7 @@ use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::xid::fxid_older;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 fn read_cov_pages(
@@ -170,9 +171,7 @@ pub(crate) fn dv_v2_dirty_granules_impl(
 fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
     if xid != 0 {
         let f = sift_r3_dv_xid_fxid_at(next, xid);
-        if h.xid_min == 0 || f < h.xid_min {
-            h.xid_min = f;
-        }
+        h.xid_min = fxid_older(h.xid_min, f);
         if f > h.xid_max {
             h.xid_max = f;
         }

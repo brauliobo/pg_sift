@@ -8,6 +8,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use std::collections::{HashMap, HashSet};
 
 use sift_abi::SIFT_RS_BLCKSZ;
+use sift_abi::xid::fxid_older;
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
 
 pub const SIFT_CDDIR_FLAT_PAGES: u32 = 4;
@@ -93,8 +94,7 @@ pub fn cddir_apply_tail_anchor(cur: AnchorXidState, dblk: u32, ntot: u32, rec: A
     if (rec_flags & SIFT_XL_CDDIR_LEAVES) != 0 {
         flags &= !SIFT_CDLA_TID_ONLY;
     }
-    let min_xid =
-        if rec_min_xid != 0 && (cur_min_xid == 0 || rec_min_xid < cur_min_xid) { rec_min_xid } else { cur_min_xid };
+    let min_xid = fxid_older(cur_min_xid, rec_min_xid);
     let max_xid = cur_max_xid.max(rec_max_xid);
     AnchorTailUpdate { delta_head_blkno: dblk, npages: ntot as u16, flags, min_xid, max_xid }
 }
@@ -124,9 +124,7 @@ pub const fn cddir_plan_add_mode(head_in_allocs: bool, has_capture: bool, tail_b
 /// Computes merged `(min_xid, max_xid)` when copy-on-writing a directory page.
 #[inline]
 pub const fn cddir_cow_xid_bounds(old_min: u64, old_max: u64, add_min: u64, add_max: u64) -> (u64, u64) {
-    let lo = if old_min != 0 && (add_min == 0 || old_min < add_min) { old_min } else { add_min };
-    let hi = if old_max > add_max { old_max } else { add_max };
-    (lo, hi)
+    (fxid_older(old_min, add_min), if old_max > add_max { old_max } else { add_max })
 }
 
 /// Returns remaining writable byte room on a column-delta data page (`append_in_place_c`).

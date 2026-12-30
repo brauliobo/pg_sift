@@ -1,6 +1,7 @@
 //! Format 2.0–2.5 L0 slab, sharded directory (`L0SD`), heap-reference (`SiftL0HeapRef`),
 //! and batch header wire definitions matching `src/col/f2/l0/{slab,shard_dir,href,xlog}.h`.
 
+use sift_abi::xid::fxid_older;
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::SiftError;
 
@@ -478,9 +479,7 @@ pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
         hdr.nbatches = hdr.nbatches.saturating_add(1);
         hdr.page_rows = hdr.page_rows.saturating_add(nrows);
         hdr.chain_rows = hdr.chain_rows.saturating_add(u32::from(nrows));
-        if hdr.min_xid == INVALID_FULL_XID || fxid < hdr.min_xid {
-            hdr.min_xid = fxid;
-        }
+        hdr.min_xid = fxid_older(hdr.min_xid, fxid);
         if hdr.max_xid == INVALID_FULL_XID || fxid > hdr.max_xid {
             hdr.max_xid = fxid;
         }
@@ -533,9 +532,7 @@ pub fn shard_pd_add_raw(pg: &mut [u8; BLCKSZ], dels_raw: &[u8], ndels: u32, mut 
         };
         if (tid & SIFT_PD_TID_SUCC) == 0 && xid_is_normal(xmax) {
             let fx = xid_to_fxid(xmax);
-            if lo == INVALID_FULL_XID || fx < lo {
-                lo = fx;
-            }
+            lo = fxid_older(lo, fx);
             if hi == INVALID_FULL_XID || fx > hi {
                 hi = fx;
             }

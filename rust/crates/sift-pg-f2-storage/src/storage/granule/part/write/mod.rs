@@ -19,6 +19,7 @@ use crate::f2::storage::granule::part::write_stream::{
 use crate::f2::storage::granule::part::{CDictsEntry, CPartDicts, CRowVer, CTStrideHeader, CTimeStride};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::xid::fxid_older;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
@@ -319,9 +320,7 @@ pub(crate) fn granule_summarize_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (gi_ref, st_ref) = (&*gi, &mut *st);
-        if st_ref.pmin == 0 || gi_ref.min_xid < st_ref.pmin {
-            st_ref.pmin = gi_ref.min_xid;
-        }
+        st_ref.pmin = fxid_older(st_ref.pmin, gi_ref.min_xid);
         if st_ref.pmax == 0 || gi_ref.max_xid > st_ref.pmax {
             st_ref.pmax = gi_ref.max_xid;
         }

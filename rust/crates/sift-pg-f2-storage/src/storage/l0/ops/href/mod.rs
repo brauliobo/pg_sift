@@ -24,6 +24,7 @@ pub use crate::storage::l0::ops::href::dir::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::xid::fxid_older;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
@@ -173,17 +174,13 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
                 continue;
             }
             let f = sift_r3_l0h_xid_fxid_at(next, xmin);
-            if lo == 0 || f < lo {
-                lo = f;
-            }
+            lo = fxid_older(lo, f);
             if hi == 0 || f > hi {
                 hi = f;
             }
         }
         let sl = &mut *sl;
-        if lo != 0 && (sl.min_xid == 0 || lo < sl.min_xid) {
-            sl.min_xid = lo;
-        }
+        sl.min_xid = fxid_older(sl.min_xid, lo);
         if hi != 0 && (sl.max_xid == 0 || hi > sl.max_xid) {
             sl.max_xid = hi;
         }

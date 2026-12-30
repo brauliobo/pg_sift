@@ -4,6 +4,7 @@
 //!
 //! Mirrors `src/core/f2/manifest/{partlist.c,log.c,part_edit.c}`.
 
+use sift_abi::xid::fxid_older;
 use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
@@ -304,9 +305,7 @@ pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
         if (p.flags & (SIFT_PART_FLAG_TIME_HOT as u16)) != 0 {
             hot_part = true;
         }
-        if xid_is_valid(p.min_xid) && (!xid_is_valid(entry.min_xid) || xid_precedes(p.min_xid, entry.min_xid)) {
-            entry.min_xid = p.min_xid;
-        }
+        entry.min_xid = fxid_older(entry.min_xid, p.min_xid);
         let hi = if xid_is_valid(p.dv_max_xid) && (!xid_is_valid(p.max_xid) || xid_precedes(p.max_xid, p.dv_max_xid)) {
             p.dv_max_xid
         } else {

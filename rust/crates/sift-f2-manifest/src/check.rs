@@ -13,6 +13,7 @@
 use core::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
+use sift_abi::xid::fxid_is_normal;
 use sift_f2_fsm::FsmStats;
 use sift_f2_wire::caps::{
     SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL, SIFT_META_FLAG_L0_COUNT,
@@ -216,7 +217,7 @@ pub fn check_manifest_directory_with_meta<H: Host>(
             || folded.total_dead != e.total_dead
             || folded.total_bytes != e.total_bytes
             || folded.l0_count != e.l0_count
-            || folded.min_xid != e.min_xid
+            || (folded.min_xid != e.min_xid && fxid_is_normal(e.min_xid))
             || folded.max_xid != e.max_xid
         {
             return Err(SiftError::corrupt_index(format!(

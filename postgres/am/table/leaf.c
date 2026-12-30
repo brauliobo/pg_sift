@@ -745,6 +745,8 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			sift_f2_say_table_vacuum((SiftF2TableTrace *) io->p1, rel, (int) io->b, io->u0, (int) io->c, (double) io->u1, (double) io->u2);
 		else if (op == 219)
 			io->p1 = sift_manifest_publish_lock(rel, LW_SHARED).lock;
+		else if (op == 222)
+			io->a = rel->rd_rel->relfrozenxid;
 		else if (op == 220)
 			io->b0 = io->a == 1 ? XidInMVCCSnapshot(io->b, (Snapshot) io->p1) : TransactionIdDidAbort(io->b);
 		else if (op == 221) {

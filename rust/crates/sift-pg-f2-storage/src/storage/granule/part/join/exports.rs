@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::xid::fxid_older;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
@@ -128,11 +129,8 @@ pub unsafe fn sift_r3_part_write_joined(
                 ))?;
                 tstride_total += h.total_strides;
             }
-            let mn = part_min_xid(p);
+            pmin = fxid_older(pmin, part_min_xid(p));
             let mx = part_max_xid(p);
-            if pmin == 0 || mn < pmin {
-                pmin = mn;
-            }
             if pmax == 0 || mx > pmax {
                 pmax = mx;
             }

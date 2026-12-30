@@ -14,6 +14,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::xid::fxid_older;
 use sift_pg_base::abi::consts_shared::{
     SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_TID_ONLY, SIFT_CDPG_DIRTY_SCOPE,
     SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1,
@@ -69,9 +70,7 @@ pub unsafe fn sift_rs_cddir_parts_summary(
     if !parts.is_null() && n > 0 {
         let slice = unsafe { opt_slice(parts, n.max(0) as usize) };
         for p in slice {
-            if p.min_xid != 0 && (lo == 0 || p.min_xid < lo) {
-                lo = p.min_xid;
-            }
+            lo = fxid_older(lo, p.min_xid);
             if p.max_xid > hi {
                 hi = p.max_xid;
             }
@@ -222,9 +221,7 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
                 opt_slice_mut(tmp.as_mut_ptr(), (SIFT_CDCOV_PAGE_CAP as u32) as usize),
             );
             entries.add(i as usize).write(sift_cddir_entry_of_page(blk, p_ptr));
-            if *min_xid == 0 || (p_min != 0 && p_min < *min_xid) {
-                *min_xid = p_min;
-            }
+            *min_xid = fxid_older(*min_xid, p_min);
             if p_max > *max_xid {
                 *max_xid = p_max;
             }

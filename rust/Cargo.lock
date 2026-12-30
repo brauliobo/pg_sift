@@ -813,6 +813,7 @@ dependencies = [
  "sift-f1-store",
  "sift-f2-agg",
  "sift-f2-fsm",
+ "sift-f2-l0",
  "sift-f2-manifest",
  "sift-f2-part",
  "sift-f2-preagg",

@@ -19,6 +19,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
+use sift_abi::xid::fxid_older;
 use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
@@ -85,7 +86,7 @@ pub(super) use crate::manifest::fm::{
 pub use sift_f2_manifest::col_delta_helpers::cd_att_bit;
 pub(super) use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
 pub(crate) use sift_f2_manifest::col_delta_helpers::{
-    anchor_flags_of, anchor_has_chain, anchor_sane, cd_chain_mask, cd_part_bit, fxid_max, fxid_min,
+    anchor_flags_of, anchor_has_chain, anchor_sane, cd_chain_mask, cd_part_bit, fxid_max,
 };
 #[inline]
 const fn cd_prefix(h: &CSiftColDeltaPageData) -> u32 {
@@ -450,9 +451,7 @@ pub(super) unsafe fn bloom_of_record(
 }
 #[inline]
 pub(super) fn widen_xids(lo: &mut u64, hi: &mut u64, fx: u64) {
-    if *lo == 0 || fx < *lo {
-        *lo = fx;
-    }
+    *lo = fxid_older(*lo, fx);
     *hi = fxid_max(*hi, fx);
 }
 pub(super) unsafe fn batch_note_record(

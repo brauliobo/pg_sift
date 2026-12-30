@@ -9,6 +9,7 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 
 ## Unreleased
 
+- Fixed: table: `VACUUM` of a Format Major 2 `sift_table` no longer moves `relfrozenxid` past rows that are not frozen. Affected 6.0 release candidates did so after frozen rows (`COPY ... FREEZE`, `VACUUM (FREEZE)`, a merge) and normal rows met in one page or part, and when a `VACUUM` was cancelled, failed or stopped at `sift.vacuum_rewrite_limit`; once the server removes the old transaction status, such rows can no longer be read. It also reads the oldest delete of a part from the right place, where it took the number of the part. `sift.check` reports an affected table, and one plain `VACUUM` with this version repairs it.
 - Added: `sift.resource_bounds()` lists declared limits and `sift.resource_usage()` reports live checkpoints and the last operation in this session. Live checkpoints are visible within the same library build. Existing 6.0.0rc1 installations must drop and recreate the extension to get these functions.
 
 - Fixed: col: Format 2 readers and writers make progress during sustained single-row updates. A stale plan refreshes under the manifest publication lock, avoiding repeated maintenance naps and retry-limit errors. Contention appears as the `SiftManifestPublishWait` LWLock.

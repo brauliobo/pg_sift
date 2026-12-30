@@ -7,6 +7,7 @@ use crate::f2::storage::part::base::format_abi::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::xid::fxid_older;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
@@ -291,9 +292,7 @@ pub unsafe fn l0_write_batch_to_page(
             *pr = (*pr).wrapping_add(b_nrows);
             let min_x = data.add(24).cast::<u64>();
             let max_x = data.add(32).cast::<u64>();
-            if *min_x == 0 || fxid < *min_x {
-                *min_x = fxid;
-            }
+            *min_x = fxid_older(*min_x, fxid);
             if *max_x == 0 || fxid > *max_x {
                 *max_x = fxid;
             }

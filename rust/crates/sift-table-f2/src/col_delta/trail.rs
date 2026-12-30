@@ -3,6 +3,7 @@
 
 use core::ffi::CStr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::xid::{fxid_is_normal, fxid_older};
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
@@ -24,6 +25,8 @@ pub struct TrailState {
     pub head_gen: u64,
     pub prefix_held: bool,
     pub min_xid: u64,
+    /// A page with records names a frozen writer as its oldest, which older versions also stored over a normal one.
+    pub min_xid_hidden: bool,
     pub page_buf: Vec<u8>,
 }
 
@@ -38,6 +41,7 @@ impl Default for TrailState {
             head_gen: 0,
             prefix_held: false,
             min_xid: 0,
+            min_xid_hidden: false,
             page_buf: vec![0u8; SIFT_RS_BLCKSZ],
         }
     }
@@ -75,6 +79,7 @@ impl TrailState {
         self.from = 0;
         self.nrecords = 0;
         self.min_xid = 0;
+        self.min_xid_hidden = false;
         self.head_gen = 0;
         self.prefix_held = false;
 
@@ -108,6 +113,7 @@ impl TrailState {
                 self.pages[..first].copy_from_slice(&p.pages[..first]);
                 self.nrecords = p.pages[first].first_seq;
                 self.min_xid = p.min_xid;
+                self.min_xid_hidden = p.min_xid_hidden;
             }
         }
         self.prefix_held = same;
@@ -124,9 +130,8 @@ impl TrailState {
                 return Ok(Some(why));
             }
             if let Some(s) = decode_cd_page_summary(&self.page_buf) {
-                if s.min_xid != 0 && (self.min_xid == 0 || s.min_xid < self.min_xid) {
-                    self.min_xid = s.min_xid;
-                }
+                self.min_xid = fxid_older(self.min_xid, s.min_xid);
+                self.min_xid_hidden |= s.nentries > 0 && !fxid_is_normal(s.min_xid);
                 self.pages[i] = TrailPageMeta { blk, first_seq: self.nrecords, nrecords: u32::from(s.nentries) };
                 self.nrecords = self.nrecords.saturating_add(u32::from(s.nentries));
                 self.head_gen = s.opaque_gen;

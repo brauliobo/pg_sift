@@ -34,3 +34,31 @@ pub const fn xid_follows(a: u32, b: u32) -> bool {
 pub const fn xid_follows_or_equals(a: u32, b: u32) -> bool {
     xid_diff(a, b) >= 0
 }
+
+#[inline]
+pub const fn fxid_is_normal(fxid: u64) -> bool {
+    xid_is_normal(fxid as u32)
+}
+
+/// The older of two full transaction ids. A frozen or missing id never hides a normal one.
+#[inline]
+pub const fn fxid_older(a: u64, b: u64) -> u64 {
+    match (fxid_is_normal(a), fxid_is_normal(b)) {
+        (true, true) => {
+            if b < a {
+                b
+            } else {
+                a
+            }
+        }
+        (true, false) => a,
+        (false, true) => b,
+        (false, false) => {
+            if a != 0 {
+                a
+            } else {
+                b
+            }
+        }
+    }
+}

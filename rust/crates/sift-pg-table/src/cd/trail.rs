@@ -115,6 +115,7 @@ pub struct TrailInfo {
     pub nrecords: u32,
     pub head_gen: u64,
     pub min_xid: u64,
+    pub min_xid_hidden: bool,
     pub prefix_held: bool,
 }
 pub unsafe fn sift_rs_trail_info(ptr: *const TrailState) -> TrailInfo {
@@ -128,6 +129,7 @@ pub unsafe fn sift_rs_trail_info(ptr: *const TrailState) -> TrailInfo {
         nrecords: t.nrecords,
         head_gen: t.head_gen,
         min_xid: t.min_xid,
+        min_xid_hidden: t.min_xid_hidden,
         prefix_held: t.prefix_held,
     }
 }

@@ -1,6 +1,7 @@
 //! Safe Rust state machines for streaming `PartList` cursors (`log.c`),
 //! `SiftManifestBatch` publication (`partlist.c`), and initial empty-partition splits (`split.c`).
 
+use sift_abi::xid::fxid_older;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
 
@@ -247,9 +248,7 @@ impl ManifestBatchState {
         self.page_buf.push(part);
         fold_add(&mut self.after, &[part]);
         self.least = self.least.min(part.part_gen);
-        if part.min_xid != 0 && (self.oldest == 0 || part.min_xid < self.oldest) {
-            self.oldest = part.min_xid;
-        }
+        self.oldest = fxid_older(self.oldest, part.min_xid);
         Ok(())
     }
 
