@@ -32,7 +32,7 @@ pub const SAGG_S_PARTS: u32 = 2;
 pub const SAGG_S_DONE: u32 = 3;
 pub const SIFT_PAR_RING: u32 = 1;
 pub const SIFT_PAR_GROUP_BY_KEY: u8 = 255;
-pub const SIFT_UN_PAIRS_MAX: u32 = 10_240;
+pub use sift_abi::agg::SIFT_UN_PAIRS_MAX;
 pub const SAGG_OUT_HEAP: u32 = 0;
 pub const SAGG_OUT_KEY: u32 = 1;
 pub const SAGG_OUT_TOTAL: u32 = 2;

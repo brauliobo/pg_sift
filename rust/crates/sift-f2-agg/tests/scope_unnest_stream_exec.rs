@@ -96,3 +96,26 @@ fn unnest_r3_bitops_par_budget_cov_mask_and_arm_gset_parity() {
     let common = intersect_skip_gens(&[1, 3, 5, 9], &[&[2, 3, 5, 8], &[3, 5, 7, 9]]);
     assert_eq!(common, vec![3, 5]);
 }
+
+#[test]
+fn thread_budget_reserves_one_chunk_and_its_pairs() {
+    let fit = |work_mem_kb| {
+        par_threads_fit(ParThreadsFitArgs {
+            nthreads: 2,
+            work_mem_kb,
+            nk: 1,
+            nsum: 0,
+            strs_mask: 0,
+            col_widths: &[],
+            elem_widths: &[],
+            eused: 0,
+            un_par_slot_size: 1024,
+        })
+    };
+    let pairs = 10_240 * 8;
+    let slot = 1024 + (1 << 20) + 8192 / 8;
+    let fixed = (64 << 10) + (1 << 20) + pairs + 2 * slot;
+    let least_kb = u64::div_ceil(2 * (fixed + (5 << 20)) * 4, 3 * 1024);
+    assert_eq!(fit(least_kb).map(|(threads, ..)| threads), Some(2));
+    assert!(fit(least_kb - 1).is_none());
+}

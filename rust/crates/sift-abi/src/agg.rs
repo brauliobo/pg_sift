@@ -53,6 +53,13 @@ pub const SAGG_C_BOOL: u32 = 4;
 pub const SAGG_C_TEXT: u32 = 5;
 pub const SAGG_C_DATUM: u32 = 6;
 
+/// `SiftTopNSchedTok.tie_prio` of a unit whose second key has no bound; bounded keys use `0..=2`.
+pub const TOURN_NO_TIE: u8 = 3;
+
+/// Elements of one unnest chunk (`4 * SIFT_VEC_LEN`), and the pairs a worker holds (one vector more).
+pub const SIFT_UN_CHUNK_ELEMS: u32 = 8192;
+pub const SIFT_UN_PAIRS_MAX: u32 = SIFT_UN_CHUNK_ELEMS + 2048;
+
 pub const SVEC_BOOL: u32 = 0;
 pub const SVEC_I32: u32 = 1;
 pub const SVEC_I64: u32 = 2;

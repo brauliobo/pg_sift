@@ -5,6 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{fmt, ptr};
 use sift_abi::SiftStatus;
+pub(super) use sift_abi::agg::SIFT_UN_CHUNK_ELEMS;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
@@ -12,7 +13,6 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
 pub(super) const CHUNK_STR_BYTES: usize = 1 << 20;
-pub(super) const SIFT_UN_CHUNK_ELEMS: u32 = 8192;
 pub(super) const MAX_UNNEST_COLUMNS: usize = 16;
 pub(super) const MAX_UNNEST_ELEMENTS: usize = 16;
 #[derive(Copy, Clone, Debug)]

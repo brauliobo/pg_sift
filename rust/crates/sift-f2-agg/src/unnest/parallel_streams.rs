@@ -2,6 +2,7 @@
 //!
 //! 100% safe Rust (`#![forbid(unsafe_code)]`), zero `mul_add`, zero host callbacks.
 
+use sift_abi::agg::{SIFT_UN_CHUNK_ELEMS, SIFT_UN_PAIRS_MAX};
 use sift_abi::hash::splitmix64_mix as fmix64;
 pub use sift_abi::hash::{SIFT_FIB64, hash_combine64 as fold64};
 
@@ -103,8 +104,8 @@ pub fn par_threads_fit(
     const CHUNK_STR_BYTES: u64 = 1 << 20;
     const VEC_LEN: u64 = 2048;
     const VEC_PAD: u64 = 64;
-    const UN_CHUNK_ELEMS: u64 = 16384;
-    const UN_PAIRS_MAX: u64 = 16384;
+    const UN_CHUNK_ELEMS: u64 = SIFT_UN_CHUNK_ELEMS as u64;
+    const UN_PAIRS_MAX: u64 = SIFT_UN_PAIRS_MAX as u64;
 
     let words = UN_PAIRS_MAX * 8 * (nk.max(0) as u64 + nsum.max(0) as u64)
         + u64::from(strs_mask.count_ones()) * UN_PAIRS_MAX * 28;
