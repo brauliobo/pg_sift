@@ -6,7 +6,6 @@
 use core::ffi::c_char;
 
 use sift_abi::handles::HeapTupleData;
-use sift_pg_sys::List;
 
 use super::externs;
 use super::server;
@@ -32,11 +31,7 @@ unsafe fn take_palloc_string(ptr: *mut c_char) -> Option<String> {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn op_commutator(opno: u32) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { server::get_commutator(opno) }
-}
+pub use server::get_commutator as op_commutator;
 
 /// Returns `true` if operator `opno` is strict.
 ///
@@ -72,21 +67,13 @@ pub unsafe fn func_name(funcid: u32) -> Option<String> {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn func_namespace(funcid: u32) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { server::get_func_namespace(funcid) }
-}
+pub use server::get_func_namespace as func_namespace;
 
 /// Returns `true` if function `funcid` returns a set.
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn func_retset(funcid: u32) -> bool {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_func_retset(funcid) }
-}
+pub use externs::get_func_retset as func_retset;
 
 /// Returns `true` if function `funcid` is strict.
 ///
@@ -112,11 +99,7 @@ pub unsafe fn element_type(typid: u32) -> u32 {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn base_element_type(typid: u32) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_base_element_type(typid) }
-}
+pub use externs::get_base_element_type as base_element_type;
 
 /// Unwraps domains to return `(base_typid, typmod)`.
 ///
@@ -133,11 +116,7 @@ pub unsafe fn base_type_and_typmod(typid: u32, mut typmod: i32) -> (u32, i32) {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { server::get_opfamily_proc(opfamily, lefttype, righttype, procnum) }
-}
+pub use server::get_opfamily_proc as opfamily_proc;
 
 /// Returns `true` if operator `opno` belongs to `opfamily`.
 ///
@@ -153,11 +132,7 @@ pub unsafe fn op_in_opfamily(opno: u32, opfamily: u32) -> bool {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn mergejoin_opfamilies(opno: u32) -> *mut List {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_mergejoin_opfamilies(opno) }
-}
+pub use externs::get_mergejoin_opfamilies as mergejoin_opfamilies;
 
 /// Returns the tablespace OID for relation `relid`.
 ///
@@ -183,11 +158,7 @@ pub unsafe fn rel_persistence(relid: u32) -> u8 {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn att_type(relid: u32, attnum: i16) -> u32 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_atttype(relid, attnum) }
-}
+pub use externs::get_atttype as att_type;
 
 /// Looks up a single-key syscache entry via `SearchSysCache1()`.
 ///

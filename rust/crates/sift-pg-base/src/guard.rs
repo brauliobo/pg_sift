@@ -105,11 +105,11 @@ where
 #[inline(never)]
 pub unsafe fn call_try_raw(
     try_fn: unsafe extern "C" fn(
-        unsafe extern "C" fn(*mut core::ffi::c_void),
+        crate::callback::HostCallback,
         *mut core::ffi::c_void,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    tramp: unsafe extern "C" fn(*mut core::ffi::c_void),
+    tramp: crate::callback::HostCallback,
     arg: *mut core::ffi::c_void,
 ) -> Result<(), SiftError> {
     call_host(|eb| unsafe { try_fn(tramp, arg, eb as *mut SiftErrBuf) })

@@ -289,7 +289,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[link_name = "sift_pg_try_call"]
     pub fn sift_host_try_thunk(
-        thunk: unsafe extern "C" fn(*mut c_void),
+        thunk: crate::callback::HostCallback,
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

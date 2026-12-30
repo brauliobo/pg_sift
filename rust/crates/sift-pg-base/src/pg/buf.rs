@@ -2,12 +2,8 @@
 
 use core::ffi::c_int;
 
-use sift_abi::handles::BufferAccessStrategyData;
-use sift_abi::{HostRel, HostSnap};
-use sift_pg_sys::{
-    PageHeaderData, RelationData, pg_layout, pg_page_hdr_flags, pg_page_hdr_lower,
-    pg_page_hdr_special, pg_page_hdr_upper,
-};
+use sift_abi::HostRel;
+use sift_pg_sys::{PageHeaderData, RelationData, pg_layout};
 
 use crate::abi::pg_types::CRelFileLocator;
 
@@ -18,27 +14,13 @@ use super::server;
 ///
 /// # Safety
 /// `rel` must be a live PostgreSQL `Relation`. May `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn read_buffer(rel: *mut RelationData, blkno: u32) -> i32 {
-    // SAFETY: Caller guarantees `rel` is a live `Relation`.
-    unsafe { externs::ReadBuffer(rel, blkno) }
-}
+pub use externs::ReadBuffer as read_buffer;
 
 /// Reads a block from `rel` via `ReadBufferExtended()`.
 ///
 /// # Safety
 /// `rel` must be a live `Relation`; `strategy` may be null. May `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn read_buffer_extended(
-    rel: *mut RelationData,
-    fork: i32,
-    blkno: u32,
-    mode: i32,
-    strategy: *mut BufferAccessStrategyData,
-) -> i32 {
-    // SAFETY: Caller guarantees `rel` and optional `strategy` are valid.
-    unsafe { externs::ReadBufferExtended(rel, fork as c_int, blkno, mode as c_int, strategy) }
-}
+pub use externs::ReadBufferExtended as read_buffer_extended;
 
 #[inline(always)]
 fn buffer_is_valid(buf: i32) -> bool {
@@ -147,61 +129,37 @@ pub unsafe fn rel_nblocks(rel: *mut RelationData, fork: i32) -> u32 {
 ///
 /// # Safety
 /// `page` must be a writable buffer of at least `page_size` bytes.
-#[inline(always)]
-pub unsafe fn page_init(page: *mut u8, page_size: usize, special_size: usize) {
-    // SAFETY: Caller guarantees `page` is writable for `page_size` bytes.
-    unsafe { externs::PageInit(page, page_size, special_size) };
-}
+pub use externs::PageInit as page_init;
 
 /// Returns free space in bytes on `page` via `PageGetFreeSpace()`.
 ///
 /// # Safety
 /// `page` must point to a valid initialized PostgreSQL page.
-#[inline(always)]
-pub unsafe fn page_free_space(page: *const u8) -> usize {
-    // SAFETY: Caller guarantees `page` is an initialized PG page.
-    unsafe { externs::PageGetFreeSpace(page) }
-}
+pub use externs::PageGetFreeSpace as page_free_space;
 
 /// Reads `pd_lower` directly from a `PageHeaderData` (zero FFI).
 ///
 /// # Safety
 /// `page` must point to a live `PageHeaderData`.
-#[inline(always)]
-pub unsafe fn page_lower(page: *const PageHeaderData) -> u16 {
-    // SAFETY: Caller guarantees `page` is a live `PageHeaderData`.
-    unsafe { pg_page_hdr_lower(page) }
-}
+pub use sift_pg_sys::pg_page_hdr_lower as page_lower;
 
 /// Reads `pd_upper` directly from a `PageHeaderData` (zero FFI).
 ///
 /// # Safety
 /// `page` must point to a live `PageHeaderData`.
-#[inline(always)]
-pub unsafe fn page_upper(page: *const PageHeaderData) -> u16 {
-    // SAFETY: Caller guarantees `page` is a live `PageHeaderData`.
-    unsafe { pg_page_hdr_upper(page) }
-}
+pub use sift_pg_sys::pg_page_hdr_upper as page_upper;
 
 /// Reads `pd_special` directly from a `PageHeaderData` (zero FFI).
 ///
 /// # Safety
 /// `page` must point to a live `PageHeaderData`.
-#[inline(always)]
-pub unsafe fn page_special(page: *const PageHeaderData) -> u16 {
-    // SAFETY: Caller guarantees `page` is a live `PageHeaderData`.
-    unsafe { pg_page_hdr_special(page) }
-}
+pub use sift_pg_sys::pg_page_hdr_special as page_special;
 
 /// Reads `pd_flags` directly from a `PageHeaderData` (zero FFI).
 ///
 /// # Safety
 /// `page` must point to a live `PageHeaderData`.
-#[inline(always)]
-pub unsafe fn page_flags(page: *const PageHeaderData) -> u16 {
-    // SAFETY: Caller guarantees `page` is a live `PageHeaderData`.
-    unsafe { pg_page_hdr_flags(page) }
-}
+pub use sift_pg_sys::pg_page_hdr_flags as page_flags;
 
 /// Reads the 64-bit page LSN directly from `PageHeaderData.pd_lsn` (zero FFI).
 ///
@@ -225,111 +183,67 @@ pub unsafe fn page_lsn(page: *const PageHeaderData) -> u64 {
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread inside a critical section.
-#[inline(always)]
-pub unsafe fn xlog_begin_insert() {
-    // SAFETY: Caller upholds PG WAL-insertion protocol.
-    unsafe { externs::XLogBeginInsert() };
-}
+pub use externs::XLogBeginInsert as xlog_begin_insert;
 
 /// Registers a buffer with the current WAL record via `XLogRegisterBuffer()`.
 ///
 /// # Safety
 /// Must be called between `xlog_begin_insert()` and `xlog_insert()`.
-#[inline(always)]
-pub unsafe fn xlog_register_buffer(block_id: u8, buf: i32, flags: u8) {
-    // SAFETY: Caller upholds PG WAL-insertion protocol.
-    unsafe { externs::XLogRegisterBuffer(block_id, buf as c_int, flags) };
-}
+pub use externs::XLogRegisterBuffer as xlog_register_buffer;
 
 /// Registers main WAL record data via `XLogRegisterData()`.
 ///
 /// # Safety
 /// `data` must remain valid until `xlog_insert()` returns.
-#[inline(always)]
-pub unsafe fn xlog_register_data(data: *mut u8, len: u32) {
-    // SAFETY: Caller guarantees `data` stays alive through `xlog_insert()`.
-    unsafe { externs::XLogRegisterData(data, len) };
-}
+pub use externs::XLogRegisterData as xlog_register_data;
 
 /// Registers per-buffer WAL data via `XLogRegisterBufData()`.
 ///
 /// # Safety
 /// `data` must remain valid until `xlog_insert()` returns.
-#[inline(always)]
-pub unsafe fn xlog_register_buf_data(block_id: u8, data: *mut u8, len: u32) {
-    // SAFETY: Caller guarantees `data` stays alive through `xlog_insert()`.
-    unsafe { externs::XLogRegisterBufData(block_id, data, len) };
-}
+pub use externs::XLogRegisterBufData as xlog_register_buf_data;
 
 /// Inserts the assembled WAL record via `XLogInsert()`, returning its LSN.
 ///
 /// # Safety
 /// Must follow `xlog_begin_insert()` and matching buffer/data registrations.
-#[inline(always)]
-pub unsafe fn xlog_insert(rmid: u8, info: u8) -> u64 {
-    // SAFETY: Caller upholds PG WAL-insertion protocol.
-    unsafe { externs::XLogInsert(rmid, info) }
-}
+pub use externs::XLogInsert as xlog_insert;
 
 /// Sets WAL record flags via `XLogSetRecordFlags()`.
 ///
 /// # Safety
 /// Must be called between `xlog_begin_insert()` and `xlog_insert()`.
-#[inline(always)]
-pub unsafe fn xlog_set_record_flags(flags: u8) {
-    // SAFETY: Caller upholds PG WAL-insertion protocol.
-    unsafe { externs::XLogSetRecordFlags(flags) };
-}
+pub use externs::XLogSetRecordFlags as xlog_set_record_flags;
 
 /// Returns the current `CommandId` via `GetCurrentCommandId()`.
 ///
 /// # Safety
 /// Must be called inside a PostgreSQL transaction.
-#[inline(always)]
-pub unsafe fn current_command_id(used: bool) -> u32 {
-    // SAFETY: Caller guarantees an active PG transaction.
-    unsafe { externs::GetCurrentCommandId(used) }
-}
+pub use externs::GetCurrentCommandId as current_command_id;
 
 /// Returns the current `SubTransactionId` via `GetCurrentSubTransactionId()`.
 ///
 /// # Safety
 /// Must be called inside a PostgreSQL transaction.
-#[inline(always)]
-pub unsafe fn current_subxid() -> u32 {
-    // SAFETY: Caller guarantees an active PG transaction.
-    unsafe { externs::GetCurrentSubTransactionId() }
-}
+pub use externs::GetCurrentSubTransactionId as current_subxid;
 
 /// Returns `true` if `xid` committed via `TransactionIdDidCommit()`.
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread.
-#[inline(always)]
-pub unsafe fn xid_did_commit(xid: u32) -> bool {
-    // SAFETY: Caller guarantees a valid backend thread.
-    unsafe { externs::TransactionIdDidCommit(xid) }
-}
+pub use externs::TransactionIdDidCommit as xid_did_commit;
 
 /// Returns `true` if `xid` is currently in progress via `TransactionIdIsInProgress()`.
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread.
-#[inline(always)]
-pub unsafe fn xid_is_in_progress(xid: u32) -> bool {
-    // SAFETY: Caller guarantees a valid backend thread.
-    unsafe { externs::TransactionIdIsInProgress(xid) }
-}
+pub use externs::TransactionIdIsInProgress as xid_is_in_progress;
 
 /// Returns `true` if `xid` is treated as in-progress by `snapshot`.
 ///
 /// # Safety
 /// `snapshot` must be a live MVCC `Snapshot`.
-#[inline(always)]
-pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *mut HostSnap) -> bool {
-    // SAFETY: Caller guarantees `snapshot` is a live MVCC snapshot.
-    unsafe { externs::XidInMVCCSnapshot(xid, snapshot) }
-}
+pub use externs::XidInMVCCSnapshot as xid_in_mvcc_snapshot;
 
 /// Returns `true` if `a` precedes `b` in modulo-2^32 transaction ID order.
 #[inline(always)]

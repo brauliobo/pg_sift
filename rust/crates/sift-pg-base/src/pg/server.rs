@@ -207,7 +207,7 @@ unsafe extern "C" {
     );
     pub fn sift_host_mcxt_register_cb(
         cx: *mut HostMemCtx,
-        func: unsafe extern "C" fn(*mut c_void),
+        func: crate::callback::HostCallback,
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -217,7 +217,7 @@ unsafe extern "C" {
     pub fn sift_rs_own(
         cx: *mut HostMemCtx,
         p: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
+        drop_fn: crate::callback::HostCallback,
     ) -> *mut c_void;
     pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     pub fn table_open(relid: u32, lock: c_int) -> *mut HostRel;

@@ -152,7 +152,7 @@ unsafe extern "C" {
     fn sift_leaf_own(
         cx: *mut HostMemCtx,
         ptr: *mut c_void,
-        drop: unsafe extern "C" fn(*mut c_void),
+        drop: crate::callback::HostCallback,
         out: *mut *mut sift_abi::handles::SiftRsOwned,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -160,7 +160,7 @@ unsafe extern "C" {
 pub unsafe fn register_owned_wrap(
     cx: *mut HostMemCtx,
     wrap: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
+    drop_fn: crate::callback::HostCallback,
 ) -> Result<*mut sift_abi::handles::SiftRsOwned, SiftError> {
     unsafe {
         let mut owned = core::ptr::null_mut();

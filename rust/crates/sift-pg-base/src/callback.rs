@@ -1,5 +1,7 @@
 use core::ffi::c_void;
 
+pub type HostCallback = unsafe extern "C" fn(*mut c_void);
+
 #[derive(Debug)]
 pub struct Callback<'a, T>(&'a mut T);
 
