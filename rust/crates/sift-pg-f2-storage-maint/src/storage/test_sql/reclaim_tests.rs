@@ -196,7 +196,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let d = find_gen_rs(&parts, arg_i64(fcinfo, 3)? as u64)?;
         let granule = arg_i32(fcinfo, 4)? as u32;
         let row = arg_i32(fcinfo, 5)? as u32;
-        let part = part_open_desc_rs(rel.raw(), &d, entry.part_id as u32)?;
+        let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
         let rows = dir_rows_vec(rel.raw(), part)?;
         let ng = (&*part).hdr.ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
@@ -304,11 +304,8 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let rsi = srf_begin(fcinfo)?;
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     for pd in &parts {
-        let p = part_open_desc_rs(rel.raw(), pd, entry.part_id as u32)?;
-        let (is_packed, pack_slot, flags) = unsafe {
-            let pr = &*p;
-            (pr.is_packed, pr.pack_slot, pr.hdr.flags)
-        };
+        let p = part_open_desc_rs(&rel, pd, entry.part_id as u32)?;
+        let (is_packed, pack_slot, flags) = (p.is_packed, p.pack_slot, p.hdr.flags);
         let v = [
             d_i64(pd.part_gen as i64),
             d_i64(i64::from(pd.header_blk)),

@@ -287,18 +287,27 @@ pub fn part_open_rs(
         sift_r3_part_open(rel, header_blk, part_gen, part_id, out, eb)
     })
 }
-pub fn part_open_desc_rs(rel: *mut HostRel, pd: &CSiftPartDesc, part_id: u32) -> Result<*mut CSiftPart, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_r3_part_open_desc(rel, (&raw const *pd).cast::<CPartDesc>(), part_id, out, eb)
-    })
+/// Opens a part for its only holder: reads keep what they decoded in it.
+pub fn part_open_desc_rs<'r>(
+    rel: &'r RelGuard,
+    pd: &CSiftPartDesc,
+    part_id: u32,
+) -> Result<&'r mut CSiftPart, SiftError> {
+    // SAFETY: the relation is open, and a part that opened is a new allocation nothing else points to.
+    unsafe {
+        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_r3_part_open_desc(rel.raw(), (&raw const *pd).cast::<CPartDesc>(), part_id, out, eb)
+        })?;
+        Ok(&mut *part)
+    }
 }
-pub fn part_sections_rs(part: *const CSiftPart) -> Vec<CSecDirEntry> {
+pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
     // SAFETY: an open part lists `nsec` sections.
-    let sections = unsafe { part.as_ref().map(|p| sift_pg_base::guard::opt_slice(p.secdir, p.hdr.nsec as usize)) };
-    sections.unwrap_or_default().to_vec()
+    unsafe { sift_pg_base::guard::opt_slice(part.secdir, part.hdr.nsec as usize) }
 }
 pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry> {
-    part_sections_rs(part).into_iter().find(|s| s.tag == tag)
+    // SAFETY: the caller holds the open part.
+    part_sections_rs(unsafe { &*part }).iter().find(|s| s.tag == tag).copied()
 }
 pub fn part_granule_dir_rs(rel: *mut HostRel, part: *const CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe { sift_r3_part_granule_dir(rel, part, out, eb) })
@@ -346,8 +355,8 @@ pub fn part_read_sec_rs(
     Ok((!ptr_out.is_null()).then_some((ptr_out.cast::<u8>(), len_out)))
 }
 /// The decompressed bytes of a section, empty when the part has none with this tag.
-pub fn part_section_data_rs(rel: *mut HostRel, part: *const CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
-    let Some((ptr, len)) = part_read_sec_rs(rel, part, tag)? else {
+pub fn part_section_data_rs(rel: &RelGuard, part: &mut CSiftPart, tag: u16) -> Result<Vec<u8>, SiftError> {
+    let Some((ptr, len)) = part_read_sec_rs(rel.raw(), ptr::from_mut(part), tag)? else {
         return Ok(Vec::new());
     };
     // SAFETY: the reader returned an allocation of `len` bytes, and nothing else holds it.

@@ -449,8 +449,8 @@ pub fn sql_dec_own(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     if arg_i32(fcinfo, 1)? == 0 {
         let (entry, pd) = find_first_part(rel.raw(), false)?;
-        let part = part_open_desc_rs(rel.raw(), &pd, entry.part_id as u32)?;
-        let (is_packed, header_blk) = unsafe { ((*part).is_packed, (*part).header_blk) };
+        let part = part_open_desc_rs(&rel, &pd, entry.part_id as u32)?;
+        let (is_packed, header_blk) = (part.is_packed, part.header_blk);
         let ext = if is_packed {
             CExtent { start: header_blk, nblocks: 1 }
         } else {

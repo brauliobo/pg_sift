@@ -22,7 +22,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
-use sift_host::{SiftError, SiftErrorKind};
+use sift_host::{RelHandle, SiftError, SiftErrorKind};
 use sift_page::{PageAt, PageId, PageSource, PinnedPage, payload};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -394,23 +394,23 @@ fn recycled_err(rel: *mut HostRel, blk: u32, ptype: u16, generation: u64, snap_m
 /// As for [`PgPages::new`].
 pub unsafe fn f2_pages<'r>(rel: *mut HostRel) -> PgPages<'r> {
     // SAFETY: the caller keeps the promises of `new`.
-    unsafe { PgPages::new(rel, refuse_page) }
+    unsafe { PgPages::new(RelHandle::from_raw(rel), refuse_page) }
 }
 
 fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {
     let Some(expected) = expected else {
-        return report_damage(pages.rel(), found);
+        return report_damage(pages.rel().as_raw(), found);
     };
     let recycled = || {
         let pinned = pages.pin(at)?;
         let page = pinned.read()?;
         let lsn = payload(at.block, &page, expected).is_err().then(|| PgPageHeader::decode(&page).lsn());
         drop(page);
-        lsn.map_or(Ok(false), |lsn| standby_recycled_inner(pages.rel(), at.block.as_u32(), lsn, 0))
+        lsn.map_or(Ok(false), |lsn| standby_recycled_inner(pages.rel().as_raw(), at.block.as_u32(), lsn, 0))
     };
     match recycled() {
-        Ok(false) => report_damage(pages.rel(), found),
-        Ok(true) => recycled_err(pages.rel(), at.block.as_u32(), expected.kind, expected.generation, 0),
+        Ok(false) => report_damage(pages.rel().as_raw(), found),
+        Ok(true) => recycled_err(pages.rel().as_raw(), at.block.as_u32(), expected.kind, expected.generation, 0),
         Err(failed) => failed,
     }
 }

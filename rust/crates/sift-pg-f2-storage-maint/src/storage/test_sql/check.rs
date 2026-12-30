@@ -41,10 +41,10 @@ pub(super) fn derived_part_id(rel: *mut HostRel) -> Result<u32, SiftError> {
     let c = requests::DerivedPart { relation: (rel).cast(), ..Default::default() }.run()?;
     Ok(c.part_id as u32)
 }
-pub(super) fn first_part(rel: *mut HostRel) -> Result<(CSiftPartitionEntry, CSiftPartDesc, *mut CSiftPart), SiftError> {
-    let (_, entries) = read_all_partitions(rel)?;
+pub(super) fn first_part(rel: &RelGuard) -> Result<(CSiftPartitionEntry, CSiftPartDesc, &mut CSiftPart), SiftError> {
+    let (_, entries) = read_all_partitions(rel.raw())?;
     for e in entries {
-        let parts = read_parts_vec(rel, &e)?;
+        let parts = read_parts_vec(rel.raw(), &e)?;
         if let Some(&pd) = parts.first() {
             let p = part_open_desc_rs(rel, &pd, e.part_id as u32)?;
             return Ok((e, pd, p));
@@ -190,7 +190,7 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let off = arg_i32(fcinfo, 3)?;
     let what = match target {
         0 => {
-            let (_, _, p) = first_part(rel.raw())?;
+            let (_, _, p) = first_part(&rel)?;
             corrupt_chunk_byte(rel.raw(), p, col, off as u32)?
         }
         1 => {
@@ -206,7 +206,7 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             "ok".to_owned()
         }
         3 => {
-            let (_, _, p) = first_part(rel.raw())?;
+            let (_, _, p) = first_part(&rel)?;
             let blk = first_wide_block(p, rel.raw())?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
             unsafe {
@@ -302,7 +302,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
 }
 
 pub(super) fn write_rewritten_part(
-    rel: *mut HostRel,
+    rel: &RelGuard,
     part_id: u32,
     level: u8,
     hdr: &crate::f2::storage::abi::base::CPartHeaderData,
@@ -328,7 +328,7 @@ pub(super) fn write_rewritten_part(
         .collect();
     let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = part_id;
-    pin.part_gen = manifest_new_gen(rel, 1)?;
+    pin.part_gen = manifest_new_gen(rel.raw(), 1)?;
     pin.level = u16::from(level);
     pin.ncols = hdr.ncols;
     pin.flags = hdr.flags & !SIFT_PART_FLAG_INLINE_STREAM;
@@ -339,6 +339,6 @@ pub(super) fn write_rewritten_part(
     pin.max_xid = max_xid;
     pin.sections = secs.as_ptr();
     pin.nsections = secs.len() as c_int;
-    part_write_rs(rel, &pin)
+    part_write_rs(rel.raw(), &pin)
 }
 pub use super::check_rewrite::sql_check_rewrite;

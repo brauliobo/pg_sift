@@ -5,17 +5,17 @@ use crate::f2::storage::abi::consts::{
     F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_INLINE_I64, F2T_PDIST_INLINE_U32,
 };
 use crate::f2::storage::abi::consts::{F2T_PDIST_I64_LIST, F2T_PDIST_U32_LIST};
-use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPreaggSecHdr};
 use crate::f2::storage::compact::hybrid::splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
-use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs, part_section_data_rs};
-use crate::f2::storage::test_sql::host::err_msg;
+use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_section_data_rs, part_sections_rs};
+use crate::f2::storage::test_sql::host::{RelGuard, err_msg};
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftDerivedRecord, sift_preagg_copy_sketches, sift_preagg_distinct_unpack, sift_preagg_v2_assemble};
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::HostRel;
+use sift_abi::bytes::u16_at;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_tier::test_sql_check_preagg_records::{
     CPreaggGroupHdrV2, F2T_BLCKSZ, F2T_PAG_DIST_LIST_MAX, F2T_PAG_DIST_PACKED_MAX, F2T_PAG_HAS_DIM_NULLS,
@@ -433,12 +433,17 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         Ok((out, old_ver, new_ver))
     }
 }
-pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Option<String>, SiftError> {
+fn preagg_version(rel: &RelGuard, part: &mut CSiftPart) -> Result<Option<String>, SiftError> {
+    let sec = part_section_data_rs(rel, part, SEC_PREAGG)?;
+    let version = |sec: &[u8]| format!("v{}", u16_at(sec, offset_of!(CSiftPreaggSecHdr, version)));
+    Ok((sec.len() >= size_of::<CSiftPreaggSecHdr>()).then(|| version(&sec)))
+}
+pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Option<String>, SiftError> {
     unsafe {
-        let meta = col_meta_read(rel)?;
+        let meta = col_meta_read(rel.raw())?;
         if meta.common.am_kind == F2T_AM_PREAGG {
-            let ledger = derived_ledger_read_rs(rel)?;
-            let pid = derived_part_id(rel)?;
+            let ledger = derived_ledger_read_rs(rel.raw())?;
+            let pid = derived_part_id(rel.raw())?;
             if inspect_only {
                 for i in 0..ledger.n {
                     let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -454,13 +459,8 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
                     }
                     let pd = ptr::read_unaligned((&raw const rec.part).cast::<CSiftPartDesc>());
                     let part = part_open_desc_rs(rel, &pd, pid)?;
-                    if let Some((ptr, len)) = part_read_sec_rs(rel, part, SEC_PREAGG)? {
-                        if len as usize >= size_of::<CSiftPreaggSecHdr>() {
-                            let ver = (*ptr.cast::<CSiftPreaggSecHdr>()).version;
-                            pg_free(ptr);
-                            return Ok(Some(format!("v{ver}")));
-                        }
-                        pg_free(ptr);
+                    if let Some(version) = preagg_version(rel, part)? {
+                        return Ok(Some(version));
                     }
                 }
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
@@ -486,11 +486,10 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
                 }
                 let pd = ptr::read_unaligned((&raw const rec.part).cast::<CSiftPartDesc>());
                 let part = part_open_desc_rs(rel, &pd, pid)?;
-                let (hdr, secdir) =
-                    { ((*part).hdr, sift_pg_base::guard::opt_slice((*part).secdir, (*part).hdr.nsec as usize)) };
+                let (hdr, secdir) = (part.hdr, part_sections_rs(part).to_vec());
                 let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
                 let mut changed = false;
-                for sd in secdir {
+                for sd in &secdir {
                     let raw = part_section_data_rs(rel, part, sd.tag)?;
                     if sd.tag == SEC_PREAGG {
                         let (repacked, ov, nv) = preagg_repack_legacy(&raw)?;
@@ -504,7 +503,7 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
                 }
                 if changed {
                     let npd =
-                        write_rewritten_part(rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, secdir, &sec_bufs)?;
+                        write_rewritten_part(rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, &secdir, &sec_bufs)?;
                     {
                         sift_pg_base::guard::copy_opt(
                             (&raw const npd).cast::<u8>(),
@@ -529,7 +528,7 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
             requests::WriteLedger {
-                relation: (rel).cast(),
+                relation: rel.raw().cast(),
                 before: ((&raw const next).cast_mut()).cast(),
                 after: ((&raw const ledger).cast_mut()).cast(),
                 guard: (&raw mut guard).cast(),
@@ -539,16 +538,8 @@ pub(super) fn preagg_wire_op(rel: *mut HostRel, inspect_only: bool) -> Result<Op
         }
         if inspect_only {
             let (_, _, part) = first_part(rel)?;
-            let Some((ptr, len)) = part_read_sec_rs(rel, part, SEC_PREAGG)? else {
-                return Err(err_msg("the first part has no SEC_PREAGG section"));
-            };
-            if (len as usize) < size_of::<CSiftPreaggSecHdr>() {
-                pg_free(ptr);
-                return Err(err_msg("the first part has no SEC_PREAGG section"));
-            }
-            let ver = (*ptr.cast::<CSiftPreaggSecHdr>()).version;
-            pg_free(ptr);
-            return Ok(Some(format!("v{ver}")));
+            let version = preagg_version(rel, part)?;
+            return version.ok_or_else(|| err_msg("the first part has no SEC_PREAGG section")).map(Some);
         }
         Ok(None)
     }

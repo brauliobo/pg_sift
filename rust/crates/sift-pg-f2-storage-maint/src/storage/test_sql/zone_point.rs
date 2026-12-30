@@ -11,7 +11,7 @@ use crate::f2::storage::test_sql::common::{
     part_read_bytes_rs, part_read_sec_bytes_rs, part_section_rs, part_tid_ends_rs, splitmix_next,
 };
 use crate::f2::storage::test_sql::host::{
-    SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param, pg_xact_ctx,
+    RelGuard, SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, err_msg, err_param, pg_xact_ctx,
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int, c_void};
@@ -97,24 +97,24 @@ fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
     }
     Err(err_msg(format!("the index has no leaf \"{label}\"")))
 }
-fn each_zone<F>(rel: *mut HostRel, label: &str, mut f: F) -> Result<(), SiftError>
+fn each_zone<F>(rel: &RelGuard, label: &str, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(&CColDef, &CZone, u32),
 {
-    let schema = col_rel_schema(rel)?;
+    let schema = col_rel_schema(rel.raw())?;
     let leaf = leaf_of(schema, label)?;
     let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
     let col_def = &cols[leaf];
-    for_each_part_rs(rel, |e, pd| {
-        let part = part_open_rs(rel, pd.header_blk, pd.part_gen, e.part_id as u32)?;
+    for_each_part_rs(rel.raw(), |e, pd| {
+        let part = part_open_desc_rs(rel, pd, e.part_id as u32)?;
         let Some(zs) = part_section_rs(part, SEC_ZONES) else {
             return Ok(());
         };
-        let ng = unsafe { (&*part).hdr.ngranules };
+        let ng = part.hdr.ngranules;
         for g in 0..ng {
             let mut zbuf = [0u8; size_of::<CZone>()];
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
-            part_read_sec_bytes_rs(rel, part, &zs, off, &mut zbuf)?;
+            part_read_sec_bytes_rs(rel.raw(), part, &zs, off, &mut zbuf)?;
             let z = unsafe { ptr::read_unaligned(zbuf.as_ptr().cast::<CZone>()) };
             f(col_def, &z, g);
         }
@@ -198,7 +198,7 @@ pub fn sql_zone_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
     let rel = open_idx_share_nolock(fcinfo)?;
     let label = arg_string(fcinfo, 1)?;
     let mut out = String::new();
-    each_zone(rel.raw(), &label, |_d, z, g| {
+    each_zone(&rel, &label, |_d, z, g| {
         if !out.is_empty() {
             out.push(' ');
         }
@@ -233,7 +233,7 @@ pub fn sql_zone_census(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         pred.nvals = nvals as i32;
         pred.vals = vals.as_ptr();
         let mut counts = [0i32; 3];
-        each_zone(rel.raw(), &label, |d, z, _g| {
+        each_zone(&rel, &label, |d, z, _g| {
             let v = sift_f2_zone_verdict(
                 (&raw const *d).cast(),
                 (&raw const pred).cast(),
@@ -260,7 +260,7 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let mut granules = 0u64;
         let mut exact = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
-            let part = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
+            let part = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
             let part_ref = &*part;
             let (ng, ncols) = (part_ref.hdr.ngranules, part_ref.hdr.ncols as usize);
             let Some(gs) = part_section_rs(part, SEC_GRANULES) else {

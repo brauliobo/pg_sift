@@ -70,7 +70,7 @@ pub fn sql_wide_part_bytes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 || (pd.section_flags & F2T_PART_DESC_F21_WIDE) == 0 {
             return Ok(());
         }
-        let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
+        let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
         total += unsafe { sift_wide_disk_bytes((&*p).wide.cast()) };
         Ok(())
     })?;
@@ -262,8 +262,8 @@ fn corrupt_sec_offset(
         Ok(true)
     }
 }
-fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
-    part_sections_rs(p).into_iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)
+fn find_blocked_sec(p: &CSiftPart) -> Option<CSecDirEntry> {
+    part_sections_rs(p).iter().find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0).copied()
 }
 fn read_sec_pod<T: Copy>(
     rel: *mut HostRel,
@@ -300,7 +300,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
                     continue;
                 }
-                let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
+                let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
                 let has_wide = !(&*p).wide.is_null();
                 if mode == "granule_tids" {
                     let Some(gsec) = part_section_rs(p, SEC_GRANULES) else {
@@ -399,7 +399,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
                 return Ok(());
             }
-            let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
+            let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
             let pr = &*p;
             let secs = sift_pg_base::guard::opt_slice(pr.secdir, pr.hdr.nsec as usize);
             for se in secs {
@@ -433,16 +433,16 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     }
 }
 /// Every section of every local part as the extension reads it, decompressed.
-pub fn sql_part_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+pub fn sql_part_sections(fcinfo: &mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, pd| {
         if (pd.ext_flags & F2T_PART_EXT_REMOTE) != 0 {
             return Ok(());
         }
-        let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-        for se in part_sections_rs(p) {
-            let data = part_section_data_rs(rel.raw(), p, se.tag)?;
+        let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
+        for se in part_sections_rs(p).to_vec() {
+            let data = part_section_data_rs(&rel, p, se.tag)?;
             let row = [
                 d_i64(pd.part_gen as i64),
                 d_i64(e.part_id as i64),

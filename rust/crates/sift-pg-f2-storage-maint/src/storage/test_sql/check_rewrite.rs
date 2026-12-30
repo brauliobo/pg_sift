@@ -12,7 +12,7 @@ use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::test_sql::common::{
-    col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_section_data_rs,
+    col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_section_data_rs, part_sections_rs,
 };
 use crate::f2::storage::test_sql::host::{
     LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, err_msg, rel_info,
@@ -122,16 +122,11 @@ fn rewrite_dicts_unsorted(rel: *mut HostRel, part: *const CSiftPart, sec: &mut V
         Ok("two strings swapped".to_owned())
     }
 }
-fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftError> {
+fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError> {
     unsafe {
         let (entry, fdesc, part) = first_part(rel)?;
-        let part_ref = &*part;
-        let (hdr, is_packed, secdir) = (
-            part_ref.hdr,
-            part_ref.is_packed,
-            sift_pg_base::guard::opt_slice(part_ref.secdir, part_ref.hdr.nsec as usize).to_vec(),
-        );
-        if is_packed {
+        let (hdr, secdir) = (part.hdr, part_sections_rs(part).to_vec());
+        if part.is_packed {
             return Err(err_msg("the part is packed: give the table more rows"));
         }
         let (tag1, tag2): (u16, Option<u16>) = match mode {
@@ -202,7 +197,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                         }
                         None
                     })?,
-                    3 => rewrite_dicts_unsorted(rel, part, &mut data)?,
+                    3 => rewrite_dicts_unsorted(rel.raw(), part, &mut data)?,
                     4 => {
                         let kb = (&*data.as_ptr().cast::<CKeyMarksHdr>()).key_bytes as usize;
                         data[size_of::<CKeyMarksHdr>()..size_of::<CKeyMarksHdr>() + kb].fill(0);
@@ -229,7 +224,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                         None
                     })?,
                     7 => {
-                        let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
+                        let (rec, gd) = part_read_granule_rs(rel.raw(), part, 0)?;
                         pg_free(rec);
                         let coff = gd.data_off as usize
                             + size_of::<CGranuleHeader>()
@@ -248,7 +243,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                     _ => return Err(err_msg("no such rewrite")),
                 });
             } else if tag2 == Some(sd.tag) {
-                let (rec, _gd) = part_read_granule_rs(rel, part, 0)?;
+                let (rec, _gd) = part_read_granule_rs(rel.raw(), part, 0)?;
                 let new_crc = {
                     let nc = (&*rec.cast::<CGranuleHeader>()).nchunks as usize;
                     let coff = size_of::<CGranuleHeader>() + ((col + 1) as usize) * size_of::<CChunkRef>();
@@ -283,16 +278,16 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         d.nbytes = nd.nbytes;
         d.flags = nd.flags;
         d.ext_flags = nd.ext_flags;
-        let info = rel_info(rel, false)?;
+        let info = rel_info(rel.raw(), false)?;
         let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
             0
         } else {
-            let sc = requests::Storage { relation: (rel).cast(), kind: 2, ..Default::default() }.run()?;
+            let sc = requests::Storage { relation: rel.raw().cast(), kind: 2, ..Default::default() }.run()?;
             sift_f2_spec_key_sig((&raw const (&*sc.store.cast::<CSiftF2Store>()).spec).cast())
         };
         let drop_gen = fdesc.part_gen;
         let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
-            rel,
+            rel.raw(),
             entry.part_id,
             entry.key_lo.as_ptr(),
             &drop_gen,
@@ -316,12 +311,12 @@ pub fn sql_check_rewrite(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         return Err(err_msg("no such rewrite"));
     }
     let what = if mode == 8 && (col != 0 || col_meta_read(rel.raw())?.common.am_kind == F2T_AM_PREAGG) {
-        match preagg_wire_op(rel.raw(), col != 0)? {
+        match preagg_wire_op(&rel, col != 0)? {
             Some(s) => s,
-            None => rewrite_part(rel.raw(), mode, col)?,
+            None => rewrite_part(&rel, mode, col)?,
         }
     } else {
-        rewrite_part(rel.raw(), mode, col)?
+        rewrite_part(&rel, mode, col)?
     };
     SqlRet::text(&what)
 }

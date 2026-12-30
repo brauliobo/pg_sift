@@ -153,8 +153,8 @@ pub fn sql_part_versions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, d| {
-        let p = part_open_desc_rs(rel.raw(), d, e.part_id as u32)?;
-        let (ver, f21) = unsafe { ((*p).hdr.version, (*p).hdr.fmt21_flags) };
+        let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
+        let (ver, f21) = (p.hdr.version, p.hdr.fmt21_flags);
         let v = [
             d_i64(d.part_gen as i64),
             d_i32(i32::from(ver)),
@@ -177,7 +177,7 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
         let rsi = srf_begin(fcinfo)?;
         for_each_part_rs(rel.raw(), |e, d| {
-            let p = part_open_desc_rs(rel.raw(), d, e.part_id as u32)?;
+            let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
             let ver = (*p).hdr.version;
             let (mut nex, mut nvalid) = (0i32, 0i32);
             if let Some((ptr, len)) = part_read_sec_rs(rel.raw(), p, SEC_VARIANT_EXC)? {

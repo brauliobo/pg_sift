@@ -21,7 +21,7 @@ pub mod zone_point;
 use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-fn dispatch_sql(id: i32, fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
+fn dispatch_sql(id: i32, fcinfo: &mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     match id {
         0 => alloc::sql_f2_alloc(fcinfo),
         1 => alloc::sql_f2_pin_scale(fcinfo),
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn sift_rs_f2_test_sql(
     unsafe {
         {
             let _f = || {
-                let ret = dispatch_sql(id, fcinfo)?;
+                let ret = dispatch_sql(id, &mut *fcinfo)?;
                 match ret {
                     SqlRet::Void => {
                         *out = 0;

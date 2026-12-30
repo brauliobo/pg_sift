@@ -5,9 +5,8 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 use core::{fmt, mem, ptr};
 
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_host::{BlockNo, SiftError};
+use sift_host::{BlockNo, RelHandle, SiftError};
 use sift_page::{EditSlot, Fork, MAX_EDIT_PAGES, PageAt, PageBytes, PageEdit, PageEditor};
 use sift_page::{PageId, PageSource, PinnedPage};
 use sift_pg_sys::pg::{
@@ -113,17 +112,17 @@ pub enum Runs {
 /// The pages of an open relation.
 #[derive(Copy, Clone, Debug)]
 pub struct PgPages<'r> {
-    rel: *mut HostRel,
+    rel: RelHandle,
     refuse: Refuse,
     runs: Runs,
-    open: PhantomData<&'r HostRel>,
+    open: PhantomData<&'r RelHandle>,
 }
 
 impl PgPages<'_> {
     /// # Safety
     /// Call on the backend thread. `rel` is open and stays so for the lifetime, and the pins are
     /// dropped before the resource owner that is current when they are taken.
-    pub const unsafe fn new(rel: *mut HostRel, refuse: Refuse) -> Self {
+    pub const unsafe fn new(rel: RelHandle, refuse: Refuse) -> Self {
         Self { rel, refuse, runs: Runs::Query, open: PhantomData }
     }
 
@@ -131,7 +130,7 @@ impl PgPages<'_> {
         Self { runs, ..self }
     }
 
-    pub const fn rel(&self) -> *mut HostRel {
+    pub const fn rel(&self) -> RelHandle {
         self.rel
     }
 
@@ -145,7 +144,7 @@ impl PgPages<'_> {
         let buffer = guard(|| unsafe {
             externs::sift_progress_requests(1);
             let ring = externs::sift_maint_ring.cast();
-            let buffer = pg::ReadBufferExtended(self.rel.cast(), fork_number(at.fork), block, mode, ring);
+            let buffer = pg::ReadBufferExtended(self.rel.as_raw().cast(), fork_number(at.fork), block, mode, ring);
             externs::sift_progress_page();
             buffer
         })?;
@@ -158,7 +157,7 @@ impl PageSource for PgPages<'_> {
 
     fn blocks(&self, fork: Fork) -> Result<u32, SiftError> {
         // SAFETY: `rel` is open for the lifetime of `self`.
-        Ok(guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.rel.cast(), fork_number(fork)) })?)
+        Ok(guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.rel.as_raw().cast(), fork_number(fork)) })?)
     }
 
     fn pin(&self, at: PageAt) -> Result<BufferPin, SiftError> {
@@ -169,7 +168,7 @@ impl PageSource for PgPages<'_> {
         // SAFETY: `rel` is open for the lifetime of `self`; a prefetch takes no pin.
         guard(|| unsafe {
             for block in blocks {
-                pg::PrefetchBuffer(self.rel.cast(), fork_number(fork), block.as_u32());
+                pg::PrefetchBuffer(self.rel.as_raw().cast(), fork_number(fork), block.as_u32());
             }
         })?;
         Ok(())
@@ -241,7 +240,7 @@ impl<'b> Stream<'b> {
                 _ => ptr::null_mut(),
             };
             let ring = if own_ring.is_null() { shared } else { own_ring };
-            let rel = pages.rel.cast();
+            let rel = pages.rel.as_raw().cast();
             let fork = fork_number(fork);
             (pg::read_stream_begin_relation(flags, ring, rel, fork, Some(next_block), blocks, 0), own_ring)
         })?;
@@ -306,7 +305,7 @@ impl<'r> PageEditor for PgPages<'r> {
 
     fn edit(&self) -> Result<WalEdit<'r>, SiftError> {
         // SAFETY: `rel` is open for the lifetime of `self`.
-        let state = guard(|| unsafe { pg::GenericXLogStart(self.rel.cast()) })?;
+        let state = guard(|| unsafe { pg::GenericXLogStart(self.rel.as_raw().cast()) })?;
         Ok(WalEdit { of: *self, state, pages: Vec::with_capacity(MAX_EDIT_PAGES) })
     }
 }
