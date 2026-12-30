@@ -1,4 +1,4 @@
-use super::two_level::{addr_ptr, ptr_addr};
+use super::two_level::{RTE_KIND_SUBQUERY, ST_CONST, ST_OPEXPR, addr_ptr, ptr_addr};
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::matching::pairs::cte_query;
@@ -13,11 +13,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 
-const ST_CONST: u64 = 2;
-const ST_OPEXPR: u64 = 3;
 const ST_RTREF: u64 = 34;
 const ST_SETOP: u64 = 48;
-const RTE_KIND_SUBQUERY: u64 = 2;
 const RTE_KIND_CTE: u64 = 3;
 
 fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {

@@ -641,12 +641,16 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
         )
     } {
         let n = usize::from(lch.ngroups).min(4);
+        let has_pf = lch.version == sift_f2_cube::list_cube_pf::SIFT_SLC_VER_V2
+            && (lch.flags & sift_f2_cube::list_cube_pf::SIFT_SLC_FLAG_DAY_BUCKET) != 0
+            && (lch.flags & sift_f2_cube::list_cube_pf::SIFT_SLC_FLAG_PER_FACT) != 0;
+        let pf_bit = if has_pf { 4u8 } else { 0u8 };
         out.nlist_cubes = n as u8;
         for (dst, src) in out.list_cubes.iter_mut().zip(lcg.iter()).take(n) {
             dst.parent_leaf = src.parent_leaf;
             dst.nstr = src.nstr;
             dst.nval = src.nval;
-            dst.complete = src.complete;
+            dst.complete = (src.complete & 3) | pf_bit;
             dst.str_leaf = src.str_leaf;
             dst.val_leaf = src.val_leaf;
             dst.val_is_float = src.val_is_float;

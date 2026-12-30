@@ -379,11 +379,12 @@ pub(super) fn lc_var_col_idx(
     Ok(if idx < 0 { None } else { Some(i32::from(idx)) })
 }
 pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
-    lc_prepare_schema_ex(p, false)
+    lc_prepare_schema_ex(p, false, false)
 }
 pub(super) fn lc_prepare_schema_ex(
     p: *mut CScopePlan,
     want_mapped: bool,
+    want_pf: bool,
 ) -> Result<Option<i32>, SiftError> {
     unsafe {
         let pl = &mut *p;
@@ -412,7 +413,10 @@ pub(super) fn lc_prepare_schema_ex(
         let mut matched = -1i32;
         for g in 0..pl.layout.nlist_cubes as usize {
             let lc = &pl.layout.list_cubes[g];
-            if (lc.complete & 3) == want_complete && (lc.parent_leaf as i32) < ncols {
+            if (lc.complete & 3) == want_complete
+                && (!want_pf || (lc.complete & 4) != 0)
+                && (lc.parent_leaf as i32) < ncols
+            {
                 let ci = cat::tail::schema_col(p.cast(), 0, u64::from(lc.parent_leaf))?;
                 let pstr = guard::cstr_or_empty(u2p::<c_char>(ci[2]));
                 if ci[2] != 0 && pstr == wp {

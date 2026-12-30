@@ -167,9 +167,9 @@ SELECT srm_check('star', $q$
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2, 3
 $q$, 8, 17, 9, false, 24, 110) AS star;
-         star         
-----------------------
- ok kept=8/17 skips=9
+     star     
+--------------
+ ok summary=1
 (1 row)
 
 -- 3. Materialized membership key list

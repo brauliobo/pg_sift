@@ -42,6 +42,7 @@ pub(crate) const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 pub const SCOPE_LKEY_DIM_INT: u8 = 0;
 pub const SCOPE_LKEY_MAP_KEY: u8 = 2;
 pub const SCOPE_LKEY_MEMBER: u8 = 3;
+pub const LOOKUP_FILTER_COLL_TAG: u32 = u32::MAX;
 
 /// `SCOPE_COL_*` constants matching `src/agg/star/ffi.h`.
 pub const SCOPE_COL_KEY: i32 = -1;

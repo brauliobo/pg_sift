@@ -1,5 +1,7 @@
 use super::lc_var_col_idx;
-use super::two_level::addr_ptr;
+use super::two_level::{
+    RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr,
+};
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::scope::periods::cover::table_col_is_unique;
@@ -10,17 +12,11 @@ use crate::plan::scope::pg_leaf::{
 };
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{JOIN_LEFT, JOIN_SEMI};
 
-const ST_VAR: u64 = 1;
-const ST_CONST: u64 = 2;
-const ST_OPEXPR: u64 = 3;
 const ST_FUNCEXPR: u64 = 4;
-const ST_NULLTEST: u64 = 6;
 const ST_CASEEXPR: u64 = 10;
-const RTE_KIND_SUBQUERY: u64 = 2;
 const RTE_KIND_RELATION: u64 = 5;
-const JOIN_LEFT: u64 = 1;
-const JOIN_SEMI: u64 = 4;
 
 #[derive(Copy, Clone)]
 pub(super) struct LookupRels {

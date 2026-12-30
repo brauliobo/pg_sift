@@ -14,11 +14,11 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BOOLOID;
 use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
-const LOOKUP_FILTER_COLL_TAG: u32 = u32::MAX;
 use sift_f2_agg::scope::merge_lookup::{
-    SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
-    SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
-    ScopeAggAccState, ScopeAggregate, ScopeLeafMergeView, fmix64, mix_hash_component,
+    LOOKUP_FILTER_COLL_TAG, SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT,
+    SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN,
+    SIFT_SCOPE_DIM_NULL, ScopeAggAccState, ScopeAggregate, ScopeLeafMergeView, fmix64,
+    mix_hash_component,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 fn probe_lookup_table(

@@ -37,7 +37,7 @@ use sift_scope_plan::join_graph::{
 use sift_scope_plan::lookup::{classify_new_lookup_key, op_matches_key_types};
 use sift_scope_plan::map_each::{const_to_double_exact, map_leaf_cast_ok};
 const OID_FLOAT4: u32 = 700;
-const LOOKUP_FILTER_COLL_TAG: u32 = u32::MAX;
+use sift_f2_agg::scope::merge_lookup::LOOKUP_FILTER_COLL_TAG;
 use crate::plan::consts::OID_FLOAT8;
 const OID_TEXTARRAY: u32 = 1009;
 use crate::plan::consts::OID_VARCHAR;

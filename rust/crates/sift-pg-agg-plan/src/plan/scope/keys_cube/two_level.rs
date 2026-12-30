@@ -40,10 +40,12 @@ use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cover_engine::run_cover_semi;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
-const ST_VAR: u64 = 1;
-const ST_NULLTEST: u64 = 6;
-const ST_AGGREF: u64 = 21;
-const RTE_KIND_SUBQUERY: u64 = 2;
+pub(super) const ST_VAR: u64 = 1;
+pub(super) const ST_CONST: u64 = 2;
+pub(super) const ST_OPEXPR: u64 = 3;
+pub(super) const ST_NULLTEST: u64 = 6;
+pub(super) const ST_AGGREF: u64 = 21;
+pub(super) const RTE_KIND_SUBQUERY: u64 = 2;
 
 const SLC_FLT_VAL_NOT_NULL: u8 = 4;
 const KIND_PERIOD: i32 = 4;
@@ -193,7 +195,7 @@ unsafe fn compile_inner_spec(
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let Some(matched) = lc_prepare_schema_ex(p, lookup.is_some())? else {
+        let Some(matched) = lc_prepare_schema_ex(p, lookup.is_some(), true)? else {
             return Ok(false);
         };
         let fid = scope_pg::relation_base(pl.fact.cast())?.0;
