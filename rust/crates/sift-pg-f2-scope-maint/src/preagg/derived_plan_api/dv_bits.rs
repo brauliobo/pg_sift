@@ -1,17 +1,3 @@
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::common::{sift_dv_read, sift_part_granule_dir, sift_part_open_desc};
-#[inline]
-unsafe fn sift_compact_lineage_read_desc(
-    rel: *mut sift_abi::HostRel,
-    desc: *const crate::shared::SiftPartDesc,
-    part_id: u32,
-    previous: *const SiftDerivedLedger,
-    out: *mut CSiftCompactLineageView,
-) -> bool {
-    unsafe {
-        crate::host::sift_compact_lineage_read_desc(rel, desc.cast(), part_id, previous.cast(), out)
-    }
-}
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
 use super::super::derived_ledger_api::{
     record_granule_span, record_slice_offset, sift_derived_get, sift_derived_lower,
@@ -22,11 +8,13 @@ use super::{
     sift_mem_allocset_create,
 };
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA,
     SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
 };
+use crate::f2::preagg::common::{sift_dv_read, sift_part_granule_dir, sift_part_open_desc};
 use crate::f2::preagg::derived_run::{
     sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
     sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
@@ -91,11 +79,11 @@ pub(super) unsafe fn check_part_lineage(
         let tmp = sift_mem_allocset_create(old.cast(), c"sift derived plan lineage".as_ptr());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let mut lin = CSiftCompactLineageView::default();
-        let mut has = sift_compact_lineage_read_desc(
+        let mut has = crate::host::sift_compact_lineage_read_desc(
             base_rel.cast(),
-            &s.part,
+            (&raw const s.part).cast(),
             s.part_id,
-            previous,
+            previous.cast(),
             &raw mut lin,
         );
         if has {
@@ -184,43 +172,43 @@ pub(super) unsafe fn check_part_lineage(
         payload_bytes
     }
 }
-unsafe fn dv_cache_get(
-    cache: &mut *mut CDvCacheEntry,
-    len: &mut usize,
-    cap: &mut usize,
-    index: *mut sift_abi::HostRel,
-    r: *const SiftDerivedRecord,
-) -> *mut CDvCacheEntry {
-    unsafe {
-        let r = &*r;
-        let (dgen, cur_len) = (r.link.derived_gen, *len);
-        for i in 0..cur_len {
-            let e = (*cache).add(i);
-            if (*e).derived_gen == dgen {
-                return e;
+#[derive(Default)]
+struct DvCache {
+    entries: *mut CDvCacheEntry,
+    len: usize,
+    capacity: usize,
+}
+impl DvCache {
+    unsafe fn entry(
+        &mut self,
+        index: *mut sift_abi::HostRel,
+        record: &SiftDerivedRecord,
+    ) -> &mut CDvCacheEntry {
+        unsafe {
+            let generation = record.link.derived_gen;
+            let entries = sift_pg_base::guard::opt_slice_mut(self.entries, self.len);
+            if let Some(entry) = entries.iter_mut().find(|e| e.derived_gen == generation) {
+                return entry;
             }
-        }
-        if cur_len == *cap {
-            let ncap = (*cap * 2).max(16);
-            let nbuf = host_alloc_array::<CDvCacheEntry>(ncap, false);
-            if cur_len > 0 {
-                sift_pg_base::guard::copy_opt(*cache, nbuf, cur_len);
+            if self.len == self.capacity {
+                self.capacity = (self.capacity * 2).max(16);
+                let buffer = host_alloc_array::<CDvCacheEntry>(self.capacity, false);
+                sift_pg_base::guard::copy_opt(self.entries, buffer, self.len);
+                self.entries = buffer;
             }
-            *cache = nbuf;
-            *cap = ncap;
+            let entry = self.entries.add(self.len);
+            entry.write(CDvCacheEntry {
+                derived_gen: generation,
+                dpart: sift_part_open_desc(index, &record.part, 0),
+                dicts_checked: false,
+                dicts_ok: false,
+                dv_loaded: false,
+                _pad: [0; 5],
+                dv: ptr::null(),
+            });
+            self.len += 1;
+            &mut *entry
         }
-        let e = (*cache).add(cur_len);
-        *e = CDvCacheEntry {
-            derived_gen: dgen,
-            dpart: sift_part_open_desc(index, &r.part, 0),
-            dicts_checked: false,
-            dicts_ok: false,
-            dv_loaded: false,
-            _pad: [0; 5],
-            dv: ptr::null(),
-        };
-        *len = cur_len + 1;
-        e
     }
 }
 unsafe fn diff_dv_inner(
@@ -273,25 +261,24 @@ unsafe fn diff_dv_inner(
         } else {
             ptr::null()
         };
-        let (mut cache, mut cache_len, mut cache_cap) = (ptr::null_mut(), 0usize, 0usize);
+        let mut cache = DvCache::default();
         let mut pos = sift_derived_lower(previous, desc.part_gen);
         let mut r = SiftDerivedRecord::default();
         let mut prior_dv: *const c_void = ptr::null();
         if pos < (*previous).n {
-            let first = sift_derived_get(previous, pos, &mut r);
-            if (*first).link.src_gen == desc.part_gen
-                && (*first).link.derived_gen != 0
-                && ((*first).link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV))
-                    == 0
-                && (*first).link.src_ndead > 0
-                && ((*first).link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0
+            let first = &*sift_derived_get(previous, pos, &mut r);
+            if first.link.src_gen == desc.part_gen
+                && first.link.derived_gen != 0
+                && (first.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)) == 0
+                && first.link.src_ndead > 0
+                && (first.link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0
             {
                 if by_granule {
-                    let ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, first);
+                    let ce = cache.entry(index, first);
                     prior_dv = sift_host_derived_dv_open_packed(
                         index,
                         first,
-                        (*ce).dpart,
+                        ce.dpart,
                         false,
                         bpart_ng,
                         bpart_nrows,
@@ -314,7 +301,7 @@ unsafe fn diff_dv_inner(
             };
             let stop = (start + span).min(ng);
             let batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
-            let mut ce: *mut CDvCacheEntry = ptr::null_mut();
+            let mut cached = None;
             if start > covered {
                 mark_range_bits(dirty_bits, covered, start - covered);
                 *reasons |= SIFT_DREBUILD_DICT_OR_META;
@@ -333,19 +320,15 @@ unsafe fn diff_dv_inner(
             } else if !sift_host_derived_dv_dicts_need_dpart(&r, spec, local) {
                 true
             } else {
-                ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, &r);
-                if !(*ce).dicts_checked {
-                    (*ce).dicts_ok = sift_host_derived_dv_dicts_match(
-                        index,
-                        &r,
-                        (*ce).dpart,
-                        spec,
-                        local,
-                        dicts,
-                    );
-                    (*ce).dicts_checked = true;
+                let ce = cache.entry(index, &r);
+                if !ce.dicts_checked {
+                    ce.dicts_ok =
+                        sift_host_derived_dv_dicts_match(index, &r, ce.dpart, spec, local, dicts);
+                    ce.dicts_checked = true;
                 }
-                (*ce).dicts_ok
+                let ok = ce.dicts_ok;
+                cached = Some(ce);
+                ok
             };
             if !dicts_ok {
                 mark_range_bits(dirty_bits, start, stop - start);
@@ -404,24 +387,18 @@ unsafe fn diff_dv_inner(
             } else if r.link.src_ndead == 0 || (r.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 {
                 ptr::null()
             } else {
-                if ce.is_null() {
-                    ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, &r);
-                }
-                if !(*ce).dv_loaded {
+                let ce = match cached {
+                    Some(entry) => entry,
+                    None => cache.entry(index, &r),
+                };
+                if !ce.dv_loaded {
                     let base_gran = r.granule - record_slice_offset(&r);
-                    (*ce).dv = sift_host_derived_dv_open_packed(
-                        index,
-                        &r,
-                        (*ce).dpart,
-                        true,
-                        0,
-                        0,
-                        dir,
-                        base_gran,
+                    ce.dv = sift_host_derived_dv_open_packed(
+                        index, &r, ce.dpart, true, 0, 0, dir, base_gran,
                     );
-                    (*ce).dv_loaded = true;
+                    ce.dv_loaded = true;
                 }
-                (*ce).dv
+                ce.dv
             };
             let base_gran = r.granule - record_slice_offset(&r);
             for g in start..stop {

@@ -1,26 +1,9 @@
-use sift_abi::handles::SiftDerivedBase;
-#[inline]
-unsafe fn sift_host_preagg_serialize_dv(dv: *const c_void, len_out: *mut u32) -> *mut c_char {
-    unsafe { crate::f2::preagg::pdl::preagg::sift_host_preagg_serialize_dv(dv.cast(), len_out) }
-}
-#[inline]
-unsafe fn sift_host_preagg_serialize_packed_dv(
-    slice: *const c_void,
-    dir_off: *const CSiftGranuleDesc,
-    ndead_out: *mut u64,
-    len_out: *mut u64,
-) -> *mut c_void {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_serialize_packed_dv(
-            slice.cast(),
-            dir_off.cast(),
-            ndead_out,
-            len_out,
-        )
-    }
-}
 pub(crate) use crate::f2::preagg::common::sift_part_write;
+use crate::f2::preagg::pdl::preagg::{
+    sift_host_preagg_serialize_dv, sift_host_preagg_serialize_packed_dv,
+};
 use crate::host::sift_granule_state_ensure_compat;
+use sift_abi::handles::SiftDerivedBase;
 #[inline]
 pub(crate) unsafe fn sift_dicts_section(
     dicts: *const *const SiftDictEnc,
@@ -131,7 +114,7 @@ pub unsafe fn sift_preagg_write_payload(
     }
 }
 pub unsafe fn sift_preagg_serialize_dv(dv: *const c_void, len: &mut u32) -> *mut c_char {
-    unsafe { sift_host_preagg_serialize_dv(dv, len) }
+    unsafe { sift_host_preagg_serialize_dv(dv.cast(), len) }
 }
 pub(super) unsafe fn range_clean_in_plan(dirty_bits: *const u64, start: u32, end: u32) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RANGE_CLEAN_IN_PLAN);
@@ -304,7 +287,7 @@ pub(super) unsafe fn write_cube(
                     ) {
                         dv_sec.data = (sift_host_preagg_serialize_packed_dv(
                             slice_buf.as_ptr().cast(),
-                            dir.add(record.granule as usize),
+                            dir.add(record.granule as usize).cast(),
                             &mut slice_ndead,
                             &mut dv_sec.len,
                         ))

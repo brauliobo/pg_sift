@@ -211,9 +211,8 @@ pub unsafe extern "C" fn sift_derived_refresh_now(
     pg_call(|| {
         let mut base = derived_bind_rs(heap, index)?;
         let sync = !derived_async_build_rs(index.cast());
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = unsafe {
-            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+        let result = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
                 let _ = sift_derived_refresh(
                     heap,
                     index,
@@ -225,7 +224,7 @@ pub unsafe extern "C" fn sift_derived_refresh_now(
             })
         };
         let _ = derived_base_close_rs(&mut base, heap);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        result?;
         Ok(())
     });
 }

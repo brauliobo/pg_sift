@@ -318,14 +318,12 @@ pub(crate) unsafe fn sift_host_preagg_serialize_packed_dv(
 ) -> *mut c_void {
     unsafe {
         pg_call_val(|| {
-            let mut dead = 0u64;
-            if !slice.is_null() {
-                let slice = &*slice;
-                for i in 0..((slice.ndirty) as usize) {
-                    dead += ((*slice.gran.add(i)).ndead) as u64;
-                }
-            }
-            *ndead_out = dead;
+            *ndead_out = slice.as_ref().map_or(0, |slice| {
+                sift_pg_base::guard::opt_slice(slice.gran, slice.ndirty as usize)
+                    .iter()
+                    .map(|gran| gran.ndead as u64)
+                    .sum()
+            });
             let a = sift_pdl_pg_serialize_dv_chain(slice.cast(), dir_off.cast_mut())?;
             *len_out = a.1;
             Ok(a.0)

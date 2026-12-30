@@ -49,8 +49,8 @@ use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -267,12 +267,13 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
 ) {
     unsafe {
         let (a, r) = (&*a_ptr, &*r_ptr);
-        if *r.member_null.add(i as usize) != 0 {
+        if opt_slice(r.member_null, r.n as usize)[i as usize] != 0 {
             return;
         }
         if !a.only_keys.is_null() {
-            let okp = a.only_keys;
-            if !sift_f2s_owns_any(okp, *r.member.add(i as usize), (*okp).fkeys, (*okp).nfkeys) {
+            let selected = &*a.only_keys;
+            let member = opt_slice(r.member, r.n as usize)[i as usize];
+            if !sift_f2s_owns_any(a.only_keys, member, selected.fkeys, selected.nfkeys) {
                 return;
             }
         }
@@ -311,23 +312,25 @@ pub(crate) unsafe fn sift_f2s_added_rows(
 ) {
     unsafe {
         Phase::AddedRows.visit();
+        sift_f2s_rowset_room(a_ptr, n);
         let (a, p) = (&mut *a_ptr, &*p_ptr);
         let (sc, rb) = (&*a.sc, &*rb_ptr);
-        sift_f2s_rowset_room(a_ptr, n);
         if !sc.mem.is_null() {
             sift_f2s_mem_hold(sc.mem.cast());
         }
-        let rb_xmin = rb.xmin.cast_const();
-        let rb_cmin = rb.cmin.cast_const();
-        let rb_tid = rb.tid.cast_const();
+        let row_count = rb.n.max(0) as usize;
+        let rb_xmin = opt_slice(rb.xmin, row_count);
+        let rb_cmin = opt_slice(rb.cmin, row_count);
+        let rb_tid = opt_slice(rb.tid, row_count);
+        let rows = opt_slice(rows, n as usize);
         let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
         let bm = base_measures_of(sc).max(0) as usize;
         let float_mm = CSiftMeasMask {
             w: sc.shape.float_meas.w,
         };
         for i in 0..n as usize {
-            let r = if !rows.is_null() {
-                usize::from(*rows.add(i))
+            let r = if !rows.is_empty() {
+                usize::from(rows[i])
             } else {
                 i
             };
@@ -349,12 +352,12 @@ pub(crate) unsafe fn sift_f2s_added_rows(
             if !in_span {
                 continue;
             }
-            if rows.is_null()
-                && !sift_pg_w5a_vis_inserted_cached(xc.cast(), *rb_xmin.add(r), *rb_cmin.add(r))
+            if rows.is_empty()
+                && !sift_pg_w5a_vis_inserted_cached(xc.cast(), rb_xmin[r], rb_cmin[r])
             {
                 continue;
             }
-            if !px.is_null() && sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)) {
+            if !px.is_null() && sift_pg_w5a_pdel_idx_has(px, rb_tid[r]) {
                 continue;
             }
             if p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r) {
@@ -376,7 +379,7 @@ pub(crate) unsafe fn sift_f2s_added_rows(
             *a.g.add(k) = g;
             *a.row.add(k) = r as u32;
             if !a.tid.is_null() {
-                *a.tid.add(k) = *rb_tid.add(r);
+                *a.tid.add(k) = rb_tid[r];
             }
             if !a.time.is_null() {
                 let tl = sc.time_leaf as usize;
@@ -470,16 +473,6 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: *mut CScopeParts, a_ptr: *mut
         a.sc = ptr::null();
     }
 }
-pub(crate) unsafe fn over_owns_cb(
-    arg: *mut c_void,
-    member: i64,
-    key: i64,
-    owns_out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *owns_out = sift_f2s_owns(arg.cast(), member, key) };
-    SiftStatus::Ok
-}
 pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
     a_ptr: *const CScopeRowSetFull,
     member: i64,
@@ -516,8 +509,7 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
         } else {
             0
         };
-        let mut runs = ptr::null_mut();
-        crate::pg_result(p.rel, || {
+        let (runs, count) = crate::pg_result_val(p.rel, || {
             sift_rs_f2b_key_runs(
                 opt_slice(a.key_val, a.nkeys as usize),
                 a.key_off,
@@ -528,12 +520,10 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
                 a.nruns,
                 opt_slice(p.pair_changed, p.npair_changed as usize),
                 key,
-                over_owns_cb,
-                p_ptr.cast(),
-                &mut runs,
-                n,
+                |member| Ok(sift_f2s_owns(p_ptr, member, key)),
             )
         });
+        *n = count;
         runs
     }
 }
@@ -619,16 +609,6 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
             });
         }
     }
-}
-pub(crate) unsafe fn over_owns_any_cb(
-    arg: *mut c_void,
-    member: i64,
-    owns_out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let p = arg.cast::<CScopeParts>();
-    unsafe { *owns_out = sift_f2s_owns_any(p, member, (*p).fkeys, (*p).nfkeys) };
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn slot_paths_exact(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> bool {
     let p = unsafe { &*p_ptr };

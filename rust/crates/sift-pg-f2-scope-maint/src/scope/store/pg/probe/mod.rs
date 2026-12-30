@@ -300,16 +300,13 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     ord: i32,
     locks: *mut *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    let specs = unsafe {
-        ({
-            let mut result_p1 = ptr::null_mut();
-            reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(rel.cast(), &raw mut result_p1)
-        }) as usize as *const ScopeSpecsPrefix
+    let Some(specs) = (unsafe { scope_specs(rel).as_ref() }) else {
+        return Ok(true);
     };
-    if specs.is_null() || ord >= unsafe { (*specs).n } {
+    if ord >= specs.n {
         return Ok(true);
     }
-    let s = unsafe { &*(*specs).s[ord as usize] };
+    let s = unsafe { &*specs.s[ord as usize] };
     let mut fa_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_scope_fact_oid(rel.cast(), &raw mut fa_u1, err)
@@ -675,3 +672,9 @@ pub(crate) unsafe fn ixscan_key_datum(
 }
 pub(crate) use crate::scope::store::pg::probe::ixscan::*;
 pub(crate) use crate::scope::store::pg::probe::journal::*;
+
+pub(super) unsafe fn scope_specs(rel: *mut sift_abi::HostRel) -> *const ScopeSpecsPrefix {
+    let mut specs = ptr::null_mut();
+    unsafe { reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(rel, &raw mut specs) };
+    specs.cast()
+}

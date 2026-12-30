@@ -541,7 +541,7 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             let mut __ho_val = false;
             let has_cube = &mut __ho_val;
             (sift_f2b_hook_delta_added_cube_span(
-                sc.cast_mut().cast(),
+                sc as *mut _,
                 key,
                 all_span,
                 cube.as_mut_ptr(),

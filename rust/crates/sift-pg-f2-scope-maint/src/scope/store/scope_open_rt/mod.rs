@@ -63,30 +63,6 @@ pub(super) unsafe fn sift_pg_w4_store_attr_leaves(store: *const CF2Store, col: i
     unsafe { crate::host::sift_f2_store_attr_leaves(store.cast(), col) }
 }
 #[inline]
-unsafe fn sift_plan_scope_map_get(
-    plan: *const sift_abi::handles::SiftPlanSnapshot,
-    ord: i32,
-    meta_gen: u64,
-    hash_out: *mut u32,
-    maps_out: *mut CScopeMapMeasures,
-    lay_out: *mut CScopeLayoutFull,
-    has_bb_out: *mut bool,
-    bb_out: *mut SiftScopeBaseBinsC,
-) -> bool {
-    unsafe {
-        crate::host::sift_plan_scope_map_get(
-            plan.cast(),
-            ord,
-            meta_gen,
-            hash_out,
-            maps_out.cast(),
-            lay_out.cast(),
-            has_bb_out,
-            bb_out.cast(),
-        )
-    }
-}
-#[inline]
 pub(super) unsafe fn open_store(rel: *mut HostRel) -> *mut CF2Store {
     let mut st = ptr::null_mut();
     unsafe { crate::pg_result(rel, || sift_pg_f2_store_open(rel, &mut st)) };

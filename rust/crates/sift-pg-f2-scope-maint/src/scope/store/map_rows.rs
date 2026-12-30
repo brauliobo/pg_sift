@@ -1,22 +1,21 @@
 use super::caches::CSiftScopeSpan;
+use super::cfg::structs::{CGranuleView, CScopeCfgFull};
 use super::host_palloc;
-use super::map_cells::{
-    CMapDispatch, CSiftGranuleDict, CSiftMapProjection, CSiftScopeMapMeasure,
-    sift_f2s_map_local_codes,
-};
+use super::map_cells::{CMapDispatch, CSiftMapProjection, sift_f2s_map_local_codes};
 use super::maps_rt::{
-    sift_f2b_hook_map_decode_group_prep, sift_f2b_hook_map_decode_val_col,
-    sift_f2b_hook_map_parent_phys, sift_f2b_hook_map_rows_meta,
-    sift_f2b_hook_map_slab_check_complete, sift_f2b_hook_map_slab_check_exact,
-    sift_f2b_hook_map_slab_eval, sift_f2b_hook_rows_set_meas,
+    MapKeys, decode_map_group, map_columns, map_measures, map_parent,
+    sift_f2b_hook_map_decode_val_col, sift_f2b_hook_map_slab_check_complete,
+    sift_f2b_hook_map_slab_check_exact, sift_f2b_hook_map_slab_eval, sift_f2b_hook_rows_set_meas,
 };
 use super::query_rt::sift_f2b_hook_string_bucket;
+use super::structs::CScopeSlot;
+use crate::f2::cube::abi::SiftScopeRowsFullC;
 use crate::scope::store::delta::api::{sift_f2s_map_part_code, sift_f2s_map_strings};
-use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP, span_has};
+use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::SIFT_COLTAG_JNULL;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) unsafe fn sift_scope_dict_code(
     n: u32,
     off: *const u32,
@@ -24,98 +23,37 @@ pub(crate) unsafe fn sift_scope_dict_code(
     key: *const c_char,
 ) -> i32 {
     unsafe {
+        let off = opt_slice(off, n as usize + 1);
         let key_bytes = sift_pg_base::cstr::cstr_bytes(key);
         sift_host::sort::binary_search_usize(0, n as usize, |mid| {
-            let o0 = (*off.add(mid)) as usize;
-            let o1 = (*off.add(mid + 1)) as usize;
-            sift_pg_base::guard::opt_slice((bytes as *const u8).add(o0), o1 - o0).cmp(key_bytes)
+            let o0 = off[mid] as usize;
+            let o1 = off[mid + 1] as usize;
+            opt_slice(bytes.cast::<u8>().add(o0), o1 - o0).cmp(key_bytes)
         })
         .map_or(-1, |mid| mid as i32)
     }
 }
-#[derive(Copy, Clone, Default)]
-struct ParentPhys {
-    parent: i32,
-    granule: i32,
-    key: i32,
-    val: i32,
-    is_pd: bool,
-    has_phys: bool,
-}
-fn read_parent_phys(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    m: *const CSiftScopeMapMeasure,
-    v: *const c_void,
-) -> Result<ParentPhys, sift_host::SiftError> {
-    let mut r = ParentPhys {
-        parent: -1,
-        granule: -1,
-        key: -1,
-        val: -1,
-        is_pd: false,
-        has_phys: false,
-    };
-    unsafe {
-        sift_f2b_hook_map_parent_phys(
-            p,
-            s,
-            m,
-            v.cast(),
-            &mut r.parent,
-            &mut r.granule,
-            &mut r.key,
-            &mut r.val,
-            &mut r.is_pd,
-            &mut r.has_phys,
-        )
-    }?;
-    Ok(r)
-}
-fn read_map_rows_meta(
-    p: *const crate::scope::store::structs::CScopeParts,
-    r: *const c_void,
-) -> (i32, *const CSiftScopeMapMeasure, CSiftMeasMask, u32) {
-    let (mut nmaps, mut bm, mut tl) = (0i32, 0i32, -1i32);
-    let mut entries = ptr::null();
-    let (mut fm, mut pm) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
-    let (mut rn, mut tu) = (0u32, 1i64);
-    unsafe {
-        sift_f2b_hook_map_rows_meta(
-            &*p,
-            r.cast(),
-            &mut nmaps,
-            &mut entries,
-            &mut fm,
-            &mut rn,
-            &mut bm,
-            &mut pm,
-            &mut tl,
-            &mut tu,
-        );
-    }
-    (nmaps, entries, fm, rn)
-}
 pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    v: *const c_void,
+    s: *mut CScopeSlot,
+    v: *const CGranuleView,
     at: *const u16,
     map_mask: CSiftMeasMask,
-    r: *mut c_void,
+    r: *mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (nmaps, entries, float_meas, rn) = read_map_rows_meta(p, r);
-        if entries.is_null() || nmaps <= 0 {
-            return Ok(());
-        }
+        let config = &*(*p).sc.cast::<CScopeCfgFull>();
+        let entries = map_measures(config);
+        let float_meas = CSiftMeasMask {
+            w: config.shape.float_meas.w,
+        };
+        let rn = r.as_ref().map_or(0, |rows| rows.n);
         let mut done = CSiftMeasMask::ZERO;
-        for i in 0..(nmaps as usize) {
-            let mi = &*entries.add(i);
+        for (i, mi) in entries.iter().enumerate() {
             if done.test(i as u32) || !map_mask.test(u32::from(mi.slot)) {
                 continue;
             }
-            let group_parent = read_parent_phys(p, s, mi, v)?.parent;
+            let group_parent = map_parent(&*p, mi);
             let mut proj: [CSiftMapProjection; SIFT_SCOPE_MEAS_CAP] = [CSiftMapProjection {
                 m: ptr::null(),
                 val: 0,
@@ -130,41 +68,39 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 SIFT_SCOPE_MEAS_CAP];
             let mut slots = CSiftMeasMask::ZERO;
             let (mut parent, mut key) = (-1i32, -1i32);
-            for j in i..(nmaps as usize) {
-                let m = &*entries.add(j);
+            for (j, m) in entries.iter().enumerate().skip(i) {
                 if !map_mask.test(u32::from(m.slot)) {
                     continue;
                 }
-                let pp = read_parent_phys(p, s, m, v)?;
-                let (mp, g, k, val, is_pd, has_phys) =
-                    (pp.parent, pp.granule, pp.key, pp.val, pp.is_pd, pp.has_phys);
-                if mp != group_parent {
+                if map_parent(&*p, m) != group_parent {
                     continue;
                 }
+                let columns = map_columns(p, s, m, &*v)?;
                 done.set(j as u32);
                 let out = host_palloc((rn.max(1) as usize) * size_of::<i64>(), true)? as *mut i64;
                 let nulls = host_palloc(rn.max(1) as usize, false)? as *mut u8;
                 if rn > 0 {
-                    sift_pg_base::guard::opt_slice_mut(nulls, rn as usize).fill(1);
+                    opt_slice_mut(nulls, rn as usize).fill(1);
                 }
                 sift_f2b_hook_rows_set_meas(r.cast(), m.slot, out, nulls);
-                if m.key[0] == 0 || !has_phys {
+                let Some(columns) = columns else { continue };
+                if m.key[0] == 0 {
                     continue;
                 }
                 let mut code = -1i32;
-                if is_pd {
-                    code = sift_f2s_map_part_code(p, s, m, k);
+                if columns.part_dict {
+                    code = sift_f2s_map_part_code(p, s.cast(), m, columns.key);
                     if code < 0 {
                         continue;
                     }
                 }
-                parent = g;
-                key = k;
+                parent = columns.granule;
+                key = columns.key;
                 let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len()) as u32;
                 slots.set(u32::from(m.slot));
                 proj[usize::from(m.slot)] = CSiftMapProjection {
                     m,
-                    val,
+                    val: columns.val,
                     code,
                     key_len,
                     pad: 0,
@@ -177,58 +113,27 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             if !slots.any() {
                 continue;
             }
-            let (mut eoff, mut ne) = (ptr::null_mut(), 0u32);
-            let (mut has_codes, mut is_part_dict) = (false, false);
-            let (mut code_arr, mut key_null) = (ptr::null_mut(), ptr::null_mut());
-            let mut keys_arr = ptr::null_mut();
-            let mut gdict = CSiftGranuleDict {
-                n: 0,
-                off: ptr::null(),
-                bytes: ptr::null(),
-                part: false,
-                gcx_gen: 0,
-            };
-            let part_dispatch = {
-                let mut __ho_val = ptr::null();
-                let output = &mut __ho_val;
-                (sift_f2b_hook_map_decode_group_prep(
-                    p,
-                    s.cast(),
-                    v.cast(),
-                    parent,
-                    key,
-                    &mut eoff,
-                    &mut ne,
-                    &mut has_codes,
-                    &mut is_part_dict,
-                    &mut code_arr,
-                    &mut key_null,
-                    &mut keys_arr,
-                    &mut gdict,
-                    output,
-                ))
-                .map(|()| __ho_val)
-            }?;
-            if ne == 0 {
+            let Some(group) = decode_map_group(&*v, parent, key)? else {
                 continue;
-            }
+            };
+            let ne = group.elements;
             let mut local_md = CMapDispatch {
                 bucket: [CSiftMeasMask::ZERO; 2 * SIFT_SCOPE_MEAS_CAP],
             };
-            let dispatch: *const CMapDispatch = if !has_codes {
-                sift_f2s_map_strings(p)
-            } else if is_part_dict {
-                part_dispatch
-            } else {
-                sift_f2s_map_local_codes(&mut local_md, &gdict, proj.as_mut_ptr(), slots);
-                &local_md as *const CMapDispatch
+            let dispatch: *const CMapDispatch = match &group.keys {
+                MapKeys::Strings(_) => sift_f2s_map_strings(p),
+                MapKeys::Codes { dict, .. } if dict.part => (*s).map_codes.cast(),
+                MapKeys::Codes { dict, .. } => {
+                    sift_f2s_map_local_codes(&mut local_md, dict, proj.as_mut_ptr(), slots);
+                    &local_md
+                }
             };
             let mut rem = slots;
             while let Some(slot) = rem.iter().next() {
                 let slot = slot as usize;
                 let val_col = proj[slot].val;
-                let values = host_palloc((ne as usize) * size_of::<i64>(), false)? as *mut i64;
-                let nulls = host_palloc((ne as usize) * size_of::<bool>(), false)? as *mut bool;
+                let values = host_palloc(ne * size_of::<i64>(), false)? as *mut i64;
+                let nulls = host_palloc(ne * size_of::<bool>(), false)? as *mut bool;
                 sift_f2b_hook_map_decode_val_col(
                     v,
                     val_col,
@@ -246,66 +151,61 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 }
             }
             let disp = &*dispatch;
+            let at = opt_slice(at, rn as usize);
             let (mut probes, mut elements) = (0u64, 0u32);
             for ri in 0..(rn as usize) {
-                let row = if at.is_null() {
-                    ri
-                } else {
-                    *at.add(ri) as usize
-                };
-                let e0 = (*eoff.add(row)) as usize;
-                let e1 = (*eoff.add(row + 1)) as usize;
+                let row = if at.is_empty() { ri } else { at[ri] as usize };
+                let offsets = &group.offsets[row..];
+                let e0 = offsets[0] as usize;
+                let e1 = offsets[1] as usize;
                 elements = elements.wrapping_add((e1 - e0) as u32);
                 for e in e0..e1 {
-                    let is_null = if has_codes {
-                        *key_null.add(e)
-                    } else {
-                        (*keys_arr.add(e)).isnull
-                    };
-                    if is_null {
-                        continue;
-                    }
-                    let bucket = if has_codes {
-                        let c = *code_arr.add(e);
-                        (c as usize) % (2 * SIFT_SCOPE_MEAS_CAP)
-                    } else {
-                        let kc = &*keys_arr.add(e);
-                        sift_f2b_hook_string_bucket(kc.p as *const c_char, kc.len) as usize
+                    let bucket = match &group.keys {
+                        MapKeys::Codes { values, nulls, .. } => {
+                            if nulls[e] {
+                                continue;
+                            }
+                            values[e] as usize % (2 * SIFT_SCOPE_MEAS_CAP)
+                        }
+                        MapKeys::Strings(keys) => {
+                            let cell = &keys[e];
+                            if cell.isnull {
+                                continue;
+                            }
+                            sift_f2b_hook_string_bucket(cell.p.cast(), cell.len) as usize
+                        }
                     };
                     let cand = disp.bucket[bucket].and(slots);
                     probes += 1;
                     for ci in cand.iter() {
                         let m = &proj[ci as usize];
                         probes += 1;
-                        let matched = if has_codes {
-                            *code_arr.add(e) == m.code as u32
-                        } else {
-                            let kc = &*keys_arr.add(e);
-                            if kc.len != m.key_len {
-                                false
-                            } else {
-                                let mm = &*m.m;
-                                sift_pg_base::guard::opt_slice(kc.p.cast::<u8>(), kc.len as usize)
-                                    == &mm.key[..(kc.len as usize)]
+                        let matched = match &group.keys {
+                            MapKeys::Codes { values, .. } => values[e] == m.code as u32,
+                            MapKeys::Strings(keys) => {
+                                let cell = &keys[e];
+                                let measure = &*m.m;
+                                cell.len == m.key_len
+                                    && opt_slice(cell.p.cast::<u8>(), cell.len as usize)
+                                        == &measure.key[..cell.len as usize]
                             }
                         };
-                        if matched {
-                            let vnull = *m.nulls.add(e);
-                            if !vnull {
-                                *m.out.add(ri) = *m.values.add(e);
-                                *m.out_null.add(ri) = 0;
-                            }
+                        if matched && !opt_slice(m.nulls, ne)[e] {
+                            opt_slice_mut(m.out, rn as usize)[ri] = opt_slice(m.values, ne)[e];
+                            opt_slice_mut(m.out_null, rn as usize)[ri] = 0;
                         }
                     }
                 }
             }
-            let path = if has_codes { "codes" } else { "bytes" };
+            let path = match group.keys {
+                MapKeys::Codes { .. } => "codes",
+                MapKeys::Strings(_) => "bytes",
+            };
             super::pg_leaf::debug1_str(&format!(
                 "sift scope map probes {path} {} {elements} {probes}",
                 slots.popcount()
             ));
         }
-        let _ = (SIFT_COLTAG_JNULL, span_has);
         Ok(())
     }
 }
@@ -319,11 +219,8 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     if !want.any() {
         return exact;
     }
-    let (nmaps, entries, _, _) = read_map_rows_meta(p, ptr::null());
-    if entries.is_null() {
-        return exact;
-    }
-    for m in unsafe { sift_pg_base::guard::opt_slice(entries, nmaps.max(0) as usize) } {
+    let config = unsafe { &*(*p).sc.cast::<CScopeCfgFull>() };
+    for m in unsafe { map_measures(config) } {
         let sl = u32::from(m.slot);
         if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {
             exact.clear(sl);

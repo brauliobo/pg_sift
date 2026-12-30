@@ -119,7 +119,7 @@ pub(super) fn run_schedule(
                 s.leader.arena = (lf[1] as *mut u8).cast();
                 sift_pdl_pg_spool_arena_init((lf[1] as *mut u8).cast(), CLAIM_BYTES as u64)?;
             }
-            participant_begin(&raw mut s.leader)?;
+            participant_begin(&mut s.leader)?;
             let s_raw = core::ptr::from_mut(s);
             sift_pg_base::pg::pg_try_call(|| {
                 sift_rs_derived_sched_dispatch(s_raw, walk.cast(), rp.use_sort);
@@ -180,14 +180,14 @@ pub(super) fn run_schedule(
                 let _ = sift_pdl_pg_par_end(ldr);
             }
             if !s.leader.cx.is_null() {
-                let _ = participant_end(&raw mut s.leader);
+                let _ = participant_end(&mut s.leader);
             }
             return Err(e);
         }
         if !ldr.is_null() {
             sift_pdl_pg_par_end(ldr)?;
         }
-        participant_end(&raw mut s.leader)
+        participant_end(&mut s.leader)
     }
 }
 pub(crate) unsafe fn sift_derived_schedule(
@@ -202,24 +202,25 @@ pub(crate) unsafe fn sift_derived_schedule(
             f2c_phase_visit(151);
             let ops = derived_ops_rs(index.cast())?;
             let spec = call_ops_prepare(ops, heap, index, base, false)?.cast::<CPreaggIndexSpec>();
-            if spec.is_null()
-                || !((*spec).lookup.decl).is_null()
-                || !((*spec).dict_leaves).is_null()
-            {
+            let Some(spec) = spec.as_ref() else {
+                return Ok(false);
+            };
+            if !spec.lookup.decl.is_null() || !spec.dict_leaves.is_null() {
                 return Ok(false);
             }
             let old = sift_pdl_current_context();
             let scratch = mcxt_create(old, c"sift preagg schedule", true)?;
             let mut scratch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
             let s = palloc_pg(size_of::<CSchedule>(), true)?.cast::<CSchedule>();
-            (*s).scratch = scratch;
-            (*s).leader.heap = heap;
-            (*s).leader.index = index;
-            (*s).leader.base = base;
-            (*s).leader.spec = spec;
-            (*s).build = build;
-            (*s).progress = !info.is_null();
-            (*s).vst.limit = if !info.is_null() {
+            let schedule = &mut *s;
+            schedule.scratch = scratch;
+            schedule.leader.heap = heap;
+            schedule.leader.index = index;
+            schedule.leader.base = base;
+            schedule.leader.spec = spec;
+            schedule.build = build;
+            schedule.progress = !info.is_null();
+            schedule.vst.limit = if !info.is_null() {
                 u64::MAX
             } else {
                 (*build).budget
@@ -255,32 +256,34 @@ pub(crate) unsafe fn sift_derived_schedule(
                     core::ptr::read_unaligned(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
+                let schedule = &mut *s;
                 sift_derived_schedule_plan_run(
-                    (*s).vst.nparts,
-                    (*s).vst.split,
+                    schedule.vst.nparts,
+                    schedule.vst.split,
                     planned,
                     more,
                     meta_ok != 0,
                     sift_pdl_parallel_mode() != 0,
-                    (*s).vst.unordered,
-                    !(*s).whole.is_null(),
+                    schedule.vst.unordered,
+                    !schedule.whole.is_null(),
                     &mut rp,
                 );
                 scheduled = rp.scheduled;
                 if scheduled {
-                    (*build).ledger.header.derived_state = rp.derived_state;
-                    (*build).ledger.header.synced_base_manifest_version =
-                        if more { 0 } else { walk_ver };
+                    let header = &mut (*build).ledger.header;
+                    header.derived_state = rp.derived_state;
+                    header.synced_base_manifest_version = if more { 0 } else { walk_ver };
                     run_schedule(s, walk_buf.as_ptr().cast(), walk_rel, info, &rp)?;
-                } else if !(*s).whole.is_null() {
-                    crate::host::sift_bsort_end((*s).whole.cast());
-                    (*s).whole = ptr::null_mut();
+                } else if !schedule.whole.is_null() {
+                    crate::host::sift_bsort_end(schedule.whole.cast());
+                    schedule.whole = ptr::null_mut();
                 }
                 sift_pdl_pg_manifest_walk_close(walk_buf.as_mut_ptr().cast())
             })();
-            if !(*s).whole.is_null() {
-                crate::host::sift_bsort_end((*s).whole.cast());
-                (*s).whole = ptr::null_mut();
+            let s = &mut *s;
+            if !s.whole.is_null() {
+                crate::host::sift_bsort_end(s.whole.cast());
+                s.whole = ptr::null_mut();
             }
             let _ = sift_pdl_pg_struct_read_end(read_buf.as_mut_ptr().cast());
             scratch_mcxt.take();

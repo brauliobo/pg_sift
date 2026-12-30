@@ -537,15 +537,17 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             );
         });
         let mut ma_u1: u64 = 0;
-        let mut ign = sift_abi::SiftErrBuf::default();
-        let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
-            (&raw mut mem).cast(),
-            &raw mut ma_u1,
-            &mut ign,
-        );
+        let _ = sift_pg_base::guard::call_host(|err| {
+            crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+                (&raw mut mem).cast(),
+                &raw mut ma_u1,
+                err,
+            )
+        });
         *pk_io = (*pk_io).max(ma_u1);
-        let _ =
-            crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), &mut ign);
+        let _ = sift_pg_base::guard::call_host(|err| {
+            crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err)
+        });
         res
     }
 }

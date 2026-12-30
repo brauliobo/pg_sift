@@ -147,26 +147,23 @@ pub(super) fn read_derived_state(
     sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
     *levels_out = 0;
     *nleaves_out = 0;
-    let ledger_p = ledger as *mut SiftDerivedLedger;
-    let lv_p = levels_out as *mut i32;
-    let nl_p = nleaves_out as *mut i32;
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe {
-        sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+    let result = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
             if sift_derived_meta_has_dir_rs(meta.compat_flags) {
                 let cursor =
-                    sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger_p);
-                *lv_p = (*cursor).shape.levels;
-                *nl_p = (*cursor).shape.count[0];
+                    sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger);
+                let shape = &(*cursor).shape;
+                *levels_out = shape.levels;
+                *nleaves_out = shape.count[0];
                 crate::c::sift_host_free(cursor);
             } else {
-                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger_p, true);
+                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger, true);
             }
         })
     };
     let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
     let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK);
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    result?;
     Ok(())
 }
 #[repr(C)]

@@ -1,6 +1,5 @@
 use crate::scope::store::members_scan_rt::CColVal;
 use crate::scope::store::pg::abs::*;
-use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_dict_load;
 use crate::scope::store::slot_abi::CSiftZone;
 use crate::shared::CColPred;
@@ -81,22 +80,14 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
                 return Ok(());
             }
         }
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                let mut ps: crate::shared::CSiftPredSet =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
-                ps.cx = ps_cx;
-                let sk = crate::host::sift_skip_open(rel, part);
-                *sk_out = sk.cast();
-                *q_out = crate::host::sift_skip_query(
-                    sk,
-                    def.cast(),
-                    &pr,
-                    dc.cast(),
-                    (&raw mut ps).cast(),
-                )
-                .cast();
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
+            ps.cx = ps_cx;
+            let sk = crate::host::sift_skip_open(rel, part);
+            *sk_out = sk.cast();
+            *q_out =
+                crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast())
+                    .cast();
         })
     }
 }

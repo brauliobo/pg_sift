@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     }
     unsafe {
         out.owns_files = !fs.is_null();
-        let scope_ord = (*fuse_scopes_ptr(h_ptr.cast_mut().cast()).add(s as usize)).ord;
+        let scope_ord = (*fuse_scopes_ptr(h_ptr as *mut _).add(s as usize)).ord;
         for w in 0..np {
             let dl = *lens.add((s as usize) * st_p + w);
             if dl == 0 {

@@ -96,42 +96,30 @@ pub(crate) unsafe fn added_part_granule(
             &mut r,
         );
     }
-    let mut members: *mut i64 = ptr::null_mut();
-    let mut n = 0u32;
     let only_keys = !unsafe { (*a_ptr).only_keys }.is_null();
-    unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
-            members = crate::f2::scope::store::common::host_alloc_cur(
-                (r.n.max(1) as usize) * 8,
-                false,
-                eb,
-            )
-            .cast();
-            if members.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            crate::guard::run_ffi(eb, || {
-                sift_rs_f2b_filter_added_granule(
-                    opt_slice(r.member, r.n as usize),
-                    opt_slice(r.member_null, r.n as usize),
-                    r.excluded,
-                    if ngone > 0 {
-                        live.as_ptr()
-                    } else {
-                        ptr::null()
-                    },
-                    r.n,
-                    only_keys,
-                    Some(over_owns_any_cb),
-                    p_ptr.cast(),
-                    members,
-                    rows.as_mut_ptr(),
-                    &mut n,
-                )
-            })
-        });
-        drop(_mcxt);
-    }
+    let (members, n) = unsafe {
+        crate::pg_result_val((*p_ptr).rel, || {
+            let members = crate::scope::store::pg::pg_alloc_raw::<i64>(r.n as usize, false)?;
+            let (keys, nkeys) = ((*p_ptr).fkeys, (*p_ptr).nfkeys);
+            let n = sift_rs_f2b_filter_added_granule(
+                opt_slice(r.member, r.n as usize),
+                opt_slice(r.member_null, r.n as usize),
+                r.excluded,
+                if ngone > 0 {
+                    live.as_ptr()
+                } else {
+                    ptr::null()
+                },
+                r.n,
+                only_keys,
+                |member| Ok(sift_f2s_owns_any(p_ptr, member, keys, nkeys)),
+                members,
+                rows.as_mut_ptr(),
+            )?;
+            Ok((members, n))
+        })
+    };
+    drop(_mcxt);
     if n == 0 {
         return true;
     }
@@ -158,17 +146,9 @@ pub(crate) unsafe fn added_part_granule(
             &mut selected,
         );
         selected.member = members;
-        let mut mn: *mut u8 = ptr::null_mut();
-        pg_rs_call((*p_ptr).rel, |eb| {
-            mn =
-                crate::f2::scope::store::common::host_alloc_cur(n.max(1) as usize, true, eb).cast();
-            if mn.is_null() {
-                SiftStatus::ErrOom
-            } else {
-                SiftStatus::Ok
-            }
+        selected.member_null = crate::pg_result_val((*p_ptr).rel, || {
+            crate::scope::store::pg::pg_alloc_raw::<u8>(n as usize, true)
         });
-        selected.member_null = mn;
         drop(_mcxt2);
         sift_f2s_rowset_room(a_ptr, n);
         sift_rs_f2b_rowset_put_rows(

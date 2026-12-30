@@ -766,7 +766,7 @@ pub unsafe extern "C" fn sift_rs_scope_hash_options(
             let cs = std::ffi::CString::new(s).unwrap_or_default();
             crate::preagg::pdl::pg_access::sift_pdl_pg_append_string_info_string(
                 spec.cast(),
-                cs.as_ptr().cast_mut().cast(),
+                cs.as_ptr().cast(),
             )
         });
     }

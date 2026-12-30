@@ -459,7 +459,7 @@ pub(super) unsafe fn merge_opened_parts(
             for i in 0..nu {
                 let p = sift_preagg_part_open_section(
                     index,
-                    (*inputs.add(i)).part.cast_mut().cast(),
+                    (*inputs.add(i)).part.cast(),
                     rollup_tags_s[i],
                 );
                 if p.is_null() {

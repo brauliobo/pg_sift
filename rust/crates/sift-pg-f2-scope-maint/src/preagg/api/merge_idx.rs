@@ -6,34 +6,6 @@ use crate::f2::preagg::pdl::preagg::{
 use crate::host::{sift_granule_state_read, sift_part_decoded_size};
 use sift_abi::handles::*;
 #[inline]
-unsafe fn sift_compact_lineage_read_desc(
-    rel: *mut sift_abi::HostRel,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-    previous: *const SiftDerivedLedger,
-    out: *mut CSiftCompactLineageView,
-) -> bool {
-    unsafe {
-        crate::host::sift_compact_lineage_read_desc(rel, desc.cast(), part_id, previous.cast(), out)
-    }
-}
-#[inline]
-unsafe fn sift_transform_read_preagg_corrs(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    previous: *const SiftDerivedLedger,
-    out: *mut CTransformPreaggCorrs,
-) -> bool {
-    unsafe {
-        crate::host::sift_transform_read_preagg_corrs(
-            rel.cast(),
-            part.cast(),
-            previous.cast(),
-            out.cast(),
-        )
-    }
-}
-#[inline]
 unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
 }
@@ -68,7 +40,7 @@ use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::sift_derived_progress_copied;
-use crate::shared::{CSiftCompactLineageView, SiftPartDesc};
+use crate::shared::CSiftCompactLineageView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -101,7 +73,13 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let spec_ref = &*spec;
         let base_rel = (*cbase).rel;
         let mut lin = CSiftCompactLineageView::default();
-        if !sift_compact_lineage_read_desc(base_rel, desc, src_ref.part_id, previous, &mut lin) {
+        if !crate::host::sift_compact_lineage_read_desc(
+            base_rel,
+            core::ptr::from_ref(desc).cast(),
+            src_ref.part_id,
+            previous.cast(),
+            &mut lin,
+        ) {
             return false;
         }
         if sift_merge_try_col_lineage_carry(opaque.cast(), desc, &lin, previous, build) {
@@ -126,7 +104,12 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let mut corrs_buf = CTransformPreaggCorrs::default();
         let f24 = (sift_col_meta_read(base_rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0;
         let have_corrs = f24
-            && sift_transform_read_preagg_corrs(base_rel, part.cast(), previous, &mut corrs_buf);
+            && crate::host::sift_transform_read_preagg_corrs(
+                base_rel.cast(),
+                part.cast(),
+                previous.cast(),
+                (&raw mut corrs_buf).cast(),
+            );
         let corrs_complete = have_corrs && corrs_buf.complete;
         let corrs_max_seq = if have_corrs { corrs_buf.max_seq } else { 0 };
         let use_relink = by_granule

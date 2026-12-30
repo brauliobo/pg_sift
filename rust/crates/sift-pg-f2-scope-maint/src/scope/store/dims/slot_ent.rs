@@ -125,11 +125,7 @@ pub type EntOwnsFn = unsafe fn(
     owns_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-unsafe fn write_newest_entries(
-    rows: &[(i64, u32, u32)],
-    out: *mut CSiftScopeNewest,
-    n_out: &mut u32,
-) {
+unsafe fn write_newest_entries(rows: &[(i64, u32, u32)], out: *mut CSiftScopeNewest) -> u32 {
     unsafe {
         let dst = opt_slice_mut(out, rows.len());
         for (d, &(time, gidx, row_ord)) in dst.iter_mut().zip(rows.iter()) {
@@ -139,18 +135,8 @@ unsafe fn write_newest_entries(
                 row_ord,
             };
         }
-        *n_out = rows.len() as u32;
+        rows.len() as u32
     }
-}
-fn call_ent_owns(
-    owns_cb: EntOwnsFn,
-    owns_arg: *mut c_void,
-    member: i64,
-    key: i64,
-) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        owns_cb(owns_arg, member, key, output, eb)
-    })
 }
 unsafe fn ent_columns<'a>(
     n: u32,
@@ -178,7 +164,6 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     gidx: u32,
     stride: u32,
     impure: bool,
-    key: i64,
     n: u32,
     times: *const i64,
     time_null: *const u8,
@@ -187,11 +172,9 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
     ndead: u32,
     members: *const i64,
     member_null: *const u8,
-    owns_cb: EntOwnsFn,
-    owns_arg: *mut c_void,
+    owns: impl FnMut(i64) -> Result<bool, SiftError>,
     out: *mut CSiftScopeNewest,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     unsafe {
         let cols = ent_columns(
             n,
@@ -203,17 +186,13 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
             members,
             member_null,
         );
-        let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, |m| {
-            call_ent_owns(owns_cb, owns_arg, m, key)
-        })?;
-        write_newest_entries(&rows, out, &mut *(n_out));
-        Ok(())
+        let rows = scan_stride_entries::<SiftError>(gidx, stride, impure, &cols, owns)?;
+        Ok(write_newest_entries(&rows, out))
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     gidx: u32,
     impure: bool,
-    key: i64,
     lo: i64,
     hi: i64,
     n: u32,
@@ -224,11 +203,9 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
     ngone: u32,
     members: *const i64,
     member_null: *const u8,
-    owns_cb: EntOwnsFn,
-    owns_arg: *mut c_void,
+    owns: impl FnMut(i64) -> Result<bool, SiftError>,
     out: *mut CSiftScopeNewest,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, SiftError> {
     unsafe {
         let cols = ent_columns(
             n,
@@ -240,11 +217,8 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
             members,
             member_null,
         );
-        let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, |m| {
-            call_ent_owns(owns_cb, owns_arg, m, key)
-        })?;
-        write_newest_entries(&rows, out, &mut *(n_out));
-        Ok(())
+        let rows = scan_ring_entries::<SiftError>(gidx, impure, lo, hi, &cols, owns)?;
+        Ok(write_newest_entries(&rows, out))
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(

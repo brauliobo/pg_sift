@@ -148,15 +148,15 @@ pub unsafe fn sift_f2_scope_layout_storage(
             let sref = sift_scope_storage_ref(storage_ptr, plan.cast(), ord);
             if !sref.is_null() {
                 let (mut schema_hash, meta_gen) = (0u32, (*sref).meta_gen);
-                if sift_plan_scope_map_get(
+                if crate::host::sift_plan_scope_map_get(
                     owner_plan.cast(),
                     ord,
                     meta_gen,
                     &mut schema_hash,
-                    &mut cached_maps,
-                    &mut dims_layout,
+                    (&raw mut cached_maps).cast(),
+                    (&raw mut dims_layout).cast(),
                     &mut has_base_bins,
-                    &mut base_bins,
+                    (&raw mut base_bins).cast(),
                 ) {
                     have_meta = true;
                     if !sift_pg_store_is_table(store_ptr.cast())

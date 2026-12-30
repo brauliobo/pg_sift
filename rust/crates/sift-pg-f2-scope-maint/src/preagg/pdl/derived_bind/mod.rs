@@ -44,13 +44,13 @@ pub(super) fn map_leaves(heap: *const sift_abi::HostRel, base: &mut CDerivedBase
         let store = base.store.cast();
         let snatts = sift_pdl_store_natts(store);
         let att_first = sift_pdl_store_first(store);
-        let indkey = if base.rel == heap.cast_mut().cast() {
+        let indkey = if core::ptr::eq(base.rel.cast_const(), heap.cast()) {
             ptr::null()
         } else {
             sift_pdl_indkey(base.rel.cast())
         };
         for a in 1..=snatts {
-            let att = if base.rel == heap.cast_mut().cast() {
+            let att = if core::ptr::eq(base.rel.cast_const(), heap.cast()) {
                 a
             } else {
                 i32::from(*indkey.add((a - 1) as usize))

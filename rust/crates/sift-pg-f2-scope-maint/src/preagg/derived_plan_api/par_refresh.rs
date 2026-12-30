@@ -111,50 +111,20 @@ pub(crate) unsafe fn derived_report_telemetry(
     defer_reasons: u16,
 ) {
     unsafe {
+        let dplan = dplan.as_ref();
+        let build = build.as_ref();
         let mut t = CRefreshTelemetry {
-            candidate_rows: if !dplan.is_null() {
-                (*dplan).candidate_rows
-            } else {
-                0
-            },
-            candidate_bytes: if !dplan.is_null() {
-                (*dplan).candidate_bytes
-            } else {
-                0
-            },
-            decoded_bytes: if !build.is_null() {
-                (*build).scanned_bytes
-            } else {
-                0
-            },
-            unique_written_bytes: if !build.is_null() {
-                (*build).written_bytes
-            } else {
-                0
-            },
-            rebuild_reasons: if !dplan.is_null() {
-                (*dplan).rebuild_reasons
-            } else {
-                0
-            },
+            candidate_rows: dplan.map_or(0, |v| v.candidate_rows),
+            candidate_bytes: dplan.map_or(0, |v| v.candidate_bytes),
+            decoded_bytes: build.map_or(0, |v| v.scanned_bytes),
+            unique_written_bytes: build.map_or(0, |v| v.written_bytes),
+            rebuild_reasons: dplan.map_or(0, |v| v.rebuild_reasons),
             ..CRefreshTelemetry::default()
         };
         sift_derived_clamp_telemetry(
-            if !dplan.is_null() {
-                (*dplan).candidate_granules
-            } else {
-                0
-            },
-            if !build.is_null() {
-                (*build).granules_read
-            } else {
-                0
-            },
-            if !dplan.is_null() {
-                (*dplan).defer_reasons
-            } else {
-                0
-            },
+            dplan.map_or(0, |v| v.candidate_granules),
+            build.map_or(0, |v| v.granules_read),
+            dplan.map_or(0, |v| v.defer_reasons),
             defer_reasons,
             &mut t.candidate_granules,
             &mut t.decoded_granules,
@@ -240,21 +210,21 @@ pub(crate) unsafe fn derived_parallel_refresh(
             if !ok {
                 break;
             }
-            let pp = dplan.parts.add(i as usize);
-            parts.add(i as usize).write((*pp).source);
+            let pp = &sift_pg_base::guard::opt_slice(dplan.parts, nu)[i as usize];
+            parts.add(i as usize).write(pp.source);
             let act =
                 sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
             if act == SIFT_DSCAN_KEEP {
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
                 let start_gran = if dplan.cursor.granule > 0
-                    && (*pp).source.part.part_gen == dplan.cursor.src_gen
-                    && dplan.cursor.granule < (*pp).source.part.ngranules
+                    && pp.source.part.part_gen == dplan.cursor.src_gen
+                    && dplan.cursor.granule < pp.source.part.ngranules
                 {
                     dplan.cursor.granule
                 } else {
                     0
                 };
-                if derived_part_needs_repack(previous, (*pp).source.part.part_gen) {
+                if derived_part_needs_repack(previous, pp.source.part.part_gen) {
                     if start_gran > 0 {
                         ok = false;
                     } else {
@@ -268,7 +238,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     pg_result(base_rel.cast(), || {
                         split_ok = sift_rs_derived_split_dirty_part(
                             base_rel.cast(),
-                            pp.cast(),
+                            ptr::from_ref(pp).cast(),
                             i,
                             previous.cast(),
                             if !preagg.is_null() { sm.att_bloom } else { 0 },
@@ -280,8 +250,8 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     if !split_ok {
                         ok = false;
                     } else if start_gran > 0 {
-                        let prefix_stale = if !(*pp).dirty_bits.is_null() {
-                            sift_derived_range_has_dirty((*pp).dirty_bits, 0, start_gran)
+                        let prefix_stale = if !pp.dirty_bits.is_null() {
+                            sift_derived_range_has_dirty(pp.dirty_bits, 0, start_gran)
                         } else {
                             true
                         };
@@ -290,12 +260,17 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
                 pg_global::result(|| {
-                    sift_rs_derived_split_add_part(pp.cast(), i, previous.cast(), &mut split)
+                    sift_rs_derived_split_add_part(
+                        ptr::from_ref(pp).cast(),
+                        i,
+                        previous.cast(),
+                        &mut split,
+                    )
                 });
             } else if act == SIFT_DSCAN_WHOLE {
                 dirty_parts
                     .add((scan.ndirty_parts - 1) as usize)
-                    .write((*pp).source);
+                    .write(pp.source);
             } else if act == SIFT_DSCAN_ABORT {
                 ok = false;
             }
@@ -322,7 +297,8 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     build.cast(),
                 );
             } else if split.ndirty == 1 {
-                let single_part = parts.add((*split.dirty).part_idx as usize);
+                let single_part =
+                    &sift_pg_base::guard::opt_slice(parts, nu)[(*split.dirty).part_idx as usize];
                 if single_part_preagg_by_range_ok(
                     by_granule,
                     part_preagg,
@@ -330,9 +306,9 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     split.ndirty,
                     sm.has_lookup,
                     sm.has_dict_leaves,
-                    (*single_part).patched,
-                    (*single_part).part.dv_blk != INVALID_BLOCK_NUMBER,
-                    (*single_part).part.ngranules,
+                    single_part.patched,
+                    single_part.part.dv_blk != INVALID_BLOCK_NUMBER,
+                    single_part.part.ngranules,
                 ) {
                     sift_maint_stage(phase, 0, scan.total_dirty as u64);
                     ran = sift_derived_parallel_build(

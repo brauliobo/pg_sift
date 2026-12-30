@@ -6,6 +6,7 @@ use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
@@ -47,14 +48,15 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     unsafe {
         let mut na = 0u32;
         let a = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut na);
-        let a_sl = sift_pg_base::guard::opt_slice(a, na as usize);
+        let a_sl = opt_slice(a, na as usize);
         let (mut w, mut a_rest) = (0usize, a_sl);
-        for i in 0..(n as usize) {
-            let r = *rows.add(i);
+        let rows = opt_slice_mut(rows, n as usize);
+        for i in 0..rows.len() {
+            let r = rows[i];
             let skip = a_rest.iter().take_while(|&&v| v < r).count();
             a_rest = &a_rest[skip..];
             if a_rest.first() != Some(&r) {
-                *rows.add(w) = r;
+                rows[w] = r;
                 w += 1;
             }
         }
@@ -62,12 +64,8 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     }
 }
 #[inline]
-fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
-    if arr.is_null() || len == 0 || target > u32::from(u16::MAX) {
-        return false;
-    }
-    let sl = unsafe { sift_pg_base::guard::opt_slice(arr, len as usize) };
-    sl.binary_search(&(target as u16)).is_ok()
+fn has_u16(rows: &[u16], target: u32) -> bool {
+    u16::try_from(target).is_ok_and(|row| rows.binary_search(&row).is_ok())
 }
 pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
     p: *const crate::scope::store::structs::CScopeParts,
@@ -103,16 +101,16 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
             ex = host_palloc((n as usize).max(1), true)? as *mut u8;
             sift_f2b_hook_rows_set_excluded(r.cast(), ex);
         }
-        for i in 0..(n as usize) {
-            let row = if at.is_null() {
-                i as u32
-            } else {
-                u32::from(*at.add(i))
-            };
-            if has_u16(a, na, row)
-                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
+        let at = opt_slice(at, n as usize);
+        let a = opt_slice(a, na as usize);
+        let t = opt_slice(t, nt as usize);
+        let m = opt_slice(m, nm as usize);
+        for (i, excluded) in opt_slice_mut(ex, n as usize).iter_mut().enumerate() {
+            let row = at.get(i).copied().map_or(i as u32, u32::from);
+            if has_u16(a, row)
+                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, row) && !has_u16(m, row))
             {
-                *ex.add(i) = 1;
+                *excluded = 1;
             }
         }
         Ok(())
@@ -162,7 +160,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
         if nc == 0 {
             return;
         }
-        let cells = sift_pg_base::guard::opt_slice(cells_ptr, nc as usize);
+        let cells = opt_slice(cells_ptr, nc as usize);
         for m in 0..base_meas {
             if !meas_mask.test(m as u32) {
                 continue;
@@ -181,11 +179,9 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             if meas_ptr.is_null() {
                 continue;
             }
-            let at_sl = if at.is_null() {
-                None
-            } else {
-                Some(sift_pg_base::guard::opt_slice(at, n as usize))
-            };
+            let at_sl = (!at.is_null()).then(|| opt_slice(at, n as usize));
+            let nulls = opt_slice_mut(null_ptr, n as usize);
+            let measures = opt_slice_mut(meas_ptr, n as usize);
             let mut i = 0u32;
             for c in cells {
                 if c.attnum != att {
@@ -200,13 +196,11 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
                 if i >= n {
                     continue;
                 }
-                if !at.is_null() {
-                    if *at.add(i as usize) != c.row {
-                        continue;
-                    }
+                if at_sl.is_some_and(|rows| rows[i as usize] != c.row) {
+                    continue;
                 }
-                *null_ptr.add(i as usize) = u8::from((c.flags & SIFT_CDCOL_IS_NULL) != 0);
-                *meas_ptr.add(i as usize) = c.val;
+                nulls[i as usize] = u8::from((c.flags & SIFT_CDCOL_IS_NULL) != 0);
+                measures[i as usize] = c.val;
             }
         }
     }

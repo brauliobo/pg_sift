@@ -107,7 +107,7 @@ const fn maxalign(len: usize) -> usize {
 }
 #[inline]
 unsafe fn share_records(
-    sh: &mut DerivedParallelC,
+    sh: &DerivedParallelC,
     records: *mut SiftDerivedRecord,
     build: *mut SiftDerivedBuildPrefix,
 ) {
@@ -285,38 +285,41 @@ pub unsafe fn sift_rs_derived_par_init_shared(
 ) {
     unsafe {
         let build = &*build;
-        (*sh).base = base_oid;
-        (*sh).n = n;
-        (*sh).nranges = nranges;
-        (*sh).ndirty = ndirty;
-        (*sh).npriors = npriors;
-        (*sh).range_bytes = range_bytes;
-        (*sh).budget = budget;
-        (*sh).record_cap = record_cap;
-        (*sh).has_lookup_view = !lookup_view.is_null();
-        (*sh).has_patched = has_patched;
-        (*sh).lookup_certified = !previous.is_null() && (*previous).lookup_certified;
-        (*sh).lookup_cert_full =
-            (*sh).lookup_certified && (*previous).header.synced_base_manifest_version != 0;
-        if (*sh).lookup_certified {
-            (*sh).certified_lookup = (*previous).certified_lookup;
+        let shared = &mut *sh;
+        let previous = previous.as_ref();
+        shared.base = base_oid;
+        shared.n = n;
+        shared.nranges = nranges;
+        shared.ndirty = ndirty;
+        shared.npriors = npriors;
+        shared.range_bytes = range_bytes;
+        shared.budget = budget;
+        shared.record_cap = record_cap;
+        shared.has_lookup_view = !lookup_view.is_null();
+        shared.has_patched = has_patched;
+        shared.lookup_certified = previous.is_some_and(|ledger| ledger.lookup_certified);
+        shared.lookup_cert_full = previous.is_some_and(|ledger| {
+            ledger.lookup_certified && ledger.header.synced_base_manifest_version != 0
+        });
+        if let Some(previous) = previous.filter(|ledger| ledger.lookup_certified) {
+            shared.certified_lookup = previous.certified_lookup;
         }
-        (*sh).creating = creating;
-        (*sh).report_progress = build.report_progress;
-        (*sh).link_mode = build.ledger.header.link_mode;
-        (*sh).lookup_view_bytes = view_bytes;
+        shared.creating = creating;
+        shared.report_progress = build.report_progress;
+        shared.link_mode = build.ledger.header.link_mode;
+        shared.lookup_view_bytes = view_bytes;
         if view_bytes > 0 {
             sift_derived_list_view_pack(lookup_view, sh.add(1).cast());
         }
-        (*sh).next.store(0, Ordering::SeqCst);
-        (*sh).nrecords.store(0, Ordering::SeqCst);
-        (*sh).range_used.store(0, Ordering::SeqCst);
-        (*sh).rows_rescanned.store(0, Ordering::SeqCst);
-        (*sh).rows_copied.store(0, Ordering::SeqCst);
-        (*sh).rows_carried.store(0, Ordering::SeqCst);
-        (*sh).granules_read.store(0, Ordering::SeqCst);
-        (*sh).bytes_decoded.store(0, Ordering::SeqCst);
-        (*sh).test_summary_reused.store(0, Ordering::SeqCst);
+        shared.next.store(0, Ordering::SeqCst);
+        shared.nrecords.store(0, Ordering::SeqCst);
+        shared.range_used.store(0, Ordering::SeqCst);
+        shared.rows_rescanned.store(0, Ordering::SeqCst);
+        shared.rows_copied.store(0, Ordering::SeqCst);
+        shared.rows_carried.store(0, Ordering::SeqCst);
+        shared.granules_read.store(0, Ordering::SeqCst);
+        shared.bytes_decoded.store(0, Ordering::SeqCst);
+        shared.test_summary_reused.store(0, Ordering::SeqCst);
     }
 }
 pub unsafe fn sift_rs_derived_par_zero_ranges(
@@ -334,7 +337,7 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
         }
     }
 }
-fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
+fn par_claim_next(sh: &DerivedParallelC, limit: u32) -> Option<u32> {
     if sift_maint_step_lock_waiter() {
         sh.next.store(limit, Ordering::SeqCst);
         return None;
@@ -342,7 +345,7 @@ fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
     let at = sh.next.fetch_add(1, Ordering::SeqCst);
     if at >= limit { None } else { Some(at) }
 }
-fn par_init_build(sh: &mut DerivedParallelC, build: &mut SiftDerivedBuildPrefix) -> bool {
+fn par_init_build(sh: &DerivedParallelC, build: &mut SiftDerivedBuildPrefix) -> bool {
     let is_worker = sift_host_preagg_is_parallel_worker();
     build.budget = sh.budget;
     build.report_progress = sh.report_progress && !is_worker;
@@ -360,25 +363,27 @@ pub unsafe fn sift_rs_derived_par_build_parts(
     records: *mut SiftDerivedRecord,
 ) {
     unsafe {
-        let sh = &mut *sh;
-        let ops = sift_derived_ops(index);
-        let build_part = (*ops).build_part.unwrap_unchecked();
+        let sh = &*sh;
+        let ops = &*sift_derived_ops(index);
+        let build_part = ops.build_part.unwrap_unchecked();
         let cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
             c"sift derived parallel part".as_ptr(),
         );
+        let parts = sift_pg_base::guard::opt_slice(parts, sh.n as usize);
         let saved_no_yield = (*build).no_yield;
         let is_worker = par_init_build(sh, &mut *build);
         while let Some(at) = par_claim_next(sh, sh.n as u32) {
-            let before_rescanned = (*build).base_rows_rescanned;
-            let before_progress = (*build).progress_rows;
+            let state = &*build;
+            let before_rescanned = state.base_rows_rescanned;
+            let before_progress = state.progress_rows;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             build_part(
                 heap.cast(),
                 index.cast(),
                 base,
                 spec,
-                parts.add(at as usize),
+                &parts[at as usize],
                 build,
             );
             if !records.is_null() {
@@ -388,7 +393,7 @@ pub unsafe fn sift_rs_derived_par_build_parts(
             MemoryContextReset(cx.cast());
             sift_host_derived_trim_part_scratch();
             if sh.creating {
-                sift_host_derived_progress_part_done(index, (*parts.add(at as usize)).part.nrows);
+                sift_host_derived_progress_part_done(index, parts[at as usize].part.nrows);
             } else if sh.report_progress && !is_worker {
                 sift_derived_progress_decoded(build, before_rescanned, before_progress);
             }
@@ -410,12 +415,14 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
     records: *mut SiftDerivedRecord,
 ) {
     unsafe {
-        let sh = &mut *sh;
+        let sh = &*sh;
         let cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
             c"sift derived dirty range".as_ptr(),
         );
-        let (saved_prev, saved_no_yield) = ((*build).previous, (*build).no_yield);
+        let state = &*build;
+        let (saved_prev, saved_no_yield) = (state.previous, state.no_yield);
+        let dirty = sift_pg_base::guard::opt_slice(dirty, sh.ndirty as usize);
         let spec_ref = &*spec;
         let by_granule =
             spec_ref.granularity == SIFT_PREAGG_GRANULE as i32 || !spec_ref.lookup.decl.is_null();
@@ -426,22 +433,23 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
         };
         let is_worker = par_init_build(sh, &mut *build);
         while let Some(at) = par_claim_next(sh, sh.ndirty as u32) {
-            let r = &*dirty.add(at as usize);
+            let r = &dirty[at as usize];
             let part = parts.add(r.part_idx as usize);
-            let before_rescanned = (*build).base_rows_rescanned;
-            let before_progress = (*build).progress_rows;
+            let state = &mut *build;
+            let before_rescanned = state.base_rows_rescanned;
+            let before_progress = state.progress_rows;
             let mut prior_ledger = SiftDerivedLedger::default();
             if r.prior_idx >= 0 {
-                prior_ledger.header.link_mode = (*build).ledger.header.link_mode;
+                prior_ledger.header.link_mode = state.ledger.header.link_mode;
                 prior_ledger.records = priors.add(r.prior_idx as usize).cast_mut();
                 prior_ledger.n = 1;
                 prior_ledger.lookup_certified = sh.lookup_certified;
                 prior_ledger.header.synced_base_manifest_version = u64::from(sh.lookup_cert_full);
                 prior_ledger.certified_lookup = sh.certified_lookup;
                 prior_ledger.verdict = verdict;
-                (*build).previous = &prior_ledger;
+                state.previous = &prior_ledger;
             } else {
-                (*build).previous = ptr::null();
+                state.previous = ptr::null();
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             if by_granule {
@@ -474,8 +482,9 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
                 sift_derived_progress_decoded(build, before_rescanned, before_progress);
             }
         }
-        (*build).previous = saved_prev;
-        (*build).no_yield = saved_no_yield;
+        let state = &mut *build;
+        state.previous = saved_prev;
+        state.no_yield = saved_no_yield;
         MemoryContextDelete(cx.cast());
     }
 }
@@ -488,27 +497,28 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let ops = sift_derived_ops(index);
-        let prepare = (*ops).prepare.unwrap_unchecked();
+        let shared = &*sh;
+        let ops = &*sift_derived_ops(index);
+        let prepare = ops.prepare.unwrap_unchecked();
         let at = sift_derived_par_dirty_layout(
-            (*sh).n as u32,
-            (*sh).record_cap,
-            (*sh).ndirty as u32,
-            (*sh).npriors as u32,
+            shared.n as u32,
+            shared.record_cap,
+            shared.ndirty as u32,
+            shared.npriors as u32,
         );
-        let records = if (*sh).ndirty > 0 {
+        let records = if shared.ndirty > 0 {
             parts
                 .byte_add(at.records_off as usize)
                 .cast::<SiftDerivedRecord>()
-        } else if (*sh).record_cap > 0 {
+        } else if shared.record_cap > 0 {
             parts
                 .cast::<SiftDerivedSourcePart>()
-                .add((*sh).n as usize)
+                .add(shared.n as usize)
                 .cast::<SiftDerivedRecord>()
         } else {
             ptr::null_mut()
         };
-        if (*sh).ndirty > 0 {
+        if shared.ndirty > 0 {
             let spec = prepare(heap.cast(), index.cast(), base, false);
             let dirty = parts
                 .byte_add(at.ranges_off as usize)
@@ -528,21 +538,22 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
                 build,
                 records,
             );
-        } else if (*sh).nranges > 0 {
+        } else if shared.nranges > 0 {
             let spec = prepare(heap.cast(), index.cast(), base, true);
             let cx = sift_mem_allocset_create(
                 sift_f2c_current_mem_ctx(),
                 c"sift derived granule range".as_ptr(),
             );
+            let limit = (shared.nranges - 1) as u32;
             loop {
                 let idx = (*sh).next.fetch_add(1, Ordering::SeqCst);
-                if idx >= ((*sh).nranges - 1) as u32 {
+                if idx >= limit {
                     break;
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 build_range_one(sh, idx as i32, parts.cast(), heap, index, base, spec, build);
                 if !records.is_null() {
-                    share_records(&mut *(sh), records, build);
+                    share_records(&*sh, records, build);
                 }
                 drop(_mcxt);
                 MemoryContextReset(cx.cast());
@@ -652,21 +663,21 @@ pub unsafe fn sift_rs_derived_par_collect_shared(
                 sh.test_summary_reused.load(Ordering::SeqCst) as i64;
         }
         let guard = derived_build_guard_ptr(build);
-        for i in 0..(n as usize) {
-            let rec = records.add(i);
-            if sift_derived_par_is_prior_payload((*rec).link.derived_gen, priors, npriors) {
+        for rec in sift_pg_base::guard::opt_slice(records, n as usize) {
+            if sift_derived_par_is_prior_payload(rec.link.derived_gen, priors, npriors) {
                 sift_derived_append_carried(build.cast(), rec);
             } else {
                 sift_derived_append(build.cast(), rec);
-                if (*rec).link.derived_gen != 0 {
-                    sift_uncommitted_guard_track_part(guard, &(*rec).part, part_id);
+                if rec.link.derived_gen != 0 {
+                    sift_uncommitted_guard_track_part(guard, &rec.part, part_id);
                 }
             }
         }
         if with_dirty_stats {
-            (*build).base_rows_rescanned += rescanned;
-            (*build).granules_read += sh.granules_read.load(Ordering::SeqCst);
-            (*build).scanned_bytes += sh.bytes_decoded.load(Ordering::SeqCst);
+            let state = &mut *build;
+            state.base_rows_rescanned += rescanned;
+            state.granules_read += sh.granules_read.load(Ordering::SeqCst);
+            state.scanned_bytes += sh.bytes_decoded.load(Ordering::SeqCst);
             sift_derived_progress_copied(build, sh.rows_copied.load(Ordering::SeqCst));
             sift_derived_progress_carried(build, sh.rows_carried.load(Ordering::SeqCst));
             sift_derived_progress_rows(build, rescanned);

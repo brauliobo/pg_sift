@@ -592,8 +592,8 @@ pub(crate) unsafe fn sift_host_derived_progress_part_done(
 pub(crate) unsafe fn sift_host_derived_set_build_parts_test(n: c_int, build: *const c_void) {
     #[cfg(feature = "testing")]
     unsafe {
-        let guard = derived_build_guard_ptr(build.cast_mut().cast())
-            .cast::<crate::host::CSiftUncommittedGuard>();
+        let guard =
+            derived_build_guard_ptr(build as *mut _).cast::<crate::host::CSiftUncommittedGuard>();
         sift_f2_build_set_derived_parts(n, (*guard).nparts);
     }
     #[cfg(not(feature = "testing"))]

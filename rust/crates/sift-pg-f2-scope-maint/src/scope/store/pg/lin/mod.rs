@@ -18,7 +18,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::engine;
 use sift_pg_base::guard;
 use sift_pg_col::host::types;
@@ -28,7 +28,6 @@ pub(crate) struct ScopeLineagePrepared {
     pub(crate) _pad: [u8; 7],
     pub(crate) xform: shared::CSiftTransformPrepared,
 }
-pub(crate) use crate::f2::scope::store::pg::probe::ScopeSpecsPrefix;
 #[repr(C)]
 pub(crate) struct MemberReadFull {
     pub(crate) mem: crate::scope::store::abi::CMemTracker,
@@ -145,14 +144,14 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
     unsafe {
         let mut f = ptr::null_mut();
         sift_pg_w6b_buffile_open_fs(fs, name, &mut f)?;
-        let lens = match crate::scope::store::pg::pg_alloc_rs::<u32>(n as usize, false) {
+        let lens = match crate::scope::store::pg::pg_alloc_raw::<u32>(n as usize, false) {
             Ok(p) => p,
             Err(e) => {
                 let _ = sift_pg_buffile_close(&mut f, true);
                 return Err(e);
             }
         };
-        let data = match crate::scope::store::pg::pg_alloc_rs::<c_char>(dbytes, false) {
+        let data = match crate::scope::store::pg::pg_alloc_raw::<c_char>(dbytes, false) {
             Ok(p) => p,
             Err(e) => {
                 let _ = sift_pg_buffile_close(&mut f, true);
@@ -450,8 +449,9 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
                 crate::host::sift_transform_prune(rel, named.as_mut_ptr().cast(), mver, mack);
             })
         })();
-        let mut ign = SiftErrBuf::default();
-        let _ = storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), &mut ign);
+        let _ = sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err)
+        });
         res
     }
 }

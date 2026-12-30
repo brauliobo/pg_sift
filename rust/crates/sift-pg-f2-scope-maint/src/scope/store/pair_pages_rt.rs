@@ -157,7 +157,7 @@ unsafe fn pwb(p: &mut PPages, col: &mut PCol, d: &PBlk) -> Result<(), sift_host:
     let rs = unsafe {
         sift_pg_file_rw(
             col.file,
-            d.raw.as_ptr().cast_mut().cast(),
+            d.raw.as_ptr() as *mut _,
             F2B_BLK_BYTES,
             (col.block * (F2B_BLK_BYTES as u64)) as i64,
             true,
@@ -387,7 +387,6 @@ unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) 
             sift_pg_file_close(p.ords.file);
         }
         let cx = sift_pg_mcxt_of(a);
-        let _eb = SiftErrBuf::default();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
     }
 }

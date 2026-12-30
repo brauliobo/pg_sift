@@ -126,7 +126,7 @@ pub unsafe fn sift_merge_gran_dv_clean(
     unsafe {
         let r = &*r;
         let gs = folded_gs;
-        let count = if !gs.is_null() { (*gs).count } else { 0 };
+        let count = gs.as_ref().map_or(0, |gs| gs.count);
         let has_folded = !gs.is_null() && src_gran_idx < count;
         let folded_flags = if has_folded {
             let ents = gs.add(1).cast::<super::abi::CGranuleState>();
@@ -221,7 +221,7 @@ unsafe fn sift_merge_build_gran_runs_inner(
             lplan,
         };
         let gs = folded_gs;
-        let nfolded = if !gs.is_null() { (*gs).count } else { 0 };
+        let nfolded = gs.as_ref().map_or(0, |gs| gs.count);
         let folded_flags = if nfolded > 0 {
             let arr = host_alloc_array::<u16>(nfolded as usize, false);
             let ents = gs.add(1).cast::<super::abi::CGranuleState>();
@@ -241,7 +241,7 @@ unsafe fn sift_merge_build_gran_runs_inner(
         .cast::<SiftPlannedGranRunC>();
         let mut nruns: c_int = -1;
         let mut any_rw = false;
-        let corrs_complete = !corrs.is_null() && (*corrs).complete;
+        let corrs_complete = corrs.as_ref().is_some_and(|corrs| corrs.complete);
         let mut host = super::merge_relink::RunBuildHost {
             cb,
             recs: Vec::new(),
@@ -551,20 +551,25 @@ pub unsafe fn sift_merge_lookup_check_slot(
     unsafe {
         let p = &mut *p;
         let view = (*p.build).lookup_view.cast::<CDerivedListBuildView>();
-        if view.is_null() || (*view).snapshot.is_null() || r.is_null() || (*r).link.derived_gen == 0
-        {
+        let Some(r) = r.as_ref() else {
+            return SIFT_MLU_UNUSABLE;
+        };
+        let Some(view_ref) = view.as_ref() else {
+            return SIFT_MLU_UNUSABLE;
+        };
+        if view_ref.snapshot.is_null() || r.link.derived_gen == 0 {
             return SIFT_MLU_UNUSABLE;
         }
-        if p.lctx.cert_all_clean && (*r).part.ngranules > 0 {
-            return if pslot >= (*r).part.ngranules {
+        if p.lctx.cert_all_clean && r.part.ngranules > 0 {
+            return if pslot >= r.part.ngranules {
                 SIFT_MLU_UNUSABLE
             } else {
                 SIFT_MLU_CLEAN
             };
         }
         let same_payload = p.valid
-            && p.rec.link.derived_gen == (*r).link.derived_gen
-            && p.rec.part.header_blk == (*r).part.header_blk;
+            && p.rec.link.derived_gen == r.link.derived_gen
+            && p.rec.part.header_blk == r.part.header_blk;
         if !same_payload {
             if !p.dlp.is_null() {
                 sift_derived_list_close(p.dlp);
@@ -584,7 +589,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             let prev = &*p.previous;
             let mut stamps_matched = false;
-            if (*r).part.ngranules > 0
+            if r.part.ngranules > 0
                 && sift_lookup_route_record_pruned(
                     p.index,
                     &raw mut p.lctx,
@@ -598,29 +603,33 @@ pub unsafe fn sift_merge_lookup_check_slot(
                 p.route_pruned = true;
                 p.view_ok = true;
                 p.stamps_current = stamps_matched;
-                p.phys_ng = (*r).part.ngranules;
+                p.phys_ng = r.part.ngranules;
             } else {
-                let r_ref = &*r;
-                p.sp = sift_part_open_desc(p.index, &r_ref.part, SIFT_DERIVED_PART_ID);
+                p.sp = sift_part_open_desc(p.index, &r.part, SIFT_DERIVED_PART_ID);
                 p.dlp = sift_derived_list_open_plan(p.index, p.sp);
                 if !p.dlp.is_null() && !p.sp.is_null() {
                     p.phys_ng = (*p.sp).hdr.ngranules;
-                    let dh = (&raw mut (*p.dlp).hdr).cast::<CDerivedListHdr>();
-                    if prev.lookup_certified {
-                        (*dh).entity_stamp_lineage = prev.certified_lookup[0].lineage;
-                        (*dh).entity_stamp_xmin = prev.certified_lookup[0].xmin;
-                        (*dh).lookup_stamp_lineage = prev.certified_lookup[1].lineage;
-                        (*dh).lookup_stamp_xmin = prev.certified_lookup[1].xmin;
-                    } else if (r_ref.link.flags & ((1u32 << 4) | (1u32 << 9))) != 0 {
-                        (*dh).entity_stamp_lineage = r_ref.lookup_stamp[0].lineage;
-                        (*dh).entity_stamp_xmin = r_ref.lookup_stamp[0].xmin;
-                        (*dh).lookup_stamp_lineage = r_ref.lookup_stamp[1].lineage;
-                        (*dh).lookup_stamp_xmin = r_ref.lookup_stamp[1].xmin;
+                    let stamps = if prev.lookup_certified {
+                        Some(&prev.certified_lookup)
+                    } else if (r.link.flags & ((1u32 << 4) | (1u32 << 9))) != 0 {
+                        Some(&r.lookup_stamp)
+                    } else {
+                        None
+                    };
+                    if let Some(stamps) = stamps {
+                        let dh = &mut *(&raw mut (*p.dlp).hdr).cast::<CDerivedListHdr>();
+                        dh.entity_stamp_lineage = stamps[0].lineage;
+                        dh.entity_stamp_xmin = stamps[0].xmin;
+                        dh.lookup_stamp_lineage = stamps[1].lineage;
+                        dh.lookup_stamp_xmin = stamps[1].xmin;
                     }
                     p.view_ok = sift_derived_list_matches_view(p.dlp, view);
                     if p.view_ok {
-                        p.stamps_current =
-                            sift_derived_list_stamps_current(prev.verdict, p.dlp, (*view).snapshot);
+                        p.stamps_current = sift_derived_list_stamps_current(
+                            prev.verdict,
+                            p.dlp,
+                            view_ref.snapshot,
+                        );
                     }
                 }
             }

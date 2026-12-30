@@ -40,23 +40,29 @@ unsafe fn compute_passthrough_leaves(
     dicts: *const *const SiftDictEnc,
 ) -> *mut bool {
     unsafe {
-        if spec.is_null() || (*spec).dict_leaves.is_null() || dicts.is_null() {
+        let Some(spec) = spec.as_ref() else {
+            return ptr::null_mut();
+        };
+        if spec.dict_leaves.is_null() || dicts.is_null() {
             return ptr::null_mut();
         }
-        let store = (*input.base).store;
-        let ncols = (*store).spec.ncols as usize;
+        let store = &*(*input.base).store;
+        let ncols = store.spec.ncols as usize;
+        let want = opt_slice(want, ncols);
+        let pred_want = opt_slice(pred_want, ncols);
+        let dicts = opt_slice(dicts, ncols);
         let mut pass: *mut bool = ptr::null_mut();
-        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
+        for leaf in sift_pg_base::pg::ast::bms_iter(spec.dict_leaves.cast()) {
             let ul = leaf as usize;
             let phys = if !input.remap.is_null() {
                 c_int::from(*(*input.remap).phys.add(ul))
             } else {
                 leaf
             };
-            if !*want.add(ul)
-                || (!pred_want.is_null() && *pred_want.add(ul))
+            if !want[ul]
+                || (!pred_want.is_empty() && pred_want[ul])
                 || bms_is_member(leaf, input.local_dicts.cast())
-                || (*dicts.add(ul)).is_null()
+                || dicts[ul].is_null()
                 || leaf_has_cd_patch(store, gm, leaf)
                 || phys < 0
                 || phys >= c_int::from((*view.hdr).nchunks) - 1
@@ -78,7 +84,7 @@ unsafe fn compute_passthrough_leaves(
             if pass.is_null() {
                 pass = host_alloc_array::<bool>(ncols, true);
             }
-            *pass.add(ul) = true;
+            opt_slice_mut(pass, ncols)[ul] = true;
         }
         pass
     }
@@ -180,8 +186,8 @@ pub(crate) unsafe fn read_granule_exec(
     unsafe {
         let gd_ref = &*gd;
         let input_ref = &*input;
-        let (base, part) = (input_ref.base, input_ref.part);
-        let layout = &(*(*base).store).spec;
+        let (base, part) = (&*input_ref.base, input_ref.part);
+        let layout = &(*base.store).spec;
         let dg = if !input_ref.dv.is_null() {
             sift_dv_granule(input_ref.dv, g)
         } else {
@@ -208,12 +214,12 @@ pub(crate) unsafe fn read_granule_exec(
         let view: CGranuleView;
         let pass: *mut bool;
         if two_stage {
-            sift_part_read_granule_into((*base).rel, part, g, pred_phys, gd, bytes);
+            sift_part_read_granule_into(base.rel, part, g, pred_phys, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            let view1 = sift_granule_open_part((*base).rel, part, bytes, gd_ref.data_len, gd);
+            let view1 = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
             if !eval_granule_selection(
                 input,
                 base,
@@ -241,9 +247,8 @@ pub(crate) unsafe fn read_granule_exec(
                 sift_pg_base::guard::write_opt(nrows_out, 0);
                 return true;
             }
-            let base_ref = &*base;
-            sift_part_read_granule_into(base_ref.rel, part, g, phys_want, gd, bytes);
-            view = sift_granule_open_part(base_ref.rel, part, bytes, gd_ref.data_len, gd);
+            sift_part_read_granule_into(base.rel, part, g, phys_want, gd, bytes);
+            view = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
             pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, ptr::null(), dicts);
             let ncols = layout.ncols as usize;
             let rem_want = host_alloc_array::<bool>(ncols, true);
@@ -280,12 +285,12 @@ pub(crate) unsafe fn read_granule_exec(
                 }
             }
         } else {
-            sift_part_read_granule_into((*base).rel, part, g, phys_want, gd, bytes);
+            sift_part_read_granule_into(base.rel, part, g, phys_want, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            view = sift_granule_open_part((*base).rel, part, bytes, gd_ref.data_len, gd);
+            view = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
             pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, pred_want, dicts);
             let decode_want = if !pass.is_null() {
                 let ncols = layout.ncols as usize;
@@ -573,22 +578,21 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 cd_granule_digest_exec(gm, att_bloom, input_leaves, base_ref.store);
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
             let rb = sift_rowbuf_new(layout);
-            let gd = dir.add(g as usize);
-            let bytes = host_alloc_bytes((*gd).data_len.max(1) as usize, false).cast::<c_char>();
+            let gd = &opt_slice(dir, ng as usize)[g as usize];
+            let bytes = host_alloc_bytes(gd.data_len.max(1) as usize, false).cast::<c_char>();
             sift_part_read_granule_into(base_ref.rel, bpart, g, phys_want, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            let view = sift_granule_open_part(base_ref.rel, bpart, bytes, (*gd).data_len, gd);
-            let gd_ref = &*gd;
+            let view = sift_granule_open_part(base_ref.rel, bpart, bytes, gd.data_len, gd);
             sift_rowbuf_add_granule_cols(
                 rb,
                 &view,
                 layout,
                 ptr::null(),
                 0,
-                c_int::from(gd_ref.nrows),
+                c_int::from(gd.nrows),
                 want,
             );
             let snap = sift_corr_row_snapshot_before_fold(
@@ -598,20 +602,21 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 g,
                 ptr::null_mut(),
             );
-            if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd_ref.nrows)) {
+            if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);
                 return false;
             }
             let mut dead: *mut *mut u64 = ptr::null_mut();
-            if !dg.is_null() && (*dg).ndead > 0 {
+            if let Some(dg) = dg.as_ref().filter(|dg| dg.ndead > 0) {
                 dead = host_alloc_bytes((ng as usize) * size_of::<*mut u64>(), true).cast();
-                let words = ((u32::from(gd_ref.nrows) + 63) / 64) as usize;
+                let words = usize::from(gd.nrows).div_ceil(64);
                 let bits = host_alloc_array::<u64>(words, true);
-                for k in 0..((*dg).ndead as usize) {
-                    let row = *(*dg).rows.add(k) as usize;
-                    *bits.add(row >> 6) |= 1u64 << (row & 63);
+                let mask = opt_slice_mut(bits, words);
+                for &row in opt_slice(dg.rows, dg.ndead as usize) {
+                    let row = row as usize;
+                    mask[row >> 6] |= 1u64 << (row & 63);
                 }
-                *dead.add(g as usize) = bits;
+                opt_slice_mut(dead, ng as usize)[g as usize] = bits;
             }
             sift_corr_row_diff_after_fold(corr, snap, rb.cast(), part.part_gen, g, 0, dead.cast());
             drop(_mcxt);
@@ -619,8 +624,8 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             if (*corr).overflow {
                 return false;
             }
-            fold_rows += u64::from(gd_ref.nrows);
-            scanned += u64::from(gd_ref.data_len);
+            fold_rows += u64::from(gd.nrows);
+            scanned += u64::from(gd.data_len);
         }
         *fold_rows_out = fold_rows;
         *scanned_bytes_out = scanned;
@@ -733,16 +738,17 @@ pub(crate) unsafe fn dv_state_append_exec(
             build.am_state = st.cast();
             (*st).base_rel = base_rel.cast();
         }
-        if (*st).ndeltas == (*st).cap {
-            (*st).cap = ((*st).cap * 2).max(4).min(max_deltas);
-            (*st).deltas = sift_host_preagg_repalloc(
-                (*st).deltas.cast(),
-                ((*st).cap as usize) * size_of::<CPreaggDvPart>(),
+        let st = &mut *st;
+        if st.ndeltas == st.cap {
+            st.cap = (st.cap * 2).max(4).min(max_deltas);
+            st.deltas = sift_host_preagg_repalloc(
+                st.deltas.cast(),
+                (st.cap as usize) * size_of::<CPreaggDvPart>(),
             )
             .cast();
         }
-        let dst = (*st).deltas.add((*st).ndeltas as usize);
-        (*st).ndeltas += 1;
+        let dst = st.deltas.add(st.ndeltas as usize);
+        st.ndeltas += 1;
         let ng = ngrans as usize;
         let dst_grans = host_alloc_array::<CPreaggDvGran>(ng, false);
         *dst = CPreaggDvPart {

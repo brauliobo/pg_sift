@@ -502,20 +502,19 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
         let mut git = [0u8; 72];
         sift_col_delta_patches_all(git.as_mut_ptr().cast(), gm.cast());
         loop {
-            let p = sift_col_delta_patch_next(git.as_mut_ptr().cast());
-            if p.is_null() {
+            let Some(p) = sift_col_delta_patch_next(git.as_mut_ptr().cast()).as_ref() else {
                 break;
-            }
-            if ((*p).flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
+            };
+            if (p.flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
                 continue;
             }
-            if u32::from((*p).row_ordinal) >= nrows {
+            if u32::from(p.row_ordinal) >= nrows {
                 return false;
             }
             let mut ctx = RowBufGroupPatchCtx {
                 rb,
                 want,
-                row: (*p).row_ordinal,
+                row: p.row_ordinal,
                 _pad0: 0,
                 nrows,
                 elem_pcol: -1,
@@ -552,36 +551,37 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
             let mut it = [0u8; 72];
             sift_col_delta_patches_of(it.as_mut_ptr().cast(), gm.cast(), attnum);
             loop {
-                let p = sift_col_delta_patch_next(it.as_mut_ptr().cast());
-                if p.is_null() {
+                let Some(p) = sift_col_delta_patch_next(it.as_mut_ptr().cast()).as_ref() else {
                     break;
-                }
-                let isnull = ((*p).flags & SIFT_CDCOL_IS_NULL) != 0;
-                if u32::from((*p).row_ordinal) >= nrows {
+                };
+                let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
+                if u32::from(p.row_ordinal) >= nrows {
                     return false;
                 }
-                if ((*p).flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+                if (p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
                     continue;
                 }
-                let pkind = c_int::from(((*p).flags >> 1) & 3);
+                let pkind = c_int::from((p.flags >> 1) & 3);
                 let rb_ref = &*rb;
-                if (!rb_ref.parent.is_null() && *rb_ref.parent.add(li) >= 0)
-                    || (!isnull && pkind != *rb_ref.kinds.add(li))
-                {
+                if !rb_ref.parent.is_null() && opt_slice(rb_ref.parent, wanted.len())[li] >= 0 {
+                    return false;
+                }
+                let kind = opt_slice(rb_ref.kinds, wanted.len())[li];
+                if !isnull && pkind != kind {
                     return false;
                 }
                 rowbuf_write_cell_val(
                     rb,
                     leaf as u16,
-                    u32::from((*p).row_ordinal),
-                    (*rb).max as u32,
-                    *(*rb).kinds.add(li),
+                    u32::from(p.row_ordinal),
+                    rb_ref.max as u32,
+                    kind,
                     isnull,
-                    (*p).tag,
-                    (*p).val_bits as i64,
-                    f64::from_bits((*p).val_bits),
-                    (*p).val_bits as usize as *const c_char,
-                    u32::from((*p).vlen),
+                    p.tag,
+                    p.val_bits as i64,
+                    f64::from_bits(p.val_bits),
+                    core::ptr::with_exposed_provenance(p.val_bits as usize),
+                    u32::from(p.vlen),
                 );
             }
         }

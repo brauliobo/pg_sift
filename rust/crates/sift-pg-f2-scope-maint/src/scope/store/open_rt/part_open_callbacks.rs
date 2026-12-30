@@ -37,7 +37,6 @@ use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 pub(crate) unsafe fn sift_f2b_open_object_pairs(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p) };
@@ -164,7 +163,6 @@ pub(super) unsafe fn scope_abandon(
     unsafe {
         sift_pg_w4_xs_fallback(reason);
         sift_f2s_close_reader(&mut *o.sc);
-        let _eb = SiftErrBuf::default();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((o.cx).cast());
         if o.heap != o.rel {
             sift_pg_w4_table_close_nolock(o.heap);

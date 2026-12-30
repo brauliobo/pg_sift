@@ -107,8 +107,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                 entered = live;
                 if live {
                     let saved_budget = (*build).budget;
-                    let mut eb = sift_abi::SiftErrBuf::default();
-                    let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    let result = sift_pg_base::pg::pg_try_call(|| {
                         sift_rs_derived_par_build_dirty_ranges(
                             sh,
                             parts,
@@ -123,14 +122,14 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                         );
                     });
                     (*build).budget = saved_budget;
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    result?;
                     sift_pdl_pg_par_wait(ldr)?;
                     #[cfg(feature = "testing")]
                     {
                         sift_pdl_pg_test_phase_wait(141)?;
                     }
                     let pid = derived_part_id_rs(index.cast());
-                    let st2 = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+                    sift_pg_base::pg::pg_try_call(|| {
                         sift_rs_derived_par_collect_shared(
                             sh,
                             records,
@@ -140,8 +139,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                             build,
                             true,
                         );
-                    });
-                    sift_pg_base::pg::error::check_status(st2, &eb)?;
+                    })?;
                     #[cfg(feature = "testing")]
                     {
                         sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
@@ -171,57 +169,40 @@ pub(crate) fn sift_host_sched_barrier_finish(phase: *mut c_void) {
 pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
     pg_call(|| sift_pdl_pg_f2_gate());
 }
+fn claim_name(index: c_int) -> Result<CString, SiftError> {
+    CString::new(format!("claim-{index}")).map_err(|_| SiftError::invariant("invalid claim name"))
+}
 pub(crate) fn sift_host_sched_claim_spool_create(
-    arena: *mut c_void,
-    files: *mut c_void,
+    arena: *mut sift_abi::handles::SiftSpoolArena,
+    files: *mut sift_abi::PgSharedFileSet,
     claim_idx: c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::handles::SiftSpool {
     pg_call_val(|| {
-        let nm = CString::new(format!("claim-{claim_idx}")).unwrap_or_default();
-        let a = sift_pdl_pg_spool_shared(arena.cast(), files.cast(), nm.as_ptr().cast())?;
-        Ok(a.cast())
+        let nm = claim_name(claim_idx)?;
+        sift_pdl_pg_spool_shared(arena, files, nm.as_ptr().cast())
     })
 }
-fn claim_spool_rf(
-    sub: i64,
-    arena: *mut c_void,
-    files: *mut c_void,
-    claim_idx: c_int,
-    rf: &[u8; 24],
-) -> Result<*mut c_void, SiftError> {
-    let nm = CString::new(format!("claim-{claim_idx}")).unwrap_or_default();
-    if sub == 22 {
-        let _ = sift_pdl_pg_spool_delete(
-            arena.cast(),
-            files.cast(),
-            nm.as_ptr().cast(),
-            rf.as_ptr().cast(),
-        )?;
-        return Ok(ptr::null_mut());
-    }
-    let a = sift_pdl_pg_spool_open(
-        arena.cast(),
-        files.cast(),
-        nm.as_ptr().cast(),
-        rf.as_ptr().cast(),
-    )?;
-    Ok(a.cast())
-}
 pub(crate) fn sift_host_sched_claim_spool_open(
-    arena: *mut c_void,
-    files: *mut c_void,
+    arena: *mut sift_abi::handles::SiftSpoolArena,
+    files: *mut sift_abi::PgSharedFileSet,
     claim_idx: c_int,
-    rf: [u8; 24],
-) -> *mut c_void {
-    pg_call_val(|| claim_spool_rf(21, arena, files, claim_idx, &rf))
+    rf: &crate::preagg::derived_plan_api::sched_exec::CSpoolRef,
+) -> *mut sift_abi::handles::SiftSpool {
+    pg_call_val(|| {
+        let nm = claim_name(claim_idx)?;
+        sift_pdl_pg_spool_open(arena, files, nm.as_ptr().cast(), ptr::from_ref(rf).cast())
+    })
 }
 pub(crate) fn sift_host_sched_claim_spool_delete(
-    arena: *mut c_void,
-    files: *mut c_void,
+    arena: *mut sift_abi::handles::SiftSpoolArena,
+    files: *mut sift_abi::PgSharedFileSet,
     claim_idx: c_int,
-    rf: [u8; 24],
+    rf: &crate::preagg::derived_plan_api::sched_exec::CSpoolRef,
 ) {
-    pg_call(|| claim_spool_rf(22, arena, files, claim_idx, &rf).map(|_| ()));
+    pg_call(|| {
+        let nm = claim_name(claim_idx)?;
+        sift_pdl_pg_spool_delete(arena, files, nm.as_ptr().cast(), ptr::from_ref(rf).cast())
+    });
 }
 pub(crate) unsafe fn sift_bsort_begin_raw_ord(
     cx: *mut sift_abi::HostMemCtx,
@@ -245,32 +226,29 @@ pub(crate) unsafe fn sift_bsort_begin_raw_ord(
         .cast()
     }
 }
-pub(super) fn participant_begin(p: *mut CParticipant) -> Result<(), SiftError> {
+pub(super) fn participant_begin(p: &mut CParticipant) -> Result<(), SiftError> {
     let cur = sift_pdl_current_context();
     let cx = mcxt_create(cur, c"sift derived source part", false)?;
-    unsafe { (*p).cx = cx };
+    p.cx = cx;
     sift_pdl_pg_mem_init_sub(
-        unsafe { (&raw mut (*p).mem).cast() },
+        (&raw mut p.mem).cast(),
         c"preagg_par_build".as_ptr().cast(),
         cx.cast(),
         0,
-        unsafe { (*(*p).window).budget } as u64,
+        unsafe { (*p.window).budget } as u64,
     )?;
     #[cfg(feature = "testing")]
     crate::f2::scope::store::pg_leaf::reset_directory_loads();
     Ok(())
 }
-pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
+pub(super) fn participant_end(p: &mut CParticipant) -> Result<(), SiftError> {
+    #[cfg(feature = "testing")]
     unsafe {
-        let p = &mut *p;
-        #[cfg(feature = "testing")]
-        {
-            let mem = &*(&raw const p.mem).cast::<sift_pg_base::abi::engine::CMemTracker>();
-            crate::f2::scope::store::pg_leaf::report_participant("sift preagg", p.granules, mem);
-        }
-        sift_pdl_pg_mem_end((&raw mut p.mem).cast())?;
-        mcxt_delete(p.cx)
+        let mem = &*(&raw const p.mem).cast::<sift_pg_base::abi::engine::CMemTracker>();
+        crate::f2::scope::store::pg_leaf::report_participant("sift preagg", p.granules, mem);
     }
+    sift_pdl_pg_mem_end((&raw mut p.mem).cast())?;
+    mcxt_delete(p.cx)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
@@ -281,7 +259,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
         f2c_phase_visit(149);
         let w_sz = sift_pdl_worker_size();
         let w_buf = palloc_pg(w_sz.max(128), true)?;
-        let p = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
+        let participant = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(core::ptr::null_mut()) };
         sift_pdl_pg_par_worker_begin(w_buf.cast(), toc)?;
         let mut wf = [0u64; 6];
@@ -300,20 +278,20 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
             unsafe { (*w).base },
         )?;
         sift_pdl_pg_shared_file_set_attach(unsafe { (&raw mut (*w).files).cast() }, seg.cast())?;
-        unsafe {
-            (*p).heap = heap.cast();
-            (*p).index = index.cast();
-            (*p).base = &base;
-            (*p).window = w;
-            (*p).arena = arena.cast();
-            (*p).who = (sift_pdl_worker_number()) + 1;
-        }
+        let p = unsafe { &mut *participant };
+        p.heap = heap.cast();
+        p.index = index.cast();
+        p.base = &base;
+        p.window = w;
+        p.arena = arena.cast();
+        p.who = (sift_pdl_worker_number()) + 1;
         if restored {
             sift_pdl_pg_push_active_snapshot(snap.cast())?;
         }
+        let phase = || unsafe { (&raw mut (*participant).phase).cast() };
         let body_res = (|| -> Result<(), SiftError> {
             sift_pdl_pg_par_barrier_join(
-                unsafe { (&raw mut (*p).phase).cast() },
+                phase(),
                 unsafe { (&raw mut (*w).barrier).cast() },
                 core::ptr::null_mut(),
             )?;
@@ -327,29 +305,26 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
                     None,
                 )?;
             }
-            unsafe { (*p).spec = spec.cast() };
+            unsafe { (*participant).spec = spec.cast() };
             loop {
-                let ba = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                let ba = sift_pdl_pg_par_barrier_arrive(phase())?;
                 if ba == 0 {
                     break;
                 }
                 if unsafe { (*w).n } == 0 {
-                    sift_pdl_pg_par_barrier_finish(unsafe { (&raw mut (*p).phase).cast() })?;
+                    sift_pdl_pg_par_barrier_finish(phase())?;
                     break;
                 }
-                if unsafe { (*p).cx }.is_null() {
+                let p = unsafe { &mut *participant };
+                if p.cx.is_null() {
                     participant_begin(p)?;
                 }
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let st = unsafe {
-                    sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                        sift_rs_derived_sched_execute_claims(p);
-                    })
+                unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_rs_derived_sched_execute_claims(participant)
+                    })?
                 };
-                if st != SiftStatus::Ok {
-                    return Err(crate::guard::err_from_buf(st, &eb));
-                }
-                let ba2 = sift_pdl_pg_par_barrier_arrive(unsafe { (&raw mut (*p).phase).cast() })?;
+                let ba2 = sift_pdl_pg_par_barrier_arrive(phase())?;
                 if ba2 == 0 {
                     break;
                 }
@@ -357,11 +332,12 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
             Ok(())
         })();
         drop(_mcxt);
-        let _ = sift_pdl_pg_par_barrier_leave(unsafe { (&raw mut (*p).phase).cast() });
+        let _ = sift_pdl_pg_par_barrier_leave(phase());
         if restored {
             let _ = sift_pdl_pg_pop_active_snapshot();
         }
-        if !unsafe { (*p).cx }.is_null() {
+        let p = unsafe { &mut *participant };
+        if !p.cx.is_null() {
             let _ = participant_end(p);
         }
         body_res?;

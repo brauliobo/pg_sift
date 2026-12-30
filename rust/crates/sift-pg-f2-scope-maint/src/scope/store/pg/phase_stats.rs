@@ -1,6 +1,5 @@
 #[cfg(feature = "testing")]
 use crate::f2::cube::opt_stream;
-use crate::guard;
 use crate::host::p_bms_add;
 use crate::scope::store::abi::with_refreshes;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl};
@@ -305,15 +304,8 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
     x: i32,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            guard::run_ffi(err, || {
-                let v = p_bms_add(bms.cast(), x)?;
-                *out = v as usize as *mut c_void;
-                Ok(())
-            })
-        })
-    }
+    unsafe { *out = p_bms_add(bms.cast(), x)?.cast() };
+    Ok(())
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */
 #[inline]
@@ -439,7 +431,7 @@ sift_pg_base::pg_plain_fns! {
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_allocated(cx: *mut sift_abi::HostMemCtx) -> u64 => sift_pg_base::pg::mcxt::mcxt_allocated(cx, true) as u64;
-    pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut().cast());
+    pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_mcxt_parent(
@@ -608,12 +600,9 @@ sift_pg_base::pg_plain_fns! {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_page_col_meta(page: *const c_void) -> *const SiftColMetaPageData {
-    unsafe {
-        ({
-            let mut result_p1 = core::ptr::null_mut();
-            reads::sift_f2s_pg_col_meta(page.cast(), &raw mut result_p1)
-        }) as usize as *const SiftColMetaPageData
-    }
+    let mut meta = core::ptr::null_mut();
+    unsafe { reads::sift_f2s_pg_col_meta(page.cast(), &raw mut meta) };
+    meta.cast()
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_manifest_version(rel: *mut HostRel) -> u64 => reads::sift_f2s_pg_col_meta_read_col_meta_manifest_version(rel.cast());

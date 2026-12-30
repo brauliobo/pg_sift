@@ -12,7 +12,7 @@ use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 
 use super::pg_leaf::{
     debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated,
-    spill_append, spill_free, spill_init, spill_position, spill_read, spill_seal, spill_seek,
+    spill_position, spill_seal, spill_seek,
 };
 use super::spill_handoff::CSiftHandoffReader;
 
@@ -102,46 +102,10 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_has_offsets(w: *const CSiftScopeSpill
     unsafe { !(*w).offsets.is_null() }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_spill_init(
-    w: *mut c_void,
-    f: *mut HostBufFile,
-    mcxt: *mut HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
-        unsafe { spill_init(w, f, mcxt, err) }
-    })
-}
-
-pub(crate) unsafe fn sift_f2b_hook_spill_append(
-    w: *mut c_void,
-    bytes: *const c_void,
-    len: u64,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: delegates to `sift_pg_spill_op(op=1)`.
-        unsafe { spill_append(w, bytes, len, err) }
-    })
-}
-
-pub(crate) unsafe fn sift_f2b_hook_spill_read(
-    r: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: delegates to `sift_pg_spill_op(op=5)`.
-        unsafe { spill_read(r, off, dst, len, err) }
-    })
-}
-
-pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: delegates to `sift_pg_spill_op(op=6)`.
-        unsafe { spill_free(w, err) }
-    })
-}
+pub(crate) use super::pg_leaf::{
+    spill_append as sift_f2b_hook_spill_append, spill_free as sift_f2b_hook_spill_free,
+    spill_init as sift_f2b_hook_spill_init, spill_read as sift_f2b_hook_spill_read,
+};
 
 unsafe fn lz4_write_col(
     w: *mut CSiftScopeSpill,
@@ -176,29 +140,30 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = w_ptr.cast::<CSiftScopeSpill>();
-        spill_seal(w_ptr)?;
-        let sp = &mut *w;
+        spill_seal(w.cast())?;
+        let sp = &*w;
         if sp.need_seek {
-            let dlen = sp.disk_len;
-            sift_pg_base::guard::call_host(|err| spill_seek(w_ptr, dlen, err))?;
+            spill_seek(w.cast(), sp.disk_len)?;
         }
+        let sp = &mut *w;
         if sp.nblks > 0 {
             let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
+            let offsets = sp.offsets;
+            let blocks = sp.blk_off.as_mut_ptr().cast::<u8>();
             lz4_write_col(
                 w,
-                sp.offsets,
-                sp.blk_off.as_mut_ptr().cast::<u8>(),
+                offsets,
+                blocks,
                 size_of::<[u64; SIFT_SCOPE_SPILL_PAGE + 1]>(),
                 off_bytes,
             )?;
-            lz4_write_col(
-                w,
-                sp.flags,
-                sp.blk_lz4.as_mut_ptr(),
-                SIFT_SCOPE_SPILL_PAGE,
-                u64::from(sp.nblks),
-            )?;
+            let sp = &mut *w;
+            let flags = sp.flags;
+            let lz4 = sp.blk_lz4.as_mut_ptr();
+            let nblks = sp.nblks;
+            lz4_write_col(w, flags, lz4, SIFT_SCOPE_SPILL_PAGE, u64::from(nblks))?;
         }
+        let sp = &*w;
         let dir_off = sp.disk_len - sp.disk_len.min(sp.prefix_cap);
         let ft = Lz4Footer {
             magic: SIFT_LZ4F_MAGIC,
@@ -239,7 +204,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
                 c"Retry the scope build and check temporary storage.".as_ptr(),
             );
         }
-        sift_pg_base::guard::call_host(|err| spill_seek(r_ptr, disk_len - ft_sz, err))?;
+        spill_seek(r_ptr.cast(), disk_len - ft_sz)?;
         let mut ft = Lz4Footer::default();
         sift_pg_base::guard::call_host(|err| {
             sift_host_buffile_read_exact(f, (&raw mut ft).cast::<u8>(), size_of::<Lz4Footer>(), err)

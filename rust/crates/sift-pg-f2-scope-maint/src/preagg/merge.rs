@@ -55,7 +55,7 @@ unsafe fn read_dist_via_cb(
         }
         let v = opt_slice(ptr_out, usize::from(dref.len)).to_vec();
         if need_free {
-            free_fn(ptr_out.cast_mut().cast());
+            free_fn(ptr_out as *mut _);
         }
         Ok(v)
     }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_granule(
                 return Ok(Vec::new());
             }
             let v = opt_slice(ptr_out, len as usize).to_vec();
-            free_fn(ptr_out.cast_mut().cast());
+            free_fn(ptr_out as *mut _);
             Ok(v)
         };
         let mut read_dist_cb = |dref: PreaggDistRef| -> Result<Vec<u8>, SiftError> {

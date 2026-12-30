@@ -28,7 +28,7 @@ use crate::scope::store::types::sift_pg_scope_am_owner;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSnap, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
@@ -55,7 +55,6 @@ const _: () = {
 };
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
     let d = unsafe { &mut *d_ptr };
-    let _eb = SiftErrBuf::default();
     unsafe {
         if !d.live.is_null() {
             let _ = sift_rs_f2a_spm_free(d.live);

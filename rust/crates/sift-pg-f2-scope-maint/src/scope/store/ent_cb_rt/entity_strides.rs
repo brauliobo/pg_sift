@@ -81,16 +81,6 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
         n.max(0) as u32
     }
 }
-unsafe fn ent_owns_cb(
-    arg: *mut c_void,
-    member: i64,
-    key: i64,
-    owns_out: *mut bool,
-    _err: *mut sift_abi::SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *owns_out = sift_f2s_owns(arg.cast(), member, key) };
-    SiftStatus::Ok
-}
 unsafe extern "C" fn ent_scan_stride(
     arg: *mut c_void,
     gidx: u32,
@@ -106,13 +96,11 @@ unsafe extern "C" fn ent_scan_stride(
         let mut dead = ptr::null();
         let nd = sift_f2s_granule_excl(p_ptr, s, g, &mut dead);
         let r = &*stride_rows(p_ptr, s, g);
-        let mut n = 0u32;
-        crate::pg_result((*p_ptr).rel, || {
+        crate::pg_result_val((*p_ptr).rel, || {
             sift_rs_f2b_ent_scan_stride(
                 gidx,
                 stride,
                 impure,
-                key,
                 r.n,
                 r.time,
                 r.time_null,
@@ -121,13 +109,10 @@ unsafe extern "C" fn ent_scan_stride(
                 nd,
                 r.member,
                 r.member_null,
-                ent_owns_cb,
-                arg,
+                |member| Ok(sift_f2s_owns(p_ptr, member, key)),
                 out.cast(),
-                &mut n,
             )
-        });
-        n
+        })
     }
 }
 unsafe extern "C" fn ent_any_dirty(arg: *mut c_void) -> bool {
@@ -371,7 +356,6 @@ unsafe extern "C" fn ent_scan_ring(
             with_reset_gcx(p_ptr, || {
                 let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                 r.want_extra = 1u8 << (ring - 1);
-                let mut n = 0u32;
                 decode_sel(
                     p_ptr,
                     s,
@@ -382,11 +366,10 @@ unsafe extern "C" fn ent_scan_ring(
                     0,
                     &mut r,
                 );
-                crate::pg_result((*p_ptr).rel, || {
+                crate::pg_result_val((*p_ptr).rel, || {
                     sift_rs_f2b_ent_scan_ring(
                         gidx,
                         impure,
-                        key,
                         lo,
                         hi,
                         r.n,
@@ -397,13 +380,10 @@ unsafe extern "C" fn ent_scan_ring(
                         ng,
                         r.member,
                         r.member_null,
-                        ent_owns_cb,
-                        arg,
+                        |member| Ok(sift_f2s_owns(p_ptr, member, key)),
                         out.cast(),
-                        &mut n,
                     )
-                });
-                n
+                })
             })
         }
     })

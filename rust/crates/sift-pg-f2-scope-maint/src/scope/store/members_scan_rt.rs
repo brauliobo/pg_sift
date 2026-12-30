@@ -26,7 +26,6 @@ pub(crate) use crate::scope::store::pg::{
 use crate::shared::CF2TimeWin;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -70,7 +69,6 @@ pub(crate) unsafe fn member_mask_probe_rust(
     })?;
     let rs = sift_rs_f2b_mem_hold(mem.cast());
     if rs.is_err() {
-        let _eb2 = SiftErrBuf::default();
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
         return rs;
     }
@@ -139,11 +137,9 @@ pub(crate) unsafe fn member_mask_probe_rust(
             }
         }
         drop(_batch_mcxt);
-        let _eb_r = SiftErrBuf::default();
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset((batch).cast()) };
     }
     let _ = sift_rs_f2b_mem_release(mem.cast());
-    let _eb_del = SiftErrBuf::default();
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((batch).cast()) };
     status
 }

@@ -81,12 +81,7 @@ pub unsafe fn host_pfree<T>(p: *mut T) {
         unsafe { sift_host_free(p) };
     }
 }
-#[inline]
-pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = f(&mut eb);
-    status_to_err(st, &eb)
-}
+pub(crate) use sift_pg_base::guard::call_host as call_eb;
 pub(crate) unsafe fn host_grow_buf(
     mcxt: *mut HostMemCtx,
     buf: &mut *mut u8,

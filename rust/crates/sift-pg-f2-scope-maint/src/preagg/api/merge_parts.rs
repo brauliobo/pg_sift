@@ -220,22 +220,24 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 for p in 0..n {
                     let _input_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(input_cx.cast());
                     let inp = read(arg, p);
-                    let src = inp.part;
-                    if src.is_null() || inp.cube < 0 || inp.cube >= i32::from((*src).hdr.ncubes) {
+                    let Some(src) = inp.part.as_ref() else {
+                        break 'done;
+                    };
+                    if inp.cube < 0 || inp.cube >= i32::from(src.hdr.ncubes) {
                         break 'done;
                     }
                     if k == 0 && p == 0 {
-                        ncubes = i32::from((*src).hdr.ncubes);
+                        ncubes = i32::from(src.hdr.ncubes);
                         if ncubes < 1 || ncubes as usize > SIFT_PREAGG_MAX_CUBES {
                             break 'done;
                         }
-                    } else if i32::from((*src).hdr.ncubes) != ncubes {
+                    } else if i32::from(src.hdr.ncubes) != ncubes {
                         break 'done;
                     }
-                    let mut shape = (*src).cube[ku];
+                    let mut shape = src.cube[ku];
                     if p == 0 {
                         cube[ku] = shape;
-                        sketches[ku] = (*src).sketches[ku];
+                        sketches[ku] = src.sketches[ku];
                         (*mg).rs = sift_rs_preagg_merge_groups_new(
                             &cube[ku],
                             sketches[ku].as_ptr(),
@@ -250,7 +252,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                             sketches[ku].as_ptr().cast::<u8>(),
                             sk_bytes,
                         ) == sift_pg_base::guard::opt_slice(
-                            (*src).sketches[ku].as_ptr().cast::<u8>(),
+                            src.sketches[ku].as_ptr().cast::<u8>(),
                             sk_bytes,
                         );
                     if !sift_preagg_same_cube(&cube[ku], &shape) || !sk_same {
@@ -262,9 +264,9 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     let gn = if inp.ngrans > 0 {
                         inp.ngrans
                     } else {
-                        (*src).hdr.ngranules
+                        src.hdr.ngranules
                     };
-                    if u64::from(g0) + u64::from(gn) > u64::from((*src).hdr.ngranules) {
+                    if u64::from(g0) + u64::from(gn) > u64::from(src.hdr.ngranules) {
                         break 'done;
                     }
                     for g in g0..(g0 + gn) {
@@ -402,20 +404,19 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
         let mut flags = 0u32;
         *len = 0;
         let parts_s = sift_pg_base::guard::opt_slice(parts, n.max(0) as usize);
-        for p in 0..(n.max(0) as usize) {
-            let mp = &parts_s[p];
-            let src = mp.part;
-            if src.is_null()
-                || u64::from(mp.first_gran) + u64::from(mp.ngrans) > u64::from((*src).hdr.ngranules)
-            {
+        for mp in parts_s {
+            let Some(src) = mp.part.as_ref() else {
+                return ptr::null_mut();
+            };
+            if u64::from(mp.first_gran) + u64::from(mp.ngrans) > u64::from(src.hdr.ngranules) {
                 return ptr::null_mut();
             }
-            flags |= (*src).hdr.flags;
+            flags |= src.hdr.flags;
             if by_granule {
                 ng += u64::from(if mp.ngrans > 0 {
                     mp.ngrans
                 } else {
-                    (*src).hdr.ngranules
+                    src.hdr.ngranules
                 });
             }
         }

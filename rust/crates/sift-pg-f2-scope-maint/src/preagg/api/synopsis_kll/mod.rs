@@ -536,7 +536,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
             page.cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
             0,
-            tail_ptr.cast_mut().cast(),
+            tail_ptr as *mut _,
             if valid { syn_bytes } else { 0 },
             offset_of!(SiftPreaggCostSynopsisHdrC, crc32c),
             offset_of!(SiftPreaggCostSynopsisHdrC, derived_link_gen),

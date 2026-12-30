@@ -78,7 +78,7 @@ const _: () = {
 pub(crate) use sift_pg_cdict_intern as sift_pg_w4_cdict_intern;
 #[inline]
 unsafe fn sift_pg_w4_cdict_find(cd: *const c_void, s: *const c_char, len: u32) -> i64 {
-    unsafe { crate::host::sift_cdict_find(cd.cast_mut().cast(), s, len) }
+    unsafe { crate::host::sift_cdict_find(cd as *mut _, s, len) }
 }
 #[inline]
 pub fn col_def_is_present(d: &CColDef) -> bool {
@@ -346,7 +346,6 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
 pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     unsafe {
         let r = &mut *r_ptr;
-        let _eb = SiftErrBuf::zero();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((r.seen_cx).cast());
     }
 }
@@ -577,7 +576,6 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
             pg_global::result(|| {
                 sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
             });
-            let _eb = SiftErrBuf::zero();
             sift_pg_base::pg::mcxt::pg_mcxt_delete((reader.scratch).cast());
             if (!sift_f2s_dims_finalize(
                 raw.as_mut_ptr(),

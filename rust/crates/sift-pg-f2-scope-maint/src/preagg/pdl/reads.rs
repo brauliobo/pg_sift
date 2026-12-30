@@ -132,7 +132,7 @@ read!(sift_pdl_has_predicate(p0: *const HostRel) -> u64);
 read!(sift_pdl_no_expr(p0: *const HostRel) -> u64);
 read!(sift_pdl_validation_room(p0: *const c_void, p1: usize) -> u64);
 read!(sift_pdl_cache_room(p0: *const c_void, p1: usize) -> u64);
-pg_read_fn!(sift_pdl_chunk_context(p0: *const c_void) -> *mut HostMemCtx => pge::sift_r3_host_mcxt_chunk_ctx(p0.cast_mut().cast()));
+pg_read_fn!(sift_pdl_chunk_context(p0: *const c_void) -> *mut HostMemCtx => pge::sift_r3_host_mcxt_chunk_ctx(p0 as *mut _));
 pg_read_fn!(sift_pdl_hash_bytes(p0: *const u8, p1: usize) -> u32 => pge::hash_bytes(p0, p1 as c_int));
 pg_read_fn!(sift_pdl_popcount(p0: *const u8, p1: usize) -> u64 => crate::guard::opt_slice(p0, p1).iter().map(|b| u64::from(b.count_ones())).sum());
 read!(sift_pdl_interval(p0: usize, p1: *mut i64) -> u64);

@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
                 sift_pg_base::guard::copy_opt(ao.cells, a.cells, a.ncells as usize);
             }
         }
-        let rs = unsafe { sift_rs_f2a_scope_absorbed_keep(a, kept_gen_cb, diff.cast_mut().cast()) };
+        let rs = unsafe { sift_rs_f2a_scope_absorbed_keep(a, kept_gen_cb, diff as *mut _) };
         rs?;
     }
     let hits = unsafe { &mut *hits_ptr };

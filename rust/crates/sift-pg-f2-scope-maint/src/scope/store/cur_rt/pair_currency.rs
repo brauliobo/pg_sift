@@ -35,7 +35,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
@@ -135,7 +135,6 @@ pub(super) unsafe fn delta_park(
                 if !prev.ckpt.cx.is_null() {
                     sift_f2s_checkpoint_diff_free((&raw mut prev.ckpt).cast());
                 }
-                let _eb = SiftErrBuf::default();
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
             }
         }
@@ -334,7 +333,6 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.journal_cx.is_null() {
-                let _eb = SiftErrBuf::default();
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((d.journal_cx).cast());
             }
             pg_rs_call(rel, |eb| {

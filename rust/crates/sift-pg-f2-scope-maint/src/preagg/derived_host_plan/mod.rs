@@ -683,7 +683,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
             for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
                 if part.level > 0 {
                     let p_ptr = core::ptr::from_ref(part);
-                    crate::host::sift_dv_refresh_desc(base_rel.cast(), p_ptr.cast_mut().cast());
+                    crate::host::sift_dv_refresh_desc(base_rel.cast(), p_ptr as *mut _);
                     derived_epoch_add(&mut *ledger, pid, p_ptr.cast());
                 }
             }

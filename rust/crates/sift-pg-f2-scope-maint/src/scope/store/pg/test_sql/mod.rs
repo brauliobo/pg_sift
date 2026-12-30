@@ -164,12 +164,12 @@ pub(super) unsafe fn text_datum(data: *const u8) -> usize {
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(super) jsonb_datum(data: *const u8) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_scope_test_direct_function_call1(data.cast_mut().cast(), out, err) }) as usize;
+    pub(super) jsonb_datum(data: *const u8) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_scope_test_direct_function_call1(data as *mut _, out, err) }) as usize;
     pub(super) text_with_length(data: *const u8, length: i64) -> usize => sql_try(ptr::null_mut(), || { sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), length as core::ffi::c_int,) as usize });
-    pub(super) float_array(data: *const u8, length: i64) -> usize => sql_try(ptr::null_mut(), || construct_array(data.cast_mut().cast(), length as core::ffi::c_int, FLOAT8OID, 8, true, b'd' as c_char) as usize);
-    pub(super) array_datum(data: *const u8, length: i64, oid: u64) -> usize => sql_try(ptr::null_mut(), || { construct_array_builtin(data.cast_mut().cast(), length as core::ffi::c_int, oid as u32,) as usize });
-    pub(super) result_row(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fcinfo, values.cast_mut().cast(), nulls.cast_mut().cast(),) as usize });
-    pub(super) record_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { f2t_record_result(fcinfo, values.cast_mut().cast(), nulls.cast_mut().cast()) });
+    pub(super) float_array(data: *const u8, length: i64) -> usize => sql_try(ptr::null_mut(), || construct_array(data as *mut _, length as core::ffi::c_int, FLOAT8OID, 8, true, b'd' as c_char) as usize);
+    pub(super) array_datum(data: *const u8, length: i64, oid: u64) -> usize => sql_try(ptr::null_mut(), || { construct_array_builtin(data as *mut _, length as core::ffi::c_int, oid as u32,) as usize });
+    pub(super) result_row(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fcinfo, values as *mut _, nulls as *mut _,) as usize });
+    pub(super) record_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_try(ptr::null_mut(), || { f2t_record_result(fcinfo, values as *mut _, nulls as *mut _) });
     pub(super) composite_result(fcinfo: *mut sift_abi::HostCallInfo, values: *const c_void, nulls: *const c_void) -> usize => sql_output(ptr::null_mut(), |out, err| { sift_pg_col::pg_prim::sift_cpg_tuple_form_datum(fcinfo, values.cast(), nulls.cast(), out, err,) });
     pub(super) float_datum(bits: u64) -> usize => bits as usize;
 }

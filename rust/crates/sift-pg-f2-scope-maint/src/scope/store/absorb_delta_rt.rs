@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
         let p = &*p_ptr;
         let (sc, r) = (&*p.sc.cast::<CScopeCfgFull>(), &*r_ptr);
         *att = sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize]);
-        *mp = r.meas[m as usize].cast_mut().cast();
+        *mp = r.meas[m as usize] as *mut _;
         *np = r.meas_null[m as usize].cast_mut();
     }
 }

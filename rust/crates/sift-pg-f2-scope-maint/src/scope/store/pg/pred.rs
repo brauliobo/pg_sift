@@ -3,11 +3,11 @@ use crate::host::p_list_nth;
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
 use crate::scope::store::cfg::{api, hooks, maps};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
+use crate::scope::store::pg::access;
 use crate::scope::store::pg::part_manifest::sift_pg_list_append_int;
 use crate::scope::store::pg::phase_stats::{
     sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table,
 };
-use crate::scope::store::pg::{access, host_try_copy};
 use crate::scope::store::pg::{reads, storage};
 use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
 use crate::scope::store::slot_meta_rt;
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
     *ok_out = true;
     let cfg = c;
     for b in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ms.cast()) } {
-        let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
+        let p0 = p_list_nth(b.cast(), 0);
         let sl = unsafe { reads::sift_f2s_pg_int_val(p0.cast()) as i32 };
         if sl < base_meas
             || sl >= cfg.shape.nmeas as i32
@@ -105,13 +105,11 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
             break;
         }
         let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
-        let p1 = p_list_nth(b.cast(), 1) as usize as *mut c_void;
-        let p2 = p_list_nth(b.cast(), 2) as usize as *mut c_void;
+        let p1 = p_list_nth(b.cast(), 1);
+        let p2 = p_list_nth(b.cast(), 2);
         let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1.cast()) as i32 };
-        let mut q2_p1 = ptr::null_mut();
-        let key_str = unsafe {
-            reads::sift_f2s_pg_str_val(p2.cast(), &raw mut q2_p1) as usize as *const c_char
-        };
+        let mut key_str = ptr::null_mut();
+        unsafe { reads::sift_f2s_pg_str_val(p2.cast(), &raw mut key_str) };
         if m.key[0] == 0
             || i32::from(m.val_leaf) + 1 != val_leaf_1
             || unsafe {
@@ -134,10 +132,8 @@ unsafe fn pred_lf(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut ph = -1i32;
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
         })?;
         let map = (*(s.cast::<CScopeSlotFull>())).map;
         let mut mode = 0i32;
@@ -217,17 +213,15 @@ unsafe fn pred_match(
             let mut sb = [<CColView as FromZeros>::new_zeroed(); 8];
             let cv_ptr = if !rb.is_null() {
                 let lanes = sift_pg_col_value_lanes(cols.add(lf as usize)).min(8);
-                sift_pg_base::guard::call_host(|err| {
-                    host_try_copy(err, || {
-                        for k in 0..lanes {
-                            let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
-                            sift_pg_base::guard::copy_opt(
-                                (&raw const cv).cast::<u8>(),
-                                (&raw mut sb[k as usize]).cast::<u8>(),
-                                size_of::<CColView>(),
-                            );
-                        }
-                    })
+                crate::scope::store::pg::pg_try_copy(|| {
+                    for k in 0..lanes {
+                        let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
+                        sift_pg_base::guard::copy_opt(
+                            (&raw const cv).cast::<u8>(),
+                            (&raw mut sb[k as usize]).cast::<u8>(),
+                            size_of::<CColView>(),
+                        );
+                    }
                 })?;
                 sb.as_ptr()
             } else {
@@ -285,10 +279,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
         sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars)?;
         for &att in opt_slice(atts_arr, nvars.max(0) as usize) {
             let mut lf = -1i32;
-            sift_pg_base::guard::call_host(|err| {
-                host_try_copy(err, || {
-                    lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
-                })
+            crate::scope::store::pg::pg_try_copy(|| {
+                lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
             })?;
             if !sift_pg_list_has_int(pr_ref.atts, att) {
                 sift_pg_list_append_int((&raw mut pr_ref.atts).cast(), att)?;
@@ -383,15 +375,13 @@ pub(crate) unsafe fn sift_pg_pred_slab(
         if pr.null_leaf >= 0 {
             let mut cv: CColView = FromZeros::new_zeroed();
             let nl_lf = pr.null_leaf;
-            crate::call_host_ptr(|err| {
-                host_try_copy(err, || {
-                    let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
-                    sift_pg_base::guard::copy_opt(
-                        (&raw const v).cast::<u8>(),
-                        (&raw mut cv).cast::<u8>(),
-                        size_of::<CColView>(),
-                    );
-                })
+            crate::scope::store::pg::pg_try_copy(|| {
+                let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
+                sift_pg_base::guard::copy_opt(
+                    (&raw const v).cast::<u8>(),
+                    (&raw mut cv).cast::<u8>(),
+                    size_of::<CColView>(),
+                );
             })?;
             let nl = *cv.isnull.add(row as usize);
             let tg = if cv.tag.is_null() {
@@ -547,23 +537,21 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 pred_lf(p, s, lf + k, &mut ph)?;
                 let dst = vs.as_mut_ptr().add((lf + k) as usize);
                 let rn = r.n;
-                sift_pg_base::guard::call_host(|err| {
-                    host_try_copy(err, || {
-                        let cv = crate::host::sift_f2_decode_view(
-                            cols.add((lf + k) as usize).cast(),
-                            v,
-                            ph,
-                            vnrows,
-                            false,
-                            at,
-                            rn as i32,
-                        );
-                        sift_pg_base::guard::copy_opt(
-                            (&raw const cv).cast::<u8>(),
-                            dst.cast::<u8>(),
-                            size_of::<CColView>(),
-                        );
-                    })
+                crate::scope::store::pg::pg_try_copy(|| {
+                    let cv = crate::host::sift_f2_decode_view(
+                        cols.add((lf + k) as usize).cast(),
+                        v,
+                        ph,
+                        vnrows,
+                        false,
+                        at,
+                        rn as i32,
+                    );
+                    sift_pg_base::guard::copy_opt(
+                        (&raw const cv).cast::<u8>(),
+                        dst.cast::<u8>(),
+                        size_of::<CColView>(),
+                    );
                 })?;
             }
         }
@@ -611,7 +599,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_begin(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m.cast_mut().cast(), cnt, err) });
+    pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m as *mut _, cnt, err) });
 }
 pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     sort: *mut c_void,

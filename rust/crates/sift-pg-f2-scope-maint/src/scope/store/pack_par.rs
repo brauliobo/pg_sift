@@ -125,7 +125,7 @@ impl PackQueue {
             total,
             work: &work,
         };
-        let arg = core::ptr::from_ref(&ctx).cast_mut().cast();
+        let arg = core::ptr::from_ref(&ctx) as *mut core::ffi::c_void;
         self.next.store(0, Ordering::Relaxed);
         self.check_irq.store(true, Ordering::Relaxed);
         loop {

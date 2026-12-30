@@ -139,7 +139,7 @@ pg_try_fn!(sift_pdl_pg_relation_get_index_predicate(p0: *mut HostRel) -> *mut Pg
 pg_try_fn!(sift_pdl_pg_relation_get_index_expressions(p0: *mut HostRel) -> *mut PgList => sift_pg_agg_plan::plan::host::exec::leaf::RelationGetIndexExpressions(p0.cast()).cast());
 pg_try_fn!(sift_pdl_pg_predicate_implied_by(p0: *mut PgList, p1: *mut PgList) -> u64 => u64::from(predicate_implied_by(p0, p1, false)));
 leaf!(sift_pdl_pg_pull_varattnos(node: *mut PgNode, attrs: *mut PgBitmapset) -> (out: *mut PgBitmapset));
-pg_try_fn!(sift_pdl_pg_node_to_string(p0: *const PgNode) -> *mut c_char => agg_pg::nodeToString(p0.cast_mut().cast()));
+pg_try_fn!(sift_pdl_pg_node_to_string(p0: *const PgNode) -> *mut c_char => agg_pg::nodeToString(p0 as *mut _));
 leaf!(sift_pdl_pg_make_options(p0: *mut PgList, p1: *const c_char, p2: *const c_char) -> (out_p0: *mut PgList));
 pg_try_fn!(sift_pdl_pg_f2_store_open(p0: *mut HostRel) -> *mut c_void => crate::host::sift_f2_store_open(p0).cast());
 leaf!(sift_pdl_pg_meta_peek_format(p0: *mut HostRel, p1: *mut c_void) -> ());

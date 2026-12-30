@@ -1,4 +1,3 @@
-use super::host_try_copy;
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeLeafAggC, SiftScopeShapeC};
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CRowBuf};
@@ -66,43 +65,41 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         };
         let rb_n = rb.n;
         let rb_ncols = rb.ncols;
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                let want_s = sift_pg_base::guard::opt_slice(want, (rb_ncols) as usize);
-                for c in 0..rb_ncols {
-                    if want_s[c as usize] {
-                        let idx = (sift_pg_f2_delta_attnum(p.store, c) - 1) as usize;
-                        let cv = crate::host::sift_f2_decode_view(
-                            cols.add(c as usize).cast(),
-                            (&raw const v),
-                            c,
-                            rb_n,
-                            false,
-                            point_rows,
-                            n as i32,
-                        );
-                        sift_pg_base::guard::copy_opt(
-                            (&raw const cv).cast::<u8>(),
-                            views.add(idx).cast::<u8>(),
-                            size_of::<CColView>(),
-                        );
-                    }
+        crate::scope::store::pg::pg_try_copy(|| {
+            let want_s = sift_pg_base::guard::opt_slice(want, (rb_ncols) as usize);
+            for c in 0..rb_ncols {
+                if want_s[c as usize] {
+                    let idx = (sift_pg_f2_delta_attnum(p.store, c) - 1) as usize;
+                    let cv = crate::host::sift_f2_decode_view(
+                        cols.add(c as usize).cast(),
+                        (&raw const v),
+                        c,
+                        rb_n,
+                        false,
+                        point_rows,
+                        n as i32,
+                    );
+                    sift_pg_base::guard::copy_opt(
+                        (&raw const cv).cast::<u8>(),
+                        views.add(idx).cast::<u8>(),
+                        size_of::<CColView>(),
+                    );
                 }
-                let cur_p0 = (sift_pg_base::pg::mcxt::mcxt_current() as *mut u8).cast();
-                let mcxt = cur_p0;
-                let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
-                crate::host::sift_cdi_patch_granule(
-                    gm.cast(),
-                    ncols,
-                    parent,
-                    views,
-                    tid,
-                    rb_n,
-                    mcxt,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-            })
+            }
+            let cur_p0 = (sift_pg_base::pg::mcxt::mcxt_current() as *mut u8).cast();
+            let mcxt = cur_p0;
+            let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
+            crate::host::sift_cdi_patch_granule(
+                gm.cast(),
+                ncols,
+                parent,
+                views,
+                tid,
+                rb_n,
+                mcxt,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
         })?;
         let want_s = sift_pg_base::guard::opt_slice(want, rb_ncols as usize);
         let i_s = sift_pg_base::guard::opt_slice_mut(rb.i, rb_ncols as usize);
@@ -302,21 +299,19 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
                 }
             }
             if ok {
-                let res = sift_pg_base::guard::call_host(|err| {
-                    host_try_copy(err, || {
-                        *row_count_out = rc;
-                        let ppart =
-                            &*(pp.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>());
-                        crate::scope::store::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
-                            &ppart.cube[cube as usize],
-                            grp.cast(),
-                            m_idx,
-                            shape,
-                            0,
-                            leaves,
-                        );
-                        *ok_out = true;
-                    })
+                let res = crate::scope::store::pg::pg_try_copy(|| {
+                    *row_count_out = rc;
+                    let ppart =
+                        &*(pp.cast::<crate::scope::store::sibling_preagg_rt::CPreaggPart>());
+                    crate::scope::store::sibling_preagg_rt::sift_f2s_preagg_measures_to_leaves(
+                        &ppart.cube[cube as usize],
+                        grp.cast(),
+                        m_idx,
+                        shape,
+                        0,
+                        leaves,
+                    );
+                    *ok_out = true;
                 });
                 if !pg.cells.is_null() {
                     sift_host_free(pg.cells);

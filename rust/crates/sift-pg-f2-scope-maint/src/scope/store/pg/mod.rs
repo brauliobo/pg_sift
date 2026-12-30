@@ -66,23 +66,6 @@ pub(crate) fn call_host_out<T>(
     Ok(val)
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_rs<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
-    let bytes = n.max(1) * core::mem::size_of::<T>();
-    let mut out = ptr::null_mut();
-    crate::call_host_ptr(|err| {
-        out = unsafe {
-            crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err)
-        }
-        .cast::<T>();
-        if out.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            SiftStatus::Ok
-        }
-    })?;
-    Ok(out)
-}
-#[inline]
 pub(crate) unsafe fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     let bytes = n.max(1) * core::mem::size_of::<T>();
     let mut out = ptr::null_mut();

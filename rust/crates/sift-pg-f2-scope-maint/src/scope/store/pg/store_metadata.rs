@@ -133,12 +133,12 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_changes(cd: *const c_void, g: u32) -> *cons
     unsafe {
         let mut a_p1 = core::ptr::null_mut();
 
-        (crate::scope::store::pg::reads::sift_f2s_pg_changes(
+        crate::scope::store::pg::reads::sift_f2s_pg_changes(
             cd.cast_mut(),
             u64::from(g),
             &raw mut a_p1,
-        ) as usize as *const u8)
-            .cast()
+        );
+        a_p1.cast()
     }
 }
 sift_pg_base::pg_plain_fns! {

@@ -548,12 +548,9 @@ fn cube_keeps_fact_lists(cd: &SiftPreaggCubeDesc) -> bool {
     (cd.flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) != 0
 }
 pub(crate) fn sift_preagg_plan_keeps_fact_lists(plan: &SiftPreaggPlan) -> bool {
-    for k in 0..((*plan).ncubes.max(0) as usize) {
-        if cube_keeps_fact_lists(&(*plan).cube[k]) {
-            return true;
-        }
-    }
-    false
+    plan.cube[..plan.ncubes.max(0) as usize]
+        .iter()
+        .any(cube_keeps_fact_lists)
 }
 pub(crate) unsafe fn sift_preagg_dv_subtract_section(
     index: *mut sift_abi::HostRel,
@@ -573,16 +570,20 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
         let result = (|| {
             let target_part = sift_part_open_desc(index, &(*target).part, SIFT_DERIVED_PART_ID);
             let pp = sift_preagg_part_open(index, target_part);
-            if pp.is_null()
-                || (*pp).hdr.ncubes < 1
-                || (*pp).hdr.ncubes as usize > SIFT_PREAGG_MAX_CUBES
-                || (*pp).hdr.ngranules != 1
+            let Some(header) = pp.as_ref().map(|part| &part.hdr) else {
+                return false;
+            };
+            if header.ncubes < 1
+                || header.ncubes as usize > SIFT_PREAGG_MAX_CUBES
+                || header.ngranules != 1
             {
                 return false;
             }
-            let ncubes = i32::from((*pp).hdr.ncubes);
+            let flags = header.flags;
+            let ncubes = i32::from(header.ncubes);
             let ncu = ncubes as usize;
             let cd = host_alloc_array::<SiftPreaggCubeDesc>(ncu, false);
+            sift_pg_base::guard::copy_opt((*pp).cube.as_ptr(), cd, ncu);
             let cell_dicts =
                 host_alloc_array::<*const SiftPartDictC>(ncu * SIFT_PREAGG_MAX_DIMS, true);
             let grans = host_alloc_array::<CPreaggGran>(ncu, true);
@@ -594,13 +595,15 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 cap: 0,
             };
             let first_data = host_alloc_array::<u32>(ncu * 2, true);
-            let first_ptrs = host_alloc_array::<*mut u32>(ncu, false);
+            let first_ptrs = host_alloc_array::<*mut u32>(ncu, true);
+            let offsets = sift_pg_base::guard::opt_slice_mut(first_data, ncu * 2);
             let mut max_live = 0u32;
             for k in 0..ncu {
-                let dicts = cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS);
-                *cd.add(k) = (*pp).cube[k];
-                *first_ptrs.add(k) = first_data.add(k * 2);
-                let ck = &*cd.add(k);
+                let dicts = opt_slice_mut(
+                    cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS),
+                    SIFT_PREAGG_MAX_DIMS,
+                );
+                let ck = &sift_pg_base::guard::opt_slice(cd, ncu)[k];
                 if ck.nsketches != 0 || cube_keeps_fact_lists(ck) {
                     return false;
                 }
@@ -615,7 +618,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                             c_int::from(ck.dim_leaf[d]),
                             SIFT_DICT_KIND_STR as i32,
                         );
-                        *dicts.add(d) = pd;
+                        dicts[d] = pd;
                         if pd.is_null() {
                             return false;
                         }
@@ -641,20 +644,19 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                         fsum |= 1u32 << (m as u32);
                     }
                 }
-                let r = &mut *reads.add(k);
+                let r = &mut opt_slice_mut(reads, ncu)[k];
                 r.meas = m_mask;
                 r.minmax = m_mask;
                 r.dist = d_mask;
                 r.float_sum = fsum;
-                r.cell_dict = dicts;
+                r.cell_dict = dicts.as_ptr();
             }
             let group_leaf = if !spec.is_null() {
                 (*spec.cast::<super::abi::CPreaggIndexSpec>()).group_leaf
             } else {
                 -1
             };
-            for i in 0..(ndeltas.max(0) as usize) {
-                let dp = &*deltas.add(i);
+            for dp in sift_pg_base::guard::opt_slice(deltas, ndeltas.max(0) as usize) {
                 let bpart = sift_part_open_desc(base_rel, &dp.desc, dp.part_id);
                 let bdir = sift_part_granule_dir(base_rel, bpart);
                 let bcols = if !bpart.is_null() {
@@ -669,11 +671,11 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                         && group_leaf >= 0
                         && group_leaf < bcols
                     {
-                        *want.add(group_leaf as usize) = true;
+                        sift_pg_base::guard::opt_slice_mut(want, bcols as usize)
+                            [group_leaf as usize] = true;
                     }
                 }
-                for gi in 0..(dp.ngrans.max(0) as usize) {
-                    let gr = &*dp.grans.add(gi);
+                for gr in sift_pg_base::guard::opt_slice(dp.grans, dp.ngrans.max(0) as usize) {
                     if gr.nrows == 0 {
                         continue;
                     }
@@ -721,13 +723,17 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 if !ok {
                     return false;
                 }
-                *first_data.add(k * 2 + 1) = nlive;
+                offsets[k * 2 + 1] = nlive;
                 if nlive > max_live {
                     max_live = nlive;
                 }
             }
             if !sift_preagg_v2_cells_fit(ncubes, cd, 1, cells_buf, &dist_buf, u64::from(max_live)) {
                 return false;
+            }
+            let first = opt_slice_mut(first_ptrs, ncu);
+            for (slot, pair) in first.iter_mut().zip(offsets.chunks_exact_mut(2)) {
+                *slot = pair.as_mut_ptr();
             }
             work_mcxt.take();
             *sec = CSecInput::default();
@@ -738,7 +744,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 cd,
                 ptr::null(),
                 1,
-                (*pp).hdr.flags,
+                flags,
                 first_ptrs,
                 cells_buf,
                 &dist_buf,

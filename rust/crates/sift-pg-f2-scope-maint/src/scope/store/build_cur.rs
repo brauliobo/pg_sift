@@ -1,8 +1,6 @@
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::state::{alloc_copy_host, opt_slice};
 use core::cell::RefCell;
-use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::build_scope_alg::{
     DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf,
     solve_par_build_budget, sum_part_runs_rows,
@@ -36,51 +34,13 @@ fn run_slot(s: &CPartRunSlot) -> PartRunSlot {
         ng: s.ng,
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
+pub(crate) fn sift_rs_f2b_sum_part_runs_rows(
     slots: &[CPartRunSlot],
-    shape_cb: unsafe fn(*mut c_void, u32, *mut u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
-    gran_cb: unsafe fn(*mut c_void, u32, u32, *mut u64, *mut SiftErrBuf) -> SiftStatus,
-    cb_arg: *mut c_void,
-    rows_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let list: Vec<PartRunSlot> = slots.iter().map(run_slot).collect();
-        let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
-        let total = sum_part_runs_rows(
-            &list,
-            |slot_idx| {
-                if first_err.borrow().is_some() {
-                    return (0, 0);
-                }
-                let (mut ng, mut rows) = (0u32, 0u64);
-                let mut eb = SiftErrBuf::default();
-                let st = shape_cb(cb_arg, slot_idx, &mut ng, &mut rows, &mut eb);
-                if let Err(e) = crate::scope::store::status_to_err(st, &eb) {
-                    *first_err.borrow_mut() = Some(e);
-                    return (0, 0);
-                }
-                (ng, rows)
-            },
-            |slot_idx, g| {
-                if first_err.borrow().is_some() {
-                    return 0;
-                }
-                let mut rows = 0u64;
-                let mut eb = SiftErrBuf::default();
-                let st = gran_cb(cb_arg, slot_idx, g, &mut rows, &mut eb);
-                if let Err(e) = crate::scope::store::status_to_err(st, &eb) {
-                    *first_err.borrow_mut() = Some(e);
-                    return 0;
-                }
-                rows
-            },
-        );
-        if let Some(e) = first_err.into_inner() {
-            return Err(e);
-        }
-        *rows_out = total;
-        Ok(())
-    }
+    shape: impl FnMut(u32) -> (u32, u64),
+    granule_rows: impl FnMut(u32, u32) -> u64,
+) -> u64 {
+    let slots: Vec<_> = slots.iter().map(run_slot).collect();
+    sum_part_runs_rows(&slots, shape, granule_rows)
 }
 pub(crate) fn sift_rs_f2b_solve_par_budget(
     max_np: u32,

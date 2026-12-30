@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                     && !ptr.is_null()
                     && let Some(ff) = dist_free
                 {
-                    ff(ptr.cast_mut().cast());
+                    ff(ptr as *mut _);
                 }
                 Some(vec)
             },

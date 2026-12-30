@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
     unsafe {
         let rel = super::parts_rel(p.cast());
         crate::pg_result(rel.cast(), || {
-            sift_rs_f2b_maps_decode(p, s, v, at, map_mask, r)
+            sift_rs_f2b_maps_decode(p, s.cast(), v.cast(), at, map_mask, r.cast())
         });
     }
 }

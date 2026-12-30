@@ -116,7 +116,7 @@ unsafe fn read_input_part(
         }
         if file.is_null() {
             let cur = sift_host_current_mcxt();
-            sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr().cast_mut().cast(), file)?;
+            sift_pg_fileset_open_parts_rd(cur, inp.files.as_ptr() as *mut _, file)?;
         }
         let mut part: CScopeInputPart = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_buffile_read_exact(

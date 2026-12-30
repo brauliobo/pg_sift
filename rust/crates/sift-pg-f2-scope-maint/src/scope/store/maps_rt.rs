@@ -1,6 +1,7 @@
 use super::caches::CSiftScopeSpan;
-use super::map_cells::{CMapDispatch, CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
+use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::map_phys_of;
+use super::pg::pg_alloc_raw;
 use super::pg_leaf::sift_pg_invariant_fail;
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
@@ -26,13 +27,12 @@ use crate::scope::store::cfg::structs::{
     sift_pg_store_is_table,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
-use crate::scope::store::over::core::{CSiftMeasMask, span_has};
+use crate::scope::store::over::core::span_has;
 use core::ffi::{CStr, c_char, c_void};
-use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
+use sift_pg_base::guard::opt_slice;
 const F2B_BM: u32 = 256;
 use crate::f2::consts::{SIFT_F2S_NEED_TIME, SIFT_ROUTE_NONE};
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
@@ -89,75 +89,53 @@ unsafe fn maps_have_key(
     }
 }
 /* ---- 1. map_rows hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
-    p: &CScopeParts,
-    r_ptr: *const SiftScopeRowsFullC,
-    nm: &mut i32,
-    ent: &mut *const CSiftScopeMapMeasure,
-    fm: &mut CSiftMeasMask,
-    rn: &mut u32,
-    bm: &mut i32,
-    pm: &mut CSiftMeasMask,
-    tl: &mut i32,
-    tu: &mut i64,
-) {
+pub(super) unsafe fn map_measures(config: &CScopeCfgFull) -> &[CSiftScopeMapMeasure] {
     unsafe {
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
-        if sc.map_meas.is_null() {
-            *nm = 0;
-            *ent = ptr::null();
-        } else {
-            *nm = i32::from((*sc.map_meas).n);
-            *ent = (*sc.map_meas).entry.as_ptr();
-        }
-        *fm = CSiftMeasMask {
-            w: sc.shape.float_meas.w,
+        let Some(maps) = config.map_meas.as_ref() else {
+            return &[];
         };
-        *rn = if r_ptr.is_null() { 0 } else { (*r_ptr).n };
-        *bm = base_measures_of(sc);
-        *pm = p.map_meas;
-        *tl = sc.time_leaf;
-        *tu = sc.time_unit;
+        &maps.entry[..maps.n as usize]
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
-    p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut c_void,
-    m_ptr: *const CSiftScopeMapMeasure,
-    v_ptr: *const CGranuleView,
-    par_out: &mut i32,
-    g_out: &mut i32,
-    k_out: &mut i32,
-    val_out: &mut i32,
-    pd_out: &mut bool,
-    hp_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+
+pub(super) struct MapColumns {
+    pub granule: i32,
+    pub key: i32,
+    pub val: i32,
+    pub part_dict: bool,
+}
+
+pub(super) unsafe fn map_parent(p: &CScopeParts, m: &CSiftScopeMapMeasure) -> i32 {
     unsafe {
-        let p = &*p_ptr;
-        let (st, m) = (&*p.store.cast::<CF2Store>(), &*m_ptr);
-        let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
-        *par_out = par;
-        match map_phys_of(p_ptr, s_ptr, m)? {
-            Some((g, k, v)) => {
-                let gv = &*v_ptr;
-                let chunks = gv.hdr.add(1).cast::<CChunkRef>();
-                let enc = (*chunks.add((k + 1) as usize)).enc;
-                *g_out = g;
-                *k_out = k;
-                *val_out = v;
-                *hp_out = true;
-                *pd_out = (enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT))
-                    == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT);
-            }
-            None => {
-                *g_out = -1;
-                *k_out = -1;
-                *val_out = -1;
-                *hp_out = false;
-                *pd_out = false;
-            }
-        }
-        Ok(())
+        let store = &*p.store.cast::<CF2Store>();
+        let schema = &*store.schema;
+        let columns = opt_slice(schema.cols, store.ncols as usize);
+        i32::from(columns[usize::from(m.val_leaf)].parent)
+    }
+}
+
+pub(super) unsafe fn map_columns(
+    p: *mut CScopeParts,
+    slot: *mut CScopeSlot,
+    measure: &CSiftScopeMapMeasure,
+    view: &CGranuleView,
+) -> Result<Option<MapColumns>, sift_host::SiftError> {
+    unsafe {
+        let Some((granule, key, val)) = map_phys_of(p, slot.cast(), measure)? else {
+            return Ok(None);
+        };
+        let header = &*view.hdr;
+        let chunks = view.hdr.add(1).cast::<CChunkRef>();
+        let chunks = opt_slice(chunks, header.nchunks as usize);
+        let enc = chunks[(key + 1) as usize].enc;
+        let part_dict = (enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT))
+            == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT);
+        Ok(Some(MapColumns {
+            granule,
+            key,
+            val,
+            part_dict,
+        }))
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_rows_set_meas(
@@ -170,83 +148,73 @@ pub(crate) unsafe fn sift_f2b_hook_rows_set_meas(
     r.meas[usize::from(slot)] = out;
     r.meas_null[usize::from(slot)] = nulls;
 }
-pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
-    _p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    s_ptr: *mut CScopeSlot,
-    v_ptr: *const CGranuleView,
+pub(super) enum MapKeys<'a> {
+    Codes {
+        values: &'a [u32],
+        nulls: &'a [bool],
+        dict: CSiftGranuleDict,
+    },
+    Strings(&'a [CSiftStrCell]),
+}
+
+pub(super) struct MapGroup<'a> {
+    pub offsets: Vec<u32>,
+    pub elements: usize,
+    pub keys: MapKeys<'a>,
+}
+
+pub(super) unsafe fn decode_map_group(
+    view: &CGranuleView,
     parent: i32,
     key: i32,
-    eoff_o: &mut *mut u32,
-    ne_o: &mut u32,
-    hc: &mut bool,
-    ipd: &mut bool,
-    code_o: &mut *mut u32,
-    kn_o: &mut *mut bool,
-    keys_o: &mut *mut CSiftStrCell,
-    gd: &mut CSiftGranuleDict,
-    pd: &mut *const CMapDispatch,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<MapGroup<'_>>, sift_host::SiftError> {
     unsafe {
-        let v = &*v_ptr;
-        let nr = usize::from((*v.hdr).nrows);
-        let mut len = vec![0i64; nr.max(1)];
-        let mut lnl = vec![false; nr.max(1)];
-        let eoff =
-            (crate::f2::scope::store::common::host_palloc((nr + 1) * size_of::<u32>(), false)?)
-                .cast::<u32>();
-        if eoff.is_null() {
-            return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-        }
-        sift_pg_granule_ints(v, parent, len.as_mut_ptr(), lnl.as_mut_ptr())?;
-        let mut acc = 0u32;
-        *eoff = 0;
-        for row in 0..nr {
-            acc += if lnl[row] { 0 } else { len[row] as u32 };
-            *eoff.add(row + 1) = acc;
-        }
-        *eoff_o = eoff;
-        *ne_o = acc;
-        *hc = false;
-        *ipd = false;
-        *code_o = ptr::null_mut();
-        *kn_o = ptr::null_mut();
-        *keys_o = ptr::null_mut();
-        *pd = (*s_ptr).map_codes.cast();
-        if acc > 0 {
-            {
-                let code = crate::f2::scope::store::common::host_palloc(
-                    (acc as usize) * size_of::<u32>(),
-                    false,
-                )?
-                .cast::<u32>();
-                let kn = crate::f2::scope::store::common::host_palloc(acc as usize, false)?
-                    .cast::<bool>();
-                if code.is_null() || kn.is_null() {
-                    return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-                }
-                let got = sift_pg_granule_str_codes(v, key, code, kn, gd)?;
-                if !got {
-                    let nbytes = (acc as usize) * size_of::<CSiftStrCell>();
-                    let raw = crate::f2::scope::store::common::host_palloc(nbytes, false)?;
-                    let keys = raw.cast::<CSiftStrCell>();
-                    if keys.is_null() {
-                        return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
-                    }
-                    sift_pg_granule_strs(v, key, keys)?;
-                    *keys_o = keys;
-                } else {
-                    *hc = true;
-                    *ipd = (*gd).part;
-                    *code_o = code;
-                    *kn_o = kn;
-                }
+        let nr = usize::from((*view.hdr).nrows);
+        let mut lengths = vec![0i64; nr.max(1)];
+        let mut nulls = vec![false; nr.max(1)];
+        sift_pg_granule_ints(view, parent, lengths.as_mut_ptr(), nulls.as_mut_ptr())?;
+        let mut offsets = Vec::with_capacity(nr + 1);
+        offsets.push(0);
+        let mut total = 0u32;
+        for (&len, &null) in lengths[..nr].iter().zip(&nulls) {
+            if !null {
+                total += len as u32;
             }
+            offsets.push(total);
         }
-        Ok(())
+        if total == 0 {
+            return Ok(None);
+        }
+        let elements = total as usize;
+        let codes = pg_alloc_raw::<u32>(elements, false)?;
+        let missing = pg_alloc_raw::<bool>(elements, false)?;
+        let mut dict = CSiftGranuleDict {
+            n: 0,
+            off: ptr::null(),
+            bytes: ptr::null(),
+            part: false,
+            gcx_gen: 0,
+        };
+        let keys = if sift_pg_granule_str_codes(view, key, codes, missing, &mut dict)? {
+            MapKeys::Codes {
+                values: opt_slice(codes, elements),
+                nulls: opt_slice(missing, elements),
+                dict,
+            }
+        } else {
+            let cells = pg_alloc_raw::<CSiftStrCell>(elements, false)?;
+            sift_pg_granule_strs(view, key, cells)?;
+            MapKeys::Strings(opt_slice(cells, elements))
+        };
+        Ok(Some(MapGroup {
+            offsets,
+            elements,
+            keys,
+        }))
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
-    v: *const c_void,
+    v: *const CGranuleView,
     vc: i32,
     flt: bool,
     vals: *mut i64,

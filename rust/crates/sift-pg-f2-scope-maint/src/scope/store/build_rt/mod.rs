@@ -1,5 +1,4 @@
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 mod summary_build;
 pub use self::summary_build::*;
@@ -74,6 +73,7 @@ pub(super) use crate::shared::SiftPartDesc;
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;
 pub(super) use core::ptr;
+use sift_abi::SiftErrBuf;
 pub(super) use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
@@ -82,7 +82,6 @@ pub(super) use sift_abi::format::{
     SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS,
 };
 pub(super) use sift_abi::pg::USECS_PER_DAY;
-pub(super) use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
@@ -590,41 +589,6 @@ pub(crate) unsafe fn sift_f2s_buildable(
 ) -> bool {
     unsafe { sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, ptr::null_mut()) }
 }
-unsafe fn part_run_shape_cb(
-    arg: *mut c_void,
-    slot_idx: u32,
-    ng_out: *mut u32,
-    rows_out: *mut u64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let p = &*arg.cast::<CScopeParts>();
-        let first = &*p.s.cast::<CScopeSlotFull>().add(slot_idx as usize);
-        Phase::PartRunsRows.visit();
-        sift_f2s_part_shape(
-            p.rel,
-            (&raw const first.d).cast(),
-            first.part_id as u32,
-            ng_out,
-            rows_out,
-        );
-        SiftStatus::Ok
-    }
-}
-unsafe fn part_run_gran_cb(
-    arg: *mut c_void,
-    slot_idx: u32,
-    g: u32,
-    rows_out: *mut u64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let p = &*arg.cast::<CScopeParts>();
-        let slot = p.s.cast::<CScopeSlotFull>().add(slot_idx as usize);
-        *rows_out = u64::from((*sift_f2s_slot_gdesc(arg.cast(), slot.cast(), g)).nrows);
-        SiftStatus::Ok
-    }
-}
 pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
     unsafe {
         let p = &*p_ptr;
@@ -641,17 +605,30 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
                 pad: 0,
             });
         }
-        let mut rows = 0u64;
-        pg_global::result(|| {
-            sift_rs_f2b_sum_part_runs_rows(
-                opt_slice(slots.as_ptr(), (n as u32) as usize),
-                part_run_shape_cb,
-                part_run_gran_cb,
-                p_ptr.cast(),
-                &mut rows,
-            )
-        });
-        p.lazy_extra_rows + rows
+        let rel = p.rel;
+        let extra = p.lazy_extra_rows;
+        let rows = sift_rs_f2b_sum_part_runs_rows(
+            &slots,
+            |idx| {
+                let slot = &opt_slice(raw, n)[idx as usize];
+                Phase::PartRunsRows.visit();
+                let (mut count, mut rows) = (0, 0);
+                sift_f2s_part_shape(
+                    rel,
+                    (&raw const slot.d).cast(),
+                    slot.part_id as u32,
+                    &mut count,
+                    &mut rows,
+                );
+                (count, rows)
+            },
+            |idx, g| {
+                let slot = raw.add(idx as usize);
+                let desc = &*sift_f2s_slot_gdesc(p_ptr, slot.cast(), g);
+                u64::from(desc.nrows)
+            },
+        );
+        extra + rows
     }
 }
 pub(crate) unsafe fn sift_f2s_granule_done(

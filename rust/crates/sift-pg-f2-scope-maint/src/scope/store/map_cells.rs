@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapDispatch {
@@ -281,7 +281,6 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 break;
             }
         }
-        let _eb = SiftErrBuf::uninit_header();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         res
     }

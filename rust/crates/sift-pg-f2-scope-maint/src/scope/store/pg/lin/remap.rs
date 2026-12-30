@@ -7,7 +7,6 @@ use crate::scope::store::lineage::api;
 use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
 use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
 use crate::scope::store::pg::access;
-use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
 use crate::scope::store::pg::{reads, storage};
@@ -37,18 +36,12 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         let mut part_to_aff = CGenMap::default();
         let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
         let mut added_set = [0u64; 135];
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
-                let aff_s = sift_pg_base::guard::opt_slice(aff, (naff) as usize);
-                for a in 0..naff {
-                    slot_rt::sift_f2s_gen_map_put(
-                        &mut part_to_aff,
-                        aff_s[a as usize].part_id + 1,
-                        a,
-                    );
-                }
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
+            let aff_s = sift_pg_base::guard::opt_slice(aff, (naff) as usize);
+            for a in 0..naff {
+                slot_rt::sift_f2s_gen_map_put(&mut part_to_aff, aff_s[a as usize].part_id + 1, a);
+            }
         })?;
         let d = &*diff;
         let res: Result<(), sift_host::SiftError> = (|| {
@@ -86,23 +79,21 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
                     )
                 })?;
             }
-            sift_pg_base::guard::call_host(|err| {
-                host_try_copy(err, || {
-                    *ok_out = api::sift_f2s_lineage_plan_remap(
-                        old.cast(),
-                        diff,
-                        log.cast(),
-                        aff.cast(),
-                        naff,
-                        naff_runs,
-                        runs,
-                        (&raw const part_to_aff).cast(),
-                        retired_set.as_ptr().cast(),
-                        added_set.as_ptr().cast(),
-                        read_bloom,
-                        out,
-                    )
-                })
+            crate::scope::store::pg::pg_try_copy(|| {
+                *ok_out = api::sift_f2s_lineage_plan_remap(
+                    old.cast(),
+                    diff,
+                    log.cast(),
+                    aff.cast(),
+                    naff,
+                    naff_runs,
+                    runs,
+                    (&raw const part_to_aff).cast(),
+                    retired_set.as_ptr().cast(),
+                    added_set.as_ptr().cast(),
+                    read_bloom,
+                    out,
+                )
             })
         })();
         if !part_to_aff.gen_arr.is_null() {
@@ -111,9 +102,12 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr);
         }
-        let mut ign = sift_abi::SiftErrBuf::default();
-        let _ = storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), &mut ign);
-        let _ = storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), &mut ign);
+        let _ = sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), err)
+        });
+        let _ = sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err)
+        });
         res
     }
 }
@@ -124,10 +118,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut oids: *mut u8 = ptr::null_mut();
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()).cast();
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()).cast();
         })?;
         let n = p_list_len(oids.cast());
         let arr = if n > 0 {
@@ -139,7 +131,10 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
                 }
             };
             let p_s = sift_pg_base::guard::opt_slice_mut(p, n);
-            for (slot, oid) in p_s.iter_mut().zip(sift_pg_base::pg::ast::list_iter_oid(oids.cast())) {
+            for (slot, oid) in p_s
+                .iter_mut()
+                .zip(sift_pg_base::pg::ast::list_iter_oid(oids.cast()))
+            {
                 *slot = oid;
             }
             p
@@ -195,13 +190,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     unsafe {
         *nattnos_out = 0;
         *ok_out = false;
-        let specs = {
-            let mut result_p1 = ptr::null_mut();
-            reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
-                index.cast(),
-                &raw mut result_p1,
-            ) as usize as *const ScopeSpecsPrefix
-        };
+        let specs = super::super::probe::scope_specs(index.cast());
         let mut exprs = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_relation_get_index_expressions(index.cast(), &raw mut exprs, err)
@@ -225,10 +214,14 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         let reason: Option<&core::ffi::CStr> = if !exprs.is_null() || nkey > 2 {
             Some(c"Specify a member column and optionally a time column.")
         } else if pairs.is_null()
-            || specs.is_null()
-            || (*specs).n != 1
-            || !(*(*specs).s.as_ptr().read()).cols.is_null()
-            || (*(*specs).s.as_ptr().read()).max_multiplicity != 0.0
+            || !specs.as_ref().is_some_and(|specs| {
+                specs.n == 1
+                    && specs
+                        .s
+                        .first()
+                        .and_then(|spec| spec.as_ref())
+                        .is_some_and(|spec| spec.cols.is_null() && spec.max_multiplicity == 0.0)
+            })
         {
             Some(c"Specify one pairs declaration.")
         } else if !pred_ok {

@@ -321,27 +321,29 @@ unsafe fn read_cursor_node(
         {
             sift_test_epoch_pages_read += out.epoch_pages_read;
         }
+        let v3 = (*shape).v3;
+        let cursor = &mut *cursor;
         if level < 0 && out.level > 0 && ((out.level - 1) as usize) != slot_lvl {
             let dst_lvl = (out.level - 1) as usize;
-            if (*shape).v3 {
+            if v3 {
                 sift_pg_base::guard::copy_opt(
-                    (*cursor).branch.v3[0].as_ptr(),
-                    (*cursor).branch.v3[dst_lvl].as_mut_ptr(),
+                    cursor.branch.v3[0].as_ptr(),
+                    cursor.branch.v3[dst_lvl].as_mut_ptr(),
                     out.count.max(0) as usize,
                 );
             } else {
                 sift_pg_base::guard::copy_opt(
-                    (*cursor).branch.v2[0].as_ptr(),
-                    (*cursor).branch.v2[dst_lvl].as_mut_ptr(),
+                    cursor.branch.v2[0].as_ptr(),
+                    cursor.branch.v2[dst_lvl].as_mut_ptr(),
                     out.count.max(0) as usize,
                 );
             }
         }
         if out.level > 0 {
-            (*cursor).ordinal[out.level as usize] = at;
-            (*cursor).branch_n[(out.level - 1) as usize] = out.count;
+            cursor.ordinal[out.level as usize] = at;
+            cursor.branch_n[(out.level - 1) as usize] = out.count;
         } else if out.count > 0 || out.fence_first_gen != 0 {
-            (*cursor).fence[(at as usize) % 64] = LeafFence {
+            cursor.fence[(at as usize) % 64] = LeafFence {
                 ordinal: at + 1,
                 _pad0: 0,
                 first: out.fence_first_gen,
@@ -351,8 +353,8 @@ unsafe fn read_cursor_node(
                 end: out.fence_last_end,
             };
             if out.store_leaf {
-                (*cursor).ordinal[0] = at;
-                (*cursor).count = out.count;
+                cursor.ordinal[0] = at;
+                cursor.count = out.count;
                 #[cfg(feature = "testing")]
                 sift_host_derived_test_add_pages_records(0, out.count as u64);
             }

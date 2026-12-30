@@ -1,30 +1,7 @@
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_interrupts, sift_host_derived_check_kind,
-    sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
-    sift_host_derived_seg_corrupt,
-};
-use sift_abi::handles::SiftCheck;
-use sift_pg_base::guard::opt_slice;
-#[inline]
-unsafe fn sift_host_derived_check_bind_base(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base_buf: *mut c_void,
-    info_out: *mut CCheckBaseInfo,
-) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_host_derived_check_bind_base(
-            heap,
-            index,
-            base_buf.cast(),
-            info_out,
-        )
-    }
-}
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_DERIVED_GRANULE_LINKS, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
 };
@@ -51,13 +28,21 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_dir_offset,
 };
 use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
+use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_bind_base;
+use crate::f2::preagg::pdl::derived_run::{
+    sift_host_derived_check_interrupts, sift_host_derived_check_kind,
+    sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
+    sift_host_derived_seg_corrupt,
+};
 use crate::host::{host_alloc_bytes, sift_horizon_read_unguard};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
+use sift_abi::handles::SiftCheck;
 use sift_f2_derived::record::is_lookup_route_gen;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 struct DerivedCheckCtx {
     heap: *mut sift_abi::HostRel,

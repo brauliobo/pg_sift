@@ -77,15 +77,9 @@ fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
 #[inline]
 unsafe fn entry_out_slice<'a>(entry: *const CDerivedLookupEntry, idx: usize) -> Option<&'a [u8]> {
     unsafe {
-        if entry.is_null() {
-            return None;
-        }
-        let s = (*entry).out[idx];
-        if s.is_null() {
-            None
-        } else {
-            Some(opt_slice(s.add(1).cast::<u8>(), (*s).len as usize))
-        }
+        let s = entry.as_ref()?.out[idx];
+        let len = s.as_ref()?.len as usize;
+        Some(opt_slice(s.add(1).cast::<u8>(), len))
     }
 }
 #[inline]
@@ -488,35 +482,35 @@ pub unsafe fn sift_derived_list_open_plan(
 }
 pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
-    if dlp.is_null() {
-        return;
-    }
     unsafe {
-        if (*dlp).deps_loaded {
+        let Some(list) = dlp.as_mut() else { return };
+        if list.deps_loaded {
             return;
         }
-        (*dlp).deps_loaded = true;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*dlp).cx.cast());
-        let part = (*dlp).part;
+        list.deps_loaded = true;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(list.cx.cast());
+        let part = list.part;
+        let source = list.source.cast();
         if !sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
-            load_deps_v2((*dlp).source.cast(), part, dlp, false);
+            load_deps_v2(source, part, dlp, false);
         } else {
+            let part = &*part;
             let sec = sift_part_section(part, SEC_DERIVED_LIST);
-            let dh = &*(&raw const (*dlp).hdr).cast::<CDerivedListHdr>();
+            let dh = &*(&raw const list.hdr).cast::<CDerivedListHdr>();
             let last = (dh.n_out as usize) - 1;
             let off = align8(u64::from(dh.dict_off[last]) + u64::from(dh.dict_len[last]));
             let data = host_alloc_bytes(dh.preagg_off as usize, false);
             if off > u64::from(dh.preagg_off) {
                 sift_host_lookup_seg_corrupt(
-                    (*dlp).source.cast(),
-                    (*part).hdr.part_gen,
+                    source,
+                    part.hdr.part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
                 );
             }
             if off < u64::from(dh.preagg_off) {
                 sift_part_read_section_bytes(
-                    (*dlp).source.cast(),
+                    source,
                     part,
                     sec,
                     off,
@@ -524,10 +518,10 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
                     data.add(off as usize).cast(),
                 );
             }
-            if !read_dependencies(dlp, data, off, (*part).hdr.ngranules) {
+            if !read_dependencies(dlp, data, off, part.hdr.ngranules) {
                 sift_host_lookup_seg_corrupt(
-                    (*dlp).source.cast(),
-                    (*part).hdr.part_gen,
+                    source,
+                    part.hdr.part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
                 );

@@ -1,8 +1,6 @@
 use crate::f2::scope::store::over::core::to_span_bounds as to_span;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::state::{alloc_copy_min1, opt_slice};
-use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
     collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
     filter_added_granule_members, find_member_run, live_granule_rows, select_key_runs,
@@ -32,40 +30,21 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     nruns: u32,
     pair_changed: &[i64],
     key: i64,
-    owns_cb: unsafe fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
-    owns_arg: *mut c_void,
-    runs_out: &mut *mut u32,
-    n_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let runs = unsafe {
-        let kv = key_val;
-        let ko = if key_off.is_null() || nkeys == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(key_off, (nkeys as usize) + 1)
-        };
-        let kr = key_run;
-        let ms = members;
-        let rf = if run_first.is_null() || nruns == 0 {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(run_first, (nruns as usize) + 1)
-        };
-        let pc = pair_changed;
-        select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
-            let mut owns = false;
-            let mut eb = SiftErrBuf::default();
-            let st = owns_cb(owns_arg, m, key, &mut owns, &mut eb);
-            crate::scope::store::status_to_err(st, &eb)?;
-            Ok::<_, sift_host::SiftError>(owns)
-        })?
-    };
-    let buf = alloc_copy_min1(&runs)?;
-    unsafe {
-        *runs_out = buf;
-        *n_out = runs.len() as u32;
-    }
-    Ok(())
+    owns: impl FnMut(i64) -> Result<bool, sift_host::SiftError>,
+) -> Result<(*mut u32, u32), sift_host::SiftError> {
+    let offsets = unsafe { opt_slice(key_off, if nkeys == 0 { 0 } else { nkeys as usize + 1 }) };
+    let first = unsafe { opt_slice(run_first, if nruns == 0 { 0 } else { nruns as usize + 1 }) };
+    let runs = select_key_runs(
+        key_val,
+        offsets,
+        key_run,
+        members,
+        first,
+        pair_changed,
+        key,
+        owns,
+    )?;
+    Ok((alloc_copy_min1(&runs)?, runs.len() as u32))
 }
 pub(crate) unsafe fn sift_rs_f2b_added_months(
     runs: *const u32,
@@ -229,12 +208,10 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     live: *const u16,
     nrows: u32,
     filter_keys: bool,
-    owns_cb: Option<unsafe fn(*mut c_void, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
-    owns_arg: *mut c_void,
+    owns: impl FnMut(i64) -> Result<bool, sift_host::SiftError>,
     members_out: *mut i64,
     rows_out: *mut u16,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let nr = nrows as usize;
         let (ms, mn, ex, lv) = (
@@ -251,22 +228,11 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
                 Some(opt_slice(live, nr))
             },
         );
-        let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
-            if let Some(cb) = owns_cb {
-                let mut ok = false;
-                let mut eb = SiftErrBuf::default();
-                let st = cb(owns_arg, m, &mut ok, &mut eb);
-                crate::scope::store::status_to_err(st, &eb)?;
-                Ok::<_, sift_host::SiftError>(ok)
-            } else {
-                Ok(true)
-            }
-        })?;
+        let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, owns)?;
         if !out_m.is_empty() {
             sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
             sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
         }
-        *n_out = out_m.len() as u32;
-        Ok(())
+        Ok(out_m.len() as u32)
     }
 }

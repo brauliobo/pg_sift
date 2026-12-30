@@ -168,35 +168,28 @@ pub(super) unsafe fn read_rows(
     }
 }
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
-unsafe fn load_patch_inputs_arr(
+unsafe fn load_patch_inputs(
     index: *mut sift_abi::HostRel,
-    parts: *const *const sift_pg_col::host::types::CSiftPart,
-    n: c_int,
+    parts: &[*const sift_pg_col::host::types::CSiftPart],
     ncols: c_int,
-    out_arr: &mut *mut SiftContribPatchInputC,
-) -> bool {
-    if n <= 0 {
-        *out_arr = ptr::null_mut();
-        return true;
+) -> Option<*mut SiftContribPatchInputC> {
+    if parts.is_empty() {
+        return Some(ptr::null_mut());
     }
     unsafe {
-        let arr = host_alloc_array::<SiftContribPatchInputC>(n as usize, true);
-        let parts_s = sift_pg_base::guard::opt_slice(parts, n as usize);
-        for i in 0..(n as usize) {
-            if !load_patch_input(index, parts_s[i], ncols, arr.add(i)) {
-                return false;
-            }
+        let inputs = host_alloc_array::<SiftContribPatchInputC>(parts.len(), true);
+        let slots = sift_pg_base::guard::opt_slice_mut(inputs, parts.len());
+        for (slot, &part) in slots.iter_mut().zip(parts) {
+            *slot = load_patch_input(index, part, ncols)?;
         }
-        *out_arr = arr;
+        Some(inputs)
     }
-    true
 }
 unsafe fn load_patch_input(
     index: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ncols: c_int,
-    out: *mut SiftContribPatchInputC,
-) -> bool {
+) -> Option<SiftContribPatchInputC> {
     unsafe {
         let mut len = 0u64;
         let sec = sift_part_read_section(
@@ -206,7 +199,7 @@ unsafe fn load_patch_input(
             &mut len,
         );
         if sec.is_null() || len == 0 {
-            return false;
+            return None;
         }
         let dicts = if ncols > 0 {
             host_alloc_array::<*const SiftPartDictC>(ncols as usize, true)
@@ -217,13 +210,12 @@ unsafe fn load_patch_input(
         for c in 0..ncols {
             dicts_s[c as usize] = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
         }
-        *out = SiftContribPatchInputC {
+        Some(SiftContribPatchInputC {
             sec_data: sec.cast(),
             sec_len: len,
             dicts,
             ndicts: ncols,
-        };
-        true
+        })
     }
 }
 pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
@@ -241,25 +233,23 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
             return ptr::null_mut();
         }
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
-        let ncols = if !prior_part.is_null() {
-            c_int::from((*prior_part.cast::<super::super::abi::CPart>()).hdr.ncols)
-        } else {
-            0
-        };
+        let prior = &*prior_part.cast::<super::super::abi::CPart>();
+        let ncols = c_int::from(prior.hdr.ncols);
         let cx = sift_mem_allocset_create(outer.cast(), c"sift preagg contrib patch".as_ptr());
         let mut result = ptr::null_mut();
         let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         'done: {
-            let mut prior_in = SiftContribPatchInputC::default();
-            if !load_patch_input(index, prior_part, ncols, &mut prior_in) {
+            let Some(prior_in) = load_patch_input(index, prior_part, ncols) else {
                 break 'done;
-            }
-            let (mut added_in, mut retired_in) = (ptr::null_mut(), ptr::null_mut());
-            if !load_patch_inputs_arr(index, added_parts, nadded, ncols, &mut added_in)
-                || !load_patch_inputs_arr(index, retired_parts, nretired, ncols, &mut retired_in)
-            {
+            };
+            let added = opt_slice(added_parts, nadded.max(0) as usize);
+            let retired = opt_slice(retired_parts, nretired.max(0) as usize);
+            let Some(added_in) = load_patch_inputs(index, added, ncols) else {
                 break 'done;
-            }
+            };
+            let Some(retired_in) = load_patch_inputs(index, retired, ncols) else {
+                break 'done;
+            };
             _mcxt.take();
             pg_global::result(|| {
                 sift_rs_preagg_contrib_patch_sections(

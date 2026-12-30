@@ -100,14 +100,13 @@ pub(crate) unsafe fn sift_derived_guard_run_direct(
     pg_call(|| {
         let _mcxt =
             (!run_cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(run_cx) });
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = unsafe {
-            sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
+        let result = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
                 fn_cb(arg);
             })
         };
         drop(_mcxt);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        result?;
         Ok(())
     });
 }
@@ -250,13 +249,9 @@ pub(crate) fn run_with_try_with<S, F: FnOnce(&mut S) + Copy>(
     on_catch: impl FnOnce(&mut S),
 ) {
     pg_call(|| {
-        let state_ptr: *mut S = state;
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st =
-            unsafe { sift_pg_f2_storage::host::host_try_unit(&mut eb, || body(&mut *state_ptr)) };
-        if st != SiftStatus::Ok {
+        if let Err(error) = unsafe { sift_pg_base::pg::pg_try_call(|| body(state)) } {
             on_catch(state);
-            return Err(crate::guard::err_from_buf(st, &eb));
+            return Err(error);
         }
         Ok(())
     });

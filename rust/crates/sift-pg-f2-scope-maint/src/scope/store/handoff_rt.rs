@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                         r1 = sift_rs_f2a_scope_absorbed_keep(
                             &mut a,
                             gen_stays_cb,
-                            plan_ptr.cast_mut().cast(),
+                            plan_ptr as *mut _,
                         );
                     }
                     if r1.is_ok() && (a.nentries > 0 || a.seen != 0) {

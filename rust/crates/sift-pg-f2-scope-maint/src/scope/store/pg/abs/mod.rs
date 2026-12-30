@@ -227,10 +227,8 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         *unread_out = false;
         sift_f2s_phase_visit(117);
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
         })?;
         if !tv.has_col_delta {
             return Ok(());
@@ -335,11 +333,9 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
         *cells_out = ptr::null_mut();
         *n_out = 0;
         let mut it = [0u64; 9];
-        sift_pg_base::guard::call_host(|err| {
-            host_try_copy(err, || {
-                let gm = crate::host::sift_col_delta_gran_map(map.cast(), g);
-                crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm);
-            })
+        crate::scope::store::pg::pg_try_copy(|| {
+            let gm = crate::host::sift_col_delta_gran_map(map.cast(), g);
+            crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm);
         })?;
         let mut tmp = Vec::<SiftScopeAbsorbedCellC>::new();
         while let Some((row, attnum, flags, val)) = next_non_remap_patch(&mut it)? {

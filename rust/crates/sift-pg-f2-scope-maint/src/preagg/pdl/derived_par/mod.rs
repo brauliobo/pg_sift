@@ -124,13 +124,10 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                 let (rows, n) = (a.2, a.0 as usize);
                 let recs = a.1.cast::<SiftDerivedRecord>();
                 (*build).base_rows_rescanned += rows;
-                let mut eb = sift_abi::SiftErrBuf::default();
                 let guard_ptr: *mut u8 = build.byte_add(size_of::<SiftDerivedBuildPrefix>()).cast();
-                let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
-                    for j in 0..n {
-                        let rec = recs.add(j);
+                let result = sift_pg_base::pg::pg_try_call(|| {
+                    for rec in sift_pg_base::guard::opt_slice(recs, n) {
                         sift_derived_append(build.cast(), rec);
-                        let rec = &*rec;
                         if rec.link.derived_gen != 0 {
                             let mut teb = sift_abi::SiftErrBuf::default();
                             let _ = crate::host::sift_rs_uncommitted_guard_track_part(
@@ -145,7 +142,7 @@ pub(crate) unsafe fn sift_host_par_collect_links(
                 if !recs.is_null() {
                     let _ = pfree_pg(recs.cast());
                 }
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                result?;
             }
             Ok(())
         });
