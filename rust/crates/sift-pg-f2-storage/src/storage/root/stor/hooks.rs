@@ -49,11 +49,6 @@ pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_
     unsafe { r.inspect() };
     r.mode
 }
-pub unsafe fn sift_f2d_pglz_decompress(src: *const c_char, slen: i32, dst: *mut c_char, rawsize: i32) -> i32 {
-    let mut r = StorageMetadata { result_code: rawsize, name: dst.cast(), ..StorageMetadata::new(2, slen, src) };
-    unsafe { r.inspect() };
-    r.mode
-}
 pub unsafe fn sift_f2d_rel_locator(rel: *mut HostRel, out: *mut CRelFileLocator) {
     let _ = unsafe { stor_rel_info(rel, out.cast()) };
 }

@@ -33,7 +33,7 @@ pub mod nodes;
 #[cfg(feature = "host-pg")]
 pub mod owned;
 #[cfg(feature = "host-pg")]
-pub mod scope;
+pub mod pages;
 #[cfg(feature = "host-pg")]
 pub mod scratch;
 #[cfg(all(feature = "host-pg", feature = "testing"))]

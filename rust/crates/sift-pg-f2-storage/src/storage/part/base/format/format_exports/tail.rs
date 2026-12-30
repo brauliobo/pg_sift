@@ -24,27 +24,17 @@ pub unsafe fn sift_r3_part_in_memory(
         }
         let hdr_ver = part_write_version_impl(rel, pin.fmt21_flags)?;
         let total = (fixed + inline_bytes) as usize;
-        let image = scope_alloc(total.max(1), true)?.cast::<c_char>();
-        let h = &mut *image.cast::<CPartHeaderData>();
-        init_part_hdr(h, pin, hdr_ver, nsec as i32, 0, 0, 0, INVALID_BLOCK_NUMBER, inline_bytes, true);
-        if inline_bytes == 0 {
-            h.inline_meta_off = 0;
+        let mut h = CPartHeaderData::default();
+        init_part_hdr(&mut h, pin, hdr_ver, nsec as i32, 0, 0, 0, INVALID_BLOCK_NUMBER, inline_bytes, true);
+        let mut image = vec![0u8; total];
+        h.encode(&mut image)?;
+        let entries = image[h.secdir_off as usize..].chunks_exact_mut(SiftSecDirEntry::WIRE_SIZE);
+        for (to, d) in entries.zip(&dir) {
+            SiftSecDirEntry { tag: d.tag, flags: d.flags, crc32c: d.crc32c, off: d.off, len: d.len }.encode(to)?;
         }
-        if nsec > 0 {
-            sift_pg_base::guard::copy_opt(
-                dir.as_ptr().cast::<u8>(),
-                image.add(h.secdir_off as usize).cast::<u8>(),
-                nsec * core::mem::size_of::<CSecDirEntry>(),
-            );
-        }
-        for i in 0..nsec {
-            if secs[i].len > 0 {
-                sift_pg_base::guard::copy_opt(
-                    secs[i].data.cast::<u8>(),
-                    image.add(dir[i].off as usize).cast::<u8>(),
-                    secs[i].len as usize,
-                );
-            }
+        for (s, d) in secs.iter().zip(&dir) {
+            let data = sift_pg_base::guard::opt_slice(s.data.cast::<u8>(), s.len as usize);
+            image[d.off as usize..][..data.len()].copy_from_slice(data);
         }
         *d_out = sift_part_build_desc(
             pin,
@@ -57,7 +47,8 @@ pub unsafe fn sift_r3_part_in_memory(
             0,
             false,
         );
-        *out = parse_part_impl(rel, image, total as u32, INVALID_BLOCK_NUMBER, pin.part_gen, pin.part_id, false)?;
+        let at = PartAt::new(INVALID_BLOCK_NUMBER, pin.part_gen, pin.part_id);
+        *out = keep_part(rel, &PartHeader::parse(image, at)?, ptr::null_mut())?;
         Ok(())
     }
 }
@@ -83,7 +74,7 @@ pub unsafe fn sift_r3_part_open(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = open_at_impl(rel, header_blk, part_gen, -1)?;
+            *out = open_part(rel, PartAt::new(header_blk, part_gen, SIFT_PART_ID_ANY))?;
             Ok(())
         })
     }
@@ -99,20 +90,18 @@ pub unsafe fn sift_r3_part_open_desc(
         crate::guard::run_ffi(err, || {
             let pgen = *pd_part_gen_mut(d.cast_mut());
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
-                let (img, len, remote, rpid) = sift_r3_pf_tier_host_open_try(rel, d)?;
-                let p = parse_part_impl(rel, img, len, INVALID_BLOCK_NUMBER, pgen, rpid, true)?;
-                *part_remote_mut(p) = remote;
-                *out = p;
+                let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, d)?;
+                let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
+                let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
+                let header = PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, found))?;
+                *out = keep_part(rel, &header, remote)?;
                 return Ok(());
             }
             let hblk = *pd_header_blk_mut(d.cast_mut());
             let flags = (*pd_flags_mut(d.cast_mut())) as u32;
-            let hint = if (flags & SIFT_PART_FLAG_PACKED_SLOT) != 0 {
-                ((flags >> SIFT_PART_PACK_SLOT_SHIFT) & 0xF) as i32
-            } else {
-                -1
-            };
-            *out = open_at_impl(rel, hblk, pgen, hint)?;
+            let packed = flags & SIFT_PART_FLAG_PACKED_SLOT != 0;
+            let slot = packed.then_some((flags >> SIFT_PART_PACK_SLOT_SHIFT) as u8 & 0xF);
+            *out = open_part(rel, PartAt { slot, ..PartAt::new(hblk, pgen, SIFT_PART_ID_ANY) })?;
             Ok(())
         })
     }
@@ -248,29 +237,20 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         }
         let mut mv = CPartMove { header_blk: hdr_blk, freed, nfreed, ..CPartMove::default() };
         if guard.is_null() {
-            let mut list_pages = ptr::null_mut();
-            let mut nlist: c_int = 0;
-            if extlist != INVALID_BLOCK_NUMBER {
-                let mut dummy = ptr::null_mut();
-                sift_r3_pf_extlist_read_try(
-                    rel,
-                    extlist,
-                    part_part_gen(part),
-                    part_part_id(part),
-                    next - ninline as i32,
-                    &mut list_pages,
-                    &mut nlist,
-                    &mut dummy,
-                )?;
-                scope_free(dummy);
-            }
-            let made =
-                scope_alloc(((1 + nlist + nto) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
+            let list_pages = match extlist {
+                INVALID_BLOCK_NUMBER => Vec::new(),
+                head => {
+                    let n = (next as u32 - ninline) as usize;
+                    read_extlist(&f2_pages(rel), head, h.part_gen, h.part_id, n)?.pages
+                }
+            };
+            let made = scope_alloc((1 + list_pages.len() + nto as usize) * core::mem::size_of::<CExtent>(), false)?
+                .cast::<CExtent>();
             let mut nnew: c_int = 0;
             *made.add(nnew as usize) = CExtent { start: hdr_blk, nblocks: 1 };
             nnew += 1;
-            for i in 0..nlist as usize {
-                *made.add(nnew as usize) = CExtent { start: *list_pages.add(i), nblocks: 1 };
+            for start in list_pages {
+                *made.add(nnew as usize) = CExtent { start, nblocks: 1 };
                 nnew += 1;
             }
             for i in 0..nto as usize {

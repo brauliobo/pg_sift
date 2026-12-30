@@ -631,7 +631,6 @@ sift_part_set_read_page(SiftPart *part, SiftPartReadPage *rp, uint8 mask)
 struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
-extern char *sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len);
 #define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[239])
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 extern void *sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len);

@@ -1,17 +1,15 @@
-use super::{INVALID_BLOCK_NUMBER, corrupt_err, sift_r3_alloc_size_valid, sift_r3_current_mcxt, try_alloc};
+use super::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::f2::manifest::CSiftExtent;
 use crate::host::{
     sift_rs_vis_blocks_allvisible, sift_rs_vis_filter_page, sift_rs_vis_range_allvisible, sift_rs_vis_stream_begin,
     sift_vis_stream_end,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
-use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, decode_extlist_page, format_extlist_page};
+use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, format_extlist_page};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
@@ -39,8 +37,8 @@ struct DirtyBlocks {
     i: c_int,
 }
 use crate::manifest::fm::{
-    sift_r3_extlist_chain_read_try, sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try,
-    sift_r3_vis_f2_desc_try, sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try, sift_r3_vis_part_unchanged_try,
+    sift_r3_extlist_chain_write_try, sift_r3_vis_dv_stream_len_try, sift_r3_vis_f2_desc_try,
+    sift_r3_vis_f2_manifest_now_try, sift_r3_vis_f2_part_try, sift_r3_vis_part_unchanged_try,
 };
 /* ---- extent.c ---- */
 pub(crate) unsafe fn sift_rs_extlist_fill_page(
@@ -64,37 +62,6 @@ pub(crate) unsafe fn sift_rs_extlist_fill_page(
     }
 }
 
-pub(crate) unsafe fn sift_rs_extlist_decode_page(
-    blk: u32,
-    page: *const u8,
-    part_gen: u64,
-    n: c_int,
-    out_ext: *mut CSiftExtent,
-    out_pages: *mut u32,
-    got: &mut c_int,
-    np: &mut c_int,
-    next_out: &mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (buf, cur_got) = (&*page.cast::<[u8; BLCKSZ]>(), *got);
-        let remaining = (n - cur_got).max(0) as usize;
-        let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
-        {
-            let dst = sift_pg_base::guard::opt_slice_mut(out_ext.add(cur_got as usize), exts.len());
-            for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
-                *d = CSiftExtent { start, nblocks };
-            }
-            *got = cur_got + exts.len() as c_int;
-            let cur_np = *np;
-            if !out_pages.is_null() {
-                *out_pages.add(cur_np as usize) = blk;
-            }
-            *np = cur_np + 1;
-            *next_out = next_blk;
-        }
-        Ok(())
-    }
-}
 pub unsafe fn sift_rs_extlist_write_guarded(
     rel: *mut HostRel,
     part_gen: u64,
@@ -110,41 +77,6 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     }
 }
 
-pub unsafe fn sift_rs_extlist_read(
-    rel: *mut HostRel,
-    head: u32,
-    part_gen: u64,
-    part_id: u32,
-    n: c_int,
-    pages: *mut *mut u32,
-    npages: *mut c_int,
-    out_ext: *mut *mut CSiftExtent,
-) -> Result<(), SiftError> {
-    unsafe {
-        let count = n.max(1) as usize;
-        if n < 0 || !sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) {
-            return Err(corrupt_err(format!("The part {part_gen} names {n} extents, more than one allocation holds.")));
-        }
-        let cx = sift_r3_current_mcxt();
-        let ext_buf: *mut CSiftExtent = try_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast();
-        let pages_buf: *mut u32 = if pages.is_null() {
-            ptr::null_mut()
-        } else {
-            let p: *mut u32 = try_alloc(cx, count * size_of::<u32>(), false, false)?.cast();
-            *pages = p;
-            p
-        };
-        let (got, np) = sift_r3_extlist_chain_read_try(rel, head, part_gen, part_id, n, ext_buf, pages_buf)?;
-        if got != n {
-            return Err(corrupt_err(format!(
-                "The extent list of part {part_gen} holds {got} extents, its header says {n}."
-            )));
-        }
-        sift_pg_base::guard::write_opt(npages, np);
-        *out_ext = ext_buf;
-        Ok(())
-    }
-}
 /* ---- vis.c ---- */
 pub unsafe extern "C" fn sift_vis_f2_begin(g: *mut CSiftVisF2Guard, index: *mut HostRel, manifest_ver: u64) {
     unsafe {

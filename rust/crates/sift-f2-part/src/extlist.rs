@@ -2,9 +2,9 @@
 
 use sift_f2_wire::page::{PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::{BlockNo, SiftError};
-use sift_page::{Extent, PageBytes, PageSink, PageSource};
+use sift_page::{Extent, PageBytes, PageId, PageSink, PageSource};
 
-use crate::container::on_page;
+use crate::container::{expect_page, on_page};
 use crate::{INVALID_BLOCK_NUMBER, corrupt, invalid, le};
 
 /// Magic word for `SIFT_PT_EXTLIST` pages (`"EXT2"`).
@@ -118,44 +118,52 @@ pub(crate) fn write_extlist<K: PageSink>(
     Ok((next_blk, npages))
 }
 
+/// The extents a chain of pages lists, and the pages of the chain.
+#[derive(Debug, Default)]
+pub struct ExtentList {
+    pub extents: Vec<Extent>,
+    pub pages: Vec<u32>,
+}
+
 /// Reads the `expected` extents of the chain that starts at `head`.
-pub(crate) fn read_extlist<S: PageSource>(
+pub fn read_extlist<S: PageSource>(
     source: &S,
     head: u32,
     part_gen: u64,
     part_id: u32,
     expected: usize,
-) -> Result<Vec<Extent>, SiftError> {
-    let mut out = Vec::with_capacity(expected);
+) -> Result<ExtentList, SiftError> {
+    let mut list = ExtentList::default();
     let mut blk = head;
+    let id = PageId::new(SiftPageType::ExtList as u16, part_gen).in_part(part_id);
     while blk != INVALID_BLOCK_NUMBER {
-        blk = on_page(source, blk, SiftPageType::ExtList, part_gen, part_id, |pr| {
-            pr.expect(SiftPageType::ExtList, part_gen, part_id)?;
-            pr.verify_sum()?;
-            let payload = pr.payload();
+        list.pages.push(blk);
+        blk = on_page(source, blk, id, |page| {
+            expect_page(&page, blk, SiftPageType::ExtList, id)?;
+            let payload = page.payload();
             let hdr = SiftExtentListPageData::decode(payload)?;
-            let n = usize::from(hdr.nentries);
-            if hdr.magic != SIFT_EXTLIST_MAGIC
-                || hdr.flags != 0
-                || hdr.part_gen != part_gen
-                || n == 0
-                || n > SIFT_EXTLIST_CAP
-            {
-                return Err(corrupt(format!("block {blk}: extent list header is invalid for part {part_gen}")));
+            if hdr.magic != SIFT_EXTLIST_MAGIC || !page.sum_ok() {
+                return Err(corrupt(format!(
+                    "Block {blk}: the extent list of a part has the wrong magic or checksum."
+                )));
             }
-            let entries = payload[SiftExtentListPageData::HDR_SIZE..].get(..n * EXTENT_SIZE);
-            let Some(entries) = entries.filter(|_| out.len() + n <= expected) else {
-                return Err(corrupt(format!("block {blk}: extent list entry count overflows part {part_gen}")));
-            };
-            out.extend(extents_at(entries));
-            Ok(hdr.next_blk)
+            let n = usize::from(hdr.nentries);
+            let entries =
+                payload.get(SiftExtentListPageData::HDR_SIZE..SiftExtentListPageData::HDR_SIZE + n * EXTENT_SIZE);
+            match entries {
+                Some(entries) if hdr.part_gen == part_gen && n > 0 && list.extents.len() + n <= expected => {
+                    list.extents.extend(extents_at(entries));
+                    Ok(hdr.next_blk)
+                }
+                _ => Err(corrupt(format!("Block {blk}: the extent list of part {part_gen} is damaged."))),
+            }
         })?;
     }
-    if out.len() != expected {
+    if list.extents.len() != expected {
         return Err(corrupt(format!(
-            "extent list of part {part_gen} holds {} extents, header says {expected}",
-            out.len()
+            "The extent list of part {part_gen} holds {} extents, its header says {expected}.",
+            list.extents.len()
         )));
     }
-    Ok(out)
+    Ok(list)
 }

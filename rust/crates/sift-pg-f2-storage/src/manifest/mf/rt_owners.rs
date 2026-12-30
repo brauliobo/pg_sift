@@ -1,5 +1,5 @@
 use crate::c::CAbiHost;
-use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
+use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded;
 use crate::f2::manifest::fsm::rehome_coalesce::sift_rs_fsm_move_meta_below;
 use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_init,
@@ -15,7 +15,7 @@ use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, CSiftManifestEntryDelta, CSiftManifestExtent, MfChange, MfCreated, MfTree, OWNER_LEAVES,
     OWNER_RUN, SIFT_COMPAT_PACK_OWNERS, SIFT_MC_MAX_RELEASE, SIFT_OWNER_HEIGHT, SIFT_PARTENTRY_HAS_COL_DELTA,
-    ZERO_BOUND, free_opt, is_tail_backed, owner_root_ref, rel_name_str, sift_mf_pg_combine_available,
+    ZERO_BOUND, is_tail_backed, owner_root_ref, rel_name_str, sift_mf_pg_combine_available,
     sift_mf_pg_combine_submit_try, sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_limit,
     sift_mf_pg_owner_spill_op_try, sift_mf_pg_owner_visit_cb_try, sift_mf_pg_phase_visit, sift_mf_pg_rs_own_try,
     sift_mf_pg_rs_owned_drop, sift_mf_pg_usage, sift_owner_stats, write_image_inner,
@@ -31,6 +31,7 @@ use crate::manifest::pg_io::{
     sift_f2_pg_col_meta_read_try, sift_f2_pg_log, sift_f2_pg_rel_is_index, sift_f2_pg_rel_locator,
     sift_f2_pg_struct_epoch_attach,
 };
+use crate::manifest::rt::io_meta::f2_pages;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -42,6 +43,7 @@ use sift_f2_manifest::partlist_stream::collect_partlist_blocks_with;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
+use sift_f2_part::read_extlist;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{Host, SiftError};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -361,22 +363,9 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                                     .push(CSiftExtent { start: d.release[j].start, nblocks: d.release[j].nblocks });
                             }
                         } else {
-                            let mut ext = ptr::null_mut();
-                            {
-                                sift_rs_extlist_read(
-                                    rel,
-                                    d.release_blk,
-                                    0,
-                                    d.part_id as u32,
-                                    d.nrelease as c_int,
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    &mut ext,
-                                )
-                            }?;
-                            let sl = opt_slice(ext, d.nrelease as usize);
-                            ch.release.extend_from_slice(sl);
-                            free_opt(ext);
+                            let n = d.nrelease as usize;
+                            let list = read_extlist(&f2_pages(rel), d.release_blk, 0, d.part_id as u32, n)?;
+                            ch.release.extend(list.extents);
                         }
                     }
                     crate::manifest::mf::rt_write::mf_publish_inner(rel, &mut t, &mut ch, created, version, publish)

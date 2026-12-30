@@ -39,6 +39,9 @@ unsafe extern "C" {
     pub fn sift_pg_is_parallel_worker() -> bool;
     pub fn sift_pg_lock_buffer(buffer: c_int, mode: c_int);
     pub fn ReleaseBuffer(buffer: c_int);
+    pub(crate) fn sift_progress_requests(count: u64);
+    pub(crate) fn sift_progress_page();
+    pub(crate) fn sift_f2_pace_pages(npages: u64);
     pub fn UnlockReleaseBuffer(buffer: c_int);
     pub fn read_stream_end(stream: *mut sift_abi::HostReadStream);
     pub fn try_relation_open(relid: u32, lockmode: c_int) -> *mut HostRel;
@@ -305,6 +308,7 @@ unsafe extern "C" {
     pub static mut SharedInvalidMessageCounter: u64;
     pub static mut pg_global_prng_state: [u64; 2];
     pub static mut pgBufferUsage: CBufferUsageHead;
+    pub(crate) static sift_maint_ring: *mut BufferAccessStrategyData;
     pub static mut pgWalUsage: CWalUsageHead;
 }
 #[cfg(feature = "testing")]

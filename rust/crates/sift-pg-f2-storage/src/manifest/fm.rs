@@ -9,14 +9,12 @@ use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_chain_inner;
 use crate::f2::manifest::mf::state::ScratchMcxtGuard;
-use crate::f2::manifest::rt::bulk::{CSiftChainReadSpec, CSiftChainSpec, chain_read_inner, chain_write_inner};
+use crate::f2::manifest::rt::bulk::{CSiftChainSpec, chain_write_inner};
 use crate::f2::manifest::{CSiftExtent, CSiftPartTailView};
 use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast};
 use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
 use crate::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaPartMap};
-use crate::manifest::core_ext_vis::{
-    CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
-};
+use crate::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_extlist_fill_page, sift_rs_vis_f2_part};
 use crate::manifest::core_f2::{
     Cf2Gate, Cf2InvalidateBlocks, Cf2Resize, Cf2StoreContext, Cf2TryRelation, Cf2WaitTail, PeekPhase, PeekRuntime,
 };
@@ -29,12 +27,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
-use sift_f2_wire::page::SiftPageType;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
-const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
-const SIFT_PT_EXTLIST: u16 = SiftPageType::ExtList as u16;
-use crate::f2::manifest::common::MAX_ALLOC_SIZE;
 /* ---- Common MemoryContext PG hooks ---- */
 #[inline]
 pub(crate) unsafe fn sift_r3_palloc_try(
@@ -92,10 +85,6 @@ pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut H
 #[inline]
 pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx, recurse) }
-}
-#[inline]
-pub(crate) fn sift_r3_alloc_size_valid(bytes: usize) -> bool {
-    bytes <= MAX_ALLOC_SIZE
 }
 /* ---- ColDelta & Overlay PG hooks ---- */
 #[inline]
@@ -401,25 +390,6 @@ unsafe extern "C" fn ext_fill_cb(img: *mut c_char, from: c_int, cnt: c_int, next
         sift_rs_extlist_fill_page(img.cast(), a.part_gen, a.part_id, a.ext, from, cnt, next);
     }
 }
-struct ExtReadArg {
-    part_gen: u64,
-    n: c_int,
-    got: c_int,
-    np: c_int,
-    out: *mut CSiftExtent,
-    pages: *mut u32,
-}
-unsafe extern "C" fn ext_read_cb(rel: *mut HostRel, blk: u32, page: *mut u8, arg: *mut c_void) -> u32 {
-    let mut next = INVALID_BLOCK_NUMBER;
-    unsafe {
-        let a = &mut *arg.cast::<ExtReadArg>();
-        pg_result(rel, || {
-            sift_rs_extlist_decode_page(blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next)
-        });
-    }
-    next
-}
-
 pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
     rel: *mut HostRel,
     n: c_int,
@@ -439,30 +409,6 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
         arg: (&raw mut wa).cast(),
     };
     unsafe { chain_write_inner(rel, &spec) }
-}
-
-pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
-    rel: *mut HostRel,
-    head: u32,
-    part_gen: u64,
-    part_id: u32,
-    n: c_int,
-    out_ext: *mut CSiftExtent,
-    out_pages: *mut u32,
-) -> Result<(c_int, c_int), sift_host::SiftError> {
-    let mut ra = ExtReadArg { part_gen, n, got: 0, np: 0, out: out_ext, pages: out_pages };
-    let spec = CSiftChainReadSpec {
-        what: c"the extent list of a part".as_ptr(),
-        ptype: SIFT_PT_EXTLIST,
-        magic: SIFT_EXTLIST_MAGIC,
-        generation: part_gen,
-        part_id,
-        on_page: ext_read_cb,
-        arg: (&raw mut ra).cast(),
-        pages: ptr::null_mut(),
-    };
-    unsafe { chain_read_inner(rel, head, &spec)? };
-    Ok((ra.got, ra.np))
 }
 
 pub(crate) unsafe fn sift_r3_vis_f2_part_try(

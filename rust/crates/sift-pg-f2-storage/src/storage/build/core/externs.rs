@@ -76,58 +76,6 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
     }
 }
 
-pub unsafe fn sift_r3_bs_abort_release_quiet(
-    cx: *mut sift_abi::HostMemCtx,
-    rel: *mut sift_abi::HostRel,
-    part_gen: u64,
-    part_id: u32,
-    extents: *const CExtent,
-    nextents: c_int,
-    extlist_blk: u32,
-    extlist_n: c_int,
-    hdr_blk: u32,
-) {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let (mut pages, mut npages) = (ptr::null_mut(), 0);
-        if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            let mut ext_ign = ptr::null_mut();
-            let _ = crate::f2::manifest::core_ext_vis::sift_rs_extlist_read(
-                rel,
-                extlist_blk,
-                part_gen,
-                part_id,
-                extlist_n,
-                &mut pages,
-                &mut npages,
-                &mut ext_ign,
-            );
-        }
-        let mut back: Vec<CExtent> = Vec::with_capacity(
-            (nextents.max(0) as usize)
-                + (npages.max(0) as usize)
-                + usize::from(hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER),
-        );
-        for i in 0..nextents.max(0) as usize {
-            back.push(*extents.add(i));
-        }
-        for i in 0..npages.max(0) as usize {
-            back.push(CExtent { start: *pages.add(i), nblocks: 1 });
-        }
-        if hdr_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            back.push(CExtent { start: hdr_blk, nblocks: 1 });
-        }
-        if !back.is_empty() {
-            let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
-                rel,
-                opt_slice(back.as_ptr(), back.len()),
-                back.len() as i32,
-            );
-        }
-        drop(_mcxt);
-    }
-}
-
 pub unsafe fn sift_r3_bs_release_one_part_quiet(
     rel: *mut sift_abi::HostRel,
     part_id: u64,

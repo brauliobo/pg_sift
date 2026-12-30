@@ -26,6 +26,10 @@ pub unsafe fn BufferGetPage(buffer: Buffer) -> Page {
     }
 }
 
+/// Read streams batch their reads only since 18.
+#[cfg(feature = "pg17")]
+pub const READ_STREAM_USE_BATCHING: i32 = 0;
+
 /// The lock modes of a buffer, which are an enum of the server only since 19.
 #[cfg(not(feature = "pg19"))]
 #[repr(transparent)]

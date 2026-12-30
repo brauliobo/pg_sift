@@ -1,8 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::part::base::CSecDirEntry;
-use crate::f2::storage::part::base::wide::sift_r3_wide_open;
-use crate::f2::storage::part::packed::sift_rs_pack_read;
 use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_void};
@@ -22,14 +20,16 @@ pub use crate::f2::storage::abi::consts::{
 };
 pub const SIFT_PART_F21_SEC_COMP: u32 = 8;
 pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
-pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
+pub use crate::f2::consts::SEC_DYN_JSONB;
 pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::consts::{
     SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_MAX_SLOTS, SIFT_PART_PACK_SLOT_SHIFT,
     SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR,
 };
 pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
+pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED};
+pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK};
 pub use crate::f2::storage::abi::consts::{
     SIFT_EXTLIST_CAP, SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION, SIFT_PT_DATA, SIFT_SEC_FLAG_REQUIRED,
 };
@@ -37,10 +37,6 @@ pub use sift_f2_part::part_base_format_wire_types::{
     CPartWriteOut, CWideAdaptiveMark, SEC_PREAGG_CONTRIB, SIFT_PART_DESC_UNIQUE_FILTER,
     SIFT_WIDE_DEFAULT_GRANULE_BYTES, SIFT_WIDE_MEM_SPOOL_BYTES, SIZEOF_SIFT_PART,
 };
-pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
-pub use crate::f2::consts::SEC_DYN_JSONB;
-pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED};
-pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK};
 #[inline]
 pub fn payload_pages(n: u64) -> u64 {
     n.div_ceil(crate::f2::storage::part::base::SIFT_PAGE_PAYLOAD as u64)
@@ -80,18 +76,6 @@ impl Default for CPartMove {
     }
 }
 pub use crate::f2::storage::abi::base::CPackedSlot;
-/// C-ABI mirror of `SiftPackedPageData` (272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPackedPageData {
-    pub magic: u32,
-    pub version: u16,
-    pub nslots: u16,
-    pub _pad0: u32,
-    pub used_end: u16,
-    pub _pad1: u16,
-    pub slots: [CPackedSlot; 16],
-}
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CDynProbe {
     pub ok: bool,
@@ -109,7 +93,6 @@ pub struct CDynProbe {
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartMove>() == 40);
 const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
-const _: () = assert!(core::mem::size_of::<CPackedPageData>() == 272);
 #[inline]
 pub fn part_hdr_mut(p: *mut c_void) -> *mut CPartHeaderData {
     p.cast()
@@ -173,10 +156,6 @@ pub(crate) unsafe fn sift_r3_pf_page_opaque_type(page: *const c_char) -> u16 {
     SiftPageOpaque::decode(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).page_type
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_page_opaque_part_id(page: *const c_char) -> u32 {
-    SiftPageOpaque::decode(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).part_id
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     rel: *mut HostRel,
     bw: *mut c_void,
@@ -214,28 +193,8 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
         )
     }
 }
-pub(crate) use crate::f2::manifest::core_ext_vis::{
-    sift_rs_extlist_read as sift_r3_pf_extlist_read_try, sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try,
-};
+pub(crate) use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try;
 pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_pack_read_try(
-    _rel: *mut c_void,
-    slot: *const CPackedSlot,
-    src: *const c_char,
-    len_out: &mut u32,
-    out: &mut *mut c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_pack_read(slot, src, len_out, out) }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_wide_open_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_wide_open(rel, part, out.cast()) }
-}
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
     rel: *mut HostRel,
@@ -259,17 +218,8 @@ pub use crate::f2::storage::root::stor::{
 };
 sift_pg_base::ptr_field_accessors! {
     pub fn part_secdir_mut(p: *mut c_void) -> *mut *mut CSecDirEntry = @112;
-    pub fn part_extents_mut(p: *mut c_void) -> *mut *mut CExtent = @120;
-    pub fn part_pagestart_mut(p: *mut c_void) -> *mut *mut u64 = @128;
-    pub fn part_header_blk_mut(p: *mut c_void) -> *mut u32 = @136;
-    pub fn part_extlist_pages_mut(p: *mut c_void) -> *mut *mut u32 = @144;
-    pub fn part_nextlist_pages_mut(p: *mut c_void) -> *mut c_int = @152;
     pub fn part_inline_payload_mut(p: *mut c_void) -> *mut *mut c_char = @160;
     pub fn part_inline_len_mut(p: *mut c_void) -> *mut u32 = @168;
-    pub fn part_is_packed_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut bool = @172;
-    pub fn part_pack_slot_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut u8 = @173;
-    pub fn part_remote_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut *mut c_void = @176;
-    pub fn part_wide_mut(p: *mut c_void) -> *mut *mut c_void = @184;
     pub fn pd_part_gen_mut(d: *mut CPartDesc) -> *mut u64 = @0;
     pub fn pd_level_mut(d: *mut CPartDesc) -> *mut u8 = @8;
     pub fn pd_flags_mut(d: *mut CPartDesc) -> *mut u16 = @10;

@@ -9,7 +9,7 @@ use core::mem::offset_of;
 use made::{GEN, PART, damage, noise, put_payload, text};
 use pages::page_bytes;
 use runs::Runs;
-use sift_f2_part::{Part, PartWriteOpts, PartWriteResult, SIFT_EXTLIST_CAP, SecInput, write_part};
+use sift_f2_part::{Part, PartAt, PartWriteOpts, PartWriteResult, SIFT_EXTLIST_CAP, SecInput, write_part};
 use sift_f2_wire::abi_consts::derived_cube::SIFT_DERIVED_MAGIC;
 use sift_f2_wire::abi_consts::preagg_scope::SIFT_PREAGG_MAGIC;
 use sift_f2_wire::abi_structs_abi_types::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
@@ -34,7 +34,7 @@ fn store(pages: &MemPages, opts: &PartWriteOpts, data: &Sections) -> Result<Part
 }
 
 fn open(pages: &MemPages, header: u32) -> Result<Part<'_, MemPages, Runs>, SiftError> {
-    Part::open(pages, &Runs, header, GEN, PART)
+    Part::open(pages, &Runs, PartAt::new(header, GEN, PART))
 }
 
 fn payload_of(pages: &MemPages, block: u32) -> Result<Vec<u8>, SiftError> {
@@ -73,8 +73,8 @@ fn a_small_part_is_one_page() {
     assert!(made.inline_stream);
     assert_eq!((made.data_pages, made.total_extents), (0, 0));
     let mut part = open(&pages, made.header_blk).unwrap();
-    assert!(part.is_inline());
-    assert_eq!((part.hdr.nrows, part.pack_slot), (5, None));
+    assert!(part.header().is_inline());
+    assert_eq!((part.header().hdr.nrows, part.header().pack_slot), (5, None));
     assert_same(&mut part, &small()).unwrap();
     assert_eq!(part.read_section(Tag::SecDicts as u16).unwrap(), None);
     assert_eq!(pages.pinned(), 0);
@@ -123,14 +123,14 @@ fn extents_past_the_header_go_to_a_chain_of_pages() {
     let mut part = open(&pages, made.header_blk).unwrap();
     assert_same(&mut part, &data).unwrap();
 
-    let (head, id) = (part.hdr.extlist_blk, (GEN, PART));
+    let (head, id) = (part.header().hdr.extlist_blk, (GEN, PART));
     let mut list = payload_of(&pages, head).unwrap();
     list[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
     put_payload(&pages, head, SiftPageType::ExtList, id, &list).unwrap();
     assert!(refused(&pages, made.header_blk).contains("header says"));
     list[12..16].copy_from_slice(&head.to_le_bytes());
     put_payload(&pages, head, SiftPageType::ExtList, id, &list).unwrap();
-    assert!(refused(&pages, made.header_blk).contains("overflows"));
+    assert!(refused(&pages, made.header_blk).contains("is damaged"));
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn compressed_sections_come_back_whole() {
 fn the_wrong_part_is_refused() {
     let pages = MemPages::new();
     let made = store(&pages, &opts(), &large()).unwrap();
-    let at = |generation, part| Part::open(&pages, &Runs, made.header_blk, generation, part).map(drop);
+    let at = |generation, part| Part::open(&pages, &Runs, PartAt::new(made.header_blk, generation, part)).map(drop);
     assert!(at(GEN + 1, PART).is_err());
     assert!(at(GEN, PART + 1).is_err());
     at(GEN, SIFT_PART_ID_ANY).unwrap();
@@ -172,7 +172,7 @@ fn damaged_pages_are_refused() {
     let made = store(&pages, &opts(), &large()).unwrap();
     let first_data = {
         let part = open(&pages, made.header_blk).unwrap();
-        let at = part.hdr.extents_off as usize;
+        let at = part.header().hdr.extents_off as usize;
         let header = payload_of(&pages, made.header_blk).unwrap();
         u32::from_le_bytes(header[at..at + 4].try_into().unwrap())
     };
@@ -197,8 +197,8 @@ fn an_inconsistent_header_is_refused() {
         ("version", 4, 99, "version 99"),
         ("directory start", 92, 96, "inconsistent"),
         ("number of extents", 72, 0, "inconsistent"),
-        ("stream length", 40, u32::MAX, "extents hold"),
-        ("section offset", first + 24 + 8, 3, "outside stream bytes"),
+        ("stream length", 40, u32::MAX, "extents of the part hold"),
+        ("section offset", first + 24 + 8, 3, "outside its bytes"),
         ("tag order", first + 24, 1, "tag order"),
     ] {
         let mut bad = good.clone();
@@ -249,18 +249,20 @@ fn packed_parts_are_found_by_generation() {
     let block = 500;
     pack(&pages, block, &parts).unwrap();
     for i in 0..3 {
-        let mut part = Part::open(&pages, &Runs, block, GEN + i, PART).unwrap();
-        assert_eq!((part.pack_slot, part.hdr.nrows), (Some(i as u8), i));
+        let mut part = Part::open(&pages, &Runs, PartAt::new(block, GEN + i, PART)).unwrap();
+        assert_eq!((part.header().pack_slot, part.header().hdr.nrows), (Some(i as u8), i));
         let bytes = part.read_section(Tag::SecGranules as u16).unwrap();
         assert_eq!(bytes, Some(vec![i as u8; 100 + i as usize]));
     }
-    assert!(Part::open(&pages, &Runs, block, GEN + 3, PART).is_err());
-    assert!(Part::open(&pages, &Runs, block, GEN, PART + 1).is_err());
+    assert!(Part::open(&pages, &Runs, PartAt::new(block, GEN + 3, PART)).is_err());
+    assert!(Part::open(&pages, &Runs, PartAt::new(block, GEN, PART + 1)).is_err());
 
-    let made = store(&pages, &opts(), &large()).unwrap();
-    let whole = payload_of(&pages, made.header_blk).unwrap();
-    pack(&pages, block, &[(GEN, PART, whole)]).unwrap();
-    assert!(refused(&pages, block).contains("outside its page"));
+    let mut page = payload_of(&pages, block).unwrap();
+    let mut head = SiftPackedPageData::decode(&page).unwrap();
+    head.slots[0].len = head.used_end;
+    head.encode(&mut page[..SiftPackedPageData::WIRE_SIZE]).unwrap();
+    put_payload(&pages, block, SiftPageType::PackedPart, (0, 0), &page).unwrap();
+    assert!(refused(&pages, block).contains("outside its bytes"));
 }
 
 /// A derived list whose preaggregates of this version start at `at`.

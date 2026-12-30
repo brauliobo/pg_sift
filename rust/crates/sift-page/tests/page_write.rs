@@ -1,7 +1,7 @@
 use sift_host::SiftError;
 use sift_page::{
-    ByteSink, ByteSource, Extent, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSink, PageSource,
-    PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
+    ByteSink, ByteSource, EditSink, Extent, FreeBlocks, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId,
+    PageSink, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
 };
 
 const ID: PageId = PageId::new(5, 9);
@@ -145,4 +145,36 @@ fn an_edit_takes_a_limited_number_of_pages() {
         edit.change(PageAt::main(first + i)).unwrap();
     }
     assert!(edit.change(PageAt::main(first + MAX_EDIT_PAGES as u32)).is_err());
+}
+
+struct From(MemPages);
+
+impl FreeBlocks for From {
+    fn take(&mut self, want: u32, min: u32) -> Result<Extent, SiftError> {
+        let run = self.0.reserve(want, min)?;
+        for block in run.start..run.start + run.nblocks {
+            let empty = self.0.new_page()?;
+            self.0.write(BlockNo::new(block), empty)?;
+        }
+        Ok(run)
+    }
+
+    fn give_back(&mut self, unused: Extent) -> Result<(), SiftError> {
+        PageSink::give_back(&mut self.0, unused)
+    }
+}
+
+#[test]
+fn new_pages_are_logged_together() {
+    let pages = MemPages::new();
+    let data: Vec<u8> = (0..SIFT_PAGE_PAYLOAD * 9 + 5).map(|i| (i % 251) as u8).collect();
+    let mut sink = EditSink::new(pages.clone(), From(pages.clone()), Some(10));
+    let mut writer = StreamWriter::new(&mut sink, ID);
+    writer.write(&data).unwrap();
+    let extents = writer.finish().unwrap();
+    let records = 10_u64.div_ceil(MAX_EDIT_PAGES as u64);
+    assert_eq!(pages.edit().unwrap().commit().unwrap(), records + 1);
+    let mut out = vec![0; data.len()];
+    StreamReader::open(pages, extents, ID).unwrap().read(0, &mut out).unwrap();
+    assert!(out == data);
 }

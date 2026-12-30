@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::storage::root::stor::part_io::sift_r3_pf_abandon_quiet;
 use sift_pg_base::guard::opt_slice;
 fn append_section(sections: &mut [CSecInput], count: &mut c_int, tag: u16, flags: u16, data: *const u8, len: u64) {
     sections[*count as usize] = CSecInput { tag, flags, data, len, ..CSecInput::default() };
@@ -504,16 +505,16 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
             *w.fallback_open() = false;
         }
         if *w.nextents() > 0 || *w.extlist_blk() != INVALID_BLOCK_NUMBER || *w.hdr_blk() != INVALID_BLOCK_NUMBER {
-            sift_r3_bs_abort_release_quiet(
-                *w.cx(),
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
+            sift_r3_pf_abandon_quiet(
                 *w.rel(),
                 *w.part_gen(),
                 *w.part_id(),
-                *w.extents(),
-                *w.nextents(),
+                sift_pg_base::guard::opt_slice(*w.extents(), (*w.nextents()).max(0) as usize),
                 *w.extlist_blk(),
                 *w.extlist_n(),
                 *w.hdr_blk(),
+                false,
             );
             *w.nextents() = 0;
             *w.extlist_blk() = INVALID_BLOCK_NUMBER;

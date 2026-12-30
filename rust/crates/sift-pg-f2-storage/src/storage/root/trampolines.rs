@@ -1,13 +1,12 @@
 use crate::f2::storage::abi::base::{
-    CColDef, CColPred, CColPromo, CDictEnc, CDictPredCache, CExtent, CGranuleDesc, CPackedSlot, CPartBuf, CPartDesc,
-    CRangeZone, CSecDirEntry, CVariantExcSummary,
+    CColDef, CColPred, CColPromo, CDictEnc, CDictPredCache, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CRangeZone,
+    CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
 use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::part::granule_state::{
     sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read, sift_rs_granule_state_serialize_cols,
 };
-use crate::f2::storage::part::packed::sift_rs_pack_read;
 use crate::f2::storage::part::pin_scan::{
     sift_rs_f2_exc_blocks_part_pred, sift_rs_f2_exc_has_wide_blob, sift_rs_f2_pin_daymask, sift_rs_f2_pin_dyn,
     sift_rs_f2_pin_exc, sift_rs_f2_pin_point, sift_rs_f2_pin_range_zone, sift_rs_f2_pin_zones, sift_rs_f2_scan_pin,
@@ -22,7 +21,7 @@ use crate::f2::storage::part::tid::{
     CTidHashHit, CTidHashMatchFn, CTidHashProbe, sift_rs_tid_hash_find, sift_rs_tid_hash_probe,
 };
 use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_try_seal};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::*;
@@ -61,17 +60,6 @@ pub unsafe fn sift_granule_state_read(
 }
 pub unsafe fn sift_granule_state_ensure_compat(rel: *mut HostRel) {
     unsafe { pg_result(rel, || sift_rs_granule_state_ensure_compat(rel)) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pack_read(
-    rel: *mut HostRel,
-    slot: *const CPackedSlot,
-    bytes: *const c_char,
-    len: *mut u32,
-) -> *mut c_char {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| sift_rs_pack_read(slot, bytes, len, out))
-    }
 }
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const CExtent, n: c_int) {
     unsafe { pg_result(rel, || sift_rs_part_prefer_extents(rel, ext, n)) };

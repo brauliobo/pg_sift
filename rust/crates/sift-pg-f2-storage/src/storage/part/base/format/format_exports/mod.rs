@@ -346,13 +346,12 @@ pub unsafe fn sift_r3_part_write(
         })();
         drop(_mcxt);
         if let Err(e) = write_res {
-            let rel_ext = if !ext.is_null() { ext.add(taken as usize) } else { ptr::null() };
+            let written = sift_pg_base::guard::opt_slice(ext, next.max(0) as usize);
             sift_r3_pf_abandon_quiet(
                 rel,
                 pin.part_gen,
                 pin.part_id,
-                rel_ext,
-                next - taken,
+                written.get(taken as usize..).unwrap_or_default(),
                 extlist,
                 next - ninline as i32,
                 hdr_blk,

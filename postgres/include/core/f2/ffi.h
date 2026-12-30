@@ -427,7 +427,6 @@ typedef struct SiftExtentListPageData
 } SiftExtentListPageData;
 StaticAssertDecl(offsetof(SiftExtentListPageData, ext) == 24, "SiftExtentListPageData header is 24 bytes");
 struct SiftUncommittedGuard;
-extern SiftExtent *sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_id, int n, BlockNumber **pages, int *npages);
 typedef struct SiftBulkRun SiftBulkRun;
 extern Oid	sift_bulk_run_set_building(Oid relid);
 extern bool sift_bulk_run_file_private(Relation rel);

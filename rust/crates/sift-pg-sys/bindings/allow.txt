@@ -36,6 +36,7 @@ ArrayMetaState
 ArrayType
 AttrNumber
 BAS_BULKREAD
+BAS_VACUUM
 BITOID
 BLCKSZ
 BMS_MULTIPLE
@@ -269,6 +270,7 @@ ExprState
 FLOAT4OID
 FLOAT8ARRAYOID
 FLOAT8OID
+FSM_FORKNUM
 FUNC_MAX_ARGS
 F_COUNT_
 F_COUNT_ANY
@@ -337,7 +339,11 @@ GatherMergePath
 GatherPath
 GenerationContextCreate
 GenericXLogAbort
+GenericXLogFinish
+GenericXLogRegisterBuffer
+GenericXLogStart
 GetAccessStrategy
+GetAccessStrategyWithSize
 GetActiveSnapshot
 GetBackgroundWorkerTypeByPid
 GetConfigOptionResetString
@@ -681,7 +687,11 @@ QueryDesc
 QueryEnvironment
 RANGE_EMPTY
 RBM_NORMAL
+RBM_ZERO_AND_LOCK
 READ_STREAM_FULL
+READ_STREAM_MAINTENANCE
+READ_STREAM_SEQUENTIAL
+READ_STREAM_USE_BATCHING
 RECORDOID
 REG_ADVANCED
 REG_EXACT
@@ -962,6 +972,7 @@ VARTAG_INDIRECT
 VARTAG_ONDISK
 VISIBILITYMAP_ALL_FROZEN
 VISIBILITYMAP_ALL_VISIBLE
+VISIBILITYMAP_FORKNUM
 VISIBILITYMAP_VALID_BITS
 VacuumCutoffs
 VacuumParams
@@ -1508,6 +1519,7 @@ quote_qualified_identifier
 random_page_cost
 range_empty
 range_out
+read_stream_begin_relation
 read_stream_end
 read_stream_next_buffer
 record_plan_function_dependency

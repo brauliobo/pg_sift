@@ -14,7 +14,7 @@ use sift_f2_wire::tags::{
     section_flags_allowed, section_known,
 };
 use sift_host::SiftError;
-use sift_page::{ByteSource, Extent, PageAt, PageId, PageSource, PinnedPage, StreamReader};
+use sift_page::{ByteSource, Extent, PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader};
 
 use crate::extlist::{EXTENT_SIZE, extents_at, read_extlist};
 use crate::packed::packed_header;
@@ -96,11 +96,33 @@ pub struct PartWriteResult {
 /// Scatter-gather byte range request into a part stream (`SiftByteRange`).
 pub use sift_abi::ffi::CByteRange as ByteRange;
 
-/// The header of a part as stored, before any check of its content.
-pub(crate) struct HeaderBytes {
-    pub bytes: Vec<u8>,
+/// Where a part is stored.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct PartAt {
+    pub block: u32,
+    pub generation: u64,
     pub part_id: u32,
+    /// The slot of its packed page, when it is known.
     pub slot: Option<u8>,
+}
+
+impl PartAt {
+    pub const fn new(block: u32, generation: u64, part_id: u32) -> Self {
+        Self { block, generation, part_id, slot: None }
+    }
+}
+
+/// The header of a part, checked, with the bytes and the extents it names.
+#[derive(Debug)]
+pub struct PartHeader {
+    pub hdr: SiftPartHeaderData,
+    pub block: u32,
+    pub pack_slot: Option<u8>,
+    pub sections: Vec<SiftSecDirEntry>,
+    /// The bytes the header page holds for the part. Offsets in the header count from here.
+    pub payload: Vec<u8>,
+    pub extents: Vec<Extent>,
+    pub extlist_pages: Vec<u32>,
 }
 
 #[derive(Debug)]
@@ -113,11 +135,7 @@ enum Body<'s, S: PageSource> {
 /// An open part. It borrows the pages of its relation and keeps the ones it read last pinned.
 #[derive(Debug)]
 pub struct Part<'s, S: PageSource, C> {
-    pub hdr: SiftPartHeaderData,
-    pub header_blk: u32,
-    pub pack_slot: Option<u8>,
-    sections: Vec<SiftSecDirEntry>,
-    payload: Vec<u8>,
+    header: PartHeader,
     codecs: &'s C,
     body: Body<'s, S>,
 }
@@ -126,68 +144,109 @@ pub struct Part<'s, S: PageSource, C> {
 pub(crate) fn on_page<S: PageSource, T>(
     source: &S,
     blk: u32,
-    kind: SiftPageType,
-    part_gen: u64,
-    part_id: u32,
+    id: PageId,
     read: impl FnOnce(PageReader<'_>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     let at = PageAt::main(blk);
     let pinned = source.pin(at)?;
     let found = {
         let page = pinned.read()?;
-        PageReader::open(&page).and_then(read)
+        match PageReader::open(&page) {
+            Ok(page) => read(page),
+            Err(_) => Err(corrupt(format!("Block {blk} has an invalid page layout."))),
+        }
     };
-    let id = PageId::new(kind as u16, part_gen).in_part(part_id);
     found.map_err(|found| source.refuse(Some(at), id, found))
 }
 
-impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
-    /// Opens the part whose header is on `header_blk`, alone or packed with others.
-    pub fn open(source: &'s S, codecs: &'s C, header_blk: u32, part_gen: u64, part_id: u32) -> Result<Self, SiftError> {
-        let stored = on_page(source, header_blk, SiftPageType::PartHdr, part_gen, part_id, |pr| {
-            if pr.page_type() == Some(SiftPageType::PackedPart) {
-                return packed_header(&pr, header_blk, part_gen, part_id);
+pub(crate) fn page_of(kind: SiftPageType, at: PartAt) -> PageId {
+    PageId::new(kind as u16, at.generation).in_part(at.part_id)
+}
+
+pub(crate) fn expect_page(page: &PageReader<'_>, blk: u32, kind: SiftPageType, id: PageId) -> Result<(), SiftError> {
+    page.check_header(kind, id.generation, id.part).map_err(|_| {
+        let found = page.opaque();
+        corrupt(format!(
+            "Block {blk}: expected page type {} of partition {}, found type {} of partition {} generation {}.",
+            id.kind, id.part, found.page_type, found.part_id, found.generation
+        ))
+    })
+}
+
+impl PartHeader {
+    /// Reads the header of a part that has a page of its own or a slot of a packed page.
+    pub fn open<S: PageSource>(source: &S, at: PartAt) -> Result<Self, SiftError> {
+        let id = page_of(SiftPageType::PartHdr, at);
+        let (payload, part_id, slot) = on_page(source, at.block, id, |page| {
+            if page.page_type() == Some(SiftPageType::PackedPart) {
+                return packed_header(&page, at);
             }
-            pr.expect(SiftPageType::PartHdr, part_gen, SIFT_PART_ID_ANY)?;
-            pr.verify_sum()?;
-            let part_id = if part_id == SIFT_PART_ID_ANY { pr.opaque().part_id } else { part_id };
-            Ok(HeaderBytes { bytes: pr.payload().to_vec(), part_id, slot: None })
+            if at.slot.is_some() {
+                let block = at.block;
+                return Err(corrupt(format!(
+                    "Block {block}: the descriptor names a packed slot, the page is not a packed page."
+                )));
+            }
+            expect_page(&page, at.block, SiftPageType::PartHdr, id.in_part(SIFT_PART_ID_ANY))?;
+            if !page.sum_ok() {
+                return Err(corrupt(format!("Block {}: the header of the part has the wrong checksum.", at.block)));
+            }
+            Ok((page.payload().to_vec(), page.opaque().part_id, None))
         })?;
-        let header = parse_header(&stored, header_blk, part_gen)?;
-        let mut part = Self {
-            hdr: header.hdr,
-            header_blk,
-            pack_slot: stored.slot,
-            sections: header.sections,
-            payload: stored.bytes,
-            codecs,
-            body: Body::Inline,
-        };
-        if !part.is_inline() {
-            part.body = part.open_body(source, header.extents)?;
+        let part_id = if at.part_id == SIFT_PART_ID_ANY { part_id } else { at.part_id };
+        let mut header = Self::parse(payload, PartAt { part_id, slot, ..at })?;
+        let h = &header.hdr;
+        if h.fmt21_flags & SIFT_PART_F21_WIDE != 0 && h.total_extents == 0 {
+            return Err(inconsistent(at.block));
+        }
+        let missing = h.total_extents as usize - header.extents.len();
+        if missing > 0 {
+            let rest = read_extlist(source, h.extlist_blk, h.part_gen, part_id, missing)?;
+            header.extents.extend(rest.extents);
+            header.extlist_pages = rest.pages;
+        }
+        let pages: u64 = header.extents.iter().map(|run| u64::from(run.nblocks)).sum();
+        if h.fmt21_flags & SIFT_PART_F21_WIDE == 0 && pages * (SIFT_PAGE_PAYLOAD as u64) < h.stream_bytes {
+            return Err(corrupt(format!(
+                "The extents of the part hold {pages} pages, its stream needs {} bytes.",
+                h.stream_bytes
+            )));
+        }
+        Ok(header)
+    }
+
+    /// Checks the header of a part whose data an object store keeps.
+    pub fn parse_remote(payload: Vec<u8>, at: PartAt) -> Result<Self, SiftError> {
+        let header = Self::parse(payload, at)?;
+        if header.hdr.total_extents == 0 { Ok(header) } else { Err(inconsistent(at.block)) }
+    }
+
+    /// Whether the header page holds the whole part.
+    pub const fn is_inline(&self) -> bool {
+        self.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM != 0
+    }
+}
+
+impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
+    pub fn open(source: &'s S, codecs: &'s C, at: PartAt) -> Result<Self, SiftError> {
+        let mut part = Self { header: PartHeader::open(source, at)?, codecs, body: Body::Inline };
+        if !part.header.is_inline() {
+            part.body = part.open_body(source)?;
         }
         Ok(part)
     }
 
-    fn open_body(&self, source: &'s S, mut extents: Vec<Extent>) -> Result<Body<'s, S>, SiftError> {
-        let h = &self.hdr;
-        let missing = h.total_extents as usize - extents.len();
-        if missing > 0 {
-            extents.extend(read_extlist(source, h.extlist_blk, h.part_gen, h.part_id, missing)?);
-        }
+    pub const fn header(&self) -> &PartHeader {
+        &self.header
+    }
+
+    fn open_body(&self, source: &'s S) -> Result<Body<'s, S>, SiftError> {
+        let h = &self.header.hdr;
         let id = PageId::new(SiftPageType::Data as u16, h.part_gen).in_part(h.part_id);
-        let mut stream = StreamReader::open(source, extents, id)?;
+        let mut stream = StreamReader::open(source, self.header.extents.clone(), id)?;
         if h.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
             let wide = WidePart::open(self.wide_meta()?, &mut stream)?;
             return Ok(Body::Wide(Box::new(wide), stream));
-        }
-        if stream.len() < h.stream_bytes {
-            return Err(corrupt(format!(
-                "part {} extents hold {} pages, stream needs {} bytes",
-                h.part_gen,
-                stream.extents().pages(),
-                h.stream_bytes
-            )));
         }
         Ok(Body::Stream(stream))
     }
@@ -203,21 +262,16 @@ impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
     }
 
     pub fn sections(&self) -> &[SiftSecDirEntry] {
-        &self.sections
+        &self.header.sections
     }
 
     pub fn section(&self, tag: u16) -> Option<&SiftSecDirEntry> {
-        let at = self.sections.binary_search_by_key(&tag, |e| e.tag).ok()?;
-        Some(&self.sections[at])
-    }
-
-    /// Whether the header page holds the whole part.
-    pub const fn is_inline(&self) -> bool {
-        self.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM != 0
+        let at = self.header.sections.binary_search_by_key(&tag, |e| e.tag).ok()?;
+        Some(&self.header.sections[at])
     }
 
     fn inline_bytes(&self, off: u64, len: usize) -> Result<&[u8], SiftError> {
-        let bytes = usize::try_from(off).ok().and_then(|off| self.payload.get(off..)?.get(..len));
+        let bytes = usize::try_from(off).ok().and_then(|off| self.header.payload.get(off..)?.get(..len));
         bytes.ok_or_else(|| corrupt("inline section slice out of header payload"))
     }
 
@@ -259,7 +313,7 @@ impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
         if sec.flags & SIFT_SEC_FLAG_NO_CRC == 0 && crc32c(&stored) != sec.crc32c {
             return Err(corrupt(format!(
                 "section 0x{:04x} of part {} failed CRC32C check",
-                sec.tag, self.hdr.part_gen
+                sec.tag, self.header.hdr.part_gen
             )));
         }
         if sec.flags & SIFT_SEC_FLAG_COMPRESSED != 0 {
@@ -273,8 +327,8 @@ impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
         if let Body::Wide(wide, stream) = &mut self.body {
             wide.check(self.codecs, stream)?;
         }
-        for i in 0..self.sections.len() {
-            self.read_section(self.sections[i].tag)?;
+        for i in 0..self.header.sections.len() {
+            self.read_section(self.header.sections[i].tag)?;
         }
         Ok(())
     }
@@ -282,20 +336,20 @@ impl<'s, S: PageSource, C: Codecs> Part<'s, S, C> {
 
 impl<S: PageSource, C: Codecs> ByteSource for Part<'_, S, C> {
     fn len(&self) -> u64 {
-        if self.is_inline() { self.payload.len() as u64 } else { self.hdr.stream_bytes }
+        if self.header.is_inline() { self.header.payload.len() as u64 } else { self.header.hdr.stream_bytes }
     }
 
     fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         if !range_within(off, dst.len() as u64, self.len()) {
             return Err(corrupt(format!(
                 "part {} stream read [{off}, +{}) past {} bytes",
-                self.hdr.part_gen,
+                self.header.hdr.part_gen,
                 dst.len(),
                 self.len()
             )));
         }
         match &mut self.body {
-            Body::Inline => self.payload.as_slice().read(off, dst),
+            Body::Inline => self.header.payload.as_slice().read(off, dst),
             Body::Stream(stream) => stream.read(off, dst),
             Body::Wide(wide, stream) => wide.read(self.codecs, stream, off, dst),
         }
@@ -308,106 +362,110 @@ impl<S: PageSource, C: Codecs> ByteSource for Part<'_, S, C> {
     }
 }
 
-struct Header {
-    hdr: SiftPartHeaderData,
-    sections: Vec<SiftSecDirEntry>,
-    extents: Vec<Extent>,
+fn inconsistent(block: u32) -> SiftError {
+    corrupt(format!("Block {block}: the header of the part is inconsistent."))
 }
 
-fn parse_header(stored: &HeaderBytes, header_blk: u32, part_gen: u64) -> Result<Header, SiftError> {
-    let (payload, part_id) = (stored.bytes.as_slice(), stored.part_id);
-    if payload.len() < SiftPartHeaderData::WIRE_SIZE {
-        return Err(corrupt(format!("block {header_blk}: part header is truncated")));
+fn from_newer_release(what: String) -> SiftError {
+    unsupported(what, "Install the pg_sift release that wrote the index.")
+}
+
+impl PartHeader {
+    /// Checks the bytes a header page, a packed slot or an object store keeps for a part.
+    /// Extents beyond those in the header are not read.
+    pub fn parse(payload: Vec<u8>, at: PartAt) -> Result<Self, SiftError> {
+        let (block, generation) = (at.block, at.generation);
+        let hdr = SiftPartHeaderData::decode(&payload).ok().filter(|h| h.magic == SIFT_PARTHDR_MAGIC);
+        let h = hdr.ok_or_else(|| corrupt(format!("Block {block}: the header of the part has the wrong magic.")))?;
+        if !(SIFT_PARTHDR_VERSION_2_0..=SIFT_PARTHDR_VERSION_2_4).contains(&h.version) {
+            return Err(unsupported(
+                format!(
+                    "part {generation} has header version {}, this build reads \
+                     {SIFT_PARTHDR_VERSION_2_0}..{SIFT_PARTHDR_VERSION_2_4}",
+                    h.version
+                ),
+                "Upgrade pg_sift, or REINDEX the index with this version.",
+            ));
+        }
+        let unknown = h.fmt21_flags & !SIFT_PART_F21_KNOWN_MASK;
+        if unknown != 0 {
+            return Err(from_newer_release(format!(
+                "part {generation} needs Format 2.1 feature bits 0x{unknown:x} this build does not know"
+            )));
+        }
+        if h.version == SIFT_PARTHDR_VERSION_2_0 && h.fmt21_flags != 0 {
+            return Err(corrupt(format!(
+                "Block {block}: Format 2.0 part carries non-zero fmt21_flags 0x{:x}.",
+                h.fmt21_flags
+            )));
+        }
+
+        let used = payload.len() as u64;
+        let sections_end = u64::from(h.secdir_off) + u64::from(h.nsec) * SiftSecDirEntry::WIRE_SIZE as u64;
+        let extents_end = u64::from(h.extents_off) + u64::from(h.ninline_extents) * EXTENT_SIZE as u64;
+        let has_extlist = h.total_extents > h.ninline_extents;
+        let inline = h.flags & SIFT_PART_FLAG_INLINE_STREAM != 0;
+        if h.part_gen != generation
+            || h.part_id != at.part_id
+            || h.secdir_off as usize != SiftPartHeaderData::WIRE_SIZE
+            || u64::from(h.extents_off) != sections_end
+            || h.ninline_extents > h.total_extents
+            || extents_end > used
+            || !range_within(u64::from(h.inline_meta_off), u64::from(h.inline_meta_len), used)
+            || has_extlist != (h.extlist_blk != INVALID_BLOCK_NUMBER)
+            || (inline && (h.total_extents != 0 || h.stream_bytes != 0))
+        {
+            return Err(inconsistent(block));
+        }
+        if let Some(slot) = at.slot.filter(|_| !inline) {
+            return Err(corrupt(format!(
+                "Block {block}: slot {slot} of the packed page holds a part with a data page."
+            )));
+        }
+
+        let directory = &payload[h.secdir_off as usize..h.extents_off as usize];
+        let entries = directory.chunks_exact(SiftSecDirEntry::WIRE_SIZE).map(SiftSecDirEntry::decode);
+        let sections = entries.collect::<Result<Vec<_>, _>>()?;
+        if let Some(pair) = sections.windows(2).find(|pair| pair[1].tag <= pair[0].tag) {
+            return Err(corrupt(format!(
+                "The sections of the part are not in strict tag order at 0x{:04x}.",
+                pair[1].tag
+            )));
+        }
+        sections.iter().try_for_each(|sec| check_section(&h, sec))?;
+        let extents = extents_at(&payload[h.extents_off as usize..extents_end as usize]).collect();
+        Ok(Self { hdr: h, block, pack_slot: at.slot, sections, payload, extents, extlist_pages: Vec::new() })
     }
-    let h = SiftPartHeaderData::decode(payload)?;
-    if h.magic != SIFT_PARTHDR_MAGIC {
-        return Err(corrupt(format!("block {header_blk}: part header has wrong magic 0x{:08x}", h.magic)));
-    }
-    if h.version < SIFT_PARTHDR_VERSION_2_0 || h.version > SIFT_PARTHDR_VERSION_2_4 {
-        return Err(unsupported(
-            format!("part {part_gen} has header version {}", h.version),
-            "Upgrade pg_sift or REINDEX the relation.",
-        ));
-    }
-    if (h.fmt21_flags & !SIFT_PART_F21_KNOWN_MASK) != 0 {
-        return Err(unsupported(
-            format!(
-                "part {part_gen} uses unknown Format 2.1 feature bits 0x{:x}",
-                h.fmt21_flags & !SIFT_PART_F21_KNOWN_MASK
-            ),
-            "Install the pg_sift release that wrote the index.",
-        ));
-    }
-    if h.version == SIFT_PARTHDR_VERSION_2_0 && h.fmt21_flags != 0 {
-        return Err(corrupt(format!(
-            "block {header_blk}: Format 2.0 part carries non-zero fmt21_flags 0x{:x}",
-            h.fmt21_flags
+}
+
+fn check_section(h: &SiftPartHeaderData, s: &SiftSecDirEntry) -> Result<(), SiftError> {
+    if s.flags & !SIFT_SEC_FLAG_KNOWN_MASK != 0 {
+        return Err(from_newer_release(format!(
+            "part {} section 0x{:04x} uses unknown flags 0x{:x}",
+            h.part_gen, s.tag, s.flags
         )));
     }
-
-    let used = payload.len() as u64;
-    let secdir_bytes = u64::from(h.nsec) * (SiftSecDirEntry::WIRE_SIZE as u64);
-    let inline_ext_bytes = u64::from(h.ninline_extents) * (EXTENT_SIZE as u64);
-    let has_extlist = h.total_extents > h.ninline_extents;
-    let inline_stream = (h.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
-    let is_wide = (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0;
-
-    if h.part_gen != part_gen
-        || (part_id != SIFT_PART_ID_ANY && h.part_id != part_id)
-        || h.secdir_off as usize != SiftPartHeaderData::WIRE_SIZE
-        || u64::from(h.extents_off) != u64::from(h.secdir_off) + secdir_bytes
-        || h.ninline_extents > h.total_extents
-        || u64::from(h.extents_off) + inline_ext_bytes > used
-        || !range_within(u64::from(h.inline_meta_off), u64::from(h.inline_meta_len), used)
-        || has_extlist != (h.extlist_blk != INVALID_BLOCK_NUMBER)
-        || (is_wide && h.total_extents == 0)
-        || (inline_stream && (h.total_extents != 0 || h.stream_bytes != 0))
+    if !section_known(s.tag) && s.flags & SIFT_SEC_FLAG_REQUIRED != 0 {
+        return Err(from_newer_release(format!(
+            "part {} has a required section 0x{:04x} this pg_sift does not know",
+            h.part_gen, s.tag
+        )));
+    }
+    let needs = |flag, feature| s.flags & flag == 0 || h.fmt21_flags & feature != 0;
+    if !section_flags_allowed(s.tag, s.flags)
+        || !needs(SIFT_SEC_FLAG_COMPRESSED, SIFT_PART_F21_SEC_COMP)
+        || !needs(SIFT_SEC_FLAG_BLOCKED, SIFT_PART_F24_BLOCKED_SEC)
     {
-        return Err(corrupt(format!("block {header_blk}: part {part_gen} header is inconsistent")));
+        return Err(corrupt(format!("Section 0x{:04x} has invalid flags 0x{:x}.", s.tag, s.flags)));
     }
-
-    let mut secdir: Vec<SiftSecDirEntry> = Vec::with_capacity(usize::from(h.nsec));
-    for i in 0..usize::from(h.nsec) {
-        let off = h.secdir_off as usize + i * SiftSecDirEntry::WIRE_SIZE;
-        let s = SiftSecDirEntry::decode(&payload[off..off + SiftSecDirEntry::WIRE_SIZE])?;
-        if i > 0 && s.tag <= secdir[i - 1].tag {
-            return Err(corrupt(format!("part {part_gen} sections not in strict tag order at 0x{:04x}", s.tag)));
-        }
-        if (s.flags & !SIFT_SEC_FLAG_KNOWN_MASK) != 0 {
-            return Err(unsupported(
-                format!("part {part_gen} section 0x{:04x} uses unknown flags 0x{:x}", s.tag, s.flags),
-                "Install the pg_sift release that wrote the index.",
-            ));
-        }
-        if !section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
-            return Err(unsupported(
-                format!("part {part_gen} has unknown required section 0x{:04x}", s.tag),
-                "Install the pg_sift release that wrote the index.",
-            ));
-        }
-        if !section_flags_allowed(s.tag, s.flags)
-            || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
-            || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && (h.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) == 0)
-        {
-            return Err(corrupt(format!("section 0x{:04x} has invalid flags 0x{:x}", s.tag, s.flags)));
-        }
-        let inl = (s.flags & SIFT_SEC_FLAG_INLINE) != 0;
-        if inl {
-            if s.off < u64::from(h.inline_meta_off)
-                || !range_within(s.off - u64::from(h.inline_meta_off), s.len, u64::from(h.inline_meta_len))
-            {
-                return Err(corrupt(format!("inline section 0x{:04x} lies outside inline metadata", s.tag)));
-            }
-        } else if inline_stream || (s.off % 8) != 0 || !range_within(s.off, s.len, h.stream_bytes) {
-            return Err(corrupt(format!("stream section 0x{:04x} lies outside stream bytes", s.tag)));
-        }
-        secdir.push(s);
+    let inside = if s.flags & SIFT_SEC_FLAG_INLINE != 0 {
+        let off = s.off.checked_sub(u64::from(h.inline_meta_off));
+        off.is_some_and(|off| range_within(off, s.len, u64::from(h.inline_meta_len)))
+    } else {
+        h.flags & SIFT_PART_FLAG_INLINE_STREAM == 0 && s.off % 8 == 0 && range_within(s.off, s.len, h.stream_bytes)
+    };
+    if !inside {
+        return Err(corrupt(format!("Section 0x{:04x} of the part lies outside its bytes.", s.tag)));
     }
-
-    if stored.slot.is_some() && !inline_stream {
-        return Err(corrupt(format!("block {header_blk}: a packed part keeps bytes outside its page")));
-    }
-    let at = h.extents_off as usize;
-    let extents = extents_at(&payload[at..at + inline_ext_bytes as usize]).collect();
-    Ok(Header { hdr: h, sections: secdir, extents })
+    Ok(())
 }

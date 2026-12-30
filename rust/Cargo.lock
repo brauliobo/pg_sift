@@ -510,6 +510,7 @@ dependencies = [
  "sift-f2-preagg",
  "sift-f2-wire",
  "sift-host",
+ "sift-page",
  "sift-pg-macros",
  "sift-pg-sys",
 ]
@@ -720,6 +721,7 @@ dependencies = [
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
+ "sift-page",
  "sift-pg-base",
  "sift-pg-col",
  "sift-pg-core",

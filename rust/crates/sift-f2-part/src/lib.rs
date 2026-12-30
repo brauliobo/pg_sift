@@ -60,8 +60,8 @@ pub use agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION, SIFT_AGGTOT_F_HAS_EXC,
     SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
 };
-pub use container::{Part, PartWriteOpts, PartWriteResult, SecInput, write_part};
-pub use extlist::SIFT_EXTLIST_CAP;
+pub use container::{Part, PartAt, PartHeader, PartWriteOpts, PartWriteResult, SecInput, write_part};
+pub use extlist::{ExtentList, SIFT_EXTLIST_CAP, read_extlist};
 pub use granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC, SIFT_GRANULE_STATE_VERSION,
     SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA,

@@ -1183,6 +1183,8 @@ pub type TupleDesc = *mut TupleDescData;
 pub type RelFileNumber = Oid;
 impl ForkNumber {
     pub const MAIN_FORKNUM: ForkNumber = ForkNumber(0);
+    pub const FSM_FORKNUM: ForkNumber = ForkNumber(1);
+    pub const VISIBILITYMAP_FORKNUM: ForkNumber = ForkNumber(2);
     pub const INIT_FORKNUM: ForkNumber = ForkNumber(3);
 }
 #[repr(transparent)]
@@ -1535,12 +1537,14 @@ pub struct HTAB {
 pub type Block = *mut ::core::ffi::c_void;
 impl BufferAccessStrategyType {
     pub const BAS_BULKREAD: BufferAccessStrategyType = BufferAccessStrategyType(1);
+    pub const BAS_VACUUM: BufferAccessStrategyType = BufferAccessStrategyType(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BufferAccessStrategyType(pub ::core::ffi::c_uint);
 impl ReadBufferMode {
     pub const RBM_NORMAL: ReadBufferMode = ReadBufferMode(0);
+    pub const RBM_ZERO_AND_LOCK: ReadBufferMode = ReadBufferMode(1);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -2938,6 +2942,13 @@ pub struct TupleTableSlotOps {
 pub struct ReadStream {
     _unused: [u8; 0],
 }
+pub type ReadStreamBlockNumberCB = ::core::option::Option<
+    unsafe extern "C-unwind" fn(
+        stream: *mut ReadStream,
+        callback_private_data: *mut ::core::ffi::c_void,
+        per_buffer_data: *mut ::core::ffi::c_void,
+    ) -> BlockNumber,
+>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct BulkInsertStateData {
@@ -5730,6 +5741,10 @@ unsafe extern "C-unwind" {
     pub fn LockBuffer(buffer: Buffer, mode: super::BufferLockMode);
     pub fn ConditionalLockBuffer(buffer: Buffer) -> bool;
     pub fn GetAccessStrategy(btype: BufferAccessStrategyType) -> BufferAccessStrategy;
+    pub fn GetAccessStrategyWithSize(
+        btype: BufferAccessStrategyType,
+        ring_size_kb: ::core::ffi::c_int,
+    ) -> BufferAccessStrategy;
     pub fn FreeAccessStrategy(strategy: BufferAccessStrategy);
     pub fn detoast_external_attr(attr: *mut varlena) -> *mut varlena;
     pub fn detoast_attr(attr: *mut varlena) -> *mut varlena;
@@ -5758,6 +5773,9 @@ unsafe extern "C-unwind" {
     pub fn makeInteger(i: ::core::ffi::c_int) -> *mut Integer;
     pub fn makeString(str_: *mut ::core::ffi::c_char) -> *mut String;
     pub fn get_relkind_objtype(relkind: ::core::ffi::c_char) -> ObjectType;
+    pub fn GenericXLogStart(relation: Relation) -> *mut GenericXLogState;
+    pub fn GenericXLogRegisterBuffer(state: *mut GenericXLogState, buffer: Buffer, flags: ::core::ffi::c_int) -> Page;
+    pub fn GenericXLogFinish(state: *mut GenericXLogState) -> XLogRecPtr;
     pub fn GenericXLogAbort(state: *mut GenericXLogState);
     pub fn index_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> IndexTuple;
     pub fn hash_bytes(k: *const ::core::ffi::c_uchar, keylen: ::core::ffi::c_int) -> uint32;
@@ -5842,6 +5860,15 @@ unsafe extern "C-unwind" {
     pub fn ExecStoreVirtualTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn ExecStoreAllNullTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn slot_getsomeattrs_int(slot: *mut TupleTableSlot, attnum: ::core::ffi::c_int);
+    pub fn read_stream_begin_relation(
+        flags: ::core::ffi::c_int,
+        strategy: BufferAccessStrategy,
+        rel: Relation,
+        forknum: ForkNumber,
+        callback: ReadStreamBlockNumberCB,
+        callback_private_data: *mut ::core::ffi::c_void,
+        per_buffer_data_size: usize,
+    ) -> *mut ReadStream;
     pub fn read_stream_next_buffer(stream: *mut ReadStream, per_buffer_data: *mut *mut ::core::ffi::c_void) -> Buffer;
     pub fn read_stream_end(stream: *mut ReadStream);
     pub static mut default_table_access_method: *mut ::core::ffi::c_char;
@@ -7233,6 +7260,8 @@ pub const QTW_IGNORE_RANGE_TABLE: i32 = 8;
 pub const QTW_IGNORE_RT_SUBQUERIES: i32 = 1;
 pub const RANGE_EMPTY: i32 = 1;
 pub const READ_STREAM_FULL: i32 = 4;
+pub const READ_STREAM_MAINTENANCE: i32 = 1;
+pub const READ_STREAM_SEQUENTIAL: i32 = 2;
 pub const RECORDOID: Oid = 2249;
 pub const REG_ADVANCED: i32 = 3;
 pub const REG_EXACT: i32 = -2;

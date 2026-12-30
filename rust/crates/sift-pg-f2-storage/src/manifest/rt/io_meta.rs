@@ -14,16 +14,21 @@ use crate::manifest::pg_io::{
     sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release, sift_f2_pg_recovery, sift_f2_pg_xlog_finish_try,
     sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
+use crate::storage::col_delta::cd_corrupt;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
-use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
-use sift_host::SiftError;
+use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
+use sift_host::{SiftError, SiftErrorKind};
+use sift_page::{PageAt, PageId, PageSource, PinnedPage, payload};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::pages::PgPages;
 use sift_pg_base::zero::FromZeros;
+use std::ffi::CString;
 sift_pg_base::pg_backend_local! {
     static TRACKED_METADATA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
@@ -372,6 +377,55 @@ pub fn standby_recycled_inner(
 pub unsafe fn sift_standby_recycled(rel: *mut sift_abi::HostRel, blk: u32, stamp: u64, snap_manifest_ver: u64) -> bool {
     pg_call_res(rel, || standby_recycled_inner(rel, blk, stamp, snap_manifest_ver))
 }
+fn recycled_err(rel: *mut HostRel, blk: u32, ptype: u16, generation: u64, snap_manifest_ver: u64) -> SiftError {
+    SiftError::new(SiftErrorKind::HostSqlState {
+        sqlstate: make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
+        msg: format!("sift index \"{}\": a page was recycled during the scan, retry", rel_name_str(rel)),
+        detail: format!(
+            "Block {blk}, expected page type {ptype} generation {generation}; manifest {snap_manifest_ver}."
+        ),
+        hint: "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.".to_owned(),
+    })
+}
+
+/// The pages of a Format 2 relation. A page that a standby recycled during a scan asks for a retry.
+///
+/// # Safety
+/// As for [`PgPages::new`].
+pub unsafe fn f2_pages<'r>(rel: *mut HostRel) -> PgPages<'r> {
+    // SAFETY: the caller keeps the promises of `new`.
+    unsafe { PgPages::new(rel, refuse_page) }
+}
+
+fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {
+    let Some(expected) = expected else {
+        return report_damage(pages.rel(), found);
+    };
+    let recycled = || {
+        let pinned = pages.pin(at)?;
+        let page = pinned.read()?;
+        let lsn = payload(at.block, &page, expected).is_err().then(|| PgPageHeader::decode(&page).lsn());
+        drop(page);
+        lsn.map_or(Ok(false), |lsn| standby_recycled_inner(pages.rel(), at.block.as_u32(), lsn, 0))
+    };
+    match recycled() {
+        Ok(false) => report_damage(pages.rel(), found),
+        Ok(true) => recycled_err(pages.rel(), at.block.as_u32(), expected.kind, expected.generation, 0),
+        Err(failed) => failed,
+    }
+}
+
+/// Reports a damaged page for its index, which callers above may no longer know.
+fn report_damage(rel: *mut HostRel, found: SiftError) -> SiftError {
+    match found.kind() {
+        SiftErrorKind::CorruptIndex { msg, .. } => {
+            let msg = CString::new(msg.as_str()).unwrap_or_default();
+            cd_corrupt(rel, msg.as_ptr(), 0, false)
+        }
+        _ => found,
+    }
+}
+
 pub(crate) fn page_expect_snap_inner(
     rel: *mut sift_abi::HostRel,
     page: *const u8,
@@ -387,14 +441,7 @@ pub(crate) fn page_expect_snap_inner(
     }
     let lsn = unsafe { page_lsn(page) };
     if standby_recycled_inner(rel, blk, lsn, snap_manifest_ver)? {
-        return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-            sqlstate: make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-            msg: format!("sift index \"{}\": a page was recycled during the scan, retry", rel_name_str(rel)),
-            detail: format!(
-                "Block {blk}, expected page type {ptype} generation {generation}; manifest {snap_manifest_ver}."
-            ),
-            hint: "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.".to_owned(),
-        }));
+        return Err(recycled_err(rel, blk, ptype, generation, snap_manifest_ver));
     }
     if rc == 1 {
         return Err(SiftError::corrupt_index(format!("Block {blk} has an invalid page layout.")));

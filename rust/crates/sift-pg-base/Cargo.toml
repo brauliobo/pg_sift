@@ -26,6 +26,7 @@ sift-abi.workspace = true
 sift-alloc.workspace = true
 sift-host.workspace = true
 sift-col-am.workspace = true
+sift-page.workspace = true
 sift-f2-derived.workspace = true
 sift-f2-manifest.workspace = true
 sift-f2-preagg.workspace = true

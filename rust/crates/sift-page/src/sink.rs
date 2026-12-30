@@ -1,9 +1,10 @@
+use core::fmt;
 use core::ops::DerefMut;
 
 use sift_host::{BlockNo, SiftError};
 
 use crate::Extent;
-use crate::source::{PageAt, PageBytes, PageSource};
+use crate::source::{Fork, PageAt, PageBytes, PageSource};
 
 pub const MAX_EDIT_PAGES: usize = sift_host::MAX_GENERIC_XLOG_PAGES;
 
@@ -94,7 +95,8 @@ pub trait PageEdit {
     /// Locks the page exclusively and starts from its current content.
     fn change(&mut self, at: PageAt) -> Result<EditSlot, SiftError>;
 
-    /// Locks the page exclusively and starts from zeros. The whole page is logged.
+    /// Locks the page exclusively and starts from zeros. The whole page is logged. Its old content is
+    /// not read, and can be gone even when the edit is dropped.
     fn replace(&mut self, at: PageAt) -> Result<EditSlot, SiftError>;
 
     fn page(&self, slot: EditSlot) -> &PageBytes;
@@ -103,4 +105,77 @@ pub trait PageEdit {
 
     /// Logs and applies every page at once. Returns the log position.
     fn commit(self) -> Result<u64, SiftError>;
+}
+
+/// The free blocks of a relation. Blocks that were taken but never published go back when it is dropped.
+pub trait FreeBlocks {
+    /// Takes between `min` and `want` contiguous blocks that no reader knows of.
+    fn take(&mut self, want: u32, min: u32) -> Result<Extent, SiftError>;
+
+    fn give_back(&mut self, unused: Extent) -> Result<(), SiftError>;
+}
+
+/// Writes new pages through an editor, as many in one log record as fit.
+pub struct EditSink<E, B> {
+    editor: E,
+    blocks: B,
+    full: Vec<(BlockNo, Box<PageBytes>)>,
+    spare: Vec<Box<PageBytes>>,
+    expected: Option<u64>,
+}
+
+impl<E, B: fmt::Debug> fmt::Debug for EditSink<E, B> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EditSink").field("blocks", &self.blocks).field("full", &self.full.len()).finish_non_exhaustive()
+    }
+}
+
+impl<E: PageEditor, B: FreeBlocks> EditSink<E, B> {
+    pub const fn new(editor: E, blocks: B, expected: Option<u64>) -> Self {
+        Self { editor, blocks, full: Vec::new(), spare: Vec::new(), expected }
+    }
+
+    /// Hands the blocks to the code that publishes them. Pages that were not flushed are lost.
+    pub fn into_blocks(self) -> B {
+        self.blocks
+    }
+}
+
+impl<E: PageEditor, B: FreeBlocks> PageSink for EditSink<E, B> {
+    type Page = Box<PageBytes>;
+
+    fn reserve(&mut self, want: u32, min: u32) -> Result<Extent, SiftError> {
+        self.blocks.take(want, min)
+    }
+
+    fn give_back(&mut self, unused: Extent) -> Result<(), SiftError> {
+        self.blocks.give_back(unused)
+    }
+
+    fn new_page(&mut self) -> Result<Self::Page, SiftError> {
+        Ok(self.spare.pop().unwrap_or_else(|| Box::new([0; sift_abi::SIFT_RS_BLCKSZ])))
+    }
+
+    fn write(&mut self, block: BlockNo, page: Self::Page) -> Result<(), SiftError> {
+        self.full.push((block, page));
+        if self.full.len() == MAX_EDIT_PAGES { self.flush() } else { Ok(()) }
+    }
+
+    fn flush(&mut self) -> Result<(), SiftError> {
+        if self.full.is_empty() {
+            return Ok(());
+        }
+        let mut edit = self.editor.edit()?;
+        for (block, page) in &self.full {
+            let slot = edit.replace(PageAt { fork: Fork::Main, block: *block })?;
+            edit.page_mut(slot).copy_from_slice(&**page);
+        }
+        edit.commit()?;
+        self.spare.extend(self.full.drain(..).map(|(_, page)| page));
+        Ok(())
+    }
+
+    fn expected_blocks(&self) -> Option<u64> {
+        self.expected
+    }
 }

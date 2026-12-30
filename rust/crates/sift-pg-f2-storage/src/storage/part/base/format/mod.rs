@@ -1,16 +1,23 @@
+use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::compact::xform::ops::{pg_dup_array, pg_dup_slice};
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
+use crate::f2::storage::part::base::wide::sift_r3_wide_open;
 use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
 use crate::f2::storage::part::base::{
-    CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_BLOCKED,
-    SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_extents, part_extlist_pages,
-    part_header_blk, part_nextlist_pages, part_part_gen, part_part_id, part_total_extents, sift_r3_part_crc32c,
+    CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_INLINE,
+    SIFT_SEC_FLAG_NO_CRC, part_extents, part_extlist_pages, part_header_blk, part_nextlist_pages, part_part_gen,
+    part_part_id, part_total_extents, sift_r3_part_crc32c,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
+use sift_f2_part::{PartAt, PartHeader, read_extlist};
+use sift_f2_wire::tags::SiftSecDirEntry;
+use sift_host::{SiftError, SiftErrorKind};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_col::host::types::CSiftPart;
 pub(crate) unsafe fn bulk_finish_with_point(
     bw: *mut c_void,
     run: *mut c_void,
@@ -23,9 +30,7 @@ pub(crate) unsafe fn bulk_finish_with_point(
         sift_r3_pf_bulk_finish_try(bw, run)
     }
 }
-use crate::f2::storage::common::{
-    corrupt_err, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc, scope_free, unsupported_err,
-};
+use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
     SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
@@ -335,251 +340,47 @@ pub(crate) fn part_admit_impl(
         Ok(true)
     }
 }
-fn parse_part_impl(
-    rel: *mut HostRel,
-    payload: *mut c_char,
-    used: u32,
-    header_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-    remote: bool,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    unsafe {
-        if (used as usize) < core::mem::size_of::<CPartHeaderData>() {
-            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong magic.")));
-        }
-        let h = &*payload.cast::<CPartHeaderData>();
-        if h.magic != SIFT_PARTHDR_MAGIC {
-            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong magic.")));
-        }
-        if h.version < SIFT_PARTHDR_VERSION_2_0 || h.version > SIFT_PARTHDR_VERSION_2_4 {
-            let rn = relname_str(rel);
-            return Err(unsupported_err(
-                format!(
-                    "sift index \"{rn}\": part {part_gen} has header version {}, this build reads {}..{}",
-                    h.version, SIFT_PARTHDR_VERSION_2_0, SIFT_PARTHDR_VERSION_2_4
-                ),
-                "Upgrade pg_sift, or REINDEX the index with this version.",
-            ));
-        }
-        if (h.fmt21_flags & !SIFT_PART_F21_KNOWN_MASK) != 0 {
-            let rn = relname_str(rel);
-            return Err(unsupported_err(
-                format!(
-                    "sift index \"{rn}\": part {part_gen} needs Format 2.1 feature bits 0x{:x} this build does not know",
-                    h.fmt21_flags & !SIFT_PART_F21_KNOWN_MASK
-                ),
-                "Install the pg_sift release that wrote the index.",
-            ));
-        }
-        if h.version == SIFT_PARTHDR_VERSION_2_0 && h.fmt21_flags != 0 {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: Format 2.0 part carries non-zero fmt21_flags 0x{:x}.",
-                h.fmt21_flags
-            )));
-        }
-        let hdr_sz = core::mem::size_of::<CPartHeaderData>() as u32;
-        let sec_sz = core::mem::size_of::<CSecDirEntry>() as u64;
-        let ext_sz = core::mem::size_of::<CExtent>() as u64;
-        if h.part_gen != part_gen
-            || h.part_id != part_id
-            || h.secdir_off != hdr_sz
-            || u64::from(h.extents_off) != u64::from(h.secdir_off) + u64::from(h.nsec) * sec_sz
-            || h.ninline_extents > h.total_extents
-            || u64::from(h.extents_off) + u64::from(h.ninline_extents) * ext_sz > u64::from(used)
-            || !range_within(h.inline_meta_off as u64, h.inline_meta_len as u64, used as u64)
-            || (h.total_extents > h.ninline_extents) != (h.extlist_blk != INVALID_BLOCK_NUMBER)
-            || (remote && h.total_extents != 0)
-            || (!remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 && h.total_extents == 0)
-            || ((h.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 && (h.total_extents != 0 || h.stream_bytes != 0))
-        {
-            return Err(corrupt_err(format!("Block {header_blk}: the header of the part is inconsistent.")));
-        }
-        let p = scope_alloc(SIZEOF_SIFT_PART, true)?;
-        let secdir = payload.add(h.secdir_off as usize).cast::<CSecDirEntry>();
-        *part_hdr_mut(p) = *h;
-        *part_header_blk_mut(p) = header_blk;
-        *part_inline_payload_mut(p) = payload;
-        *part_inline_len_mut(p) = used;
-        *part_secdir_mut(p) = secdir;
-        let sec_slice = crate::f2::storage::abi::PartViewRef::from_ref(&*p.cast()).secdir();
-        for (i, s) in sec_slice.iter().enumerate() {
-            let inl = (s.flags & SIFT_SEC_FLAG_INLINE) != 0;
-            if i > 0 && s.tag <= sec_slice[i - 1].tag {
-                return Err(corrupt_err(format!(
-                    "The sections of the part are not in strict tag order at 0x{:04x}.",
-                    s.tag
-                )));
-            }
-            if (s.flags & !SIFT_SEC_FLAG_KNOWN_MASK) != 0 {
-                let rn = relname_str(rel);
-                return Err(unsupported_err(
-                    format!(
-                        "sift index \"{rn}\": part {part_gen} section 0x{:04x} uses unknown flags 0x{:x}",
-                        s.tag, s.flags
-                    ),
-                    "Install the pg_sift release that wrote the index.",
-                ));
-            }
-            if !sift_f2_wire::tags::section_known(s.tag) && (s.flags & SIFT_SEC_FLAG_REQUIRED) != 0 {
-                let rn = relname_str(rel);
-                return Err(unsupported_err(
-                    format!(
-                        "sift index \"{rn}\": part {part_gen} has a required section 0x{:04x} this pg_sift does not know",
-                        s.tag
-                    ),
-                    "Install the pg_sift release that wrote the index.",
-                ));
-            }
-            if !sift_f2_wire::tags::section_flags_allowed(s.tag, s.flags)
-                || ((s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && (h.fmt21_flags & SIFT_PART_F21_SEC_COMP) == 0)
-                || ((s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && (h.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) == 0)
-            {
-                return Err(corrupt_err(format!("Section 0x{:04x} has invalid flags 0x{:x}.", s.tag, s.flags)));
-            }
-            let ok_range = if inl {
-                s.off >= h.inline_meta_off as u64
-                    && range_within(s.off - h.inline_meta_off as u64, s.len, h.inline_meta_len as u64)
-            } else {
-                (h.flags & SIFT_PART_FLAG_INLINE_STREAM) == 0
-                    && (s.off % 8) == 0
-                    && range_within(s.off, s.len, h.stream_bytes)
-            };
-            if !ok_range {
-                return Err(corrupt_err(format!("Section 0x{:04x} of the part lies outside its bytes.", s.tag)));
-            }
-        }
-        let exts =
-            scope_alloc((h.total_extents.max(1) as usize) * core::mem::size_of::<CExtent>(), false)?.cast::<CExtent>();
-        *part_extents_mut(p) = exts;
-        if h.ninline_extents > 0 {
-            sift_pg_base::guard::copy_opt(
-                payload.add(h.extents_off as usize).cast::<u8>(),
-                exts.cast::<u8>(),
-                (h.ninline_extents as usize) * core::mem::size_of::<CExtent>(),
-            );
-        }
-        if h.total_extents > h.ninline_extents {
-            let mut rest = ptr::null_mut();
-            sift_r3_pf_extlist_read_try(
-                rel,
-                h.extlist_blk,
-                part_gen,
-                part_id,
-                (h.total_extents - h.ninline_extents) as i32,
-                part_extlist_pages_mut(p),
-                part_nextlist_pages_mut(p),
-                &mut rest,
-            )?;
-            sift_pg_base::guard::copy_opt(
-                rest,
-                exts.add(h.ninline_extents as usize),
-                (h.total_extents - h.ninline_extents) as usize,
-            );
-        }
-        let ps = scope_alloc((h.total_extents.max(1) as usize) * 8, false)?.cast::<u64>();
-        let mut pages = 0u64;
-        let extents = sift_pg_base::guard::opt_slice(exts, h.total_extents as usize);
-        let starts = ps.cast::<core::mem::MaybeUninit<u64>>();
-        let starts = sift_pg_base::guard::opt_slice_mut(starts, extents.len());
-        for (start, extent) in starts.iter_mut().zip(extents) {
-            start.write(pages);
-            pages += u64::from(extent.nblocks);
-        }
-        *part_pagestart_mut(p) = ps;
-        if !remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
-            let mut wp = ptr::null_mut();
-            sift_r3_pf_wide_open_try(rel, p.cast(), &mut wp)?;
-            *part_wide_mut(p) = wp;
-        } else if !remote && payload_bytes(pages) < h.stream_bytes {
-            return Err(corrupt_err(format!(
-                "The extents of the part hold {pages} pages, its stream needs {} bytes.",
-                h.stream_bytes
-            )));
-        }
-        Ok(p.cast())
+/// Names the index in an error about a newer format.
+fn name_index(rel: *mut HostRel, mut found: SiftError) -> SiftError {
+    if let SiftErrorKind::Unsupported { msg, .. } = &mut *found {
+        *msg = format!("sift index \"{}\": {msg}", relname_str(rel));
     }
+    found
 }
-fn open_packed_impl(
-    rel: *mut HostRel,
-    page: *const c_char,
-    blk: u32,
-    part_gen: u64,
-    hint: c_int,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    unsafe {
-        sift_r3_pf_page_expect_try(rel, page, blk, SIFT_PT_PACKED_PART, 0, 0)?;
-        let pdata = sift_r3_pf_page_data(page.cast_mut());
-        let pp = &*pdata.cast::<CPackedPageData>();
-        let used = sift_r3_pf_page_get_used(page);
-        if (used as usize) < core::mem::size_of::<CPackedPageData>()
-            || pp.magic != SIFT_PACKED_MAGIC
-            || !sift_r3_pf_page_sum_ok(page)
-            || pp.version != SIFT_PACKED_VERSION
-            || pp.nslots == 0
-            || pp.nslots > SIFT_PACKED_MAX_SLOTS as u16
-            || (pp.used_end as u32) > used
-        {
-            return Err(corrupt_err(format!(
-                "Block {blk}: the packed page has the wrong magic, version, slot count or checksum."
-            )));
-        }
-        let mut at: c_int = -1;
-        for i in 0..i32::from(pp.nslots) {
-            if (hint < 0 || hint == i) && pp.slots[i as usize].part_gen == part_gen {
-                at = i;
-                break;
-            }
-        }
-        if at < 0 {
-            return Err(corrupt_err(format!("Block {blk}: the packed page has no slot for part {part_gen}.")));
-        }
-        let s = &pp.slots[at as usize];
-        if (s.off as usize) < core::mem::size_of::<CPackedPageData>()
-            || (s.off % 8) != 0
-            || (s.off as u32) + (s.len as u32) > (pp.used_end as u32)
-        {
-            return Err(corrupt_err(format!("Block {blk}: slot {at} of the packed page lies outside its bytes.")));
-        }
-        let (mut len, mut payload) = (0u32, ptr::null_mut());
-        sift_r3_pf_pack_read_try(rel.cast(), s, pdata.add(s.off as usize), &mut len, &mut payload)?;
-        let p = parse_part_impl(rel, payload, len, blk, part_gen, s.part_id, false)?;
-        if ((*part_hdr_mut(p.cast())).flags & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
-            return Err(corrupt_err(format!(
-                "Block {blk}: slot {at} of the packed page holds a part with a data page."
-            )));
-        }
-        *part_is_packed_mut(p) = true;
-        *part_pack_slot_mut(p) = at as u8;
-        Ok(p)
+
+/// Keeps an open part in the current memory context, in the form the C code reads.
+/// `remote` is the object that stores the part, or null when the relation does.
+unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void) -> Result<*mut CSiftPart, SiftError> {
+    let hdr = header.hdr;
+    let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
+    let payload = pg_dup_array(&header.payload)?;
+    let part = pg_dup_array(&[CSiftPart {
+        hdr,
+        secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
+        extents: pg_dup_array(&header.extents)?,
+        pagestart: pg_dup_array(&starts.collect::<Vec<u64>>())?,
+        header_blk: header.block,
+        extlist_pages: pg_dup_slice(&header.extlist_pages)?,
+        nextlist_pages: header.extlist_pages.len() as c_int,
+        inline_payload: payload.cast(),
+        inline_len: header.payload.len() as u32,
+        is_packed: header.pack_slot.is_some(),
+        pack_slot: header.pack_slot.unwrap_or(0),
+        remote,
+        ..CSiftPart::new_zeroed()
+    }])?;
+    if remote.is_null() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
+        // SAFETY: the part was filled above, and the caller keeps the relation open.
+        unsafe { sift_r3_wide_open(rel, part, (&raw mut (*part).wide).cast())? };
     }
+    Ok(part)
 }
-fn open_at_impl(
-    rel: *mut HostRel,
-    header_blk: u32,
-    part_gen: u64,
-    slot_hint: c_int,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
+
+unsafe fn open_part(rel: *mut HostRel, at: PartAt) -> Result<*mut CSiftPart, SiftError> {
+    // SAFETY: the caller keeps the relation open.
     unsafe {
-        let mut img = [0u64; BLCKSZ / 8];
-        let page = img.as_mut_ptr().cast::<c_char>();
-        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, header_blk, page))?;
-        if sift_r3_pf_page_layout_ok(page) && sift_r3_pf_page_opaque_type(page) == SIFT_PT_PACKED_PART {
-            return open_packed_impl(rel, page, header_blk, part_gen, slot_hint);
-        }
-        if slot_hint >= 0 {
-            return Err(corrupt_err(format!(
-                "Block {header_blk}: the descriptor names a packed slot, the page is not a packed page."
-            )));
-        }
-        sift_r3_pf_page_expect_try(rel, page, header_blk, SIFT_PT_PARTHDR as u16, part_gen, SIFT_PART_ID_ANY)?;
-        if !sift_r3_pf_page_sum_ok(page) {
-            return Err(corrupt_err(format!("Block {header_blk}: the header of the part has the wrong checksum.")));
-        }
-        let used = sift_r3_pf_page_get_used(page);
-        let payload = scope_alloc((used as usize).max(1), false)?.cast::<c_char>();
-        sift_pg_base::guard::copy_opt(sift_r3_pf_page_data(page).cast::<u8>(), payload.cast::<u8>(), used as usize);
-        parse_part_impl(rel, payload, used, header_blk, part_gen, sift_r3_pf_page_opaque_part_id(page), false)
+        let header = PartHeader::open(&f2_pages(rel), at).map_err(|found| name_index(rel, found))?;
+        keep_part(rel, &header, ptr::null_mut())
     }
 }
 fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {

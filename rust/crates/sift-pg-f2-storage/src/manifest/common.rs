@@ -122,8 +122,8 @@ pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
 pub use crate::guard::err_from_buf;
 pub use crate::manifest::fm::sift_r3_current_mcxt;
 pub(crate) use crate::manifest::fm::{
-    sift_r3_alloc_size_valid, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent,
-    sift_r3_palloc_try, sift_r3_pfree, sift_r3_repalloc_try, sift_r3_top_xact_mcxt,
+    sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_palloc_try,
+    sift_r3_pfree, sift_r3_repalloc_try, sift_r3_top_xact_mcxt,
 };
 pub use sift_f2_wire::page_ops::page_set_used;
 pub(crate) use sift_f2_wire::page_ops::{

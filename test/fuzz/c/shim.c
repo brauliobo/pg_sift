@@ -254,18 +254,6 @@ sift_wide_open(Relation rel, const SiftPart *part)
 	UNREACHED("sift_wide_open");
 }
 
-char *
-sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len)
-{
-	UNREACHED("sift_pack_read");
-}
-
-SiftExtent *
-sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_id, int n, BlockNumber **pages, int *npages)
-{
-	UNREACHED("sift_extlist_read");
-}
-
 void
 sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id)
 {

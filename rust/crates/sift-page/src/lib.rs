@@ -19,6 +19,6 @@ pub use reader::{ByteSource, Lent, StreamReader, prefetch_ranges};
 pub use sift_abi::ffi::CSiftExtent as Extent;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_host::BlockNo;
-pub use sink::{EditSlot, MAX_EDIT_PAGES, PageEdit, PageEditor, PageSink};
+pub use sink::{EditSink, EditSlot, FreeBlocks, MAX_EDIT_PAGES, PageEdit, PageEditor, PageSink};
 pub use source::{Fork, PageAt, PageBytes, PageSource, PinnedPage};
 pub use writer::{ByteSink, StreamWriter};

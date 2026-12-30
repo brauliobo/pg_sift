@@ -314,27 +314,3 @@ pub fn format_extlist_page(
         Ok(())
     })
 }
-
-/// Validates and decodes one `SIFT_PT_EXTLIST` page, returning `(next_blk, extents)`
-/// (`core_ext_vis.rs:sift_rs_extlist_decode_page`).
-pub fn decode_extlist_page(
-    blk: u32,
-    page: &[u8; BLCKSZ],
-    part_gen: u64,
-    remaining_cap: usize,
-) -> Result<(u32, Vec<(u32, u32)>), SiftError> {
-    let payload = &page[SIFT_PAGE_DATA_OFFSET..];
-    let hdr_gen = le::u64_at(payload, 16);
-    let cnt = usize::from(le::u16_at(payload, 4));
-    let next_blk = le::u32_at(payload, 12);
-    if hdr_gen != part_gen || cnt == 0 || cnt > SIFT_EXTLIST_CAP || cnt > remaining_cap {
-        return Err(SiftError::corrupt_index(format!("Block {blk}: the extent list of part {part_gen} is damaged.")));
-    }
-    let out: Vec<_> = (0..cnt)
-        .map(|i| {
-            let off = SIFT_EXTLIST_HDR_SIZE + i * 8;
-            (le::u32_at(payload, off), le::u32_at(payload, off + 4))
-        })
-        .collect();
-    Ok((next_blk, out))
-}

@@ -1,12 +1,10 @@
 use crate::c::sift_host_free;
-use crate::f2::manifest::core_ext_vis::sift_rs_extlist_read;
-use crate::f2::manifest::fsm::release_guard::{
-    sift_fsm_release_blocks_quiet, sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta,
-};
+use crate::f2::manifest::fsm::release_guard::{sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta};
 use crate::f2::manifest::fsm::rt::alloc_stream_into_inner;
 use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top_inner;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
+use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
 use crate::f2::storage::granule::part::write_abi::{CPartAdmission, CSecInput};
@@ -18,9 +16,10 @@ use crate::f2::storage::root::stor::{PartitionTier, StorageAccess, StoreLayout, 
 use crate::host::sift_rs_r3_meta_resolve_minor;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_part::read_extlist;
 use sift_host::SiftError;
 const TEMP_RELATION_KIND: i32 = b't' as i32;
 use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
@@ -410,67 +409,40 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     alloc_meta_page_top_inner(rel)
 }
 
+/// Gives back the blocks of a part that no manifest names. What it cannot read or release is left to the sweep of
+/// orphaned blocks.
 pub unsafe fn sift_r3_pf_abandon_quiet(
     rel: *mut HostRel,
     part_gen: u64,
     part_id: u32,
-    ext: *const CExtent,
-    n: c_int,
+    ext: &[CExtent],
     extlist: u32,
     nlisted: c_int,
     hdr_blk: u32,
     note_orphans: bool,
 ) {
-    unsafe {
-        let mut loc = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-        sift_f2d_rel_locator(rel, &mut loc);
-        if extlist == INVALID_BLOCK_NUMBER {
-            sift_fsm_release_quiet(rel, ext, n, 0);
-            if hdr_blk != INVALID_BLOCK_NUMBER {
-                sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1);
-            }
-        } else {
-            let mut pages = ptr::null_mut();
-            let mut npages: c_int = 0;
-            let mut eb = SiftErrBuf::default();
-            let mut exts_unused = ptr::null_mut();
-            let st = {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_extlist_read(
-                        rel,
-                        extlist,
-                        part_gen,
-                        part_id,
-                        nlisted,
-                        &mut pages,
-                        &mut npages,
-                        (&raw mut exts_unused),
-                    )
-                })
-            };
-            if st == SiftStatus::Ok {
-                let mut back: Vec<CExtent> = { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) }.to_vec();
-                let pg_sl =
-                    if pages.is_null() { &[] } else { sift_pg_base::guard::opt_slice(pages, npages.max(0) as usize) };
-                back.extend(pg_sl.iter().map(|&start| CExtent { start, nblocks: 1 }));
-                if hdr_blk != INVALID_BLOCK_NUMBER {
-                    back.push(CExtent { start: hdr_blk, nblocks: 1 });
-                }
-                if !back.is_empty() {
-                    sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0);
-                }
-                if !pages.is_null() {
-                    sift_host_free(pages);
-                }
-                if !exts_unused.is_null() {
-                    sift_host_free(exts_unused);
-                }
-            } else {
-                sift_fsm_note_orphans((&raw const loc));
-            }
+    let listed = match extlist {
+        INVALID_BLOCK_NUMBER => Ok(Vec::new()),
+        head => {
+            // SAFETY: the relation of the part is open.
+            let pages = unsafe { f2_pages(rel) };
+            read_extlist(&pages, head, part_gen, part_id, nlisted.max(0) as usize).map(|list| list.pages)
         }
-        if note_orphans {
-            sift_fsm_note_orphans((&raw const loc));
+    };
+    let complete = listed.is_ok();
+    if let Ok(pages) = listed {
+        let header = (hdr_blk != INVALID_BLOCK_NUMBER).then_some(hdr_blk);
+        let single = pages.into_iter().chain(header).map(|start| CExtent { start, nblocks: 1 });
+        let back: Vec<CExtent> = ext.iter().copied().chain(single).collect();
+        // SAFETY: the relation is open and the vector outlives the call.
+        unsafe { sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0) };
+    }
+    if note_orphans || !complete {
+        let mut loc = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
+        // SAFETY: the relation is open and the locator is written in place.
+        unsafe {
+            sift_f2d_rel_locator(rel, &mut loc);
+            sift_fsm_note_orphans(&raw const loc);
         }
     }
 }

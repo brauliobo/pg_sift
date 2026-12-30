@@ -48,6 +48,7 @@ sift-f2-scope-store = { workspace = true, optional = true }
 sift-f2-compact.workspace = true
 sift-granule.workspace = true
 sift-f2-part.workspace = true
+sift-page.workspace = true
 sift-f2-l0.workspace = true
 
 [lints.rust]

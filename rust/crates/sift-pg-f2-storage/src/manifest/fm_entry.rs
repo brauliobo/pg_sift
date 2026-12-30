@@ -26,7 +26,7 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaBatch, CSiftColDeltaPatch, CSiftColDeltaStage, CSiftStageColDelta,
 };
 use crate::f2::manifest::core_ext_vis::{
-    CSiftVisF2Guard, sift_rs_extlist_read, sift_rs_extlist_write_guarded, sift_rs_vis_f2_current, sift_rs_vis_f2_desc,
+    CSiftVisF2Guard, sift_rs_extlist_write_guarded, sift_rs_vis_f2_current, sift_rs_vis_f2_desc,
     sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_manifest_now, sift_rs_vis_f2_part,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -296,24 +296,6 @@ pub unsafe extern "C" fn sift_extlist_write(
     n: c_int,
 ) -> u32 {
     unsafe { sift_extlist_write_guarded(rel, part_gen, part_id, ext, n, ptr::null_mut()) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extlist_read(
-    rel: *mut HostRel,
-    head: u32,
-    part_gen: u64,
-    part_id: u32,
-    n: c_int,
-    pages: *mut *mut u32,
-    npages: *mut c_int,
-) -> *mut CSiftExtent {
-    let mut out = ptr::null_mut();
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_extlist_read(rel, head, part_gen, part_id, n, pages, npages, &mut out)
-        })
-    };
-    out
 }
 pub unsafe extern "C" fn sift_vis_f2_part(
     g: *mut CSiftVisF2Guard,

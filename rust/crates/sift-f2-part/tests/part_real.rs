@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use pages::{page_bytes, put_page};
 use recorded::Recorded;
 use sift_abi::bytes::u32_at;
-use sift_f2_part::{INVALID_BLOCK_NUMBER, Part, PartWriteOpts, SecInput, write_part};
+use sift_f2_part::{INVALID_BLOCK_NUMBER, Part, PartAt, PartWriteOpts, SecInput, write_part};
 use sift_f2_wire::page::{PageReader, PageWriter, SiftPageType, crc32c};
 use sift_f2_wire::tags::{
     SIFT_PART_F21_WIDE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
@@ -70,7 +70,7 @@ fn assert_read(kind: &str) -> Result<Vec<SiftPartHeaderData>, SiftError> {
         Recorded::new(&file(&format!("{kind}.frames"))?).ok_or_else(|| SiftError::invalid("a frame is cut"))?;
     let mut headers = Vec::new();
     for ((generation, id, header), sections) in known(kind)? {
-        let mut part = Part::open(&pages, &codecs, header, generation, id)?;
+        let mut part = Part::open(&pages, &codecs, PartAt::new(header, generation, id))?;
         assert_eq!(part.sections().len(), sections.len());
         for (want, got) in sections.iter().zip(part.sections().to_vec()) {
             assert_eq!((want.tag, want.flags, want.stored), (got.tag, got.flags, got.len));
@@ -79,7 +79,7 @@ fn assert_read(kind: &str) -> Result<Vec<SiftPartHeaderData>, SiftError> {
         }
         part.check()?;
         part.release();
-        headers.push(part.hdr);
+        headers.push(part.header().hdr);
     }
     assert_eq!(pages.pinned(), 0);
     assert!(!headers.is_empty());
@@ -109,7 +109,7 @@ fn packed_parts_share_pages() {
     let parts = known("packed").unwrap();
     let codecs = Recorded::default();
     let slot = |&(generation, id, header): &(u64, u32, u32)| {
-        Part::open(&pages, &codecs, header, generation, id).unwrap().pack_slot
+        Part::open(&pages, &codecs, PartAt::new(header, generation, id)).unwrap().header().pack_slot
     };
     assert!(parts.keys().all(|part| slot(part).is_some()));
 }
@@ -143,7 +143,7 @@ fn reads_a_chain_of_extents() {
     let (header, hdr) = header_of(&pages, &blocks).unwrap();
     assert!(hdr.total_extents > hdr.ninline_extents);
     let codecs = Recorded::default();
-    let mut part = Part::open(&pages, &codecs, header, hdr.part_gen, hdr.part_id).unwrap();
+    let mut part = Part::open(&pages, &codecs, PartAt::new(header, hdr.part_gen, hdr.part_id)).unwrap();
     for section in extent_list_sections() {
         assert!(part.read_section(section.tag).unwrap() == Some(section.data), "0x{:04x}", section.tag);
     }
@@ -266,7 +266,7 @@ fn writes_the_bytes_the_extension_writes() {
         let (pages, _) = load(kind).unwrap();
         let codecs = Recorded::default();
         for (generation, id, header) in known(kind).unwrap().into_keys() {
-            let mut part = Part::open(&pages, &codecs, header, generation, id).unwrap();
+            let mut part = Part::open(&pages, &codecs, PartAt::new(header, generation, id)).unwrap();
             let mut sections = Vec::new();
             for sec in part.sections().to_vec() {
                 let mut data = vec![0; sec.len as usize];
@@ -278,7 +278,7 @@ fn writes_the_bytes_the_extension_writes() {
                     inline_in_header: false,
                 });
             }
-            assert_written(&pages, header, &part.hdr, sections).unwrap();
+            assert_written(&pages, header, &part.header().hdr, sections).unwrap();
         }
     }
     let (pages, blocks) = load("extent_list").unwrap();

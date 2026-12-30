@@ -402,6 +402,8 @@ pub struct CSiftPart {
     pub io_mode: c_int,
     pub _pad5: u32,
 }
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftPart);
 
 #[cfg(feature = "host-pg")]
 pub type CLoadDictFn = Option<
