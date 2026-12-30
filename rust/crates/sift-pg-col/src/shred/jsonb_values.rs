@@ -109,7 +109,7 @@ pub unsafe fn sift_flip7_jsonb_index_desc(
     index: *const sift_abi::HostRel,
     natts_out: *mut c_int,
 ) -> *const sift_abi::PgTupleDesc {
-    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
+    let info = unsafe { cm_rel_info(index as *mut _) };
     unsafe { *natts_out = info.natts as c_int };
     info.desc.cast()
 }
@@ -121,7 +121,7 @@ pub unsafe fn sift_flip7_jsonb_present_mask(
     if which == SIFT_COL_PRESENT_NONE || (which == SIFT_COL_PRESENT_NULLABLE && no_present) {
         return 0;
     }
-    let info = unsafe { cm_rel_info(index.cast_mut().cast()) };
+    let info = unsafe { cm_rel_info(index as *mut _) };
     let natts = (info.natts as usize).min(31);
     let indkeys = unsafe { sift_pg_base::guard::opt_slice(info.keys, natts) };
     let mut mask = 0u32;

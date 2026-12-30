@@ -37,6 +37,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_col_api::source::{
     SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
 };
+pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, StreamDictStatsC};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -44,7 +45,6 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 use std::sync::atomic::{AtomicUsize, Ordering};
-pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, StreamDictStatsC};
 #[repr(C)]
 pub(super) struct CountCacheRs {
     pub(super) spec: String,
@@ -61,9 +61,9 @@ pub(super) struct TestScanRs {
     pub(super) ngrp: c_int,
     pub(super) sb_shift: u64,
 }
-pub(super) use crate::host::types::SiftColVecC;
 pub(super) use crate::abi::consts::SIFT_SB_PAGES;
 pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
+pub(super) use crate::host::types::SiftColVecC;
 pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as i32;
 unsafe extern "C" {
     pub(super) static mut sift_col_vet_offsets: i64;
@@ -565,7 +565,7 @@ pub(super) fn run_col_read_or_counters(
                             let d = &*l0.dict;
                             let off0 = (*d.off.add(code)) as usize;
                             let len0 = (*d.off.add(code + 1)) as usize - off0;
-                            c_p2 = d.bytes.add(off0).cast_mut().cast();
+                            c_p2 = d.bytes.add(off0) as *mut _;
                             c_len0 = len0 as u64;
                             c_i2 = *l1.i.add(r);
                         } else {
@@ -576,7 +576,7 @@ pub(super) fn run_col_read_or_counters(
                             }
                         }
                         host_result!(testing::sift_cm_test_value_output(
-                            def.cast_mut().cast(),
+                            def as *mut _,
                             c_i1,
                             c_i2,
                             c_i3,

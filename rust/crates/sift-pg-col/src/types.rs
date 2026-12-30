@@ -40,7 +40,7 @@ pub unsafe fn sift_flip7_types_desc_att_base_oid(
     desc: *const sift_abi::PgTupleDesc,
     attno: c_int,
 ) -> u32 {
-    let aq = unsafe { attribute_info(desc.cast_mut().cast(), attno as i16) };
+    let aq = unsafe { attribute_info(desc as *mut _, attno as i16) };
     host_out(0u64, |o, eb| unsafe {
         access::sift_cm_base_type(u64::from(aq.type_oid), o, eb)
     })
@@ -50,7 +50,7 @@ pub unsafe fn sift_flip7_types_desc_att_name(
     desc: *const sift_abi::PgTupleDesc,
     attno: c_int,
 ) -> *const c_char {
-    let aq = unsafe { attribute_info(desc.cast_mut().cast(), attno as i16) };
+    let aq = unsafe { attribute_info(desc as *mut _, attno as i16) };
     aq.name
 }
 pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {
@@ -215,7 +215,7 @@ pub unsafe fn sift_flip7_types_numeric_image(
 }
 pub unsafe fn sift_flip7_types_nan_numeric() -> usize {
     host_out(0u64, |o, eb| unsafe {
-        values::sift_cm_types_w128_numeric(c"NaN".as_ptr().cast_mut().cast(), o, eb)
+        values::sift_cm_types_w128_numeric(c"NaN".as_ptr() as *mut _, o, eb)
     })
     .unwrap_or(0) as usize
 }

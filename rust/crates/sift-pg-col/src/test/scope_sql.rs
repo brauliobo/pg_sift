@@ -188,7 +188,7 @@ pub(super) fn dispatch_scope(
                         let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
                         host_result!(testing::sift_cm_test_corrupt(
                             index,
-                            cmsg.as_ptr().cast_mut().cast()
+                            cmsg.as_ptr() as *mut _
                         ))
                     }
                     other => other,

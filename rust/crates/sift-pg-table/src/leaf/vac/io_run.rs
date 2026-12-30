@@ -228,7 +228,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 io.b0 = sift_maint_window(vr.rel, ptr::from_mut(&mut **wb));
                 if io.b0 {
                     for j in 0..io.i0 as usize {
-                        *defs.add(j) = wb.steps[j] != 0;
+                        defs.add(j).write(wb.steps[j] != 0);
                     }
                 }
             }

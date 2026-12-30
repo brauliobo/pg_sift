@@ -288,7 +288,7 @@ pub unsafe fn cds_attach_gb_try(
     unsafe {
         let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
         sift_col_delta_part_map_hold_in(gb.cx, pm.cast());
-        gb.patch_arg = gm.cast_mut().cast();
+        gb.patch_arg = gm as *mut _;
         gb.patch = (patch_decoded_rs as *mut u8).cast();
         Ok(())
     }

@@ -245,7 +245,7 @@ pub(super) unsafe fn build_rel_with_inner(
             } else {
                 sift_r3_rel_desc_attname(desc, c_int::from(d.attno))
             };
-            *names.add(i) = cm_pstrdup(src)?;
+            names.add(i).write(cm_pstrdup(src)?);
         }
         host_result!(access::sift_cm_init_relation(
             ops.cast_mut(),
@@ -306,7 +306,7 @@ pub(super) unsafe fn build_rel_with_inner(
         for i in r.derived_first as usize..n as usize {
             let p = (*defs.add(i)).path;
             if !p.is_null() {
-                sift_cpg_pfree(p.cast_mut().cast());
+                sift_cpg_pfree(p as *mut _);
             }
         }
         sift_cpg_pfree(names.cast());
@@ -394,8 +394,8 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                         s_ptr.cast(),
                         u64::from(hash),
                         i64::from(attno),
-                        from.cast_mut().cast(),
-                        to.cast_mut().cast(),
+                        from as *mut _,
+                        to as *mut _,
                         o,
                         eb,
                     )

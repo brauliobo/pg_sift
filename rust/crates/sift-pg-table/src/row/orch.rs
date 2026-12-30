@@ -82,7 +82,7 @@ fn read_sec_bytes(
 ) -> Result<(), SiftError> {
     let mut io = CRowOp {
         p0: rel.cast(),
-        p1: part.cast_mut().cast(),
+        p1: part as *mut _,
         p2: se.cast_mut(),
         p3: dst.as_mut_ptr().cast(),
         u64_0: off,
@@ -98,7 +98,7 @@ pub fn row_pack_read_block_rs(
 ) -> Result<*mut SiftRowPackBlkC, SiftError> {
     unsafe {
         let mut sec_io = CRowOp {
-            p0: part.cast_mut().cast(),
+            p0: part as *mut _,
             ..Default::default()
         };
         row_op(1, &mut sec_io)?;
@@ -180,7 +180,7 @@ pub unsafe fn row_pack_check_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut sec_io = CRowOp {
-            p0: part.cast_mut().cast(),
+            p0: part as *mut _,
             ..Default::default()
         };
         row_op(1, &mut sec_io)?;

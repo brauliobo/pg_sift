@@ -161,7 +161,7 @@ where
                     return bad;
                 }
                 if !leaf.is_null() {
-                    *leaf.add(c) = true;
+                    leaf.add(c).write(true);
                 }
             }
             if rest.is_empty() {
@@ -429,7 +429,7 @@ pub unsafe fn sift_crun_entries(
         }
         if rr.kind == SIFT_CRUN_IDENT {
             for i in 0..cnt {
-                *out.add(i as usize) = pos + i;
+                out.add(i as usize).write(pos + i);
             }
             return true;
         }
@@ -446,7 +446,7 @@ pub unsafe fn sift_crun_entries(
             if v >= rr.n {
                 return false;
             }
-            *out.add(i as usize) = v;
+            out.add(i as usize).write(v);
         }
         true
     }

@@ -353,7 +353,7 @@ pub unsafe fn sift_cdict_plain_valid(d: *const SiftCDictC) -> bool {
 }
 unsafe extern "C" fn cdict_order_cb(octx: *const c_void, rows: u64) -> *const u32 {
     unsafe {
-        let d = &mut *octx.cast_mut().cast::<SiftCDictC>();
+        let d = &mut *octx.cast::<SiftCDictC>().cast_mut();
         if d.sorted.is_null() {
             d.orows = d.orows.saturating_add(rows);
             if d.orows >= DICT_ORDER_ROWS * u64::from(d.n) {

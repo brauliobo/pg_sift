@@ -27,17 +27,20 @@ pub unsafe fn sift_r3_pred_key_value_try(
     out_v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || pred_key_value_inner(argtype, typmod, d, out_v)) }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out_v = sift_pg_base::zero::FromZeros::new_zeroed();
+            pred_key_value_inner(argtype, typmod, d, &mut *out_v)
+        })
+    }
 }
 unsafe fn pred_key_value_inner(
     argtype: u32,
     typmod: i32,
     d: usize,
-    out_v: *mut SiftColValue,
+    v: &mut SiftColValue,
 ) -> Result<(), SiftError> {
     unsafe {
-        *out_v = sift_pg_base::zero::FromZeros::new_zeroed();
-        let v = &mut *out_v;
         match argtype {
             INT2OID => v.v.i = d as i16 as i64,
             INT4OID | DATEOID => v.v.i = d as i32 as i64,
@@ -169,7 +172,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     unsafe {
         let (mut is_op, mut var_p, mut op_u, mut val_u) = (false, ptr::null_mut(), 0u64, 0u64);
         host_result!(access::sift_cm_or_constant(
-            q.cast_mut().cast(),
+            q as *mut _,
             &mut var_p,
             &mut is_op,
             &mut op_u,
@@ -197,7 +200,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
         let mut out_n = 0usize;
         for i in 0..n as usize {
             if !*nl.add(i) {
-                *el.add(out_n) = *el.add(i);
+                el.add(out_n).write(*el.add(i));
                 out_n += 1;
             }
         }
@@ -225,8 +228,10 @@ pub unsafe fn sift_r3_rel_desc_attname(
 pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: *mut u32) {
     unsafe {
         *layouts_out = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE);
-        *layouts_out.add(1) = 0;
-        *layouts_out.add(2) = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL);
+        layouts_out.add(1).write(0);
+        layouts_out
+            .add(2)
+            .write(sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL));
     }
 }
 pub(super) unsafe fn alloc_arr<T>(

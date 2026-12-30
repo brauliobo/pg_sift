@@ -194,7 +194,7 @@ fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, 
                     sift_cpg_mcxt_current(),
                     &mut seg
                 ))?;
-                let entry = entry.cast_mut().cast();
+                let entry = entry as *mut _;
                 let (mut off, mut len, mut used, mut has) =
                     (0u64, 0u64, ptr::null_mut::<u8>(), false);
                 let sr = sift_rs_test_seg_span(which, seg, &mut off, &mut len, &mut used, &mut has);

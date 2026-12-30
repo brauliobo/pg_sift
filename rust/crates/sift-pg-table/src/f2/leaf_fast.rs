@@ -171,7 +171,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                     4 => u64::from(TransactionIdIsInProgress(arg)),
                     5 => u64::from(TransactionIdDidAbort(arg)),
                     6 => u64::from(TransactionIdIsCurrentTransactionId(arg)),
-                    7 => u64::from(GlobalVisCheckRemovableXid(p0.cast_mut().cast(), arg)),
+                    7 => u64::from(GlobalVisCheckRemovableXid(p0 as *mut _, arg)),
                     8 => u64::from(TransactionIdDidCommit(arg)),
                     9 => u64::from(sift_pg_xid_precedes(p0 as usize as u32, arg)),
                     10 => u64::from(sift_pg_xid_follows(p0 as usize as u32, arg)),
@@ -192,7 +192,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 }
             }
             202 => match i0 {
-                4 => ptr_at(p0.cast_mut().cast(), crate::types::TOMB) as usize as u64,
+                4 => ptr_at(p0 as *mut _, crate::types::TOMB) as usize as u64,
                 13 => {
                     u64::from(rd_at::<u32>(p0, crate::types::RELID))
                         | (u64::from(rd_at::<u32>(p0, crate::types::RELNUMBER)) << 32)
@@ -286,11 +286,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 _ => u64::from(GetOldestMultiXactId()),
             },
             215 => {
-                CheckForSerializableConflictOut(
-                    p0.cast_mut().cast(),
-                    i0 as u32,
-                    p1.cast_mut().cast(),
-                );
+                CheckForSerializableConflictOut(p0 as *mut _, i0 as u32, p1 as *mut _);
                 0
             }
             _ => return None,
@@ -323,7 +319,7 @@ pub fn external_attr(
     unsafe {
         let att_p = sys::pg_tupdesc_full_attr(desc.cast(), index as usize);
         let attlen: i16 = sys::pg_att_len(att_p);
-        let p = datum as usize as *const u8;
+        let p = core::ptr::with_exposed_provenance::<u8>(datum as usize);
         Ok(u64::from(attlen == -1 && !p.is_null() && *p == 0x01))
     }
 }
@@ -402,7 +398,9 @@ pub fn missing_options() -> Result<(), SiftError> {
         Some("Run ALTER EXTENSION pg_sift UPDATE."),
     ))
 }
-pub use sift_table_f2::f2_leaf_fast_abi_types::{DeleteItemMeta, Locator, MarkDeleted, ParseBool, ParseFloat, TableCache};
+pub use sift_table_f2::f2_leaf_fast_abi_types::{
+    DeleteItemMeta, Locator, MarkDeleted, ParseBool, ParseFloat, TableCache,
+};
 pub fn parse_bool(input: *const core::ffi::c_char) -> Result<ParseBool, SiftError> {
     unsafe {
         let mut output: ParseBool = Default::default();
@@ -466,7 +464,7 @@ pub fn attribute(
             let byval = sys::pg_att_byval(fa);
             let typid = sys::pg_att_type(fa);
             output.number = i64::from(att);
-            output.attr = fa.cast_mut().cast();
+            output.attr = fa as *mut _;
             output.usable = u64::from(!dropped && !virt);
             output.property = u64::from(if by_name { virt } else { byval });
             output.typid = u64::from(typid);
@@ -659,8 +657,8 @@ pub fn tuple_attr(number: i64, desc: *mut sift_abi::PgTupleDesc) -> Result<Tuple
         output.typid = u64::from(typid);
         output.length = i64::from(sys::pg_att_len(att)) as u64;
         output.byval = u64::from(sys::pg_att_byval(att));
-        output.name = att.byte_add(pg_layout().att_name).cast_mut().cast();
-        output.attr = att.cast_mut().cast();
+        output.name = att.byte_add(pg_layout().att_name) as *mut _;
+        output.attr = att as *mut _;
         output.natts = u64::from(natts as u32);
         Ok(output)
     }

@@ -328,7 +328,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             } else {
                 host_strdup_bytes(mcxt, cstr_bytes(d.name))
             };
-            *cols.add(i) = copy;
+            cols.add(i).write(copy);
             if d.kind == SIFT_COLK_GROUP {
                 sr.ngroups += 1;
             }

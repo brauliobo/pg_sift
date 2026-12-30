@@ -6,7 +6,7 @@ use crate::cd::dir_cov_pg::{
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
-use crate::common::{host_call, host_err};
+use crate::common::host_err;
 use crate::host::sift_rs_col_delta_batch_add;
 use crate::host::{sift_col_delta_run_feed, sift_col_delta_run_init};
 use crate::host::{sift_rs_col_delta_stage_by_part, sift_rs_col_delta_stage_release};
@@ -38,11 +38,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     unsafe {
         let mut ord = ptr::null_mut();
         let mut nlive: c_int = 0;
-        host_call(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)
-            })
-        })?;
+        sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)?;
         let mut pgs: *mut u32 = ptr::null_mut();
         let mut npages: c_int = 0;
         if nlive > 0 && serializable && !ord.is_null() {
@@ -93,8 +89,11 @@ pub unsafe fn sift_rs_cdf_run_fast_check(
     }
     unsafe {
         let stage = &*cd;
-        for k in lo.max(0)..hi.max(lo) {
-            let idx = *ord.add(k as usize) as usize;
+        for &idx in opt_slice(ord, hi.max(0) as usize)
+            .iter()
+            .skip(lo.max(0) as usize)
+        {
+            let idx = idx as usize;
             let it = &*stage.items.add(idx);
             if !it.rec.is_null() && it.manifest_gen != manifest_gen {
                 return false;
@@ -117,8 +116,11 @@ pub unsafe fn sift_rs_cdf_run_gens_in(
     let (live, rec_gens) = unsafe {
         let stage = &*cd;
         let mut rg = Vec::with_capacity((hi - lo).max(0) as usize);
-        for k in lo.max(0)..hi.max(lo) {
-            let idx = *ord.add(k as usize) as usize;
+        for &idx in opt_slice(ord, hi.max(0) as usize)
+            .iter()
+            .skip(lo.max(0) as usize)
+        {
+            let idx = idx as usize;
             let rec = (*stage.items.add(idx)).rec;
             if !rec.is_null() {
                 rg.push(read_hdr(rec).part_gen);
@@ -170,10 +172,11 @@ pub unsafe fn sift_rs_cdf_release_run(
     hi: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let stage = &*cd;
-        for k in lo.max(0)..hi.max(lo) {
-            let idx = *ord.add(k as usize);
-            if !(*stage.items.add(idx as usize)).rec.is_null() {
+        for &idx in opt_slice(ord, hi.max(0) as usize)
+            .iter()
+            .skip(lo.max(0) as usize)
+        {
+            if !(*(*cd).items.add(idx as usize)).rec.is_null() {
                 sift_rs_col_delta_stage_release(cd, idx)?;
             }
         }
@@ -196,7 +199,7 @@ pub unsafe fn sift_rs_cdf_split_fallback(
                 !(*stage.items.add(idx)).rec.is_null()
             }) as i32
         };
-        host_call(|eb| crate::guard::run_ffi(eb, || sift_rs_cdf_release_run(cd, ord, lo, sp)))?;
+        sift_rs_cdf_release_run(cd, ord, lo, sp)?;
         *sp_out = sp;
         Ok(())
     }
@@ -254,21 +257,15 @@ unsafe fn collect_page_checked(
     part_gen: u64,
     gran: (u32, u32),
     ops: *const c_void,
-    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftError> {
     let (from, to) = range;
     let (ngranules, granule) = gran;
     let (mut why, mut ok) = (ptr::null(), false);
-    let st = unsafe {
-        crate::guard::run_ffi(eb, || {
-            crate::host::sift_rs_col_delta_collect_page(
-                col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok,
-            )
-        })
-    };
-    if st != SiftStatus::Ok {
-        return Err(host_err(st, eb));
-    }
+    unsafe {
+        crate::host::sift_rs_col_delta_collect_page(
+            col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok,
+        )
+    }?;
     Ok(ok)
 }
 #[derive(Debug)]
@@ -328,34 +325,26 @@ pub unsafe fn sift_rs_mc_collect_page(
                 {
                     let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
                     let used = sift_table_f2::col_delta::watch_page_used(page_bytes);
-                    let mut eb = SiftErrBuf::default();
+
                     if (*cut_pg_io).is_null() {
                         let mut cut = used;
-                        host_call(|eb| {
-                            crate::guard::run_ffi(eb, || {
-                                sift_rs_col_delta_page_cut(
-                                    pg.cast::<u8>(),
-                                    from,
-                                    spg,
-                                    sk_fn,
-                                    sk_ctx,
-                                    &mut cut,
-                                )
-                            })
-                        })?;
+                        sift_rs_col_delta_page_cut(
+                            pg.cast::<u8>(),
+                            from,
+                            spg,
+                            sk_fn,
+                            sk_ctx,
+                            &mut cut,
+                        )?;
                         if spg == 0 {
-                            host_call(|eb| {
-                                crate::guard::run_ffi(eb, || {
-                                    sift_rs_col_delta_collect_page_by_gen(
-                                        pg.cast::<u8>(),
-                                        from,
-                                        cut,
-                                        ops,
-                                        for_gen_fn,
-                                        for_gen_ctx,
-                                    )
-                                })
-                            })?;
+                            sift_rs_col_delta_collect_page_by_gen(
+                                pg.cast::<u8>(),
+                                from,
+                                cut,
+                                ops,
+                                for_gen_fn,
+                                for_gen_ctx,
+                            )?;
                         } else if !collect_page_checked(
                             &mut *c,
                             pg.cast::<u8>(),
@@ -363,7 +352,6 @@ pub unsafe fn sift_rs_mc_collect_page(
                             spg,
                             (rng, sg),
                             ops,
-                            &mut eb,
                         )? {
                             *ok_out = false;
                             return Ok(());
@@ -393,7 +381,6 @@ pub unsafe fn sift_rs_mc_collect_page(
                         rpg,
                         (rng, g),
                         tail_ops,
-                        &mut eb,
                     )?;
                 }
                 Ok(())

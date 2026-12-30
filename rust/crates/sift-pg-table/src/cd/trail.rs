@@ -207,10 +207,10 @@ pub unsafe fn sift_rs_trail_extents(
             return ptr::null_mut();
         }
         for i in 0..len {
-            *buf.add(i) = CSiftExtent {
+            buf.add(i).write(CSiftExtent {
                 start: t.pages[start + i].blk,
                 nblocks: 1,
-            };
+            });
         }
         *n_out = len as c_int;
         buf

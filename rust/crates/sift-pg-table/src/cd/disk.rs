@@ -6,12 +6,12 @@ use crate::cd::dir_io::{
 };
 use crate::cd::point::sift_rs_col_delta_index_pages;
 pub use crate::cd::xlog::{CSiftXlCddirAppend, CSiftXlCddirNewHdr};
-use crate::common::host_err;
 use crate::host_helpers::host_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::call_host;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::dir_cov::{
     self, DIR_ENTRY_SIZE, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF,
@@ -129,18 +129,8 @@ impl Drop for PgDiskDirHost {
 }
 impl PgDiskDirHost {
     #[inline]
-    fn check(&self, st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-        if st == SiftStatus::Ok {
-            Ok(())
-        } else {
-            Err(host_err(st, eb))
-        }
-    }
-    #[inline]
     fn call_op(&self, op: c_int, arg: &mut CDiskOpArg) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { (self.op_fn)(self.ctx, op, arg, &mut eb) };
-        self.check(st, &eb)
+        call_host(|eb| unsafe { (self.op_fn)(self.ctx, op, arg, eb) })
     }
     fn extract_cov_range(
         &self,
@@ -150,21 +140,17 @@ impl PgDiskDirHost {
     ) -> Result<(*mut CSiftCdCoverage, u32), SiftError> {
         let mut cov = ptr::null_mut();
         let mut ncov = 0u32;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cddir_cov_batches_extract(
-                    self.rel,
-                    self.blks.add(at),
-                    self.parts.add(at),
-                    len as i32,
-                    first_ord,
-                    &mut ncov,
-                    &mut cov,
-                )
-            })
-        };
-        self.check(st, &eb)?;
+        unsafe {
+            sift_rs_cddir_cov_batches_extract(
+                self.rel,
+                self.blks.add(at),
+                self.parts.add(at),
+                len as i32,
+                first_ord,
+                &mut ncov,
+                &mut cov,
+            )
+        }?;
         Ok((cov, ncov))
     }
     fn run_cov_op(

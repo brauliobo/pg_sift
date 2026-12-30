@@ -312,15 +312,16 @@ pub unsafe fn sift_rs_ixscan_init(
             islot: ptr::null_mut(),
             vmbuf: INVALID_BUFFER,
         };
+        let scan = &mut *s;
         for (i, &a) in atts.iter().enumerate() {
-            (*s).att[i] = a;
+            scan.att[i] = a;
             let p = if a > 0 {
                 sift_r3_ix_att_pos_pg(ix.cast(), a)?
             } else {
                 0
             };
-            (*s).pos[i] = p;
-            (*s).ios &= p > 0;
+            scan.pos[i] = p;
+            scan.ios &= p > 0;
         }
     }
     Ok(())

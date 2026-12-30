@@ -509,8 +509,8 @@ pub unsafe fn vm_io_try(
                         .iter()
                         .enumerate()
                     {
-                        *even.add(w) = wd & EVEN_MASK;
-                        *odd.add(w) = (wd >> 1) & EVEN_MASK;
+                        even.add(w).write(wd & EVEN_MASK);
+                        odd.add(w).write((wd >> 1) & EVEN_MASK);
                     }
                     let _ = vm_op(&mut CSiftF2PgIo {
                         p0: rel.cast(),

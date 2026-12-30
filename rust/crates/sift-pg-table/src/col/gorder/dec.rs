@@ -126,7 +126,7 @@ pub unsafe fn sift_cgord_decode_addrs(
                     prev = prev.wrapping_add(gv[gi] as u64).wrapping_add(1);
                     gi += 1;
                 }
-                *addr.add(i) = ((prev >> ob) << 16) | (prev & mask);
+                addr.add(i).write(((prev >> ob) << 16) | (prev & mask));
             }
             *a0 = s;
             return true;
@@ -141,7 +141,8 @@ pub unsafe fn sift_cgord_decode_addrs(
         }
         for (idx, &v) in vals.iter().enumerate() {
             let u = v as u64;
-            *addr.add(s as usize + idx) = ((u >> ob) << 16) | (u & mask);
+            addr.add(s as usize + idx)
+                .write(((u >> ob) << 16) | (u & mask));
         }
         true
     }
@@ -269,7 +270,7 @@ pub unsafe fn sift_cgord_decode_compact(
         let mask = (1u64 << ob) - 1;
         for (i, &v) in tmp[..take].iter().enumerate() {
             let u = v as u64;
-            *addr.add(i) = ((u >> ob) << 16) | (u & mask);
+            addr.add(i).write(((u >> ob) << 16) | (u & mask));
         }
         true
     }
@@ -312,7 +313,7 @@ pub unsafe fn sift_cgord_group_bounds(
                 anch.add(pk_off + next * 8).cast::<i64>(),
             ));
             qa = km[p];
-            *key.add(p) = base;
+            key.add(p).write(base);
             *exact.add(p / 64) |= 1u64 << (p % 64);
             km[p] = base;
             i = p + 1;

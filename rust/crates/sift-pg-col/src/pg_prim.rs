@@ -35,10 +35,9 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cpg_buffile_seek(f: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int, rc_out: *mut c_int) => *rc_out = pg_server::BufFileSeek(f, fileno, off, whence);
     pub sift_cpg_buffile_read_exact(f: *mut sift_abi::HostBufFile, dst: *mut u8, len: usize) => pg_server::BufFileReadExact(f, dst, len);
     pub sift_cpg_tid_datum(blk: u32, off: u16, out: *mut usize) => {
-        let tid = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, 6).cast::<u16>();
-        *tid = (blk >> 16) as u16;
-        *tid.add(1) = (blk & 0xffff) as u16;
-        *tid.add(2) = off;
+        use sift_abi::ffi::CItemPointerData;
+        let tid = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, size_of::<CItemPointerData>()).cast::<CItemPointerData>();
+        tid.write(CItemPointerData::new(blk, off));
         *out = tid as usize;
     };
     pub sift_cpg_int4_array_datum(vals: *const i32, n: c_int, out: *mut usize) => {

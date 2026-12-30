@@ -325,7 +325,7 @@ pub(super) fn run_part_op(
                     host_result!(testing::sift_cm_test_shift_partition(
                         u64::from(pk.first),
                         u64::from(pk.n),
-                        pn.lo.as_ptr().cast_mut().cast(),
+                        pn.lo.as_ptr() as *mut _,
                         idx
                     ))
                 }
@@ -401,8 +401,8 @@ pub(super) fn run_part_op(
                 unsafe {
                     host_result!(testing::sift_cm_test_damage_switch(
                         entry.seg_gen,
-                        (&raw const entry).cast_mut().cast(),
-                        lo.as_ptr().cast_mut().cast(),
+                        (&raw const entry) as *mut _,
+                        lo.as_ptr() as *mut _,
                         idx
                     ))
                 }
@@ -763,7 +763,7 @@ pub(super) fn fold_result(
     let s = format!("{}\0", tot);
     let nc_res = unsafe {
         host_out(Default::default(), |nc_res, eb| {
-            testing::sift_cm_test_numeric_input(s.as_ptr().cast_mut().cast(), nc_res, eb)
+            testing::sift_cm_test_numeric_input(s.as_ptr() as *mut _, nc_res, eb)
         })
     }?;
     let vals = [

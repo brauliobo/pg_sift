@@ -48,7 +48,7 @@ pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Opt
     unsafe {
         match op {
             26 => {
-                let b = &mut *p1.cast_mut().cast::<BuildSnapshotRs>();
+                let b = &mut *p1.cast::<BuildSnapshotRs>().cast_mut();
                 b.blocks = i0 as u64;
                 b.scans = scan_count(p0.cast());
                 Some(0)
@@ -75,7 +75,7 @@ pub fn parse_order(
             let mut n: c_int = 0;
             let mut syn = ptr::null();
             let r = sift_rs_key_order_parse(spec.cast(), items.cast(), &mut n, true, &mut syn);
-            output.syntax = syn.cast_mut().cast();
+            output.syntax = syn as *mut _;
             output.count = i64::from(n);
             r
         }?;
@@ -128,11 +128,7 @@ pub fn put_option(
         if !source.is_null() {
             v[3] = crate::f2::pg::text_datum(source.cast())?;
         }
-        crate::f2::pg::put_values(
-            fc.cast(),
-            v.as_mut_ptr().cast(),
-            nl.as_ptr().cast_mut().cast(),
-        )?;
+        crate::f2::pg::put_values(fc.cast(), v.as_mut_ptr().cast(), nl.as_ptr() as *mut _)?;
         Ok(())
     })();
     res
@@ -203,14 +199,11 @@ pub fn integer_row(count: i64, fc: *mut c_void, data: *mut u8) -> Result<u64, Si
             for k in 0..n {
                 v[k] = (*vals.add(k)) as usize;
             }
-            crate::f2::pg::result_row(
-                fc.cast(),
-                v.as_mut_ptr().cast(),
-                nl.as_ptr().cast_mut().cast(),
+            crate::f2::pg::result_row(fc.cast(), v.as_mut_ptr().cast(), nl.as_ptr() as *mut _).map(
+                |r| {
+                    output = r as u64;
+                },
             )
-            .map(|r| {
-                output = r as u64;
-            })
         }?;
         Ok(output)
     }
@@ -462,13 +455,13 @@ pub fn delete_items(state: *mut c_void, items: *mut CF1IndexDelItem) -> Result<(
             let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
             let id = rd_at::<u16>(d_p, pg_layout().del_id);
             let st_p = status.add(usize::from(id) * pg_layout().size_tm_indexstatus);
-            *it.add(i) = CF1IndexDelItem {
+            it.add(i).write(CF1IndexDelItem {
                 key: sift_key_from_tid(d_p.add(pg_layout().del_tid).cast()),
                 id: i32::from(id),
                 freespace: i32::from(rd_at::<u16>(st_p, pg_layout().status_space)),
                 knowndeletable: rd_at::<bool>(st_p, pg_layout().status_known),
                 _pad: [0; 7],
-            };
+            });
         }
         Ok(())
     }
@@ -518,9 +511,9 @@ pub fn put_root(
             let vals: *mut u64 = rd_at(put, pg_layout().slot_values);
             let isn: *mut bool = rd_at(put, pg_layout().slot_isnull);
             *vals = root;
-            *vals.add(1) = own;
+            vals.add(1).write(own);
             *isn = false;
-            *isn.add(1) = false;
+            isn.add(1).write(false);
             crate::f2::pg::store_virtual(put.cast())?;
             crate::f2::pg::put_slot(sort.cast(), put.cast(), ptr::null_mut())
         });

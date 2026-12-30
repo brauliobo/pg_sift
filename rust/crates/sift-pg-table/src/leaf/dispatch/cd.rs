@@ -1,9 +1,8 @@
 use crate::leaf::dispatch::*;
 
-pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta};
-
-
-
+pub use sift_table_f2::leaf_dispatch_cd_wire_types::{
+    CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta,
+};
 
 #[inline]
 pub fn cd_env_io() -> Result<CSiftF2PgIo, SiftError> {
@@ -118,7 +117,7 @@ pub unsafe fn cd_num64_varlena(val: i64, scale: u8) -> Result<(*const u8, u32), 
     unsafe {
         let mut d = 0u64;
         sift_r3_rs_num64_datum(val, scale, &mut d)?;
-        let p = d as usize as *const u8;
+        let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
         Ok((p.cast(), varlena_size_any(p)))
     }
 }
@@ -414,7 +413,7 @@ pub unsafe fn cd_has_after_update_triggers(
     let mut io = CSiftF2PgIo {
         a: 1,
         p0: rel.cast(),
-        p1: extra.cast_mut().cast(),
+        p1: extra as *mut _,
         b: 0,
         ..Default::default()
     };
@@ -569,7 +568,7 @@ pub unsafe fn cd_flush_bag_copy_slot(fs: *mut u8, vs: *mut u8) -> Result<(), Sif
             sift_pg_base::guard::copy_opt(fi.p4.cast::<usize>(), vi.p4.cast::<usize>(), n);
             sift_pg_base::guard::copy_opt(
                 fi.cp0.cast::<bool>(),
-                vi.cp0.cast_mut().cast::<bool>(),
+                vi.cp0.cast::<bool>().cast_mut(),
                 n,
             );
         }

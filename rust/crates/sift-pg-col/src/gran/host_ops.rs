@@ -19,7 +19,7 @@ use sift_host::SIFT_PAGE_PAYLOAD;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub unsafe fn sift_r3_gp_chunk_context(ptr: *const u8) -> *mut c_void {
-    let c_res = unsafe { granules::sift_cm_col_rel_rowcxt(ptr.cast_mut().cast()) };
+    let c_res = unsafe { granules::sift_cm_col_rel_rowcxt(ptr as *mut _) };
     c_res
 }
 #[inline]
@@ -77,7 +77,7 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
             (visit as *mut u8).cast(),
             arg,
             u64::from(g),
-            tids.cast_mut().cast(),
+            tids as *mut _,
             u64::from(nrows),
             err,
         )
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         }
         granules::sift_cm_gp_visit_read_ranges(
             rel.cast(),
-            part.cast_mut().cast(),
+            part as *mut _,
             reqs.as_mut_ptr().cast(),
             u64::from(nreqs),
             slices.as_mut_ptr().cast(),
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_gpw_buf_append_try(
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { granules::sift_cm_part_buf_append(b.cast(), data.cast_mut().cast(), len, err) }
+    unsafe { granules::sift_cm_part_buf_append(b.cast(), data as *mut _, len, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
@@ -230,10 +230,10 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
             let res = (|| -> Result<(), sift_host::SiftError> {
                 sift_pg_base::host_result!(granules::sift_cm_gpw_put_str_dict_chunk(
                     (&raw mut blob).cast(),
-                    off.as_ptr().cast_mut().cast(),
-                    bytes.as_ptr().cast_mut().cast(),
+                    off.as_mut_ptr().cast(),
+                    bytes.as_mut_ptr().cast(),
                     u64::from(cnt),
-                    pol.cast_mut().cast(),
+                    pol as *mut _,
                 ))?;
                 let ch = [blob.len as u32, cnt];
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(sec, ch.as_ptr().cast(), 8))?;
@@ -264,7 +264,7 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
     let (mut c_p2, mut c_u0) = (ptr::null_mut(), 0u64);
-    (c_p0, c_p1, c_i0, c_i1) = (cs, dicts.cast_mut().cast(), i64::from(nc), i64::from(ng));
+    (c_p0, c_p1, c_i0, c_i1) = (cs, dicts as *mut _, i64::from(nc), i64::from(ng));
     let st = unsafe {
         granules::sift_cm_gpw_col_stats_finish(c_p0, c_i0, c_p1, c_i1, &mut c_p2, &mut c_u0, err)
     };

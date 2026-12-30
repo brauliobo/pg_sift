@@ -271,7 +271,9 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
     };
     let tag = tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0);
     if tag == 3 {
-        let cr = crate::f2::ast::create_partition(parse.cast())? as usize as *mut u8;
+        let cr = core::ptr::with_exposed_provenance_mut::<u8>(crate::f2::ast::create_partition(
+            parse.cast(),
+        )? as usize);
         if !cr.is_null() {
             check_part_pub_leaf(cr.cast())?;
         }

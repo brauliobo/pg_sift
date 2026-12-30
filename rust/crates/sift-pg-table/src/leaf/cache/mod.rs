@@ -205,7 +205,7 @@ fn pd_next_impl(p: &mut PendingProbe) -> c_int {
 }
 pub unsafe fn sift_pend_del_log_newest(l: *const u8, tid: u64) -> c_int {
     unsafe {
-        let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
+        let log = &mut *l.cast::<PendDelLogRs>().cast_mut();
         if let Some(p) = log.probe.as_mut() {
             sift_rs_pend_probe_start(p.rs.cast(), tid);
             return pd_next_impl(p);
@@ -215,7 +215,7 @@ pub unsafe fn sift_pend_del_log_newest(l: *const u8, tid: u64) -> c_int {
 }
 pub unsafe fn sift_pend_del_log_prev(l: *const u8, i: c_int) -> c_int {
     unsafe {
-        let log = &mut *l.cast_mut().cast::<PendDelLogRs>();
+        let log = &mut *l.cast::<PendDelLogRs>().cast_mut();
         if let Some(p) = log.probe.as_mut() {
             return pd_next_impl(p);
         }

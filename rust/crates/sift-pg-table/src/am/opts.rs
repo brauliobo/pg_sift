@@ -26,7 +26,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::f2::kll::{sift_rs_f2_kll_columns, sift_rs_f2_kll_validate};
@@ -81,14 +81,6 @@ fn validate_scope_opt(
             }
         }
         Ok((true, ptr::null()))
-    }
-}
-#[inline]
-fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st.is_ok() {
-        Ok(())
-    } else {
-        Err(SiftError::from_err_buf(st, eb))
     }
 }
 #[repr(C)]
@@ -289,11 +281,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                         io.cp1 = why;
                     }
                     8 => {
-                        let mut eb = SiftErrBuf::default();
-                        err_st(
-                            crate::guard::run_ffi(&mut eb, || sift_rs_f2_kll_validate(io.cp0)),
-                            &eb,
-                        )?;
+                        sift_rs_f2_kll_validate(io.cp0)?;
                     }
                     9 => {
                         let why = sift_epoch_parse(io.cp0, ptr::null_mut(), ptr::null_mut());
@@ -326,13 +314,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                     io.b0 = ok;
                     io.cp1 = why;
                 } else if io.i0 == 8 {
-                    let mut eb = SiftErrBuf::default();
-                    err_st(
-                        crate::guard::run_ffi(&mut eb, || {
-                            sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())
-                        }),
-                        &eb,
-                    )?;
+                    sift_rs_f2_kll_columns(rel.cast(), ptr::null(), io.cp0, ptr::null_mut())?;
                 } else if io.i0 == 7 {
                     let st = store_open_impl(rel.cast())?;
                     let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();

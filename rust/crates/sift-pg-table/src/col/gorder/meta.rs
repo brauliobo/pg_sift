@@ -17,8 +17,14 @@ use sift_abi::col::{
 };
 use sift_col_api::schema::SIFT_COLD_LOSSY;
 use sift_pg_base::guard::opt_slice;
-use sift_table_f2::col_gorder_meta_records::{SIFT_CGORD_L_AUTO, SIFT_CGORD_OL_COMPACT, SIFT_CGORD_PAY_BLOCK, SIFT_CGORD_PAY_PROBES, SIFT_CGORD_PAY_UNIT_BITS, SIFT_CGORD_PAY_UNIT_BLOCKS};
-pub use sift_table_f2::col_gorder_meta_records::{SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE, SiftCGOrdPayC};
+use sift_table_f2::col_gorder_meta_records::{
+    SIFT_CGORD_L_AUTO, SIFT_CGORD_OL_COMPACT, SIFT_CGORD_PAY_BLOCK, SIFT_CGORD_PAY_PROBES,
+    SIFT_CGORD_PAY_UNIT_BITS, SIFT_CGORD_PAY_UNIT_BLOCKS,
+};
+pub use sift_table_f2::col_gorder_meta_records::{
+    SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE,
+    SiftCGOrdPayC,
+};
 pub type SiftCStrCmp = unsafe extern "C" fn(
     a: *const c_char,
     la: u32,
@@ -174,7 +180,7 @@ pub unsafe fn sift_cgord_layout_parse(
                 let sr = &*s;
                 for c in 0..(sr.ncols.max(0) as usize) {
                     if sift_cgord_leaf_ok(s, sr.cols.add(c)) {
-                        *want.add(c) = layout;
+                        want.add(c).write(layout);
                     }
                 }
             }
@@ -227,7 +233,7 @@ pub unsafe fn sift_cgord_layout_parse(
                             return host_strdup_bytes(ptr::null_mut(), msg.as_bytes());
                         }
                         seen[c] = true;
-                        *want.add(c) = layout;
+                        want.add(c).write(layout);
                     }
                 }
             }
@@ -250,16 +256,16 @@ pub unsafe extern "C" fn sift_cgord_str_order(
     collid: u32,
 ) -> c_int {
     unsafe {
-        let (sa, sb) = (
+        if let Some(compare) = load_cgord_strcmp() {
+            let result = compare(a, la, b, lb, collid);
+            if result != 0 {
+                return result;
+            }
+        }
+        cmp_bytes(
             opt_slice(a.cast::<u8>(), la as usize),
             opt_slice(b.cast::<u8>(), lb as usize),
-        );
-        let cmp_fn = load_cgord_strcmp();
-        let c = match cmp_fn {
-            Some(f) => f(a, la, b, lb, collid),
-            None => cmp_bytes(sa, sb),
-        };
-        if c != 0 { c } else { cmp_bytes(sa, sb) }
+        )
     }
 }
 pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u32 {
@@ -282,7 +288,7 @@ pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u
         let order = host_alloc(ptr::null_mut(), (n + 1) * 4, 4, false).cast::<u32>();
         if !order.is_null() {
             for (r, &(_, _, code)) in ents.iter().enumerate() {
-                *order.add(r) = code;
+                order.add(r).write(code);
             }
         }
         order
@@ -295,9 +301,8 @@ pub unsafe fn sift_cgord_text_ranks(order: *const u32, nstr: u32) -> *mut i64 {
         if rank.is_null() || order.is_null() {
             return rank;
         }
-        for r in 0..n {
-            let code = (*order.add(r)) as usize;
-            *rank.add(code) = r as i64;
+        for (r, &code) in opt_slice(order, n).iter().enumerate() {
+            rank.add(code as usize).write(r as i64);
         }
         rank
     }

@@ -111,7 +111,7 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
             let ty =
                 granules::sift_cm_range_attribute(rel.cast(), i64::from(id.attnum)).type_oid as u32;
             if matches!(ty, 3912 | 3908 | 3910) {
-                *types.add(col) = ty;
+                types.add(col).write(ty);
                 any = true;
             }
         }
@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_part_buf_append(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { granules::sift_cm_part_buf_append(b.cast(), data.cast_mut().cast(), len, err) }
+    unsafe { granules::sift_cm_part_buf_append(b.cast(), data as *mut _, len, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_alloc_aligned(

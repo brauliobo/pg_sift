@@ -32,6 +32,13 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
+unsafe fn write_report(dst: *mut u8, cap: usize, text: &str) {
+    if cap != 0 {
+        unsafe {
+            sift_pg_base::guard::write_cstr(dst, &text.as_bytes()[..text.len().min(cap - 1)])
+        };
+    }
+}
 pub unsafe extern "C" fn sift_rs_test_plan_index_run(
     index_rel: *mut HostRel,
     scan: *mut sift_abi::handles::SiftAggScan,
@@ -86,15 +93,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_index_run(
         "{} refs {} granules {} staged {} rows",
         probe.refs, probe.granules, probe.staged, probe.rows
     );
-    write_c_str(out_buf, cap, &s);
-}
-fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
-    let b = s.as_bytes();
-    let n = b.len().min(cap.saturating_sub(1));
-    unsafe {
-        sift_pg_base::guard::copy_opt(b.as_ptr(), out_buf.cast(), n);
-        *out_buf.add(n) = 0;
-    }
+    unsafe { write_report(out_buf.cast(), cap, &s) };
 }
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_seed(
     rel: *mut HostRel,
@@ -160,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
                 "{} refs {} granules {} staged {} rows",
                 probe.refs, probe.granules, probe.staged, probe.rows
             );
-            write_c_str(out_buf, cap, &s);
+            unsafe { write_report(out_buf.cast(), cap, &s) };
             Ok(())
         };
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
@@ -609,12 +608,7 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
         "windows={} refs={} units={} claims={} reads={} skipped={} rewinds={} rescans={}",
         w.windows, w.parts, w.units, w.claims, w.reads, w.skipped, w.rewinds, w.rescans
     );
-    let bytes = s.as_bytes();
-    let n = bytes.len().min(cap.saturating_sub(1));
-    unsafe {
-        sift_pg_base::guard::copy_opt(bytes.as_ptr(), buf.cast(), n);
-        *buf.add(n) = 0;
-    }
+    unsafe { write_report(buf.cast(), cap, &s) };
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_1_test_sql: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([

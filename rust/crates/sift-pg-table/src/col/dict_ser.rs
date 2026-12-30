@@ -11,8 +11,12 @@ use sift_pg_base::c::{
     sift_host_lz4_compress, sift_host_zstd_compress,
 };
 use sift_pg_base::guard::opt_slice;
-pub use sift_table_f2::col_dict_ser_abi_types::{DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN, DICT_STRS, DICT_TSIG_HI_LG, DICT_TSIG_LO_LG, DICT_TSIG_MAGIC, SiftCcPolicyC, SiftCcScanSumC};
 pub use sift_pg_col::host::types::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
+pub use sift_table_f2::col_dict_ser_abi_types::{
+    DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_LOOKUP,
+    DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN, DICT_STRS, DICT_TSIG_HI_LG, DICT_TSIG_LO_LG,
+    DICT_TSIG_MAGIC, SiftCcPolicyC, SiftCcScanSumC,
+};
 const BLOCKS_SAMPLE: usize = 16;
 const COMPACT_SAMPLE: usize = 1 << 20;
 const SIFT_CC_MIN_WRAP: usize = 128;
@@ -358,8 +362,7 @@ unsafe fn serialize_blocks(
     d: &mut SiftCDictC,
     pol: *const SiftCcPolicyC,
     mut form: u32,
-    out: *mut sift_abi::handles::StringInfoData,
-) {
+) -> Vec<u8> {
     unsafe {
         let n = d.n as usize;
         let fixed = detect_fixed_len(d);
@@ -503,7 +506,7 @@ unsafe fn serialize_blocks(
             buf.extend_from_slice(&lg.to_le_bytes());
             buf.extend_from_slice(&sig);
         }
-        let _ = si_append(out, &buf);
+        buf
     }
 }
 pub unsafe fn sift_cdict_blocks_extra(
@@ -580,7 +583,8 @@ pub unsafe extern "C" fn sift_cdict_serialize(
         }
         let dr = &mut *d;
         if blocks != 0 && dr.n > 0 {
-            serialize_blocks(dr, pol, blocks, out);
+            let buf = serialize_blocks(dr, pol, blocks);
+            let _ = si_append(out, &buf);
             return;
         }
         let n = dr.n as usize;

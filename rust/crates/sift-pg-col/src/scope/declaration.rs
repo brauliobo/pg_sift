@@ -9,9 +9,9 @@ use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_
 use crate::host::f1::sift_conn_integer_type;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_ereport_msg, sift_cpg_get_attname};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
@@ -30,24 +30,22 @@ unsafe extern "C" {
     pub(super) static sift_scope_max_multiplicity: f64;
 }
 pub(super) use crate::common::cstr_lossy;
-pub(super) unsafe fn raise(
+pub(super) fn raise_err(
     tag: c_int,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let m = sift_pg_base::cstr::cstring_lossy(msg);
     let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     unsafe {
-        sift_r3_raise_err_try(
+        host_result!(sift_r3_raise_err_try(
             tag,
             m.as_ptr(),
             d.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
             h.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
-            eb,
-        )
+        ))
     }
 }
 pub(super) fn notice_err(
@@ -87,14 +85,6 @@ pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop:
     let mut view = SpecView::default();
     unsafe { ffi::sift_sc_spec_view(spec.cast(), hop as i32, &mut view) };
     view
-}
-pub(super) fn raise_err(
-    tag: c_int,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) -> Result<(), SiftError> {
-    unsafe { host_result!(raise(tag, msg, detail, hint)) }
 }
 pub(super) unsafe fn relation_column(
     rel: *mut HostRel,
@@ -274,9 +264,9 @@ pub(super) unsafe fn check_select(
 pub(super) unsafe fn check_same_type(
     spec: *const sift_abi::handles::SiftAggSpec,
     role: &str,
-    x: *mut c_void,
+    x: *mut HostRel,
     xa: i16,
-    y: *mut c_void,
+    y: *mut HostRel,
     ya: i16,
 ) -> Result<(), SiftError> {
     unsafe {

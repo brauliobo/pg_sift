@@ -1,6 +1,7 @@
 use crate::leaf::mvcc::*;
 pub unsafe fn vis_failed_inserts(gb: *const CSiftF2GranuleBuf, sel: *const u64) -> u16 {
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    let sel = unsafe { sift_pg_base::guard::opt_slice(sel, SIFT_DV_MASK_WORDS) };
     let ins_failed =
         |x: u32| -> bool { xid_is_normal(x) && unsafe { sift_f2_pg_xid_flags(x) } == 0 };
     if g.is_single_xact {
@@ -14,7 +15,7 @@ pub unsafe fn vis_failed_inserts(gb: *const CSiftF2GranuleBuf, sel: *const u64) 
     let mut lf = false;
     let mut n = 0u16;
     for r in 0..usize::from(g.nrows) {
-        if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0 {
+        if (sel[r / 64] & (1u64 << (r % 64))) != 0 {
             continue;
         }
         let xm = unsafe { (*g.vers.add(r)).xmin };
@@ -34,7 +35,8 @@ pub unsafe fn vis_deletes_try(
     out: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
-    let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    let g = unsafe { &*gb };
+    let (pin, granule, nrows) = (g.pin, g.granule_id, usize::from(g.nrows));
     let stype = unsafe { snap_type_of(vr.snap) };
     let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
     let dirty = stype == SNAPSHOT_DIRTY;
@@ -44,38 +46,40 @@ pub unsafe fn vis_deletes_try(
         DirtySnap::default()
     };
     let res = (|| -> Result<u16, SiftError> {
-        let dvg = if g.pin.is_null() {
+        let dvg = if pin.is_null() {
             ptr::null()
         } else {
-            unsafe { pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)? }
+            unsafe { pin_dv_granule_res(vr.rel, pin.cast(), granule)? }
         };
+        let sel = unsafe { sift_pg_base::guard::opt_slice_mut(sel, SIFT_DV_MASK_WORDS) };
         if !dvg.is_null() && fast {
             let mut del = [0u64; SIFT_DV_MASK_WORDS];
             if unsafe { sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) } > 0 {
-                for w in 0..SIFT_DV_MASK_WORDS {
-                    unsafe { *sel.add(w) &= !del[w] };
+                for (word, deleted) in sel.iter_mut().zip(del) {
+                    *word &= !deleted;
                 }
             }
         } else if !dvg.is_null() {
-            for r in 0..usize::from(g.nrows) {
-                if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0
+            for r in 0..nrows {
+                if (sel[r / 64] & (1u64 << (r % 64))) != 0
                     && unsafe { dv_dead_res(vr, dvg, r as u16)? }
                 {
-                    unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
+                    sel[r / 64] &= !(1u64 << (r % 64));
                 }
             }
         }
         let px = pdel.cast::<CSiftPendDelIndex>();
-        if !px.is_null() && !g.pin.is_null() {
-            let tidx = unsafe { pin_tidx_res(vr.rel, g.pin.cast())? };
-            let ti = unsafe { &*tidx.add(g.granule_id as usize) };
+        if !px.is_null() && !pin.is_null() {
+            let tidx = unsafe { pin_tidx_res(vr.rel, pin.cast())? };
+            let ti = unsafe { &*tidx.add(granule as usize) };
             if pdel_idx_may_hit_granule(unsafe { &*px }, ti) {
                 let tids = unsafe { gbuf_tids_res(gb.cast())? };
-                for r in 0..usize::from(g.nrows) {
-                    if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0
-                        && unsafe { pdel_idx_has(px, *tids.add(r)) }
-                    {
-                        unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
+                for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(tids, nrows) }
+                    .iter()
+                    .enumerate()
+                {
+                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && unsafe { pdel_idx_has(px, tid) } {
+                        sel[r / 64] &= !(1u64 << (r % 64));
                     }
                 }
             }

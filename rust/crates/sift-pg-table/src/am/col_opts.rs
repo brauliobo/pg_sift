@@ -142,10 +142,10 @@ pub unsafe fn sift_rs_key_order_parse(
                 return Ok(());
             };
             let c_name = host_strdup_bytes(ptr::null_mut(), name.as_bytes());
-            *items.add(count) = CSiftKeyOrderItem {
+            items.add(count).write(CSiftKeyOrderItem {
                 name: c_name,
                 flags,
-            };
+            });
             count += 1;
             *n_out = count as i32;
             if split >= rest.len() {

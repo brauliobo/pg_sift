@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                 if !tc_res {
                     return host_result!(access::sift_cm_refuse_alter(
                         index.cast(),
-                        c"column definitions".as_ptr().cast_mut().cast(),
+                        c"column definitions".as_ptr() as *mut _,
                     ));
                 }
             }
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapa
         pg_global::call(|eb| {
             access::sift_cm_check_relation(
                 indexoid as u64,
-                c"sift_col".as_ptr().cast_mut().cast(),
+                c"sift_col".as_ptr() as *mut _,
                 true,
                 ck.cast(),
                 heapallindexed,

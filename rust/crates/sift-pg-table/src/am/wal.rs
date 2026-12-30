@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_tbl_wal_desc(
         }
         let copy_len = text.len().min(cap - 1);
         sift_pg_base::guard::copy_opt(text.as_ptr(), dst.cast::<u8>(), copy_len);
-        *dst.add(copy_len) = 0;
+        dst.add(copy_len).write(0);
         copy_len
     }
 }

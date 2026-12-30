@@ -38,7 +38,7 @@ pub unsafe fn th_list_to_ptr_array<T>(
     let (mut c_i0, mut c_p1) = (0i64, ptr::null_mut());
     unsafe {
         host_result!(access::sift_cm_th_list_to_ptr_array(
-            list.cast_mut().cast(),
+            list as *mut _,
             &mut c_p1,
             &mut c_i0
         ))?;

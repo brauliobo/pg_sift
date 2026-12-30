@@ -549,7 +549,7 @@ pub unsafe fn def_build_col_remap_try(
                     sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), cur_n * 2).fill(0xFF);
                     num64 = p.cast();
                 }
-                *num64.add(c) = i16::from(*m.old_scale.add(c));
+                num64.add(c).write(i16::from(*m.old_scale.add(c)));
             }
         }
         let mut eb = SiftErrBuf::default();

@@ -378,11 +378,11 @@ pub unsafe fn mc_build_slot_rs(
                                 if !m.is_null() {
                                     cd_pm_info(m, &mut m_ng, &mut m_bytes);
                                 }
-                                *arr.add(i) = CMapGenResult {
+                                arr.add(i).write(CMapGenResult {
                                     part_gen: pg_i,
                                     map: m,
                                     map_bytes: m_bytes,
-                                };
+                                });
                                 if pg_i == rpg {
                                     req_base = m;
                                 }

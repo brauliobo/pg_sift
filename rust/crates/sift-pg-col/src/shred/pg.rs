@@ -15,6 +15,7 @@ use crate::shred::exports::{
 use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::handles::{JsonbValue, NumericData};
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
 use sift_pg_core::c::sift_host_free;
@@ -58,7 +59,7 @@ const JBV_SCRATCH_WORDS: usize = 8;
 fn check_interrupts() -> Result<(), SiftError> {
     sift_pg_base::pg::check_interrupts()
 }
-fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64> {
+fn numeric_fast_float(num: *const NumericData, scale: c_int, f4: bool) -> Option<f64> {
     const POWERS: [f64; 16] = [
         1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
     ];
@@ -81,7 +82,7 @@ fn numeric_fast_float(num: *const c_void, scale: c_int, f4: bool) -> Option<f64>
         Some((v as f64) / POWERS[scale as usize])
     }
 }
-unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
+unsafe fn walk_number(sh: *mut CSiftShred, num: *const NumericData) -> Result<(), SiftError> {
     unsafe {
         let mut col = 0;
         if sift_shred_target(sh, &mut col) != SIFT_SHRED_T_LEAF {
@@ -91,7 +92,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         let ty =
             sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
         let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
-            sift_r3_numeric_scale(num)?
+            sift_r3_numeric_scale(num.cast())?
         } else {
             0
         };
@@ -134,7 +135,7 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         }
     }
 }
-unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
+unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const NumericData) -> Result<(), SiftError> {
     unsafe {
         let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_numeric_out(num.cast(), output, eb)
@@ -275,7 +276,7 @@ unsafe fn walk_plain(
             JBV_NULL => shred_null_impl(sh),
             JBV_BOOL => shred_bool_impl(sh, v.boolean),
             JBV_STRING => shred_string_impl(sh, v.ptr.cast(), v.len),
-            JBV_NUMERIC => walk_number(sh, v.ptr),
+            JBV_NUMERIC => walk_number(sh, v.ptr.cast()),
             JBV_BINARY => {
                 let is_array = sift_r3_jb_container_is_array(v.ptr);
                 if !shred_enter_impl(sh, is_array)? {
@@ -301,12 +302,12 @@ unsafe fn walk_plain(
 }
 unsafe fn walk_value(
     sh: *mut CSiftShred,
-    jbv_raw: *const c_void,
+    jbv_raw: *const JsonbValue,
     v: &CR3JsonbVal,
     rc: *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
     unsafe {
-        (*sh).ev = jbv_raw;
+        (*sh).ev = jbv_raw.cast();
         if rc.is_null() {
             walk_plain(sh, v, ptr::null_mut())
         } else {

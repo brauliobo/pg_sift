@@ -262,7 +262,9 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
                 i as u16,
                 opt_slice_mut(tmp.as_mut_ptr(), (SIFT_CDCOV_PAGE_CAP as u32) as usize),
             );
-            *entries.add(i as usize) = sift_cddir_entry_of_page(blk, p_ptr);
+            entries
+                .add(i as usize)
+                .write(sift_cddir_entry_of_page(blk, p_ptr));
             if *min_xid == 0 || (p_min != 0 && p_min < *min_xid) {
                 *min_xid = p_min;
             }

@@ -96,7 +96,7 @@ unsafe fn map_palloc_free<S: Copy, D>(
         let dst = crate::pg_prim::palloc_cur_res::<D>(n, false)
             .inspect_err(|_| sift_cpg_pfree(src.cast()))?;
         for (i, &v) in sift_pg_base::guard::opt_slice(src, n).iter().enumerate() {
-            *dst.add(i) = f(v);
+            dst.add(i).write(f(v));
         }
         sift_cpg_pfree(src.cast());
         Ok((dst, n as c_int))
@@ -130,25 +130,27 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
         if specs.is_null() {
             return Ok((ptr::null_mut(), 0));
         }
-        let cap = ((*specs).n).max(1) as usize;
+        let parsed = &*specs;
+        let entries = &parsed.c[..parsed.n as usize];
+        let cap = entries.len().max(1);
         let res = (|| -> Result<(*mut CParentKey, c_int), SiftError> {
             let dst = crate::pg_prim::palloc_cur_res::<CParentKey>(cap, false)?;
             let mut n = 0usize;
-            for i in 0..((*specs).n as usize) {
-                let s = (*specs).c[i];
+            for &spec in entries {
+                let s = *spec;
                 let p = crate::common::resolve_scope_rel(
                     child,
-                    (*s).parent_schema,
-                    (*s).parent_table,
+                    s.parent_schema,
+                    s.parent_table,
                     NO_LOCK,
                     true,
                 )?;
                 if p == 0 || p == child {
                     continue;
                 }
-                let a = sift_cpg_get_attnum(p, (*s).parent_key);
+                let a = sift_cpg_get_attnum(p, s.parent_key);
                 if a != 0 {
-                    *dst.add(n) = CParentKey { table: p, att: a };
+                    dst.add(n).write(CParentKey { table: p, att: a });
                     n += 1;
                 }
             }

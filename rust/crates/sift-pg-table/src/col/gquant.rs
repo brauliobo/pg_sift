@@ -135,7 +135,7 @@ unsafe extern "C" fn gq_decode_scalar(
             for (i, &di) in d.iter().enumerate() {
                 q = q.wrapping_add(di);
                 let val = (first as u64).wrapping_add(u64::from(q) << sh) as i64;
-                *kmin.add(j * SIFT_GQ_MB + i) = val;
+                kmin.add(j * SIFT_GQ_MB + i).write(val);
             }
             p += used;
         }

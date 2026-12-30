@@ -268,7 +268,7 @@ impl F2VacSettleHost for PgVacHost {
             a: *left,
             b0: has_col_delta,
             cp: noncompact.as_ptr().cast(),
-            p: compact.as_ptr().cast_mut().cast(),
+            p: compact.as_ptr() as *mut _,
             ..CVacIo::default()
         };
         self.io(17, &mut io)?;

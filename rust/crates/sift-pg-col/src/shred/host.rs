@@ -46,11 +46,17 @@ pub(super) use crate::{
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::NumericData;
+use sift_abi::handles::{JsonbValue, NumericData};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+pub(super) use sift_col_api::shred_host_records::{
+    JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JBI_ARRAY_ELEM, JBI_ARRAY_START, JBI_OBJECT_KEY,
+    JBI_OBJECT_START, JBI_OBJECT_VALUE, JBV_ARRAY, JBV_OBJECT, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE,
+    JENTRY_ISBOOL_TRUE, JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING,
+    JENTRY_OFFLENMASK, JENTRY_TYPEMASK, SIFT_COL_PRESENT_NONE, SIFT_SHRED_RECHECK_BYTES,
+    SIFT_SHRED_RECHECK_ELEMS,
+};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
-pub(super) use sift_col_api::shred_host_records::{JBI_ARRAY_ELEM, JBI_ARRAY_START, JBI_OBJECT_KEY, JBI_OBJECT_START, JBI_OBJECT_VALUE, JBV_ARRAY, JBV_OBJECT, JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE, JENTRY_ISBOOL_TRUE, JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING, JENTRY_OFFLENMASK, JENTRY_TYPEMASK, SIFT_COL_PRESENT_NONE, SIFT_SHRED_RECHECK_BYTES, SIFT_SHRED_RECHECK_ELEMS};
 unsafe extern "C" {
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }
@@ -121,7 +127,7 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     }
 }
 #[inline]
-pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usize, c: u8) {
+pub(super) unsafe fn write_jbv(jbv_buf: *mut JsonbValue, ty: c_int, a: usize, b: usize, c: u8) {
     let base = jbv_buf.cast::<u8>();
     unsafe {
         ptr::write_unaligned(base.cast::<u32>(), ty as u32);
@@ -147,101 +153,55 @@ pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usi
     }
 }
 #[inline]
-pub(super) unsafe fn fast_jb_off(children: *const u32, idx: u32) -> u32 {
+fn fast_jb_off(previous: &[u32]) -> u32 {
     let mut off = 0u32;
-    let mut i = idx as i32 - 1;
-    while i >= 0 {
-        let je = unsafe { *children.add(i as usize) };
+    for &je in previous.iter().rev() {
         off = off.wrapping_add(je & JENTRY_OFFLENMASK);
-        if (je & JENTRY_HAS_OFF) != 0 {
+        if je & JENTRY_HAS_OFF != 0 {
             break;
         }
-        i -= 1;
     }
     off
 }
-pub(super) unsafe fn fast_jb_fill(
+fn entry_len(je: u32, off: u32) -> u32 {
+    let len = je & JENTRY_OFFLENMASK;
+    if je & JENTRY_HAS_OFF != 0 {
+        len.wrapping_sub(off)
+    } else {
+        len
+    }
+}
+unsafe fn fast_jb_fill(
     je: u32,
     data: *const u8,
     off: u32,
-    jbv_buf: *mut c_void,
-    out: *mut CR3JsonbVal,
-) -> bool {
-    let len = if (je & JENTRY_HAS_OFF) != 0 {
-        (je & JENTRY_OFFLENMASK).wrapping_sub(off)
-    } else {
-        je & JENTRY_OFFLENMASK
+    buf: *mut JsonbValue,
+) -> Option<CR3JsonbVal> {
+    let kind = je & JENTRY_TYPEMASK;
+    let len = entry_len(je, off);
+    let (ty, p, len) = match kind {
+        JENTRY_ISSTRING => (JBV_STRING, unsafe { data.add(off as usize) }, len),
+        JENTRY_ISNUMERIC | JENTRY_ISCONTAINER => {
+            let aligned = (off + 3) & !3;
+            let p = unsafe { data.add(aligned as usize) };
+            if kind == JENTRY_ISNUMERIC {
+                (JBV_NUMERIC, p, 0)
+            } else {
+                (JBV_BINARY, p, len - (aligned - off))
+            }
+        }
+        JENTRY_ISBOOL_TRUE | JENTRY_ISBOOL_FALSE => (JBV_BOOL, ptr::null(), 0),
+        JENTRY_ISNULL => (JBV_NULL, ptr::null(), 0),
+        _ => return None,
     };
-    match je & JENTRY_TYPEMASK {
-        JENTRY_ISSTRING => {
-            let p = unsafe { data.add(off as usize) };
-            unsafe {
-                write_jbv(jbv_buf, JBV_STRING, p as usize, len as usize, 0);
-                *out = CR3JsonbVal {
-                    ty: JBV_STRING,
-                    boolean: false,
-                    ptr: p.cast(),
-                    len: len as i32,
-                };
-            }
-            true
-        }
-        JENTRY_ISNUMERIC => {
-            let al = (off + 3) & !3;
-            let p = unsafe { data.add(al as usize) };
-            unsafe {
-                write_jbv(jbv_buf, JBV_NUMERIC, p as usize, 0, 0);
-                *out = CR3JsonbVal {
-                    ty: JBV_NUMERIC,
-                    boolean: false,
-                    ptr: p.cast(),
-                    len: 0,
-                };
-            }
-            true
-        }
-        JENTRY_ISBOOL_TRUE | JENTRY_ISBOOL_FALSE => {
-            let b = (je & JENTRY_TYPEMASK) == JENTRY_ISBOOL_TRUE;
-            unsafe {
-                write_jbv(jbv_buf, JBV_BOOL, 0, 0, b as u8);
-                *out = CR3JsonbVal {
-                    ty: JBV_BOOL,
-                    boolean: b,
-                    ptr: ptr::null(),
-                    len: 0,
-                };
-            }
-            true
-        }
-        JENTRY_ISNULL => {
-            unsafe {
-                write_jbv(jbv_buf, JBV_NULL, 0, 0, 0);
-                *out = CR3JsonbVal {
-                    ty: JBV_NULL,
-                    boolean: false,
-                    ptr: ptr::null(),
-                    len: 0,
-                };
-            }
-            true
-        }
-        JENTRY_ISCONTAINER => {
-            let al = (off + 3) & !3;
-            let bl = (len - (al - off)) as i32;
-            let p = unsafe { data.add(al as usize) };
-            unsafe {
-                write_jbv(jbv_buf, JBV_BINARY, p as usize, bl as usize, 0);
-                *out = CR3JsonbVal {
-                    ty: JBV_BINARY,
-                    boolean: false,
-                    ptr: p.cast(),
-                    len: bl,
-                };
-            }
-            true
-        }
-        _ => false,
-    }
+    let boolean = kind == JENTRY_ISBOOL_TRUE;
+    unsafe { write_jbv(buf, ty, p as usize, len as usize, boolean as u8) };
+    Some(CR3JsonbVal {
+        ty,
+        boolean,
+        ptr: p.cast(),
+        len: len as i32,
+    })
 }
 pub unsafe fn sift_r3_jb_root_info(
     jb: *const c_void,
@@ -264,7 +224,7 @@ pub unsafe fn sift_r3_jb_container_is_array(cont: *const c_void) -> bool {
     unsafe { (cont.cast::<u32>().read_unaligned() & JB_FARRAY) != 0 }
 }
 pub unsafe fn sift_r3_jb_init_binary_val(jbv_buf: *mut c_void, cont: *const c_void, len: c_int) {
-    unsafe { write_jbv(jbv_buf, JBV_BINARY, cont as usize, len as usize, 0) };
+    unsafe { write_jbv(jbv_buf.cast(), JBV_BINARY, cont as usize, len as usize, 0) };
 }
 pub unsafe fn sift_r3_jb_get_key(
     cont: *const c_void,
@@ -282,15 +242,12 @@ pub unsafe fn sift_r3_jb_get_key(
             }
             let ch = cont.cast::<u32>().add(1);
             let data = ch.add((2 * n) as usize).cast::<u8>();
+            let children = sift_pg_base::guard::opt_slice(ch, (2 * n) as usize);
             let kslice = sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize);
             match sift_host::sort::binary_search_usize(0, n as usize, |mid| {
-                let je = *ch.add(mid);
-                let off = fast_jb_off(ch, mid as u32);
-                let kl = if (je & JENTRY_HAS_OFF) != 0 {
-                    (je & JENTRY_OFFLENMASK).wrapping_sub(off)
-                } else {
-                    je & JENTRY_OFFLENMASK
-                };
+                let je = children[mid];
+                let off = fast_jb_off(&children[..mid]);
+                let kl = entry_len(je, off);
                 if kl != len as u32 {
                     kl.cmp(&(len as u32))
                 } else {
@@ -299,8 +256,10 @@ pub unsafe fn sift_r3_jb_get_key(
                 }
             }) {
                 Ok(mid) => {
-                    let voff = fast_jb_off(ch, n + mid as u32);
-                    if fast_jb_fill(*ch.add(n as usize + mid), data, voff, jbv_buf, out) {
+                    let idx = n as usize + mid;
+                    let voff = fast_jb_off(&children[..idx]);
+                    if let Some(value) = fast_jb_fill(children[idx], data, voff, jbv_buf.cast()) {
+                        *out = value;
                         return Ok(true);
                     }
                 }
@@ -310,7 +269,7 @@ pub unsafe fn sift_r3_jb_get_key(
         host_out(false, |o, eb| {
             values::sift_cm_jb_get_key(
                 cont.cast_mut(),
-                key.cast_mut().cast(),
+                key as *mut _,
                 i64::from(len),
                 jbv_buf,
                 out.cast(),
@@ -345,7 +304,11 @@ pub unsafe fn sift_r3_jb_iter_init(cont: *const c_void) -> Result<*mut c_void, S
                         n,
                         idx: 0,
                         key_off: 0,
-                        val_off: if is_obj { fast_jb_off(ch, n) } else { 0 },
+                        val_off: if is_obj {
+                            fast_jb_off(sift_pg_base::guard::opt_slice(ch, n as usize))
+                        } else {
+                            0
+                        },
                         state: if is_obj {
                             JBI_OBJECT_START
                         } else {
@@ -395,7 +358,7 @@ pub unsafe fn sift_r3_jb_iter_next(
         };
         match fi.state {
             JBI_OBJECT_START => {
-                unsafe { write_jbv(jbv_buf, JBV_OBJECT, 0, fi.n as usize, 0) };
+                unsafe { write_jbv(jbv_buf.cast(), JBV_OBJECT, 0, fi.n as usize, 0) };
                 fi.state = JBI_OBJECT_KEY;
                 return Ok(WJB_BEGIN_OBJECT);
             }
@@ -405,14 +368,10 @@ pub unsafe fn sift_r3_jb_iter_next(
                 }
                 let je = unsafe { *fi.children.add(fi.idx as usize) };
                 let off = fi.key_off;
-                let len = if (je & JENTRY_HAS_OFF) != 0 {
-                    (je & JENTRY_OFFLENMASK).wrapping_sub(off)
-                } else {
-                    je & JENTRY_OFFLENMASK
-                };
+                let len = entry_len(je, off);
                 let p = unsafe { fi.data.add(off as usize) };
                 unsafe {
-                    write_jbv(jbv_buf, JBV_STRING, p as usize, len as usize, 0);
+                    write_jbv(jbv_buf.cast(), JBV_STRING, p as usize, len as usize, 0);
                     *out = CR3JsonbVal {
                         ty: JBV_STRING,
                         boolean: false,
@@ -426,12 +385,11 @@ pub unsafe fn sift_r3_jb_iter_next(
             }
             JBI_OBJECT_VALUE => {
                 let je = unsafe { *fi.children.add((fi.n + fi.idx) as usize) };
-                if unsafe { fast_jb_fill(je, fi.data, fi.val_off, jbv_buf, out) } {
-                    fi.val_off = if (je & JENTRY_HAS_OFF) != 0 {
-                        je & JENTRY_OFFLENMASK
-                    } else {
-                        fi.val_off.wrapping_add(je & JENTRY_OFFLENMASK)
-                    };
+                if let Some(value) =
+                    unsafe { fast_jb_fill(je, fi.data, fi.val_off, jbv_buf.cast()) }
+                {
+                    unsafe { *out = value };
+                    fi.val_off = fi.val_off.wrapping_add(entry_len(je, fi.val_off));
                     fi.idx += 1;
                     fi.state = JBI_OBJECT_KEY;
                     return Ok(WJB_VALUE);
@@ -439,7 +397,15 @@ pub unsafe fn sift_r3_jb_iter_next(
                 return release(Err(SiftError::corrupt_data("corrupt jsonb object value")));
             }
             JBI_ARRAY_START => {
-                unsafe { write_jbv(jbv_buf, JBV_ARRAY, 0, fi.n as usize, fi.is_scalar as u8) };
+                unsafe {
+                    write_jbv(
+                        jbv_buf.cast(),
+                        JBV_ARRAY,
+                        0,
+                        fi.n as usize,
+                        fi.is_scalar as u8,
+                    )
+                };
                 fi.state = JBI_ARRAY_ELEM;
                 return Ok(WJB_BEGIN_ARRAY);
             }
@@ -448,12 +414,11 @@ pub unsafe fn sift_r3_jb_iter_next(
                     return release(Ok(WJB_END_ARRAY));
                 }
                 let je = unsafe { *fi.children.add(fi.idx as usize) };
-                if unsafe { fast_jb_fill(je, fi.data, fi.key_off, jbv_buf, out) } {
-                    fi.key_off = if (je & JENTRY_HAS_OFF) != 0 {
-                        je & JENTRY_OFFLENMASK
-                    } else {
-                        fi.key_off.wrapping_add(je & JENTRY_OFFLENMASK)
-                    };
+                if let Some(value) =
+                    unsafe { fast_jb_fill(je, fi.data, fi.key_off, jbv_buf.cast()) }
+                {
+                    unsafe { *out = value };
+                    fi.key_off = fi.key_off.wrapping_add(entry_len(je, fi.key_off));
                     fi.idx += 1;
                     return Ok(WJB_ELEM);
                 }

@@ -33,11 +33,11 @@ pub fn tbl_q_bool(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> boo
 }
 #[inline]
 pub fn tbl_q_ptr(op: u32, p0: *const sift_abi::PgList, p1: *const c_void, i0: i64) -> *mut c_void {
-    (tbl_q(op, p0.cast(), p1, i0) as usize as *mut u8).cast()
+    (core::ptr::with_exposed_provenance_mut::<u8>(tbl_q(op, p0.cast(), p1, i0) as usize)).cast()
 }
 #[inline]
 pub fn tbl_q_cstr(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> *const c_char {
-    tbl_q(op, p0, p1, i0) as usize as *const c_char
+    core::ptr::with_exposed_provenance::<c_char>(tbl_q(op, p0, p1, i0) as usize)
 }
 #[inline]
 pub fn xid_status_flags(xn: u32, xm: u32) -> u64 {
@@ -83,4 +83,9 @@ pub const F1_OPT_META: [(c_int, usize, c_int, u32); 17] = [
     (2, 0, 0, 0),         // key_order
 ];
 /* ---- Common non-throwing query codes (1..199) ---- */
-pub use sift_table_f2::f2_leaf_wire_types::{Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_NS, Q_REL_OID, Q_ROW_SCAN_REL, Q_ROW_SCAN_SNAP, Q_UTIL_ALTER_SET_CMDS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_REINDEX_CB, Q_UTIL_SET_VAC_WK, Q_UTIL_VAL_NOTE, Q_WAL_NEWLEN, Q_WAL_OLDLEN};
+pub use sift_table_f2::f2_leaf_wire_types::{
+    Q_OPT_F1_STR_GUC, Q_OPT_F2_GUCS, Q_OPT_IS_BIN_UPGRADE, Q_REL_NAME, Q_REL_NS, Q_REL_OID,
+    Q_ROW_SCAN_REL, Q_ROW_SCAN_SNAP, Q_UTIL_ALTER_SET_CMDS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN,
+    Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_REINDEX_CB,
+    Q_UTIL_SET_VAC_WK, Q_UTIL_VAL_NOTE, Q_WAL_NEWLEN, Q_WAL_OLDLEN,
+};

@@ -7,16 +7,15 @@ use crate::am::relation_access::{
 use crate::ks::ks_dep_scan;
 use crate::leaves::access;
 use crate::scope::declaration::{
-    PairBtreeCand, check_same_type, check_select, cstr_lossy, notice_err, raise, read_spec,
+    PairBtreeCand, check_same_type, check_select, cstr_lossy, notice_err, raise_err, read_spec,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use std::format;
 pub(super) unsafe fn check_readable_notice(
-    arg_spec: *const c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_rel: *mut sift_abi::HostRel,
     arg_hop: i64,
     arg_a: i64,
@@ -31,16 +30,16 @@ pub(super) unsafe fn check_readable_notice(
         if column.rls {
             let kn = cstr_lossy(sv.key_name);
             let rname = cstr_lossy(sift_cpg_rel_name(arg_rel.cast()));
-            return host_result!(raise(
+            return raise_err(
                 17,
                 &format!("scope \"{kn}\": row-level security applies to \"{rname}\" for this role"),
                 Some(
-                    "The segments of a scope index hold every pair of the relation, which the policies hide from this role."
+                    "The segments of a scope index hold every pair of the relation, which the policies hide from this role.",
                 ),
                 Some(
-                    "Build the index with a role the policies do not apply to (the owner of the relation or a role with BYPASSRLS)."
+                    "Build the index with a role the policies do not apply to (the owner of the relation or a role with BYPASSRLS).",
                 ),
-            ));
+            );
         }
         if column.row_security {
             let kn = cstr_lossy(sv.key_name);
@@ -61,13 +60,13 @@ pub(super) unsafe fn check_readable_notice(
 }
 #[derive(Copy, Clone, Debug)]
 pub(super) struct PairBtreeCands {
-    pub(super) candidates: *mut c_void,
+    pub(super) candidates: *mut PairBtreeCand,
     pub(super) count: u64,
     pub(super) named: bool,
 }
 pub(super) unsafe fn pair_btree_cands(
-    arg_rel: *mut c_void,
-    arg_spec: *const c_void,
+    arg_rel: *mut sift_abi::HostRel,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
     arg_member: i64,
     arg_key: i64,
@@ -77,7 +76,7 @@ pub(super) unsafe fn pair_btree_cands(
         let (oids, n) = crate::common::rel_index_oids(arg_rel.cast())?;
         let arr = if n > 0 {
             match crate::common::palloc_array::<PairBtreeCand>(n, false) {
-                Ok(p) => p.cast::<c_void>(),
+                Ok(p) => p,
                 Err(e) => {
                     sift_cpg_pfree(oids.cast());
                     return Err(e);
@@ -86,7 +85,7 @@ pub(super) unsafe fn pair_btree_cands(
         } else {
             ptr::null_mut()
         };
-        let cands = arr.cast::<PairBtreeCand>();
+
         for (i, &ioid) in sift_pg_base::guard::opt_slice(oids, n).iter().enumerate() {
             let idx = match host_out(ptr::null_mut(), |out, eb| {
                 sift_cpg_index_open(ioid, ACCESS_SHARE_LOCK, out, eb)
@@ -104,26 +103,26 @@ pub(super) unsafe fn pair_btree_cands(
                 && sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
                     == core::ffi::CStr::from_ptr(sv.index_name).to_bytes();
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            *cands.add(i) = PairBtreeCand {
+            arr.add(i).write(PairBtreeCand {
                 oid: ioid,
                 ok: pair,
                 named,
                 has_pred: pq_b0,
                 is_unique,
-            };
+            });
         }
         if !oids.is_null() {
             sift_cpg_pfree(oids.cast());
         }
         Ok(PairBtreeCands {
-            candidates: arr.cast(),
+            candidates: arr,
             count: n as u64,
             named: !sv.index_name.is_null(),
         })
     }
 }
 pub(super) unsafe fn pair_btree_err(
-    arg_spec: *const c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
     arg_reason: i64,
 ) -> Result<(), SiftError> {
@@ -137,7 +136,7 @@ pub(super) unsafe fn pair_btree_err(
             cstr_lossy(sv.index_name),
         );
         match arg_reason {
-            1 => host_result!(raise(
+            1 => raise_err(
                 2,
                 &format!(
                     "scope \"{kn}\": index \"{iname}\" is not a valid immediate btree on exactly ({ra}, {rb})"
@@ -146,30 +145,30 @@ pub(super) unsafe fn pair_btree_err(
                 Some(&format!(
                     "Name a btree of {rn} on its member and scope key columns, in either order; it may be unique or not, and partial."
                 )),
-            )),
-            2 => host_result!(raise(
+            ),
+            2 => raise_err(
                 6,
                 &format!("scope \"{kn}\": \"{rn}\" has no index \"{iname}\""),
                 None,
                 Some("USING names a btree of the scope relation."),
-            )),
+            ),
             3 | 4 => {
                 let u = if arg_reason == 4 { "" } else { "unique " };
-                host_result!(raise(
+                raise_err(
                     18,
                     &format!("scope \"{kn}\": \"{rn}\" has two partial {u}btrees on ({ra}, {rb})"),
                     None,
                     Some(
-                        "The predicate of the btree says which rows are pairs: name the one that does with USING <index> after the columns."
+                        "The predicate of the btree says which rows are pairs: name the one that does with USING <index> after the columns.",
                     ),
-                ))
+                )
             }
             _ => Ok(()),
         }
     }
 }
 pub(super) unsafe fn find_recorded_btree(
-    arg_rel: *mut c_void,
+    arg_rel: *mut sift_abi::HostRel,
     arg_owner: u64,
     arg_member: i64,
     arg_key: i64,
@@ -200,9 +199,9 @@ pub(super) unsafe fn find_recorded_btree(
     }
 }
 pub(super) unsafe fn table_pairs_btree(
-    arg_fact: *mut c_void,
-    arg_spec: *const c_void,
-) -> Result<(*mut c_void, i16, i16, u32), SiftError> {
+    arg_fact: *mut sift_abi::HostRel,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+) -> Result<(*mut sift_abi::HostRel, i16, i16, u32), SiftError> {
     unsafe {
         let foid = sift_cpg_rel_oid(arg_fact.cast());
         let sv = read_spec(arg_spec.cast(), 0);
@@ -269,7 +268,7 @@ pub(super) unsafe fn table_pairs_btree(
 }
 pub(super) unsafe fn no_recorded_err(
     arg_index: *mut sift_abi::HostRel,
-    arg_spec: *const c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -284,18 +283,18 @@ pub(super) unsafe fn no_recorded_err(
             cstr_lossy(sv.b),
         );
         let (rn, iref) = (cstr_lossy(sv.name), cstr_lossy(index_ref));
-        host_result!(raise(
+        raise_err(
             6,
             &format!(
                 "scope \"{kn}\": index \"{iname}\" has no recorded btree on ({ra}, {rb}) of \"{rn}\""
             ),
             None,
             Some(&format!("REINDEX INDEX {iref} records it again.")),
-        ))
+        )
     }
 }
 pub(super) unsafe fn choose_err_or_notice(
-    arg_spec: *const c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
     arg_rel: *mut sift_abi::HostRel,
     arg_btree: u64,
@@ -313,25 +312,25 @@ pub(super) unsafe fn choose_err_or_notice(
         if arg_reason == 1 {
             let bn = sift_r3_lock_rel_name_try(arg_btree as u32)?;
             let bns = cstr_lossy(bn);
-            host_result!(raise(
+            raise_err(
                 2,
                 &format!(
                     "scope \"{kn}\": the scope segments were written under the pairs of \"{bns}\", not \"{iname}\""
                 ),
                 None,
                 Some(
-                    "Change the btree that defines the pairs with DROP INDEX and CREATE INDEX of this index, or make the index again without the scope and with it."
+                    "Change the btree that defines the pairs with DROP INDEX and CREATE INDEX of this index, or make the index again without the scope and with it.",
                 ),
-            ))
+            )
         } else if arg_reason == 2 {
-            host_result!(raise(
+            raise_err(
                 6,
                 &format!("scope \"{kn}\": \"{rn}\" has no btree index on ({ra}, {rb})"),
                 None,
                 Some(&format!(
                     "CREATE UNIQUE INDEX on {rn} ({ra}, {rb}), or make them its primary key: an immediate btree on exactly those two columns (a non-unique one makes the pairs a multiset of rows)."
                 )),
-            ))
+            )
         } else {
             let what = ["direct pairs", "joined pairs", "via relation"][(arg_hop as usize).min(2)];
             let bt = arg_btree as u32;
@@ -384,7 +383,7 @@ pub(super) unsafe fn choose_err_or_notice(
 }
 pub(super) unsafe fn check_join_types(
     spec: *mut sift_abi::handles::SiftAggSpec,
-    rels: &[*mut c_void; 3],
+    rels: &[*mut sift_abi::HostRel; 3],
     atts: &[[i16; 2]; 3],
 ) -> Result<(), SiftError> {
     for (label, left, latt, right, ratt) in [
@@ -406,8 +405,8 @@ pub(super) unsafe fn check_join_types(
     Ok(())
 }
 pub(super) unsafe fn check_predicate(
-    arg_spec: *mut c_void,
-    arg_direct: *mut c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    arg_direct: *mut sift_abi::HostRel,
     arg_btree: u32,
 ) -> Result<(), SiftError> {
     let mut attrs = [0i16; 32];

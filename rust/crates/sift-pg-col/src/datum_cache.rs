@@ -265,12 +265,17 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     }
     let l = p.cast::<SiftCLensC>();
     let kept = unsafe { l.add(1).cast::<u16>() };
-    for i in 0..n as usize {
-        unsafe { *kept.add(i) = *counts.add(i) as u16 };
-    }
     unsafe {
-        (*l).nelems = nelems;
-        (*l).counts = kept;
+        for (i, &count) in sift_pg_base::guard::opt_slice(counts, n as usize)
+            .iter()
+            .enumerate()
+        {
+            kept.add(i).write(count as u16);
+        }
+        l.write(SiftCLensC {
+            nelems,
+            counts: kept,
+        });
         *cx_out = cx;
         *size_out = sz;
     }

@@ -352,7 +352,7 @@ pub unsafe fn staged_stub(slot: *mut sift_abi::HostSlot, tid: u64) {
     let natts = info.a as usize;
     if natts > 0 && !info.cp0.is_null() {
         unsafe {
-            sift_pg_base::guard::opt_slice_mut(info.cp0.cast_mut().cast::<u8>(), natts).fill(1)
+            sift_pg_base::guard::opt_slice_mut(info.cp0.cast::<u8>().cast_mut(), natts).fill(1)
         };
     }
     let _ = d_op(

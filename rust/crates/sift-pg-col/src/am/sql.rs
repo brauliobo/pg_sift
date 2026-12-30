@@ -239,9 +239,9 @@ pub unsafe fn conn_fill_none_try(
         let sp = host_out(ptr::null_mut(), |out, eb| {
             sift_r3_conn_specs_try(idx, out, eb)
         })?;
-        if !sp.is_null() {
+        if let Some(sp) = sp.as_ref() {
             let nl = [false; 3];
-            for c in 0..((*sp).n as usize) {
+            for c in 0..sp.n as usize {
                 let v: [usize; 3] = [c + 1, 0, 0];
                 host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr()))?;
             }
@@ -347,18 +347,18 @@ unsafe fn sql_conn_list(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
             let sp = host_out(ptr::null_mut(), |out, eb| {
                 sift_r3_conn_specs_try(idx.cast(), out, eb)
             })?;
-            if sp.is_null() {
+            let Some(specs) = sp.as_ref() else {
                 return Ok(());
-            }
+            };
             let hoid = cm_rel_info(idx.cast()).heap_oid;
-            let (n, auto) = ((*sp).n as usize, (*sp).automatic);
-            for i in 0..n {
-                let s = (*sp).c[i];
+            let auto = specs.automatic;
+            for (i, &s) in specs.c[..specs.n as usize].iter().enumerate() {
+                let spec = *s;
                 let poid = host_out(0u64, |out, eb| {
                     access::sift_cm_relation_oid(
                         u64::from(hoid),
-                        (*s).parent_schema.cast(),
-                        (*s).parent_table.cast(),
+                        spec.parent_schema.cast(),
+                        spec.parent_table.cast(),
                         i64::from(NO_LOCK),
                         true,
                         out,
@@ -379,7 +379,7 @@ unsafe fn sql_conn_list(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
                     })?;
                     if !parent.is_null() {
                         let srv = if cm_rel_info(parent.cast()).plain_heap {
-                            let key = sift_cpg_get_attnum(poid, (*s).parent_key);
+                            let key = sift_cpg_get_attnum(poid, spec.parent_key);
                             if key != 0 {
                                 host_result!(sift_rs_conn_serving_index(
                                     parent.cast(),
@@ -402,7 +402,7 @@ unsafe fn sql_conn_list(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
                 })?;
                 let v: [usize; 5] = [
                     i + 1,
-                    cstr_text((*s).fk)?,
+                    cstr_text(spec.fk)?,
                     cstr_text(txt_p.cast())?,
                     pidx as usize,
                     auto as usize,
@@ -454,9 +454,12 @@ unsafe fn sql_proj_index_sql(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
             )
         })?
         .cast::<*const c_char>();
-        for i in 0..n as usize {
-            if *nulls.add(i) {
-                *leaves.add(i) = c"".as_ptr();
+        for (i, &null) in sift_pg_base::guard::opt_slice(nulls, n as usize)
+            .iter()
+            .enumerate()
+        {
+            if null {
+                leaves.add(i).write(c"".as_ptr());
             } else {
                 let (ptr_s, len_s) =
                     crate::am::index_options::sift_r3_pred_text_datum_bytes_try(*elems.add(i))?;
@@ -475,7 +478,7 @@ unsafe fn sql_proj_index_sql(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
                     len_s.max(0) as usize,
                 );
                 *buf.cast::<u8>().add(len_s as usize) = 0;
-                *leaves.add(i) = buf.cast();
+                leaves.add(i).write(buf.cast());
             }
         }
         let idx_name = host_out(ptr::null_mut(), |out, eb| {

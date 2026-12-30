@@ -120,8 +120,8 @@ pub unsafe fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result
             d.lockmode == 1,
             u64::from(kind),
             i64::from(d.kind),
-            d.name.cast_mut().cast(),
-            d.desc.cast_mut().cast(),
+            d.name as *mut _,
+            d.desc as *mut _,
             if d.kind == 3 {
                 i64::from(d.validator_id)
             } else {
@@ -133,7 +133,7 @@ pub unsafe fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result
             d.min_real,
             d.max_real,
             d.default_bool,
-            d.default_str.cast_mut().cast(),
+            d.default_str as *mut _,
         ))
     }
 }
@@ -364,8 +364,8 @@ pub unsafe fn sift_r3_opt_alias_notice_try(
 ) -> Result<(), SiftError> {
     unsafe {
         host_result!(access::sift_cm_option_notice(
-            new_name.cast_mut().cast(),
-            old_name.cast_mut().cast()
+            new_name as *mut _,
+            old_name as *mut _
         ))
     }
 }
@@ -373,7 +373,7 @@ pub unsafe fn sift_r3_opt_removed_notice_try(name: *const c_char) -> Result<(), 
     unsafe {
         host_result!(access::sift_cm_option_notice(
             ptr::null_mut(),
-            name.cast_mut().cast()
+            name as *mut _
         ))
     }
 }

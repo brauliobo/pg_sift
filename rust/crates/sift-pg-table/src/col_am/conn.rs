@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_conn_parents(
             a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index))
         });
         for (i, item) in refs.iter().enumerate() {
-            *out.add(i) = *item;
+            out.add(i).write(*item);
         }
         *out_n = refs.len() as i32;
         Ok(())

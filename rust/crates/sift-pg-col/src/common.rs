@@ -101,8 +101,8 @@ pub unsafe fn resolve_scope_rel(
     let oid = host_out(0u64, |out, eb| unsafe {
         access::sift_cm_relation_oid(
             u64::from(hoid),
-            schema.cast_mut().cast(),
-            name.cast_mut().cast(),
+            schema as *mut _,
+            name as *mut _,
             i64::from(lockmode),
             missing_ok,
             out,

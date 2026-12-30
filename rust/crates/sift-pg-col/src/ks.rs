@@ -215,7 +215,7 @@ pub unsafe fn sift_ks_rel_info(
             let nm = sift_cpg_rel_name(rel);
             let len = sift_pg_base::cstr::cstr_bytes(nm).len().min(name_cap - 1);
             sift_pg_base::guard::copy_opt(nm.cast::<u8>(), name_buf, len);
-            *name_buf.add(len) = 0;
+            name_buf.add(len).write(0);
         }
     }
 }

@@ -159,7 +159,7 @@ impl VacSpoolHost for PgVacSpoolHost {
                 a: xid,
                 b: gen_id,
                 p0: (sp as *mut u8).cast(),
-                p1: buf.as_ptr().cast_mut().cast(),
+                p1: buf.as_ptr() as *mut _,
                 ..Default::default()
             },
         )

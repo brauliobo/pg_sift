@@ -50,8 +50,11 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
         }
         let kind = (patch.flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT;
         if u32::from(kind) == SIFT_CELL_STR {
-            sift_host_hash_bytes_ext(patch.val_bits as usize as *const u8, patch.vlen as usize, 0)
-                as i64
+            sift_host_hash_bytes_ext(
+                core::ptr::with_exposed_provenance::<u8>(patch.val_bits as usize),
+                patch.vlen as usize,
+                0,
+            ) as i64
         } else {
             patch.val_bits as i64
         }

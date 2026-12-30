@@ -47,7 +47,7 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                     for i in 0..io.i1 as usize {
                         let d = unsafe { &*ptr::from_ref(&vs.pg.parts[i]).cast::<CSiftPartDesc>() };
                         unsafe {
-                            *m.add(i) = CVacPartMeta {
+                            m.add(i).write(CVacPartMeta {
                                 level: d.level,
                                 has_dv: d.dv_blk != INVALID_BLOCK_NUMBER,
                                 needs_compact: sift_vac_needs_compaction(
@@ -58,7 +58,7 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                                 ),
                                 _pad: 0,
                                 flags: u32::from(d.flags),
-                            };
+                            });
                         }
                     }
                 }
@@ -121,8 +121,7 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                 b.spec = ptr::from_ref(unsafe { &(*vs.st).spec });
                 b.cut = unsafe { core::ptr::read(ptr::from_ref(&cut).cast()) };
                 b.horizon = vs.oldest;
-                let bp: *mut CSiftCompactBatch = &mut *b;
-                unsafe { sift_compact_batch_begin(bp, vs.ver) };
+                unsafe { sift_compact_batch_begin(&mut *b, vs.ver) };
                 let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
                 unsafe {
                     sift_xid_horizon_init(&mut hc, CFullTransactionId { value: vs.raw_o });
@@ -154,7 +153,7 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                             let (mut rl, mut nr) = (ptr::null_mut(), 0i32);
                             unsafe {
                                 sift_manifest_batch_expect(
-                                    (*bp).list.cast(),
+                                    b.list.cast(),
                                     ptr::from_ref(&d).cast(),
                                     len,
                                 );
@@ -169,13 +168,13 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                                 let mut d_out = cur;
                                 d_out.header_blk = INVALID_BLOCK_NUMBER;
                                 sift_spool_write(
-                                    (*bp).outputs.cast(),
+                                    b.outputs.cast(),
                                     ptr::from_ref(&d_out).cast(),
                                     size_of::<CSiftPartDesc>(),
                                 );
-                                sift_manifest_batch_retire((*bp).list.cast(), rl, nr);
+                                sift_manifest_batch_retire(b.list.cast(), rl, nr);
                                 d = cur;
-                                (*bp).changed = true;
+                                b.changed = true;
                             }
                         }
                     }
@@ -187,12 +186,12 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                             ptr::from_mut(&mut hc).cast(),
                         )
                     } {
-                        unsafe { (*bp).changed = true };
+                        b.changed = true;
                     }
                     unsafe {
-                        (*bp).plan_rewrites |=
+                        b.plan_rewrites |=
                             d.level > 0 || (u32::from(d.flags) & SIFT_PART_FLAG_UNFROZEN) != 0;
-                        sift_manifest_batch_put((*bp).list.cast(), ptr::from_ref(&d).cast());
+                        sift_manifest_batch_put(b.list.cast(), ptr::from_ref(&d).cast());
                     }
                 }
                 unsafe { sift_spool_close(vs.keep.cast()) };
@@ -292,9 +291,10 @@ pub unsafe fn vac_io_try(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result
                     sift_compact_batch_end(bp);
                     sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
                 }
-                if !unsafe { (*bp).committed } {
+                let batch = unsafe { &*bp };
+                if !batch.committed {
                     let mut found = false;
-                    if unsafe { (*bp).changed } {
+                    if batch.changed {
                         let _ = unsafe {
                             sift_r3_del_manifest_find_entry_try(
                                 vs.rel,

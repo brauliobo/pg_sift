@@ -146,12 +146,8 @@ unsafe fn pin_tidx_res(
     Ok(out.cast())
 }
 #[inline]
-fn cnt_sel(sel: *const u64) -> u16 {
-    let mut n = 0u16;
-    for w in 0..SIFT_DV_MASK_WORDS {
-        n += unsafe { (*sel.add(w)).count_ones() as u16 };
-    }
-    n
+fn cnt_sel(sel: &[u64]) -> u16 {
+    sel.iter().map(|word| word.count_ones() as u16).sum()
 }
 #[inline]
 unsafe fn ins_all_vis(v: &CSiftTblVis, g: &CSiftF2GranuleBuf) -> bool {
@@ -462,24 +458,23 @@ pub unsafe fn vis_inserts_try(
     let res = (|| -> Result<u16, SiftError> {
         unsafe {
             let (full, rem) = (nrows / 64, nrows & 63);
-            for w in 0..SIFT_DV_MASK_WORDS {
-                let word = if w < full {
+            let mask: [u64; SIFT_DV_MASK_WORDS] = core::array::from_fn(|w| {
+                if w < full {
                     u64::MAX
                 } else if w == full && rem > 0 {
                     (1u64 << rem) - 1
                 } else {
                     0
-                };
-                *sel.add(w) = word;
-            }
-            if ins_all_vis(&*(vr), &*g) {
+                }
+            });
+            sift_pg_base::guard::write_slice(sel, &mask);
+            let sel = sift_pg_base::guard::opt_slice_mut(sel, SIFT_DV_MASK_WORDS);
+            if ins_all_vis(vr, g) {
                 return Ok(g.nrows);
             }
             if g.is_single_xact {
                 if !chg_vis(&mut *vr, g.single_xmin, g.single_cmin, true)? {
-                    for w in 0..SIFT_DV_MASK_WORDS {
-                        *sel.add(w) = 0;
-                    }
+                    sel.fill(0);
                 }
             } else {
                 for (r, &rv) in sift_pg_base::guard::opt_slice(g.vers, nrows)
@@ -487,7 +482,7 @@ pub unsafe fn vis_inserts_try(
                     .enumerate()
                 {
                     if !chg_vis(&mut *vr, rv.xmin, rv.cmin, true)? {
-                        *sel.add(r / 64) &= !(1u64 << (r % 64));
+                        sel[r / 64] &= !(1u64 << (r % 64));
                     }
                 }
             }

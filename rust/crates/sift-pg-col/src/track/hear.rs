@@ -3,10 +3,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_OID, NAMEDATALEN};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+pub use sift_col_api::track_hear_wire_types::{
+    CHear, CHearWant, HEAR_EVENT_0, HEAR_EVENT_1, ReindexPair, SHARE_ROW_EXCLUSIVE_LOCK,
+};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
-pub use sift_col_api::track_hear_wire_types::{CHear, CHearWant, HEAR_EVENT_0, HEAR_EVENT_1, ReindexPair, SHARE_ROW_EXCLUSIVE_LOCK};
 const HEAR_BOTH: c_int = HEAR_EVENT_0 | HEAR_EVENT_1;
 const PARENT_LOCK_TRIES: c_int = 20;
 const PARENT_LOCK_NAP_US: i64 = 10_000;
@@ -378,7 +380,7 @@ pub unsafe fn sift_rs_col_hear_read(
         let h = hear_read_impl(heapoid, index, &vec)?;
         unsafe {
             *h_out = h[0];
-            *h_out.add(1) = h[1];
+            h_out.add(1).write(h[1]);
         }
         Ok(())
     };

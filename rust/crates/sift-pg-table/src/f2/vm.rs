@@ -391,7 +391,7 @@ impl VmSweepHost for PgVmHost {
                 b: hi_vb_excl,
                 u0: part_id,
                 cp0: (part_handle as *const u8).cast(),
-                p0: (tid_emit_trampoline as *const ()).cast_mut().cast(),
+                p0: (tid_emit_trampoline as *const ()) as *mut _,
                 p1: (&raw mut cb_ref).cast(),
                 ..Default::default()
             },

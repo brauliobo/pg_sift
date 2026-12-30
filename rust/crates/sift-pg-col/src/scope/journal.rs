@@ -1,3 +1,4 @@
+pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
 use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
 pub(super) use crate::abi::consts::SIFT_CONN_OK;
 use crate::abi::consts::{SIFT_CONN_OVERFLOW, SIFT_SCOPE_MAX};
@@ -8,10 +9,11 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+pub use sift_col_api::journal_records::SiftConnStampC;
+use sift_col_api::journal_records::{
+    GROUPS_MEMO_GROUPS, GROUPS_MEMO_KEYS, GROUPS_MEMO_N, GroupsMemoEntry, JOURNAL_MEMO_N,
+};
 use sift_host::SiftError;
-use sift_col_api::journal_records::{GROUPS_MEMO_GROUPS, GROUPS_MEMO_KEYS, GROUPS_MEMO_N, GroupsMemoEntry, JOURNAL_MEMO_N};
-pub use sift_col_api::journal_records::{SiftConnStampC};
-pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
 /// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -357,13 +359,9 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             let gen_val = catmemo_begin(1)?;
             let idx_oid = sift_cpg_rel_oid(g.j.index);
             let stamp = *g.stamp;
-            let key_slice = if g.nkeys > 0 {
-                sift_pg_base::guard::opt_slice(g.keys, g.nkeys as usize)
-            } else {
-                &[]
-            };
             let usable = groups_memo_usable(g)?;
             let cached: Option<Vec<i64>> = if usable {
+                let key_slice = sift_pg_base::guard::opt_slice(g.keys, g.nkeys as usize);
                 let tick = crate::host::sys::sift_cache_tick();
                 SJ.with(|s| {
                     let mut st = s.borrow_mut();
@@ -385,13 +383,9 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             } else {
                 None
             };
-            if let Some(groups) = cached {
+            if let Some(mut groups) = cached {
                 super::host_b2::memo_hit();
-                super::host_b2::tags_add(
-                    tags,
-                    groups.as_ptr().cast_mut().cast(),
-                    groups.len() as u64,
-                );
+                super::host_b2::tags_add(tags, groups.as_mut_ptr().cast(), groups.len() as u64);
             } else {
                 let mut fc_groups: *mut i64 = Default::default();
                 let fc_ngroups: u32 =
@@ -452,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
                             gen_val,
                             lineage: stamp.lineage,
                             xmin: stamp.xmin,
-                            keys: key_slice.to_vec(),
+                            keys: sift_pg_base::guard::opt_slice(g.keys, g.nkeys as usize).to_vec(),
                             groups: all,
                         };
                     });
@@ -504,11 +498,11 @@ pub(super) fn journals_changed(
                     idx as i64,
                     i64::from(j.skey[idx]),
                     if idx == 2 {
-                        (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
+                        (&g as *const GroupTagsCtx<'_>) as *mut _
                     } else {
-                        keys.cast_mut().cast()
+                        keys as *mut _
                     },
-                    km,
+                    km.cast(),
                     u64::from(nkeys),
                 )?;
             }
@@ -657,7 +651,7 @@ pub unsafe fn sift_rs_scope_take(
 ) -> Result<(), SiftError> {
     unsafe {
         for i in 0..SIFT_SCOPE_JOURNALS {
-            *stamp.add(i) = SiftConnStampC::default();
+            stamp.add(i).write(SiftConnStampC::default());
         }
         let mut j = ScopeJournals::empty(index, scope);
         let mut why = SIFT_CONN_NO_JOURNAL;

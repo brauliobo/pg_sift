@@ -53,15 +53,13 @@ unsafe fn parse_blocks(
     mcxt: *mut HostMemCtx,
     p: &[u8],
     form_raw: u32,
-    used: *mut usize,
-    err: *mut SiftErrBuf,
-) -> *mut SiftCDictC {
+) -> Result<Option<(*mut SiftCDictC, usize)>, &'static str> {
     unsafe {
         let hashed = (form_raw & DICT_HASHED) != 0;
         let packed = (form_raw & DICT_PERM_PACKED) != 0;
         let form = form_raw & !DICT_FLAGS;
         if p.len() < DICT_HEAD_LOOKUP {
-            return ptr::null_mut();
+            return Ok(None);
         }
         let n = u32::from_le_bytes([p[4], p[5], p[6], p[7]]);
         let fixed = u32::from_le_bytes([p[8], p[9], p[10], p[11]]);
@@ -70,12 +68,12 @@ unsafe fn parse_blocks(
             || (fixed as usize) > SIFT_COL_DICT_MAX_ENTRY
             || (fixed != 0 && u64::from(n) * u64::from(fixed) != u64::from(nbytes))
         {
-            return ptr::null_mut();
+            return Ok(None);
         }
         let nblk = n.div_ceil(DICT_BLOCK as u32) as usize;
         let blk0 = (DICT_HEAD_LOOKUP as u64) + ((nblk as u64) + 1) * 4;
         if blk0 > p.len() as u64 {
-            return ptr::null_mut();
+            return Ok(None);
         }
         let mut boff = Vec::with_capacity(nblk + 1);
         for i in 0..=nblk {
@@ -84,7 +82,7 @@ unsafe fn parse_blocks(
         }
         let mut total = blk0 + u64::from(boff[nblk]);
         if packed && form != DICT_LOOKUP && form != DICT_LOOKUP_COUNT {
-            return ptr::null_mut();
+            return Ok(None);
         }
         if form == DICT_LOOKUP || form == DICT_LOOKUP_COUNT {
             total = total.div_ceil(4) * 4 + perm_bytes(n, if packed { perm_bits(n) } else { 0 });
@@ -92,7 +90,7 @@ unsafe fn parse_blocks(
         let perm_end = total;
         if form == DICT_LOOKUP_COUNT {
             if total + count_head(n) > p.len() as u64 {
-                return ptr::null_mut();
+                return Ok(None);
             }
             let last_off = (total + 8 * u64::from(count_nb(n)) + 4) as usize;
             let last = u32::from_le_bytes([
@@ -110,23 +108,19 @@ unsafe fn parse_blocks(
             total += u64::from(hash_slots(n)) * 4;
         }
         if boff[0] != 0 || blk0 + u64::from(boff[nblk]) > p.len() as u64 || total > p.len() as u64 {
-            return ptr::null_mut();
+            return Ok(None);
         }
         for b in 0..nblk {
             if boff[b + 1] < boff[b]
                 || (boff[b + 1] - boff[b]) < DICT_BLOCK_HEAD as u32
                 || boff[b + 1] > boff[nblk]
             {
-                return ptr::null_mut();
+                return Ok(None);
             }
         }
-        let off = host_alloc(mcxt, (n.max(DICT_MINCAP) as usize + 1) * 4, 4, false).cast::<u32>();
-        let bytes = host_alloc(mcxt, (nbytes as usize).max(256), 1, false).cast::<u8>();
-        if off.is_null() || bytes.is_null() {
-            host_free(off);
-            host_free(bytes);
-            return ptr::null_mut();
-        }
+        let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes as usize) else {
+            return Ok(None);
+        };
         let mut raw = vec![0u8; DICT_BLOCK_RAW_MAX];
         let off_slice = sift_pg_base::guard::opt_slice_mut(off, (n as usize) + 1);
         let bytes_slice = sift_pg_base::guard::opt_slice_mut(bytes, nbytes as usize);
@@ -158,14 +152,7 @@ unsafe fn parse_blocks(
                     };
                     host_free(off);
                     host_free(bytes);
-                    write_err(
-                        err,
-                        SiftStatus::ErrUnsupported,
-                        msg,
-                        "",
-                        "Rebuild pg_sift with liblz4/libzstd support.",
-                    );
-                    return ptr::null_mut();
+                    return Err(msg);
                 }
                 let mut de_eb = SiftErrBuf::default();
                 let st = if alg == SIFT_CC_ALG_ZSTD {
@@ -235,18 +222,17 @@ unsafe fn parse_blocks(
         if d_ptr.is_null() {
             host_free(off);
             host_free(bytes);
-            return ptr::null_mut();
+            return Ok(None);
         }
         let d = &mut *d_ptr;
         d.blocked = true;
         if form == DICT_BLOCKS {
-            sift_pg_base::guard::write_opt(used, total as usize);
-            return d_ptr;
+            return Ok(Some((d_ptr, total as usize)));
         }
         d.stored_order = true;
         d.sorted = host_alloc(mcxt, (n as usize) * 4, 4, false).cast::<u32>();
         if d.sorted.is_null() {
-            return ptr::null_mut();
+            return Ok(None);
         }
         if packed {
             let bits = perm_bits(n);
@@ -256,7 +242,7 @@ unsafe fn parse_blocks(
             for i in 0..(n as usize) {
                 let code = unpack_u32_bit(perm_slice, (i as u64) * u64::from(bits), bits);
                 if code >= n {
-                    return ptr::null_mut();
+                    return Ok(None);
                 }
                 *d.sorted.add(i) = code;
             }
@@ -267,13 +253,12 @@ unsafe fn parse_blocks(
                 let o = start + i * 4;
                 let code = u32::from_le_bytes([p[o], p[o + 1], p[o + 2], p[o + 3]]);
                 if code >= n {
-                    return ptr::null_mut();
+                    return Ok(None);
                 }
                 *d.sorted.add(i) = code;
             }
         }
-        sift_pg_base::guard::write_opt(used, total as usize);
-        d_ptr
+        Ok(Some((d_ptr, total as usize)))
     }
 }
 unsafe fn alloc_dict_arrays(
@@ -308,7 +293,23 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         let n = u32::from_le_bytes([p[4], p[5], p[6], p[7]]);
         let base_form = form_raw & !DICT_FLAGS;
         if matches!(base_form, DICT_LOOKUP | DICT_LOOKUP_COUNT | DICT_BLOCKS) {
-            return parse_blocks(mcxt, p, form_raw, used, err);
+            return match parse_blocks(mcxt, p, form_raw) {
+                Ok(Some((dict, size))) => {
+                    sift_pg_base::guard::write_opt(used, size);
+                    dict
+                }
+                Ok(None) => ptr::null_mut(),
+                Err(msg) => {
+                    write_err(
+                        err,
+                        SiftStatus::ErrUnsupported,
+                        msg,
+                        "",
+                        "Rebuild pg_sift with liblz4/libzstd support.",
+                    );
+                    ptr::null_mut()
+                }
+            };
         }
         let body = &p[DICT_HEAD..];
         if form_raw == DICT_STRS {

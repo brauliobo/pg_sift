@@ -468,7 +468,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                     (0, w),
                     &prune,
                     (
-                        (foreign_visit_page_cb as *const ()).cast_mut().cast(),
+                        (foreign_visit_page_cb as *const ()) as *mut _,
                         (vc as *mut ForeignVisitCtx).cast(),
                     ),
                     r,

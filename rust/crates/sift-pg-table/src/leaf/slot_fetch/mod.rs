@@ -192,7 +192,7 @@ fn fill_att(
         let copy_all = !si.b0;
         let natts = (si.a as usize).max(1);
         let vals_ptr = si.p4.cast::<usize>();
-        let nulls_ptr = si.cp0.cast_mut().cast::<bool>();
+        let nulls_ptr = si.cp0.cast::<bool>().cast_mut();
         let vals = sift_pg_base::guard::opt_slice_mut(vals_ptr, natts);
         let nulls = sift_pg_base::guard::opt_slice_mut(nulls_ptr, natts);
         let au = (a - 1) as usize;
@@ -539,7 +539,7 @@ fn fill_atts(
         };
         let (vals, nulls) = unsafe {
             let vals_ptr = si.p4.cast::<usize>();
-            let nulls_ptr = si.cp0.cast_mut().cast::<bool>();
+            let nulls_ptr = si.cp0.cast::<bool>().cast_mut();
             (
                 sift_pg_base::guard::opt_slice_mut(vals_ptr, natts),
                 sift_pg_base::guard::opt_slice_mut(nulls_ptr, natts),

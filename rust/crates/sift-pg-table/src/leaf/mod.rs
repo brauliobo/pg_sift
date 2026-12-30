@@ -156,7 +156,7 @@ pub fn alloc_mcxt(
     let mut io = CSiftF2PgIo {
         a: 11,
         p1: parent.cast(),
-        p2: name.as_ptr().cast_mut().cast(),
+        p2: name.as_ptr() as *mut _,
         ..Default::default()
     };
     crate::leaf::dispatch::pg_call(129, &mut io)?;

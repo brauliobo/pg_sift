@@ -124,7 +124,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
             access::sift_cm_journal_changed(
                 index.cast(),
                 heap.cast(),
-                stamp.cast_mut().cast(),
+                stamp as *mut _,
                 snap.cast(),
                 u64::from(cap),
                 heap_rows,
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
         host_result!(access::sift_cm_unchanged(
             index.cast(),
             heap.cast(),
-            stamp.cast_mut().cast(),
+            stamp as *mut _,
             snap.cast(),
             &mut has_fn,
             &mut unchanged

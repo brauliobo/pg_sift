@@ -85,7 +85,7 @@ pub unsafe fn sift_r3_gpw_preagg_add_try(
     let c_p0: *mut c_void;
     let c_p1: *mut c_void;
     let c_p2: *mut c_void;
-    (c_p0, c_p1, c_p2) = (pa, gcols.cast_mut().cast(), dicts.cast_mut().cast());
+    (c_p0, c_p1, c_p2) = (pa, gcols as *mut _, dicts as *mut _);
     (c_i0, c_i1) = (i64::from(g), i64::from(cnt));
     let st = unsafe {
         granules::sift_cm_gpw_preagg_add(c_p0, c_i0, c_p1, c_i1, c_p2, gran_len, &mut c_res, err)

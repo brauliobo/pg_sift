@@ -276,13 +276,13 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                         };
                         let mut tag = ptr::null_mut();
                         let e = sift_rowlock_find_tagged(table, si as i32, &k, &mut tag);
-                        if !e.is_null()
-                            && ((*e).flags
+                        if let Some(entry) = e.as_ref()
+                            && (entry.flags
                                 & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE))
                                 == SIFT_ROWLOCK_STAGED_INSERT
-                            && TransactionIdIsCurrentTransactionId((*e).updater_fxid as u32)
+                            && TransactionIdIsCurrentTransactionId(entry.updater_fxid as u32)
                         {
-                            let inserter = (*e).updater_fxid as u32;
+                            let inserter = entry.updater_fxid as u32;
                             sift_spec_flushed(e);
                             sift_tbl_rowlock_drop_idle(si as i32, e, tag, inserter);
                         }
@@ -318,15 +318,19 @@ fn probe_staged_key_rs(
         let e = loop {
             sift_rowlock_stripe_acquire(table, si, if running { LW_EXCLUSIVE } else { LW_SHARED });
             let mut ent = sift_rowlock_find(table, si, &k);
-            if !ent.is_null() && off != 0 {
-                let lo = ((*ent).updated_tid >> 16) as u16;
-                let hi = ((*ent).updated_tid & 0xFFFF) as u16;
+            if let Some(entry) = ent.as_ref()
+                && off != 0
+            {
+                let lo = (entry.updated_tid >> 16) as u16;
+                let hi = (entry.updated_tid & 0xFFFF) as u16;
                 if off < lo || off > hi {
                     ent = ptr::null_mut();
                 }
             }
-            let now = if !ent.is_null() && ((*ent).flags & SIFT_ROWLOCK_STAGED_INSERT) != 0 {
-                (*ent).updater_fxid
+            let now = if let Some(entry) = ent.as_ref()
+                && (entry.flags & SIFT_ROWLOCK_STAGED_INSERT) != 0
+            {
+                entry.updater_fxid
             } else {
                 0
             };
@@ -376,9 +380,10 @@ struct VacMxCollect {
 unsafe extern "C" fn vac_collect_ovf_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
     unsafe {
         let c = &mut *arg.cast::<VacMxCollect>();
-        let mx = (*e).overflow_mxid;
-        if mx != 0 && (*e).key.locator == c.loc {
-            c.refs.push(((*e).key, mx));
+        let entry = &*e;
+        let mx = entry.overflow_mxid;
+        if mx != 0 && entry.key.locator == c.loc {
+            c.refs.push((entry.key, mx));
         }
         false
     }

@@ -281,7 +281,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
             if !text.is_null() {
                 let mut lc_res = out_list;
                 if access::sift_cm_names_append_option(
-                    p.name.cast_mut().cast(),
+                    p.name as *mut _,
                     text.cast(),
                     &mut lc_res,
                     &mut eb,
@@ -303,8 +303,8 @@ pub unsafe fn rewrite_expr_try(
     let (mut c_i0, mut c_p2, mut c_p3) = (0i64, ptr::null_mut(), ptr::null_mut());
     unsafe {
         sift_pg_base::host_result!(access::sift_cm_names_expression_refs(
-            from.cast_mut().cast(),
-            text.cast_mut().cast(),
+            from as *mut _,
+            text as *mut _,
             &mut c_p2,
             &mut c_p3,
             &mut c_i0,

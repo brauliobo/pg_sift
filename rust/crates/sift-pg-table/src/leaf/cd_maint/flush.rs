@@ -306,8 +306,8 @@ fn cdf_table_fallback(
                         if a >= 1 && (a as usize) <= natts {
                             let au = (a - 1) as usize;
                             if (pt.flags & SIFT_CDCOL_IS_NULL) != 0 {
-                                *nulls.add(au) = true;
-                                *vals.add(au) = 0;
+                                nulls.add(au).write(true);
+                                vals.add(au).write(0);
                             } else {
                                 let lf = *store.att_first.add(a as usize);
                                 let sc = if lf >= 0 {
@@ -324,8 +324,8 @@ fn cdf_table_fallback(
                                     ptr::from_mut(&mut pt).cast(),
                                     rcx.cast(),
                                 )?;
-                                *nulls.add(au) = false;
-                                *vals.add(au) = val as usize;
+                                nulls.add(au).write(false);
+                                vals.add(au).write(val as usize);
                             }
                         }
                     }

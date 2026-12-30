@@ -255,113 +255,105 @@ struct PointBuildStats {
     words: u32,
     nrows: u32,
 }
-unsafe fn point_build(
+fn point_build(
     key: &[i64],
-    addrs: (*const u32, *const u64),
-    n: u32,
+    addrs: impl Iterator<Item = u64>,
+    is_tid: bool,
     opts: (u32, bool, bool),
-    par: *mut SiftCPackParC,
-    out: *mut sift_abi::handles::StringInfoData,
-) -> PointBuildStats {
-    let (row, tid) = addrs;
+) -> (PointBuildStats, SiftCPackParC, Option<Vec<u8>>) {
     let (dense, exact, packed) = opts;
-    unsafe {
-        let is_tid = !tid.is_null();
-        let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
-        for (i, &k) in key.iter().enumerate() {
-            let v = if is_tid {
-                *tid.add(i)
-            } else {
-                u64::from(*row.add(i))
-            };
-            e.push((k, v));
-        }
-        e.sort_unstable();
-        if dense > 0 {
-            e.dedup();
-        }
-        let (mut nk, mut nr) = (0u32, 0u32);
-        for grp in e.chunk_by(|a, b| a.0 == b.0) {
-            nk += 1;
-            let run = grp.len() as u32;
-            nr += if dense > 0 && run > dense { 1 } else { run };
-        }
-        if !par.is_null() {
-            *par = SiftCPackParC::default();
-        }
-        if packed
-            && dense == 0
-            && !e.is_empty()
-            && let Some((pk_par, pk_buf, ns, nkeys, words)) = pk_try(&e, nk, is_tid)
-        {
-            sift_pg_base::guard::write_opt(par, pk_par);
-            let _ = si_append(out.cast(), &pk_buf);
-            return PointBuildStats {
+    let mut e: Vec<_> = key.iter().copied().zip(addrs).collect();
+    e.sort_unstable();
+    if dense > 0 {
+        e.dedup();
+    }
+    let (mut nk, mut nr) = (0u32, 0u32);
+    for grp in e.chunk_by(|a, b| a.0 == b.0) {
+        nk += 1;
+        let run = grp.len() as u32;
+        nr += if dense > 0 && run > dense { 1 } else { run };
+    }
+    if packed
+        && dense == 0
+        && !e.is_empty()
+        && let Some((pk_par, pk_buf, ns, nkeys, words)) = pk_try(&e, nk, is_tid)
+    {
+        return (
+            PointBuildStats {
                 nslots: ns,
                 nkeys,
                 words,
                 nrows: e.len() as u32,
-            };
-        }
-        if dense > 0 {
-            let mut fp: Vec<u32> = e
-                .chunk_by(|a, b| a.0 == b.0)
-                .map(|grp| (fmix64(grp[0].0 as u64) & 0xFFFF_FFFF) as u32)
-                .collect();
-            fp.sort_unstable();
-            if fp.windows(2).any(|w| w[0] == w[1]) {
-                return PointBuildStats {
+            },
+            pk_par,
+            Some(pk_buf),
+        );
+    }
+    if dense > 0 {
+        let mut fp: Vec<u32> = e
+            .chunk_by(|a, b| a.0 == b.0)
+            .map(|grp| (fmix64(grp[0].0 as u64) & 0xFFFF_FFFF) as u32)
+            .collect();
+        fp.sort_unstable();
+        if fp.windows(2).any(|w| w[0] == w[1]) {
+            return (
+                PointBuildStats {
                     nslots: 0,
                     nkeys: 0,
                     words: 0,
                     nrows: 0,
-                };
-            }
+                },
+                SiftCPackParC::default(),
+                None,
+            );
         }
-        let nslots = cpoint_slots(nk, exact);
-        let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
-        let mut lists = Vec::new();
-        for grp in e.chunk_by(|a, b| a.0 == b.0) {
-            let h = fmix64(grp[0].0 as u64);
-            let mut p = cpoint_pos(h, nslots, exact);
-            let run = grp.len() as u32;
-            let payload = if dense > 0 && run > dense {
-                SIFT_CPOINT_DENSE
-            } else if run > 1 {
-                if is_tid || dense > 0 {
-                    delta_list(&mut lists, grp, is_tid)
-                } else {
-                    row_list(&mut lists, grp)
-                }
+    }
+    let nslots = cpoint_slots(nk, exact);
+    let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
+    let mut lists = Vec::new();
+    for grp in e.chunk_by(|a, b| a.0 == b.0) {
+        let h = fmix64(grp[0].0 as u64);
+        let mut p = cpoint_pos(h, nslots, exact);
+        let run = grp.len() as u32;
+        let payload = if dense > 0 && run > dense {
+            SIFT_CPOINT_DENSE
+        } else if run > 1 {
+            if is_tid || dense > 0 {
+                delta_list(&mut lists, grp, is_tid)
             } else {
-                grp[0].1
-            };
-            while table[p as usize] != SIFT_CPOINT_EMPTY {
-                p = cpoint_next(p, nslots);
+                row_list(&mut lists, grp)
             }
-            table[p as usize] = if is_tid {
-                ((h & 0xFFFF) << 48) | payload
-            } else {
-                ((h & 0xFFFF_FFFF) << 32) | payload
-            };
+        } else {
+            grp[0].1
+        };
+        while table[p as usize] != SIFT_CPOINT_EMPTY {
+            p = cpoint_next(p, nslots);
         }
-        let words = (lists.len() / 4) as u32;
-        let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);
-        for &slot in &table {
-            out_bytes.extend_from_slice(&slot.to_le_bytes());
-        }
-        out_bytes.extend_from_slice(&lists);
-        if !words.is_multiple_of(2) {
-            out_bytes.extend_from_slice(&[0u8; 4]);
-        }
-        let _ = si_append(out.cast(), &out_bytes);
+        table[p as usize] = if is_tid {
+            ((h & 0xFFFF) << 48) | payload
+        } else {
+            ((h & 0xFFFF_FFFF) << 32) | payload
+        };
+    }
+    let words = (lists.len() / 4) as u32;
+    let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);
+    for &slot in &table {
+        out_bytes.extend_from_slice(&slot.to_le_bytes());
+    }
+    out_bytes.extend_from_slice(&lists);
+    if !words.is_multiple_of(2) {
+        out_bytes.extend_from_slice(&[0u8; 4]);
+    }
+    (
         PointBuildStats {
             nslots,
             nkeys: nk,
             words,
             nrows: nr,
-        }
-    }
+        },
+        SiftCPackParC::default(),
+        Some(out_bytes),
+    )
 }
 #[derive(Debug)]
 pub struct SiftCpointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
@@ -395,14 +387,16 @@ pub unsafe fn sift_cpoint_build(
     }: SiftCpointBuildArgs<'_, '_, '_, '_, '_>,
 ) {
     unsafe {
-        let st = point_build(
+        let (st, params, bytes) = point_build(
             opt_slice(key, n as usize),
-            (row, ptr::null()),
-            n,
+            opt_slice(row, n as usize).iter().copied().map(u64::from),
+            false,
             (dense, exact, packed),
-            par,
-            out,
         );
+        sift_pg_base::guard::write_opt(par, params);
+        if let Some(buf) = bytes {
+            let _ = si_append(out, &buf);
+        }
         *nslots = st.nslots;
         *nkeys = st.nkeys;
         *words = st.words;
@@ -437,14 +431,16 @@ pub unsafe fn sift_cpoint_build_tids(
     }: SiftCpointBuildTidsArgs,
 ) {
     unsafe {
-        let st = point_build(
+        let (st, params, bytes) = point_build(
             opt_slice(key, n as usize),
-            (ptr::null(), tid),
-            n,
+            opt_slice(tid, n as usize).iter().copied(),
+            !tid.is_null(),
             (0, exact, packed),
-            par,
-            out,
         );
+        sift_pg_base::guard::write_opt(par, params);
+        if let Some(buf) = bytes {
+            let _ = si_append(out, &buf);
+        }
         *nslots = st.nslots;
         *nkeys = st.nkeys;
         *words = st.words;

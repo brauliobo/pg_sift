@@ -35,8 +35,8 @@ fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
             let mut c_p2 = Default::default();
             let mut c_i0 = Default::default();
             host_result!(access::sift_cm_names_spi_oids(
-                sql.as_ptr().cast_mut().cast(),
-                err_msg.as_ptr().cast_mut().cast(),
+                sql.as_ptr() as *mut _,
+                err_msg.as_ptr() as *mut _,
                 &mut c_p2,
                 &mut c_i0
             ))
@@ -50,7 +50,7 @@ fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
 fn catalog_exists(name: &CStr) -> Result<bool, SiftError> {
     unsafe {
         host_out(Default::default(), |c_res, eb| {
-            access::sift_cm_names_catalog_exists(name.as_ptr().cast_mut().cast(), c_res, eb)
+            access::sift_cm_names_catalog_exists(name.as_ptr() as *mut _, c_res, eb)
         })
     }
 }
@@ -63,9 +63,9 @@ fn update_oid_text_text(
     unsafe {
         host_result!(access::sift_cm_names_update_oid_text_text(
             u64::from(relid),
-            a.cast_mut().cast(),
-            b.cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
+            a as *mut _,
+            b as *mut _,
+            sql.as_ptr() as *mut _
         ))
     }
 }
@@ -77,19 +77,19 @@ fn update_text_oid_text(
 ) -> Result<(), SiftError> {
     unsafe {
         host_result!(access::sift_cm_names_update_text_oid_text(
-            a.cast_mut().cast(),
+            a as *mut _,
             u64::from(relid),
-            b.cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
+            b as *mut _,
+            sql.as_ptr() as *mut _
         ))
     }
 }
 fn update_text_text(sql: &CStr, a: *const c_char, b: *const c_char) -> Result<(), SiftError> {
     unsafe {
         host_result!(access::sift_cm_names_update_text_text(
-            a.cast_mut().cast(),
-            b.cast_mut().cast(),
-            sql.as_ptr().cast_mut().cast()
+            a as *mut _,
+            b as *mut _,
+            sql.as_ptr() as *mut _
         ))
     }
 }
@@ -163,7 +163,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
         host_result!(access::sift_cm_names_rename_attribute(
             u64::from(indexoid),
             i64::from(pos),
-            ch.to.cast_mut().cast()
+            ch.to as *mut _
         ))?;
         let index2 = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
         set_options(index2.cast(), renamed.cast())?;
@@ -171,8 +171,8 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), 
             names::sift_cm_names_rekey_attribute(
                 index2,
                 i64::from(pos + 1),
-                ch.from.cast_mut().cast(),
-                ch.to.cast_mut().cast(),
+                ch.from as *mut _,
+                ch.to as *mut _,
             )?;
         }
         cci()?;
@@ -233,7 +233,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
                 host_result!(access::sift_cm_names_positions(
                     u64::from(indexoid),
                     i64::from(attno),
-                    ch.to.cast_mut().cast(),
+                    ch.to as *mut _,
                     &mut pc_p1,
                     &mut pc_i1
                 ))
@@ -478,10 +478,10 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
                         if catalog_exists(c"projections")? {
                             let (mut q_p4, mut q_p5) = (ptr::null_mut(), ptr::null_mut());
                             host_result!(access::sift_cm_names_qualified_names(
-                                ch.from_schema.cast_mut().cast(),
-                                ch.from.cast_mut().cast(),
-                                ch.to_schema.cast_mut().cast(),
-                                ch.to.cast_mut().cast(),
+                                ch.from_schema as *mut _,
+                                ch.from as *mut _,
+                                ch.to_schema as *mut _,
+                                ch.to as *mut _,
                                 &mut q_p4,
                                 &mut q_p5
                             ))?;

@@ -149,16 +149,19 @@ pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, fou
                 None => (false, 0),
             };
             *found_out = true;
-            (*row_out).name = kr.name;
-            (*row_out).counted = counted;
-            (*row_out).hits = hits;
-            (*row_out).misses = misses;
-            (*row_out).evictions = ev;
-            (*row_out).sized = sized;
-            (*row_out).bytes_used = bytes_used;
-            (*row_out).bytes_budget = crate::host::sys::sift_cache_limit_bytes() as u64;
-            (*row_out).standby = false;
-            (*row_out).standby_bypassed = 0;
+            let name = kr.name;
+            let bytes_budget = crate::host::sys::sift_cache_limit_bytes() as u64;
+            let row = &mut *row_out;
+            row.name = name;
+            row.counted = counted;
+            row.hits = hits;
+            row.misses = misses;
+            row.evictions = ev;
+            row.sized = sized;
+            row.bytes_used = bytes_used;
+            row.bytes_budget = bytes_budget;
+            row.standby = false;
+            row.standby_bypassed = 0;
         }
     }
 }
@@ -261,7 +264,7 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
                 access::sift_cm_proj_filter_served_pg(
                     heap.cast(),
                     idx.cast(),
-                    filter.cast_mut().cast(),
+                    filter as *mut _,
                     o,
                     eb,
                 )

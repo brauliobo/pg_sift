@@ -19,7 +19,10 @@ pub static BLOCKS_READ: AtomicU64 = AtomicU64::new(0);
 pub static ROWS_READ: AtomicU64 = AtomicU64::new(0);
 pub static EXTERNAL_CELLS: AtomicU64 = AtomicU64::new(0);
 static SHARE_PERCENT: AtomicI32 = AtomicI32::new(SIFT_ROW_PACK_SHARE_PERCENT as i32);
-pub use sift_table_f2::row_pack_abi_types::{SiftRowPackBlkC, SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackCellC, SiftRowPackColC, SiftRowPackHdrC};
+pub use sift_table_f2::row_pack_abi_types::{
+    SiftRowPackBlkC, SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackCellC,
+    SiftRowPackColC, SiftRowPackHdrC,
+};
 /// C-ABI mirror of `SiftRowPackRow` in `src/table/f2/row/pack.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -128,24 +131,26 @@ pub unsafe fn sift_rs_row_pack_build(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            row_pack_build_inner(rows, granules_len, out, built_out)
+            *built_out = false;
+            if !out.is_null() {
+                *built_out = row_pack_build_inner(rows, granules_len, out.cast())?;
+            }
+            Ok(())
         })
     }
 }
 unsafe fn row_pack_build_inner(
     rows: *const SiftRowsHeadC,
     granules_len: u64,
-    out: *mut c_void,
-    built_out: *mut bool,
-) -> Result<(), SiftError> {
+    dst: *mut sift_abi::handles::StringInfoData,
+) -> Result<bool, SiftError> {
     unsafe {
-        *built_out = false;
-        if rows.is_null() || out.is_null() {
-            return Ok(());
+        if rows.is_null() {
+            return Ok(false);
         }
         let r = &*rows;
         if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
-            return Ok(());
+            return Ok(false);
         }
         let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let (col_ins, tids) = (
@@ -163,7 +168,7 @@ unsafe fn row_pack_build_inner(
             };
             let tags_ok = col_tags_clear(col, nrows);
             if col.group1 > 0 || !col.eoff.is_null() || (col.kind != SIFT_CELL_STR && !tags_ok) {
-                return Ok(());
+                return Ok(false);
             }
             if col.kind == SIFT_CELL_INT {
                 let mut lo = i64::MAX;
@@ -308,8 +313,8 @@ unsafe fn row_pack_build_inner(
             }
         }
         if !built {
-            si_reset(out);
-            return Ok(());
+            si_reset(dst.cast());
+            return Ok(false);
         }
         let flags = if has_wide {
             SIFT_RPACK_FLAG_HAS_WIDE
@@ -338,10 +343,9 @@ unsafe fn row_pack_build_inner(
             section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
             section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
-        let st = si_append(out.cast(), &section);
+        let st = si_append(dst, &section);
         if st.is_ok() {
-            *built_out = true;
-            Ok(())
+            Ok(true)
         } else {
             Err(SiftError::from_err_buf(st, &SiftErrBuf::default()))
         }

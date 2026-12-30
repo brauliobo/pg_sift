@@ -11,6 +11,9 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+unsafe fn plan_private(plan: &CSiftGpuPlan) -> &GpuPlanPriv {
+    unsafe { &*plan.priv_.cast() }
+}
 pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut GpuPlanPriv) {
     let Some(mut pv) = (unsafe { sift_pg_base::guard::take_raw_box(priv_ptr) }) else {
         return;
@@ -24,7 +27,7 @@ pub unsafe extern "C" fn sift_gpu_f2_tab_key(
     out: *mut SiftVkTabKey,
 ) {
     unsafe {
-        let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
+        let pv = plan_private(&*p);
         let key = SiftVkTabKey {
             spc: pv.loc.spc_oid,
             db: pv.loc.db_oid,
@@ -41,8 +44,11 @@ pub unsafe extern "C" fn sift_gpu_f2_keys(p: *const CSiftGpuPlan, out: *mut Sift
     unsafe {
         let plan = &*p;
         let n = (plan.ngran as usize) * (plan.ncols as usize);
-        for i in 0..n {
-            *out.add(i) = (*plan.chunk.add(i)).key;
+        for (i, chunk) in sift_pg_base::guard::opt_slice(plan.chunk, n)
+            .iter()
+            .enumerate()
+        {
+            out.add(i).write(chunk.key);
         }
     }
 }
@@ -54,7 +60,7 @@ pub unsafe extern "C" fn sift_gpu_f2_locate(
     granule: *mut u32,
 ) {
     unsafe {
-        let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
+        let pv = plan_private(&*p);
         let idx = i as usize;
         let pp = &pv.parts[pv.part_of[idx] as usize];
         *part_id = pp.part_id;
@@ -69,7 +75,7 @@ pub unsafe extern "C" fn sift_gpu_f2_part(
     g1: *mut u32,
 ) {
     unsafe {
-        let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
+        let pv = plan_private(&*p);
         let pp = &pv.parts[i as usize];
         *g0 = pp.g0;
         *g1 = pp.g0 + pp.nsel;
@@ -81,12 +87,12 @@ pub unsafe extern "C" fn sift_gpu_f2_dict(
     slot: c_int,
 ) -> CSiftGpuDictView {
     unsafe {
-        let pv = &*(*p).priv_.cast::<GpuPlanPriv>();
+        let pv = plan_private(&*p);
         pv.parts[i as usize].dict[slot as usize]
     }
 }
 pub unsafe extern "C" fn sift_gpu_f2_covers(p: *const CSiftGpuPlan, part_gen: u64) -> bool {
-    let pv = unsafe { &*(*p).priv_.cast::<GpuPlanPriv>() };
+    let pv = unsafe { plan_private(&*p) };
     pv.gens.binary_search(&part_gen).is_ok()
 }
 pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {

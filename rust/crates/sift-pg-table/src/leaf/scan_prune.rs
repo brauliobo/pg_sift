@@ -203,7 +203,7 @@ pub unsafe fn pr_granule_try(
     gm_raw: *const CSiftColDeltaGranMap,
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let pm = unsafe { &mut *p_raw.cast_mut().cast::<PruneStateRs>() };
+    let pm = unsafe { &mut *p_raw.cast::<PruneStateRs>().cast_mut() };
     if unsafe { sift_pg_base::view::opt_ref(gm_raw) }
         .is_some_and(|gm| (gm.attnum_bloom & pm.attnum_bloom) != 0)
     {

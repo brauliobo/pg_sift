@@ -163,14 +163,14 @@ pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
             sift_r3_esc_dir_lock(shm, si, true);
             let n = *n_ptr;
             for i in 0..n {
-                let cand = entries.add(i as usize);
-                if (*cand).part_id == a.part_id
-                    && (*cand).top_xid == a.top
-                    && (*cand).locator.spc_oid == a.loc.spc_oid
-                    && (*cand).locator.db_oid == a.loc.db_oid
-                    && (*cand).locator.rel_number == a.loc.rel_number
+                let cand = &*entries.add(i as usize);
+                if cand.part_id == a.part_id
+                    && cand.top_xid == a.top
+                    && cand.locator.spc_oid == a.loc.spc_oid
+                    && cand.locator.db_oid == a.loc.db_oid
+                    && cand.locator.rel_number == a.loc.rel_number
                 {
-                    e = cand;
+                    e = entries.add(i as usize);
                     break;
                 }
             }
@@ -212,17 +212,18 @@ pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
             *n_ptr -= 1;
             *e = *entries.add(*n_ptr as usize);
         } else if ok {
+            let e = &mut *e;
             if op == DirOp::Mode || op == DirOp::Publish {
-                (*e).mode = a.mode as u8;
+                e.mode = a.mode as u8;
             }
             if op == DirOp::Publish {
-                (*e).sub_eff_xid = a.cur;
+                e.sub_eff_xid = a.cur;
             }
             if op == DirOp::Publish || op == DirOp::Retag {
-                (*e).subxid = a.subxid;
+                e.subxid = a.subxid;
             }
             if op == DirOp::Prepared {
-                (*e).flags |= SIFT_ESC_FLAG_PREPARED;
+                e.flags |= SIFT_ESC_FLAG_PREPARED;
             }
         }
         sift_r3_esc_dir_lock(shm, si, false);

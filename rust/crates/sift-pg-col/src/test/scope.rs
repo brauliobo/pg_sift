@@ -151,6 +151,7 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
                 || st.curcid != curcid
         };
     let st = if stale {
+        let mut keys = keys.to_vec();
         let fn_mcxt = unsafe { sift_cpg_fn_mcxt(fcinfo) };
         let (members, n) = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt) };
@@ -166,7 +167,7 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
                     heap.cast(),
                     idx,
                     kname.cast(),
-                    keys.as_ptr().cast_mut().cast(),
+                    keys.as_mut_ptr().cast(),
                     keys.len() as i64,
                     &mut mc_p4,
                     &mut mc_u0
@@ -179,29 +180,22 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
             mr?;
             (mc_p4.cast(), mc_u0 as u32)
         };
+        let state = InScopeRs {
+            index: indexoid,
+            xmin,
+            xmax,
+            curcid,
+            keys,
+            members,
+            n,
+        };
         if extra.is_null() {
-            let b = Box::into_raw(Box::new(InScopeRs {
-                index: indexoid,
-                xmin,
-                xmax,
-                curcid,
-                keys: keys.to_vec(),
-                members,
-                n,
-            }));
+            let b = Box::into_raw(Box::new(state));
             unsafe { sift_cpg_set_fn_extra(fcinfo, b.cast()) };
             b
         } else {
-            unsafe {
-                sift_cpg_pfree((*extra).members.cast());
-                (*extra).members = members;
-                (*extra).n = n;
-                (*extra).keys = keys.to_vec();
-                (*extra).index = indexoid;
-                (*extra).xmin = xmin;
-                (*extra).xmax = xmax;
-                (*extra).curcid = curcid;
-            }
+            let old = unsafe { extra.replace(state) };
+            unsafe { sift_cpg_pfree(old.members.cast()) };
             extra
         }
     } else {
@@ -244,13 +238,13 @@ fn run_tomb_ops(
                 unsafe { sift_rs_test_sort_tombs_by_seq(all.as_mut_ptr(), n as u32) };
                 let mut st: *mut c_void = ptr::null_mut();
                 let lr = (|| -> Result<(), SiftError> {
-                    let mut rest = all.as_slice();
-                    while let Some(&t) = rest.first() {
+                    let mut at = 0;
+                    while let Some(&t) = all.get(at) {
                         if u16::from(t.kind) == 6 {
                             let slots = unsafe {
                                 crate::host::f1::sift_dv_slots_of(
-                                    rest.as_ptr().cast(),
-                                    rest.len() as u32,
+                                    all.as_ptr().add(at).cast(),
+                                    (all.len() - at) as u32,
                                 )
                             } as usize;
                             if st.is_null() {
@@ -266,7 +260,7 @@ fn run_tomb_ops(
                                 let mut kc_p3 = Default::default();
                                 host_result!(testing::sift_cm_test_record_keys(
                                     st,
-                                    rest.as_ptr().cast_mut().cast(),
+                                    all.as_mut_ptr().add(at).cast(),
                                     slots as u64,
                                     &mut kc_u1,
                                     &mut kc_p3
@@ -275,17 +269,17 @@ fn run_tomb_ops(
                             }?;
                             let keys = kc_p3.cast::<u64>();
                             let nkeys = kc_u1 as usize;
-                            for k in 0..nkeys {
+                            for &key in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys) } {
                                 put_tomb_row(
                                     rsi,
-                                    unsafe { *keys.add(k) },
+                                    key,
                                     t.xid,
                                     t.cid,
                                     i32::from(SIFT_TOMB_DELETE),
                                     0x8000,
                                 )?;
                             }
-                            rest = &rest[slots..];
+                            at += slots;
                         } else {
                             put_tomb_row(
                                 rsi,
@@ -295,7 +289,7 @@ fn run_tomb_ops(
                                 i32::from(t.kind),
                                 i32::from(t.flags),
                             )?;
-                            rest = &rest[1..];
+                            at += 1;
                         }
                     }
                     Ok(())
@@ -751,8 +745,11 @@ pub(crate) fn sift_cm_scope_evaluate(
                 fcinfo, 3, &mut elems, &mut nulls, &mut n
             )))?;
             let mut keys = Vec::with_capacity(n.max(0) as usize);
-            for i in 0..(n.max(0) as usize) {
-                if *nulls.add(i) {
+            for (i, &null) in sift_pg_base::guard::opt_slice(nulls, n.max(0) as usize)
+                .iter()
+                .enumerate()
+            {
+                if null {
                     (*out_b0) = true;
                     return Ok(());
                 }

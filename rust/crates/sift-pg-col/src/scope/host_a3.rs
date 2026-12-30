@@ -29,13 +29,13 @@ use std::format;
 unsafe fn scope_spec_count(
     index: *mut sift_abi::HostRel,
     ordinal: i32,
-) -> Result<(i32, *mut c_void), SiftError> {
+) -> Result<(i32, *mut sift_abi::handles::SiftScopeSpec), SiftError> {
     let (mut count, mut spec) = (0, ptr::null_mut());
     unsafe { host_result!(ffi::sift_sc_spec(index, ordinal, &mut count, &mut spec))? };
-    Ok((count, spec.cast()))
+    Ok((count, spec))
 }
 pub(super) unsafe fn resolve_precheck(
-    heap: *mut c_void,
+    heap: *mut sift_abi::HostRel,
     idx: *mut sift_abi::HostRel,
     sticky: bool,
 ) -> Result<(i64, u64, bool), SiftError> {
@@ -259,7 +259,7 @@ pub(super) unsafe fn init_scope_leaf(
         sift_pg_base::guard::copy_opt(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
         let n = arg_column as i32;
-        *defs.add(n as usize) = SiftColDef {
+        defs.add(n as usize).write(SiftColDef {
             id: n as i16,
             parent: -1,
             kind: SIFT_COLK_SCALAR,
@@ -269,7 +269,7 @@ pub(super) unsafe fn init_scope_leaf(
             col_type: SIFT_COLT_INT8,
             path: pbuf.cast(),
             ..SiftColDef::default()
-        };
+        });
         Ok(())
     }
 }
@@ -299,7 +299,7 @@ pub(super) unsafe fn scope_kept_data(
             let mut ic_res: i64 = sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) as i64;
             host_result!(access::sift_cm_index_column(idx.cast(), &mut ic_res))?;
             let mut natt = 0usize;
-            *atts.add(natt) = ic_res as i16;
+            atts.add(natt).write(ic_res as i16);
             natt += 1;
             let natts = iinfo.natts as usize;
             for &nm in sift_pg_base::guard::opt_slice(names, nc) {
@@ -307,7 +307,7 @@ pub(super) unsafe fn scope_kept_data(
                     let aq = attribute_info(iinfo.desc, a as i16);
                     if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm)
                     {
-                        *atts.add(natt) = a as i16;
+                        atts.add(natt).write(a as i16);
                         natt += 1;
                         break;
                     }
@@ -324,8 +324,8 @@ pub(super) unsafe fn scope_kept_data(
 }
 pub(super) unsafe fn pairs_multiset_index(
     arg_index: *mut sift_abi::HostRel,
-    arg_spec: *const c_void,
-) -> Result<(*mut c_void, i64, i64), SiftError> {
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+) -> Result<(*mut sift_abi::HostRel, i64, i64), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec.cast(), 0);
         let hoid = cm_rel_info(arg_index).heap_oid;
@@ -342,7 +342,7 @@ pub(super) unsafe fn pairs_multiset_index(
     }
 }
 pub(super) unsafe fn check_dup_hop_err(
-    arg_spec: *const c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
     arg_hop: i64,
 ) -> Result<(), SiftError> {
     unsafe {

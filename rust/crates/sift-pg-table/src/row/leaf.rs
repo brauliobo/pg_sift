@@ -329,7 +329,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
     match op {
         1 => unsafe {
             let se = sift_part_section(io.p0.cast(), SEC_ROW_PACK);
-            io.p1 = se.cast_mut().cast();
+            io.p1 = se as *mut _;
             io.u64_0 = if se.is_null() { 0 } else { (*se).len };
             io.i0 = i32::from((*io.p0.cast::<CSiftPart>()).hdr.ncols);
         },

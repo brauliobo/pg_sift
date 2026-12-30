@@ -61,7 +61,7 @@ pub fn alter_command(node: *mut sift_abi::PgNode) -> Result<AlterCommand, SiftEr
         output.is_sift =
             u64::from(st == pg_layout().at_setaccessmethod && cstr_str(eff) == "sift_table");
         output.definition = def;
-        output.name = nm.cast_mut().cast();
+        output.name = nm as *mut _;
         output.partition = if st == pg_layout().at_attachpartition {
             rd_at(def, pg_layout().partition_name)
         } else {

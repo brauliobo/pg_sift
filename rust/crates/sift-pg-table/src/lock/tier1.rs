@@ -543,7 +543,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
     }
     unsafe {
         sift_esc_drop_rel(loc);
-        sweep_all(in_relation_cb, loc.cast_mut().cast());
+        sweep_all(in_relation_cb, loc as *mut _);
     }
 }
 pub extern "C" fn sift_tbl_rowlock_drop_db(mut db: u32) {

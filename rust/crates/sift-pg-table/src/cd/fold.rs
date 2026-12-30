@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_col_delta_fold_gens(
             }
             for d in slice {
                 if (d.patches != 0 || d.remaps != 0) && listed.insert(d.part_gen) {
-                    *gens.add(cur_n as usize) = d.part_gen;
+                    gens.add(cur_n as usize).write(d.part_gen);
                     cur_n += 1;
                 }
             }

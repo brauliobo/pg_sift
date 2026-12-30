@@ -257,7 +257,7 @@ pub unsafe fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
                         break;
                     }
                     let val = (sr.base as u64).wrapping_add(st).wrapping_add(k) as i64;
-                    *out.add(m as usize) = val;
+                    out.add(m as usize).write(val);
                     m += 1;
                 }
             }
@@ -265,7 +265,7 @@ pub unsafe fn sift_cset_members(s: *const SiftCSetC, out: *mut i64) {
         }
         for i in 0..sr.n {
             let val = (sr.base as u64).wrapping_add(exact_at(sr, i)) as i64;
-            *out.add(i as usize) = val;
+            out.add(i as usize).write(val);
         }
     }
 }

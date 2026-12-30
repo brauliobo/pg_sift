@@ -563,11 +563,11 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 #[inline]
 unsafe fn slot_unpack_tid(slot: *mut sift_abi::HostSlot, pk: u64) {
     unsafe {
-        let blk = (pk >> 16) as u32;
-        let dst = slot.byte_add(pg_layout().slot_tid).cast::<u16>();
-        *dst = (blk >> 16) as u16;
-        *dst.add(1) = blk as u16;
-        *dst.add(2) = pk as u16;
+        crate::types::wr_at(
+            slot,
+            pg_layout().slot_tid,
+            sift_abi::ffi::CItemPointerData::from_u64(pk),
+        );
     }
 }
 fn rel_index_oids(rel: *mut HostRel) -> Result<Vec<u32>, SiftError> {

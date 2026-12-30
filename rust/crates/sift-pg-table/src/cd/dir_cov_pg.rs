@@ -555,20 +555,20 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
             .iter()
             .enumerate()
         {
-            *x.add(i) = CSiftExtent {
+            x.add(i).write(CSiftExtent {
                 start: blk,
                 nblocks: 1,
-            };
+            });
         }
         let base = c.npages.max(0) as usize;
         for (i, &blk) in opt_slice(c.dir_blks, c.ndir.max(0) as usize)
             .iter()
             .enumerate()
         {
-            *x.add(base + i) = CSiftExtent {
+            x.add(base + i).write(CSiftExtent {
                 start: blk,
                 nblocks: 1,
-            };
+            });
         }
         *n_out = total as i32;
         *ext_out = x;

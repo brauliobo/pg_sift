@@ -89,7 +89,7 @@ pub unsafe fn pth_leaf_count_try(
     def_pth_op(&mut CSiftF2PgIo {
         p0: rel.cast(),
         p1: store.cx.cast(),
-        p2: paths.cast_mut().cast(),
+        p2: paths as *mut _,
         p3: ptr::from_mut(&mut sh).cast(),
         a: 7,
         b: 1,
@@ -120,7 +120,7 @@ pub unsafe fn pth_validate_spec_try(
             def_pth_op(&mut CSiftF2PgIo {
                 p0: rel.cast(),
                 p1: cx,
-                p2: paths.cast_mut().cast(),
+                p2: paths as *mut _,
                 p3: ptr::from_mut(&mut sh).cast(),
                 a: 7,
                 ..Default::default()

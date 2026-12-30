@@ -326,7 +326,7 @@ pub fn numeric_preds_impl(
                 }
                 let mut cv = empty_col_value();
                 cv.v.i = lo;
-                *vals.add(m) = cv;
+                vals.add(m).write(cv);
                 m += 1;
             }
             if m == 0 {
@@ -440,7 +440,7 @@ fn common_constants(
         if (ncut as i64) * (nby as i64) <= 256 {
             for cv in cslice {
                 if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
-                    *kept.add(m) = *cv;
+                    kept.add(m).write(*cv);
                     m += 1;
                 }
             }
@@ -468,7 +468,7 @@ fn common_constants(
             }
             for (a, &keep) in emitted.iter().enumerate() {
                 if keep {
-                    *kept.add(m) = cslice[a];
+                    kept.add(m).write(cslice[a]);
                     m += 1;
                 }
             }
@@ -539,7 +539,7 @@ fn bounded_constants(
         let mut m = 0usize;
         for item in lslice {
             if within_bound(bound, item.v.i) {
-                *kept.add(m) = *item;
+                kept.add(m).write(*item);
                 m += 1;
             }
         }

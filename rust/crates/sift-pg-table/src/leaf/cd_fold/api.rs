@@ -174,11 +174,11 @@ pub unsafe fn cd_fill_density_in(
         .enumerate()
     {
         unsafe {
-            *out.add(i) = CPartDensityIn {
+            out.add(i).write(CPartDensityIn {
                 part_gen: p.part_gen,
                 nbytes: p.nbytes,
                 is_remote: (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0,
-            };
+            });
         }
     }
 }
@@ -345,9 +345,9 @@ pub unsafe fn cd_par_cdview_attach_set(
     comp: bool,
 ) {
     let tv = unsafe { &mut *tv_p.cast::<CSiftPartTailView>() };
-    tv.cd_entries = e.cast_mut().cast();
+    tv.cd_entries = e as *mut _;
     tv.ncd_entries = ne;
-    tv.cd_cov = c.cast_mut().cast();
+    tv.cd_cov = c as *mut _;
     tv.ncd_cov = nc;
     tv.cd_cov_complete = comp;
     crate::leaf::cd_test_cddir_dsm_hit();
@@ -466,10 +466,10 @@ pub unsafe fn sift_col_delta_patch_widened(
         sift_col_delta_patch_widen(&mut p, scale);
         let isn = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
         unsafe {
-            *isnull.add(r) = isn;
+            isnull.add(r).write(isn);
             if isn {
-                *s.add(r) = ptr::null();
-                *slen.add(r) = 0;
+                s.add(r).write(ptr::null());
+                slen.add(r).write(0);
             } else {
                 let copy = sift_host_alloc(
                     ptr::null_mut(),
@@ -486,8 +486,8 @@ pub unsafe fn sift_col_delta_patch_widened(
                         usize::from(p.vlen),
                     );
                 }
-                *s.add(r) = copy.cast();
-                *slen.add(r) = u32::from(p.vlen);
+                s.add(r).write(copy.cast());
+                slen.add(r).write(u32::from(p.vlen));
             }
         }
     }

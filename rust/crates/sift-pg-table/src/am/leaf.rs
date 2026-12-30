@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                         fcinfo.cast(),
                         stored.cast(),
                         def.cast(),
-                        setting.cast_mut().cast(),
+                        setting as *mut _,
                         item.datum as u64,
                     )?;
                 }

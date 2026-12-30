@@ -477,20 +477,21 @@ pub unsafe fn sift_rs_col_key_preds(
                     if kv.sk_strategy != BT_EQ_STRATEGY {
                         let up =
                             kv.sk_strategy == BT_LT_STRATEGY || kv.sk_strategy == BT_LE_STRATEGY;
+                        let values = sift_pg_base::guard::opt_slice_mut(vals, m);
                         let mut best = 0usize;
                         for j in 1..m {
                             let (more, less) = if key_is_float(elemtype) {
-                                let (vj, vb) = ((*vals.add(j)).v.f, (*vals.add(best)).v.f);
+                                let (vj, vb) = (values[j].v.f, values[best].v.f);
                                 (vj > vb, vj < vb)
                             } else {
-                                let (vj, vb) = ((*vals.add(j)).v.i, (*vals.add(best)).v.i);
+                                let (vj, vb) = (values[j].v.i, values[best].v.i);
                                 (vj > vb, vj < vb)
                             };
                             if if up { more } else { less } {
                                 best = j;
                             }
                         }
-                        *vals = *vals.add(best);
+                        values[0] = values[best];
                         m = 1;
                         p.op = strategy_op(kv.sk_strategy);
                     } else {

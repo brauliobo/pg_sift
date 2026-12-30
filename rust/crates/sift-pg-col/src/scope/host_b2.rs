@@ -29,7 +29,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use std::format;
 pub(super) unsafe fn specs_info(
-    idx: *mut c_void,
+    idx: *mut sift_abi::HostRel,
     sc_i: i64,
 ) -> Result<(i64, i64, bool, u64), SiftError> {
     unsafe {
@@ -65,8 +65,8 @@ pub(super) struct ResolvedHop {
     pub(super) key: i64,
 }
 pub(super) unsafe fn resolve_hop(
-    heap: *mut c_void,
-    idx: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    idx: *mut sift_abi::HostRel,
     arg_scope: i64,
     arg_hop: i64,
 ) -> Result<ResolvedHop, SiftError> {
@@ -107,7 +107,7 @@ pub(super) unsafe fn tags_make(
     arg_hop: i64,
     arg_att: i64,
     arg_keys: *mut c_void,
-    arg_km: *mut c_void,
+    arg_km: *mut sift_abi::handles::SiftKeyMap,
     arg_count: u64,
 ) -> Result<*mut c_void, SiftError> {
     host_out(ptr::null_mut(), |out, eb| unsafe {
@@ -118,7 +118,7 @@ pub(super) unsafe fn tags_make(
                 arg_att as i16,
                 arg_keys.cast(),
                 arg_count as u32,
-                arg_km.cast(),
+                arg_km,
                 ptr::from_mut(out).cast(),
                 eb,
             )
@@ -236,7 +236,7 @@ pub(super) unsafe fn dir_summary(
 }
 pub(super) unsafe fn scope_floor_get(
     arg_index: *mut sift_abi::HostRel,
-    arg_stamp: *mut c_void,
+    arg_stamp: *mut sift_abi::ffi::CSiftConnStamp,
     arg_scope: i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -250,7 +250,7 @@ pub(super) unsafe fn scope_floor_get(
             &mut ver,
             &mut meta,
         ))?;
-        ffi::sift_sc_floor(meta.cast(), arg_scope as i32, arg_stamp.cast());
+        ffi::sift_sc_floor(meta.cast(), arg_scope as i32, arg_stamp);
         sift_cpg_dir_free(snap.cast());
         Ok(())
     }
@@ -300,8 +300,8 @@ pub(super) unsafe fn journal_managed_precheck(arg_index: u64) -> Result<bool, Si
     Ok(flags.pair)
 }
 pub(super) unsafe fn journal_make_lock_check(
-    arg_spec: *const c_void,
-    rel: *mut c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    rel: *mut sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
 ) -> Result<(), SiftError> {
@@ -338,8 +338,8 @@ pub(super) unsafe fn journal_make_lock_check(
     }
 }
 pub(super) unsafe fn journal_make_build_and_finish(
-    arg_spec: *const c_void,
-    rel: *mut c_void,
+    arg_spec: *const sift_abi::handles::SiftScopeSpec,
+    rel: *mut sift_abi::HostRel,
     arg_member: i64,
     arg_key: i64,
     arg_empty: bool,

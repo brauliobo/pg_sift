@@ -216,6 +216,7 @@ unsafe fn prefetch_cols_impl(
             return Ok(0);
         }
         let span_slice = sift_pg_base::guard::opt_slice(spans, nspans.max(0) as usize);
+        let directory = sift_pg_base::guard::opt_slice(dir, info.ngranules as usize);
         let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
         let mut ng = 0usize;
         'outer: for &[lo, hi] in span_slice {
@@ -224,7 +225,7 @@ unsafe fn prefetch_cols_impl(
                     break 'outer;
                 }
                 if g < info.ngranules {
-                    if (*dir.add(g as usize)).data_len > 0 {
+                    if directory[g as usize].data_len > 0 {
                         glist[ng] = g;
                         ng += 1;
                     }
@@ -240,7 +241,7 @@ unsafe fn prefetch_cols_impl(
             } else {
                 SIFT_PF_SINGLE_MIN_PAGES
             };
-            let dlen = u64::from((*dir.add(glist[0] as usize)).data_len);
+            let dlen = u64::from(directory[glist[0] as usize].data_len);
             if dlen < min_pages * (SIFT_PAGE_PAYLOAD as u64) {
                 return Ok(0);
             }
@@ -252,7 +253,7 @@ unsafe fn prefetch_cols_impl(
             dst_off: 0,
         }; SIFT_PF_COLS_MAX_GRANULES];
         for i in 0..ng {
-            let gd = &*dir.add(glist[i] as usize);
+            let gd = &directory[glist[i] as usize];
             if hdrlen as u32 > gd.data_len
                 || gd.data_off.saturating_add(u64::from(gd.data_len)) > info.gs_len
             {
@@ -284,7 +285,7 @@ unsafe fn prefetch_cols_impl(
             if magic != SIFT_GRANULE_MAGIC || h_nchunks != nchunks {
                 continue;
             }
-            let base = info.gs_off + (*dir.add(glist[i] as usize)).data_off;
+            let base = hdr_ranges[i].off;
             for c in 0..nchunks {
                 let take = if c == 0 { want_tids } else { want_slice[c - 1] };
                 if !take {
