@@ -690,6 +690,8 @@ typedef struct SumCtx
 	uint32		fail_at;
 	uint32		fail_part;
 	SiftErrCode fail_code;
+	bool		fail_all;
+	atomic_int	failing;
 	uint32		cancel_at;
 	uint32		leader_morsels;
 	uint32		drain_at;
@@ -698,6 +700,8 @@ typedef struct SumCtx
 	uint64		left_items;
 } SumCtx;
 
+static const char *const worker_failed[WORKERS] = {"worker 0 failed", "worker 1 failed", "worker 2 failed", "worker 3 failed"};
+
 static bool
 sum_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err)
 {
@@ -705,6 +709,14 @@ sum_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *do
 
 	sift_test_in_worker = t != 0;
 	atomic_store(&c->ran[t], 1);
+	if (c->fail_all)
+	{
+		atomic_fetch_add(&c->failing, 1);
+		for (int spin = 0; spin < 100000 && atomic_load(&c->failing) < WORKERS; spin++)
+			sched_yield();
+		sift_err_fill(err, c->fail_code, t, lo, worker_failed[t]);
+		return false;
+	}
 	SIFT_CHECK(scratch->used == 0);
 	for (uint32 i = lo; i < hi; i++)
 	{
@@ -884,6 +896,36 @@ test_run_failures(void)
 	SIFT_CHECK(!a.ok && c.drained && sum_folded(&c) + c.left_items == ITEMS);
 }
 
+/* every thread fails its first morsel at once: the run raises the complete error of one of them, and an overflow of all leaves every item to the drain */
+static void
+test_run_all_fail(void)
+{
+	static SumCtx c;
+	RunArgs		a = {.c = &c,.cfg = {.nthreads = WORKERS,.items = ITEMS}};
+	int			together = 0;
+
+	for (int round = 0; round < 50; round++)
+	{
+		int			raised = 0;
+
+		sum_setup(&c, WORKERS);
+		c.fail_all = true;
+		c.fail_code = SIFT_ERR_CORRUPT;
+		SIFT_CHECK(!pgshim_try(run_it, &a) && !c.finished && !c.drained && !sift_par_pool_busy());
+		for (int t = 0; t < WORKERS; t++)
+			raised += strstr(pgshim_errmsg, worker_failed[t]) != NULL && atomic_load(&c.ran[t]);
+		SIFT_CHECKF(raised == 1, "the run raised \"%s\"", pgshim_errmsg);
+		together += atomic_load(&c.failing) > 1;
+
+		sum_setup(&c, WORKERS);
+		c.fail_all = true;
+		c.fail_code = SIFT_ERR_WORK_MEM;
+		run_it(&a);
+		SIFT_CHECK(!a.ok && c.drained && !c.finished && c.left_items == ITEMS && !sift_par_pool_busy());
+	}
+	SIFT_CHECK(together > 0);
+}
+
 /*
  * The exit of a backend (FATAL) in the middle of a run: the pool is stopped and waited for where the leader stands, and its threads end there with its lease (the backend goes): the exit of
  * the process finds none left
@@ -965,6 +1007,7 @@ main(void)
 #endif
 	test_run_sums();
 	test_run_failures();
+	test_run_all_fail();
 #ifndef __SANITIZE_THREAD__
 	test_run_cancel();
 	test_pool_wait_interrupt();
