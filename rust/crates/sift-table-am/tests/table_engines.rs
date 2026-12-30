@@ -221,9 +221,9 @@ fn f2_vac_orch_and_vm_plan_engines() {
     let dead =
         select_granule_dead_rows(4, false, false, false, &[1, 3], &[5, 25], &[4, 4, 7, 4], 10, |x| x == 5, |x| x == 7);
     assert_eq!(dead, vec![1, 2]);
-    assert!(vac_should_flush_l0(true, false, false, false, false, true, 2048, 2048));
-    assert!(!vac_should_flush_l0(true, false, false, false, false, true, 100, 2048));
-    assert!(vac_should_flush_l0(true, false, false, true, false, false, 1, 2048));
+    assert!(vac_should_flush_l0(true, false, false, false, true, 2048, 2048));
+    assert!(!vac_should_flush_l0(true, false, false, false, true, 100, 2048));
+    assert!(vac_should_flush_l0(true, true, false, false, false, 1, 2048));
 
     struct MockStage {
         pages_left: usize,

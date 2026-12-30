@@ -11,7 +11,7 @@ use sift_pg_core::sys::runtime::spool::{
 mod io;
 mod io_run;
 pub mod oldest;
-use self::oldest::{Oldest, chain_oldest, partition_oldest, slab_oldest, table_frozen_fxid};
+use self::oldest::{Oldest, table_frozen_fxid};
 use crate::am::vac::{
     CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
     sift_tbl_vacuum_tid_limit,
@@ -265,8 +265,8 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
 }
 /// The most that `relfrozenxid` may become as far as one partition is concerned.
 fn vc_partition_limit(vr: &mut VacRunCtx, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
-    let mut oldest = Oldest::below(vr.old_fx);
-    partition_oldest(vr.rel, e, &mut oldest)?;
+    let mut oldest = Oldest::below(vr.rel, vr.old_fx);
+    oldest.partition(e)?;
     if oldest.certain {
         return Ok(oldest.xid);
     }
@@ -403,15 +403,14 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             )?;
             let has_l0 = tv.l0_head != INVALID_BLOCK_NUMBER;
             let has_pd = tv.pd_head != INVALID_BLOCK_NUMBER;
-            let mut slab = Oldest::below(vr.raw_o);
-            slab_oldest(vr.rel, cand.part_id, tv.l0_head, &mut slab)?;
+            let mut slab = Oldest::below(vr.rel, vr.raw_o);
+            slab.slab(cand.part_id, tv.l0_head)?;
             let lt_raw = !has_pd && slab.xid < vr.raw_o;
             let srows = if lt_raw && !vr.ag { sift_l0_slab_rows(vr.rel, cand.part_id, tv.l0_head) } else { 0 };
             if sift_table_am::f2_vac_orch::vac_should_flush_l0(
                 has_l0,
-                vr.ag,
+                vr.ag || !slab.certain || slab.xid < vr.frozen_fx,
                 has_pd,
-                !slab.certain || slab.xid < vr.frozen_fx,
                 slab.xid < vr.old_fx,
                 lt_raw,
                 srows,
@@ -419,8 +418,8 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             ) {
                 sift_l0_slab_flush(vr.rel, cand.part_id, cand.key_lo.as_ptr(), ptr::from_ref(&(*vr.store).spec));
             }
-            let mut dels = Oldest::below(vr.old_fx);
-            chain_oldest(vr.rel, cand.part_id, tv.pd_head, SIFT_PT_PEND_DEL, &mut dels)?;
+            let mut dels = Oldest::below(vr.rel, vr.old_fx);
+            dels.chain(cand.part_id, tv.pd_head, SIFT_PT_PEND_DEL)?;
             if !sift_maint_step_spent(bdg) && has_pd && (vr.ag || !dels.certain || dels.xid < vr.old_fx) {
                 sift_del_bulk(
                     vr.rel,

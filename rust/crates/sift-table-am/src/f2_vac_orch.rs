@@ -383,9 +383,8 @@ pub fn select_granule_dead_rows(
 #[must_use]
 pub const fn vac_should_flush_l0(
     has_l0: bool,
-    aggressive: bool,
+    must_freeze: bool,
     has_pd: bool,
-    slab_holds_frozen_xid: bool,
     slab_old_lt_old_fx: bool,
     slab_old_lt_raw_o: bool,
     slab_rows: u64,
@@ -394,7 +393,7 @@ pub const fn vac_should_flush_l0(
     if !has_l0 {
         return false;
     }
-    if aggressive || slab_holds_frozen_xid {
+    if must_freeze {
         return true;
     }
     if has_pd { slab_old_lt_old_fx } else { slab_old_lt_raw_o && slab_rows >= flush_rows_thresh }
