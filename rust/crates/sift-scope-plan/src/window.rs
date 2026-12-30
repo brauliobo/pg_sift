@@ -26,6 +26,9 @@ pub const OID_TIMESTAMPTZ: u32 = 1184;
 /// PostgreSQL function OIDs (`utils/fmgroids.h`).
 pub const FN_DATE_TIMESTAMP: u32 = 2029;
 pub const FN_DATE_TIMESTAMPTZ: u32 = 1178;
+pub const FN_DATE_PLI: u32 = 1141;
+pub const FN_DATE_MII: u32 = 1142;
+pub const FN_INTEGER_PL_DATE: u32 = 2550;
 pub const FN_DATE_PL_INTERVAL: u32 = 2071;
 pub(crate) const FN_TIMESTAMP_PL_INTERVAL: u32 = 2032;
 pub const FN_TIMESTAMPTZ_PL_INTERVAL: u32 = 1189;
@@ -95,7 +98,13 @@ pub const fn normalize_interval(
     }
 }
 
-/// Classifies an interval addition/subtraction operator for `sift_agg_strip_period_interval`.
+/// True when `op_fn` shifts a `date` by an `int4` day count (`date +/- int4`, `int4 + date`).
+#[inline]
+pub const fn is_period_day_int_op(op_fn: u32) -> bool {
+    matches!(op_fn, FN_DATE_PLI | FN_DATE_MII | FN_INTEGER_PL_DATE)
+}
+
+/// Classifies an interval or integer-day shift operator for `sift_agg_strip_period_interval`.
 ///
 /// Returns `Some((arg_is_second, neg))` when the operator matches and is compatible
 /// with `outer_cast_fn` (`0` for no outer cast).
@@ -110,6 +119,9 @@ pub const fn classify_period_interval_op(outer_cast_fn: u32, op_fn: u32) -> Opti
         FN_INTERVAL_PL_DATE | FN_INTERVAL_PL_TIMESTAMP | FN_INTERVAL_PL_TIMESTAMPTZ => {
             (true, false)
         }
+        FN_DATE_PLI if outer_cast_fn == 0 => (false, false),
+        FN_DATE_MII if outer_cast_fn == 0 => (false, true),
+        FN_INTEGER_PL_DATE if outer_cast_fn == 0 => (true, false),
         _ => return None,
     };
     if outer_cast_fn != 0 {

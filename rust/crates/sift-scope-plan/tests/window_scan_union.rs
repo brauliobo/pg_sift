@@ -46,8 +46,12 @@ use sift_scope_plan::window::PG_DT_NOBEGIN;
 use sift_scope_plan::window::PG_DT_NOEND;
 use sift_scope_plan::window::USECS_PER_DAY;
 use sift_scope_plan::window::WindowBoundItem;
+use sift_scope_plan::window::FN_DATE_MII;
+use sift_scope_plan::window::FN_DATE_PLI;
+use sift_scope_plan::window::FN_INTEGER_PL_DATE;
 use sift_scope_plan::window::classify_month_group;
 use sift_scope_plan::window::classify_period_interval_op;
+use sift_scope_plan::window::is_period_day_int_op;
 use sift_scope_plan::window::date_plus_one;
 use sift_scope_plan::window::eval_range_bounds;
 use sift_scope_plan::window::normalize_interval;
@@ -93,6 +97,17 @@ fn window_calendar_and_interval_math() {
         classify_period_interval_op(0, FN_INTERVAL_PL_TIMESTAMP),
         Some((true, false))
     );
+    assert_eq!(classify_period_interval_op(0, FN_DATE_PLI), Some((false, false)));
+    assert_eq!(classify_period_interval_op(0, FN_DATE_MII), Some((false, true)));
+    assert_eq!(
+        classify_period_interval_op(0, FN_INTEGER_PL_DATE),
+        Some((true, false))
+    );
+    assert_eq!(classify_period_interval_op(FN_DATE_TIMESTAMP, FN_DATE_PLI), None);
+    assert!(is_period_day_int_op(FN_DATE_PLI));
+    assert!(is_period_day_int_op(FN_DATE_MII));
+    assert!(is_period_day_int_op(FN_INTEGER_PL_DATE));
+    assert!(!is_period_day_int_op(FN_DATE_PL_INTERVAL));
 
     // Calendar roundtrips across key Gregorian dates including PG epoch (2000-01-01 = 0).
     for &(y, m, d, expected_days) in &[

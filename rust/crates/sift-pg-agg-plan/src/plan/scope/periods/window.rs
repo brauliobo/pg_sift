@@ -38,6 +38,23 @@ pub fn const_interval_val(n: u64, neg: bool) -> Result<Option<PgInterval>, SiftE
         }),
     )
 }
+pub fn const_day_int_val(n: u64, neg: bool) -> Result<Option<PgInterval>, SiftError> {
+    let (t, bare) = strip_relabel(n)?;
+    if t != 2 {
+        return Ok(None);
+    }
+    let kc = scope_pg::constant(bare, 0)?;
+    if kc[0] != 0 || kc[1] as u32 != OID_INT4 {
+        return Ok(None);
+    }
+    Ok(
+        normalize_interval(0, kc[2] as i32, 0, false, neg).map(|(m, d, tm)| PgInterval {
+            time: tm,
+            day: d,
+            month: m,
+        }),
+    )
+}
 pub fn strip_period_interval(
     e: u64,
     p: *const CScopePlan,
@@ -89,7 +106,13 @@ pub fn strip_period_interval(
     let a0 = list_nth(op.0, 0)?;
     let a1 = list_nth(op.0, 1)?;
     let (arg, iv_node) = if arg_second { (a1, a0) } else { (a0, a1) };
-    if let Some(iv) = const_interval_val(iv_node, neg)? {
+    let is_day_int = is_period_day_int_op(func_id);
+    let const_iv = if is_day_int {
+        const_day_int_val(iv_node, neg)?
+    } else {
+        const_interval_val(iv_node, neg)?
+    };
+    if let Some(iv) = const_iv {
         *iv_out = iv;
         *shifted = true;
         return Ok(strip_relabel(arg)?.1);
@@ -105,7 +128,8 @@ pub fn strip_period_interval(
                 let pr = unsafe { (*p).period_rel };
                 !pr.is_null() && v0[0] == scope_pg::relation_base(pr.cast())?.0
             };
-            if v0[2] == 0 && (v0[1] as i16) > 0 && v1[0] as u32 == OID_INTERVAL && rel_ok {
+            let want_ty = if is_day_int { OID_INT4 } else { OID_INTERVAL };
+            if v0[2] == 0 && (v0[1] as i16) > 0 && v1[0] as u32 == want_ty && rel_ok {
                 *iv_var_slot = ivn as usize as *mut sift_abi::PgNode;
                 if let Some(ng) = neg_out {
                     *ng = neg;

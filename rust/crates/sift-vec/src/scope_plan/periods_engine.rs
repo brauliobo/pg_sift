@@ -28,6 +28,7 @@ use crate::scope_plan::{
 };
 use crate::scope_plan::{ST_CONST, ST_OPEXPR, ST_RTREF, ST_VAR, ScopeHostExt};
 
+const OID_INT4: u32 = 23;
 pub(crate) const SN_COERCE_IO: i32 = 3;
 pub(crate) const SN_BOOLTEST: i32 = 8;
 pub(crate) const SN_COALESCE: i32 = 9;
@@ -389,14 +390,20 @@ fn assign_period_shifts<H: ScopeHost>(
             return Ok(false);
         }
         let ci = h.sconst(ivn)?;
-        if ci[0] != 0 || ci[1] as u32 != OID_INTERVAL {
+        if ci[0] != 0 {
             return Ok(false);
         }
-        let iv_r = h.ext0(PE_READ_INTERVAL, ivn, 0, 0)?;
-        if iv_r[0] == 0 {
-            return Ok(false);
-        }
-        let (mut m, mut d, mut t) = (iv_r[1] as i32, (iv_r[1] >> 32) as i32, iv_r[2] as i64);
+        let (mut m, mut d, mut t) = match ci[1] as u32 {
+            OID_INTERVAL => {
+                let iv_r = h.ext0(PE_READ_INTERVAL, ivn, 0, 0)?;
+                if iv_r[0] == 0 {
+                    return Ok(false);
+                }
+                (iv_r[1] as i32, (iv_r[1] >> 32) as i32, iv_r[2] as i64)
+            }
+            OID_INT4 => (0, ci[2] as i32, 0i64),
+            _ => return Ok(false),
+        };
         if shift_neg {
             let Some((nm, nd, nt)) = negate_interval_checked(m, d, t) else {
                 return Ok(false);

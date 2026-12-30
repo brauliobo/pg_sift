@@ -383,6 +383,7 @@ TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_summary_grouping_sets_bands
 TESTING_REGRESS += col/f2/scope_summary_member_filter_subset
 TESTING_REGRESS += col/f2/scope_summary_post_oj_lookup_filter
+TESTING_REGRESS += col/f2/scope_summary_shifted_month_map
 TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_text_codes_lagged
 TESTING_REGRESS += col/f2/scope_topk_multiblock_refresh

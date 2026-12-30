@@ -5,7 +5,7 @@ pub mod cover;
 pub mod window;
 use crate::guard;
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
-use crate::plan::consts::{OID_DATE, OID_TIMESTAMP};
+use crate::plan::consts::{OID_DATE, OID_INT4, OID_TIMESTAMP};
 use crate::plan::host::{client, fields};
 use crate::plan::pb::cost;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
@@ -38,8 +38,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::window::{
-    classify_month_group, classify_period_interval_op, eval_range_bounds, normalize_interval,
-    parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound, unwrap_date_trunc_bound,
+    classify_month_group, classify_period_interval_op, eval_range_bounds, is_period_day_int_op,
+    normalize_interval, parse_time_grain, shift_ts_safe, time_type_ok, unwrap_date_cast_bound,
+    unwrap_date_trunc_bound,
 };
 use sift_vec::scope_plan::cover_engine::{
     run_compile_member_cover, run_cover_semi, run_match_mat_cte, run_nested_arm, run_outer_join,
