@@ -41,7 +41,7 @@ EXECUTE by_range_f2(30, 5);
 DEALLOCATE ALL;
 DROP FUNCTION partitions_read(text), partitioned(int);
 DROP TABLE items, items_f1, items_f2, bounds;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;

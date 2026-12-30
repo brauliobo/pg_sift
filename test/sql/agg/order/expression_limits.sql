@@ -16,7 +16,7 @@ FROM unnest(ARRAY['id LIMIT 10', 'val DESC NULLS LAST, id LIMIT 7', 'val NULLS F
 	unnest(ARRAY['', 'WHERE k1 = 7', 'WHERE k1 > 40 AND k2 = 3', 'WHERE k1 > 20 AND k2 < 9 AND flag', 'WHERE k1 > 20 AND k2 < 9 AND NOT flag AND tag > ''t15''', 'WHERE k1 < 0']) WITH ORDINALITY ws(w, m)
 ORDER BY n, m;
 DROP TABLE items, items_f1, items_f2;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;

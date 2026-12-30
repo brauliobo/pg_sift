@@ -30,7 +30,7 @@ SELECT p, twin(format('SELECT e.a, count(*), sum(e.x) FROM items@ t, jsonb_to_re
 FROM unnest(ARRAY['e.x = 1.5', 'e.x > 1.5', 'e.x <> 0', 'e.a = ''e1''', 'e.a <> ''e1''', 'e.b', 'NOT e.b', 'e.a = ''e2'' AND e.x = 1.5', 'e.x = 1.5 AND t.val = 2.5', 'e.x = 1.5 AND t.tag = ''t1''', 'e.x IN (0.5, 3.5)']) p;
 DROP TABLE items, items_f1, items_f2, preds;
 DROP TYPE tag_kind;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;

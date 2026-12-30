@@ -26,7 +26,7 @@ SET sift.test_par_workers = 2;
 SELECT n, twin(q, sorted) FROM cases ORDER BY n;
 SELECT sift_helpers.plan_text('SELECT k1, count(*), sum(val) FROM items_f' || f || ' GROUP BY k1', true) ~ 'Workers Launched: [12]' AS workers_ran FROM generate_series(1, 2) f;
 DROP TABLE items, items_f1, items_f2, cases;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;

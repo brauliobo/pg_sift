@@ -1,6 +1,7 @@
 agg/qual/constant_kinds
 agg/star/intersect_and_dim_order
 agg/unnest/element_filters
+col/f2/preagg_fact_jsonb_dim_unnest
 agg/part/no_partition_kept
 agg/order/expression_limits
 col/gorder/filter_columns
@@ -10,7 +11,9 @@ agg/jsonb/typed_value_columns
 agg/par/worker_answers
 col/block_summaries
 col/build/batch_edges
+col/build/partition_cuts
 col/key/set_kinds
 col/deleted_rows
 col/f1/net_sums_nan
 quarantine/persist
+quarantine/error_mode

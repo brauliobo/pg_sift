@@ -5,10 +5,10 @@ SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 \ir test/common/sql/core/twins.sql
-SET sift.test_limits = 'f2_granule_rows=128';
+SET sift.test_limits = 'f2_granule_rows=512';
 CREATE TABLE items (id int, k1 int, same int, big int8, val float8, val4 float4, mix float8, tag text, gap int);
 INSERT INTO items SELECT i, i / 500, 7 + i / 512, CASE WHEN i % 512 < 300 THEN 9223372036854775000 ELSE -i END, CASE WHEN i / 256 = 1 AND i % 5 = 0 THEN 'NaN'::float8 WHEN i / 256 = 2 THEN 'NaN' ELSE i / 4.0 END,
-	CASE WHEN i % 700 = 3 THEN 'NaN' ELSE (i % 64)::float4 END, CASE WHEN i % 128 < 126 THEN (i % 10) / 10.0 ELSE pi() * i END, CASE WHEN i / 256 = 3 THEN NULL ELSE 'c' || i / 256 END, CASE WHEN i % 1024 < 750 THEN NULL ELSE 5 END
+	CASE WHEN i % 700 = 3 THEN 'NaN' ELSE (i % 64)::float4 END, CASE WHEN i % 512 NOT BETWEEN 500 AND 509 THEN (i % 10) / 10.0 ELSE pi() * i END, CASE WHEN i / 256 = 3 THEN NULL ELSE 'c' || i / 256 END, CASE WHEN i % 1024 < 750 THEN NULL ELSE 5 END
 FROM generate_series(0, 2047) i;
 SELECT twin_make('items', $$key_order = 'id'$$);
 ANALYZE items;
@@ -32,7 +32,7 @@ REINDEX TABLE items_f2;
 SELECT twin_changed();
 SELECT i, sift.col_verify(i, true) FROM unnest(ARRAY['items_f1_col', 'items_f2_col']::regclass[]) i;
 DROP TABLE items, items_f1, items_f2, cases;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;

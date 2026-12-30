@@ -26,6 +26,7 @@ TESTING_REGRESS += col/build/merge_partitions
 TESTING_REGRESS += col/build/open
 TESTING_REGRESS += col/build/par_choice
 TESTING_REGRESS += col/build/par_rows
+TESTING_REGRESS += col/build/partition_cuts
 TESTING_REGRESS += col/build/paths
 TESTING_REGRESS += col/build/same_options
 TESTING_REGRESS += col/build/spool

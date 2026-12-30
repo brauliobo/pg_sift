@@ -22,9 +22,17 @@ FROM unnest(ARRAY['true', 'm.key = ''p1''', 'm.key = ''P1''', 'm.key IN (''p2'',
 	't.tag = ''T2'' AND m.value = ''1''', '(t.props->>''p9'') IS NULL AND t.id = 3']) w;
 SELECT w, twin('SELECT c, count(*), sum(t.k1) FROM items@ t, unnest(t.codes) AS c WHERE ' || w || ' GROUP BY 1', true) FROM unnest(ARRAY['true', 'c = ''c3''', 'c <> ''c3'' AND t.k1 = 2', '''c5'' = ANY (t.codes)', 'c = ''zz''']) w;
 SELECT w, twin('SELECT count(*), sum(k1), min(tag_f) FROM items@ WHERE ' || w) FROM unnest(ARRAY['tag = ''T3''', 'tag = ''t3''', 'tag_c = ''t3''', 'tag_f = ''ab1''', 'tag_f = ''AB1''', 'tag_f IN (''ab1'', ''zz'')', 'tag COLLATE fold = ''t3''', 'tag_f COLLATE "C" = ''Ab1''']) w;
-DROP TABLE items, items_f1, items_f2;
+CREATE TABLE facts (id int, member_id int, day date, props jsonb);
+INSERT INTO facts SELECT i, i, DATE '2025-01-01' + i % 3, jsonb_build_object('p1', 10 + i % 2, 'p2', 3) FROM generate_series(1, 700) i;
+SELECT twin_make('facts', $$key_order = 'member_id, day', paths = 'props.* float8'$$);
+CREATE TABLE members (id int PRIMARY KEY);
+INSERT INTO members SELECT i FROM generate_series(1, 9) i;
+ANALYZE facts, members;
+SELECT w, twin('SELECT p.period, e.key, count(*), sum(e.value::float8) FROM facts@ t JOIN members m ON m.id = t.member_id JOIN (VALUES (''cur'', daterange(''2025-01-01'', ''2026-01-01'')), (''prev'', daterange(''2024-01-01'', ''2025-01-01''))) p(period, days) ON t.day <@ p.days
+	CROSS JOIN LATERAL jsonb_each(t.props) e WHERE ' || w || ' GROUP BY 1, 2', true) FROM unnest(ARRAY['true', '(t.props->>''p1'')::float8 = 10', '(t.props->>''p1'')::float8 = 10 AND (t.props->>''p2'')::float8 = 3', '(t.props->>''p1'')::float8 = 10 AND t.id > 3', '(t.props->>''p1'')::float8 = 12']) w;
+DROP TABLE items, items_f1, items_f2, facts, facts_f1, facts_f2, members;
 DROP COLLATION fold;
-DROP FUNCTION twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
+DROP FUNCTION twin_name(text, text), twin_run(text, text[]), twin_changed(text[]), twin(text, bool, text[]), twin_answer(text, bool), twin_make(text, text, text), twin_sift(bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;
