@@ -3,8 +3,8 @@ use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
 pub(super) use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
 use crate::dict_driver::{
-    RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, sift_rs_di_drop, sift_rs_dr_drop, sift_rs_dw_add,
-    sift_rs_dw_drop, sift_rs_dw_finish, sift_rs_dw_new, sift_rs_dw_nterms, sift_rs_tm_drop,
+    RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, sift_rs_dw_add, sift_rs_dw_finish, sift_rs_dw_new,
+    sift_rs_dw_nterms,
 };
 use crate::fst_api::{
     CSiftFstBuilder, CSiftFstHeader, fst_builder_add, fst_flush_chunk, sift_fst_builder_abort, sift_fst_builder_bytes,
@@ -67,17 +67,8 @@ pub(super) use crate::dispatch::{
     rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
     sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
 };
-unsafe extern "C" fn dw_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_dw_drop(p.cast::<RsDictWriter>()) };
-}
-pub(super) unsafe extern "C" fn dr_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_dr_drop(p.cast::<RsDictReader>()) };
-}
-pub(super) unsafe extern "C" fn di_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_di_drop(p.cast::<RsDictIter>()) };
-}
-pub(super) unsafe extern "C" fn tm_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_tm_drop(p.cast::<RsTermMatcher>()) };
+pub(crate) unsafe extern "C" fn drop_box_void<T>(p: *mut c_void) {
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) };
 }
 impl DictWriteHost for CSiftDictWriter {
     fn write_dict(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
@@ -156,15 +147,13 @@ pub(crate) unsafe fn dict_writer_begin(
                     return Err(e);
                 }
             };
-            let fb = &mut *fb_ptr;
-            fb.rs = crate::fst::sift_rs_fst_builder_new();
-            fb.spool = fsp;
+            fb_ptr.write(CSiftFstBuilder { spool: fsp.cast(), ..CSiftFstBuilder::new() });
             w.fst = fb_ptr;
         }
         w.spool = alloc_dict_spool(pool, arena)?;
         w.idx = alloc_dict_spool(pool, arena)?;
         w.rs = sift_rs_dw_new(packed, pos2, fmt64, seg_sw_tell(sw));
-        w.drop_handle = rs_register_drop_handle(pg_mcxt_current(), w.rs.cast(), dw_drop_void);
+        w.drop_handle = rs_register_drop_handle(pg_mcxt_current(), w.rs.cast(), drop_box_void::<RsDictWriter>);
         Ok(w_ptr)
     }
 }
@@ -270,7 +259,7 @@ pub(crate) unsafe fn dict_writer_finish(
                     )?;
                     seg_sw_write_spool(sw, fb.spool.cast())
                 });
-                crate::fst::sift_rs_fst_builder_drop(fb.rs);
+                rs_drop_handle_now(fb.drop_handle);
                 pg_pfree(fb_ptr);
                 res?;
             } else {

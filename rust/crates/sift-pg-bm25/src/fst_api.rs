@@ -1,7 +1,7 @@
 use crate::fst::{
     RsFstBuilder, sift_rs_fst_builder_add, sift_rs_fst_builder_buffered, sift_rs_fst_builder_bytes,
-    sift_rs_fst_builder_drop, sift_rs_fst_builder_new, sift_rs_fst_builder_seal, sift_rs_fst_builder_take_chunk,
-    sift_rs_fst_builder_written, sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
+    sift_rs_fst_builder_new, sift_rs_fst_builder_seal, sift_rs_fst_builder_take_chunk, sift_rs_fst_builder_written,
+    sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
 };
 use crate::host::{host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, spool_write, unwrap_or_raise};
 use crate::posblk::sift_rs_vec_u8_free;
@@ -27,15 +27,25 @@ pub struct CSiftFstBuilder {
     pub rs: *mut RsFstBuilder,
     pub spool: *mut c_void,
     pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    pub drop_handle: *mut c_void,
 }
+impl CSiftFstBuilder {
+    pub(crate) fn new() -> Self {
+        let rs = sift_rs_fst_builder_new();
+        let drop_handle =
+            unsafe { rs_register_drop_handle(pg_mcxt_current(), rs.cast(), drop_box_void::<RsFstBuilder>) };
+        Self { rs, spool: ptr::null_mut(), sw: ptr::null_mut(), drop_handle }
+    }
+}
+use crate::dict_api::drop_box_void;
 use crate::dispatch::io::pos_sr_read_try;
-use crate::dispatch::sift_bm25_host_fst_block_cb_try;
+use crate::dispatch::{rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_fst_block_cb_try};
 pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), SiftError> {
     let mut ptr_u8 = ptr::null_mut();
     let mut len: usize = 0;
     let mut cap: usize = 0;
     unsafe {
-        let CSiftFstBuilder { rs, sw, spool } = *b;
+        let (rs, sw, spool) = ((*b).rs, (*b).sw, (*b).spool);
         sift_rs_fst_builder_take_chunk(rs, &mut ptr_u8, &mut len, &mut cap);
         let res = if len > 0 && !ptr_u8.is_null() {
             if !sw.is_null() {
@@ -53,7 +63,7 @@ pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), Sift
 pub unsafe fn sift_fst_builder_stream(sw: *mut sift_pg_base::abi::engine::CStreamWriter) -> *mut CSiftFstBuilder {
     unsafe {
         let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
-        b.write(CSiftFstBuilder { rs: sift_rs_fst_builder_new(), sw, spool: ptr::null_mut() });
+        b.write(CSiftFstBuilder { sw, ..CSiftFstBuilder::new() });
         b
     }
 }
@@ -80,11 +90,11 @@ pub unsafe fn sift_fst_builder_bytes(b: &CSiftFstBuilder) -> u64 {
 }
 pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     unsafe {
-        let CSiftFstBuilder { rs, spool, .. } = *b;
+        let CSiftFstBuilder { spool, drop_handle, .. } = *b;
         if !spool.is_null() {
             pg_spool_close(spool);
         }
-        sift_rs_fst_builder_drop(rs);
+        rs_drop_handle_now(drop_handle);
         pg_pfree(b);
     }
 }
@@ -94,7 +104,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
         sift_rs_fst_builder_seal(rs);
         let res = fst_flush_chunk(b);
         let bytes = sift_rs_fst_builder_written(rs);
-        sift_rs_fst_builder_drop(rs);
+        rs_drop_handle_now((*b).drop_handle);
         pg_pfree(b);
         (res, bytes)
     };

@@ -5,7 +5,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::dict::fst::{FstBuilder, FstView};
 use sift_host::SiftError;
 pub type SiftFstHashFn = Option<unsafe fn(*const u8, usize) -> u64>;
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct RsFstBuilder {
     inner: FstBuilder,
     hash_fn: SiftFstHashFn,
@@ -13,7 +13,7 @@ pub struct RsFstBuilder {
 use crate::consts::{SQ_FUZZY, SQ_REGEX};
 use sift_pg_base::abi::consts::{SQ_PREFIX, SQ_WILDCARD};
 pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
-    Box::into_raw(Box::new(RsFstBuilder { inner: FstBuilder::new(), hash_fn: None }))
+    Box::into_raw(Box::default())
 }
 pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };

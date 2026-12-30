@@ -1,13 +1,13 @@
 use crate::dict_api::{
     CSiftDict, CSiftDictIter, CSiftTermMatcher, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX, SiftDictSampleFn,
-    SiftDictSkipFn, SiftDictVisitFn, StreamDictHost, di_drop_void, dr_drop_void, pg_dict_stat, rs_drop_handle_now,
+    SiftDictSkipFn, SiftDictVisitFn, StreamDictHost, drop_box_void, pg_dict_stat, rs_drop_handle_now,
     rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
-    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx, tm_drop_void,
+    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
 };
 use crate::dict_driver::{
-    sift_rs_di_next, sift_rs_di_open, sift_rs_dr_fst_meta, sift_rs_dr_lookup, sift_rs_dr_open, sift_rs_dr_samples,
-    sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block, sift_rs_tm_bounds, sift_rs_tm_field,
-    sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips, sift_rs_tm_strip,
+    RsDictIter, RsDictReader, RsTermMatcher, sift_rs_di_next, sift_rs_di_open, sift_rs_dr_fst_meta, sift_rs_dr_lookup,
+    sift_rs_dr_open, sift_rs_dr_samples, sift_rs_dr_set_fmt11, sift_rs_dr_track_slots, sift_rs_dr_visit_block,
+    sift_rs_tm_bounds, sift_rs_tm_field, sift_rs_tm_finish_skip, sift_rs_tm_new, sift_rs_tm_skips, sift_rs_tm_strip,
 };
 use crate::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_blocks};
 use crate::host::{alloc_typed, pg_mcxt_current, pg_pfree, raise_sift_err, rs_register_drop, unwrap_or_raise};
@@ -48,7 +48,7 @@ pub(crate) unsafe fn dict_open(
             fmt64,
             stream_end,
         )?;
-        rs_register_drop(mcxt, d.rs.cast(), dr_drop_void);
+        rs_register_drop(mcxt, d.rs.cast(), drop_box_void::<RsDictReader>);
         Ok(d_ptr)
     }
 }
@@ -85,7 +85,7 @@ pub(crate) unsafe fn dict_iter_open(
         let mut host = StreamDictHost(d_ref.sr);
         it.rs = sift_rs_di_open(&mut *d_ref.rs, &mut host, lo, lolen)?;
         it.d = d;
-        it.drop_handle = rs_register_drop_handle(mcxt, it.rs.cast(), di_drop_void);
+        it.drop_handle = rs_register_drop_handle(mcxt, it.rs.cast(), drop_box_void::<RsDictIter>);
         Ok(it_ptr)
     }
 }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn matcher_create(leaf: *const SiftQNode) -> Result<*mut CSift
             pg_pfree(owned_pfx);
         }
         res?;
-        rs_register_drop(pg_mcxt_current(), m.rs.cast(), tm_drop_void);
+        rs_register_drop(pg_mcxt_current(), m.rs.cast(), drop_box_void::<RsTermMatcher>);
         Ok(m_ptr)
     }
 }
