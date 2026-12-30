@@ -88,9 +88,11 @@ impl<'a> WireCur<'a> {
         let mut v = 0u128;
         for shift in (0..133).step_by(7) {
             let b = self.get_u8();
-            if shift < 128 {
-                v |= u128::from(b & 0x7F) << shift;
+            if shift == 126 && b > 3 {
+                self.bad = true;
+                return 0;
             }
+            v |= u128::from(b & 0x7F) << shift;
             if (b & 0x80) == 0 {
                 return v;
             }

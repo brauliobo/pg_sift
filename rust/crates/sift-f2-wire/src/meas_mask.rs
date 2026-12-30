@@ -20,19 +20,8 @@ pub use sift_abi::varint::put_varint as put_varint_vec;
 /// Decodes a 64-bit LEB128 varint matching `wire_get_var` / `sift_get_varint64_n`.
 /// Returns `(value, bytes_consumed)`.
 pub fn get_varint(src: &[u8]) -> Result<(u64, usize), SiftError> {
-    let mut v = 0u64;
-    for (i, shift) in (0u32..70).step_by(7).enumerate() {
-        let b = *src
-            .get(i)
-            .ok_or_else(|| SiftError::corrupt_data("truncated varint"))?;
-        if shift < 64 {
-            v |= u64::from(b & 0x7F) << shift;
-        }
-        if (b & 0x80) == 0 {
-            return Ok((v, i + 1));
-        }
-    }
-    Err(SiftError::corrupt_data("varint exceeds 10 bytes"))
+    sift_abi::varint::get_varint_upto(src, 64)
+        .ok_or_else(|| SiftError::corrupt_data("truncated or overflowing varint"))
 }
 
 /// Zigzag-encodes a signed 64-bit integer (`sift_zigzag`).

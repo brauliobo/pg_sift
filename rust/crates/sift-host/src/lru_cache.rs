@@ -228,10 +228,10 @@ impl<K: Copy + Eq + Hash, V> LruOrderMap<K, V> {
 
     /// Moves `key` to the MRU end if not already there.
     pub fn touch(&mut self, key: &K) {
-        if self.lru.back() != Some(key) {
-            if let Some(pos) = self.lru.iter().position(|k| k == key) {
-                self.lru.remove(pos);
-            }
+        if self.lru.back() != Some(key)
+            && let Some(pos) = self.lru.iter().position(|k| k == key)
+        {
+            self.lru.remove(pos);
             self.lru.push_back(*key);
         }
     }

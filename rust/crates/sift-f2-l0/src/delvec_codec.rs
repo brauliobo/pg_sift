@@ -17,8 +17,8 @@ pub fn check_v2_coverage(
     if !hdr.is_v2() {
         return Ok((SIFT_DV_HDR_SIZE, None));
     }
-    if base_len < SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE {
-        return Err(corrupt("v2 deletion vector too short for coverage header"));
+    if !(SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE..=bytes.len()).contains(&base_len) {
+        return Err(corrupt("invalid v2 deletion vector base length"));
     }
     let cov = DvCoverage::decode(&bytes[SIFT_DV_HDR_SIZE..SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE])?;
     let expect_nwords = hdr.ngranules.div_ceil(64);

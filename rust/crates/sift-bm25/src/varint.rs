@@ -4,27 +4,11 @@
 //! `src/bm25/posting/posting.h`, and `src/core/f1/live/live.c` bit-for-bit.
 
 use sift_abi::hash::fmix64;
+use sift_abi::varint::get_varint_upto;
+
 const K1: u64 = 0x9E37_79B1_85EB_CA87;
 const K2: u64 = 0xC2B2_AE3D_27D4_EB4F;
 const K3: u64 = 0x27D4_EB2F_1656_67C5;
-
-/// Reads an LEB128 varint of up to `maxshift` bits (matches `sift_get_varint_upto`).
-/// Returns `(value, bytes_consumed)` or `None` on truncation/overflow.
-#[inline]
-pub(crate) fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
-    let mut x = 0u64;
-    for (i, &b) in src.iter().enumerate() {
-        let s = (i as u32) * 7;
-        if s >= maxshift {
-            break;
-        }
-        x |= u64::from(b & 0x7F) << s;
-        if (b & 0x80) == 0 {
-            return Some((x, i + 1));
-        }
-    }
-    None
-}
 
 /// Reads an unsigned LEB128 varint of at most 63 bits (`sift_get_varint_n`).
 #[inline]
@@ -41,7 +25,7 @@ pub fn get_varint64_n(src: &[u8]) -> Option<(u64, usize)> {
 /// Reads a 32-bit LEB128 varint (at most 5 bytes, value <= `u32::MAX`).
 #[inline]
 pub fn get_varint_u32(src: &[u8]) -> Option<(u32, usize)> {
-    let (v, used) = get_varint64_n(src)?;
+    let (v, used) = get_varint_upto(src, 32)?;
     let v32 = u32::try_from(v).ok()?;
     Some((v32, used))
 }

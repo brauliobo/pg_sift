@@ -37,17 +37,18 @@ pub fn put_varint(out: &mut Vec<u8>, x: u64) {
     out.extend_from_slice(&buf[..n]);
 }
 
-/// Reads a varint of at most `maxshift / 7 + 1` bytes; `(value, bytes used)`, or `None` when it
-/// runs past `src` or is longer (`sift_get_varint_upto`).
+/// Reads at most `maxshift` payload bits into a u64, rejecting truncation and overflow.
 #[inline]
 pub fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
     let mut x = 0u64;
-    for (i, &b) in src.iter().enumerate() {
+    let bits = maxshift.min(u64::BITS);
+    for (i, &b) in src.iter().take(bits.div_ceil(7) as usize).enumerate() {
         let shift = 7 * i as u32;
-        if shift >= maxshift {
-            break;
+        let payload = b & 0x7f;
+        if payload >> (bits - shift).min(7) != 0 {
+            return None;
         }
-        x |= u64::from(b & 0x7F) << shift;
+        x |= u64::from(payload) << shift;
         if b & 0x80 == 0 {
             return Some((x, i + 1));
         }

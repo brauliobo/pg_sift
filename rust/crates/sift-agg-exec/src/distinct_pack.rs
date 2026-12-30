@@ -37,9 +37,13 @@ pub fn dist_group_bytes(key: &[u8]) -> usize {
 /// Bitmask-compresses non-zero bytes of `input` into `out`.
 pub fn dist_pack(out: &mut Vec<u8>, input: &[u8]) {
     let n = input.len();
-    let m = n.div_ceil(8);
     out.clear();
-    out.resize(1 + m, 0);
+    if n > DIST_PACK_MAX {
+        out.push(u8::MAX);
+        out.extend_from_slice(input);
+        return;
+    }
+    out.resize(1 + n.div_ceil(8), 0);
     out[0] = n as u8;
     for (i, &b) in input.iter().enumerate() {
         if b != 0 {
@@ -68,16 +72,21 @@ pub fn dist_unpack<'a>(input: &'a [u8], scratch: &'a mut [u8; DIST_PACK_MAX]) ->
 
 /// Plans power-of-two spill fanout within `budget` and `max_parts`.
 pub fn plan_distinct_nparts(budget: u64, max_parts: u32) -> u32 {
-    let init = if budget <= 64 * 1024 { 2u32 } else { 4u32 };
-    let mut n = init;
-    for _ in 0..32 {
-        if n >= max_parts
-            || u64::from(n) * 2 * 2 * 8192 > budget
-            || u64::from(n) * 2 * 8192 + u64::from((n * 2).min(4)) * 8200 > budget * 3 / 4
-        {
+    if max_parts < 2 {
+        return max_parts;
+    }
+    let mut n = if budget <= 64 * 1024 || max_parts < 4 {
+        2
+    } else {
+        4
+    };
+    let usable = budget - budget.div_ceil(4);
+    while n <= max_parts / 2 {
+        let next = u64::from(n) * 2;
+        if next * 2 * 8192 > budget || next * 8192 + 4 * 8200 > usable {
             break;
         }
-        n <<= 1;
+        n *= 2;
     }
     n
 }

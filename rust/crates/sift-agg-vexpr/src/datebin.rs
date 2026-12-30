@@ -23,7 +23,7 @@ pub(crate) const fn ts_is_finite(ts: i64) -> bool {
 
 #[inline]
 pub const fn recip_of(d: u64) -> u128 {
-    u128::MAX / (d as u128) + 1
+    (u128::MAX / (d as u128)).wrapping_add(1)
 }
 
 #[inline]

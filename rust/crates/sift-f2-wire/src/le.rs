@@ -188,6 +188,9 @@ pub fn decode_vec<T: WireCodec>(
     at: &mut usize,
     count: usize,
 ) -> Result<Vec<T>, SiftError> {
+    if count > src.len().saturating_sub(*at) / T::WIRE_SIZE {
+        return Err(SiftError::corrupt_data("truncated wire array"));
+    }
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
         out.push(T::decode_wire(&src[*at..])?);
