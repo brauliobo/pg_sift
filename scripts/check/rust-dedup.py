@@ -14,6 +14,7 @@ Modes:
 
 import argparse
 import collections
+import os
 import pathlib
 import re
 import subprocess
@@ -217,9 +218,9 @@ def write_rows(root, found):
 
 def clone_faults(found, rows):
     now, was = unit_lines(found, lambda copy: copy.lines), unit_lines(rows)
-    if now.total() > was.total() + NOISE:
+    if sum(now.values()) > sum(was.values()) + NOISE:
         new = [(copy, key) for key, places in found.items() for copy in sorted(places, reverse=True)[:max(0, len(places) - len(rows.get(key, ())))]]
-        yield (f"{now.total():,} copied lines, the limit is {was.total():,}. Keep one version of each new copy, make it serve both callers, and delete the other:")
+        yield (f"{sum(now.values()):,} copied lines, the limit is {sum(was.values()):,}. Keep one version of each new copy, make it serve both callers, and delete the other:")
         yield from (f"  {kind} {name} ({copy.lines} lines) {copy.at} is a copy of {copy.original}" for copy, (_, kind, name) in sorted(new, reverse=True)[:40])
         return
     for unit in sorted(was):
@@ -229,11 +230,11 @@ def clone_faults(found, rows):
 
 def check_clones(root, update):
     found, rows = copies(root), read_rows(root)
-    if update and (not rows or unit_lines(found, lambda copy: copy.lines).total() <= unit_lines(rows).total()):
+    if update and (not rows or sum(unit_lines(found, lambda copy: copy.lines).values()) <= sum(unit_lines(rows).values())):
         write_rows(root, found)
         rows = read_rows(root)
     faults = list(clone_faults(found, rows))
-    print(f"rust-dedup: {unit_lines(found, lambda copy: copy.lines).total():,} copied lines in {sum(map(len, found.values())):,} places")
+    print(f"rust-dedup: {sum(unit_lines(found, lambda copy: copy.lines).values()):,} copied lines in {sum(map(len, found.values())):,} places")
     print("\n".join(faults), file=sys.stderr if faults else sys.stdout, end="\n" if faults else "")
     return int(bool(faults))
 
@@ -291,7 +292,7 @@ OTHER = """pub fn open_file(path: &Path) -> Option<File> {
 
 
 def selftest():
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
         root = pathlib.Path(folder)
         subprocess.run(["git", "init", "-q", root], check=True)
         def put(crate, text):

@@ -9,6 +9,7 @@
 A row is one file: the number of lines, then one line "+LINES<tab>reason" for each raise."""
 import argparse
 from collections import Counter
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -100,7 +101,7 @@ def summary(now, base, name):
 
 
 def selftest():
-    with tempfile.TemporaryDirectory() as root:
+    with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as root:
         def put(path, text):
             (Path(root) / path).parent.mkdir(parents=True, exist_ok=True)
             (Path(root) / path).write_text(text)

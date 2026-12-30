@@ -20,3 +20,4 @@ test/t/col/f2/pg_upgrade.sh	the cached PostgreSQL server of the major before thi
 scripts/ci/focus-gen.sh	the coverage tree, build and install of focus-gen, built once and updated incrementally across runs
 scripts/check/rust-abi.py	cached C header ABI ground-truth JSON keyed by header SHA-256, built once and read across lint runs
 scripts/build/rust.sh	libsift_rs.a of a rust/ tree, built once and copied by every worktree with the same tree
+scripts/check/clones.py	parsed clone hashes of unchanged Rust files, built once and read across lint runs

@@ -787,7 +787,7 @@ tap_slot() {
 behavior() {
 	local tests
 	mapfile -t tests < <(if [[ $SIFT_FORMAT == 1 ]]; then grep -v '^col/f2/'; else cat; fi <"$REPO/scripts/ci/behavior.txt")
-	regress "${tests[@]}"
+	regress ${tests[@]+"${tests[@]}"}
 }
 
 smoke_sql() {
