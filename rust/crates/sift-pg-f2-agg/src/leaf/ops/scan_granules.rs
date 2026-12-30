@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     let _pv = unsafe { leaf::primitives::LeafAPhaseVisit::new(68).query() };
     let o_m = o.cast_mut();
     let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
-    let _ = pg_try(|eb| unsafe { oa.call(eb) });
+    pg_try(|eb| unsafe { oa.call(eb) })?;
     let (rel, part) = (oa.arg0, oa.arg1);
     let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
     pg_try(|eb| unsafe { sa.call(eb) })?;
@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     let zs = sa.arg0.cast::<sift_pg_col::host::types::CSecDirEntry>();
     let zs_len = unsafe { ptr::addr_of!((*zs).len).read_unaligned() };
     let mut za = leaf::preaggregate::Unconstify { oid0: 4, index1: phys, arg0: o_m.cast(), ..Default::default() };
-    let _ = pg_try(|eb| unsafe { za.call(eb) });
+    pg_try(|eb| unsafe { za.call(eb) })?;
     let (ncols, ng) = (za.oid0, za.oid1);
     if phys < 0 || (phys as u32) >= ncols || zs_len != u64::from(ncols) * u64::from(ng) * (size_of::<SiftZone>() as u64)
     {
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         }
         let mut set =
             leaf::preaggregate::Unconstify { oid0: 4, flag0: true, arg0: o_m.cast(), arg1: arr, ..Default::default() };
-        let _ = pg_try(|eb| unsafe { set.call(eb) });
+        pg_try(|eb| unsafe { set.call(eb) })?;
     }
     let bytes = (ng as usize) * size_of::<SiftZone>();
     let z = crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(cx, bytes, 0, false, eb) })?;
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         arg1: z,
         ..Default::default()
     };
-    let _ = pg_try(|eb| unsafe { set.call(eb) });
+    pg_try(|eb| unsafe { set.call(eb) })?;
     Ok(z.cast())
 }
 
@@ -282,7 +282,8 @@ pub(crate) unsafe fn sift_f2e_pg_eb_vqual_active(eb: *const c_void) -> *const c_
 
 pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64) -> bool {
     let mut a = leaf::primitives::CalendarUnitName::new(d0, d1, stride);
-    pg_try(|eb| unsafe { a.call(eb) }).is_ok() && a.flag0
+    unsafe { crate::preagg::core::host::run_pg_res((), || pg_try(|eb| a.call(eb))) };
+    a.flag0
 }
 
 pub(crate) unsafe fn sift_f2e_pg_time_bound_of(

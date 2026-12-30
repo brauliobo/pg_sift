@@ -561,7 +561,7 @@ pub(crate) unsafe fn bind_cube(
         if elements && !sift_agg_preagg_bind_map(par.spec.cast(), par.agg_leaf, o, cd, pb.cast()) {
             return Ok(-1);
         }
-        let preds = sift_agg_preagg_bind_preds(o, cd, pb);
+        let preds = sift_agg_preagg_bind_preds(o, cd, pb)?;
         Ok(if preds < 0 { -1 } else { c_int::from(cdr.ndims) + preds })
     }
 }

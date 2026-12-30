@@ -76,7 +76,7 @@ RATCHET_CEILINGS = {
     "option_raw_ptr_some_null": 0,
     "host_out_ptr_autoderef_cast": 0,
     "cstring_as_ptr_dangling": 0,
-    "dropped_pg_error": 161,
+    "dropped_pg_error": 155,
     "old_guard": 12873,
     "guard_owned_local": 0,
 }

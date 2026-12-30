@@ -313,20 +313,21 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     q: *const CSiftPreaggQual,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
         let (or, qr) = (&*o, &*q);
         let ncols = (*or.schema).ncols;
         if qr.attno <= 0 {
-            return if qr.pred.col >= 0 && qr.pred.col < ncols { qr.pred.col } else { -1 };
+            let col = qr.pred.col;
+            return Ok(if col >= 0 && col < ncols { col } else { -1 });
         }
-        let attno = pp_rel_attno(or.rel, qr.attno).unwrap_or(0);
+        let attno = pp_rel_attno(or.rel, qr.attno)?;
         if attno < 0 {
-            return -1;
+            return Ok(-1);
         }
         let pbr = &*pb;
         let col = *pbr.first.add(attno as usize);
-        if col >= 0 && col < ncols { col } else { -1 }
+        Ok(if col >= 0 && col < ncols { col } else { -1 })
     }
 }
 unsafe fn bind_qual_node(
@@ -334,19 +335,19 @@ unsafe fn bind_qual_node(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CPartBind,
     q: *const CSiftPreaggQual,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
-            let col = sift_agg_preagg_qual_col(pb.cast(), o, q);
+            let col = sift_agg_preagg_qual_col(pb.cast(), o, q)?;
             if col < 0 {
-                return false;
+                return Ok(false);
             }
             let d = (*(*o).schema).cols.add(col as usize);
             if qr.attno <= 0 {
                 let arg = CSiftAggCol { typid: qr.r#type, jint: qr.is_jint, ..Default::default() };
                 if !sift_agg_preagg_path_count(&arg, d) {
-                    return false;
+                    return Ok(false);
                 }
             } else if !sift_agg_preagg_row_dim(d)
                 || if agg_class_for_oid(qr.r#type) == SAGG_C_TEXT {
@@ -355,25 +356,25 @@ unsafe fn bind_qual_node(
                     (*d).store != SIFT_COLS_INT
                 }
             {
-                return false;
+                return Ok(false);
             }
             let dim = pred_dim(o, cd, &qr.pred, col);
             *(*pb).qual_dim.add(qr.leaf_id as usize) = dim;
-            return dim >= 0;
+            return Ok(dim >= 0);
         }
         for i in 0..(qr.nkids.max(0) as usize) {
-            if !bind_qual_node(o, cd, pb, qr.kids.add(i)) {
-                return false;
+            if !bind_qual_node(o, cd, pb, qr.kids.add(i))? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_bind_preds(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CPartBind,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
         let or = &*o;
         let pbr = &mut *pb;
@@ -387,11 +388,11 @@ pub(crate) unsafe fn sift_agg_preagg_bind_preds(
             }
         }
         for k in 0..(pbr.nquals.max(0) as usize) {
-            if !bind_qual_node(o, cd, pb.cast(), pbr.quals.add(k)) {
-                return -1;
+            if !bind_qual_node(o, cd, pb.cast(), pbr.quals.add(k))? {
+                return Ok(-1);
             }
         }
-        score
+        Ok(score)
     }
 }
 pub(super) unsafe fn zone_all(d: &SiftColDef, p: &SiftColPred, z: *const SiftZone, exceptions: bool) -> bool {
@@ -490,7 +491,7 @@ unsafe fn qual_exact_node(
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
-            let col = sift_agg_preagg_qual_col(pb.cast(), o, q);
+            let col = sift_agg_preagg_qual_col(pb.cast(), o, q)?;
             return sift_agg_preagg_leaf_exact(pb, o, col, hdr);
         }
         for i in 0..(qr.nkids.max(0) as usize) {
@@ -516,39 +517,46 @@ pub(crate) unsafe fn sift_agg_preagg_quals_exact(
         Ok(true)
     }
 }
-unsafe fn qual_patched_node(pb: *const CPartBind, o: *const CSiftF2GranOffer, q: *const CSiftPreaggQual) -> bool {
+unsafe fn qual_patched_node(
+    pb: *const CPartBind,
+    o: *const CSiftF2GranOffer,
+    q: *const CSiftPreaggQual,
+) -> Result<bool, SiftError> {
     unsafe {
         let qr = &*q;
         if qr.kind == PQ_PRED {
-            let leaf = sift_agg_preagg_qual_col(pb.cast(), o, q);
+            let leaf = sift_agg_preagg_qual_col(pb.cast(), o, q)?;
             let or = &*o;
             if or.patch.is_null() || leaf < 0 {
-                return false;
+                return Ok(false);
             }
             if or.patch_attno.is_null() {
-                return true;
+                return Ok(true);
             }
             let bloom = (*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom;
             let att = *or.patch_attno.add(leaf as usize);
-            return (bloom & (1u64 << ((att as i32 as u32) & 63))) != 0;
+            return Ok((bloom & (1u64 << ((att as i32 as u32) & 63))) != 0);
         }
         for i in 0..(qr.nkids.max(0) as usize) {
-            if qual_patched_node(pb, o, qr.kids.add(i)) {
-                return true;
+            if qual_patched_node(pb, o, qr.kids.add(i))? {
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_patched(pb: *const CPartBind, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_quals_patched(
+    pb: *const CPartBind,
+    o: *const CSiftF2GranOffer,
+) -> Result<bool, SiftError> {
     unsafe {
         let pbr = &*pb;
         for k in 0..(pbr.nquals.max(0) as usize) {
-            if qual_patched_node(pbr, o, pbr.quals.add(k)) {
-                return false;
+            if qual_patched_node(pbr, o, pbr.quals.add(k))? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 unsafe fn qual_passes(

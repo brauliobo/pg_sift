@@ -137,7 +137,7 @@ unsafe fn qual_pred_safe(
         if or.gd.is_null() || or.part.is_null() {
             return Ok(false);
         }
-        let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q) };
+        let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q)? };
         if col < 0 {
             return Ok(false);
         }

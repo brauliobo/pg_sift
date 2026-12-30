@@ -67,16 +67,17 @@ unsafe fn vq_arm_span(arm: *const CSiftPreaggQual, attno: &mut c_int, vartype: &
         Some(span)
     }
 }
-unsafe fn vq_find_leaf(o: *const CSiftF2GranOffer, attno: c_int, col_out: Option<&mut c_int>) -> c_int {
-    if let Some(co) = col_out.as_deref() {
-        let _ = co;
-    }
+unsafe fn vq_find_leaf(
+    o: *const CSiftF2GranOffer,
+    attno: c_int,
+    col_out: Option<&mut c_int>,
+) -> Result<c_int, SiftError> {
     unsafe {
         let (or, mut idx_att) = (&*o, attno);
-        if rel_info(or.rel, false).is_ok_and(|ri| ri.is_index) {
-            let found = pp_rel_attno(or.rel, attno).unwrap_or(0);
+        if rel_info(or.rel, false)?.is_index {
+            let found = pp_rel_attno(or.rel, attno)?;
             if found < 0 {
-                return -1;
+                return Ok(-1);
             }
             idx_att = found;
         }
@@ -93,10 +94,10 @@ unsafe fn vq_find_leaf(o: *const CSiftF2GranOffer, attno: c_int, col_out: Option
                 if let Some(co) = col_out {
                     *co = c as i32;
                 }
-                return offer_leaf_of(or, c as i32);
+                return Ok(offer_leaf_of(or, c as i32));
             }
         }
-        -1
+        Ok(-1)
     }
 }
 unsafe fn vq_compile_span_clause(
@@ -191,7 +192,7 @@ unsafe fn vqual_compile_res(
                 if vq.nexcl as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
                     || !in_list_qual(&nv, &mut pq)?
                     || pq.attno <= 0
-                    || vq_find_leaf(o, pq.attno, Some(&mut col)) < 0
+                    || vq_find_leaf(o, pq.attno, Some(&mut col))? < 0
                     || col < 0
                 {
                     return Ok(ptr::null_mut());
@@ -214,7 +215,7 @@ unsafe fn vqual_compile_res(
                 dp.node = clause.cast();
                 let mut col = -1;
                 if vq.ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
-                    || vq_find_leaf(o, c_int::from(dp.attno), Some(&mut col)) < 0
+                    || vq_find_leaf(o, c_int::from(dp.attno), Some(&mut col))? < 0
                     || col < 0
                 {
                     return Ok(ptr::null_mut());
@@ -240,7 +241,7 @@ unsafe fn vqual_compile_res(
         if vq.attno <= 0 {
             return Ok(ptr::null_mut());
         }
-        let lf = vq_find_leaf(o, vq.attno, None);
+        let lf = vq_find_leaf(o, vq.attno, None)?;
         vq.leaf = lf;
         Ok(if lf < 0 { ptr::null_mut() } else { vq })
     }

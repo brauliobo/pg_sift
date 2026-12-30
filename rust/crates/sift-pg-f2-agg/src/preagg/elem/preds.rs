@@ -538,7 +538,7 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
             let (mut any_all, mut any_maybe) = (false, false);
             let def = schema.cols.add(pcol as usize);
             for g in 0..ng {
-                let nrows = sift_f2e_pg_part_gran_nrows(or.rel, or.part.cast(), &mut dir, g);
+                let nrows = sift_f2e_pg_part_gran_nrows(or.rel, or.part.cast(), &mut dir, g)?;
                 let exc = if phys >= 0 { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) } else { false };
                 let zg = kz.add(g as usize);
                 let v = sift_f2_zone_verdict(def, p, zg, nrows, exc, psk.cast());

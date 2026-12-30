@@ -58,20 +58,21 @@ pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
     part: *const sift_abi::handles::SiftPart,
     dir_io: &mut *const c_void,
     g: u32,
-) -> u32 {
+) -> Result<u32, SiftError> {
     let mut dir = *dir_io;
     if dir.is_null() {
         let part_m = part.cast_mut();
         let mut a = leaf::preaggregate::PartGranuleDir::new(rel.cast(), part_m.cast());
-        if pg_try(|eb| unsafe { a.call(eb) }).is_err() || a.arg0.is_null() {
-            return 0;
+        pg_try(|eb| unsafe { a.call(eb) })?;
+        if a.arg0.is_null() {
+            return Ok(0);
         }
         dir = a.arg0.cast();
         *dir_io = dir;
     }
     let gu = g as usize;
     let dir_p: *const CSiftGranuleDesc = dir.cast();
-    u32::from(unsafe { opt_slice(dir_p, gu + 1)[gu].nrows })
+    Ok(u32::from(unsafe { opt_slice(dir_p, gu + 1)[gu].nrows }))
 }
 pub(crate) unsafe fn sift_f2e_pg_elem_eval_one(
     eev: *mut sift_abi::handles::SiftAggElemEval,

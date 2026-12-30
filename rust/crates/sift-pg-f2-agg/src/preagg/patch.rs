@@ -6,6 +6,7 @@ pub(crate) use crate::leaf::ops::{
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPatchCheckView {
@@ -80,16 +81,16 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
     pa: *const c_void,
     pb: *const c_void,
     o: *const CSiftF2GranOffer,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let Some(offer) = crate::views::OfferView::from_raw(o) else {
-            return true;
+            return Ok(true);
         };
         if !offer.has_patch() {
-            return true;
+            return Ok(true);
         }
         if offer.raw().patch_attno.is_null() {
-            return false;
+            return Ok(false);
         }
         let mut v = CPatchCheckView::default();
         sift_f2e_pg_patch_check_view(pa, pb, o, &mut v);
@@ -99,21 +100,21 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
                 kl >= 0 && leaf_patched(v.patch_attnum_bloom, v.patch_attno, kl)
             };
             if patched {
-                return false;
+                return Ok(false);
             }
         }
         for i in 0..(v.star_leaves_n as usize) {
             if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.star_leaves[i]) {
-                return false;
+                return Ok(false);
             }
         }
         for pred in offer.preds() {
             if leaf_patched(v.patch_attnum_bloom, v.patch_attno, pred.col) {
-                return false;
+                return Ok(false);
             }
         }
-        if !sift_agg_preagg_quals_patched(pb.cast(), o) {
-            return false;
+        if !sift_agg_preagg_quals_patched(pb.cast(), o)? {
+            return Ok(false);
         }
         let cd = &*v.cd;
         for j in 0..v.naggs {
@@ -131,16 +132,16 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
                     && cd.meas_kind[idx as usize] == SIFT_PMEAS_INT64
                     && ((v.reads_minmax >> (idx as u32)) & 1) == 0;
                 if jleaf > 0 || !repatchable {
-                    return false;
+                    return Ok(false);
                 }
             }
         }
         for i in 0..(v.fcol_leaves_n as usize) {
             if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.fcol_leaves[i]) {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
@@ -150,7 +151,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     gran: *mut c_void,
     dead: *const u16,
     ndead: c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut v = CRepatchView::default();
         sift_f2e_pg_repatch_view(pa, pb, o, &mut v);
@@ -187,7 +188,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
                 &mut n,
             );
             if !ok {
-                return false;
+                return Ok(false);
             }
             if n == 0 {
                 continue;
@@ -213,12 +214,10 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
                 values.as_ptr(),
                 isnull.as_ptr(),
                 n,
-            )
-            .unwrap_or(false)
-            {
-                return false;
+            )? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }

@@ -297,7 +297,7 @@ pub unsafe fn sift_agg_preagg_read_zones(
     if o.is_null() {
         return ptr::null();
     }
-    unsafe { sift_f2e_pg_part_read_zones_cached(o, phys) }.unwrap_or(ptr::null())
+    unsafe { crate::preagg::core::host::run_pg_res(ptr::null(), || sift_f2e_pg_part_read_zones_cached(o, phys)) }
 }
 pub unsafe fn sift_agg_preagg_dist3_cells_ok(
     o: *const CSiftF2GranOffer,

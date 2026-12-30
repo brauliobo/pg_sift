@@ -86,7 +86,7 @@ pub(crate) unsafe fn preagg_matches_inner(
             return Ok(false);
         };
         if par.quals_unusable {
-            let _ = preagg_end_inner(pa);
+            preagg_end_inner(pa)?;
             return Ok(false);
         }
         let body = (|| -> Result<bool, SiftError> {
@@ -509,7 +509,7 @@ unsafe fn read_and_fold_inner(
                         ptr::addr_of_mut!(gran).cast(),
                         excl,
                         nexcl,
-                    ));
+                    )?);
             if !ready {
                 sift_preagg_note_miss(&mut par.misses, or.rel.cast(), c"subtract_fallback".as_ptr(), false);
                 return Ok(false);
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: *const
                 sift_preagg_note_miss(&mut par.misses, or.rel.cast(), SLUG_PRED_NOT_IN_CUBE.as_ptr().cast(), true);
                 return Ok(false);
             }
-            if !sift_agg_preagg_patch_answerable(pa.cast(), pb_ptr.cast(), o) {
+            if !sift_agg_preagg_patch_answerable(pa.cast(), pb_ptr.cast(), o)? {
                 sift_preagg_note_miss(&mut par.misses, or.rel.cast(), SLUG_COL_DELTA_PATCH.as_ptr().cast(), false);
                 return Ok(false);
             }
