@@ -30,7 +30,7 @@ use crate::preagg::derived::abi::{
 };
 use crate::shared::{CPartIn, CSecDirEntry, CSecInput, CSiftPart, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_preagg::global_finish::SiftGlobalTally;
@@ -239,7 +239,7 @@ unsafe fn write_one_range(
                     flags: 0,
                     data,
                     len: range.len,
-                    ..MaybeUninit::zeroed().assume_init()
+                    ..sift_pg_base::zero::FromZeros::new_zeroed()
                 },
                 partials,
             ];
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             flags: wp.whole_flags,
             ..SiftPreaggRangeC::default()
         };
-        let mut partials: CSecInput = MaybeUninit::zeroed().assume_init();
+        let mut partials: CSecInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut data: *const c_void = ptr::null();
         if wp.should_merge {
             data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &mut whole.len);
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                     &mut whole.len,
                 );
                 if data.is_null() {
-                    partials = MaybeUninit::zeroed().assume_init();
+                    partials = sift_pg_base::zero::FromZeros::new_zeroed();
                     whole.flags &= !SIFT_DERIVED_PART_PARTIALS;
                 }
             }
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             for i in 0..n.max(0) {
                 let r = *ranges.add(i as usize);
                 if r.len != 0 {
-                    let empty: CSecInput = MaybeUninit::zeroed().assume_init();
+                    let empty: CSecInput = sift_pg_base::zero::FromZeros::new_zeroed();
                     write_one_range(index, part, &info, r, read(arg, i).cast(), empty, build);
                 }
             }
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             record = *prior;
         } else if step != SIFT_GLOBAL_DROP {
             let mut adjusted: *const sift_pg_col::host::types::CSiftPart = ptr::null();
-            let mut desc: SiftPartDesc = MaybeUninit::zeroed().assume_init();
+            let mut desc: SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
             if step == SIFT_GLOBAL_SUBTRACT_MEMBERS {
                 adjusted = sift_preagg_global_subtract_ledger(
                     index,
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                     }
                 }
             } else if step == SIFT_GLOBAL_SUBTRACT_ROWS {
-                let mut sec: [CSecInput; 2] = MaybeUninit::zeroed().assume_init();
+                let mut sec: [CSecInput; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut nsections: c_int = 0;
                 incremental = sift_preagg_dv_subtract_section(
                     index,

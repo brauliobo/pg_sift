@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(6);
-        ptr::write_bytes(out_sec, 0, 1);
+        *out_sec = Default::default();
         *ok_out = true;
         let mut nsrc = 0u32;
         let mut srcs: *const *const c_void = ptr::null();
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(8);
-        ptr::write_bytes(out_sec, 0, 1);
+        *out_sec = Default::default();
         *ok_out = false;
         let (oldr, freshr) = (&*old, &*fresh);
         let has_old = oldr.member_postings.len > 0;

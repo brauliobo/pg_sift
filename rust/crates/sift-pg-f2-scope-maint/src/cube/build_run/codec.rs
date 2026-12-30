@@ -54,7 +54,10 @@ unsafe fn sday_dump(
         );
         put_u32(out, dr.n);
         let entries = opt_slice(dr.e, n);
-        let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
+        let dense = entries
+            .iter()
+            .enumerate()
+            .all(|(i, e)| e.slot as usize == i);
         if dense {
             strinfo_append(out, dr.e.cast(), n * size_of::<SiftScopeDayEntryC>());
             if nmeas > 0 {
@@ -77,11 +80,7 @@ unsafe fn sday_dump(
             if nmeas > 0 {
                 let mstride = nmeas * size_of::<SiftScopeLeafAggC>();
                 for e in entries {
-                    strinfo_append(
-                        out,
-                        dr.meas.add((e.slot as usize) * nmeas).cast(),
-                        mstride,
-                    );
+                    strinfo_append(out, dr.meas.add((e.slot as usize) * nmeas).cast(), mstride);
                 }
             }
         }

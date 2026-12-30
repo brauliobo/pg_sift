@@ -567,3 +567,5 @@ pub struct SiftScopeL2ExtraTopKC {
     pub extra_count: [u16; 3],
     pub extra_flags: u16,
 }
+
+sift_pg_base::from_zeros!(SiftScopeEditC);

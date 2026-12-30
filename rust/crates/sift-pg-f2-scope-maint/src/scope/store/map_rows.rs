@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 let out = host_palloc((rn.max(1) as usize) * size_of::<i64>(), true)? as *mut i64;
                 let nulls = host_palloc(rn.max(1) as usize, false)? as *mut u8;
                 if rn > 0 {
-                    ptr::write_bytes(nulls, 1, rn as usize);
+                    sift_pg_base::guard::opt_slice_mut(nulls, rn as usize).fill(1);
                 }
                 sift_f2b_hook_rows_set_meas(r.cast(), m.slot, out, nulls);
                 if m.key[0] == 0 || !has_phys {

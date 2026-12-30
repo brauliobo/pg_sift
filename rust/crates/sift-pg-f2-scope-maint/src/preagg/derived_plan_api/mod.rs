@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             exhausted: false,
         };
         let mut lctx = CLookupPlanCtx::default();
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         #[cfg(feature = "testing")]
         {
             sift_test_dirty_plan_builds += 1;
@@ -589,3 +589,5 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         MemoryContextSwitchTo(outer.cast());
     }
 }
+
+sift_pg_base::from_zeros!(CDerivedDirtyPlan);

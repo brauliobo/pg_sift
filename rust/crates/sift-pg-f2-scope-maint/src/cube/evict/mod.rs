@@ -39,7 +39,7 @@ use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_char;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod fold;
@@ -111,10 +111,10 @@ pub(crate) const ST_SPLIT_GRANULES: usize = 15;
 pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 #[inline]
 pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
-    let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
+    let mut sp: SiftBuildSpecSnapC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), sp.as_mut_ptr());
-        sp.assume_init()
+        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), &raw mut sp);
+        sp
     }
 }
 #[inline]

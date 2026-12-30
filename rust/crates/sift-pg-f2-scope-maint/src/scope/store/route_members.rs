@@ -4,7 +4,7 @@ use super::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 const SIFT_ROUTE_KEY_MASK_CACHE_MAX: u64 = 16 * 1024 * 1024;
 use crate::f2::consts::{
@@ -234,7 +234,8 @@ fn pck2_decode_keys(
             let next = total.saturating_add(mult);
             if total < u64::from(max) && !keys.is_null() {
                 let count = next.min(u64::from(max)) - total;
-                (core::slice::from_raw_parts_mut(keys.add(total as usize), count as usize)).fill(k);
+                (sift_pg_base::guard::opt_slice_mut(keys.add(total as usize), count as usize))
+                    .fill(k);
             }
             total = next;
         }
@@ -461,7 +462,7 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
     s: *const CSiftScopeSection,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(c, 0, 1);
+        *c = sift_pg_base::zero::FromZeros::new_zeroed();
         let cur = &mut *c;
         cur.s = s;
         cur.bidx = u64::MAX;
@@ -566,7 +567,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
         let (mut s_ptr, mut pck2_ptr) = (ptr::null(), ptr::null());
         sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr);
         let members = members_ptr;
-        ptr::write_bytes(multi_out, 0, 1);
+        *multi_out = sift_pg_base::zero::FromZeros::new_zeroed();
         if nmembers == 0 {
             let (kbuf, klbuf) = (
                 copy_slice_to_pg::<i64>(&[], 16)?,
@@ -791,14 +792,14 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
         let keys = if nkeys == 0 || keys_ptr.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(keys_ptr, nkeys as usize)
+            sift_pg_base::guard::opt_slice(keys_ptr, nkeys as usize)
         };
         let (offs, cnts, mkeys) = (
-            slice::from_raw_parts(multi.offs, multi.nmulti as usize),
-            slice::from_raw_parts(multi.cnts, multi.nmulti as usize),
-            slice::from_raw_parts(multi.keys, multi.nkeys as usize),
+            sift_pg_base::guard::opt_slice(multi.offs, multi.nmulti as usize),
+            sift_pg_base::guard::opt_slice(multi.cnts, multi.nmulti as usize),
+            sift_pg_base::guard::opt_slice(multi.keys, multi.nkeys as usize),
         );
-        let want = slice::from_raw_parts_mut(mask.want, words);
+        let want = sift_pg_base::guard::opt_slice_mut(mask.want, words);
         let mut uncov: Vec<usize> = Vec::with_capacity(multi.nmulti as usize);
         let mut ukeys: Vec<i64> = Vec::new();
         for j in 0..(multi.nmulti as usize) {
@@ -873,3 +874,5 @@ pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CSiftScopePck2Cursor, CSiftScopeMultiKeyList);

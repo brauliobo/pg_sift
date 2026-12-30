@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
     lists: &mut CSiftScopeListMeasures,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(lists, 0, 1);
+        *lists = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_f2s_lists_possible(store_ptr, cfg_ptr) {
             return true;
         }
@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
         let scan = &*scan_ptr;
         let (store, cfg) = (&*scan.store.cast::<CF2Store>(), &mut *cfg_ptr);
         let cols = build_col_metas(store, cfg_ptr);
-        ptr::write_bytes(lists, 0, 1);
+        *lists = sift_pg_base::zero::FromZeros::new_zeroed();
         let nparts = (*scan.input).nparts;
         pg_global::result(|| {
             sift_rs_f2b_lists_infer(

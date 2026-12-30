@@ -598,3 +598,5 @@ pub fn sift_rs_preagg_sorted_u16_subset(
 
     Ok(())
 }
+
+sift_pg_base::from_zeros!(SiftPreaggKeyBoundC);

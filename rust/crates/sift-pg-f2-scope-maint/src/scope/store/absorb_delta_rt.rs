@@ -168,7 +168,11 @@ pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         Phase::GranCounted.visit();
-        let (p, pg, gid) = (&*p_ptr, (*s_ptr).part_gen, *gm_ptr.cast::<u32>());
+        let (p, pg, gid) = (
+            &*p_ptr,
+            (*s_ptr).part_gen,
+            core::ptr::read_unaligned(gm_ptr.cast::<u32>()),
+        );
         let mut nc = 0u32;
         let c = sift_scope_absorbed_cells(p.absorbed.cast(), pg, gid, &mut nc);
         sift_pg_gran_counted_check(c, nc, gm_ptr, ok_out)

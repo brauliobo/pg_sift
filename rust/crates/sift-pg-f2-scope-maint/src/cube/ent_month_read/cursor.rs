@@ -425,7 +425,7 @@ impl EmSecCur {
                 };
                 if !self.drop_parts.is_null() && self.ndrop_parts > 0 {
                     let dp =
-                        core::slice::from_raw_parts(self.drop_parts, self.ndrop_parts as usize);
+                        sift_pg_base::guard::opt_slice(self.drop_parts, self.ndrop_parts as usize);
                     let part_hit = pid != 0 && dp.binary_search(&pid).is_ok();
                     if self.drop_ents.is_null() {
                         if part_hit {

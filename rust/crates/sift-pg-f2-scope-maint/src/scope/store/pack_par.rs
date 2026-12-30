@@ -8,8 +8,8 @@ use crate::scope::store::chunk::tree_types::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use core::{ptr, slice};
 pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
@@ -377,7 +377,7 @@ pub(crate) fn pack_subs_core_with_scratch(
         let nthreads = sift_f2b_hook_pack_threads(wsubs);
         let idx_bytes = (nsub.max(1) as usize) * size_of::<CScopeSubChunk>();
         let index_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
-        let index = slice::from_raw_parts_mut(index_ptr, nsub.max(1) as usize);
+        let index = sift_pg_base::guard::opt_slice_mut(index_ptr, nsub.max(1) as usize);
         let planes_bytes = if nspans > 0 {
             (nthreads.max(1) as usize) * SIFT_SCOPE_CHUNK_BYTES
         } else {
@@ -518,7 +518,7 @@ pub(crate) fn pack_subs_core_with_scratch(
             && let Some(v) = vec_out.as_deref_mut()
         {
             let ib = (nsub as usize) * size_of::<CScopeSubChunk>();
-            let src = slice::from_raw_parts(index_ptr.cast::<u8>(), ib);
+            let src = sift_pg_base::guard::opt_slice(index_ptr.cast::<u8>(), ib);
             v[(idx_off as usize)..(idx_off as usize) + ib].copy_from_slice(src);
         }
         super::host_pfree(index_ptr);
@@ -638,8 +638,8 @@ pub(crate) struct OptPackBatch {
 
 impl OptPackBatch {
     pub(crate) fn new(total_ents: u32, max_block_bytes: usize) -> Self {
-        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }
-            .max(max_block_bytes);
+        let cap =
+            unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }.max(max_block_bytes);
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let meta = size_of::<PackedOptSub>() + size_of::<OptPackItem>();
         let wsubs = sift_f2_scope_store::chunk_wire::opt_pack_window_slots(

@@ -35,7 +35,7 @@ use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use crate::scope::store::{INVALID_BLOCK_NUMBER, Phase};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_read_run(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(log, 0, 1);
+        *log = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let mut from_xform = false;
         let rs = sift_pg_transform_to_scope_log(rel, log, &mut from_xform);
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
     pr: *mut CLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(pr.cast::<CLineagePrepared>(), 0, 1);
+        *(pr.cast::<CLineagePrepared>()) = sift_pg_base::zero::FromZeros::new_zeroed();
         if no <= 0 {
             return Ok(());
         }
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
         Phase::LineageAttachRun.visit();
         let populated = !dr.is_null() && *dr.cast::<bool>();
         let rs = if populated {
-            ptr::write_bytes(pr.cast::<CLineagePrepared>(), 0, 1);
+            *(pr.cast::<CLineagePrepared>()) = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_pg_transform_attach_draft(rel, pid, dr.cast(), in_p, st, no, fb, pr.cast())
         } else {
             sift_rs_f2b_lineage_prepare(rel, pid, in_p, st, no, o, nn, pgo, dd, ad, fd, fb, pr)
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
                 xf_off.push(xf_sr.len() as u32);
                 xf_len.push(nsrc);
                 if nsrc > 0 && !srcs.is_null() {
-                    xf_sr.extend_from_slice(slice::from_raw_parts(srcs, nsrc as usize));
+                    xf_sr.extend_from_slice(sift_pg_base::guard::opt_slice(srcs, nsrc as usize));
                     sift_host_free(srcs);
                 }
             }
@@ -630,3 +630,5 @@ unsafe fn lineage_prune_in_cx(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CLineagePrepared);

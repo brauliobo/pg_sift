@@ -14,7 +14,7 @@ use crate::scope::store::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
             *wrote_out = false;
             return Ok(());
         }
-        let raw_slice = slice::from_raw_parts(raw, raw_len as usize);
+        let raw_slice = sift_pg_base::guard::opt_slice(raw, raw_len as usize);
         let mut comp_vec: Vec<u8> = Vec::new();
         let mut comp_flag = 0u16;
         let mut eb = SiftErrBuf::default();
@@ -295,7 +295,12 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         let hdr = CScopeDeltaJournalHdr {
             magic: SIFT_SCOPE_DELTA_MAGIC,
             version: SIFT_SCOPE_DELTA_VER,
-            flags: comp_flag | if out_of_line { SIFT_SCOPE_DJ_OUT_OF_LINE } else { 0 },
+            flags: comp_flag
+                | if out_of_line {
+                    SIFT_SCOPE_DJ_OUT_OF_LINE
+                } else {
+                    0
+                },
             base_part_gen: base_gen,
             base_header_blk: base_blk,
             base_nbytes: base_nbytes64.min(u64::from(u32::MAX)) as u32,

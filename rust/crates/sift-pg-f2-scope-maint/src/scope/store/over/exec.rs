@@ -2,7 +2,6 @@ use crate::f2::scope::store::over::core::to_span_bounds as to_span;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::state::{alloc_copy_min1, opt_slice};
 use core::ffi::c_void;
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
     collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
@@ -43,14 +42,14 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
         let ko = if key_off.is_null() || nkeys == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(key_off, (nkeys as usize) + 1)
+            sift_pg_base::guard::opt_slice(key_off, (nkeys as usize) + 1)
         };
         let kr = key_run;
         let ms = members;
         let rf = if run_first.is_null() || nruns == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(run_first, (nruns as usize) + 1)
+            sift_pg_base::guard::opt_slice(run_first, (nruns as usize) + 1)
         };
         let pc = pair_changed;
         select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
@@ -84,7 +83,7 @@ pub(crate) unsafe fn sift_rs_f2b_added_months(
     } else {
         unsafe {
             let rs = opt_slice(runs, nruns_sel as usize);
-            let rf = slice::from_raw_parts(run_first, (nruns_total as usize) + 1);
+            let rf = sift_pg_base::guard::opt_slice(run_first, (nruns_total as usize) + 1);
             let ts = opt_slice(time, nrows as usize);
             let tn = opt_slice(time_null, nrows as usize);
             collect_added_months(rs, rf, ts, tn)
@@ -132,16 +131,16 @@ pub(crate) unsafe fn sift_rs_f2b_slab_path_exact(
     }
     unsafe {
         let n = nrows as usize;
-        let ts = slice::from_raw_parts(tags, n);
+        let ts = sift_pg_base::guard::opt_slice(tags, n);
         let tv = if time_vals.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(time_vals, n))
+            Some(sift_pg_base::guard::opt_slice(time_vals, n))
         };
         let tn = if time_null.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(time_null, n))
+            Some(sift_pg_base::guard::opt_slice(time_null, n))
         };
         slab_path_tags_exact(ts, to_span(span), time_unit, tv, tn)
     }
@@ -158,8 +157,8 @@ pub(crate) unsafe fn sift_rs_f2b_cached_slab_count(
     let (ts, tn) = unsafe {
         if has_time && nrows > 0 && !time.is_null() && !time_null.is_null() {
             (
-                slice::from_raw_parts(time, nrows as usize),
-                slice::from_raw_parts(time_null, nrows as usize),
+                sift_pg_base::guard::opt_slice(time, nrows as usize),
+                sift_pg_base::guard::opt_slice(time_null, nrows as usize),
             )
         } else {
             (&[][..], &[][..])

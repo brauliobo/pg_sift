@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
     }
     let gr = SIFT_GRANULE_ROWS;
     let mut merged = vec![0u16; gr];
-    let existing = unsafe { core::slice::from_raw_parts(rows, n as usize) };
+    let existing = unsafe { sift_pg_base::guard::opt_slice(rows, n as usize) };
     let k = crate::scope::store::common::union_u16(existing, &own, &mut merged) as usize;
     unsafe { ptr::copy_nonoverlapping(merged.as_ptr(), rows, k) };
     k as u32

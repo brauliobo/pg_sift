@@ -2,7 +2,6 @@ use crate::f2::preagg::common::host_alloc_array;
 use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 const SPR_KEY: u8 = 0;
 const SPR_INCLUDE: u8 = 1;
@@ -54,7 +53,7 @@ pub unsafe fn sift_proj_layout_width(
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(cdesc.col, cdesc.n as usize)
+            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n as usize)
         };
         let mut n = spec.nkeys;
         for c in 0..cslice.len() {
@@ -74,7 +73,7 @@ pub(crate) unsafe fn sift_proj_layout(
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(cdesc.col, cdesc.n as usize)
+            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n as usize)
         };
         let mut n = 0usize;
         for i in 0..(spec.nkeys.max(0) as usize) {
@@ -107,7 +106,7 @@ pub unsafe extern "C" fn sift_proj_part_spec(
 ) {
     unsafe {
         let base = out.cast::<u8>();
-        ptr::write_bytes(base, 0, PROJ_PARTSPEC_SIZE);
+        sift_pg_base::guard::opt_slice_mut(base, PROJ_PARTSPEC_SIZE).fill(0);
         let lay_ptr = base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>();
         let nlay = sift_proj_layout(&*s, &*cols, lay_ptr);
         base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay);

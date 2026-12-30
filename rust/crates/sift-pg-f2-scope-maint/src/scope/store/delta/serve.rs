@@ -99,9 +99,8 @@ pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
 }
 fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
     unsafe {
-        let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
-        sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr());
-        let shape = shape.assume_init();
+        let mut shape: CSiftScopeShape = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_f2b_hook_delta_shape(sc.cast(), &raw mut shape);
         let meas = if q.has_need {
             CSiftMeasMask {
                 w: q.need.meas_mask,

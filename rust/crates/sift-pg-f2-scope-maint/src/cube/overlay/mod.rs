@@ -18,7 +18,7 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::dayblock::sift_rs_f2a_scube_merge_leaves;
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -194,7 +194,7 @@ pub unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
         pfree((*ed).own);
         pfree((*ed).added);
         pfree((*ed).removed);
-        ptr::write_bytes(ed, 0, 1);
+        *ed = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 #[inline]

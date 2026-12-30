@@ -1,6 +1,5 @@
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::slice;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_wire::page::crc32c;
 const EPOCH_PAGE_HDR: u64 = 16;
@@ -18,10 +17,11 @@ pub(crate) unsafe fn sift_derived_epoch_digest(epochs: *const SiftDerivedEpoch, 
             return 0;
         }
         let n = count as usize;
-        let raw = slice::from_raw_parts(epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
+        let raw =
+            sift_pg_base::guard::opt_slice(epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
         let lo = crc32c(raw);
         let mut h = (u64::from(count) << 32) ^ u64::from(lo) ^ 0x9e37_79b9_7f4a_7c15;
-        let items = slice::from_raw_parts(epochs, n);
+        let items = sift_pg_base::guard::opt_slice(epochs, n);
         for e in items {
             let x = e.src_gen
                 ^ e.dv_gen.wrapping_mul(0xbf58_476d_1ce4_e5b9)

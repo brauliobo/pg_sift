@@ -38,8 +38,7 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge,
-    sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init, sift_sday_sort,
-    sift_syear_free,
+    sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{

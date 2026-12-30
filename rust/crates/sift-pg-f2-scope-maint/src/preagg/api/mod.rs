@@ -122,3 +122,5 @@ pub(super) unsafe fn try_append_copied_sec(
         }
     }
 }
+
+sift_pg_base::from_zeros!(CContribTreeOut);

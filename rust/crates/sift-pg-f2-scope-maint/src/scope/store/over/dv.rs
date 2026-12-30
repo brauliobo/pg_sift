@@ -8,7 +8,7 @@ use crate::scope::store::over::core::{
 };
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
 pub const SIFT_GONE_MANY: i32 = 2;
@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
         let prefix_slice = if prefix_sel.is_null() || prefix_nsel == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(prefix_sel, prefix_nsel as usize)
+            sift_pg_base::guard::opt_slice(prefix_sel, prefix_nsel as usize)
         };
         let cap = (total as usize).min(8192);
         let mut missing: Vec<u16> = Vec::with_capacity(cap);
@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             let row_slice = if rows_ptr.is_null() || ng == 0 {
                 &[][..]
             } else {
-                slice::from_raw_parts(rows_ptr, ng as usize)
+                sift_pg_base::guard::opt_slice(rows_ptr, ng as usize)
             };
             dv_match_prefix_granule(
                 g,
@@ -165,7 +165,7 @@ fn gone_open(
                     ok = false;
                     break;
                 }
-                let rows = core::slice::from_raw_parts(rows_ptr, n as usize).to_vec();
+                let rows = sift_pg_base::guard::opt_slice(rows_ptr, n as usize).to_vec();
                 total += n;
                 grans.push(GoneGran {
                     slot_idx: i,

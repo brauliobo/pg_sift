@@ -368,7 +368,7 @@ unsafe fn old_member_owned(
         if !d.is_null() {
             let dr = &*d;
             let dmems = if dr.nmembers > 0 && !dr.members.is_null() {
-                core::slice::from_raw_parts(dr.members, dr.nmembers as usize)
+                sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize)
             } else {
                 &[]
             };

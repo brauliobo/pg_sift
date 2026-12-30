@@ -246,8 +246,8 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
             pfree(oa);
             return st;
         }
-        let eq = core::slice::from_raw_parts(pa.cast::<u8>(), ar.len as usize)
-            == core::slice::from_raw_parts(pb.cast::<u8>(), br.len as usize);
+        let eq = sift_pg_base::guard::opt_slice(pa.cast::<u8>(), ar.len as usize)
+            == sift_pg_base::guard::opt_slice(pb.cast::<u8>(), br.len as usize);
         pfree(oa);
         pfree(ob);
         *eq_out = eq;
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_scsort_init(
     unsafe {
         let blim = (*budget).limit;
         let max_bytes = (blim / 16).clamp(BLCKSZ as u64, 16 * (BLCKSZ as u64));
-        ptr::write_bytes(s, 0, 1);
+        *s = sift_pg_base::zero::FromZeros::new_zeroed();
         let sr = &mut *s;
         sr.cx = cx;
         sr.budget = budget;

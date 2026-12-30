@@ -213,18 +213,22 @@ unsafe fn patch_range(
             let (gw_p1, _gw_u1) = unsafe { page_get_data(wk.cast(), err) };
             let dst = unsafe { gw_p1.cast::<u8>().add(ip as usize) };
             let orig_slice =
-                unsafe { core::slice::from_raw_parts(orig_data.add(ip as usize), tk as usize) };
+                unsafe { sift_pg_base::guard::opt_slice(orig_data.add(ip as usize), tk as usize) };
             oc = crc32c_update(oc, orig_slice);
             if done < len {
                 let cp = tk.min(len - done);
                 unsafe {
                     ptr::copy_nonoverlapping(data.add(done as usize), dst, cp as usize);
                     if cp < tk {
-                        ptr::write_bytes(dst.add(cp as usize), 0, (tk - cp) as usize);
+                        sift_pg_base::guard::opt_slice_mut(
+                            dst.add(cp as usize),
+                            (tk - cp) as usize,
+                        )
+                        .fill(0);
                     }
                 }
             } else {
-                unsafe { ptr::write_bytes(dst, 0, tk as usize) };
+                unsafe { sift_pg_base::guard::opt_slice_mut(dst, tk as usize).fill(0) };
             }
             let new_slice = unsafe { sift_pg_base::guard::opt_slice(dst, tk as usize) };
             nc = crc32c_update(nc, new_slice);
@@ -352,14 +356,14 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                         nl as usize,
                     );
                     if hsp > u64::from(nl) {
-                        ptr::write_bytes(
+                        sift_pg_base::guard::opt_slice_mut(
                             sb.add((u64::from(r.hdr.hot_hdr_off) + u64::from(nl)) as usize),
-                            0,
                             (hsp - u64::from(nl)) as usize,
-                        );
+                        )
+                        .fill(0);
                     }
                     if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-                        let slice = core::slice::from_raw_parts(sb, s_ent.len as usize);
+                        let slice = sift_pg_base::guard::opt_slice(sb, s_ent.len as usize);
                         s_ent.crc32c = sift_abi::hash::crc32c(slice);
                     }
                 }

@@ -1,7 +1,7 @@
 use crate::f2::scope::common::SIFT_DERIVED_READY;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_scope_store::plan_synopsis::{
     PlanSynopsisInput, PlanSynopsisKeyStats, PlanSynopsisLayout, build_plan_synopsis,
 };
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         if meta.is_null() || out.is_null() {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut hdr = SiftScopePlanSynopsisHdr::default();
         let hdr_ok = sift_f2b_hook_syn_tail_check(
             meta,
@@ -174,10 +174,9 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
-        let mut raw = core::mem::MaybeUninit::<CPlanSynopsisBuildRaw>::zeroed();
-        sift_f2b_hook_syn_collect(index, ledger.cast(), raw.as_mut_ptr())?;
-        let raw = raw.assume_init();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut raw: CPlanSynopsisBuildRaw = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_f2b_hook_syn_collect(index, ledger.cast(), &raw mut raw)?;
         if !raw.eligible {
             *ok_out = false;
             return Ok(());
@@ -195,7 +194,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
             return Ok(());
         }
         let keys_slice: &[CPlanSynopsisKeyRow] = if !raw.keys_ptr.is_null() && raw.nkeys > 0 {
-            slice::from_raw_parts(raw.keys_ptr, raw.nkeys as usize)
+            sift_pg_base::guard::opt_slice(raw.keys_ptr, raw.nkeys as usize)
         } else {
             &[]
         };
@@ -357,16 +356,15 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
+        let mut syn: CScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut has_syn = false;
         let mut meta_buf = [0u64; 64];
         sift_rs_f2b_plan_synopsis_read_meta(
             owner.cast(),
-            syn.as_mut_ptr(),
+            &raw mut syn,
             &mut has_syn,
             meta_buf.as_mut_ptr().cast(),
         )?;
-        let syn = syn.assume_init();
         if !has_syn
             || (syn.hdr.flags & SIFT_SSYN_HAS_SUMMARY) == 0
             || (syn.hdr.flags & SIFT_SSYN_HAS_LAYOUT) == 0
@@ -398,3 +396,5 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CPlanSynopsisBuildRaw);

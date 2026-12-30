@@ -17,7 +17,6 @@ use crate::scope::store::over::dv::{
     sift_rs_f2b_slot_dirty,
 };
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
@@ -28,13 +27,16 @@ pub(crate) unsafe fn sift_f2s_rowset_index(p: *mut c_void, a: *mut c_void) {
     };
 }
 pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSiftF2sSink {
-    let mut sink = MaybeUninit::uninit();
+    let mut sink: Option<CSiftF2sSink> = None;
     unsafe {
         pg_global::result(|| {
-            sink.write(CSiftF2sSink::single(o, s.cast())?);
+            sink = Some(CSiftF2sSink::single(o, s.cast())?);
             Ok(())
         });
-        sink.assume_init()
+    }
+    match sink {
+        Some(v) => v,
+        None => unreachable!(),
     }
 }
 pub(crate) unsafe fn sift_f2s_sink_add(k: *mut CSiftF2sSink, r: *const c_void, i: u32, t: i64) {

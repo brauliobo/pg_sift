@@ -133,7 +133,7 @@ pub(crate) unsafe fn preagg_wire_layout_buf(raw: *const u8, len: u64) -> u32 {
     if raw.is_null() {
         return 0;
     }
-    let slice = unsafe { core::slice::from_raw_parts(raw.cast::<u8>(), len as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(raw.cast::<u8>(), len as usize) };
     wire_layout_buf(slice)
 }
 pub(crate) unsafe fn preagg_cube_desc_unpack(
@@ -261,13 +261,19 @@ pub(crate) unsafe fn preagg_patch_points(
             } else {
                 *nulls.add(i) = isnull;
                 if u32::from(want) == SIFT_CELL_INT {
-                    *vals.cast::<i64>().add(i) = if isnull { 0 } else { pr.val_bits as i64 };
+                    core::ptr::write_unaligned(
+                        vals.cast::<i64>().add(i),
+                        if isnull { 0 } else { pr.val_bits as i64 },
+                    );
                 } else {
-                    *vals.cast::<f64>().add(i) = if isnull {
-                        0.0
-                    } else {
-                        f64::from_bits(pr.val_bits)
-                    };
+                    core::ptr::write_unaligned(
+                        vals.cast::<f64>().add(i),
+                        if isnull {
+                            0.0
+                        } else {
+                            f64::from_bits(pr.val_bits)
+                        },
+                    );
                 }
             }
         }

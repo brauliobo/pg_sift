@@ -633,3 +633,5 @@ pub(crate) unsafe fn apply_lookup_cert(
         }
     }
 }
+
+sift_pg_base::from_zeros!(CPreaggRange);

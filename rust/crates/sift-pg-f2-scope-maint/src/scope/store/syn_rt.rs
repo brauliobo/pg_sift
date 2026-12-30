@@ -28,7 +28,7 @@ use crate::scope::store::delta::journal::sift_rs_f2b_dj_verify;
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
 use sift_abi::{HostRel, SiftStatus};
@@ -182,7 +182,7 @@ pub(crate) unsafe fn syn_collect(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         {
-            ptr::write_bytes(raw_out, 0, 1)
+            *raw_out = sift_pg_base::zero::FromZeros::new_zeroed()
         };
         if index.is_null() || ledger_ptr.is_null() {
             return SiftStatus::Ok;
@@ -207,7 +207,7 @@ pub(crate) unsafe fn syn_collect(
         raw.ready = ledger.header.derived_state == SIFT_DERIVED_READY;
         let mut root_rec = None;
         if raw.ready && !ledger.records.is_null() && ledger.n > 0 {
-            let recs = slice::from_raw_parts(ledger.records, ledger.n as usize);
+            let recs = sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize);
             for r in recs {
                 if r.link.src_gen == 1
                     && r.link.derived_gen != 0
@@ -496,7 +496,7 @@ pub(crate) unsafe fn syn_fill_layout_apply(
         layout.has_em_day_masks = (syn.hdr.flags & SIFT_SSYN_HAS_EM_DAY_MASKS) != 0;
         layout.has_dsets = (syn.hdr.flags & SIFT_SSYN_HAS_DSETS) != 0;
         layout.ndims = i32::from(syn.hdr.ndims);
-        let cols = slice::from_raw_parts(cols_ptr, ncols.max(0) as usize);
+        let cols = sift_pg_base::guard::opt_slice(cols_ptr, ncols.max(0) as usize);
         for d in 0..usize::from(syn.hdr.ndims) {
             let leaf = i32::from(syn.hdr.dim_leaf[d]);
             if leaf < 0 || leaf >= ncols {

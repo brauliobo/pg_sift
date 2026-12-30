@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
             return false;
         }
         if !has_mm {
-            ptr::write_bytes(c.hit, 1, c.nkeys as usize);
+            sift_pg_base::guard::opt_slice_mut(c.hit.cast::<u8>(), c.nkeys as usize).fill(1);
             return false;
         }
         let mut i = 0u32;
@@ -324,7 +324,7 @@ pub(super) unsafe fn keys_touched(
                 sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k),
             );
             if st.is_ok() && n > 0 && !ptr_k.is_null() {
-                out.extend_from_slice(core::slice::from_raw_parts(ptr_k, n as usize));
+                out.extend_from_slice(sift_pg_base::guard::opt_slice(ptr_k, n as usize));
             }
             pfree(ptr_k);
             return st;

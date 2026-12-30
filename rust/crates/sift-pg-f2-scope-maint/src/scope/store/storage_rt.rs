@@ -32,7 +32,7 @@ use crate::scope::store::types::{
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -136,7 +136,10 @@ unsafe fn refs_extents(
                 sift_rs_f2b_scope_part_blocks(rel, rp, kp, keep.is_none(), &mut nb, &mut e),
             ))?;
             if nb > 0 {
-                out.extend_from_slice(slice::from_raw_parts(e.cast::<CSiftExtent>(), nb as usize));
+                out.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    e.cast::<CSiftExtent>(),
+                    nb as usize,
+                ));
             }
             if !e.is_null() {
                 sift_host_free(e);
@@ -201,8 +204,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
         sift_pg_manifest_read_scopes(rel, &mut old, &mut nold)?;
         let mut release: Vec<CSiftExtent> = Vec::new();
         if nold > 0 && nrefs > 0 {
-            let osl = slice::from_raw_parts(old, nold as usize);
-            let nsl = slice::from_raw_parts(refs, nrefs as usize);
+            let osl = sift_pg_base::guard::opt_slice(old, nold as usize);
+            let nsl = sift_pg_base::guard::opt_slice(refs, nrefs as usize);
             let oid = to_ref_ids(osl);
             let nid = to_ref_ids(nsl);
             let mut oi = vec![0u32; osl.len()];
@@ -223,7 +226,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
                 let (mut e, mut nb) = (ptr::null_mut(), 0i32);
                 sift_rs_f2b_scope_part_blocks(rel, op, np_p, false, &mut nb, &mut e)?;
                 if nb > 0 {
-                    release.extend_from_slice(slice::from_raw_parts(
+                    release.extend_from_slice(sift_pg_base::guard::opt_slice(
                         e.cast::<CSiftExtent>(),
                         nb as usize,
                     ));
@@ -291,7 +294,7 @@ unsafe fn commit_scopes_cas_inner(
         if st == SiftStatus::Ok {
             let opt_s = |p: *const CSiftManifestScopeRef, n: i32| -> &[CSiftManifestScopeRef] {
                 if n > 0 && !p.is_null() {
-                    slice::from_raw_parts(p, n as usize)
+                    sift_pg_base::guard::opt_slice(p, n as usize)
                 } else {
                     &[]
                 }

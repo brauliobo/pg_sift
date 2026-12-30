@@ -29,7 +29,7 @@ use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::{CSiftMeasMask, span_has};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
@@ -75,7 +75,7 @@ unsafe fn maps_have_key(
         if len == 0 || s.is_null() {
             return false;
         }
-        let needle = slice::from_raw_parts(s.cast::<u8>(), len as usize);
+        let needle = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         for i in 0..usize::from(maps.n) {
             let m = &maps.entry[i];
             if m.val_leaf == val_leaf {
@@ -448,7 +448,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
         let rs = sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), member_leaf, false, &mut leaf);
         rs?;
         if leaf < 0 {
-            ptr::write_bytes(keep, 1, ng as usize);
+            sift_pg_base::guard::opt_slice_mut(keep.cast::<u8>(), ng as usize).fill(1);
             return Ok(());
         }
         let (cx, old) = super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr())?;
@@ -539,7 +539,8 @@ unsafe fn route_want_slots(
             sm.sort_unstable();
             all.sort_unstable();
             all.dedup();
-            let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
+            let mut refs = [<SiftScopeGranRefC as sift_pg_base::zero::FromZeros>::new_zeroed();
+                SIFT_SCOPE_L1_CAP];
             for &hk in &all {
                 let (mut sc_buf, mut r_ptr) = (SiftScopeL2RootC::default(), ptr::null());
                 crate::check_status(crate::status_of(
@@ -631,7 +632,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         let out = out_ptr;
-        let mems = slice::from_raw_parts(members, n as usize);
+        let mems = sift_pg_base::guard::opt_slice(members, n as usize);
         if !p.any_dirty
             && !p.meta.is_null()
             && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0

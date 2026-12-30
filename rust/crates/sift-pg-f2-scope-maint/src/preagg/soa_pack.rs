@@ -11,7 +11,7 @@ use crate::host::{
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::soa::pack::{
     SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack,
@@ -50,7 +50,7 @@ unsafe fn decode_c_aos_cells_into(
     let Some(total) = ncells.checked_mul(csize) else {
         return false;
     };
-    let bytes = unsafe { slice::from_raw_parts(cells, total) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(cells, total) };
     if out.capacity() < ncells {
         out.reserve(ncells - out.capacity());
     }
@@ -73,12 +73,12 @@ pub unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *
         }
         let nc = ncubes as usize;
         let ng_u = ng as usize;
-        let ptrs = slice::from_raw_parts(first, nc);
+        let ptrs = sift_pg_base::guard::opt_slice(first, nc);
         for &fp in ptrs {
             if fp.is_null() {
                 continue;
             }
-            let offs = slice::from_raw_parts(fp, ng_u + 1);
+            let offs = sift_pg_base::guard::opt_slice(fp, ng_u + 1);
             for g in 0..ng_u {
                 if offs[g + 1].saturating_sub(offs[g]) as usize >= SIFT_PAG_SOA_MIN_CELLS {
                     return true;
@@ -159,8 +159,8 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
         let csize = c_cd.cell_size();
         let ng_u = ng as usize;
         let (first_s, wdir_s, cells_ref, packed_ref) = (
-            slice::from_raw_parts(first, ng_u + 1),
-            slice::from_raw_parts_mut(wdir, ng_u + 1),
+            sift_pg_base::guard::opt_slice(first, ng_u + 1),
+            sift_pg_base::guard::opt_slice_mut(wdir, ng_u + 1),
             &*cells,
             &mut *packed,
         );
@@ -212,7 +212,7 @@ unsafe fn cube_nulls_into(
         let lo = first[g] as usize;
         let hi = first[g + 1] as usize;
         for c in lo..hi {
-            let cell = unsafe { slice::from_raw_parts(cells_ptr.add(c * csize), 16) };
+            let cell = unsafe { sift_pg_base::guard::opt_slice(cells_ptr.add(c * csize), 16) };
             let row_count = read_u64_le(cell, 0);
             if row_count != 0 {
                 let mask = u16::from_le_bytes([cell[8], cell[9]]);
@@ -231,7 +231,7 @@ pub unsafe fn sift_preagg_cube_nulls(
         if cd.is_null() || out.is_null() || n == 0 {
             return;
         }
-        let (c_cd, out_s) = (&*cd, slice::from_raw_parts_mut(out, 1));
+        let (c_cd, out_s) = (&*cd, sift_pg_base::guard::opt_slice_mut(out, 1));
         let first = [0u32, n];
         cube_nulls_into(c_cd, 1, &first, cells.cast::<u8>(), out_s);
     }
@@ -352,8 +352,9 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
                 if wdir_s[k].is_null() || packed_s[k].data.is_null() {
                     continue;
                 }
-                let wd = slice::from_raw_parts(wdir_s[k], ng_u + 1);
-                let pdata = slice::from_raw_parts(packed_s[k].data, packed_s[k].len as usize);
+                let wd = sift_pg_base::guard::opt_slice(wdir_s[k], ng_u + 1);
+                let pdata =
+                    sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
                 for g in 0..ng_u {
                     let s0 = wd[g] as usize;
                     let s1 = wd[g + 1] as usize;
@@ -372,12 +373,16 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         hdr.dist_off = if dist_ref.len > 0 { at as u64 } else { 0 };
         let total_cap = at + (dist_ref.len as usize);
         let mut out = Vec::with_capacity(total_cap);
-        let hdr_bytes =
-            { slice::from_raw_parts((&raw const hdr).cast::<u8>(), size_of::<SiftPreaggSecHdr>()) };
+        let hdr_bytes = {
+            sift_pg_base::guard::opt_slice(
+                (&raw const hdr).cast::<u8>(),
+                size_of::<SiftPreaggSecHdr>(),
+            )
+        };
         out.extend_from_slice(hdr_bytes);
         if nc > 0 {
             let cd_bytes = {
-                slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     cd.as_ptr().cast::<u8>(),
                     nc * size_of::<SiftPreaggCubeDesc>(),
                 )
@@ -386,7 +391,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         }
         if nulls_count > 0 && !nulls.is_null() {
             let nbytes = {
-                slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     nulls.cast::<u8>(),
                     nulls_count * size_of::<SiftPreaggGranNulls>(),
                 )
@@ -397,7 +402,10 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         for k in 0..nc {
             if !wdir_s[k].is_null() {
                 let wbytes = {
-                    slice::from_raw_parts(wdir_s[k].cast::<u8>(), (ng_u + 1) * size_of::<u32>())
+                    sift_pg_base::guard::opt_slice(
+                        wdir_s[k].cast::<u8>(),
+                        (ng_u + 1) * size_of::<u32>(),
+                    )
                 };
                 out.extend_from_slice(wbytes);
             }
@@ -406,7 +414,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
                 let ns = usize::from(cd[k].nsketches);
                 let sk_ptr = (*sketches.add(k)).as_ptr();
                 let sk_bytes = {
-                    slice::from_raw_parts(
+                    sift_pg_base::guard::opt_slice(
                         sk_ptr.cast::<u8>(),
                         ns * size_of::<SiftPreaggSketchSpec>(),
                     )
@@ -414,7 +422,8 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
                 out.extend_from_slice(sk_bytes);
             }
             if packed_s[k].len > 0 && !packed_s[k].data.is_null() {
-                let pbytes = slice::from_raw_parts(packed_s[k].data, packed_s[k].len as usize);
+                let pbytes =
+                    sift_pg_base::guard::opt_slice(packed_s[k].data, packed_s[k].len as usize);
                 out.extend_from_slice(pbytes);
             }
             pad8_vec(&mut out);
@@ -424,7 +433,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         }
         debug_assert_eq!(out.len(), at);
         if dist_ref.len > 0 && !dist_ref.data.is_null() {
-            let dbytes = slice::from_raw_parts(dist_ref.data, dist_ref.len as usize);
+            let dbytes = sift_pg_base::guard::opt_slice(dist_ref.data, dist_ref.len as usize);
             out.extend_from_slice(dbytes);
         }
         let dst = host_alloc_copy(&out);
@@ -465,17 +474,17 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         let cube_s = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cube, nc)
+            sift_pg_base::guard::opt_slice(cube, nc)
         };
         let first_s = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(first, nc)
+            sift_pg_base::guard::opt_slice(first, nc)
         };
         let cells_s = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cells, nc)
+            sift_pg_base::guard::opt_slice(cells, nc)
         };
         let mut elided_first = vec![0u32; ng_u + 1];
         for k in 0..nc {
@@ -488,10 +497,14 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                 let sketches_ok = cube_s[k].nsketches == 0
                     || (!sketches.is_null() && {
                         let ns = usize::from(cube_s[k].nsketches);
-                        let s0 =
-                            { slice::from_raw_parts(sketches.cast::<SiftPreaggSketchSpec>(), ns) };
+                        let s0 = {
+                            sift_pg_base::guard::opt_slice(
+                                sketches.cast::<SiftPreaggSketchSpec>(),
+                                ns,
+                            )
+                        };
                         let sk = {
-                            slice::from_raw_parts(
+                            sift_pg_base::guard::opt_slice(
                                 sketches.add(k).cast::<SiftPreaggSketchSpec>(),
                                 ns,
                             )
@@ -531,8 +544,8 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             if ng_u > 0 && !nulls.is_null() && !first_s[k].is_null() {
                 let (fk, nk) = {
                     (
-                        slice::from_raw_parts(first_s[k], ng_u + 1),
-                        slice::from_raw_parts_mut(nulls.add(k * ng_u), ng_u),
+                        sift_pg_base::guard::opt_slice(first_s[k], ng_u + 1),
+                        sift_pg_base::guard::opt_slice_mut(nulls.add(k * ng_u), ng_u),
                     )
                 };
                 cube_nulls_into(&cube_s[k], ng_u, fk, cells_s[k].data, nk)
@@ -558,8 +571,8 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
             } else if !wdir[k].is_null() && !kfirst_ptr.is_null() {
                 let (kf, wd) = {
                     (
-                        slice::from_raw_parts(kfirst_ptr, ng_u + 1),
-                        slice::from_raw_parts_mut(wdir[k], ng_u + 1),
+                        sift_pg_base::guard::opt_slice(kfirst_ptr, ng_u + 1),
+                        sift_pg_base::guard::opt_slice_mut(wdir[k], ng_u + 1),
                     )
                 };
                 compact_cube_pack(&cd[k], ng_u, kf, kcells_ptr, wd, &mut packed[k]);

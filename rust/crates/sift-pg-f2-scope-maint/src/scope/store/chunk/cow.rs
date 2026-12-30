@@ -9,7 +9,7 @@ use crate::scope::store::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
@@ -66,7 +66,7 @@ pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSp
         if n == 0 {
             return &[];
         }
-        slice::from_raw_parts(dir.add(1).cast::<CScopeCowSpan>(), n)
+        sift_pg_base::guard::opt_slice(dir.add(1).cast::<CScopeCowSpan>(), n)
     }
 }
 #[inline]
@@ -76,7 +76,7 @@ pub(crate) unsafe fn cow_spans_mut<'a>(dir: *mut CScopeCowDir) -> &'a mut [CScop
         if n == 0 {
             return &mut [];
         }
-        slice::from_raw_parts_mut(dir.add(1).cast::<CScopeCowSpan>(), n)
+        sift_pg_base::guard::opt_slice_mut(dir.add(1).cast::<CScopeCowSpan>(), n)
     }
 }
 pub(crate) use sift_abi::bytes::range_within;

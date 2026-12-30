@@ -115,11 +115,11 @@ pub(crate) unsafe fn derived_epochs_current(
         }
         if !pr.epochs.is_null() {
             let n = pr.validated.count as usize;
-            let a = core::slice::from_raw_parts(
+            let a = sift_pg_base::guard::opt_slice(
                 pr.epochs.cast::<u8>(),
                 n * size_of::<SiftDerivedEpoch>(),
             );
-            let b = core::slice::from_raw_parts(
+            let b = sift_pg_base::guard::opt_slice(
                 cr.epochs.cast::<u8>(),
                 n * size_of::<SiftDerivedEpoch>(),
             );
@@ -517,11 +517,11 @@ pub unsafe fn sift_rs_derived_retire_records(
             sift_bsort_end(sort.cast());
         }
         if nblocks > 0 && !blocks.is_null() {
-            let bsl = core::slice::from_raw_parts_mut(blocks, nblocks as usize);
+            let bsl = sift_pg_base::guard::opt_slice_mut(blocks, nblocks as usize);
             bsl.sort_unstable();
         }
         let sorted_blks = if nblocks > 0 && !blocks.is_null() {
-            core::slice::from_raw_parts(blocks, nblocks as usize)
+            sift_pg_base::guard::opt_slice(blocks, nblocks as usize)
         } else {
             &[]
         };

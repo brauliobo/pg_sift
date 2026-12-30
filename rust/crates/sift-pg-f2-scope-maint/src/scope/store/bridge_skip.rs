@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     }
     ensure_entry(owner, cx)?;
     let key = owner as usize;
-    let gens = unsafe { core::slice::from_raw_parts(new_gens, nnew as usize) };
+    let gens = unsafe { sift_pg_base::guard::opt_slice(new_gens, nnew as usize) };
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
             for &g in gens {

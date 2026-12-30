@@ -9,7 +9,7 @@ use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc, set_err};
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::absorbed_alg::{
     AbsorbedCellLike, AbsorbedDeltaLike, AbsorbedEntLike, absorbed_cells_digest,
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
         let (or, slen) = {
             sift_f2a_phase_visit_row_delta(18);
-            ptr::write_bytes(out, 0, 1);
+            *out = sift_pg_base::zero::FromZeros::new_zeroed();
             let or = &mut *out;
             let slen = sift_f2a_section_len(sec);
             if slen == 0 {
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         let deltas_mut = if ar.ndeltas == 0 {
             &mut [][..]
         } else {
-            slice::from_raw_parts_mut(ar.deltas, ar.ndeltas as usize)
+            sift_pg_base::guard::opt_slice_mut(ar.deltas, ar.ndeltas as usize)
         };
         if n > 0 {
             deltas_mut[i] = SiftScopeAbsorbedDeltaC {

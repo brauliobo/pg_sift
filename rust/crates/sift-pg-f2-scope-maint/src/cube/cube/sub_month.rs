@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_scube_group(
 }
 pub unsafe extern "C" fn sift_smonth_init(t: *mut SiftScopeMonthTableC) {
     if !t.is_null() {
-        unsafe { ptr::write_bytes(t, 0, 1) };
+        unsafe { *t = sift_pg_base::zero::FromZeros::new_zeroed() };
     }
 }
 pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
         sift_smonth_clear(t);
         pfree((*t).e);
         pfree((*t).ht);
-        ptr::write_bytes(t, 0, 1);
+        *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_smonth_sort(ct: *const SiftScopeMonthTableC) {

@@ -4,7 +4,7 @@ use crate::scope::store::host_palloc;
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeNewPart};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use std::collections::HashSet;
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             if !(is_full_pure || is_partial_pure) || nmap == 0 || gmap.is_null() || !has_aff {
                 continue;
             }
-            let gm_slice = slice::from_raw_parts(gmap, nmap as usize);
+            let gm_slice = sift_pg_base::guard::opt_slice(gmap, nmap as usize);
             let ev_valid = gm_slice.iter().all(|gm| {
                 gm.ngranules > 0
                     && gm.old_gen != 0

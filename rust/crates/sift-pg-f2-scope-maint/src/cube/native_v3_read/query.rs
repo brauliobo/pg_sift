@@ -505,7 +505,8 @@ unsafe fn read_month_range_cells<T: Copy + Default>(
             }
             if has_c {
                 if *have {
-                    let st = crate::f2::cube::cube::sift_rs_f2a_scube_merge(out_ptr, &c, ptr::null());
+                    let st =
+                        crate::f2::cube::cube::sift_rs_f2a_scube_merge(out_ptr, &c, ptr::null());
                     sift_scube_free(&mut c);
                     if st.is_err() {
                         sift_scube_free(out_ptr);
@@ -534,7 +535,12 @@ pub(crate) unsafe fn read_l2_month_range_stored(
     unsafe {
         if mo_lo == SIFT_SCOPE_NO_MONTH {
             return crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                m, rb, SIFT_SCOPE_NO_MONTH, need_c, out_ptr, have,
+                m,
+                rb,
+                SIFT_SCOPE_NO_MONTH,
+                need_c,
+                out_ptr,
+                have,
             );
         }
         if mo_lo > mo_hi {
@@ -618,7 +624,12 @@ pub(crate) unsafe fn read_excl_month_range_stored(
     unsafe {
         if mo_lo == SIFT_SCOPE_NO_MONTH {
             return crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
-                m, ord, SIFT_SCOPE_NO_MONTH, need_c, out_ptr, have,
+                m,
+                ord,
+                SIFT_SCOPE_NO_MONTH,
+                need_c,
+                out_ptr,
+                have,
             );
         }
         if mo_lo > mo_hi {

@@ -194,7 +194,7 @@ unsafe fn get_payload(
             minmax: (h.flags & SIFT_SCUBE_MINMAX) != 0,
             ..SiftScopeShapeC::default()
         };
-        ptr::write_bytes(a, 0, 1);
+        *a = sift_pg_base::zero::FromZeros::new_zeroed();
         (*a).shape = s;
         (*a).leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true)
             .cast::<SiftScopeLeafAggC>();
@@ -506,7 +506,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
                 return Err(rst);
             }
             let mut raw = vec![0u8; h.raw_len as usize];
-            let src = slice::from_raw_parts(p.cast::<u8>(), h.comp_len as usize);
+            let src = sift_pg_base::guard::opt_slice(p.cast::<u8>(), h.comp_len as usize);
             if lz4_decompress_exact(src, &mut raw) {
                 get_payload(
                     raw.as_ptr().cast::<c_char>(),

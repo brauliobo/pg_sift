@@ -20,7 +20,7 @@ use crate::scope::store::pg::{
 };
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -155,7 +155,7 @@ pub(super) unsafe fn load_dim_maps(
             dm.key_to_slot.reserve(kd.n as usize);
             for c in 0..kd.n as usize {
                 let (o0, o1) = (*kd.off.add(c), *kd.off.add(c + 1));
-                let ks = slice::from_raw_parts(
+                let ks = sift_pg_base::guard::opt_slice(
                     kd.bytes.add(o0 as usize).cast::<u8>(),
                     (o1 - o0) as usize,
                 );
@@ -163,7 +163,7 @@ pub(super) unsafe fn load_dim_maps(
                 for mi in 0..usize::from(mm.n).min(SIFT_SCOPE_MEAS_CAP) {
                     let e = &mm.entry[mi];
                     let klen = e.key.iter().position(|&b| b == 0).unwrap_or(e.key.len());
-                    let eb = slice::from_raw_parts(e.key.as_ptr(), klen);
+                    let eb = sift_pg_base::guard::opt_slice(e.key.as_ptr(), klen);
                     if eb == ks {
                         slot = e.slot as i16;
                         break;

@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         let rsz = size_of::<SiftMpostRecC>() as u64;
         let mut lim = 65536u64.min(inline_cap / (2 * rsz));
         let ar = {
-            ptr::write_bytes(a, 0, 1);
+            *a = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *a
         };
         ar.active = true;
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC) -> Result<(), sift_
         }
         let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast());
         pfree(ar.coarse);
-        ptr::write_bytes(a, 0, 1);
+        *a = sift_pg_base::zero::FromZeros::new_zeroed();
         st
     }
 }
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_mpost_build_layout(
     unsafe {
         let plr = {
             sift_f2a_phase_visit_mpost(2);
-            ptr::write_bytes(pl, 0, 1);
+            *pl = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *pl
         };
         plr.part_id = part_id;
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = {
-            ptr::write_bytes(w, 0, 1);
+            *w = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *w
         };
         wr.use_v2 = sift_f2a_mpost_write_v2();

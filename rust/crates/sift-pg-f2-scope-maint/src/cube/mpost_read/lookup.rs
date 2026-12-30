@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             oldr.member_postings.len - h.data_off
         };
         let members = if nmembers > 0 && !sorted_members.is_null() {
-            core::slice::from_raw_parts(sorted_members, nmembers as usize)
+            sift_pg_base::guard::opt_slice(sorted_members, nmembers as usize)
         } else {
             &[]
         };

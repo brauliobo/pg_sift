@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_f2s_dims_reset(
     plan_ptr: *mut CSiftScopeDimPlan,
 ) {
     unsafe {
-        ptr::write_bytes(plan_ptr, 0, 1);
+        *plan_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let (cfg, spec) = (&mut *cfg_ptr, &mut *spec_ptr);
         cfg.shape.ndims = 0;
         cfg.shape.nrollups = 0;

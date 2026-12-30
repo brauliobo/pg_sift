@@ -1,6 +1,5 @@
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
-use core::mem::MaybeUninit;
 use sift_abi::handles::{SiftColMetaPageData, SiftDerivedBase};
 #[inline]
 unsafe fn sift_host_derived_status_run_pg(
@@ -221,7 +220,7 @@ unsafe fn derived_dirty_summary(
 ) -> SiftDerivedDirty {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIRTY_SUMMARY);
     unsafe {
-        let mut dirty = MaybeUninit::<SiftDerivedDirty>::zeroed().assume_init();
+        let mut dirty = SiftDerivedDirty::default();
         if !sift_host_derived_base_has_rel(binding.cast()) || state == SIFT_DERIVED_DETACHED {
             dirty.dirty_known = true;
             return dirty;
@@ -462,3 +461,5 @@ pub unsafe extern "C" fn sift_derived_status(
         );
     }
 }
+
+sift_pg_base::from_zeros!(CInspectMetaInfo, CDerivedStatusReadOut);

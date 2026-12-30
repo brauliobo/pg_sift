@@ -40,7 +40,7 @@ use crate::scope::store::types::{
 use crate::scope::store::{Phase, SIFT_PAGE_PAYLOAD};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -227,7 +227,8 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
                         let _ = sift_pg_buffile_close(&mut outf, true);
                         return rs;
                     }
-                    ptr::write_bytes(out.local.as_mut_ptr(), 0, out.local.len());
+                    out.local
+                        .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
                 }
                 let rs = sift_pg_buffile_write(
                     outf,
@@ -381,7 +382,7 @@ fn sort_dedup_u64_in_place(ptr: *mut u64, n: u32) -> u32 {
     if n <= 1 || ptr.is_null() {
         return n;
     }
-    let sl = unsafe { slice::from_raw_parts_mut(ptr, n as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice_mut(ptr, n as usize) };
     sl.sort_unstable();
     let mut w = 0usize;
     for r in 0..sl.len() {

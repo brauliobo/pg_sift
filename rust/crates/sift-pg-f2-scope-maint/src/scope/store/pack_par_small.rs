@@ -15,7 +15,7 @@ use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeStreamChunkPlan, CScopeSubChunk,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
         let spans = if nspans == 0 || spans_ptr.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(spans_ptr, nspans as usize)
+            sift_pg_base::guard::opt_slice(spans_ptr, nspans as usize)
         };
         let l1 = spans
             .iter()
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 let mut jcrc = 0u32;
                 let mut have_crc = false;
                 if p.can_reuse && !old_ctree.is_null() && p.old_len > 0 {
-                    jcrc = crc32c(slice::from_raw_parts(raw_ptr, rlen as usize));
+                    jcrc = crc32c(sift_pg_base::guard::opt_slice(raw_ptr, rlen as usize));
                     if jcrc == p.old_crc {
                         p.action = 1;
                         p.crc = jcrc;

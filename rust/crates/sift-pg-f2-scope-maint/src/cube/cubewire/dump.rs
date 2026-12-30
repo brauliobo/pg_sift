@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
         let sl = if len == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(p.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
         };
         match scube_read_slice(sl, distinct, dim_bins, a, err) {
             Ok(ok) => {
@@ -192,7 +192,8 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         }
         require_lz4()?;
         let mut raw = vec![0u8; h.raw_len as usize];
-        let src = slice::from_raw_parts(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
+        let src =
+            sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
         let ok = lz4_decompress_exact(src, &mut raw)
             && get_leaf_nn(
                 raw.as_ptr().cast::<c_char>(),
@@ -232,7 +233,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
         if !ar.leaf.is_null() {
             let live = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
             if live > 0 {
-                let lbytes = slice::from_raw_parts(
+                let lbytes = sift_pg_base::guard::opt_slice(
                     ar.leaf.cast::<u8>(),
                     live * size_of::<SiftScopeLeafAggC>(),
                 );
@@ -251,7 +252,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
             put_pod(&mut buf, &d.overflow);
             let gbytes = (d.ngroups as usize) * rec_size(&ar.shape, u32::from(d.nk));
             if gbytes > 0 {
-                let gsl = slice::from_raw_parts(d.groups.cast::<u8>(), gbytes);
+                let gsl = sift_pg_base::guard::opt_slice(d.groups.cast::<u8>(), gbytes);
                 buf.extend_from_slice(gsl);
             }
         }
@@ -273,7 +274,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
             };
             put_pod(&mut buf, &wn);
             if !ovf && wn > 0 {
-                let isl = slice::from_raw_parts(ids.cast::<u8>(), (wn as usize) * 8);
+                let isl = sift_pg_base::guard::opt_slice(ids.cast::<u8>(), (wn as usize) * 8);
                 buf.extend_from_slice(isl);
             }
         }

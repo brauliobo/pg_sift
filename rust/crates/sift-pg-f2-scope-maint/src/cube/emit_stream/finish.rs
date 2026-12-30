@@ -457,7 +457,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
                     u64::from(topk_len),
                 );
             } else if topk_len > 0 {
-                let sl = core::slice::from_raw_parts(topk_bytes.cast::<u8>(), topk_len as usize);
+                let sl = sift_pg_base::guard::opt_slice(topk_bytes.cast::<u8>(), topk_len as usize);
                 status = si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl);
             }
             rr.topk_off = off as u32;
@@ -502,6 +502,6 @@ pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
             pfree(rr.l2_days);
         }
         key_excl_free(&mut rr.excl);
-        ptr::write_bytes(rec, 0, 1);
+        *rec = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

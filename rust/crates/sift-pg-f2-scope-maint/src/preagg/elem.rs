@@ -54,7 +54,7 @@ fn map_group(rows: &SiftRows, group1: u16) -> bool {
     if keys.is_empty() {
         return false;
     }
-    let cols = unsafe { core::slice::from_raw_parts(rows.cols, n) };
+    let cols = unsafe { sift_pg_base::guard::opt_slice(rows.cols, n) };
     keys.iter()
         .zip(cols)
         .any(|(&key, col)| key && col.group1 == group1)
@@ -162,7 +162,7 @@ pub(crate) fn add_cube_group(
         let idx = plan.ncubes as usize;
         plan.ncubes += 1;
         let cd = &mut plan.cube[idx];
-        ptr::write_bytes(cd, 0, 1);
+        *cd = sift_pg_base::zero::FromZeros::new_zeroed();
         cd.ndims = dims.len() as u8;
         cd.flags = flags;
         cd.max_groups_per_gran = groups;
@@ -235,7 +235,7 @@ pub(crate) unsafe fn joint_fits_group(
         let n = (rows.nrows.max(0) as usize).min(SIFT_GRANULE_ROWS);
         let size = ((cap as usize) * 2).next_power_of_two().max(1);
         let mut seen = vec![0u64; size];
-        let offsets = core::slice::from_raw_parts(len.eoff, n + 1);
+        let offsets = sift_pg_base::guard::opt_slice(len.eoff, n + 1);
         let (mut groups, base_eoff) = (0u32, offsets[0]);
         for (r, pair) in offsets.windows(2).enumerate() {
             if groups >= cap {

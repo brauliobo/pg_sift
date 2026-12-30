@@ -209,7 +209,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
         *header = (*p).header;
         let found = (*p).n > 0;
         if found && !first.is_null() {
-            ptr::write_bytes(first, 0, 1);
+            *first = sift_pg_base::zero::FromZeros::new_zeroed();
             ptr::copy_nonoverlapping(
                 p.cast::<u8>().add(LINK_HEADER_SIZE),
                 first.cast::<u8>(),
@@ -248,10 +248,10 @@ unsafe extern "C" fn legacy_read_page(
             l.header = ph.header;
         }
         let max_blocks = (((r.count as usize) + LINK_CAP - 1) / LINK_CAP).max(1) as i32;
-        let hdr_same = core::slice::from_raw_parts(
+        let hdr_same = sift_pg_base::guard::opt_slice(
             (&raw const ph.header).cast::<u8>(),
             size_of::<SiftDerivedLinkHeader>(),
-        ) == core::slice::from_raw_parts(
+        ) == sift_pg_base::guard::opt_slice(
             (&raw const l.header).cast::<u8>(),
             size_of::<SiftDerivedLinkHeader>(),
         );

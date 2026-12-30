@@ -64,7 +64,7 @@ pub unsafe fn sift_rs_f2a_em_out_init_budget(
             pool_limit = sift_f2a_em_default_pool_limit();
         }
         let eor = {
-            ptr::write_bytes(eo, 0, 1);
+            *eo = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *eo
         };
         eor.out = out;

@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let out = &mut *out_ptr.cast::<CCkptDiff>();
-            ptr::write_bytes(out, 0, 1);
+            *out = sift_pg_base::zero::FromZeros::new_zeroed();
             out.limit = lim.max(1);
             *ok_out = false;
             #[cfg(feature = "testing")]
@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             ptr::null_mut()
         };
         *eo = ed.cast();
-        ptr::write_bytes(ch_ptr, 0, 1);
+        *ch_ptr = Default::default();
         (*ch_ptr).keys = keys_copy;
         (*ch_ptr).n = tk;
         sift_f2b_hook_checkpoint_diff_free(&raw mut d);
@@ -393,3 +393,5 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CCkptDiff);

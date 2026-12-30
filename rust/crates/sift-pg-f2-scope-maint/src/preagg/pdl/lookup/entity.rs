@@ -318,7 +318,10 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
                 return Ok(ENTITY_ATTR_NULL);
             }
             let ptrs = cache_ptrs(c.cast());
-            let (pk_ty, pk_eq) = (*ptrs[1].cast::<u32>(), *ptrs[1].cast::<u32>().add(1));
+            let (pk_ty, pk_eq) = (
+                core::ptr::read_unaligned(ptrs[1].cast::<u32>()),
+                core::ptr::read_unaligned(ptrs[1].cast::<u32>().add(1)),
+            );
             let Some(d) = entity_key_datum(pk_ty, key) else {
                 sift_rs_lookup_entity_cache_put(c.cast(), key, ENTITY_ATTR_NULL);
                 return Ok(ENTITY_ATTR_NULL);

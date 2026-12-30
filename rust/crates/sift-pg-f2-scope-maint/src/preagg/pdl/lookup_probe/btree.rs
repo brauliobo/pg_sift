@@ -139,7 +139,7 @@ pub(super) fn eval_lookup_btree(
         }
         break;
     }
-    let mut scored = unsafe { core::mem::zeroed::<sift_f2_part::lookup::dict::BtreePrefixScore>() };
+    let mut scored = sift_f2_part::lookup::dict::BtreePrefixScore::default();
     let is_unique = (rel_indflags(idx.cast()) & 4) != 0;
     if !crate::host::sift_rs_lookup_btree_score(
         cand.mask,

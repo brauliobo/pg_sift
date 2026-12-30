@@ -168,8 +168,10 @@ unsafe fn rewrite_node_refs_buf(
         let mut blk = encode_refs_si(refs, u32::from(nr.node.nrefs))?;
         let tail_len = (src_len - old_len) as usize;
         if tail_len > 0 {
-            let tail =
-                core::slice::from_raw_parts(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
+            let tail = sift_pg_base::guard::opt_slice(
+                src_blk.add(old_len as usize).cast::<u8>(),
+                tail_len,
+            );
             let st = si_append(ptr::from_mut(&mut blk).cast(), tail);
             if !st.is_ok() {
                 pfree(blk.data);
@@ -227,7 +229,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
         let tail_len = (nrr.block_len - old_len) as usize;
         if tail_len > 0 {
             let st = if !nrr.block.is_null() {
-                let sl = core::slice::from_raw_parts(
+                let sl = sift_pg_base::guard::opt_slice(
                     nrr.block.add(old_len as usize).cast::<u8>(),
                     tail_len,
                 );

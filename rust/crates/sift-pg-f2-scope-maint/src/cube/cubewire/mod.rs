@@ -37,7 +37,7 @@ use crate::f2::cube::wire::{
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[inline]
 fn need_dset_mask(need: SiftScopeNeedMaskC) -> u8 {

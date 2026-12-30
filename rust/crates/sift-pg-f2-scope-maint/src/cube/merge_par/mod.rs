@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = {
-            ptr::write_bytes(plan, 0, 1);
+            *plan = sift_pg_base::zero::FromZeros::new_zeroed();
             *ok_out = false;
             &mut *plan
         };

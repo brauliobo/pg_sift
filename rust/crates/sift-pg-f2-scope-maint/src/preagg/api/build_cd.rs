@@ -34,7 +34,7 @@ use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::shared::{CPartIn, CSecInput, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -162,7 +162,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 sift_preagg_cd_granule_digest,
             );
             let cd_digests = sift_preagg_cd_begin(cd_map, ng);
-            let mut corr_buf = MaybeUninit::<super::abi::CCorrRowBuf>::zeroed().assume_init();
+            let mut corr_buf: super::abi::CCorrRowBuf = sift_pg_base::zero::FromZeros::new_zeroed();
             let (mut fold_rows, mut scanned_bytes) = (0u64, 0u64);
             if !super::exec_read::cd_fold_collect_corrs_exec(
                 cbase,
@@ -403,8 +403,9 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         )
         .cast::<CPreaggDvGran>();
         let mut ngrans: c_int = 0;
-        let mut pred_buf = MaybeUninit::<super::abi::CDerivedPredicate>::zeroed().assume_init();
-        let mut input_buf = MaybeUninit::<super::abi::CPreaggPartInput>::zeroed().assume_init();
+        let mut pred_buf = super::abi::CDerivedPredicate::default();
+        let mut input_buf: super::abi::CPreaggPartInput =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if has_predicate {

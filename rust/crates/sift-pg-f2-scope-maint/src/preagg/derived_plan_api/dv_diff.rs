@@ -167,7 +167,7 @@ unsafe fn plan_one_part(
         let covered = previous.is_null()
             || (*previous).header.link_mode != SIFT_DERIVED_GRANULE_LINKS
             || (!old.is_null() && record_granule_span(&*old) > 0);
-        ptr::write_bytes(pp, 0, 1);
+        *pp = sift_pg_base::zero::FromZeros::new_zeroed();
         (*pp).source = *sr;
         (*pp).has_old = !old.is_null();
         (*pp).covered = covered;
@@ -475,7 +475,7 @@ unsafe fn plan_defer_budget_part(
                 (previous, source, old),
                 (plan, preagg),
             );
-        ptr::write_bytes(pp, 0, 1);
+        *pp = sift_pg_base::zero::FromZeros::new_zeroed();
         (*pp).source = *sr;
         (*pp).has_old = !old.is_null();
         (*pp).covered = covered;

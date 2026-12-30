@@ -503,7 +503,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             let mut nent = 0u32;
             status = unsafe { sift_rs_f2a_em_nentries(&em.entity_month, &mut nent) };
             if status.is_ok() {
-                let has_map = !em.map_meas.is_null() && unsafe { *em.map_meas.cast::<u16>() } > 0;
+                let has_map = !em.map_meas.is_null()
+                    && unsafe { core::ptr::read_unaligned(em.map_meas.cast::<u16>()) } > 0;
                 let min_rows = em_min_rows(has_map, em.ndims_meta);
                 kept = u64::from(nent) <= spec_nrows / min_rows;
             }

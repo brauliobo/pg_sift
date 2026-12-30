@@ -24,7 +24,7 @@ use crate::scope::store::stats_test::{
 use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::{CStr, c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
 use sift_abi::hash;
 use sift_abi::{HostRel, PgList};
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_pg_w6b_crc32c_step(
     unsafe {
         let mut c = if init { !0u32 } else { crc };
         if len > 0 && !data.is_null() {
-            let bytes = slice::from_raw_parts(data.cast::<u8>(), len);
+            let bytes = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len);
             c = hash::crc32c_update(c, bytes);
         }
         if fin { c ^ !0u32 } else { c }
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
         if s.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(s.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         !bytes.contains(&0) && core::str::from_utf8(bytes).is_ok()
     }
 }

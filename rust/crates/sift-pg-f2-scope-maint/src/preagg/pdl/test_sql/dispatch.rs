@@ -437,7 +437,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let fg = sift_pdl_pg_f2t_find_gen(i64::from(n), parts.cast(), args[3])?;
             let d = fg as *const crate::shared::SiftPartDesc;
             let g = args[4] as u32;
-            let pid = unsafe { *(entry.as_ptr().cast::<u64>()) } as u32;
+            let pid = unsafe { core::ptr::read_unaligned(entry.as_ptr().cast::<u64>()) } as u32;
             let mut out = crate::f2::preagg::api::test_stats::CTestPreaggRunOut::default();
             if !unsafe { sift_rs_test_f2_preagg_run(rel.cast(), d, pid, g, &mut out) } {
                 ereport_err(
@@ -578,7 +578,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     rel,
                     lo.as_mut_ptr().cast(),
                     args[1],
-                    unsafe { *gens.cast::<u64>() },
+                    unsafe { core::ptr::read_unaligned(gens.cast::<u64>()) },
                 )?;
             }
             let mut globals = [0u64; 5];
@@ -711,7 +711,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let key_col0 = sift_pdl_first_key(rel);
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel.cast(), fcinfo, &mut entry)?;
-            let pid = unsafe { *(entry.as_ptr().cast::<u64>()) } as u32;
+            let pid = unsafe { core::ptr::read_unaligned(entry.as_ptr().cast::<u64>()) } as u32;
             let mut o = crate::f2::preagg::api::test_stats::COrderScanOut::default();
             unsafe { sift_rs_test_f2_order_scan(rel.cast(), parts, n, pid, key_col0, &mut o) };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;

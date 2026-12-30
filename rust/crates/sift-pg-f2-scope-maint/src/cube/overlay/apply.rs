@@ -148,7 +148,7 @@ unsafe fn strides_overlap(
         if n == 0 {
             return Ok(true);
         }
-        let strides = slice::from_raw_parts(st_ptr, n as usize);
+        let strides = sift_pg_base::guard::opt_slice(st_ptr, n as usize);
         for s in strides {
             if span_meets(span, s.time_min, s.time_max) {
                 return Ok(true);

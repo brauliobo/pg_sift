@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
     crate::call_host_ptr(|err| unsafe {
         let old = sift_f2a_mcxt_switch(mcxt);
         let pr = {
-            ptr::write_bytes(p, 0, 1);
+            *p = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *p
         };
         pr.mcxt = mcxt;
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         if data.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         let pr = &mut *p;
         pr.mcxt = parent;
         pr.limit = (cap - 1) as u64;
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
         if !pr.spill.file.is_null() {
             crate::try_status!(pool_write(pr, data.cast::<c_char>(), len, err));
         } else {
-            let sl = core::slice::from_raw_parts(data.cast::<u8>(), len as usize);
+            let sl = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
             crate::try_status!(crate::status_of(
                 err,
                 si_append(ptr::from_mut(&mut pr.bytes).cast(), sl)

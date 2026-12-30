@@ -115,7 +115,7 @@ unsafe extern "C" fn sparse_read(
         let s = &*arg.cast::<SparseSec>();
         if off < s.tail_off {
             let z = len.min(s.tail_off - off);
-            ptr::write_bytes(dst.cast::<u8>(), 0, z as usize);
+            sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), z as usize).fill(0);
             dst = dst.byte_add(z as usize);
             off += z;
             len -= z;
@@ -131,11 +131,11 @@ unsafe extern "C" fn sparse_read(
                 ptr::copy_nonoverlapping(s.tail.add(at as usize), dst.cast::<u8>(), take as usize);
             }
             if len > take {
-                ptr::write_bytes(
+                sift_pg_base::guard::opt_slice_mut(
                     dst.cast::<u8>().add(take as usize),
-                    0,
                     (len - take) as usize,
-                );
+                )
+                .fill(0);
             }
         }
     }
@@ -144,7 +144,7 @@ unsafe extern "C" fn vec_write(arg: *mut c_void, bytes: *const c_void, n: u64) {
     unsafe {
         let buf = &mut *arg.cast::<Vec<u8>>();
         if n > 0 {
-            let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize);
+            let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), n as usize);
             buf.extend_from_slice(sl);
         }
     }
@@ -232,7 +232,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         let beta_ok = st_dg == SiftStatus::Ok
             && !got_ptr.is_null()
             && got_len == 4
-            && core::slice::from_raw_parts(got_ptr.cast::<u8>(), 4) == b"beta";
+            && sift_pg_base::guard::opt_slice(got_ptr.cast::<u8>(), 4) == b"beta";
         t.chk(beta_ok, "32-bit dict backward compat");
         pfree(owned);
         let mh = SiftScopeMonthMapHeaderC {

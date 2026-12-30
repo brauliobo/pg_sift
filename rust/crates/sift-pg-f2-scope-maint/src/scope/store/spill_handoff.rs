@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_handoff_writer_init(
     mcxt: *mut HostMemCtx,
 ) {
     unsafe {
-        ptr::write_bytes(w, 0, 1);
+        *w = sift_pg_base::zero::FromZeros::new_zeroed();
         (*w).shm = shm;
         (*w).cap = cap;
         (*w).fs = fs;
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(r_ptr, 0, 1);
+        *r_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let r = &mut *r_ptr;
         r.shm = shm;
         if len.disk_len == 0 {
@@ -280,3 +280,5 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CSiftHandoffWriter, CSiftHandoffReader);

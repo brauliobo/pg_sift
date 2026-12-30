@@ -36,7 +36,7 @@ use crate::scope::store::pg::{
 use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -298,8 +298,8 @@ unsafe fn object_pairs_in_rdr(
                     && s.gen_id == p.membership_epoch
                     && (s.nkeys == 0
                         || (s.nkeys == p.nfkeys
-                            && slice::from_raw_parts(s.keys, s.nkeys as usize)
-                                == slice::from_raw_parts(p.fkeys, p.nfkeys as usize)))
+                            && sift_pg_base::guard::opt_slice(s.keys, s.nkeys as usize)
+                                == sift_pg_base::guard::opt_slice(p.fkeys, p.nfkeys as usize)))
                     && (p.nfkeys > 0 || s.nunknown == 0)
                 {
                     found = Some(i);

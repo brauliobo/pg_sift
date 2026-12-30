@@ -469,3 +469,5 @@ const _: () = {
     assert!(size_of::<CFuseParSrcs>() == 56);
     assert!(size_of::<CBuildSharedCodecs>() == 13616);
 };
+
+sift_pg_base::from_zeros!(CFuseParSrcs);

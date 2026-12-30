@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     crate::call_host_ptr(|err| unsafe {
         let ar = {
             sift_f2a_phase_visit_mpost(6);
-            ptr::write_bytes(out_sec, 0, 1);
+            *out_sec = Default::default();
             &mut *a
         };
         if !ar.active || nparts == 0 {
@@ -361,13 +361,13 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         } else {
             out_shared
         };
-        let mut w = core::mem::MaybeUninit::<SiftMpostWriterC>::zeroed();
+        let mut w: SiftMpostWriterC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(crate::status_of(
             err,
-            sift_rs_f2a_mpost_mw_init(w.as_mut_ptr(), mcxt, out_limit, budget)
+            sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, budget)
         ));
-        let w = w.assume_init_mut();
+        let w = &mut w;
         w.use_v2 = use_v2;
         let mut grans: Vec<u32> = Vec::with_capacity(64);
         let mut ri = 0u64;

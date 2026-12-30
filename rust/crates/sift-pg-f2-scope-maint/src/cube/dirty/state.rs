@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = {
-            ptr::write_bytes(st, 0, 1);
+            *st = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *st
         };
         s.shape = shape;

@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         }
         let mut total_rows = 0u64;
         if sync {
-            let mut meta = unsafe { core::mem::zeroed::<CColMetaPageData>() };
+            let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
             total_rows = meta.total_rows;
         } else if !conc {

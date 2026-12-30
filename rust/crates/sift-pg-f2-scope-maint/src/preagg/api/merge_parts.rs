@@ -238,10 +238,10 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     let sk_bytes =
                         (cube[ku].nsketches as usize) * size_of::<SiftPreaggSketchSpec>();
                     let sk_same = sk_bytes == 0
-                        || core::slice::from_raw_parts(
+                        || sift_pg_base::guard::opt_slice(
                             sketches[ku].as_ptr().cast::<u8>(),
                             sk_bytes,
-                        ) == core::slice::from_raw_parts(
+                        ) == sift_pg_base::guard::opt_slice(
                             (*src).sketches[ku].as_ptr().cast::<u8>(),
                             sk_bytes,
                         );

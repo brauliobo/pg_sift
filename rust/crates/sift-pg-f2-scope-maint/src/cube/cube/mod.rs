@@ -23,7 +23,7 @@ use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use crate::host::sift_dset_filter_cube_row;
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::calendar::DAYS_1970_TO_2000;
 use sift_host::SiftError;
@@ -183,7 +183,7 @@ unsafe fn init_group(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Resul
                 ));
             }
         }
-        ptr::write_bytes(a, 0, 1);
+        *a = sift_pg_base::zero::FromZeros::new_zeroed();
         let cube = &mut *a;
         cube.shape = shape;
         cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
@@ -208,8 +208,9 @@ unsafe fn init_view(
         cube.leaf = leaf;
         let count = usize::from(shape.nmeas);
         if count > 0 {
-            ptr::write_bytes(leaf, 0, count);
-            for (m, value) in slice::from_raw_parts_mut(leaf, count)
+            sift_pg_base::guard::opt_slice_mut(leaf, count)
+                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+            for (m, value) in sift_pg_base::guard::opt_slice_mut(leaf, count)
                 .iter_mut()
                 .enumerate()
             {

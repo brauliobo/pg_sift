@@ -27,7 +27,7 @@ use crate::f2::cube::{pfree, repalloc_or_alloc};
 use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SIFT_DAYBLOCK_KEY_PACK_MAX_RAW: usize = 4096;
 pub const DAYBLOCK_LZ4_MAX_RATIO: u64 = 255;
@@ -85,7 +85,7 @@ pub fn sift_scope_month_end(month_id: i32) -> i64 {
 }
 pub unsafe extern "C" fn sift_sday_init(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {
-        unsafe { ptr::write_bytes(t, 0, 1) };
+        unsafe { *t = sift_pg_base::zero::FromZeros::new_zeroed() };
     }
 }
 pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
         pfree((*t).e);
         pfree((*t).meas);
         pfree((*t).ht);
-        ptr::write_bytes(t, 0, 1);
+        *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe extern "C" fn sift_sday_sort(ct: *const SiftScopeDayTableC) {
@@ -181,7 +181,8 @@ unsafe fn sday_slot(
         if tr.shape.nmeas > 0 {
             let nm = usize::from(tr.shape.nmeas);
             let leaf = tr.meas.add((slot as usize) * nm);
-            ptr::write_bytes(leaf, 0, nm);
+            sift_pg_base::guard::opt_slice_mut(leaf, nm)
+                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
             for m in 0..u32::from(tr.shape.nmeas) {
                 let zf = (if mm_test(tr.shape.float_meas, m) {
                     SIFT_SLA_FLOAT

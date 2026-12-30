@@ -39,9 +39,8 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         }
         let ncubes = hdr.ncubes as usize;
         let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
-        let mut cubes =
-            core::mem::MaybeUninit::<[SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES]>::zeroed()
-                .assume_init();
+        let mut cubes: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         for k in 0..ncubes {
             sift_preagg_cube_desc_unpack(
                 hdr.version,

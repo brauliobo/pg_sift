@@ -19,10 +19,10 @@ use crate::scope::store::unnamed::{
     CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain,
 };
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[repr(C)]
@@ -57,17 +57,12 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     syn_out: *mut CScopePlanSynopsis,
     has_syn_out: *mut bool,
 ) -> SiftColMetaPageData {
-    let mut meta = MaybeUninit::<SiftColMetaPageData>::zeroed();
+    let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
     unsafe {
         crate::pg_result(index, || {
-            sift_rs_f2b_plan_synopsis_read_meta(
-                index,
-                syn_out,
-                has_syn_out,
-                meta.as_mut_ptr().cast(),
-            )
+            sift_rs_f2b_plan_synopsis_read_meta(index, syn_out, has_syn_out, (&raw mut meta).cast())
         });
-        meta.assume_init()
+        meta
     }
 }
 pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(

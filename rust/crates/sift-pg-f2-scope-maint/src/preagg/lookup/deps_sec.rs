@@ -13,7 +13,7 @@ use crate::preagg::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS,
     SIFT_LDEP_HDR_REFS_POOLED, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION,
@@ -163,8 +163,8 @@ unsafe fn validated_dependencies(
         if !rerr.is_null() {
             return Err(rerr);
         }
-        let sec_slice = slice::from_raw_parts(sec.cast::<u8>(), len as usize);
-        let slots = slice::from_raw_parts(
+        let sec_slice = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), len as usize);
+        let slots = sift_pg_base::guard::opt_slice(
             sec.byte_add(h.directory_off as usize)
                 .cast::<SiftLookupDepsSlot>(),
             ngranules as usize,

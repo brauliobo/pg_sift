@@ -261,7 +261,7 @@ unsafe fn slc_scan_grp(
                         s_row[j] = Some(if cell.len == 0 || cell.p.is_null() {
                             &[][..]
                         } else {
-                            core::slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
+                            sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize)
                         });
                     }
                 }

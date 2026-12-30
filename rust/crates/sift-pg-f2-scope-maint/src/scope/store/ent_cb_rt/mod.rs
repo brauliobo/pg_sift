@@ -180,7 +180,7 @@ unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGra
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
-        ptr::write_bytes(h_ptr, 0, 1);
+        *h_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let h = &mut *h_ptr;
         h.nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
         h.member = zone_of(&mz, 1);
@@ -253,7 +253,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             let last_r = parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS);
             if !*has_last || *last_g != gidx || *last_v != p.view {
                 with_reset_child_cx(p_ptr, OFF_PARTS_LAST_CX, c"sift scope last granule", || {
-                    ptr::write_bytes(last_r, 0, 1);
+                    *last_r = sift_pg_base::zero::FromZeros::new_zeroed();
                     (*last_r).want_extra = if sc.nrings > 1 {
                         ((1u32 << (sc.nrings - 1)) - 1) as u8
                     } else {

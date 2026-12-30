@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         sift_f2a_phase_visit_dirty(6);
         let oldr = &*old;
         let mut sorted = if nm > 0 && !members.is_null() {
-            core::slice::from_raw_parts(members, nm as usize).to_vec()
+            sift_pg_base::guard::opt_slice(members, nm as usize).to_vec()
         } else {
             Vec::new()
         };

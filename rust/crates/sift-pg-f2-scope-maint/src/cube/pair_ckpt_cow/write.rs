@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             return st;
         }
         let mut ch = if nchanged > 0 && !changed.is_null() {
-            core::slice::from_raw_parts(changed, nchanged as usize).to_vec()
+            sift_pg_base::guard::opt_slice(changed, nchanged as usize).to_vec()
         } else {
             Vec::new()
         };

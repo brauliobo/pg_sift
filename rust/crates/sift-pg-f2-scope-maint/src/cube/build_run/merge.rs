@@ -42,7 +42,7 @@ unsafe fn run_write(
         let pool = raw_pool_at(v, *v.raw_at);
         let (nactive, nnodes) = ((*v.nactive) as usize, (*v.nnodes) as usize);
         if nactive > 1 {
-            let ks = core::slice::from_raw_parts_mut(*v.keys_ptr, nactive);
+            let ks = sift_pg_base::guard::opt_slice_mut(*v.keys_ptr, nactive);
             sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| (**kp).ord);
         }
         if nnodes > 1 {

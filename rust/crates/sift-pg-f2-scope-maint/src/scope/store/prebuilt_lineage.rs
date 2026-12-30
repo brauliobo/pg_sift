@@ -3,7 +3,7 @@ use crate::scope::store::lineage::remap::CSiftLineageGranMap;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 const SIFT_CRC32C_POLY: u32 = 0x82F6_3B78;
 const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(log, 0, 1);
+        *log = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let hdr_sz = size_of::<CSiftLineageLogHdr>() as u64;
         if len < hdr_sz {
@@ -334,7 +334,7 @@ pub unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
     unsafe {
         host_pfree((*log).events as *mut u8);
         host_pfree((*log).raw as *mut u8);
-        ptr::write_bytes(log, 0, 1);
+        *log = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_rs_f2b_lineage_read(
@@ -402,6 +402,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { crate::status_of(&mut eb, sift_f2b_hook_lineage_prune_run(rel)) };
-    let _ = slice::from_raw_parts::<u8>;
+    let _ = sift_pg_base::guard::opt_slice::<u8>;
     status_to_err(st, &eb)
 }

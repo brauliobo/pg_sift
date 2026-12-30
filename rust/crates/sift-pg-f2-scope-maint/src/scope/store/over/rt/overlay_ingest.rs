@@ -235,7 +235,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         }
         let sl = p.s.add((p.n + p.nadd) as usize);
         p.nadd += 1;
-        ptr::write_bytes(sl, 0, 1);
+        *sl = sift_pg_base::zero::FromZeros::new_zeroed();
         (*sl).part_gen = (*d).part_gen;
         (*sl).part_id = part_id;
         (*sl).d = *d;

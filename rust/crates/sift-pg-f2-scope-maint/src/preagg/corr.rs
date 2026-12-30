@@ -475,3 +475,5 @@ pub fn sift_rs_preagg_synopsis_from_family_meta(
 }
 
 sift_pg_base::from_zeros!(SiftPreaggCostSynopsisC);
+
+sift_pg_base::from_zeros!(SiftPreaggCostSynopsisHdrC);

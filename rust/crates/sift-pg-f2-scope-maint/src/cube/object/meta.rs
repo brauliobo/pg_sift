@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        ptr::write_bytes(m, 0, 1);
+        *m = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let (mr, objr) = (&mut *m, &*obj);
         let len = objr.len;
@@ -610,7 +610,13 @@ pub(crate) unsafe fn probe_optional_section(
         )?;
     }
     let mut out = crate::f2::cube::empty_section();
-    if section_find(&obj, tr.dir_off, &dir_arr[..tr.nsec as usize], tag, &mut out) {
+    if section_find(
+        &obj,
+        tr.dir_off,
+        &dir_arr[..tr.nsec as usize],
+        tag,
+        &mut out,
+    ) {
         Ok(Some(out))
     } else {
         Ok(None)

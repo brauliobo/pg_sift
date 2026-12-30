@@ -4,7 +4,7 @@ use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::{host_palloc, host_pfree, status_to_err};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::scope_day_of;
 use sift_f2_scope_store::delta_plan::{
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_f2b_rowset_index(
         if nruns == 0 {
             return Ok(());
         }
-        let rf = slice::from_raw_parts(run_first, nruns as usize);
+        let rf = sift_pg_base::guard::opt_slice(run_first, nruns as usize);
         let mut total = 0usize;
         for &first in rf {
             let m = *member.add(first as usize);
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
                     let (htab, parent) = {
                         let node = &*cur;
                         (
-                            slice::from_raw_parts(node.htab, node.mask as usize + 1),
+                            sift_pg_base::guard::opt_slice(node.htab, node.mask as usize + 1),
                             node.parent,
                         )
                     };
@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
         let hit = if px_gran.is_null() {
             true
         } else {
-            let sl = slice::from_raw_parts(px_gran, px_ngran as usize);
+            let sl = sift_pg_base::guard::opt_slice(px_gran, px_ngran as usize);
             sorted_granules_hit(sl, g)
         };
         *hit_out = hit;

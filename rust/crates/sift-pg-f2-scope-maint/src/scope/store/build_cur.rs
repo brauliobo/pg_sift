@@ -2,7 +2,6 @@ use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::state::{alloc_copy_host, opt_slice};
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::build_scope_alg::{
     DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf,
@@ -228,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_drain(out: *mut i32, cap: u32) -> u32 {
     let drained = BRIDGE_HOLDS.with(|h| h.borrow_mut().drain_all());
     let take = drained.len().min(cap as usize);
     if take > 0 {
-        unsafe { slice::from_raw_parts_mut(out, take).copy_from_slice(&drained[..take]) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(out, take).copy_from_slice(&drained[..take]) };
     }
     take as u32
 }
@@ -242,7 +241,9 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     let rel = BRIDGE_HOLDS.with(|h| h.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
     let take = rel.len().min(cap as usize);
     if take > 0 {
-        unsafe { slice::from_raw_parts_mut(released_out, take).copy_from_slice(&rel[..take]) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(released_out, take).copy_from_slice(&rel[..take])
+        };
     }
     take as u32
 }

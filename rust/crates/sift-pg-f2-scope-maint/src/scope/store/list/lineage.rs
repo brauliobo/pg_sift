@@ -1,7 +1,6 @@
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::state::opt_slice;
 use core::ffi::{c_char, c_void};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::fuse_clustering_decide;
 use sift_f2_scope_store::list_meas::{
@@ -13,7 +12,7 @@ pub(crate) unsafe fn opt_some_slice<'a, T>(p: *const T, n: usize) -> Option<&'a 
     if p.is_null() {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(p, n) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(p, n) })
     }
 }
 /* ---- 1. list_meas.c row folding & slab exactness ---- */
@@ -62,13 +61,13 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
         let at_sl = if at.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(at, nr))
+            Some(sift_pg_base::guard::opt_slice(at, nr))
         };
         let vnull_sl = opt_slice(vnull, ne);
         let vtags_sl = if vtags.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(vtags, ne))
+            Some(sift_pg_base::guard::opt_slice(vtags, ne))
         };
         let fvals_sl = if is_float { opt_slice(fvals, ne) } else { &[] };
         let ivals_sl = if !is_float { opt_slice(ivals, ne) } else { &[] };
@@ -175,19 +174,19 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
         let pt = if ptags.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(ptags, nr))
+            Some(sift_pg_base::guard::opt_slice(ptags, nr))
         };
         let vt = if vtags.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(vtags, ne))
+            Some(sift_pg_base::guard::opt_slice(vtags, ne))
         };
         let vn = opt_slice(vnull, ne);
         let fv = if is_float { opt_slice(fvals, ne) } else { &[] };
         let rok = if row_ok.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(row_ok, nr))
+            Some(sift_pg_base::guard::opt_slice(row_ok, nr))
         };
         let et_ptrs = enum_tags;
         check_list_slab_exact(

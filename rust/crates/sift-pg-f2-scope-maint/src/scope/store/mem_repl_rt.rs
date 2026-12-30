@@ -147,7 +147,7 @@ unsafe fn replace_rows_inner(
         let (p, s, g) = (
             &mut *p_ptr,
             &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>(),
-            *gm.cast::<u32>(),
+            core::ptr::read_unaligned(gm.cast::<u32>()),
         );
         let dv = super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s_ptr, g);
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
@@ -388,7 +388,7 @@ unsafe fn replacements_inner(
                         if gm.is_null() {
                             break;
                         }
-                        let g = *gm.cast::<u32>();
+                        let g = core::ptr::read_unaligned(gm.cast::<u32>());
                         if g < s.phys_first || g >= s.phys_first + s.ng {
                             continue;
                         }

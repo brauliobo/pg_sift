@@ -10,7 +10,7 @@ use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
             Vec::new()
         } else {
-            let sl = slice::from_raw_parts_mut(tids_ptr, n_in as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(tids_ptr, n_in as usize);
             sl.sort_unstable();
             let mut v = sl.to_vec();
             v.dedup();
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let pairs = if (*found).n == 0 || (*found).pair.is_null() {
                 Vec::new()
             } else {
-                slice::from_raw_parts((*found).pair, (*found).n as usize).to_vec()
+                sift_pg_base::guard::opt_slice((*found).pair, (*found).n as usize).to_vec()
             };
             (found.cast_const(), pn, pairs)
         });
@@ -360,8 +360,8 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 let mut hits: Vec<MemoPair> = Vec::with_capacity(nhits as usize);
                 if nhits > 0 && !h_tids.is_null() && !h_grans.is_null() {
                     let (ts, gs) = (
-                        slice::from_raw_parts(h_tids, nhits as usize),
-                        slice::from_raw_parts(h_grans, nhits as usize),
+                        sift_pg_base::guard::opt_slice(h_tids, nhits as usize),
+                        sift_pg_base::guard::opt_slice(h_grans, nhits as usize),
                     );
                     for i in 0..(nhits as usize) {
                         hits.push(MemoPair {
@@ -500,3 +500,5 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         Ok(())
     }
 }
+
+sift_pg_base::from_zeros!(CGonePartsKey);

@@ -404,3 +404,5 @@ const _: () = {
     assert!(offset_of!(CScopeDv, gran) == 40);
     assert!(size_of::<CScopeDvGran>() == 40);
 };
+
+sift_pg_base::from_zeros!(CScopeSlot);

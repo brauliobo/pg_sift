@@ -3,7 +3,6 @@ use crate::scope::store::chunk::cow::CScopeCowSpan;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::slice;
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 const _: () = assert!(size_of::<CScopeChunkExtent>() == 24);
@@ -22,7 +21,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
     buf.extend_from_slice(&first_gen.to_ne_bytes());
     if nextents > 0 && !exts.is_null() {
         let bytes = unsafe {
-            slice::from_raw_parts(
+            sift_pg_base::guard::opt_slice(
                 exts as *const u8,
                 (nextents as usize) * size_of::<CScopeChunkExtent>(),
             )

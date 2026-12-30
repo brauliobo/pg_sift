@@ -6,18 +6,20 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::{palloc_in, pfree, regrow_in};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::read_mask::{
     DictProbeResult, sdict_find_empty_slot, sdict_probe_slots, sdict_rehash_into,
     sdict_validate_entry,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     if d.is_null() {
         return;
     }
     unsafe {
-        ptr::write_bytes(d, 0, 1);
+        *d = FromZeros::new_zeroed();
         (*d).mcxt = mcxt;
     }
 }
@@ -25,17 +27,9 @@ fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
     let bytes = (nslot as usize) * size_of::<u32>();
     unsafe {
         let slot = palloc_in(d.mcxt, bytes, true).cast::<u32>();
-        let new_slots = slice::from_raw_parts_mut(slot, nslot as usize);
-        let strs = if d.n == 0 {
-            &[][..]
-        } else {
-            slice::from_raw_parts(d.str_arr, d.n as usize)
-        };
-        let lens = if d.n == 0 {
-            &[][..]
-        } else {
-            slice::from_raw_parts(d.len, d.n as usize)
-        };
+        let new_slots = opt_slice_mut(slot, nslot as usize);
+        let strs = opt_slice(d.str_arr, d.n as usize);
+        let lens = opt_slice(d.len, d.n as usize);
         sdict_rehash_into(new_slots, d.n, |c| {
             sift_host_hash_bytes(strs[c as usize].cast::<u8>(), lens[c as usize] as usize)
         });
@@ -53,22 +47,10 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
             sdict_rehash(dr, 64);
         }
         let hash = sift_host_hash_bytes(s.cast::<u8>(), len as usize);
-        let s_bytes = if len == 0 {
-            &[][..]
-        } else {
-            slice::from_raw_parts(s.cast::<u8>(), len as usize)
-        };
-        let slots = slice::from_raw_parts(dr.slot, dr.nslot as usize);
-        let strs = if dr.n == 0 {
-            &[][..]
-        } else {
-            slice::from_raw_parts(dr.str_arr, dr.n as usize)
-        };
-        let lens = if dr.n == 0 {
-            &[][..]
-        } else {
-            slice::from_raw_parts(dr.len, dr.n as usize)
-        };
+        let s_bytes = opt_slice(s.cast::<u8>(), len as usize);
+        let slots = opt_slice(dr.slot, dr.nslot as usize);
+        let strs = opt_slice(dr.str_arr, dr.n as usize);
+        let lens = opt_slice(dr.len, dr.n as usize);
         let mut slot_idx = match sdict_probe_slots(slots, hash, |c| {
             let cu = c as usize;
             if lens[cu] != len {
@@ -77,7 +59,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
             if len == 0 {
                 return true;
             }
-            slice::from_raw_parts(strs[cu].cast::<u8>(), len as usize) == s_bytes
+            opt_slice(strs[cu].cast::<u8>(), len as usize) == s_bytes
         }) {
             DictProbeResult::Found(code) => return code,
             DictProbeResult::EmptySlot(idx) => idx,
@@ -187,7 +169,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
         if len == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(s.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
         }
     };
     for code in 0..n {
@@ -202,7 +184,8 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
             }
             let eq = !p.is_null()
                 && clen == len
-                && (len == 0 || slice::from_raw_parts(p.cast::<u8>(), len as usize) == target);
+                && (len == 0
+                    || sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) == target);
             if !owned.is_null() {
                 pfree(owned);
             }

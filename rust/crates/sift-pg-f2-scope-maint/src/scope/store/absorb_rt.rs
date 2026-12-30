@@ -12,7 +12,7 @@ pub(crate) use crate::scope::store::pg::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_f2s_diff_parts(
     d: *mut CSiftF2PartDiff,
 ) {
     unsafe {
-        ptr::write_bytes(d, 0, 1);
+        *d = sift_pg_base::zero::FromZeros::new_zeroed();
         Phase::DiffParts.visit();
         crate::pg_try_fn(rel, || {
             sift_rs_f2b_diff_parts_with_mode(rel, o, mr.cast(), true, d)
@@ -348,7 +348,7 @@ unsafe fn kept_gen_cb(arg: *mut c_void, gen_id: u64) -> bool {
     if d.nretired == 0 || d.retired.is_null() {
         return true;
     }
-    let sl = unsafe { slice::from_raw_parts(d.retired, d.nretired as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) };
     sl.binary_search(&gen_id).is_err()
 }
 
@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         unsafe { sift_rs_f2b_absorb_deltas(p_ptr, a_raw.cast(), hz, &mut *hits_ptr) }?;
     }
     if hits.n > 1 {
-        let sl = unsafe { slice::from_raw_parts_mut(hits.v, hits.n as usize) };
+        let sl = unsafe { sift_pg_base::guard::opt_slice_mut(hits.v, hits.n as usize) };
         sift_host::sort::sort_unstable_by(&mut sl[..], &mut |x, y| {
             x.member.cmp(&y.member).then(x.granule.cmp(&y.granule))
         });
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
         Phase::Moved.visit();
         let (p, s, hits) = unsafe { (&mut *p_ptr, &*s_ptr.cast::<CScopeSlot>(), &mut *hits_ptr) };
         let mut sorted = if n_in > 0 && !rows_ptr.is_null() {
-            unsafe { slice::from_raw_parts(rows_ptr, n_in as usize) }.to_vec()
+            unsafe { sift_pg_base::guard::opt_slice(rows_ptr, n_in as usize) }.to_vec()
         } else {
             Vec::new()
         };

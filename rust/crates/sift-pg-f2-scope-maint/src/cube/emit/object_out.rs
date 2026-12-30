@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     );
                     if status.is_ok() {
                         stream_orig =
-                            core::slice::from_raw_parts(prev.cast::<u8>(), blk_len as usize)
+                            sift_pg_base::guard::opt_slice(prev.cast::<u8>(), blk_len as usize)
                                 == sift_pg_base::guard::opt_slice(
                                     blk.data.cast::<u8>(),
                                     blk_len as usize,
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         }
         if l1_off64 {
             if nnodes > 0 {
-                let bytes = core::slice::from_raw_parts(
+                let bytes = sift_pg_base::guard::opt_slice(
                     l1_hi.as_ptr().cast::<u8>(),
                     (nnodes as usize) * size_of::<u32>(),
                 );

@@ -439,7 +439,7 @@ pub(super) unsafe fn stream_topk_append_raw(
             return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp);
         }
         if bytes > 0 {
-            let sl = core::slice::from_raw_parts(rec.topk.cast::<u8>(), bytes as usize);
+            let sl = sift_pg_base::guard::opt_slice(rec.topk.cast::<u8>(), bytes as usize);
             return si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl);
         }
         Ok(())

@@ -28,7 +28,7 @@ use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::shared::CBuildSharedCodecs;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COLK_SCALAR;
 const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
@@ -321,7 +321,8 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
                 ..DimColMetaFfi::default()
             });
         }
-        let mut raw = [core::mem::zeroed::<CSiftDimCand>(); SIFT_DIM_RAW_CAP];
+        let mut raw =
+            [<CSiftDimCand as sift_pg_base::zero::FromZeros>::new_zeroed(); SIFT_DIM_RAW_CAP];
         let mut nraw = 0u32;
         sift_rs_f2b_dims_from_p1_select(
             cm.as_ptr(),
@@ -455,7 +456,8 @@ pub(crate) unsafe fn sift_f2b_hook_dims_layout_run(
                 }?;
                 ld.nflags = (b + 1) as u8;
                 if !str_p.is_null() && (len as usize) < SIFT_SCOPE_LAYOUT_FLAG_LEN {
-                    let src = unsafe { slice::from_raw_parts(str_p.cast::<u8>(), len as usize) };
+                    let src =
+                        unsafe { sift_pg_base::guard::opt_slice(str_p.cast::<u8>(), len as usize) };
                     ld.flags[b][..len as usize].copy_from_slice(src);
                     ld.flags[b][len as usize] = 0;
                 }

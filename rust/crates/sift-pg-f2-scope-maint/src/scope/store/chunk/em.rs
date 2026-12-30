@@ -10,7 +10,7 @@ use crate::scope::store::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_scope_store::chunk_wire::{ScopeEmSpan, decode_em_span};
 use sift_host::SiftError;
 const EM_MEMBER_RANGE: u64 = 64;
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
             false
         };
         let old_spans: &[CScopeEmSpan] = if !old_spans_ptr.is_null() && old_nspans > 0 {
-            slice::from_raw_parts(old_spans_ptr, old_nspans as usize)
+            sift_pg_base::guard::opt_slice(old_spans_ptr, old_nspans as usize)
         } else {
             &[]
         };
@@ -524,7 +524,7 @@ pub unsafe fn sift_scope_em_decode(
             if encoded.is_null() {
                 return false;
             }
-            slice::from_raw_parts(encoded, cs.encoded_len as usize)
+            sift_pg_base::guard::opt_slice(encoded, cs.encoded_len as usize)
         };
         let Ok(decoded) = decode_em_span(&span, enc_slice) else {
             return false;

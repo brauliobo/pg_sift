@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
     months: *const SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(y, 0, 1);
+        *y = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_smonth_sort(months);
         let (yr_tbl, mr) = (&mut *y, &*months);
         for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
@@ -95,7 +95,7 @@ pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
             sift_scube_free(ptr::addr_of_mut!((*yr.e.add(i as usize)).cube));
         }
         pfree(yr.e);
-        ptr::write_bytes(y, 0, 1);
+        *y = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub(crate) fn sday_write_cube_vec(
@@ -288,7 +288,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
             if entry.raw_len != entry.len {
                 return Ok(None);
             }
-            return Ok(Some(slice::from_raw_parts(
+            return Ok(Some(sift_pg_base::guard::opt_slice(
                 bytes.cast::<u8>(),
                 entry.len as usize,
             )));
@@ -301,7 +301,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
         }
         crate::check_status(crate::status_of(err, require_lz4()))?;
         raw_vec.resize(entry.raw_len as usize, 0);
-        let src = slice::from_raw_parts(bytes.cast::<u8>(), entry.len as usize);
+        let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize);
         if lz4_decompress_exact(src, raw_vec.as_mut_slice()) {
             Ok(Some(raw_vec.as_slice()))
         } else {

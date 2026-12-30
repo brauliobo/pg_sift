@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        ptr::write_bytes(pl_ptr, 0, 1);
+        *pl_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let (old, mr) = (old_ptr, mr_ptr);
         let ok = sift_pg_base::try_status!(
             value,
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let idx = &mut *idx_ptr;
-        ptr::write_bytes(idx, 0, 1);
+        *idx = sift_pg_base::zero::FromZeros::new_zeroed();
         let (old, mr) = (&*old_ptr, &*mr_ptr);
         let can = sift_pg_base::try_status!(
             value,

@@ -405,11 +405,7 @@ pub(crate) fn range_cube_impl(
             return range_cube_dims(sc, key, qq, has_lo, hi_max, lo, hi, out, served);
         }
         let want_dist_days = q.distinct && want_dist_days_elig;
-        if (q.distinct && !want_dist_days)
-            || need_summary_excl
-            || time_leaf < 0
-            || !has_dayblocks
-        {
+        if (q.distinct && !want_dist_days) || need_summary_excl || time_leaf < 0 || !has_dayblocks {
             if xs_on() {
                 let xs = sift_scope_xs.as_ptr();
                 if (*xs).range_why.is_null() {

@@ -103,7 +103,7 @@ unsafe fn str_make(
 ) -> *mut c_void {
     unsafe {
         let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
-        *s.cast::<u32>() = len;
+        core::ptr::write_unaligned(s.cast::<u32>(), len);
         core::ptr::write_unaligned(s.add(4).cast::<u32>(), hash);
         if len > 0 {
             ptr::copy_nonoverlapping(p.cast::<u8>(), s.add(8), len as usize);
@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         for i in 0..n_out.min(2) {
             let out_p = val.out[i];
             if !out_p.is_null() && sift_r3_chunk_ctx(out_p.cast()) == scratch_cx {
-                let olen = *out_p.cast::<u32>();
+                let olen = core::ptr::read_unaligned(out_p.cast::<u32>());
                 out_size[i] = str_size(olen);
                 need += maxalign(out_size[i]);
             }

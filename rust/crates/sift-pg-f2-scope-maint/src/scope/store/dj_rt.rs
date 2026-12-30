@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
         };
         let cost = sift_pg_part_write_cost(rel.cast(), pages, ninline) + pub_cost;
         if !sift_pg_maint_can_write_since(cost, true, started) {
-            ptr::write_bytes(ref_out, 0, 1);
+            *ref_out = sift_pg_base::zero::FromZeros::new_zeroed();
             return SiftStatus::Ok;
         }
         let (mut _is_am, mut _minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);

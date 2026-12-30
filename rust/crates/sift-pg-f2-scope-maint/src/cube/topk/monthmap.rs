@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         for i in 0..n {
             let e = &mut *ar.e.add(n - 1 - i);
             if !remap.is_null() && e.n > 0 {
-                let ords = slice::from_raw_parts_mut(e.ord, e.n as usize);
+                let ords = sift_pg_base::guard::opt_slice_mut(e.ord, e.n as usize);
                 for o in ords.iter_mut() {
                     *o = remap_arrival(remap, *o)?;
                 }
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
             let ords = if en == 0 {
                 &[][..]
             } else {
-                slice::from_raw_parts(e.ord, en)
+                sift_pg_base::guard::opt_slice(e.ord, en)
             };
             if ngranules <= 65535 && en * 2 < bitset_bytes {
                 buckets[i].flags = SIFT_MMAP_LIST16;
@@ -312,7 +312,7 @@ unsafe fn bucket_granules(
             let dsl = if nbytes == 0 {
                 &[][..]
             } else {
-                slice::from_raw_parts(data.cast::<u8>(), nbytes)
+                sift_pg_base::guard::opt_slice(data.cast::<u8>(), nbytes)
             };
             let mut n = 0u32;
             let mut pos = 0usize;
@@ -337,7 +337,7 @@ unsafe fn bucket_granules(
             let dsl = if n == 0 {
                 &[][..]
             } else {
-                slice::from_raw_parts(data.cast::<u8>(), (n as usize) * 2)
+                sift_pg_base::guard::opt_slice(data.cast::<u8>(), (n as usize) * 2)
             };
             for j in 0..(n as usize) {
                 let v = u16::from_ne_bytes([dsl[j * 2], dsl[j * 2 + 1]]);

@@ -14,7 +14,7 @@ use crate::f2::cube::wire::put_pod;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod lookup;
@@ -49,11 +49,13 @@ pub(crate) unsafe fn sift_v3_part_dir_crc(buf: *const c_char, len: u64) -> u32 {
             return 0;
         }
         let crc_off = offset_of!(ScopeRootV3C, crc32c);
-        let head = slice::from_raw_parts(buf.cast::<u8>(), crc_off);
+        let head = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), crc_off);
         let mut crc = v3_crc32c_update(0xFFFF_FFFF, head);
         if len > rsz {
-            let tail =
-                slice::from_raw_parts(buf.cast::<u8>().add(rsz as usize), (len - rsz) as usize);
+            let tail = sift_pg_base::guard::opt_slice(
+                buf.cast::<u8>().add(rsz as usize),
+                (len - rsz) as usize,
+            );
             crc = v3_crc32c_update(crc, tail);
         }
         crc ^ 0xFFFF_FFFF
@@ -170,17 +172,17 @@ unsafe fn build_part_dir_raw(
         let p_sl = if nparts == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(parts, nparts as usize)
+            sift_pg_base::guard::opt_slice(parts, nparts as usize)
         };
         let o_sl = if nparts == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(owners, nparts as usize)
+            sift_pg_base::guard::opt_slice(owners, nparts as usize)
         };
         let pf_opt = if nparts == 0 || phys_first.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(phys_first, nparts as usize))
+            Some(sift_pg_base::guard::opt_slice(phys_first, nparts as usize))
         };
         build_part_dir_vec(p_sl, o_sl, pf_opt, owner_gen, epoch, root_flags, streams)
     }

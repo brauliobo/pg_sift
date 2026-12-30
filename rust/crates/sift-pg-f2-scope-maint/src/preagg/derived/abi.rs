@@ -120,3 +120,5 @@ pub struct DirShape {
 }
 sift_pg_base::from_zeros!(DirShape);
 const _: () = assert!(size_of::<DirShape>() == 72);
+
+sift_pg_base::from_zeros!(SiftDerivedPartPlan);

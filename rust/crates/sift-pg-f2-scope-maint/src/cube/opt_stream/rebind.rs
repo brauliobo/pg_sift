@@ -294,7 +294,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
         let all_need = crate::f2::cube::delta::need_all_mask();
         if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
             if dst_opt.is_null() {
-                let sl = slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
+                let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
                 out.extend_from_slice(sl);
             } else {
                 let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
@@ -420,7 +420,7 @@ unsafe fn rebind_one_opt_frame(
                 let fsl = if flen == 0 {
                     &[][..]
                 } else {
-                    slice::from_raw_parts(fbuf.cast::<u8>(), flen as usize)
+                    sift_pg_base::guard::opt_slice(fbuf.cast::<u8>(), flen as usize)
                 };
                 let app = opt_stream_append_inner(dst_stream, fsl);
                 pfree(fbuf);
@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
         }
         let mdir_rel = cur_len;
         if !cells.is_empty() {
-            let cbytes = slice::from_raw_parts(
+            let cbytes = sift_pg_base::guard::opt_slice(
                 cells.as_ptr().cast::<u8>(),
                 cells.len() * size_of::<SiftScopeMonthCellC>(),
             );

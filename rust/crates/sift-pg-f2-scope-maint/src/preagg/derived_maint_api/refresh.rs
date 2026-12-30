@@ -121,7 +121,7 @@ use crate::preagg::derived::refresh::{
 };
 use crate::shared::CDerivedListBuildView;
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::AtomicBool;
 use sift_f2_derived::orchestrate::SiftDerivedRun;
@@ -227,7 +227,7 @@ pub(super) unsafe fn build_parts_cb(
         } else {
             SiftDerivedResumeCursor::default()
         };
-        let mut dplan = MaybeUninit::<CDerivedDirtyPlan>::zeroed().assume_init();
+        let mut dplan: CDerivedDirtyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         derived_plan_from_sorted(
             heap,
             index,

@@ -28,7 +28,7 @@ use crate::scope::store::state::{CSiftScopeListMeasure, sift_rs_f2b_list_elem_of
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_pg_base::guard::opt_slice;
@@ -55,7 +55,7 @@ unsafe fn init_list_slot(r: &mut CScopeRows, slot: u16) -> Result<*mut u8, sift_
         let n = r.n.max(1) as usize;
         let nl = crate::scope::store::host_palloc(n, false)?;
         let vals = crate::scope::store::host_palloc(n * 8, true)?;
-        ptr::write_bytes(nl, 1, r.n as usize);
+        sift_pg_base::guard::opt_slice_mut(nl, r.n as usize).fill(1);
         r.meas[usize::from(slot)] = vals.cast();
         r.meas_null[usize::from(slot)] = nl;
         Ok(nl)
@@ -115,14 +115,15 @@ unsafe fn decode_one_list(
         }
         if pphys < 0 || vphys < 0 {
             if want_avg {
-                ptr::write_bytes(avg_nl, SIFT_MEAS_ASIDE, r.n as usize);
+                sift_pg_base::guard::opt_slice_mut(avg_nl, r.n as usize).fill(SIFT_MEAS_ASIDE);
             }
             if want_cnt {
-                ptr::write_bytes(cnt_nl, SIFT_MEAS_ASIDE, r.n as usize);
+                sift_pg_base::guard::opt_slice_mut(cnt_nl, r.n as usize).fill(SIFT_MEAS_ASIDE);
             }
             for j in 0..nenums {
                 if want_en[j] {
-                    ptr::write_bytes(enum_nl[j], SIFT_MEAS_ASIDE, r.n as usize);
+                    sift_pg_base::guard::opt_slice_mut(enum_nl[j], r.n as usize)
+                        .fill(SIFT_MEAS_ASIDE);
                 }
             }
             return Ok(());
@@ -400,8 +401,8 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
         let mut row_ok = Vec::new();
         if !span.all && sc.time_leaf >= 0 && rb.n > 0 {
             let tl = sc.time_leaf as usize;
-            let isnull = slice::from_raw_parts(*rb.isnull.add(tl), rb.n as usize);
-            let ivals = slice::from_raw_parts(*rb.i.add(tl), rb.n as usize);
+            let isnull = sift_pg_base::guard::opt_slice(*rb.isnull.add(tl), rb.n as usize);
+            let ivals = sift_pg_base::guard::opt_slice(*rb.i.add(tl), rb.n as usize);
             row_ok.reserve(rb.n as usize);
             for r in 0..rb.n as usize {
                 let t = scale_time(ivals[r], sc.time_unit);

@@ -2,11 +2,11 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
     SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC,
-    SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC,
-    SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC,
-    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
+    SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC, SiftEmitC, SiftJoinSrcC,
+    SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC, SiftScopeGranRefC,
+    SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC,
+    SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
     sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
     sift_f2a_phase_visit_refresh, sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats,
     sift_f2a_rjob_get, sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             }
         }
         if pr.ndrop > 1 {
-            core::slice::from_raw_parts_mut(pr.drop, pr.ndrop as usize).sort_unstable();
+            sift_pg_base::guard::opt_slice_mut(pr.drop, pr.ndrop as usize).sort_unstable();
         }
         if !job.is_null() {
             sift_f2a_rjob_add_stats(

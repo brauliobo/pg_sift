@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         let roll_day_to_month = time_leaf >= 0
             && (l1_meas_only || (shape.ndims == 0 && shape.nrollups == 0 && shape.ndsets == 0));
         let (kr, nr, blkr) = {
-            ptr::write_bytes(n, 0, 1);
+            *n = sift_pg_base::zero::FromZeros::new_zeroed();
             let br = &mut *blk;
             br.data = palloc(1024, false).cast::<c_char>();
             br.len = 0;
@@ -206,7 +206,7 @@ pub unsafe fn sift_sbld_release_open_l1(k: *mut KeyAccC) {
         sift_sday_free(&mut kr.l1_days);
         excl_acc_free(&mut kr.l1_excl);
         pfree(kr.l1_rows.data);
-        ptr::write_bytes(&mut kr.l1_rows, 0, 1);
+        kr.l1_rows = sift_pg_base::zero::FromZeros::new_zeroed();
         pfree(kr.members);
         kr.members = ptr::null_mut();
         kr.nmembers = 0;

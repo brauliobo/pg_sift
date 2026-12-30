@@ -393,7 +393,10 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let (mut found, mut ev) = (false, core::mem::zeroed::<TransformEventView>());
+        let (mut found, mut ev) = (
+            false,
+            <TransformEventView as sift_pg_base::zero::FromZeros>::new_zeroed(),
+        );
         (*found_out, *srcs_out, *nsrc_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {
             found = crate::host::sift_transform_read_part_event(rel, pt, (&raw mut ev).cast());
@@ -555,3 +558,5 @@ pub(crate) unsafe fn collect_derived_vec(
 }
 pub(crate) use crate::scope::store::pg::lin::derived::*;
 pub(crate) use crate::scope::store::pg::lin::remap::*;
+
+sift_pg_base::from_zeros!(TransformEventView);

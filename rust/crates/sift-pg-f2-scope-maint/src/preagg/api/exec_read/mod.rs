@@ -92,7 +92,7 @@ use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
 use crate::shared::{CColIn, CPreaggGran, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLT_BYTEA;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -632,8 +632,10 @@ unsafe fn selected_rows(
         let n = (*rb).n;
         let selected =
             host_alloc_bytes((n.max(1) as usize) * size_of::<bool>(), false).cast::<bool>();
-        let rows =
-            slice::from_raw_parts_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize);
+        let rows = sift_pg_base::guard::opt_slice_mut(
+            selected.cast::<MaybeUninit<bool>>(),
+            n.max(0) as usize,
+        );
         for (r, dst) in rows.iter_mut().enumerate() {
             if *unknown {
                 break;
@@ -788,7 +790,7 @@ unsafe fn encode_dictionaries(
                 (*col).isnull = nv;
                 sift_granule_strs_range(view, phys, 0, n, sv);
                 let strings =
-                    slice::from_raw_parts_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
+                    sift_pg_base::guard::opt_slice_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
                 let lengths = sift_pg_base::guard::opt_slice_mut(sl.cast::<MaybeUninit<u32>>(), nu);
                 let nulls = sift_pg_base::guard::opt_slice_mut(nv.cast::<MaybeUninit<bool>>(), nu);
                 for (r, sc) in sift_pg_base::guard::opt_slice(sv, nu).iter().enumerate() {

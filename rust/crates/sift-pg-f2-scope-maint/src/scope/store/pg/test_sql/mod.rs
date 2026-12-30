@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool
         if dc < 0 && r.combined > 0 {
             r.combined += dc;
         }
-        ptr::write_bytes(last, 0, 1);
+        *last = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 /* ---- Test SQL Arg / Datum Helpers (zero live Drop across pg_rs_call) ---- */
@@ -123,16 +123,19 @@ pub(super) unsafe fn sql_output<T: Copy + Default>(
     output
 }
 pub(super) unsafe fn sql_try<T: Copy>(rel: *mut HostRel, f: impl FnOnce() -> T) -> T {
-    let mut output = core::mem::MaybeUninit::<T>::uninit();
+    let mut output: Option<T> = None;
     unsafe {
         pg_rs_call(rel, |eb| match sift_pg_base::pg::pg_try_call(f) {
             Ok(v) => {
-                output.write(v);
+                output = Some(v);
                 SiftStatus::Ok
             }
             Err(e) => crate::status_of(eb, Err(e)),
         });
-        output.assume_init()
+    }
+    match output {
+        Some(v) => v,
+        None => unreachable!(),
     }
 }
 pub(super) unsafe fn open_column_index(
@@ -202,7 +205,7 @@ pub(crate) unsafe fn return_reset_stats_row<T>(
 ) -> usize {
     unsafe {
         if arg_bool(fcinfo, 0) {
-            ptr::write_bytes(st, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(st.cast::<u8>(), core::mem::size_of::<T>()).fill(0);
         }
         return_i64_row(fcinfo, vals)
     }

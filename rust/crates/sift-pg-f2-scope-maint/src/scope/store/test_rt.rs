@@ -141,7 +141,7 @@ fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScope
         g.sort_unstable();
         if g.len() > 1 {
             let bytes =
-                core::slice::from_raw_parts(g.as_ptr().cast::<u8>(), g.len() * size_of::<u64>());
+                sift_pg_base::guard::opt_slice(g.as_ptr().cast::<u8>(), g.len() * size_of::<u64>());
             si_append(d, bytes);
         }
     }
@@ -229,7 +229,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
             let s = format!("r{ring}:{n}:{partial}:{emask:x}|");
             si_append(d, s.as_bytes());
             if n > 0 {
-                let bytes = core::slice::from_raw_parts(
+                let bytes = sift_pg_base::guard::opt_slice(
                     e.as_ptr().cast::<u8>(),
                     n as usize * size_of::<SiftScopeNewestC>(),
                 );
@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
     }
     unsafe {
         *is_v3_out = is_v3;
-        let o = core::slice::from_raw_parts_mut(out_i64, 10);
+        let o = sift_pg_base::guard::opt_slice_mut(out_i64, 10);
         o[0] = i64::from(meta.hdr.version);
         o[1] = meta.root_v3.npartitions as i64;
         o[2] = meta.root_v3.live_granules as i64;
@@ -625,8 +625,14 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
         let n = nparts.max(0) as usize;
         let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut parts: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut entries = vec![core::mem::zeroed::<crate::shared::CSiftPartitionEntry>(); n.max(1)];
-        let mut tails = vec![core::mem::zeroed::<crate::shared::CSiftPartTailView>(); n.max(1)];
+        let mut entries = vec![
+            <crate::shared::CSiftPartitionEntry as sift_pg_base::zero::FromZeros>::new_zeroed();
+            n.max(1)
+        ];
+        let mut tails = vec![
+            <crate::shared::CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
+            n.max(1)
+        ];
         let mut slots: Vec<CScopeSlotFull> = (0..n.max(1))
             .map(|_| sift_pg_base::zero::FromZeros::new_zeroed())
             .collect();

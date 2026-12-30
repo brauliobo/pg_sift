@@ -26,7 +26,7 @@ use crate::scope::store::{
 use crate::shared::CSecInput;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::BLCKSZ;
@@ -582,13 +582,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     unsafe {
         if !d1.is_null() {
             let n1 = (*d1).n as usize;
-            all_spans
-                .extend_from_slice(slice::from_raw_parts(d1.add(1).cast::<CScopeCowSpan>(), n1));
+            all_spans.extend_from_slice(sift_pg_base::guard::opt_slice(
+                d1.add(1).cast::<CScopeCowSpan>(),
+                n1,
+            ));
         }
         if !d2.is_null() {
             let n2 = (*d2).n as usize;
-            all_spans
-                .extend_from_slice(slice::from_raw_parts(d2.add(1).cast::<CScopeCowSpan>(), n2));
+            all_spans.extend_from_slice(sift_pg_base::guard::opt_slice(
+                d2.add(1).cast::<CScopeCowSpan>(),
+                n2,
+            ));
         }
         sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
         let mut last_gen = 0u64;

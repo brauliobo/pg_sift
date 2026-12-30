@@ -495,7 +495,8 @@ pub unsafe fn sift_rs_f2a_em_spill(
                 count /= fan;
             }
             if status.is_ok() && !ar.ht.is_null() {
-                ptr::write_bytes(ar.ht, 0, ar.ht_cap as usize);
+                sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)
+                    .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
             }
         }
         sift_f2a_mcxt_switch(old);

@@ -196,7 +196,7 @@ unsafe fn day_walk_inner(
                     break;
                 }
                 if ((want_mask >> d) & 1) != 0 {
-                    let cbytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
+                    let cbytes = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
                     let mut day_cube = SiftScopeCubeAccC::default();
                     let ok = scube_read_slice(cbytes, true, true, &raw mut day_cube, err)?;
                     if !ok {
@@ -518,7 +518,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
             return Ok(false);
         }
         if !all.is_null() {
-            let aslice = slice::from_raw_parts(c.p.cast::<u8>(), alen as usize);
+            let aslice = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), alen as usize);
             let read_ok = scube_read_slice(aslice, true, true, all, err);
             match read_ok {
                 Ok(true) => {}
@@ -551,7 +551,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                 break;
             }
             if !months.is_null() {
-                let mslice = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
+                let mslice = sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
                 let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 match scube_read_slice(mslice, true, true, &raw mut mc, err) {
                     Ok(true) => {

@@ -242,7 +242,7 @@ pub unsafe fn sift_rs_f2a_merge_sliced_ref(
     mut rf: SiftScopeGranRefC,
 ) -> SiftScopeGranRefC {
     if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-        rf.slice_id += unsafe { *arg.cast::<u32>() };
+        rf.slice_id += unsafe { core::ptr::read_unaligned(arg.cast::<u32>()) };
     }
     rf
 }

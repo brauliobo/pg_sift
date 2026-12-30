@@ -323,7 +323,11 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
 ) {
     unsafe {
         if (*sh).nranges > 0 {
-            ptr::write_bytes(range_headers(&*(sh), parts), 0, (*sh).nranges as usize);
+            sift_pg_base::guard::opt_slice_mut(
+                range_headers(&*(sh), parts),
+                (*sh).nranges as usize,
+            )
+            .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         }
     }
 }

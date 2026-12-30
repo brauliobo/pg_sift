@@ -17,9 +17,6 @@ use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_excl_write, sift_sday_free, sift_sday_init, sift_sday_sort,
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days;
-use sift_f2_cube::l1_dayindex::{
-    SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days,
-};
 use crate::f2::cube::native_v3_read::{v3_contrib_entry_at_inner, v3_contrib_span_inner};
 use crate::f2::cube::wire::{put_pod, si_append};
 use crate::f2::cube::{palloc, pfree};
@@ -27,6 +24,9 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_cube::l1_dayindex::{
+    SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days,
+};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod decode;
 pub(crate) use decode::*;
@@ -342,13 +342,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f2a_pcontrib_encode_state_with_days(
-            all,
-            months,
-            ptr::null_mut(),
-            excl,
-            out.cast(),
-        )
+        sift_rs_f2a_pcontrib_encode_state_with_days(all, months, ptr::null_mut(), excl, out.cast())
     }
 }
 #[derive(Default)]

@@ -1,7 +1,7 @@
 use crate::scope::store::CSiftScopeSection;
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 const LINEAGE_COPY_CHUNK: usize = 32768;
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
 #[repr(C)]
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             &mut new_max_gen,
         );
         let swaps = if nswaps > 0 && !swaps_ptr.is_null() {
-            slice::from_raw_parts(swaps_ptr, nswaps as usize)
+            sift_pg_base::guard::opt_slice(swaps_ptr, nswaps as usize)
         } else {
             &[]
         };

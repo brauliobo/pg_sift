@@ -34,7 +34,7 @@ use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a
 use crate::f2::cube::{palloc, palloc_huge, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
@@ -325,12 +325,11 @@ unsafe fn granules_hit(
                             }
                         }
                     } else {
-                        let mut h = MaybeUninit::<SiftScopeGranHeadC>::zeroed();
-                        status = sift_f2a_gran_source_head(src, g, h.as_mut_ptr());
+                        let mut h: SiftScopeGranHeadC = sift_pg_base::zero::FromZeros::new_zeroed();
+                        status = sift_f2a_gran_source_head(src, g, &raw mut h);
                         if !status.is_ok() {
                             break;
                         }
-                        let h = h.assume_init();
                         if !h.member.has_min_max {
                             continue;
                         }
@@ -393,7 +392,7 @@ unsafe fn held_granules_hit(
                 end -= 1;
             }
             if end > o0 {
-                let sub = core::slice::from_raw_parts((*held_out).add(o0), end - o0);
+                let sub = sift_pg_base::guard::opt_slice((*held_out).add(o0), end - o0);
                 *hit_k = union_sorted(hit_k, sub);
             }
         }
@@ -552,7 +551,7 @@ unsafe fn plan_dirty_key(
             job,
         )?;
         let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
-            core::slice::from_raw_parts(pr.drop, pr.ndrop as usize)
+            sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize)
         } else {
             &[]
         };

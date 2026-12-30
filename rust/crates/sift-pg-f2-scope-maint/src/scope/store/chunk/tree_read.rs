@@ -15,7 +15,7 @@ use crate::scope::store::pg_leaf::{
 use crate::scope::store::{CSiftScopeEntityMonthEntry, host_pfree};
 use core::ffi::CStr;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -243,7 +243,8 @@ fn reader_sub_entry(
                 seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
             }
             let ebytes = (cnt as usize) * size_of::<CScopeSubChunk>();
-            let eslice = slice::from_raw_parts_mut(entries.as_mut_ptr().cast::<u8>(), ebytes);
+            let eslice =
+                sift_pg_base::guard::opt_slice_mut(entries.as_mut_ptr().cast::<u8>(), ebytes);
             packed_read(r, blob_off + 4 + u64::from(win_first) * sub_sz, eslice)?;
         }
         r.idx_clock += 1;

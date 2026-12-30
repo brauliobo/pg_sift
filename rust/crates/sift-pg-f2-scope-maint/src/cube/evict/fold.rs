@@ -598,7 +598,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
         let buf =
-            core::slice::from_raw_parts(kr.l1_rows.data.cast::<u8>(), kr.l1_rows.len as usize);
+            sift_pg_base::guard::opt_slice(kr.l1_rows.data.cast::<u8>(), kr.l1_rows.len as usize);
         let mut c = WireSlice::new(buf);
         let mut ts = 0i64;
         let mut dim_v = [0i64; SIFT_SCOPE_DIMS_CAP];
@@ -685,25 +685,15 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                 let mid = sift_scope_month_of(ts);
                 let day_ok = sift_day_time_ok(ts);
                 if l1_meas
-                    && let Err(e) = l2_mo_cur.add_row(
-                        &mut kr.l2_months,
-                        sh,
-                        mid,
-                        sr,
-                        sp.bin_cut_ptr,
-                    )
+                    && let Err(e) =
+                        l2_mo_cur.add_row(&mut kr.l2_months, sh, mid, sr, sp.bin_cut_ptr)
                 {
                     status = Err(e);
                     break;
                 }
                 if (!rdm || !day_ok)
-                    && let Err(e) = l1_mo_cur.add_row(
-                        &mut kr.l1_months,
-                        l1_sh,
-                        mid,
-                        sr,
-                        sp.bin_cut_ptr,
-                    )
+                    && let Err(e) =
+                        l1_mo_cur.add_row(&mut kr.l1_months, l1_sh, mid, sr, sp.bin_cut_ptr)
                 {
                     status = Err(e);
                     break;

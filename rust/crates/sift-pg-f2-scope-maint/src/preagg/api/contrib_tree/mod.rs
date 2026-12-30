@@ -149,8 +149,8 @@ unsafe fn extract_part_key_bounds(
     hi: &mut SiftPreaggKeyBoundC,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(lo, 0, 1);
-        ptr::write_bytes(hi, 0, 1);
+        *lo = sift_pg_base::zero::FromZeros::new_zeroed();
+        *hi = sift_pg_base::zero::FromZeros::new_zeroed();
         if pa.is_null() || (*pa).hdr.ncubes < 1 || (*pa).hdr.ngranules < 1 {
             return false;
         }
@@ -350,10 +350,8 @@ unsafe fn build_contrib_node(
             } else {
                 ptr::null_mut()
             };
-            let mut pchildren = core::mem::MaybeUninit::new(<[SiftPreaggContribChildC;
-                SIFT_CONTRIB_FANOUT] as FromZeros>::new_zeroed(
-            ))
-            .assume_init();
+            let mut pchildren: [SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT] =
+                FromZeros::new_zeroed();
             let mut pn: c_int = 0;
             let mut dec_ok = false;
             if !raw.is_null() {
@@ -520,10 +518,7 @@ unsafe fn build_contrib_node(
             }
         }
         if ok {
-            let mut cdesc = core::mem::MaybeUninit::new(<[SiftPreaggContribChildC;
-                SIFT_CONTRIB_FANOUT] as FromZeros>::new_zeroed(
-            ))
-            .assume_init();
+            let mut cdesc: [SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT] = FromZeros::new_zeroed();
             for (i, ch) in opt_slice(children, nch).iter().enumerate() {
                 cdesc[i] = SiftPreaggContribChildC {
                     logical_id: ch.rec.link.src_gen,

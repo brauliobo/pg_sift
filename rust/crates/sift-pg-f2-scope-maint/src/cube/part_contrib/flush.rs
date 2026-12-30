@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = {
-            ptr::write_bytes(out_sec, 0, 1);
+            *out_sec = Default::default();
             &mut *w
         };
         if !wr.inited || wr.nentries == 0 {

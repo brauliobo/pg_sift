@@ -2,7 +2,6 @@ use crate::f2::cube::abi::SiftScopeTailC;
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::state::opt_slice;
-use core::slice;
 use sift_f2_scope_store::dims_decode::{
     decode_arr_flags_coded, decode_dict_dim_coded_rows, decode_int_dim_rows,
     decode_key_exists_rows, match_flag_bits, slab_arr_flags_tags_exact, slab_dict_tags_exact,
@@ -14,6 +13,7 @@ use sift_f2_scope_store::ent_slot_alg::{
     rewrite_overflow_nulls, select_tail_ring_topk, u16_in_sorted,
 };
 use sift_f2_scope_store::over_exec::scale_time;
+use sift_pg_base::guard::opt_slice_mut;
 pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
     vals: *const i64,
     nulls: *const bool,
@@ -22,7 +22,8 @@ pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
     nsel: u32,
     out: *mut i64,
 ) {
-    if nsel == 0 {
+    let out = unsafe { opt_slice_mut(out, nsel as usize) };
+    if out.is_empty() {
         return;
     }
     unsafe {
@@ -30,7 +31,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
             opt_slice(vals, nr as usize),
             opt_slice(nulls, nr as usize),
             opt_some_slice(at, nsel as usize),
-            slice::from_raw_parts_mut(out, nsel as usize),
+            out,
         );
     }
 }
@@ -53,7 +54,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
             opt_slice(nulls, nr as usize),
             opt_slice(cmap, ndict as usize),
             opt_some_slice(at, nsel as usize),
-            slice::from_raw_parts_mut(out, nsel as usize),
+            opt_slice_mut(out, nsel as usize),
         );
     }
 }
@@ -73,7 +74,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_key_exists(
             opt_slice(kp, nr as usize),
             opt_some_slice(pnl, nr as usize),
             opt_some_slice(at, nsel as usize),
-            slice::from_raw_parts_mut(out, nsel as usize),
+            opt_slice_mut(out, nsel as usize),
         );
     }
 }
@@ -114,12 +115,12 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
     }
     unsafe {
         decode_arr_flags_coded(
-            slice::from_raw_parts(eoff, (nr as usize) + 1),
+            sift_pg_base::guard::opt_slice(eoff, (nr as usize) + 1),
             opt_slice(codes, ne as usize),
             opt_slice(cnull, ne as usize),
             opt_slice(fbit, ndict as usize),
             opt_some_slice(at, nsel as usize),
-            slice::from_raw_parts_mut(out, nsel as usize),
+            sift_pg_base::guard::opt_slice_mut(out, nsel as usize),
         );
     }
 }
@@ -148,7 +149,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
             }
         }
         let sel = opt_some_slice(at, nsel as usize);
-        let dst = slice::from_raw_parts_mut(out, nsel as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, nsel as usize);
         for (i, d) in dst.iter_mut().enumerate() {
             let row = sel.map_or(i, |a| usize::from(a[i]));
             let mut m = 0u8;
@@ -205,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
         let cap = (nrows as usize).min(max as usize);
         let mut tmp = vec![TailRow::default(); cap];
         let n = select_tail_ring_topk(vs, nls, max as usize, &mut tmp);
-        let dst = slice::from_raw_parts_mut(out, n);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, n);
         for (d, s) in dst.iter_mut().zip(tmp.iter().take(n)) {
             d.time = s.time;
             d.row_ord = s.row;
@@ -226,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
         }
         let uniq = dedup_nonnull_i64(opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
         if !uniq.is_empty() {
-            slice::from_raw_parts_mut(out, uniq.len()).copy_from_slice(&uniq);
+            sift_pg_base::guard::opt_slice_mut(out, uniq.len()).copy_from_slice(&uniq);
         }
         uniq.len() as u32
     }
@@ -338,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
         let ord = if slot_order.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(slot_order, n as usize))
+            Some(sift_pg_base::guard::opt_slice(slot_order, n as usize))
         };
         let found = bisect_slot_range(n as usize, gidx, |mid| {
             let idx = ord.map_or(mid, |o| o[mid] as usize);

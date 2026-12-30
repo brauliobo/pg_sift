@@ -251,7 +251,7 @@ unsafe fn widen_record(
     unsafe {
         let head = (nk as usize + 1) * size_of::<i64>();
         let to_sz = rec_size(to, nk);
-        ptr::write_bytes(dst.cast::<u8>(), 0, to_sz);
+        sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), to_sz).fill(0);
         ptr::copy_nonoverlapping(
             src.cast::<u8>(),
             dst.cast::<u8>(),

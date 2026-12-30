@@ -15,7 +15,7 @@ unsafe fn route_merge_parts(
         let mut ret_sorted: Vec<u64> = if nretired == 0 || retired_gens.is_null() {
             Vec::new()
         } else {
-            let mut v = slice::from_raw_parts(retired_gens, nretired as usize).to_vec();
+            let mut v = sift_pg_base::guard::opt_slice(retired_gens, nretired as usize).to_vec();
             v.sort_unstable();
             v
         };

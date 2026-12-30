@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     let np = h.nparticipants.max(0) as usize;
     let st_p = h.max_participants as usize;
     let lens = unsafe { fuse_lens_ptr(h) };
-    unsafe { ptr::write_bytes(out, 0, 1) };
+    *out = sift_pg_base::zero::FromZeros::new_zeroed();
     let zalloc = |sz: usize| -> *mut u8 {
         crate::f2::scope::store::common::host_alloc_cur_a8(sz.max(1), true)
     };

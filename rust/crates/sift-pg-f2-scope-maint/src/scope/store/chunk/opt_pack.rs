@@ -11,7 +11,7 @@ use crate::scope::store::chunk::planes_io::{
 use crate::scope::store::pack_par::{OptPackBatch, compress_opt_block_zstd};
 use crate::scope::store::{CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_SECTIONS_CAP};
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
@@ -54,7 +54,7 @@ fn load_old_opt_ents(
         )?;
         let mut vec = Vec::new();
         if !old_ptr.is_null() && old_cnt > 0 {
-            vec.extend_from_slice(slice::from_raw_parts(old_ptr, old_cnt as usize));
+            vec.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
             crate::scope::store::host_pfree(old_ptr);
         }
         Ok(vec)
@@ -241,9 +241,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
          -> Result<(), SiftError> {
             batch.flush(
                 level,
-                |_idx, rlen, crc| {
-                    !old_by_crc.is_empty() && old_by_crc.contains_key(&(rlen, crc))
-                },
+                |_idx, rlen, crc| !old_by_crc.is_empty() && old_by_crc.contains_key(&(rlen, crc)),
                 |idx, raw_sl, comp_sl, sub| {
                     let ent = &mut ents[idx];
                     ent.crc = sub.crc;

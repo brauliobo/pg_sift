@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             if nmembers <= SIFT_SCOPE_EXACT_MEMBERS {
                 dr.bloom_off = blkr.len as u32;
                 let bytes_len = (nmembers as usize) * size_of::<i64>();
-                let slice = core::slice::from_raw_parts(members.cast::<u8>(), bytes_len);
+                let slice = sift_pg_base::guard::opt_slice(members.cast::<u8>(), bytes_len);
                 si_append(blk.cast(), slice)?;
                 dr.bloom_len = bytes_len as u32;
             } else if nmembers <= L1_JOIN_MEMBERS_CAP {
@@ -140,7 +140,8 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 ));
             }
             dr.bloom_off = blkr.len as u32;
-            let slice = core::slice::from_raw_parts(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
+            let slice =
+                sift_pg_base::guard::opt_slice(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
             si_append(blk.cast(), slice)?;
             dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;

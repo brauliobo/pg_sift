@@ -15,7 +15,7 @@ use crate::preagg::sift_preagg_refresh_stats;
 use crate::shared::SiftRdepBmCtx;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
@@ -98,7 +98,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
         );
 
         if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
-            let keys = slice::from_raw_parts(dv.entity_ids.keys, dv.entity_ids.n as usize);
+            let keys = sift_pg_base::guard::opt_slice(dv.entity_ids.keys, dv.entity_ids.n as usize);
             for &k in keys {
                 let _ = sift_rdep_lookup_i64(
                     rdep_data.cast(),
@@ -112,7 +112,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
             }
         }
         if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
-            let keys = slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize);
+            let keys = sift_pg_base::guard::opt_slice(dv.map_hashes.keys, dv.map_hashes.n as usize);
             for &k in keys {
                 let _ = sift_rdep_lookup_hash(SiftRdepLookupHashArgs {
                     data: rdep_data.cast(),
@@ -366,13 +366,12 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         return ptr::null_mut();
     }
     unsafe {
-        let mut meta = core::mem::MaybeUninit::<ViewPackMeta>::zeroed();
+        let mut meta: ViewPackMeta = sift_pg_base::zero::FromZeros::new_zeroed();
         ptr::copy_nonoverlapping(
             buf.cast::<u8>(),
-            meta.as_mut_ptr().cast::<u8>(),
+            (&raw mut meta).cast::<u8>(),
             size_of::<ViewPackMeta>(),
         );
-        let meta = meta.assume_init();
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
         let old = MemoryContextSwitchTo(cx);
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);
@@ -398,3 +397,5 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         view
     }
 }
+
+sift_pg_base::from_zeros!(ViewPackMeta);

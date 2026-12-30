@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::pg::BLCKSZ;
 use sift_f2_preagg::assemble::gran_cell_count;
@@ -158,7 +158,7 @@ unsafe fn parse_pag_sec_hdr<'a>(
             return None;
         }
         let len = usize::try_from(pag_len).ok()?;
-        let raw = slice::from_raw_parts(pag_sec.cast::<u8>(), len);
+        let raw = sift_pg_base::guard::opt_slice(pag_sec.cast::<u8>(), len);
         let layout = detect_wire_layout(raw).ok()?;
         let hdr: SiftPreaggSecHdr = super::read_pod(raw.as_ptr());
         Some((raw, layout, hdr))

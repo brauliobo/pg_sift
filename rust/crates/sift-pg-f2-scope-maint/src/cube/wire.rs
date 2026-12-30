@@ -199,7 +199,7 @@ pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
 #[inline]
 pub fn put_pod<T: Copy>(out: &mut Vec<u8>, val: &T) {
     let bytes =
-        unsafe { core::slice::from_raw_parts(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
+        unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(val).cast::<u8>(), size_of::<T>()) };
     out.extend_from_slice(bytes);
 }
 #[inline]

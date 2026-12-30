@@ -55,6 +55,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod member_router;
 pub mod pck2_cache;
+mod pck2_keyset;
 pub use self::member_router::*;
 use self::pck2_cache::Pck2Cache;
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
@@ -169,7 +170,7 @@ pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
         if !slot.slot.cx.is_null() {
             sift_cache_delete_context(slot.slot.cx);
         }
-        ptr::write_bytes(slot, 0, 1);
+        *slot = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub(super) unsafe extern "C" fn route_inval_hit(
@@ -177,7 +178,7 @@ pub(super) unsafe extern "C" fn route_inval_hit(
     arg: *const c_void,
 ) -> bool {
     unsafe {
-        let hash = *arg.cast::<u32>();
+        let hash = core::ptr::read_unaligned(arg.cast::<u32>());
         hash == 0 || { (*s.cast::<RouteMetaSlot>()).relhash } == hash
     }
 }
@@ -259,7 +260,7 @@ pub(super) unsafe fn route_crc_cb(data: *const u8, len: usize) -> u32 {
     if len == 0 || data.is_null() {
         0
     } else {
-        crc32c(unsafe { core::slice::from_raw_parts(data, len) })
+        crc32c(unsafe { sift_pg_base::guard::opt_slice(data, len) })
     }
 }
 pub(super) unsafe extern "C" fn route_scope_read(
@@ -390,7 +391,7 @@ pub(super) unsafe fn route_meta_acquire(
         }
     }
     unsafe {
-        ptr::write_bytes(local, 0, 1);
+        *local = sift_pg_base::zero::FromZeros::new_zeroed();
         (*local).slot.cx = cx;
         (*local).slot.in_use = true;
         (*local).meta = meta;

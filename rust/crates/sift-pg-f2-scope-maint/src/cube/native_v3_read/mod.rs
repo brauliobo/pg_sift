@@ -336,9 +336,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_key_month_range_cube_needs(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        match v3_key_cube_common(
-            m, key_ord, distinct, dim_bins, filt, mo_lo, mo_hi, out, err,
-        ) {
+        match v3_key_cube_common(m, key_ord, distinct, dim_bins, filt, mo_lo, mo_hi, out, err) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok

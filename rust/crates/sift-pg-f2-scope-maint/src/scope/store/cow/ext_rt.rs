@@ -38,7 +38,7 @@ use crate::scope::store::types::{
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         let mut status = sift_pg_manifest_read_scopes(rel, &mut refs, &mut nrefs);
         if status.is_ok() {
             let rto_sl = if nrto > 0 {
-                slice::from_raw_parts(rto, nrto as usize)
+                sift_pg_base::guard::opt_slice(rto, nrto as usize)
             } else {
                 &[]
             };
@@ -476,10 +476,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 }
                 let mut rl = Vec::with_capacity((npblks.max(0) + mv.nfreed.max(0)) as usize);
                 if npblks > 0 {
-                    rl.extend_from_slice(slice::from_raw_parts(pblks, npblks as usize));
+                    rl.extend_from_slice(sift_pg_base::guard::opt_slice(pblks, npblks as usize));
                 }
                 if mv.nfreed > 0 {
-                    rl.extend_from_slice(slice::from_raw_parts(mv.freed, mv.nfreed as usize));
+                    rl.extend_from_slice(sift_pg_base::guard::opt_slice(
+                        mv.freed,
+                        mv.nfreed as usize,
+                    ));
                 }
                 status = sift_pg_manifest_commit_scopes(
                     rel,
@@ -600,7 +603,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         }
         let mut all = Vec::with_capacity(nb.max(0) as usize);
         if nb > 0 {
-            all.extend_from_slice(slice::from_raw_parts(blks, nb as usize));
+            all.extend_from_slice(sift_pg_base::guard::opt_slice(blks, nb as usize));
         }
         let parent_cx = sift_host_current_mcxt();
         let mut cx = ptr::null_mut();
@@ -628,7 +631,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                     break;
                 }
                 if dnb > 0 {
-                    all.extend_from_slice(slice::from_raw_parts(dt, dnb as usize));
+                    all.extend_from_slice(sift_pg_base::guard::opt_slice(dt, dnb as usize));
                 }
                 status = sift_host_pg_mcxt_reset(cx, err);
                 if status != SiftStatus::Ok {

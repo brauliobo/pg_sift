@@ -19,7 +19,7 @@ use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopePackedRange, CScopeSubChunk, CScopeSubIndexPatch,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT, SIFT_SCOPE_SUB_PLANES,
@@ -511,7 +511,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         )?;
         let mut old_ents: Vec<CScopeOptSubEntry> = Vec::new();
         if !old_ptr.is_null() && old_cnt > 0 {
-            old_ents.extend_from_slice(slice::from_raw_parts(old_ptr, old_cnt as usize));
+            old_ents.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
             host_pfree(old_ptr);
         }
         sift_f2b_hook_write_meta(

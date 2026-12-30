@@ -31,7 +31,7 @@ unsafe fn coalesce_end_run(
         let mut c_days = SiftScopeDayTableC::default();
         let mut c_excl: *mut KeyExclAccC = ptr::null_mut();
         let st = {
-            ptr::write_bytes(d, 0, 1);
+            *d = Default::default();
             let st = scube_init_inner(&raw mut c_all, sbld_l1_shape(sp));
             sift_smonth_init(&raw mut c_months);
             sift_sday_init(&raw mut c_days);

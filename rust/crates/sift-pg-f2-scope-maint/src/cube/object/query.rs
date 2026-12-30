@@ -131,7 +131,8 @@ unsafe fn footer_count_off(
         meta_epoch,
         rec_sz,
     );
-    if let Some(hit) = SEC_FOOTER_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key)))
+    if let Some(hit) =
+        SEC_FOOTER_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key)))
     {
         return Ok(Some(hit));
     }
@@ -233,11 +234,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
                 return sift_f2a_scope_key_cube_mask(m, r, cell.month_id, need, out, ok_out);
             }
         }
-        let Some((cnt, off)) = footer_nonempty_or_false::<SiftScopeYearCellC>(
-            &mr.l2_year,
-            mr.hdr.meta_epoch,
-            ok_out,
-        )?
+        let Some((cnt, off)) =
+            footer_nonempty_or_false::<SiftScopeYearCellC>(&mr.l2_year, mr.hdr.meta_epoch, ok_out)?
         else {
             return Ok(());
         };

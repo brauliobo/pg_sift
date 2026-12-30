@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_f2s_parts_add(
         let idx = p.n as usize;
         p.n += 1;
         let s = p.s.add(idx);
-        ptr::write_bytes(s, 0, 1);
+        *s = sift_pg_base::zero::FromZeros::new_zeroed();
         (*s).part_gen = (*d).part_gen;
         (*s).part_id = part_id;
         (*s).d = *d;
@@ -454,7 +454,7 @@ pub(crate) unsafe fn decode_sel(
                 u32::from(gv.gd.nrows)
             },
         };
-        ptr::write_bytes(r_ptr, 0, 1);
+        *r_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let r = &mut *r_ptr;
         r.n = sel.n;
         r.want_extra = want_extra;
@@ -758,7 +758,7 @@ unsafe fn mark_all_excluded(rel: *mut HostRel, n: usize, r: &mut CScopeRowsFull)
             if ex.is_null() {
                 return SiftStatus::ErrOom;
             }
-            ptr::write_bytes(ex, 1, n);
+            sift_pg_base::guard::opt_slice_mut(ex.cast::<u8>(), n).fill(1);
             r.excluded = ex;
             SiftStatus::Ok
         });

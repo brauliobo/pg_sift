@@ -139,13 +139,13 @@ pub unsafe fn sift_em_dm_decode(
 ) -> bool {
     unsafe {
         {
-            ptr::write_bytes(out, 0, 1)
+            *out = sift_pg_base::zero::FromZeros::new_zeroed()
         };
         let or = &mut *out;
         let sl = if len == 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(bytes.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize)
         };
         if !wide {
             let hdr_sz = size_of::<SiftEmDayMaskHdrC>();
@@ -332,7 +332,7 @@ pub unsafe fn sift_em_dm_from_slot(
     out: *mut SiftEmDayMasksC,
 ) {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let (hr, or) = (h, &mut *out);
         if hr.day_unknown() || hr.day_mask == 0 || hr.k.month_id == SIFT_SCOPE_NO_MONTH {
             return;
@@ -430,13 +430,13 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                         dmbuf.as_mut_ptr().cast(),
                     )
                 }?;
-                let mut dm = core::mem::MaybeUninit::<SiftEmDayMasksC>::zeroed();
+                let mut dm: SiftEmDayMasksC = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !{
                     sift_em_dm_decode(
                         dmbuf.as_ptr().cast::<c_char>(),
                         dm_bytes,
                         e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                        dm.as_mut_ptr(),
+                        &raw mut dm,
                     )
                 } {
                     {
@@ -444,7 +444,6 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     };
                     return Ok(());
                 }
-                let dm = dm.assume_init();
                 if (dm.day_mask & want_bits) != 0 {
                     let mut rem = mm_andnot(meas_mask, present);
                     any_row = true;

@@ -523,3 +523,10 @@ pub use sift_pg_f2_storage::host::SiftScopePairMapC;
 pub type SiftGroupFnC =
     unsafe fn(a: *const SiftScopeCubeAccC, dst: *mut c_char, src: *const c_char, nk: u32);
 pub type SiftKeepPartFnC = unsafe fn(arg: *mut c_void, part_gen: u64) -> bool;
+
+sift_pg_base::from_zeros!(
+    SiftScopeParMergePlanC,
+    SiftOptStreamWriterC,
+    SiftScopeDictC,
+    SiftScopeAbsorbedC
+);

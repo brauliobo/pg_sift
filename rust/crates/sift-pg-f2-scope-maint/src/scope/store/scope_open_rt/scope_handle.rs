@@ -312,7 +312,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
             );
         }
         let cols = (*store.schema).cols;
-        ptr::write_bytes(out_ptr, 0, 1);
+        *out_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let out = &mut *out_ptr;
         out.summary_gen = summary_gen;
         out.ring_cols = rings;

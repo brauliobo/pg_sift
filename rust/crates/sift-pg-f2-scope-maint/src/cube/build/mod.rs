@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
             }
             if kr.nmembers == kr.capmembers {
                 if kr.capmembers >= L1_MEMBERS_CAP {
-                    let ms = core::slice::from_raw_parts_mut(kr.members, kr.nmembers as usize);
+                    let ms = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);
                     ms.sort_unstable();
                     let mut w = 1usize;
                     for r in 1..ms.len() {

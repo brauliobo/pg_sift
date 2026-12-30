@@ -87,10 +87,10 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
             v.push(b.month_id);
         }
         if nmore > 0 && !more.is_null() {
-            v.extend_from_slice(core::slice::from_raw_parts(more, nmore as usize));
+            v.extend_from_slice(sift_pg_base::guard::opt_slice(more, nmore as usize));
         }
         if nexcl > 0 && !excl_m.is_null() {
-            v.extend_from_slice(core::slice::from_raw_parts(excl_m, nexcl as usize));
+            v.extend_from_slice(sift_pg_base::guard::opt_slice(excl_m, nexcl as usize));
         }
         pfree(excl_m);
         v.sort_unstable();
@@ -121,12 +121,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
         }
         let qr = &*q;
         let add_s = if nadded > 0 {
-            core::slice::from_raw_parts(added, nadded as usize)
+            sift_pg_base::guard::opt_slice(added, nadded as usize)
         } else {
             &[]
         };
         let rem_s = if nremoved > 0 {
-            core::slice::from_raw_parts(removed, nremoved as usize)
+            sift_pg_base::guard::opt_slice(removed, nremoved as usize)
         } else {
             &[]
         };

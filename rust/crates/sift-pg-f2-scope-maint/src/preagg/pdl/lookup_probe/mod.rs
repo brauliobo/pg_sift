@@ -140,8 +140,8 @@ pub(super) fn slot_col_matches(
     let dt = sift_pdl_pg_datum_get_text_pp(ga.0)?;
     let eq = len == 0
         || unsafe {
-            core::slice::from_raw_parts(dt.1.cast::<u8>(), len as usize)
-                == core::slice::from_raw_parts(p.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(dt.1.cast::<u8>(), len as usize)
+                == sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
         };
     if dt.3 != 0 {
         pfree_pg(dt.0)?;
@@ -269,7 +269,7 @@ pub(super) fn run_in_owner_ctx(
             sift_rs_pdl_owner_cb(arg);
             return Ok(());
         }
-        let owner = *ptrs[10].cast::<u32>();
+        let owner = core::ptr::read_unaligned(ptrs[10].cast::<u32>());
         sift_pdl_pg_eval_qual((*c).snap.cast(), arg, u64::from(owner))
     }
 }

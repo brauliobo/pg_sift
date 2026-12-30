@@ -17,7 +17,7 @@ use crate::scope::store::{CRelFileLocator, host_palloc};
 use crate::shared::{PgMemCtxCallback, SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::SiftSnapVisKey;
 use std::cell::RefCell;
@@ -89,7 +89,7 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
                 g.cubes = ptr::null_mut();
             }
             let cx = g.slot.cx;
-            ptr::write_bytes(s.cast::<u8>(), 0, size_of::<GoneCacheSlot>());
+            sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), size_of::<GoneCacheSlot>()).fill(0);
             if !cx.is_null() {
                 sift_cache_delete_context(cx);
             }
@@ -625,7 +625,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
         let members = if n == 0 || vals.is_null() {
             Vec::new()
         } else {
-            slice::from_raw_parts(vals, n as usize).to_vec()
+            sift_pg_base::guard::opt_slice(vals, n as usize).to_vec()
         };
         let mut xids = vec![0u32; xidbytes / 4];
         let xptr = crate::nullable_mut(&mut xids);

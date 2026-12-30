@@ -50,7 +50,7 @@ use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::v4_api::sift_derived_quarantine_guard;
 use crate::shared::{CDerivedListHdr, CPreaggGran, CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::handles::{SiftColMetaPageData, SiftKll};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
     out: &mut SiftPreaggCostSynopsisC,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if index.is_null() || ledger.is_null() || !sift_host_preagg_synopsis_allowed(index) {
             return false;
         }
@@ -544,9 +544,9 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
     out: *mut SiftPreaggCostSynopsisC,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let m = &*meta.cast::<super::abi::CColMetaPageData>();
-        let mut hdr = MaybeUninit::<SiftPreaggCostSynopsisHdrC>::zeroed().assume_init();
+        let mut hdr: SiftPreaggCostSynopsisHdrC = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_col_meta_tail_check_hdr(
             core::ptr::from_ref(m).cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,

@@ -5,7 +5,7 @@ use super::maps_rt::{sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_row
 use crate::scope::store::over::core::span_has;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) unsafe fn sift_rs_f2b_span_rows(
     p: *mut c_void,
     s: *mut c_void,
@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             ptr::null_mut()
         };
         let gone_slice = if ngone > 0 && !gone.is_null() {
-            slice::from_raw_parts(gone, ngone as usize)
+            sift_pg_base::guard::opt_slice(gone, ngone as usize)
         } else {
             &[]
         };

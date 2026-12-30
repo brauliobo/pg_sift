@@ -394,7 +394,9 @@ pub unsafe fn sift_f2_scope_probe_members(
 ) -> bool {
     if nkeys == 0 || nmembers == 0 {
         if nmembers > 0 {
-            unsafe { ptr::write_bytes(keep, 0, nmembers as usize) };
+            unsafe {
+                sift_pg_base::guard::opt_slice_mut(keep.cast::<u8>(), nmembers as usize).fill(0)
+            };
         }
         return true;
     }

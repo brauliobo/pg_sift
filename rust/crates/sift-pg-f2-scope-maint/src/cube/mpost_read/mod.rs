@@ -128,7 +128,7 @@ fn decode_member_grans(
             cur.bad = true;
             return false;
         }
-        let bm = unsafe { core::slice::from_raw_parts(cur.p.cast::<u8>(), nbytes as usize) };
+        let bm = unsafe { sift_pg_base::guard::opt_slice(cur.p.cast::<u8>(), nbytes as usize) };
         if (nbits & 7) != 0 && (bm[bm.len() - 1] & !((1u8 << (nbits & 7)) - 1)) != 0 {
             cur.bad = true;
             return false;

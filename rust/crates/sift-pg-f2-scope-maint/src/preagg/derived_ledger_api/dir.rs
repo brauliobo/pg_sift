@@ -676,13 +676,12 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
             let old = MemoryContextSwitchTo(cleanup.cast());
             sift_spool_rewind(out.pending.cast());
             for _ in 0..out.written {
-                let mut part = MaybeUninit::<PendingPart>::zeroed();
+                let mut p: PendingPart = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_spool_read(
                     out.pending.cast(),
-                    part.as_mut_ptr().cast(),
+                    (&raw mut p).cast(),
                     size_of::<PendingPart>(),
                 );
-                let p = part.assume_init();
                 sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
                 MemoryContextReset(cleanup.cast());
             }
@@ -700,3 +699,5 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
         }
     }
 }
+
+sift_pg_base::from_zeros!(PendingPart);

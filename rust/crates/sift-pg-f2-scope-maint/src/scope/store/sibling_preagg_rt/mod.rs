@@ -20,7 +20,7 @@ use crate::scope::store::sibling::{
 };
 use crate::shared::{SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     return SiftStatus::Ok;
                 }
                 if sp.ncands > 1 {
-                    let sl = slice::from_raw_parts_mut(sp.cands, sp.ncands as usize);
+                    let sl = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize);
                     sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
                         let c = sift_rs_f2b_sibling_cmp_cand(
                             x.stored.granularity,

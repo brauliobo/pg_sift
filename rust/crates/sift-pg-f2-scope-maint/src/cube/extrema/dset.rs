@@ -381,14 +381,14 @@ pub(crate) fn dset_has_one(s: &SiftScopeDSetC, id: i64) -> bool {
     if s.n == 0 || s.ids.is_null() {
         return false;
     }
-    let sl = unsafe { slice::from_raw_parts(s.ids, s.n as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice(s.ids, s.n as usize) };
     sl.binary_search(&id).is_ok()
 }
 pub(crate) fn dset_full_has(s: &SiftScopeDSetC, ids: &[i64]) -> bool {
     if ids.len() == 1 {
         return dset_has_one(s, ids[0]);
     }
-    let dst = unsafe { slice::from_raw_parts(s.ids, s.n as usize) };
+    let dst = unsafe { sift_pg_base::guard::opt_slice(s.ids, s.n as usize) };
     let mut j = 0usize;
     for (i, &id) in ids.iter().enumerate() {
         if i > 0 && id < ids[i - 1] {
@@ -414,7 +414,7 @@ pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
             return;
         }
         let (sorted, total) = (s.sorted as usize, s.n as usize);
-        let ids = slice::from_raw_parts_mut(s.ids, total);
+        let ids = sift_pg_base::guard::opt_slice_mut(s.ids, total);
         ids[sorted..total].sort_unstable();
         if sorted == 0 {
             let mut u = 0usize;
@@ -437,7 +437,7 @@ pub(crate) fn dset_norm(s: &mut SiftScopeDSetC) {
         if merged_ptr.is_null() {
             return;
         }
-        let merged = slice::from_raw_parts_mut(merged_ptr, mcap);
+        let merged = sift_pg_base::guard::opt_slice_mut(merged_ptr, mcap);
         let (mut i, mut j, mut u) = (0usize, sorted, 0usize);
         while i < sorted || j < total {
             let v = if j == total || (i < sorted && ids[i] <= ids[j]) {

@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
         let mr = &mut *m;
         if mr.file.is_null() {
             if !mr.sorted && mr.total > 1 {
-                let s = core::slice::from_raw_parts_mut(mr.items, mr.total as usize);
+                let s = sift_pg_base::guard::opt_slice_mut(mr.items, mr.total as usize);
                 sift_host::sort::sort_unstable_by_key(&mut s[..], |&x| membership_key(x));
             }
         } else {

@@ -5,7 +5,7 @@ use crate::scope::store::cow::rt::{
     sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run,
 };
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 pub(crate) unsafe fn sift_f2_scope_ref(
@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_f2_scope_ref(
         if scopes_ptr.is_null() || nscopes <= 0 {
             return ptr::null();
         }
-        let scopes = slice::from_raw_parts(scopes_ptr, nscopes as usize);
+        let scopes = sift_pg_base::guard::opt_slice(scopes_ptr, nscopes as usize);
         for (i, s) in scopes.iter().enumerate() {
             if i32::from(s.scope_ord) == ord && (s.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                 return scopes_ptr.add(i);

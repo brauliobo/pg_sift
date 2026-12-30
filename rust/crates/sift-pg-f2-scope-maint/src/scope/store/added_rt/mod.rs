@@ -6,7 +6,6 @@ use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_rs_f2b_granule_cells;
 use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_rel_locator_hash};
 use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
-use sift_abi::ffi::CRelFileLocator;
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC,
     SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC,
@@ -53,7 +52,8 @@ use crate::scope::store::over::core::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_added_cube_opt(
@@ -110,8 +110,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
         *ch = sc.changed;
         *nch = sc.nchanged;
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
-            let edits =
-                slice::from_raw_parts(p.key_edits.cast::<SiftScopeDirtyC>(), p.nkey_edits as usize);
+            let edits = sift_pg_base::guard::opt_slice(
+                p.key_edits.cast::<SiftScopeDirtyC>(),
+                p.nkey_edits as usize,
+            );
             if let Ok(idx) = edits.binary_search_by_key(&key, |e| e.key) {
                 *ch = edits[idx].members;
                 *nch = edits[idx].nmembers;

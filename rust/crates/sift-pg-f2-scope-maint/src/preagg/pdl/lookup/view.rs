@@ -3,7 +3,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
     r: &CPdlListLookupResolved,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<CDerivedListBuildView, SiftError> {
-    let mut view = unsafe { core::mem::zeroed::<CDerivedListBuildView>() };
+    let mut view = <CDerivedListBuildView as sift_pg_base::zero::FromZeros>::new_zeroed();
     view.status = PDL_LOOKUP_SNAPSHOT;
     for i in 0..2 {
         let rls = sift_pdl_pg_agg_relid_has_rls(u64::from(rel_oid(r.heap[i].cast())))?;
@@ -73,8 +73,11 @@ pub(crate) fn derived_cache_prepare_view_rs(
         }
         for i in 0..2 {
             unsafe {
-                *(view.stamps_raw.as_mut_ptr().cast::<u32>().add(i)) = rel_oid(r.journal[i].cast())
-            };
+                core::ptr::write_unaligned(
+                    view.stamps_raw.as_mut_ptr().cast::<u32>().add(i),
+                    rel_oid(r.journal[i].cast()),
+                );
+            }
         }
     }
     Ok(view)
@@ -87,7 +90,7 @@ pub(crate) fn derived_cache_open_rs(
     parent_cx: *mut sift_abi::HostMemCtx,
     validation: *mut c_void,
 ) -> Result<*mut CDerivedListCache, SiftError> {
-    let mut local = unsafe { core::mem::zeroed::<CDerivedListBuildView>() };
+    let mut local = <CDerivedListBuildView as sift_pg_base::zero::FromZeros>::new_zeroed();
     let cx = mcxt_create(parent_cx, c"sift derived list cache", false)?;
     let old = mcxt_switch(cx)?;
     let cache_sz = sift_pdl_cache_size();
@@ -119,7 +122,10 @@ pub(crate) fn derived_cache_open_rs(
             (*c).scratch_cx = mcxt_create(cx, c"sift derived list scratch", false)?;
             (*c).entity_wide_cx = mcxt_create(cx, c"sift derived list wide entity", false)?;
             (*c).ncols = ncols;
-            *ptrs[10].cast::<u32>() = sift_pdl_owner(source.index.cast()) as u32;
+            core::ptr::write_unaligned(
+                ptrs[10].cast::<u32>(),
+                sift_pdl_owner(source.index.cast()) as u32,
+            );
         }
         let mut stored = unsafe { *source.schema };
         stored.ncols = ncols;
@@ -259,7 +265,7 @@ pub(crate) fn walk_native_table_ref(node: *mut sift_abi::PgNode, ctx: *mut c_voi
         sift_pdl_constant(node.cast(), o.as_mut_ptr().cast());
         return o[0] as u32 == PDL_REGCLASSOID
             && o[1] == 0
-            && (o[2] as u32) == unsafe { *ctx.cast::<u32>() };
+            && (o[2] as u32) == unsafe { core::ptr::read_unaligned(ctx.cast::<u32>()) };
     }
     sift_pdl_pg_expression_tree_walker(4, node.cast(), ctx)
         .map(|a| a != 0)

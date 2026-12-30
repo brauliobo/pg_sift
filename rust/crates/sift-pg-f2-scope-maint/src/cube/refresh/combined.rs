@@ -104,7 +104,7 @@ unsafe fn plan_combined_key(
         if !any && !takes_new && d.is_null() {
             pfree(pr.dirty_refs);
             pfree(pr.dirty_node);
-            ptr::write_bytes(p, 0, 1);
+            *p = sift_pg_base::zero::FromZeros::new_zeroed();
             return Ok(());
         }
         sift_rs_f2a_plan_drops_ex(

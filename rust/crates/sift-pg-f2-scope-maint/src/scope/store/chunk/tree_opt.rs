@@ -19,7 +19,7 @@ use crate::scope::store::{
 };
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
@@ -89,7 +89,7 @@ fn opt_index_read(
                 if cnt <= SIFT_SCOPE_OPT_MAX_CACHED_ENTS {
                     let ebytes = (cnt as usize) * size_of::<CScopeOptSubEntry>();
                     let ext = cx_alloc(r.cx, ebytes)?;
-                    let eslice = slice::from_raw_parts_mut(ext, ebytes);
+                    let eslice = sift_pg_base::guard::opt_slice_mut(ext, ebytes);
                     packed_read(r, idx_off, eslice)?;
                     r.opt_cache[slot].ext_entries = ext.cast::<CScopeOptSubEntry>();
                     r.opt_cache[slot].has_entries = true;
@@ -108,12 +108,12 @@ fn opt_index_read(
         }
         if !r.verify && !r.no_put {
             let payload: &[u8] = if is_var {
-                slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     r.opt_cache[slot].entries.as_ptr().cast::<u8>(),
                     cached_bytes,
                 )
             } else {
-                slice::from_raw_parts((&raw const marker).cast::<u8>(), 4)
+                sift_pg_base::guard::opt_slice((&raw const marker).cast::<u8>(), 4)
             };
             let _ = hot_put(&key, r.relhash, payload)?;
         }
@@ -184,7 +184,7 @@ fn opt_lru_read_sub(
             r.opt_cache[slot].lru[victim_idx].sub_cap = e.raw_len;
         }
         r.opt_cache[slot].lru[victim_idx].valid = false;
-        let raw_slice = slice::from_raw_parts_mut(raw_ptr, e.raw_len as usize);
+        let raw_slice = sift_pg_base::guard::opt_slice_mut(raw_ptr, e.raw_len as usize);
         if (e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0 {
             if clen != e.raw_len {
                 return seg_corrupt(r, c"Invalid raw scope opt sub-chunk length.");
@@ -491,9 +491,10 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
             r.em_spans = spans_ptr;
             r.nem_spans = n;
             r.em_cached = u32::MAX;
-            let raw_slice = slice::from_raw_parts_mut(spans_ptr.cast::<u8>(), size as usize);
+            let raw_slice =
+                sift_pg_base::guard::opt_slice_mut(spans_ptr.cast::<u8>(), size as usize);
             packed_read(r, r.em_off + r.em_len - 4 - size, raw_slice)?;
-            let spans = slice::from_raw_parts(spans_ptr, n as usize);
+            let spans = sift_pg_base::guard::opt_slice(spans_ptr, n as usize);
             let (mut cubes, mut packed) = (0u64, 0u64);
             for s in spans {
                 if !em_span_ok(*s, cubes, packed) {
@@ -562,7 +563,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                         next = next.min(r.opt_dir.raw_off);
                     }
                     take = len.min(next - off);
-                    ptr::write_bytes(dst, 0, take as usize);
+                    sift_pg_base::guard::opt_slice_mut(dst, take as usize).fill(0);
                 } else {
                     let rr = CScopePackedRange {
                         raw_off: r.route_start,
@@ -615,7 +616,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read(
                 reader_compact_read(r, off, take, dst)?;
             } else if off >= r.cold_end {
                 let (rel_off, nchunks) = (off - r.cold_end, usize::from(r.hdr.nchunks));
-                let hstarts = slice::from_raw_parts(r.hot_start, nchunks + 1);
+                let hstarts = sift_pg_base::guard::opt_slice(r.hot_start, nchunks + 1);
                 let c = hstarts[1..].partition_point(|&v| v <= rel_off);
                 let s0 = hstarts[c];
                 let s1 = hstarts[c + 1];

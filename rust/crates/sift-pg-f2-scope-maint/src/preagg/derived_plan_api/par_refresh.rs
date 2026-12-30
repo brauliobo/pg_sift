@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
     unsafe {
         if !(*plan).cx.is_null() {
             MemoryContextDelete((*plan).cx.cast());
-            ptr::write_bytes(plan, 0, 1);
+            *plan = sift_pg_base::zero::FromZeros::new_zeroed();
         }
     }
 }

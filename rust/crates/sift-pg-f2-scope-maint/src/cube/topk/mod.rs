@@ -29,7 +29,7 @@ use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
@@ -400,7 +400,8 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
                 "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
             ));
         }
-        ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP);
+        sift_pg_base::guard::opt_slice_mut(out, SIFT_SCOPE_TOPK_CAP)
+            .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         if !sift_scope_ring_present(m, &*r, ring) {
             *n_out = 0;
             return Ok(());
@@ -570,7 +571,7 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
         }
         pfree(ar.e);
         pfree(ar.ht);
-        ptr::write_bytes(a, 0, 1);
+        *a = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 unsafe fn remap_arrival(

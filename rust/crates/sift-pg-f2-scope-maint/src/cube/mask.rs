@@ -8,7 +8,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::palloc;
 use core::mem::size_of;
-use core::slice;
 use sift_f2_cube::read_mask::{
     ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words,
     sorted_members_hit,
@@ -163,7 +162,7 @@ unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {
     if n == 0 || p.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p, n as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(p, n as usize) }
     }
 }
 unsafe fn prepare_rmask(

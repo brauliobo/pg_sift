@@ -653,7 +653,10 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         } {
             if p.sref.nkeys == 0 || prev != key {
                 let slot = (p.sref.nkeys as usize) % F2B_FAN;
-                *p.keys.data[0].raw.as_mut_ptr().cast::<i64>().add(slot) = key;
+                core::ptr::write_unaligned(
+                    p.keys.data[0].raw.as_mut_ptr().cast::<i64>().add(slot),
+                    key,
+                );
                 p.sref.nkeys += 1;
                 if (p.sref.nkeys as usize) % F2B_FAN == 0 {
                     crate::try_status!(crate::status_of(err, flush_col0(p, 1)));
@@ -698,7 +701,10 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
                 );
             }
             let oslot = (p.sref.npairs as usize) % F2B_ORDS_PER_BLK;
-            *p.ords.data[0].raw.as_mut_ptr().cast::<u32>().add(oslot) = ord as u32;
+            core::ptr::write_unaligned(
+                p.ords.data[0].raw.as_mut_ptr().cast::<u32>().add(oslot),
+                ord as u32,
+            );
             p.sref.npairs += 1;
             if (p.sref.npairs as usize) % F2B_ORDS_PER_BLK == 0 {
                 crate::try_status!(crate::status_of(err, flush_col0(p, 2)));

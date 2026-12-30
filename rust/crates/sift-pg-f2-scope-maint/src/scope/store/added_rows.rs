@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
                 &mut time_null,
             );
             if !time_null.is_null() && last > first {
-                let sl = core::slice::from_raw_parts(
+                let sl = sift_pg_base::guard::opt_slice(
                     time_null.add(first as usize),
                     (last - first) as usize,
                 );
@@ -271,7 +271,9 @@ pub unsafe fn sift_rs_f2b_added_keys(
             }
             let mut buf: Vec<i64> = Vec::with_capacity(count);
             for i in 0..(nkey_edits as usize) {
-                buf.push(*(edits_ptr.add(i * stride) as *const i64));
+                buf.push(core::ptr::read_unaligned(
+                    edits_ptr.add(i * stride).cast::<i64>(),
+                ));
             }
             let (key_values, offsets) = (
                 crate::guard::opt_slice(key_val, ankeys as usize),

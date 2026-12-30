@@ -544,3 +544,5 @@ pub(crate) unsafe fn slot_part_open(
 sift_pg_base::from_zeros!(CScopeRowsFull);
 sift_pg_base::from_zeros!(CGranViewWrap);
 sift_pg_base::from_zeros!(CScopeSlotFull);
+
+sift_pg_base::from_zeros!(CScopeGranHead);

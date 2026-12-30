@@ -17,7 +17,7 @@ use crate::shared::{SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
 use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
         b.cx = sift_f2c_current_mem_ctx();
         let ns = (nstreams.max(0) as usize).min(SIFT_PREAGG_COND_MAX_STREAMS);
         if ns > 0 && !streams.is_null() {
-            let src = slice::from_raw_parts(streams, ns);
+            let src = sift_pg_base::guard::opt_slice(streams, ns);
             b.streams[..ns].copy_from_slice(src);
         }
         cb
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
             return ptr::null_mut();
         }
         if b.nentries > 1 && !b.entries.is_null() {
-            let es = slice::from_raw_parts_mut(b.entries, b.nentries as usize);
+            let es = sift_pg_base::guard::opt_slice_mut(b.entries, b.nentries as usize);
             sift_host::sort::sort_by(&mut es[..], &mut |a, b| cmp_cond_entry(a, b));
             let mut out_n = 0usize;
             for i in 0..es.len() {
@@ -430,7 +430,7 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
         if ns == 0 || streams.is_null() || pred.is_null() {
             return -1;
         }
-        let sslice = slice::from_raw_parts(streams, ns);
+        let sslice = sift_pg_base::guard::opt_slice(streams, ns);
         for (s, sd) in sslice.iter().enumerate() {
             if sd.meas_leaf == want_leaf && sift_preagg_cond_pred_equal(&sd.pred, pred) {
                 return s as i32;
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_preagg_cond_lookup(
             cell_idx,
             ..SiftPreaggCondEntry::default()
         };
-        let entries = slice::from_raw_parts(part.entries, part.hdr.nentries as usize);
+        let entries = sift_pg_base::guard::opt_slice(part.entries, part.hdr.nentries as usize);
         match entries.binary_search_by(|e| cmp_cond_entry(e, &key)) {
             Ok(idx) => part.entries.add(idx),
             Err(_) => ptr::null(),

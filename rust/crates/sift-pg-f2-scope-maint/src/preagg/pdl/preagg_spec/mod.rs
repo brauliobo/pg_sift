@@ -110,7 +110,7 @@ pub(super) fn read_cut(node: *const sift_abi::PgNode, cut: &mut f64) -> bool {
     if node.is_null() || sift_pdl_node_tag(node.cast()) != 16 {
         return false;
     }
-    let mut lit = unsafe { core::mem::zeroed::<SiftCondLiteralC>() };
+    let mut lit = <SiftCondLiteralC as sift_pg_base::zero::FromZeros>::new_zeroed();
     sift_pdl_literal(node.cast(), (&raw mut lit).cast());
     if lit.kind == SIFT_LIT_INT {
         *cut = lit.i as f64;

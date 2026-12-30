@@ -3,7 +3,7 @@ use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTo
 use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::heap_alg::{
     MaxHeapView, TopKEntry, TopKNewest, TopKOrderView, newest_cmp, topk_depth, topk_encode_wire,
@@ -38,8 +38,8 @@ unsafe fn order_view<'a>(order: *const SiftTopKOrderC) -> Option<TopKOrderView<'
             return None;
         }
         Some(TopKOrderView {
-            base: slice::from_raw_parts(o.base, o.nparts as usize),
-            rank: slice::from_raw_parts(o.rank, o.nparts as usize),
+            base: sift_pg_base::guard::opt_slice(o.base, o.nparts as usize),
+            rank: sift_pg_base::guard::opt_slice(o.rank, o.nparts as usize),
         })
     }
 }
@@ -53,7 +53,7 @@ pub unsafe fn sift_mheap_init(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
         let ord = palloc(bytes, false).cast::<u32>();
         let pos = palloc(bytes, false).cast::<u32>();
         if !pos.is_null() {
-            ptr::write_bytes(pos.cast::<u8>(), 0xFF, bytes);
+            sift_pg_base::guard::opt_slice_mut(pos.cast::<u8>(), bytes).fill(0xFF);
         }
         *h = SiftMaxHeapC {
             n: 0,
@@ -81,7 +81,7 @@ pub unsafe fn sift_mheap_grow(h: *mut SiftMaxHeapC, cap: u32, size: *const usize
         if !hr.pos.is_null() {
             let old = hr.cap as usize;
             let extra = (cap as usize - old) * size_of::<u32>();
-            ptr::write_bytes(hr.pos.add(old).cast::<u8>(), 0xFF, extra);
+            sift_pg_base::guard::opt_slice_mut(hr.pos.add(old).cast::<u8>(), extra).fill(0xFF);
         }
         hr.cap = cap;
     }
@@ -234,7 +234,7 @@ pub unsafe fn sift_topk_excl_mask(h: *const SiftTopKHeapC) -> u64 {
         let sl = if hr.n == 0 || hr.e.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(hr.e, hr.n as usize)
+            sift_pg_base::guard::opt_slice(hr.e, hr.n as usize)
         };
         (sl, hr.excl_bits, order_view(hr.order))
     };
@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
             let sl = if hr.n == 0 || hr.e.is_null() {
                 &[][..]
             } else {
-                slice::from_raw_parts(hr.e, hr.n as usize)
+                sift_pg_base::guard::opt_slice(hr.e, hr.n as usize)
             };
             (sl, hr.n, order_view(hr.order))
         };

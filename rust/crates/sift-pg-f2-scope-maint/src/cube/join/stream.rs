@@ -31,7 +31,7 @@ unsafe fn coalesce_run(
         } else {
             spec_shape
         };
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut c_all = SiftScopeCubeAccC::default();
         scube_init_inner(&raw mut c_all, l1_sh)?;
         let mut c_months = SiftScopeMonthTableC::default();
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let src = if nsrc == 0 {
             &[][..]
         } else {
-            core::slice::from_raw_parts(src_ptr, nsrc as usize)
+            sift_pg_base::guard::opt_slice(src_ptr, nsrc as usize)
         };
         let mut cap = 1usize;
         for s in src {

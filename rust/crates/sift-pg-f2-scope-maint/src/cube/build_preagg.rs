@@ -365,7 +365,7 @@ fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
     if k.members.is_null() || k.members_unknown {
         return true;
     }
-    let s = unsafe { core::slice::from_raw_parts(k.members, k.nmembers as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(k.members, k.nmembers as usize) };
     let lo = s.partition_point(|&v| v < mz.min);
     lo < s.len() && s[lo] <= mz.max
 }
@@ -529,7 +529,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 sift_f2a_sbld_preagg_key_acc(b, tk.ord, &mut k)?;
                 let kr = &mut *k;
                 if !kr.members.is_null() && !kr.members_unknown && kr.nmembers > 0 {
-                    let s = core::slice::from_raw_parts_mut(kr.members, kr.nmembers as usize);
+                    let s = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);
                     s.sort_unstable();
                     let mut w = 0usize;
                     for i in 0..s.len() {

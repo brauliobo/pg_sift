@@ -7,7 +7,6 @@ use crate::host::part_buf_append;
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::slice;
 use sift_abi::format::SIFT_PCUBE_KIND;
 use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES,
@@ -67,7 +66,7 @@ pub unsafe fn sift_preagg_copy_sketches(
                 return false;
             }
             r.off = out.len as u32;
-            let bytes = slice::from_raw_parts(
+            let bytes = sift_pg_base::guard::opt_slice(
                 sec.cast::<u8>().add((hdr.dist_off + off) as usize),
                 r.len as usize,
             );
@@ -93,12 +92,12 @@ pub unsafe fn sift_preagg_v2_bytes_fit(
         let cube_s = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cube, nc)
+            sift_pg_base::guard::opt_slice(cube, nc)
         };
         let cb_s = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cell_bytes, nc)
+            sift_pg_base::guard::opt_slice(cell_bytes, nc)
         };
         for j in 0..nc.saturating_sub(1) {
             dir_off += dir_bytes
@@ -132,7 +131,7 @@ pub unsafe fn sift_preagg_v2_cells_fit(
         let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
         let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
         if nc > 0 && !cells.is_null() {
-            let cs = slice::from_raw_parts(cells, nc);
+            let cs = sift_pg_base::guard::opt_slice(cells, nc);
             for (dst, src) in bytes.iter_mut().zip(cs.iter()) {
                 *dst = src.len;
             }

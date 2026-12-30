@@ -9,7 +9,7 @@ use crate::f2::cube::{palloc, palloc_huge, pfree};
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
 pub(crate) mod diff;
@@ -33,22 +33,22 @@ pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
         let scope_keys = if pm.nkeys == 0 || pm.scope_keys.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(pm.scope_keys, pm.nkeys as usize)
+            sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize)
         };
         let member_ids = if pm.nmembers == 0 || pm.member_ids.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(pm.member_ids, pm.nmembers as usize)
+            sift_pg_base::guard::opt_slice(pm.member_ids, pm.nmembers as usize)
         };
         let offsets = if pm.offsets.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(pm.offsets, (pm.nmembers as usize) + 1)
+            sift_pg_base::guard::opt_slice(pm.offsets, (pm.nmembers as usize) + 1)
         };
         let key_ordinals = if pm.npairs == 0 || pm.key_ordinals.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(pm.key_ordinals, pm.npairs as usize)
+            sift_pg_base::guard::opt_slice(pm.key_ordinals, pm.npairs as usize)
         };
         CsrPairMapView {
             scope_keys,
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_spm_build(
 ) -> *mut SiftScopePairMapC {
     unsafe {
         let built = if n > 0 && !pairs.is_null() {
-            let ps = slice::from_raw_parts_mut(pairs, n as usize);
+            let ps = sift_pg_base::guard::opt_slice_mut(pairs, n as usize);
             build_csr(ps, multiset)
         } else {
             build_csr::<SiftScopeMemberKeyC>(&mut [], multiset)
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
             let ks = if nkeys == 0 || keys.is_null() {
                 &[][..]
             } else {
-                slice::from_raw_parts(keys, nkeys as usize)
+                sift_pg_base::guard::opt_slice(keys, nkeys as usize)
             };
             (pmr, ks, probe_meta(pmr.probe))
         };
@@ -319,7 +319,7 @@ pub(crate) unsafe fn spm_key_ordinal_res(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if pm.base.is_null() && !pm.scope_keys.is_null() {
-            let ks = slice::from_raw_parts(pm.scope_keys, pm.nkeys as usize);
+            let ks = sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize);
             *out = ks.binary_search(&key).map_or(-1, |i| i as i32);
             return Ok(());
         }
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
             let ns = if nnow == 0 || now.is_null() {
                 &[][..]
             } else {
-                slice::from_raw_parts(now, nnow as usize)
+                sift_pg_base::guard::opt_slice(now, nnow as usize)
             };
             (pmr, ns)
         };
@@ -466,7 +466,7 @@ pub(crate) unsafe fn spm_owners_res(
             let tomb = if pmr.ntomb == 0 || pmr.tomb_members.is_null() {
                 &[][..]
             } else {
-                slice::from_raw_parts(pmr.tomb_members, pmr.ntomb as usize)
+                sift_pg_base::guard::opt_slice(pmr.tomb_members, pmr.ntomb as usize)
             };
             if tomb.binary_search(&member).is_err() {
                 return spm_owners_res(pmr.base, member, out);

@@ -166,13 +166,14 @@ pub unsafe fn sift_rs_f2a_em_get(
             sift_f2a_mcxt_switch(old);
         }
         let slot = em_slot_at(ar, ar.n);
-        ptr::write_bytes(slot, 0, ar.slot_size);
+        sift_pg_base::guard::opt_slice_mut(slot, ar.slot_size).fill(0);
         let h = &mut *slot.cast::<EmSlotHdrC>();
         h.k = k;
         set_slot_dim_slot(h, ar.n);
         if !ar.slot_dims.is_null() {
             let ds = em_slot_dims(ar, ar.n);
-            ptr::write_bytes(ds, 0, ar.ndim_all as usize);
+            sift_pg_base::guard::opt_slice_mut(ds, ar.ndim_all as usize)
+                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
             sift_scube_dim_init_arr(&ar.shape, ds);
         }
         ar.n += 1;

@@ -201,7 +201,7 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
             } else if op.kind == 1 {
                 ptr::copy_nonoverlapping(c.hot.add(op.src_off as usize), dst, op.len as usize);
             } else if op.kind == 2 {
-                ptr::write_bytes(dst, 0, op.len as usize);
+                sift_pg_base::guard::opt_slice_mut(dst, op.len as usize).fill(0);
             } else {
                 crate::pg_result(r.rel, || {
                     sift_pg_part_read_sec_bytes(

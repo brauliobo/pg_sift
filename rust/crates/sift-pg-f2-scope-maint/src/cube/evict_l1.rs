@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         let sel_s = if nsel > 0 && !sel.is_null() {
-            core::slice::from_raw_parts(sel, nsel as usize)
+            sift_pg_base::guard::opt_slice(sel, nsel as usize)
         } else {
             &[]
         };

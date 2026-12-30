@@ -52,11 +52,11 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let _ =
             crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast());
         if hi > lo {
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 dst.cast::<u8>().add((lo - off) as usize),
-                0,
                 (hi - lo) as usize,
-            );
+            )
+            .fill(0);
         }
     }
 }

@@ -650,7 +650,7 @@ pub(crate) unsafe fn sift_lookup_planner_open(
     unsafe {
         let p = planner;
         let src = source;
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         if src.is_null() || (*src).decl.is_null() {
             return;
         }
@@ -705,6 +705,8 @@ pub(crate) unsafe fn sift_lookup_planner_close(planner: *mut sift_abi::HostPlann
                 UnlockRelationOid(entity_rel, ACCESS_SHARE_LOCK);
             }
         }
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
+
+sift_pg_base::from_zeros!(CLookupPlannerFull);

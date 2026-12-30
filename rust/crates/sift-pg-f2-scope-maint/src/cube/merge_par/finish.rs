@@ -268,8 +268,11 @@ unsafe fn stitch_opt_shard(
         }
         if info.has_excl && ft.nexcl_dbs > 0 {
             let dsz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-            let mut db_cur =
-                HandoffBatchCursor::<SiftScopeDayBlockEntryC>::new(hr, ft.excl_db_off, ft.nexcl_dbs);
+            let mut db_cur = HandoffBatchCursor::<SiftScopeDayBlockEntryC>::new(
+                hr,
+                ft.excl_db_off,
+                ft.nexcl_dbs,
+            );
             while let Some(mut db) = db_cur.next()? {
                 let new_off = (*info.excl_wr).len;
                 shard_copy_to_write(
@@ -347,11 +350,8 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
         if !jr.await_ranges.is_null() {
             sift_f2a_merge_job_await_ranges(job)?;
         }
-        let mut info = MaybeUninit::<SiftEmitStreamStitchC>::zeroed();
-        let info = {
-            sift_emit_stream_stitch_info(st, info.as_mut_ptr());
-            info.assume_init()
-        };
+        let mut info: SiftEmitStreamStitchC = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_emit_stream_stitch_info(st, &raw mut info);
         let mut io_buf = vec![0u8; SHARD_IO_BUF];
         let mut topk_buf = Vec::new();
         let ftsz = size_of::<SiftParShardFooterC>() as u64;
@@ -529,9 +529,9 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
         sift_f2a_phase_visit_merge_par(1);
         let ctx = &*arg;
         let plan = &mut *ctx.plan;
-        let mut eo = MaybeUninit::<EmOutC>::zeroed();
-        sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out)?;
-        let eo = eo.assume_init_mut();
+        let mut eo: EmOutC = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_rs_f2a_em_out_init(&raw mut eo, out)?;
+        let eo = &mut eo;
         let read_cb = sift_f2a_handoff_read_cb();
         let mut res: Result<(), sift_host::SiftError> = Ok(());
         for i in 0..plan.em_ranges {

@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             ptr::null()
         };
         let ret_slice = if nretired > 0 && !retired.is_null() {
-            core::slice::from_raw_parts(retired, nretired as usize)
+            sift_pg_base::guard::opt_slice(retired, nretired as usize)
         } else {
             &[]
         };
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     let mask = {
                         let pi = &mut *patched.add(i as usize);
                         pfree(pi.block.cast_mut());
-                        ptr::write_bytes(pi, 0, 1);
+                        *pi = sift_pg_base::zero::FromZeros::new_zeroed();
                         *pr.dirty_refs.add(i as usize)
                     };
                     let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];

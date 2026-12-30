@@ -2,7 +2,7 @@ use crate::f2::scope::common::{SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP};
 use crate::scope::store::host_palloc;
 use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
-use core::{ptr, slice};
+use core::ptr;
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
 const SIFT_F2S_DIM_CELL_BUDGET: u32 = 128;
 const SIFT_F2S_ROLLUP_MAX_PROD: u64 = 128;
@@ -82,7 +82,7 @@ fn item_bytes<'a>(x: &CSiftDimStrItem) -> &'a [u8] {
     if x.len == 0 {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(x.s as *const u8, x.len as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(x.s as *const u8, x.len as usize) }
     }
 }
 #[inline]
@@ -206,7 +206,7 @@ pub(crate) fn dim_vec_add_impl(
         let s_bytes = if len == 0 {
             &[]
         } else {
-            slice::from_raw_parts(s as *const u8, len as usize)
+            sift_pg_base::guard::opt_slice(s as *const u8, len as usize)
         };
         let mut c = if !seen.is_null() {
             sift_f2b_hook_cdict_find(seen, s, len)
@@ -481,3 +481,5 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
 pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_from_p1_run as sift_rs_f2b_dims_from_p1;
 pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_hold_run as sift_rs_f2b_dims_hold;
 pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_layout_run as sift_rs_f2b_dims_layout;
+
+sift_pg_base::from_zeros!(CSiftScopeDimPlan);

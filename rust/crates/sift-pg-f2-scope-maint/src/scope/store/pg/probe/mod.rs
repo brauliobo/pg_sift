@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     version: u64,
     arg: *mut c_void,
 ) -> bool {
-    let bloom = unsafe { *arg.cast::<u64>() };
+    let bloom = unsafe { core::ptr::read_unaligned(arg.cast::<u64>()) };
     let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
     let mut ok = false;
     unsafe {
@@ -505,7 +505,11 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     let tm = unsafe { rel_attr_meta(rel.cast(), m) }.typid;
     let mut ka_p1 = ptr::null_mut();
     let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(bix.cast(), &raw mut ka_p1) };
-    let ind0 = unsafe { *ka_p1.cast::<i16>() };
+    let ind0 = if ka_p1.is_null() {
+        0
+    } else {
+        unsafe { core::ptr::read_unaligned(ka_p1.cast::<i16>()) }
+    };
     let rta_u2 = unsafe {
         f64::from(sift_pg_sys::pg_pg_class_tuples(
             sift_pg_sys::pg_relation_class(rel.cast()),

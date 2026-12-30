@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
             *ptr_slot = p.cast::<u8>();
         }
         rs.cap = rs.n;
-        ptr::write_bytes(&mut rs.rows as *mut SiftScopeRowsFullC, 0, 1);
+        rs.rows = sift_pg_base::zero::FromZeros::new_zeroed();
         rs.rows.n = rs.n;
         rs.rows.member = rs.member;
         rs.rows.time = rs.time;
@@ -428,7 +428,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
 ) {
     unsafe {
         let (rs, off) = (&*a, at as usize);
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out;
         v.columns.nrows = rs.n - at;
         v.columns.nmeas = rs.shape.nmeas;
@@ -796,3 +796,5 @@ pub(crate) fn sift_rs_f2b_route_collect_members(
     *out_n = uniq.len() as u32;
     Ok(())
 }
+
+sift_pg_base::from_zeros!(CSiftSlabCacheEntry);

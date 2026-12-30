@@ -21,7 +21,7 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub const SP_ALL_SINGLETON: u8 = 1 << 0;
 pub const SP_ALL_MIDNIGHT: u8 = 1 << 1;

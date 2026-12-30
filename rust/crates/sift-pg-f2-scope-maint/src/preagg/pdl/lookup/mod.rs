@@ -242,7 +242,7 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
         return Ok(false);
     }
     let ptrs = cache_ptrs(c.cast());
-    let pk_type = unsafe { *ptrs[1].cast::<u32>() };
+    let pk_type = unsafe { core::ptr::read_unaligned(ptrs[1].cast::<u32>()) };
     let hc = sift_pdl_pg_hash_create(
         256,
         c"sift derived entity fallback".as_ptr().cast_mut().cast(),
@@ -335,7 +335,7 @@ pub(super) fn derived_header(
     r: &CPdlListLookupResolved,
     view: &CDerivedListBuildView,
 ) -> CPdlDerivedListHdr {
-    let mut h = unsafe { core::mem::zeroed::<CPdlDerivedListHdr>() };
+    let mut h = <CPdlDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
     let hp = &raw mut h;
     unsafe {
         (*hp).magic = SIFT_DERIVED_MAGIC;

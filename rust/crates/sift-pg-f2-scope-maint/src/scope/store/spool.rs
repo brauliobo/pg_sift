@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
     unsafe {
         let s = &mut *s_ptr;
         if s.file.is_null() {
-            let rows = slice::from_raw_parts_mut(s.rows, s.n as usize);
+            let rows = sift_pg_base::guard::opt_slice_mut(s.rows, s.n as usize);
             let mut comps = 0u64;
             sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
                 comps += 1;
@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
             let sl = if n == 0 || rows.is_null() {
                 &mut [][..]
             } else {
-                slice::from_raw_parts_mut(rows, n as usize)
+                sift_pg_base::guard::opt_slice_mut(rows, n as usize)
             };
             for row in sl.iter_mut() {
                 crate::pg::check_interrupts()?;

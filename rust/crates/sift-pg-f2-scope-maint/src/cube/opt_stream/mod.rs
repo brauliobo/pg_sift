@@ -31,7 +31,7 @@ use crate::f2::cube::wire::{
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod frames;
 pub(crate) mod rebind;
@@ -84,7 +84,7 @@ unsafe fn writer_init_one(
     budget: *mut c_void,
 ) {
     unsafe {
-        ptr::write_bytes(w, 0, 1);
+        *w = sift_pg_base::zero::FromZeros::new_zeroed();
         (*w).magic = magic;
         (*w).mcxt = mcxt;
         (*w).limit = limit;

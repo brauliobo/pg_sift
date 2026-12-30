@@ -263,7 +263,8 @@ fn l0_expand_entry(
                 .cast::<u8>()
                 .sub(((take - i) as usize) * L0_UNTIMED_BYTES);
             ptr::copy(src, entry, L0_UNTIMED_BYTES);
-            ptr::write_bytes(entry.add(L0_UNTIMED_BYTES), 0, esz - L0_UNTIMED_BYTES);
+            sift_pg_base::guard::opt_slice_mut(entry.add(L0_UNTIMED_BYTES), esz - L0_UNTIMED_BYTES)
+                .fill(0);
         }
     }
     batch[i as usize]
@@ -468,12 +469,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     }
 }
 
-fn decode_sparse_day_id(c: &mut crate::f2::cube::wire::WireCurC, first: bool, prev: i64) -> Option<i32> {
+fn decode_sparse_day_id(
+    c: &mut crate::f2::cube::wire::WireCurC,
+    first: bool,
+    prev: i64,
+) -> Option<i32> {
     let next = if first {
         crate::f2::cube::wire::wire_unzig(c.get_var())
     } else {
         let delta = c.get_var();
-        prev.checked_add(1)?.checked_add(i64::try_from(delta).ok()?)?
+        prev.checked_add(1)?
+            .checked_add(i64::try_from(delta).ok()?)?
     };
     if c.bad {
         return None;
@@ -494,14 +500,7 @@ unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i3
     }
     let (mut raw, mut rlen, mut owned, mut is_sparse) = (ptr::null_mut(), 0u32, false, false);
     let ok = unsafe {
-        lz4_wrap_read_ex_inner(
-            bytes,
-            len,
-            &mut raw,
-            &mut rlen,
-            &mut owned,
-            &mut is_sparse,
-        )
+        lz4_wrap_read_ex_inner(bytes, len, &mut raw, &mut rlen, &mut owned, &mut is_sparse)
     }
     .unwrap_or(false);
     if !ok {
@@ -712,9 +711,10 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
             if cache.0 == from_meta {
                 cache.1
             } else {
-                let opened = unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }
-                    .ok()
-                    .flatten();
+                let opened =
+                    unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }
+                        .ok()
+                        .flatten();
                 *cache = (from_meta, opened);
                 opened
             }

@@ -610,7 +610,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
     out: *mut SiftPreaggFamilyMeta,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if part.is_null()
             || sift_part_section(
                 part,

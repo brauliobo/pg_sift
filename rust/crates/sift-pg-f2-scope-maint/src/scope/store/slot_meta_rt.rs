@@ -183,8 +183,8 @@ unsafe fn granule_excl_mode(
             0
         };
         let mut xn = union_u16(
-            core::slice::from_raw_parts(dead, nd as usize),
-            core::slice::from_raw_parts(gone, nn as usize),
+            sift_pg_base::guard::opt_slice(dead, nd as usize),
+            sift_pg_base::guard::opt_slice(gone, nn as usize),
             sift_pg_base::guard::opt_slice_mut(out_buf, gr),
         );
         if xn > gr as u32 {
@@ -200,9 +200,9 @@ unsafe fn granule_excl_mode(
                 opt_slice_mut(dead, (gr as u32) as usize),
             );
             xn = union_u16(
-                core::slice::from_raw_parts(out_buf, xn as usize),
-                core::slice::from_raw_parts(dead, nr as usize),
-                core::slice::from_raw_parts_mut(gone, gr),
+                sift_pg_base::guard::opt_slice(out_buf, xn as usize),
+                sift_pg_base::guard::opt_slice(dead, nr as usize),
+                sift_pg_base::guard::opt_slice_mut(gone, gr),
             );
             ptr::copy_nonoverlapping(gone, out_buf, xn as usize);
         }

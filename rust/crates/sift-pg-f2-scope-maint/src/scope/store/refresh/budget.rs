@@ -338,3 +338,5 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     }
 }
 pub(crate) use crate::scope::store::refresh::rt::sift_f2b_hook_request_refresh_run as sift_rs_f2b_request_refresh;
+
+sift_pg_base::from_zeros!(CSiftF2PartDiff);

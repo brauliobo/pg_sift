@@ -1,7 +1,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::soa::pack::{
     SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS,
 };
@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
         let Ok(len) = usize::try_from(wlen) else {
             return false;
         };
-        let bytes = slice::from_raw_parts(wire.cast::<u8>(), len);
+        let bytes = sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len);
         let mut sp = Span::new(bytes);
         let Some(slice_kind) = sp.read_u8() else {
             return false;
@@ -99,7 +99,7 @@ unsafe fn parse_wire_slice<'a>(wire: *const c_void, wlen: u64) -> Option<&'a [u8
         return None;
     }
     let len = usize::try_from(wlen).ok()?;
-    Some(unsafe { slice::from_raw_parts(wire.cast::<u8>(), len) })
+    Some(unsafe { sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len) })
 }
 unsafe fn finish_empty_or_budget(
     budget_exceeded: bool,
@@ -215,7 +215,17 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             sift_pg_base::guard::write_opt(be, false);
         }
         if !soa_out.is_null() {
-            ptr::write_bytes(soa_out, 0, 1);
+            *soa_out = sift_pg_f2_storage::host::SiftPreaggSoaGran {
+                ncells: 0,
+                row_count: ptr::null_mut(),
+                dim_null_mask: ptr::null_mut(),
+                grp_flags: ptr::null_mut(),
+                dim_mask: 0,
+                dim_i64: core::array::from_fn(|_| ptr::null_mut()),
+                dim_u32: core::array::from_fn(|_| ptr::null_mut()),
+                meas_mask: 0,
+                meas: core::array::from_fn(|_| ptr::null_mut()),
+            };
         }
         if wlen == 0 {
             sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
@@ -229,7 +239,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             return false;
         };
         let c_cd = &*cd;
-        let bytes = slice::from_raw_parts(wire.cast::<u8>(), len);
+        let bytes = sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len);
         #[cfg(feature = "testing")]
         let slice_kind = bytes[0];
         let r_spec = if spec.is_null() {
@@ -253,7 +263,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                         return None;
                     }
                     raw_ptr = p;
-                    Some(slice::from_raw_parts_mut(p, total_bytes))
+                    Some(sift_pg_base::guard::opt_slice_mut(p, total_bytes))
                 })
             else {
                 if !raw_ptr.is_null() {
@@ -339,7 +349,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                     let total = n.saturating_mul(size_of::<SiftPreaggMeasure>());
                     let dst = host_alloc_bytes(total, false).cast::<SiftPreaggMeasure>();
                     if !dst.is_null() {
-                        let out_slice = slice::from_raw_parts_mut(dst, n);
+                        let out_slice = sift_pg_base::guard::opt_slice_mut(dst, n);
                         for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
                             *slot = SiftPreaggMeasure::from(pm);
                         }

@@ -456,7 +456,7 @@ impl<'a> GranScanCtx<'a> {
                                 s_row[j] = Some(if cell.len == 0 || cell.p.is_null() {
                                     &[][..]
                                 } else {
-                                    core::slice::from_raw_parts(
+                                    sift_pg_base::guard::opt_slice(
                                         cell.p.cast::<u8>(),
                                         cell.len as usize,
                                     )
@@ -606,7 +606,7 @@ pub(super) unsafe fn extract_rowbuf_fact<'a>(
                     s_row[j] = Some(if len == 0 || ptr_b.is_null() {
                         &[][..]
                     } else {
-                        core::slice::from_raw_parts(ptr_b.cast::<u8>(), len)
+                        sift_pg_base::guard::opt_slice(ptr_b.cast::<u8>(), len)
                     });
                 }
             }

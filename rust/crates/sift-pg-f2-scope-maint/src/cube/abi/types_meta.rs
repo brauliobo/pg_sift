@@ -541,3 +541,5 @@ impl core::fmt::Debug for SiftMpostWriterC {
             .finish_non_exhaustive()
     }
 }
+
+sift_pg_base::from_zeros!(SiftCubeKeyPlanC);

@@ -60,7 +60,7 @@ use crate::preagg::distinct::SiftDictEnc;
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::shared::{CPreaggGran, SiftPartDesc};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 const SKIP_HELD_SNAPSHOT: c_int = 12;
@@ -618,7 +618,13 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
         let mut d = 0u64;
         let step = size_of::<SiftDerivedSourcePart>() as u64;
         while d < len {
-            let mut source = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
+            let mut source = SiftDerivedSourcePart {
+                part: sift_pg_base::zero::FromZeros::new_zeroed(),
+                part_id: 0,
+                patched: false,
+                reuse: false,
+                unchanged: false,
+            };
             sift_spool_read(
                 pending.cast(),
                 (&raw mut source).cast(),
@@ -687,3 +693,5 @@ pub(crate) unsafe fn sift_host_derived_u64set_free(set: *mut c_void) {
 }
 mod check_tail;
 pub(crate) use crate::preagg::derived_run::check_tail::*;
+
+sift_pg_base::from_zeros!(CPartEntry);

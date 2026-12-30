@@ -4,7 +4,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 
 use sift_abi::HostRel;
 use sift_host::SiftError;
@@ -367,11 +367,11 @@ fn translate_transient_st(
         }
         let (old_m, old_n) = (*changed, *nchanged as usize);
         let old_slice = if !old_m.is_null() && old_n > 0 {
-            slice::from_raw_parts(old_m, old_n)
+            sift_pg_base::guard::opt_slice(old_m, old_n)
         } else {
             &[][..]
         };
-        let word_slice = slice::from_raw_parts(words, nwords as usize);
+        let word_slice = sift_pg_base::guard::opt_slice(words, nwords as usize);
         let mut stack_hits = [0i64; 32];
         let mut n_stack = 0usize;
         let mut heap_hits: Vec<i64> = Vec::new();

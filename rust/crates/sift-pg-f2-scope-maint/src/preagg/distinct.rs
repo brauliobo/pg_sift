@@ -1,7 +1,7 @@
 use crate::host::{host_alloc_bytes, host_free_ptr};
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef, SiftSpan};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED,
     SIFT_PDIST_DICT_BM, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
         let slice_b = if r.len == 0 {
             &[]
         } else {
-            slice::from_raw_parts(bytes, usize::from(r.len))
+            sift_pg_base::guard::opt_slice(bytes, usize::from(r.len))
         };
         let mut sp = Span::new(slice_b);
         if mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED {
@@ -434,7 +434,7 @@ pub unsafe fn sift_preagg_dist_decode(
         let bslice = if r.len == 0 || bytes.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(bytes, usize::from(r.len))
+            sift_pg_base::guard::opt_slice(bytes, usize::from(r.len))
         };
         let mut n = 0u32;
         match mode {

@@ -265,7 +265,7 @@ unsafe fn sift_merge_build_gran_runs_inner(
         for i in 0..(nruns.max(0) as usize) {
             let pl = &*planned.add(i);
             let dst = &mut *runs.add(i);
-            ptr::write_bytes(dst, 0, 1);
+            *dst = sift_pg_base::zero::FromZeros::new_zeroed();
             dst.src_gen = pl.src_gen;
             dst.src_idx = pl.src_idx;
             dst.src_gran = pl.src_gran;
@@ -489,7 +489,7 @@ pub unsafe fn sift_merge_lookup_plan_begin(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         (*p).index = index;
         (*p).spec = spec.cast();
         (*p).previous = previous;
@@ -529,7 +529,7 @@ pub unsafe fn sift_merge_lookup_plan_end(p: *mut CMergeLookupPlan) {
         if !(*p).plan_cx.is_null() {
             MemoryContextDelete((*p).plan_cx);
         }
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_merge_lookup_check_slot(
@@ -831,3 +831,5 @@ pub unsafe fn sift_merge_lookup_headers_match(
 }
 
 sift_pg_base::from_zeros!(CMergeLookupPlan);
+
+sift_pg_base::from_zeros!(CMergeGranRun);

@@ -244,7 +244,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 (*sh).pairs.as_mut_ptr(),
                 80,
             );
-            ptr::write_bytes((*ldr).parts.cast::<u8>(), 0, parts_sz);
+            sift_pg_base::guard::opt_slice_mut((*ldr).parts.cast::<u8>(), parts_sz).fill(0);
             sift_pg_w6b_sfs_init((*sh).fileset.as_mut_ptr().cast(), ldr.cast());
         }
         let mut eb = SiftErrBuf::default();

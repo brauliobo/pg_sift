@@ -16,7 +16,7 @@ use crate::f2::cube::{palloc, pfree, regrow_in};
 use crate::f2::preagg::distinct::fmix64;
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering as AtomicOrd};
 use sift_abi::SiftStatus;
@@ -111,7 +111,8 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             return SiftStatus::Ok;
         }
         let old = sift_f2a_mcxt_switch(ar.mcxt);
-        ptr::write_bytes(ar.parts.as_mut_ptr(), 0, ar.parts.len());
+        ar.parts
+            .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         ar.parted = true;
         let mut status = SiftStatus::Ok;
         for p in 0..(ar.nparts as usize) {
@@ -432,7 +433,8 @@ unsafe fn em_replay_row(
             + (dims.count_ones() as usize);
         let mut values = [0i64; (SIFT_SCOPE_MEAS_CAP as usize) + SIFT_SCOPE_DIMS_CAP + 1];
         if nvals > 0 {
-            let dst = core::slice::from_raw_parts_mut(values.as_mut_ptr().cast::<u8>(), nvals * 8);
+            let dst =
+                sift_pg_base::guard::opt_slice_mut(values.as_mut_ptr().cast::<u8>(), nvals * 8);
             c.get_bytes(dst);
         }
         if c.bad {
@@ -622,11 +624,9 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
         if !has_rows {
             return sift_f2a_em_drop(a);
         }
-        let mut rows = MaybeUninit::<SiftScopeRowsFullC>::zeroed();
-        let rows = {
-            (*rows.as_mut_ptr()).want_filter = want_filter;
-            rows.assume_init_mut()
-        };
+        let mut rows: SiftScopeRowsFullC = sift_pg_base::zero::FromZeros::new_zeroed();
+        rows.want_filter = want_filter;
+        let rows = &mut rows;
         let mut map = ptr::null();
         sift_f2a_gran_source_rows_direct(src, gidx, rows, &mut map)?;
         let rb = rows.as_rows();

@@ -584,7 +584,12 @@ sift_pg_base::pg_plain_fns! {
 }
 
 unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {
-    let (va, vb) = unsafe { (*a.cast::<u32>(), *b.cast::<u32>()) };
+    let (va, vb) = unsafe {
+        (
+            core::ptr::read_unaligned(a.cast::<u32>()),
+            core::ptr::read_unaligned(b.cast::<u32>()),
+        )
+    };
     if va < vb {
         -1
     } else if va > vb {
@@ -608,9 +613,9 @@ pub fn sift_f2a_bld_coalesced_cmp_cb() -> Option<SiftSortCmpFn> {
 pub unsafe fn sift_f2a_bld_zero_time_runs(vb: *mut RustScopeBuild) {
     unsafe {
         let b = &mut *vb;
-        ptr::write_bytes(&raw mut b.end_work.time_order, 0, 1);
-        ptr::write_bytes(&raw mut b.end_work.time_cubes, 0, 1);
-        ptr::write_bytes(&raw mut b.end_work.time_directory, 0, 1);
-        ptr::write_bytes(&raw mut b.end_work.time_block, 0, 1);
+        b.end_work.time_order = sift_pg_base::zero::FromZeros::new_zeroed();
+        b.end_work.time_cubes = sift_pg_base::zero::FromZeros::new_zeroed();
+        b.end_work.time_directory = sift_pg_base::zero::FromZeros::new_zeroed();
+        b.end_work.time_block = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

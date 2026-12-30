@@ -277,7 +277,7 @@ unsafe fn dset_has(c: *const SiftScopeCubeAccC, d: u32, id: i64) -> bool {
         if ids.is_null() || n == 0 {
             return false;
         }
-        let slice = core::slice::from_raw_parts(ids, n as usize);
+        let slice = sift_pg_base::guard::opt_slice(ids, n as usize);
         slice.binary_search(&id).is_ok()
     }
 }

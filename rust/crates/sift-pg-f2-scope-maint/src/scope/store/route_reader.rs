@@ -1,5 +1,5 @@
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::route_reader::{
     RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePar
     if parts.is_null() || n <= 1 {
         return;
     }
-    let sl = unsafe { slice::from_raw_parts_mut(parts, n as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice_mut(parts, n as usize) };
     sort_route_parts(sl, |p| (p.part_gen, p.phys_first));
 }
 pub(crate) fn sift_rs_f2b_route_mask_worth(kept: u64, n: u32) -> bool {

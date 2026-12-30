@@ -211,7 +211,7 @@ unsafe fn scan_granule_strides<C>(
         let strides = if nst == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(st_ptr, nst as usize)
+            sift_pg_base::guard::opt_slice(st_ptr, nst as usize)
         };
         let n = strides.len();
         for step in 0..n {
@@ -393,7 +393,7 @@ unsafe fn latest_ring_raw(
         }
         if spill {
             let rem = (n as usize) - set_n;
-            let rest_sl = slice::from_raw_parts_mut(out.add(set_n), rem);
+            let rest_sl = sift_pg_base::guard::opt_slice_mut(out.add(set_n), rem);
             let mut rest = NewestSet { e: rest_sl, n: 0 };
             let b_opt = if bounded { Some(&last) } else { None };
             crate::check_status(if ring == 0 {

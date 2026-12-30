@@ -1,7 +1,7 @@
 use super::{MAX_ALLOC_SIZE, host_palloc};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -130,9 +130,9 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
         }
         let nkc = usize::from(nkey_chunks);
         let (key_chunks, max_hi, chunks) = (
-            slice::from_raw_parts(kc_ptr, nkc),
-            slice::from_raw_parts(max_hi_ptr, nkc),
-            slice::from_raw_parts(chunks_ptr, usize::from(total_chunks)),
+            sift_pg_base::guard::opt_slice(kc_ptr, nkc),
+            sift_pg_base::guard::opt_slice(max_hi_ptr, nkc),
+            sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(total_chunks)),
         );
         let key_at = |idx: u32| -> i64 {
             if !part_keys.is_null() {
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
         if keys_ptr.is_null() || nkeys == 0 {
             return ptr::null();
         }
-        let keys = slice::from_raw_parts(keys_ptr, nkeys);
+        let keys = sift_pg_base::guard::opt_slice(keys_ptr, nkeys);
         let (mut lo, mut hi) = (0usize, nkeys - 1);
         let first = member_key_at(keys, 0) as u64;
         let offset = (key as u64).wrapping_sub(first);
@@ -352,7 +352,13 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         }
         let over_mem = sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes);
         if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
-            ptr::write_bytes(r.out, 0, groups as usize);
+            sift_pg_base::guard::opt_slice_mut(r.out, groups as usize).fill(
+                sift_pg_base::abi::agg_types::CScopeMemberArrays {
+                    n: 0,
+                    member: ptr::null_mut(),
+                    nkeys: ptr::null_mut(),
+                },
+            );
             (*r.out).n = r.total;
             return Ok(());
         }
@@ -426,3 +432,5 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
 }
 
 sift_pg_base::from_zeros!(CScopeKeyRangeChunk);
+
+sift_pg_base::from_zeros!(CSiftScopeImpactPlan);

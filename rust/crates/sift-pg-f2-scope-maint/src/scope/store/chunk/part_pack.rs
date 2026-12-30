@@ -15,7 +15,7 @@ use crate::scope::store::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_VAR_BIT,
@@ -209,13 +209,13 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
             return false;
         }
         let (starts, chunks, obj_off) = (
-            slice::from_raw_parts(start_ptr, usize::from(nchunks) + 1),
-            slice::from_raw_parts(chunks_ptr, usize::from(nchunks)),
+            sift_pg_base::guard::opt_slice(start_ptr, usize::from(nchunks) + 1),
+            sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(nchunks)),
             (*obj).off,
         );
         let (ri, ck) = (&mut *ref_i, &mut *chunk_k);
         while *ri < nrefs {
-            let rbytes = slice::from_raw_parts(refs_raw.add((*ri as usize) * 64), 64);
+            let rbytes = sift_pg_base::guard::opt_slice(refs_raw.add((*ri as usize) * 64), 64);
             let r_off = le_u64(rbytes, 0);
             let r_len = le_u64(rbytes, 8);
             let r_src_off = le_u64(rbytes, 40);
@@ -339,8 +339,8 @@ pub unsafe fn sift_scope_preserve_stream_direct(
             return 0;
         }
         let (chunks, segs) = (
-            slice::from_raw_parts(chunks_ptr, usize::from(nchunks)),
-            slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS),
+            sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(nchunks)),
+            sift_pg_base::guard::opt_slice_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS),
         );
         let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
         let mut cursor = stream_start;
@@ -447,14 +447,14 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
         let hot_segs = if nhot_segs == 0 || hot_segs_ptr.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(hot_segs_ptr, usize::from(nhot_segs))
+            sift_pg_base::guard::opt_slice(hot_segs_ptr, usize::from(nhot_segs))
         };
         let cold_segs = if ncold_segs == 0 || cold_segs_ptr.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(cold_segs_ptr, usize::from(ncold_segs))
+            sift_pg_base::guard::opt_slice(cold_segs_ptr, usize::from(ncold_segs))
         };
-        let chunks = slice::from_raw_parts_mut(chunks_ptr, usize::from(nchunks));
+        let chunks = sift_pg_base::guard::opt_slice_mut(chunks_ptr, usize::from(nchunks));
         let old_chunks: &[CScopeKeyRangeChunk] = if !old_ctree.is_null() {
             let mut sp = ptr::null();
             let mut onc = 0u16;
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
             if ocp.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(ocp, usize::from(onc))
+                sift_pg_base::guard::opt_slice(ocp, usize::from(onc))
             }
         } else {
             &[]

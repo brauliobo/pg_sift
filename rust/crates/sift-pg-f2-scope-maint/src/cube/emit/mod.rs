@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_f2a_sdict_write(
                 *dr.len.add(i as usize) as usize,
             );
             if sl > 0 {
-                let slice = core::slice::from_raw_parts(sp.cast::<u8>(), sl);
+                let slice = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl);
                 si_append(out.cast(), slice)?;
             }
         }
@@ -281,10 +281,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
             sift_rs_f2a_scube_write_ex(blk.cast(), &me.cube, opt, top2_min_rows)?;
             let len = (br.len as u32) - at;
             if opt.is_null() && mt.n == 1 && len == all_len {
-                let same = core::slice::from_raw_parts(
+                let same = sift_pg_base::guard::opt_slice(
                     br.data.add(all_off as usize).cast::<u8>(),
                     len as usize,
-                ) == core::slice::from_raw_parts(
+                ) == sift_pg_base::guard::opt_slice(
                     br.data.add(at as usize).cast::<u8>(),
                     len as usize,
                 );
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
         }
         let dir = br.len as u32;
         if !cells.is_empty() {
-            let bytes = core::slice::from_raw_parts(
+            let bytes = sift_pg_base::guard::opt_slice(
                 cells.as_ptr().cast::<u8>(),
                 cells.len() * size_of::<SiftScopeMonthCellC>(),
             );
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
                     cube_len: rr.all_cube_len,
                 };
                 rr.month_dir_off = br.len as u32;
-                let bytes = core::slice::from_raw_parts(
+                let bytes = sift_pg_base::guard::opt_slice(
                     ptr::from_ref(&cell).cast::<u8>(),
                     size_of::<SiftScopeMonthCellC>(),
                 );
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_f2a_scope_write_flat(
         if n == 0 {
             return Ok(());
         }
-        let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize);
+        let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), n as usize);
         si_append(arg, sl)
     }
 }

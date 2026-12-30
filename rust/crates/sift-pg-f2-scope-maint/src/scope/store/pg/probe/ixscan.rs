@@ -348,7 +348,7 @@ pub(crate) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) 
         if filter.is_null() {
             return true;
         }
-        let slice = core::slice::from_raw_parts(filter, nfilter as usize);
+        let slice = sift_pg_base::guard::opt_slice(filter, nfilter as usize);
         slice.binary_search(&code).is_ok()
     }
 }
@@ -377,7 +377,11 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
                 ix.cast(),
                 &raw mut ka_p1,
             );
-            let ind0 = *ka_p1.cast::<i16>();
+            let ind0 = if ka_p1.is_null() {
+                0
+            } else {
+                core::ptr::read_unaligned(ka_p1.cast::<i16>())
+            };
             let indopt0 = i64::from(*sift_pg_sys::pg_relation_indoption(ix.cast())) as u64;
             if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
                 let st_sp = host_try_copy(err, || {

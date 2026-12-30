@@ -279,7 +279,13 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         let old = sift_pg_mcxt_switch(cx);
         let groups = if by_key { nkeys } else { 1 };
         let share = (sift_host_mem_budget_bytes(0, 1, 1) / 4).max(64 * 1024);
-        ptr::write_bytes(out, 0, groups as usize);
+        sift_pg_base::guard::opt_slice_mut(out, groups as usize).fill(
+            sift_pg_base::abi::agg_types::CScopeMemberArrays {
+                n: 0,
+                member: ptr::null_mut(),
+                nkeys: ptr::null_mut(),
+            },
+        );
         let mut r: MemberReadFull = sift_pg_base::zero::FromZeros::new_zeroed();
         r.out = out;
         r.keys = keys;
@@ -433,7 +439,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     sift_pg_base::guard::call_host(|err| unsafe {
         let (mut ok, mut hplan) = (
             false,
-            core::mem::zeroed::<crate::scope::store::handoff_exec_rt::CScopeHandoffPlan>(),
+            <crate::scope::store::handoff_exec_rt::CScopeHandoffPlan as sift_pg_base::zero::FromZeros>::new_zeroed(),
         );
         (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {

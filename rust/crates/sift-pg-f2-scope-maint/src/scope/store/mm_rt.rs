@@ -19,7 +19,7 @@ use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::types::CSiftPart;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn scan_map_granules(
                     ),
                 ))?;
                 let sl = if ne > 0 && !ks.is_null() {
-                    slice::from_raw_parts(ks, ne as usize)
+                    sift_pg_base::guard::opt_slice(ks, ne as usize)
                 } else {
                     &[]
                 };

@@ -39,7 +39,7 @@ use crate::scope::store::types::{
 use crate::scope::store::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 #[cfg(feature = "testing")]
@@ -228,8 +228,10 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
                 }
                 sift_pg_buffile_write(o.file, bs.cast(), len)?;
             } else if len > 0 {
-                o.bytes
-                    .extend_from_slice(slice::from_raw_parts(bs.cast::<u8>(), len as usize));
+                o.bytes.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    bs.cast::<u8>(),
+                    len as usize,
+                ));
             }
             o.phys_len += len;
             Ok(())

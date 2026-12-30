@@ -117,11 +117,11 @@ pub unsafe fn sift_scope_parts_base_order(
         let n = nparts as usize;
         let order = palloc(n.max(1) * size_of::<u32>(), false).cast::<u32>();
         if n > 0 {
-            let s = core::slice::from_raw_parts_mut(order, n);
+            let s = sift_pg_base::guard::opt_slice_mut(order, n);
             for (i, slot) in s.iter_mut().enumerate() {
                 *slot = i as u32;
             }
-            let ps = core::slice::from_raw_parts(parts, n);
+            let ps = sift_pg_base::guard::opt_slice(parts, n);
             sift_host::sort::sort_unstable_by_key(&mut s[..], |&idx| {
                 ps[idx as usize].base_granule_idx
             });
@@ -237,7 +237,7 @@ pub unsafe fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
     if v.is_null() || n == 0 {
         return false;
     }
-    let s = unsafe { core::slice::from_raw_parts(v, n as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(v, n as usize) };
     s.binary_search(&x).is_ok()
 }
 #[unsafe(no_mangle)]
@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
     unsafe {
         let wr = {
             sift_f2a_phase_visit_pcontrib(4);
-            ptr::write_bytes(w, 0, 1);
+            *w = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *w
         };
         wr.cx = cx;
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_pcw_close(
         if !wr.own_cx.is_null() {
             sift_f2a_mcxt_delete(wr.own_cx);
         }
-        ptr::write_bytes(w, 0, 1);
+        *w = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }
@@ -510,7 +510,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cr = {
-            ptr::write_bytes(cur, 0, 1);
+            *cur = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *cur
         };
         if m.is_null() {

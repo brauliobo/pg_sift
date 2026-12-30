@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
     desc: &SiftPartDesc,
 ) {
     unsafe {
-        let mut e = MaybeUninit::<CPartEntry>::zeroed().assume_init();
+        let mut e: CPartEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         e.part_id = u64::from(sift_derived_part_id(index));
         let (mut granules, mut part_rows) = (0u64, 0u64);
         crate::host::sift_f2_check_part(

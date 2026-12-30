@@ -9,7 +9,6 @@ use crate::scope::store::{
     SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::ffi::c_void;
-use core::slice;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CHUNK_MAX_RAW, SIFT_SCOPE_CTREE_MAX_CHUNKS,
 };
@@ -369,7 +368,7 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
             *nsegs_out = nsegs;
             return Ok(());
         }
-        let segs = slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
+        let segs = sift_pg_base::guard::opt_slice_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
         let mut result = vec![CScopeStreamSeg::default(); SIFT_SCOPE_CTREE_MAX_CHUNKS];
         let mut selected = [false; SIFT_SCOPE_CTREE_MAX_CHUNKS];
         let end_limit = segs[usize::from(nsegs - 1)].off + segs[usize::from(nsegs - 1)].len;

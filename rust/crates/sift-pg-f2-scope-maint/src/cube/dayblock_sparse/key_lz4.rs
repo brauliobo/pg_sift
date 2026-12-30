@@ -339,8 +339,8 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
         }
         let raw = palloc(rlen as usize, false);
         let (src, dst) = (
-            slice::from_raw_parts(bytes.add(5).cast::<u8>(), (len - 5) as usize),
-            slice::from_raw_parts_mut(raw, rlen as usize),
+            sift_pg_base::guard::opt_slice(bytes.add(5).cast::<u8>(), (len - 5) as usize),
+            sift_pg_base::guard::opt_slice_mut(raw, rlen as usize),
         );
         if !lz4_decompress_exact(src, dst) {
             crate::f2::cube::pfree(raw);

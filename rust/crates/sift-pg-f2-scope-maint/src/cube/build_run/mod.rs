@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 &mut em,
             )?;
             *v.em_ptr = em;
-            if !sp.map_meas.is_null() && *sp.map_meas.cast::<u16>() > 0 {
+            if !sp.map_meas.is_null() && core::ptr::read_unaligned(sp.map_meas.cast::<u16>()) > 0 {
                 (*em).map_sparse = true;
                 if sp.nrows > 0 {
                     let min_rows = em_min_rows(true, (*em).shape.ndims);
@@ -278,14 +278,14 @@ fn keys_grow(v: &SiftBuildViewC) {
             size_of::<usize>() * cap,
         )
         .cast::<usize>();
-        ptr::write_bytes(new_open.add(old_cap), 0, cap - old_cap);
+        sift_pg_base::guard::opt_slice_mut(new_open.add(old_cap), cap - old_cap).fill(0);
         *v.open_size_ptr = new_open;
         let new_l2m = repalloc_or_alloc(
             (*v.l2m_size_ptr).cast::<c_void>().cast(),
             size_of::<usize>() * cap,
         )
         .cast::<usize>();
-        ptr::write_bytes(new_l2m.add(old_cap), 0, cap - old_cap);
+        sift_pg_base::guard::opt_slice_mut(new_l2m.add(old_cap), cap - old_cap).fill(0);
         *v.l2m_size_ptr = new_l2m;
         sift_mheap_grow(v.open, cap as u32, new_open);
         sift_mheap_grow(v.open_small, cap as u32, new_open);

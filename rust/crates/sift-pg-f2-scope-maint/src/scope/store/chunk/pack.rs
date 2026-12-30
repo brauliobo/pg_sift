@@ -14,7 +14,7 @@ use crate::scope::store::{
     SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -58,8 +58,8 @@ pub unsafe fn sift_scope_chunk_planes(
     let (spans, to_s, from_s) = unsafe {
         (
             spans_ptr,
-            slice::from_raw_parts_mut(to, len as usize),
-            slice::from_raw_parts(from, len as usize),
+            sift_pg_base::guard::opt_slice_mut(to, len as usize),
+            sift_pg_base::guard::opt_slice(from, len as usize),
         )
     };
     let wire_spans: Vec<sift_f2_scope_store::chunk_planes::ScopePlaneSpan> = spans

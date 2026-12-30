@@ -97,7 +97,7 @@ pub unsafe fn sift_scube_dset_append(
                     return;
                 }
                 if s.n == SIFT_SCOPE_DSET_CAP {
-                    let slice_ids = slice::from_raw_parts(ids, n as usize);
+                    let slice_ids = sift_pg_base::guard::opt_slice(ids, n as usize);
                     if !dset_full_has(s, slice_ids) {
                         dset_mark_overflow(s);
                     }

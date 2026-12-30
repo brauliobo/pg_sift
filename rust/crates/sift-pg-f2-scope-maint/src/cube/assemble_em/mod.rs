@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
         let mut v: Vec<i64> = Vec::new();
         for dr in opt_slice(dirty, ndirty as usize) {
             if dr.nmembers > 0 && !dr.members.is_null() {
-                v.extend_from_slice(core::slice::from_raw_parts(
+                v.extend_from_slice(sift_pg_base::guard::opt_slice(
                     dr.members,
                     dr.nmembers as usize,
                 ));
@@ -234,7 +234,7 @@ unsafe fn em_old_keys(
             && !snap.pairs.is_null()
         {
             let changed = if snap.nchanged > 0 && !snap.changed.is_null() {
-                core::slice::from_raw_parts(snap.changed, snap.nchanged as usize)
+                sift_pg_base::guard::opt_slice(snap.changed, snap.nchanged as usize)
             } else {
                 &[]
             };
@@ -264,7 +264,7 @@ unsafe fn em_collect_affected_ents(
             em_collect_section_ents(&freshr.entity_month, out)?;
         }
         if snap.nchanged > 0 && !snap.changed.is_null() {
-            out.extend_from_slice(core::slice::from_raw_parts(
+            out.extend_from_slice(sift_pg_base::guard::opt_slice(
                 snap.changed,
                 snap.nchanged as usize,
             ));
@@ -326,7 +326,10 @@ unsafe fn em_collect_affected_ents(
                         &mut pg_cap,
                     );
                     if st.is_ok() && pg_n > 0 && !pg_ents.is_null() {
-                        out.extend_from_slice(core::slice::from_raw_parts(pg_ents, pg_n as usize));
+                        out.extend_from_slice(sift_pg_base::guard::opt_slice(
+                            pg_ents,
+                            pg_n as usize,
+                        ));
                     }
                     pfree(pg_ents);
                     st?;

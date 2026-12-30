@@ -173,7 +173,10 @@ unsafe fn relocate_tail_in_cx(
             return Ok(());
         }
         let mut nx: SiftDerivedLedger = ptr::read(prev);
-        let mut recs = vec![core::mem::zeroed::<SiftDerivedRecord>(); prev.n.max(0) as usize];
+        let mut recs = vec![
+            <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
+            prev.n.max(0) as usize
+        ];
         for (i, r) in recs.iter_mut().enumerate() {
             sift_pg_derived_get(prev, i as i32, r)?;
         }

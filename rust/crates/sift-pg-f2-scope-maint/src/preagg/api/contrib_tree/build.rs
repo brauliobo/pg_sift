@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_GLOBAL_MERGE);
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if nleaves <= 1 {
             return false;
         }
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
             sift_uncommitted_guard_finish(tree_guard.as_mut_ptr().cast(), false);
             sift_pg_base::guard::free_opt((*out).nodes);
             sift_pg_base::guard::free_opt((*out).carried);
-            ptr::write_bytes(out, 0, 1);
+            *out = sift_pg_base::zero::FromZeros::new_zeroed();
         }
         ok
     }

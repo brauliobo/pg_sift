@@ -477,3 +477,5 @@ pub struct SiftEmitC {
     pub source: *const c_void,
 }
 sift_pg_base::from_zeros!(SiftEmitC);
+
+sift_pg_base::from_zeros!(EmPartFileC, SiftScopeSortC);

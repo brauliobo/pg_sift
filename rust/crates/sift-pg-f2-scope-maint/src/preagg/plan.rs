@@ -10,7 +10,7 @@ pub use crate::f2::consts::{
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
@@ -676,7 +676,7 @@ pub unsafe extern "C" fn sift_preagg_v2_plan(
         let gs = if gstart.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(gstart, ngu + 1)
+            sift_pg_base::guard::opt_slice(gstart, ngu + 1)
         };
         if r.preagg_share.is_null() {
             plan_rows(r, dicts, gs, ngu, pl);

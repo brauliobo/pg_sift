@@ -182,7 +182,7 @@ unsafe fn read_preagg_section_raw(
         if raw_ptr.is_null() || (raw_len as usize) < size_of::<SiftPreaggSecHdr>() {
             return None;
         }
-        let raw = core::slice::from_raw_parts(raw_ptr.cast::<u8>(), raw_len as usize);
+        let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
         let Ok(layout) = detect_wire_layout(raw) else {
             host_free(raw_ptr);
             return None;
@@ -211,7 +211,7 @@ unsafe fn accum_preagg_section(
         let Some((raw_ptr, raw_len, layout, hdr)) = read_preagg_section_raw(rel, part, tag) else {
             return;
         };
-        let raw = core::slice::from_raw_parts(raw_ptr.cast::<u8>(), raw_len as usize);
+        let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
         agg.version = agg.version.max(i32::from(hdr.version));
         agg.raw_bytes += raw_len as i64;
         let dist_bytes = if hdr.dist_off != 0 && hdr.dist_off <= raw_len {
@@ -264,7 +264,7 @@ unsafe fn accum_soa_section(
         let Some((raw_ptr, raw_len, layout, hdr)) = read_preagg_section_raw(rel, part, tag) else {
             return;
         };
-        let raw = core::slice::from_raw_parts(raw_ptr.cast::<u8>(), raw_len as usize);
+        let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
         agg.parts += 1;
         agg.version = agg.version.max(i32::from(hdr.version));
         let cd_size = if layout == WireLayout::LegacyV2 {

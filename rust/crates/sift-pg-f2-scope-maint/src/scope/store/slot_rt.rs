@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_f2s_project(
             if chunks.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
-            let out = core::slice::from_raw_parts_mut(chunks, nchunks);
+            let out = sift_pg_base::guard::opt_slice_mut(chunks, nchunks);
             if !old.is_empty() {
                 out[1..].copy_from_slice(&old[1..]);
             }
@@ -533,7 +533,7 @@ unsafe fn view_open_inner(
     unsafe {
         let part = slot_part_open(p_ptr, s_ptr);
         let ncols = ((*part).hdr.ncols) as usize;
-        ptr::write_bytes(gv_ptr, 0, 1);
+        *gv_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let gv = &mut *gv_ptr;
         gv.p = p_ptr;
         gv.s = s_ptr;

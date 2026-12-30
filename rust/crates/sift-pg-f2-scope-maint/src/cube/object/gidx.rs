@@ -555,7 +555,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 let ent = &mut *months.e.add(i);
                 if ent.month_id == month {
                     *out = ent.cube;
-                    ptr::write_bytes(&mut ent.cube, 0, 1);
+                    ent.cube = sift_pg_base::zero::FromZeros::new_zeroed();
                     found = true;
                     break;
                 }

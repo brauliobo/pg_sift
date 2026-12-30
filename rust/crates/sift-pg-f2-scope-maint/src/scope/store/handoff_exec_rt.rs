@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_free(plan: *mut CScopeHandoffPlan) {
             for ptr in ptrs {
                 sift_pg_base::guard::free_opt(ptr);
             }
-            ptr::write_bytes(plan, 0, 1);
+            *plan = sift_pg_base::zero::FromZeros::new_zeroed();
         }
     }
 }
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
     unsafe {
         let plan = &mut *plan_ptr;
         let saved_pb = plan.pool_budget;
-        ptr::write_bytes(plan_ptr, 0, 1);
+        *plan_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         plan.pool_budget = saved_pb;
         let mut log = CSiftLineageLog::default();
         if (*diff).nretired == 0 || !sift_f2s_lineage_read(rel, &mut log) {

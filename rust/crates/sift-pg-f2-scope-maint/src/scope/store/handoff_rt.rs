@@ -45,7 +45,7 @@ use crate::scope::store::types::{
 };
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[repr(C)]
@@ -493,7 +493,8 @@ unsafe fn rewrite_l1_section(
         let mut blk: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_stringinfo_init((&raw mut blk).cast())?;
         let l1_sec = (&raw const old.l1).cast::<CSiftScopeSection>();
-        let mut refs = [core::mem::zeroed::<SiftScopeGranRefC>(); SIFT_SCOPE_L1_CAP];
+        let mut refs =
+            [<SiftScopeGranRefC as sift_pg_base::zero::FromZeros>::new_zeroed(); SIFT_SCOPE_L1_CAP];
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for k in 0..nn {
             let mut nd = SiftScopeL1NodeC::default();
@@ -530,7 +531,10 @@ unsafe fn rewrite_l1_section(
             let tail_n = slen.saturating_sub(orl) as usize;
             let mut merged = Vec::with_capacity(cur_len + tail_n);
             if cur_len > 0 {
-                merged.extend_from_slice(slice::from_raw_parts(blk.data.cast::<u8>(), cur_len));
+                merged.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    blk.data.cast::<u8>(),
+                    cur_len,
+                ));
             }
             if tail_n > 0 {
                 merged.resize(cur_len + tail_n, 0);
@@ -618,7 +622,8 @@ unsafe fn rewrite_topk_section(
             }
             rb.len = 0;
             for r in 0..nrg {
-                let mut e = [core::mem::zeroed::<SiftScopeNewestC>(); SIFT_SCOPE_TOPK_CAP];
+                let mut e = [<SiftScopeNewestC as sift_pg_base::zero::FromZeros>::new_zeroed();
+                    SIFT_SCOPE_TOPK_CAP];
                 let mut ne = 0u32;
                 status = sift_rs_f2a_scope_topk_get_ring(
                     core::ptr::from_ref(old),
@@ -649,7 +654,7 @@ unsafe fn rewrite_topk_section(
             }
             let mut copy = Vec::new();
             if rb.len > 0 {
-                copy.extend_from_slice(slice::from_raw_parts(
+                copy.extend_from_slice(sift_pg_base::guard::opt_slice(
                     rb.data.cast::<u8>(),
                     rb.len as usize,
                 ));

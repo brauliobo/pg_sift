@@ -38,7 +38,7 @@ use crate::host::{
 };
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -449,8 +449,8 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     unsafe {
         sift_host_sched_phase_visit(4);
         let s = arg.cast::<CSchedule>();
-        let mut cursor = MaybeUninit::<CSourceCursor>::zeroed().assume_init();
-        let mut page = MaybeUninit::<CSourcePage>::zeroed().assume_init();
+        let mut cursor: CSourceCursor = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut page: CSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
         let part_id = (*entry).part_id as u32;
         crate::host::sift_source_begin((&raw mut cursor).cast(), entry.cast());
         while crate::host::sift_source_next(
@@ -592,7 +592,13 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
             let mut len = 0u32;
             sift_bsort_finish((*s).whole.cast());
             while sift_bsort_next_raw((*s).whole.cast(), &mut data, &mut len) {
-                let mut src = MaybeUninit::<SiftDerivedSourcePart>::zeroed().assume_init();
+                let mut src = SiftDerivedSourcePart {
+                    part: sift_pg_base::zero::FromZeros::new_zeroed(),
+                    part_id: 0,
+                    patched: false,
+                    reuse: false,
+                    unchanged: false,
+                };
                 ptr::copy_nonoverlapping(
                     data,
                     (&raw mut src).cast::<u8>(),
@@ -645,3 +651,5 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         );
     }
 }
+
+sift_pg_base::from_zeros!(CSourceCursor);

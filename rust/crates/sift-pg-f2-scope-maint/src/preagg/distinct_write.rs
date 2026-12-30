@@ -6,7 +6,7 @@ use super::distinct::{
 use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_append};
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE,
     SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED,
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
             let bm = if acc.bm_bytes == 0 || acc.bm.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(acc.bm, usize::from(acc.bm_bytes))
+                sift_pg_base::guard::opt_slice(acc.bm, usize::from(acc.bm_bytes))
             };
             let cnt: u32 = bm.iter().map(|&b| b.count_ones()).sum();
             let bytes = d.n.div_ceil(8);
@@ -432,7 +432,7 @@ pub unsafe fn sift_preagg_distinct_remap(
                 }
             }
         } else {
-            let bslice = slice::from_raw_parts(bytes, usize::from(r.len));
+            let bslice = sift_pg_base::guard::opt_slice(bytes, usize::from(r.len));
             for chunk in bslice.chunks_exact(4) {
                 let code = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 let mapped = *d.row_codes.add(code as usize);

@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(out_pcw, 0, 1);
+        *out_pcw = sift_pg_base::zero::FromZeros::new_zeroed();
         let SbldPcontribInfo {
             shape,
             time_leaf,
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        ptr::write_bytes(out_sec, 0, 1);
+        *out_sec = Default::default();
         let mut nsrc = 0u32;
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
         let mut shape = SiftScopeShapeC::default();

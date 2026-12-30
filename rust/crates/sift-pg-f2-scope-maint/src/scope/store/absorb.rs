@@ -5,7 +5,7 @@ use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
 use crate::scope::store::over::core::CSiftMeasMask;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
@@ -90,7 +90,7 @@ fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
     if arr.is_null() || len == 0 || target > u32::from(u16::MAX) {
         return false;
     }
-    let sl = unsafe { slice::from_raw_parts(arr, len as usize) };
+    let sl = unsafe { sift_pg_base::guard::opt_slice(arr, len as usize) };
     sl.binary_search(&(target as u16)).is_ok()
 }
 pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
         if nc == 0 {
             return;
         }
-        let cells = slice::from_raw_parts(cells_ptr, nc as usize);
+        let cells = sift_pg_base::guard::opt_slice(cells_ptr, nc as usize);
         for m in 0..base_meas {
             if !meas_mask.test(m as u32) {
                 continue;

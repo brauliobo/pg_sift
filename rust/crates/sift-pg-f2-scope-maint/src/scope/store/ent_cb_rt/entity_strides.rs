@@ -15,7 +15,7 @@ pub(super) unsafe fn stride_rows(
         );
         if *dec_slot != slot_idx || *dec_g != g {
             with_reset_child_cx(p_ptr, OFF_PARTS_DCX2, c"sift scope stride granule", || {
-                ptr::write_bytes(dec_rows, 0, 1);
+                *dec_rows = sift_pg_base::zero::FromZeros::new_zeroed();
                 decode_sel(
                     p_ptr,
                     s_ptr,

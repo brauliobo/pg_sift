@@ -7,7 +7,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_wire::meas_mask::SiftMeasMask;
 pub(crate) mod dset;

@@ -316,7 +316,7 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
     out: &mut CInspectMetaInfo,
 ) {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let m = &*meta;
         let o = &mut *out;
         o.derived_links = m.nderived_links;

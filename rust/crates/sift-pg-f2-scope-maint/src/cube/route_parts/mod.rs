@@ -14,7 +14,7 @@ use crate::f2::cube::{set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod merge;
 pub use merge::{

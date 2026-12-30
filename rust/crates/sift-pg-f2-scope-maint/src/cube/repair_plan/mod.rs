@@ -170,12 +170,12 @@ unsafe fn plan_meas_only_repair(
         let n = (*pr.old).l1_count as usize;
         let saved_node = sift_pg_base::guard::opt_slice(pr.dirty_node, n).to_vec();
         let saved_refs = if !pr.dirty_refs.is_null() {
-            Some(core::slice::from_raw_parts(pr.dirty_refs, n).to_vec())
+            Some(sift_pg_base::guard::opt_slice(pr.dirty_refs, n).to_vec())
         } else {
             None
         };
         let ret_slice = if nretired > 0 && !retired.is_null() {
-            core::slice::from_raw_parts(retired, nretired as usize)
+            sift_pg_base::guard::opt_slice(retired, nretired as usize)
         } else {
             &[]
         };
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         }
         let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
         let ret_slice = if nretired > 0 && !retired.is_null() {
-            core::slice::from_raw_parts(retired, nretired as usize)
+            sift_pg_base::guard::opt_slice(retired, nretired as usize)
         } else {
             &[]
         };
@@ -357,7 +357,7 @@ unsafe extern "C" fn dirty_has_cb(
     if dr.nmembers == 0 || dr.members.is_null() {
         return false;
     }
-    let s = unsafe { core::slice::from_raw_parts(dr.members, dr.nmembers as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) };
     s.binary_search(&id).is_ok()
 }
 pub unsafe fn sift_dset_gone_dirty(dirty: *const SiftScopeDirtyC) -> SiftDsetGoneC {

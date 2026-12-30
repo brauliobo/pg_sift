@@ -133,7 +133,7 @@ unsafe fn plan_base_impact(
         }
         let dirty_g: Vec<u64> = if have_handoff {
             if nextra > 0 && !extra_gens.is_null() {
-                let v = core::slice::from_raw_parts(extra_gens, nextra as usize).to_vec();
+                let v = sift_pg_base::guard::opt_slice(extra_gens, nextra as usize).to_vec();
                 sift_host_free(extra_gens);
                 v
             } else {
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if base.is_null() || ledger_ptr.is_null() {
             return SiftStatus::Ok;
         }

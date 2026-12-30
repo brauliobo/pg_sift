@@ -73,15 +73,20 @@ pub fn call_host_ptr(
 pub fn call_host_val<T>(
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> Result<T, sift_abi::SiftStatus>,
 ) -> Result<T, sift_host::SiftError> {
-    let mut out = core::mem::MaybeUninit::uninit();
+    let mut out: Option<T> = None;
     guard::call_host(|eb| match f(eb) {
         Ok(v) => {
-            out.write(v);
+            out = Some(v);
             sift_abi::SiftStatus::Ok
         }
         Err(st) => st,
     })?;
-    Ok(unsafe { out.assume_init() })
+    out.ok_or_else(|| {
+        err_of(
+            sift_abi::SiftStatus::ErrInvariant,
+            "call_host_val missing output",
+        )
+    })
 }
 #[cfg(feature = "host-pg")]
 #[inline]

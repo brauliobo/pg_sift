@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
 ) -> *const c_char {
     unsafe {
         let (bytes, safe_schema, limits) = {
-            ptr::write_bytes(decl, 0, 1);
+            *decl = sift_pg_base::zero::FromZeros::new_zeroed();
             *off = false;
             let b = cstr_bytes(opt);
             let sc = c_schema_to_safe(schema);

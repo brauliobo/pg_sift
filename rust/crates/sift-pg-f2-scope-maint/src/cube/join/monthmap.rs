@@ -310,12 +310,12 @@ unsafe fn join_ring(
                 limited = true;
             }
             let drops = if s.ndrop > 0 && !s.drop.is_null() {
-                core::slice::from_raw_parts(s.drop, s.ndrop as usize)
+                sift_pg_base::guard::opt_slice(s.drop, s.ndrop as usize)
             } else {
                 &[]
             };
             let takens = if s.ntaken > 0 && !s.taken.is_null() {
-                core::slice::from_raw_parts(s.taken, s.ntaken as usize)
+                sift_pg_base::guard::opt_slice(s.taken, s.ntaken as usize)
             } else {
                 &[]
             };
@@ -531,7 +531,7 @@ pub(super) unsafe fn join_monthmap(
             for i in 0..(acc.n as usize) {
                 let ent = &*acc.e.add(i);
                 if ent.n > 1 {
-                    core::slice::from_raw_parts_mut(ent.ord, ent.n as usize).sort_unstable();
+                    sift_pg_base::guard::opt_slice_mut(ent.ord, ent.n as usize).sort_unstable();
                 }
             }
             let data = palloc(256, false).cast::<c_char>();

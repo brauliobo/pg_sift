@@ -17,7 +17,7 @@ use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, set_err};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod blocks;
 pub use blocks::{
@@ -104,7 +104,10 @@ unsafe fn put_ring_as(
                 return st;
             }
             if si.len > 0 {
-                out.extend_from_slice(slice::from_raw_parts(si.data.cast::<u8>(), si.len as usize));
+                out.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    si.data.cast::<u8>(),
+                    si.len as usize,
+                ));
             }
         }
         pfree(si.data);
@@ -169,7 +172,10 @@ unsafe fn write_block_vec(
                     )?;
                 }
             } else if bytes > 0 {
-                out.extend_from_slice(slice::from_raw_parts(rec.topk.cast::<u8>(), bytes as usize));
+                out.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    rec.topk.cast::<u8>(),
+                    bytes as usize,
+                ));
             }
             rec.root.topk_off = off as u32;
             rec.root.reserved0 = (off >> 32) as u32;
@@ -191,7 +197,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         let rec_sl = if nrecs == 0 {
             &mut [][..]
         } else {
-            slice::from_raw_parts_mut(recs, nrecs as usize)
+            sift_pg_base::guard::opt_slice_mut(recs, nrecs as usize)
         };
         let mut block = Vec::new();
         if n <= 1 {
@@ -274,8 +280,8 @@ unsafe fn unpack_block(
             b.cache[victim].cap = raw as usize;
         }
         let (src, dst) = (
-            slice::from_raw_parts(packed.cast::<u8>(), stored as usize),
-            slice::from_raw_parts_mut(b.cache[victim].raw, raw as usize),
+            sift_pg_base::guard::opt_slice(packed.cast::<u8>(), stored as usize),
+            sift_pg_base::guard::opt_slice_mut(b.cache[victim].raw, raw as usize),
         );
         let ok = lz4_decompress_exact(src, dst);
         if !owned.is_null() {

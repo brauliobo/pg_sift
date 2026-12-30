@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
             let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
             let raw_u32_slice = |p: *const u32, n: u32| -> &[u32] {
                 if n > 0 && !p.is_null() {
-                    core::slice::from_raw_parts(p, n as usize)
+                    sift_pg_base::guard::opt_slice(p, n as usize)
                 } else {
                     &[]
                 }
@@ -350,7 +350,7 @@ unsafe fn patch_mem_node(
             load_node_refs_and_pid(old, nd, psub).map_err(|e| crate::status_of(err, Err(e)))?;
         let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
         let dmems = if d.nmembers > 0 && !d.members.is_null() {
-            core::slice::from_raw_parts(d.members, d.nmembers as usize)
+            sift_pg_base::guard::opt_slice(d.members, d.nmembers as usize)
         } else {
             &[]
         };

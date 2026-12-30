@@ -48,7 +48,7 @@ use crate::preagg::derived_run::{
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::shared::{CDerivedListBuildView, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, offset_of, size_of};
+use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_f2_derived::status::SiftDerivedDirty;
 const SKIP_STORAGE_PRESSURE: c_int = 10;
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
         let ops = sift_derived_ops(index);
         let lp = lplanner_buf;
         *spec_out = ptr::null();
-        ptr::write_bytes(lp, 0, 1);
+        *lp = sift_pg_base::zero::FromZeros::new_zeroed();
         if ops.is_null() {
             return 0;
         }
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 }
             }
         } else {
-            let mut dplan = MaybeUninit::<CDerivedDirtyPlan>::zeroed().assume_init();
+            let mut dplan: CDerivedDirtyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
             let prev = if state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING {
                 full
             } else {
@@ -708,3 +708,5 @@ pub(super) unsafe fn open_cd_vis(
 }
 mod publication;
 pub(crate) use publication::*;
+
+sift_pg_base::from_zeros!(CLookupPlanner);

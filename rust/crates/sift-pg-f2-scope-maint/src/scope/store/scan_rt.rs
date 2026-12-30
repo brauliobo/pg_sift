@@ -84,7 +84,8 @@ unsafe fn input_add(
                     inp.local.as_ptr().cast(),
                     size_of::<[CScopeInputPart; 12]>() as u64,
                 )?;
-                ptr::write_bytes(inp.local.as_mut_ptr(), 0, inp.local.len());
+                inp.local
+                    .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
             }
             sift_pg_buffile_write(
                 scan.file,

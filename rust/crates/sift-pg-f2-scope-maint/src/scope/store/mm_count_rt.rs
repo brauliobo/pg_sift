@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(ms_ptr.cast::<CScopeMapMeasures>(), 0, 1);
+        *(ms_ptr.cast::<CScopeMapMeasures>()) = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_f2b_hook_mm_possible(st_ptr, c_ptr.cast()) {
             *ok_out = true;
             return Ok(());

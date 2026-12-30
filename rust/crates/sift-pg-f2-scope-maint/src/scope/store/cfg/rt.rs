@@ -295,7 +295,7 @@ unsafe fn cfg_init(
         };
         return unsafe { sift_pg_unsupported_member_err(kn, sift_pg_store_is_table(st_ptr), rel) };
     }
-    unsafe { ptr::write_bytes(sc as *mut CScopeCfgFull, 0, 1) };
+    unsafe { *(sc as *mut CScopeCfgFull) = sift_pg_base::zero::FromZeros::new_zeroed() };
     sc.ord = ord;
     unsafe { sift_pg_rel_locator_copy(rel, &mut sc.summary) };
     sc.spec = sp;
@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                             sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures),
                         );
                     }
-                    let nm_bytes = core::slice::from_raw_parts(at.add(ns).cast::<u8>(), nl);
+                    let nm_bytes = sift_pg_base::guard::opt_slice(at.add(ns).cast::<u8>(), nl);
                     let nm_cs = CString::new(nm_bytes).unwrap();
                     at = at.add(nx);
                     let mut lf = -1i32;
