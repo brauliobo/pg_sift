@@ -70,8 +70,7 @@ BEGIN
        OR idx IS DISTINCT FROM target
        OR (target IS NULL AND stored <> 0)
        OR (target IS NOT NULL AND stored = 0)
-       OR (stage = 'patched' AND scanned = 0)
-       OR (target IS NOT NULL AND stage IN ('monthly only', 'overlap', 'settled') AND scanned <> 0) THEN
+       OR (target IS NOT NULL AND stage IN ('monthly only', 'overlap', 'patched', 'settled') AND scanned <> 0) THEN
         RAISE EXCEPTION 'year %, aligned %, stored %, scanned %, misses %, parity %',
             yr, whole, stored, scanned, misses, parity;
     END IF;
@@ -141,12 +140,12 @@ SELECT pg_temp.check_lag(true) AS dirty_before;
 SELECT * FROM pg_temp.check_windows('patched') ORDER BY 2, 4;
   phase  | full_month |    chosen     |  yr  | from_cube | from_raw | miss_units | exact 
 ---------+------------+---------------+------+-----------+----------+------------+-------
- patched | f          | packets_day   | 2011 |         4 |        2 |          2 | t
- patched | f          | packets_day   | 2012 |         4 |        2 |          2 | t
- patched | f          | packets_day   | 2013 |         4 |        2 |          2 | t
- patched | t          | packets_month | 2011 |         4 |        2 |          2 | t
- patched | t          | packets_month | 2012 |         4 |        2 |          2 | t
- patched | t          | packets_month | 2013 |         4 |        2 |          2 | t
+ patched | f          | packets_day   | 2011 |         6 |        0 |          0 | t
+ patched | f          | packets_day   | 2012 |         6 |        0 |          0 | t
+ patched | f          | packets_day   | 2013 |         6 |        0 |          0 | t
+ patched | t          | packets_month | 2011 |         6 |        0 |          0 | t
+ patched | t          | packets_month | 2012 |         6 |        0 |          0 | t
+ patched | t          | packets_month | 2013 |         6 |        0 |          0 | t
 (6 rows)
 
 SELECT pg_temp.refresh_cubes();

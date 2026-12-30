@@ -265,14 +265,14 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
                 sift_uncommitted_guard_rethrow(tree_guard.as_mut_ptr().cast(), false);
             },
         );
-        let (mut tree_guard, ok) = state;
-        if !ok {
-            sift_uncommitted_guard_finish(tree_guard.as_mut_ptr().cast(), false);
+        // Keep state.0 in place: CSiftUncommittedGuard holds self-pointers to its inline buffers.
+        if !state.1 {
+            sift_uncommitted_guard_finish(state.0.as_mut_ptr().cast(), false);
             sift_pg_base::guard::free_opt((*out).nodes);
             sift_pg_base::guard::free_opt((*out).carried);
             *out = sift_pg_base::zero::FromZeros::new_zeroed();
         }
-        ok
+        state.1
     }
 }
 pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -> bool {

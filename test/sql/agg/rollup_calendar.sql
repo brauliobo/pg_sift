@@ -72,8 +72,7 @@ BEGIN
        OR idx IS DISTINCT FROM target
        OR (target IS NULL AND stored <> 0)
        OR (target IS NOT NULL AND stored = 0)
-       OR (stage = 'patched' AND scanned = 0)
-       OR (target IS NOT NULL AND stage IN ('monthly only', 'overlap', 'settled') AND scanned <> 0) THEN
+       OR (target IS NOT NULL AND stage IN ('monthly only', 'overlap', 'patched', 'settled') AND scanned <> 0) THEN
         RAISE EXCEPTION 'year %, aligned %, stored %, scanned %, misses %, parity %',
             yr, whole, stored, scanned, misses, parity;
     END IF;

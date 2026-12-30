@@ -420,7 +420,7 @@ unsafe fn point_map_impl(
     }
 }
 
-unsafe fn scan_begin_part_impl(
+pub(crate) unsafe fn scan_begin_part_impl(
     s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,

@@ -41,11 +41,12 @@ use sift_host::SiftError;
 
 unsafe fn sink_leaves_patched(
     rel: *mut HostRel,
+    s: *mut HostF2Scan,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
-    d: *const CSiftPartDesc,
+    pin: *mut CSiftF2PartPin,
     ver: u64,
     snap: *mut HostSnap,
 ) -> Result<bool, SiftError> {
@@ -72,19 +73,18 @@ unsafe fn sink_leaves_patched(
         if want_bloom == 0 {
             return Ok(false);
         }
-        let mut tvis: sift_pg_table::types::CSiftTblVis =
-            sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_table::f2::mvcc::sift_rs_tbl_f2_vis_begin((&raw mut tvis).cast(), rel, snap);
-        let bloom = sift_pg_table::cd::io::sift_rs_col_delta_part_att_bloom(
+        let map = crate::f2::storage::col_delta::srv_scan::scan_begin_part_impl(
+            s,
+            ptr::null_mut(),
             rel,
-            e.cast(),
-            tv.cast(),
-            d.cast(),
-            (&raw mut tvis).cast(),
+            schema,
+            e,
+            tv,
             ver,
-            want_bloom,
+            (*pin).part,
+            snap,
         )?;
-        Ok((bloom & want_bloom) != 0)
+        Ok(!map.is_null() && ((*map).dirty_attnum_bloom & want_bloom) != 0)
     }
 }
 
@@ -105,16 +105,7 @@ unsafe fn scan_pinned(
         let info_d = CScanPgInfo::load(s);
         let dict_cd = has_cd
             && (!info_d.flag(FLG_HAS_PART_DICT_SINK)
-                || sink_leaves_patched(
-                    rel,
-                    &info_d,
-                    schema,
-                    e,
-                    tv,
-                    (&raw const (*pin).desc).cast(),
-                    ver,
-                    snap,
-                )?);
+                || sink_leaves_patched(rel, s, &info_d, schema, e, tv, pin, ver, snap)?);
         let mut dop = CScanOp {
             rel,
             s,
@@ -274,7 +265,7 @@ unsafe fn scan_part(
         };
         let zone_cd = has_cd
             && (!info.flag(FLG_HAS_ZONE_SINK)
-                || sink_leaves_patched(rel, &info, schema, e, tv, d, ver, snap)?);
+                || sink_leaves_patched(rel, s, &info, schema, e, tv, pin, ver, snap)?);
         let mut zop = CScanOp {
             rel,
             s,
