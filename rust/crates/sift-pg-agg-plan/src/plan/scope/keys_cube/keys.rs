@@ -198,7 +198,7 @@ pub fn keys_ext(
                     out[0] = kv as usize as u64;
                     if !kv.is_null() {
                         let ckeys = if !p.key_expr.is_null() && tag((p.key_expr) as usize as u64)? == 2 {
-                            crate::plan::host::scope::summary::scope_const_keys(p.key_expr.cast())? as u32
+                            crate::plan::fuse::show::scope_const_keys(p.key_expr.cast())? as u32
                         } else {
                             0
                         };

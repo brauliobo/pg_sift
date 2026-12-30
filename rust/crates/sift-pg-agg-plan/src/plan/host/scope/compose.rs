@@ -3,6 +3,7 @@ use crate::hooks::sift_api_check_desc;
 use crate::ile::safety_pred::lut_subplan_ok;
 use crate::pg::externs::hash_destroy;
 use crate::plan::cte::cols_api;
+use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
@@ -84,10 +85,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(p0.cast())?),
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(p0.cast())?),
             46 => unsafe { pg_try_call(|| u64::from(lut_subplan_ok(p0.cast(), p1.cast()))) }?,
-            _ => {
-                ((crate::plan::expr::compile::strip_zero_interval(p0.cast())?).cast::<sift_abi::PgNode>()) as usize
-                    as u64
-            }
+            _ => strip_zero_interval(p0.cast())? as usize as u64,
         };
         return Ok(true);
     }

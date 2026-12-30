@@ -8,9 +8,8 @@ use sift_pg_agg_exec::consts::{
 pub fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {
     matches!(funcid, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB | F_FLOAT8_JSONB)
 }
-pub unsafe extern "C" fn sift_agg_derive_vec_typed(d: *const CSiftAggDerive) -> bool {
-    let kind = unsafe { (*d).kind };
-    kind != SVD_NUM_EXPR && kind != SVD_ARITH
+pub(crate) const fn derive_vec_typed(d: &CSiftAggDerive) -> bool {
+    d.kind != SVD_NUM_EXPR && d.kind != SVD_ARITH
 }
 pub unsafe fn sift_rs_has_float_sum_avg_native(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
     unsafe {

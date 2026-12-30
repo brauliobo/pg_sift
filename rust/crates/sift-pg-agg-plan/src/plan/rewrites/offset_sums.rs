@@ -8,13 +8,14 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{F_COUNT_ANY, SVD_NUM_EXPR};
+use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
-use crate::plan::s1::exports::{sift_agg_strip_zero_interval, sift_vn_derive_of};
+use crate::plan::s1::exports::sift_vn_derive_of;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -232,7 +233,7 @@ fn rw_ext_dispatch(
             out[0] = if c == 0 {
                 invoke::bool_ptr_ptr(sift_agg_date_trunc_unit as *mut PgNode, a_p, (&raw mut us).cast())?
             } else {
-                let s = invoke::ptr_ptr(sift_agg_strip_zero_interval as *mut PgNode, a_p)?;
+                let s = strip_zero_interval(a_p).map(|e| e.cast_mut())?;
                 (invoke::ptr_ptr_ptr(sift_agg_date_trunc_source as *mut PgNode, s, (&raw mut us).cast())?) as usize
                     as u64
             };
@@ -338,9 +339,6 @@ pub fn date_trunc_bin_impl(
         return Ok((false, 0, false));
     }
     Ok((true, out[1] as i64, out[2] != 0))
-}
-pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
-    unsafe { run_pg(expr, || (collapse_offset_sums_impl(expr.cast())).map(|p| p.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> bool {
     unsafe { run_pg(false, || distinct_key_of_row_impl(a.cast(), rel.cast())) }

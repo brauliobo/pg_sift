@@ -2,7 +2,6 @@ use crate::hooks::sift_store_ops_require;
 use crate::hooks::{sift_scope_fact_oid, sift_scope_pairs_multiset};
 use crate::ile::host_spec;
 use crate::ile::util::sift_agg_force_price;
-use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get};
 use crate::plan::host::fields::*;
@@ -20,7 +19,6 @@ use crate::plan::pb::exports::join::{
 use crate::plan::pb::exports::{sift_agg_arm_priced, sift_agg_group_exprs_of};
 use crate::plan::rewrites::offset_sums::sift_agg_distinct_key_of_row;
 use crate::plan::rewrites::partition::sift_agg_leaf_attno_of;
-use crate::plan::s1::exports::sift_vn_rewrite_tlist_opts;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use core::ffi::c_void;
 use sift_host::SiftError;
@@ -71,9 +69,6 @@ pub fn scope_compile_member_rollup(
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     unsafe { sift_agg_scope_compile_member_rollup(target.cast(), value0.cast()) }.map(u64::from)
-}
-pub fn scope_const_keys(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, target)
 }
 pub fn scope_legs(target: *mut sift_abi::PgNode, value0: u64, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(crate::plan::pb::core::scope_legs_rs(target.cast(), value0 as i32, value1.cast())? as i64 as u64)
@@ -159,7 +154,7 @@ pub fn scope_spec_unpack(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi:
     Ok(crate::plan::pb::range_win::scope_spec_unpack_rs(target.cast_const().cast())?.cast::<sift_abi::PgNode>())
 }
 pub fn vn_rewrite_tlist_opts(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::host::invoke::ptr_ptr_bool(sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode, target, 1)
+    crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target.cast(), true)
 }
 pub fn vn_rewrite_aggs_opts(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target.cast(), true)?.cast::<sift_abi::PgNode>())

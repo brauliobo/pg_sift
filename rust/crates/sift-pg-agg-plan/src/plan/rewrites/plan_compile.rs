@@ -52,11 +52,10 @@ use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::{
     sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_kind_takes, sift_agg_kind_takes_col,
 };
-use crate::plan::qual::exports::sift_agg_json_group;
 use crate::plan::rewrites::offset_sums::{
     affine_of_impl, count_counts_rows_impl, count_present_vars_impl, date_trunc_bin_impl, distinct_key_of_row_impl,
 };
-use crate::plan::s1::exports::{sift_agg_filter_fold, sift_vn_bind_agg, sift_vn_filter_to_case};
+use crate::plan::s1::exports::{sift_vn_bind_agg, sift_vn_filter_to_case};
 use crate::plan::tail::key_push::compile_filter_impl;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
@@ -348,7 +347,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         match compile_filter_impl(p, a0[3])? {
             Some(fcl) => g.fclause = fcl,
             None => {
-                let folded = invoke::ptr_ptr(sift_agg_filter_fold as *mut sift_abi::PgNode, a)?;
+                let folded = crate::plan::qual::clause::filter_as_case(a)?;
                 snap.restore(unsafe { &mut *p })?;
                 return Ok(!folded.is_null() && compile_agg_native_impl(p, folded)?);
             }
@@ -743,13 +742,7 @@ pub fn compile_sort_key_impl(
     }
     let rel = plan_rel_impl(p)?;
     let no_xseed = unsafe { (*p).xseed.is_null() };
-    let ok = (no_xseed
-        && invoke::bool_ptr_ptr_ptr(
-            sift_agg_json_group as *mut sift_abi::PgNode,
-            (&raw const rel) as *mut sift_abi::PgNode,
-            e,
-            k.cast(),
-        )? != 0)
+    let ok = (no_xseed && crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e, k.cast())?)
         || cols_api::read_of_rs(p.cast(), e, false, k.cast())?
         || compile_bin(p, e, k)?
         || cols_api::derived_col_rs(p.cast(), e, true, k.cast())?

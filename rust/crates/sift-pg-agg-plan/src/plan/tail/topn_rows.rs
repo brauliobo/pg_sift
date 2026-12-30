@@ -29,13 +29,12 @@ use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_R
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
-use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
+use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
 use crate::plan::pb::exports::card::{sift_agg_clause_prune, sift_agg_scan_price};
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
-use crate::plan::qual::exports::{sift_agg_json_type_clash, sift_agg_values_exact};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
 use crate::plan::rewrites::plan::index_owned_impl;
@@ -144,8 +143,7 @@ fn rows_served(p: *const CAggPlan) -> Result<bool, SiftError> {
             return Ok(true);
         }
         let rel = plan_rel_impl(p)?;
-        Ok(invoke::bool_ptr(sift_agg_values_exact as *mut sift_abi::PgNode, (&raw const rel) as *mut sift_abi::PgNode)?
-            != 0)
+        Ok(crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?)
     }
 }
 fn rows_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
@@ -263,10 +261,7 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
         && rows_quals(p)?
         && rows_quiet(p)?
         && rows_served(p)?
-        && (invoke::bool_ptr(
-            sift_agg_json_type_clash as *mut sift_abi::PgNode,
-            (&raw const ap.spec) as *mut sift_abi::PgNode,
-        )? == 0
+        && (!crate::plan::qual::jsonb::eval::json_type_clash((&raw const ap.spec))?
             || agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut()))
         && (invoke::bool_ptr(sift_agg_json_cast_order_ok as *mut sift_abi::PgNode, p.cast())? != 0
             || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
@@ -455,15 +450,7 @@ fn add_star_join_rows_paths(
     cut: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     StarQuery { root, input_rel: join, output_rel: dst, output: StarOutput::Rows(k), cut }.add_paths()?;
-    let _ = invoke::void_ptr_ptr_ptr_u32_ptr(
-        sift_agg_join_rows_paths as *mut sift_abi::PgNode,
-        root,
-        join,
-        dst,
-        u64::from(k),
-        cut,
-    )?;
-    Ok(())
+    join_rows_paths(root, join, dst, k, cut)
 }
 pub fn add_rows_paths_impl(
     root: *mut sift_abi::PgNode,
@@ -556,24 +543,7 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_compile(p: *mut CAggPlan, k: u32) -> bool {
-    unsafe { run_pg(false, || rows_compile_impl(p, k)) }
-}
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_rows_add(
-    p: *mut CAggPlan,
-    k: u32,
-    offered: f64,
-    fed: f64,
-    scan: f64,
-    dims: *mut c_void,
-    dims_startup: f64,
-    dims_total: f64,
-) {
-    unsafe {
-        run_pg((), || rows_add_impl(p, k, offered, fed, scan, dims.cast(), dims_startup, dims_total));
-    }
-}
 pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,

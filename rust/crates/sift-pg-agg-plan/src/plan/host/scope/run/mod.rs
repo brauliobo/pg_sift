@@ -1,6 +1,8 @@
 pub use crate::hooks::sift_scope_legs_find;
 use crate::ile::keys_src;
 use crate::plan::cte::cols_api;
+use crate::plan::expr::coalesce::derive_vec_typed;
+use crate::plan::expr::compile::pgexpr_derive_of;
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
@@ -117,16 +119,14 @@ use crate::hooks::{
 };
 use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
 use crate::pg::externs::get_opclass_family;
-use crate::plan::expr::coalesce::sift_agg_derive_vec_typed;
 use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
-use crate::plan::order::osa::sift_agg_osa_shippable;
 use crate::plan::pb::exports::sift_agg_group_exprs_of;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
-use crate::plan::s1::exports::{sift_agg_pgexpr_derive_of, sift_agg_pgexpr_item};
+use crate::plan::s1::exports::sift_agg_pgexpr_item;
 use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
 use crate::plan::unnest::plan::sift_agg_unnest_match_type;
 use sift_pg_agg_abi::externs::{
@@ -456,26 +456,20 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                     a.input.cast(),
                     (&raw mut rtype).cast(),
                 )? != 0
-                    && (xs.is_null()
-                        || un
-                        || crate::plan::host::invoke::bool_ptr(
-                            sift_agg_derive_vec_typed as *mut sift_abi::PgNode,
-                            a.input.cast(),
-                        )? != 0)
+                    && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
             } else {
                 let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
-                crate::plan::host::invoke::bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr(
-                    sift_agg_pgexpr_derive_of as *mut sift_abi::PgNode,
-                    rt_p,
-                    (&raw const rs) as *mut sift_abi::PgNode,
-                    read::relopt_relid(rl),
+                pgexpr_derive_of(
+                    rt_p.cast(),
+                    (&raw const rs).cast(),
+                    read::relopt_relid(rl) as u32,
                     a.context.cast(),
-                    u64::from(a.flags != 0),
+                    a.flags != 0,
                     a.input.cast(),
-                    (&raw mut rtype).cast(),
-                    pgx,
-                )? != 0
+                    &raw mut rtype,
+                    pgx.cast(),
+                )?
             };
             a.action = u64::from(ok);
             a.mode = u64::from(rtype);

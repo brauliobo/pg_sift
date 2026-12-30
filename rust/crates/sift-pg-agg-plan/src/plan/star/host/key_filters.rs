@@ -70,10 +70,7 @@ pub fn star_try_scope_probe(r_u64: *mut sift_abi::PgNode, d: i32, budget: u64) -
             if keep[i] {
                 let mut row: CSiftStarRow = FromZeros::new_zeroed();
                 row.key_i[0] = members[i];
-                let _ = star_leaves::star_dim_add_key(
-                    (&raw mut r.dim[d as usize]).cast(),
-                    (&raw const row) as *mut sift_abi::PgNode,
-                )?;
+                crate::plan::star::exec::star_dim_add_key(&mut r.dim[d as usize], &row);
                 kept += 1;
             }
         }
@@ -166,9 +163,6 @@ pub unsafe fn sift_agg_star_cache(r: *const CSiftAggStarRun, hits: *mut u32, bui
         *built = (*r).built;
         (*r).hits + (*r).built > 0
     }
-}
-pub unsafe extern "C" fn sift_agg_star_set_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
-    unsafe { (*r).key_filters = columns };
 }
 pub unsafe fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).nshared }

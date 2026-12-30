@@ -25,7 +25,7 @@ use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
-use crate::plan::node::misc::sift_agg_numeric_paths;
+use crate::plan::node::misc::numeric_paths;
 use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{
     sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows, sift_agg_refuse,
@@ -123,10 +123,7 @@ pub fn add_join_path_impl(
         } else {
             crate::plan::unnest::plan_cost::unnest_rows_impl(ap, pg_rows)?
         };
-        let num_paths = invoke::ptr_ptr(
-            sift_agg_numeric_paths as *mut sift_abi::PgNode,
-            (&raw const ap.spec) as *mut sift_abi::PgNode,
-        )?;
+        let num_paths = numeric_paths(&raw const ap.spec)?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
         let postgres = path_avgs > 0 || !num_paths.is_null();
         ap.spec.lock_k = if child_paths.is_null() && ap.spec.ext.is_null() && ap.spec.nparts == 0 {

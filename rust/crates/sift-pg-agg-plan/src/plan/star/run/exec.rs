@@ -1,8 +1,12 @@
 use super::*;
-use crate::plan::dim::keyed_open::keyed_next;
+use crate::plan::bridge::shells_spill::sift_star_radix_new;
+use crate::plan::dim::cache::SiftDimTry;
+use crate::plan::dim::keyed_open::{self, keyed_next};
+use crate::plan::dim::plan::{dimcache_read_cx_res, sift_dimcache_find, sift_dimcache_keep};
 use crate::plan::host::client::slot_has_row;
 use crate::plan::host::pg;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
+use crate::plan::star::exec::star_dim_add_key;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Result<(), SiftError> {
     let r = unsafe { &mut *r_u64.cast::<CSiftAggStarRun>() };
@@ -49,7 +53,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
     }
     let prefer_lazy = r.deferred == crate::plan::star::run_exports::STAR_DEFERRED_PREFER_LAZY;
     if pass == 0 && !prefer_lazy && r.leaves[d].is_null() {
-        r.keyed_read = star_leaves::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast())?.cast();
+        r.keyed_read = unsafe { keyed_open::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast()) }?.cast();
     }
     if pass == 0
         && r.keyed_read.is_null()
@@ -83,10 +87,10 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             r.cx.cast(),
         )?
         .cast();
-        if !r.dc[d].is_null() && star_leaves::dimcache_find(r.dc[d].cast(), budget, (&raw mut r.dim[d]).cast())? != 0 {
+        if !r.dc[d].is_null() && unsafe { sift_dimcache_find(r.dc[d].cast(), budget, &raw mut r.dim[d]) }? {
             return finish_cached_dim_hit(r, d, false);
         }
-        if !r.dc[d].is_null() && star_leaves::dimcache_stamped(r.dc[d].cast())? == 0 {
+        if !r.dc[d].is_null() && !unsafe { &*r.dc[d].cast::<SiftDimTry>() }.stamped {
             r.dc[d] = ptr::null_mut();
         }
     }
@@ -123,13 +127,13 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
     r.pass[d].any_row = false;
     r.nulls[d] = 0;
     if r.leaves[d].is_null() && r.keyed_read.is_null() {
-        r.keyed_read = star_leaves::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast())?.cast();
+        r.keyed_read = unsafe { keyed_open::dimcache_keyed_open(r.ps[d].cast(), r.qcx.cast()) }?.cast();
     }
     let mut rd_buf = [0u64; 256];
     let _ = star_lazy::star_read_of(r.x as *mut sift_abi::PgNode, budget, rd_buf.as_mut_ptr().cast(), d as i64)?;
     let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
     let dim_cx = if keep {
-        star_leaves::dimcache_read_cx(r.dc[d].cast())?
+        dimcache_read_cx_res(unsafe { &mut *r.dc[d].cast() })?
     } else if !share.is_null() {
         star_leaves::shared_dim_cx(share.cast())?
     } else {
@@ -173,7 +177,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             if pres {
                 let _mcxt_cur = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx.cast()) };
                 if r.radix[d].is_null() {
-                    r.radix[d] = star_leaves::star_radix_new(r.cx.cast())?.cast();
+                    r.radix[d] = unsafe { sift_star_radix_new(r.cx.cast()) }?.cast();
                 }
                 star_radix_put_row(r.radix[d].cast(), &rd_buf, (&raw const row) as *mut sift_abi::PgNode, 1)?;
             }
@@ -183,8 +187,11 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
             star_radix_put_row(r.radix[d].cast(), &rd_buf, (&raw const row) as *mut sift_abi::PgNode, 0)?;
             continue;
         }
-        let add = if dedup { star_leaves::add_keyed_dimension_row } else { star_leaves::add_dimension_row };
-        let added = add((&raw mut r.dim[d]).cast(), (&raw const row) as *mut sift_abi::PgNode)?;
+        let added = if dedup {
+            star_dim_add_key(&mut r.dim[d], &row)
+        } else {
+            star_leaves::add_dimension_row((&raw mut r.dim[d]).cast(), (&raw const row) as *mut sift_abi::PgNode)?
+        };
         if !added {
             let mut nparts = 1u32;
             dim_mcxt = None;
@@ -199,7 +206,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
                     .unwrap_or(maxp);
             }
             if r.radix[d].is_null() {
-                r.radix[d] = star_leaves::star_radix_new(r.cx.cast())?.cast();
+                r.radix[d] = unsafe { sift_star_radix_new(r.cx.cast()) }?.cast();
             }
             let _ = star_leaves::star_radix_spill_dim(
                 r.radix[d].cast(),
@@ -221,7 +228,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         }
     }
     if !r.keyed_read.is_null() {
-        let _ = star_leaves::dimcache_keyed_close(r.keyed_read.cast())?;
+        unsafe { keyed_open::dimcache_keyed_close(r.keyed_read.cast()) }?;
         r.keyed_read = ptr::null_mut();
     }
     drop(dim_mcxt);
@@ -235,7 +242,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         }
         if keep {
             r.built += 1;
-            r.kept[d] = star_leaves::dimcache_keep(r.dc[d].cast(), (&raw mut r.dim[d]).cast())? != 0;
+            r.kept[d] = unsafe { sift_dimcache_keep(r.dc[d].cast(), &raw const r.dim[d]) }?;
         } else if !share.is_null() {
             let _ = star_leaves::shared_dim_publish(share.cast(), (&raw mut r.dim[d]).cast())?;
             r.shared[d] = true;

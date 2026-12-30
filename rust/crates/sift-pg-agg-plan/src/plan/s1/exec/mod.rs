@@ -20,14 +20,12 @@ use crate::ile::util::sift_agg_rel_open;
 use crate::plan::bridge::shells::{
     sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
 };
-use crate::plan::bridge::shells_spill::{sift_star_radix_free, sift_star_radix_new, sift_star_radix_stream_nulls};
-use crate::plan::dim::cache::sift_dimcache_stamped;
-use crate::plan::dim::keyed_open::{sift_dimcache_keyed_close, sift_dimcache_keyed_open};
-use crate::plan::dim::plan::{dimcache_read_cx_res, sift_dimcache_find, sift_dimcache_keep, sift_dimcache_try};
+use crate::plan::bridge::shells_spill::{sift_star_radix_free, sift_star_radix_stream_nulls};
+use crate::plan::dim::plan::sift_dimcache_try;
 use crate::plan::expr::lower::{
     sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table,
 };
-use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
+use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
@@ -44,7 +42,7 @@ use crate::plan::pb::exports::join::{
     sift_star_lazy_rewrite_ios_expr, sift_star_lazy_set_index,
 };
 use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_shape_of, sift_star_take_row};
-use crate::plan::star::exec::{sift_star_dim_add, sift_star_dim_add_key};
+use crate::plan::star::exec::sift_star_dim_add;
 use crate::plan::star::radix::{
     sift_rs_star_radix_fit, sift_rs_star_radix_load, sift_rs_star_radix_put, sift_rs_star_radix_spill_dim,
 };

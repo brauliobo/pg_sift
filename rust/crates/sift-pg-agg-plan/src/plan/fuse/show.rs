@@ -1,6 +1,7 @@
 use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
+use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
     array_op_fields, bind_relation_leaves, const_fields, err_internal, func_expr_fields, heap_vet_stats, list_first,
@@ -16,7 +17,7 @@ use sift_host::SiftError;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
 pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *const sift_abi::PgNode) -> bool {
     let mut ok = false;
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let mut si = [0u64; 4];
         let _ = array_op_fields(sa, si.as_mut_ptr().cast());
         let args = crate::pg::u64_const::<sift_abi::PgList>(si[0]);
@@ -107,61 +108,58 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut sift_abi::PgNode, sa: *cons
 pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {
     sift_rs_scope_repair_reason(distinct, minmax, updated)
 }
-pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
+pub(crate) unsafe fn scope_const_keys(c: *const c_void) -> Result<i32, SiftError> {
     unsafe {
         let mut u = 0;
-        crate::plan::bridge::support::pg_call(|| {
-            let mut ci = [0u64; 4];
-            let _ = const_fields(c.cast(), ci.as_mut_ptr().cast());
-            if ci[0] != 0 {
-                return Ok(());
-            }
-            let (mut vals_p, mut nulls_p, mut n_i, mut typlen, mut ok_v, mut typbyval) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0);
-            planner::call_host(|e| {
-                planner::sift_pg_plan_get_element_type_25_3(
-                    c as *mut sift_abi::PgNode,
-                    &raw mut vals_p,
-                    &raw mut nulls_p,
-                    &raw mut n_i,
-                    &raw mut typlen,
-                    &raw mut ok_v,
-                    &raw mut typbyval,
-                    e,
-                )
-            })?;
-            if ok_v == 0 {
-                u = 1;
-                return Ok(());
-            }
-            let n = n_i as usize;
-            let values: *const usize = vals_p.cast();
-            let vals = sift_pg_base::guard::opt_slice(values, n);
-            let nulls = sift_pg_base::guard::opt_slice(nulls_p.cast::<bool>(), n);
-            for i in 0..n {
-                let mut seen = nulls[i];
-                for j in 0..i {
-                    if seen {
-                        break;
-                    }
-                    if !nulls[j] {
-                        seen = planner::pg_try(|| {
-                            sift_pg_base::pg::externs::datumIsEqual(
-                                vals[i],
-                                vals[j],
-                                typbyval != 0,
-                                c_int::from(typlen as i16),
-                            )
-                        })?;
-                    }
+
+        let mut ci = [0u64; 4];
+        let _ = const_fields(c.cast(), ci.as_mut_ptr().cast());
+        if ci[0] != 0 {
+            return Ok(0);
+        }
+        let (mut vals_p, mut nulls_p, mut n_i, mut typlen, mut ok_v, mut typbyval) =
+            (ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0);
+        planner::call_host(|e| {
+            planner::sift_pg_plan_get_element_type_25_3(
+                c as *mut sift_abi::PgNode,
+                &raw mut vals_p,
+                &raw mut nulls_p,
+                &raw mut n_i,
+                &raw mut typlen,
+                &raw mut ok_v,
+                &raw mut typbyval,
+                e,
+            )
+        })?;
+        if ok_v == 0 {
+            return Ok(1);
+        }
+        let n = n_i as usize;
+        let values: *const usize = vals_p.cast();
+        let vals = sift_pg_base::guard::opt_slice(values, n);
+        let nulls = sift_pg_base::guard::opt_slice(nulls_p.cast::<bool>(), n);
+        for i in 0..n {
+            let mut seen = nulls[i];
+            for j in 0..i {
+                if seen {
+                    break;
                 }
-                if !seen {
-                    u += 1;
+                if !nulls[j] {
+                    seen = planner::pg_try(|| {
+                        sift_pg_base::pg::externs::datumIsEqual(
+                            vals[i],
+                            vals[j],
+                            typbyval != 0,
+                            c_int::from(typlen as i16),
+                        )
+                    })?;
                 }
             }
-            Ok(())
-        });
-        u
+            if !seen {
+                u += 1;
+            }
+        }
+        Ok(u)
     }
 }
 #[unsafe(no_mangle)]
@@ -172,7 +170,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
     es: *mut sift_abi::PgExplainState,
 ) {
     unsafe {
-        crate::plan::bridge::support::pg_call(|| {
+        pg_call(|| {
             let mut si = [0u64; 9];
             let _ = scope_show_fields(s.cast(), si.as_mut_ptr().cast());
             let [summary_w, rel_w, ord_w, key_rel_w, key_w, nkeys_w, once_w, show_grp_w, fallback_w] = si;
@@ -218,7 +216,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                         explain_int(c"Scope Key Count", nkeys, es)?;
                     }
                 } else if node_kind(key) == 2 {
-                    let cnt = sift_agg_scope_const_keys(key.cast());
+                    let cnt = scope_const_keys(key.cast())?;
                     explain_int(c"Scope Key Count", i64::from(cnt), es)?;
                 } else {
                     let mut da_out = 0;
@@ -265,7 +263,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
     unnest: bool,
     es: *mut sift_abi::PgExplainState,
 ) {
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let mut si = [0u64; 8];
         let _ = heap_vet_stats(stats.cast(), si.as_mut_ptr().cast());
         let (vet_rows, vet_blocks, dead, vet_why, reread, grans, pz, ps) =
@@ -296,90 +294,88 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
     });
 }
 /* ---- 3. JSONB Array-Length Qual Shims ---- */
-pub unsafe extern "C" fn sift_agg_json_length_qual(rel: *const c_void, clause: *const c_void) -> *mut c_void {
+pub(crate) fn json_length_qual(rel: *const c_void, clause: *const c_void) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut();
-    crate::plan::bridge::support::pg_call(|| {
-        if node_kind(clause.cast()) != 4 {
-            return Ok(());
+
+    if node_kind(clause.cast()) != 4 {
+        return Ok(ptr::null_mut());
+    }
+    let Some(BinaryOperator { mut opno, left: mut l, right: mut r, .. }) = binary_operator(clause.cast()) else {
+        return Ok(ptr::null_mut());
+    };
+    if node_kind(l) == 2 {
+        core::mem::swap(&mut l, &mut r);
+        opno = planner::get_commutator(opno)?;
+    }
+    if opno == 0 || node_kind(r) != 2 {
+        return Ok(ptr::null_mut());
+    }
+    let mut c = [0u64; 4];
+    let _ = const_fields(r, c.as_mut_ptr().cast());
+    if c[0] != 0 {
+        return Ok(ptr::null_mut());
+    }
+    let ctype = c[1] as u32;
+    let raw = match ctype {
+        INT2OID | INT4OID | INT8OID => c[3] as i64,
+        _ => 0,
+    };
+    let mut n_i32 = 0i32;
+    if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
+        return Ok(ptr::null_mut());
+    }
+    let mut strat = planner::get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID)?;
+    if strat == 0 {
+        let mut neg_u64 = u64::from(opno);
+        planner::call_host(|e| unsafe { planner::sift_pg_plan_get_negator(&raw mut neg_u64, e) })?;
+        let neg = neg_u64 as u32;
+        if neg != 0 && planner::get_op_opfamily_strategy(neg, INTEGER_BTREE_FAM_OID)? == BTEQUAL_STRATEGY_NUMBER {
+            strat = COL_STRAT_NE;
         }
-        let Some(BinaryOperator { mut opno, left: mut l, right: mut r, .. }) = binary_operator(clause.cast()) else {
-            return Ok(());
-        };
-        if node_kind(l) == 2 {
-            core::mem::swap(&mut l, &mut r);
-            opno = planner::get_commutator(opno)?;
-        }
-        if opno == 0 || node_kind(r) != 2 {
-            return Ok(());
-        }
-        let mut c = [0u64; 4];
-        let _ = const_fields(r, c.as_mut_ptr().cast());
-        if c[0] != 0 {
-            return Ok(());
-        }
-        let ctype = c[1] as u32;
-        let raw = match ctype {
-            INT2OID | INT4OID | INT8OID => c[3] as i64,
-            _ => 0,
-        };
-        let mut n_i32 = 0i32;
-        if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
-            return Ok(());
-        }
-        let mut strat = planner::get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID)?;
-        if strat == 0 {
-            let mut neg_u64 = u64::from(opno);
-            planner::call_host(|e| unsafe { planner::sift_pg_plan_get_negator(&raw mut neg_u64, e) })?;
-            let neg = neg_u64 as u32;
-            if neg != 0 && planner::get_op_opfamily_strategy(neg, INTEGER_BTREE_FAM_OID)? == BTEQUAL_STRATEGY_NUMBER {
-                strat = COL_STRAT_NE;
-            }
-        }
-        if strat == 0 || node_kind(l) != 3 {
-            return Ok(());
-        }
-        let mut leaves = CSiftAggLeaves::default();
-        if bind_relation_leaves(rel.cast(), (&raw mut leaves).cast()) == 0 {
-            return Ok(());
-        }
-        let mut fi = [0u64; 5];
-        let _ = func_expr_fields(l, fi.as_mut_ptr().cast());
-        if (fi[0] as u32) != F_JSONB_ARRAY_LENGTH {
-            return Ok(());
-        }
-        let fargs = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
-        let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_doc_chain(
-                list_first(fargs.cast()),
-                rel as *mut sift_abi::PgNode,
-                &raw mut chain_p,
-                &raw mut att_i,
-                &raw mut found_v,
-                e,
-            )
-        })?;
-        if found_v == 0 {
-            return Ok(());
-        }
-        let att = att_i as c_int;
-        let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, chain_p.cast()) };
-        if leaf < 0 {
-            return Ok(());
-        }
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_list_make5(
-                &raw mut out,
-                i64::from(att),
-                i64::from(leaf),
-                i64::from(strat),
-                n_i32 as u64,
-                e,
-            )
-        })?;
-        Ok(())
-    });
-    out.cast()
+    }
+    if strat == 0 || node_kind(l) != 3 {
+        return Ok(ptr::null_mut());
+    }
+    let mut leaves = CSiftAggLeaves::default();
+    if bind_relation_leaves(rel.cast(), (&raw mut leaves).cast()) == 0 {
+        return Ok(ptr::null_mut());
+    }
+    let mut fi = [0u64; 5];
+    let _ = func_expr_fields(l, fi.as_mut_ptr().cast());
+    if (fi[0] as u32) != F_JSONB_ARRAY_LENGTH {
+        return Ok(ptr::null_mut());
+    }
+    let fargs = crate::pg::u64_const::<sift_abi::PgList>(fi[4]);
+    let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_agg_doc_chain(
+            list_first(fargs.cast()),
+            rel as *mut sift_abi::PgNode,
+            &raw mut chain_p,
+            &raw mut att_i,
+            &raw mut found_v,
+            e,
+        )
+    })?;
+    if found_v == 0 {
+        return Ok(ptr::null_mut());
+    }
+    let att = att_i as c_int;
+    let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, chain_p.cast()) };
+    if leaf < 0 {
+        return Ok(ptr::null_mut());
+    }
+    planner::call_host(|e| unsafe {
+        planner::sift_pg_plan_list_make5(
+            &raw mut out,
+            i64::from(att),
+            i64::from(leaf),
+            i64::from(strat),
+            n_i32 as u64,
+            e,
+        )
+    })?;
+    Ok(out.cast())
 }
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,
@@ -388,7 +384,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     n: *mut i64,
 ) -> bool {
     let mut ok = false;
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let (mut n_out, mut ok_out) = (0, 0);
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_memory_context_alloc(
@@ -407,7 +403,7 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
     ok
 }
 pub unsafe extern "C" fn sift_agg_json_array_length_raise(payload: *const c_char, len: u32, cx: *mut c_void) {
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_direct_function_call1(payload as *mut sift_abi::PgNode, cx.cast(), u64::from(len), e)
         })?;

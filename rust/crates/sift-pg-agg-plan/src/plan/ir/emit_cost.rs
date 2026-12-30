@@ -1,6 +1,7 @@
 use crate::hooks::sift_f2d_granule_rows;
 use crate::plan::abi::star::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR};
 use crate::plan::bridge::pg::planner;
+use crate::plan::bridge::support::pg_call;
 use crate::plan::bridge::support::{
     agg_plan_fields, index_key_at, page_cost_or_alignment, path_fields, plan_fields, planned_statement_fields,
     prunes_partitions_at_start, relation_tuples_or_operator_cost, set_left_plan, set_list_item, set_plan_tree,
@@ -164,15 +165,10 @@ fn sum_leaves_rs(p: *const sift_abi::PgNode, kind: c_int, groups: f64) -> Result
     };
     Ok((startup, total, rows))
 }
-pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *mut f64) -> f64 {
-    let mut rows = 0.0f64;
-    crate::plan::bridge::support::pg_call(|| {
-        let (_, price, count) = sum_leaves_rs(p.cast(), 2, 0.0)?;
-        unsafe { crate::guard::write_opt(total, price) };
-        rows = count;
-        Ok(())
-    });
-    rows
+/// Rows of the partitions and the price to read them.
+pub(crate) fn partition_rows_cost(p: *const sift_abi::PgNode) -> Result<(f64, f64), SiftError> {
+    let (_, price, rows) = sum_leaves_rs(p, 2, 0.0)?;
+    Ok((rows, price))
 }
 pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_void {
     let mut pi = [ptr::null_mut::<sift_abi::PgNode>(); 16];
@@ -184,7 +180,7 @@ pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut c_void) -> *const c_vo
         return pi[4].cast_const().cast();
     }
     let mut out = ptr::null();
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let mut out_p = ptr::null_mut();
         planner::call_host(|e| unsafe { planner::sift_pg_plan_agg_agg_price(p.cast(), &raw mut out_p, 1, e) })?;
         out = out_p;
@@ -228,19 +224,18 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
         read
     }
 }
-pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_rows: f64) -> f64 {
+pub(crate) fn plan_rows_scan_price(p: *const c_void, join_rows: f64) -> Result<f64, SiftError> {
     let mut pi = [0u64; 16];
     let _ = agg_plan_fields(p.cast(), pi.as_mut_ptr().cast());
-    let (mut open, mut scan) = (0.0f64, 0.0f64);
-    crate::plan::bridge::support::pg_call(|| {
-        if pi[3] != 0 {
-            (open, scan, _) = sum_leaves_rs(p.cast(), 1, 0.0)?;
-        } else {
-            (open, scan) = planner::agg_rows_source_scan_price(p as *mut sift_abi::PgNode, 0, 0)?;
-        }
-        Ok(())
-    });
-    open + (scan - open) * unsafe { sift_agg_plan_read_share(p, join_rows) }
+    let (open, scan);
+
+    if pi[3] != 0 {
+        (open, scan, _) = sum_leaves_rs(p.cast(), 1, 0.0)?;
+    } else {
+        (open, scan) = planner::agg_rows_source_scan_price(p as *mut sift_abi::PgNode, 0, 0)?;
+    }
+    let share = unsafe { sift_agg_plan_read_share(p, join_rows) };
+    Ok(open + (scan - open) * share)
 }
 pub(crate) fn plan_scan_cost_impl(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -281,7 +276,7 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
     let max_align = f64::from_bits(page_cost_or_alignment(ptr::null()));
     unsafe { sift_rs_star_str_bytes(kcls.as_ptr(), sh.nkeys as u32, pcls.as_ptr(), sh.npay as u32, width, max_align) }
 }
-pub unsafe extern "C" fn sift_agg_star_dim_bytes(
+pub(crate) unsafe fn star_dim_bytes(
     mode: u32,
     ktype: u32,
     ptypes: *const u32,
@@ -346,7 +341,7 @@ fn star_dim_bytes_and_reads(
 }
 pub unsafe fn sift_agg_star_reads(x: *const CSiftAggExt, d: c_int, rows: f64, width: f64, passes: *mut f64) -> f64 {
     let mut reads = 1.0f64;
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let (r, pa, _) = star_dim_bytes_and_reads(x, d, rows, width)?;
         reads = r;
         unsafe { *passes = pa };
@@ -387,7 +382,7 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
     passes: *mut f64,
 ) -> f64 {
     let mut out_cost = -1.0f64;
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         out_cost = star_pass_cost_impl(x, children, scan, passes)?;
         Ok(())
     });
@@ -490,7 +485,7 @@ fn rank_walk(p: *mut sift_abi::PgNode, bound: bool, parallel: bool) -> Result<*m
     Ok(p)
 }
 pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
-    crate::plan::bridge::support::pg_call(|| {
+    pg_call(|| {
         let mut si = [ptr::null_mut::<PgList>(); 3];
         let _ = planned_statement_fields(stmt.cast_const().cast(), si.as_mut_ptr().cast());
         let top = rank_walk(si[0].cast(), false, false)?;

@@ -1,6 +1,7 @@
 use crate::plan::host::client::{field_pointer, list_node, read};
 use crate::plan::host::inlines;
 use crate::plan::host::operations;
+use crate::plan::pb::misc::cut_of_rs;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
@@ -29,7 +30,6 @@ use crate::plan::host::externs::{
 };
 use crate::plan::node::datum::sift_agg_result_put;
 use crate::plan::order::bsort_cursor::{sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_next_raw};
-use crate::plan::pb::misc::sift_agg_cut_of;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use crate::plan::scope::scan_shell::sift_star_put_cell;
 use sift_pg_agg_abi::externs::{
@@ -79,8 +79,8 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
             Ok(true)
         }
         6 if a.kind == 2 => {
-            a.action =
-                crate::plan::host::invoke::cut_ptr(sift_agg_cut_of as *mut sift_abi::PgNode, a.aggregate.cast())?;
+            let cut = cut_of_rs(a.aggregate.cast());
+            a.action = u64::from(cut.kind) | (u64::from(cut.n as u32) << 32);
             Ok(true)
         }
         6 if a.kind == 3 => {
@@ -111,10 +111,7 @@ pub fn star_build(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<
             a.action = invoke::bool_u32_bool(kc, rid, it)?;
             Ok(true)
         }
-        _ => {
-            let _ = sift_agg_cut_of as *const sift_abi::PgNode;
-            Ok(false)
-        }
+        _ => Ok(false),
     }
 }
 pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {

@@ -178,7 +178,7 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId(out))
     }
     fn try_contains(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        let tests = crate::pg::u64_ptr::<PgList>(contains_quals(self.rel, n.0)?);
+        let tests = contains_quals(crate::pg::node_ptr(self.rel), crate::pg::node_ptr(n.0))?.cast::<PgList>();
         if !tests.is_null() {
             return Ok(JqNodeId(native_ast::explicit(tests.cast_const())?));
         }

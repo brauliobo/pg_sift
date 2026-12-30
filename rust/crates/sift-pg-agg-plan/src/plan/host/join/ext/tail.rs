@@ -169,17 +169,16 @@ pub fn plan_rows_scan_price(
     value2: u64,
     value3: u64,
 ) -> Result<u64, SiftError> {
-    let pr = crate::plan::host::invoke::f64_ptr_f64(sift_agg_plan_rows_scan_price as *mut sift_abi::PgNode, a, value0)?;
-    crate::plan::host::invoke::void_ptr_u32_f64_f64_f64_ptr_f64_f64(
-        sift_agg_rows_add as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value0,
-        pr,
+    let pr = crate::plan::ir::emit_cost::plan_rows_scan_price(a.cast(), f64::from_bits(value0))?.to_bits();
+    crate::plan::tail::topn_cost::rows_add_impl(
+        a.cast(),
+        b as u32,
+        f64::from_bits(value0),
+        f64::from_bits(value0),
+        f64::from_bits(pr),
         value1,
-        value2,
-        value3,
+        f64::from_bits(value2),
+        f64::from_bits(value3),
     )?;
     Ok(0)
 }
@@ -417,7 +416,7 @@ pub fn mem_assert_within(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub fn explain_join_names(a: *mut sift_abi::PgNode, b: u64, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr_u32_ptr(sift_agg_explain_join_names as *mut sift_abi::PgNode, a, b, value0)?;
+    crate::plan::node::explain::explain_join_names(a, b as u32, value0.cast())?;
     Ok(0)
 }
 pub fn explain_groups(
@@ -429,7 +428,7 @@ pub fn explain_groups(
     Ok(0)
 }
 pub fn scope_route_explain(a: *mut sift_abi::PgNode, b: u64, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr_u32_ptr(sift_agg_scope_route_explain as *mut sift_abi::PgNode, a, b, value0)?;
+    invoke::void_ptr_u32_ptr(sift_agg_scope_route_explain as *mut sift_abi::PgNode, a, b, value0)?;
     Ok(0)
 }
 pub fn explain_filter(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

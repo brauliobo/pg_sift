@@ -17,7 +17,8 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
-use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
+use crate::plan::expr::compile::case_count_pred;
+use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, read, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
@@ -36,7 +37,7 @@ use crate::plan::qual::filter::{guarded_qual_impl, sift_agg_doc_present_var};
 use crate::plan::qual::scan_bounds::{
     sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, sift_agg_table_elems_seed, sift_agg_two_const_double,
 };
-use crate::plan::s1::exports::{sift_agg_case_count_pred, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
+use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::columns;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
@@ -155,15 +156,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         }
         11 => match a.kind {
             0 => {
-                let mut o = ptr::null::<PgNode>();
-                a.root = (crate::plan::host::invoke::ptr_ptr_bool_ptr(
-                    sift_agg_case_count_pred as *mut PgNode,
-                    a.root.cast(),
-                    u64::from(a.attribute != 0),
-                    (&raw mut o).cast(),
-                )?)
-                .cast();
-                a.relation = o as *mut _;
+                let (pred, res) = case_count_pred(a.root.cast(), a.attribute != 0)?;
+                a.root = pred.cast_mut().cast();
+                a.relation = if pred.is_null() { ptr::null_mut() } else { res as *mut _ };
             }
             1 => {
                 a.action = crate::plan::host::invoke::bool_ptr_int(
