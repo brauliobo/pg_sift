@@ -4,7 +4,7 @@ use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use super::externs::sift_pg_raise_status;
+use super::{entry, externs::sift_pg_raise_status};
 use crate::kept;
 
 /// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (32 bytes).
@@ -30,59 +30,6 @@ unsafe fn pg_rs_call_raw(rel: *mut HostRel, data: *mut u8, call: unsafe fn(*mut 
     unsafe { crate::guard::pg_call_with_err_buf(frame.as_mut_ptr(), rel, data, call) };
 }
 
-#[cold]
-#[inline(never)]
-unsafe fn pg_result_raise_err(frame_ptr: *mut CSiftFfiFrame, e: sift_host::SiftError) -> ! {
-    let mut eb = SiftErrBuf::zero();
-    // SAFETY: `eb` is initialized and writable; drop `e` before `sift_pg_raise_status` diverges.
-    let st = unsafe { crate::guard::write_error(&raw mut eb, &e) };
-    drop(e);
-    let st = kept::settle(st, Some(&mut eb));
-    kept::take();
-    unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
-}
-
-#[cold]
-#[inline(never)]
-unsafe fn pg_result_raise_panic(frame_ptr: *mut CSiftFfiFrame, text: String) -> ! {
-    kept::take();
-    let mut eb = SiftErrBuf::zero();
-    eb.set(SiftStatus::ErrPanic, &text, "", "");
-    drop(text);
-    // SAFETY: `eb` is initialized and no value on this stack needs a drop.
-    unsafe { sift_pg_raise_status(frame_ptr.cast(), SiftStatus::ErrPanic, &raw const eb) };
-}
-
-#[inline(never)]
-unsafe fn pg_result_raw(
-    rel: *mut HostRel,
-    data: *mut u8,
-    call: unsafe fn(*mut u8) -> Result<(), sift_host::SiftError>,
-) {
-    let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
-    let frame_ptr = frame.as_mut_ptr();
-    // SAFETY: `sift_ffi_frame_push` initializes every field of `frame_ptr`, `catch_unwind`
-    // catches panics before `sift_ffi_frame_pop`, and errors/panics materialize `SiftErrBuf`
-    // only on the cold path before diverging via `sift_pg_raise_status`.
-    unsafe {
-        sift_ffi_frame_push(frame_ptr, rel);
-        let outcome = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| call(data)));
-        sift_ffi_frame_pop(frame_ptr);
-        match outcome {
-            Ok(Ok(())) => {
-                if let Some(text) = kept::take() {
-                    pg_result_raise_panic(frame_ptr, text);
-                }
-            }
-            Ok(Err(e)) => pg_result_raise_err(frame_ptr, e),
-            Err(payload) => {
-                drop(payload);
-                pg_result_raise_panic(frame_ptr, crate::guard::last_panic());
-            }
-        }
-    }
-}
-
 /// Calls `f` under a frame naming `rel`; a failed status runs `before_raise`, then raises.
 ///
 /// # Safety
@@ -94,18 +41,17 @@ where
 {
     let mut frame = CSiftFfiFrame::default();
     let mut eb = SiftErrBuf::default();
-    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `f`.
-    let st = unsafe {
+    // SAFETY: the frame is popped before the raise, and `f` has dropped all its values by then.
+    unsafe {
         sift_ffi_frame_push(&mut frame, rel);
         let st = f(&mut eb);
         sift_ffi_frame_pop(&mut frame);
-        kept::settle(st, Some(&mut eb))
-    };
-    if st != SiftStatus::Ok {
-        kept::take();
-        before_raise(st, &eb);
-        // SAFETY: `f` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast(), st, &eb) };
+        let st = kept::settle(st, Some(&mut eb));
+        if st != SiftStatus::Ok {
+            kept::take();
+            before_raise(st, &eb);
+            sift_pg_raise_status((&raw mut frame).cast(), st, &eb);
+        }
     }
 }
 
@@ -115,14 +61,8 @@ where
 /// As [`pg_rs_call_or`].
 #[inline]
 pub unsafe fn pg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
-    unsafe fn invoke<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(data: *mut u8, eb: &mut SiftErrBuf) -> SiftStatus {
-        // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked once.
-        let func = unsafe { core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>()) };
-        func(eb)
-    }
-    let mut f = core::mem::ManuallyDrop::new(f);
     // SAFETY: the caller upholds `pg_rs_call_or`'s contract.
-    unsafe { pg_rs_call_raw(rel, (&raw mut f).cast(), invoke::<F>) };
+    unsafe { pg_rs_call_out(rel, (), |(), eb| f(eb)) }
 }
 
 struct OutCall<T, F> {
@@ -145,9 +85,11 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus
         eb: &mut SiftErrBuf,
     ) -> SiftStatus {
         // SAFETY: `data` points to a live `OutCall<T, F>` invoked once.
-        let ctx = unsafe { &mut *data.cast::<OutCall<T, F>>() };
-        let func = unsafe { core::mem::ManuallyDrop::take(&mut ctx.f) };
-        func(&mut ctx.out, eb)
+        let (func, out) = unsafe {
+            let ctx = &mut *data.cast::<OutCall<T, F>>();
+            (core::mem::ManuallyDrop::take(&mut ctx.f), &mut ctx.out)
+        };
+        func(out, eb)
     }
     let mut ctx = OutCall { out, f: core::mem::ManuallyDrop::new(f) };
     // SAFETY: `pg_rs_call_raw` guarantees `f` returns before any PG error raise.
@@ -161,16 +103,8 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus
 /// As [`pg_rs_call_or`].
 #[inline]
 pub unsafe fn pg_result<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: *mut HostRel, f: F) {
-    unsafe fn invoke<F: FnOnce() -> Result<(), sift_host::SiftError>>(
-        data: *mut u8,
-    ) -> Result<(), sift_host::SiftError> {
-        // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked once.
-        let func = unsafe { core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>()) };
-        func()
-    }
-    let mut f = core::mem::ManuallyDrop::new(f);
-    // SAFETY: the frame owns the writable buffer and catches panics before popping.
-    unsafe { pg_result_raw(rel, (&raw mut f).cast(), invoke::<F>) };
+    // SAFETY: the caller upholds the frame contract.
+    unsafe { entry::run_value(rel, || Ok(f()?)) }
 }
 
 /// # Safety
@@ -178,21 +112,15 @@ pub unsafe fn pg_result<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: *m
 #[inline]
 pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftError>>(
     rel: *mut HostRel,
-    out: T,
+    mut out: T,
     f: F,
 ) -> T {
-    unsafe fn invoke<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftError>>(
-        data: *mut u8,
-    ) -> Result<(), sift_host::SiftError> {
-        // SAFETY: `data` points to a live `OutCall<T, F>` invoked once.
-        let ctx = unsafe { &mut *data.cast::<OutCall<T, F>>() };
-        let func = unsafe { core::mem::ManuallyDrop::take(&mut ctx.f) };
-        func(&mut ctx.out)
-    }
-    let mut ctx = OutCall { out, f: core::mem::ManuallyDrop::new(f) };
+    let body = move || {
+        f(&mut out)?;
+        Ok(out)
+    };
     // SAFETY: the caller upholds the frame contract.
-    unsafe { pg_result_raw(rel, (&raw mut ctx).cast(), invoke::<T, F>) };
-    ctx.out
+    unsafe { entry::run_value(rel, body) }
 }
 
 /// Raises the panic that a callback of this thread kept, if any. The caller holds no value that needs a drop.

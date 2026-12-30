@@ -498,6 +498,7 @@ dependencies = [
  "sift-f2-preagg",
  "sift-f2-wire",
  "sift-host",
+ "sift-pg-macros",
  "sift-pg-sys",
 ]
 
@@ -755,6 +756,10 @@ dependencies = [
  "sift-sketches",
  "sift-table-f2",
 ]
+
+[[package]]
+name = "sift-pg-macros"
+version = "6.0.0"
 
 [[package]]
 name = "sift-pg-runtime"

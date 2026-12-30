@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(at) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(av) for rust-ffi-safety.py."""
 
 import re
 
@@ -33,10 +33,21 @@ PG_OP_DISPATCH_RE = re.compile(r"\b(?:pg_op|plan_op|cd_op|lock_op)\s*\(\s*\d+")
 STATUS_OF_CALL_RE = re.compile(r"\bstatus_of\s*\(")
 CAUGHT_CALL_RE = re.compile(
     r"(let\s+_\s*=\s*(?:unsafe\s*\{\s*)?)?(?:\w+::)*"
-    r"\b(?:pg_try|pg_try_call|try_pg|c_try|host_try|host_out|call_eb|call_host|call_host_ptr|call_host_init|host_result!)\s*\("
+    r"\b(?:pg_try|pg_try_call|try_pg|c_try|host_try|host_out|call_eb|call_host|call_host_ptr|call_host_init|host_result!|guard|guard_with)\s*\("
 )
 DROPPED_RESULT_RE = re.compile(
     r"\s*(?:\}\s*)?\.\s*(?:is_ok|is_err|is_ok_and|ok|unwrap_or|unwrap_or_else|unwrap_or_default)\s*\("
+)
+OLD_GUARD_RS_RE = re.compile(
+    r"\b(?:pg_try|pg_try_call|try_pg|pg_try_eb|pg_try_eb_or|pg_try_in_mcxt_or|pg_try_out|c_try|host_try|host_out|try_in_frame"
+    r"|call_eb|call_host|call_host_ptr|call_host_init|run_ffi|run_host_try|pg_result|pg_result_out|pg_rs_call|pg_rs_call_out"
+    r"|host_result!|ffi_guard!|ffi_catch_or!|ffi_catch_keep!)\s*[({\[]"
+)
+OLD_GUARD_C_RE = re.compile(r"\b(?:SIFT_HOST_TRY|SIFT_LEAF_TRY|SIFT_LEAF_TRY_ERR|SIFT_PG_LEAF|PG_LEAF)\s*\(")
+GUARD_CALL_RE = re.compile(r"(?<![\w.])(?:guard|guard_with)\s*\(")
+OWNING_VALUE_RE = re.compile(
+    r"\b(?:Vec|String|Box|Rc|Arc|VecDeque|HashMap|HashSet|BTreeMap|BTreeSet|CString)\s*(?:::\s*<[^>]*>\s*)?::\s*\w+"
+    r"|\b(?:vec|format)!|\.\s*(?:to_vec|to_owned|to_string|into_boxed_slice|lock)\s*\(|\.\s*collect\s*(?:::|\()"
 )
 WHILE_IDX_LOOP_RE = re.compile(r"\bwhile\s+[a-z_]\w*\s*<\s*[a-z_0-9]")
 REQ_MACRO_RE = re.compile(r"\breq!\s*\(")
@@ -89,6 +100,9 @@ def _fn_body_span_ub(text, m):
     return (i, eb) if eb > 0 else (-1, -1)
 
 
+OLD_GUARD_DETAIL = "takes no new callers: move the whole path to sift_pg_base::pg::guard and #[pg_entry], and delete its C"
+
+
 def _find_balanced(text, open_idx, op="{", cl="}"):
     depth, i, n = 0, open_idx, len(text)
     while i < n:
@@ -117,6 +131,23 @@ def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):
             audit["dropped_pg_error"].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()),
                 "detail": "caught PostgreSQL error is dropped: return Result and use `?` up to the boundary that reports it",
+            })
+
+
+def scan_guards(prod, rel, crate, line_of, audit):
+    """(au)-(av) Record calls of the guards that `guard` replaces, and owning values made inside a guarded closure."""
+    for m in OLD_GUARD_RS_RE.finditer(prod):
+        if not prod[max(0, m.start() - 8):m.start()].rstrip().endswith("fn"):
+            audit["old_guard"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": OLD_GUARD_DETAIL})
+    for m in GUARD_CALL_RE.finditer(prod):
+        end = _find_balanced(prod, m.end() - 1, "(", ")")
+        if prod[max(0, m.start() - 8):m.start()].rstrip().endswith("fn") or end < 0:
+            continue
+        for value in OWNING_VALUE_RE.finditer(prod, m.end(), end):
+            audit["guard_owned_local"].append({
+                "file": rel, "crate": crate, "line": line_of(value.start()),
+                "detail": f"`{value.group(0)}` inside a guard is skipped by a PostgreSQL error: make the value before the guard "
+                "and borrow it, or return plain data and make it after",
             })
 
 
@@ -295,8 +326,8 @@ def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):
 
 
 def scan_c_memory_safety(c_dirs, root, strip_c, line_index):
-    """(ao)-(ap) Flag raw `* sizeof` in C allocations and banned unsafe C APIs in postgres/ and include/."""
-    raw_mul_hits, unsafe_api_hits = [], []
+    """(ao)-(ap), (au) Flag raw `* sizeof` in C allocations and banned unsafe C APIs in postgres/ and include/."""
+    raw_mul_hits, unsafe_api_hits, old_guards = [], [], []
     for c_dir in c_dirs:
         if not c_dir.is_dir():
             continue
@@ -323,7 +354,10 @@ def scan_c_memory_safety(c_dirs, root, strip_c, line_index):
                         "file": rel, "crate": crate, "line": line_of(m.start()),
                         "detail": m.group(0).strip(),
                     })
-    return raw_mul_hits, unsafe_api_hits
+                for m in OLD_GUARD_C_RE.finditer(clean):
+                    if not clean[max(0, m.start() - 8):m.start()].rstrip().endswith("define"):
+                        old_guards.append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": OLD_GUARD_DETAIL})
+    return raw_mul_hits, unsafe_api_hits, old_guards
 
 
 def count_unsafe_in_prod(prod):

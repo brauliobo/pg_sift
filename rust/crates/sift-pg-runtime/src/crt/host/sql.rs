@@ -281,7 +281,7 @@ pub(crate) fn sift_sql_host_scratch_create<'p>(
     name: &'static CStr,
 ) -> Result<PgMemCtx<'p>, SiftError> {
     // SAFETY: the parent is borrowed for the owner's lifetime and nothing else manages the child.
-    unsafe { PgMemCtx::from_raw(pg::sift_crt_pg_create_allocset(parent.as_ptr(), name.as_ptr())?) }
+    unsafe { PgMemCtx::from_owned(pg::sift_crt_pg_create_allocset(parent.as_ptr(), name.as_ptr())?) }
         .ok_or_else(|| SiftError::invariant("null scratch context"))
 }
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(rel: *mut HostRel) -> Result<bool, SiftError> {

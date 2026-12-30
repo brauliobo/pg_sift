@@ -12,7 +12,24 @@ use crate::{c::sift_host_free, zero::FromZeros};
 /// Owner of one initialized palloc chunk that cannot outlive its context.
 ///
 /// Drop runs the destructor of `T` and frees the chunk. When PostgreSQL jumps over the owner the
-/// chunk stays valid until its context is reset, so nothing dangles.
+/// chunk stays valid until its context is reset, so nothing dangles. For memory that should live as
+/// long as the context, use [`McxtRef::alloc`] and its slice forms. A borrow of the owner ends with
+/// the owner, not with the context:
+///
+/// ```compile_fail,E0515
+/// use sift_pg_base::pg::McxtRef;
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     let mut owned = cx.copy_slice(&[1, 2]).unwrap();
+///     &mut *owned
+/// }
+/// ```
+///
+/// ```no_run
+/// use sift_pg_base::pg::McxtRef;
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     cx.alloc_slice(&[1, 2]).unwrap()
+/// }
+/// ```
 #[derive(Debug)]
 pub struct PgBox<'a, T: ?Sized> {
     ptr: NonNull<T>,
@@ -80,6 +97,25 @@ impl<'a> McxtRef<'a> {
         let bytes = checked_array_bytes::<T>(len)?;
         let raw = palloc_aligned_in_checked(self.as_ptr(), bytes, align_of::<T>(), zero)?;
         NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))
+    }
+
+    /// Moves `value` into the context, which frees it on reset. A value with a destructor needs
+    /// [`boxed`](Self::boxed) or [`own`](Self::own).
+    pub fn alloc<T>(self, value: T) -> Result<&'a mut T, SiftError> {
+        const {
+            assert!(!core::mem::needs_drop::<T>(), "a context frees memory without running destructors");
+        }
+        Ok(self.boxed(value)?.leak())
+    }
+
+    /// Copies `values` into the context, which frees the copy on reset.
+    pub fn alloc_slice<T: Copy>(self, values: &[T]) -> Result<&'a mut [T], SiftError> {
+        Ok(self.copy_slice(values)?.leak())
+    }
+
+    /// Returns `len` zeroed values that the context frees on reset.
+    pub fn alloc_zeroed_slice<T: FromZeros>(self, len: usize) -> Result<&'a mut [T], SiftError> {
+        Ok(self.zeroed_slice(len)?.leak())
     }
 
     pub fn boxed<T>(self, value: T) -> Result<PgBox<'a, T>, SiftError> {

@@ -24,6 +24,8 @@ Hard ratchet gates (default mode exits 1 on any violation):
             closure auto-deref `<out>.cast()` on `&mut *mut T` initialized to NULL, and zero
             temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr() dangling pointers.
   (at) Ratcheted caught PostgreSQL errors dropped with `let _ =`, .is_ok()/.is_err(), .ok(), or .unwrap_or*().
+  (au)-(av) Ratcheted calls of the old error guards (Rust and C), zero owning values made inside guard/guard_with.
+            Only the spelled-out constructors are seen: a value that a called function returns is not.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
@@ -139,6 +141,8 @@ def print_audit(gates, audit, elapsed):
         ("host_out_ptr_autoderef_cast", "(ar) host_out/result_out(null, |out| out.cast()) auto-deref"),
         ("cstring_as_ptr_dangling", "(as) temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr()"),
         ("dropped_pg_error", "(at) caught PostgreSQL error that never reaches the caller"),
+        ("old_guard", "(au) call of an error guard that `guard` replaces"),
+        ("guard_owned_local", "(av) owning value made inside guard/guard_with"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -602,8 +606,31 @@ def run_selftest():
         )
         _, audit = scan_rust_safety(root)
         assert len(audit["dropped_pg_error"]) == 5, f"expected 5 dropped_pg_error, got {audit['dropped_pg_error']}"
+        assert len(audit["old_guard"]) == 5, f"expected 5 old_guard, got {audit['old_guard']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "fn guard(f: impl FnOnce()) { f() }\n"
+            "fn good(v: &[u8]) {\n"
+            "    let copy = v.to_vec();\n"
+            "    guard(|| call(&copy));\n"
+            "    lock.guard(|| v.to_vec());\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert not audit["guard_owned_local"], f"false positive in guard_owned_local: {audit['guard_owned_local']}"
+        assert not audit["old_guard"], f"false positive in old_guard: {audit['old_guard']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "fn bad(v: &[u8]) {\n"
+            "    guard(|| { let n = format!(\"{}\", v.len()); call(&n) });\n"
+            "    unsafe { pg::guard_with(|pg| { let a = Vec::<u8>::with_capacity(8); let b = v.to_vec(); call(pg, &a, &b) }) };\n"
+            "    guard(|| { let held = m.lock(); let all = v.iter().collect::<Vec<_>>(); call(&all) });\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["guard_owned_local"]) == 5, f"expected 5 guard_owned_local, got {audit['guard_owned_local']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-at)")
+    print("rust-ffi-safety: selftest passed (gates a-av)")
     return 0
 
 
@@ -673,6 +700,7 @@ def main():
             ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
             ("cstring_as_ptr_dangling", "as_cstr_ptr"), ("dropped_pg_error", "at_dropped"),
+            ("old_guard", "au_old_guard"), ("guard_owned_local", "av_guard_local"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

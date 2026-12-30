@@ -6,6 +6,10 @@ pub mod borrow;
 pub mod buf;
 #[cfg(feature = "host-pg")]
 pub mod catalog;
+#[cfg(feature = "host-pg")]
+mod caught;
+#[cfg(feature = "host-pg")]
+pub mod entry;
 pub mod error;
 #[cfg(feature = "host-pg")]
 pub mod exec;
@@ -16,6 +20,8 @@ pub mod float4;
 pub mod frame;
 #[cfg(feature = "host-pg")]
 pub mod gateway;
+#[cfg(feature = "host-pg")]
+mod guard;
 mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;
@@ -30,8 +36,12 @@ pub mod owned;
 pub mod scope;
 #[cfg(feature = "host-pg")]
 pub mod scratch;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+pub mod selftest;
 #[cfg(feature = "host-pg")]
 pub mod server;
+#[cfg(feature = "host-pg")]
+pub mod sql_call;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
 #[cfg(feature = "host-pg")]
@@ -40,12 +50,16 @@ pub mod types;
 pub mod vec;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
+#[cfg(feature = "host-pg")]
+pub use caught::{PgError, PgReport, SqlState};
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked, palloc0_checked,
     palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked, pstrdup_in_checked, repalloc_checked,
 };
+#[cfg(feature = "host-pg")]
+pub use guard::{Pg, guard, guard_with};
 #[cfg(feature = "host-pg")]
 pub use list::{PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]
@@ -57,6 +71,10 @@ pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
 pub use scratch::{PgBox, PgSlice};
+#[cfg(feature = "host-pg")]
+pub use sift_pg_macros::pg_entry;
+#[cfg(feature = "host-pg")]
+pub use sql_call::SqlCall;
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]

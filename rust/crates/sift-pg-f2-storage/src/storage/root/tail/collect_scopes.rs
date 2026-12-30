@@ -150,7 +150,7 @@ pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u3
                             c"sift tail scope chunk".as_ptr(),
                             &mut tmp_cx
                         ))?;
-                        let tmp_guard = sift_pg_base::pg::PgMemCtx::from_raw(tmp_cx);
+                        let tmp_guard = sift_pg_base::pg::PgMemCtx::from_owned(tmp_cx);
                         let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
                         let at_limit = resuming && t.n == (*t.resume).limit;
                         let mut chunk = ptr::null_mut();

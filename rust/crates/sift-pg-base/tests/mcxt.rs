@@ -6,7 +6,9 @@ use core::{
     ptr,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::{McxtRef, PgBox, PgMemCtx, PgSlice, PgVec, mcxt_current, pg_try_call};
+use sift_pg_base::abi::pg_types::PgMemoryContextCallback;
+use sift_pg_base::pg::entry::FromPgSlice;
+use sift_pg_base::pg::{McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
 use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -21,6 +23,8 @@ struct Chunk {
 
 thread_local! {
     static CHUNKS: RefCell<Vec<Chunk>> = const { RefCell::new(Vec::new()) };
+    static CALLBACKS: RefCell<Vec<(*mut HostMemCtx, *mut PgMemoryContextCallback)>> =
+        const { RefCell::new(Vec::new()) };
     static FAIL_ALLOC: Cell<bool> = const { Cell::new(false) };
     static FAIL_TRY: Cell<bool> = const { Cell::new(false) };
     static DELETED: Cell<usize> = const { Cell::new(0) };
@@ -99,7 +103,34 @@ extern "C" fn sift_host_free(ptr: *mut u8) {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn MemoryContextRegisterResetCallback(context: *mut HostMemCtx, callback: *mut PgMemoryContextCallback) {
+    CALLBACKS.with_borrow_mut(|all| all.push((context, callback)));
+}
+
+/// Runs `body` as `sift_guard` does when no error is raised.
+#[unsafe(no_mangle)]
+unsafe extern "C-unwind" fn sift_guard(
+    body: unsafe extern "C-unwind" fn(*mut c_void),
+    arg: *mut c_void,
+    _: *mut c_void,
+) -> bool {
+    // SAFETY: the guard passes a body with its own live argument.
+    unsafe { body(arg) };
+    true
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn sift_host_pg_mcxt_reset(context: *mut HostMemCtx, _: *mut SiftErrBuf) -> SiftStatus {
+    let pop = || {
+        CALLBACKS.with_borrow_mut(|all| {
+            let at = all.iter().rposition(|(owner, _)| *owner == context)?;
+            Some(all.remove(at).1)
+        })
+    };
+    while let Some(callback) = pop() {
+        // SAFETY: the callback stays live until the chunks below are released.
+        unsafe { (*callback).func.unwrap()((*callback).arg) };
+    }
     CHUNKS.with_borrow_mut(|all| {
         all.retain(|chunk| {
             let keep = chunk.context != context;
@@ -140,7 +171,7 @@ unsafe extern "C" fn sift_pg_try_call(
 fn with_context<R>(body: impl FnOnce(&mut PgMemCtx<'_>) -> R) -> R {
     let mut slot = 0u8;
     // SAFETY: the host treats the live slot as an opaque context that only this owner uses.
-    let mut context = unsafe { PgMemCtx::from_raw(ptr::from_mut(&mut slot).cast()) }.unwrap();
+    let mut context = unsafe { PgMemCtx::from_owned(ptr::from_mut(&mut slot).cast()) }.unwrap();
     let result = body(&mut context);
     let before = DELETED.get();
     drop(context);
@@ -195,6 +226,22 @@ fn raw_round_trip_keeps_one_owner() {
         assert_eq!(chunks_in(cx), 0);
         // SAFETY: null owns nothing.
         assert!(unsafe { PgBox::<u64>::from_raw(ptr::null_mut()) }.is_none());
+    });
+}
+
+#[test]
+fn context_allocations_live_until_reset() {
+    with_context(|context| {
+        fn keep<'cx>(cx: McxtRef<'cx>) -> (&'cx mut u64, &'cx mut [u16], &'cx mut [u32]) {
+            (cx.alloc(7).unwrap(), cx.alloc_slice(&[5, 6]).unwrap(), cx.alloc_zeroed_slice(3).unwrap())
+        }
+        let (value, copy, zeroed) = keep(context.mcxt());
+        *value += 1;
+        zeroed[1] = 4;
+        assert_eq!((*value, &*copy, &*zeroed), (8, &[5, 6][..], &[0, 4, 0][..]));
+        assert_eq!(chunks_in(context.mcxt()), 3);
+        context.reset().unwrap();
+        assert_eq!(chunks_in(context.mcxt()), 0);
     });
 }
 
@@ -304,4 +351,64 @@ fn switch_restores_on_return_error_and_unwind() {
         });
         assert_eq!(current(), entry);
     });
+}
+
+#[test]
+fn owned_state_drops_once_with_its_context() {
+    struct UsesGuard(Rc<Cell<Option<bool>>>);
+    impl Drop for UsesGuard {
+        fn drop(&mut self) {
+            self.0.set(Some(guard(|| ()).is_ok()));
+        }
+    }
+    let shared = Rc::new(());
+    let refused = Rc::new(Cell::new(None));
+    with_context(|context| {
+        let opaque = context.mcxt().own(Rc::clone(&shared)).unwrap().as_opaque();
+        // SAFETY: the state is live and not borrowed.
+        unsafe {
+            assert!(PgOwned::<u64>::from_opaque(opaque).is_err());
+            assert!(PgOwned::<u64>::from_opaque(ptr::null_mut()).is_err());
+            let state = PgOwned::<Rc<()>>::from_opaque(opaque).unwrap();
+            assert!(Rc::ptr_eq(state.get().unwrap(), &shared));
+        }
+        assert_eq!(Rc::strong_count(&shared), 2);
+        context.reset().unwrap();
+        assert_eq!(Rc::strong_count(&shared), 1);
+
+        let state = context.mcxt().own(Rc::clone(&shared)).unwrap();
+        drop(state.take());
+        assert_eq!(Rc::strong_count(&shared), 1);
+        assert!(state.get().is_none());
+
+        context.mcxt().own(UsesGuard(Rc::clone(&refused))).unwrap();
+        FAIL_ALLOC.set(true);
+        assert!(context.mcxt().own(Rc::clone(&shared)).is_err());
+        assert_eq!(Rc::strong_count(&shared), 1);
+    });
+    assert_eq!(refused.get(), Some(false));
+    assert!(guard(|| ()).is_ok());
+    drop(UsesGuard(Rc::clone(&refused)));
+    assert_eq!(refused.get(), Some(true));
+}
+
+#[test]
+fn a_pointer_and_a_count_become_one_slice() {
+    let mut values = [1, 2, 3];
+    let (first, none) = (values.as_mut_ptr(), ptr::null_mut::<i32>());
+    // SAFETY: the array holds at least as many values as each accepted count.
+    unsafe {
+        assert_eq!(<&[i32]>::from_pg(first, 2).unwrap(), [1, 2]);
+        assert_eq!(<Option<&[i32]>>::from_pg(first, 3).unwrap(), Some(&[1, 2, 3][..]));
+        <&mut [i32]>::from_pg(first, 3).unwrap()[2] = 9;
+        assert!(<&[i32]>::from_pg(none, 0).unwrap().is_empty());
+        assert!(<&mut [i32]>::from_pg(none, 0).unwrap().is_empty());
+        assert_eq!(<Option<&[i32]>>::from_pg(none, 4).unwrap(), None);
+        for (at, count) in [(none, 1), (first, -1)] {
+            assert!(<&[i32]>::from_pg(at, count).is_err());
+            assert!(<&mut [i32]>::from_pg(at, count).is_err());
+        }
+        assert!(<Option<&[i32]>>::from_pg(first, -1).is_err());
+    }
+    assert_eq!(values, [1, 2, 9]);
 }

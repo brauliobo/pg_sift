@@ -1,4 +1,5 @@
 #include "postgres/ffi.h"
+#include "postgres/guard.h"
 #include <pthread.h>
 #include <unistd.h>
 #include "access/table.h"
@@ -20,19 +21,16 @@
 
 #ifdef SIFT_TESTING
 _Thread_local SiftFfiFrame *sift_ffi_top = NULL;
+#else
+SiftFfiFrame *sift_ffi_top = NULL;
+#endif
 static pthread_t sift_ffi_backend;
 
 void sift_ffi_bind_backend(void) { sift_ffi_backend = pthread_self(); }
 void sift_ffi_check_backend(void) {
-	static const char msg[] = "sift: a worker thread entered a PostgreSQL error frame\n";
-	if (likely(pthread_equal(sift_ffi_backend, pthread_self())))
-		return;
-	(void) !write(STDERR_FILENO, msg, sizeof(msg) - 1);
-	abort();
+	if (unlikely(!pthread_equal(sift_ffi_backend, pthread_self())))
+		sift_rs_wrong_thread();
 }
-#else
-SiftFfiFrame *sift_ffi_top = NULL;
-#endif
 struct HostXlog {
 	SiftXlog	x;
 };
@@ -100,6 +98,18 @@ SiftStatus sift_pg_capture_error(SiftErrBuf *err) {
 		FreeErrorData(ed);
 	return st;
 }
+SiftStatus sift_caught_to_status(const SiftCaught *caught, SiftErrBuf *err) {
+	SiftStatus const st = sqlstate_to_status(caught->sqlerrcode);
+	errbuf_set(err, st, caught->message, caught->detail, caught->hint);
+	if (st == SIFT_STATUS_ERR_HOST_PROPAGATE)
+		err->arg0 = (uint32_t) caught->sqlerrcode;
+	if (caught->data != NULL && sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL) {
+		MemoryContextSetParent(caught->cx, sift_ffi_top->caller_cx);
+		sift_ffi_top->saved_err = caught->data;
+	} else if (caught->cx != NULL)
+		MemoryContextDelete(caught->cx);
+	return st;
+}
 void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err) {
 	const char *msg;
 	const char *detail;
@@ -108,6 +118,7 @@ void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *
 	const char *eff_hint = NULL;
 	int			sqlstate;
 	Relation	rel = frame != NULL ? frame->rel : NULL;
+	sift_ffi_check_backend();
 	if (frame != NULL && frame->saved_err != NULL) {
 		ErrorData  *ed = frame->saved_err;
 		frame->saved_err = NULL;

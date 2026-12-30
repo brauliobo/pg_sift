@@ -37,14 +37,15 @@ typedef struct SiftFfiFrame
 	ErrorData  *saved_err;		/* CopyErrorData() from caught host callback */
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
-/* Only the backend thread enters a frame or SIFT_HOST_TRY: PG_exception_stack is process-global. Test builds abort when a worker thread does. */
+/* Only the backend thread enters a frame or SIFT_HOST_TRY: PG_exception_stack is process-global. The process aborts when a worker thread does. */
 #if defined(SIFT_TESTING) || defined(SIFT_RS_SHIM_HOST_PG)
 extern _Thread_local SiftFfiFrame *sift_ffi_top;
 #else
 extern SiftFfiFrame *sift_ffi_top;
 #endif
-#if defined(SIFT_TESTING) && !defined(SIFT_RS_SHIM_HOST_PG)
+#ifndef SIFT_RS_SHIM_HOST_PG
 extern void sift_ffi_bind_backend(void);
+extern void __attribute__((noreturn)) sift_rs_wrong_thread(void);
 extern void sift_ffi_check_backend(void);
 #else
 #define sift_ffi_bind_backend() ((void) 0)

@@ -698,5 +698,18 @@ SIFT_TEST_SQL(sift_test_ht_ext, 2) SIFT_TEST_SQL(sift_test_dist_set, 3) SIFT_TES
 														SIFT_TEST_SQL(sift_test_agg_filter, 33)
 															SIFT_TEST_SQL(sift_test_agg_check, 34)
 																SIFT_TEST_SQL(sift_test_agg_card, 35)
+static void test_error_context(void *arg) { errcontext("context of %s", (const char *) arg); }
+PG_FUNCTION_INFO_V1(sift_test_raise_full);
+Datum sift_test_raise_full(PG_FUNCTION_ARGS) {
+	ErrorContextCallback callback = {.previous = error_context_stack, .callback = test_error_context, .arg = "the raiser"};
+	error_context_stack = &callback;
+	ereport(ERROR,
+			(errcode(ERRCODE_CHECK_VIOLATION), errmsg("message %d", 1), errdetail("detail %d", 2),
+			 errdetail_log("log detail"), errhint("hint %d", 3), errposition(8), internalerrposition(4),
+			 internalerrquery("select inner_query"), err_generic_string(PG_DIAG_SCHEMA_NAME, "a_schema"),
+			 err_generic_string(PG_DIAG_TABLE_NAME, "a_table"), err_generic_string(PG_DIAG_COLUMN_NAME, "a_column"),
+			 err_generic_string(PG_DIAG_DATATYPE_NAME, "a_type"), err_generic_string(PG_DIAG_CONSTRAINT_NAME, "a_constraint")));
+	PG_RETURN_NULL();
+}
 #endif
 #include "postgres/callbacks/test.h"

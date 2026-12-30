@@ -87,10 +87,20 @@ pub struct PgMemCtx<'p> {
 }
 
 impl<'p> PgMemCtx<'p> {
+    /// Takes over a context that the caller created. Drop deletes it, so a context that PostgreSQL or
+    /// another owner still uses must be borrowed with [`McxtRef::from_raw`] instead.
+    ///
+    /// ```compile_fail,E0133
+    /// use sift_pg_base::pg::{McxtRef, PgMemCtx};
+    /// fn take(borrowed: McxtRef<'_>) {
+    ///     let _ = PgMemCtx::from_owned(borrowed.as_ptr());
+    /// }
+    /// ```
+    ///
     /// # Safety
     /// Transfer sole ownership of a live context whose parent is neither reset nor deleted for `'p`.
     #[inline]
-    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Option<Self> {
+    pub unsafe fn from_owned(cx: *mut HostMemCtx) -> Option<Self> {
         NonNull::new(cx).map(|cx| Self { cx, parent: PhantomData })
     }
 

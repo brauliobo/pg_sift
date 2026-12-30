@@ -232,6 +232,7 @@ $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 # the file that includes them looks in the build directory first: a header another build left in include/core is never read
 ifneq ($(SIFT_OUT),)
+$(SIFT_OBJ)$(PG)/rt/guard.o: override CFLAGS += -fexceptions
 $(SIFT_OBJ)$(PG)/rt/hooks.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
 endif
 .PHONY: FORCE

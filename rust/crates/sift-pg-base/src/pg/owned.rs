@@ -1,112 +1,102 @@
-//! Canonical RAII handle for Rust objects owned by a PostgreSQL `MemoryContext`.
-
-use core::marker::PhantomData;
-
-use sift_abi::HostMemCtx;
-use sift_abi::handles::SiftRsOwned;
+use core::{any::TypeId, cell::Cell, ffi::c_void, ptr};
 use sift_host::SiftError;
 
-use super::externs::sift_rs_owned_drop;
-use super::mcxt::pg_own_box;
+use crate::abi::pg_types::PgMemoryContextCallback;
 
-/// RAII handle for a heap-allocated Rust value `T` whose lifetime is bound to a
-/// PostgreSQL `MemoryContext` reset/delete callback.
+use super::{McxtRef, externs::MemoryContextRegisterResetCallback};
+
+crate::pg_backend_local! {
+    static RESETTING: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn in_reset_callback() -> bool {
+    RESETTING.get()
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct OwnedHeader {
+    callback: PgMemoryContextCallback,
+    type_id: TypeId,
+}
+
+/// A Rust value that lives in a memory context, such as the state behind `scan->opaque`.
 ///
-/// Dropping a `PgOwned<T>` eagerly invokes `sift_rs_owned_drop` (idempotently
-/// running `T`'s destructor and clearing the PG callback slot) unless ownership
-/// was released via [`PgOwned::into_raw`] or created directly with [`PgOwned::new_in`].
+/// It is dropped exactly once: by [`PgOwned::take`], or when the context is reset or deleted, also
+/// after an error. The second case runs inside PostgreSQL cleanup, where [`guard`](super::guard())
+/// refuses to call PostgreSQL. `T: 'static` keeps out palloc owners and child contexts, which
+/// PostgreSQL has already freed by then.
+#[repr(C)]
 #[derive(Debug)]
 pub struct PgOwned<T> {
-    ptr: *mut T,
-    slot: *mut SiftRsOwned,
-    _marker: PhantomData<T>,
+    header: OwnedHeader,
+    value: Option<T>,
 }
 
-impl<T> PgOwned<T> {
-    /// Boxes `val` and registers its destructor on `cx` (or `CurrentMemoryContext`
-    /// when `cx` is null), returning an RAII [`PgOwned`] handle.
-    ///
-    /// # Safety
-    /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-    #[inline]
-    pub unsafe fn alloc_in(cx: *mut HostMemCtx, val: T) -> Result<Self, SiftError> {
-        // SAFETY: caller guarantees `cx` is null or a valid `MemoryContext`.
-        let (ptr, slot) = unsafe { pg_own_box(cx, val) }?;
-        Ok(Self { ptr, slot, _marker: PhantomData })
-    }
-
-    /// Boxes `val` and registers its destructor on `cx` (or `CurrentMemoryContext`
-    /// when `cx` is null), returning the raw `(ptr, slot)` pair owned by PostgreSQL.
-    ///
-    /// # Safety
-    /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-    #[inline]
-    pub unsafe fn new_in(cx: *mut HostMemCtx, val: T) -> Result<(*mut T, *mut SiftRsOwned), SiftError> {
-        // SAFETY: caller guarantees `cx` is null or a valid `MemoryContext`.
-        unsafe { pg_own_box(cx, val) }
-    }
-
-    /// Wraps an already-registered `(ptr, slot)` pair returned by [`PgOwned::new_in`]
-    /// into an RAII handle, returning `None` if either pointer is null.
-    ///
-    /// # Safety
-    /// When both pointers are non-null, `slot` must be the live `SiftRsOwned`
-    /// registration that owns `ptr` and no other `PgOwned` may manage `slot`.
-    #[inline]
-    pub unsafe fn from_raw(ptr: *mut T, slot: *mut SiftRsOwned) -> Option<Self> {
-        (!ptr.is_null() && ptr.is_aligned() && !slot.is_null() && slot.is_aligned()).then(|| Self {
-            ptr,
-            slot,
-            _marker: PhantomData,
-        })
-    }
-
-    /// Returns the raw pointer to the owned `T`.
-    #[inline]
-    pub const fn as_ptr(&self) -> *mut T {
-        self.ptr
-    }
-
-    /// Returns the raw `SiftRsOwned` callback registration slot.
-    #[inline]
-    pub const fn slot(&self) -> *mut SiftRsOwned {
-        self.slot
-    }
-
-    /// Borrows the owned `T` immutably.
-    #[inline]
-    pub fn as_ref(&self) -> &T {
-        // SAFETY: `self.ptr` is non-null and initialized for the lifetime of `self`.
-        unsafe { &*self.ptr }
-    }
-
-    /// Borrows the owned `T` mutably.
-    #[inline]
-    pub fn as_mut(&mut self) -> &mut T {
-        // SAFETY: `self.ptr` is non-null, initialized, and uniquely owned by `self`.
-        unsafe { &mut *self.ptr }
-    }
-
-    /// Releases RAII ownership without dropping `T`, leaving lifetime management
-    /// to the PostgreSQL `MemoryContext` callback.
-    #[inline]
-    pub fn into_raw(mut self) -> (*mut T, *mut SiftRsOwned) {
-        let ptr = self.ptr;
-        let slot = self.slot;
-        self.ptr = core::ptr::null_mut();
-        self.slot = core::ptr::null_mut();
-        (ptr, slot)
-    }
-}
-
-impl<T> Drop for PgOwned<T> {
-    #[inline]
-    fn drop(&mut self) {
-        if !self.slot.is_null() {
-            // SAFETY: `self.slot` is a live `SiftRsOwned` slot registered via `pg_own_box`.
-            unsafe { sift_rs_owned_drop(self.slot) };
-            self.slot = core::ptr::null_mut();
-            self.ptr = core::ptr::null_mut();
+impl<'a> McxtRef<'a> {
+    /// Moves `value` into this context and drops it with the context.
+    pub fn own<T: 'static>(self, value: T) -> Result<&'a mut PgOwned<T>, SiftError> {
+        let owned = self.boxed(PgOwned {
+            header: OwnedHeader {
+                callback: PgMemoryContextCallback {
+                    func: Some(drop_value::<T>),
+                    arg: ptr::null_mut(),
+                    next: ptr::null_mut(),
+                },
+                type_id: TypeId::of::<T>(),
+            },
+            value: Some(value),
+        })?;
+        let owned = owned.into_raw();
+        // SAFETY: the chunk belongs to this context, which runs the callback before it frees it.
+        unsafe {
+            (*owned).header.callback.arg = owned.cast();
+            MemoryContextRegisterResetCallback(self.as_ptr(), owned.cast());
+            Ok(&mut *owned)
         }
     }
+}
+
+impl<T: 'static> PgOwned<T> {
+    /// The value, or `None` after [`take`](Self::take).
+    #[inline]
+    pub fn get(&mut self) -> Option<&mut T> {
+        self.value.as_mut()
+    }
+
+    /// Moves the value out. The context then has nothing left to drop.
+    #[inline]
+    pub fn take(&mut self) -> Option<T> {
+        self.value.take()
+    }
+
+    /// The pointer to store in a PostgreSQL struct.
+    #[inline]
+    pub fn as_opaque(&mut self) -> *mut c_void {
+        self.header.callback.arg
+    }
+
+    /// Borrows the value behind a pointer from [`as_opaque`](Self::as_opaque). Fails when the pointer
+    /// is null or the value has another type.
+    ///
+    /// # Safety
+    /// A non-null `opaque` must come from `as_opaque`, its context must stay alive for `'s`, and no
+    /// other borrow of the value may be live.
+    #[inline]
+    pub unsafe fn from_opaque<'s>(opaque: *mut c_void) -> Result<&'s mut Self, SiftError> {
+        // SAFETY: every owned value starts with a header, and the type is checked before the cast.
+        unsafe {
+            if opaque.is_null() || (*opaque.cast::<OwnedHeader>()).type_id != TypeId::of::<T>() {
+                return Err(SiftError::invariant("PostgreSQL holds a different scan state"));
+            }
+            Ok(&mut *opaque.cast::<Self>())
+        }
+    }
+}
+
+unsafe extern "C" fn drop_value<T>(arg: *mut c_void) {
+    let outer = RESETTING.replace(true);
+    // SAFETY: PostgreSQL calls this once, before it frees the chunk, and all borrows have ended.
+    crate::ffi_catch_or!((), drop(unsafe { (*arg.cast::<PgOwned<T>>()).value.take() }));
+    RESETTING.set(outer);
 }

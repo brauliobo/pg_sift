@@ -4,6 +4,7 @@
 //! - [`pg`]: server leaf declarations, `MemoryContext` helpers and `SIFT_HOST_TRY` wrappers.
 //! - [`cpu`]: the SIMD dispatch registry the kernel tables rebind from.
 //! - [`c_host`]: the `sift_host_*` adapter implementing `sift_host::Host`.
+extern crate self as sift_pg_base;
 pub use sift_pg_sys as sys;
 pub mod abi;
 pub mod backend_cell;

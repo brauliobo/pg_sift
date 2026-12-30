@@ -540,3 +540,10 @@ CREATE FUNCTION sift._test_rs_host_err(rel regclass) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_rs_host_err' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_rs_handle_abort(fail bool DEFAULT false) RETURNS bigint
 	AS 'MODULE_PATHNAME', 'sift_test_rs_handle_abort' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_raise_full(int4) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_raise_full' LANGUAGE C PARALLEL SAFE;
+CREATE FUNCTION sift._test_guard(test_case int4, function regprocedure DEFAULT 0, arg int4 DEFAULT 0,
+	raiser regprocedure DEFAULT 'sift._test_raise_full(int4)') RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_guard' LANGUAGE C STRICT PARALLEL SAFE;
+CREATE FUNCTION sift._test_guard_cost(kind int4, rounds int4) RETURNS float8
+	AS 'MODULE_PATHNAME', 'sift_test_guard_cost' LANGUAGE C STRICT;

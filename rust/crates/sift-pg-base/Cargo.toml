@@ -20,6 +20,7 @@ have-lz4 = ["sift-pg-sys/have-lz4"]
 have-zstd = ["sift-pg-sys/have-zstd"]
 
 [dependencies]
+sift-pg-macros.workspace = true
 sift-pg-sys.workspace = true
 sift-abi.workspace = true
 sift-alloc.workspace = true

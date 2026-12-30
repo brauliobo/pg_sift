@@ -1,27 +1,5 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
-use core::mem::MaybeUninit;
-use core::ptr::null_mut;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use sift_abi::handles::SiftRsOwned;
-use sift_pg_base::pg::PgOwned;
-
-static DROPS: AtomicUsize = AtomicUsize::new(0);
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_rs_owned_drop(_: *mut SiftRsOwned) {
-    DROPS.fetch_add(1, Ordering::Relaxed);
-}
-
-#[test]
-fn rejected_pair_does_not_release_the_callers_registration() {
-    let mut slot = MaybeUninit::<SiftRsOwned>::uninit();
-    // SAFETY: a null value rejects the pair without accessing the registration.
-    let handle = unsafe { PgOwned::<u64>::from_raw(null_mut(), slot.as_mut_ptr()) };
-    assert!(handle.is_none());
-    assert_eq!(DROPS.load(Ordering::Relaxed), 0);
-}
-
 #[test]
 fn host_error_reads_only_initialized_prefixes() {
     use sift_abi::{SiftErrBuf, SiftErrBufUninit, SiftStatus};

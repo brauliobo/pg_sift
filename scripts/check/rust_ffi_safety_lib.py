@@ -11,6 +11,7 @@ from rust_ffi_safety_ub import (
     check_unsafe_baseline,
     count_unsafe_in_prod,
     scan_dropped_pg_errors,
+    scan_guards,
     scan_c_memory_safety,
     scan_c_stats_hook_uninit,
     scan_rs_extra_ub,
@@ -76,6 +77,8 @@ RATCHET_CEILINGS = {
     "host_out_ptr_autoderef_cast": 0,
     "cstring_as_ptr_dangling": 0,
     "dropped_pg_error": 218,
+    "old_guard": 12873,
+    "guard_owned_local": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -491,7 +494,7 @@ def scan_rust_safety(root):
     unsafe_blocks = Counter()
     unsafe_fns = Counter()
     forbid_crates = set()
-    c_raw_mul_alloc, c_banned_unsafe_api = scan_c_memory_safety((pg_dir, inc_dir), root, strip_c, line_index)
+    c_raw_mul_alloc, c_banned_unsafe_api, old_guards = scan_c_memory_safety((pg_dir, inc_dir), root, strip_c, line_index)
     audit = {
         "opt_slice_calls": 0,
         "from_raw_parts_total": 0,
@@ -541,6 +544,8 @@ def scan_rust_safety(root):
         "host_out_ptr_autoderef_cast": [],
         "cstring_as_ptr_dangling": [],
         "dropped_pg_error": [],
+        "old_guard": old_guards,
+        "guard_owned_local": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -724,6 +729,7 @@ def scan_rust_safety(root):
         # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
         scan_rs_extra_ub(prod, rel, crate, line_of, audit)
         scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
+        scan_guards(prod, rel, crate, line_of, audit)
         nb, nf = count_unsafe_in_prod(prod)
         if nb:
             unsafe_blocks[crate] += nb

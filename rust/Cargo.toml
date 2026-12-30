@@ -8,6 +8,7 @@ members = [
     "crates/sift-page",
     "crates/sift-pg-sys",
     "crates/sift-pg-base",
+    "crates/sift-pg-macros",
     "crates/sift-pg-core",
     "crates/sift-pg-bm25",
     "crates/sift-pg-col",
@@ -72,6 +73,7 @@ default-members = [
     "crates/sift-page",
     "crates/sift-pg-sys",
     "crates/sift-pg-base",
+    "crates/sift-pg-macros",
     "crates/sift-pg-core",
     "crates/sift-pg-bm25",
     "crates/sift-pg-col",
@@ -164,6 +166,7 @@ sift-host = { path = "crates/sift-host" }
 sift-page = { path = "crates/sift-page" }
 sift-pg-sys = { path = "crates/sift-pg-sys" }
 sift-pg-base = { path = "crates/sift-pg-base" }
+sift-pg-macros = { path = "crates/sift-pg-macros" }
 sift-pg-core = { path = "crates/sift-pg-core" }
 sift-pg-bm25 = { path = "crates/sift-pg-bm25" }
 sift-pg-col = { path = "crates/sift-pg-col" }

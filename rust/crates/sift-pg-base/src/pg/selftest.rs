@@ -1,0 +1,368 @@
+//! SQL functions that test [`guard`](super::guard()) and [`pg_entry`](super::pg_entry) in a backend.
+
+use core::{
+    hint::black_box,
+    ptr,
+    sync::atomic::{AtomicI64, Ordering},
+};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use std::time::Instant;
+
+use super::{
+    McxtRef, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
+    entry::{FromPg, IntoPg},
+    externs,
+    frame::pg_result_out,
+    guard, guard_with, pg_entry,
+};
+use crate::kept;
+
+unsafe extern "C-unwind" {
+    fn OidFunctionCall4Coll(function: u32, collation: u32, a: u64, b: u64, c: u64, d: u64) -> u64;
+    static TopMemoryContext: *mut HostMemCtx;
+    static CurrentResourceOwner: *mut u8;
+    static mut InterruptHoldoffCount: u32;
+    static mut QueryCancelHoldoffCount: u32;
+}
+
+/// The arguments of `sift._test_guard`: a function to call, its argument, and one that raises.
+#[derive(Clone, Copy)]
+struct Calls {
+    function: u32,
+    arg: i32,
+    raiser: u32,
+}
+
+impl Calls {
+    fn invoke(self, function: u32) -> i64 {
+        let raiser = u64::from(self.raiser);
+        // SAFETY: the function manager runs the function that SQL passed, on the backend thread.
+        unsafe { OidFunctionCall4Coll(function, 0, self.arg as u64, 0, 0, raiser) as i64 }
+    }
+
+    fn nested(self) -> Result<i64, PgError> {
+        guard(|| self.invoke(self.function))
+    }
+
+    fn raise(self) -> Result<i64, PgError> {
+        guard(|| self.invoke(self.raiser))
+    }
+
+    fn raise_in(self, _: Pg<'_>) -> i64 {
+        self.invoke(self.raiser)
+    }
+
+    fn raise_with_notes(self) -> Result<i64, PgError> {
+        self.raise().map_err(|error| error.detail("another detail").context("a line below"))
+    }
+}
+
+fn failed<T>(result: Result<T, PgError>) -> bool {
+    result.is_err()
+}
+
+static DROPS: AtomicI64 = AtomicI64::new(0);
+
+struct Counted;
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        DROPS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct CallsPostgres;
+
+impl Drop for CallsPostgres {
+    fn drop(&mut self) {
+        DROPS.fetch_add(if failed(guard(|| ())) { 100 } else { 1 }, Ordering::Relaxed);
+    }
+}
+
+fn current() -> McxtRef<'static> {
+    // SAFETY: the tests run on the backend thread and use the context only within one call.
+    unsafe { McxtRef::from_raw(ptr::null_mut()) }
+}
+
+fn child<'p>(parent: McxtRef<'p>) -> Result<PgMemCtx<'p>, SiftError> {
+    let mut cx = ptr::null_mut();
+    // SAFETY: the new context belongs to this owner and lives under `parent`.
+    unsafe {
+        crate::host_result!(externs::sift_host_pg_mcxt_create_small(
+            parent.as_ptr(),
+            c"sift selftest".as_ptr(),
+            &raw mut cx
+        ))?;
+        PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("no context"))
+    }
+}
+
+/// The guard fails, and so does the entry that ignored it.
+fn fails_after_a_kept_panic() -> Result<i64, PgError> {
+    kept::keep("in a callback".into());
+    if failed(guard(|| ())) { Ok(1) } else { Err(SiftError::invalid("the guard did not fail").into()) }
+}
+
+fn through_sift_error(calls: Calls) -> Result<i64, SiftError> {
+    Ok(calls.raise()?)
+}
+
+fn error_in_switched_context(calls: Calls) -> Result<bool, PgError> {
+    let outer = current();
+    let mut owner = child(outer)?;
+    let failed = {
+        let cx = owner.mcxt();
+        let mut values = PgVec::new_in(cx);
+        for value in 0..1000_i32 {
+            values.push(value)?;
+        }
+        let failed = cx.switch(|| calls.raise()).is_err() && failed(guard(|| cx.switch(|| calls.invoke(calls.raiser))));
+        failed && values.iter().copied().eq(0..1000)
+    };
+    owner.reset()?;
+    Ok(failed && current().as_ptr() == outer.as_ptr())
+}
+
+fn owned_state() -> Result<bool, PgError> {
+    let start = DROPS.load(Ordering::Relaxed);
+    let dropped = || DROPS.load(Ordering::Relaxed) - start;
+    let owner = child(current())?;
+    let opaque = owner.mcxt().own(Counted)?.as_opaque();
+    // SAFETY: the state is alive, and nothing else borrows it.
+    let types_checked = unsafe {
+        PgOwned::<u64>::from_opaque(opaque).is_err() && PgOwned::<Counted>::from_opaque(opaque)?.get().is_some()
+    };
+    let alive = dropped() == 0;
+    drop(owner);
+    let with_context = dropped() == 1;
+    let owner = child(current())?;
+    drop(owner.mcxt().own(Counted)?.take());
+    let taken = dropped() == 2;
+    drop(owner);
+    let once = dropped() == 2;
+    let owner = child(current())?;
+    owner.mcxt().own(CallsPostgres)?;
+    drop(owner);
+    Ok(types_checked && alive && with_context && taken && once && dropped() == 102)
+}
+
+fn backend_state_survives(calls: Calls) -> bool {
+    // SAFETY: the backend thread owns these globals, and the counts return to their old values.
+    unsafe {
+        let owner = CurrentResourceOwner;
+        InterruptHoldoffCount += 2;
+        QueryCancelHoldoffCount += 3;
+        let before = (InterruptHoldoffCount, QueryCancelHoldoffCount);
+        let failed = calls.raise().is_err();
+        let after = (InterruptHoldoffCount, QueryCancelHoldoffCount);
+        InterruptHoldoffCount -= 2;
+        QueryCancelHoldoffCount -= 3;
+        failed && before == after && owner == CurrentResourceOwner
+    }
+}
+
+/// Errors and panics in turn: each leaves the guards around it usable.
+fn mixed_failures(calls: Calls) -> Result<i64, PgError> {
+    let panic_in_guard = || std::panic::catch_unwind(|| guard(|| panics(7))).is_err();
+    let mut worked = 0;
+    for _ in 0..calls.arg {
+        let error = calls.raise().is_err();
+        let panic = panic_in_guard();
+        let error_after_panic = calls.raise().is_err();
+        let mut inner_panic = false;
+        let outer = guard(|| {
+            inner_panic = panic_in_guard();
+            calls.invoke(calls.raiser)
+        });
+        worked += i64::from(error && panic && error_after_panic && inner_panic && outer.is_err());
+    }
+    guard(|| worked)
+}
+
+/// An error that is kept while another one is caught and dropped.
+fn raise_after_another(calls: Calls) -> Result<i64, PgError> {
+    let kept = calls.raise();
+    // SAFETY: the entry refuses the count, and the closure holds only plain values.
+    let other = guard(|| unsafe { slice_entry(0, -1, ptr::null_mut(), ptr::null_mut(), 0) });
+    drop(other);
+    kept
+}
+
+fn token(calls: Calls) -> Result<bool, PgError> {
+    let mut rounds = 0;
+    // SAFETY: the body holds only plain values.
+    let looped = unsafe {
+        guard_with(|pg| {
+            loop {
+                rounds += 1;
+                if rounds == 3 {
+                    calls.raise_in(pg);
+                }
+            }
+        })
+    };
+    // SAFETY: as above.
+    let nested = unsafe { guard_with(|pg| failed(guard(|| calls.raise_in(pg)))) }?;
+    Ok(failed::<()>(looped) && rounds == 3 && nested)
+}
+
+struct Handle<'a>(McxtRef<'a>);
+
+impl FromPg for Handle<'_> {
+    type Raw = *mut HostMemCtx;
+
+    unsafe fn from_pg(raw: *mut HostMemCtx) -> Result<Self, PgError> {
+        // SAFETY: the caller upholds the same contract.
+        unsafe { McxtRef::from_pg(raw) }.map(Self)
+    }
+}
+
+impl IntoPg for Handle<'_> {
+    type Raw = *mut HostMemCtx;
+
+    fn into_pg(self) -> *mut HostMemCtx {
+        self.0.as_ptr()
+    }
+}
+
+#[pg_entry]
+fn handle_entry(handle: Handle<'_>) -> Result<Handle<'_>, PgError> {
+    Ok(handle)
+}
+
+#[pg_entry(slice(count, values), slice(more, more_count))]
+fn slice_entry(mut sum: i64, values: &mut [i64], more: Option<&[i64]>) -> Result<i64, PgError> {
+    for value in values {
+        *value += 1;
+        sum += *value;
+    }
+    Ok(more.map_or(-sum, |more| sum + more.iter().sum::<i64>()))
+}
+
+fn entry_arguments() -> Result<bool, PgError> {
+    let (mut values, mut more, none) = ([1, 2, 3], [10, 20], ptr::null_mut());
+    let (first, second) = (values.as_mut_ptr(), more.as_mut_ptr());
+    // SAFETY: the arrays hold as many values as the counts say, and a refused array is not read.
+    let (results, refused, handle) = unsafe {
+        (
+            guard(|| {
+                [
+                    slice_entry(100, 3, first, second, 2),
+                    slice_entry(100, 0, none, none, 5),
+                    slice_entry(0, 3, first, none, 0),
+                ]
+            })?,
+            [(1, none), (-1, first)].map(|(count, at)| failed(guard(|| slice_entry(0, count, at, none, 0)))),
+            guard(|| handle_entry(current().as_ptr()))?,
+        )
+    };
+    let calls_worked = results == [139, -100, -12] && refused == [true, true] && values == [3, 4, 5];
+    Ok(calls_worked && handle == current().as_ptr())
+}
+
+fn allocated() -> i64 {
+    // SAFETY: the top context lives as long as the backend.
+    unsafe { externs::MemoryContextMemAllocated(TopMemoryContext, true) as i64 }
+}
+
+fn leaked(calls: Calls) -> i64 {
+    let warm_up = (0..10).filter(|_| calls.raise_with_notes().is_err()).count();
+    let before = allocated();
+    let caught = (0..calls.arg).filter(|_| calls.raise_with_notes().is_err()).count();
+    black_box((warm_up, caught));
+    allocated() - before
+}
+
+#[allow(unconditional_panic, clippy::out_of_bounds_indexing)]
+fn panics(index: usize) -> i64 {
+    [1, 2][black_box(index)]
+}
+
+#[pg_entry(sql)]
+pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
+    let case = call.arg::<i32>(0).unwrap_or_default();
+    let calls = Calls {
+        function: call.arg(1).unwrap_or_default(),
+        arg: call.arg(2).unwrap_or_default(),
+        raiser: call.arg(3).unwrap_or_default(),
+    };
+    let _counted = (case < 90).then_some(Counted);
+    let value = match case {
+        0 => DROPS.load(Ordering::Relaxed),
+        1 => calls.raise()?,
+        2 => i64::from(guard(|| calls.raise())?.is_err()),
+        3 => through_sift_error(calls)?,
+        4 => guard(|| panics(7))?,
+        5 => i64::from(error_in_switched_context(calls)?),
+        6 => i64::from(owned_state()?),
+        7 => calls.nested()?,
+        8 => calls.nested().err().map_or(0, |error| i64::from(error.sqlstate().0)),
+        9 => {
+            current().own(Counted)?;
+            calls.raise()?
+        }
+        10 => leaked(calls),
+        11 => return Err(PgError::new(SqlState::new(b"22012"), "made in Rust")),
+        12 => return Ok(None),
+        13 => return Err(SiftError::limit("too many", "Use fewer.").into()),
+        14 => i64::from(backend_state_survives(calls)),
+        15 => panics(8),
+        16 => i64::from(token(calls)?),
+        17 => i64::from(entry_arguments()?),
+        18 => calls.raise_with_notes()?,
+        19 => Err(SiftError::from(calls.raise_with_notes().err().ok_or_else(|| SiftError::invalid("not raised"))?))?,
+        22 => mixed_failures(calls)?,
+        23 => raise_after_another(calls)?,
+        24 => std::thread::scope(|scope| scope.spawn(|| i64::from(failed(guard(|| ())))).join()).unwrap_or(-1),
+        25 => fails_after_a_kept_panic()?,
+        26 => {
+            kept::keep("in a callback".into());
+            calls.raise()?
+        }
+        20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
+        21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
+        _ => return Err(SiftError::invalid("unknown case").into()),
+    };
+    Ok(Some(value))
+}
+
+#[pg_entry]
+fn row_entry(value: i64) -> Result<i64, PgError> {
+    Ok(value ^ 1)
+}
+
+/// `1 / 0` through the function manager of PostgreSQL.
+fn divide_by_zero() -> i64 {
+    // SAFETY: 154 is int4div, called with its argument types on the backend thread.
+    unsafe { OidFunctionCall4Coll(154, 0, 1, 0, 0, 0) as i64 }
+}
+
+/// Nanoseconds for one call: 0 direct, 1 entry, 2 entry of today, 3 guard, 4 guarded call of today; and 5 for
+/// one caught error.
+#[pg_entry(sql)]
+pub fn sift_test_guard_cost(call: SqlCall<'_>) -> Result<f64, SiftError> {
+    let kind = call.arg::<i32>(0).unwrap_or_default();
+    let rounds = call.arg::<i32>(1).unwrap_or(1).max(1);
+    let direct: fn(i64) -> i64 = black_box(|value| value ^ 1);
+    let entry: unsafe extern "C-unwind" fn(i64) -> i64 = black_box(row_entry);
+    let mut value = 0;
+    let start = Instant::now();
+    for _ in 0..rounds {
+        // SAFETY: the entry takes a plain value, and no closure fails or holds a value that needs Drop.
+        value = black_box(unsafe {
+            match kind {
+                0 => direct(value),
+                1 => entry(value),
+                2 => pg_result_out(ptr::null_mut(), value, |out| {
+                    *out = direct(*out);
+                    Ok(())
+                }),
+                3 => guard(|| direct(value))?,
+                5 => i64::from(failed(guard(divide_by_zero))),
+                _ => super::pg_try_call(|| direct(value))?,
+            }
+        });
+    }
+    Ok(start.elapsed().as_nanos() as f64 / f64::from(rounds))
+}
