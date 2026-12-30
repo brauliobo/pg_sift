@@ -321,33 +321,3 @@ pub fn shape_dim_guards<H: JoinHost>(
     let dim_rels_bms = dims[d].rels_bms;
     eval_dim_guards(h, root, out, dim_rels_bms, dims, hdr.eff_nmain())
 }
-
-pub fn raw_dim_guards<H: JoinHost>(
-    h: &H,
-    root: u64,
-    out: u64,
-    dim_rels_bms: u64,
-    dims_ptr: u64,
-    nd: usize,
-    nmain: usize,
-) -> Result<(bool, u32, u32), H::Error> {
-    let mut dims = Vec::with_capacity(nd);
-    for i in 0..nd {
-        let gm = h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, 0, 100 + i as i32)?;
-        let rels_bms = gm[0];
-        let nkeys = ((gm[1] >> 16) & 0xff) as usize;
-        let keys: Vec<_> = (0..nkeys)
-            .map(|k| Ok(h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, k as u64, 200 + i as i32)?[0]))
-            .collect::<Result<_, _>>()?;
-        dims.push(GuardDimInfo {
-            rels: h.bms_read(rels_bms)?,
-            rels_bms,
-            mode: (gm[1] & 0xff) as u32,
-            has_on: ((gm[1] >> 8) & 1) != 0,
-            nkeys,
-            keys,
-            null_safe: (gm[1] >> 32) as u32,
-        });
-    }
-    eval_dim_guards(h, root, out, dim_rels_bms, dims, nmain)
-}

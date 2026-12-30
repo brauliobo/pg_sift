@@ -245,3 +245,15 @@ fn star_lazy_chains_tiebreak_and_shared_merge() {
     assert_eq!(lazy_pick_fallback_decision(true, true, SCAN_DIR_BACKWARD), (true, true, true, SCAN_DIR_BACKWARD));
     assert_eq!(lazy_pick_fallback_decision(true, true, SCAN_DIR_NONE), (false, false, false, SCAN_DIR_NONE));
 }
+
+#[test]
+fn a_single_table_is_no_join() {
+    use sift_cost::join_plan::{
+        JSF_ELEM_NEST_OK, JSF_HAS_RESID, JSF_OUTER_COVERED_OK, JoinShapeIr, validate_join_shape,
+    };
+    let table = JoinShapeIr { fact_relid: 1, flags: JSF_ELEM_NEST_OK | JSF_OUTER_COVERED_OK, ..Default::default() };
+    assert!(!validate_join_shape(&table, &[]));
+    assert!(validate_join_shape(&JoinShapeIr { nd: 1, nmain: 1, ..table }, &[]));
+    assert!(validate_join_shape(&JoinShapeIr { elem_relid: 2, ..table }, &[]));
+    assert!(validate_join_shape(&JoinShapeIr { flags: table.flags | JSF_HAS_RESID, ..table }, &[]));
+}

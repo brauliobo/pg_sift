@@ -204,7 +204,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15') || format('::times
  Scope Summary Work: years=0, months=4, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=0 rows (0 parts, 0 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=1/0, slab=0/0, gone=0/1, hot_sub=N/N, live_cube=0/0
  ->  Custom Scan (Sift Aggregate) (never executed)
-(11 rows)
+ Sift Refusal: Aggregate [join] — the statement joins more tables than the scan looks up, or joins them in a way it does not
+(12 rows)
 
 DROP FUNCTION sift_lines(text, text), sift_json(text), window_q(text, text, text);
 DROP TABLE facts, membership, other;

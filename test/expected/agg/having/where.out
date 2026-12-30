@@ -143,12 +143,12 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) AS outcome, sift_helpers.plan
  47 | grouping sets, cube                                                | scan same  | t
  48 | grouping sets, a distinct key                                      | scan same  | f
  49 | a sub-query of the form                                            | scan same  | f
- 50 | hv_events: NOT EXISTS or a test, HAVING EXISTS                     | scan same  | t
- 51 | hv_part: NOT EXISTS or a test, HAVING EXISTS                       | scan same  | t
+ 50 | hv_events: NOT EXISTS or a test, HAVING EXISTS                     | scan same  | f
+ 51 | hv_part: NOT EXISTS or a test, HAVING EXISTS                       | scan same  | f
  52 | hv_events: NOT EXISTS or IN, HAVING EXISTS                         | scan same  | t
  53 | hv_part: NOT EXISTS or IN, HAVING EXISTS                           | scan same  | t
- 54 | hv_events: NOT EXISTS or a test, HAVING IN                         | scan same  | t
- 55 | hv_part: NOT EXISTS or a test, HAVING IN                           | scan same  | t
+ 54 | hv_events: NOT EXISTS or a test, HAVING IN                         | scan same  | f
+ 55 | hv_part: NOT EXISTS or a test, HAVING IN                           | scan same  | f
  56 | hv_events: EXISTS or a test, HAVING EXISTS                         | scan same  | t
  57 | hv_part: EXISTS or a test, HAVING EXISTS                           | scan same  | t
  58 | hv_events: IN or IN, HAVING IN                                     | scan same  | t

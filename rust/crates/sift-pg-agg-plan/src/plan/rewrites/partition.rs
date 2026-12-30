@@ -653,12 +653,6 @@ pub unsafe extern "C" fn sift_agg_table_attnos(
     })
     .cast()
 }
-pub(crate) fn join_fact_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    Ok(crate::plan::pb::core::plan_fact_ok_rs(root, fact.cast())? || partitioned_rel_ok_impl(root.cast(), fact)?)
-}
 pub unsafe fn sift_agg_partition_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,

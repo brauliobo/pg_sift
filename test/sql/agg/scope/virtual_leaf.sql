@@ -2,7 +2,8 @@
 -- batches of the scan (a batch qual). The scope read of a key is the scan of the facts of its members, which takes those quals as the scan of the facts alone does: the scope arm is priced
 -- for them (sift.explain_why: cost, never a refusal of the join), and the node priced cheapest answers. Table-driven: each such expression, over the facts as built, after the pairs of 14
 -- members moved and after rows were inserted for members of that and another key; every row is that of the plain join. A condition that may raise (the length of a document that
--- is no array, the cast of the text of a member) has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row.
+-- is no array) has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row. The cast of a member is read by scope only
+-- while the index knows that every stored value casts: a value that does not, in a row of no member, raises as it does in PostgreSQL.
 -- Before PostgreSQL 18 the cast of the jsonb of a member raises for a JSON null (virtual_leaf_2.out): it may raise too, and the join keeps the normal plan.
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
@@ -70,6 +71,13 @@ SELECT * FROM run_shapes('pairs moved');
 INSERT INTO events SELECT 10000 + i, 1 + i % 130, jsonb_build_object('kind', 'a', 'parts', jsonb_build_array(jsonb_build_object('cat', 'x'), jsonb_build_object('cat', 'y'))),
 	jsonb_build_object('m1', i % 7, 'm2', i % 5), int4range(i % 10, i % 10 + 5), 'y' FROM generate_series(1, 400) i;
 SELECT * FROM run_shapes('write buffer');
+
+-- a value that does not cast, in the write buffer and in a row of no member of the key
+INSERT INTO events (id, dim_a_id, metrics) VALUES (20001, 2, '{"m1": "bad", "m2": "bad"}');
+\set VERBOSITY terse
+SELECT count(*), sum(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 2 AND (e.metrics -> 'm1')::float8 > 3;
+SELECT count(*), sum(e.id) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 2 AND (e.metrics ->> 'm2')::float8 < 2;
+\set VERBOSITY default
 
 DROP FUNCTION run_shapes(text);
 DROP FUNCTION scope_run(text, text);

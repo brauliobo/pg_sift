@@ -404,16 +404,6 @@ pub(crate) fn handle_ro_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64])
                     if in_u64[2] == 1 {
                         out[2] = exports::join_first_quals(a, p_u64(in_u64[1]))?;
                     }
-                } else if c == 102 {
-                    let fbri = p_u64::<u8>(join_host::structs::relation(p_u64(b))?[2]);
-                    let mut g = false;
-                    for ri in super::super::list_iter::<c_void>(fbri.cast()) {
-                        let cl = join_host::structs::restriction(ri.cast(), 0)?[0];
-                        g |= join_host::ext::guarded_qual(a.cast(), p_u64(b), ri.cast())? != cl;
-                    }
-                    out[0] = u64::from(g);
-                } else if c == 103 {
-                    out[0] = exports::join_first_quals(a, p_u64(b))?;
                 }
             }
             250 => {
