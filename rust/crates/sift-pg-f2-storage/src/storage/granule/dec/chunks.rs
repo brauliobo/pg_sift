@@ -97,7 +97,8 @@ pub(super) fn chunk_validity_len_impl(rf: &CChunkRef, nrows: c_int) -> Result<u3
     }
     Ok(maxalign(((nrows + 7) / 8) as usize) as u32)
 }
-fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
+fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: &mut [u16]) -> u16 {
+    let cap = out.len() as u16;
     unsafe {
         let mut n = 0u16;
         let mut tmp = [0u16; SIFT_VEC_LEN + SIFT_SEL_SLACK];
@@ -120,7 +121,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
                 return cap + 1;
             }
             for &t in &tmp[..cnt as usize] {
-                *out.add(n as usize) = (base as u16) + t;
+                out[n as usize] = (base as u16) + t;
                 n += 1;
             }
         }
@@ -132,9 +133,9 @@ pub(super) fn chunk_nonnull_rows_impl(
     p: *const c_char,
     len: u32,
     nrows: c_int,
-    out: *mut u16,
-    cap: u16,
+    out: &mut [u16],
 ) -> Result<u16, SiftError> {
+    let cap = out.len() as u16;
     unsafe {
         if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
             return Ok(0);
@@ -144,7 +145,7 @@ pub(super) fn chunk_nonnull_rows_impl(
                 return Ok(cap + 1);
             }
             for r in 0..nrows as usize {
-                *out.add(r) = r as u16;
+                out[r] = r as u16;
             }
             return Ok(nrows as u16);
         }
@@ -163,7 +164,7 @@ pub(super) fn chunk_nonnull_rows_impl(
         if (rf.enc & SIFT_ENC_NONNULL_SPARSE) != 0 {
             sift_pg_base::guard::copy_opt(
                 p.cast::<u8>().add(2),
-                out.cast::<u8>(),
+                out.as_mut_ptr().cast::<u8>(),
                 2 * rf.nnonnull as usize,
             );
             return Ok(rf.nnonnull as u16);
@@ -185,13 +186,13 @@ pub(super) fn chunk_nonnull_rows_impl(
                 if null_row == r {
                     i += 1;
                 } else {
-                    *out.add(n as usize) = r as u16;
+                    out[n as usize] = r as u16;
                     n += 1;
                 }
             }
             return Ok(n);
         }
-        Ok(rows_of_bitmap(p.cast::<u8>(), nrows, out, cap))
+        Ok(rows_of_bitmap(p.cast::<u8>(), nrows, out))
     }
 }
 pub(super) fn checked_non_elem_chunk_ref<'a>(
@@ -218,6 +219,7 @@ pub(crate) fn granule_nonnull_rows_impl(
     out: *mut u16,
     cap: u16,
 ) -> Result<u16, SiftError> {
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)) };
     let rf = checked_non_elem_chunk_ref(
         v,
         col,
@@ -227,16 +229,16 @@ pub(crate) fn granule_nonnull_rows_impl(
     let hdr = unsafe { &*v.hdr };
     if (rf.flags & SIFT_CHUNK_COMPRESSED) == 0 {
         let p = chunk_ptr_checked(v, col + 1)?;
-        return chunk_nonnull_rows_impl(rf, p, rf.len, i32::from(hdr.nrows), out, cap);
+        return chunk_nonnull_rows_impl(rf, p, rf.len, i32::from(hdr.nrows), out);
     }
     let mut c = chunk_zeroed();
     chunk_open_impl(v, col + 1, &mut c)?;
     let res = if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) != 0 {
-        chunk_nonnull_rows_impl(rf, ptr::null(), 0, c.nrows, out, cap)
+        chunk_nonnull_rows_impl(rf, ptr::null(), 0, c.nrows, out)
     } else if c.nnonnull > i32::from(cap) {
         Ok(cap + 1)
     } else {
-        Ok(rows_of_bitmap(c.validity, c.nrows, out, cap))
+        Ok(rows_of_bitmap(c.validity, c.nrows, out))
     };
     chunk_close_impl(&mut c);
     res
@@ -282,13 +284,7 @@ pub(crate) fn cc_blob_open_impl(
         *w = 8 + maxalign(len as usize) as u32;
     }
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_r3_cc_open_rows_try(
-            p.cast::<u8>().add(8),
-            len as usize,
-            nvals,
-            output,
-            eb,
-        )
+        sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, output, eb)
     })
 }
 pub(crate) fn cc_blob_open_stack<'a>(

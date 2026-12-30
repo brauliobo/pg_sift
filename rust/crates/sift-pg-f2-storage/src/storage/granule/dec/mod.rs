@@ -34,8 +34,8 @@ use crate::f2::storage::codec::granule_float::{
     sift_rs_alp_f8, sift_rs_alp_f8_sel, sift_rs_alp_rd_f8, sift_rs_alp_rd_open,
 };
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc,
-    scope_alloc_t, scope_free, unsupported_err,
+    corrupt_err, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc, scope_alloc_t,
+    scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::codes::{
     SiftRsGranulePointStrCodesArgs, sift_rs_cc_blob_u32, sift_rs_granule_point_str,
@@ -237,7 +237,6 @@ pub(crate) fn cc_blob_ints_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let len = blob_len(p, avail, "a codec blob")?;
-        let mut eb = SiftErrBuf::default();
         let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
             sift_rs_cc_open(
                 p.cast::<u8>().add(8),
@@ -254,23 +253,17 @@ pub(crate) fn cc_blob_ints_impl(
             let cap = (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8;
             match scope_alloc_t::<i64>(cap, false) {
                 Ok(all) => {
-                    let st2 = sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, all));
-                    if st2 == SiftStatus::Ok && m > 0 {
+                    let st2 = sift_rs_cc_decode(rs, all);
+                    if st2.is_ok() && m > 0 {
                         sift_pg_base::guard::copy_opt(all, out, m.max(0) as usize);
                     }
                     scope_free(all);
-                    if st2 != SiftStatus::Ok {
-                        Err(err_from_buf(st2, &eb))
-                    } else {
-                        Ok(())
-                    }
+                    st2
                 }
                 Err(e) => Err(e),
             }
         } else {
-            {
-                sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out)
-            }
+            sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out)
         };
         sift_rs_cc_drop(rs);
         res
@@ -287,8 +280,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
             return Err(e);
         }
         let mut n = 0u32;
-        for i in 0..nrows as usize {
-            let t = *tags.add(i);
+        for &t in sift_pg_base::guard::opt_slice(tags, nrows as usize) {
             if !(0..=255).contains(&t) {
                 scope_free(tags);
                 return Err(corrupt_err(format!("sift: the kind of a row is {t}")));
@@ -315,21 +307,27 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 return Err(e);
             }
         };
-        (*h).n_entries = n as u16;
-        (*h).flags = if masked { SIFT_EXC_MASKED } else { 0 };
+        let header = &mut *h;
+        header.n_entries = n as u16;
+        header.flags = if masked { SIFT_EXC_MASKED } else { 0 };
         let mask_ptr = if masked {
             h.add(1).cast::<u64>()
         } else {
             ptr::null_mut()
         };
         let e_ptr = h
-            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes((*h).flags))
+            .byte_add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(header.flags))
             .cast::<CVariantExcEntry>();
         let mut k = 0usize;
-        for i in 0..nrows as usize {
-            let tv = *tags.add(i) as u8;
+        let entries = sift_pg_base::guard::opt_slice_mut(e_ptr, n as usize + 1);
+        let mask = sift_pg_base::guard::opt_slice_mut(mask_ptr, SIFT_EXC_MASK_WORDS);
+        for (i, &tag) in sift_pg_base::guard::opt_slice(tags, nrows as usize)
+            .iter()
+            .enumerate()
+        {
+            let tv = tag as u8;
             if tv != 0 {
-                *e_ptr.add(k) = CVariantExcEntry {
+                entries[k] = CVariantExcEntry {
                     row_idx: i as u16,
                     kind: exc_kind(tv),
                     reserved: tv,
@@ -337,7 +335,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 };
                 k += 1;
                 if !mask_ptr.is_null() {
-                    *mask_ptr.add(i >> 6) |= 1u64 << (i & 63);
+                    mask[i >> 6] |= 1u64 << (i & 63);
                 }
             }
         }
@@ -352,20 +350,17 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             .add(core::mem::size_of::<CExcHeader>() + exc_mask_bytes(h.flags))
             .cast::<CVariantExcEntry>();
         let n = h.n_entries as usize;
-        for i in 0..n {
-            let (ei, enext) = (*entries.add(i), *entries.add(i + 1));
-            let bad_prev = if i > 0 {
-                ei.row_idx <= (*entries.add(i - 1)).row_idx
-            } else {
-                false
-            };
+        let entries = sift_pg_base::guard::opt_slice(entries, n + 1);
+        for (i, pair) in entries.windows(2).enumerate() {
+            let (ei, enext) = (&pair[0], &pair[1]);
+            let bad_prev = i > 0 && ei.row_idx <= entries[i - 1].row_idx;
             if (ei.row_idx as i32) >= nrows || bad_prev || enext.payload_off < ei.payload_off {
                 return Err(corrupt_err(format!(
                     "sift: exception {i} of a chunk of {nrows} rows is out of order or past its rows"
                 )));
             }
         }
-        let end_off = (*entries.add(n)).payload_off;
+        let end_off = entries[n].payload_off;
         if end_off > h.payload_bytes {
             return Err(corrupt_err(format!(
                 "sift: the payloads of the exceptions of a chunk do not fit their {} bytes",

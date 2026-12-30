@@ -17,19 +17,19 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, err_from_buf, invalid_err, limit_err, scope_alloc, scope_alloc_huge,
-    scope_alloc_t, scope_free,
+    MAX_ALLOC_SIZE, invalid_err, limit_err, scope_alloc, scope_alloc_huge, scope_alloc_t,
+    scope_free,
 };
 use crate::f2::storage::granule::enc::{
     cc_blob_put_impl, cc_policy_tier_impl, chunk_put_unwrapped_impl, put_cc_ints_impl, sb_append,
     sb_append_raw, sb_free, sb_init, sb_pad8,
 };
 use crate::f2::storage::granule::frame::sift_rs_frames_put;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use dict::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_FSST_MIN_BYTES: u64 = 4096;
 const SIFT_FSST_AVG_MAX: u64 = 64;
@@ -69,23 +69,20 @@ fn cc_encode_strs_to_sb(
     unsafe {
         let (mut used_dict, mut ptr_out) = (false, ptr::null_mut());
         let (mut len_out, mut cap_out) = (0usize, 0usize);
-        let mut eb = SiftErrBuf::default();
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-                off,
-                bytes,
-                n,
-                pol,
-                scan: ptr::null_mut(),
-                cdict,
-                used_dict_out: &mut used_dict,
-                out_ptr: &mut ptr_out,
-                out_len: &mut len_out,
-                out_cap: &mut cap_out,
-            })
+        let result = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+            off,
+            bytes,
+            n,
+            pol,
+            scan: ptr::null_mut(),
+            cdict,
+            used_dict_out: &mut used_dict,
+            out_ptr: &mut ptr_out,
+            out_len: &mut len_out,
+            out_cap: &mut cap_out,
         });
         crate::f2::storage::granule::enc::finish_cc_encode_buf(
-            out, st, ptr_out, len_out, cap_out, &eb,
+            out, result, ptr_out, len_out, cap_out,
         )?;
         Ok(used_dict)
     }
@@ -102,21 +99,24 @@ pub(crate) fn dict_codes(
     maxnd: c_int,
 ) -> c_int {
     unsafe {
+        let p = opt_slice(p, n as usize);
+        let isnull = opt_slice(isnull, n as usize);
+        let len = opt_slice(len, n as usize);
         let cap = slot.len();
         slot.fill(-1);
         let mut nd: c_int = 0;
         let mut k = 0usize;
         for i in 0..n as usize {
-            if !isnull.is_null() && *isnull.add(i) {
+            if !isnull.is_empty() && isnull[i] {
                 continue;
             }
-            let (pi, li) = (*p.add(i), *len.add(i));
+            let (pi, li) = (p[i], len[i]);
             let si = slice_of(pi, li);
             let h = crate::c::sift_host_hash_bytes(pi.cast::<u8>(), li as usize) as usize;
             let mut at = h & (cap - 1);
             while slot[at] >= 0 {
                 let f = first[slot[at] as usize] as usize;
-                let (pf, lf) = (*p.add(f), *len.add(f));
+                let (pf, lf) = (p[f], len[f]);
                 if lf == li && slice_of(pf, lf) == si {
                     break;
                 }
@@ -139,8 +139,8 @@ pub(crate) fn dict_codes(
 
 pub(crate) fn put_dict(
     s: &mut CStringInfoData,
-    p: *const *const c_char,
-    len: *const u32,
+    p: &[*const c_char],
+    len: &[u32],
     code: &[u32],
     first: &[c_int],
     nd: c_int,
@@ -153,8 +153,8 @@ pub(crate) fn put_dict(
         sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
             let fa = first[a] as usize;
             let fb = first[b] as usize;
-            let sa = slice_of(*p.add(fa), *len.add(fa));
-            let sb = slice_of(*p.add(fb), *len.add(fb));
+            let sa = slice_of(p[fa], len[fa]);
+            let sb = slice_of(p[fb], len[fb]);
             sa.cmp(sb)
         });
         let mut rank = vec![0usize; ndu];
@@ -170,8 +170,8 @@ pub(crate) fn put_dict(
             sb_init(&mut blob)?;
             for (d, &ord) in order.iter().enumerate() {
                 let f = first[ord] as usize;
-                let sp = *p.add(f);
-                let sl = (*len.add(f)) as usize;
+                let sp = p[f];
+                let sl = len[f] as usize;
                 sb_append_raw(&mut bytes, sp.cast::<u8>(), sl)?;
                 off[d + 1] = bytes.len as u32;
             }
@@ -215,63 +215,54 @@ pub(crate) fn put_inline(
     n: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
+        let p = opt_slice(p, n as usize);
+        let isnull = opt_slice(isnull, n as usize);
+        let len = opt_slice(len, n as usize);
         let mut off = 0u32;
         sb_append(s, &off.to_ne_bytes())?;
         for i in 0..n as usize {
-            if isnull.is_null() || !*isnull.add(i) {
-                off = off.wrapping_add(*len.add(i));
+            if isnull.is_empty() || !isnull[i] {
+                off = off.wrapping_add(len[i]);
                 sb_append(s, &off.to_ne_bytes())?;
             }
         }
         for i in 0..n as usize {
-            if isnull.is_null() || !*isnull.add(i) {
-                chunk_bytes_impl(s, sp, *p.add(i), *len.add(i))?;
+            if isnull.is_empty() || !isnull[i] {
+                chunk_bytes_impl(s, sp, p[i], len[i])?;
             }
         }
         chunk_pad8_impl(s, sp)
     }
 }
-#[repr(C)]
-struct BlockFrames {
-    off: *const u32,
+fn put_block_frames(
+    s: &mut CStringInfoData,
+    nn: c_int,
+    offsets: &[u32],
     bytes: *const c_char,
-    pol: *const SiftCcPolicy,
-}
-unsafe fn put_block_frame_cb(
-    frame: *mut CStringInfoData,
-    first: c_int,
-    cnt: c_int,
-    arg: *mut c_void,
-) {
+    pol: &SiftCcPolicy,
+) -> Result<(), SiftError> {
     unsafe {
-        let bf = &*arg.cast::<BlockFrames>();
-        let base_off = *bf.off.add(first as usize);
-        let mut off = vec![0u32; cnt as usize + 1];
-        for (i, slot) in off.iter_mut().enumerate() {
-            *slot = (*bf.off.add(first as usize + i)) - base_off;
-        }
-        let mut blob = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
-        if sb_init(&mut blob).is_ok() {
-            if cc_encode_strs_to_sb(
+        sift_rs_frames_put(s, nn, |frame, first, count| {
+            let start = first as usize;
+            let base = offsets[start];
+            let off: Vec<_> = offsets[start..=start + count as usize]
+                .iter()
+                .map(|v| v - base)
+                .collect();
+            let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
+            sb_init(&mut blob)?;
+            let result = cc_encode_strs_to_sb(
                 &mut blob,
                 off.as_ptr(),
-                bf.bytes.add(base_off as usize),
-                cnt as u32,
-                &*bf.pol,
+                bytes.add(base as usize),
+                count as u32,
+                pol,
                 ptr::null(),
             )
-            .is_ok()
-            {
-                let _ = cc_blob_put_impl(&mut *frame, &blob);
-            }
-        }
-        sb_free(&mut blob);
+            .and_then(|_| cc_blob_put_impl(frame, &blob).map(|_| ()));
+            sb_free(&mut blob);
+            result
+        })
     }
 }
 pub(crate) fn put_block(
@@ -284,11 +275,14 @@ pub(crate) fn put_block(
     opt: &CChunkOpts,
 ) -> Result<u16, SiftError> {
     unsafe {
+        let p = opt_slice(p, n as usize);
+        let isnull = opt_slice(isnull, n as usize);
+        let len = opt_slice(len, n as usize);
         let mut off = vec![0u32; nn as usize + 1];
         let (mut total, mut k) = (0u64, 0usize);
         for i in 0..n as usize {
-            if isnull.is_null() || !*isnull.add(i) {
-                total += (*len.add(i)) as u64;
+            if isnull.is_empty() || !isnull[i] {
+                total += len[i] as u64;
                 k += 1;
                 off[k] = total as u32;
             }
@@ -309,11 +303,11 @@ pub(crate) fn put_block(
         };
         let mut k2 = 0usize;
         for i in 0..n as usize {
-            if isnull.is_null() || !*isnull.add(i) {
-                let sl = (*len.add(i)) as usize;
+            if isnull.is_empty() || !isnull[i] {
+                let sl = len[i] as usize;
                 if sl > 0 {
                     sift_pg_base::guard::copy_opt(
-                        (*p.add(i)).cast::<u8>(),
+                        p[i].cast::<u8>(),
                         bytes.cast::<u8>().add(off[k2] as usize),
                         sl,
                     );
@@ -332,12 +326,7 @@ pub(crate) fn put_block(
         cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
         let res: Result<u16, SiftError> = (|| {
             if opt.framed {
-                let mut bf = BlockFrames {
-                    off: off.as_ptr(),
-                    bytes: bytes.cast_const(),
-                    pol: &pol,
-                };
-                sift_rs_frames_put(s, nn, put_block_frame_cb, (&raw mut bf).cast())?;
+                put_block_frames(s, nn, &off, bytes, &pol)?;
                 return Ok(SIFT_ENC_FRAMED);
             }
             let mut blob = CStringInfoData {
@@ -397,23 +386,10 @@ pub(crate) fn put_block(
                         pad: 0,
                     };
                     sb_init(&mut framed)?;
-                    let mut bf = BlockFrames {
-                        off: off.as_ptr(),
-                        bytes: bytes.cast_const(),
-                        pol: &pol,
-                    };
-                    let mut eb = SiftErrBuf::default();
-                    let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-                        sift_rs_frames_put(
-                            &mut framed,
-                            nn,
-                            put_block_frame_cb,
-                            (&raw mut bf).cast(),
-                        )
-                    });
-                    if st != SiftStatus::Ok {
+                    let result = put_block_frames(&mut framed, nn, &off, bytes, &pol);
+                    if let Err(error) = result {
                         sb_free(&mut framed);
-                        return Err(err_from_buf(st, &eb));
+                        return Err(error);
                     }
                     if (framed.len as u64) * 100 <= ((blob.len as u64) + 8) * 115 {
                         let ar = sb_append_raw(s, framed.data.cast::<u8>(), framed.len as usize);
@@ -617,15 +593,14 @@ pub(crate) fn put_view(
     nn: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
+        let p = opt_slice(p, n as usize);
+        let isnull = opt_slice(isnull, n as usize);
+        let len = opt_slice(len, n as usize);
         let vbytes = (nn as usize) * 16;
-        let mut eb = SiftErrBuf::default();
-        let views = sift_r3_alloc_aligned(vbytes.max(16), 16, &mut eb).cast::<u8>();
-        if views.is_null() {
-            return Err(err_from_buf(
-                crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
-                &eb,
-            ));
-        }
+        let views = crate::f2::storage::common::alloc_ptr(|eb| {
+            sift_r3_alloc_aligned(vbytes.max(16), 16, eb)
+        })?
+        .cast::<u8>();
         sift_pg_base::guard::opt_slice_mut(views, vbytes)
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut heap = CStringInfoData {
@@ -639,11 +614,11 @@ pub(crate) fn put_view(
             sb_init(&mut heap)?;
             let mut k = 0usize;
             for i in 0..n as usize {
-                if !isnull.is_null() && *isnull.add(i) {
+                if !isnull.is_empty() && isnull[i] {
                     continue;
                 }
-                let sp = (*p.add(i)).cast::<u8>();
-                let (sl, dst) = (*len.add(i), views.add(k * 16));
+                let sp = p[i].cast::<u8>();
+                let (sl, dst) = (len[i], views.add(k * 16));
                 k += 1;
                 sift_pg_base::guard::copy_opt(sl.to_ne_bytes().as_ptr(), dst, 4);
                 let pfx = (sl as usize).min(4);
@@ -686,17 +661,15 @@ pub(crate) fn put_halves(
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
     unsafe {
+        let p = opt_slice(p, n as usize);
+        let isnull = opt_slice(isnull, n as usize);
         let mut lane = vec![0i64; nn as usize];
         for h in 0..2usize {
             let mut k = 0usize;
             for i in 0..n as usize {
-                if isnull.is_null() || !(*isnull.add(i)) {
+                if isnull.is_empty() || !isnull[i] {
                     let mut b = [0u8; 8];
-                    sift_pg_base::guard::copy_opt(
-                        (*p.add(i)).cast::<u8>().add(8 * h),
-                        b.as_mut_ptr(),
-                        8,
-                    );
+                    sift_pg_base::guard::copy_opt(p[i].cast::<u8>().add(8 * h), b.as_mut_ptr(), 8);
                     lane[k] = i64::from_ne_bytes(b);
                     k += 1;
                 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{
     assign_dict_row_codes, count_nonnull_under_limit, dict_lookup_exact, str_total_bytes,
 };
@@ -69,7 +70,7 @@ pub(crate) fn chunk_pad8_impl(
         if sp.is_null() {
             sb_pad8(s)
         } else {
-            let total = (s.len as u64).wrapping_add((*sp).bytes);
+            let total = (s.len as u64).wrapping_add((&*sp).bytes);
             let pad = (total.wrapping_neg() & 7) as u32;
             if pad > 0 {
                 splice_add(s, &mut *(sp), ptr::null(), pad);
@@ -97,8 +98,8 @@ fn dict_enc_adopt_impl(
         }
         let nu = n.max(0) as usize;
         let row_codes = scope_alloc_t::<u32>(nu.max(1), false)?;
+        let off_s = raw_slice(ad.off, ad.n as usize + 1);
         let ok_all = {
-            let off_s = raw_slice(ad.off, ad.n as usize + 1);
             let bytes_s = raw_slice(ad.bytes.cast::<u8>(), off_s[ad.n as usize] as usize);
             let s_arr = raw_slice(col.s, nu);
             let slen_arr = raw_slice(col.slen, nu);
@@ -131,17 +132,18 @@ fn dict_enc_adopt_impl(
         let d = scope_alloc_t::<CR3DictEnc>(1, true)?;
         let dp = scope_alloc_t::<*const c_char>(ad.n as usize, false)?;
         let dlen = scope_alloc_t::<u32>(ad.n as usize, false)?;
-        for j in 0..ad.n as usize {
-            let o0 = *ad.off.add(j);
-            let o1 = *ad.off.add(j + 1);
-            *dp.add(j) = ad.bytes.add(o0 as usize);
-            *dlen.add(j) = o1 - o0;
+        let pointers = raw_slice_mut(dp, ad.n as usize);
+        let lengths = raw_slice_mut(dlen, ad.n as usize);
+        for (j, pair) in off_s.windows(2).enumerate() {
+            pointers[j] = ad.bytes.add(pair[0] as usize);
+            lengths[j] = pair[1] - pair[0];
         }
-        (*d).n = ad.n;
-        (*d).p = dp;
-        (*d).len = dlen;
-        (*d).row_codes = row_codes;
-        (*d).nrows = n;
+        let dict = &mut *d;
+        dict.n = ad.n;
+        dict.p = dp;
+        dict.len = dlen;
+        dict.row_codes = row_codes;
+        dict.nrows = n;
         Ok(d)
     }
 }
@@ -180,32 +182,36 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
             return Ok(ptr::null_mut());
         }
         let ndu = nd as usize;
+        let strings = raw_slice(col.s, nu);
         let mut order: Vec<usize> = (0..ndu).collect();
         sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
             let fa = first[a] as usize;
             let fb = first[b] as usize;
-            let sa = slice_of(*col.s.add(fa), *col.slen.add(fa));
-            let sb = slice_of(*col.s.add(fb), *col.slen.add(fb));
+            let sa = slice_of(strings[fa], slens[fa]);
+            let sb = slice_of(strings[fb], slens[fb]);
             sa.cmp(sb)
         });
         let d = scope_alloc_t::<CR3DictEnc>(1, true)?;
         let dp = scope_alloc_t::<*const c_char>(ndu, false)?;
         let dlen = scope_alloc_t::<u32>(ndu, false)?;
+        let pointers = raw_slice_mut(dp, ndu);
+        let lengths = raw_slice_mut(dlen, ndu);
         let mut rank = vec![0u32; ndu];
         for (i, &ord) in order.iter().enumerate() {
             let row = first[ord] as usize;
-            *dp.add(i) = *col.s.add(row);
-            *dlen.add(i) = *col.slen.add(row);
+            pointers[i] = strings[row];
+            lengths[i] = slens[row];
             rank[ord] = i as u32;
         }
         let row_codes = scope_alloc_t::<u32>(nu.max(1), false)?;
         let rc_s = raw_slice_mut(row_codes, nu);
         assign_dict_row_codes(isnull_opt, &code, &rank, rc_s);
-        (*d).n = nd as u32;
-        (*d).p = dp;
-        (*d).len = dlen;
-        (*d).row_codes = row_codes;
-        (*d).nrows = n;
+        let dict = &mut *d;
+        dict.n = nd as u32;
+        dict.p = dp;
+        dict.len = dlen;
+        dict.row_codes = row_codes;
+        dict.nrows = n;
         Ok(d)
     }
 }
@@ -455,6 +461,8 @@ pub(crate) fn chunk_put_str_impl(
                 (nd, first)
             };
             if nd > 0 {
+                let strings = opt_slice(col.s, n as usize);
+                let lengths = opt_slice(col.slen, n as usize);
                 let (mut block_wins, mut mods) = (false, 0u16);
                 if cold && (nd as u64) * DICT_TRIAL_DIV > (nn as u64) {
                     let mut dict_sb = crate::f2::storage::granule::enc::sb_zeroed();
@@ -462,7 +470,7 @@ pub(crate) fn chunk_put_str_impl(
                     let r = (|| {
                         sb_init(&mut dict_sb)?;
                         sb_init(&mut block_sb)?;
-                        put_dict(&mut dict_sb, col.s, col.slen, &code, &first, nd, nn, opt)?;
+                        put_dict(&mut dict_sb, strings, lengths, &code, &first, nd, nn, opt)?;
                         mods = put_block(&mut block_sb, col.s, col.slen, col.isnull, n, nn, opt)?;
                         block_wins = (block_sb.len as u64) * 100 < (dict_sb.len as u64) * 95;
                         if block_wins {
@@ -475,7 +483,7 @@ pub(crate) fn chunk_put_str_impl(
                     sb_free(&mut block_sb);
                     r?;
                 } else {
-                    put_dict(s, col.s, col.slen, &code, &first, nd, nn, opt)?;
+                    put_dict(s, strings, lengths, &code, &first, nd, nn, opt)?;
                 }
                 rf.enc |= if block_wins {
                     SIFT_CENC_STR_BLOCK | mods

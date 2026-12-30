@@ -83,7 +83,7 @@ pub fn sift_f2_nan_passes(op: i32) -> bool {
 }
 fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
     let v = if p.nvals > 0 && !p.vals.is_null() {
-        unsafe { (*p.vals).i64_val() }
+        unsafe { (&*p.vals).i64_val() }
     } else {
         0
     };
@@ -175,8 +175,9 @@ unsafe fn key_ranges(f: *const CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySe
         } else {
             0
         };
-        let hints = fr.hints.cast_const();
-        let nan = nkey > 0 && !hints.is_null() && *hints.add(lead_col as usize) == SIFT_CHINT_NUM64;
+        let nan = nkey > 0
+            && sift_pg_base::guard::opt_slice(fr.hints, lead_col as usize + 1).last()
+                == Some(&SIFT_CHINT_NUM64);
         let flags = if nkey > 0 {
             u32::from(fr.spec.sort_flags[0])
         } else {

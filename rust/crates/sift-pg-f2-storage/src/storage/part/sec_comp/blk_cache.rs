@@ -228,7 +228,8 @@ pub(super) unsafe fn key_prefix(
         return None;
     }
     unsafe {
-        if (*part).read_uncached {
+        let part = &*part;
+        if part.read_uncached {
             return None;
         }
         let mut loc = CRelFileLocator::default();
@@ -237,9 +238,9 @@ pub(super) unsafe fn key_prefix(
             spc_oid: loc.spc_oid,
             db_oid: loc.db_oid,
             rel_number: loc.rel_number,
-            header_blk: (*part).header_blk,
-            part_id: (*part).hdr.part_id,
-            part_gen: (*part).hdr.part_gen,
+            header_blk: part.header_blk,
+            part_id: part.hdr.part_id,
+            part_gen: part.hdr.part_gen,
             sec_off: sec.off,
             sec_tag: sec.tag,
             blk_idx: 0,

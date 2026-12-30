@@ -5,9 +5,7 @@ pub use self::finish::{
 };
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
-use crate::f2::storage::common::{
-    err_from_buf, invalid_err, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 use crate::f2::storage::granule::part::write::{
     granule_summarize_impl, part_add_tstride_section_impl, part_encode_schema_impl,
@@ -18,7 +16,7 @@ use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMcxtGuard;
@@ -29,21 +27,17 @@ fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
         if !rows.source_order {
             return false;
         }
-        let mut g: c_int = 0;
+        let mut lengths = opt_slice(start, ng as usize + 1).windows(2);
         let nsrc = rows.nsource_gens as usize;
         let srcs = rows.sources.cast::<CGranuleSource>();
         for s in opt_slice(srcs, nsrc) {
-            for j in 0..s.count as usize {
-                if g >= ng
-                    || (*start.add(g as usize + 1) - *start.add(g as usize))
-                        != i32::from(*s.rows.add(j))
-                {
+            for &rows in opt_slice(s.rows, s.count as usize) {
+                if lengths.next().map(|pair| pair[1] - pair[0]) != Some(i32::from(rows)) {
                     return false;
                 }
-                g += 1;
             }
         }
-        g == ng
+        lengths.next().is_none()
     }
 }
 fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
@@ -52,33 +46,23 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
             return Ok(());
         }
         let ncap = (need.max(w.gcap.max(16)) as u32).next_power_of_two() as i32;
-        let mut eb = SiftErrBuf::default();
-        let reserve =
-            |buf: &mut CPartBuf, bytes: u64, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
-                let rc = sift_r3_gpw_buf_reserve_try(buf, bytes, eb);
-                if rc != SiftStatus::Ok {
-                    Err(err_from_buf(rc, eb))
-                } else {
-                    Ok(())
-                }
-            };
+        let reserve = |buf: &mut CPartBuf, bytes: u64| {
+            sift_pg_base::host_result!(sift_r3_gpw_buf_reserve_try(buf, bytes))
+        };
         reserve(
             &mut w.dir_buf,
             (ncap as u64) * core::mem::size_of::<CGranuleDesc>() as u64,
-            &mut eb,
         )?;
         reserve(
             &mut w.tix_buf,
             (ncap as u64) * core::mem::size_of::<CTidIndexEntry>() as u64,
-            &mut eb,
         )?;
-        reserve(&mut w.tid_end_buf, (ncap as u64) * 4, &mut eb)?;
-        reserve(&mut w.tstride_off_buf, (ncap as u64 + 1) * 4, &mut eb)?;
+        reserve(&mut w.tid_end_buf, (ncap as u64) * 4)?;
+        reserve(&mut w.tstride_off_buf, (ncap as u64 + 1) * 4)?;
         if w.nc > 0 {
             reserve(
                 &mut w.zones_rm_buf,
                 (ncap as u64) * (w.nc as u64) * core::mem::size_of::<CZone>() as u64,
-                &mut eb,
             )?;
         }
         w.dir = w.dir_buf.data.cast();
@@ -109,10 +93,9 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             true,
         )?
         .cast();
-        let cols = rows.cols;
-        for c in 0..w.nc as usize {
-            let s = &*cols.add(c);
-            let d = &mut *w.col_tmpl.add(c);
+        let cols = opt_slice(rows.cols, w.nc as usize);
+        let template = sift_pg_base::guard::opt_slice_mut(w.col_tmpl, cols.len());
+        for (s, d) in cols.iter().zip(template) {
             d.kind = s.kind;
             d.hint = s.hint;
             col_set_key_leaf(d, col_key_leaf(s));
@@ -121,11 +104,9 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             d.astext = s.astext;
         }
         w.nsort = rows.nsort;
-        let (sc, sf) = (rows.sort_cols, rows.sort_flags);
-        for i in 0..w.nsort as usize {
-            w.sort_cols[i] = *sc.add(i);
-            w.sort_flags[i] = *sf.add(i);
-        }
+        let nsort = w.nsort as usize;
+        w.sort_cols[..nsort].copy_from_slice(opt_slice(rows.sort_cols, nsort));
+        w.sort_flags[..nsort].copy_from_slice(opt_slice(rows.sort_flags, nsort));
         w.time_cols = rows.time_cols;
         w.time_col = rows.time_col;
         w.part_flags = rows.part_flags;
@@ -139,7 +120,8 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         sift_pg_base::host_result!(sift_r3_gpw_range_zone_types_try(
             w.rel,
             ptr::from_ref(rows).cast(),
-            &mut w.range_types))?;
+            &mut w.range_types
+        ))?;
         w.kmin = [0xFF; SIFT_BOUND_BYTES];
         w.kmax = [0; SIFT_BOUND_BYTES];
         w.sum = CGranuleSummaryState {
@@ -158,16 +140,18 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
         };
         sift_pg_base::host_result!(sift_r3_gpw_col_stats_begin_try(
             w.nc as u16,
-            (&raw mut w.sum.col_stats).cast()))?;
+            (&raw mut w.sum.col_stats).cast()
+        ))?;
         sift_pg_base::host_result!(sift_r3_gpw_key_marks_begin_try(
-            cols,
+            rows.cols,
             w.sort_cols.as_ptr(),
             w.sort_flags.as_ptr(),
             w.nsort,
             w.rel,
             !w.single_memory.is_null(),
             w.time_cols[0],
-            &mut w.marks))?;
+            &mut w.marks
+        ))?;
         let mut minor = 0u16;
         if !w.rel.is_null() && w.single_memory.is_null() {
             sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(w.rel, &mut minor))?;
@@ -178,14 +162,21 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             && minor >= SIFT_F2_FMT_2_4
             && rows.nrows >= 64
         {
-            sift_pg_base::host_result!(sift_r3_gpw_mstats_begin_try(w.nc as u16, &mut w.sum.mstats))?;
+            sift_pg_base::host_result!(sift_r3_gpw_mstats_begin_try(
+                w.nc as u16,
+                &mut w.sum.mstats
+            ))?;
         }
         if !w.rel.is_null()
             && w.single_memory.is_null()
             && minor >= SIFT_F2_FMT_2_4
             && w.time_cols[0] > 0
         {
-            sift_pg_base::host_result!(sift_r3_gpw_daymask_begin_try(w.rel, w.time_cols[0], &mut w.daymask))?;
+            sift_pg_base::host_result!(sift_r3_gpw_daymask_begin_try(
+                w.rel,
+                w.time_cols[0],
+                &mut w.daymask
+            ))?;
         }
         let mut wver = SIFT_PARTHDR_VERSION_2_3;
         if !w.rel.is_null() {
@@ -194,7 +185,11 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             )?;
         }
         if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
-            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_begin_try(w.nc, cols, &mut w.sum.agg_totals))?;
+            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_begin_try(
+                w.nc,
+                rows.cols,
+                &mut w.sum.agg_totals
+            ))?;
         }
         w.inited = true;
         Ok(())
@@ -217,12 +212,8 @@ pub(crate) fn part_rows_writer_open_impl(
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(),
             c"sift part stream write",
         )?;
-        let w_raw = match sift_r3_rb_alloc(
-            cx,
-            core::mem::size_of::<CPartRowsWriter>(),
-            true,
-            false,
-        ) {
+        let w_raw = match sift_r3_rb_alloc(cx, core::mem::size_of::<CPartRowsWriter>(), true, false)
+        {
             Ok(p) => p,
             Err(e) => {
                 crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
@@ -237,13 +228,14 @@ pub(crate) fn part_rows_writer_open_impl(
                 return Err(e);
             }
         };
-        (*w).rel = rel;
-        (*w).part_id = part_id;
-        (*w).part_gen = part_gen;
-        (*w).level = level;
-        (*w).tier = tier;
-        (*w).cx = cx.cast();
-        (*w).granule_cx = granule_cx;
+        let writer = &mut *w;
+        writer.rel = rel;
+        writer.part_id = part_id;
+        writer.part_gen = part_gen;
+        writer.level = level;
+        writer.tier = tier;
+        writer.cx = cx.cast();
+        writer.granule_cx = granule_cx;
         Ok(w)
     }
 }
@@ -261,13 +253,12 @@ pub(crate) fn part_rows_writer_append_impl(
             stream_init(w, rows)?;
         }
         let _mcxt = PgMcxtGuard::switch(w.cx.cast());
-        let mut eb = SiftErrBuf::default();
         let gcols = scope_alloc(
             (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
             false,
         )?
         .cast::<CColIn>();
-        let rcols = rows.cols;
+        let rcols = opt_slice(rows.cols, w.nc as usize);
         let ncol_ids = rows.ncol_ids;
         let cold = w.tier >= SIFT_TIER_WARM_L1;
         let mut minor = 0u16;
@@ -280,10 +271,15 @@ pub(crate) fn part_rows_writer_append_impl(
             let g = w.ng;
             sift_pg_base::host_result!(crate::c::sift_host_check_interrupts())?;
             stream_grow(w, g + 1)?;
-            for c in 0..w.nc as usize {
-                let mut col = *rcols.add(c);
+            let dicts = opt_slice(w.dicts, rcols.len());
+            let promos = opt_slice(w.promos, rcols.len());
+            let output = sift_pg_base::guard::opt_slice_mut(
+                gcols.cast::<core::mem::MaybeUninit<CColIn>>(),
+                rcols.len(),
+            );
+            for (c, mut col) in rcols.iter().copied().enumerate() {
                 if col.dcode.is_null() && col.pdict.is_null() && !w.dicts.is_null() {
-                    let dc = *w.dicts.add(c);
+                    let dc = dicts[c];
                     if !dc.is_null() {
                         let rc_ptr = *dict_enc_row_codes_slot(dc);
                         if !rc_ptr.is_null() {
@@ -292,22 +288,21 @@ pub(crate) fn part_rows_writer_append_impl(
                     }
                 }
                 let slice_from = if col.group1 > 0 {
-                    *(*rcols.add(col.group1 as usize - 1))
-                        .eoff
-                        .add(from as usize) as i32
+                    opt_slice(rcols[col.group1 as usize - 1].eoff, n as usize + 1)[from as usize]
+                        as i32
                 } else {
                     from
                 };
                 let mut gc = sift_colin_slice(&col, slice_from);
                 col_set_promo(
                     &mut gc,
-                    if !w.promos.is_null() && (*w.promos.add(c)).kind != SIFT_PROMO_NONE {
+                    if !promos.is_empty() && promos[c].kind != SIFT_PROMO_NONE {
                         w.promos.add(c)
                     } else {
                         ptr::null()
                     },
                 );
-                *gcols.add(c) = gc;
+                output[c].write(gc);
             }
             let mut gi = CGranuleIn {
                 nrows: cnt,
@@ -324,12 +319,12 @@ pub(crate) fn part_rows_writer_append_impl(
                 _pad1: 0,
                 dicts: w.dicts.cast(),
                 part_fsst: if !w.codecs.is_null() {
-                    (*w.codecs).fsst.cast()
+                    (&*w.codecs).fsst.cast()
                 } else {
                     ptr::null()
                 },
                 part_cdict: if !w.codecs.is_null() {
-                    (*w.codecs).cdict.cast()
+                    (&*w.codecs).cdict.cast()
                 } else {
                     ptr::null()
                 },
@@ -346,38 +341,44 @@ pub(crate) fn part_rows_writer_append_impl(
                 opt_slice(rows.xmin.add(from as usize), cnt.max(0) as usize),
                 &mut gi,
             );
-            let rc = {
+            {
                 let _gmcxt = PgMcxtGuard::switch(w.granule_cx);
                 sift_r3_gpw_buf_reset(&mut w.granule);
-                crate::f2::storage::granule::put::sift_rs_granule_encode_buf(
-                    &mut w.granule,
-                    &gi,
-                    w.dir.add(g as usize),
-                    &mut eb,
-                )
-            };
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_pg_base::host_result!(
+                    crate::f2::storage::granule::put::sift_rs_granule_encode_buf(
+                        &mut w.granule,
+                        &gi,
+                        w.dir.add(g as usize),
+                    )
+                )?;
+            }
             let gran_len = w.granule.len;
-            (*w.dir.add(g as usize)).data_off = w.gdata.len;
-            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut w.gdata, w.granule.data.cast(), gran_len))?;
+            let desc = &mut *w.dir.add(g as usize);
+            desc.data_off = w.gdata.len;
+            let data_off = desc.data_off;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
+                &mut w.gdata,
+                w.granule.data.cast(),
+                gran_len
+            ))?;
             if !w.pa.is_null() {
                 sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
                 let mut ok = false;
-                let rc = sift_r3_gpw_preagg_add_try(
-                    sift_pg_col::gran::write_stream::SiftR3GpwPreaggAddTryArgs {
-                        pa: w.pa,
-                        g,
-                        gcols,
-                        cnt,
-                        dicts: w.dicts.cast(),
-                        gran_len,
-                        ok_out: &mut ok,
-                        err: &mut eb,
-                    },
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
-                (*w.dir.add(g as usize)).flags |=
-                    SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
+                sift_pg_base::guard::call_host(|err| {
+                    sift_r3_gpw_preagg_add_try(
+                        sift_pg_col::gran::write_stream::SiftR3GpwPreaggAddTryArgs {
+                            pa: w.pa,
+                            g,
+                            gcols,
+                            cnt,
+                            dicts: w.dicts.cast(),
+                            gran_len,
+                            ok_out: &mut ok,
+                            err,
+                        },
+                    )
+                })?;
+                desc.flags |= SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(w.granule_cx);
             w.granule = CPartBuf {
@@ -393,16 +394,18 @@ pub(crate) fn part_rows_writer_append_impl(
                     gcols,
                     cnt,
                     w.dicts.cast(),
-                    gran_len))?;
+                    gran_len
+                ))?;
             }
             sift_pg_base::host_result!(sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt))?;
             if !w.daymask.is_null() {
                 sift_pg_base::host_result!(sift_r3_gpw_daymask_add_try(
                     w.daymask,
                     gcols.add(w.time_cols[0] as usize - 1),
-                    cnt))?;
+                    cnt
+                ))?;
             }
-            let rec = w.gdata.data.add((*w.dir.add(g as usize)).data_off as usize);
+            let rec = w.gdata.data.add(data_off as usize);
             granule_summarize_impl(
                 g as u32,
                 cnt,
@@ -432,8 +435,8 @@ pub(crate) fn part_rows_writer_append_impl(
             sift_pg_base::guard::copy_opt(rows.key_lo, w.kmin.as_mut_ptr(), SIFT_BOUND_BYTES);
             sift_pg_base::guard::copy_opt(rows.key_hi, w.kmax.as_mut_ptr(), SIFT_BOUND_BYTES);
         } else {
-            for r in 0..n as usize {
-                let kr: &[u8] = &*keys.add(r);
+            for key in opt_slice(keys, n as usize) {
+                let kr: &[u8] = key;
                 if kr < &w.kmin {
                     w.kmin.copy_from_slice(kr);
                 }

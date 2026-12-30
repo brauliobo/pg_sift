@@ -30,8 +30,8 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_encode};
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, col_f8_key, err_from_buf, invalid_err, limit_err, maxalign_u64, scope_alloc,
-    scope_alloc_t, scope_free,
+    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_alloc_t,
+    scope_free,
 };
 use crate::f2::storage::granule::enc_str::{
     chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl,
@@ -39,11 +39,11 @@ use crate::f2::storage::granule::enc_str::{
 };
 use crate::f2::storage::granule::frame::{sift_rs_frame_f8_put, sift_rs_frames_put};
 use crate::f2::storage::granule::promo::sift_rs_chunk_put_promo;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 pub use f8::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;
@@ -132,25 +132,22 @@ pub(crate) fn cc_encode_to_sb(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut ptr_out, mut len_out, mut cap_out) = (ptr::null_mut(), 0usize, 0usize);
-        let mut eb = SiftErrBuf::default();
         let info_ptr = match info {
             Some(i) => (i as *mut CCcInfo).cast(),
             None => ptr::null_mut(),
         };
-        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_cc_encode(SiftRsCcEncodeArgs {
-                kind,
-                keys,
-                n,
-                nulls: ptr::null(),
-                pol,
-                info: info_ptr,
-                out_ptr: &mut ptr_out,
-                out_len: &mut len_out,
-                out_cap: &mut cap_out,
-            })
+        let result = sift_rs_cc_encode(SiftRsCcEncodeArgs {
+            kind,
+            keys,
+            n,
+            nulls: ptr::null(),
+            pol,
+            info: info_ptr,
+            out_ptr: &mut ptr_out,
+            out_len: &mut len_out,
+            out_cap: &mut cap_out,
         });
-        finish_cc_encode_buf(out, st, ptr_out, len_out, cap_out, &eb)
+        finish_cc_encode_buf(out, result, ptr_out, len_out, cap_out)
     }
 }
 #[inline]
@@ -165,18 +162,17 @@ pub(crate) fn sb_zeroed() -> CStringInfoData {
 }
 pub(crate) unsafe fn finish_cc_encode_buf(
     out: &mut CStringInfoData,
-    st: SiftStatus,
+    result: Result<(), SiftError>,
     ptr_out: *mut u8,
     len_out: usize,
     cap_out: usize,
-    eb: &SiftErrBuf,
 ) -> Result<(), SiftError> {
     unsafe {
-        if st != SiftStatus::Ok {
+        if let Err(error) = result {
             if !ptr_out.is_null() {
                 sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
             }
-            return Err(err_from_buf(st, eb));
+            return Err(error);
         }
         let r = sb_append_raw(out, ptr_out, len_out);
         sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
@@ -192,15 +188,18 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
     unsafe {
         let vals = scope_alloc_t::<T>(nn.max(1) as usize, false)?;
         let mut k = 0usize;
-        for i in 0..n as usize {
-            if isnull.is_null() || !*isnull.add(i) {
+        let nulls = opt_slice(isnull, n as usize);
+        let packed = opt_slice_mut(vals.cast::<core::mem::MaybeUninit<T>>(), nn as usize);
+        let values = src.cast::<core::mem::MaybeUninit<T>>();
+        for (i, &value) in opt_slice(values, n as usize).iter().enumerate() {
+            if nulls.is_empty() || !nulls[i] {
                 if k >= nn as usize {
                     scope_free(vals);
                     return Err(invalid_err(
                         "a column holds as many values as the rows it says have one",
                     ));
                 }
-                *vals.add(k) = *src.add(i);
+                packed[k] = value;
                 k += 1;
             }
         }
@@ -260,8 +259,8 @@ fn put_row_list(
     cnt: u16,
 ) -> Result<(), SiftError> {
     sb_append(s, &cnt.to_ne_bytes())?;
-    for i in 0..n as usize {
-        if unsafe { *isnull.add(i) } == want_null {
+    for (i, &null) in unsafe { opt_slice(isnull, n as usize) }.iter().enumerate() {
+        if null == want_null {
             let idx = i as u16;
             sb_append(s, &idx.to_ne_bytes())?;
         }
@@ -325,8 +324,11 @@ fn put_packed_kinds(
 ) -> Result<(), SiftError> {
     unsafe {
         let kinds = scope_alloc_t::<i64>(n.max(1) as usize, false)?;
-        for i in 0..n as usize {
-            *kinds.add(i) = *tag.add(i) as i64;
+        for (slot, &value) in opt_slice_mut(kinds, n as usize)
+            .iter_mut()
+            .zip(opt_slice(tag, n as usize))
+        {
+            *slot = i64::from(value);
         }
         let r = put_cc_ints_impl(s, kinds, n, opt);
         scope_free(kinds);
@@ -348,13 +350,12 @@ fn put_exceptions(
             payload_bytes: 0,
         };
         let (tag, mut pay) = (col.tag, 0u64);
-        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        let tags = opt_slice(tag, n as usize);
+        let nulls = opt_slice(col.isnull, n as usize);
+        for (i, &t) in tags.iter().enumerate() {
             if t != 0 {
                 h.n_entries += 1;
-                let not_null = col.isnull.is_null() || !*col.isnull.add(i);
+                let not_null = nulls.is_empty() || !nulls[i];
                 rf.flags |= if t == SIFT_COLTAG_JNULL || not_null {
                     SIFT_CHUNK_HAS_KINDS
                 } else {
@@ -412,17 +413,14 @@ fn put_exceptions(
         if (h.flags & 1) != 0 {
             let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
             for i in 0..n as usize {
-                if *tag.add(i) != 0 {
+                if tags[i] != 0 {
                     mask[i >> 6] |= 1u64 << (i & 63);
                 }
             }
             sb_append_raw(s, mask.as_ptr().cast::<u8>(), SIFT_EXC_MASK_WORDS * 8)?;
         }
         let mut off = 0u32;
-        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &t) in tags.iter().enumerate() {
             if t != 0 {
                 let e = CVariantExcEntry {
                     row_idx: i as u16,
@@ -450,7 +448,7 @@ fn put_exceptions(
             core::mem::size_of::<CVariantExcEntry>(),
         )?;
         for i in 0..n as usize {
-            if *tag.add(i) != 0 {
+            if tags[i] != 0 {
                 let xl = xp_len(col, i);
                 if xl > 0 {
                     let xp = *col_in_xpay(col).add(i);
@@ -475,24 +473,15 @@ fn has_tags(col: &CColIn, n: c_int) -> bool {
 fn put_bits(s: &mut CStringInfoData, vals: *const i64, nn: c_int) -> Result<(), SiftError> {
     unsafe {
         let flags = scope_alloc(nn.max(1) as usize, false)?.cast::<u8>();
-        for i in 0..nn as usize {
-            *flags.add(i) = u8::from(*vals.add(i) != 0);
+        for (slot, &value) in opt_slice_mut(flags, nn as usize)
+            .iter_mut()
+            .zip(opt_slice(vals, nn as usize))
+        {
+            *slot = u8::from(value != 0);
         }
         let r = put_flags_bitmap(s, flags, nn, false, true);
         scope_free(flags);
         r
-    }
-}
-#[repr(C)]
-struct IntFrameArg {
-    vals: *const i64,
-    opt: *const CChunkOpts,
-}
-unsafe fn put_int_frame_cb(s: *mut CStringInfoData, off: c_int, count: c_int, arg: *mut c_void) {
-    unsafe {
-        let a = &*arg.cast::<IntFrameArg>();
-        let opt = &*a.opt;
-        let _ = put_cc_ints_impl(&mut *s, a.vals.add(off as usize), count, opt);
     }
 }
 pub(crate) fn chunk_put_int_impl(
@@ -505,10 +494,10 @@ pub(crate) fn chunk_put_int_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let vals = pack_nonnull_col(col.i, col.isnull, n, nn)?;
-        let mut min_v = *vals;
+        let values = opt_slice(vals, nn as usize);
+        let mut min_v = values[0];
         let mut max_v = min_v;
-        for i in 1..nn as usize {
-            let v = *vals.add(i);
+        for &v in &values[1..] {
             if v < min_v {
                 min_v = v;
             }
@@ -531,16 +520,18 @@ pub(crate) fn chunk_put_int_impl(
                 let nb = ((n + 63) / 64 + 1) as usize;
                 let boff = scope_alloc_t::<u32>(nb, true)?;
                 let (mut total, mut vi) = (0u32, 0usize);
+                let offsets = opt_slice_mut(boff, nb);
+                let nulls = opt_slice(col.isnull, n as usize);
                 for i in 0..n as usize {
                     if i % 64 == 0 {
-                        *boff.add(i / 64) = total;
+                        offsets[i / 64] = total;
                     }
-                    if col.isnull.is_null() || !*col.isnull.add(i) {
-                        total = total.wrapping_add(*vals.add(vi) as u32);
+                    if nulls.is_empty() || !nulls[i] {
+                        total = total.wrapping_add(values[vi] as u32);
                         vi += 1;
                     }
                 }
-                *boff.add(nb - 1) = total;
+                offsets[nb - 1] = total;
                 let hdr: [u32; 2] = [n as u32, total];
                 let r2: Result<(), SiftError> = (|| {
                     sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
@@ -567,15 +558,11 @@ pub(crate) fn chunk_put_int_impl(
                     }
                 };
                 let r2 = if plain.len >= 16384 {
-                    let mut arg = IntFrameArg { vals, opt };
                     let mut framed = sb_zeroed();
                     sb_init(&mut framed)?;
-                    let st_res = sift_rs_frames_put(
-                        &mut framed,
-                        nn,
-                        put_int_frame_cb,
-                        (&raw mut arg).cast(),
-                    );
+                    let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
+                        put_cc_ints_impl(frame, vals.add(start as usize), count, opt).map(|_| ())
+                    });
                     let fr = if let Err(e) = st_res {
                         Err(e)
                     } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {

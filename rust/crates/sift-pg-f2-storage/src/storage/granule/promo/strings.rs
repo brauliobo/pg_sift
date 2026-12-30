@@ -140,7 +140,8 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             pad_and_append(xoff.as_ptr().cast::<u8>(), xoff.len() * 4)?;
             pad_and_append(xbytes.as_ptr(), xbytes.len())?;
             pad_and_append(inner.data.cast::<u8>(), inner.len as usize)?;
-            (*ref_).enc |= SIFT_CENC_STR_PROMO;
+            let chunk = &mut *ref_;
+            chunk.enc |= SIFT_CENC_STR_PROMO;
             *ok_out = true;
             Ok(())
         })();
@@ -281,12 +282,9 @@ pub(crate) unsafe fn decode_promoted_strings(
         let pointers = sift_pg_base::guard::opt_slice_mut(p, span);
         let lengths = sift_pg_base::guard::opt_slice_mut(len, span);
         let mut tv = vec![0i64; span.max(1)];
-        let mut aeb = SiftErrBuf::default();
-        let arena = sift_f2d_scope_alloc(span.max(1) * SIFT_PROMO_ARENA_ROW, false, &mut aeb)
-            .cast::<u8>();
-        if arena.is_null() {
-            return Err(oom_err());
-        }
+        let arena =
+            crate::f2::storage::common::scope_alloc(span.max(1) * SIFT_PROMO_ARENA_ROW, false)?
+                .cast::<u8>();
         sift_f2d_gran_chunk_ints_try(&ic, k0 - (x0 as i32), k1 - (x1 as i32), tv.as_mut_ptr())?;
         let (mut xi, mut ti) = (x0, 0usize);
         for r in k0..k1 {
@@ -302,8 +300,7 @@ pub(crate) unsafe fn decode_promoted_strings(
                 let flen = if pm.kind == SIFT_PROMO_PREFIX_INT {
                     sift_prefix_format(&px, v, slot_ptr.cast::<c_char>())
                 } else {
-                    let slot =
-                        sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
+                    let slot = sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
                     format_value(pm, v, slot)? as u32
                 };
                 pointers[dst].write(slot_ptr.cast::<c_char>());

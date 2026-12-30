@@ -10,8 +10,11 @@ pub unsafe fn sift_rs_tid_hash_find(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let se = sift_f2d_part_section(part, SEC_TID_HASH);
-        let hdr = if !cached.is_null() && !se.is_null() && (*cached).magic == SIFT_TID_HASH_MAGIC {
-            *cached
+        let hdr = if let Some(header) = cached
+            .as_ref()
+            .filter(|h| !se.is_null() && h.magic == SIFT_TID_HASH_MAGIC)
+        {
+            *header
         } else {
             read_hdr_impl(rel, part, se, nrows)?
         };
@@ -50,28 +53,27 @@ pub unsafe fn sift_rs_tid_hash_find(
             return Err(oom_err());
         }
         if cnt > 0 {
-            let mut reb = SiftErrBuf::default();
-            let rst = sift_f2d_part_read_sec_bytes_try(
+            let rst = sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                 rel,
                 part,
                 se,
                 entries_at + u64::from(span[0]) * slot_bytes,
                 (cnt as u64) * slot_bytes,
-                raw.as_mut_ptr().cast(),
-                &mut reb,
-            );
-            if rst != SiftStatus::Ok {
+                raw.as_mut_ptr().cast()
+            ));
+            if let Err(error) = rst {
                 pg_free(hits.cast::<u8>());
-                return Err(err_from_buf(rst, &reb));
+                return Err(error);
             }
         }
+        let slots = sift_pg_base::guard::opt_slice_mut(hits, cnt);
         let fp = tid_hash_fp(tid);
         let mut k = 0usize;
         if hdr.version == SIFT_TID_HASH_VER_V3 {
             for i in 0..cnt {
                 let sl = ptr::read_unaligned(raw.as_ptr().cast::<TidHashSlotV3>().add(i));
                 if sl.fp16 == fp {
-                    *hits.add(k) = CTidHashHit {
+                    slots[k] = CTidHashHit {
                         row_idx: sl.row_idx,
                         granule_id: sl.granule_id,
                     };
@@ -82,7 +84,7 @@ pub unsafe fn sift_rs_tid_hash_find(
             for i in 0..cnt {
                 let sl = ptr::read_unaligned(raw.as_ptr().cast::<TidHashSlotV2>().add(i));
                 if sl.fp16 == fp {
-                    *hits.add(k) = CTidHashHit {
+                    slots[k] = CTidHashHit {
                         row_idx: sl.row_idx,
                         granule_id: u32::from(sl.granule_id),
                     };
@@ -90,9 +92,8 @@ pub unsafe fn sift_rs_tid_hash_find(
                 }
             }
         }
-        let ngranules = (*part).hdr.ngranules;
-        for i in 0..k {
-            let h = *hits.add(i);
+        let ngranules = crate::f2::storage::granule::part::part_ngranules(part);
+        for h in &slots[..k] {
             if h.granule_id >= ngranules || u64::from(h.row_idx) >= nrows {
                 pg_free(hits.cast::<u8>());
                 return Err(corrupt_data_err(
@@ -132,8 +133,7 @@ pub unsafe fn sift_rs_tid_hash_probe(
             &mut n,
         )?;
         let res = (|| -> Result<(), sift_host::SiftError> {
-            for i in 0..(n as usize) {
-                let h = *hits.add(i);
+            for &h in sift_pg_base::guard::opt_slice(hits, n as usize) {
                 let g = h.granule_id;
                 let gd = &*dir.add(g as usize);
                 if pr.tids.is_null() || pr.granule != g {
@@ -179,28 +179,27 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *found_out = false;
-        let pin_p = pin.cast::<CSiftF2PartPin>();
-        let (mut d, denied) = ((*pin_p).tdir.cast::<CTidDir>(), (*pin_p).tdir_denied);
+        let state = &*pin;
+        let (mut d, denied) = (state.tdir.cast::<CTidDir>(), state.tdir_denied);
         if d.is_null() && make && !denied {
-            let (part, gdir, uncached) =
-                ((*pin_p).part, (*pin_p).gdir.cast_const(), (*pin_p).uncached);
-            let (ng, mut rows) = ((*part).hdr.ngranules, 0u64);
-            for g in 0..ng {
-                rows += u64::from((*gdir.add(g as usize)).nrows);
-            }
+            let (part, gdir, uncached) = (state.part, state.gdir.cast_const(), state.uncached);
+            let ng = (&*part).hdr.ngranules;
+            let rows: u64 = sift_pg_base::guard::opt_slice(gdir, ng as usize)
+                .iter()
+                .map(|gd| u64::from(gd.nrows))
+                .sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {
                 let dcx =
                     crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
                 let dir_ptr =
                     pg_alloc(dcx, core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
-                let entries =
-                    match sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false) {
-                        Ok(p) if !dir_ptr.is_null() => p.cast::<u64>(),
-                        _ => {
-                            sift_f2d_mcxt_delete(dcx);
-                            return Err(oom_err());
-                        }
-                    };
+                let entries = match sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false) {
+                    Ok(p) if !dir_ptr.is_null() => p.cast::<u64>(),
+                    _ => {
+                        sift_f2d_mcxt_delete(dcx);
+                        return Err(oom_err());
+                    }
+                };
                 let scratch = match sift_f2d_mcxt_create(
                     ptr::null_mut(),
                     c"sift f2 tid directory scratch".as_ptr(),
@@ -212,6 +211,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     }
                 };
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
+                let buffer = sift_pg_base::guard::opt_slice_mut(entries, rows as usize);
                 let mut filled = 0usize;
                 let build_res = (|| -> Result<(), sift_host::SiftError> {
                     for g in 0..ng {
@@ -224,9 +224,11 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                                 tids.as_mut_ptr(),
                             )?;
                         }
-                        let gnrows = usize::from((*gdir.add(g as usize)).nrows);
+                        let gnrows = usize::from(
+                            sift_pg_base::guard::opt_slice(gdir, ng as usize)[g as usize].nrows,
+                        );
                         for &t in &tids[..gnrows] {
-                            *entries.add(filled) = (t << GRANULE_BITS) | u64::from(g);
+                            buffer[filled] = (t << GRANULE_BITS) | u64::from(g);
                             filled += 1;
                         }
                         sift_f2d_mcxt_reset(scratch);
@@ -238,19 +240,21 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     sift_f2d_mcxt_delete(dcx);
                     return Err(e);
                 }
-                let eslice = sift_pg_base::guard::opt_slice_mut(entries, filled);
-                eslice.sort_unstable();
-                (*dir_ptr).n = filled as u64;
-                (*dir_ptr).entry = entries;
-                let pin_cx = (*pin_p).cx;
+                buffer[..filled].sort_unstable();
+                dir_ptr.write(CTidDir {
+                    n: filled as u64,
+                    entry: entries,
+                });
+                let pin_cx = (&*pin).cx;
                 if sift_f2d_cache_adopt_and_commit(dcx, pin_cx) {
                     d = dir_ptr;
                 } else {
                     d = ptr::null_mut();
                 }
             }
-            (*pin_p).tdir = d.cast();
-            (*pin_p).tdir_denied = d.is_null();
+            let state = &mut *pin;
+            state.tdir = d.cast();
+            state.tdir_denied = d.is_null();
         }
         if d.is_null() {
             return Ok(());
@@ -266,8 +270,11 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         if out.is_null() {
             return Err(oom_err());
         }
-        for k in 0..cnt {
-            *out.add(k) = (entries[lo + k] & GRANULE_MASK) as u32;
+        for (k, slot) in sift_pg_base::guard::opt_slice_mut(out, cnt)
+            .iter_mut()
+            .enumerate()
+        {
+            *slot = (entries[lo + k] & GRANULE_MASK) as u32;
         }
         *n_out = cnt as i32;
         *gids_out = out;

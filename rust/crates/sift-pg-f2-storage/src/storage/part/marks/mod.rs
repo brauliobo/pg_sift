@@ -14,13 +14,14 @@ use crate::f2::storage::compact::dict::CDictEnc;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
 };
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
 use sift_abi::handles::SiftF2Rel;
-use sift_abi::HostRel;
+use sift_pg_base::guard::opt_slice;
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
@@ -123,8 +124,12 @@ pub unsafe fn sift_f2_key_spec(
             .iter()
             .enumerate()
         {
-            let ht = *hints.add(k);
-            let fl = if !flags.is_null() { *flags.add(k) } else { 0 };
+            let ht = opt_slice(hints, lim)[k];
+            let fl = if !flags.is_null() {
+                opt_slice(flags, lim)[k]
+            } else {
+                0
+            };
             s.cols[k] = CKeyCol {
                 kind: key_kind(kd, ht),
                 flags: fl,
@@ -142,19 +147,18 @@ pub unsafe fn sift_f2_part_key_spec(
     unsafe {
         let psr = &*ps;
         let nsort = psr.nsort.max(0) as usize;
-        let (kinds_p, scols, hints_p) = (psr.kinds, psr.sort_cols, psr.hints);
+        let ncols = psr.ncols as usize;
+        let kinds_p = opt_slice(psr.kinds, ncols);
+        let hints_p = opt_slice(psr.hints, ncols);
+        let scols = psr.sort_cols;
         let sflags = psr.sort_flags.as_ptr();
         let mut kinds = [0i32; SIFT_KEY_COLS_MAX];
         let mut hints = [0u8; SIFT_KEY_COLS_MAX];
         let lim = nsort.min(SIFT_KEY_COLS_MAX);
         for k in 0..lim {
-            let c = usize::from(*scols.add(k));
-            kinds[k] = *kinds_p.add(c);
-            hints[k] = if !hints_p.is_null() {
-                *hints_p.add(c)
-            } else {
-                0
-            };
+            let c = usize::from(opt_slice(scols, lim)[k]);
+            kinds[k] = kinds_p[c];
+            hints[k] = if !hints_p.is_empty() { hints_p[c] } else { 0 };
         }
         sift_f2_key_spec(kinds.as_ptr(), hints.as_ptr(), sflags, lim as c_int, spec)
     }
@@ -228,9 +232,9 @@ fn has_unorderable(c: &CColIn, nrows: usize) -> bool {
             return true;
         }
         if c.kind == (SIFT_CELL_F8 as i32) {
-            let (nl, fv) = (c.isnull, c.f);
+            let (nl, fv) = (opt_slice(c.isnull, nrows), opt_slice(c.f, nrows));
             for r in 0..nrows {
-                if (nl.is_null() || !*nl.add(r)) && (*fv.add(r)).is_nan() {
+                if (nl.is_empty() || !nl[r]) && fv[r].is_nan() {
                     return true;
                 }
             }
@@ -239,7 +243,7 @@ fn has_unorderable(c: &CColIn, nrows: usize) -> bool {
     }
 }
 unsafe fn granule_sorted(
-    cols: *const CColIn,
+    cols: &[CColIn],
     sort_cols: &[u16],
     spec: &CKeySpec,
     nrows: usize,
@@ -249,14 +253,14 @@ unsafe fn granule_sorted(
             && spec.cols[0].kind == SIFT_KK_INT8
             && (spec.cols[0].flags & (SIFT_KEYCOL_DESC | SIFT_KEYCOL_NULLS_FIRST)) == 0
         {
-            let c = &*cols.add(usize::from(sort_cols[0]));
-            let (nl, iv) = (c.isnull, c.i);
+            let c = &cols[usize::from(sort_cols[0])];
+            let (nl, iv) = (opt_slice(c.isnull, nrows), opt_slice(c.i, nrows));
             let (mut seen_null, mut prev, mut have) = (false, 0i64, false);
             for r in 0..nrows {
-                if !nl.is_null() && *nl.add(r) {
+                if !nl.is_empty() && nl[r] {
                     seen_null = true;
                 } else {
-                    let v = *iv.add(r);
+                    let v = iv[r];
                     if seen_null || (have && v < prev) {
                         return false;
                     }
@@ -271,7 +275,7 @@ unsafe fn granule_sorted(
         for r in 0..nrows {
             let cur = r & 1;
             for k in 0..nc {
-                let col = cols.add(usize::from(sort_cols[k])).cast::<u8>();
+                let col = core::ptr::from_ref(&cols[usize::from(sort_cols[k])]);
                 buf[cur][k] = sift_f2_marks_cell_val(col.cast(), r as c_int);
             }
             if r > 0
@@ -371,26 +375,26 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
             let mut tmin = i64::MAX;
             let mut tmax = i64::MIN;
             for k in 0..nc {
-                let c = usize::from(*key_cols.add(k));
+                let c = usize::from(opt_slice(key_cols, nc)[k]);
                 let col = gcols_p.add(c).cast::<u8>();
                 sfirst[k] = sift_f2_marks_cell_val(col.cast(), f0 as c_int);
                 slast[k] = sift_f2_marks_cell_val(col.cast(), (f1 - 1) as c_int);
             }
             if time_col >= 0 {
                 let tc = &*gcols_p.add(time_col as usize);
-                let iv = tc.i;
-                if !iv.is_null() {
-                    let (nl, tg) = (tc.isnull, tc.tag);
+                let iv = opt_slice(tc.i, nr);
+                if !iv.is_empty() {
+                    let (nl, tg) = (opt_slice(tc.isnull, nr), opt_slice(tc.tag, nr));
                     for r in f0..f1 {
-                        if !nl.is_null() && *nl.add(r) {
+                        if !nl.is_empty() && nl[r] {
                             continue;
                         }
-                        if !tg.is_null() && *tg.add(r) != 0 {
+                        if !tg.is_empty() && tg[r] != 0 {
                             tmin = i64::MIN;
                             tmax = i64::MAX;
                             break;
                         }
-                        let v = *iv.add(r);
+                        let v = iv[r];
                         tmin = tmin.min(v);
                         tmax = tmax.max(v);
                     }
@@ -421,14 +425,20 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(
         }
         let (nc, nr) = (usize::from(sr.spec.ncols), nrows as usize);
         let gcols_p = gcols.cast::<CColIn>();
+        let width = sr.sort_cols[..nc]
+            .iter()
+            .map(|&c| c as usize + 1)
+            .max()
+            .unwrap_or_default();
+        let cols = opt_slice(gcols_p, width);
         for k in 0..nc {
-            let col = &*gcols_p.add(usize::from(sr.sort_cols[k]));
+            let col = &cols[usize::from(sr.sort_cols[k])];
             if has_unorderable(col, nr) {
                 sr.ok = false;
                 return;
             }
         }
-        if !granule_sorted(gcols_p, &sr.sort_cols[..nc], &sr.spec, nr) {
+        if !granule_sorted(cols, &sr.sort_cols[..nc], &sr.spec, nr) {
             sr.ok = false;
             return;
         }
@@ -544,7 +554,8 @@ pub unsafe extern "C" fn sift_f2_key_plan(
     unsafe {
         let plan_p = plan.cast::<CSiftKeyPlan>();
         *plan_p = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*plan_p).state = SIFT_KEY_PLAN_FULL;
+        let initial = &mut *plan_p;
+        initial.state = SIFT_KEY_PLAN_FULL;
         let mut spec = CKeySpec::default();
         if !sift_f2_rel_key_spec(f, &mut spec) {
             return;
@@ -579,7 +590,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             }
             let mut col_idx = -1isize;
             for k in 0..nc {
-                if c_int::from(*scols.add(k)) == p.col {
+                if c_int::from(opt_slice(scols, nc)[k]) == p.col {
                     col_idx = k as isize;
                 }
             }
@@ -603,7 +614,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
                 if ckind == SIFT_KK_FLOAT8 || ckind == SIFT_KK_FLOAT4 {
                     kv.f = f64::from_bits(cv.v_bits);
                 } else if ckind == SIFT_KK_TEXT || ckind == SIFT_KK_UUID {
-                    kv.p = cv.v_bits as usize as *const u8;
+                    kv.p = core::ptr::with_exposed_provenance::<u8>(cv.v_bits as usize);
                     kv.len = cv.len;
                 } else {
                     kv.i = cv.i64_val();
@@ -639,7 +650,8 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         );
         let nb = sift_f2d_spec_int_keys(fspec).min(SIFT_BOUND_COMPS as i32);
         kr.nbound_keys = nb as u8;
-        let (pcols, rcol) = ((*plan_p).prefix_cols, (*plan_p).range_col);
+        let key_plan = &*plan_p;
+        let (pcols, rcol) = (key_plan.prefix_cols, key_plan.range_col);
         if kr.nbound_keys > 1 && (pcols > 1 || (pcols == 1 && rcol)) {
             kr.bound_plan = plan.cast();
             let nb_us = usize::from(kr.nbound_keys);

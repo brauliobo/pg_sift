@@ -9,10 +9,10 @@ use crate::f2::storage::abi::granule::{
     maxalign64, sift_f2d_gran_chunk_ints_try, sift_f2d_gran_chunk_put_int_try,
     sift_f2d_gran_double_shortest, sift_f2d_gran_prefix_get_head_try,
     sift_f2d_gran_prefix_put_head_try, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8, sift_f2d_scope_alloc, sift_f2d_scope_free, sift_prefix_derive,
-    sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
+    sift_f2d_gran_sb_pad8, sift_f2d_scope_free, sift_prefix_derive, sift_prefix_format,
+    sift_prefix_typed, sift_promo_prefix_infer,
 };
-use crate::f2::storage::common::{corrupt_data, oom_err};
+use crate::f2::storage::common::corrupt_data;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;

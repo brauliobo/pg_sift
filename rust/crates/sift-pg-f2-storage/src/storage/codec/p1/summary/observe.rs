@@ -228,7 +228,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
 }
 pub(super) fn p1_summary_serialize_impl(
     sum: &CP1WorkerSummary,
-) -> Result<(*mut c_void, usize), SiftError> {
+) -> Result<(*mut u8, usize), SiftError> {
     let mut buf = CStringInfoData {
         data: ptr::null_mut(),
         len: 0,
@@ -356,7 +356,7 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
         let sum = &mut *sum;
         let mut freed = sift_r3_p1_ctx_mem_allocated(sum.cx);
         if !sum.preagg_rb.is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((*sum.preagg_rb).cx.cast());
+            freed += sift_r3_p1_ctx_mem_allocated((&*sum.preagg_rb).cx.cast());
             sift_rowbuf_free(sum.preagg_rb);
             sum.preagg_rb = ptr::null_mut();
         }
@@ -390,7 +390,7 @@ pub unsafe fn sift_r3_p1_summary_serialize(
 ) -> Result<(), sift_host::SiftError> {
     let (p, l) = p1_summary_serialize_impl(unsafe { &*sum })?;
     unsafe {
-        *out_ptr = p;
+        *out_ptr = p.cast();
         *out_len = l;
     }
     Ok(())

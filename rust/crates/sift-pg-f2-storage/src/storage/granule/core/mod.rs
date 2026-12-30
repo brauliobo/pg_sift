@@ -10,15 +10,16 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_chunk_f8_sel_try, sift_f2d_gran_chunk_f8_try, sift_f2d_gran_chunk_ints_sel_try,
     sift_f2d_gran_chunk_ints_try, sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_strs_try,
     sift_f2d_gran_chunk_tids_head_try, sift_f2d_gran_part_dict_load_fn,
-    sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid, sift_f2d_scope_alloc,
+    sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid,
 };
-use crate::f2::storage::common::{corrupt_err, oom_err};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 #[inline]
 unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {
@@ -26,7 +27,7 @@ unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {
 }
 #[inline]
 fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
-    let nchunks = c_int::from(unsafe { (*v.hdr).nchunks });
+    let nchunks = c_int::from(unsafe { &*v.hdr }.nchunks);
     if col < 0 || col + 1 >= nchunks {
         return Err(corrupt_err(format!(
             "sift: column {col} is past the {} columns of the granule",
@@ -38,7 +39,7 @@ fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
 #[inline]
 unsafe fn exc_mask_of(h: *const CExcHeader) -> *const u64 {
     unsafe {
-        if ((*h).flags & SIFT_EXC_MASKED) != 0 {
+        if ((&*h).flags & SIFT_EXC_MASKED) != 0 {
             h.add(1).cast::<u64>()
         } else {
             ptr::null()
@@ -53,7 +54,8 @@ unsafe fn exc_row_maybe(mask: *const u64, row: u32) -> bool {
     if (row as usize) >= SIFT_GRANULE_ROWS {
         return false;
     }
-    ((unsafe { *mask.add((row >> 6) as usize) } >> (row & 63)) & 1) != 0
+    let words = unsafe { sift_pg_base::guard::opt_slice(mask, SIFT_GRANULE_ROWS.div_ceil(64)) };
+    words[(row >> 6) as usize] & (1 << (row & 63)) != 0
 }
 fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
     unsafe {
@@ -89,7 +91,7 @@ pub unsafe fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
             return 0;
         }
         let e = exc_seek(&mut *er, row);
-        if e.is_null() { 0 } else { (*e).reserved }
+        e.as_ref().map_or(0, |e| e.reserved)
     }
 }
 pub unsafe fn sift_exc_reader_close(er: *mut CExcReader) {
@@ -110,7 +112,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
             return;
         }
         let vr = &mut *v;
-        let nchunks = usize::from((*vr.hdr).nchunks);
+        let nchunks = usize::from((&*vr.hdr).nchunks);
         let chunks = chunks_ptr(vr.hdr);
         for c in 1..nchunks {
             if !*want.add(c - 1) {
@@ -183,11 +185,12 @@ pub unsafe fn sift_rs_granule_open(
             return Err(corrupt_err("A granule does not start with its header."));
         }
         let h = &*rec.cast::<CGranuleHeader>();
+        let desc = desc.as_ref();
         if h.magic != SIFT_GRANULE_MAGIC
             || h.nrows == 0
             || usize::from(h.nrows) > SIFT_GRANULE_ROWS
             || h.nchunks == 0
-            || (!desc.is_null() && h.nrows != (*desc).nrows)
+            || desc.is_some_and(|d| h.nrows != d.nrows)
         {
             return Err(corrupt_err("A granule does not start with its header."));
         }
@@ -197,12 +200,12 @@ pub unsafe fn sift_rs_granule_open(
                 "The header or the chunk table of a granule does not match its checksum.",
             ));
         }
-        if !desc.is_null() {
+        if let Some(desc) = desc {
             let got = crc32c(sift_pg_base::guard::opt_slice(
                 rec.cast::<u8>(),
                 hdrlen as usize,
             ));
-            if got != (*desc).crc32c {
+            if got != desc.crc32c {
                 return Err(corrupt_err(
                     "The header or the chunk table of a granule does not match its checksum.",
                 ));
@@ -243,9 +246,10 @@ pub unsafe fn sift_rs_granule_open_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         { sift_rs_granule_open(rec, len, desc, out_view) }?;
-        (*out_view).dict_rel = rel.cast();
-        (*out_view).dict_part = part.cast();
-        (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
+        let view = &mut *out_view;
+        view.dict_rel = rel.cast();
+        view.dict_part = part.cast();
+        view.load_dict = sift_f2d_gran_part_dict_load_fn();
         Ok(())
     }
 }
@@ -259,10 +263,9 @@ pub unsafe fn sift_rs_granule_tids_head(
         sift_f2d_gran_chunk_open_try(v, SIFT_COL_TID_IDX, &raw mut c)?;
         let cr = &mut c;
         let nrows = c_int::from((*(*v).hdr).nrows);
-        let mut teb = SiftErrBuf::default();
-        let tst = sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out, &mut teb);
+        let tst = sift_pg_base::host_result!(sift_f2d_gran_chunk_tids_head_try(cr, nrows, w, out));
         sift_chunk_close(cr);
-        sift_pg_base::pg::error::check_status(tst, &teb)?;
+        tst?;
         Ok(())
     }
 }
@@ -279,14 +282,16 @@ pub unsafe fn sift_rs_granule_ints(
         let mut k = cr.nnonnull as usize;
         let ist = sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out);
         if ist.is_ok() {
+            let out = opt_slice_mut(out, cr.nrows as usize);
+            let isnull = opt_slice_mut(isnull, cr.nrows as usize);
             for i in (0..(cr.nrows as usize)).rev() {
                 let valid = chunk_row_valid(cr, i as i32);
-                *isnull.add(i) = !valid;
+                isnull[i] = !valid;
                 if valid {
                     k -= 1;
-                    *out.add(i) = *out.add(k);
+                    out[i] = out[k];
                 } else {
-                    *out.add(i) = 0;
+                    out[i] = 0;
                 }
             }
         }
@@ -304,10 +309,11 @@ unsafe fn valid_ranks(
     unsafe {
         let mut word: c_int = 0;
         let mut rank: c_int = 0;
-        for j in 0..nrows {
-            let row = c_int::from(*rows.add(j));
+        let isnull = opt_slice_mut(isnull, nrows);
+        for (j, &r) in opt_slice(rows, nrows).iter().enumerate() {
+            let row = c_int::from(r);
             let nul = !chunk_row_valid(c, row);
-            *isnull.add(j) = nul;
+            isnull[j] = nul;
             if !nul {
                 let rk = sift_chunk_rank_advance(c, &mut word, &mut rank, row);
                 idx.push(rk as u32);
@@ -320,7 +326,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
     col: c_int,
     rows: *const u16,
     nrows: u16,
-    out: *mut T,
+    out: &mut [T],
     isnull: *mut bool,
     sel_fn: impl FnOnce(&CChunk, *const u32, c_int, *mut T) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -337,7 +343,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
                 (row, nul)
             };
             if nul {
-                *out = T::default();
+                out[0] = T::default();
                 Ok(())
             } else {
                 let mut word: c_int = 0;
@@ -346,7 +352,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
                 let mut val = T::default();
                 let r = sel_fn(cr, &rk, 1, &mut val);
                 if r.is_ok() {
-                    *out = val;
+                    out[0] = val;
                 }
                 r
             }
@@ -358,8 +364,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
             if r.is_ok() {
                 let mut k = 0usize;
                 let isnull_s = sift_pg_base::guard::opt_slice(isnull, nr);
-                let out_s = sift_pg_base::guard::opt_slice_mut(out, nr);
-                for (&nul, dst) in isnull_s.iter().zip(out_s.iter_mut()) {
+                for (&nul, dst) in isnull_s.iter().zip(out.iter_mut()) {
                     if nul {
                         *dst = T::default();
                     } else {
@@ -383,9 +388,15 @@ pub unsafe fn sift_rs_granule_point_ints(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        point_decode_scalar(v, col, rows, nrows, out, isnull, |cr, idx, m, dst| {
-            sift_f2d_gran_chunk_ints_sel_try(cr, idx, m, dst)
-        })
+        point_decode_scalar(
+            v,
+            col,
+            rows,
+            nrows,
+            opt_slice_mut(out, usize::from(nrows)),
+            isnull,
+            |cr, idx, m, dst| sift_f2d_gran_chunk_ints_sel_try(cr, idx, m, dst),
+        )
     }
 }
 pub unsafe fn sift_rs_granule_point_f8(
@@ -397,9 +408,17 @@ pub unsafe fn sift_rs_granule_point_f8(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        point_decode_scalar(v, col, rows, nrows, out, isnull, |cr, idx, m, dst| {
-            sift_pg_base::host_result!(sift_f2d_gran_chunk_f8_sel_try(cr, idx, m, dst))
-        })
+        point_decode_scalar(
+            v,
+            col,
+            rows,
+            nrows,
+            opt_slice_mut(out, usize::from(nrows)),
+            isnull,
+            |cr, idx, m, dst| {
+                sift_pg_base::host_result!(sift_f2d_gran_chunk_f8_sel_try(cr, idx, m, dst))
+            },
+        )
     }
 }
 pub unsafe fn sift_rs_granule_f8(
@@ -415,11 +434,13 @@ pub unsafe fn sift_rs_granule_f8(
         let mut vals = vec![0.0f64; (cr.nnonnull as usize).max(1)];
         let res = sift_f2d_gran_chunk_f8_try(cr, 0, cr.nnonnull, vals.as_mut_ptr());
         if res.is_ok() {
+            let out = opt_slice_mut(out, cr.nrows as usize);
+            let isnull = opt_slice_mut(isnull, cr.nrows as usize);
             let mut k = 0usize;
             for i in 0..(cr.nrows as usize) {
                 let valid = chunk_row_valid(cr, i as i32);
-                *isnull.add(i) = !valid;
-                *out.add(i) = if valid {
+                isnull[i] = !valid;
+                out[i] = if valid {
                     let val = vals[k];
                     k += 1;
                     val

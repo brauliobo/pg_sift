@@ -23,13 +23,12 @@ use crate::f2::storage::codec::p1::{
     sift_r3_p1_mem_trim_if_free, sift_r3_p1_preagg_v2_plan_try, sift_r3_p1_promo_infer_try,
     sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
 };
-use crate::f2::storage::common::{err_from_buf, invalid_err, scope_alloc, scope_free};
+use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::granule::enc_str::sift_part_dict_max;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 struct MergeColState {
     kind: u8,

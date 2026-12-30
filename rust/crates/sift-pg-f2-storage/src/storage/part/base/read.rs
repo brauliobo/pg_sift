@@ -1,8 +1,6 @@
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{
-    corrupt_err, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::sift_r3_gp_chunk_context;
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
@@ -137,7 +135,7 @@ fn read_stored_section(
 fn decoded_slot(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
-) -> Result<(*mut CSecDecoded, *mut c_void), SiftError> {
+) -> Result<(*mut CSecDecoded, *mut sift_abi::HostMemCtx), SiftError> {
     unsafe {
         let cx = sift_r3_gp_chunk_context(part_extents(part).cast());
         let slot = part_decoded_slot(part);
@@ -149,17 +147,18 @@ fn decoded_slot(
             *slot = decoded;
         }
         let idx = sec.offset_from(part_secdir(part)) as usize;
-        Ok((decoded.add(idx), cx))
+        Ok((decoded.add(idx), cx.cast()))
     }
 }
 fn blocked_dir(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut crate::storage::part::sec_comp::CSecBlockDir, SiftError> {
     unsafe {
         let (entry, cx) = decoded_slot(part, sec)?;
-        if (*entry).blk_dir.is_null() {
+        let cached = (&*entry).blk_dir;
+        if cached.is_null() {
             let mut dir = ptr::null_mut();
             crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(
                 rel,
@@ -168,9 +167,11 @@ fn blocked_dir(
                 cx.cast(),
                 &mut dir,
             )?;
-            (*entry).blk_dir = dir.cast();
+            let slot = &mut *entry;
+            slot.blk_dir = dir.cast();
+            return Ok(dir);
         }
-        Ok((*entry).blk_dir)
+        Ok(cached.cast())
     }
 }
 fn decoded_section(
@@ -181,7 +182,7 @@ fn decoded_section(
     unsafe {
         let (entry, cx) = decoded_slot(part, sec)?;
         let s = &*sec;
-        if (*entry).data.is_null() {
+        if (&*entry).data.is_null() {
             let (mut data, mut len) = (ptr::null_mut(), 0u64);
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 let dir = blocked_dir(rel, part, sec)?;
@@ -212,8 +213,9 @@ fn decoded_section(
                 scope_free(stored);
                 res?;
             }
-            (*entry).data = data.cast_const();
-            (*entry).len = len;
+            let slot = &mut *entry;
+            slot.data = data.cast_const();
+            slot.len = len;
         }
         Ok(entry)
     }
@@ -411,7 +413,7 @@ pub unsafe fn sift_r3_part_read_ranges(
                 }
                 return Ok(());
             }
-            let mut sorted: Vec<CByteRange> = (0..nu).map(|i| *ranges.add(i)).collect();
+            let mut sorted = sift_pg_base::guard::opt_slice(ranges, nu).to_vec();
             sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
             let mut cap = 0u64;
             for r in &sorted {

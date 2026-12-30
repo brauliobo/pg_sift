@@ -17,15 +17,13 @@ use crate::f2::storage::codec::p1::{
     SIFT_DICTS_CHUNK, SIFT_PREAGG_PLAN_SIZE, dict_pack_nc, sift_r3_p1_cdict_in,
     sift_r3_p1_mem_delete_release,
 };
-use crate::f2::storage::common::{
-    err_from_buf, invalid_err, raw_slice, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{invalid_err, raw_slice, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::granule::enc_str::dict_code_impl;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -55,9 +53,7 @@ pub(crate) fn shared_dict_code_impl(
         dict_code_impl(d, s, len)
     }
 }
-fn shared_codecs_serialize_impl(
-    sc: &CBuildSharedCodecs,
-) -> Result<(*mut c_void, usize), SiftError> {
+fn shared_codecs_serialize_impl(sc: &CBuildSharedCodecs) -> Result<(*mut u8, usize), SiftError> {
     unsafe {
         let mut buf = CStringInfoData {
             data: ptr::null_mut(),
@@ -88,34 +84,39 @@ fn shared_codecs_serialize_impl(
             if sc.has_preagg_plan {
                 sb_append(&mut buf, &sc.preagg_plan)?;
             }
-            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols.max(0) as usize)
+            let nc = sc.ncols as usize;
+            let fsst = sift_pg_base::guard::opt_slice(pc.fsst, nc);
+            let cdict = sift_pg_base::guard::opt_slice(pc.cdict, nc);
+            let lengths = sift_pg_base::guard::opt_slice(pc.rawlen, nc);
+            let raw = sift_pg_base::guard::opt_slice(pc.raw, nc);
+            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, nc)
                 .iter()
                 .enumerate()
             {
-                let dn = if d.is_null() { 0 } else { (*d).n };
+                let dict = d.as_ref();
+                let dn = dict.map_or(0, |d| d.n);
                 sb_append(&mut buf, &dn.to_ne_bytes())?;
-                if !d.is_null() {
-                    for i in 0..dn as usize {
-                        let sl = *(*d).len.add(i);
+                if let Some(dict) = dict {
+                    let pointers = sift_pg_base::guard::opt_slice(dict.p, dn as usize);
+                    let sizes = sift_pg_base::guard::opt_slice(dict.len, dn as usize);
+                    for (&sp, &sl) in pointers.iter().zip(sizes) {
                         sb_append(&mut buf, &sl.to_ne_bytes())?;
                         if sl > 0 {
-                            let sp = *(*d).p.add(i);
                             sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
                         }
                     }
                 }
-                if !(*pc.fsst.add(c)).is_null() {
-                    let rl = *pc.rawlen.add(c);
-                    sb_append(&mut buf, &[1u8])?;
-                    sb_append(&mut buf, &rl.to_ne_bytes())?;
-                    sb_append_raw(&mut buf, *pc.raw.add(c), rl as usize)?;
-                } else if !(*pc.cdict.add(c)).is_null() {
-                    let rl = *pc.rawlen.add(c);
-                    sb_append(&mut buf, &[2u8])?;
-                    sb_append(&mut buf, &rl.to_ne_bytes())?;
-                    sb_append_raw(&mut buf, *pc.raw.add(c), rl as usize)?;
+                let kind = if !fsst[c].is_null() {
+                    1
+                } else if !cdict[c].is_null() {
+                    2
                 } else {
-                    sb_append(&mut buf, &[0u8])?;
+                    0
+                };
+                sb_append(&mut buf, &[kind])?;
+                if kind != 0 {
+                    sb_append(&mut buf, &lengths[c].to_ne_bytes())?;
+                    sb_append_raw(&mut buf, raw[c], lengths[c] as usize)?;
                 }
             }
             let dsec_len = if sc.has_dictsec {
@@ -305,7 +306,7 @@ pub unsafe fn sift_r3_shared_codecs_serialize(
 ) -> Result<(), sift_host::SiftError> {
     let (p, l) = shared_codecs_serialize_impl(unsafe { &*sc })?;
     unsafe {
-        *out_ptr = p;
+        *out_ptr = p.cast();
         *out_len = l;
     }
     Ok(())
@@ -345,7 +346,6 @@ fn encode_str_dict_sec(
         off: sec.len,
         len: 0,
     };
-    let mut eb = SiftErrBuf::default();
     for from in (0..d.n).step_by(SIFT_DICTS_CHUNK as usize) {
         unsafe {
             let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
@@ -364,30 +364,32 @@ fn encode_str_dict_sec(
             let mut len_out = 0usize;
             let mut cap_out = 0usize;
             let mut used_dict = false;
-            let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-                    off: off.as_ptr(),
-                    bytes: bytes.as_ptr().cast::<c_char>(),
-                    n: cnt,
-                    pol,
-                    scan: ptr::null_mut(),
-                    cdict: ptr::null(),
-                    used_dict_out: &mut used_dict,
-                    out_ptr: &mut ptr_out,
-                    out_len: &mut len_out,
-                    out_cap: &mut cap_out,
-                })
+            let st = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+                off: off.as_ptr(),
+                bytes: bytes.as_ptr().cast::<c_char>(),
+                n: cnt,
+                pol,
+                scan: ptr::null_mut(),
+                cdict: ptr::null(),
+                used_dict_out: &mut used_dict,
+                out_ptr: &mut ptr_out,
+                out_len: &mut len_out,
+                out_cap: &mut cap_out,
             });
-            if st != SiftStatus::Ok {
+            if let Err(error) = st {
                 if !ptr_out.is_null() {
                     sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
                 }
-                return Err(err_from_buf(st, &eb));
+                return Err(error);
             }
             let ch: [u32; 2] = [len_out as u32, cnt];
             let r: Result<(), SiftError> = (|| {
                 sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
-                sift_pg_base::host_result!(sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64))?;
+                sift_pg_base::host_result!(sift_r3_part_buf_append(
+                    sec,
+                    ptr_out.cast(),
+                    len_out as u64
+                ))?;
                 host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
                 Ok(())
             })();

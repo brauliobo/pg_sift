@@ -73,9 +73,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
                 *vp.add(16).cast::<*const c_void>() = rec.cast();
             }
             let mut cnt = 0u16;
-            (|| {
-                sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt)
-            })()?;
+            (|| sift_r3_granule_nonnull_rows(&v, col, out_rows, cap, &mut cnt))()?;
             *out = cnt;
             return Ok(());
         }
@@ -109,22 +107,24 @@ pub(super) fn vers_before(
     g: u32,
 ) -> Result<u64, SiftError> {
     unsafe {
+        let ng = part_ngranules(part) as usize;
         let a = &mut *part_aux(part)?;
         if a.vers_base.is_null() {
-            let ng = part_ngranules(part) as usize;
             let vb = alloc_in(a.cx, (ng + 1) * 8, false, false)?.cast::<u64>();
             let mut acc = 0u64;
-            for i in 0..ng {
-                *vb.add(i) = acc;
+            let slots = vb.cast::<core::mem::MaybeUninit<u64>>();
+            let bases = sift_pg_base::guard::opt_slice_mut(slots, ng + 1);
+            for (i, base) in bases[..ng].iter_mut().enumerate() {
+                base.write(acc);
                 let di = dir.add(i);
                 if (gd_flags(di) & (SIFT_GDESC_ALL_FROZEN | SIFT_GDESC_SINGLE_XACT)) == 0 {
                     acc += gd_nrows(di) as u64;
                 }
             }
-            *vb.add(ng) = acc;
+            bases[ng].write(acc);
             a.vers_base = vb;
         }
-        Ok(*a.vers_base.add(g as usize))
+        Ok(sift_pg_base::guard::opt_slice(a.vers_base, ng + 1)[g as usize])
     }
 }
 pub unsafe fn sift_r3_part_read_vers(

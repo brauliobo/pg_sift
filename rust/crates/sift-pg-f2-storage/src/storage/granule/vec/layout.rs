@@ -12,9 +12,8 @@ use sift_granule::granule_algo::{
 
 use super::*;
 use crate::c::CAbiHost;
-use crate::f2::storage::common::err_from_buf;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;
 
@@ -159,7 +158,7 @@ pub(super) fn granule_array_layout_valid_impl(
             if c.enc != SIFT_CENC_LIST_LEN && c.enc != SIFT_CENC_ALL_NULL {
                 return Ok(false);
             }
-            let flags = (*c.ref_).flags;
+            let flags = (&*c.ref_).flags;
             if (flags & SIFT_CHUNK_ELEMS) != 0 || c.nrows != n {
                 return Err(corrupt_err(format!(
                     "sift: the lengths of the arrays of column {col} count {} rows of a granule of {n}",
@@ -329,7 +328,7 @@ pub(super) fn vec_cursor_key_present_impl(
     cur: &mut CGranVecCursor,
     row_off: u16,
     nrows: u16,
-    out_mask: *mut u64,
+    out_mask: &mut [u64],
 ) -> Result<c_int, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -350,9 +349,14 @@ pub(super) fn vec_cursor_key_present_impl(
                 c.nrows
             )));
         }
-        let enc = (*c.ref_).enc;
+        let enc = (&*c.ref_).enc;
         if (enc & SIFT_ENC_KEY_EQ_VALID) != 0 {
-            validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask);
+            validity_slice(
+                c,
+                i32::from(row_off),
+                i32::from(nrows),
+                out_mask.as_mut_ptr(),
+            );
         } else {
             let kp = &*chunk_keyp(c);
             let payload = (kp as *const CKeyPresentHdr).add(1);
@@ -362,51 +366,37 @@ pub(super) fn vec_cursor_key_present_impl(
                     ((c.nrows + 7) >> 3) as u32,
                     i32::from(row_off),
                     i32::from(nrows),
-                    out_mask,
+                    out_mask.as_mut_ptr(),
                 );
             } else {
                 let rows = payload.cast::<u16>();
-                let mut lo = if cur.keyp_idx > 0 && *rows.add(cur.keyp_idx as usize - 1) >= row_off
-                {
+                let rows = opt_slice(rows, kp.count as usize);
+                let mut lo = if cur.keyp_idx > 0 && rows[cur.keyp_idx as usize - 1] >= row_off {
                     0
                 } else {
                     cur.keyp_idx
                 };
-                let hi = kp.count as u32;
-                sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_VEC_WORDS)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+                out_mask.fill(0);
                 if kp.mode != SIFT_KP_ARRAY16 {
-                    sift_pg_base::guard::opt_slice_mut(
-                        out_mask.cast::<u8>(),
-                        ((nrows >> 6) as usize) * 8,
-                    )
-                    .fill(0xFF);
+                    out_mask[..(nrows >> 6) as usize].fill(u64::MAX);
                     if (nrows & 63) != 0 {
-                        *out_mask.add((nrows >> 6) as usize) = (1u64 << (nrows & 63)) - 1;
+                        out_mask[(nrows >> 6) as usize] = (1u64 << (nrows & 63)) - 1;
                     }
                 }
-                lo += sift_pg_base::guard::opt_slice(
-                    rows.add(lo as usize),
-                    hi.saturating_sub(lo) as usize,
-                )
-                .partition_point(|&r| r < row_off) as u32;
+                lo += rows[lo as usize..].partition_point(|&r| r < row_off) as u32;
                 let end = row_off as u32 + nrows as u32;
-                let row_sl = sift_pg_base::guard::opt_slice(rows, kp.count as usize);
-                for &r in row_sl[lo as usize..]
+                for &r in rows[lo as usize..]
                     .iter()
                     .take_while(|&&r| u32::from(r) < end)
                 {
                     let d = (r - row_off) as usize;
-                    *out_mask.add(d >> 6) ^= 1u64 << (d & 63);
+                    out_mask[d >> 6] ^= 1u64 << (d & 63);
                     lo += 1;
                 }
                 cur.keyp_idx = lo;
             }
         }
-        let mut hits = 0u32;
-        for w in 0..SIFT_VEC_WORDS {
-            hits += (*out_mask.add(w)).count_ones();
-        }
+        let hits: u32 = out_mask.iter().map(|w| w.count_ones()).sum();
         Ok(if hits == 0 {
             SIFT_MASK_ALL_ZERO
         } else if hits == nrows as u32 {
@@ -451,18 +441,20 @@ pub unsafe fn sift_granule_dict_materialize_range(
             lo = hi;
         }
         let codes = vr.data.cast::<u32>();
+        let codes = opt_slice(codes, n as usize);
+        let views = opt_slice_mut(out, n as usize);
         let valid = if vr.all_valid {
-            ptr::null()
+            &[][..]
         } else {
-            vr.valid.cast_const()
+            opt_slice(vr.valid, (n as usize).div_ceil(64))
         };
         for e in lo..hi {
             let eu = e as usize;
-            if valid.is_null() || word_bit(valid, eu) {
-                let cd = (*codes.add(eu)) as usize;
-                *out.add(eu) = *dict_sv.add(cd);
+            if valid.is_empty() || valid[eu >> 6] & (1 << (eu & 63)) != 0 {
+                let cd = codes[eu] as usize;
+                views[eu] = *dict_sv.add(cd);
             } else {
-                *(out.add(eu)) = Default::default();
+                views[eu] = Default::default();
             }
         }
         vr.vtype = SVEC_STRVIEW as i32;
@@ -490,9 +482,12 @@ pub unsafe fn sift_array_layout_runs(
         }
         let mut nruns: c_int = 0;
         let nw = (n + 63) / 64;
+        let mask = opt_slice(mask, nw as usize);
+        let runs = opt_slice_mut(runs, max_runs as usize);
+        let offsets = opt_slice(lay.offsets, lay.n_parents as usize + 1);
         for w in 0..nw {
-            let mut bits = if !mask.is_null() {
-                *mask.add(w as usize)
+            let mut bits = if !mask.is_empty() {
+                mask[w as usize]
             } else {
                 u64::MAX
             };
@@ -502,17 +497,17 @@ pub unsafe fn sift_array_layout_runs(
             while bits != 0 {
                 let r = (off + w * 64 + bits.trailing_zeros() as i32) as usize;
                 bits &= bits - 1;
-                let (lo, hi) = (*lay.offsets.add(r), *lay.offsets.add(r + 1));
+                let (lo, hi) = (offsets[r], offsets[r + 1]);
                 if lo == hi {
                     continue;
                 }
-                if nruns > 0 && (*runs.add((nruns - 1) as usize))[1] == lo {
-                    (*runs.add((nruns - 1) as usize))[1] = hi;
+                if nruns > 0 && runs[(nruns - 1) as usize][1] == lo {
+                    runs[(nruns - 1) as usize][1] = hi;
                 } else if nruns < max_runs {
-                    *runs.add(nruns as usize) = [lo, hi];
+                    runs[nruns as usize] = [lo, hi];
                     nruns += 1;
                 } else {
-                    (*runs.add((nruns - 1) as usize))[1] = hi;
+                    runs[(nruns - 1) as usize][1] = hi;
                 }
             }
         }
@@ -584,25 +579,23 @@ pub unsafe fn sift_r3_granule_dict_views(
         sift_pg_base::guard::run_ffi(err, || {
             let d = &*dict;
             let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
-            let mut eb = SiftErrBuf::default();
-            let sv = crate::c::sift_host_alloc(
-                cx.cast(),
-                ptr::null_mut(),
-                bytes,
-                SIFT_VEC_ALIGN,
-                false,
-                &mut eb,
-            )
+            let sv = crate::f2::storage::common::alloc_ptr(|eb| {
+                crate::c::sift_host_alloc(
+                    cx.cast(),
+                    ptr::null_mut(),
+                    bytes,
+                    SIFT_VEC_ALIGN,
+                    false,
+                    eb,
+                )
+            })?
             .cast::<SiftStrView>();
-            if sv.is_null() {
-                return Err(err_from_buf(
-                    crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
-                    &eb,
-                ));
-            }
-            for i in 0..d.n as usize {
-                let (o0, o1) = (*d.off.add(i), *d.off.add(i + 1));
-                *sv.add(i) = vstr_make(d.bytes.add(o0 as usize), o1 - o0);
+            let offsets = opt_slice(d.off, d.n as usize + 1);
+            for (slot, pair) in opt_slice_mut(sv, d.n as usize)
+                .iter_mut()
+                .zip(offsets.windows(2))
+            {
+                *slot = vstr_make(d.bytes.add(pair[0] as usize), pair[1] - pair[0]);
             }
             *out = sv;
             Ok(())
@@ -675,7 +668,12 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             // SAFETY: `cur` is valid and properly aligned per caller contract.
-            let st = vec_cursor_key_present_impl(&mut *cur, row_off, nrows, out_mask)?;
+            let st = vec_cursor_key_present_impl(
+                &mut *cur,
+                row_off,
+                nrows,
+                opt_slice_mut(out_mask, SIFT_VEC_WORDS),
+            )?;
             // SAFETY: `st_out` is valid and within bounds per caller contract.
             *st_out = st;
             Ok(())
@@ -697,7 +695,9 @@ pub unsafe fn sift_r3_granule_decode_key_present(
     // SAFETY: zeroed cursor initialized below.
     let mut cur: CGranVecCursor = FromZeros::new_zeroed();
     vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
-    let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
+    let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, unsafe {
+        opt_slice_mut(out_mask, SIFT_VEC_WORDS)
+    });
     vec_cursor_close_impl(&mut cur);
     let st = r?;
     *st_out = st;

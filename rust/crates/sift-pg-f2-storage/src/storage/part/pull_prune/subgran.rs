@@ -136,7 +136,7 @@ pub(super) unsafe fn daymask_zone_tests_skip(
         if dm.is_null() || pr.nzone_tests <= 0 || pr.zone_tests.is_null() {
             return false;
         }
-        let dm_col = c_int::from((*dm).col);
+        let dm_col = c_int::from((&*dm).col);
         if pr_has_exc(pr, at, dm_col, true) || pr_has_exc(pr, at, dm_col, false) {
             return false;
         }
@@ -194,12 +194,12 @@ pub(super) unsafe fn subgran_prune_rows(
             return Ok(true);
         }
 
-        let part_gen = (*pr.part).hdr.part_gen;
+        let part_gen = crate::f2::storage::part::base::part_part_gen(pr.part);
         let mut use_key = pr.npred > 0
             && part_gen >= pr.keys.trusted_gen
             && pr.plan.state == SIFT_KEY_PLAN_RANGES;
         if use_key {
-            let spec = &(*f).spec;
+            let spec = &(&*f).spec;
             let nsort = spec.nsort.max(0) as usize;
             for k in 0..nsort {
                 let kcol = c_int::from(*spec.sort_cols.add(k));
@@ -371,9 +371,9 @@ pub(super) fn push_fused_cfilt(out: &mut Vec<CCfiltPred>, cp: CCfiltPred) -> boo
         return false;
     }
     if cp.numeric && cp.ct.kind == FILTER_RANGE {
-        let col = unsafe { (*cp.pred).col };
+        let col = unsafe { &*cp.pred }.col;
         for prev in out.iter_mut() {
-            if prev.numeric && prev.ct.kind == FILTER_RANGE && unsafe { (*prev.pred).col } == col {
+            if prev.numeric && prev.ct.kind == FILTER_RANGE && unsafe { &*prev.pred }.col == col {
                 prev.ct.lo = prev.ct.lo.max(cp.ct.lo);
                 prev.ct.hi = prev.ct.hi.min(cp.ct.hi);
                 return prev.ct.lo <= prev.ct.hi;
@@ -416,7 +416,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
         chunk_open_impl(vr, col + 1, &mut c)?;
         let res = (|| -> Result<Option<bool>, sift_host::SiftError> {
             let nw = (nrows as usize).div_ceil(64);
-            if ({ (*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
+            if ({ (&*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
                 sift_pg_base::guard::opt_slice_mut(zmask, nw)
                     .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(Some(false));

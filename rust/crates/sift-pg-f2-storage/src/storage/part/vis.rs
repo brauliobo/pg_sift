@@ -18,11 +18,11 @@ use crate::f2::storage::abi::consts::{
     SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC,
     SIFT_VIS_PART_CLEAN, SNAPSHOT_ANY,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftXidCache;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap};
 const TID_INDEX_ENTRY_SIZE: usize = 24;
 #[inline]
 const fn fxid_is_valid(fxid: u64) -> bool {
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part)?;
-        let ng = (*part).hdr.ngranules;
+        let ng = crate::f2::storage::granule::part::part_ngranules(part);
         let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
         sift_f2d_xid_cache_init(xc.as_mut_ptr().cast(), snap);
         for g in 0..ng {
@@ -255,7 +255,8 @@ pub unsafe fn sift_rs_part_try_seal(
             res?
         };
         if sealed {
-            (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
+            let desc = &mut *d;
+            desc.flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16;
         }
         *out_sealed = sealed;
         Ok(())
@@ -265,14 +266,21 @@ unsafe fn open_part_and_gdir(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u32,
-) -> Result<(*mut c_void, *mut CGranuleDesc, u32), sift_host::SiftError> {
+) -> Result<
+    (
+        *mut sift_pg_col::host::types::CSiftPart,
+        *mut CGranuleDesc,
+        u32,
+    ),
+    sift_host::SiftError,
+> {
     unsafe {
         let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
         })?;
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part_ptr)?;
-        let ng = (*part_ptr).hdr.ngranules;
-        Ok((part_ptr.cast(), dir_ptr, ng))
+        let ng = crate::f2::storage::granule::part::part_ngranules(part_ptr);
+        Ok((part_ptr, dir_ptr, ng))
     }
 }
 
@@ -317,10 +325,10 @@ pub unsafe fn sift_rs_part_count_visible(
             ptr::null_mut()
         };
         let (part_ptr, dir_ptr, ng) = open_part_and_gdir(rel, &d, part_id)?;
-        let mut grows: Vec<u16> = Vec::with_capacity((ng as usize).max(1));
-        for g in 0..ng {
-            grows.push((*dir_ptr.add(g as usize)).nrows);
-        }
+        let grows: Vec<_> = sift_pg_base::guard::opt_slice(dir_ptr, ng as usize)
+            .iter()
+            .map(|gd| gd.nrows)
+            .collect();
         let mut tix = ptr::null_mut();
         if !px.is_null() {
             let mut tlen = 0u64;
@@ -369,7 +377,7 @@ pub unsafe fn sift_rs_part_count_visible(
             let hit = !px.is_null() && {
                 sift_f2d_pdel_idx_may_hit(px, tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE))
             };
-            let dv_xid = if dg.is_null() { 0 } else { (*dg).xid_max };
+            let dv_xid = dg.as_ref().map_or(0, |d| d.xid_max);
             let gc = if pc == SIFT_VIS_PART_SETTLED_DV {
                 pc
             } else {
@@ -394,18 +402,16 @@ pub unsafe fn sift_rs_part_count_visible(
             }
             let mut tids = ptr::null_mut();
             if hit {
-                let mut teb = SiftErrBuf::default();
-                let tst = sift_f2d_part_read_tids_try(
+                let tst = sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
                     rel,
                     part_ptr.cast(),
                     dir_ptr,
                     g,
-                    &mut tids,
-                    &mut teb,
-                );
-                if tst != SiftStatus::Ok {
+                    &mut tids
+                ));
+                if let Err(error) = tst {
                     pg_free(vers.cast::<u8>());
-                    return Err(err_from_buf(tst, &teb));
+                    return Err(error);
                 }
             }
             let nrows = usize::from(gd.nrows);
@@ -416,7 +422,7 @@ pub unsafe fn sift_rs_part_count_visible(
                 let ndead = if dg.is_null() {
                     0u64
                 } else {
-                    { (*dg).ndead }.max(0) as u64
+                    { (&*dg).ndead }.max(0) as u64
                 };
                 count += (nrows as u64).saturating_sub(ndead);
                 continue;

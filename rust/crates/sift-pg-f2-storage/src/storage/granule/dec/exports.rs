@@ -60,7 +60,13 @@ pub unsafe fn sift_r3_chunk_nonnull_rows(
     out_cnt: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = chunk_nonnull_rows_impl(&*rf, p, len, nrows, out, cap)?;
+        let n = chunk_nonnull_rows_impl(
+            &*rf,
+            p,
+            len,
+            nrows,
+            sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)),
+        )?;
         *out_cnt = n;
         Ok(())
     }
@@ -177,10 +183,10 @@ pub(crate) unsafe fn run_in_arena<F>(
     f: F,
 ) -> bool
 where
-    F: FnOnce(&mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce() -> Result<(), sift_host::SiftError>,
 {
     unsafe {
-        let mark = (*a).used;
+        let mark = (&*a).used;
         let mut sc = CArenaScope {
             arena: ptr::null_mut(),
             err: ptr::null_mut(),
@@ -189,9 +195,10 @@ where
         };
         let mut eb = SiftErrBuf::default();
         sift_r3_arena_enter(&mut sc, a, err);
-        let st = f(&mut eb);
+        let st = sift_pg_base::guard::run_ffi(&mut eb, f);
         if st == SiftStatus::Ok && rewind {
-            (*a).used = mark;
+            let arena = &mut *a;
+            arena.used = mark;
         }
         sift_r3_arena_leave(&mut sc);
         if st != SiftStatus::Ok {
@@ -201,13 +208,6 @@ where
         true
     }
 }
-#[inline]
-unsafe fn run_in_arena_res<F>(a: *mut CArena, err: *mut CArenaErr, rewind: bool, f: F) -> bool
-where
-    F: FnOnce() -> Result<(), sift_host::SiftError>,
-{
-    unsafe { run_in_arena(a, err, rewind, |eb| sift_pg_base::guard::run_ffi(eb, f)) }
-}
 pub unsafe extern "C" fn sift_chunk_open_a(
     a: *mut CArena,
     err: *mut CArenaErr,
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_chunk_open_a(
     idx: c_int,
     c: *mut CChunk,
 ) -> bool {
-    unsafe { run_in_arena_res(a, err, false, || sift_r3_chunk_open(v, idx, c)) }
+    unsafe { run_in_arena(a, err, false, || sift_r3_chunk_open(v, idx, c)) }
 }
 pub unsafe extern "C" fn sift_chunk_close_a(
     a: *mut CArena,
@@ -223,9 +223,9 @@ pub unsafe extern "C" fn sift_chunk_close_a(
     c: *mut CChunk,
 ) -> bool {
     unsafe {
-        run_in_arena(a, err, false, |_eb| {
+        run_in_arena(a, err, false, || {
             sift_chunk_close(c);
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_granule_ints_a(
     out: *mut i64,
     isnull: *mut bool,
 ) -> bool {
-    unsafe { run_in_arena_res(a, err, true, || sift_rs_granule_ints(v, col, out, isnull)) }
+    unsafe { run_in_arena(a, err, true, || sift_rs_granule_ints(v, col, out, isnull)) }
 }
 pub unsafe extern "C" fn sift_granule_f8_a(
     a: *mut CArena,
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_granule_f8_a(
     out: *mut f64,
     isnull: *mut bool,
 ) -> bool {
-    unsafe { run_in_arena_res(a, err, true, || sift_rs_granule_f8(v, col, out, isnull)) }
+    unsafe { run_in_arena(a, err, true, || sift_rs_granule_f8(v, col, out, isnull)) }
 }
 pub unsafe extern "C" fn sift_granule_strs_a(
     a: *mut CArena,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_granule_strs_a(
     out: *mut CStrCell,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, false, || {
+        run_in_arena(a, err, false, || {
             sift_rs_granule_strs_range(v, col, 0, 0, true, out)
         })
     }
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_granule_str_codes_a(
     coded: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, false, || {
+        run_in_arena(a, err, false, || {
             sift_rs_granule_str_codes_cap(v, col, codes, 0, isnull, dict, coded)
         })
     }
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_granule_tags_a(
     tag: *mut u8,
 ) -> bool {
     let mut n = 0;
-    unsafe { run_in_arena_res(a, err, true, || sift_rs_granule_tags(v, col, tag, &mut n)) }
+    unsafe { run_in_arena(a, err, true, || sift_rs_granule_tags(v, col, tag, &mut n)) }
 }
 pub unsafe extern "C" fn sift_granule_chunk_len_a(
     a: *mut CArena,
@@ -295,7 +295,7 @@ pub unsafe extern "C" fn sift_granule_chunk_len_a(
     col: c_int,
     len: *mut c_int,
 ) -> bool {
-    unsafe { run_in_arena_res(a, err, true, || sift_rs_granule_chunk_len(v, col, len)) }
+    unsafe { run_in_arena(a, err, true, || sift_rs_granule_chunk_len(v, col, len)) }
 }
 pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     a: *mut CArena,
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows_a(
     count: *mut u16,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, true, || {
+        run_in_arena(a, err, true, || {
             sift_r3_granule_nonnull_rows(v, col, out, cap, count)
         })
     }
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_granule_point_ints_a(
     isnull: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, true, || {
+        run_in_arena(a, err, true, || {
             sift_rs_granule_point_ints(v, col, rows, nrows, out, isnull)
         })
     }
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_granule_point_f8_a(
     isnull: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, true, || {
+        run_in_arena(a, err, true, || {
             sift_rs_granule_point_f8(v, col, rows, nrows, out, isnull)
         })
     }
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_granule_point_strs_a(
     out: *mut CStrCell,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, false, || {
+        run_in_arena(a, err, false, || {
             sift_rs_granule_point_strs(v, col, rows, nrows, out)
         })
     }
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_granule_point_str_codes_a(
     coded: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, false, || {
+        run_in_arena(a, err, false, || {
             sift_rs_granule_point_str_codes(SiftRsGranulePointStrCodesArgs {
                 v,
                 col,
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sift_granule_point_str_a(
     valid: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena_res(a, err, false, || {
+        run_in_arena(a, err, false, || {
             sift_rs_granule_point_str(v, col, row, p, len, valid)
         })
     }
@@ -410,5 +410,5 @@ pub unsafe extern "C" fn sift_granule_point_tag_a(
     row: u16,
     tag: *mut u8,
 ) -> bool {
-    unsafe { run_in_arena_res(a, err, true, || sift_rs_granule_point_tag(v, col, row, tag)) }
+    unsafe { run_in_arena(a, err, true, || sift_rs_granule_point_tag(v, col, row, tag)) }
 }

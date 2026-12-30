@@ -5,8 +5,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
 };
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, scope_free,
-    unsupported_err,
+    corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::part::{
     CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, MIN_ZSTD_DICTIONARY_BYTES,
@@ -30,7 +29,7 @@ use crate::f2::storage::l0::gbuf::{
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -41,8 +40,8 @@ pub(super) fn alloc_in(
     bytes: usize,
     zero: bool,
     huge: bool,
-) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge) }
+) -> Result<*mut u8, SiftError> {
+    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge).map(|p| p.cast()) }
 }
 fn str_chunks(
     rel: *mut HostRel,
@@ -195,11 +194,15 @@ pub(super) fn read_zstd_dict(
         let zbytes = alloc_in(dst, e.len as usize, false, true)?.cast::<c_char>();
         sift_pg_base::guard::copy_opt(sec, zbytes.cast::<u8>(), e.len as usize);
         let mut ddict = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict, &mut eb);
-        if st != SiftStatus::Ok {
+        let st = sift_pg_base::host_result!(sift_r3_gp_zstd_create_ddict_try(
+            dst.cast(),
+            zbytes,
+            e.len,
+            &mut ddict
+        ));
+        if let Err(error) = st {
             scope_free(zbytes);
-            return Err(err_from_buf(st, &eb));
+            return Err(error);
         }
         if ddict.is_null() {
             scope_free(zbytes);
@@ -271,8 +274,9 @@ pub(crate) fn part_dicts_impl(
             len,
             dir.cast()
         ))?;
-        for i in 0..hdr[0] as usize {
-            let e = &*dir.add(i);
+        let entries = sift_pg_base::guard::opt_slice(dir, hdr[0] as usize);
+        let dictionaries = sift_pg_base::guard::opt_slice_mut(d, entries.len());
+        for (e, dictionary) in entries.iter().zip(dictionaries) {
             if (e.col as u32) >= ncols || e.off < 8 + len || e.off > slen || e.len > slen - e.off {
                 return Err(corrupt_err(
                     "A dictionary of the part lies outside its section.".to_string(),
@@ -284,12 +288,13 @@ pub(crate) fn part_dicts_impl(
                     "A dictionary of the part is of the kind {kind}, which this release does not know."
                 )));
             }
-            (*d.add(i)).col = e.col;
-            (*d.add(i)).kind = kind as u8;
+            dictionary.col = e.col;
+            dictionary.kind = kind as u8;
         }
-        (*out).n = hdr[0] as i32;
-        (*out).dir = dir;
-        (*out).d = d;
+        let dicts = &mut *out;
+        dicts.n = hdr[0] as i32;
+        dicts.dir = dir;
+        dicts.d = d;
         *slot = out;
         Ok(out)
     }
@@ -415,7 +420,8 @@ pub(crate) fn part_aux(
             let cx = sift_r3_gp_chunk_context(part.cast());
             a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true, false)?
                 .cast::<CPartAux>();
-            (*a).cx = cx.cast();
+            let aux = &mut *a;
+            aux.cx = cx.cast();
             *slot = a;
         }
         Ok(a)
@@ -470,13 +476,13 @@ pub(super) fn part_read_gdesc_impl(
 }
 pub(super) fn lazy_granule_init(
     part: *const sift_pg_col::host::types::CSiftPart,
-    gs: *const c_void,
+    gs: *const crate::storage::part::base::CSecDirEntry,
     g: u32,
     gd: *const CGranuleDesc,
     lg: &mut CLazyGranule,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !sift_part_granule_fits(part, gs, gd) {
+        if !sift_part_granule_fits(part, gs.cast(), gd) {
             return Err(corrupt_err(format!(
                 "Granule {g} of the part is outside its section."
             )));
@@ -484,7 +490,7 @@ pub(super) fn lazy_granule_init(
         let nchunks = part_ncols(part) as u32 + 1;
         let hdrlen = part_granule_hdrlen(part);
         let data_len = gd_data_len(gd);
-        let base = sec_off(gs) + gd_data_off(gd);
+        let base = sec_off(gs.cast()) + gd_data_off(gd);
         let prefix_len = if !part_remote(part).is_null() || !part_wide(part).is_null() {
             hdrlen
         } else if (data_len as u64) <= (SIFT_PAGE_PAYLOAD as u64) * 2 {
@@ -514,10 +520,10 @@ pub(super) fn lazy_chunk_ref(
                 lg.nchunks
             )));
         }
-        if *lg.loaded.add(chunk as usize) {
+        if sift_pg_base::guard::opt_slice(lg.loaded, lg.nchunks as usize)[chunk as usize] {
             return Ok(None);
         }
-        let r = *chunks_arr.add(chunk as usize);
+        let r = sift_pg_base::guard::opt_slice(chunks_arr, lg.nchunks as usize)[chunk as usize];
         let end = (r.off as u64) + (r.len as u64);
         if end > gd_data_len(&lg.gd) as u64 || r.off < hdrlen {
             return Err(corrupt_err(format!(
@@ -542,7 +548,7 @@ pub(super) fn lazy_load_impl(
             let Some((r, end)) = lazy_chunk_ref(lg, chunks_arr, hdrlen, ci)? else {
                 continue;
             };
-            *lg.loaded.add(ci as usize) = true;
+            sift_pg_base::guard::opt_slice_mut(lg.loaded, lg.nchunks as usize)[ci as usize] = true;
             let from = r.off.max(lg.prefix_len);
             if (from as u64) < end {
                 ranges.push(CByteRange {
@@ -607,12 +613,14 @@ pub(super) fn read_granule_into_impl(
                 )));
             }
             let chunks_arr = rec.add(16).cast::<CChunkRef>();
+            let chunks = sift_pg_base::guard::opt_slice(chunks_arr, nchunks as usize);
+            let wanted = sift_pg_base::guard::opt_slice(want, nchunks as usize - 1);
             let mut take = vec![false; nchunks as usize];
             take[0] = true;
             for c in 1..nchunks as usize {
-                if *want.add(c - 1) {
+                if wanted[c - 1] {
                     take[c] = true;
-                    let fl = (*chunks_arr.add(c)).flags;
+                    let fl = chunks[c].flags;
                     let grp = ((fl >> SIFT_CHUNK_GROUP_SHIFT) as usize) + 1;
                     if (fl & SIFT_CHUNK_ELEMS) != 0 && grp < nchunks as usize {
                         take[grp] = true;
@@ -624,7 +632,7 @@ pub(super) fn read_granule_into_impl(
                 if !should_take {
                     continue;
                 }
-                let r = *chunks_arr.add(c);
+                let r = chunks[c];
                 let end = (r.off as u64) + (r.len as u64);
                 if end > data_len as u64 || r.off < hdrlen {
                     return Err(corrupt_err(format!(

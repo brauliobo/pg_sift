@@ -80,9 +80,8 @@ pub(crate) fn wide_read_ranges_impl(
         }
         if rel_hi > gi.hdr_len && gi.nchunks_stored > 0 {
             let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
-            let start = first_chunk(cs, gi.nchunks_stored, rel_lo);
-            for ci in start..gi.nchunks_stored {
-                let c = unsafe { &*cs.add(ci as usize) };
+            let chunks = unsafe { sift_pg_base::guard::opt_slice(cs, gi.nchunks_stored as usize) };
+            for c in chunks_from(chunks, rel_lo) {
                 if c.virt_off >= rel_hi {
                     break;
                 }
@@ -119,7 +118,7 @@ pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
     if wp.is_null() {
         0
     } else {
-        unsafe { (*wp).meta.phys_bytes }
+        unsafe { &*wp }.meta.phys_bytes
     }
 }
 pub unsafe fn sift_r3_wide_open(
@@ -130,16 +129,17 @@ pub unsafe fn sift_r3_wide_open(
     unsafe {
         let sec = sift_part_section(part, SEC_WIDE_STREAMS);
         let msz = core::mem::size_of::<CWideMeta>() as u64;
-        if sec.is_null() || (*sec).len != msz || ((*sec).flags & SIFT_SEC_FLAG_INLINE) == 0 {
+        let Some(sec) = sec
+            .as_ref()
+            .filter(|s| s.len == msz && s.flags & SIFT_SEC_FLAG_INLINE != 0)
+        else {
             return Err(corrupt_err(
                 "Wide part is missing inline SEC_WIDE_STREAMS metadata.".to_string(),
             ));
-        }
+        };
         let mut m = CWideMeta::default();
         sift_pg_base::guard::copy_opt(
-            part_inline_payload(part)
-                .add((*sec).off as usize)
-                .cast::<u8>(),
+            part_inline_payload(part).add(sec.off as usize).cast::<u8>(),
             (&raw mut m).cast::<u8>(),
             msz as usize,
         );
@@ -154,11 +154,9 @@ pub unsafe fn sift_r3_wide_open(
                 "Wide part SEC_WIDE_STREAMS metadata is corrupted.".to_string(),
             ));
         }
-        let mut total_pages = 0u64;
-        let exts = part_extents(part);
-        for i in 0..part_total_extents(part) as usize {
-            total_pages += (*exts.add(i)).nblocks as u64;
-        }
+        let exts =
+            sift_pg_base::guard::opt_slice(part_extents(part), part_total_extents(part) as usize);
+        let total_pages: u64 = exts.iter().map(|e| u64::from(e.nblocks)).sum();
         let ihsz = core::mem::size_of::<CWideIdxHdr>() as u64;
         if total_pages * (SIFT_PAGE_PAYLOAD as u64) < m.phys_bytes
             || m.idx_phys_len < ihsz
@@ -238,7 +236,7 @@ pub unsafe fn sift_r3_wide_open(
             }
             let p = match cx {
                 Some(c) => alloc_in(c, sz, false)?,
-                None => scope_alloc(sz, false)?,
+                None => scope_alloc(sz, false)?.cast(),
             };
             unsafe { sift_pg_base::guard::copy_opt(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
             *at += sz;
@@ -434,7 +432,7 @@ pub unsafe fn sift_r3_wide_check(
                 wp.meta.block_size
             )));
         }
-        let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE];
+        let mut scratch = vec![core::mem::MaybeUninit::uninit(); SIFT_WIDE_BLOCK_SIZE];
         for slot in 0..=wp.meta.nstreams as usize {
             let loc = *wp.streams.add(slot);
             if loc.phys_len == 0 {
@@ -469,11 +467,8 @@ pub unsafe fn sift_r3_wide_check(
                     block_idx: bidx,
                     err: None,
                 };
-                raw += wide_block_load_inner(
-                    &mut ctx,
-                    scratch.as_mut_ptr().cast(),
-                    wp.meta.block_size,
-                )? as u64;
+                raw += wide_block_load_inner(&mut ctx, &mut scratch[..wp.meta.block_size as usize])?
+                    as u64;
             }
             if raw != sd.hdr.raw_bytes {
                 return Err(corrupt_err(format!(

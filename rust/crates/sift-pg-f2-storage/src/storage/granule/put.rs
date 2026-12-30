@@ -206,16 +206,17 @@ pub unsafe fn sift_rs_granule_assemble_buf(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ir = &*in_;
+        let out = &mut *out;
         let nchunks = (ir.ncols + 1) as usize;
         let hdrlen = (core::mem::size_of::<CGranuleHeader>()
             + nchunks * core::mem::size_of::<CChunkRef>()) as u64;
-        let start = (*out).len;
+        let start = out.len;
         host_result!(sift_f2d_gran_part_buf_zero(out, hdrlen))?;
         let mut nulls = false;
-        for c in 0..nchunks {
-            let mut r = *refs.add(c);
-            let b = &*bodies.add(c);
-            let (mut off, cur_len) = (0u32, (*out).len);
+        let refs = sift_pg_base::guard::opt_slice(refs, nchunks);
+        let bodies = sift_pg_base::guard::opt_slice(bodies, nchunks);
+        for (c, (mut r, b)) in refs.iter().copied().zip(bodies).enumerate() {
+            let (mut off, cur_len) = (0u32, out.len);
             sift_rs_granule_chunk_off(cur_len - start, b.len, &mut off)?;
             r.off = off;
             nulls |= r.nnonnull != ir.nrows as u32;
@@ -227,7 +228,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             let ref_off = (start as usize)
                 + core::mem::size_of::<CGranuleHeader>()
                 + c * core::mem::size_of::<CChunkRef>();
-            ptr::write_unaligned((*out).data.add(ref_off).cast::<CChunkRef>(), r);
+            ptr::write_unaligned(out.data.add(ref_off).cast::<CChunkRef>(), r);
         }
         let h = CGranuleHeader {
             magic: SIFT_GRANULE_MAGIC,
@@ -236,11 +237,11 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             _pad: [0; 2],
         };
         let crc = {
-            let hp = (*out).data.add(start as usize);
+            let hp = out.data.add(start as usize);
             ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
             crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen as usize))
         };
-        let (mut total_len, end_len) = (0u32, (*out).len);
+        let (mut total_len, end_len) = (0u32, out.len);
         sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len)?;
         *desc_out = fill_desc(ir, start, total_len, crc, nulls);
         Ok(())
@@ -249,12 +250,12 @@ pub unsafe fn sift_rs_granule_assemble_buf(
 fn encode_all_chunks<B: Clone>(
     nchunks: usize,
     empty: B,
-    mut put_chunk: impl FnMut(&mut B, &mut CChunkRef, c_int, &mut SiftErrBuf) -> SiftStatus,
+    mut put_chunk: impl FnMut(&mut B, &mut CChunkRef, c_int) -> Result<(), sift_host::SiftError>,
 ) -> (Vec<B>, Vec<CChunkRef>, Result<(), sift_host::SiftError>) {
     let mut bodies = vec![empty; nchunks];
     let mut refs = vec![CChunkRef::default(); nchunks];
     for (c, (body, cref)) in bodies.iter_mut().zip(refs.iter_mut()).enumerate() {
-        if let Err(e) = host_result!(put_chunk(body, cref, c as i32)) {
+        if let Err(e) = put_chunk(body, cref, c as i32) {
             return (bodies, refs, Err(e));
         }
     }
@@ -268,7 +269,7 @@ pub unsafe fn sift_rs_granule_encode_buf(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let nchunks = ((*in_).ncols + 1) as usize;
+            let nchunks = ((&*in_).ncols + 1) as usize;
             let (bodies, refs, enc_res) = encode_all_chunks(
                 nchunks,
                 CPartBuf {
@@ -276,7 +277,7 @@ pub unsafe fn sift_rs_granule_encode_buf(
                     len: 0,
                     cap: 0,
                 },
-                |b, r, c, eb| sift_rs_granule_chunk_put_buf(b, r, in_, c, eb),
+                |b, r, c| host_result!(sift_rs_granule_chunk_put_buf(b, r, in_, c)),
             );
             let res = enc_res.and_then(|()| {
                 sift_rs_granule_assemble_buf(out, in_, bodies.as_ptr(), refs.as_ptr(), desc_out)
@@ -299,6 +300,7 @@ pub unsafe fn sift_rs_granule_encode(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let ir = &*in_;
+            let out = &mut *out;
             let nchunks = (ir.ncols + 1) as usize;
             let (bodies, refs, enc_res) = encode_all_chunks(
                 nchunks,
@@ -309,20 +311,18 @@ pub unsafe fn sift_rs_granule_encode(
                     cursor: 0,
                     pad: 0,
                 },
-                |b, r, c, eb| {
-                    sift_pg_base::guard::run_ffi(eb, || sift_rs_granule_chunk_put(b, r, &*in_, c))
-                },
+                |b, r, c| sift_rs_granule_chunk_put(b, r, ir, c),
             );
             let res = enc_res.and_then(|()| -> Result<(), sift_host::SiftError> {
                 let hdrlen = core::mem::size_of::<CGranuleHeader>()
                     + nchunks * core::mem::size_of::<CChunkRef>();
-                let start = (*out).len as usize;
+                let start = out.len as usize;
                 sift_pg_base::host_result!(sift_f2d_gran_sb_spaces(out, hdrlen as i32))?;
                 let mut nulls = false;
                 for c in 0..nchunks {
                     let mut r = refs[c];
                     nulls |= r.nnonnull != ir.nrows as u32;
-                    let cur_len = (*out).len as usize;
+                    let cur_len = out.len as usize;
                     r.off = (cur_len - start) as u32;
                     r.len = bodies[c].len as u32;
                     sift_pg_base::host_result!(sift_f2d_gran_sb_append(
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_granule_encode(
                     let ref_off = start
                         + core::mem::size_of::<CGranuleHeader>()
                         + c * core::mem::size_of::<CChunkRef>();
-                    ptr::write_unaligned((*out).data.byte_add(ref_off).cast::<CChunkRef>(), r);
+                    ptr::write_unaligned(out.data.byte_add(ref_off).cast::<CChunkRef>(), r);
                 }
                 let h = CGranuleHeader {
                     magic: SIFT_GRANULE_MAGIC,
@@ -343,11 +343,11 @@ pub unsafe fn sift_rs_granule_encode(
                     _pad: [0; 2],
                 };
                 let crc = {
-                    let hp = (*out).data.cast::<u8>().add(start);
+                    let hp = out.data.cast::<u8>().add(start);
                     ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
                     crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen))
                 };
-                let end_len = (*out).len as usize;
+                let end_len = out.len as usize;
                 *desc_out = fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls);
                 Ok(())
             });

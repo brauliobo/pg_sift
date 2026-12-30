@@ -50,10 +50,11 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         }
         let dir = mem.cast::<CSecBlockDir>();
         let descs = dir.add(1).cast::<SiftSecBlockDesc>();
-        (*dir).cx = cx;
-        (*dir).hdr = hdr;
-        (*dir).descs = descs;
-        (*dir).cached_blk = [u32::MAX; SIFT_SEC_BLK_CACHE_SLOTS];
+        let directory = &mut *dir;
+        directory.cx = cx;
+        directory.hdr = hdr;
+        directory.descs = descs;
+        directory.cached_blk = [u32::MAX; SIFT_SEC_BLK_CACHE_SLOTS];
         read_sec_raw(
             rel,
             part,

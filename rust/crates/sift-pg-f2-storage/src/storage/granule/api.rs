@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
         let part = sift_part_open_desc(rel, d, part_id as u32);
         let dir = sift_part_granule_dir(rel, part);
         let tstride = !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null();
-        let ngranules = (*part).hdr.ngranules;
+        let ngranules = crate::f2::storage::granule::part::part_ngranules(part);
         let mut dv: *mut c_void = ptr::null_mut();
         if desc.dv_blk != INVALID_BLOCK_NUMBER {
             let rows = host_alloc_bytes((ngranules.max(1) as usize) * size_of::<u16>(), false)
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
                 0
             } else {
                 let dg = sift_dv_granule(dv.cast(), g);
-                if dg.is_null() { 0 } else { (*dg).ndead }
+                dg.as_ref().map_or(0, |d| d.ndead)
             };
             use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
             let fs = [
@@ -98,11 +98,11 @@ pub(crate) unsafe fn sift_f2_granules_walk_manifest(
     unsafe {
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
         for i in 0..mr.n.max(0) as usize {
-            let entry = mr.entries.add(i);
+            let entry = &*mr.entries.add(i);
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for p in 0..np.max(0) as usize {
-                sift_f2_granules_emit_part(rel, (*entry).part_id, pd.add(p), rsi.cast());
+                sift_f2_granules_emit_part(rel, entry.part_id, pd.add(p), rsi.cast());
             }
         }
     }

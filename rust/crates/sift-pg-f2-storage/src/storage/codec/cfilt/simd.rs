@@ -138,13 +138,14 @@ unsafe fn vblock_scan_scalar(
     vals: Option<&[u32]>,
     bm: *const u64,
     lim: u64,
-    out: *mut u64,
+    out: &mut [u64],
 ) {
     unsafe {
-        if rows == 0 || src.is_null() || out.is_null() {
+        if rows == 0 || src.is_null() || out.is_empty() {
             return;
         }
         let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
+        let bitmap = crate::guard::opt_slice(bm, (lim >> 6) as usize + 1);
         let mut lanes = [0u32; 32];
         for r in 0..rows {
             let bp = r * w;
@@ -161,10 +162,10 @@ unsafe fn vblock_scan_scalar(
                         rmask |= 1u32 << l;
                     }
                 }
-            } else if !bm.is_null() {
+            } else if !bitmap.is_empty() {
                 for (l, &lv) in lanes.iter().enumerate() {
                     if u64::from(lv) <= lim {
-                        let word = *bm.add((lv >> 6) as usize);
+                        let word = bitmap[(lv >> 6) as usize];
                         if ((word >> (lv & 63)) & 1) != 0 {
                             rmask |= 1u32 << l;
                         }
@@ -172,7 +173,7 @@ unsafe fn vblock_scan_scalar(
                 }
             }
             {
-                let slot = out.add((r >> 1) as usize);
+                let slot = &mut out[(r >> 1) as usize];
                 if (r & 1) == 0 {
                     *slot = u64::from(rmask);
                 } else {
@@ -192,7 +193,15 @@ unsafe extern "C" fn vblock_set_scalar(
 ) {
     unsafe {
         let vs = crate::guard::opt_slice(vals, nset as usize);
-        vblock_scan_scalar(src, w, rows, Some(vs), core::ptr::null(), 0, out);
+        vblock_scan_scalar(
+            src,
+            w,
+            rows,
+            Some(vs),
+            core::ptr::null(),
+            0,
+            crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize),
+        );
     }
 }
 unsafe extern "C" fn vblock_bitmap_scalar(
@@ -203,7 +212,17 @@ unsafe extern "C" fn vblock_bitmap_scalar(
     lim: u64,
     out: *mut u64,
 ) {
-    unsafe { vblock_scan_scalar(src, w, rows, None, bm, lim, out) };
+    unsafe {
+        vblock_scan_scalar(
+            src,
+            w,
+            rows,
+            None,
+            bm,
+            lim,
+            crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize),
+        )
+    };
 }
 static CF_SIMD_SCALAR: SiftCfSimdOps = SiftCfSimdOps {
     range_w8: cf_range_w8_scalar,
@@ -268,7 +287,7 @@ unsafe extern "C" fn cfilt_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCp
     if cpu.is_null() {
         return;
     }
-    let active = unsafe { (*cpu).active };
+    let active = unsafe { &*cpu }.active;
     sift_cf_simd.store(sift_cf_simd_for(active).cast_mut(), Ordering::Release);
 }
 static CF_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);

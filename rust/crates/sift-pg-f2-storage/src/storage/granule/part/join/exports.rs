@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
 pub unsafe fn sift_r3_part_write_joined(
@@ -17,17 +18,15 @@ pub unsafe fn sift_r3_part_write_joined(
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ng64 = 0u64;
-        for i in 0..n as usize {
-            ng64 += part_ngranules(*src.add(i)) as u64;
-        }
+        let sources = opt_slice(src, n as usize);
+        let ng64: u64 = sources.iter().map(|&p| u64::from(part_ngranules(p))).sum();
         if ng64 > u32::MAX as u64 {
             return Err(corrupt_err(format!(
                 "A join of parts would hold {ng64} granules."
             )));
         }
         let ng = ng64 as u32;
-        let s0 = *src;
+        let s0 = sources[0];
         let nc = part_ncols(s0) as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
@@ -79,10 +78,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tstride_total = 0u32;
         let mut pmin = 0u64;
         let mut pmax = 0u64;
-        for (i, &p) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &p) in sources.iter().enumerate() {
             let pg = part_ngranules(p);
             let ptix = join_section(
                 rel,
@@ -123,36 +119,42 @@ pub unsafe fn sift_r3_part_write_joined(
                 p,
                 goff,
             )?;
-            *first.add(i) = goff;
+            first.add(i).write(goff);
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
+            let start = goff as usize;
+            let end = start + pg as usize;
+            copy_opt(ptix, tix.add(start), pg as usize);
+            copy_opt(ptid_end, tid_end.add(start), pg as usize);
+            let src_zones = opt_slice(pz, nc as usize * pg as usize);
+            let dst_zones = opt_slice_mut(zones, nc as usize * ng as usize);
+            for c in 0..nc as usize {
+                let at = c * ng as usize;
+                dst_zones[at + start..at + end]
+                    .copy_from_slice(&src_zones[c * pg as usize..(c + 1) * pg as usize]);
+            }
             for g in 0..pg {
                 let dst_g = (goff + g) as usize;
                 let (src_gd, dst_gd) = (pdir.add(g as usize), dir.add(dst_g));
-                *dst_gd = *src_gd;
-                (*dst_gd).data_off = gtotal;
-                (*dst_gd).row_base = nrows;
+                dst_gd.write(*src_gd);
+                let dst_gd = &mut *dst_gd;
+                dst_gd.data_off = gtotal;
+                dst_gd.row_base = nrows;
                 if freeze {
-                    (*dst_gd).flags =
-                        ((*dst_gd).flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
-                    (*dst_gd).single_cmin = 0;
-                    (*dst_gd).min_xid = fx_frozen;
-                    (*dst_gd).max_xid = fx_frozen;
-                }
-                *tix.add(dst_g) = *ptix.add(g as usize);
-                *tid_end.add(dst_g) = *ptid_end.add(g as usize);
-                for c in 0..nc as usize {
-                    *zones.add(c * (ng as usize) + dst_g) = *pz.add(c * (pg as usize) + g as usize);
+                    dst_gd.flags = (dst_gd.flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
+                    dst_gd.single_cmin = 0;
+                    dst_gd.min_xid = fx_frozen;
+                    dst_gd.max_xid = fx_frozen;
                 }
                 gtotal += typealign8(gd_data_len(src_gd) as u64);
                 nrows += gd_nrows(src_gd) as u64;
             }
-            for e in 0..nexc as usize {
-                let mut es = *pe.add(e);
+            for mut es in opt_slice(pe, nexc as usize).iter().copied() {
                 es.granule += goff;
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut excs,
                     (&raw const es).cast(),
-                    core::mem::size_of::<CVariantExcSummary>() as u64))?;
+                    core::mem::size_of::<CVariantExcSummary>() as u64
+                ))?;
             }
             if has_tstride {
                 let h = &*pts.cast::<CTStrideHeader>();
@@ -168,14 +170,21 @@ pub unsafe fn sift_r3_part_write_joined(
                         u32::MAX
                     )));
                 }
-                for g in 0..pg {
-                    *tstride_off.add((goff + g) as usize) =
-                        tstride_total + *off_arr.add(g as usize);
+                let offsets = opt_slice_mut(
+                    tstride_off.cast::<core::mem::MaybeUninit<u32>>(),
+                    ng as usize + 1,
+                );
+                for (dst, &offset) in offsets[start..end]
+                    .iter_mut()
+                    .zip(opt_slice(off_arr, pg as usize))
+                {
+                    dst.write(tstride_total + offset);
                 }
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut tstrides,
                     pts.add(first_off as usize).cast(),
-                    (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64))?;
+                    (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64
+                ))?;
                 tstride_total += h.total_strides;
             }
             let mn = part_min_xid(p);
@@ -198,7 +207,7 @@ pub unsafe fn sift_r3_part_write_joined(
             scope_free(pdir);
             goff += pg;
         }
-        *first.add(n as usize) = ng;
+        first.add(n as usize).write(ng);
         let mut secs = [CSecInput::default(); 26];
         let mut nsec: c_int = 0;
         let mut len = 0u64;
@@ -338,9 +347,21 @@ pub unsafe fn sift_r3_part_write_joined(
             )?;
         }
         let mut ext_flags = 0u8;
-        if nrows <= u32::MAX as u64 && any_tid_hash(src, n) {
+        if nrows <= u32::MAX as u64
+            && sources
+                .iter()
+                .any(|&p| !sift_part_section(p, SEC_TID_HASH).is_null())
+        {
             let mut hlen = 0u64;
-            let hash = join_tid_hash(rel, src, n, first, dir, ng, nrows, &mut hlen)?;
+            let hash = join_tid_hash(
+                rel,
+                sources,
+                opt_slice(first, sources.len()),
+                dir,
+                ng,
+                nrows,
+                &mut hlen,
+            )?;
             ext_flags |= SIFT_PART_EXT_TID_HASH;
             sift_part_add_section(
                 secs.as_mut_ptr(),
@@ -439,7 +460,7 @@ pub unsafe fn sift_r3_part_write_joined(
         }
         let gens = scope_alloc((n as usize) * 8, false)?.cast::<u64>();
         for i in 0..n as usize {
-            *gens.add(i) = pdesc_part_gen(sdesc.add(i));
+            gens.add(i).write(pdesc_part_gen(sdesc.add(i)));
         }
         sift_part_add_section(
             secs.as_mut_ptr(),
@@ -456,7 +477,7 @@ pub unsafe fn sift_r3_part_write_joined(
         if cfg!(feature = "testing") {
             gr = part_granule_rows(s0);
             for i in 1..n as usize {
-                gr = gr.max(part_granule_rows(*src.add(i)));
+                gr = gr.max(part_granule_rows(sources[i]));
             }
         }
         let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);

@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
             let spec = ptr::from_ref(&fr.spec).cast();
             let int_keys = sift_f2d_spec_int_keys(spec);
             let zok = !zs.is_null()
-                && (*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
+                && (&*zs).len == ncols * u64::from(ng) * (core::mem::size_of::<CZone>() as u64);
             if int_keys == 0 || !in_key || !zok {
                 *spans = [0, ng];
                 *n_out = 1;
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_f2_rel_cut(f: *const SiftF2Rel) -> CCompactCut {
 }
 pub unsafe extern "C" fn sift_f2_store_cut(s: *const SiftF2Store) -> CCompactCut {
     let sr = unsafe { &*s.cast::<CSiftF2Store>() };
-    let hot = !sr.host.is_null() && unsafe { (*sr.host).hot_tier };
+    let hot = !sr.host.is_null() && unsafe { &*sr.host }.hot_tier;
     let tu = sr.time_unit[0];
     CCompactCut {
         slot: 0,

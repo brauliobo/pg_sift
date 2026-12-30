@@ -8,9 +8,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_bytes_try, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
-use crate::f2::storage::common::{
-    corrupt_err, invalid_err, oom_err, unsupported_err,
-};
+use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err, unsupported_err};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -128,7 +126,7 @@ unsafe fn read_sec_raw(
             return Ok(());
         }
         if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            let payload = (*part).inline_payload.cast::<u8>();
+            let payload = (&*part).inline_payload.cast::<u8>();
             sift_pg_base::guard::copy_opt(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }
@@ -564,7 +562,7 @@ pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
     if dir.is_null() {
         0
     } else {
-        unsafe { (*dir).hdr.raw_len }
+        unsafe { &*dir }.hdr.raw_len
     }
 }
 mod blk_cache;

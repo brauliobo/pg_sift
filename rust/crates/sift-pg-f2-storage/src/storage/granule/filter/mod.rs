@@ -35,14 +35,14 @@ use crate::f2::storage::abi::granule_gp::{
 use crate::f2::storage::codec::cfilt::cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
 use crate::f2::storage::codec::cfilt::types::SiftCfResult;
+use crate::f2::storage::codec::core::RsCcHandle;
 use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max,
     sift_rs_cc_min,
 };
 use crate::f2::storage::codec::granule_float::{sift_rs_alp_rd_f8, sift_rs_alp_rd_open};
 use crate::f2::storage::common::{
-    col_f8_key, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t,
-    scope_free,
+    col_f8_key, corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free,
 };
 use crate::f2::storage::granule::dec::{
     cc_blob_open_impl, chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed,
@@ -59,7 +59,7 @@ use crate::host::sift_ctest_key;
 use crate::shred::{sift_like_dict, sift_like_needle_borrow};
 use crate::sketches::sift_bits_scatter_valid;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use eval::*;
 pub(crate) use fsst::*;
@@ -122,7 +122,12 @@ unsafe fn set_equal_codes(
         let bits = raw_slice_mut(r.bits, r.nwords64 as usize + 1);
         let needles: Vec<&[u8]> = vals
             .iter()
-            .map(|v| raw_slice(v.v_bits as usize as *const u8, v.len as usize))
+            .map(|v| {
+                raw_slice(
+                    core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
+                    v.len as usize,
+                )
+            })
             .collect();
         dict_set_equal_codes(bits, &needles, b_s, off_s, n);
     }
@@ -145,6 +150,7 @@ pub(crate) fn dict_pred_prepare_impl(
     bytes: *const c_char,
 ) -> Result<*mut CR3DictPredCache, SiftError> {
     unsafe {
+        let offsets = sift_pg_base::guard::opt_slice(off, n as usize + 1);
         let nwords64 = (n + 1).div_ceil(64);
         let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
         let r = &mut *r_ptr;
@@ -170,24 +176,34 @@ pub(crate) fn dict_pred_prepare_impl(
                 }
                 SIFT_COL_CMP_LT => {
                     if let Some(v) = v0 {
-                        let c =
-                            dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
+                        let c = dict_lower(
+                            bytes,
+                            off,
+                            n,
+                            core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize),
+                            v.len,
+                        );
                         set_codes(r, 0, c);
                     }
                 }
                 SIFT_COL_CMP_GE => {
                     if let Some(v) = v0 {
-                        let c =
-                            dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
+                        let c = dict_lower(
+                            bytes,
+                            off,
+                            n,
+                            core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize),
+                            v.len,
+                        );
                         set_codes(r, c, n);
                     }
                 }
                 SIFT_COL_CMP_LE | SIFT_COL_CMP_GT => {
                     if let Some(v) = v0 {
-                        let vs = v.v_bits as usize as *const c_char;
+                        let vs = core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize);
                         let mut c = dict_lower(bytes, off, n, vs, v.len);
                         if c < n {
-                            let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                            let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                             if str_cmp_bytes(bytes.add(o0 as usize), o1 - o0, vs, v.len)
                                 == Ordering::Equal
                             {
@@ -203,7 +219,7 @@ pub(crate) fn dict_pred_prepare_impl(
                 }
                 SIFT_COL_CMP_PREFIX => {
                     if let Some(v) = v0 {
-                        let vs = v.v_bits as usize as *const c_char;
+                        let vs = core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize);
                         let pfx = if v.len == 0 || vs.is_null() {
                             &[]
                         } else {
@@ -214,7 +230,7 @@ pub(crate) fn dict_pred_prepare_impl(
                             + (from..n)
                                 .take_while(|&idx| {
                                     let (o0, o1) =
-                                        (*off.add(idx as usize), *off.add(idx as usize + 1));
+                                        (offsets[idx as usize], offsets[idx as usize + 1]);
                                     let slen = (o1 - o0) as usize;
                                     slen >= pfx.len()
                                         && opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len())
@@ -249,36 +265,34 @@ pub(crate) fn dict_pred_prepare_impl(
                     let mut nd = like_needle_zeroed();
                     sift_like_needle_borrow(
                         &mut nd,
-                        v.v_bits as usize as *const u8,
+                        core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
                         v.len,
                         p.op == (SIFT_COL_CMP_ICONTAINS as i32),
                     );
                     sift_like_dict(&nd, n, off, bytes.cast::<u8>(), r.bits, maybe);
                     if !maybe.is_null() {
+                        let words = sift_pg_base::guard::opt_slice(maybe, nwords64 as usize);
                         if worker {
-                            for w in 0..nwords64 as usize {
-                                r.n_maybe += (*maybe.add(w)).count_ones();
-                            }
+                            r.n_maybe = words.iter().map(|w| w.count_ones()).sum();
                             r.maybe_bits = maybe;
                         } else {
-                            for w in 0..nwords64 as usize {
-                                let mut mb = *maybe.add(w);
+                            for (w, &word) in words.iter().enumerate() {
+                                let mut mb = word;
                                 while mb != 0 {
                                     let c = ((w as u32) << 6) + mb.trailing_zeros();
-                                    let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                                    let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                                     let mut hit = false;
-                                    let mut eb = SiftErrBuf::default();
-                                    let st = sift_r3_f2_icontains_utf8_try(
-                                        p.collid,
-                                        &nd,
-                                        bytes.add(o0 as usize),
-                                        o1 - o0,
-                                        &mut hit,
-                                        &mut eb,
-                                    );
-                                    if st != SiftStatus::Ok {
+                                    let st =
+                                        sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(
+                                            p.collid,
+                                            &nd,
+                                            bytes.add(o0 as usize),
+                                            o1 - o0,
+                                            &mut hit
+                                        ));
+                                    if let Err(error) = st {
                                         scope_free(maybe);
-                                        return Err(err_from_buf(st, &eb));
+                                        return Err(error);
                                     }
                                     if hit {
                                         set_codes(r, c, c + 1);
@@ -310,7 +324,7 @@ pub(crate) fn dict_pred_prepare_impl(
                         }
                     } else {
                         for c in 0..n {
-                            let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                            let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                             let mut lv: c_int = 0;
                             sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv);
                             if lv == SIFT_LIKE_YES {
@@ -324,7 +338,7 @@ pub(crate) fn dict_pred_prepare_impl(
                 }
                 _ => {
                     for c in 0..n {
-                        let (o0, o1) = (*off.add(c as usize), *off.add(c as usize + 1));
+                        let (o0, o1) = (offsets[c as usize], offsets[c as usize + 1]);
                         let mut hit = false;
                         sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit);
                         if hit {
@@ -446,36 +460,32 @@ pub(crate) fn cfilt_compile_impl(
     }
 }
 #[inline]
-fn dense_clear_tail(dense: *mut u64, nn: u32) {
+fn dense_clear_tail(dense: &mut [u64], nn: u32) {
     if (nn & 63) != 0 {
-        unsafe { *dense.add((nn >> 6) as usize) &= (1u64 << (nn & 63)) - 1 };
+        dense[(nn >> 6) as usize] &= (1u64 << (nn & 63)) - 1;
     }
-    let start = (nn as usize).div_ceil(64);
-    for w in start..SIFT_CFILT_DENSE_WORDS {
-        unsafe { *dense.add(w) = 0 };
-    }
+    dense[(nn as usize).div_ceil(64)..].fill(0);
 }
 #[inline]
 fn dense_invert(dense: *mut u64, nn: u32) {
-    let nw = (nn as usize).div_ceil(64);
-    for w in 0..nw {
-        unsafe { *dense.add(w) = !*dense.add(w) };
+    let words = unsafe { sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS) };
+    for word in &mut words[..(nn as usize).div_ceil(64)] {
+        *word = !*word;
     }
-    dense_clear_tail(dense, nn);
+    dense_clear_tail(words, nn);
 }
 #[inline]
 fn dense_result_live(dense: *mut u64, live: *const u64, nn: u32, live_nn: u32) -> c_int {
-    let mut n = 0u32;
-    dense_clear_tail(dense, nn);
     let nw = (nn as usize).div_ceil(64);
-    for w in 0..nw {
-        unsafe {
-            if !live.is_null() {
-                *dense.add(w) &= *live.add(w);
-            }
-            n += (*dense.add(w)).count_ones();
-        }
+    let words = unsafe { sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS) };
+    dense_clear_tail(words, nn);
+    for (word, &mask) in words
+        .iter_mut()
+        .zip(unsafe { sift_pg_base::guard::opt_slice(live, nw) })
+    {
+        *word &= mask;
     }
+    let n: u32 = words[..nw].iter().map(|w| w.count_ones()).sum();
     let expect = if !live.is_null() { live_nn } else { nn };
     if n == 0 {
         SIFT_CFILT_ALL_FALSE
@@ -486,15 +496,15 @@ fn dense_result_live(dense: *mut u64, live: *const u64, nn: u32, live_nn: u32) -
     }
 }
 fn cascade_set(
-    cc_rs: *const c_void,
+    cc_rs: *const RsCcHandle,
     t: &CCTest,
     nn: u32,
     live: *const u64,
     dense: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cc_min = sift_rs_cc_min(cc_rs.cast());
-        let cc_max = sift_rs_cc_max(cc_rs.cast());
+        let cc_min = sift_rs_cc_min(cc_rs);
+        let cc_max = sift_rs_cc_max(cc_rs);
         let set_all = sift_pg_base::guard::opt_slice(t.set, t.nset as usize);
         let lo = set_all.partition_point(|&v| v < cc_min) as u32;
         let lo2 = lo + set_all[lo as usize..].partition_point(|&v| v <= cc_max) as u32;
@@ -508,7 +518,11 @@ fn cascade_set(
         if nset == 1 {
             let sv = *set;
             return crate::f2::storage::codec::core::cc_filter_live_direct(
-                cc_rs, sv, sv, live, dense,
+                cc_rs.cast(),
+                sv,
+                sv,
+                live,
+                dense,
             );
         }
         let cft = CCfTest {
@@ -525,7 +539,7 @@ fn cascade_set(
         };
         let mut tag = 0u8;
         let mut handled = false;
-        eval_cf_cc_live_stats(cc_rs.cast(), &cft, live, dense, &mut tag, &mut handled)?;
+        eval_cf_cc_live_stats(cc_rs, &cft, live, dense, &mut tag, &mut handled)?;
         crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
         if handled {
             let nw = (nn as usize).div_ceil(64);
@@ -535,7 +549,7 @@ fn cascade_set(
         }
         let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
         sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
-        let dec_res = sift_rs_cc_decode(cc_rs, keys);
+        let dec_res = sift_rs_cc_decode(cc_rs.cast(), keys);
         if let Err(e) = dec_res {
             scope_free(keys);
             return Err(e);
@@ -610,7 +624,7 @@ fn cascade_test_stack(
     }
 }
 fn cascade_test(
-    cc_rs: *const c_void,
+    cc_rs: *const RsCcHandle,
     t: &CCTest,
     nn: u32,
     live: *const u64,
@@ -623,13 +637,21 @@ fn cascade_test(
             FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
             FILTER_RANGE => {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
-                    cc_rs, t.lo, t.hi, live, dense,
+                    cc_rs.cast(),
+                    t.lo,
+                    t.hi,
+                    live,
+                    dense,
                 )?;
                 Ok(dense_result_live(dense, live, nn, live_nn))
             }
             FILTER_NOT_RANGE => {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
-                    cc_rs, t.lo, t.hi, live, dense,
+                    cc_rs.cast(),
+                    t.lo,
+                    t.hi,
+                    live,
+                    dense,
                 )?;
                 dense_invert(dense, nn);
                 Ok(dense_result_live(dense, live, nn, live_nn))
@@ -648,9 +670,9 @@ fn cascade_test(
     }
 }
 #[inline]
-fn cascade_has_nan(cc_rs: *const c_void) -> bool {
-    let mn = unsafe { sift_rs_cc_min(cc_rs.cast()) };
-    let mx = unsafe { sift_rs_cc_max(cc_rs.cast()) };
+fn cascade_has_nan(cc_rs: *const RsCcHandle) -> bool {
+    let mn = unsafe { sift_rs_cc_min(cc_rs) };
+    let mx = unsafe { sift_rs_cc_max(cc_rs) };
     mn < col_f8_key(f64::NEG_INFINITY) || mx > col_f8_key(f64::INFINITY)
 }
 #[inline]
@@ -660,11 +682,9 @@ fn frame_is_live(live: *const u64, base: u32, nn: u32) -> bool {
     }
     let w0 = (base >> 6) as usize;
     let w1 = (w0 + (GRANULE_FRAME_ROWS as usize >> 6)).min(((nn as usize) + 63) >> 6);
-    let mut acc = 0u64;
-    for w in w0..w1 {
-        acc |= unsafe { *live.add(w) };
-    }
-    acc != 0
+    (unsafe { sift_pg_base::guard::opt_slice(live, w1) })[w0..]
+        .iter()
+        .any(|&word| word != 0)
 }
 fn float_dense(
     c: &CChunk,
@@ -677,8 +697,8 @@ fn float_dense(
         let nn = c.nnonnull as u32;
         let alp_rd = c.enc == SIFT_CENC_ALP_RD;
         let mut rd = CAlpRd::default();
-        sift_pg_base::guard::opt_slice_mut(dense, (nn as usize).div_ceil(64))
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        let bits = sift_pg_base::guard::opt_slice_mut(dense, (nn as usize).div_ceil(64));
+        bits.fill(0);
         if alp_rd {
             sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast())?;
         }
@@ -705,7 +725,7 @@ fn float_dense(
                 let key = col_f8_key(fv);
                 if sift_ctest_key(core::ptr::from_ref(test).cast(), key) {
                     let idx = base as usize + i;
-                    *dense.add(idx >> 6) |= 1u64 << (idx & 63);
+                    bits[idx >> 6] |= 1u64 << (idx & 63);
                 }
             }
         }

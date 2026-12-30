@@ -41,12 +41,11 @@ pub(super) fn build_str_codec(
                 pad: 0,
             };
             sb_init(&mut table)?;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_fsst_put_table_try(&mut table, t.cast(), &mut eb);
-            if st != SiftStatus::Ok {
+            let st = sift_pg_base::host_result!(sift_r3_fsst_put_table_try(&mut table, t.cast()));
+            if let Err(error) = st {
                 sb_free(&mut table);
                 scope_free(t);
-                return Err(err_from_buf(st, &eb));
+                return Err(error);
             }
             fsst_est = (table.len as u64) + m.total_str_bytes * coded / sample_bytes;
             if coded * 100 <= sample_bytes * 82 && fsst_est < m.total_str_bytes * 88 / 100 {
@@ -159,7 +158,6 @@ pub(crate) fn p1_build_shared_codecs_impl(
     n: c_int,
 ) -> Result<*mut CBuildSharedCodecs, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let old = sift_r3_mcxt_current();
         let (tmp, sc_cx) = crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
             old,
@@ -231,7 +229,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     let ls = &**local_sums.add(i);
                     total_rows += ls.total_rows;
                     merge_from_local(&mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
-                    if preagg_rb.is_null() && !ls.preagg_rb.is_null() && (*ls.preagg_rb).n > 0 {
+                    if preagg_rb.is_null() && !ls.preagg_rb.is_null() && (&*ls.preagg_rb).n > 0 {
                         preagg_rb = ls.preagg_rb;
                     }
                 } else if !blobs.is_null() && !(*blobs.add(i)).is_null() {
@@ -256,11 +254,12 @@ pub(crate) fn p1_build_shared_codecs_impl(
             sc.dict_hash = scope_alloc(nc * core::mem::size_of::<CDictLookup>(), true)?.cast();
             sc.promos = scope_alloc(nc * core::mem::size_of::<CColPromo>(), true)?.cast();
             sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
-            (*sc.codecs).ncols = f.ncols;
-            (*sc.codecs).fsst = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
-            (*sc.codecs).cdict = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
-            (*sc.codecs).raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
-            (*sc.codecs).rawlen = scope_alloc(nc * 4, true)?.cast();
+            let codecs = &mut *sc.codecs;
+            codecs.ncols = f.ncols;
+            codecs.fsst = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
+            codecs.cdict = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
+            codecs.raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
+            codecs.rawlen = scope_alloc(nc * 4, true)?.cast();
             sc.int_card = scope_alloc(nc, true)?.cast();
             sc.total_rows = total_rows;
             sc.non_null = scope_alloc(nc * 8, true)?.cast();
@@ -296,7 +295,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 }
                 let dptr = *sc.dicts.add(c);
                 let skip_promo = !dptr.is_null() && {
-                    let nd = (*dptr).n;
+                    let nd = (&*dptr).n;
                     crate::f2::storage::part::skip_build::needs_dict_bitset(f.spec.skip_decl, c, nd)
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
                             && crate::host::sift_preagg_decl_distinct(
@@ -369,7 +368,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     }
                 }
             }
-            if !preagg_rb.is_null() && (*preagg_rb).n >= 64 {
+            if !preagg_rb.is_null() && (&*preagg_rb).n >= 64 {
                 let prb = &mut *preagg_rb;
                 let mut cols: Vec<CColIn> = vec![FromZeros::new_zeroed(); nc];
                 let srows = sift_rowbuf_rows(prb, cols.as_mut_ptr(), &f.spec);
@@ -401,17 +400,16 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     }
                 }
                 let mut has_plan = false;
-                let st = sift_r3_p1_preagg_v2_plan_try(
+                let st = sift_pg_base::host_result!(sift_r3_p1_preagg_v2_plan_try(
                     &srows,
                     sdicts_ptrs.as_ptr(),
                     gstart.as_ptr(),
                     1,
                     sc.preagg_plan.as_mut_ptr().cast(),
-                    &mut has_plan,
-                    &mut eb,
-                );
+                    &mut has_plan
+                ));
                 drop(sdicts_owned);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                st?;
                 sc.has_preagg_plan = has_plan;
             }
             build_dictsec(sc, f, tier)?;

@@ -9,8 +9,10 @@ pub(crate) use self::schema::{
     sift_r3_part_encode_schema, sift_r3_row_elems_fit,
 };
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::granule::CGranulePartDict;
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
-use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err, scope_alloc, scope_free};
+use crate::f2::storage::abi::granule_gp::CR3DictEnc;
+use crate::f2::storage::common::{invalid_err, limit_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::write_stream::{
     part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
@@ -20,8 +22,8 @@ use crate::f2::storage::granule::part::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 fn zone_add_float(z: &mut CZone, v: f64) {
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
@@ -46,28 +48,41 @@ fn zone_add_float(z: &mut CZone, v: f64) {
 fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
     unsafe {
         let is_float = col.kind == (SIFT_CELL_F8 as i32);
+        let nulls = opt_slice(col.isnull, nv as usize);
+        let floats = if is_float {
+            opt_slice(col.f, nv as usize)
+        } else {
+            &[]
+        };
+        let ints = if col.kind == SIFT_CELL_INT as i32 {
+            opt_slice(col.i, nv as usize)
+        } else {
+            &[]
+        };
         z.flags = SIFT_ZONE_NONE;
         z.nnull = 0;
         for r in 0..nv as usize {
-            if !col.isnull.is_null() && *col.isnull.add(r) {
+            if !nulls.is_empty() && nulls[r] {
                 z.nnull += 1;
             } else if is_float {
-                zone_add_float(z, *col.f.add(r));
+                zone_add_float(z, floats[r]);
             } else if col.kind != (SIFT_CELL_INT as i32) {
                 continue;
             } else if (z.flags & SIFT_ZONE_NONE) != 0 {
-                let v = *col.i.add(r);
+                let v = ints[r];
                 z.set_i64(v, v);
                 z.flags &= !SIFT_ZONE_NONE;
             } else {
-                let v = *col.i.add(r);
+                let v = ints[r];
                 z.set_i64(z.min_i64().min(v), z.max_i64().max(v));
             }
         }
     }
 }
-fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(), SiftError> {
+fn part_put_strides(out: &mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(), SiftError> {
     unsafe {
+        let nulls = opt_slice(time.isnull, cnt as usize);
+        let times = opt_slice(time.i, cnt as usize);
         for from in (0..cnt).step_by(SIFT_TSTRIDE_ROWS as usize) {
             let mut st = CTimeStride {
                 time_min: i64::MAX,
@@ -75,8 +90,8 @@ fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
             };
             let end = (from + SIFT_TSTRIDE_ROWS).min(cnt);
             for r in from as usize..end as usize {
-                if time.isnull.is_null() || !*time.isnull.add(r) {
-                    let v = *time.i.add(r);
+                if nulls.is_empty() || !nulls[r] {
+                    let v = times[r];
                     st.time_min = st.time_min.min(v);
                     st.time_max = st.time_max.max(v);
                 }
@@ -93,32 +108,28 @@ fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
 #[inline]
 fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
     unsafe {
-        let sl = if !col.slen.is_null() {
-            *col.slen.add(v as usize) as u64
-        } else {
-            0
-        };
-        let xplen = col_xplen(col);
-        let xl = if !xplen.is_null() {
-            *xplen.add(v as usize) as u64
-        } else {
-            0
-        };
+        let n = v as usize + 1;
+        let sl = opt_slice(col.slen, n).last().copied().unwrap_or_default() as u64;
+        let xl = opt_slice(col_xplen(col), n)
+            .last()
+            .copied()
+            .unwrap_or_default() as u64;
         sl + xl
     }
 }
 fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
     unsafe {
-        let (nc, cols, mut bytes) = (rows.ncols as usize, rows.cols, 0u64);
-        for c in 0..nc {
-            let col = &*cols.add(c);
+        let cols = opt_slice(rows.cols, rows.ncols as usize);
+        let mut bytes = 0u64;
+        for col in cols {
             if !col.eoff.is_null() {
                 continue;
             }
             if col.group1 > 0 {
-                let eoff = (*cols.add(col.group1 as usize - 1)).eoff;
+                let eoff = cols[col.group1 as usize - 1].eoff;
                 if !eoff.is_null() {
-                    let (e0, e1) = (*eoff.add(r as usize), *eoff.add(r as usize + 1));
+                    let offsets = opt_slice(eoff, rows.nrows as usize + 1);
+                    let (e0, e1) = (offsets[r as usize], offsets[r as usize + 1]);
                     for e in e0..e1 {
                         bytes += value_string_bytes(col, e);
                     }
@@ -131,29 +142,13 @@ fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
     }
 }
 #[inline]
-fn slice_len(gcols: *const CColIn, c: usize, cnt: c_int) -> c_int {
-    unsafe {
-        let col = &*gcols.add(c);
-        if col.group1 > 0 {
-            let eoff = (*gcols.add(col.group1 as usize - 1)).eoff;
-            (*eoff.add(cnt as usize) - *eoff) as i32
-        } else {
-            cnt
-        }
+fn slice_len(cols: &[CColIn], c: usize, cnt: c_int) -> c_int {
+    let group = cols[c].group1;
+    if group <= 0 {
+        return cnt;
     }
-}
-#[inline]
-fn column_values(rows: &CRows, c: usize) -> c_int {
-    unsafe {
-        let cols = rows.cols;
-        let col = &*cols.add(c);
-        if col.group1 > 0 {
-            let eoff = (*cols.add(col.group1 as usize - 1)).eoff;
-            *eoff.add(rows.nrows as usize) as i32
-        } else {
-            rows.nrows
-        }
-    }
+    let offsets = unsafe { opt_slice(cols[group as usize - 1].eoff, cnt as usize + 1) };
+    (offsets[cnt as usize] - offsets[0]) as i32
 }
 pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {
     if n > (SIFT_GRANULE_ROWS as u64) {
@@ -187,14 +182,14 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
             (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
         ) as u64;
         let nc = rows.ncols as usize;
-        let cols = rows.cols;
+        let cols = opt_slice(rows.cols, nc);
         let lim = cap.min(from + max_rows);
         for cur in from..lim {
-            let fits = (0..nc).all(|c| {
-                let eoff = (*cols.add(c)).eoff;
-                eoff.is_null()
-                    || ((*eoff.add(cur as usize + 1) - *eoff.add(from as usize)) as u64)
-                        <= (SIFT_GRANULE_ROWS as u64)
+            let fits = cols.iter().all(|col| {
+                let offsets = opt_slice(col.eoff, rows.nrows as usize + 1);
+                offsets.is_empty()
+                    || u64::from(offsets[cur as usize + 1] - offsets[from as usize])
+                        <= SIFT_GRANULE_ROWS as u64
             });
             bytes += row_string_bytes(rows, cur);
             if !fits || (cur > from && bytes > max_bytes) {
@@ -208,51 +203,50 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
         Ok(to - from)
     }
 }
-fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
+fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const CGranulePartDict {
     unsafe {
-        if adopt.is_null() {
+        let Some(adopt) = adopt.as_ref() else {
             return ptr::null();
-        }
-        let n = ((*adopt).n) as usize;
-        let d = (*adopt).d;
-        for pd in sift_pg_base::guard::opt_slice(d, n) {
-            if i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
-                return core::ptr::from_ref(pd).cast();
-            }
-        }
-        ptr::null()
+        };
+        opt_slice(adopt.d, adopt.n as usize)
+            .iter()
+            .find(|pd| {
+                i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0
+            })
+            .map_or(ptr::null(), |pd| ptr::from_ref(pd).cast())
     }
 }
-fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
+fn part_dict_encs(rows: &CRows) -> Result<*mut *mut CR3DictEnc, SiftError> {
     unsafe {
-        let nc = rows.ncols;
-        let dicts = scope_alloc((nc.max(1) as usize) * core::mem::size_of::<usize>(), true)?
-            .cast::<*mut c_void>();
-        let (mut nd, cols, adopt_flag) = (0usize, rows.cols, rows.adopt_str_dicts);
-        let adopt = rows.adopt_dicts.cast::<CPartDicts>();
-        for c in 0..nc as usize {
-            let mut d: *mut c_void = (*cols.add(c)).pdict.cast_mut().cast();
-            if d.is_null() && adopt_flag {
-                crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_adopt(
-                    &*cols.add(c),
-                    column_values(rows, c),
-                    adopted_str_dict(adopt, c as i32).cast(),
-                    (&raw mut d).cast(),
-                )?;
-            }
+        let cols = opt_slice(rows.cols, rows.ncols as usize);
+        let dicts =
+            crate::f2::storage::common::scope_alloc_t::<*mut CR3DictEnc>(cols.len().max(1), true)?;
+        let slots = opt_slice_mut(dicts, cols.len());
+        for (c, col) in cols.iter().enumerate() {
+            let mut d = col.pdict.cast::<CR3DictEnc>().cast_mut();
             if d.is_null() {
-                crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(
-                    cols.add(c),
-                    column_values(rows, c),
-                    (&raw mut d).cast(),
-                )?;
+                let count = if col.group1 > 0 {
+                    let offsets =
+                        opt_slice(cols[col.group1 as usize - 1].eoff, rows.nrows as usize + 1);
+                    offsets[rows.nrows as usize] as i32
+                } else {
+                    rows.nrows
+                };
+                if rows.adopt_str_dicts {
+                    let adopted = adopted_str_dict(rows.adopt_dicts.cast(), c as i32);
+                    crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_adopt(
+                        col, count, adopted, &mut d,
+                    )?;
+                }
+                if d.is_null() {
+                    crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(
+                        col, count, &mut d,
+                    )?;
+                }
             }
-            *dicts.add(c) = d;
-            if !d.is_null() {
-                nd += 1;
-            }
+            slots[c] = d;
         }
-        if nd == 0 {
+        if slots.iter().all(|d| d.is_null()) {
             scope_free(dicts);
             return Ok(ptr::null_mut());
         }
@@ -268,7 +262,8 @@ pub(crate) fn part_put_str_dict_impl(
     unsafe {
         let dn = dict_enc_n(d);
         let nchunks = dn.div_ceil(SIFT_DICTS_CHUNK);
-        let off = (*sec).len;
+        let sec = &mut *sec;
+        let off = sec.len;
         let mut ent = CDictsEntry {
             col: c as u16,
             nchunks: dict_pack_nc(SIFT_DICT_KIND_STR, nchunks),
@@ -286,112 +281,82 @@ pub(crate) fn part_put_str_dict_impl(
                 pol
             ))?;
         }
-        ent.len = (*sec).len - ent.off;
+        ent.len = sec.len - ent.off;
         Ok(ent)
     }
 }
 fn put_dicts(
     rows: &CRows,
     tier: c_int,
-    dicts: *mut *mut c_void,
-    pc: *const CPartCodecs,
-    sec: *mut CPartBuf,
+    dicts: *mut *mut CR3DictEnc,
+    pc: &CPartCodecs,
+    sec: &mut CPartBuf,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (nc, mut nd) = (rows.ncols as usize, (*pc).nentries as usize);
-        for c in 0..nc {
-            if !dicts.is_null() && !(*dicts.add(c)).is_null() {
-                nd += 1;
-            }
-        }
+        let nc = rows.ncols as usize;
+        let dicts = opt_slice(dicts, nc);
+        let nd = pc.nentries as usize + dicts.iter().filter(|d| !d.is_null()).count();
         let mut pol = CCcPolicy::default();
         sift_cc_policy_tier((&raw mut pol).cast(), tier, rows.compress_alg);
-        let ent = scope_alloc(nd.max(1) * core::mem::size_of::<CDictsEntry>(), true)?
-            .cast::<CDictsEntry>();
+        let mut entries = Vec::with_capacity(nd);
         let hdr = [nd as u32, 0u32];
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_gpw_buf_append_try(sec, hdr.as_ptr().cast(), 8, &mut eb);
-        if st != SiftStatus::Ok {
-            scope_free(ent);
-            return Err(err_from_buf(st, &eb));
-        }
-        let st = sift_r3_gpw_buf_zero_try(
-            sec,
-            (nd * core::mem::size_of::<CDictsEntry>()) as u64,
-            &mut eb,
-        );
-        if st != SiftStatus::Ok {
-            scope_free(ent);
-            return Err(err_from_buf(st, &eb));
-        }
-        let mut k = 0usize;
+        host_result!(sift_r3_gpw_buf_append_try(sec, hdr.as_ptr().cast(), 8))?;
+        let size = nd * core::mem::size_of::<CDictsEntry>();
+        host_result!(sift_r3_gpw_buf_zero_try(sec, size as u64))?;
+        let raw = opt_slice(pc.raw, nc);
+        let cdict = opt_slice(pc.cdict, nc);
+        let lengths = opt_slice(pc.rawlen, nc);
+        let fsst = opt_slice(pc.fsst, nc);
         for c in 0..nc {
-            if !dicts.is_null() && !(*dicts.add(c)).is_null() {
-                let e = part_put_str_dict_impl(sec, c as i32, *dicts.add(c), &pol)?;
-                *ent.add(k) = e;
-                k += 1;
-            } else if !(*(*pc).raw.add(c)).is_null() {
-                let is_zstd = !(*(*pc).cdict.add(c)).is_null();
+            if !dicts.is_empty() && !dicts[c].is_null() {
+                entries.push(part_put_str_dict_impl(
+                    sec,
+                    c as i32,
+                    dicts[c].cast(),
+                    &pol,
+                )?);
+            } else if !raw[c].is_null() {
+                let is_zstd = !cdict[c].is_null();
                 let kind = if is_zstd {
                     SIFT_DICT_KIND_ZSTD
                 } else {
                     SIFT_DICT_KIND_FSST
                 };
-                let rawlen = *(*pc).rawlen.add(c);
+                let rawlen = lengths[c];
                 let n = if is_zstd {
                     rawlen
                 } else {
-                    sift_r3_gpw_fsst_nsym(*(*pc).fsst.add(c).cast_const().cast())
+                    sift_r3_gpw_fsst_nsym(fsst[c].cast())
                 };
-                *ent.add(k) = CDictsEntry {
+                entries.push(CDictsEntry {
                     col: c as u16,
                     nchunks: dict_pack_nc(kind, 0),
                     n,
-                    off: (*sec).len,
+                    off: sec.len,
                     len: rawlen as u64,
-                };
-                k += 1;
-                let st = sift_r3_gpw_buf_append_try(
+                });
+                host_result!(sift_r3_gpw_buf_append_try(
                     sec,
-                    (*(*pc).raw.add(c)).cast(),
-                    rawlen as u64,
-                    &mut eb,
-                );
-                if st != SiftStatus::Ok {
-                    scope_free(ent);
-                    return Err(err_from_buf(st, &eb));
-                }
-                let st = sift_r3_gpw_buf_pad8_try(sec, &mut eb);
-                if st != SiftStatus::Ok {
-                    scope_free(ent);
-                    return Err(err_from_buf(st, &eb));
-                }
+                    raw[c].cast(),
+                    rawlen as u64
+                ))?;
+                host_result!(sift_r3_gpw_buf_pad8_try(sec))?;
             }
         }
-        sift_pg_base::guard::copy_opt(
-            ent.cast::<u8>(),
-            (*sec).data.add(8),
-            nd * core::mem::size_of::<CDictsEntry>(),
-        );
-        scope_free(ent);
+        if entries.len() != nd {
+            return Err(invalid_err(
+                "dictionary count does not match the section header",
+            ));
+        }
+        sift_pg_base::guard::copy_opt(entries.as_ptr().cast::<u8>(), sec.data.add(8), size);
         Ok(())
     }
 }
-fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
-    unsafe {
-        let (x0, c0) = (*xmin, *cmin);
-        for (r, &xr) in (sift_pg_base::guard::opt_slice(xmin, cnt.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
-            if !xid_is_normal(xr) || xr != x0 || { *cmin.add(r) } != c0 {
-                return false;
-            }
-        }
-        true
-    }
+fn single_xact(xmin: &[u32], cmin: &[u32]) -> bool {
+    xid_is_normal(xmin[0])
+        && xmin.iter().all(|&x| x == xmin[0])
+        && cmin.iter().all(|&c| c == cmin[0])
 }
-
 pub(crate) fn granule_summarize_impl(
     g: u32,
     cnt: c_int,
@@ -420,16 +385,19 @@ pub(crate) fn granule_summarize_impl(
         if st_ref.pmax == 0 || gi_ref.max_xid > st_ref.pmax {
             st_ref.pmax = gi_ref.max_xid;
         }
-        (*tix).tid_min = (*gd).tid_min;
-        (*tix).tid_max = (*gd).tid_max;
-        (*tix).blk_bloom = 0;
+        let (tix, gd) = (&mut *tix, &mut *gd);
+        let columns = opt_slice(gcols, nc as usize);
+        let dictionaries = opt_slice(dicts, nc as usize);
+        tix.tid_min = gd.tid_min;
+        tix.tid_max = gd.tid_max;
+        tix.blk_bloom = 0;
         *tid_end = sift_r3_gpw_granule_tid_end(rec);
-        for r in 0..cnt as usize {
-            (*tix).blk_bloom |= tid_block_bit(*gi_ref.tid.add(r));
+        for &tid in opt_slice(gi_ref.tid, cnt as usize) {
+            tix.blk_bloom |= tid_block_bit(tid);
         }
-        for c in 0..nc as usize {
-            let (z, col) = (&mut *zones_out.add(c * zone_stride), &*gcols.add(c));
-            let nv = slice_len(gcols, c, cnt);
+        for (c, col) in columns.iter().enumerate() {
+            let z = &mut *zones_out.add(c * zone_stride);
+            let nv = slice_len(columns, c, cnt);
             let cref_ptr = rec.cast::<u8>().add(16 + (c + 1) * 16);
             let (enc, cref_len) = (
                 cref_ptr.add(8).cast::<u16>().read_unaligned(),
@@ -437,14 +405,15 @@ pub(crate) fn granule_summarize_impl(
             );
             zone_of_values(z, col, nv);
             let promo = col_promo(col);
-            if !promo.is_null() {
-                let pkind = (*promo).kind;
+            if let Some(promotion) = promo.as_ref() {
+                let pkind = promotion.kind;
                 if pkind != SIFT_PROMO_PREFIX_INT && (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO {
                     sift_pg_base::host_result!(sift_r3_gpw_promo_zone_try(
                         promo,
                         col,
                         cnt,
-                        core::ptr::from_mut(z)))?;
+                        core::ptr::from_mut(z)
+                    ))?;
                 }
             }
             if (enc & SIFT_ENC_KEY_ALL_ABSENT) != 0 {
@@ -454,22 +423,13 @@ pub(crate) fn granule_summarize_impl(
                 z.flags |= SIFT_ZONE_KEY_ALL_PRESENT;
             }
             if col_key_leaf(col) && (enc & SIFT_ENC_KEY_ANY) != 0 {
-                let mut key_exact = true;
-                if !col.tag.is_null() {
-                    for r in 0..nv as usize {
-                        if *col.tag.add(r) == SIFT_COLTAG_UNSURE {
-                            key_exact = false;
-                            break;
-                        }
-                    }
-                }
-                if key_exact {
+                if !opt_slice(col.tag, nv as usize).contains(&SIFT_COLTAG_UNSURE) {
                     z.flags |= SIFT_ZONE_KEY_EXACT;
                 }
             }
             if !st_ref.col_stats.is_null() {
                 let d = if !dicts.is_null() {
-                    *dicts.add(c)
+                    dictionaries[c]
                 } else {
                     ptr::null()
                 };
@@ -480,36 +440,50 @@ pub(crate) fn granule_summarize_impl(
                     nv,
                     z.nnull,
                     cref_ptr.cast(),
-                    d.cast()))?;
+                    d.cast()
+                ))?;
             }
             if col.kind != (SIFT_CELL_STR as i32) || col.hint != SIFT_CHINT_UUID {
                 st_ref.comp_bytes += cref_len as u64;
             }
         }
         if !st_ref.mstats.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_mstats_granule_try(st_ref.mstats, gcols, nc, cnt))?;
-        }
-        if !st_ref.agg_totals.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(st_ref.agg_totals, g, cnt, nc, gcols))?;
-        }
-        if !range_types.is_null() {
-            sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_range_zone_build(
-                st_ref.range_zones,
-                g,
-                cnt,
+            sift_pg_base::host_result!(sift_r3_gpw_mstats_granule_try(
+                st_ref.mstats,
                 gcols,
                 nc,
-                range_types))?;
+                cnt
+            ))?;
         }
-        *tstride_off = ((*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
+        if !st_ref.agg_totals.is_null() {
+            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(
+                st_ref.agg_totals,
+                g,
+                cnt,
+                nc,
+                gcols
+            ))?;
+        }
+        if !range_types.is_null() {
+            sift_pg_base::host_result!(
+                crate::f2::storage::granule::put::sift_rs_range_zone_build(
+                    st_ref.range_zones,
+                    g,
+                    cnt,
+                    gcols,
+                    nc,
+                    range_types
+                )
+            )?;
+        }
+        *tstride_off = ((&*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
         if time_col > 0 {
-            part_put_strides(st_ref.tstride, &*gcols.add(time_col as usize - 1), cnt)?;
+            part_put_strides(&mut *st_ref.tstride, &columns[time_col as usize - 1], cnt)?;
         }
-        for c in 0..nc as usize {
-            let col = &*gcols.add(c);
+        for (c, col) in columns.iter().enumerate() {
             if !col.tag.is_null() {
                 let mut n_entries = 0u32;
-                let nv = slice_len(gcols, c, cnt);
+                let nv = slice_len(columns, c, cnt);
                 let cf = sift_exc_classify_col(&*col, nv, &mut n_entries);
                 if n_entries > 0 {
                     let es = CVariantExcSummary {
@@ -525,14 +499,16 @@ pub(crate) fn granule_summarize_impl(
         }
         if !gi_ref.all_frozen {
             st_ref.unfrozen = true;
-            if single_xact(xmin, cmin, cnt) {
-                (*gd).flags |= SIFT_GDESC_SINGLE_XACT;
-                (*gd).single_cmin = *cmin;
+            let xmin = opt_slice(xmin, cnt as usize);
+            let cmin = opt_slice(cmin, cnt as usize);
+            if single_xact(xmin, cmin) {
+                gd.flags |= SIFT_GDESC_SINGLE_XACT;
+                gd.single_cmin = cmin[0];
             } else {
                 for r in 0..cnt as usize {
                     let rv = CRowVer {
-                        xmin: *xmin.add(r),
-                        cmin: *cmin.add(r),
+                        xmin: xmin[r],
+                        cmin: cmin[r],
                     };
                     append_pod_buf(st_ref.vers, &rv)?;
                 }

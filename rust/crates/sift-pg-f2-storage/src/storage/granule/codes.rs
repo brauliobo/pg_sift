@@ -2,21 +2,21 @@ use crate::f2::storage::abi::granule::{
     CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS,
     SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32,
     chunk_row_valid, sift_cc_close, sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance,
-    sift_chunk_release_strs, sift_f2d_gran_cc_decode_range_try,
-    sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max,
-    sift_f2d_gran_chunk_dict_try, sift_f2d_gran_chunk_fixed16_sel_try,
-    sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
+    sift_chunk_release_strs, sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_sel_try,
+    sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max, sift_f2d_gran_chunk_dict_try,
+    sift_f2d_gran_chunk_fixed16_sel_try, sift_f2d_gran_chunk_open_try,
+    sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
     sift_f2d_gran_dict_stat_code_u32, sift_f2d_scope_alloc, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_exc_reader_tag, sift_rs_exc_reader_open,
 };
+use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use crate::f2::storage::granule::frame::{
     sift_chunk_framed, sift_rs_frame_strs, sift_rs_frames_f8, sift_rs_frames_strs_sel,
 };
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
-use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                 }
                 return Ok(());
             }
-            let dn = (*dict).n;
+            let dn = (&*dict).n;
             let need0 = cc_cap32(0) as u32;
             let need_nn = cc_cap32(nn) as u32;
             if cap >= need_nn && cap >= need0 {
@@ -174,15 +174,17 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                     sift_pg_base::guard::opt_slice_mut(isnull, nrows)
                         .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 } else {
+                    let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
+                    let isnull = sift_pg_base::guard::opt_slice_mut(isnull, nrows);
                     let mut k = nn;
                     for r in (0..nrows).rev() {
                         let valid = chunk_row_valid(cr, r as i32);
-                        *isnull.add(r) = !valid;
+                        isnull[r] = !valid;
                         if valid {
                             k -= 1;
-                            *codes.add(r) = *codes.add(k);
+                            codes[r] = codes[k];
                         } else {
-                            *codes.add(r) = 0;
+                            codes[r] = 0;
                         }
                     }
                 }
@@ -194,15 +196,17 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                         .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), codes, nrows);
                 } else {
+                    let codes = sift_pg_base::guard::opt_slice_mut(codes, nrows);
+                    let isnull = sift_pg_base::guard::opt_slice_mut(isnull, nrows);
                     let mut k = 0usize;
                     for r in 0..nrows {
                         let valid = chunk_row_valid(cr, r as i32);
-                        *isnull.add(r) = !valid;
+                        isnull[r] = !valid;
                         if valid {
-                            *codes.add(r) = vals[k];
+                            codes[r] = vals[k];
                             k += 1;
                         } else {
-                            *codes.add(r) = 0;
+                            codes[r] = 0;
                         }
                     }
                 }
@@ -259,7 +263,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     return Err(e);
                 }
             };
-            let dn = (*dict).n;
+            let dn = (&*dict).n;
             let res = (|| -> Result<(), sift_host::SiftError> {
                 let mut mn = 0i64;
                 let mut mx = 0i64;
@@ -270,6 +274,9 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     ));
                 }
                 let rslice = opt_slice(runs, nruns.max(0) as usize);
+                let codes = sift_pg_base::guard::opt_slice_mut(codes, cr.nrows as usize);
+                let valid =
+                    sift_pg_base::guard::opt_slice_mut(valid, (cr.nrows as usize).div_ceil(64));
                 let mut tmp = [0i64; 1024 + 16];
                 let mut cur_word: c_int = 0;
                 let mut cur_rank: c_int = 0;
@@ -296,8 +303,8 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                     ));
                                 }
                                 let pos = (at as usize) + i;
-                                *codes.add(pos) = val as u32;
-                                *valid.add(pos >> 6) |= 1u64 << (pos & 63);
+                                codes[pos] = val as u32;
+                                valid[pos >> 6] |= 1u64 << (pos & 63);
                             }
                         } else {
                             let k0 = sift_chunk_rank_advance(
@@ -330,8 +337,8 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                                 "sift: a dictionary code is past its dictionary",
                                             ));
                                         }
-                                        *codes.add(pos) = val as u32;
-                                        *valid.add(pos >> 6) |= 1u64 << (pos & 63);
+                                        codes[pos] = val as u32;
+                                        valid[pos >> 6] |= 1u64 << (pos & 63);
                                     }
                                 }
                             }
@@ -386,12 +393,13 @@ pub unsafe fn sift_rs_granule_point_strs(
         let cr = &mut c;
         let nr = usize::from(nrows);
         let mut k = Vec::with_capacity(nr);
+        let out = sift_pg_base::guard::opt_slice_mut(out, nr);
         let res = (|| -> Result<(), sift_host::SiftError> {
             let (mut word, mut rank) = (0, 0);
             for (j, &raw_row) in opt_slice(rows, nr).iter().enumerate() {
                 let row = c_int::from(raw_row);
                 let isnull = !chunk_row_valid(cr, row);
-                *out.add(j) = CStrCell {
+                out[j] = CStrCell {
                     p: ptr::null(),
                     len: 0,
                     isnull,
@@ -451,8 +459,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                     )?;
                 }
                 let mut i = 0usize;
-                for j in 0..nr {
-                    let cell = &mut *out.add(j);
+                for cell in out {
                     if !cell.isnull {
                         let at = if sparse { i } else { (k[i] - base) as usize };
                         cell.p = p_arr[at];
@@ -500,11 +507,12 @@ pub unsafe fn sift_rs_granule_point_str_codes(
         let mut k = Vec::with_capacity(nr);
         let (mut word, mut rank) = (0, 0);
         let res = (|| -> Result<(), sift_host::SiftError> {
-            for j in 0..nr {
+            let nulls = sift_pg_base::guard::opt_slice_mut(isnull, nr);
+            for (j, &row) in opt_slice(rows, nr).iter().enumerate() {
                 let (row, nul) = {
-                    let row = c_int::from(*rows.add(j));
+                    let row = c_int::from(row);
                     let nul = !chunk_row_valid(cr, row);
-                    *isnull.add(j) = nul;
+                    nulls[j] = nul;
                     (row, nul)
                 };
                 if !nul {
@@ -524,10 +532,11 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                 sift_cc_close(cc);
                 res?;
             }
-            let (dn, mut i) = ((*dict).n, 0usize);
-            for (j, &nul) in opt_slice(isnull, nr).iter().enumerate() {
+            let (dn, mut i) = ((&*dict).n, 0usize);
+            let codes = sift_pg_base::guard::opt_slice_mut(codes, nr);
+            for (j, &nul) in nulls.iter().enumerate() {
                 if nul {
-                    *codes.add(j) = 0;
+                    codes[j] = 0;
                 } else {
                     let val = vals[i];
                     i += 1;
@@ -536,7 +545,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                             "sift: a dictionary code is past its dictionary",
                         ));
                     }
-                    *codes.add(j) = val as u32;
+                    codes[j] = val as u32;
                 }
             }
             Ok(())
@@ -584,11 +593,9 @@ pub unsafe fn sift_rs_granule_frame_str(
         let mut c = CChunk::default();
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
-        let __r = (|| {
-            sift_rs_frame_strs(&*cr, frame, off, bytes, n_out)
-        })();
+        let __r = (|| sift_rs_frame_strs(&*cr, frame, off, bytes, n_out))();
         sift_chunk_release_strs(cr);
-__r?;
+        __r?;
         Ok(())
     }
 }
@@ -606,7 +613,7 @@ pub unsafe fn sift_rs_granule_frame_f8(
         let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as i32).min(cr.nnonnull);
         let __r = sift_rs_frames_f8(&*cr, k0, k1, out);
         sift_chunk_release_strs(cr);
-__r?;
+        __r?;
         Ok(())
     }
 }

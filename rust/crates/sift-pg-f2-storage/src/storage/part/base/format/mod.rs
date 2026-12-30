@@ -548,9 +548,12 @@ fn parse_part_impl(
         }
         let ps = scope_alloc((h.total_extents.max(1) as usize) * 8, false)?.cast::<u64>();
         let mut pages = 0u64;
-        for i in 0..h.total_extents as usize {
-            *ps.add(i) = pages;
-            pages += (*exts.add(i)).nblocks as u64;
+        let extents = sift_pg_base::guard::opt_slice(exts, h.total_extents as usize);
+        let starts = ps.cast::<core::mem::MaybeUninit<u64>>();
+        let starts = sift_pg_base::guard::opt_slice_mut(starts, extents.len());
+        for (start, extent) in starts.iter_mut().zip(extents) {
+            start.write(pages);
+            pages += u64::from(extent.nblocks);
         }
         *part_pagestart_mut(p) = ps;
         if !remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
@@ -683,14 +686,14 @@ fn open_at_impl(
 }
 fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {
     unsafe {
-        if *next > 0 {
-            let prev = &mut *ext.add((*next - 1) as usize);
-            if prev.start + prev.nblocks == start {
-                prev.nblocks += nblocks;
-                return;
-            }
+        let pieces = sift_pg_base::guard::opt_slice_mut(ext, *next as usize);
+        if let Some(prev) = pieces.last_mut()
+            && prev.start + prev.nblocks == start
+        {
+            prev.nblocks += nblocks;
+            return;
         }
-        *ext.add(*next as usize) = CExtent { start, nblocks };
+        ext.add(*next as usize).write(CExtent { start, nblocks });
         *next += 1;
     }
 }

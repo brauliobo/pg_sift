@@ -14,12 +14,11 @@ use crate::f2::storage::codec::p1::{
     sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_zstd_compress_zdict,
     sift_r3_p1_zstd_train_dict,
 };
-use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free};
+use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const SIFT_CODEC_SAMPLE_STRS: usize = 2048;
 const SIFT_CODEC_SAMPLE_BYTES: u64 = 32768;
@@ -114,7 +113,7 @@ fn take_run(col: &CColIn, n: usize) -> StrSample {
         total_bytes: 0,
     }
 }
-fn coded_bytes(t: *const c_void, sm: &StrSample) -> u64 {
+fn coded_bytes(t: *const crate::codec::SiftFsst, sm: &StrSample) -> u64 {
     let longest = sm.len.iter().copied().max().unwrap_or(0) as usize;
     let mut buf = vec![0u8; 2 * longest + 1];
     let mut coded = 0u64;
@@ -195,19 +194,18 @@ fn fsst_for(
     alg: c_int,
     adopt: *const CGranulePartDict,
     table: &mut CStringInfoData,
-) -> Result<(*mut c_void, u64), SiftError> {
+) -> Result<(*mut crate::codec::SiftFsst, u64), SiftError> {
     unsafe {
-        let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-        let mut eb = SiftErrBuf::default();
-        if !adopt.is_null() {
-            let afsst = (*adopt).fsst;
+        let t = scope_alloc(SIFT_FSST_SIZE, false)?.cast::<crate::codec::SiftFsst>();
+        if let Some(adopt) = adopt.as_ref() {
+            let afsst = adopt.fsst;
             sift_pg_base::guard::copy_opt(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
             let coded = coded_bytes(t, sm);
             if coded * 100 <= sm.bytes * SIFT_CODEC_FSST_ADOPT_PCT {
-                let st = sift_r3_fsst_put_table_try(table, t.cast(), &mut eb);
-                if st != SiftStatus::Ok {
+                let st = sift_pg_base::host_result!(sift_r3_fsst_put_table_try(table, t.cast()));
+                if let Err(error) = st {
                     scope_free(t);
-                    return Err(err_from_buf(st, &eb));
+                    return Err(error);
                 }
                 let est = (table.len as u64) + sm.total_bytes * coded / sm.bytes.max(1);
                 return Ok((t, est));
@@ -221,10 +219,10 @@ fn fsst_for(
             ptr::null_mut(),
         );
         let coded = coded_bytes(t, sm);
-        let st = sift_r3_fsst_put_table_try(table, t.cast(), &mut eb);
-        if st != SiftStatus::Ok {
+        let st = sift_pg_base::host_result!(sift_r3_fsst_put_table_try(table, t.cast()));
+        if let Err(error) = st {
             scope_free(t);
-            return Err(err_from_buf(st, &eb));
+            return Err(error);
         }
         let est = (table.len as u64) + sm.total_bytes * coded / sm.bytes.max(1);
         if coded * 100 > sm.bytes * SIFT_CODEC_FSST_MAX_PCT || est >= sm.total_bytes * 88 / 100 {
@@ -292,15 +290,15 @@ fn zstd_for(
         let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
         let mut dict_cap =
             zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(sm.total_bytes / 16)) as usize;
-        if !adopt.is_null() && ((*adopt).n as u64) <= zlim {
-            dict_cap = dict_cap.max((*adopt).n as usize);
+        if let Some(adopt) = adopt.as_ref().filter(|a| u64::from(a.n) <= zlim) {
+            dict_cap = dict_cap.max(adopt.n as usize);
         }
         let dict = scope_alloc(dict_cap.max(1), false)?.cast::<u8>();
         let mut zlen = 0usize;
-        if !adopt.is_null() {
-            let an = (*adopt).n as usize;
+        if let Some(adopt) = adopt.as_ref() {
+            let an = adopt.n as usize;
             let copy_n = an.min(dict_cap);
-            sift_pg_base::guard::copy_opt((*adopt).bytes.cast::<u8>(), dict, copy_n);
+            sift_pg_base::guard::copy_opt(adopt.bytes.cast::<u8>(), dict, copy_n);
             if copy_n == an {
                 zlen = an;
             }
@@ -397,17 +395,20 @@ fn part_codecs_train_impl(
             pc.raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
             pc.rawlen = scope_alloc(nc * 4, true)?.cast();
             let ng = (rows.nrows as usize).div_ceil(SIFT_GRANULE_ROWS);
-            for c in 0..rows.ncols as usize {
+            let cols = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols as usize);
+            let dicts = sift_pg_base::guard::opt_slice(dicts, cols.len());
+            let promos = sift_pg_base::guard::opt_slice(promos, cols.len());
+            for (c, col) in cols.iter().enumerate() {
                 sift_pg_base::pg::check_interrupts()?;
-                let col = &*rows.cols.add(c);
                 let n = if col.group1 > 0 {
-                    let pcol = &*rows.cols.add((col.group1 - 1) as usize);
-                    *pcol.eoff.add(rows.nrows as usize) as usize
+                    let pcol = &cols[(col.group1 - 1) as usize];
+                    let nr = rows.nrows as usize;
+                    sift_pg_base::guard::opt_slice(pcol.eoff, nr + 1)[nr] as usize
                 } else {
                     rows.nrows as usize
                 };
-                let has_dict = !dicts.is_null() && !(*dicts.add(c)).is_null();
-                let has_promo = !promos.is_null() && (*promos.add(c)).kind != SIFT_PROMO_NONE;
+                let has_dict = !dicts.is_empty() && !dicts[c].is_null();
+                let has_promo = !promos.is_empty() && promos[c].kind != SIFT_PROMO_NONE;
                 if col.kind != SIFT_CELL_STR as i32
                     || col.s.is_null()
                     || has_dict
@@ -448,7 +449,7 @@ fn part_codecs_train_impl(
                     ptr::null_mut()
                 };
                 if !t.is_null() {
-                    *pc.fsst.add(c) = t;
+                    *pc.fsst.add(c) = t.cast();
                     *pc.raw.add(c) = table.data.cast::<u8>();
                     *pc.rawlen.add(c) = table.len as u32;
                 } else {

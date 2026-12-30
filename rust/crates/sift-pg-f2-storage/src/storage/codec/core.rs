@@ -153,25 +153,25 @@ unsafe fn handle_ref<'a>(p: *const RsCcHandle) -> Result<&'a RsCcHandle, SiftErr
     if p.is_null() {
         return Err(corrupt_data("null column chunk handle"));
     }
-    Ok(unsafe { &*p.cast::<RsCcHandle>() })
+    Ok(unsafe { &*p })
 }
 pub unsafe fn sift_rs_cc_kind(p: *const RsCcHandle) -> i32 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.kind() as i32)
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.kind() as i32)
 }
 pub unsafe fn sift_rs_cc_nrows(p: *const RsCcHandle) -> u32 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.nrows())
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.nrows())
 }
 pub unsafe fn sift_rs_cc_min(p: *const RsCcHandle) -> i64 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.min())
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.min())
 }
 pub unsafe fn sift_rs_cc_max(p: *const RsCcHandle) -> i64 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.max())
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.max())
 }
 pub unsafe fn sift_rs_cc_tag(p: *const RsCcHandle) -> u8 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.tag() as u8)
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.tag() as u8)
 }
 pub unsafe fn sift_rs_cc_order(p: *const RsCcHandle) -> i32 {
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(0, |h| h.chunk.order().as_i32())
+    unsafe { p.as_ref() }.map_or(0, |h| h.chunk.order().as_i32())
 }
 pub unsafe fn sift_rs_cc_decode(
     p: *const c_void,
@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_cc_get(
     }
 }
 unsafe fn run_cc_filter_live(
-    p: *const c_void,
+    p: *const RsCcHandle,
     live: *const u64,
     bits: *mut u64,
     f: impl FnOnce(&RsCcHandle, Option<&[u64]>, &mut [u64]) -> Result<(), SiftError>,
@@ -327,7 +327,7 @@ pub unsafe fn cc_filter_live_direct(
     bits: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        run_cc_filter_live(p, live, bits, |h, live_s, dst| {
+        run_cc_filter_live(p.cast(), live, bits, |h, live_s, dst| {
             h.chunk.filter_live(lo, hi, live_s, dst)
         })
     }
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_cc_filter_member_live(
     unsafe {
         let mem_w = bit_words(nmember);
         let mem_s = crate::guard::opt_slice(member, mem_w);
-        run_cc_filter_live(p, live, bits, |h, live_s, dst| {
+        run_cc_filter_live(p.cast(), live, bits, |h, live_s, dst| {
             h.chunk.filter_member_live(mem_s, nmember, live_s, dst)
         })
     }

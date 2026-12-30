@@ -97,21 +97,26 @@ pub(crate) unsafe fn sift_rs_alp_f8(
     out: *mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        with_alp_decode(body, body_len, nnonnull, n, out, |alp, dst| {
-            if n == nnonnull && k0 == 0 {
-                alp.decode_all(dst)
-            } else {
-                alp.decode_range(k0, dst)
-            }
-        })
+        with_alp_decode(
+            body,
+            body_len,
+            nnonnull,
+            sift_pg_base::guard::opt_slice_mut(out, n as usize),
+            |alp, dst| {
+                if n == nnonnull && k0 == 0 {
+                    alp.decode_all(dst)
+                } else {
+                    alp.decode_range(k0, dst)
+                }
+            },
+        )
     }
 }
 unsafe fn with_alp_decode(
     body: *const u8,
     body_len: u32,
     nnonnull: u32,
-    count: u32,
-    out: *mut f64,
+    dst: &mut [f64],
     decode: impl FnOnce(&AlpChunk<'_>, &mut [f64]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -120,10 +125,9 @@ unsafe fn with_alp_decode(
         }
         let raw = sift_pg_base::guard::opt_slice(body, body_len as usize);
         let alp = AlpChunk::open(raw, nnonnull, false, &CAbiHost)?;
-        if count == 0 {
+        if dst.is_empty() {
             return Ok(());
         }
-        let dst = sift_pg_base::guard::opt_slice_mut(out, count as usize);
         decode(&alp, dst)
     }
 }
@@ -136,10 +140,16 @@ pub(crate) unsafe fn sift_rs_alp_f8_sel(
     out: *mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        with_alp_decode(body, body_len, nnonnull, m, out, |alp, dst| {
-            let idxs = sift_pg_base::guard::opt_slice(idx, m as usize);
-            alp.decode_sel(idxs, dst)
-        })
+        with_alp_decode(
+            body,
+            body_len,
+            nnonnull,
+            sift_pg_base::guard::opt_slice_mut(out, m as usize),
+            |alp, dst| {
+                let idxs = sift_pg_base::guard::opt_slice(idx, m as usize);
+                alp.decode_sel(idxs, dst)
+            },
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_alp_rd_open(

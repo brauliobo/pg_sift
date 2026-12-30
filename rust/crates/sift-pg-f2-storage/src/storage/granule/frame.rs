@@ -5,19 +5,18 @@ use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS,
     SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close,
     sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_blob_ints_try,
-    sift_f2d_gran_cc_decode_strs_dict_try,
-    sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try,
-    sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
-    sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_alloc,
-    sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
+    sift_f2d_gran_cc_decode_strs_dict_try, sift_f2d_gran_cc_decode_strs_into_try,
+    sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped,
+    sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append,
+    sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_free,
 };
-use crate::f2::storage::common::{corrupt_err, oom_err, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, unsupported_err};
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 const FRAME_HDR_BYTES: u32 = 8;
 pub type CFramePutFn =
@@ -30,7 +29,7 @@ pub unsafe extern "C" fn sift_chunk_framed(c: *const CChunk) -> bool {
     if cr.ref_.is_null() {
         return false;
     }
-    (unsafe { (*cr.ref_).enc } & SIFT_ENC_FRAMED) != 0
+    (unsafe { &*cr.ref_ }.enc & SIFT_ENC_FRAMED) != 0
 }
 fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_host::SiftError> {
     unsafe {
@@ -93,8 +92,7 @@ fn frame_str_blob(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_ho
 pub(crate) unsafe fn sift_rs_frames_put(
     s: *mut CStringInfoData,
     nn: c_int,
-    put_fn: CFramePutFn,
-    arg: *mut c_void,
+    put_fn: impl Fn(&mut CStringInfoData, c_int, c_int) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nframes = (nn.max(0) as u32).div_ceil(GRANULE_FRAME_ROWS);
@@ -111,7 +109,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
             for f in 0..nframes {
                 let start = (f * GRANULE_FRAME_ROWS) as i32;
                 let cnt = (GRANULE_FRAME_ROWS as i32).min(nn - start);
-                put_fn(&mut frames, start, cnt, arg);
+                put_fn(&mut frames, start, cnt)?;
                 sift_pg_base::host_result!(sift_f2d_gran_sb_pad8(&mut frames))?;
                 off[(f as usize) + 1] = frames.len as u32;
             }
@@ -167,6 +165,8 @@ pub(crate) unsafe fn sift_rs_frames_strs(
             return Ok(());
         }
         let cr = c;
+        let p = opt_slice_mut(p, (k1 - k0) as usize);
+        let len = opt_slice_mut(len, (k1 - k0) as usize);
         let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
         let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
         let mut total = 0u64;
@@ -183,11 +183,8 @@ pub(crate) unsafe fn sift_rs_frames_strs(
                 f1 - f0 + 1
             )));
         }
-        let mut aeb = SiftErrBuf::default();
-        let all = sift_f2d_scope_alloc_huge((total + 1) as usize, &mut aeb).cast::<c_char>();
-        if all.is_null() {
-            return Err(oom_err());
-        }
+        let all =
+            crate::f2::storage::common::scope_alloc_huge((total + 1) as usize)?.cast::<c_char>();
         let mut at = 0u64;
         let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
         for f in f0..=f1 {
@@ -206,8 +203,8 @@ pub(crate) unsafe fn sift_rs_frames_strs(
             for k in lo..hi {
                 let ku = k as usize;
                 let dst_i = (base + k - k0) as usize;
-                *p.add(dst_i) = all.add((at as usize) + (off[ku] as usize));
-                *len.add(dst_i) = off[ku + 1] - off[ku];
+                p[dst_i] = all.add((at as usize) + (off[ku] as usize));
+                len[dst_i] = off[ku + 1] - off[ku];
             }
             at += u64::from(off[cnt as usize]);
         }
@@ -230,6 +227,8 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             return Ok(());
         }
         let mut i = 0usize;
+        let p = opt_slice_mut(p, cnt_n);
+        let len = opt_slice_mut(len, cnt_n);
         for grp in idx[..cnt_n].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
             let frame = grp[0] / GRANULE_FRAME_ROWS;
             let base = frame * GRANULE_FRAME_ROWS;
@@ -237,16 +236,17 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             let mut bytes = ptr::null_mut();
             let mut fcnt: c_int = 0;
             sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)?;
+            let offsets = opt_slice(off, fcnt as usize + 1);
             let res = (|| -> Result<(), sift_host::SiftError> {
                 for &idx_val in grp {
                     let k = idx_val - base;
                     if k >= fcnt as u32 {
                         return Err(corrupt_err("sift: a string rank is past its frame"));
                     }
-                    let o0 = *off.add(k as usize);
-                    let o1 = *off.add((k as usize) + 1);
-                    *p.add(i) = bytes.add(o0 as usize);
-                    *len.add(i) = o1 - o0;
+                    let o0 = offsets[k as usize];
+                    let o1 = offsets[k as usize + 1];
+                    p[i] = bytes.add(o0 as usize);
+                    len[i] = o1 - o0;
                     i += 1;
                 }
                 Ok(())
@@ -263,14 +263,11 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
     bytes: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nn = (*c).nnonnull as usize;
+        let c = &*c;
+        let nn = c.nnonnull as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); nn.max(1)];
         let mut l_arr: Vec<u32> = vec![0u32; nn.max(1)];
-        let mut aeb = SiftErrBuf::default();
-        let o = sift_f2d_scope_alloc((nn + 1) * 4, false, &mut aeb).cast::<u32>();
-        if o.is_null() {
-            return Err(oom_err());
-        }
+        let o = crate::f2::storage::common::scope_alloc((nn + 1) * 4, false)?.cast::<u32>();
         let mut all = ptr::null_mut();
         if nn > 0 {
             sift_rs_frames_strs(
@@ -282,22 +279,19 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
                 &mut all,
             )?;
         } else {
-            let mut zeb = SiftErrBuf::default();
-            all = sift_f2d_scope_alloc(1, true, &mut zeb);
-            if all.is_null() {
-                return Err(oom_err());
-            }
+            all = crate::f2::storage::common::scope_alloc(1, true)?;
         }
+        let offsets = opt_slice_mut(o, nn + 1);
         for (k, &ptr_k) in p_arr.iter().enumerate().take(nn) {
             let rel = (ptr_k as usize) - (all as usize);
-            *o.add(k) = rel as u32;
+            offsets[k] = rel as u32;
         }
         let end_off = if nn > 0 {
-            (*o.add(nn - 1)) + l_arr[nn - 1]
+            offsets[nn - 1] + l_arr[nn - 1]
         } else {
             0
         };
-        *o.add(nn) = end_off;
+        offsets[nn] = end_off;
         *offs = o;
         *bytes = all.cast::<c_char>();
         Ok(())
@@ -308,36 +302,33 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
     vals: *const f64,
     cnt: c_int,
     alg: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let raw_bytes = (cnt.max(0) as usize) * 8;
-            let mut planes = vec![0u8; raw_bytes];
-            sift_f2d_gran_bss_encode_f8(vals, cnt as u32, planes.as_mut_ptr());
-            let mut hdr = [0u32, raw_bytes as u32, raw_bytes as u32];
-            let cap = if alg > 0 {
-                sift_f2d_colz_bound(alg, raw_bytes)
-            } else {
-                0
-            };
-            let mut buf = if cap > 0 { vec![0u8; cap] } else { Vec::new() };
-            let clen = if cap > 0 {
-                sift_f2d_colz_compress(alg, 0, planes.as_ptr(), raw_bytes, buf.as_mut_ptr(), cap)
-            } else {
-                0
-            };
-            if clen != 0 && clen < raw_bytes {
-                hdr[0] = alg as u32;
-                hdr[2] = clen as u32;
-                host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12))?;
-                host_result!(sift_f2d_gran_sb_append(s, buf.as_ptr(), clen))?;
-            } else {
-                host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12))?;
-                host_result!(sift_f2d_gran_sb_append(s, planes.as_ptr(), raw_bytes))?;
-            }
-            Ok(())
-        })
+        let raw_bytes = (cnt.max(0) as usize) * 8;
+        let mut planes = vec![0u8; raw_bytes];
+        sift_f2d_gran_bss_encode_f8(vals, cnt as u32, planes.as_mut_ptr());
+        let mut hdr = [0u32, raw_bytes as u32, raw_bytes as u32];
+        let cap = if alg > 0 {
+            sift_f2d_colz_bound(alg, raw_bytes)
+        } else {
+            0
+        };
+        let mut buf = if cap > 0 { vec![0u8; cap] } else { Vec::new() };
+        let clen = if cap > 0 {
+            sift_f2d_colz_compress(alg, 0, planes.as_ptr(), raw_bytes, buf.as_mut_ptr(), cap)
+        } else {
+            0
+        };
+        if clen != 0 && clen < raw_bytes {
+            hdr[0] = alg as u32;
+            hdr[2] = clen as u32;
+            host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12))?;
+            host_result!(sift_f2d_gran_sb_append(s, buf.as_ptr(), clen))?;
+        } else {
+            host_result!(sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 12))?;
+            host_result!(sift_f2d_gran_sb_append(s, planes.as_ptr(), raw_bytes))?;
+        }
+        Ok(())
     }
 }
 fn for_each_frame_slice(
@@ -437,20 +428,22 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         if cnt_m == 0 {
             return Ok(());
         }
-        let nn = (*c).nnonnull;
+        let c = &*c;
+        let nn = c.nnonnull;
+        let out = opt_slice_mut(out, cnt_m);
         let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
         let mut i = 0usize;
         for grp in idx[..cnt_m].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
             let frame = grp[0] / GRANULE_FRAME_ROWS;
             let base = (frame * GRANULE_FRAME_ROWS) as i32;
             let cnt = (GRANULE_FRAME_ROWS as i32).min(nn - base);
-            sift_rs_frames_f8(&*c, base, base + cnt, fbuf.as_mut_ptr())?;
+            sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr())?;
             for &idx_val in grp {
                 let k = idx_val - (base as u32);
                 if k >= cnt as u32 {
                     return Err(corrupt_err("sift: a double rank is past its frame"));
                 }
-                *out.add(i) = fbuf[k as usize];
+                out[i] = fbuf[k as usize];
                 i += 1;
             }
         }
@@ -487,6 +480,7 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
         return Ok(());
     }
     let cr = c;
+    let out = unsafe { opt_slice_mut(out, cnt_m) };
     let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
     for grp in idx[..cnt_m].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
@@ -501,7 +495,7 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
             if k >= cnt as u32 {
                 return Err(corrupt_err("sift: an integer rank is past its frame"));
             }
-            unsafe { *out.add(i) = fbuf[k as usize] };
+            out[i] = fbuf[k as usize];
             i += 1;
         }
     }
@@ -519,8 +513,8 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
         let nn = cr.nnonnull as u32;
         let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
         let total_words = nn.div_ceil(64) as usize;
-        sift_pg_base::guard::opt_slice_mut(dense, total_words)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        let dense = opt_slice_mut(dense, total_words);
+        dense.fill(0);
         let mut fdense = [0u64; SIFT_CFILT_DENSE_WORDS];
         let mut ok = true;
         sift_f2d_gran_cfilt_framed_begin();
@@ -532,10 +526,10 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 let cntu = cnt as u32;
                 let fw = cntu.div_ceil(64) as usize;
                 let flive_nn = if !live.is_null() {
-                    let mut acc = 0u32;
-                    for w in 0..fw {
-                        acc += (*live.add(w0 + w)).count_ones();
-                    }
+                    let acc: u32 = opt_slice(live.add(w0), fw)
+                        .iter()
+                        .map(|word| word.count_ones())
+                        .sum();
                     if acc == 0 {
                         sift_f2d_gran_cfilt_blocks_skipped();
                         continue;
@@ -557,18 +551,17 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                     break;
                 }
                 if fres == SIFT_CFILT_ALL_TRUE {
-                    for w in 0..fw {
-                        *dense.add(w0 + w) = if live.is_null() {
-                            !0u64
-                        } else {
-                            *live.add(w0 + w)
-                        };
+                    let words = &mut dense[w0..w0 + fw];
+                    if live.is_null() {
+                        words.fill(u64::MAX);
+                    } else {
+                        words.copy_from_slice(opt_slice(live.add(w0), fw));
                     }
                     if (cntu & 63) != 0 {
-                        *dense.add(w0 + fw - 1) &= (1u64 << (cntu & 63)) - 1;
+                        words[fw - 1] &= (1u64 << (cntu & 63)) - 1;
                     }
                 } else if fres == SIFT_CFILT_BITS {
-                    sift_pg_base::guard::copy_opt(fdense.as_ptr(), dense.add(w0), fw);
+                    dense[w0..w0 + fw].copy_from_slice(&fdense[..fw]);
                 }
             }
             Ok(())

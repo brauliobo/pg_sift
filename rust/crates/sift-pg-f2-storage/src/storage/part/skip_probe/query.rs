@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_skip_query(
                 }
                 let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
                 for (j, v) in vals.iter().enumerate() {
-                    let sptr = v.v_bits as usize as *const u8;
+                    let sptr = core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize);
                     let sbytes = if v.len == 0 || sptr.is_null() {
                         &[]
                     } else {
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_skip_query(
             }
             if qr.ent[SkipKind::TrigramSb as usize] >= 0 && pr.nvals > 0 && !pr.vals.is_null() {
                 let v0 = &*pr.vals;
-                let sptr = v0.v_bits as usize as *const u8;
+                let sptr = core::ptr::with_exposed_provenance::<u8>(v0.v_bits as usize);
                 let sbytes = if v0.len == 0 || sptr.is_null() {
                     &[]
                 } else {

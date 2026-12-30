@@ -3,7 +3,7 @@ pub(crate) use self::observe::{
     rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin,
     sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
-use crate::c::{sift_host_hash_bytes, sift_host_realloc};
+use crate::c::sift_host_hash_bytes;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,
@@ -14,9 +14,7 @@ use crate::f2::storage::codec::p1::{
     SIFT_P1_PREAGG_SAMPLES, SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values,
     sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
-use crate::f2::storage::common::{
-    err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::l0::rowbuf::{
     CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete,
@@ -24,7 +22,6 @@ use crate::f2::storage::l0::rowbuf::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::{
     P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
     scan_key_presence, tags_have_exc, xorshift64,
@@ -63,18 +60,18 @@ fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), Sift
         let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
         sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (new_slot_cap as usize) * 4)
             .fill(0xFF);
+        let table = sift_pg_base::guard::opt_slice_mut(slots, new_slot_cap as usize);
+        let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
+        let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
         let mask = new_slot_cap - 1;
         for id in 0..cs.dict_n as usize {
-            let (p, len) = (
-                cs.dict_bytes.data.add(*cs.dict_off.add(id) as usize),
-                *cs.dict_len.add(id),
-            );
+            let (p, len) = (cs.dict_bytes.data.add(offsets[id] as usize), lengths[id]);
             let h = sift_host_hash_bytes(p.cast::<u8>(), len as usize);
             let mut at = h & mask;
-            while *slots.add(at as usize) >= 0 {
+            while table[at as usize] >= 0 {
                 at = (at + 1) & mask;
             }
-            *slots.add(at as usize) = id as i32;
+            table[at as usize] = id as i32;
         }
         scope_free(cs.dict_slots);
         cs.dict_slots = slots;
@@ -126,21 +123,22 @@ pub(crate) fn dict_set_insert_id(
         } else {
             sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
         };
-        while *cs.dict_slots.add(at as usize) >= 0 {
-            let id = (*cs.dict_slots.add(at as usize)) as usize;
-            if *cs.dict_len.add(id) == len {
+        let slots = sift_pg_base::guard::opt_slice(cs.dict_slots, cs.dict_slot_cap as usize);
+        let offsets = sift_pg_base::guard::opt_slice(cs.dict_off, cs.dict_n as usize);
+        let lengths = sift_pg_base::guard::opt_slice(cs.dict_len, cs.dict_n as usize);
+        while slots[at as usize] >= 0 {
+            let id = slots[at as usize] as usize;
+            if lengths[id] == len {
                 let eq = len == 0 || {
                     let cand = sift_pg_base::guard::opt_slice(
-                        cs.dict_bytes
-                            .data
-                            .add(*cs.dict_off.add(id) as usize)
-                            .cast::<u8>(),
+                        cs.dict_bytes.data.add(offsets[id] as usize).cast::<u8>(),
                         len as usize,
                     );
                     cand == target
                 };
                 if eq {
-                    *cs.dict_freq.add(id) += freq;
+                    sift_pg_base::guard::opt_slice_mut(cs.dict_freq, cs.dict_n as usize)[id] +=
+                        freq;
                     return Ok(id as i32);
                 }
             }
@@ -154,19 +152,13 @@ pub(crate) fn dict_set_insert_id(
         if cs.dict_n == cs.dict_cap {
             let ncap = cs.dict_max.min(cs.dict_cap * 2);
             unsafe fn repalloc_t<T>(slot: &mut *mut T, n: usize) -> Result<(), SiftError> {
-                let mut eb = SiftErrBuf::default();
-                let p = unsafe {
-                    sift_host_realloc(
+                *slot = unsafe {
+                    crate::f2::storage::common::host_realloc(
                         (*slot).cast(),
-                        ptr::null_mut(),
                         n * core::mem::size_of::<T>(),
-                        &mut eb,
-                    )
+                    )?
+                    .cast()
                 };
-                if p.is_null() {
-                    return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                }
-                *slot = p.cast();
                 Ok(())
             }
             repalloc_t(&mut cs.dict_off, ncap as usize)?;
@@ -175,13 +167,14 @@ pub(crate) fn dict_set_insert_id(
             cs.dict_cap = ncap;
         }
         let idx = cs.dict_n as usize;
-        *cs.dict_off.add(idx) = cs.dict_bytes.len as u32;
-        *cs.dict_len.add(idx) = len;
-        *cs.dict_freq.add(idx) = freq;
+        cs.dict_off.add(idx).write(cs.dict_bytes.len as u32);
+        cs.dict_len.add(idx).write(len);
+        cs.dict_freq.add(idx).write(freq);
         if len > 0 {
             sb_append_raw(&mut cs.dict_bytes, s.cast::<u8>(), len as usize)?;
         }
-        *cs.dict_slots.add(at as usize) = idx as i32;
+        sift_pg_base::guard::opt_slice_mut(cs.dict_slots, cs.dict_slot_cap as usize)[at as usize] =
+            idx as i32;
         if let Some(fl) = is_new {
             *fl = true;
         }

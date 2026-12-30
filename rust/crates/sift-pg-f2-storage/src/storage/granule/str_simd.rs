@@ -58,7 +58,7 @@ unsafe fn memo_keep(
                 && sift_r3_memo_owns(m, offs.cast())
                 && sift_r3_memo_owns(m, bytes.cast())
             {
-                let rec = (*c.view).rec;
+                let rec = (&*c.view).rec;
                 mr.e[mr.n as usize] = CStrMemoEnt {
                     rec,
                     col: c.idx - 1,
@@ -86,27 +86,13 @@ fn memo_has(e: &CStrMemoEnt, rank: c_int, nnonnull: usize) -> bool {
     let words = nnonnull.div_ceil(64);
     bitmap_rank_set(Some(unsafe { raw_slice(e.live, words) }), rank as usize)
 }
-fn memo_fill(
-    e: &CStrMemoEnt,
-    c: &CChunk,
-    rows: *const u16,
-    nrows: u16,
-    out: *mut CStrCell,
-) -> bool {
+fn memo_fill(e: &CStrMemoEnt, c: &CChunk, rows: Option<&[u16]>, out: &mut [CStrCell]) -> bool {
     unsafe {
-        let (nr, nn) = (nrows as usize, c.nnonnull as usize);
-        let (rows_opt, out_s, offs_s) = (
-            if rows.is_null() {
-                None
-            } else {
-                Some(raw_slice(rows, nr))
-            },
-            raw_slice_mut(out, nr),
-            raw_slice(e.offs, nn + 1),
-        );
+        let nn = c.nnonnull as usize;
+        let offs_s = raw_slice(e.offs, nn + 1);
         let (mut word, mut rank) = (0, 0);
-        for (j, dst) in out_s.iter_mut().enumerate() {
-            let row = match rows_opt {
+        for (j, dst) in out.iter_mut().enumerate() {
+            let row = match rows {
                 Some(rs) => i32::from(rs[j]),
                 None => j as i32,
             };
@@ -138,9 +124,8 @@ fn memo_strs_in_impl(
     m: &CStrMemo,
     v: &CGranuleView,
     col: c_int,
-    rows: *const u16,
-    nrows: u16,
-    out: *mut CStrCell,
+    rows: Option<&[u16]>,
+    out: &mut [CStrCell],
 ) -> Result<bool, SiftError> {
     let mut c = chunk_zeroed();
     let (mut opened, mut found) = (false, false);
@@ -155,7 +140,7 @@ fn memo_strs_in_impl(
             chunk_open_impl(v, col + 1, &mut c)?;
             opened = true;
         }
-        found = memo_fill(e, &c, rows, nrows, out);
+        found = memo_fill(e, &c, rows, out);
     }
     if opened {
         chunk_close_impl(&mut c);
@@ -349,17 +334,15 @@ fn fsst_live(
                 return Err(e);
             }
         };
-        sift_pg_base::guard::opt_slice_mut(dense, words)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        let dense = raw_slice_mut(dense, words);
+        dense.fill(0);
+        let offsets = raw_slice_mut(outoff.cast::<MaybeUninit<u32>>(), nn as usize + 1);
         let (mut at, mut next) = (0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
-            for w in 0..words {
-                let mut bits = *live.add(w);
+            for (w, mut bits) in raw_slice(live, words).iter().copied().enumerate() {
                 while bits != 0 {
                     let k = ((w as u32) << 6) + bits.trailing_zeros();
-                    for idx in next..=k {
-                        *outoff.add(idx as usize) = at as u32;
-                    }
+                    offsets[next as usize..=k as usize].fill(MaybeUninit::new(at as u32));
                     next = k + 1;
                     let mut decoded = [0u32; 2];
                     let ok = sift_fsst_decode_strs(
@@ -375,15 +358,13 @@ fn fsst_live(
                         return Err(corrupt_err("sift: a coded string does not decode"));
                     }
                     if row_hit(o, out.add(at as usize).cast::<c_char>(), decoded[1])? {
-                        *dense.add(w) |= 1u64 << (k & 63);
+                        dense[w] |= 1u64 << (k & 63);
                     }
                     at += decoded[1] as u64;
                     bits &= bits - 1;
                 }
             }
-            for idx in next..=nn {
-                *outoff.add(idx as usize) = at as u32;
-            }
+            offsets[next as usize..].fill(MaybeUninit::new(at as u32));
             Ok(())
         })();
         if let Err(e) = res {
@@ -530,7 +511,7 @@ pub(crate) fn cfstr_bits_live_in_impl(
         ) {
             return Ok(false);
         }
-        let lit = v.v_bits as usize as *const c_char;
+        let lit = core::ptr::with_exposed_provenance::<c_char>(v.v_bits as usize);
         let litlen = v.len;
         let mut o = StrOp {
             op: pr.op,
@@ -630,7 +611,9 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let found = memo_strs_in_impl(&*m, &*v, col, rows, nrows, out)?;
+            let n = usize::from(nrows);
+            let rows = (!rows.is_null()).then(|| raw_slice(rows, n));
+            let found = memo_strs_in_impl(&*m, &*v, col, rows, raw_slice_mut(out, n))?;
             *found_out = found;
             Ok(())
         })

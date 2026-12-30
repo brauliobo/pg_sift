@@ -145,7 +145,7 @@ unsafe fn str_granule(
             return (false, true);
         }
         if !dict.is_null() {
-            let dn = (*dict).n as usize;
+            let dn = (&*dict).n as usize;
             if dn <= SKIP_DICT_MAX && b.ng > 1 {
                 let (nwords, pay) = encode_dict_bitset_payload(dn, n, |r| {
                     if is_null(c, r) {
@@ -214,7 +214,7 @@ fn distinct_trigrams(
         b.tri_tab.fill(0);
         let (mut nt, mut bytes_since_check) = (0usize, 0usize);
         let mut seen_codes = if c.s.is_null() && !c.dcode.is_null() && !c.pdict.is_null() {
-            vec![0u64; ((*c.pdict).n as usize).div_ceil(64)]
+            vec![0u64; ((&*c.pdict).n as usize).div_ceil(64)]
         } else {
             Vec::new()
         };
@@ -485,14 +485,14 @@ pub unsafe fn sift_rs_skip_build(
             } else {
                 *dicts.add(c)
             };
-            let small_dict = !dict.is_null() && ((*dict).n as usize) <= SKIP_DICT_MAX;
+            let dictionary = dict.as_ref();
+            let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
             let mut coded = *col;
             if coded.dcode.is_null()
                 && coded.pdict.is_null()
-                && !dict.is_null()
-                && !(*dict).row_codes.is_null()
+                && let Some(d) = dictionary
             {
-                coded.dcode = (*dict).row_codes;
+                coded.dcode = d.row_codes;
             }
             let prev_ns = b.streams.len();
             let mut wide = vec![false; ng];
@@ -523,11 +523,7 @@ pub unsafe fn sift_rs_skip_build(
                 exact_used +=
                     (core::mem::size_of::<SkipColDesc>() as u64) + meta + (s.data.len() as u64);
             }
-            let ndict = if dict.is_null() {
-                u64::MAX
-            } else {
-                u64::from((*dict).n)
-            };
+            let ndict = dictionary.map_or(u64::MAX, |d| u64::from(d.n));
             if exp_bloom {
                 cands.push(Candidate {
                     col: c,

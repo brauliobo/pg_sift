@@ -1,4 +1,3 @@
-use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
     CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
     pg_free, sift_f2d_ensure_gstate_compat_try, sift_f2d_hash_bytes_ext,
@@ -9,7 +8,7 @@ use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
 use crate::f2::storage::part::agg_totals::f2d_phase_visit;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_part::granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC,
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_EXACT_DIGEST,
@@ -75,7 +74,7 @@ pub unsafe fn sift_granule_state_digest_patch(
             } else {
                 mix_bytes(h0r, h1r, &pr.vlen.to_ne_bytes());
                 if pr.vlen > 0 {
-                    let sptr = pr.val_bits as usize as *const u8;
+                    let sptr = core::ptr::with_exposed_provenance::<u8>(pr.val_bits as usize);
                     if !sptr.is_null() {
                         let sbytes = sift_pg_base::guard::opt_slice(sptr, usize::from(pr.vlen));
                         mix_bytes(h0r, h1r, sbytes);
@@ -111,8 +110,7 @@ pub unsafe fn sift_granule_state_digest_col_patch(
                 arr = if arr.is_null() {
                     pg_alloc(ptr::null_mut(), bytes, false).cast::<GranuleColDigest>()
                 } else {
-                    let mut eb = SiftErrBuf::default();
-                    sift_host_realloc(arr.cast(), ptr::null_mut(), bytes, &mut eb)
+                    crate::f2::storage::common::host_repalloc(arr.cast(), bytes)
                         .cast::<GranuleColDigest>()
                 };
                 *cap = new_cap;
@@ -194,7 +192,7 @@ pub unsafe fn sift_granule_state_find(
         if sec.is_null() {
             return ptr::null();
         }
-        let count = (*sec).count as usize;
+        let count = (&*sec).count as usize;
         if count == 0 {
             return ptr::null();
         }
@@ -324,8 +322,9 @@ pub unsafe fn sift_rs_granule_state_read(
                     dst.cast::<u8>(),
                     LEGACY_ENTRY_SIZE,
                 );
-                (*dst).col_off = 0;
-                (*dst).col_count = 0;
+                let digest = &mut *dst;
+                digest.col_off = 0;
+                digest.col_count = 0;
             }
             pg_free(raw);
             sec_ptr = out;

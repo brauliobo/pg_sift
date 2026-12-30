@@ -31,7 +31,6 @@ pub(crate) fn part_rows_writer_finish_impl(
     let res = {
         let _mcxt = unsafe { PgMcxtGuard::switch(w.cx.cast()) };
         (|| -> Result<(), SiftError> {
-            let mut eb = SiftErrBuf::default();
             if !w.inited || w.nrows < 1 {
                 return Err(invalid_err("sift: a part holds at least one row"));
             }
@@ -123,11 +122,19 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
             if w.vers.len > 0 {
                 let mut allow_compact = false;
-                unsafe { sift_pg_base::host_result!(sift_r3_gpw_allow_compact_vers_try(w.rel, &mut allow_compact)) }?;
-                unsafe { sift_pg_base::host_result!(sift_r3_gpw_vers_maybe_compact_try(
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_gpw_allow_compact_vers_try(
+                        w.rel,
+                        &mut allow_compact
+                    ))
+                }?;
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_gpw_vers_maybe_compact_try(
                         allow_compact,
                         &mut w.vers,
-                        &mut pin.fmt21_flags)) }?;
+                        &mut pin.fmt21_flags
+                    ))
+                }?;
                 unsafe {
                     sift_part_add_section(
                         secs.as_mut_ptr(),
@@ -330,18 +337,18 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
             let mut marks = ptr::null_mut();
             let mut marks_len = 0u64;
-            let rc = unsafe {
+            let result = sift_pg_base::guard::call_host(|eb| unsafe {
                 sift_r3_gpw_key_marks_finish_try(
                     w.marks.cast(),
                     w.sum.comp_bytes / 10,
                     w.ng,
                     &mut marks_len,
                     &mut marks,
-                    &mut eb,
+                    eb,
                 )
-            };
+            });
             w.marks = ptr::null_mut();
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            result?;
             if !marks.is_null()
                 && !unsafe {
                     sift_aux_marks(
@@ -354,13 +361,16 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
             let mut statsec = ptr::null_mut();
             let mut stats_len = 0u64;
-            unsafe { sift_pg_base::host_result!(sift_r3_gpw_col_stats_finish_try(
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_gpw_col_stats_finish_try(
                     w.sum.col_stats,
                     w.nc,
                     w.dicts,
                     w.ng,
                     &mut stats_len,
-                    &mut statsec)) }?;
+                    &mut statsec
+                ))
+            }?;
             let stats_in = unsafe { sift_aux_col_stats((&raw mut aux).cast(), stats_len) };
             let mut has_tid_hash = false;
             let mut has_row_pack = false;
@@ -411,7 +421,7 @@ pub(crate) fn part_rows_writer_finish_impl(
                     let mut pdata = ptr::null();
                     let mut plen = 0u64;
                     let mut ok = false;
-                    let rc = unsafe {
+                    let result = sift_pg_base::guard::call_host(|eb| unsafe {
                         sift_r3_gpw_point_dir_build_try(
                             sift_pg_col::gran::write_stream::SiftR3GpwPointDirBuildTryArgs {
                                 rows,
@@ -421,11 +431,11 @@ pub(crate) fn part_rows_writer_finish_impl(
                                 data_out: &mut pdata,
                                 len_out: &mut plen,
                                 ok: &mut ok,
-                                err: &mut eb,
+                                err: eb,
                             },
                         )
-                    };
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    });
+                    result?;
                     if ok {
                         unsafe { add_sec(&mut secs, &mut nsec, SEC_POINT, pdata.cast(), plen) };
                     }
@@ -434,24 +444,30 @@ pub(crate) fn part_rows_writer_finish_impl(
                 let mut rdata = ptr::null();
                 let mut rlen = 0u64;
                 if idx_tbl && w.level > 0 && input.nrows >= SIFT_TID_HASH_MIN_ROWS as i32 {
-                    unsafe { sift_pg_base::host_result!(sift_r3_gpw_row_pack_build_try(
+                    unsafe {
+                        sift_pg_base::host_result!(sift_r3_gpw_row_pack_build_try(
                             rows,
                             w.gdata.len,
                             &mut rdata,
                             &mut rlen,
-                            &mut has_row_pack)) }?;
+                            &mut has_row_pack
+                        ))
+                    }?;
                 }
                 let mut tidhash = ptr::null_mut();
                 let mut th_len = 0u64;
                 if idx_tbl {
-                    unsafe { sift_pg_base::host_result!(sift_r3_gpw_tid_hash_build_try(
+                    unsafe {
+                        sift_pg_base::host_result!(sift_r3_gpw_tid_hash_build_try(
                             rows.cast(),
                             w.level,
                             w.gstart,
                             w.ng,
                             has_row_pack,
                             &mut th_len,
-                            &mut tidhash)) }?;
+                            &mut tidhash
+                        ))
+                    }?;
                 }
                 has_tid_hash = !tidhash.is_null();
                 has_row_pack = has_row_pack && has_tid_hash;
@@ -469,22 +485,28 @@ pub(crate) fn part_rows_writer_finish_impl(
                     } else {
                         w.part_gen
                     };
-                    unsafe { sift_pg_base::host_result!(sift_r3_gpw_kll_build_sec_try(
+                    unsafe {
+                        sift_pg_base::host_result!(sift_r3_gpw_kll_build_sec_try(
                             w.cx.cast(),
                             rows.cast(),
                             seed,
                             (&raw mut aux),
                             secs.as_mut_ptr(),
-                            &mut nsec)) }?;
+                            &mut nsec
+                        ))
+                    }?;
                 }
             }
             if !marks.is_null() {
                 unsafe { add_sec(&mut secs, &mut nsec, SEC_KEY_MARKS, marks.cast(), marks_len) };
             }
-            unsafe { sift_pg_base::host_result!(sift_r3_gpw_daymask_add_sec_try(
+            unsafe {
+                sift_pg_base::host_result!(sift_r3_gpw_daymask_add_sec_try(
                     &mut w.daymask,
                     secs.as_mut_ptr(),
-                    &mut nsec)) }?;
+                    &mut nsec
+                ))
+            }?;
             if stats_in {
                 unsafe {
                     add_sec(
@@ -499,7 +521,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             if !w.sum.mstats.is_null() {
                 let mut mlen = 0u64;
                 let mut msec = ptr::null_mut();
-                let rc = unsafe {
+                let result = sift_pg_base::guard::call_host(|eb| unsafe {
                     sift_r3_gpw_mstats_finish_try(
                         sift_pg_col::gran::write_stream::SiftR3GpwMstatsFinishTryArgs {
                             ms: w.sum.mstats,
@@ -509,12 +531,12 @@ pub(crate) fn part_rows_writer_finish_impl(
                             nrows: w.nrows as u64,
                             len_out: &mut mlen,
                             out: &mut msec,
-                            err: &mut eb,
+                            err: eb,
                         },
                     )
-                };
+                });
                 w.sum.mstats = ptr::null_mut();
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                result?;
                 if !msec.is_null() && mlen > 0 {
                     unsafe {
                         add_sec(&mut secs, &mut nsec, SEC_MERGEABLE_STATS, msec.cast(), mlen)
@@ -522,12 +544,15 @@ pub(crate) fn part_rows_writer_finish_impl(
                 }
             }
             if !rows.is_null() && memory.is_null() {
-                unsafe { sift_pg_base::host_result!(sift_r3_gpw_uniq_filter_sec_try(
+                unsafe {
+                    sift_pg_base::host_result!(sift_r3_gpw_uniq_filter_sec_try(
                         w.rel,
                         rows.cast(),
                         w.cx.cast(),
                         secs.as_mut_ptr(),
-                        &mut nsec)) }?;
+                        &mut nsec
+                    ))
+                }?;
             }
             let mut tmin = [0i64; SIFT_MANIFEST_TIME_COLS];
             let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];

@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         let cols = (*schema).cols;
         for k in 0..(npred as usize) {
             let pk = pred.add(k);
-            let cdef = cols.add((*pk).col as usize).cast();
+            let cdef = cols.add((&*pk).col as usize).cast();
             let ok = sift_f2d_cfilt_compile(cf.add(k).cast(), cdef, pk);
             *cf_ok.add(k) = ok;
         }
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         let win_ptr = ptr::from_ref(&prr.win);
         let clean = sift_f2_time_window_clean_flags(cd_flags, win_ptr);
         let f = sift_f2d_f2_rel(index);
-        let sig = sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec));
+        let sig = sift_f2_spec_key_sig(ptr::from_ref(&(&*f).spec));
         let prune = !sift_f2_entry_meets_time(e.cast(), &clean)
             && !sift_f2_l0_bounds_wanted(ptr::from_ref(&tv).cast(), keys, win_ptr, sig);
         *prune_out = prune;

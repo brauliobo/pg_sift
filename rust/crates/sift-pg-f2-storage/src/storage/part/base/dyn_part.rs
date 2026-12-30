@@ -41,15 +41,14 @@ pub(crate) fn dyn_part_build_sec_impl(
         {
             return Ok(false);
         }
-        if find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_DYN_JSONB).is_some() {
+        let sections = opt_slice(secs, (*nsec).max(0) as usize);
+        if find_sec(sections, SEC_DYN_JSONB).is_some() {
             return Ok(false);
         }
-        let Some(gdir_sec) = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_GRANULE_DIR)
-        else {
+        let Some(gdir_sec) = find_sec(sections, SEC_GRANULE_DIR) else {
             return Ok(false);
         };
-        let Some(gran_sec) = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_GRANULES)
-        else {
+        let Some(gran_sec) = find_sec(sections, SEC_GRANULES) else {
             return Ok(false);
         };
         if gdir_sec.fill.is_some()
@@ -106,7 +105,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             h.ncols = pin.ncols;
             h.nsec = 1;
             *part_secdir_mut(tp) = &mut dsec;
-            *part_inline_payload_mut(tp) = ds.data.cast_mut().cast();
+            *part_inline_payload_mut(tp) = ds.data.cast::<core::ffi::c_char>().cast_mut();
             *part_inline_len_mut(tp) = ds.len as u32;
             tmp_part = tp;
             has_dicts = true;

@@ -8,24 +8,9 @@ pub use sift_pg_col::host::types::{
 };
 use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
 fn host_alloc_zero(bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let ptr = unsafe {
-        sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            bytes.max(1),
-            8,
-            true,
-            &mut eb,
-        )
-    };
-    if ptr.is_null() {
-        return Err(SiftError::from_err_buf(
-            SiftStatus::from_u32(eb.status),
-            &eb,
-        ));
-    }
-    Ok(ptr)
+    crate::f2::storage::common::alloc_ptr(|eb| unsafe {
+        sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes.max(1), 8, true, eb)
+    })
 }
 fn host_dup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let bytes = s.as_bytes();
@@ -103,13 +88,15 @@ fn materialize_spec(spec: &ShredSpec) -> Result<*mut CSiftShredSpec, SiftError> 
             let name = host_dup_str(&gd.name)?;
             let gcols =
                 host_alloc_zero((ncols + 1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
-            for (i, &cidx) in gd.cols.iter().enumerate() {
-                *gcols.add(i) = cidx as i32;
+            let indices = sift_pg_base::guard::opt_slice_mut(gcols, gd.cols.len());
+            for (slot, &index) in indices.iter_mut().zip(&gd.cols) {
+                *slot = index as i32;
             }
             let gch =
                 host_alloc_zero(ngroups.max(1) * core::mem::size_of::<c_int>())?.cast::<c_int>();
-            for (i, &ch) in gd.children.iter().enumerate() {
-                *gch.add(i) = ch as i32;
+            let indices = sift_pg_base::guard::opt_slice_mut(gch, gd.children.len());
+            for (slot, &index) in indices.iter_mut().zip(&gd.children) {
+                *slot = index as i32;
             }
             ptr::write(
                 groups.add(g),
@@ -145,7 +132,7 @@ pub unsafe extern "C" fn sift_shred_spec_deparse(spec: *const CSiftShredSpec) ->
     if spec.is_null() {
         return ptr::null();
     }
-    unsafe { (*spec).canonical }
+    unsafe { &*spec }.canonical
 }
 pub unsafe fn find_member(
     n: *const CSiftShredNode,

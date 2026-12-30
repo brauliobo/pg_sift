@@ -26,12 +26,12 @@ fn align8(n: u32) -> usize {
 }
 fn tid_span(
     part: *const sift_pg_col::host::types::CSiftPart,
-    gs: *const c_void,
+    gs: *const crate::storage::part::base::CSecDirEntry,
     gd: *const CGranuleDesc,
     g: u32,
     end: u32,
 ) -> Result<u32, SiftError> {
-    if !sift_part_granule_fits(part, gs, gd) {
+    if !sift_part_granule_fits(part, gs.cast(), gd) {
         return Err(corrupt_err(format!(
             "Granule {g} of the part is outside its section."
         )));
@@ -57,19 +57,17 @@ fn tid_view(
             )));
         }
         let hdrlen = part_granule_hdrlen(part);
-        let tid_ref = *rec.add(16).cast::<CChunkRef>();
+        let chunks = rec.add(16).cast::<CChunkRef>();
+        let tid_ref = &*chunks;
         if tid_ref.off < hdrlen || (tid_ref.off as u64) + (tid_ref.len as u64) != end as u64 {
             return Err(corrupt_err(format!(
                 "The _tid offset of granule {g} does not match its header."
             )));
         }
         let mut v = <CGranuleView as FromZeros>::new_zeroed();
-        {
-            let vp = (&raw mut v).cast::<u8>();
-            *vp.cast::<*const c_char>() = rec;
-            vp.add(8).cast::<u32>().write_unaligned(end);
-            *vp.add(16).cast::<*const c_void>() = rec.cast();
-        }
+        v.rec = rec;
+        v.len = end;
+        v.hdr = rec.cast();
         Ok(v)
     }
 }
@@ -85,8 +83,9 @@ pub unsafe fn sift_r3_part_read_tids(
         crate::guard::run_ffi(err, || {
             let gs = sift_r3_del_part_section(part, SEC_GRANULES);
             let ends = part_tid_ends_impl(rel, part)?;
+            let ends = sift_pg_base::guard::opt_slice(ends, super::part_ngranules(part) as usize);
             let gd = dir.add(g as usize);
-            let end = tid_span(part, gs, gd, g, *ends.add(g as usize))?;
+            let end = tid_span(part, gs.cast(), gd, g, ends[g as usize])?;
             let mut rec = vec![0u8; end as usize];
             sift_r3_gp_part_read_bytes_try(
                 rel,
@@ -120,6 +119,7 @@ pub unsafe fn sift_r3_part_visit_tids(
         }
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         let ends = part_tid_ends_impl(rel, part)?;
+        let ends = sift_pg_base::guard::opt_slice(ends, super::part_ngranules(part) as usize);
         let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
         let mut w0 = 0u32;
         while n > w0 {
@@ -128,7 +128,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             while w0 + wn < n && wn < TID_VISIT_BATCH_GRANULES {
                 let g = g0 + w0 + wn;
                 let gd = dir.add(g as usize);
-                let end = tid_span(part, gs, gd, g, *ends.add(g as usize))?;
+                let end = tid_span(part, gs.cast(), gd, g, ends[g as usize])?;
                 if wn > 0 && total + (end as usize) > TID_VISIT_BATCH_BYTES {
                     break;
                 }
@@ -140,7 +140,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             let mut off_acc = 0usize;
             for i in 0..wn {
                 let g = g0 + w0 + i;
-                let (gd, end) = (dir.add(g as usize), *ends.add(g as usize));
+                let (gd, end) = (dir.add(g as usize), ends[g as usize]);
                 ranges.push(CByteRange {
                     off: sec_off(gs) + gd_data_off(gd),
                     len: end,
@@ -158,7 +158,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             ))?;
             for i in 0..wn {
                 let g = g0 + w0 + i;
-                let (gd, end) = (dir.add(g as usize), *ends.add(g as usize));
+                let (gd, end) = (dir.add(g as usize), ends[g as usize]);
                 let rec = buf
                     .as_mut_ptr()
                     .add(ranges[i as usize].dst_off as usize)

@@ -4,7 +4,7 @@ unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
     lg: &mut CSiftLazyGranule,
-    v: *const c_void,
+    v: *const CGranuleView,
     g: u32,
     rows: *mut u64,
     nrows: u32,
@@ -87,12 +87,12 @@ unsafe fn prune_rows_zone(
                 && c1.numeric
                 && c0.ct.kind == FILTER_RANGE
                 && c1.ct.kind == FILTER_RANGE
-                && (*c0.pred).col == (*c1.pred).col
+                && (&*c0.pred).col == (&*c1.pred).col
             {
-                let col = (*c0.pred).col;
+                let col = (&*c0.pred).col;
                 let ch = col + 1;
                 if subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)? {
-                    let store = i32::from((*c0.def).store);
+                    let store = i32::from((&*c0.def).store);
                     if let Some(has_any) = subgran::eval_two_range_cfilt(
                         v.cast(),
                         col,
@@ -122,7 +122,7 @@ unsafe fn prune_rows_zone(
         }
         for kid_preds in &compiled_kids {
             for cp in kid_preds {
-                let ch = (*cp.pred).col + 1;
+                let ch = (&*cp.pred).col + 1;
                 let _ = subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)?;
             }
         }
@@ -133,7 +133,7 @@ unsafe fn prune_rows_zone(
             for cp in kid_preds {
                 let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_f2d_granule_filter_live_try(
-                        v,
+                        v.cast(),
                         ptr::from_ref(cp).cast(),
                         kmask.as_ptr(),
                         tmp.as_mut_ptr(),
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         }
         let mut ord: Vec<(usize, u32)> = Vec::with_capacity(fused_preds.len());
         for (idx, cp) in fused_preds.iter().enumerate() {
-            let ch = (*cp.pred).col + 1;
+            let ch = (&*cp.pred).col + 1;
             let len = if *lg_loaded.add(ch as usize) {
                 0
             } else {
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let mut alive = true;
         for (idx, _) in ord {
             let cp = &fused_preds[idx];
-            let ch = (*cp.pred).col + 1;
+            let ch = (&*cp.pred).col + 1;
             if !subgran::load_chunk_for_cfilt(index, lgr, ch, rows, nrows, chunk_refs)? {
                 continue;
             }
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let nzt = prr.nzone_tests;
             let zt = prr.zone_tests;
             for z in 0..(nzt.max(0) as usize) {
-                if !prune_rows_zone(prr, &*zt.add(z), lgr, v.cast(), g, rows, nrows, chunk_refs)? {
+                if !prune_rows_zone(prr, &*zt.add(z), lgr, v, g, rows, nrows, chunk_refs)? {
                     break;
                 }
             }

@@ -102,7 +102,7 @@ unsafe extern "C" fn cc_rebind(cpu: *const sift_pg_base::abi::engine::CSiftCpu) 
     if cpu.is_null() {
         return;
     }
-    let active = unsafe { (*cpu).active };
+    let active = unsafe { &*cpu }.active;
     sift_cck.store(sift_cc_kernels_for(active).cast_mut(), Ordering::Release);
 }
 pub extern "C" fn sift_cc_kernels_init() {

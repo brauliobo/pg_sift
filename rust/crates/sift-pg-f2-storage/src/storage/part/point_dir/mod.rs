@@ -8,11 +8,11 @@ use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_TEXT, SIFT_COLT_UUID,
 };
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_part::point_dir::{
     SIFT_PCOL_UNIQUE, SIFT_POINT_LOAD, SIFT_POINT_MAGIC, SIFT_POINT_MAX_COLS, SIFT_POINT_MAX_COMP,
     SIFT_POINT_MAX_PCT, SIFT_POINT_MAX_VALUES, SIFT_POINT_MIN_ROWS, SIFT_POINT_NO_LEAF,
@@ -150,43 +150,45 @@ fn sample_distinct(rows: &CSiftRows, k: &PointKey) -> (usize, usize) {
 }
 fn key_nnz(rows: &CSiftRows, k: &PointKey) -> usize {
     let nrows = rows.nrows as usize;
-    let mut null_ptrs = [ptr::null::<bool>(); SIFT_POINT_MAX_COMP];
-    for (slot, &leaf) in null_ptrs.iter_mut().zip(k.leaf[..k.nleaves].iter()) {
-        *slot = col_in_at(rows, leaf).isnull;
+    let mut nulls = [&[][..]; SIFT_POINT_MAX_COMP];
+    for (slot, &leaf) in nulls.iter_mut().zip(&k.leaf[..k.nleaves]) {
+        *slot = unsafe { sift_pg_base::guard::opt_slice(col_in_at(rows, leaf).isnull, nrows) };
     }
-    let mut nnz = 0usize;
-    for r in 0..nrows {
-        let mut ok = true;
-        for &np in &null_ptrs[..k.nleaves] {
-            if !np.is_null() && unsafe { *np.add(r) } {
-                ok = false;
-                break;
-            }
-        }
-        nnz += usize::from(ok);
-    }
-    nnz
+    (0..nrows)
+        .filter(|&r| {
+            nulls[..k.nleaves]
+                .iter()
+                .all(|col| col.is_empty() || !col[r])
+        })
+        .count()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_point_col_bytes(nnz: u32) -> u64 {
     let nb = 1u64 << point_column_buckets(nnz);
     (core::mem::size_of::<CPointCol>() as u64) + (nb + 1) * 4 + u64::from(nnz) * 4 + 16
 }
-fn pad8_strinfo(out: *mut c_void) -> Result<(), sift_host::SiftError> {
+fn pad8_strinfo(
+    out: &mut crate::f2::storage::abi::granule::CStringInfoData,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let len = sift_f2d_strinfo_len(out.cast());
+        let len = sift_f2d_strinfo_len(ptr::from_mut(out).cast());
         let rem = (8 - (len & 7)) & 7;
         if rem > 0 {
-            sift_f2d_strinfo_append_zeros_try(out, rem)?;
+            sift_f2d_strinfo_append_zeros_try(ptr::from_mut(out).cast(), rem)?;
         }
         Ok(())
     }
 }
-fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::SiftError> {
+fn append_bytes_strinfo(
+    out: &mut crate::f2::storage::abi::granule::CStringInfoData,
+    data: &[u8],
+) -> Result<(), sift_host::SiftError> {
     if data.is_empty() {
         return Ok(());
     }
-    unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as i32) }?;
+    unsafe {
+        sift_f2d_strinfo_append_try(ptr::from_mut(out).cast(), data.as_ptr(), data.len() as i32)
+    }?;
     Ok(())
 }
 #[unsafe(no_mangle)]
@@ -221,15 +223,15 @@ pub unsafe fn sift_rs_point_col_put(
         };
         let (start, out_ref, _b_h, unique) =
             sift_f2_part::point_dir::scatter_point_buckets(hslice, rslice, log2_buckets);
-        pad8_strinfo(out)?;
+        pad8_strinfo(&mut *out.cast())?;
         let off_buckets = sift_f2d_strinfo_len(out.cast()) as u32;
         let sbytes = sift_pg_base::guard::opt_slice(start.as_ptr().cast::<u8>(), start.len() * 4);
-        append_bytes_strinfo(out, sbytes)?;
-        pad8_strinfo(out)?;
+        append_bytes_strinfo(&mut *out.cast(), sbytes)?;
+        pad8_strinfo(&mut *out.cast())?;
         let off_entries = sift_f2d_strinfo_len(out.cast()) as u32;
         let rbytes =
             sift_pg_base::guard::opt_slice(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4);
-        append_bytes_strinfo(out, rbytes)?;
+        append_bytes_strinfo(&mut *out.cast(), rbytes)?;
         let cr = &mut *col;
         cr.off_buckets = off_buckets;
         cr.off_entries = off_entries;
@@ -367,9 +369,9 @@ pub unsafe fn sift_rs_point_dir_build(
             ptr::from_ref(&hdr).cast::<u8>(),
             core::mem::size_of::<CPointHdr>(),
         );
-        append_bytes_strinfo(out, hdr_bytes)?;
+        append_bytes_strinfo(&mut *out.cast(), hdr_bytes)?;
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
-        sift_f2d_strinfo_append_zeros_try(out, cols_bytes as i32)?;
+        sift_f2d_strinfo_append_zeros_try(out.cast(), cols_bytes as i32)?;
         let gs = sift_pg_base::guard::opt_slice(gstart, (ng.max(0) as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {

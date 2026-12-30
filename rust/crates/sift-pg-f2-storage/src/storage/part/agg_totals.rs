@@ -131,9 +131,10 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
             };
             idx += 1;
         }
-        (*b).ncols = n as i32;
-        (*b).gcap = 0;
-        (*b).cols = arr;
+        let builder = &mut *b;
+        builder.ncols = n as i32;
+        builder.gcap = 0;
+        builder.cols = arr;
         if ng_hint > 0 {
             builder_grow(b, ng_hint);
         }
@@ -426,7 +427,7 @@ pub unsafe fn sift_agg_totals_find(
         if hdr.is_null() || cols.is_null() {
             return ptr::null();
         }
-        let n = usize::from((*hdr).ncols);
+        let n = usize::from((&*hdr).ncols);
         let slice = sift_pg_base::guard::opt_slice(cols, n);
         match slice.binary_search_by_key(&leaf, |c| c.leaf) {
             Ok(idx) => cols.add(idx),
@@ -460,7 +461,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
                 sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
             })?;
-            let ng = (*p).hdr.ngranules;
+            let ng = crate::f2::storage::granule::part::part_ngranules(p);
             let mut h = ptr::null();
             let mut c = ptr::null();
             if sec_ptr.is_null()

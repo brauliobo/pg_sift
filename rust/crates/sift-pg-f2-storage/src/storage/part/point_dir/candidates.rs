@@ -141,7 +141,7 @@ fn key_preds(
             return 0;
         };
         *slot = p;
-        let nv = unsafe { (*p).nvals }.max(1) as usize;
+        let nv = unsafe { &*p }.nvals.max(1) as usize;
         if nv > SIFT_POINT_MAX_VALUES / lookups {
             return 0;
         }
@@ -153,9 +153,9 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
     if is_str {
         let c = unsafe {
             sift_f2d_str_cmp(
-                a.v_bits as usize as *const c_char,
+                core::ptr::with_exposed_provenance::<c_char>(a.v_bits as usize),
                 a.len,
-                b.v_bits as usize as *const c_char,
+                core::ptr::with_exposed_provenance::<c_char>(b.v_bits as usize),
                 b.len,
             )
         };
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                         &[]
                     } else {
                         sift_pg_base::guard::opt_slice(
-                            v.v_bits as usize as *const u8,
+                            core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
                             v.len as usize,
                         )
                     };
@@ -414,29 +414,29 @@ pub unsafe fn sift_rs_point_cands_verify(
         let mut vals = [0i64; SIFT_POINT_ROWS_MAX];
         let mut isnull = [false; SIFT_POINT_ROWS_MAX];
         let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
-        let col = (*pcr.pred).col;
-        let mut eb = SiftErrBuf::default();
-        let st = if pcr.is_str {
-            sift_f2d_granule_point_strs_try(
-                v,
-                col,
-                rows,
-                n_us as u16,
-                cells.as_mut_ptr().cast(),
-                &mut eb,
-            )
-        } else {
-            sift_f2d_granule_point_ints_try(
-                v,
-                col,
-                rows,
-                n_us as u16,
-                vals.as_mut_ptr(),
-                isnull.as_mut_ptr(),
-                &mut eb,
-            )
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let col = (&*pcr.pred).col;
+        sift_pg_base::guard::call_host(|eb| {
+            if pcr.is_str {
+                sift_f2d_granule_point_strs_try(
+                    v,
+                    col,
+                    rows,
+                    n_us as u16,
+                    cells.as_mut_ptr().cast(),
+                    eb,
+                )
+            } else {
+                sift_f2d_granule_point_ints_try(
+                    v,
+                    col,
+                    rows,
+                    n_us as u16,
+                    vals.as_mut_ptr(),
+                    isnull.as_mut_ptr(),
+                    eb,
+                )
+            }
+        })?;
         let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
             &[]
         } else {

@@ -5,13 +5,11 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftRows};
-use crate::f2::storage::common::{
-    corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
-};
+use crate::f2::storage::common::{corrupt_data_err, corrupt_err, oom_err, unsupported_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_part::tid::{
     SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
     SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
@@ -48,11 +46,9 @@ pub fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granules_out: 
     *granules_out = g;
 }
 #[inline]
-unsafe fn restore_offsets(start: *mut u32, nb: u32) {
-    unsafe {
-        ptr::copy(start, start.add(1), nb as usize);
-        *start = 0;
-    }
+fn restore_offsets(start: &mut [u32]) {
+    start.copy_within(..start.len() - 1, 1);
+    start[0] = 0;
 }
 pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
     if version == SIFT_TID_HASH_VER_V3 {
@@ -132,15 +128,16 @@ pub unsafe extern "C" fn sift_tid_hash_build(
             sift_pg_base::guard::opt_slice(tids_ptr, nrows.max(0) as usize),
             sift_pg_base::guard::opt_slice(gstart, (ng + 1).max(0) as usize),
         );
+        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
+        let start = sift_pg_base::guard::opt_slice_mut(start, nb as usize + 1);
         for &tid in tids {
             let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
-            *start.add(b + 1) += 1;
+            start[b + 1] += 1;
         }
         for b in 0..(nb as usize) {
-            *start.add(b + 1) += *start.add(b);
+            start[b + 1] += start[b];
         }
         let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
-        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
         for g in 0..(ng as usize) {
             for (r, &tid) in tids
                 .iter()
@@ -160,14 +157,14 @@ pub unsafe extern "C" fn sift_tid_hash_build(
                 );
             }
         }
-        restore_offsets(start, nb);
+        restore_offsets(start);
         hdr.cast::<c_char>()
     }
 }
 #[inline]
 unsafe fn push_tid_slot(
     is_v3: bool,
-    start: *mut u32,
+    start: &mut [u32],
     slots_base: *mut u8,
     bucket: usize,
     row_idx: u32,
@@ -175,8 +172,8 @@ unsafe fn push_tid_slot(
     fp16: u16,
 ) {
     unsafe {
-        let pos = *start.add(bucket) as usize;
-        *start.add(bucket) = (pos + 1) as u32;
+        let pos = start[bucket] as usize;
+        start[bucket] = (pos + 1) as u32;
         if is_v3 {
             ptr::write(
                 slots_base.cast::<TidHashSlotV3>().add(pos),
@@ -208,24 +205,17 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
     unsafe {
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
         let cap = (nrows.max(1)) as usize;
-        let bkt = sift_f2d_alloc_huge(
-            ptr::null_mut(),
-            cap * core::mem::size_of::<u32>(),
-            false,
-        )
-        .unwrap_or(ptr::null_mut())
-        .cast::<u32>();
-        let fp = sift_f2d_alloc_huge(
-            ptr::null_mut(),
-            cap * core::mem::size_of::<u16>(),
-            false,
-        )
-        .unwrap_or(ptr::null_mut())
-        .cast::<u16>();
-        (*b).hdr = hdr;
-        (*b).bkt = bkt;
-        (*b).fp = fp;
-        (*b).pos = 0;
+        let bkt = sift_f2d_alloc_huge(ptr::null_mut(), cap * core::mem::size_of::<u32>(), false)
+            .unwrap_or(ptr::null_mut())
+            .cast::<u32>();
+        let fp = sift_f2d_alloc_huge(ptr::null_mut(), cap * core::mem::size_of::<u16>(), false)
+            .unwrap_or(ptr::null_mut())
+            .cast::<u16>();
+        let builder = &mut *b;
+        builder.hdr = hdr;
+        builder.bkt = bkt;
+        builder.fp = fp;
+        builder.pos = 0;
     }
 }
 pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *const u64, n: u32) {
@@ -235,16 +225,17 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
         }
         let br = &mut *b;
         let (log2_b, start, ts) = (
-            (*br.hdr).log2_buckets,
+            (&*br.hdr).log2_buckets,
             br.hdr.add(1).cast::<u32>(),
             sift_pg_base::guard::opt_slice(tids, n as usize),
         );
+        let start = sift_pg_base::guard::opt_slice_mut(start, (1usize << log2_b) + 1);
         for &tid in ts {
             let p = br.pos as usize;
             let bkt = tid_hash_bucket(tid, log2_b);
             *br.bkt.add(p) = bkt;
             *br.fp.add(p) = tid_hash_fp(tid);
-            *start.add((bkt + 1) as usize) += 1;
+            start[(bkt + 1) as usize] += 1;
             br.pos += 1;
         }
     }
@@ -259,8 +250,10 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
         let h = *br.hdr;
         let nb = 1u32 << h.log2_buckets;
         let start = br.hdr.add(1).cast::<u32>();
+        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
+        let start = sift_pg_base::guard::opt_slice_mut(start, nb as usize + 1);
         for k in 0..(nb as usize) {
-            *start.add(k + 1) += *start.add(k);
+            start[k + 1] += start[k];
         }
         let gslice = if ng == 0 {
             &[]
@@ -268,7 +261,6 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
             sift_pg_base::guard::opt_slice(dir, ng as usize)
         };
         let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
-        let slots_base = start.add((nb + 1) as usize).cast::<u8>();
         for (g, gd) in gslice.iter().enumerate() {
             for p in gd.row_base..(gd.row_base + u64::from(gd.nrows)) {
                 let (bk, fp) = (*br.bkt.add(p as usize) as usize, *br.fp.add(p as usize));
@@ -277,7 +269,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
         }
         pg_free(br.bkt.cast::<u8>());
         pg_free(br.fp.cast::<u8>());
-        restore_offsets(start, nb);
+        restore_offsets(start);
         br.hdr.cast::<c_char>()
     }
 }
@@ -316,7 +308,7 @@ unsafe fn read_hdr_impl(
         || u64::from(hdr.nrows) != nrows
         || hdr.log2_buckets == 0
         || hdr.log2_buckets > 30
-        || unsafe { (*se).len } != expect_len
+        || unsafe { &*se }.len != expect_len
     {
         return Err(corrupt_err(
             "sift: an address hash directory is not the size of its part",
@@ -349,7 +341,7 @@ pub unsafe fn sift_rs_tid_hash_check(
         let nb = 1u64 << hdr.log2_buckets;
         let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
         let entries_at = hdr_sz + (nb + 1) * 4;
-        let ngranules = (*part).hdr.ngranules;
+        let ngranules = crate::f2::storage::granule::part::part_ngranules(part);
         let mut starts = [0u32; CHECK_CHUNK];
         let mut prev = 0u32;
         for at in (0..nb + 1).step_by(CHECK_CHUNK) {

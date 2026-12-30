@@ -1,11 +1,10 @@
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK,
-    maxalign64, sift_cc_close, sift_f2d_gran_cc_decode_range_try,
-    sift_f2d_gran_cc_decode_try, sift_f2d_scope_alloc, sift_f2d_scope_free, sift_fsst_decode_strs,
-    sift_fsst_read_table,
+    maxalign64, sift_cc_close, sift_f2d_gran_cc_decode_range_try, sift_f2d_gran_cc_decode_try,
+    sift_f2d_scope_free, sift_fsst_decode_strs, sift_fsst_read_table,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use core::ffi::{c_char, c_int, c_void};
@@ -43,19 +42,15 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             all_offsets: false,
             _pad: [0; 7],
         };
-        let enc = (*c.ref_).enc;
+        let enc = (&*c.ref_).enc;
         if (enc & SIFT_ENC_PART_DICT) != 0 {
             let pd = sift_granule_part_dict(c.view, c.idx - 1, SIFT_DICT_KIND_FSST as i32);
             if pd.is_null() {
                 return Ok(false);
             }
-            f.t = (*pd).fsst;
+            f.t = (&*pd).fsst;
         } else {
-            let mut eb = SiftErrBuf::default();
-            let own = sift_f2d_scope_alloc(SIFT_FSST_SIZE, false, &mut eb);
-            if own.is_null() {
-                return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-            }
+            let own = crate::f2::storage::common::scope_alloc(SIFT_FSST_SIZE, false)?;
             f.own = own;
             f.t = own.cast_const();
             let consumed = sift_fsst_read_table(own.cast(), body, c.body_len);
@@ -88,7 +83,8 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             (avail - at) as u32,
             c.nnonnull as u32,
             None,
-        )?.cast();
+        )?
+        .cast();
         f.coded = body.add((at + whole) as usize);
         f.coded_bytes = coded_bytes;
         f.raw_bytes = raw_bytes;
@@ -202,25 +198,13 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
     }
 }
 fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if fr.clen.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let p = sift_f2d_scope_alloc((n + COLUMN_PADDING_BYTES / 8) * 8, false, &mut eb);
-            if p.is_null() {
-                return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            fr.clen = p.cast::<i64>();
-        }
-        if fr.off.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let p = sift_f2d_scope_alloc((n + 1) * 4, false, &mut eb);
-            if p.is_null() {
-                return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            fr.off = p.cast::<u32>();
-        }
-        Ok(())
+    if fr.clen.is_null() {
+        fr.clen = crate::f2::storage::common::scope_alloc_t(n + COLUMN_PADDING_BYTES / 8, false)?;
     }
+    if fr.off.is_null() {
+        fr.off = crate::f2::storage::common::scope_alloc_t(n + 1, false)?;
+    }
+    Ok(())
 }
 unsafe fn open_fsst_chunk<'a>(
     c: *const CChunk,
@@ -338,7 +322,12 @@ fn checkpoint_offsets(
         } else {
             *f.checkpoint.add(frame as usize)
         };
-        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr()))?;
+        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
+            f.lens.cast(),
+            base,
+            n,
+            len.as_mut_ptr()
+        ))?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {
@@ -423,11 +412,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
                 cap += u64::from(l) * 8;
             }
             cap = cap.min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::default();
-            let bytes = sift_f2d_scope_alloc(cap as usize, false, &mut aeb).cast::<u8>();
-            if bytes.is_null() {
-                return Err(oom_err());
-            }
+            let bytes = crate::f2::storage::common::scope_alloc(cap as usize, false)?.cast::<u8>();
             let mut at = 0u64;
             for i in 0..cnt {
                 let stored = [0u32, len_slice[i]];
@@ -501,11 +486,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 ));
             }
             let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::default();
-            let bytes = sift_f2d_scope_alloc(cap as usize, false, &mut aeb).cast::<u8>();
-            if bytes.is_null() {
-                return Err(oom_err());
-            }
+            let bytes = crate::f2::storage::common::scope_alloc(cap as usize, false)?.cast::<u8>();
             if !sift_fsst_decode_strs(
                 fr.t.cast(),
                 fr.coded.add(start[0] as usize),

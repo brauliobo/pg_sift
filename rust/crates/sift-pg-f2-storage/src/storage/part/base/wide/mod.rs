@@ -55,8 +55,8 @@ fn stream_slot_of(stream_id: u32) -> usize {
         stream_id as usize + 1
     }
 }
-fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false) }
+fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false).map(|p| p.cast()) }
 }
 fn wide_load_stream_dir(
     rel: *mut HostRel,
@@ -138,8 +138,7 @@ struct WideBlockLoadCtx {
 }
 fn wide_block_load_inner(
     c: &mut WideBlockLoadCtx,
-    out_buf: *mut c_char,
-    out_cap: u32,
+    out_buf: &mut [core::mem::MaybeUninit<c_char>],
 ) -> Result<u32, SiftError> {
     unsafe {
         let sd = &*c.sd;
@@ -149,14 +148,28 @@ fn wide_block_load_inner(
                 c.block_idx, sd.hdr.nblocks
             )));
         }
-        let bd = *sd.blocks.add(c.block_idx as usize);
+        let bd = &sift_pg_base::guard::opt_slice(sd.blocks, sd.hdr.nblocks as usize)
+            [c.block_idx as usize];
         let phys_off = c.loc.phys_off + bd.file_off;
-        if bd.raw_len > out_cap || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len {
+        if bd.raw_len as usize > out_buf.len()
+            || bd.file_off + (bd.comp_len as u64) > c.loc.phys_len
+        {
             return Err(corrupt_err(format!(
                 "Wide block {} bounds invalid ({} / {}).",
                 c.block_idx, bd.raw_len, bd.comp_len
             )));
         }
+        let read_block = |dst: *mut u8, kind: &str| -> Result<(), SiftError> {
+            part_read_phys_bytes_impl(c.rel, c.part, phys_off, bd.comp_len as u64, dst)?;
+            sift_r3_wide_note_disk(bd.comp_len as u64);
+            if sift_r3_part_crc32c(dst, bd.comp_len as usize) != bd.crc32c {
+                return Err(corrupt_err(format!(
+                    "Wide block {} {kind}CRC mismatch.",
+                    c.block_idx
+                )));
+            }
+            Ok(())
+        };
         if bd.alg == SIFT_CC_ALG_NONE as u16 {
             if bd.comp_len != bd.raw_len {
                 return Err(corrupt_err(format!(
@@ -164,31 +177,11 @@ fn wide_block_load_inner(
                     c.block_idx, bd.comp_len, bd.raw_len
                 )));
             }
-            part_read_phys_bytes_impl(c.rel, c.part, phys_off, bd.comp_len as u64, out_buf.cast())?;
-            sift_r3_wide_note_disk(bd.comp_len as u64);
-            if sift_r3_part_crc32c(out_buf.cast(), bd.comp_len as usize) != bd.crc32c {
-                return Err(corrupt_err(format!(
-                    "Wide block {} CRC mismatch.",
-                    c.block_idx
-                )));
-            }
+            read_block(out_buf.as_mut_ptr().cast(), "")?;
             return Ok(bd.raw_len);
         }
         let mut comp = vec![0u8; (bd.comp_len as usize).max(1)];
-        part_read_phys_bytes_impl(
-            c.rel,
-            c.part,
-            phys_off,
-            bd.comp_len as u64,
-            comp.as_mut_ptr().cast(),
-        )?;
-        sift_r3_wide_note_disk(bd.comp_len as u64);
-        if sift_r3_part_crc32c(comp.as_ptr().cast(), bd.comp_len as usize) != bd.crc32c {
-            return Err(corrupt_err(format!(
-                "Wide block {} compressed CRC mismatch.",
-                c.block_idx
-            )));
-        }
+        read_block(comp.as_mut_ptr().cast(), "compressed ")?;
         if bd.alg != SIFT_CC_ALG_LZ4 as u16 && bd.alg != SIFT_CC_ALG_ZSTD as u16 {
             return Err(corrupt_err(format!(
                 "Wide block {} has invalid compression algorithm {}.",
@@ -202,7 +195,7 @@ fn wide_block_load_inner(
             i32::from(bd.alg),
             comp.as_ptr().cast(),
             bd.comp_len as usize,
-            out_buf.cast(),
+            out_buf.as_mut_ptr().cast(),
             bd.raw_len as usize,
         ) {
             return Err(corrupt_err(format!(
@@ -219,7 +212,8 @@ unsafe extern "C" fn wide_block_loader_cb(
     out_cap: u32,
 ) -> u32 {
     let c = unsafe { &mut *arg.cast::<WideBlockLoadCtx>() };
-    match wide_block_load_inner(c, out_buf, out_cap) {
+    let output = unsafe { sift_pg_base::guard::opt_slice_mut(out_buf.cast(), out_cap as usize) };
+    match wide_block_load_inner(c, output) {
         Ok(n) => n,
         Err(e) => {
             c.err = Some(e);
@@ -227,9 +221,9 @@ unsafe extern "C" fn wide_block_loader_cb(
         }
     }
 }
-fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
-    unsafe { sift_pg_base::guard::opt_slice(cs, n as usize) }
-        .partition_point(|c| c.virt_off + c.len <= rel_lo) as u32
+fn chunks_from(chunks: &[CWideChunkLoc], rel_lo: u32) -> &[CWideChunkLoc] {
+    let start = chunks.partition_point(|c| c.virt_off + c.len <= rel_lo);
+    &chunks[start..]
 }
 fn read_stream_span(
     rel: *mut HostRel,
@@ -248,7 +242,7 @@ fn read_stream_span(
         let bs = wp.meta.block_size as u64;
         let slot = stream_slot_of(stream_id);
         let sd = wide_load_stream_dir(rel, part, wp, stream_id)?;
-        let raw_bytes = (*sd).hdr.raw_bytes;
+        let raw_bytes = (&*sd).hdr.raw_bytes;
         if raw_off + len > raw_bytes {
             return Err(corrupt_err(format!(
                 "Wide stream {stream_id} read [{raw_off}, +{len}) past {raw_bytes}."
@@ -360,9 +354,8 @@ fn wide_read_one(
             continue;
         }
         let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
-        let start = first_chunk(cs, gi.nchunks_stored, rel_lo);
-        for ci in start..gi.nchunks_stored {
-            let c = unsafe { &*cs.add(ci as usize) };
+        let chunks = unsafe { sift_pg_base::guard::opt_slice(cs, gi.nchunks_stored as usize) };
+        for c in chunks_from(chunks, rel_lo) {
             if c.virt_off >= rel_hi {
                 break;
             }

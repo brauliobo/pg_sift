@@ -139,7 +139,7 @@ fn int_holds(p: &CColPred, v: i64) -> bool {
 fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
     let p = unsafe { &*q.p };
     let c = if p.nvals > 0 && !p.vals.is_null() {
-        unsafe { (*p.vals).v_bits as i64 }
+        unsafe { (&*p.vals).v_bits as i64 }
     } else {
         0
     };
@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_skip_open(
             hdr_sz,
             (&raw mut rr.h).cast()
         ))?;
-        let phdr = (*part).hdr;
+        let phdr = (&*part).hdr;
         let ng = phdr.ngranules;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
         let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;

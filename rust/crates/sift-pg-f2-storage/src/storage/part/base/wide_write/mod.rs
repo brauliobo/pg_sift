@@ -21,7 +21,6 @@ use crate::f2::storage::part::base::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 struct WideSpool {
     file: *mut sift_abi::HostBufFile,
@@ -61,22 +60,16 @@ impl WideSpool {
     }
     fn read(&self, fileno: c_int, off: i64, dst: &mut [u8]) -> Result<(), SiftError> {
         if !self.file.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let rc = unsafe {
-                let s = crate::c::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
-                if s == SiftStatus::Ok {
-                    crate::c::sift_host_buffile_read_exact(
-                        self.file,
-                        dst.as_mut_ptr(),
-                        dst.len(),
-                        &mut eb,
-                    )
-                } else {
-                    s
-                }
+            return unsafe {
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_seek(
+                    self.file, fileno, off, 0
+                ))?;
+                sift_pg_base::host_result!(crate::c::sift_host_buffile_read_exact(
+                    self.file,
+                    dst.as_mut_ptr(),
+                    dst.len()
+                ))
             };
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
-            return Ok(());
         }
         let start = off as usize;
         dst.copy_from_slice(&self.mem[start..start + dst.len()]);
@@ -336,20 +329,15 @@ fn insert_wide_sec(
 ) {
     unsafe {
         let n = *nsec as usize;
-        let mut pos = n;
-        for i in 0..n {
-            if (*secs.add(i)).tag > SEC_WIDE_STREAMS {
-                pos = i;
-                break;
-            }
-        }
+        let sections = sift_pg_base::guard::opt_slice(secs, n);
+        let pos = sections.partition_point(|s| s.tag <= SEC_WIDE_STREAMS);
         if pos < n {
             ptr::copy(secs.add(pos), secs.add(pos + 1), n - pos);
             ptr::copy(dir.add(pos), dir.add(pos + 1), n - pos);
         }
         let msz = core::mem::size_of::<CWideMeta>();
         {
-            *secs.add(pos) = CSecInput {
+            secs.add(pos).write(CSecInput {
                 tag: SEC_WIDE_STREAMS,
                 flags: SIFT_SEC_FLAG_REQUIRED,
                 _pad0: 0,
@@ -359,14 +347,14 @@ fn insert_wide_sec(
                 _pad1: [0; 7],
                 fill: None,
                 fill_arg: ptr::null_mut(),
-            };
-            *dir.add(pos) = CSecDirEntry {
+            });
+            dir.add(pos).write(CSecDirEntry {
                 tag: SEC_WIDE_STREAMS,
                 flags: SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_INLINE,
                 crc32c: sift_r3_part_crc32c(meta.cast(), msz),
                 off: *inline_bytes as u64,
                 len: msz as u64,
-            };
+            });
         }
         *inline_bytes += maxalign_u64(msz as u64) as u32;
         *nsec = (n + 1) as i32;

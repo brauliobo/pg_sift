@@ -91,31 +91,31 @@ const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 #[inline]
 pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*p).hdr.flags }
+    unsafe { &*p }.hdr.flags
 }
 #[inline]
 pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    unsafe { (*p).hdr.ncols }
+    unsafe { &*p }.hdr.ncols
 }
 #[inline]
 pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*p).hdr.ngranules }
+    unsafe { &*p }.hdr.ngranules
 }
 #[inline]
 pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*p).hdr.fmt21_flags }
+    unsafe { &*p }.hdr.fmt21_flags
 }
 #[inline]
 pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
-    unsafe { (*p).pin.cast() }
+    unsafe { &*p }.pin.cast()
 }
 #[inline]
 pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    unsafe { (*p).remote.cast_const() }
+    unsafe { &*p }.remote.cast_const()
 }
 #[inline]
 pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
-    unsafe { (*p).wide.cast_const() }
+    unsafe { &*p }.wide.cast_const()
 }
 #[inline]
 pub(crate) fn part_dicts_slot(
@@ -133,27 +133,27 @@ pub(crate) fn part_granule_hdrlen(p: *const sift_pg_col::host::types::CSiftPart)
 }
 #[inline]
 pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
-    unsafe { (*gd).data_off }
+    unsafe { &*gd }.data_off
 }
 #[inline]
 pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
-    unsafe { (*gd).data_len }
+    unsafe { &*gd }.data_len
 }
 #[inline]
 pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
-    unsafe { (*gd).nrows }
+    unsafe { &*gd }.nrows
 }
 #[inline]
 pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
-    unsafe { (*gd).flags }
+    unsafe { &*gd }.flags
 }
 #[inline]
 pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
-    unsafe { (*gd).single_cmin }
+    unsafe { &*gd }.single_cmin
 }
 #[inline]
 pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
-    unsafe { (*gd).min_xid }
+    unsafe { &*gd }.min_xid
 }
 #[inline]
 pub(crate) fn sec_off(s: *const c_void) -> u64 {

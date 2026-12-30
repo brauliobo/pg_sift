@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::enc::{F8Pick, choose_f8_picks};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -119,8 +120,11 @@ fn put_alp(
 ) -> Result<bool, SiftError> {
     unsafe {
         let keys = scope_alloc_t::<i64>(nn.max(1) as usize, false)?;
-        for i in 0..nn as usize {
-            *keys.add(i) = col_f8_key(*vals.add(i));
+        for (slot, &v) in opt_slice_mut(keys, nn as usize)
+            .iter_mut()
+            .zip(opt_slice(vals, nn as usize))
+        {
+            *slot = col_f8_key(v);
         }
         let npatch = sift_alp_npatch(vals, keys, nn);
         let mut pol = SiftCcPolicy {
@@ -159,24 +163,6 @@ fn put_alp(
         r
     }
 }
-#[repr(C)]
-struct BssFrames {
-    vals: *const f64,
-    alg: c_int,
-}
-unsafe fn put_bss_frame_cb(
-    frame: *mut CStringInfoData,
-    first: c_int,
-    cnt: c_int,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let bf = &*arg.cast::<BssFrames>();
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_rs_frame_f8_put(frame, bf.vals.add(first as usize), cnt, bf.alg, &mut eb);
-    }
-}
-
 fn put_f8_pick(
     s: &mut CStringInfoData,
     pick: F8Pick,
@@ -211,11 +197,10 @@ fn put_f8_pick(
             }
             F8Pick::Bss => {
                 if opt.framed {
-                    let mut bf = BssFrames {
-                        vals,
-                        alg: wrap_alg(opt),
-                    };
-                    (sift_rs_frames_put(s, nn, put_bss_frame_cb, (&raw mut bf).cast()))?;
+                    let alg = wrap_alg(opt);
+                    sift_rs_frames_put(s, nn, |frame, start, count| {
+                        sift_rs_frame_f8_put(frame, vals.add(start as usize), count, alg)
+                    })?;
                     rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
                     return Ok(true);
                 }
@@ -325,18 +310,6 @@ pub(super) fn wrap_chunk(
         r
     }
 }
-#[inline]
-fn key_row_present(col: &CColIn, i: usize) -> bool {
-    unsafe {
-        let isnull = !col.isnull.is_null() && *col.isnull.add(i);
-        let tag = if !col.tag.is_null() {
-            *col.tag.add(i)
-        } else {
-            0
-        };
-        !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
-    }
-}
 pub(super) fn put_key_present(
     s: &mut CStringInfoData,
     col: &CColIn,
@@ -347,11 +320,14 @@ pub(super) fn put_key_present(
         let (mut npresent, mut eq_valid) = (0i32, true);
         let bitmap_bytes = ((n + 7) / 8) as u32;
         let present = scope_alloc(n.max(1) as usize, false)?.cast::<u8>();
-        for i in 0..n as usize {
-            let p = key_row_present(col, i);
-            *present.add(i) = u8::from(p);
+        let nulls = opt_slice(col.isnull, n as usize);
+        let tags = opt_slice(col.tag, n as usize);
+        let flags = opt_slice_mut(present, n as usize);
+        for (i, flag) in flags.iter_mut().enumerate() {
+            let valid = nulls.is_empty() || !nulls[i];
+            let p = sift_key_row_present(!valid, if tags.is_empty() { 0 } else { tags[i] });
+            *flag = u8::from(p);
             npresent += i32::from(p);
-            let valid = col.isnull.is_null() || !*col.isnull.add(i);
             eq_valid &= p == valid;
         }
         let r: Result<(), SiftError> = (|| {
@@ -390,11 +366,11 @@ pub(super) fn put_key_present(
                     core::mem::size_of::<CKeyPresentHdr>(),
                 )?;
                 if h.mode == SIFT_KP_BITMAP {
-                    put_flags_bitmap(s, present, n, false, false)?;
+                    put_flags_bitmap(s, flags.as_ptr(), n, false, false)?;
                 } else {
                     let want = h.mode == SIFT_KP_ARRAY16;
-                    for i in 0..n as usize {
-                        if (*present.add(i) != 0) == want {
+                    for (i, &flag) in flags.iter().enumerate() {
+                        if (flag != 0) == want {
                             let idx = i as u16;
                             sb_append(s, &idx.to_ne_bytes())?;
                         }

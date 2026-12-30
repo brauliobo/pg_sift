@@ -3,15 +3,14 @@ pub mod exports;
 pub use self::exports::sift_r3_part_write_joined;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{
-    corrupt_err, scope_alloc, scope_free,
-};
+use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write::{
     part_add_tstride_section_impl, sift_part_add_section,
 };
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::{
-    CTStrideHeader, CTimeStride, gd_data_len, gd_nrows, part_flags, part_ncols, part_ngranules,
+    CTStrideHeader, CTimeStride, gd_data_len, gd_data_off, gd_nrows, part_flags, part_ncols,
+    part_ngranules,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -46,7 +45,7 @@ fn read_sec(
     p: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len: &mut u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let mut out = ptr::null_mut();
     unsafe {
         sift_pg_base::host_result!(
@@ -55,14 +54,14 @@ fn read_sec(
             )
         )
     }?;
-    Ok(out)
+    Ok(out.cast())
 }
 fn join_section(
     rel: *mut HostRel,
     p: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     need: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let mut len = 0u64;
     let sec = read_sec(rel, p, tag, &mut len)?;
     if sec.is_null() || len < need {
@@ -137,20 +136,10 @@ fn joined_time_bounds(
     }
     flags
 }
-fn any_tid_hash(src: *const *mut sift_pg_col::host::types::CSiftPart, n: c_int) -> bool {
-    for i in 0..n as usize {
-        if !unsafe { sift_part_section(*src.add(i), SEC_TID_HASH) }.is_null() {
-            return true;
-        }
-    }
-    false
-}
-
 fn join_tid_hash(
     rel: *mut HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    first: *const u32,
+    sources: &[*mut sift_pg_col::host::types::CSiftPart],
+    first: &[u32],
     dir: *const CGranuleDesc,
     ng: u32,
     nrows: u64,
@@ -159,10 +148,7 @@ fn join_tid_hash(
     unsafe {
         let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
         sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len))?;
-        for (i, &p) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &p) in sources.iter().enumerate() {
             let mut pdir = ptr::null_mut();
             sift_pg_base::host_result!(
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
@@ -177,7 +163,7 @@ fn join_tid_hash(
                         rel, p, pdir, g, &mut tids
                     )
                 )?;
-                let nr = gd_nrows(dir.add((*first.add(i) + g) as usize));
+                let nr = gd_nrows(dir.add((first[i] + g) as usize));
                 let res =
                     sift_pg_base::host_result!(sift_r3_gpw_tid_hash_add_try(&mut b, tids, nr));
                 scope_free(tids);
@@ -292,7 +278,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
             while n > 0 {
                 while f.at + 1 < f.ng {
                     let d_at = f.dir.add(f.at as usize);
-                    let end_at = (*d_at).data_off + typealign8(gd_data_len(d_at) as u64);
+                    let end_at = gd_data_off(d_at) + typealign8(gd_data_len(d_at) as u64);
                     if end_at <= off {
                         f.at += 1;
                         if !f.rec.is_null() {
@@ -304,7 +290,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                     }
                 }
                 let d_at = f.dir.add(f.at as usize);
-                let doff = (*d_at).data_off;
+                let doff = gd_data_off(d_at);
                 let dlen = gd_data_len(d_at) as u64;
                 let end = doff + typealign8(dlen);
                 let take = n.min(end - off);
