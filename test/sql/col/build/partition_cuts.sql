@@ -10,6 +10,7 @@ INSERT INTO sorted_out SELECT i, i % 8, i % 5003, i % 97, md5(i::text) FROM gene
 ANALYZE sorted_out;
 SET min_parallel_table_scan_size = 0;
 SET maintenance_work_mem = '1MB';
+SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=64,par_build_rows=1';
 CREATE FUNCTION built(workers int) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
