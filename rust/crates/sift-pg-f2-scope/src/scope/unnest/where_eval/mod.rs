@@ -191,7 +191,7 @@ unsafe fn parse_quals_ctx(
                 all_ex = false;
             }
         }
-        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()) {
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).take(vql) {
             let mut wk_ok = false;
             where_key(host, ptr::null(), es, q, true, &mut keys[n], &mut wk_ok)?;
             if wk_ok {

@@ -393,7 +393,13 @@ pub(crate) unsafe fn u_pg_op_strategy(
     }
     if text_def {
         let query = call_host_init(
-            leaf::primitives::AggQualPrivateStrategy::new(10, TEXTOID, opno, true),
+            leaf::primitives::AggQualPrivateStrategy {
+                oid0: 10,
+                oid1: TEXTOID,
+                oid2: opno,
+                flag0: true,
+                ..Default::default()
+            },
             |r, e| unsafe { r.call(e) },
         )?;
         *strat_out = query.index0;
