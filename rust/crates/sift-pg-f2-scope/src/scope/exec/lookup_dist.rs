@@ -662,20 +662,6 @@ impl LookupAccum {
                 *inexact = true;
                 return Ok(false);
             };
-            if std::env::var_os("SIFT_TRACE_DIST").is_some() {
-                eprintln!(
-                    "SIFT_TRACE_DIST count_distinct: has_dim={} map_each={} ids_len={} mo_lo={} mo_hi={} nedges={} has_whole={} live={} buckets={}",
-                    info.has_dim_usage,
-                    info.map_each,
-                    prep.ids.as_slice().len(),
-                    prep.mo_lo,
-                    prep.mo_hi,
-                    prep.dp.nedges,
-                    prep.dp.has_whole,
-                    prep.has_live_changes,
-                    self.buckets.len()
-                );
-            }
             let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
             if info.has_dim_usage {
                 let Some((_, _, slots, _)) =
@@ -710,14 +696,6 @@ impl LookupAccum {
                     let seq = (ei + 1) as i32;
                     if info.has_dim_usage {
                         let esd_ptr = sift_f2_scope_ent_dim_view(sp, ec);
-                        if std::env::var_os("SIFT_TRACE_DIST").is_some() && ei < 3 {
-                            eprintln!(
-                                "SIFT_TRACE_DIST cb ei={ei} rc={} esd_null={} ngroups={}",
-                                ec.row_count,
-                                esd_ptr.is_null(),
-                                if esd_ptr.is_null() { 0 } else { (*esd_ptr).ngroups }
-                            );
-                        }
                         if esd_ptr.is_null() {
                             *inexact = true;
                             return Ok(());

@@ -543,15 +543,16 @@ impl EmCubeReader {
     }
     pub(crate) unsafe fn read_cube(
         &mut self,
+        sc: *mut HostScope,
         eid: i64,
         mo_lo: i32,
         mo_hi: i32,
         incl_excl: bool,
+        span: Option<sift_f2_agg::scope::exec_ext::ScopeSpanC>,
         out: *mut SiftScopeCubeAccC,
+        inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
-        if !self.opened {
-            return Ok(false);
-        }
+        if !self.opened { return Ok(false); }
         unsafe {
             let em_sec = &(*self.meta).entity_month;
             let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
@@ -559,75 +560,71 @@ impl EmCubeReader {
             let mut e = crate::f2::cube::abi::SiftScopeEntityMonthEntryC::default();
             if self.has_cursor && eid > self.last_eid && at < self.hdr.nentries {
                 for _ in 0..8 {
-                    if at >= self.hdr.nentries {
-                        positioned = true;
-                        break;
-                    }
-                    crate::f2::cube::abi::sift_f2a_bytes_read(
-                        em_sec,
-                        self.hdr.entries_off + u64::from(at) * esz,
-                        esz,
-                        ptr::from_mut(&mut e).cast(),
-                    )?;
-                    if e.entity_id >= eid {
-                        positioned = true;
-                        break;
-                    }
+                    if at >= self.hdr.nentries { positioned = true; break; }
+                    crate::f2::cube::abi::sift_f2a_bytes_read(em_sec, self.hdr.entries_off + u64::from(at) * esz, esz, ptr::from_mut(&mut e).cast())?;
+                    if e.entity_id >= eid { positioned = true; break; }
                     at += 1;
                 }
             }
             if !positioned {
-                crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(
-                    em_sec, &self.hdr, eid, &mut at,
-                )?;
+                crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(em_sec, &self.hdr, eid, &mut at)?;
             }
-            let mut any = false;
+            let (mut any, mut decode_failed) = (false, false);
             for cur in at..self.hdr.nentries {
-                crate::f2::cube::abi::sift_f2a_bytes_read(
-                    em_sec,
-                    self.hdr.entries_off + u64::from(cur) * esz,
-                    esz,
-                    ptr::from_mut(&mut e).cast(),
-                )?;
-                if e.entity_id != eid {
-                    break;
-                }
+                crate::f2::cube::abi::sift_f2a_bytes_read(em_sec, self.hdr.entries_off + u64::from(cur) * esz, esz, ptr::from_mut(&mut e).cast())?;
+                if e.entity_id != eid { break; }
                 at = cur + 1;
                 if (e.is_excl != 0 && !incl_excl)
-                    || (mo_lo != sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH
-                        && (e.month_id < mo_lo || e.month_id > mo_hi))
+                    || (mo_lo != sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH && (e.month_id < mo_lo || e.month_id > mo_hi))
                 {
                     continue;
                 }
                 let (off, len) = (self.hdr.cubes_off + e.cube_off, u64::from(e.cube_len));
-                if off > em_sec.len || len > em_sec.len - off {
-                    continue;
-                }
+                if off > em_sec.len || len > em_sec.len - off { decode_failed = true; break; }
                 let (mut c, mut rok) = (SiftScopeCubeAccC::default(), false);
-                let res = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
-                    self.meta, em_sec, off, e.cube_len, self.need, &raw mut c, &mut rok,
-                );
-                if let Err(err) = res {
-                    if any {
-                        crate::scope::exec::run::pg::scube_free(out);
-                    }
+                if let Err(err) = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(self.meta, em_sec, off, e.cube_len, self.need, &raw mut c, &mut rok) {
+                    if any { crate::scope::exec::run::pg::scube_free(out); }
                     return Err(err);
                 }
-                if rok {
-                    if !any {
-                        *out = c;
-                        any = true;
-                    } else {
-                        let r = crate::scope::exec::run::pg::scube_merge(out, &c);
-                        crate::scope::exec::run::pg::scube_free(&mut c);
-                        if let Err(err) = r {
-                            crate::scope::exec::run::pg::scube_free(out);
-                            return Err(err);
-                        }
-                    }
+                if !rok { decode_failed = true; break; }
+                if !any {
+                    *out = c;
+                    any = true;
+                } else {
+                    let r = crate::scope::exec::run::pg::scube_merge(out, &c);
+                    crate::scope::exec::run::pg::scube_free(&mut c);
+                    if let Err(err) = r { crate::scope::exec::run::pg::scube_free(out); return Err(err); }
                 }
             }
             (self.last_eid, self.last_at, self.has_cursor) = (eid, at, true);
+            if decode_failed {
+                if any { crate::scope::exec::run::pg::scube_free(out); }
+                let sv = ScopeViewBorrowed::from_scope(sc);
+                let use_span = span.unwrap_or_else(|| if mo_lo == sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH {
+                    sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL
+                } else {
+                    sift_f2_agg::scope::exec_ext::ScopeSpanC {
+                        all: false, hi_open: false,
+                        lo: sift_f2_cube::shape::scope_month_first(mo_lo),
+                        hi: sift_f2_cube::shape::scope_month_end(mo_hi),
+                    }
+                });
+                if sv.any_dirty() || sv.has_added() || !sv.has_members_cubes() || use_span.all {
+                    *inexact = true;
+                    return Ok(false);
+                }
+                let (mut cube, mut has) = (SiftScopeCubeAccC::default(), [false; 1]);
+                fetch_edge_cubes(sc, &[eid], use_span, core::slice::from_mut(&mut cube), &mut has)?;
+                if !has[0] { return Ok(false); }
+                if !self.meta.is_null() {
+                    if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(self.meta, &mut cube) {
+                        crate::scope::exec::run::pg::scube_free(&mut cube);
+                        return Err(err);
+                    }
+                }
+                *out = cube;
+                return Ok(true);
+            }
             if any {
                 if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(self.meta, out) {
                     crate::scope::exec::run::pg::scube_free(out);

@@ -384,17 +384,23 @@ pub(super) fn for_each_ent_month_cube(
                 if prep.dp.has_whole {
                     for (i, &id) in batch.iter().enumerate() {
                         match reader.read_cube(
+                            sc,
                             id,
                             prep.dp.whole_lo,
                             prep.dp.whole_hi,
                             sp_ref.excl_col == 0,
+                            None,
                             &raw mut accs[i],
+                            inexact,
                         ) {
                             Ok(got) => have[i] = got,
                             Err(e) => {
                                 ret_err = Some(e);
                                 break;
                             }
+                        }
+                        if *inexact {
+                            break;
                         }
                     }
                 }

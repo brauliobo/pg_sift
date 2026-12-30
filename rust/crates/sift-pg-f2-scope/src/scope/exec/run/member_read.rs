@@ -842,8 +842,8 @@ pub(crate) unsafe fn read_ent_cube_with_reader(
 ) -> Result<(), SiftError> {
     unsafe {
         let sv = ScopeViewBorrowed::from_scope(sc);
-        if !reader.read_cube(id, mo_lo, mo_hi, sp.excl_col == 0, ec)? {
-            if !sv.has_added() {
+        if !reader.read_cube(sc, id, mo_lo, mo_hi, sp.excl_col == 0, Some(span), ec, inexact)? {
+            if *inexact || !sv.has_added() {
                 return Ok(());
             }
             let mut shape = cube.shape;
@@ -887,11 +887,9 @@ where
                         if mo < dp.whole_lo || mo > dp.whole_hi { continue; }
                         if !check_month_utc_safe(sp, mo, fallback, inexact)? { break; }
                         let mut acc = OwnedCube::default();
-                        if reader.read_cube(eid, mo, mo, incl_excl, &raw mut acc.0)?
-                            && acc.0.row_count > 0
-                        {
-                            add_row(&acc.0, eid, mo)?;
-                        }
+                        let got = reader.read_cube(sc, eid, mo, mo, incl_excl, None, &raw mut acc.0, inexact)?;
+                        if *inexact { break; }
+                        if got && acc.0.row_count > 0 { add_row(&acc.0, eid, mo)?; }
                     }
                 }
             }
@@ -945,7 +943,8 @@ where
             let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
             if dp.has_whole {
                 for (i, &eid) in batch.iter().enumerate() {
-                    have[i] = reader.read_cube(eid, dp.whole_lo, dp.whole_hi, incl_excl, &raw mut accs[i].0)?;
+                    have[i] = reader.read_cube(sc, eid, dp.whole_lo, dp.whole_hi, incl_excl, None, &raw mut accs[i].0, inexact)?;
+                    if *inexact { break; }
                 }
             }
             for e in 0..(dp.nedges as usize) {
@@ -980,9 +979,7 @@ where
                 if *inexact { break; }
                 if have[i] && accs[i].0.row_count > 0 {
                     add_row(&accs[i].0, eid, 0)?;
-                    if sp.member_rollup
-                        && let (Some(ro), Some(hr)) = (rollup_out.as_deref_mut(), has_rollup.as_deref_mut())
-                    {
+                    if sp.member_rollup && let (Some(ro), Some(hr)) = (rollup_out.as_deref_mut(), has_rollup.as_deref_mut()) {
                         if *hr { scube_merge(ro, &accs[i].0)?; } else { scube_copy(ro, &accs[i].0); *hr = true; }
                     }
                 }
