@@ -549,7 +549,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
         sift_corr_row_init(corr, base_ref.rel, work_cx);
         (*corr).enabled = true;
-        let (mut dvi, mut fold_rows, mut scanned) = (0, 0u64, 0u64);
+        let (mut dvi, mut fold_rows, mut scanned) = (0usize, 0u64, 0u64);
         let ng = (*bpart).hdr.ngranules;
         let cd_digests_s = sift_pg_base::guard::opt_slice_mut(cd_digests, (ng) as usize);
         for g in 0..ng {
@@ -557,11 +557,12 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             let mut dg: *const CDvGran = ptr::null();
             if !dv.is_null() {
                 let dv = &*dv;
-                while dvi < dv.ndirty && (*dv.gran.add(dvi as usize)).granule_id < g {
-                    dvi += 1;
-                }
-                if dvi < dv.ndirty && (*dv.gran.add(dvi as usize)).granule_id == g {
-                    dg = dv.gran.add(dvi as usize);
+                let grans = sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize);
+                dvi += grans[dvi..].iter().take_while(|x| x.granule_id < g).count();
+                if let Some(entry) = grans.get(dvi)
+                    && entry.granule_id == g
+                {
+                    dg = ptr::from_ref(entry);
                     dvi += 1;
                 }
             }

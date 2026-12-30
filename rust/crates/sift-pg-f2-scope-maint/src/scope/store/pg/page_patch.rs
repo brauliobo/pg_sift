@@ -173,8 +173,11 @@ unsafe fn patch_range(
             storage::sift_f2s_pg_part_page_block(part.cast(), u64::from(page_idx), &raw mut ba, err)
         })?;
         let blk = ba as u32;
-        let (orig, wk) = unsafe { checked_patch_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE) }?;
-        let (go_p1, used) = unsafe { page_get_data(orig.cast()) };
+        let (wk, go_p1, used) = unsafe {
+            let (orig, wk) = checked_patch_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE)?;
+            let (go_p1, used) = page_get_data(orig.cast());
+            (wk, go_p1, used)
+        };
         let orig_data = go_p1.cast::<u8>();
         if ip + tk > used {
             let msg = format!(
@@ -184,10 +187,13 @@ unsafe fn patch_range(
             return unsafe { sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast()) }
                 .map(|()| 0);
         }
-        let (gw_p1, _) = unsafe { page_get_data(wk.cast()) };
-        let dst = unsafe { gw_p1.cast::<u8>().add(ip as usize) };
-        let orig_slice =
-            unsafe { sift_pg_base::guard::opt_slice(orig_data.add(ip as usize), tk as usize) };
+        let (dst, orig_slice) = unsafe {
+            let (gw_p1, _) = page_get_data(wk.cast());
+            let dst = gw_p1.cast::<u8>().add(ip as usize);
+            let orig_slice =
+                sift_pg_base::guard::opt_slice(orig_data.add(ip as usize), tk as usize);
+            (dst, orig_slice)
+        };
         oc = crc32c_update(oc, orig_slice);
         if done < len {
             let cp = tk.min(len - done);
@@ -230,8 +236,8 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         })?;
         let mut cd = 0u32;
         if !inl {
-            let d1 = unsafe {
-                patch_range(
+            let (d1, d2) = unsafe {
+                let d1 = patch_range(
                     x,
                     &mut x_n,
                     rel,
@@ -240,10 +246,8 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                     cth.cast::<u8>(),
                     size_of::<CScopeChunkTreeHdr>() as u64,
                     0,
-                )?
-            };
-            let d2 = unsafe {
-                patch_range(
+                )?;
+                let d2 = patch_range(
                     x,
                     &mut x_n,
                     rel,
@@ -252,7 +256,8 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                     nd.cast::<u8>(),
                     u64::from(nl),
                     hsp - u64::from(nl),
-                )?
+                )?;
+                (d1, d2)
             };
             cd = sift_rs_f2b_crc32c_shift_zeros(
                 d1,

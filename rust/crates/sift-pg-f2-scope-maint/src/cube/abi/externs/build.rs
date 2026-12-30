@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::Hos
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
+pub fn sift_f2a_em_test_note_slot_cache_hit() {
     {
         #[cfg(feature = "testing")]
         unsafe {
@@ -355,7 +355,7 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
+pub fn sift_f2a_em_default_pool_limit() -> u64 {
     unsafe {
         let mut a_value0: u64 = Default::default();
         cube_reads::sift_pg_cube_read_scope_inline_pool_cap(&raw mut a_value0);
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_f2a_buffile_close_unwind_slot(fp: *mut *mut sift_a
     unsafe { sift_buffile_close_unwind(fp) };
 }
 #[inline]
-pub unsafe fn sift_f2a_em_budget_limit(budget: usize) -> usize {
+pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {
     unsafe {
         let mut a_value0: u64 = budget as u64;
         cube_reads::sift_pg_cube_read_limit_or(&raw mut a_value0);
@@ -457,7 +457,7 @@ pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64)
     let _ = (f, n);
 }
 #[inline]
-pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
+pub fn sift_f2a_em_test_note_sparse_drop() {
     {
         #[cfg(feature = "testing")]
         unsafe {

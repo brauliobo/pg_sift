@@ -385,7 +385,10 @@ unsafe fn fallback_corr_run(
             src_base += (*lin_ref.sources.add(s)).ngranules;
         }
         let mut k = 0u32;
-        while k < run.span {
+        loop {
+            if k >= run.span {
+                break;
+            }
             let spec_ref = &*spec;
             let clean = sift_merge_gran_clean(
                 index,
@@ -400,24 +403,24 @@ unsafe fn fallback_corr_run(
                 relevant_fold,
                 run.apply_dv,
             );
-            let mut len = 1u32;
-            while k + len < run.span
-                && sift_merge_gran_clean(
-                    index,
-                    &run.rec,
-                    src.cast(),
-                    gmap,
-                    run.out_gran + k + len,
-                    src_base,
-                    sg + k + len,
-                    folded_gs,
-                    spec_ref.att_bloom,
-                    relevant_fold,
-                    run.apply_dv,
-                ) == clean
-            {
-                len += 1;
-            }
+            let len = 1u32
+                + (1..(run.span - k))
+                    .take_while(|&d| {
+                        sift_merge_gran_clean(
+                            index,
+                            &run.rec,
+                            src.cast(),
+                            gmap,
+                            run.out_gran + k + d,
+                            src_base,
+                            sg + k + d,
+                            folded_gs,
+                            spec_ref.att_bloom,
+                            relevant_fold,
+                            run.apply_dv,
+                        ) == clean
+                    })
+                    .count() as u32;
             let mut sub = *run;
             sub.out_gran = run.out_gran + k;
             sub.slot_off = run.slot_off + k;

@@ -305,6 +305,19 @@ impl LatestHost for RsLatestHost {
         cols: &[u64],
         nfields: i32,
     ) -> Result<u64, SiftError> {
+        let row_expr_args = |node: u64| -> Result<*mut sift_abi::PgNode, SiftError> {
+            Ok(ca::group_target(
+                false,
+                false,
+                false,
+                ptr::null_mut(),
+                crate::pg::node_ptr(node),
+                ptr::null_mut(),
+                0,
+                0,
+            )?
+            .0)
+        };
         let sub_ptr = crate::pg::node_ptr(sub);
         let elem = if cols.len() == 1 {
             crate::pg::node_ptr(cols[0])
@@ -312,16 +325,7 @@ impl LatestHost for RsLatestHost {
             let mut rargs = ptr::null_mut();
             for &c in cols {
                 if pg_fields::tag(c as *const _) == LATEST_TAG_ROW_EXPR {
-                    let (ra, _) = ca::group_target(
-                        false,
-                        false,
-                        false,
-                        ptr::null_mut(),
-                        crate::pg::node_ptr(c),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                    )?;
+                    let ra = row_expr_args(c)?;
                     rargs = pg_list_concat(rargs, pg_list_copy(ra.cast())?)?;
                 } else {
                     rargs = (pg_lappend(rargs, crate::pg::node_ptr(c))?).cast();
@@ -465,16 +469,7 @@ impl LatestHost for RsLatestHost {
                         field += field_count_res(crate::pg::node_ptr(cv))?;
                     }
                     if pg_fields::tag(e_u64 as *const _) == LATEST_TAG_ROW_EXPR {
-                        let (orig_args, _) = ca::group_target(
-                            false,
-                            false,
-                            false,
-                            ptr::null_mut(),
-                            crate::pg::node_ptr(e_u64),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                        )?;
+                        let orig_args = row_expr_args(e_u64)?;
                         let mut nargs = ptr::null_mut();
                         for arg in crate::plan::node::pg_list_ptrs(orig_args.cast()) {
                             let t = native_ast::expr_type(arg.cast_const())? as u32;
