@@ -247,6 +247,44 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         status
     }
 }
+unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::SiftError> {
+    let (mut hdr, mut ok) = (
+        crate::f2::cube::abi::SiftScopeEntityMonthHeaderC::default(),
+        false,
+    );
+    unsafe { crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok) }?;
+    if !ok || hdr.nentries == 0 {
+        return Ok(0);
+    }
+    if hdr.npart_ids <= 1 {
+        return Ok(hdr.nentries);
+    }
+    let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
+    let mut buf = [crate::f2::cube::abi::SiftScopeEntityMonthEntryC::default(); 64];
+    let mut uniq = 0u32;
+    let mut prev: Option<(i64, i32, u8)> = None;
+    let mut pos = 0u32;
+    while pos < hdr.nentries {
+        let take = (hdr.nentries - pos).min(buf.len() as u32);
+        unsafe {
+            crate::f2::cube::abi::sift_f2a_bytes_read(
+                sec,
+                hdr.entries_off + u64::from(pos) * esz,
+                u64::from(take) * esz,
+                buf.as_mut_ptr().cast(),
+            )?;
+        }
+        for e in &buf[..take as usize] {
+            let k = (e.entity_id, e.month_id, e.is_excl);
+            if prev != Some(k) {
+                uniq += 1;
+                prev = Some(k);
+            }
+        }
+        pos += take;
+    }
+    Ok(uniq)
+}
 unsafe fn merge_entity_months(
     job: &SiftScopeMergeJobC,
     pool: *mut SiftScopePoolC,
@@ -506,7 +544,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 let has_map = !em.map_meas.is_null()
                     && unsafe { core::ptr::read_unaligned(em.map_meas.cast::<u16>()) } > 0;
                 let min_rows = em_min_rows(has_map, em.ndims_meta);
-                kept = u64::from(nent) <= spec_nrows / min_rows;
+                let limit = spec_nrows / min_rows;
+                kept = u64::from(nent) <= limit;
+                if !kept {
+                    match unsafe { em_unique_entries(&em.entity_month) } {
+                        Ok(uniq) => kept = u64::from(uniq) <= limit,
+                        Err(e) => status = Err(e),
+                    }
+                }
             }
         }
         if status.is_ok() {

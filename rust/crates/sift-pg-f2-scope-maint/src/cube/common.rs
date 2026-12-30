@@ -563,16 +563,18 @@ pub use crate::f2::consts::SIFT_COV_DIRECT;
 pub const SIFT_EMIT_STREAM_POOL_CAP: u64 = 2 * 1024 * 1024;
 pub const SIFT_ENT_MONTH_MIN_ROWS: u64 = 64;
 pub const SIFT_ENT_MONTH_MAP_MIN_ROWS: u64 = 16;
-pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MIN_ROWS: u64 = 20;
+pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MIN_ROWS: u64 = 12;
+pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MAX_DIMS: u16 = 6;
 /// Minimum rows per `(entity, month)` slot before `SEC_SCOPE_ENTITY_MONTH` is
-/// dropped as sparse. Narrow map-measure scopes (`ndims <= 1`) use the 16-row
-/// floor; multi-dim map-measure scopes use 20 rows/slot so realistic multi-dim
-/// scopes (~20-50 rows/slot) retain `SEC_SCOPE_ENTITY_MONTH` and day masks
-/// while very sparse high-cardinality wide builds (< 10 rows/slot) still drop
-/// early without bloating disk or temp files.
+/// dropped as sparse. Non-map scopes and wide builds (`ndims > 6`) keep the
+/// 64-row floor so sparse high-cardinality wide builds drop early without
+/// bloating disk or temp files; narrow map-measure scopes (`ndims <= 1`) use
+/// 16 rows/slot and multi-dim map-measure scopes (`2 <= ndims <= 6`) use 12
+/// rows/slot so realistic multi-dim scopes retain `SEC_SCOPE_ENTITY_MONTH`
+/// and day masks.
 #[inline]
 pub const fn em_min_rows(has_map_meas: bool, ndims: u16) -> u64 {
-    if !has_map_meas {
+    if !has_map_meas || ndims > SIFT_ENT_MONTH_MAP_MULTIDIM_MAX_DIMS {
         SIFT_ENT_MONTH_MIN_ROWS
     } else if ndims <= 1 {
         SIFT_ENT_MONTH_MAP_MIN_ROWS

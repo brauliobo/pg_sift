@@ -444,6 +444,21 @@ pub unsafe fn sift_rs_f2a_em_finish(
             *ok_out = true;
             return SiftStatus::Ok;
         }
+        if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
+            let raw_entries = u64::from(ar.n)
+                + (0..(ar.nruns as usize))
+                    .map(|r| ar.runs[r].n)
+                    .sum::<u64>();
+            if raw_entries > u64::from(ar.max_entries)
+                || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
+            {
+                let mut collapsed = false;
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_em_collapse_parts(a, &mut collapsed)
+                ));
+            }
+        }
         while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {
             let total = ar.nruns + u32::from(ar.n != 0);
             let take = 2 + (total - 2) % (ar.fan_in - 1);

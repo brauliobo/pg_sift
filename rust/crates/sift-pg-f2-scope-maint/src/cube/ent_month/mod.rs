@@ -144,25 +144,38 @@ fn em_hll_union(a: &mut SiftEntityMonthAccC) {
     if a.shared_hll.is_null() {
         return;
     }
+    // Union only part-agnostic `(entity, month, is_excl)` HLLs across parallel
+    // workers so cross-partition entity splitting never pollutes `shared_hll`
+    // and falsely drops `entity_month` after a worker collapses `part_id`.
+    let dst = if a.drop_part_id {
+        &mut a.hll
+    } else {
+        &mut a.global_hll
+    };
     for i in 0..EM_HLL_M {
         let reg = unsafe { &*a.shared_hll.add(i).cast::<AtomicU8>() };
         let mut v = reg.load(AtomicOrd::Relaxed);
-        while v < a.hll[i] {
-            match reg.compare_exchange_weak(v, a.hll[i], AtomicOrd::Relaxed, AtomicOrd::Relaxed) {
+        while v < dst[i] {
+            match reg.compare_exchange_weak(v, dst[i], AtomicOrd::Relaxed, AtomicOrd::Relaxed) {
                 Ok(_) => break,
                 Err(cur) => v = cur,
             }
         }
-        if v > a.hll[i] {
-            a.hll[i] = v;
+        if v > dst[i] {
+            dst[i] = v;
         }
     }
 }
 #[inline]
 fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
-    a.max_entries != u32::MAX
-        && unsafe { sift_em_hll_estimate(a.hll.as_ptr()) }
-            > f64::from(a.max_entries) + f64::from(a.max_entries / 4)
+    if a.max_entries == u32::MAX {
+        return false;
+    }
+    let lim = f64::from(a.max_entries) + f64::from(a.max_entries / 4);
+    unsafe {
+        sift_em_hll_estimate(a.hll.as_ptr()) > lim
+            || (!a.drop_part_id && sift_em_hll_estimate(a.global_hll.as_ptr()) > lim)
+    }
 }
 #[inline]
 fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
