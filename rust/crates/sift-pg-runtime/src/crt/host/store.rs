@@ -1,7 +1,7 @@
 use super::leaf::q_sql;
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::cstr_or_empty;
-use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, set_invariant, set_pg_err};
+use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg, pg_err, write_res};
 use crate::csys::store::{
     COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_caps_intersect, sift_rs_store_ops_for_oid,
     sift_rs_store_ops_register, sift_rs_store_ops_require,
@@ -14,6 +14,8 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::{ArrayType, SiftStoreSchema};
 use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
@@ -28,14 +30,14 @@ pub(crate) unsafe fn sift_store_host_mcxt_alloc(
     bytes: usize,
     err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_alloc(cx.cast(), bytes as u64, r, err) })
+    unsafe { pg::sift_crt_pg_alloc(cx.cast(), bytes as u64).map_err(|e| write_error(err, &e)) }
 }
 pub(crate) unsafe fn sift_store_host_raise_invariant(
     msg: *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { cstr_or_empty(msg) };
-    set_invariant(err, s)
+    unsafe { write_res(err, Err(SiftError::invariant(s))) }
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(
     relid: u32,
@@ -48,14 +50,16 @@ pub(crate) unsafe fn sift_store_host_raise_no_owner(
                 .cast(),
         );
         let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
-        set_pg_err(
+        write_res(
             err,
-            ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
-            &msg,
-            None,
-            Some(
-                "Run the statement again: its plan was made before the access method of the relation changed.",
-            ),
+            Err(pg_err(
+                ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
+                &msg,
+                None,
+                Some(
+                    "Run the statement again: its plan was made before the access method of the relation changed.",
+                ),
+            )),
         )
     }
 }
@@ -81,7 +85,7 @@ pub(crate) unsafe fn sift_qual_host_node_expr_type(
     node: *const PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_expr_type(node.cast_mut(), r, err) })
+    unsafe { pg::sift_crt_pg_expr_type(node.cast_mut()).map_err(|e| write_error(err, &e)) }
 }
 #[repr(C)]
 struct CConstInfoOut {
@@ -125,9 +129,11 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
     eq: bool,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    super::ret_val(|r| unsafe {
-        pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale), r, err)
-    })
+    unsafe {
+        pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale))
+            .map(|v| v != 0)
+            .map_err(|e| write_error(err, &e))
+    }
 }
 pub(crate) unsafe fn sift_qual_host_strip_var(
     node: *mut PgNode,
@@ -155,16 +161,18 @@ pub(crate) unsafe fn sift_qual_host_bool_qual(
     clause: *mut PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<*mut PgNode, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_qual_copy(clause, r, err) })
+    unsafe {
+        pg::sift_crt_pg_qual_copy(clause)
+            .map(|v| v as usize as *mut PgNode)
+            .map_err(|e| write_error(err, &e))
+    }
 }
 pub(crate) unsafe fn sift_qual_host_copy_opexpr(
     op: *mut PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<(*mut PgNode, *mut PgNode, *mut PgNode, u32, c_int), SiftStatus> {
     let (p0, p1, p2, u0, i0) = unsafe {
-        crate::crt::host::outputs(|(p0, p1, p2, u0, i0)| {
-            crate::crt::host::leaf::op_sql::qual_copy_opexpr(op, i0, p0, p1, p2, u0, err)
-        })
+        crate::crt::host::leaf::op_sql::qual_copy_opexpr(op).map_err(|e| write_error(err, &e))
     }?;
     Ok((p0, p1, p2, u0 as u32, i0 as c_int))
 }
@@ -174,7 +182,11 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr(
     rp: *mut *mut PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_qual_array(q, lp.cast(), rp.cast(), r, err) })
+    unsafe {
+        pg::sift_crt_pg_qual_array(q, lp.cast(), rp.cast())
+            .map(|v| v != 0)
+            .map_err(|e| write_error(err, &e))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
@@ -227,18 +239,13 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
     err: &mut SiftErrBuf,
 ) -> Result<(*mut usize, *mut bool, c_int), SiftStatus> {
     let (p0, p1, i0) = unsafe {
-        crate::crt::host::outputs(|(p0, p1, i0)| {
-            crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                core::ptr::null_mut(),
-                arr_datum as u64,
-                u64::from(elemtype),
-                0,
-                i0,
-                p0,
-                p1,
-                err,
-            )
-        })
+        crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
+            core::ptr::null_mut(),
+            arr_datum as u64,
+            u64::from(elemtype),
+            0,
+        )
+        .map_err(|e| write_error(err, &e))
     }?;
     Ok((p0.cast(), p1.cast(), i0 as c_int))
 }
@@ -247,7 +254,7 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
     l: *mut PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<*mut PgNode, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_qual_left(sa, l, r, err) })
+    unsafe { pg::sift_crt_pg_qual_left(sa, l).map_err(|e| write_error(err, &e)) }
 }
 pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
     nt: *mut PgNode,
@@ -263,7 +270,11 @@ pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(
     nt: *mut PgNode,
     err: &mut SiftErrBuf,
 ) -> Result<*mut PgNode, SiftStatus> {
-    super::ret_val(|r| unsafe { pg::sift_crt_pg_qual_right(nt, r, err) })
+    unsafe {
+        pg::sift_crt_pg_qual_right(nt)
+            .map(|v| v as usize as *mut PgNode)
+            .map_err(|e| write_error(err, &e))
+    }
 }
 #[derive(Copy, Clone)]
 struct StoreOpsMemo {
@@ -345,7 +356,13 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
     }
     let ops = unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
-            super::write_out_result(out, sift_rs_store_ops_for_oid(relid, is_table, eb))
+            match sift_rs_store_ops_for_oid(relid, is_table, eb) {
+                Ok(v) => {
+                    *out = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
         })
     };
     if env.in_tx && relid != 0 && !env.quar && !ops.is_null() {
@@ -375,7 +392,13 @@ pub unsafe extern "C" fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *
 pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *const CStoreOps {
     unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
-            super::write_out_result(out, sift_rs_store_ops_require(relid, is_table, eb))
+            match sift_rs_store_ops_require(relid, is_table, eb) {
+                Ok(v) => {
+                    *out = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
         })
     }
 }
@@ -407,10 +430,13 @@ pub unsafe extern "C" fn sift_store_table_operand_exact(
 ) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            super::write_out_result(
-                out,
-                sift_rs_store_table_operand_exact(coltype, scale, operand, eq, eb),
-            )
+            match sift_rs_store_table_operand_exact(coltype, scale, operand, eq, eb) {
+                Ok(v) => {
+                    *out = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
         })
     }
 }
@@ -420,8 +446,9 @@ pub unsafe extern "C" fn sift_store_commute_opexpr(
     rp: *mut *mut PgNode,
 ) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
-            super::write_out_result(out, sift_qual_host_commute_opexpr(q, lp, rp, eb))
+        pg_global::result_out(false, |out| {
+            *out = pg::sift_crt_pg_qual_array(q, lp.cast(), rp.cast())? != 0;
+            Ok(())
         })
     }
 }
@@ -433,34 +460,25 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
     n: *mut c_int,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            match crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
-                crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
-                    arr.cast(),
-                    0,
-                    u64::from(elemtype),
-                    1,
-                    result_i0,
-                    result_p0,
-                    result_p1,
-                    eb,
-                )
-            }) {
-                Ok((result_p0, result_p1, result_i0)) => {
-                    *el = result_p0.cast();
-                    *nl = result_p1.cast();
-                    *n = result_i0 as c_int;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+        pg_global::result(|| {
+            let (p0, p1, i0) = crate::crt::host::leaf::op_sql::qual_deconstruct_arr(
+                arr.cast(),
+                0,
+                u64::from(elemtype),
+                1,
+            )?;
+            *el = p0.cast();
+            *nl = p1.cast();
+            *n = i0 as c_int;
+            Ok(())
         });
     }
 }
 pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNode {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            super::write_out_result(out, sift_qual_host_bool_qual(clause, eb))
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = pg::sift_crt_pg_qual_copy(clause)? as usize as *mut PgNode;
+            Ok(())
         })
     }
 }
@@ -470,7 +488,13 @@ pub unsafe extern "C" fn sift_store_table_qual(
 ) -> *mut PgNode {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
-            super::write_out_result(out, sift_rs_store_table_qual(t.cast(), clause, eb))
+            match sift_rs_store_table_qual(t.cast(), clause, eb) {
+                Ok(v) => {
+                    *out = v;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
         })
     }
 }

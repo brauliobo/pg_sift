@@ -1,11 +1,12 @@
 use super::*;
+use sift_pg_agg_plan::plan::join::pg::p_u64;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
     pg_cfi(false)?;
-    let tag = pg_node_tag((n as usize as *mut u8).cast())?;
+    let tag = pg_node_tag(p_u64(n))?;
     if matches!(tag, 36..=38) {
         return Ok(false);
     }
@@ -14,18 +15,14 @@ pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError>
         let pkind = (join_host::structs::parameter(n, ptr::null_mut())?[0] & 0xffff_ffff) as u32;
         if pkind == 1
             && (w.depth == 0
-                || join_host::ext::tail::initplan_of(
-                    w.root.cast(),
-                    (n as usize as *mut u8).cast(),
-                )?
-                .is_null())
+                || join_host::ext::tail::initplan_of(w.root.cast(), p_u64(n))?.is_null())
         {
             return Ok(true);
         }
     }
     if tag == 8 {
         pg_cfi(true)?;
-        let plan_id = join_host::subplan_plan_id((n as usize as *mut u8).cast())? as usize;
+        let plan_id = join_host::subplan_plan_id(p_u64(n))? as usize;
         let glob = join_host::structs::planner_costs(w.root.cast())?[3];
         if glob == 0 || plan_id < 1 {
             return Ok(true);
@@ -73,7 +70,7 @@ pub fn cb_mutate_strip_covered(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64
         return Ok(0);
     }
     let c = unsafe { &*ctx.cast::<CoveredArmCtx>() };
-    if pg_node_tag((n as usize as *mut u8).cast())? == 16
+    if pg_node_tag(p_u64(n))? == 16
         && sift_col_api::agg_join::empty_reads::arm_case_covered(
             &HOST,
             u64_p(c.root),
@@ -81,10 +78,10 @@ pub fn cb_mutate_strip_covered(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64
             u64_p(c.rcx),
         )?
     {
-        let cx = join_host::structs::case_expr((n as usize as *mut u8).cast())?;
+        let cx = join_host::structs::case_expr(p_u64(n))?;
         let casetype = cx[3] as u32;
         let casecollid = (cx[3] >> 32) as u32;
-        let (_, typmod, _) = pg_expr_type_mod_coll((n as usize as *mut u8).cast())?;
+        let (_, typmod, _) = pg_expr_type_mod_coll(p_u64(n))?;
         return join_host::complex::set_param_paramkind_fields(
             u64::from(casetype),
             typmod as u32 as u64,
@@ -100,7 +97,7 @@ pub(super) fn values_cell_const(row: *mut u8, att: i32) -> Result<*mut u8, SiftE
     }
     let mut cell = list_nth(row.cast(), (att - 1) as usize)?.cast::<c_void>();
     while pg_node_tag(cell.cast())? == 6 {
-        cell = (join_host::relabeltype_arg(cell.cast())? as usize as *mut u8).cast();
+        cell = p_u64(join_host::relabeltype_arg(cell.cast())?);
     }
     Ok(if pg_node_tag(cell.cast())? == 2 {
         cell.cast()
@@ -113,9 +110,8 @@ pub fn cb_mutate_subst_values(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64,
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    if pg_node_tag((n as usize as *mut u8).cast())? == 1 {
-        let (varno, varattno, _, varlevelsup, _, _, _) =
-            pg_var_info((n as usize as *mut u8).cast())?;
+    if pg_node_tag(p_u64(n))? == 1 {
+        let (varno, varattno, _, varlevelsup, _, _, _) = pg_var_info(p_u64(n))?;
         if varlevelsup != 0 || varno != c.rti {
             c.ok = false;
             return Ok(0);

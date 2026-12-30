@@ -7,7 +7,8 @@ use crate::crt::host::leaf::op;
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::PgExplainState;
+use sift_host::SiftError;
 const IO_SHARED_BLKS_READ: usize = 1;
 const IO_SHARED_BLKS_WRITTEN: usize = 3;
 const IO_LOCAL_BLKS_READ: usize = 5;
@@ -96,75 +97,43 @@ fn res_labels_slice() -> &'static [CResLabels] {
         sift_pg_base::guard::opt_slice(ptr, len)
     }
 }
-pub(super) unsafe fn datum_cstr(
-    s: *const c_char,
-    err: *mut SiftErrBuf,
-) -> Result<usize, SiftStatus> {
-    super::ret_val::<u64>(|r| unsafe { pg::sift_crt_pg_cstring_text(s.cast_mut().cast(), r, err) })
-        .map(|d| d as usize)
+pub(super) unsafe fn datum_cstr(s: *const c_char) -> Result<usize, SiftError> {
+    unsafe { pg::sift_crt_pg_cstring_text(s.cast_mut().cast()) }
 }
-pub(super) unsafe fn datum_num(v: u64, err: *mut SiftErrBuf) -> Result<usize, SiftStatus> {
-    super::ret_val::<u64>(|r| unsafe { pg::sift_crt_pg_numeric_uint(v, r, err) })
-        .map(|d| d as usize)
+pub(super) unsafe fn datum_num(v: u64) -> Result<usize, SiftError> {
+    Ok(unsafe { pg::sift_crt_pg_numeric_uint(v)? } as usize)
 }
-pub(super) unsafe fn datum_lim_ids(
-    r: &CSiftResource,
-    err: *mut SiftErrBuf,
-) -> Result<usize, SiftStatus> {
-    super::ret_val::<u64>(|res| unsafe {
-        pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast(), res, err)
-    })
-    .map(|d| d as usize)
+pub(super) unsafe fn datum_lim_ids(r: &CSiftResource) -> Result<usize, SiftError> {
+    Ok(unsafe { pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast())? } as usize)
 }
 pub(super) struct ExplainEmitter {
     es: *mut PgExplainState,
-    err: *mut SiftErrBuf,
 }
 impl ExplainEmitter {
     #[inline]
-    pub(super) fn new(es: *mut PgExplainState, err: *mut SiftErrBuf) -> Self {
-        Self { es, err }
+    pub(super) fn new(es: *mut PgExplainState) -> Self {
+        Self { es }
     }
     #[inline]
-    pub(super) unsafe fn text(&self, k: &CStr, v: *const c_char) -> Result<(), SiftStatus> {
+    pub(super) unsafe fn text(&self, k: &CStr, v: *const c_char) -> Result<(), SiftError> {
         unsafe {
-            pg::sift_crt_pg_explain_text(
-                self.es,
-                k.as_ptr().cast_mut().cast(),
-                v.cast_mut().cast(),
-                self.err,
-            )
-            .into_result()
+            pg::sift_crt_pg_explain_text(self.es, k.as_ptr().cast_mut().cast(), v.cast_mut().cast())
         }
     }
     #[inline]
-    pub(super) fn int(&self, k: &CStr, v: i64) -> Result<(), SiftStatus> {
+    pub(super) fn int(&self, k: &CStr, v: i64) -> Result<(), SiftError> {
         unsafe {
-            pg::sift_crt_pg_explain_int(
-                self.es,
-                k.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                v,
-                self.err,
-            )
-            .into_result()
+            pg::sift_crt_pg_explain_int(self.es, k.as_ptr().cast_mut().cast(), ptr::null_mut(), v)
         }
     }
     #[inline]
-    pub(super) fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftStatus> {
+    pub(super) fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftError> {
         unsafe {
-            pg::sift_crt_pg_explain_uint(
-                self.es,
-                k.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                v,
-                self.err,
-            )
-            .into_result()
+            pg::sift_crt_pg_explain_uint(self.es, k.as_ptr().cast_mut().cast(), ptr::null_mut(), v)
         }
     }
     #[inline]
-    pub(super) fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftStatus> {
+    pub(super) fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftError> {
         if let Some(val) = v {
             self.uint(k, val)?;
         }
@@ -176,7 +145,7 @@ impl ExplainEmitter {
         gtype: &CStr,
         label: Option<&CStr>,
         labeled: bool,
-    ) -> Result<(), SiftStatus> {
+    ) -> Result<(), SiftError> {
         let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
         unsafe {
             pg::sift_crt_pg_open_group(
@@ -184,9 +153,7 @@ impl ExplainEmitter {
                 gtype.as_ptr().cast_mut().cast(),
                 lp,
                 u64::from(labeled),
-                self.err,
             )
-            .into_result()
         }
     }
     #[inline]
@@ -195,7 +162,7 @@ impl ExplainEmitter {
         gtype: &CStr,
         label: Option<&CStr>,
         labeled: bool,
-    ) -> Result<(), SiftStatus> {
+    ) -> Result<(), SiftError> {
         let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
         unsafe {
             pg::sift_crt_pg_close_group(
@@ -203,12 +170,10 @@ impl ExplainEmitter {
                 gtype.as_ptr().cast_mut().cast(),
                 lp,
                 u64::from(labeled),
-                self.err,
             )
-            .into_result()
         }
     }
-    pub(super) fn resource(&self, id: c_int) -> Result<(), SiftStatus> {
+    pub(super) fn resource(&self, id: c_int) -> Result<(), SiftError> {
         unsafe {
             let res = &resources_slice()[id as usize];
             let ph = &phases_slice()[res.phase as usize];
@@ -224,59 +189,37 @@ impl ExplainEmitter {
         }
     }
 }
-pub(crate) fn explain_resource_inner(
-    es: *mut PgExplainState,
-    id: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    ExplainEmitter::new(es, err)
-        .resource(id)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+pub(crate) fn explain_resource_inner(es: *mut PgExplainState, id: c_int) -> Result<(), SiftError> {
+    ExplainEmitter::new(es).resource(id)
 }
 pub(crate) unsafe fn resource_identity_inner(
     id: c_int,
     schema: *mut usize,
     identity: *mut usize,
-    err: &mut SiftErrBuf,
-) -> Result<*const CSiftPhase, SiftStatus> {
+) -> Result<*const CSiftPhase, SiftError> {
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
     let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
     let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>() };
     unsafe {
         *schema = ver;
-        *schema.add(1) = datum_cstr(dig, err)?;
-        *identity = datum_cstr(ph.id, err)?;
-        *identity.add(1) = datum_cstr(res.id, err)?;
-        *identity.add(2) = datum_cstr(res.unit_name, err)?;
-        *identity.add(3) = datum_cstr(res.kind_name, err)?;
+        *schema.add(1) = datum_cstr(dig)?;
+        *identity = datum_cstr(ph.id)?;
+        *identity.add(1) = datum_cstr(res.id)?;
+        *identity.add(2) = datum_cstr(res.unit_name)?;
+        *identity.add(3) = datum_cstr(res.kind_name)?;
     }
     Ok(ph as *const CSiftPhase)
 }
 pub(crate) unsafe fn sift_crt_resource_bounds(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { resource_bounds_res(fcinfo, err) }
-        .err()
-        .unwrap_or(SiftStatus::Ok)
-}
-unsafe fn resource_bounds_res(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32);
-        let rsi: *mut u8 = super::ret_val(|r| pg::sift_crt_pg_init_srf(fcinfo.cast(), r, err))?;
+        let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
         let mut inputs = [0u64; 128];
         let mut defaults = [0u64; 128];
-        op::prog_phase_inputs(
-            inputs.as_mut_ptr().cast(),
-            defaults.as_mut_ptr().cast(),
-            &mut *err,
-        )
-        .into_result()?;
+        op::prog_phase_inputs(inputs.as_mut_ptr().cast(), defaults.as_mut_ptr().cast())?;
         let resources = resources_slice();
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
@@ -285,45 +228,33 @@ unsafe fn resource_bounds_res(
                 inputs.as_ptr().cast_mut().cast(),
                 (&raw mut b).cast(),
                 i as i64,
-                &mut *err,
-            )
-            .into_result()?;
+            )?;
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
-            let p = &*resource_identity_inner(
-                i as i32,
-                v.as_mut_ptr(),
-                v.as_mut_ptr().add(4),
-                &mut *err,
-            )?;
-            v[2] = datum_cstr(p.operation, err)?;
-            v[3] = datum_cstr(p.variant, err)?;
-            v[8] = datum_cstr(labels[i].reduction, err)?;
-            v[9] = datum_cstr(p.source, err)?;
+            let p = &*resource_identity_inner(i as i32, v.as_mut_ptr(), v.as_mut_ptr().add(4))?;
+            v[2] = datum_cstr(p.operation)?;
+            v[3] = datum_cstr(p.variant)?;
+            v[8] = datum_cstr(labels[i].reduction)?;
+            v[9] = datum_cstr(p.source)?;
             nulls[10] = r.expression.is_null();
             if !r.expression.is_null() {
-                v[10] = datum_cstr(r.expression, err)?;
+                v[10] = datum_cstr(r.expression)?;
             }
-            v[11] = datum_lim_ids(r, err)?;
-            v[12] = datum_cstr(r.action, err)?;
-            v[13] = datum_cstr(r.site, err)?;
-            v[14] = datum_cstr(p.test_id, err)?;
-            v[15] = datum_cstr(c"declared".as_ptr(), err)?;
+            v[11] = datum_lim_ids(r)?;
+            v[12] = datum_cstr(r.action)?;
+            v[13] = datum_cstr(r.site)?;
+            v[14] = datum_cstr(p.test_id)?;
+            v[15] = datum_cstr(c"declared".as_ptr())?;
             nulls[16] = !b.known;
             if b.known {
-                v[16] = datum_num(b.value, err)?;
+                v[16] = datum_num(b.value)?;
             }
-            v[17] = datum_cstr(labels[i].role, err)?;
-            let arr_d: u64 = super::ret_val(|result| {
-                pg::sift_crt_pg_limit_defaults(
-                    core::ptr::from_ref(r).cast_mut().cast(),
-                    defaults.as_ptr().cast_mut().cast(),
-                    result,
-                    err,
-                )
-            })?;
-            v[18] = arr_d as usize;
-            super::crt_put_srf_row(rsi.cast(), &v, &nulls, err).into_result()?;
+            v[17] = datum_cstr(labels[i].role)?;
+            v[18] = pg::sift_crt_pg_limit_defaults(
+                core::ptr::from_ref(r).cast_mut().cast(),
+                defaults.as_ptr().cast_mut().cast(),
+            )? as usize;
+            super::crt_put_srf_row(rsi, &v, &nulls)?;
         }
         Ok(())
     }
@@ -368,15 +299,14 @@ impl Reading {
     }
 }
 pub(super) struct ReportCtx {
-    pub(super) rsi: *mut u8,
+    pub(super) rsi: *mut sift_abi::handles::ReturnSetInfo,
     pub(super) es: *mut PgExplainState,
     pub(super) scratch: *mut sift_abi::HostMemCtx,
     pub(super) local: bool,
     pub(super) truncated: bool,
     pub(super) attached: c_int,
     pub(super) finished: c_int,
-    pub(super) err: *mut SiftErrBuf,
-    pub(super) status: SiftStatus,
+    pub(super) err: Option<SiftError>,
 }
 pub(super) struct Fields {
     pub(super) v: [usize; 50],
@@ -393,40 +323,25 @@ impl Fields {
         self.v[i] = val;
         self.nulls[i] = false;
     }
-    pub(super) unsafe fn lbl(
-        &mut self,
-        i: usize,
-        s: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> Result<(), SiftStatus> {
+    pub(super) unsafe fn lbl(&mut self, i: usize, s: *const c_char) -> Result<(), SiftError> {
         if !s.is_null() {
-            self.put(i, unsafe { datum_cstr(s, err)? });
+            self.put(i, unsafe { datum_cstr(s)? });
         }
         Ok(())
     }
-    pub(super) unsafe fn qty(
-        &mut self,
-        i: usize,
-        v: CBoundValue,
-        err: *mut SiftErrBuf,
-    ) -> Result<(), SiftStatus> {
+    pub(super) unsafe fn qty(&mut self, i: usize, v: CBoundValue) -> Result<(), SiftError> {
         if v.known {
-            self.put(i, unsafe { datum_num(v.value, err)? });
+            self.put(i, unsafe { datum_num(v.value)? });
         }
         Ok(())
     }
-    pub(super) unsafe fn init_id(
-        &mut self,
-        epoch: i64,
-        src: &CStr,
-        err: *mut SiftErrBuf,
-    ) -> Result<(), SiftStatus> {
+    pub(super) unsafe fn init_id(&mut self, epoch: i64, src: &CStr) -> Result<(), SiftError> {
         unsafe {
             self.nulls = [true; 50];
             let ver = pg::sift_crt_pg_bounds_version() as usize;
             let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
             self.put(0, ver);
-            self.lbl(1, dig, err)?;
+            self.lbl(1, dig)?;
             if epoch != 0 {
                 let cid = cstr_or_empty(
                     super::pg_syms::sift_dsm_code_id()
@@ -435,9 +350,9 @@ impl Fields {
                         .cast(),
                 );
                 let s = format!("{cid}/{epoch}\0");
-                self.lbl(2, s.as_ptr().cast(), err)?;
+                self.lbl(2, s.as_ptr().cast())?;
             }
-            self.lbl(3, src.as_ptr(), err)?;
+            self.lbl(3, src.as_ptr())?;
             self.put(4, sift_r3_host_my_db() as usize);
             Ok(())
         }

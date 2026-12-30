@@ -69,50 +69,43 @@ pub struct CShmErrLatch {
     pub first: CShmErr,
 }
 pub unsafe extern "C" fn sift_errlatch_init(latch: *mut CShmErrLatch) {
-    if latch.is_null() {
+    let Some(latch) = (unsafe { latch.as_ref() }) else {
         return;
-    }
-    unsafe { (*latch).state.store(LATCH_IDLE, Ordering::Relaxed) };
+    };
+    latch.state.store(LATCH_IDLE, Ordering::Relaxed);
 }
 pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *const CShmErr) -> bool {
-    if latch.is_null() || err.is_null() {
+    let (Some(latch), Some(err)) = (unsafe { latch.as_mut() }, unsafe { err.as_ref() }) else {
+        return false;
+    };
+    if latch
+        .state
+        .compare_exchange(
+            LATCH_IDLE,
+            LATCH_WRITING,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        )
+        .is_err()
+    {
         return false;
     }
-    unsafe {
-        if (*latch)
-            .state
-            .compare_exchange(
-                LATCH_IDLE,
-                LATCH_WRITING,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            )
-            .is_err()
-        {
-            return false;
-        }
-        (*latch).first = *err;
-        (*latch).state.store(LATCH_SET, Ordering::Release);
-        true
-    }
+    latch.first = *err;
+    latch.state.store(LATCH_SET, Ordering::Release);
+    true
 }
 pub unsafe extern "C" fn sift_errlatch_peek(latch: *const CShmErrLatch) -> bool {
-    if latch.is_null() {
-        return false;
-    }
-    unsafe { (*latch).state.load(Ordering::Relaxed) != LATCH_IDLE }
+    unsafe { latch.as_ref() }.is_some_and(|l| l.state.load(Ordering::Relaxed) != LATCH_IDLE)
 }
 pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut CShmErr) -> bool {
-    if latch.is_null() || err.is_null() {
+    let (Some(latch), Some(err)) = (unsafe { latch.as_ref() }, unsafe { err.as_mut() }) else {
+        return false;
+    };
+    if latch.state.load(Ordering::Acquire) != LATCH_SET {
         return false;
     }
-    unsafe {
-        if (*latch).state.load(Ordering::Acquire) != LATCH_SET {
-            return false;
-        }
-        *err = (*latch).first;
-        true
-    }
+    *err = latch.first;
+    true
 }
 pub unsafe extern "C" fn sift_err_fill(
     err: *mut CShmErr,
@@ -121,27 +114,25 @@ pub unsafe extern "C" fn sift_err_fill(
     arg1: u32,
     msg: *const c_char,
 ) {
-    if err.is_null() {
+    let Some(err) = (unsafe { err.as_mut() }) else {
         return;
-    }
-    unsafe {
-        *err = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*err).code = code;
-        (*err).arg0 = arg0;
-        (*err).arg1 = arg1;
-        if !msg.is_null() {
-            let cap = (*err).msg.len() - 1;
-            let mut n = 0usize;
-            while n < cap {
-                let b = *msg.cast::<u8>().add(n);
-                if b == 0 {
-                    break;
-                }
-                (*err).msg[n] = b;
-                n += 1;
+    };
+    *err = sift_pg_base::zero::FromZeros::new_zeroed();
+    err.code = code;
+    err.arg0 = arg0;
+    err.arg1 = arg1;
+    if !msg.is_null() {
+        let cap = err.msg.len() - 1;
+        let mut n = 0usize;
+        while n < cap {
+            let b = unsafe { *msg.cast::<u8>().add(n) };
+            if b == 0 {
+                break;
             }
-            (*err).msg[n] = 0;
+            err.msg[n] = b;
+            n += 1;
         }
+        err.msg[n] = 0;
     }
 }
 pub type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
@@ -169,27 +160,23 @@ pub struct CAtomicBound {
 unsafe fn topk_elem(tk: &CParTopK, i: u32) -> *mut u8 {
     unsafe { tk.slot.add((i as usize) * tk.elem_size) }
 }
-unsafe fn topk_swap(tk: *const CParTopK, i: u32, j: u32) {
+unsafe fn topk_swap(tk: &CParTopK, i: u32, j: u32) {
     unsafe {
-        let a = topk_elem(&*(tk), i);
-        let b = topk_elem(&*(tk), j);
-        let sz = (*tk).elem_size;
-        ptr::swap_nonoverlapping(a, b, sz);
+        let a = topk_elem(tk, i);
+        let b = topk_elem(tk, j);
+        ptr::swap_nonoverlapping(a, b, tk.elem_size);
     }
 }
 unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
-    let Some(better) = (unsafe { (*tk).better }) else {
+    let tk = unsafe { &*tk };
+    let Some(better) = tk.better else {
         return;
     };
     unsafe {
-        let ctx = (*tk).ctx;
+        let ctx = tk.ctx;
         while i > 0 {
             let parent = (i - 1) / 2;
-            if !better(
-                topk_elem(&*(tk), parent).cast(),
-                topk_elem(&*(tk), i).cast(),
-                ctx,
-            ) {
+            if !better(topk_elem(tk, parent).cast(), topk_elem(tk, i).cast(), ctx) {
                 break;
             }
             topk_swap(tk, i, parent);
@@ -198,29 +185,24 @@ unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
     }
 }
 unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
-    let Some(better) = (unsafe { (*tk).better }) else {
+    let tk = unsafe { &*tk };
+    let Some(better) = tk.better else {
         return;
     };
     unsafe {
-        let n = (*tk).n;
-        let ctx = (*tk).ctx;
+        let n = tk.n;
+        let ctx = tk.ctx;
         loop {
             let mut worst = i;
             let left = 2 * i + 1;
             let right = left + 1;
-            if left < n
-                && better(
-                    topk_elem(&*(tk), worst).cast(),
-                    topk_elem(&*(tk), left).cast(),
-                    ctx,
-                )
-            {
+            if left < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, left).cast(), ctx) {
                 worst = left;
             }
             if right < n
                 && better(
-                    topk_elem(&*(tk), worst).cast(),
-                    topk_elem(&*(tk), right).cast(),
+                    topk_elem(tk, worst).cast(),
+                    topk_elem(tk, right).cast(),
                     ctx,
                 )
             {
@@ -236,10 +218,11 @@ unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
 }
 unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> bool {
     unsafe {
-        if let Some(store_fn) = (*tk).store {
-            return store_fn(topk_elem(&*(tk), i).cast(), cand, tk);
+        let tk_ref = &*tk;
+        if let Some(store_fn) = tk_ref.store {
+            return store_fn(topk_elem(tk_ref, i).cast(), cand, tk);
         }
-        sift_pg_base::guard::copy_opt(cand.cast::<u8>(), topk_elem(&*(tk), i), (*tk).elem_size);
+        sift_pg_base::guard::copy_opt(cand.cast::<u8>(), topk_elem(tk_ref, i), tk_ref.elem_size);
         true
     }
 }
@@ -253,7 +236,10 @@ pub unsafe extern "C" fn sift_par_topk_init(
     store: Option<TopKStoreFn>,
     ctx: *const c_void,
 ) -> bool {
-    if tk.is_null() || a.is_null() {
+    let Some(tk) = (unsafe { tk.as_mut() }) else {
+        return false;
+    };
+    if a.is_null() {
         return false;
     }
     let Some(total_bytes) = elem_size.checked_mul(k as usize) else {
@@ -281,12 +267,12 @@ pub unsafe extern "C" fn sift_par_topk_init(
         } else {
             ptr::null_mut()
         };
-        (*tk).slot = slot;
+        tk.slot = slot;
         if slot.is_null() || (str_bytes > 0 && str_ptr.is_null()) {
             return false;
         }
         if str_bytes > 0 {
-            arena_init_raw(&mut (*tk).str_arena, str_ptr, str_bytes);
+            arena_init_raw(&mut tk.str_arena, str_ptr, str_bytes);
         }
         true
     }
@@ -296,19 +282,20 @@ pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_v
         return false;
     }
     unsafe {
-        if (*tk).n < (*tk).k {
-            let idx = (*tk).n;
+        let tk_ref = &mut *tk;
+        if tk_ref.n < tk_ref.k {
+            let idx = tk_ref.n;
             if !topk_store_into(tk, idx, cand) {
                 return false;
             }
-            (*tk).n = idx + 1;
+            (&mut *tk).n = idx + 1;
             topk_sift_up(tk, idx);
             return true;
         }
-        let Some(better) = (*tk).better else {
+        let Some(better) = tk_ref.better else {
             return true;
         };
-        if (*tk).k == 0 || !better(cand, (*tk).slot.cast(), (*tk).ctx) {
+        if tk_ref.k == 0 || !better(cand, tk_ref.slot.cast(), tk_ref.ctx) {
             return true;
         }
         if !topk_store_into(tk, 0, cand) {
@@ -331,17 +318,16 @@ pub unsafe extern "C" fn sift_par_topk_merge(
     let nw_usize = nw as usize;
     unsafe {
         let heaps = sift_pg_base::guard::opt_slice(heap, nw_usize);
-        let first = heaps[0];
-        if first.is_null() {
-            return false;
-        }
-        let Some(better) = (*first).better else {
+        let Some(first) = heaps[0].as_ref() else {
             return false;
         };
-        let ctx = (*first).ctx;
+        let Some(better) = first.better else {
+            return false;
+        };
+        let ctx = first.ctx;
         let mut total = 0usize;
         for &h in heaps {
-            total = match total.checked_add((*h).n as usize) {
+            total = match total.checked_add((&*h).n as usize) {
                 Some(v) => v,
                 None => return false,
             };
@@ -359,8 +345,9 @@ pub unsafe extern "C" fn sift_par_topk_merge(
         let tmp = v.add(alloc_elems);
         let mut fill = 0usize;
         for &h in heaps {
-            for i in 0..(*h).n {
-                *v.add(fill) = topk_elem(&*(h), i).cast();
+            let hr = &*h;
+            for i in 0..hr.n {
+                *v.add(fill) = topk_elem(hr, i).cast();
                 fill += 1;
             }
         }
@@ -401,27 +388,22 @@ pub unsafe extern "C" fn sift_par_topk_merge(
             width = width.saturating_mul(2);
         }
         *sorted = v;
-        *n_out = total.min((*first).k as usize) as u32;
+        *n_out = total.min(first.k as usize) as u32;
         true
     }
 }
 pub unsafe extern "C" fn sift_bound_init(b: *mut CAtomicBound, key: u64) {
-    if !b.is_null() {
-        unsafe { (*b).key.store(key, Ordering::Relaxed) };
+    if let Some(b) = unsafe { b.as_ref() } {
+        b.key.store(key, Ordering::Relaxed);
     }
 }
 pub unsafe extern "C" fn sift_bound_load(b: *const CAtomicBound) -> u64 {
-    if b.is_null() {
-        return 0;
-    }
-    unsafe { (*b).key.load(Ordering::Relaxed) }
+    unsafe { b.as_ref() }.map_or(0, |b| b.key.load(Ordering::Relaxed))
 }
 pub unsafe extern "C" fn sift_bound_raise(b: *mut CAtomicBound, key: u64) {
-    if b.is_null() {
-        return;
+    if let Some(b) = unsafe { b.as_ref() } {
+        let _ = atomic_raise_u64(&b.key, key);
     }
-    let atom = unsafe { &(*b).key };
-    let _ = atomic_raise_u64(atom, key);
 }
 pub extern "C" fn sift_bound_key_i64(v: i64, desc: bool) -> u64 {
     let up = (v as u64) ^ (1u64 << 63);
@@ -549,49 +531,51 @@ pub extern "C" fn sift_radix_publish() {
     }
 }
 pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
-    if o.is_null() || a.is_null() {
+    let (Some(o), Some(a_ref)) = (unsafe { o.as_mut() }, unsafe { a.as_ref() }) else {
         return;
-    }
-    unsafe {
-        *o = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*o).arena = a;
-        let scaled = (*a).cap / (RADIX_PARTS * 8);
-        let clamped = scaled
-            .max(RADIX_BLOCK_FIRST as usize)
-            .min(RADIX_BLOCK_MAX as usize);
-        (*o).block_max = clamped as u32;
-    }
+    };
+    *o = sift_pg_base::zero::FromZeros::new_zeroed();
+    o.arena = a;
+    let scaled = a_ref.cap / (RADIX_PARTS * 8);
+    let clamped = scaled
+        .max(RADIX_BLOCK_FIRST as usize)
+        .min(RADIX_BLOCK_MAX as usize);
+    o.block_max = clamped as u32;
 }
-unsafe fn radix_stream_reserve(o: *mut CRadixOut, p: usize, len: u32) -> *mut u8 {
+unsafe fn radix_stream_reserve(o: &mut CRadixOut, p: usize, len: u32) -> *mut u8 {
     unsafe {
-        let st = &mut (*o).st[p];
+        let block_max = o.block_max;
+        let arena = o.arena;
+        let st = &mut o.st[p];
         let mut b = st.tail;
-        if b.is_null() || (*b).cap.saturating_sub((*b).used) < len {
+        if b.is_null() || (&*b).cap.saturating_sub((&*b).used) < len {
             let grow = if b.is_null() {
                 RADIX_BLOCK_FIRST
             } else {
-                (*b).cap.saturating_mul(2).min((*o).block_max)
+                (&*b).cap.saturating_mul(2).min(block_max)
             };
             let cap = len.max(grow);
             let hdr_sz = core::mem::size_of::<CRadixBlock>();
-            let nb = arena_alloc_raw(&mut *(*o).arena, hdr_sz + cap as usize, ARENA_ALIGN)
+            let nb = arena_alloc_raw(&mut *arena, hdr_sz + cap as usize, ARENA_ALIGN)
                 .cast::<CRadixBlock>();
             if nb.is_null() {
                 return ptr::null_mut();
             }
-            (*nb).next = ptr::null_mut();
-            (*nb).used = 0;
-            (*nb).cap = cap;
+            let nb_ref = &mut *nb;
+            nb_ref.next = ptr::null_mut();
+            nb_ref.used = 0;
+            nb_ref.cap = cap;
             if b.is_null() {
                 st.head = nb;
             } else {
-                (*b).next = nb;
+                (&mut *b).next = nb;
             }
             st.tail = nb;
             b = nb;
         }
-        let off = (*b).used;
-        (*b).used = off + len;
+        let b_ref = &mut *b;
+        let off = b_ref.used;
+        b_ref.used = off + len;
         b.add(1).cast::<u8>().add(off as usize)
     }
 }
@@ -601,34 +585,37 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(
     len: u32,
 ) -> *mut c_void {
     let pi = p as usize;
-    if o.is_null() || pi >= RADIX_PARTS {
+    let Some(o) = (unsafe { o.as_mut() }) else {
+        return ptr::null_mut();
+    };
+    if pi >= RADIX_PARTS {
         return ptr::null_mut();
     }
     unsafe {
-        let fill = u32::from((*o).fill[pi]);
+        let fill = u32::from(o.fill[pi]);
         if fill > 0 {
             let dst = radix_stream_reserve(o, pi, fill);
             if dst.is_null() {
                 return ptr::null_mut();
             }
-            let src = (*o).line[pi].0.as_ptr();
+            let src = o.line[pi].0.as_ptr();
             if fill as usize == RADIX_LINE {
                 radix_line_copy(dst, src);
             } else {
                 sift_pg_base::guard::copy_opt(src, dst, fill as usize);
             }
-            (*o).fill[pi] = 0;
+            o.fill[pi] = 0;
         }
         if (len as usize) > RADIX_LINE {
             let dst = radix_stream_reserve(o, pi, len);
             if !dst.is_null() {
-                (*o).st[pi].nrec += 1;
+                o.st[pi].nrec += 1;
             }
             return dst.cast();
         }
-        (*o).fill[pi] = len as u8;
-        (*o).st[pi].nrec += 1;
-        (*o).line[pi].0.as_mut_ptr().cast()
+        o.fill[pi] = len as u8;
+        o.st[pi].nrec += 1;
+        o.line[pi].0.as_mut_ptr().cast()
     }
 }
 pub unsafe extern "C" fn sift_radix_scan(
@@ -641,55 +628,59 @@ pub unsafe extern "C" fn sift_radix_scan(
     let Some(cb) = fn_cb else {
         return false;
     };
-    if o.is_null() || pi >= RADIX_PARTS {
+    let Some(o) = (unsafe { o.as_ref() }) else {
+        return false;
+    };
+    if pi >= RADIX_PARTS {
         return false;
     }
     unsafe {
-        let mut b = (*o).st[pi].head;
+        let mut b = o.st[pi].head;
         while !b.is_null() {
-            if (*b).used > 0 && !cb(arg, b.add(1).cast::<u8>(), (*b).used) {
+            let br = &*b;
+            if br.used > 0 && !cb(arg, b.add(1).cast::<u8>(), br.used) {
                 return false;
             }
-            b = (*b).next;
+            b = br.next;
         }
-        let fill = (*o).fill[pi];
-        fill == 0 || cb(arg, (*o).line[pi].0.as_ptr(), u32::from(fill))
+        let fill = o.fill[pi];
+        fill == 0 || cb(arg, o.line[pi].0.as_ptr(), u32::from(fill))
     }
 }
 pub unsafe fn sift_radix_mark(o: *const CRadixOut, m: *mut CRadixMark) {
-    if o.is_null() || m.is_null() {
+    let (Some(o), Some(m)) = (unsafe { o.as_ref() }, unsafe { m.as_mut() }) else {
         return;
-    }
+    };
     unsafe {
-        (*m).arena = (*(*o).arena).used;
+        m.arena = (&*o.arena).used;
         for p in 0..RADIX_PARTS {
-            let tail = (*o).st[p].tail;
-            (*m).tail[p] = tail;
-            (*m).used[p] = if tail.is_null() { 0 } else { (*tail).used };
-            (*m).nrec[p] = (*o).st[p].nrec;
-            (*m).fill[p] = (*o).fill[p];
-            (*m).line[p] = (*o).line[p].0;
+            let tail = o.st[p].tail;
+            m.tail[p] = tail;
+            m.used[p] = tail.as_ref().map_or(0, |t| t.used);
+            m.nrec[p] = o.st[p].nrec;
+            m.fill[p] = o.fill[p];
+            m.line[p] = o.line[p].0;
         }
     }
 }
 pub unsafe fn sift_radix_rewind(o: *mut CRadixOut, m: *const CRadixMark) {
-    if o.is_null() || m.is_null() {
+    let (Some(o), Some(m)) = (unsafe { o.as_mut() }, unsafe { m.as_ref() }) else {
         return;
-    }
+    };
     unsafe {
         for p in 0..RADIX_PARTS {
-            let tail = (*m).tail[p];
-            (*o).st[p].tail = tail;
-            if tail.is_null() {
-                (*o).st[p].head = ptr::null_mut();
+            let tail = m.tail[p];
+            o.st[p].tail = tail;
+            if let Some(t) = tail.as_mut() {
+                t.next = ptr::null_mut();
+                t.used = m.used[p];
             } else {
-                (*tail).next = ptr::null_mut();
-                (*tail).used = (*m).used[p];
+                o.st[p].head = ptr::null_mut();
             }
-            (*o).st[p].nrec = (*m).nrec[p];
-            (*o).fill[p] = (*m).fill[p];
-            (*o).line[p].0 = (*m).line[p];
+            o.st[p].nrec = m.nrec[p];
+            o.fill[p] = m.fill[p];
+            o.line[p].0 = m.line[p];
         }
-        (*(*o).arena).used = (*m).arena;
+        (&mut *o.arena).used = m.arena;
     }
 }

@@ -7,6 +7,7 @@ use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_host::SiftError;
+use sift_pg_agg_plan::plan::join::pg::{p_u64, pc_u64, u64_p};
 pub unsafe fn invoke_ext(
     cb: PgExtCb,
     ctx: *mut u8,
@@ -71,13 +72,13 @@ impl JoinHost for PgJoinHost {
             return Ok(sift_col_api::agg_join::host::RelSet::empty());
         }
         // SAFETY: `bms_ptr` is a live PostgreSQL `Bitmapset` passed by the planner.
-        let words = unsafe { sift_pg_sys::pg_bitmap_words(bms_ptr as usize as *const _) };
+        let words = unsafe { sift_pg_sys::pg_bitmap_words(pc_u64(bms_ptr)) };
         Ok(sift_col_api::agg_join::host::RelSet::from_words(words))
     }
     #[inline]
     fn list_len(&self, list_ptr: u64) -> Result<usize, Self::Error> {
         // SAFETY: `list_ptr` is a live PostgreSQL `List` or 0.
-        Ok(unsafe { sift_pg_base::pg::list_len(list_ptr as usize as *const _) })
+        Ok(unsafe { sift_pg_base::pg::list_len(pc_u64(list_ptr)) })
     }
     #[inline]
     fn list_ptrs(&self, list_ptr: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
@@ -86,15 +87,13 @@ impl JoinHost for PgJoinHost {
         }
         // SAFETY: `list_ptr` is a live PostgreSQL pointer `List`.
         let slice = unsafe {
-            let len = sift_pg_base::pg::list_len(list_ptr as usize as *const _);
+            let len = sift_pg_base::pg::list_len(pc_u64(list_ptr));
             if len == 0 {
                 &[]
             } else {
-                let elems = sift_pg_sys::pg_list_elements(list_ptr as usize as *const _);
-                {
-                    let ptr: *const u64 = elems.cast();
-                    sift_pg_base::guard::opt_slice(ptr, len)
-                }
+                let elems = sift_pg_sys::pg_list_elements(pc_u64(list_ptr));
+                let ptr: *const u64 = elems.cast();
+                sift_pg_base::guard::opt_slice(ptr, len)
             }
         };
         Ok(sift_host::StackVec::from_slice(slice))
@@ -102,7 +101,7 @@ impl JoinHost for PgJoinHost {
     #[inline]
     fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {
         // SAFETY: `list_ptr` is a live PostgreSQL OID/int `List` or 0.
-        Ok(unsafe { sift_pg_base::pg::list_oids(list_ptr as usize as *const _) }.collect())
+        Ok(unsafe { sift_pg_base::pg::list_oids(pc_u64(list_ptr)) }.collect())
     }
     #[inline]
     fn pg_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
@@ -112,20 +111,14 @@ impl JoinHost for PgJoinHost {
         if a == 0 || b == 0 {
             return Ok(false);
         }
-        Ok(sift_pg_agg_plan::plan::host::join::equal(
-            (a as usize as *mut u8).cast(),
-            (b as usize as *mut u8).cast(),
-        )? != 0)
+        Ok(sift_pg_agg_plan::plan::host::join::equal(p_u64(a), p_u64(b))? != 0)
     }
     #[inline]
     fn node_tag(&self, node: u64) -> Result<u32, Self::Error> {
         if node == 0 {
             return Ok(0);
         }
-        Ok(
-            sift_pg_agg_plan::plan::host::join::node_kind((node as usize as *mut u8).cast())?[0]
-                as u32,
-        )
+        Ok(sift_pg_agg_plan::plan::host::join::node_kind(p_u64(node))?[0] as u32)
     }
     #[inline]
     fn path_rels(&self, path: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
@@ -133,7 +126,7 @@ impl JoinHost for PgJoinHost {
             return Ok(sift_col_api::agg_join::host::RelSet::empty());
         }
         // SAFETY: `path` is a live PostgreSQL `Path`.
-        let par = unsafe { sift_pg_sys::pg_path_parent(path as usize as *const _) };
+        let par = unsafe { sift_pg_sys::pg_path_parent(pc_u64(path)) };
         if par.is_null() {
             return Ok(sift_col_api::agg_join::host::RelSet::empty());
         }
@@ -157,24 +150,24 @@ impl JoinHost for PgJoinHost {
         if path == 0 {
             return Ok(0);
         }
-        Ok(sift_pg_agg_plan::plan::host::join::subpath((path as usize as *mut u8).cast(), 0)?[0])
+        Ok(sift_pg_agg_plan::plan::host::join::subpath(p_u64(path), 0)?[0])
     }
     #[inline]
     fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {
         if path == 0 {
             return Ok(sift_col_api::agg_join::host::PathInfo::default());
         }
-        let p = path as usize as *const u8;
+        let p = pc_u64::<sift_pg_sys::Path>(path);
         let (code, sub, scan) =
             sift_pg_agg_plan::plan::host::join::complex::jpg_path_tag_and_sub(p.cast());
         // SAFETY: `p` is a live PostgreSQL `Path`.
         let (pi, par, ps, pa, pk) = unsafe {
             (
-                sift_pg_agg_plan::plan::join::pg::u64_p(sift_pg_sys::pg_path_param(p.cast())),
-                sift_pg_sys::pg_path_parent(p.cast()),
-                sift_pg_sys::pg_path_safe(p.cast()),
-                sift_pg_sys::pg_path_aware(p.cast()),
-                sift_pg_sys::pg_path_keys(p.cast()),
+                u64_p(sift_pg_sys::pg_path_param(p)),
+                sift_pg_sys::pg_path_parent(p),
+                sift_pg_sys::pg_path_safe(p),
+                sift_pg_sys::pg_path_aware(p),
+                sift_pg_sys::pg_path_keys(p),
             )
         };
         let rok = if par.is_null() {
@@ -194,7 +187,7 @@ impl JoinHost for PgJoinHost {
             parent_baserel: rok == 0,
             parent_other_member: rok == 2,
             subpath_or_list: sub,
-            parent: sift_pg_agg_plan::plan::join::pg::u64_p(par),
+            parent: u64_p(par),
             param_info: pi,
         })
     }
@@ -212,29 +205,20 @@ impl JoinHost for PgJoinHost {
         io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         match op {
-            121..=125 => rels::handle_rels_ext(op, a as usize as *mut u8, b, c),
-            160..=169 => rels::handle_period_ext(self.ctx, op, a as usize as *mut u8, b, c, in_u64),
-            180..=191 => {
-                pairs::handle_pairs_ext(op, a as usize as *mut u8, b as usize as *mut u8, c, in_u64)
-            }
-            200..=212 => seed::handle_seed_ext(op, a as usize as *mut u8, b, c, in_u64),
+            121..=125 => rels::handle_rels_ext(op, p_u64(a), b, c),
+            160..=169 => rels::handle_period_ext(self.ctx, op, p_u64(a), b, c, in_u64),
+            180..=191 => pairs::handle_pairs_ext(op, p_u64(a), p_u64(b), c, in_u64),
+            200..=212 => seed::handle_seed_ext(op, p_u64(a), b, c, in_u64),
             220..=226 => rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            240..=255 => ro::handle_ro_ext(op, a as usize as *mut u8, b, c, in_u64),
+            240..=255 => ro::handle_ro_ext(op, p_u64(a), b, c, in_u64),
             260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
             280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            300..=307 => seed::handle_er_ext(
-                op,
-                a as usize as *mut u8,
-                b as usize as *mut u8,
-                c,
-                in_u64,
-                in_i32,
-            ),
+            300..=307 => seed::handle_er_ext(op, p_u64(a), p_u64(b), c, in_u64, in_i32),
             _ => crate::shm::agg_join::pg::handle_shared_ext(
                 self.ctx,
                 op,
-                (a as usize as *mut u8).cast(),
-                (b as usize as *mut u8).cast(),
+                p_u64(a),
+                p_u64(b),
                 c,
                 in_u64,
                 in_i32,

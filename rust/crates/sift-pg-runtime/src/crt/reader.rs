@@ -4,8 +4,7 @@ use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_
 use crate::abi::consts::FIRST_DATA_BLKNO;
 pub use crate::abi::consts::SIFT_SR_PINS;
 use crate::crt::host::leaf::{op_io, q};
-use crate::crt::host::{outputs, pg, pg_syms, return_value};
-use crate::f1::scan::check_status;
+use crate::crt::host::{pg, pg_syms, write_out_res, write_res};
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::handles::BufferAccessStrategyData;
@@ -44,11 +43,9 @@ pub unsafe fn sift_rs_r3_sr_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (mcxt, bas, pagestart) = match outputs(|(p0, p1, p2)| {
-            op_io::sr_init_env(i64::from(nextents), p0, p1, p2, &mut *err)
-        }) {
+        let (mcxt, bas, pagestart) = match op_io::sr_init_env(i64::from(nextents)) {
             Ok((p0, p1, p2)) => (p0.cast(), p1, p2.cast::<u32>()),
-            Err(st) => return st,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         sift_pg_base::zero::zero_slice(sr_ptr, 1);
         let sr = &mut *sr_ptr;
@@ -116,19 +113,14 @@ fn sr_fetch(
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if sr.stream.is_null() && sr.cold && sr.ahead.is_some() {
-            check_status(op_io::sr_stream_begin(
-                core::ptr::from_mut(sr).cast(),
-                0,
-                0,
-                0,
-                err,
-            ))?;
+            op_io::sr_stream_begin(core::ptr::from_mut(sr).cast(), 0, 0, 0)
+                .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
         }
         while !sr.stream.is_null() && lpage < sr.pf_limit {
             if sr.pf_buf == 0 {
-                let (next_buf, next_page) = outputs(|(i0, u0)| {
-                    op_io::sr_stream_next(core::ptr::from_mut(sr).cast(), i0, u0, err)
-                })?;
+                let (next_buf, next_page) =
+                    op_io::sr_stream_next(core::ptr::from_mut(sr).cast())
+                        .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
                 if next_buf as i32 == 0 {
                     sr.ahead = None;
                     q::sr_stream_end(core::ptr::from_mut(sr).cast());
@@ -159,17 +151,16 @@ fn sr_fetch(
             lpage.min(sr.npages)
         };
         if seq {
-            check_status(op_io::sr_read_range(
+            op_io::sr_read_range(
                 core::ptr::from_mut(sr).cast(),
                 u64::from(lpage),
                 u64::from(end),
-                err,
-            ))?;
+            )
+            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
         }
         let (mut buf, mut us) = (0i32, 0u64);
-        check_status(pg::sift_crt_pg_read_buffer(
-            sr.index, blk, timed, &mut us, &mut buf, err,
-        ))?;
+        pg::sift_crt_pg_read_buffer(sr.index, blk, timed, &mut us, &mut buf)
+            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
         let reads_after = pg_syms::pgBufferUsage.shared_blks_read as u64;
         if reads_after != reads {
             sr.miss_page = if seq {
@@ -183,13 +174,8 @@ fn sr_fetch(
                 if sr.slow >= SR_SLOW_READS {
                     sr.cold = true;
                     if sr.stream.is_null() {
-                        check_status(op_io::sr_stream_begin(
-                            core::ptr::from_mut(sr).cast(),
-                            0,
-                            0,
-                            0,
-                            err,
-                        ))?;
+                        op_io::sr_stream_begin(core::ptr::from_mut(sr).cast(), 0, 0, 0)
+                            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
                     }
                 }
             }
@@ -240,18 +226,10 @@ fn sr_bytes(
         sr.buf = sr_pinned(sr, lpage, blk, err)?;
         sr.blkno = blk;
     }
-    let mut ptr = core::ptr::null();
-    check_status(unsafe {
-        return_value(&mut ptr, |res| {
-            op_io::sr_lock_check(
-                core::ptr::from_mut(sr).cast(),
-                in_off as u64,
-                len as u64,
-                res,
-                err,
-            )
-        })
-    })?;
+    let ptr = unsafe {
+        op_io::sr_lock_check(core::ptr::from_mut(sr).cast(), in_off as u64, len as u64)
+            .map_err(|e| sift_pg_base::guard::write_error(err, &e))? as usize as *const u8
+    };
     Ok(ptr)
 }
 #[unsafe(no_mangle)]
@@ -306,9 +284,8 @@ pub unsafe fn sift_rs_r3_sr_get(
                     u64::from(last),
                     0,
                     len as u64,
-                    &mut *err,
                 )
-                .into_result()?;
+                .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
                 sr.miss_page = i64::from(last) - 1;
                 sr.ra = 0;
                 return Ok(scratch.cast());
@@ -386,12 +363,9 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch(
         }
         sr.ahead = Some(sr_no_more);
         sr.pf_limit = sr.npages;
-        op_io::sr_stream_begin(
-            sr_ptr.cast(),
-            u64::from(p_first),
-            u64::from(p_last + 1),
-            1,
+        write_res(
             err,
+            op_io::sr_stream_begin(sr_ptr.cast(), u64::from(p_first), u64::from(p_last + 1), 1),
         )
     }
 }
@@ -428,15 +402,11 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
             *out_reads = 0;
             return SiftStatus::Ok;
         }
-        return_value(&mut *out_reads, |res| {
-            op_io::sr_read_ranges(
-                sr.cast_mut().cast(),
-                r.cast_mut().cast(),
-                i64::from(n),
-                res,
-                &mut *err,
-            )
-        })
+        write_out_res(
+            out_reads,
+            err,
+            op_io::sr_read_ranges(sr.cast_mut().cast(), r.cast_mut().cast(), i64::from(n)),
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
@@ -474,11 +444,13 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
                 blks.sort_unstable();
                 blks.dedup();
                 st_try!(unsafe {
-                    op_io::sr_multi_wave(
-                        mr.sr.cast_mut().cast(),
-                        blks.as_ptr().cast_mut().cast(),
-                        blks.len() as i64,
+                    write_res(
                         err,
+                        op_io::sr_multi_wave(
+                            mr.sr.cast_mut().cast(),
+                            blks.as_ptr().cast_mut().cast(),
+                            blks.len() as i64,
+                        ),
                     )
                 });
                 blks.clear();
@@ -490,11 +462,13 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
         blks.dedup();
         let sr0 = unsafe { (*ranges).sr };
         st_try!(unsafe {
-            op_io::sr_multi_wave(
-                sr0.cast_mut().cast(),
-                blks.as_ptr().cast_mut().cast(),
-                blks.len() as i64,
+            write_res(
                 err,
+                op_io::sr_multi_wave(
+                    sr0.cast_mut().cast(),
+                    blks.as_ptr().cast_mut().cast(),
+                    blks.len() as i64,
+                ),
             )
         });
     }

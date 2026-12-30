@@ -1,6 +1,6 @@
 use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::host::leaf::{q, queries};
-use crate::crt::host::{pg_syms, set_invariant};
+use crate::crt::host::pg_syms;
 use crate::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
     sift_rs_admit_take_bytes,
@@ -117,7 +117,11 @@ fn register_exit_cb(
 pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
     if !register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg) {
         unsafe {
-            pg_global::call(|eb| set_invariant(eb, "sift: too many shared memory exit callbacks"));
+            pg_global::result(|| {
+                Err(sift_host::SiftError::invariant(
+                    "sift: too many shared memory exit callbacks",
+                ))
+            });
         }
     }
 }

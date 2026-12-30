@@ -2,8 +2,7 @@ use crate::crt::host::leaf::actions;
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg_syms;
 use crate::crt::host::{
-    pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
-    sift_shm_host_backoff_no_cfi,
+    pg, sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_shm_host_backoff_no_cfi,
 };
 use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
@@ -19,9 +18,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem;
 use core::ptr;
 use core::sync::atomic::AtomicU64;
-use sift_abi::{HostRel, PgErrorData, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
+use sift_abi::{HostRel, PgErrorData};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::RelFileLocator;
 super::host_fns! { unsafe
     pub(crate) fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 => super::pg_syms::hash_bytes(loc.cast(), 12);
@@ -48,7 +47,7 @@ pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
-    unsafe { pg_global::call(|eb| pg::sift_crt_pg_postwal_fault(eb)) };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_postwal_fault()) };
 }
 
 #[repr(C)]
@@ -128,7 +127,11 @@ pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator)
         let info = epoch_info();
         let v = mine_epoch_view(&info);
         if !(sift_rs_struct_epoch_leave(&v, loc)) {
-            pg_global::call(|eb| set_invariant(eb, "structural read ends on a registered file"));
+            pg_global::result(|| {
+                Err(SiftError::invariant(
+                    "structural read ends on a registered file",
+                ))
+            });
         }
     }
 }
@@ -154,12 +157,10 @@ pub unsafe extern "C" fn sift_struct_epoch_hold(
     rel: *mut HostRel,
     owner: *mut sift_abi::HostMemCtx,
 ) -> bool {
-    let owner: *mut u8 = owner.cast();
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            crate::crt::host::return_value(out, |result| {
-                pg::sift_crt_pg_epoch_hold(rel.cast(), owner.cast(), result, eb)
-            })
+        pg_result_out(rel, false, |out| {
+            *out = pg::sift_crt_pg_epoch_hold(rel.cast(), owner.cast())? != 0;
+            Ok(())
         })
     }
 }
@@ -175,15 +176,13 @@ pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid), &mut *err) }
+pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32) -> Result<(), SiftError> {
+    unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid)) }
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
-    out_datum: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<usize, SiftError> {
     let info = epoch_info();
     let active = if info.mine_idx >= 0 {
         let view = mine_epoch_view(&info);
@@ -203,22 +202,10 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
         s.meta_locks,
         s.overflows,
     ];
-    match unsafe {
-        crate::crt::host::outputs(|(result_ret,)| {
-            crate::crt::host::leaf::actions::shm_test_epoch_stats(
-                fcinfo.cast(),
-                &mut vals,
-                result_ret,
-                &mut *err,
-            )
-        })
-    } {
-        Ok((result_ret,)) => {
-            unsafe { *out_datum = result_ret as usize };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    Ok(
+        unsafe { crate::crt::host::leaf::actions::shm_test_epoch_stats(fcinfo.cast(), &mut vals)? }
+            as usize,
+    )
 }
 #[repr(C)]
 struct CFcShardHost {
@@ -388,22 +375,15 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     nb: u32,
     saved_err: *mut *mut PgErrorData,
 ) -> bool {
-    let mut eb = SiftErrBuf::default();
-    match unsafe {
-        crate::crt::host::outputs(|(result_ret,)| {
-            crate::crt::host::pg::sift_crt_pg_apply_batch(
-                (apply as *mut u8).cast(),
-                ctx.cast(),
-                batch.cast_mut().cast(),
-                u64::from(nb),
-                saved_err,
-                result_ret,
-                &mut eb,
-            )
-        })
-    } {
-        Ok((result_ret,)) => result_ret != 0,
-        Err(_) => false,
+    unsafe {
+        crate::crt::host::pg::sift_crt_pg_apply_batch(
+            (apply as *mut u8).cast(),
+            ctx.cast(),
+            batch.cast_mut().cast(),
+            u64::from(nb),
+            saved_err,
+        )
+        .map_or(false, |v| v != 0)
     }
 }
 pub unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int) {
@@ -427,10 +407,10 @@ pub unsafe extern "C" fn sift_comb_submit(
                 return;
             }
             if rc == 1 {
-                pg_global::call(|eb| pg::sift_crt_pg_rethrow(err_ptr, eb));
+                pg_global::result(|| pg::sift_crt_pg_rethrow(err_ptr));
                 return;
             }
-            pg_global::call(|eb| pg::sift_crt_pg_check_interrupts(eb));
+            pg_global::result(|| pg::sift_crt_pg_check_interrupts());
             force_lead = true;
         }
     }
@@ -516,29 +496,18 @@ pub unsafe extern "C" fn sift_lease_take(
                 return first;
             }
             let try_grow = |p2: *mut u8, want: u64, mode: i64, g: &mut u64| -> u64 {
-                let mut out_first = 0u64;
-                pg_global::call(|eb| {
-                    match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        actions::shm_lease_grow_try(
-                            (grow as *mut u8).cast(),
-                            arg.cast(),
-                            p2,
-                            want,
-                            mode,
-                            result_ret,
-                            result_u1,
-                            eb,
-                        )
-                    }) {
-                        Ok((result_ret, result_u1)) => {
-                            out_first = result_ret;
-                            *g = result_u1;
-                            SiftStatus::Ok
-                        }
-                        Err(st) => st,
-                    }
-                });
-                out_first
+                pg_global::result_out(0u64, |out| {
+                    let (first, u1) = actions::shm_lease_grow_try(
+                        (grow as *mut u8).cast(),
+                        arg.cast(),
+                        p2,
+                        want,
+                        mode,
+                    )?;
+                    *out = first;
+                    *g = u1;
+                    Ok(())
+                })
             };
             if rc == 1 {
                 let out_first = try_grow(ptr::null_mut(), n, 0, &mut g);
@@ -553,7 +522,7 @@ pub unsafe extern "C" fn sift_lease_take(
                 }
             }
             sift_shm_host_backoff_no_cfi(&mut spins);
-            pg_global::call(|eb| pg::sift_crt_pg_check_interrupts(eb));
+            pg_global::result(|| pg::sift_crt_pg_check_interrupts());
         }
     }
 }

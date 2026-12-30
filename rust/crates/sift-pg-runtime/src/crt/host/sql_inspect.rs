@@ -1,89 +1,58 @@
 use super::leaf::actions;
-use super::return_value;
+use crate::crt::cstr_or_empty;
 use crate::crt::host::pg;
 use crate::crt::host::{
     ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_UNDEFINED_TABLE,
-    ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree, sift_r3_host_rel_name,
+    ERRCODE_WRONG_OBJECT_TYPE, pg_err, sift_par_host_pfree, sift_r3_host_rel_name,
 };
 use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
-use crate::crt::{cstr_or_empty, pg_rs_call};
 use crate::root::filter::sift_filter_create;
 use crate::root::span::sift_rs_span_fail_msg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::{
     sift_rs_argext_aggref_dir, sift_rs_argext_is_better,
 };
-use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-pub(crate) unsafe fn may_inspect_as_inner(
-    user: u32,
-    heap: u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    let mut ok = false;
-    let st = unsafe {
-        return_value(&mut ok, |result| {
-            pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap), result, err)
-        })
-    };
-    if st == SiftStatus::Ok {
-        Ok(ok)
-    } else {
-        Err(st)
-    }
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+pub(crate) unsafe fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
+    Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)
 }
-pub(crate) unsafe fn may_inspect_inner(
-    heap: u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(crate) unsafe fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
     let uid = unsafe { crate::crt::host::pg_syms::GetUserId() };
-    unsafe { may_inspect_as_inner(uid, heap, err) }
+    unsafe { may_inspect_as_inner(uid, heap) }
 }
-pub(crate) unsafe fn may_inspect_rel_inner(
-    rel: u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
     let heap = crate::crt::host::leaf::q_rt::heap_of_rel(rel);
-    unsafe { may_inspect_inner(heap, err) }
+    unsafe { may_inspect_inner(heap) }
 }
-pub(crate) unsafe fn inspect_require_ready_inner(
-    index: *mut HostRel,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn inspect_require_ready_inner(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        if !(pg::sift_crt_pg_index_ready(index.cast()) != 0) {
+        if pg::sift_crt_pg_index_ready(index.cast()) == 0 {
             let name = cstr_or_empty(sift_r3_host_rel_name(index));
             let msg = format!("sift index \"{name}\" is not ready to be read");
-            return set_pg_err(
-                eb,
+            return Err(pg_err(
                 ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
                 &msg,
                 Some(
                     "Its CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY has not finished building it.",
                 ),
                 Some("Wait for the build to finish, or DROP INDEX the one a failed build left."),
-            );
+            ));
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| inspect_require_ready_inner(index, eb)) };
+    unsafe { pg_result(index, || inspect_require_ready_inner(index)) };
 }
 pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     unsafe {
-        pg_rs_call_out(
-            ptr::null_mut(),
-            false,
-            |out, eb| match may_inspect_as_inner(user, heap, eb) {
-                Ok(v) => {
-                    *out = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            },
-        )
+        pg_global::result_out(false, |out| {
+            *out = may_inspect_as_inner(user, heap)?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
@@ -94,37 +63,32 @@ pub unsafe extern "C" fn sift_require_stats_reader(fn_name: *const c_char) {
         if !sift_may_read_stats() {
             let name = cstr_or_empty(fn_name);
             let msg = format!("permission denied for function {name}");
-            pg_rs_call(ptr::null_mut(), |eb| {
-                set_pg_err(
-                    eb,
+            pg_global::result(|| {
+                Err(pg_err(
                     ERRCODE_INSUFFICIENT_PRIVILEGE,
                     &msg,
                     Some("Only a role that is a member of pg_read_all_stats can call it."),
                     None,
-                )
+                ))
             });
         }
     }
 }
 pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            actions::inspect_acl_mask(u64::from(relid), u64::from(any_of), eb)
-        });
+        pg_global::result(|| actions::inspect_acl_mask(u64::from(relid), u64::from(any_of)));
     }
 }
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            return_value(out, |result| {
-                actions::inspect_open_target(
-                    u64::from(relid),
-                    u64::from(any_of),
-                    i64::from(lock),
-                    result,
-                    eb,
-                )
-            })
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = (actions::inspect_open_target(
+                u64::from(relid),
+                u64::from(any_of),
+                i64::from(lock),
+            )? as usize as *mut u8)
+                .cast();
+            Ok(())
         })
     }
 }
@@ -134,17 +98,15 @@ pub unsafe extern "C" fn sift_try_open_listed(
     busy: *mut bool,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            return_value(out, |result| {
-                actions::inspect_try_open(
-                    pg::sift_crt_pg_try_relation,
-                    busy.cast(),
-                    u64::from(relid),
-                    i64::from(lock),
-                    result,
-                    eb,
-                )
-            })
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = actions::inspect_try_open(
+                pg::sift_crt_pg_try_relation,
+                busy.cast(),
+                u64::from(relid),
+                i64::from(lock),
+            )?
+            .cast();
+            Ok(())
         })
     }
 }
@@ -154,48 +116,31 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
     busy: *mut bool,
 ) -> *mut sift_abi::HostRel {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            return_value(out, |result| {
-                actions::inspect_try_open(
-                    pg::sift_crt_pg_try_index,
-                    busy.cast(),
-                    u64::from(relid),
-                    i64::from(lock),
-                    result,
-                    eb,
-                )
-            })
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = actions::inspect_try_open(
+                pg::sift_crt_pg_try_index,
+                busy.cast(),
+                u64::from(relid),
+                i64::from(lock),
+            )?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_prevent_write(fn_name.cast_mut().cast(), eb)
-        });
+        pg_global::result(|| pg::sift_crt_pg_prevent_write(fn_name.cast_mut().cast()));
     }
 }
 pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
     unsafe {
-        pg_rs_call_out(
-            ptr::null_mut(),
-            false,
-            |out, eb| match may_inspect_rel_inner(rel, eb) {
-                Ok(v) => {
-                    *out = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            },
-        )
+        pg_global::result_out(false, |out| {
+            *out = may_inspect_rel_inner(rel)?;
+            Ok(())
+        })
     }
 }
-pub(crate) unsafe fn set_rel_priv_denied(
-    relid: u32,
-    heap: u32,
-    maintain_only: bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
         let rel_name = |oid: u32| {
             cstr_or_empty(
@@ -216,7 +161,7 @@ pub(crate) unsafe fn set_rel_priv_denied(
                 "Only a role that can read table \"{hname}\", maintain it, or is a member of pg_monitor can do this."
             )
         };
-        set_pg_err(eb, ERRCODE_INSUFFICIENT_PRIVILEGE, &msg, Some(&det), None)
+        pg_err(ERRCODE_INSUFFICIENT_PRIVILEGE, &msg, Some(&det), None)
     }
 }
 pub unsafe fn require_inspect_access(relid: u32) {
@@ -226,32 +171,31 @@ pub unsafe fn require_inspect_access(relid: u32) {
         }
     }
 }
-pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
     unsafe {
         let heap = crate::crt::host::leaf::q_rt::heap_of_rel(relid);
-        match may_inspect_inner(heap, eb) {
-            Ok(true) => SiftStatus::Ok,
-            Ok(false) => set_rel_priv_denied(relid, heap, false, eb),
-            Err(st) => st,
+        if may_inspect_inner(heap)? {
+            Ok(())
+        } else {
+            Err(rel_priv_denied_err(relid, heap, false))
         }
     }
 }
 pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| check_inspect_inner(relid, eb)) };
+    unsafe { pg_global::result(|| check_inspect_inner(relid)) };
 }
 pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char) {
     unsafe {
         if partitioned {
             let n = cstr_or_empty(name);
             let msg = format!("\"{n}\" is a partitioned index, which holds no data");
-            pg_rs_call(ptr::null_mut(), |eb| {
-                set_pg_err(
-                    eb,
+            pg_global::result(|| {
+                Err(pg_err(
                     ERRCODE_WRONG_OBJECT_TYPE,
                     &msg,
                     None,
                     Some("Use the index of one of its partitions."),
-                )
+                ))
             });
         }
     }
@@ -260,42 +204,29 @@ pub(crate) unsafe fn inspect_expect_inner(
     relid: u32,
     want: *const c_char,
     use_fn: *const c_char,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let (name_p, am_p, is_idx, part) = match crate::crt::host::outputs(
-            |(result_ret, result_p0, result_p1, result_u0, result_u1)| {
-                actions::inspect_expect_lookup(
-                    u64::from(relid),
-                    result_p0,
-                    result_p1,
-                    result_ret,
-                    result_u0,
-                    result_u1,
-                    eb,
-                )
-            },
-        ) {
-            Ok((result_ret, result_p0, result_p1, result_u0, result_u1)) => {
-                if result_ret == 0 {
-                    return SiftStatus::Ok;
-                }
-                (
-                    result_p0.cast(),
-                    result_p1.cast(),
-                    result_u0 != 0,
-                    result_u1 != 0,
-                )
-            }
-            Err(st) => return st,
-        };
-        let st = sift_rs_r3_inspect_expect_check(name_p, am_p, is_idx, part, want, use_fn, eb);
-        if st != SiftStatus::Ok {
-            eb.status = SiftStatus::ErrHostPropagate as u32;
-            eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;
-            return SiftStatus::ErrHostPropagate;
+        let (p0, p1, ret, u0, u1) = actions::inspect_expect_lookup(u64::from(relid))?;
+        if ret == 0 {
+            return Ok(());
         }
-        st
+        sift_pg_base::pg::pg_try(|eb| {
+            let st = sift_rs_r3_inspect_expect_check(
+                p0.cast(),
+                p1.cast(),
+                u0 != 0,
+                u1 != 0,
+                want,
+                use_fn,
+                eb,
+            );
+            if st != SiftStatus::Ok {
+                eb.status = SiftStatus::ErrHostPropagate as u32;
+                eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;
+                return SiftStatus::ErrHostPropagate;
+            }
+            st
+        })
     }
 }
 pub unsafe extern "C" fn sift_inspect_expect(
@@ -303,19 +234,13 @@ pub unsafe extern "C" fn sift_inspect_expect(
     want: *const c_char,
     use_fn: *const c_char,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            inspect_expect_inner(relid, want, use_fn, eb)
-        });
-    }
+    unsafe { pg_global::result(|| inspect_expect_inner(relid, want, use_fn)) };
 }
 pub(crate) unsafe fn sift_crt_may_inspect_sql(
     isnull: bool,
     relid: u32,
     outer: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let oid = if isnull { 0 } else { relid };
     let uid = unsafe {
         if outer {
@@ -324,89 +249,59 @@ pub(crate) unsafe fn sift_crt_may_inspect_sql(
             crate::crt::host::pg_syms::GetUserId()
         }
     };
-    match unsafe { may_inspect_as_inner(uid, oid, err) } {
-        Ok(v) => {
-            unsafe { *out = v };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    unsafe { may_inspect_as_inner(uid, oid) }
 }
-pub(crate) unsafe fn sift_crt_require_owner(
-    isnull: bool,
-    relid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_require_owner(isnull: bool, relid: u32) -> Result<(), SiftError> {
     unsafe {
         let oid = if isnull { 0 } else { relid };
         let user = crate::crt::host::pg_syms::GetOuterUserId();
         if oid == 0 {
-            let mut is_su = false;
-            st_try!(return_value(&mut is_su, |result| {
-                pg::sift_crt_pg_superuser(u64::from(user), result, err)
-            }));
-            if !is_su {
-                return set_pg_err(
-                    err,
+            if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
+                return Err(pg_err(
                     ERRCODE_INSUFFICIENT_PRIVILEGE,
                     "must be superuser to change the definition of a table that does not exist",
                     None,
                     None,
-                );
+                ));
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         require_rel_acl(
             oid,
-            |rel, ok| pg::sift_crt_pg_is_owner(u64::from(user), rel, ok, err),
+            |rel| Ok(pg::sift_crt_pg_is_owner(u64::from(user), rel)? != 0),
             pg::sift_crt_pg_not_owner,
-            err,
         )
     }
 }
 unsafe fn require_rel_acl(
     oid: u32,
-    check: impl FnOnce(u64, &mut u64) -> SiftStatus,
-    denied: unsafe fn(u64, *mut SiftErrBuf) -> SiftStatus,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    check: impl FnOnce(u64) -> Result<bool, SiftError>,
+    denied: unsafe fn(u64) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     unsafe {
-        let mut verified = 0;
-        st_try!(pg::sift_crt_pg_must_exist(
-            u64::from(oid),
-            &mut verified,
-            err
-        ));
-        let mut ok = 0;
-        st_try!(check(verified, &mut ok));
-        if ok == 0 {
-            return denied(u64::from(oid), err);
+        let verified = pg::sift_crt_pg_must_exist(u64::from(oid))?;
+        if !check(u64::from(verified))? {
+            return denied(u64::from(oid));
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub(crate) unsafe fn sift_crt_require_select(
-    isnull: bool,
-    relid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_require_select(isnull: bool, relid: u32) -> Result<(), SiftError> {
     unsafe {
         let oid = if isnull { 0 } else { relid };
         if oid == 0 {
-            return set_pg_err(
-                err,
+            return Err(pg_err(
                 ERRCODE_UNDEFINED_TABLE,
                 "the relation does not exist",
                 None,
                 None,
-            );
+            ));
         }
         let user = crate::crt::host::pg_syms::GetOuterUserId();
         require_rel_acl(
             oid,
-            |rel, ok| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1, ok, err),
+            |rel| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1),
             pg::sift_crt_pg_access_denied,
-            err,
         )
     }
 }
@@ -419,19 +314,14 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 }
 pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            return_value(out, |result| {
-                pg::sift_crt_pg_json_calls(q.cast(), result, eb)
-            })
+        pg_global::result_out(false, |out| {
+            *out = pg::sift_crt_pg_json_calls(q.cast())? != 0;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_json_swap(q.cast(), eb)
-        })
-    };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(q.cast())) };
 }
 #[repr(C)]
 struct CSiftArgState {
@@ -444,15 +334,9 @@ struct CSiftArgState {
 pub(crate) unsafe fn sift_crt_argext_trans(
     fcinfo: *mut HostCallInfo,
     dir: c_int,
-    out_datum: *mut usize,
-    out_isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<usize>, SiftError> {
     unsafe {
-        let mut cx = ptr::null_mut();
-        st_try!(return_value(&mut cx, |result| {
-            pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)
-        }));
+        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())? as usize as *mut HostMemCtx;
         let s_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0;
         let mut s: *mut CSiftArgState = if s_null {
             ptr::null_mut()
@@ -460,40 +344,22 @@ pub(crate) unsafe fn sift_crt_argext_trans(
             pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
         };
         if pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 {
-            *out_isnull = s.is_null();
-            *out_datum = s as usize;
-            return SiftStatus::Ok;
+            return Ok((!s.is_null()).then_some(s as usize));
         }
         let cmp_arg = pg::sift_crt_pg_arg(fcinfo.cast(), 2);
         if s.is_null() {
             let cmp_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 2) as u32;
             let val_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 1) as u32;
             let coll = pg::sift_crt_pg_collation(fcinfo.cast()) as u32;
-            let mut meta = ptr::null_mut();
-            st_try!(return_value(&mut meta, |result| {
-                pg::sift_crt_pg_arg_meta(
-                    fcinfo.cast(),
-                    u64::from(cmp_type),
-                    u64::from(val_type),
-                    u64::from(coll),
-                    result,
-                    err,
-                )
-            }));
-            s = match argext_alloc_state(cx, meta, &mut *err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
-        } else if (*s).has {
-            match argext_is_better(s, cmp_arg, dir, &mut *err) {
-                Ok(true) => {}
-                Ok(false) => {
-                    *out_isnull = false;
-                    *out_datum = s as usize;
-                    return SiftStatus::Ok;
-                }
-                Err(st) => return st,
-            }
+            let meta = pg::sift_crt_pg_arg_meta(
+                fcinfo.cast(),
+                u64::from(cmp_type),
+                u64::from(val_type),
+                u64::from(coll),
+            )? as usize as *mut u8;
+            s = argext_alloc_state(cx, meta)?;
+        } else if (&*s).has && !argext_is_better(s, cmp_arg, dir)? {
+            return Ok(Some(s as usize));
         }
         let val_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0;
         let val_arg = if val_null {
@@ -501,31 +367,16 @@ pub(crate) unsafe fn sift_crt_argext_trans(
         } else {
             pg::sift_crt_pg_arg(fcinfo.cast(), 1)
         };
-        st_try!(actions::argext_state_set(
-            s.cast(),
-            cx,
-            cmp_arg,
-            val_arg,
-            u64::from(val_null),
-            err,
-        ));
-        *out_isnull = false;
-        *out_datum = s as usize;
-        SiftStatus::Ok
+        actions::argext_state_set(s.cast(), cx, cmp_arg, val_arg, u64::from(val_null))?;
+        Ok(Some(s as usize))
     }
 }
 pub(crate) unsafe fn sift_crt_argext_combine(
     fcinfo: *mut HostCallInfo,
     dir: c_int,
-    out_datum: *mut usize,
-    out_isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<usize>, SiftError> {
     unsafe {
-        let mut cx = ptr::null_mut();
-        st_try!(return_value(&mut cx, |result| {
-            pg::sift_crt_pg_arg_init(fcinfo.cast(), result, err)
-        }));
+        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())? as usize as *mut HostMemCtx;
         let mut a: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
             ptr::null_mut()
         } else {
@@ -536,161 +387,85 @@ pub(crate) unsafe fn sift_crt_argext_combine(
         } else {
             pg::sift_crt_pg_arg(fcinfo.cast(), 1) as usize as *mut CSiftArgState
         };
-        if b.is_null() || !(*b).has {
-            *out_isnull = a.is_null();
-            *out_datum = a as usize;
-            return SiftStatus::Ok;
-        }
-        if a.is_null() {
-            a = match argext_alloc_state(cx, (*b).m, &mut *err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
-        }
-        let take_b = if !(*a).has {
-            true
-        } else {
-            match argext_is_better(a, (*b).cmp as u64, dir, &mut *err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            }
+        let Some(b_ref) = b.as_ref().filter(|b| b.has) else {
+            return Ok((!a.is_null()).then_some(a as usize));
         };
+        if a.is_null() {
+            a = argext_alloc_state(cx, b_ref.m)?;
+        }
+        let take_b = !(&*a).has || argext_is_better(a, b_ref.cmp as u64, dir)?;
         if take_b {
-            st_try!(actions::argext_state_set(
+            actions::argext_state_set(
                 a.cast(),
                 cx,
-                (*b).cmp as u64,
-                (*b).val as u64,
-                u64::from((*b).val_null),
-                err,
-            ));
+                b_ref.cmp as u64,
+                b_ref.val as u64,
+                u64::from(b_ref.val_null),
+            )?;
         }
-        *out_isnull = false;
-        *out_datum = a as usize;
-        SiftStatus::Ok
+        Ok(Some(a as usize))
     }
 }
 unsafe fn argext_alloc_state(
     cx: *mut HostMemCtx,
     meta: *mut u8,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CSiftArgState, SiftStatus> {
-    let mut raw: *mut u8 = ptr::null_mut();
-    let st = unsafe {
-        return_value(&mut raw, |result| {
-            pg::sift_crt_pg_alloc_zero(
-                cx,
-                core::mem::size_of::<CSiftArgState>() as u64,
-                result,
-                err,
-            )
-        })
-    };
-    st.into_result()?;
-    let s: *mut CSiftArgState = raw.cast();
-    unsafe { (*s).m = meta };
-    Ok(s)
+) -> Result<*mut CSiftArgState, SiftError> {
+    unsafe {
+        let s: *mut CSiftArgState =
+            pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftArgState>() as u64)?.cast();
+        (&mut *s).m = meta;
+        Ok(s)
+    }
 }
 unsafe fn argext_is_better(
     s: *mut CSiftArgState,
     cmp_arg: u64,
     dir: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    let mut cmp_res: i32 = 0;
-    let st = unsafe {
-        return_value(&mut cmp_res, |result| {
-            pg::sift_crt_pg_compare_datum(s.cast(), cmp_arg, result, err)
-        })
-    };
-    st.into_result()?;
+) -> Result<bool, SiftError> {
+    let cmp_res = unsafe { pg::sift_crt_pg_compare_datum(s.cast(), cmp_arg)? as i32 };
     Ok(sift_rs_argext_is_better(dir, cmp_res))
 }
-pub(crate) unsafe fn sift_crt_argext_serial(
-    fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut d = 0u64;
-    st_try!(unsafe {
-        return_value(&mut d, |result| {
-            actions::argext_serial(fcinfo.cast(), result, &mut *err)
-        })
-    });
-    unsafe { *out_datum = d as usize };
-    SiftStatus::Ok
+pub(crate) unsafe fn sift_crt_argext_serial(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
+    Ok(unsafe { actions::argext_serial(fcinfo.cast())? as usize })
 }
 pub(crate) unsafe fn sift_crt_argext_deserial(
     fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut d = 0u64;
-    st_try!(unsafe {
-        return_value(&mut d, |result| {
-            actions::argext_deserial(fcinfo.cast(), result, &mut *err)
-        })
-    });
-    unsafe { *out_datum = d as usize };
-    SiftStatus::Ok
+) -> Result<usize, SiftError> {
+    Ok(unsafe { actions::argext_deserial(fcinfo.cast())? as usize })
 }
 pub(crate) unsafe fn sift_crt_argext_final(
     fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    out_isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let s: *mut CSiftArgState = if unsafe { pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 } {
-        ptr::null_mut()
-    } else {
-        unsafe { pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState }
-    };
-    if s.is_null() || !unsafe { (*s).has } || unsafe { (*s).val_null } {
-        unsafe { *out_isnull = true };
-        return SiftStatus::Ok;
-    }
-    let mut d = 0u64;
-    st_try!(unsafe {
-        return_value(&mut d, |result| {
-            actions::argext_datum_copy(s.cast(), result, &mut *err)
-        })
-    });
+) -> Result<Option<usize>, SiftError> {
     unsafe {
-        *out_isnull = false;
-        *out_datum = d as usize;
+        let s: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
+            ptr::null_mut()
+        } else {
+            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+        };
+        let Some(s_ref) = s.as_ref().filter(|s| s.has && !s.val_null) else {
+            return Ok(None);
+        };
+        let _ = s_ref;
+        Ok(Some(actions::argext_datum_copy(s.cast())? as usize))
     }
-    SiftStatus::Ok
 }
 pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const sift_abi::handles::Aggref) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            let mut name = 0;
-            sift_pg_base::try_status!(crate::crt::host::pg::sift_crt_pg_agg_name(
-                a.cast(),
-                &mut name,
-                eb
-            ));
-            let name = name as usize as *mut c_char;
+        pg_global::result_out(0, |out| {
+            let name = pg::sift_crt_pg_agg_name(a.cast())?;
             *out = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
             if !name.is_null() {
                 sift_par_host_pfree(name.cast());
             }
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
 pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut u8) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            actions::analyzer_lookup_idx(cfg, u64::from(indexoid), eb)
-        });
-    }
+    unsafe { pg_global::result(|| actions::analyzer_lookup_idx(cfg, u64::from(indexoid))) };
 }
-pub(crate) unsafe fn sift_crt_tokenize(
-    fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { actions::tokenize_exec(fcinfo.cast(), &mut *err) }
+pub(crate) unsafe fn sift_crt_tokenize(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
+    unsafe { actions::tokenize_exec(fcinfo.cast()) }
 }
 pub unsafe extern "C" fn sift_facet_recheck_begin(
     r: *mut c_void,
@@ -700,14 +475,13 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
     dir_version: u32,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_result(index, || {
             pg::sift_crt_pg_facet_begin(
                 r.cast(),
                 heap.cast(),
                 index.cast(),
                 snapshot.cast(),
                 u64::from(dir_version),
-                eb,
             )
         });
     }
@@ -719,45 +493,33 @@ pub unsafe fn sift_facet_recheck_verify(
     doc: *mut *mut u8,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            return_value(out, |result| {
-                pg::sift_crt_pg_facet_verify(
-                    arg.cast(),
-                    tid.cast(),
-                    doc.cast(),
-                    u64::from(want_doc),
-                    result,
-                    eb,
-                )
-            })
+        pg_global::result_out(false, |out| {
+            *out = pg::sift_crt_pg_facet_verify(
+                arg.cast(),
+                tid.cast(),
+                doc.cast(),
+                u64::from(want_doc),
+            )? != 0;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_facet_recheck_end(r: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_facet_end(r.cast(), eb)
-        })
-    };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_facet_end(r.cast())) };
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             crate::crt::host::leaf::op_rt::fsm_reuse_log(
                 rel.cast(),
                 ext.cast_mut().cast(),
                 u64::from(n),
-                eb,
             )
         });
     }
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_redo(r: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::crt::host::leaf::op_rt::fsm_reuse_redo(r.cast(), eb)
-        })
-    };
+    unsafe { pg_global::result(|| crate::crt::host::leaf::op_rt::fsm_reuse_redo(r.cast())) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_init(page: *mut c_char, ptype: c_int, gen_id: u64) {
@@ -774,9 +536,7 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
     let mut msg: [c_char; 256] = [0; 256];
     unsafe {
         sift_rs_span_fail_msg(what, need, have, msg.as_mut_ptr(), msg.len());
-        pg_rs_call(ptr::null_mut(), |eb| {
-            pg::sift_crt_pg_filter_build(msg.as_mut_ptr().cast(), eb)
-        });
+        pg_global::result(|| pg::sift_crt_pg_filter_build(msg.as_mut_ptr().cast()));
     }
 }
 #[unsafe(no_mangle)]
@@ -787,9 +547,7 @@ pub unsafe extern "C" fn sift_filter_build(
 ) -> *mut c_void {
     unsafe {
         let f = sift_filter_create(mcxt);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            actions::filter_build(f.cast(), tbm.cast(), maxbytes as u64, eb)
-        });
+        pg_global::result(|| actions::filter_build(f.cast(), tbm.cast(), maxbytes as u64));
         f.cast()
     }
 }

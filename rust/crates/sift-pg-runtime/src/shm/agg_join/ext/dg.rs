@@ -194,8 +194,7 @@ pub(crate) fn handle_dg_ext(
                         out[0] = 1;
                         out[1] = rte1.1;
                     } else if rk == 1 {
-                        let subroot =
-                            join_host::structs::relation_subquery(rel)?[0] as usize as *mut u8;
+                        let subroot = p_u64::<u8>(join_host::structs::relation_subquery(rel)?[0]);
                         out[0] = 2;
                         out[1] = if !subroot.is_null() {
                             join_host::structs::planner(subroot.cast())?[0]
@@ -208,7 +207,7 @@ pub(crate) fn handle_dg_ext(
                             if cr.is_null() {
                                 break;
                             }
-                            cr = join_host::structs::planner(cr.cast())?[1] as usize as *mut u8;
+                            cr = p_u64::<u8>(join_host::structs::planner(cr.cast())?[1]);
                         }
                         if !cr.is_null() {
                             let ctes = join_host::structs::query_tree(
@@ -260,11 +259,11 @@ pub(crate) fn handle_dg_ext(
                             join_host::rangetblref_rtindex(list_nth(q3[1].cast(), 0)?.cast())?;
                         let vr0 = join_host::complex::tail::rte_by_index(p_u64(q0[1]), rti)?;
                         let vr1 = join_host::complex::tail::rte_subquery(p_u64(q0[1]), rti)?;
-                        let ntl = list_len(q0[2] as usize as *mut sift_abi::PgList)?;
+                        let ntl = list_len(p_u64::<sift_abi::PgList>(q0[2]))?;
                         let mut tlexprs = 0u64;
                         for i in 0..ntl {
-                            let te = list_nth(q0[2] as usize as *mut sift_abi::PgList, i)?
-                                .cast::<c_void>();
+                            let te =
+                                list_nth(p_u64::<sift_abi::PgList>(q0[2]), i)?.cast::<c_void>();
                             tlexprs =
                                 list_append(tlexprs, join_host::structs::target(te.cast())?[0])?;
                         }
@@ -277,9 +276,8 @@ pub(crate) fn handle_dg_ext(
                     }
                 } else if b == 1 {
                     let q0 = join_host::structs::query_flags(a)?;
-                    let mut n = if list_len(q0[2] as usize as *mut sift_abi::PgList)? == 1 {
-                        let te =
-                            list_nth(q0[2] as usize as *mut sift_abi::PgList, 0)?.cast::<c_void>();
+                    let mut n = if list_len(p_u64::<sift_abi::PgList>(q0[2]))? == 1 {
+                        let te = list_nth(p_u64::<sift_abi::PgList>(q0[2]), 0)?.cast::<c_void>();
                         let ti = join_host::structs::target(te.cast())?;
                         if ti[2] == 0 {
                             pg_strip_relabel(ti[0])?
@@ -308,10 +306,10 @@ pub(crate) fn handle_dg_ext(
                         if (rte0.0 & 0xff) == 3
                             && ((rte0.0 >> 9) & 1) == 0
                             && ((rte0.0 >> 11) & 1) == 0
-                            && list_len(rte1.2 as usize as *mut sift_abi::PgList)? == 1
+                            && list_len(p_u64::<sift_abi::PgList>(rte1.2))? == 1
                         {
                             out[0] = join_host::ext::cte_func_series_nonempty(
-                                list_nth(rte1.2 as usize as *mut sift_abi::PgList, 0)?.cast(),
+                                list_nth(p_u64::<sift_abi::PgList>(rte1.2), 0)?.cast(),
                             )?;
                         }
                     }
@@ -445,7 +443,7 @@ pub(crate) fn handle_dg_ext(
             }
             286 => {
                 if c < 2 {
-                    let cl = join_host::structs::restriction(p_u64(a), 0)?[0] as usize as *mut u8;
+                    let cl = p_u64::<u8>(join_host::structs::restriction(p_u64(a), 0)?[0]);
                     if pg_node_tag(cl.cast())? == 4 {
                         if c == 1 {
                             let hjop = join_host::structs::restriction_relids(p_u64(a), 1)?[3];

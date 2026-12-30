@@ -60,7 +60,7 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let ri = join_host::structs::restriction_relids(sh.sub_qual.cast_mut().cast(), 0)?;
-    Ok(ri[0] != 0 && bms_num_members(ri[0] as usize as *mut sift_abi::PgBitmapset)? > 0)
+    Ok(ri[0] != 0 && bms_num_members(p_u64::<sift_abi::PgBitmapset>(ri[0]))? > 0)
 }
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     unsafe {
@@ -328,9 +328,9 @@ pub(crate) fn handle_shared_ext(
             let ec = join_host::structs::equivalence(a.cast())?;
             if b.is_null() {
                 let mut n = 0u64;
-                let nmem = list_len(ec[1] as usize as *mut sift_abi::PgList)?;
+                let nmem = list_len(p_u64::<sift_abi::PgList>(ec[1]))?;
                 for i in 0..nmem {
-                    let em = list_nth(ec[1] as usize as *mut sift_abi::PgList, i)?.cast::<c_void>();
+                    let em = list_nth(p_u64::<sift_abi::PgList>(ec[1]), i)?.cast::<c_void>();
                     if join_host::structs::member(em.cast())?[1] == 0 {
                         n += 1;
                     }
@@ -361,8 +361,7 @@ pub(crate) fn handle_shared_ext(
                 let rte1 = join_host::complex::tail::rte_children(a.cast(), u64::from(relid))?;
                 out[0] = join_host::volatile(rte1.1)?;
             } else if c == 1 {
-                let subroot =
-                    join_host::structs::relation_subquery(b.cast())?[0] as usize as *mut u8;
+                let subroot = p_u64::<u8>(join_host::structs::relation_subquery(b.cast())?[0]);
                 if !subroot.is_null() {
                     let parse = join_host::structs::planner(subroot.cast())?[0];
                     let q2 = join_host::structs::query_limits(parse)?;
@@ -393,7 +392,7 @@ pub(crate) fn handle_shared_ext(
             let sub = if rtekind == 6 && !self_ref {
                 join_host::ext::cte_root(a.cast(), rr[1])?.cast()
             } else if rtekind == 1 && !rr[0].is_null() {
-                join_host::structs::relation_subquery(rr[0])?[0] as usize as *mut u8
+                p_u64::<u8>(join_host::structs::relation_subquery(rr[0])?[0])
             } else {
                 ptr::null_mut::<c_void>().cast()
             };
@@ -448,13 +447,13 @@ pub(crate) fn handle_shared_ext(
             )?;
         }
         120 => {
-            let pcxt = join_host::structs::planner_costs(a.cast())?[2] as usize as *mut u8;
+            let pcxt = p_u64::<u8>(join_host::structs::planner_costs(a.cast())?[2]);
             join_host::complex::tail::execute_join_cb(pcxt.cast(), a.cast())?;
         }
         140 => out[0] = join_host::structs::operator_info(u64_p(a), b.cast())?[3],
         141 => out[0] = u64_p(join_host::complex::tail::index_path_clauses(a.cast())?.0),
         142 => {
-            let parent = join_host::complex::tail::path_info(b.cast())?[2] as usize as *mut u8;
+            let parent = p_u64::<u8>(join_host::complex::tail::path_info(b.cast())?[2]);
             let top = join_host::structs::relation_partitions(parent.cast(), 0)?[1];
             out[0] = u64_p(join_host::adjust_appendrel(
                 a.cast(),

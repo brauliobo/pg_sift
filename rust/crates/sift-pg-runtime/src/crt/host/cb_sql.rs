@@ -62,7 +62,12 @@ pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     is_derived: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::crt::host::leaf::op::rescan_one_body(relid, is_derived, &mut *err) }
+    unsafe {
+        super::write_res(
+            err,
+            crate::crt::host::leaf::op::rescan_one_body(relid, is_derived),
+        )
+    }
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,
@@ -107,17 +112,19 @@ macro_rules! sql_entry {
     };
 }
 sql_entry!(sift_resource_usage_entry, |fc, _d, _n, err| unsafe {
-    prog_sql_emit::sift_crt_resource_usage(fc.cast(), err)
+    super::write_res(err, prog_sql_emit::sift_crt_resource_usage(fc.cast()))
 });
 sql_entry!(sift_resource_bounds_entry, |fc, _d, _n, err| unsafe {
-    prog_sql::sift_crt_resource_bounds(fc.cast(), err)
+    super::write_res(err, prog_sql::sift_crt_resource_bounds(fc.cast()))
 });
 sql_entry!(sift_progress_rows_entry, |fc, _d, _n, err| unsafe {
-    prog_sql_emit::sift_crt_progress_rows(fc.cast(), err)
+    super::write_res(err, prog_sql_emit::sift_crt_progress_rows(fc.cast()))
 });
 sql_entry!(
     sift_scope_refresh_as_owner_entry,
-    |fc, _d, _n, err| unsafe { misc::sift_crt_scope_refresh_as_owner(fc.cast(), err) }
+    |fc, _d, _n, err| unsafe {
+        super::write_res(err, misc::sift_crt_scope_refresh_as_owner(fc.cast()))
+    }
 );
 sql_entry!(sift_in_follow_refresh_entry, |_fc, d, _n, _err| {
     *d = usize::from(misc::sift_crt_in_follow_refresh());
@@ -143,14 +150,15 @@ sql_entry!(sift_check_one_entry, |fc, _d, _n, err| unsafe {
 sql_entry!(sift_test_progress_frames_entry, |fc, d, _n, err| unsafe {
     let relid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0) as u32;
     let count = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as i32;
-    let mut rej = false;
-    let st = prog_sql_emit::sift_crt_test_progress_frames(relid, count, &mut rej, err);
-    *d = usize::from(rej);
-    st
+    super::write_out_res(
+        d,
+        err,
+        prog_sql_emit::sift_crt_test_progress_frames(relid, count).map(usize::from),
+    )
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_limits_entry, |fc, _d, _n, err| unsafe {
-    misc::sift_crt_test_limits(fc.cast(), err)
+    super::write_res(err, misc::sift_crt_test_limits(fc.cast()))
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_xact_dispatches_entry, |_fc, d, _n, _err| {
@@ -169,142 +177,160 @@ sql_entry!(sift_test_plan_work_entry, |_fc, d, _n, err| unsafe {
         w.lateral_copies,
         w.plan_passes
     );
-    let mut dv = 0u64;
-    let st = super::return_value(&mut dv, |result| {
-        pg::sift_crt_pg_cstring_text(s.as_ptr().cast_mut().cast(), result, err)
-    });
-    *d = dv as usize;
-    st
+    super::write_out_res(
+        d,
+        err,
+        pg::sift_crt_pg_cstring_text(s.as_ptr().cast_mut().cast()),
+    )
 });
 sql_entry!(sift_may_inspect_sql_entry, |fc, d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    let mut ok = false;
-    let st = sql_inspect::sift_crt_may_inspect_sql(isnull, relid, false, &mut ok, err);
-    *d = usize::from(ok);
-    st
+    super::write_out_res(
+        d,
+        err,
+        sql_inspect::sift_crt_may_inspect_sql(isnull, relid, false).map(usize::from),
+    )
 });
 sql_entry!(sift_may_inspect_outer_entry, |fc, d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    let mut ok = false;
-    let st = sql_inspect::sift_crt_may_inspect_sql(isnull, relid, true, &mut ok, err);
-    *d = usize::from(ok);
-    st
+    super::write_out_res(
+        d,
+        err,
+        sql_inspect::sift_crt_may_inspect_sql(isnull, relid, true).map(usize::from),
+    )
 });
 sql_entry!(sift_require_owner_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql_inspect::sift_crt_require_owner(isnull, relid, err)
+    super::write_res(err, sql_inspect::sift_crt_require_owner(isnull, relid))
 });
 sql_entry!(sift_require_select_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql_inspect::sift_crt_require_select(isnull, relid, err)
+    super::write_res(err, sql_inspect::sift_crt_require_select(isnull, relid))
 });
 sql_entry!(sift_argmax_trans_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MAX, d, n, err)
-});
-sql_entry!(sift_argmin_trans_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MIN, d, n, err)
-});
-sql_entry!(sift_argmax_combine_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MAX, d, n, err)
-});
-sql_entry!(sift_argmin_combine_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MIN, d, n, err)
-});
-sql_entry!(sift_argext_serial_entry, |fc, d, _n, err| unsafe {
-    sql_inspect::sift_crt_argext_serial(fc.cast(), d, err)
-});
-sql_entry!(sift_argext_deserial_entry, |fc, d, _n, err| unsafe {
-    sql_inspect::sift_crt_argext_deserial(fc.cast(), d, err)
-});
-sql_entry!(sift_argext_final_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_argext_final(fc.cast(), d, n, err)
-});
-sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
-    sql_inspect::sift_crt_tokenize(fc.cast(), err)
-});
-sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    super::status_from_result(
-        sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), &mut *err).map(|v| *d = v),
+    super::write_res(
+        err,
+        sql_inspect::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MAX).map(|opt| {
+            *n = opt.is_none();
+            *d = opt.unwrap_or(0);
+        }),
     )
 });
-sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
-    super::status_from_result(sql::sift_crt_parts(
-        fc.cast(),
-        fc_relid(fc.cast()),
-        &mut *err,
-    ))
+sql_entry!(sift_argmin_trans_entry, |fc, d, n, err| unsafe {
+    super::write_res(
+        err,
+        sql_inspect::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MIN).map(|opt| {
+            *n = opt.is_none();
+            *d = opt.unwrap_or(0);
+        }),
+    )
 });
-sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
-    super::status_from_result(sql::sift_crt_space(
-        fc.cast(),
-        fc_relid(fc.cast()),
-        &mut *err,
-    ))
+sql_entry!(sift_argmax_combine_entry, |fc, d, n, err| unsafe {
+    super::write_res(
+        err,
+        sql_inspect::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MAX).map(|opt| {
+            *n = opt.is_none();
+            *d = opt.unwrap_or(0);
+        }),
+    )
 });
-sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
-    super::status_from_result(sql::sift_crt_maintain(
-        fc.cast(),
-        fc_relid(fc.cast()),
-        &mut *err,
-    ))
+sql_entry!(sift_argmin_combine_entry, |fc, d, n, err| unsafe {
+    super::write_res(
+        err,
+        sql_inspect::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MIN).map(|opt| {
+            *n = opt.is_none();
+            *d = opt.unwrap_or(0);
+        }),
+    )
 });
-sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc.cast());
-    super::status_from_result(sql::sift_crt_status(
-        fc.cast(),
-        !isnull,
-        relid,
-        false,
-        &mut *err,
-    ))
+sql_entry!(sift_argext_serial_entry, |fc, d, _n, err| unsafe {
+    super::write_out_res(d, err, sql_inspect::sift_crt_argext_serial(fc.cast()))
 });
-sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
-    let (isnull, relid) = fc_opt_relid(fc.cast());
-    super::status_from_result(sql::sift_crt_status(
-        fc.cast(),
-        !isnull,
-        relid,
-        true,
-        &mut *err,
-    ))
+sql_entry!(sift_argext_deserial_entry, |fc, d, _n, err| unsafe {
+    super::write_out_res(d, err, sql_inspect::sift_crt_argext_deserial(fc.cast()))
 });
-sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
-    *d = 0;
-    *n = true;
-    super::status_from_result(
-        crate::csys::sql_status::sift_rs_derived_lag(fc_relid(fc.cast()), &mut *err).map(|opt| {
+sql_entry!(sift_argext_final_entry, |fc, d, n, err| unsafe {
+    super::write_res(
+        err,
+        sql_inspect::sift_crt_argext_final(fc.cast()).map(|opt| {
+            *n = opt.is_none();
             if let Some(v) = opt {
                 *d = v;
-                *n = false;
             }
         }),
     )
 });
+sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
+    super::write_res(err, sql_inspect::sift_crt_tokenize(fc.cast()))
+});
+sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
+    sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), &mut *err)
+        .map(|v| *d = v)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
+    sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast()), &mut *err)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
+    sql::sift_crt_space(fc.cast(), fc_relid(fc.cast()), &mut *err)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
+    sql::sift_crt_maintain(fc.cast(), fc_relid(fc.cast()), &mut *err)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
+    let (isnull, relid) = fc_opt_relid(fc.cast());
+    sql::sift_crt_status(fc.cast(), !isnull, relid, false, &mut *err)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
+    let (isnull, relid) = fc_opt_relid(fc.cast());
+    sql::sift_crt_status(fc.cast(), !isnull, relid, true, &mut *err)
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
+sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
+    *d = 0;
+    *n = true;
+    crate::csys::sql_status::sift_rs_derived_lag(fc_relid(fc.cast()), &mut *err)
+        .map(|opt| {
+            if let Some(v) = opt {
+                *d = v;
+                *n = false;
+            }
+        })
+        .err()
+        .unwrap_or(SiftStatus::Ok)
+});
 sql_entry!(
     sift_table_options_unapplied_entry,
     |fc, d, _n, err| unsafe {
-        super::status_from_result(
-            crate::csys::sql_status::sift_rs_table_options_unapplied(
-                fc_relid(fc.cast()),
-                &mut *err,
-            )
-            .map(|ok| *d = usize::from(ok)),
-        )
+        crate::csys::sql_status::sift_rs_table_options_unapplied(fc_relid(fc.cast()), &mut *err)
+            .map(|ok| *d = usize::from(ok))
+            .err()
+            .unwrap_or(SiftStatus::Ok)
     }
 );
 sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
-    super::status_from_result(
-        crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast()), &mut *err)
-            .map(|ok| *d = usize::from(ok)),
-    )
+    crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast()), &mut *err)
+        .map(|ok| *d = usize::from(ok))
+        .err()
+        .unwrap_or(SiftStatus::Ok)
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {
-    shm::sift_crt_test_f2_epoch_leave(fc_relid(fc.cast()), err)
+    super::write_res(err, shm::sift_crt_test_f2_epoch_leave(fc_relid(fc.cast())))
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_stats_entry, |fc, d, _n, err| unsafe {
-    shm::sift_crt_test_f2_epoch_stats(fc.cast(), d, err)
+    super::write_out_res(d, err, shm::sift_crt_test_f2_epoch_stats(fc.cast()))
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_par_pool_idle_entry, |_fc, d, _n, _err| {
@@ -480,7 +506,7 @@ pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_abi::handles::Que
 pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
-            pg_global::call(|eb| misc::sift_crt_explain_print_refusals(es, eb));
+            pg_global::result(|| misc::sift_crt_explain_print_refusals(es));
         }
     }
 }

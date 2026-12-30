@@ -1,8 +1,6 @@
 use crate::crt::host::leaf::q_sql;
 use crate::crt::host::pg_syms;
-use crate::crt::host::{
-    ERRCODE_PROGRAM_LIMIT_EXCEEDED, pg, set_pg_err, sift_r3_host_check_interrupts,
-};
+use crate::crt::host::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, pg, pg_err, sift_r3_host_check_interrupts};
 use crate::crt::pg_rs_call;
 use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, sift_rs_par_run};
 #[cfg(feature = "testing")]
@@ -14,7 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
@@ -91,14 +89,13 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
     unsafe {
         if !sift_rs_morsel_init_weighted(q, n_parts, granules, work, n_participants) {
             let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
-            pg_global::call(|eb| {
-                set_pg_err(
-                    eb,
+            pg_global::result(|| {
+                Err(pg_err(
                     ERRCODE_PROGRAM_LIMIT_EXCEEDED,
                     "too many granules in one parallel scan",
                     Some(&det),
                     Some("Scan fewer parts at once."),
-                )
+                ))
             });
         }
     }
@@ -127,25 +124,17 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     let sz2 = align_up(work_bytes, 64);
     let total_slab = sz0 + sz1 + sz2;
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let mut ar_raw: *mut u8 = ptr::null_mut();
-            st_try!(crate::crt::host::return_value(&mut ar_raw, |result| {
-                pg::sift_crt_pg_alloc_aligned(
-                    cx.cast(),
-                    mem::size_of::<CParArenas>() as u64,
-                    128,
-                    4,
-                    result,
-                    eb,
-                )
-            }));
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let ar_raw = pg::sift_crt_pg_alloc_aligned(
+                cx.cast(),
+                mem::size_of::<CParArenas>() as u64,
+                128,
+                4,
+            )?;
             let ar = &mut *ar_raw.cast::<CParArenas>();
             ar.n = nthreads;
             for t in 0..(nthreads as usize) {
-                let mut slab: *mut u8 = ptr::null_mut();
-                st_try!(crate::crt::host::return_value(&mut slab, |result| {
-                    pg::sift_crt_pg_alloc_aligned(cx.cast(), total_slab as u64, 64, 1, result, eb)
-                }));
+                let slab = pg::sift_crt_pg_alloc_aligned(cx.cast(), total_slab as u64, 64, 1)?;
                 let sizes = [sz0, sz1, sz2];
                 q_sql::par_arena_init(
                     (&raw mut ar.w[t]).cast(),
@@ -154,7 +143,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
                 );
             }
             *out = ar_raw.cast();
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -191,13 +180,13 @@ pub unsafe extern "C" fn sift_par_run(
             })
         });
         if rethrow_worker {
-            pg_rs_call(rel, |eb| {
-                pg::sift_crt_pg_par_rethrow(rel.cast(), (&raw const werr).cast_mut().cast(), eb)
+            pg_result(rel, || {
+                pg::sift_crt_pg_par_rethrow(rel.cast(), (&raw const werr).cast_mut().cast())
             });
         }
     }
     ok
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize, err: *mut SiftErrBuf) -> Result<*mut CMorselQueue, SiftStatus> => super::ret_val(|r| unsafe { pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, r, err) });
+    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize, err: *mut SiftErrBuf) -> Result<*mut CMorselQueue, SiftStatus> => pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0).map(|p| p.cast()).map_err(|e| sift_pg_base::guard::write_error(err, &e));
 }

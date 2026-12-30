@@ -616,15 +616,8 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const u8, i0: i64) -> u64 {
         let cat = &*sift_catalog();
         let mut plain = (rk == b'r' || rk == b'm') && !has_sub && relam != cat.tbl_am;
         if plain && has_idx {
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let mut la_ret: u64 = 0;
             let mut la_p0 = rel;
-            if pg::sift_crt_pg_index_list(
-                la_p0.cast(),
-                (&raw mut la_p0).cast(),
-                &mut la_ret,
-                &mut eb,
-            ) == sift_abi::SiftStatus::Ok
+            if let Ok(la_ret) = pg::sift_crt_pg_index_list(la_p0.cast(), (&raw mut la_p0).cast())
                 && la_ret > 0
                 && !la_p0.is_null()
             {

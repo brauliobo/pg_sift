@@ -167,16 +167,15 @@ pub(crate) fn handle_er_ext(
                 m_cl = mp[0] != 0;
                 m_only = true;
                 cl = mp[0];
-                let jri = join_host::structs::tail::join_path(a.cast())?[1] as usize as *mut u8;
-                let jp_parent =
-                    join_host::complex::tail::path_info(a.cast())?[2] as usize as *mut u8;
+                let jri = p_u64::<u8>(join_host::structs::tail::join_path(a.cast())?[1]);
+                let jp_parent = p_u64::<u8>(join_host::complex::tail::path_info(a.cast())?[2]);
                 let jp_relids = join_host::structs::relation(jp_parent.cast())?[1];
                 let nri = list_len(jri.cast())?;
                 for i in 0..nri {
                     let ri = list_nth(jri.cast(), i)?.cast::<c_void>();
                     let pd =
                         ((join_host::structs::restriction(ri.cast(), jp_relids)?[1] >> 5) & 1) != 0;
-                    if !pd && !list_member_ptr(cl as usize as *mut sift_abi::PgList, ri.cast())? {
+                    if !pd && !list_member_ptr(p_u64::<sift_abi::PgList>(cl), ri.cast())? {
                         m_only = false;
                     }
                 }
@@ -184,7 +183,7 @@ pub(crate) fn handle_er_ext(
             let o_ppi = join_host::complex::tail::path_info(o.cast())?[3];
             let o_ppi_raises = o_ppi != 0
                 && join_host::ext::rinfos_may_raise(
-                    (join_host::structs::tail::path_params(o_ppi)?[1] as usize as *mut u8).cast(),
+                    (p_u64::<u8>(join_host::structs::tail::path_params(o_ppi)?[1])).cast(),
                 )? != 0;
             let s0 = join_host::complex::tail::path_info(s.cast())?;
             let s_rel0 = if s0[2] != 0 {
@@ -270,10 +269,12 @@ pub(crate) fn handle_er_ext(
                     (0, false, false, false)
                 };
                 let cn = if cl != 0 {
-                    join_host::structs::restriction(
-                        list_nth(cl as usize as *mut sift_abi::PgList, 0)?.cast(),
-                        0,
-                    )?[0] as usize as *mut u8
+                    p_u64::<u8>(
+                        join_host::structs::restriction(
+                            list_nth(p_u64::<sift_abi::PgList>(cl), 0)?.cast(),
+                            0,
+                        )?[0],
+                    )
                 } else {
                     ptr::null_mut::<c_void>().cast()
                 };
@@ -304,7 +305,7 @@ pub(crate) fn handle_er_ext(
                     outer_overlaps_dim: bit(13),
                 }) as i64 as u64;
             } else if c == 1 {
-                let pexprs = join_host::structs::tail::memo_path(b.cast())?[0] as usize as *mut u8;
+                let pexprs = p_u64::<u8>(join_host::structs::tail::memo_path(b.cast())?[0]);
                 out[0] = u64::from(
                     !pexprs.is_null()
                         && join_host::ext::planned_expr_may_raise(
@@ -319,14 +320,14 @@ pub(crate) fn handle_er_ext(
                     out[0] = u64::from(
                         pg_node_tag(p_u64(ri0[0]))? == 4
                             && bms_is_member(
-                                ri0[2] as usize as *mut sift_abi::PgBitmapset,
+                                p_u64::<sift_abi::PgBitmapset>(ri0[2]),
                                 in_u64[0] as u32,
                             )?
                             && join_host::ext::planned_qual_may_raise(a.cast(), ri0[0])? != 0,
                     );
                 }
             } else {
-                let jri = join_host::structs::tail::join_path(b.cast())?[1] as usize as *mut u8;
+                let jri = p_u64::<u8>(join_host::structs::tail::join_path(b.cast())?[1]);
                 let in_p: *mut u8 = p_u64(in_u64[0]);
                 let in0 = join_host::complex::tail::path_info(in_p.cast())?;
                 let in_scan = ((in0[0] >> 8) & 1) != 0
@@ -338,8 +339,9 @@ pub(crate) fn handle_er_ext(
                             & 1)
                             != 0);
                 if list_len(jri.cast())? == 1 && in_scan {
-                    let cl = join_host::structs::restriction(list_nth(jri.cast(), 0)?.cast(), 0)?[0]
-                        as usize as *mut u8;
+                    let cl = p_u64::<u8>(
+                        join_host::structs::restriction(list_nth(jri.cast(), 0)?.cast(), 0)?[0],
+                    );
                     out[0] = u64::from(
                         pg_node_tag(cl.cast())? == 4
                             && join_host::ext::planned_expr_may_raise(a.cast(), cl.cast())? != 0,
@@ -389,14 +391,16 @@ pub(crate) fn handle_er_ext(
                 if join_host::ext::is_lateral_arm_case(p_u64(p0[0]), b.cast())? == 0 {
                     return Ok(out);
                 }
-                let rcx_args = join_host::structs::case_expr(b.cast())?[0] as usize as *mut u8;
-                let w0_res = join_host::structs::case_when(
-                    list_nth(rcx_args.cast(), 0)?.cast(),
-                    ptr::null_mut(),
-                )?[1] as usize as *mut u8;
+                let rcx_args = p_u64::<u8>(join_host::structs::case_expr(b.cast())?[0]);
+                let w0_res = p_u64::<u8>(
+                    join_host::structs::case_when(
+                        list_nth(rcx_args.cast(), 0)?.cast(),
+                        ptr::null_mut(),
+                    )?[1],
+                );
                 let sp = unsafe { &*p1.spec.cast::<CSiftAggSpec>() };
                 let parse = join_host::structs::planner(p_u64(p0[0]))?[0];
-                let having = join_host::structs::query_limits(parse)?[0] as usize as *mut u8;
+                let having = p_u64::<u8>(join_host::structs::query_limits(parse)?[0]);
                 let fail = (join_host::ext::planned_expr_may_raise(p_u64(p0[0]), w0_res.cast())?
                     as u32)
                     | ((join_host::ext::aggregate_errors(
@@ -431,8 +435,7 @@ pub(crate) fn handle_er_ext(
                     root: a.cast(),
                     rcx: b.cast(),
                 };
-                let stripped =
-                    cb_mutate_strip_covered((&raw mut acx).cast(), tlist)? as usize as *mut u8;
+                let stripped = p_u64::<u8>(cb_mutate_strip_covered((&raw mut acx).cast(), tlist)?);
                 out[0] = join_host::ext::planned_expr_may_raise(a.cast(), stripped.cast())?;
             }
         }
@@ -466,8 +469,7 @@ pub(crate) fn handle_seed_ext(
                     {
                         return Ok(out);
                     }
-                    x_ptr =
-                        join_host::structs::tail::aggregate_plan(a.cast())?[3] as usize as *mut u8;
+                    x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                 } else if !sh.elem.is_null() {
                     if join_host::ext::unnest_seed(
                         a.cast(),
@@ -488,8 +490,7 @@ pub(crate) fn handle_seed_ext(
                             sh.splits.cast(),
                         )?;
                     }
-                    x_ptr =
-                        join_host::structs::tail::aggregate_plan(a.cast())?[3] as usize as *mut u8;
+                    x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                     (*x_ptr.cast::<CSiftAggExt>()).elem.semi = sh.semi;
                 } else if allow_tests && !sh.splits.is_null() {
                     if join_host::ext::unnest_tests_seed(a.cast(), extra.cast(), sh.splits.cast())?
@@ -497,15 +498,14 @@ pub(crate) fn handle_seed_ext(
                     {
                         return Ok(out);
                     }
-                    x_ptr =
-                        join_host::structs::tail::aggregate_plan(a.cast())?[3] as usize as *mut u8;
+                    x_ptr = p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                 } else {
                     join_host::structs::tail::set_aggplan_test_dims(a.cast(), sh.test_dims.cast())?;
                     if allow_tests && sh.splits.is_null() {
                         join_host::ext::tail::unnest_exists_seed(a.cast(), extra.cast())?;
                     }
                     let mut cur_x =
-                        join_host::structs::tail::aggregate_plan(a.cast())?[3] as usize as *mut u8;
+                        p_u64::<u8>(join_host::structs::tail::aggregate_plan(a.cast())?[3]);
                     if cur_x.is_null() {
                         if !sh.test_dims.is_null() {
                             return Ok(out);
@@ -560,10 +560,10 @@ pub(crate) fn handle_seed_ext(
                     let sh_td = (&*pc_u64::<CSiftAggJoinShape>(b)).test_dims;
                     let mut hit_td = false;
                     if !sh_td.is_null() {
-                        let ntd = list_len(p2[0] as usize as *mut sift_abi::PgList)?;
+                        let ntd = list_len(p_u64::<sift_abi::PgList>(p2[0]))?;
                         for i in 0..ntd {
-                            let td_ptr = list_nth(p2[0] as usize as *mut sift_abi::PgList, i)?
-                                .cast::<c_void>();
+                            let td_ptr =
+                                list_nth(p_u64::<sift_abi::PgList>(p2[0]), i)?.cast::<c_void>();
                             let td = &*td_ptr.cast::<CSiftAggExistsTestDim>();
                             if d >= td.dim && d < td.dim + td.ndims && !td.elem_rel.is_null() {
                                 let td_eid = (join_host::structs::relation(td.elem_rel.cast())?[0]
@@ -661,8 +661,7 @@ pub(crate) fn handle_seed_ext(
                             0
                         };
                         let fact = (&*pc_u64::<CSiftAggJoinShape>(b)).fact;
-                        let fbri =
-                            join_host::structs::relation(fact.cast())?[2] as usize as *mut u8;
+                        let fbri = p_u64::<u8>(join_host::structs::relation(fact.cast())?[2]);
                         if !fbri.is_null() {
                             q = list_concat(q, join_host::actual_clauses(fbri.cast())?)?;
                         }
@@ -694,7 +693,7 @@ pub(crate) fn handle_seed_ext(
                 let r1 = join_host::complex::tail::rte_children(a.cast(), b)?;
                 out[0] = r0.0 & 0xff;
                 out[1] = r1.1;
-                out[2] = list_len(r1.1 as usize as *mut sift_abi::PgList)? as u64;
+                out[2] = list_len(p_u64::<sift_abi::PgList>(r1.1))? as u64;
             }
             204 => {
                 if c == 0 {
@@ -720,7 +719,7 @@ pub(crate) fn handle_seed_ext(
                             ptr::null_mut::<c_void>().cast()
                         };
                         while !ev.is_null() && pg_node_tag(ev)? == 6 {
-                            ev = (join_host::relabeltype_arg(ev)? as usize as *mut u8).cast();
+                            ev = (p_u64::<u8>(join_host::relabeltype_arg(ev)?)).cast();
                         }
                         if !ev.is_null() && pg_node_tag(ev)? == 2 {
                             ev.cast()
@@ -795,7 +794,7 @@ pub(crate) fn handle_seed_ext(
                     let cur_dr = join_host::structs::tail::aggregate_flags(a.cast())?[1];
                     join_host::structs::tail::set_aggplan_dim_rels(
                         a.cast(),
-                        (list_append(cur_dr, b)? as usize as *mut u8).cast(),
+                        (p_u64::<u8>(list_append(cur_dr, b)?)).cast(),
                     )?;
                     x.ndims = (d + 1) as i32;
                 }

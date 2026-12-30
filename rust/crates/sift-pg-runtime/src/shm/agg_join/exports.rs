@@ -334,8 +334,8 @@ pub(crate) fn join_probe_empty_reads(
     Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
 }
 pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, SiftError> {
-    let bri = join_host::structs::relation(fact.cast())?[2] as usize as *mut u8;
-    let ord = join_host::ext::quals_in_order(root.cast(), bri.cast())? as usize as *mut u8;
+    let bri = p_u64::<u8>(join_host::structs::relation(fact.cast())?[2]);
+    let ord = p_u64::<u8>(join_host::ext::quals_in_order(root.cast(), bri.cast())?);
     let n = list_len(ord.cast())?;
     let mut quals = 0u64;
     for i in 0..n {
@@ -615,16 +615,12 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
 ) -> bool {
     pg_call_ret(false, || {
         let info = join_host::ext::tail::custom_path(cp.cast_mut().cast())?;
-        if (info[0] & 4) == 0
-            || list_len(info[2] as usize as *mut sift_abi::PgList)? < 7
-            || info[1] == 0
-        {
+        if (info[0] & 4) == 0 || list_len(p_u64::<sift_abi::PgList>(info[2]))? < 7 || info[1] == 0 {
             return Ok(false);
         }
-        let jt = join_host::integer_value(
-            list_nth(info[2] as usize as *mut sift_abi::PgList, 5)?.cast(),
-        )? as i64 as c_int;
-        let rl = list_nth(info[2] as usize as *mut sift_abi::PgList, 6)?.cast::<c_void>();
+        let jt = join_host::integer_value(list_nth(p_u64::<sift_abi::PgList>(info[2]), 5)?.cast())?
+            as i64 as c_int;
+        let rl = list_nth(p_u64::<sift_abi::PgList>(info[2]), 6)?.cast::<c_void>();
         unsafe {
             *jointype = jt;
             *restrictlist = rl;

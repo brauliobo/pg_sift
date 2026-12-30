@@ -638,6 +638,6 @@ pub(crate) unsafe fn sift_rs_r3_store_verify(
             referenced_blocks(index, snap, None, core::ptr::null_mut(), err).map(|_| ())
         })();
         sift_r3_host_verify_release_view(index, snap.cast());
-        crate::crt::host::status_from_result(res)
+        res.err().unwrap_or(SiftStatus::Ok)
     }
 }

@@ -3,13 +3,12 @@ use crate::crt::host::cb_sql::sr_stream_cb;
 use crate::crt::host::io_stream;
 use crate::crt::host::leaf::op_io;
 use crate::crt::host::pg;
+#[cfg(feature = "testing")]
+use crate::crt::host::pg_err;
 use crate::crt::host::pg_syms::{
     CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, ReleaseBuffer,
     UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data, sift_page_set_used,
 };
-#[cfg(feature = "testing")]
-use crate::crt::host::set_pg_err;
-use crate::crt::host::{CastPtrExt, ret_val, try_status};
 use crate::crt::progress_ops;
 use crate::crt::reader::CSrRange;
 use crate::f1::store::{dirchain_memo, store};
@@ -19,9 +18,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_f1_store::wire;
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::entry;
 unsafe fn wt_push_extent(
@@ -30,33 +29,27 @@ unsafe fn wt_push_extent(
     n: &mut c_int,
     cap: &mut c_int,
     ext: CSiftExtent,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         if *n >= *cap {
             let ncap = (*cap * 2).max(16);
             let bytes = (ncap as u64) * 8;
             *arr = if arr.is_null() {
-                ret_val(|r| pg::sift_crt_pg_alloc_owner(owner, bytes, r, err))?
+                pg::sift_crt_pg_alloc_owner(owner, bytes)?.cast()
             } else {
-                ret_val(|r| pg::sift_crt_pg_resize((*arr).cast(), bytes, r, err))?
+                pg::sift_crt_pg_resize((*arr).cast(), bytes)?.cast()
             };
             *cap = ncap;
         }
         *(*arr).add(*n as usize) = ext;
         *n += 1;
         Ok(())
-    })
+    }
 }
-unsafe fn wt_bulk_write_buf(
-    bulk: *mut u8,
-    blk: u64,
-    page: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    st_try!(unsafe { pg::sift_crt_pg_bulk_write(bulk.cast(), page.cast(), blk, err) });
+unsafe fn wt_bulk_write_buf(bulk: *mut u8, blk: u64, page: *mut u8) -> Result<(), SiftError> {
+    unsafe { pg::sift_crt_pg_bulk_write(bulk.cast(), page.cast(), blk)? };
     progress_ops::sift_progress_build_pages(1);
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta_pg: *mut u8, dir_pg: *mut u8) {
     unsafe {
@@ -95,79 +88,62 @@ unsafe fn sr_walk_range(
     sr: &mut CSiftStreamReader,
     first: u32,
     end: u32,
-    err: &mut SiftErrBuf,
-    mut on_buf: impl FnMut(c_int, &mut SiftErrBuf) -> SiftStatus,
-) -> SiftStatus {
-    try_status(|| unsafe {
+    mut on_buf: impl FnMut(c_int) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    unsafe {
         let mut st_r = CRangeStream {
             sr: sr as *const CSiftStreamReader,
             page: first,
             end,
             cur: sr.cur,
         };
-        let s: *mut u8 = ret_val(|r| {
-            pg::sift_crt_pg_begin_stream(
-                sr.index.cast(),
-                sr.bas.cast(),
-                (sr_range_cb as *mut u8).cast(),
-                (&raw mut st_r).cast(),
-                1, // READ_STREAM_FULL
-                0,
-                r,
-                err,
-            )
-        })?;
+        let s = pg::sift_crt_pg_begin_stream(
+            sr.index.cast(),
+            sr.bas.cast(),
+            (sr_range_cb as *mut u8).cast(),
+            (&raw mut st_r).cast(),
+            1, // READ_STREAM_FULL
+            0,
+        )? as usize as *mut u8;
         loop {
             let (mut na_u1, mut na_i0) = (0u64, 0i64);
-            let st = pg::sift_crt_pg_next_buffer(s.cast(), 0, &mut na_u1, &mut na_i0, err);
-            if st != SiftStatus::Ok {
+            if let Err(e) = pg::sift_crt_pg_next_buffer(s.cast(), 0, &mut na_u1, &mut na_i0) {
                 read_stream_end(s.cast());
-                return Err(st);
+                return Err(e);
             }
             let buf = na_i0 as i32;
             if buf == INVALID_BUFFER {
                 break;
             }
-            let st2 = on_buf(buf, &mut *err);
-            if st2 != SiftStatus::Ok {
+            if let Err(e) = on_buf(buf) {
                 read_stream_end(s.cast());
-                return Err(st2);
+                return Err(e);
             }
         }
         read_stream_end(s.cast());
         sr.cur = st_r.cur;
         Ok(())
-    })
+    }
 }
-pub(crate) unsafe fn wt_begin(
-    a_p0: *mut u8,
-    a_i0: i64,
-    out_ret: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+pub(crate) unsafe fn wt_begin(a_p0: *mut u8, a_i0: i64) -> Result<u64, SiftError> {
+    unsafe {
         let (index, mode) = (a_p0, a_i0 as i32);
-        let pa_ret: u64 = ret_val(|r| {
-            pg::sift_crt_pg_alloc_zero(
-                ptr::null_mut(),
-                mem::size_of::<CSiftWriteTarget>() as u64,
-                r,
-                err,
-            )
-        })?;
-        let wt = &mut *pa_ret.cast_ptr::<CSiftWriteTarget>();
+        let wt = &mut *pg::sift_crt_pg_alloc_zero(
+            ptr::null_mut(),
+            mem::size_of::<CSiftWriteTarget>() as u64,
+        )?
+        .cast::<CSiftWriteTarget>();
         wt.index = index.cast();
         wt.mode = mode;
         if mode != 1 {
             let fork = if mode == 2 { 3 } else { 0 }; // INIT_FORKNUM=3, MAIN_FORKNUM=0
             if mode != 3 {
-                wt.bulk = ret_val(|r| pg::sift_crt_pg_bulk_start(index.cast(), fork, r, err))?;
+                wt.bulk = pg::sift_crt_pg_bulk_start(index.cast(), fork)? as usize as *mut _;
             }
             wt.next = 2; // FIRST_DATA_BLKNO
         }
-        *out_ret = (wt as *mut CSiftWriteTarget) as usize as u64;
-        Ok(())
-    })
+        Ok((wt as *mut CSiftWriteTarget) as usize as u64)
+    }
 }
 pub(crate) unsafe fn wt_init_meta(
     target: *mut sift_abi::HostWriteTarget,
@@ -207,45 +183,29 @@ pub(crate) unsafe fn wt_shared_take(
     a_p0: *mut sift_abi::HostWriteTarget,
     a_u0: u64,
     a_u1: u64,
-    out_u2: &mut u64,
-    out_u3: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, u32), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let mut ba_u3: u64 = 0;
-        let mut ba_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_reserve_below(
-            wt.index.cast(),
-            a_u0,
-            a_u1,
-            0,
-            0,
-            &mut ba_u3,
-            &mut ba_ret,
-            err
-        ));
+        let ba_ret = pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, 0, 0, &mut ba_u3)?;
         let (start, got) = (ba_ret as u32, ba_u3 as u32);
         let owner = wt.index;
-        st_try!(wt_push_extent(
+        wt_push_extent(
             owner.cast(),
             &mut wt.taken,
             &mut wt.ntaken,
             &mut wt.maxtaken,
             CSiftExtent {
                 start,
-                nblocks: got
+                nblocks: got,
             },
-            err
-        ));
+        )?;
         #[cfg(feature = "testing")]
         if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
             let page = entry::sift_alloc_page(owner.cast(), wire::SiftPageType::Free as u32, 0);
             UnlockReleaseBuffer(page);
         }
-        *out_u2 = u64::from(start);
-        *out_u3 = u64::from(got);
-        SiftStatus::Ok
+        Ok((start, got))
     }
 }
 pub(crate) unsafe fn wt_reserve_below(
@@ -253,21 +213,15 @@ pub(crate) unsafe fn wt_reserve_below(
     a_u0: u64,
     a_u1: u64,
     a_u2: u64,
-    out_ret: &mut u64,
-    out_u3: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u64, u64), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, a_u2, 1, out_u3, out_ret, err)
+        let mut u3 = 0u64;
+        let ret = pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, a_u2, 1, &mut u3)?;
+        Ok((ret, u3))
     }
 }
-pub(crate) unsafe fn wt_spare_push(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn wt_spare_push(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let owner = ptr::from_mut(wt).cast();
@@ -280,7 +234,6 @@ pub(crate) unsafe fn wt_spare_push(
                 start: a_u0 as u32,
                 nblocks: a_u1 as u32,
             },
-            err,
         )
     }
 }
@@ -289,8 +242,7 @@ pub(crate) unsafe fn wt_log_batch(
     a_p1: *mut u8,
     a_p2: *mut u8,
     a_i0: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let blknos = {
@@ -308,64 +260,46 @@ pub(crate) unsafe fn wt_log_batch(
             if limit > 0 {
                 wt.npages += n as i32;
                 if wt.npages > limit {
-                    return set_pg_err(
-                        err,
+                    return Err(pg_err(
                         crate::crt::host::pg_sqlstate(b"XX000"),
                         &format!("sift test: injected failure after {limit} pages"),
                         None,
                         None,
-                    );
+                    ));
                 }
             }
         }
         let mut bufs = [0i32; 16];
         let mut srcs = [ptr::null_mut::<c_char>(); 16];
         for i in 0..n {
-            bufs[i] = match ret_val(|r| {
-                pg::sift_crt_pg_new_locked(wt.index.cast(), u64::from(blknos[i]), r, err)
-            }) {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
+            bufs[i] = pg::sift_crt_pg_new_locked(wt.index.cast(), u64::from(blknos[i]))? as i32;
             srcs[i] = pages_base.add(i * 8192).cast();
         }
-        let st = pg::sift_crt_pg_log_pages(
+        let res = pg::sift_crt_pg_log_pages(
             wt.index.cast(),
             bufs.as_mut_ptr().cast(),
             srcs.as_mut_ptr().cast(),
             n as i64,
-            err,
         );
         for &b in &bufs[..n] {
             UnlockReleaseBuffer(b);
         }
-        st
+        res
     }
 }
-pub(crate) unsafe fn wt_put_bulk(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_u0: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn wt_put_bulk(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
     unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
-        wt_bulk_write_buf(wt.bulk.cast(), a_u0, a_p1, err)
+        wt_bulk_write_buf(wt.bulk.cast(), a_u0, a_p1)
     }
 }
-pub(crate) unsafe fn wt_get_page(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn wt_get_page(a_p0: *mut u8, a_p1: *mut u8) -> Result<u64, SiftError> {
     unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
         if !wt.bulk.is_null() {
-            pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), out_ret, err)
+            pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())
         } else {
-            *out_ret = a_p1 as usize as u64;
-            SiftStatus::Ok
+            Ok(a_p1 as usize as u64)
         }
     }
 }
@@ -373,25 +307,22 @@ pub(crate) unsafe fn wt_put_page(
     a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut u8,
     a_u0: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
         if !wt.bulk.is_null() {
-            let dst: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
+            let dst = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())? as usize as *mut u8;
             sift_pg_base::guard::copy_opt(a_p1.cast::<u8>(), dst, 8192);
-            wt_bulk_write_buf(wt.bulk.cast(), a_u0, dst.cast(), err).into_result()
+            wt_bulk_write_buf(wt.bulk.cast(), a_u0, dst.cast())
         } else {
             let blk = a_u0 as u32;
-            op_io::wt_log_batch(a_p0, (&raw const blk).cast_mut().cast(), a_p1, 1, err)
-                .into_result()
+            op_io::wt_log_batch(a_p0, (&raw const blk).cast_mut().cast(), a_p1, 1)
         }
-    })
+    }
 }
 pub(crate) unsafe fn wt_finish_layout(
     a_p0: *mut sift_abi::HostWriteTarget,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         wt.meta
@@ -406,15 +337,11 @@ pub(crate) unsafe fn wt_finish_layout(
             wt.index.cast(),
             meta_pg.0.as_mut_ptr().cast(),
             dir_pg.0.as_mut_ptr().cast(),
-            err,
         )
     }
 }
-pub(crate) unsafe fn wt_finish_bulk(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+pub(crate) unsafe fn wt_finish_bulk(a_p0: *mut sift_abi::HostWriteTarget) -> Result<(), SiftError> {
+    unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         if !wt.bulk.is_null() {
             if wt.nspare > 0 && !wt.spare.is_null() {
@@ -424,8 +351,7 @@ pub(crate) unsafe fn wt_finish_bulk(
                 let first_fl = wt.next;
                 wt.next = wt.next.wrapping_add(k as u32);
                 for i in 0..k {
-                    let fp: *mut u8 =
-                        ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
+                    let fp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())? as usize as *mut u8;
                     sift_page_init_data(fp.cast(), 8, 0); // SIFT_PT_FREELIST=8
                     let start_idx = i * FL_CAP;
                     let cnt = (nsp - start_idx).min(FL_CAP);
@@ -444,13 +370,7 @@ pub(crate) unsafe fn wt_finish_bulk(
                         dst.add(8).cast::<u64>().write_unaligned(0); // freed_xid = Invalid
                     }
                     sift_page_set_used(fp.cast(), (8 + cnt * 16) as u16);
-                    wt_bulk_write_buf(
-                        wt.bulk.cast(),
-                        u64::from(first_fl + i as u32),
-                        fp.cast(),
-                        err,
-                    )
-                    .into_result()?;
+                    wt_bulk_write_buf(wt.bulk.cast(), u64::from(first_fl + i as u32), fp.cast())?;
                 }
                 wt.meta
                     .as_mut_ptr()
@@ -464,23 +384,22 @@ pub(crate) unsafe fn wt_finish_bulk(
                 .add(52)
                 .cast::<u32>()
                 .write_unaligned(wt.next);
-            let mp: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
-            let dp: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
+            let mp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())? as usize as *mut u8;
+            let dp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())? as usize as *mut u8;
             wt_fill_layout_pages(wt, mp, dp);
-            wt_bulk_write_buf(wt.bulk.cast(), 0, mp.cast(), err).into_result()?;
-            wt_bulk_write_buf(wt.bulk.cast(), 1, dp.cast(), err).into_result()?;
-            pg::sift_crt_pg_bulk_finish(wt.bulk.cast(), err).into_result()?;
+            wt_bulk_write_buf(wt.bulk.cast(), 0, mp.cast())?;
+            wt_bulk_write_buf(wt.bulk.cast(), 1, dp.cast())?;
+            pg::sift_crt_pg_bulk_finish(wt.bulk.cast())?;
             wt.bulk = ptr::null_mut();
         }
         Ok(())
-    })
+    }
 }
 pub(crate) unsafe fn wt_store_update_rel(
     a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut u8,
     a_i0: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let (ptr_e, n_e) = if !a_p1.is_null() {
@@ -489,45 +408,29 @@ pub(crate) unsafe fn wt_store_update_rel(
             (wt.taken.cast(), wt.ntaken)
         };
         if n_e > 0 && !ptr_e.is_null() {
-            st_try!(pg::sift_crt_pg_store_release(
-                wt.index.cast(),
-                ptr_e.cast(),
-                i64::from(n_e),
-                err
-            ));
+            pg::sift_crt_pg_store_release(wt.index.cast(), ptr_e.cast(), i64::from(n_e))?;
         }
         if a_p1.is_null() {
             wt.ntaken = 0;
             wt.nspare = 0;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub(crate) unsafe fn sr_init_env(
-    a_i0: i64,
-    out_p0: &mut *mut u8,
-    out_p1: &mut *mut u8,
-    out_p2: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+pub(crate) unsafe fn sr_init_env(a_i0: i64) -> Result<(*mut u8, *mut u8, *mut u8), SiftError> {
+    unsafe {
         let mcxt = crate::crt::host::pg_syms::CurrentMemoryContext;
-        *out_p2 = ret_val(|r| {
-            pg::sift_crt_pg_alloc(mcxt.cast(), ((a_i0 as usize + 1) * 4) as u64, r, err)
-        })?;
-        *out_p0 = mcxt.cast();
-        *out_p1 = sift_maint_ring.cast();
-        Ok(())
-    })
+        let p2 = pg::sift_crt_pg_alloc(mcxt.cast(), ((a_i0 as usize + 1) * 4) as u64)?;
+        Ok((mcxt.cast(), sift_maint_ring.cast(), p2))
+    }
 }
 pub(crate) unsafe fn sr_stream_begin(
     a_p0: *mut u8,
     a_u0: u64,
     a_u1: u64,
     a_u2: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    try_status(|| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
         if !sr.stream.is_null() {
             read_stream_end(sr.stream.cast());
@@ -536,43 +439,31 @@ pub(crate) unsafe fn sr_stream_begin(
         sr.pf_page = a_u0 as u32;
         sr.pf_end = a_u1 as u32;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.mcxt.cast());
-        sr.stream = ret_val(|r| {
-            pg::sift_crt_pg_begin_stream(
-                sr.index.cast(),
-                sr.bas.cast(),
-                (sr_stream_cb as *mut u8).cast(),
-                ptr::from_mut(sr).cast(),
-                u64::from(a_u2 != 0), // READ_STREAM_FULL vs DEFAULT
-                4,                    // sizeof(uint32) per_buffer_data
-                r,
-                err,
-            )
-        })?;
+        sr.stream = pg::sift_crt_pg_begin_stream(
+            sr.index.cast(),
+            sr.bas.cast(),
+            (sr_stream_cb as *mut u8).cast(),
+            ptr::from_mut(sr).cast(),
+            u64::from(a_u2 != 0), // READ_STREAM_FULL vs DEFAULT
+            4,                    // sizeof(uint32) per_buffer_data
+        )? as usize as *mut _;
         Ok(())
-    })
-}
-pub(crate) unsafe fn sr_stream_next(
-    a_p0: *mut u8,
-    out_i0: &mut i64,
-    out_u0: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, out_u0, out_i0, err)
     }
 }
-pub(crate) unsafe fn sr_read_range(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sr_stream_next(a_p0: *mut u8) -> Result<(i64, u64), SiftError> {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, err, |buf, _| {
+        let (mut i0, mut u0) = (0i64, 0u64);
+        pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, &mut u0, &mut i0)?;
+        Ok((i0, u0))
+    }
+}
+pub(crate) unsafe fn sr_read_range(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
+    unsafe {
+        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
+        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, |buf| {
             ReleaseBuffer(buf);
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -583,8 +474,7 @@ pub(crate) unsafe fn sr_copy_stream(
     a_u1: u64,
     a_u2: u64,
     a_u3: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
         let dst = a_p1.cast::<u8>();
@@ -592,57 +482,47 @@ pub(crate) unsafe fn sr_copy_stream(
         let mut left = a_u3 as usize;
         let mut out_off = 0usize;
         let (index, gen_id) = (sr.index, sr.seg_gen);
-        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, err, |buf, eb| {
+        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, |buf| {
             let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
             let mut data = ptr::null();
-            let st =
-                pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data, eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) =
+                pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data)
+            {
                 UnlockReleaseBuffer(buf);
-                return st;
+                return Err(e);
             }
             sift_pg_base::guard::copy_opt(data.add(in_off), dst.add(out_off), take);
             UnlockReleaseBuffer(buf);
             out_off += take;
             left -= take;
             in_off = 0;
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
-pub(crate) unsafe fn sr_lock_check(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sr_lock_check(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<u64, SiftError> {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
         let in_off = a_u0 as usize;
         let len = a_u1 as usize;
         let mut data = ptr::null();
-        st_try!(pg::sift_crt_pg_page_data(
+        pg::sift_crt_pg_page_data(
             sr.index,
             sr.seg_gen,
             !sr.locked,
             sr.buf,
             in_off + len,
             &mut data,
-            err
-        ));
+        )?;
         sr.locked = true;
-        *out_ret = (data.add(in_off).cast_mut().cast::<c_void>()) as usize as u64;
-        SiftStatus::Ok
+        Ok(data.add(in_off).cast_mut() as usize as u64)
     }
 }
 pub(crate) unsafe fn sr_read_ranges(
     a_p0: *mut u8,
     a_p1: *mut u8,
     a_i0: i64,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, SiftError> {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
         let ranges = {
@@ -660,20 +540,18 @@ pub(crate) unsafe fn sr_read_ranges(
             while p < end {
                 let mut cur = 0i32;
                 let blk = io_stream::sift_crt_sr_page_block(ptr::from_ref(sr).cast(), p, &mut cur);
-                st_try!(prefetch_block(sr.index, blk, &mut reads, err));
+                prefetch_block(sr.index, blk, &mut reads)?;
                 p += 1;
             }
         }
-        *out_ret = reads;
-        SiftStatus::Ok
+        Ok(reads)
     }
 }
 pub(crate) unsafe fn sr_multi_wave(
     a_p0: *mut u8,
     a_p1: *mut u8,
     a_i0: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
         let blks = {
@@ -681,26 +559,23 @@ pub(crate) unsafe fn sr_multi_wave(
             sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
         };
         for &blk in blks {
-            st_try!(prefetch_block(sr.index, blk, &mut 0, err));
+            prefetch_block(sr.index, blk, &mut 0)?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn prefetch_block(
     index: *mut sift_abi::HostRel,
     blk: u32,
     reads: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let mut buf = 0;
-        st_try!(pg::sift_crt_pg_read_buffer(
-            index, blk, false, &mut 0, &mut buf, err
-        ));
+        pg::sift_crt_pg_read_buffer(index, blk, false, &mut 0, &mut buf)?;
         if buf != INVALID_BUFFER {
             ReleaseBuffer(buf);
-            *reads += 1
+            *reads += 1;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }

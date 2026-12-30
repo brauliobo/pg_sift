@@ -27,29 +27,17 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::{SiftErrBuf, SiftStatus};
 fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        let Ok(h) = super::open_relation(heapoid, NO_LOCK, &mut eb) else {
+        let Ok(h) = super::open_relation(heapoid, NO_LOCK) else {
             return false;
         };
         if h.is_null() {
             return false;
         }
-        let mut la_ret = 0u64;
         let mut la_p0 = h;
-        let n = if pg::sift_crt_pg_index_list(
-            la_p0.cast(),
-            (&raw mut la_p0).cast(),
-            &mut la_ret,
-            &mut eb,
-        ) == SiftStatus::Ok
-        {
-            la_ret as usize
-        } else {
-            0
-        };
+        let n =
+            pg::sift_crt_pg_index_list(la_p0.cast(), (&raw mut la_p0).cast()).unwrap_or(0) as usize;
         let mut found = false;
         if n > 0 && !la_p0.is_null() {
             for &id in {
@@ -106,13 +94,11 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         if ev != XACT_EVENT_PRE_COMMIT || xid < 3 || !sift_db_has_extension() {
             return;
         }
-        let mut eb = SiftErrBuf::default();
         let mut ia_p0 = core::ptr::null_mut();
-        let mut ia_ret: u64 = 0;
-        if pg::sift_crt_pg_invalidations(&mut ia_p0, &mut ia_ret, &mut eb) != SiftStatus::Ok
-            || ia_ret == 0
-            || ia_p0.is_null()
-        {
+        let Ok(ia_ret) = pg::sift_crt_pg_invalidations(&mut ia_p0) else {
+            return;
+        };
+        if ia_ret == 0 || ia_p0.is_null() {
             return;
         }
         let raw_oids = {
@@ -138,7 +124,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
             return;
         }
         let cat = &*sift_catalog();
-        let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK, &mut eb) else {
+        let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK) else {
             return;
         };
         if idxs.is_null() {
@@ -150,20 +136,13 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
             .copied()
             .chain(overflow_heaps.iter().copied())
         {
-            let mut sa_ret: u64 = 0;
-            let n = if pg::sift_crt_pg_scan_indexes(
+            let n = pg::sift_crt_pg_scan_indexes(
                 idxs.cast(),
                 buf.as_mut_ptr().cast(),
                 u64::from(h),
                 64,
-                &mut sa_ret,
-                &mut eb,
-            ) == SiftStatus::Ok
-            {
-                sa_ret as usize
-            } else {
-                0
-            };
+            )
+            .unwrap_or(0) as usize;
             let mut found = false;
             for k in 0..n {
                 let ix_oid = (buf[k * 2] & 0xFFFF_FFFF) as u32;
@@ -269,9 +248,7 @@ pub(crate) unsafe extern "C" fn object_access(
             return;
         }
         let cat = &*sift_catalog();
-        let mut eb = SiftErrBuf::default();
         let mut la_p0 = core::ptr::null_mut();
-        let mut la_ret: u64 = 0;
         let mut la_u1: u64 = 0;
         let mut la_u2: u64 = 0;
         let la_u3: u64 = u64::from(access == OAT_POST_ALTER);
@@ -281,10 +258,9 @@ pub(crate) unsafe extern "C" fn object_access(
             &mut la_p0,
             &mut la_u1,
             &mut la_u2,
-            &mut la_ret,
-            &mut eb,
-        ) != SiftStatus::Ok
-            || la_ret == 0
+        )
+        .unwrap_or(0)
+            == 0
         {
             return;
         }
@@ -335,7 +311,6 @@ pub(crate) unsafe extern "C" fn object_access(
         }
         CommandCounterIncrement();
         let mut la2_p0 = core::ptr::null_mut();
-        let mut la2_ret: u64 = 0;
         let mut la2_u1: u64 = 0;
         let mut la2_u2: u64 = 0;
         if pg::sift_crt_pg_class_info(
@@ -344,10 +319,9 @@ pub(crate) unsafe extern "C" fn object_access(
             &mut la2_p0,
             &mut la2_u1,
             &mut la2_u2,
-            &mut la2_ret,
-            &mut eb,
-        ) != SiftStatus::Ok
-            || la2_ret == 0
+        )
+        .unwrap_or(0)
+            == 0
         {
             return;
         }
@@ -364,20 +338,14 @@ pub(crate) unsafe extern "C" fn object_access(
         if same {
             return;
         }
-        let mut oa_ret: u64 = 0;
-        if pg::sift_crt_pg_open_relation(
-            u64::from(object_id),
-            i64::from(NO_LOCK),
-            &mut oa_ret,
-            &mut eb,
-        ) != SiftStatus::Ok
-            || oa_ret == 0
-        {
+        let Ok(idx) = pg::sift_crt_pg_open_relation(u64::from(object_id), i64::from(NO_LOCK))
+        else {
+            return;
+        };
+        if idx.is_null() {
             return;
         }
-        let idx = core::ptr::with_exposed_provenance_mut::<c_void>(oa_ret as usize);
         let mut ma_u0: u64 = 0;
-        let mut ma_ret: u64 = 0;
         let mut ma_p1 = core::ptr::null_mut();
         let mut ma_p2: *mut u8 = before.cast();
         let enabled = pg::sift_crt_pg_index_options(
@@ -386,10 +354,9 @@ pub(crate) unsafe extern "C" fn object_access(
             &mut ma_p1,
             &mut ma_p2,
             &mut ma_u0,
-            &mut ma_ret,
-            &mut eb,
-        ) == SiftStatus::Ok
-            && ma_ret != 0;
+        )
+        .unwrap_or(0)
+            != 0;
         let old = ma_p1;
         let rd_opts = ma_p2;
         let idx_am = ma_u0 as u32;
@@ -406,7 +373,7 @@ pub(crate) unsafe extern "C" fn object_access(
             sift_list_lookup_reset(idx.cast(), before as u64);
         } else if idx_am == cat.am {
             let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            let _ = pg::sift_crt_pg_analyzer_config(idx.cast(), cfg.as_mut_ptr().cast(), &mut eb);
+            let _ = pg::sift_crt_pg_analyzer_config(idx.cast(), cfg.as_mut_ptr().cast());
             let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;
             let mut fl = 0u32;

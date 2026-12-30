@@ -23,16 +23,16 @@ use crate::crt::worker::sift_job_name;
 use crate::crt::{PhaseVisit, cstr_or_empty};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::PgExplainState;
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn explain_reading(
     es: *mut PgExplainState,
     r: &CProgressRow,
     m: &Reading,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        let em = ExplainEmitter::new(es, err);
+        let em = ExplainEmitter::new(es);
         let s = &r.participants[0];
         let phases = phases_slice();
         let resources = resources_slice();
@@ -116,11 +116,10 @@ fn emit_reading(
     s: &CProgressSample,
     ordinal: c_int,
     m: &Reading,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        let err = out.err;
         if !out.es.is_null() {
-            return explain_reading(out.es, r, m, err);
+            return explain_reading(out.es, r, m);
         }
         let loss = if out.truncated {
             PROGRESS_TRUNCATED
@@ -131,14 +130,14 @@ fn emit_reading(
         let resources = resources_slice();
         let p = (r.phase as usize != phases.len()).then(|| &phases[r.phase as usize]);
         let d = m.res_idx.map(|ri| &resources[ri]);
-        let res = (|| -> Result<(), SiftStatus> {
+        let res = (|| -> Result<(), SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.scratch.cast());
             let mut f = Fields::new();
             let src = if out.local { c"last" } else { c"live" };
-            f.init_id(r.handle.epoch, src, err)?;
+            f.init_id(r.handle.epoch, src)?;
             f.put(5, r.rel as usize);
             f.put(6, r.heap as usize);
-            f.lbl(7, sift_rs_r3_prog_operation(r), err)?;
+            f.lbl(7, sift_rs_r3_prog_operation(r))?;
             if r.handle.generation != 0 {
                 f.put(8, r.handle.generation as usize);
             }
@@ -146,7 +145,7 @@ fn emit_reading(
                 f.put(9, r.parent as usize);
             }
             if let Some(ph) = p {
-                f.lbl(10, ph.variant, err)?;
+                f.lbl(10, ph.variant)?;
             }
             f.put(11, r.leader as u32 as usize);
             f.put(12, r.leader_start as usize);
@@ -159,14 +158,14 @@ fn emit_reading(
             } else {
                 c"participant"
             };
-            f.lbl(15, scope.as_ptr(), err)?;
+            f.lbl(15, scope.as_ptr())?;
             f.put(16, r.planned as u32 as usize);
             if r.launched >= 0 {
                 f.put(17, r.launched as u32 as usize);
             }
             f.put(18, out.attached as u32 as usize);
             f.put(19, out.finished as u32 as usize);
-            f.lbl(21, p.map_or(r.label.as_ptr(), |ph| ph.id), err)?;
+            f.lbl(21, p.map_or(r.label.as_ptr(), |ph| ph.id))?;
             f.put(22, r.phase_seq as usize);
             if r.pass != 0 {
                 f.put(23, r.pass as usize);
@@ -176,16 +175,16 @@ fn emit_reading(
                 && r.phase_seq != 0
                 && (r.job != SIFT_JOB_NONE || lbl_str == "scan" || r.goal.known)
             {
-                f.put(36, datum_num(s.done, err)?);
+                f.put(36, datum_num(s.done)?);
                 if ordinal <= 0 {
-                    f.qty(37, r.goal, err)?;
+                    f.qty(37, r.goal)?;
                 }
                 let unit = if lbl_str == "scan" {
                     c"rows"
                 } else {
                     c"segments"
                 };
-                f.lbl(38, unit.as_ptr(), err)?;
+                f.lbl(38, unit.as_ptr())?;
             }
             if s.state == PROGRESS_WAITING {
                 let wait_p = if s.wait_event != 0 {
@@ -196,42 +195,40 @@ fn emit_reading(
                 } else {
                     c"AdvisoryLock".as_ptr()
                 };
-                f.lbl(44, wait_p, err)?;
+                f.lbl(44, wait_p)?;
                 if s.wait_event == 0 {
-                    f.lbl(45, c"advisory".as_ptr(), err)?;
+                    f.lbl(45, c"advisory".as_ptr())?;
                 }
                 if !wait_p.is_null() && cstr_or_empty(wait_p) == "SiftMaintenancePace" {
-                    f.lbl(43, c"maintenance pace".as_ptr(), err)?;
+                    f.lbl(43, c"maintenance pace".as_ptr())?;
                 }
             }
             if s.state == PROGRESS_SPILLING {
-                f.lbl(42, c"build staging".as_ptr(), err)?;
+                f.lbl(42, c"build staging".as_ptr())?;
             }
             f.put(47, r.started as usize);
             f.put(48, s.updated as usize);
             f.put(49, if ordinal < 0 { r.seq } else { s.seq } as usize);
-            f.lbl(24, m.id, err)?;
-            f.lbl(25, m.unit, err)?;
-            f.lbl(26, d.map_or(c"observed".as_ptr(), |r| r.kind_name), err)?;
-            f.lbl(41, m.bound_state, err)?;
-            f.qty(if m.gauge { 31 } else { 34 }, m.value, err)?;
-            f.qty(32, m.reserved, err)?;
-            f.qty(33, m.peak, err)?;
+            f.lbl(24, m.id)?;
+            f.lbl(25, m.unit)?;
+            f.lbl(26, d.map_or(c"observed".as_ptr(), |r| r.kind_name))?;
+            f.lbl(41, m.bound_state)?;
+            f.qty(if m.gauge { 31 } else { 34 }, m.value)?;
+            f.qty(32, m.reserved)?;
+            f.qty(33, m.peak)?;
             if let Some(res) = d {
-                f.lbl(20, res.site, err)?;
-                f.lbl(27, phases[res.phase as usize].source, err)?;
-                f.put(28, datum_lim_ids(res, err)?);
-                f.qty(29, m.bound, err)?;
-                f.lbl(30, res.action, err)?;
+                f.lbl(20, res.site)?;
+                f.lbl(27, phases[res.phase as usize].source)?;
+                f.put(28, datum_lim_ids(res)?);
+                f.qty(29, m.bound)?;
+                f.lbl(30, res.action)?;
                 if m.has_rem() {
                     let rhs = if m.reserved.known {
                         f.v[32]
                     } else {
-                        datum_num(m.value.value, err)?
+                        datum_num(m.value.value)?
                     };
-                    let diff_d: u64 = super::ret_val(|result| {
-                        pg::sift_crt_pg_numeric_sub(f.v[29] as u64, rhs as u64, result, err)
-                    })?;
+                    let diff_d = pg::sift_crt_pg_numeric_sub(f.v[29] as u64, rhs as u64)?;
                     f.put(35, diff_d as usize);
                 }
             }
@@ -240,13 +237,13 @@ fn emit_reading(
             } else {
                 PROG_STATES[(s.state as usize).min(PROG_STATES.len() - 1)].as_ptr()
             };
-            f.lbl(39, st_lbl, err)?;
+            f.lbl(39, st_lbl)?;
             let ms_lbl = if loss != 0 {
                 c"incomplete".as_ptr()
             } else {
                 m.state
             };
-            f.lbl(40, ms_lbl, err)?;
+            f.lbl(40, ms_lbl)?;
             let reason_p = if loss != 0 {
                 PROG_LOSSES
                     .get(loss as usize)
@@ -256,8 +253,8 @@ fn emit_reading(
             } else {
                 m.reason
             };
-            f.lbl(46, reason_p, err)?;
-            super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err).into_result()
+            f.lbl(46, reason_p)?;
+            super::crt_put_srf_row(out.rsi, &f.v, &f.nulls)
         })();
         super::pg_syms::MemoryContextReset(out.scratch);
         res
@@ -268,7 +265,7 @@ fn emit_sample_rows(
     r: &CProgressRow,
     s: &CProgressSample,
     ordinal: c_int,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSampleRows as i32);
         let phase_count = sift_r3_host_prog_phase_count();
@@ -455,11 +452,7 @@ fn emit_sample_rows(
         Ok(())
     }
 }
-unsafe fn row_visible(
-    r: &CProgressRow,
-    local: bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> {
     unsafe {
         let my_db = sift_r3_host_my_db();
         let uid = super::pg_syms::GetUserId();
@@ -469,35 +462,29 @@ unsafe fn row_visible(
         {
             return Ok(false);
         }
-        let mut ok = false;
-        let st = super::return_value(&mut ok, |result| {
-            pg::sift_crt_pg_row_visible(u64::from(r.rel), u64::from(r.file), result, err)
-        });
-        st.into_result()?;
-        if !ok {
+        if pg::sift_crt_pg_row_visible(u64::from(r.rel), u64::from(r.file))? == 0 {
             return Ok(false);
         }
-        let vis_rel = sql_inspect::may_inspect_rel_inner(r.rel, err)?;
-        if !vis_rel {
+        if !sql_inspect::may_inspect_rel_inner(r.rel)? {
             return Ok(false);
         }
-        sql_inspect::may_inspect_inner(r.heap, err)
+        sql_inspect::may_inspect_inner(r.heap)
     }
 }
 unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let out = &mut *arg.cast::<ReportCtx>();
-        if out.status != SiftStatus::Ok {
+        if out.err.is_some() {
             return;
         }
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
         let row = &*r;
         let mut sum = sift_progress_sum(&*r);
-        match row_visible(row, out.local, out.err) {
+        match row_visible(row, out.local) {
             Ok(false) => return,
-            Err(st) => {
-                out.status = st;
+            Err(e) => {
+                out.err = Some(e);
                 return;
             }
             Ok(true) => {}
@@ -509,18 +496,14 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
             &mut out.attached,
             &mut out.finished,
         );
-        out.status = emit_sample_rows(out, row, &sum, -1)
-            .err()
-            .unwrap_or(SiftStatus::Ok);
-        if out.status != SiftStatus::Ok {
+        if let Err(e) = emit_sample_rows(out, row, &sum, -1) {
+            out.err = Some(e);
             return;
         }
         for i in 0..PROGRESS_PARTICIPANTS {
             if row.participants[i].pid != 0 {
-                out.status = emit_sample_rows(out, row, &row.participants[i], i as i32)
-                    .err()
-                    .unwrap_or(SiftStatus::Ok);
-                if out.status != SiftStatus::Ok {
+                if let Err(e) = emit_sample_rows(out, row, &row.participants[i], i as i32) {
+                    out.err = Some(e);
                     return;
                 }
             }
@@ -530,23 +513,14 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
 }
 pub(crate) unsafe fn sift_crt_resource_usage(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceUsage as i32);
-        let mut rsi = ptr::null_mut();
-        st_try!(super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
-        }));
-        let mut scratch = ptr::null_mut();
-        st_try!(super::return_value(&mut scratch, |result| {
-            pg::sift_crt_pg_create_allocset(
-                ptr::null_mut(),
-                c"sift resource row".as_ptr().cast_mut().cast(),
-                result,
-                err,
-            )
-        }));
+        let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
+        let scratch = pg::sift_crt_pg_create_allocset(
+            ptr::null_mut(),
+            c"sift resource row".as_ptr().cast_mut().cast(),
+        )?;
         let mut out = ReportCtx {
             rsi,
             es: ptr::null_mut(),
@@ -555,8 +529,7 @@ pub(crate) unsafe fn sift_crt_resource_usage(
             truncated: false,
             attached: 0,
             finished: 0,
-            err,
-            status: SiftStatus::Ok,
+            err: None,
         };
         let h = sift_progress_last();
         let mut loss = 0u64;
@@ -567,12 +540,12 @@ pub(crate) unsafe fn sift_crt_resource_usage(
             &mut loss,
             &mut epoch,
         );
-        if out.status == SiftStatus::Ok && (epoch == 0 || q::may_read_stats() != 0) {
-            out.status = (|| -> Result<(), SiftStatus> {
+        if out.err.is_none() && (epoch == 0 || q::may_read_stats() != 0) {
+            out.err = (|| -> Result<(), SiftError> {
                 let mut f = Fields::new();
-                f.init_id(epoch, c"registry", err)?;
-                f.lbl(24, c"lost.checkpoints".as_ptr(), err)?;
-                f.lbl(25, c"count".as_ptr(), err)?;
+                f.init_id(epoch, c"registry")?;
+                f.lbl(24, c"lost.checkpoints".as_ptr())?;
+                f.lbl(25, c"count".as_ptr())?;
                 let (st_s, ms_s) = if epoch == 0 {
                     (c"unavailable", c"unavailable")
                 } else if loss != 0 {
@@ -580,29 +553,31 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                 } else {
                     (c"available", c"measured")
                 };
-                f.lbl(39, st_s.as_ptr(), err)?;
-                f.lbl(40, ms_s.as_ptr(), err)?;
+                f.lbl(39, st_s.as_ptr())?;
+                f.lbl(40, ms_s.as_ptr())?;
                 if epoch != 0 {
-                    f.put(34, datum_num(loss, err)?);
+                    f.put(34, datum_num(loss)?);
                 }
-                super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err).into_result()
+                super::crt_put_srf_row(out.rsi, &f.v, &f.nulls)
             })()
-            .err()
-            .unwrap_or(SiftStatus::Ok);
+            .err();
         }
-        if out.status == SiftStatus::Ok && !h.is_null() {
+        if out.err.is_none() && !h.is_null() {
             let hist = &*h;
             out.local = true;
             out.truncated = hist.truncated;
             for i in 0..(hist.count.max(0) as usize) {
                 report_row_cb(&hist.rows[i], (&raw mut out).cast());
-                if out.status != SiftStatus::Ok {
+                if out.err.is_some() {
                     break;
                 }
             }
         }
         sift_r3_host_mcxt_delete(scratch);
-        out.status
+        match out.err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }
 pub unsafe fn sift_progress_explain(
@@ -611,54 +586,48 @@ pub unsafe fn sift_progress_explain(
     row: *const CProgressRow,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            (|| -> Result<(), SiftStatus> {
-                sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
-                if pg::sift_crt_pg_explain_text_format(es) != 0 {
-                    return Ok(());
-                }
-                let em = ExplainEmitter::new(es, eb);
-                em.open(c"Sift Resources", Some(c"Sift Resources"), false)?;
-                if !row.is_null() {
-                    let r = &*row;
-                    let mut out = ReportCtx {
-                        rsi: ptr::null_mut(),
-                        es,
-                        scratch: ptr::null_mut(),
-                        local: false,
-                        truncated: false,
-                        attached: 0,
-                        finished: 0,
-                        err: eb,
-                        status: SiftStatus::Ok,
-                    };
-                    emit_sample_rows(&mut out, r, &r.participants[0], -1)?;
-                } else {
-                    for (i, res) in resources_slice().iter().enumerate() {
-                        if res.phase == phase {
-                            em.open(c"Resource", None, true)?;
-                            em.resource(i as i32)?;
-                            em.close(c"Resource", None, true)?;
-                        }
+        pg_global::result(|| {
+            sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
+            if pg::sift_crt_pg_explain_text_format(es) != 0 {
+                return Ok(());
+            }
+            let em = ExplainEmitter::new(es);
+            em.open(c"Sift Resources", Some(c"Sift Resources"), false)?;
+            if !row.is_null() {
+                let r = &*row;
+                let mut out = ReportCtx {
+                    rsi: ptr::null_mut(),
+                    es,
+                    scratch: ptr::null_mut(),
+                    local: false,
+                    truncated: false,
+                    attached: 0,
+                    finished: 0,
+                    err: None,
+                };
+                emit_sample_rows(&mut out, r, &r.participants[0], -1)?;
+            } else {
+                for (i, res) in resources_slice().iter().enumerate() {
+                    if res.phase == phase {
+                        em.open(c"Resource", None, true)?;
+                        em.resource(i as i32)?;
+                        em.close(c"Resource", None, true)?;
                     }
                 }
-                em.close(c"Sift Resources", Some(c"Sift Resources"), false)
-            })()
-            .err()
-            .unwrap_or(SiftStatus::Ok)
+            }
+            em.close(c"Sift Resources", Some(c"Sift Resources"), false)
         });
     }
 }
 unsafe fn progress_legacy_inner(
     r: &CProgressRow,
-    rsi: *mut u8,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+) -> Result<(), SiftError> {
     let phase_count = sift_r3_host_prog_phase_count();
     if r.job == SIFT_JOB_NONE && r.phase != phase_count {
         return Ok(());
     }
-    if !unsafe { sql_inspect::may_inspect_rel_inner(r.rel, err)? } {
+    if !unsafe { sql_inspect::may_inspect_rel_inner(r.rel)? } {
         return Ok(());
     }
     let sum = sift_progress_sum(r);
@@ -673,9 +642,9 @@ unsafe fn progress_legacy_inner(
     } else {
         c"build".as_ptr()
     };
-    v[2] = unsafe { datum_cstr(job_s, err)? };
+    v[2] = unsafe { datum_cstr(job_s)? };
     nulls[3] = r.label[0] == 0;
-    v[3] = unsafe { datum_cstr(r.label.as_ptr(), err)? };
+    v[3] = unsafe { datum_cstr(r.label.as_ptr())? };
     v[4] = sum.done as usize;
     v[5] = r.goal.value as usize;
     v[6] = sum.bytes.wrapping_add(r.prior_bytes) as usize;
@@ -691,7 +660,7 @@ unsafe fn progress_legacy_inner(
         .wrapping_mul(8192) as usize;
     nulls[12] = r.subphase[0] == 0;
     if !nulls[12] {
-        v[12] = unsafe { datum_cstr(r.subphase.as_ptr(), err)? };
+        v[12] = unsafe { datum_cstr(r.subphase.as_ptr())? };
     }
     v[13] = r.copied as usize;
     v[14] = r.carried as usize;
@@ -700,37 +669,32 @@ unsafe fn progress_legacy_inner(
         let _ = unsafe {
             sift_rs_r3_prog_format_reason(r.rebuild_reasons, false, rbuf.as_mut_ptr(), rbuf.len())
         };
-        v[15] = unsafe { datum_cstr(rbuf.as_ptr(), err)? };
+        v[15] = unsafe { datum_cstr(rbuf.as_ptr())? };
     }
     nulls[16] = !r.refresh_recorded && r.defer_reasons == 0;
     if !nulls[16] {
         let _ = unsafe {
             sift_rs_r3_prog_format_reason(r.defer_reasons, true, dbuf.as_mut_ptr(), dbuf.len())
         };
-        v[16] = unsafe { datum_cstr(dbuf.as_ptr(), err)? };
+        v[16] = unsafe { datum_cstr(dbuf.as_ptr())? };
     }
     unsafe {
         pg::sift_crt_pg_put_values(
-            rsi.cast(),
+            rsi,
             v.as_ptr().cast_mut().cast(),
             nulls.as_ptr().cast_mut().cast(),
-            err,
         )
-        .into_result()
     }
 }
 pub(super) struct LegacyCtx {
-    pub(super) rsi: *mut u8,
-    pub(super) err: *mut SiftErrBuf,
-    pub(super) status: SiftStatus,
+    pub(super) rsi: *mut sift_abi::handles::ReturnSetInfo,
+    pub(super) err: Option<SiftError>,
 }
 pub(super) unsafe extern "C" fn legacy_visit_cb(r: *const CProgressRow, arg: *mut c_void) {
     unsafe {
         let ctx = &mut *arg.cast::<LegacyCtx>();
-        if ctx.status == SiftStatus::Ok {
-            ctx.status = progress_legacy_inner(&*r, ctx.rsi, ctx.err)
-                .err()
-                .unwrap_or(SiftStatus::Ok);
+        if ctx.err.is_none() {
+            ctx.err = progress_legacy_inner(&*r, ctx.rsi).err();
         }
     }
 }

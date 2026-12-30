@@ -1,7 +1,8 @@
-use super::{pg, set_invariant, sift_par_host_pfree};
+use super::{pg, sift_par_host_pfree};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 pub use sift_pg_agg_abi::sys::hybrid_driver::{
     CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
     SiftHybridSink,
@@ -10,6 +11,7 @@ use sift_pg_agg_plan::plan::hybrid::sel::{
     SiftGranuleSelC as CSiftGranuleSel, SiftGranuleSelComposeArgs, sift_granule_sel_compose,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::pg_try_call;
 const SIFT_GSEL_EMPTY: u32 = 0;
 const SIFT_GSEL_ALL: u32 = 1;
 const SIFT_GSEL_SPARSE_SELECTED: u32 = 2;
@@ -150,27 +152,23 @@ fn account_granule_sel(stats: &mut CSiftHybridStats, sel: &CSiftGranuleSel) {
 }
 unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybridBatch) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             let ea = &*arg.cast::<EmitArg>();
             let r = &mut *ea.run;
             let b = &*b_ptr;
             let n = b.n.max(0) as usize;
             let nw = n.div_ceil(64).max(1);
-            let mut live_p = core::ptr::null_mut();
-            let mut score_p: *mut u8 = core::ptr::null_mut();
-            st_try!(super::return_value(&mut live_p, |result| {
-                crate::crt::host::leaf::op::palloc((nw * 8) as u64, result, eb)
-            }));
-            let st_sc = super::return_value(&mut score_p, |result| {
-                crate::crt::host::leaf::op::palloc((n.max(1) * 4) as u64, result, eb)
-            });
-            if st_sc != SiftStatus::Ok {
-                sift_par_host_pfree(live_p);
-                return st_sc;
-            }
+            let live_p = crate::crt::host::leaf::op::palloc((nw * 8) as u64)?;
+            let score_p = match crate::crt::host::leaf::op::palloc((n.max(1) * 4) as u64) {
+                Ok(p) => p,
+                Err(e) => {
+                    sift_par_host_pfree(live_p.cast());
+                    return Err(e);
+                }
+            };
             let live = live_p.cast::<u64>();
             let score = score_p.cast::<f32>();
-            let st = (|| -> SiftStatus {
+            let res = (|| -> Result<(), SiftError> {
                 r.stats.rows_probed += n as u64;
                 let kept = if !b.score.is_null() {
                     sift_pg_base::guard::copy_opt(b.live, live, nw);
@@ -182,15 +180,13 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                 if kept > 0 {
                     if !b.exact_vis {
                         if let Some(bc) = r.batch_check {
-                            st_try!(pg::try_pg_err(eb, || bc(r.check_arg, b_ptr, live_p.cast())));
+                            pg_try_call(|| bc(r.check_arg, b_ptr, live_p.cast()))?;
                         } else if let Some(hc) = r.heap_check {
                             for i in 0..n {
                                 let w = *live.add(i / 64);
                                 if ((w >> (i % 64)) & 1) != 0 {
-                                    let mut vis = false;
-                                    st_try!(pg::try_pg_err(eb, || {
-                                        vis = hc(r.check_arg, *b.tid.add(i), false);
-                                    }));
+                                    let vis =
+                                        pg_try_call(|| hc(r.check_arg, *b.tid.add(i), false))?;
                                     if !vis {
                                         *live.add(i / 64) &= !(1u64 << (i % 64));
                                     }
@@ -228,18 +224,16 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                         out.score = if r.scores { score } else { ptr::null() };
                         out.sel = &gsel;
                         r.stats.rows_emitted += u64::from(gsel.nselected);
-                        st_try!(pg::try_pg_err(eb, || {
-                            (ea.sink)(ea.sink_arg.cast(), &raw const out);
-                        }));
+                        pg_try_call(|| (ea.sink)(ea.sink_arg.cast(), &raw const out))?;
                     }
                 } else {
                     r.stats.granules_empty += 1;
                 }
-                SiftStatus::Ok
+                Ok(())
             })();
-            sift_par_host_pfree(live_p);
+            sift_par_host_pfree(live_p.cast());
             sift_par_host_pfree(score_p.cast());
-            st
+            res
         });
     }
 }
@@ -253,31 +247,18 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     check_arg: *mut c_void,
 ) -> *mut CSiftHybridRun {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let mut cx = ptr::null_mut();
-            st_try!(super::return_value(&mut cx, |result| {
-                pg::sift_crt_pg_create_allocset(
-                    parent,
-                    c"sift hybrid".as_ptr().cast_mut().cast(),
-                    result,
-                    eb,
-                )
-            }));
-            let mut r_raw: *mut u8 = core::ptr::null_mut();
-            st_try!(super::return_value(&mut r_raw, |result| {
-                pg::sift_crt_pg_alloc_zero(
-                    cx,
-                    core::mem::size_of::<CSiftHybridRun>() as u64,
-                    result,
-                    eb,
-                )
-            }));
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let cx = pg::sift_crt_pg_create_allocset(parent, c"sift hybrid".as_ptr().cast_mut())?;
+            let r_raw =
+                pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftHybridRun>() as u64)?;
             if dir != SIFT_HYB_COL_TO_BM25 && dir != SIFT_HYB_BM25_TO_COL {
-                return set_invariant(eb, "sift: a hybrid run has a direction");
+                return Err(SiftError::invariant("sift: a hybrid run has a direction"));
             }
             let st_ref = &*store;
             if st_ref.host != SIFT_HYB_HOST_TABLE_INT && heap_check.is_none() {
-                return set_invariant(eb, "sift: a store on a heap needs the heap's check");
+                return Err(SiftError::invariant(
+                    "sift: a store on a heap needs the heap's check",
+                ));
             }
             let r = &mut *r_raw.cast::<CSiftHybridRun>();
             r.dir = dir;
@@ -292,7 +273,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
                 ..CSiftHybridStats::default()
             };
             *out = r_raw.cast();
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -316,10 +297,12 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
     plan_recheck: bool,
 ) -> *const SiftTidBridge {
     unsafe {
-        pg_global::call_out(ptr::null(), |out, eb| {
+        pg_global::result_out(ptr::null(), |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_COL_TO_BM25 || !r.br.is_null() {
-                return set_invariant(eb, "sift: direction A builds its bridge once");
+                return Err(SiftError::invariant(
+                    "sift: direction A builds its bridge once",
+                ));
             }
             let st_ref = &*r.store;
             let flags = (if st_ref.hot_chains {
@@ -335,9 +318,7 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
                 rowloc: want_rowloc,
             };
             if let Some(scan_fn) = st_ref.scan_quals {
-                st_try!(pg::try_pg_err(eb, || {
-                    scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast());
-                }));
+                pg_try_call(|| scan_fn(st_ref.arg, hybrid_build_sink, (&raw mut ba).cast()))?;
             }
             sift_tidbridge_finalize(r.br);
             let br = &mut *r.br;
@@ -355,36 +336,37 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
             r.stats.empty = br.nsbs == 0;
             hybrid_account(r);
             *out = r.br;
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
+        pg_global::result_out(false, |out| {
             let r = &mut *run;
             let p = sift_tidbridge_probe_tid(r.br, key, ptr::null_mut());
             if p == SiftTidProbe::No {
                 r.stats.bridge_rejects += 1;
                 *out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if p == SiftTidProbe::Lossy {
                 r.stats.lossy_rechecks += 1;
             } else if r.zero_heap {
                 r.stats.zero_heap_rows += 1;
                 *out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             r.stats.heap_verifies += 1;
             let need_quals =
                 p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
             if let Some(hc) = r.heap_check {
-                return pg::try_pg_err(eb, || *out = hc(r.check_arg, key, need_quals));
+                *out = pg_try_call(|| hc(r.check_arg, key, need_quals))?;
+                return Ok(());
             }
             *out = false;
-            SiftStatus::Ok
+            Ok(())
         })
     }
 }
@@ -393,16 +375,16 @@ unsafe fn finish_tidbridge_chunk(
     count: u64,
     chunk: &str,
     unit: &str,
-    eb: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         if count == 0 {
             return Ok(false);
         }
         sift_tidbridge_finalize(r.br);
         if ((*r.br).flags & SIFT_TBR_HAS_LOSSY) != 0 {
-            let msg = format!("sift: a {chunk} of {count} {unit} fits its byte budget");
-            return Err(set_invariant(eb, &msg));
+            return Err(SiftError::invariant(format!(
+                "sift: a {chunk} of {count} {unit} fits its byte budget"
+            )));
         }
         hybrid_account(r);
         Ok(true)
@@ -416,10 +398,12 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
     with_scores: bool,
 ) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
+        pg_global::result_out(false, |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
-                return set_invariant(eb, "sift: direction B takes chunks of hits");
+                return Err(SiftError::invariant(
+                    "sift: direction B takes chunks of hits",
+                ));
             }
             let by_bytes = !with_scores && r.limit <= 0;
             if r.br.is_null() {
@@ -452,11 +436,8 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                 if !keep_going {
                     break;
                 }
-                let (mut key, mut score, mut got) = (0u64, 0.0f32, false);
-                st_try!(pg::try_pg_err(eb, || {
-                    got = next(arg, &raw mut key, &raw mut score);
-                }));
-                if !got {
+                let (mut key, mut score) = (0u64, 0.0f32);
+                if !pg_try_call(|| next(arg, &raw mut key, &raw mut score))? {
                     break;
                 }
                 if r.scores {
@@ -466,13 +447,8 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                 }
                 n += 1;
             }
-            match finish_tidbridge_chunk(r, n, "chunk", "hits", eb) {
-                Ok(ok) => {
-                    *out = ok;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+            *out = finish_tidbridge_chunk(r, n, "chunk", "hits")?;
+            Ok(())
         })
     }
 }
@@ -483,10 +459,12 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
+        pg_global::result_out(false, |out| {
             let r = &mut *run;
             if r.dir != SIFT_HYB_BM25_TO_COL {
-                return set_invariant(eb, "sift: direction B takes chunks of hits");
+                return Err(SiftError::invariant(
+                    "sift: direction B takes chunks of hits",
+                ));
             }
             if r.br.is_null() {
                 r.scores = false;
@@ -500,23 +478,14 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                 if pages != 0 && sift_tidbridge_bytes(r.br) >= r.budget {
                     break;
                 }
-                let mut got = false;
-                st_try!(pg::try_pg_err(eb, || {
-                    got = next(arg, &raw mut blk, offmask.as_mut_ptr());
-                }));
-                if !got {
+                if !pg_try_call(|| next(arg, &raw mut blk, offmask.as_mut_ptr()))? {
                     break;
                 }
                 sift_tidbridge_add_page_mask(r.br, blk, offmask.as_ptr());
                 pages += 1;
             }
-            match finish_tidbridge_chunk(r, pages, "compact chunk", "pages", eb) {
-                Ok(ok) => {
-                    *out = ok;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+            *out = finish_tidbridge_chunk(r, pages, "compact chunk", "pages")?;
+            Ok(())
         })
     }
 }
@@ -527,7 +496,7 @@ pub unsafe extern "C" fn sift_hybrid_b_emit(
     sink_arg: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             let r = &mut *run;
             let st_ref = &*r.store;
             let mut ea = EmitArg {
@@ -536,7 +505,7 @@ pub unsafe extern "C" fn sift_hybrid_b_emit(
                 sink_arg: sink_arg.cast(),
             };
             if let Some(scan_fn) = st_ref.scan_bridge {
-                return pg::try_pg_err(eb, || {
+                pg_try_call(|| {
                     scan_fn(
                         st_ref.arg,
                         r.br.cast(),
@@ -544,9 +513,9 @@ pub unsafe extern "C" fn sift_hybrid_b_emit(
                         (&raw mut ea).cast(),
                         &raw mut r.stats,
                     );
-                });
+                })?;
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }

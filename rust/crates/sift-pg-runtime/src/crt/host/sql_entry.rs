@@ -10,6 +10,7 @@ use crate::csys::sql_api::{
 use crate::csys::sql_status::{ST_NCOLS, sift_rs_status_run};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::write_error;
 pub(crate) unsafe fn sift_crt_index_format(
     fcinfo: *mut sift_abi::HostCallInfo,
     relid: u32,
@@ -19,18 +20,12 @@ pub(crate) unsafe fn sift_crt_index_format(
         let mut v = [0usize; 4];
         let mut nulls = [false; 4];
         sift_rs_index_format(relid, &mut v, &mut nulls, err)?;
-        let mut d = 0u64;
-        super::return_value(&mut d, |result| {
-            pg::sift_crt_pg_result_row(
-                fcinfo.cast(),
-                v.as_mut_ptr().cast(),
-                nulls.as_mut_ptr().cast(),
-                result,
-                err,
-            )
-        })
-        .into_result()?;
-        Ok(d as usize)
+        pg::sift_crt_pg_result_row(
+            fcinfo.cast(),
+            v.as_mut_ptr().cast(),
+            nulls.as_mut_ptr().cast(),
+        )
+        .map_err(|e| write_error(err, &e))
     }
 }
 #[repr(C)]
@@ -46,13 +41,8 @@ unsafe fn init_srf_desc(
     max_cols: i32,
     err: &mut SiftErrBuf,
 ) -> Result<(*mut sift_abi::handles::ReturnSetInfo, *mut u8), SiftStatus> {
-    let mut rsi = ptr::null_mut();
-    unsafe {
-        super::return_value(&mut rsi, |r| {
-            pg::sift_crt_pg_init_srf(fcinfo.cast(), r, err)
-        })
-    }
-    .into_result()?;
+    let rsi = unsafe { pg::sift_crt_pg_init_srf(fcinfo.cast()) }
+        .map_err(|e| unsafe { write_error(err, &e) })?;
     let desc = unsafe { pg::sift_crt_pg_set_desc(rsi) as usize as *mut u8 };
     unsafe { check_desc_inner(desc.cast(), types, min_cols, max_cols, err)? };
     Ok((rsi.cast(), desc.cast()))
@@ -84,10 +74,9 @@ pub(crate) unsafe fn sift_crt_space(
             rsi.cast(),
             v.as_ptr().cast_mut().cast(),
             nulls.as_ptr().cast_mut().cast(),
-            err,
         )
     }
-    .into_result()
+    .map_err(|e| unsafe { write_error(err, &e) })
 }
 pub(crate) unsafe fn sift_crt_maintain(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -114,10 +103,9 @@ pub(crate) unsafe fn sift_crt_maintain(
             rsi.cast(),
             v.as_ptr().cast_mut().cast(),
             nulls.as_ptr().cast_mut().cast(),
-            err,
         )
     }
-    .into_result()
+    .map_err(|e| unsafe { write_error(err, &e) })
 }
 pub(crate) unsafe fn sift_crt_status(
     fcinfo: *mut sift_abi::HostCallInfo,

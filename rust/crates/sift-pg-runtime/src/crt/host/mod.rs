@@ -25,18 +25,6 @@ pub mod store;
 pub use memory_transactions as runtime_ext;
 pub(crate) mod sql_entry;
 pub mod worker_par;
-use super::set_err;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-trait CastPtrExt {
-    fn cast_ptr<T>(self) -> *mut T;
-}
-impl CastPtrExt for u64 {
-    fn cast_ptr<T>(self) -> *mut T {
-        self as usize as *mut T
-    }
-}
 pub(crate) use crate::abi::consts::{
     ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
     ERRCODE_TRIGGER_VIOLATED, ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
@@ -49,6 +37,10 @@ pub(crate) use crate::pg::externs::{
     sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,
     sift_shm_host_spin_unlock,
 };
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::{SiftError, SiftErrorKind};
 pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 macro_rules! host_fns {
     ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
@@ -59,78 +51,66 @@ macro_rules! host_fns {
     };
 }
 pub(super) use host_fns;
-pub(crate) unsafe fn set_pg_err(
-    err: *mut SiftErrBuf,
+#[inline]
+pub(crate) fn pg_err(
     sqlstate: u32,
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
+) -> SiftError {
+    SiftError::new(SiftErrorKind::HostSqlState {
+        sqlstate,
+        msg: msg.to_string(),
+        detail: detail.unwrap_or("").to_string(),
+        hint: hint.unwrap_or("").to_string(),
+    })
+}
+#[inline]
+pub(crate) unsafe fn write_res(err: *mut SiftErrBuf, res: Result<(), SiftError>) -> SiftStatus {
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
+}
+#[inline]
+pub(crate) unsafe fn write_out_res<T>(
+    out: *mut T,
+    err: *mut SiftErrBuf,
+    res: Result<T, SiftError>,
 ) -> SiftStatus {
-    unsafe {
-        let st = set_err(err, SiftStatus::ErrHostPropagate, msg, detail, hint);
-        if let Some(eb) = err.as_mut() {
-            eb.arg0 = sqlstate;
+    match res {
+        Ok(val) => {
+            if !out.is_null() {
+                unsafe { *out = val };
+            }
+            SiftStatus::Ok
         }
-        st
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
     }
 }
-pub(crate) unsafe fn open_relation(
-    relid: u32,
-    lock: c_int,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    let mut oa_ret = 0u64;
-    let oa_u0: u64 = u64::from(relid);
-    let oa_i1: i64 = i64::from(lock);
-    let st = unsafe { pg::sift_crt_pg_open_relation(oa_u0, oa_i1, &mut oa_ret, err) };
-    if st == SiftStatus::Ok {
-        Ok(core::ptr::with_exposed_provenance_mut(oa_ret as usize))
-    } else {
-        Err(st)
-    }
+pub(crate) unsafe fn open_relation(relid: u32, lock: c_int) -> Result<*mut u8, SiftError> {
+    Ok(unsafe { pg::sift_crt_pg_open_relation(u64::from(relid), i64::from(lock))? }.cast())
 }
-pub(crate) unsafe fn open_table(
-    relid: u32,
-    lock: c_int,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    let mut oa_ret = 0u64;
-    let oa_u0: u64 = u64::from(relid);
-    let oa_i1: i64 = i64::from(lock);
-    let st = unsafe { pg::sift_crt_pg_open_table(oa_u0, oa_i1, &mut oa_ret, err) };
-    if st == SiftStatus::Ok {
-        Ok(core::ptr::with_exposed_provenance_mut(oa_ret as usize))
-    } else {
-        Err(st)
-    }
+pub(crate) unsafe fn open_table(relid: u32, lock: c_int) -> Result<*mut u8, SiftError> {
+    Ok(unsafe { pg::sift_crt_pg_open_table(u64::from(relid), i64::from(lock))? }.cast())
 }
-pub(crate) unsafe fn palloc_copy_bytes(
-    src: *const u8,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
+pub(crate) unsafe fn palloc_copy_bytes(src: *const u8, bytes: usize) -> Result<*mut u8, SiftError> {
     if bytes == 0 {
         return Ok(ptr::null_mut());
     }
-    let pa_p0: *mut u8 = core::ptr::null_mut();
-    let mut pa_ret: u64 = 0;
-    let pa_u0: u64 = bytes as u64;
-    let st = unsafe { pg::sift_crt_pg_alloc(pa_p0.cast(), pa_u0, &mut pa_ret, err) };
-    st.into_result()?;
-    let dst = pa_ret as usize as *mut u8;
+    let dst = unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), bytes as u64)? };
     unsafe { sift_pg_base::guard::copy_opt(src, dst, bytes) };
-    Ok(dst.cast())
+    Ok(dst)
 }
 unsafe fn create_context(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    create: impl FnOnce(*mut HostMemCtx, *mut c_char, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    create: impl FnOnce(*mut HostMemCtx, *mut c_char) -> Result<*mut HostMemCtx, SiftError>,
 ) -> *mut HostMemCtx {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            return_value(out, |result| {
-                create(parent, name.cast_mut().cast(), result, eb)
-            })
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = create(parent, name.cast_mut().cast())?;
+            Ok(())
         })
     }
 }
@@ -138,14 +118,12 @@ pub(crate) unsafe fn crt_put_srf_row(
     rsi: *mut sift_abi::handles::ReturnSetInfo,
     vals: &[usize],
     nulls: &[bool],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         pg::sift_crt_pg_put_values(
             rsi.cast(),
             vals.as_ptr().cast_mut().cast(),
             nulls.as_ptr().cast_mut().cast(),
-            err,
         )
     }
 }
@@ -155,12 +133,11 @@ pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
     p2: *const c_char,
 ) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             crate::crt::host::leaf::actions::inspect_cat_trig_chk(
                 p0.cast(),
                 p1.cast_mut().cast(),
                 p2.cast_mut().cast(),
-                eb,
             )
         });
     }
@@ -171,102 +148,9 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     p2: *const c_char,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            pg::sift_crt_pg_explain_text(p0, p1.cast_mut().cast(), p2.cast_mut().cast(), eb)
+        pg_global::result(|| {
+            pg::sift_crt_pg_explain_text(p0, p1.cast_mut().cast(), p2.cast_mut().cast())
         });
-    }
-}
-#[inline]
-pub(crate) fn set_invariant(err: &mut SiftErrBuf, msg: &str) -> SiftStatus {
-    unsafe { set_err(err, SiftStatus::ErrInvariant, msg, None, None) }
-}
-pub(crate) trait LeafResult {
-    fn from_word(word: u64) -> Self;
-}
-impl<T> LeafResult for *const T {
-    fn from_word(word: u64) -> Self {
-        word.cast_ptr()
-    }
-}
-impl<T> LeafResult for *mut T {
-    fn from_word(word: u64) -> Self {
-        word.cast_ptr()
-    }
-}
-impl LeafResult for bool {
-    fn from_word(word: u64) -> Self {
-        word != 0
-    }
-}
-impl LeafResult for u32 {
-    fn from_word(word: u64) -> Self {
-        word as u32
-    }
-}
-impl LeafResult for c_int {
-    fn from_word(word: u64) -> Self {
-        word as i32
-    }
-}
-impl LeafResult for u64 {
-    fn from_word(word: u64) -> Self {
-        word
-    }
-}
-impl LeafResult for usize {
-    fn from_word(word: u64) -> Self {
-        word as usize
-    }
-}
-#[inline]
-pub(crate) fn ret_val<T: LeafResult>(
-    call: impl FnOnce(&mut u64) -> SiftStatus,
-) -> Result<T, SiftStatus> {
-    let mut value = 0;
-    call(&mut value).into_result()?;
-    Ok(T::from_word(value))
-}
-pub(crate) unsafe fn return_value<T: LeafResult>(
-    out: *mut T,
-    call: impl FnOnce(&mut u64) -> SiftStatus,
-) -> SiftStatus {
-    let mut value = 0;
-    let status = call(&mut value);
-    if status == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = T::from_word(value) }
-    }
-    status
-}
-#[inline]
-pub(crate) fn status_from_result(r: Result<(), SiftStatus>) -> SiftStatus {
-    match r {
-        Ok(()) => SiftStatus::Ok,
-        Err(st) => st,
-    }
-}
-#[inline]
-pub(crate) fn try_status(f: impl FnOnce() -> Result<(), SiftStatus>) -> SiftStatus {
-    status_from_result(f())
-}
-#[inline]
-pub(crate) unsafe fn write_out_result<T>(out: *mut T, r: Result<T, SiftStatus>) -> SiftStatus {
-    match r {
-        Ok(val) => {
-            if !out.is_null() {
-                unsafe { *out = val };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-pub(crate) fn outputs<T: Default>(
-    call: impl FnOnce(&mut T) -> SiftStatus,
-) -> Result<T, SiftStatus> {
-    let mut result = T::default();
-    match call(&mut result) {
-        SiftStatus::Ok => Ok(result),
-        st => Err(st),
     }
 }
 #[unsafe(no_mangle)]

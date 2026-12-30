@@ -35,7 +35,10 @@ struct EmbedRegMatch {
 ///
 fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: c_int) -> c_int {
     let res = catch_unwind(AssertUnwindSafe(|| {
-        if re.is_null() || (len > 0 && pattern.is_null()) {
+        let Some(re) = (unsafe { re.as_mut() }) else {
+            return RegexError::InvArg.code();
+        };
+        if len > 0 && pattern.is_null() {
             return RegexError::InvArg.code();
         }
         // SAFETY: `pattern` is valid for `len` elements when `len > 0` per caller contract.
@@ -44,12 +47,9 @@ fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: 
             Ok(rx) => {
                 let re_info: c_long = if rx.has_backref() { REG_UBACKREF } else { 0 };
                 let raw = Box::into_raw(Box::new(rx)).cast::<c_void>();
-                // SAFETY: `re` is non-null and writable per caller contract.
-                unsafe {
-                    (*re).posix = raw;
-                    (*re).magic = REMAGIC;
-                    (*re).re_info = re_info;
-                }
+                re.posix = raw;
+                re.magic = REMAGIC;
+                re.re_info = re_info;
                 REG_OKAY
             }
             Err(e) => e.code(),
@@ -97,11 +97,13 @@ fn regexec_inner(
     pmatch: *mut c_void,
 ) -> c_int {
     let res = catch_unwind(AssertUnwindSafe(|| {
-        if re.is_null() || (len > 0 && data.is_null()) {
+        let Some(re) = (unsafe { re.as_ref() }) else {
+            return RegexError::InvArg.code();
+        };
+        if len > 0 && data.is_null() {
             return RegexError::InvArg.code();
         }
-        // SAFETY: `re` is non-null and points to a compiled `EmbedRegexT`.
-        let rx_ptr = unsafe { (*re).posix.cast::<Regex>() };
+        let rx_ptr = re.posix.cast::<Regex>();
         if rx_ptr.is_null() {
             return RegexError::InvArg.code();
         }
@@ -194,11 +196,13 @@ pub unsafe extern "C" fn pg_regprefix(
     slength: *mut usize,
 ) -> c_int {
     let res = catch_unwind(AssertUnwindSafe(|| {
-        if re.is_null() || string.is_null() || slength.is_null() {
+        let Some(re) = (unsafe { re.as_ref() }) else {
+            return RegexError::InvArg.code();
+        };
+        if string.is_null() || slength.is_null() {
             return RegexError::InvArg.code();
         }
-        // SAFETY: `re` is non-null.
-        let rx_ptr = unsafe { (*re).posix.cast::<Regex>() };
+        let rx_ptr = re.posix.cast::<Regex>();
         if rx_ptr.is_null() {
             return REG_NOMATCH;
         }
@@ -230,15 +234,13 @@ pub unsafe extern "C" fn pg_regprefix(
 
 fn regfree_inner(re: *mut EmbedRegexT) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if re.is_null() {
+        let Some(re) = (unsafe { re.as_mut() }) else {
             return;
-        }
-        // SAFETY: `re` is non-null and writable; `(*re).posix` was created via `Box::into_raw`.
-        unsafe {
-            sift_pg_base::guard::drop_raw_box((*re).posix.cast::<Regex>());
-            (*re).magic = 0;
-            (*re).posix = ptr::null_mut();
-        }
+        };
+        // SAFETY: `re.posix` was created via `Box::into_raw` in `pg_regcomp`.
+        unsafe { sift_pg_base::guard::drop_raw_box(re.posix.cast::<Regex>()) };
+        re.magic = 0;
+        re.posix = ptr::null_mut();
     }));
 }
 

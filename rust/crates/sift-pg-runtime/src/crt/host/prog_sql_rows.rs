@@ -4,7 +4,7 @@ use super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_of
 use super::pg;
 use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
 #[cfg(feature = "testing")]
-use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, set_pg_err};
+use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
 use crate::crt::PhaseVisit;
 use crate::crt::progress::sift_progress_visit;
 #[cfg(feature = "testing")]
@@ -20,66 +20,55 @@ use crate::crt::progress_ops::{
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
-        let mut rsi = ptr::null_mut();
-        st_try!(super::return_value(&mut rsi, |result| {
-            pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
-        }));
-        let mut ctx = LegacyCtx {
-            rsi,
-            err,
-            status: SiftStatus::Ok,
-        };
+        let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
+        let mut ctx = LegacyCtx { rsi, err: None };
         sift_progress_visit(
             Some(legacy_visit_cb),
             (&raw mut ctx).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
         );
-        ctx.status
+        match ctx.err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_progress_frames(
     relid: u32,
     count: c_int,
-    out_rejected: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut inputs = [0u64; 128];
-        let mut rel = ptr::null_mut();
-        st_try!(super::return_value(&mut rel, |result| {
-            pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast(), result, err)
-        }));
-        let st = (|| -> SiftStatus {
+        let rel = pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast())?
+            as usize as *mut sift_abi::HostRel;
+        let res = (|| -> Result<bool, SiftError> {
             let phase_id = super::pg::sift_crt_pg_agg_phase() as i32;
             let res_id = super::pg::sift_crt_pg_agg_resource() as i32;
             if count < 0 || count > (PROGRESS_HISTORY as i32) + 1 {
-                return set_pg_err(
-                    err,
+                return Err(pg_err(
                     ERRCODE_INVALID_PARAM,
                     "invalid progress frame count",
                     None,
                     None,
-                );
+                ));
             }
             let mut idle = false;
             sift_progress_test_state(&mut idle, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             if sift_r3_host_prog_test_off() || !idle {
-                return set_pg_err(
-                    err,
+                return Err(pg_err(
                     ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
                     "progress reporting must be enabled and idle",
                     None,
                     Some("Turn off sift.test_progress_off and finish any active operation."),
-                );
+                ));
             }
             let mut stale = CProgressHandle::default();
             let mut cur = CProgressHandle::default();
@@ -130,10 +119,9 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
             }
             sift_progress_build_rows(9);
             sift_progress_build_end();
-            *out_rejected = rejected;
-            SiftStatus::Ok
+            Ok(rejected)
         })();
         super::pg_syms::relation_close(rel.cast(), super::pg_syms::ACCESS_SHARE_LOCK);
-        st
+        res
     }
 }

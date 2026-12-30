@@ -69,30 +69,31 @@ unsafe fn morsel_part_of(q: *const CMorselQueue, g: u32) -> u32 {
     }
 }
 pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32) {
-    if q.is_null() || lane_ends.is_null() {
+    let Some(q) = (unsafe { q.as_mut() }) else {
+        return;
+    };
+    if lane_ends.is_null() {
         return;
     }
-    unsafe {
-        let n_lanes = ((*q).n_lanes as usize).min(MORSEL_LANES);
-        let total = (*q).total;
-        let ends = sift_pg_base::guard::opt_slice(lane_ends, n_lanes);
-        let (mut mask, mut lo) = (0u32, 0u32);
-        for (l, &raw_end) in ends.iter().enumerate() {
-            let hi = if l + 1 == n_lanes {
-                total
-            } else {
-                raw_end.max(lo).min(total)
-            };
-            (*q).lanes[l].cursor.store(lo, Ordering::Relaxed);
-            (*q).lanes[l].end = hi;
-            if lo < hi {
-                mask |= 1u32 << l;
-            }
-            lo = hi;
+    let n_lanes = (q.n_lanes as usize).min(MORSEL_LANES);
+    let total = q.total;
+    let ends = unsafe { sift_pg_base::guard::opt_slice(lane_ends, n_lanes) };
+    let (mut mask, mut lo) = (0u32, 0u32);
+    for (l, &raw_end) in ends.iter().enumerate() {
+        let hi = if l + 1 == n_lanes {
+            total
+        } else {
+            raw_end.max(lo).min(total)
+        };
+        q.lanes[l].cursor.store(lo, Ordering::Relaxed);
+        q.lanes[l].end = hi;
+        if lo < hi {
+            mask |= 1u32 << l;
         }
-        (*q).active_mask.store(mask, Ordering::Release);
-        (*q).steal_hint.store(0, Ordering::Release);
+        lo = hi;
     }
+    q.active_mask.store(mask, Ordering::Release);
+    q.steal_hint.store(0, Ordering::Release);
 }
 pub unsafe fn sift_morsel_lane_plan_init(
     p: *mut CMorselLanePlan,
@@ -195,12 +196,13 @@ pub unsafe fn sift_rs_morsel_init_weighted(
             }
         }
         *ps.add(n_parts as usize) = total as u32;
-        (*q).total = total as u32;
-        (*q).n_parts = n_parts;
-        (*q).n_participants = n_participants;
+        let q_ref = &mut *q;
+        q_ref.total = total as u32;
+        q_ref.n_parts = n_parts;
+        q_ref.n_participants = n_participants;
         let n_lanes = n_participants.min(MORSEL_LANES as u32);
-        (*q).n_lanes = n_lanes;
-        (*q).topn_theta.store(0, Ordering::Relaxed);
+        q_ref.n_lanes = n_lanes;
+        q_ref.topn_theta.store(0, Ordering::Relaxed);
         if !work.is_null() && total_work > 0 && n_lanes > 1 {
             let mut plan = CMorselLanePlan {
                 n_lanes: 0,
@@ -247,9 +249,10 @@ unsafe fn morsel_lane_claim(
                 Ordering::Acquire,
             ) {
                 Ok(_) => {
-                    (*m).part = part;
-                    (*m).first = cur - morsel_part_start(q, part);
-                    (*m).n = run;
+                    let mr = &mut *m;
+                    mr.part = part;
+                    mr.first = cur - morsel_part_start(q, part);
+                    mr.n = run;
                     return true;
                 }
                 Err(actual) => cur = actual,
@@ -259,12 +262,10 @@ unsafe fn morsel_lane_claim(
     }
 }
 #[inline]
-unsafe fn morsel_mark_empty(q: *mut CMorselQueue, l: u32) {
+unsafe fn morsel_mark_empty(q: &CMorselQueue, l: u32) {
     let bit = 1u32 << l;
-    unsafe {
-        if ((*q).active_mask.load(Ordering::Acquire) & bit) != 0 {
-            (*q).active_mask.fetch_and(!bit, Ordering::AcqRel);
-        }
+    if (q.active_mask.load(Ordering::Acquire) & bit) != 0 {
+        q.active_mask.fetch_and(!bit, Ordering::AcqRel);
     }
 }
 pub unsafe extern "C" fn sift_morsel_claim(
@@ -272,72 +273,65 @@ pub unsafe extern "C" fn sift_morsel_claim(
     participant: u32,
     m: *mut CMorsel,
 ) -> bool {
-    if q.is_null() || m.is_null() {
+    let (Some(qr), Some(mr)) = (unsafe { q.as_ref() }, unsafe { m.as_mut() }) else {
         return false;
-    }
+    };
     unsafe {
-        let n_lanes = (*q).n_lanes;
-        if n_lanes == 0 || (*q).total == 0 {
+        let n_lanes = qr.n_lanes;
+        if n_lanes == 0 || qr.total == 0 {
             return false;
         }
         let own = participant % n_lanes;
-        let sharers = (*q).n_participants.div_ceil(n_lanes).max(1);
-        if ((*q).active_mask.load(Ordering::Acquire) & (1u32 << own)) != 0 {
-            if morsel_lane_claim(q, own as usize, sharers, m) {
-                (*m).stolen = false;
+        let sharers = qr.n_participants.div_ceil(n_lanes).max(1);
+        if (qr.active_mask.load(Ordering::Acquire) & (1u32 << own)) != 0 {
+            if morsel_lane_claim(q, own as usize, sharers, mr) {
+                mr.stolen = false;
                 return true;
             }
-            morsel_mark_empty(q, own);
+            morsel_mark_empty(qr, own);
         }
         loop {
-            let mask = (*q).active_mask.load(Ordering::Acquire);
+            let mask = qr.active_mask.load(Ordering::Acquire);
             if mask == 0 {
                 return false;
             }
-            let hint = (*q).steal_hint.load(Ordering::Relaxed) % n_lanes;
+            let hint = qr.steal_hint.load(Ordering::Relaxed) % n_lanes;
             let target = if (mask & (1u32 << hint)) != 0 {
                 hint
             } else {
                 let hi = mask & (!0u32 << hint);
                 let chosen = (if hi != 0 { hi } else { mask }).trailing_zeros();
-                (*q).steal_hint.store(chosen, Ordering::Relaxed);
+                qr.steal_hint.store(chosen, Ordering::Relaxed);
                 chosen
             };
-            if morsel_lane_claim(q, target as usize, (*q).n_participants, m) {
-                (*m).stolen = true;
+            if morsel_lane_claim(q, target as usize, qr.n_participants, mr) {
+                mr.stolen = true;
                 return true;
             }
-            morsel_mark_empty(q, target);
-            (*q).steal_hint
+            morsel_mark_empty(qr, target);
+            qr.steal_hint
                 .store((target + 1) % n_lanes, Ordering::Relaxed);
         }
     }
 }
 pub unsafe fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
-    if q.is_null() {
+    let Some(qr) = (unsafe { q.as_ref() }) else {
         return 0;
+    };
+    let n_lanes = (qr.n_lanes as usize).min(MORSEL_LANES);
+    let mut drained = 0u32;
+    for l in 0..n_lanes {
+        let lane = &qr.lanes[l];
+        drained = drained.saturating_add(drain_lane_atomic(&lane.cursor, lane.end));
+        unsafe { morsel_mark_empty(qr, l as u32) };
     }
-    unsafe {
-        let n_lanes = ((*q).n_lanes as usize).min(MORSEL_LANES);
-        let mut drained = 0u32;
-        for l in 0..n_lanes {
-            let lane = &(*q).lanes[l];
-            drained = drained.saturating_add(drain_lane_atomic(&lane.cursor, lane.end));
-            morsel_mark_empty(q, l as u32);
-        }
-        drained
-    }
+    drained
 }
 pub unsafe fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
-    if q.is_null() {
-        return 0;
-    }
-    unsafe { (*q).topn_theta.load(Ordering::Relaxed) }
+    unsafe { q.as_ref() }.map_or(0, |qr| qr.topn_theta.load(Ordering::Relaxed))
 }
 pub unsafe fn sift_morsel_theta_raise(q: *mut CMorselQueue, bits: u64) {
-    if q.is_null() {
-        return;
+    if let Some(qr) = unsafe { q.as_ref() } {
+        let _ = atomic_raise_u64(&qr.topn_theta, bits);
     }
-    let atom = unsafe { &(*q).topn_theta };
-    let _ = atomic_raise_u64(atom, bits);
 }
