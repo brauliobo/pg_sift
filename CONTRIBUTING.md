@@ -13,6 +13,7 @@ scripts/ci.sh affected --focus  # regression tests covering the changed C functi
 ```
 
 - `make check` and CI scripts require bash 4+ (on macOS, `brew install bash` and place it first on `PATH`).
+- `scripts/pgtest.sh install && scripts/pgtest.sh behavior` runs the fast end-to-end tests of `scripts/ci/behavior.txt` (heap answers against both formats): run it before and after every change. `smoke` and CI run it too.
 - Use `scripts/pgtest.sh install && scripts/pgtest.sh start` for an isolated throwaway cluster (`pgtest.sh psql` to connect, `pgtest.sh destroy` to remove).
 - Filter jobs with `SIFT_CI_JOBS=REGEX make check` and control parallelism with `SIFT_LANES=N`.
 - `scripts/run/coldiff.sh` runs differential tests comparing `sift.enable_agg = on` against `off` across fixtures and randomized shapes (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).

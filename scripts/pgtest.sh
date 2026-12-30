@@ -11,7 +11,8 @@
 #   scripts/pgtest.sh psql [...] psql into the test database
 #   scripts/pgtest.sh env        print exports for libpq clients (eval "$(...)")
 #   scripts/pgtest.sh conf       print the postgresql.conf lines that make sift loadable
-#   scripts/pgtest.sh smoke     run the SQL schedule in order, stopping at the first failure, then check standby reads
+#   scripts/pgtest.sh behavior  run the fast end-to-end tests of scripts/ci/behavior.txt: run it before and after a change
+#   scripts/pgtest.sh smoke     run the SQL schedule in order, stopping at the first failure, then behavior and a check of standby reads
 #   scripts/pgtest.sh regress [--shard I/N] [--list] [t...]  make installcheck against the cluster; with test names, ONE pg_regress run for all of them in one fresh database
 #                                (contrib_regression_<first>, the output in $SIFT_TMP/regress/<first>), then one leak check of the server log and one look at what the run left in the
 #                                database (scripts/run/leftovers.sql, exceptions in scripts/run/leftovers.allow). A run that only differs names the tests that differ and runs each alone; a run
@@ -780,15 +781,24 @@ tap_slot() {
 	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) SIFT_PORT_MAX=$((PORT + 10 * SLOT + 9)) "$REPO/scripts/run/budget.sh" tap "$2"
 }
 
+# behavior: the fast end-to-end tests of scripts/ci/behavior.txt in one run
+behavior() {
+	local tests
+	mapfile -t tests <"$REPO/scripts/ci/behavior.txt" || return 1
+	regress "${tests[@]}"
+}
+
 smoke_sql() {
 	local t tests
 	mapfile -t tests <"$REPO/scripts/ci/smoke.txt" || return 1
 	for t in ${tests[@]+"${tests[@]}"}; do
 		regress "$t" || return 1
 	done
+	behavior
 }
 
 case ${1:-} in
+	behavior) run behavior ;;
 	smoke) run smoke_sql && "$0" tap col/f2/standby_par_slab ;;
 	install) install ;;
 	tree-build) tree_build ;;
@@ -826,5 +836,5 @@ case ${1:-} in
 	destroy) stop && rm -rf "$TMP" ;;
 	clean-build) clean_build ;;
 	sanitizer-report) leak_scan "$SANDIR" ;;
-	*) sed -n "2,37p" "$0"; exit 1 ;;
+	*) sed -n "2,38p" "$0"; exit 1 ;;
 esac

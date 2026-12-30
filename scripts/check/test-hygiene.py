@@ -384,15 +384,11 @@ def check_stale_selectors(root, tests):
                             f"scripts/ci/focus-pins.tsv:{n}: pinned test {t} has no test/sql/{t}.sql: "
                             "update the pin to the surviving test or delete it"
                         )
-    smoke = os.path.join(root, 'scripts/ci/smoke.txt')
-    if os.path.isfile(smoke):
-        for n, cols in rows(smoke):
-            t = cols[0].strip()
-            if t not in tests:
-                errs.append(
-                    f"scripts/ci/smoke.txt:{n}: smoke test {t} has no test/sql/{t}.sql: "
-                    "update scripts/ci/smoke.txt to the surviving test or delete the stale row"
-                )
+    for name in ('smoke', 'behavior'):
+        rel = f'scripts/ci/{name}.txt'
+        if os.path.isfile(os.path.join(root, rel)):
+            errs += [f"{rel}:{n}: {name} test {cols[0].strip()} has no test/sql/{cols[0].strip()}.sql: update {rel} to the surviving test or delete the stale row"
+                     for n, cols in rows(os.path.join(root, rel)) if cols[0].strip() not in tests]
     cassert = os.path.join(root, 'scripts/ci/regress-times-cassert.tsv')
     if os.path.isfile(cassert):
         seen = {}
@@ -728,6 +724,7 @@ def selftest():
         ('obsolete focus pin test fails', {'src/x.c': '', 'scripts/ci/focus-pins.tsv': 'src/x.c\ta gone\n'}, False, {}, ['scripts/ci/focus-pins.tsv:1: pinned test gone has no test/sql/gone.sql']),
         ('obsolete focus pin source fails', {'scripts/ci/focus-pins.tsv': 'src/missing.c\ta\n'}, False, {}, ['scripts/ci/focus-pins.tsv:1: pinned source src/missing.c does not exist']),
         ('stale smoke entry fails', {'scripts/ci/smoke.txt': 'a\ngone\n'}, False, {}, ['scripts/ci/smoke.txt:2: smoke test gone has no test/sql/gone.sql']),
+        ('stale behavior entry fails', {'scripts/ci/behavior.txt': 'a\ngone\n'}, False, {}, ['scripts/ci/behavior.txt:2: behavior test gone has no test/sql/gone.sql']),
         ('stale cassert timing row fails', {'scripts/ci/regress-times-cassert.tsv': 'a\t1.0\ngone\t2.0\n'}, False, {}, ['scripts/ci/regress-times-cassert.tsv:2: gone has no test/sql/gone.sql']),
         ('copied psql_fresh launcher fails',
          {'test/t/x.sh': '#!/bin/bash\npsql_fresh() { psql -X -At -q -v ON_ERROR_STOP=1 -h "$(node_sock p)" -p "$(port p)" -U postgres -d "$(node_db p)" "$@"; }\n'},
