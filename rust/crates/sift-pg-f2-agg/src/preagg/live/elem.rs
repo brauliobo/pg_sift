@@ -15,8 +15,8 @@ use crate::preagg::core::abi::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
 };
 use crate::preagg::core::host::{
-    has_err, run_pg_ret, sift_derived_classify_leaf, sift_f2e_pg_bms_is_member,
-    sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_preagg_delta_ok,
+    has_err, pp_preagg_v2_subtract, run_pg_ret, sift_derived_classify_leaf,
+    sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_note_stat, sift_preagg_delta_ok,
 };
 use crate::preagg::core::source::{
     cd_matches_offer_inner, derived_payload_slot, gran_baseline_inner, stored_granule_why_inner,
@@ -468,8 +468,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         gr.borrowed = false;
         gr.span = ptr::null_mut();
         if n > 0 {
-            let ok_sub = sift_pg_pp_call_c(
-                43,
+            let ok_sub = pp_preagg_v2_subtract(
                 cd.cast_mut().cast(),
                 ptr::from_mut(gr).cast(),
                 view_buf.as_mut_ptr().cast(),

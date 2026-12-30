@@ -911,7 +911,16 @@ pub unsafe fn check_derived_mvcc(
             return false;
         }
         dlp_set_lookup_stale(dlp, !mvcc_ok);
-        !dlp_lookup_stale(dlp)
-            || crate::two::core::pg::sift_f2pg_two_misc_op(6, dlp.cast(), snap.cast(), err)
+        !dlp_lookup_stale(dlp) || {
+            let mut matched = false;
+            sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_mvcc_bypass(
+                dlp.cast(),
+                snap.cast(),
+                &mut matched,
+                err,
+            )
+            .is_ok()
+                && matched
+        }
     }
 }

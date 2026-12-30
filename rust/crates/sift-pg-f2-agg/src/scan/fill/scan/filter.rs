@@ -13,7 +13,7 @@ use crate::scan::fill::{
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_agg::agg_topn::clause_groups_all_true;
 use sift_f2_agg::scan::fill_engine::{SAGG_STAGE_GROUP_FILTER, col_is_elided};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
@@ -38,10 +38,9 @@ const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
 }
 unsafe fn pred_zone_all_true(
     s: &CAggScan,
-    b: *const F2ScanBatch,
+    batch: &crate::views::ScanBatchView<'_>,
     pred: *const CSiftPred,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut leaf: c_int = 0;
         if !sift_agg_filter_pred_zone_leaf(
@@ -52,7 +51,7 @@ unsafe fn pred_zone_all_true(
             pred.cast(),
             &mut leaf,
         ) {
-            return false;
+            return Ok(false);
         }
         let mut z = SiftZone {
             min_bits: 0,
@@ -62,45 +61,45 @@ unsafe fn pred_zone_all_true(
         };
         let mut nrows = 0u32;
         let mut matched = false;
-        let st = leaf::preaggregate::leaf_zone(
-            b.cast_mut().cast(),
-            ptr::addr_of_mut!(z).cast(),
-            ptr::addr_of_mut!(nrows),
-            leaf,
-            &mut matched,
-            err,
-        );
-        if st != sift_abi::SiftStatus::Ok || !matched || err_failed(err) {
-            return false;
+        sift_pg_base::pg::error::pg_try(|eb| {
+            leaf::preaggregate::leaf_zone(
+                batch.as_ptr().cast_mut().cast(),
+                ptr::addr_of_mut!(z).cast(),
+                ptr::addr_of_mut!(nrows),
+                leaf,
+                &mut matched,
+                eb,
+            )
+        })?;
+        if !matched {
+            return Ok(false);
         }
-        sift_agg_filter_pred_zone_match(
+        Ok(sift_agg_filter_pred_zone_match(
             s.defs.add(leaf as usize),
             leaf,
             pred.cast(),
             &z,
             nrows,
             true,
-        )
+        ))
     }
 }
 unsafe fn clause_zone_all_true(
     s: &CAggScan,
-    b: *const F2ScanBatch,
+    batch: &crate::views::ScanBatchView<'_>,
     cl: &CSiftClause,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     if cl.npred <= 0 || cl.npred as usize > CLAUSE_MAX_PREDS {
-        return false;
+        return Ok(false);
     }
     let n = cl.npred as usize;
     let mut groups = [0i32; CLAUSE_MAX_PREDS];
     let mut ok = [false; CLAUSE_MAX_PREDS];
     for p in 0..n {
         groups[p] = cl.pred[p].group;
-        ok[p] = unsafe { pred_zone_all_true(s, b, ptr::addr_of!(cl.pred[p]), &mut *err) };
-        return_on_error!(err, false);
+        ok[p] = unsafe { pred_zone_all_true(s, batch, ptr::addr_of!(cl.pred[p]))? };
     }
-    clause_groups_all_true(&groups[..n], &ok[..n])
+    Ok(clause_groups_all_true(&groups[..n], &ok[..n]))
 }
 unsafe fn mark_vec_non_filter(s: *mut CAggScan, v: *const CSiftVec) {
     if v.is_null() {
@@ -246,18 +245,20 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
         {
             return;
         }
-        pg_global::call(|eb| {
+        let Some(batch) = crate::views::ScanBatchView::from_raw(b) else {
+            return;
+        };
+        pg_global::result(|| {
             let (mut mask, mut rem) = (0u64, (*s).fclause_provable);
             while rem != 0 {
                 let f = rem.trailing_zeros() as usize;
                 rem &= rem - 1;
-                if clause_zone_all_true(&*s, b, &*(*s).gate_clause.add(f), eb) {
+                if clause_zone_all_true(&*s, &batch, &*(*s).gate_clause.add(f))? {
                     mask |= 1u64 << f;
                 }
-                sift_pg_base::try_status!(err_status(eb));
             }
             (*s).batch_filter_all_true = mask;
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }

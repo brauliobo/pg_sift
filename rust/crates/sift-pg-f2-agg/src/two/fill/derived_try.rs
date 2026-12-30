@@ -18,7 +18,7 @@ use crate::two::core::abi::{
 };
 use crate::two::core::pg::{
     sift_f2pg_two_gran_nulls_read, sift_f2pg_two_list_copy, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_misc_op, sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_has_emb_preagg,
     sift_f2pg_two_stored_elem_record, sift_part_open_desc, sift_preagg_bind_same_layout,
     sift_preagg_bind_save_layout, sift_preagg_part_open, sift_preagg_record_section,
 };
@@ -226,10 +226,8 @@ unsafe fn bind_payload(
                 && !derived.is_null()
                 && ctx.derived_cubes.is_null()
             {
-                let _ = sift_f2pg_two_misc_op(
-                    4,
-                    (&raw mut derived).cast::<c_void>(),
-                    ptr::null_mut(),
+                let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
+                    (&raw mut derived).cast(),
                     err,
                 );
                 {
@@ -290,10 +288,8 @@ unsafe fn bind_payload(
             ctx.pb = *ctx.derived_cubes;
         } else if !derived.is_null() {
             if !ctx.derived_shared {
-                let _ = sift_f2pg_two_misc_op(
-                    4,
-                    (&raw mut derived).cast::<c_void>(),
-                    ptr::null_mut(),
+                let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
+                    (&raw mut derived).cast(),
                     err,
                 );
             }

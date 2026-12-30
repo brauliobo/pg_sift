@@ -39,7 +39,14 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         let hdr_out = hdr_out.as_mut_ptr();
         let fm_out = fm_out.as_mut_ptr();
         if !syn.is_null() {
-            let sa = lcall!(err, status => leaf::preaggregate::Hdr::new(1, syn.cast_mut().cast(), hdr_out.cast()));
+            #[allow(unused_unsafe)]
+            let (__st, sa) = unsafe {
+                (leaf::preaggregate::Hdr::new(1, syn.cast_mut().cast(), hdr_out.cast()))
+                    .with_status(err)
+            };
+            if __st != sift_abi::SiftStatus::Ok {
+                return __st;
+            }
             let flags = sa.oid0;
             let ncubes = sa.oid1 as usize;
             let sample_bytes = sa.value0;
@@ -51,7 +58,11 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 let so = stats_out;
                 so.ncubes = ncubes as c_int;
                 for k in 0..ncubes {
-                    let ca = lcall!(err, ignore => leaf::preaggregate::Cube::new(1, k as u32, syn.cast_mut().cast()));
+                    #[allow(unused_unsafe)]
+                    let (_, ca) = unsafe {
+                        (leaf::preaggregate::Cube::new(1, k as u32, syn.cast_mut().cast()))
+                            .with_status(err)
+                    };
                     so.cube_bytes[k] = ca.value0;
                     so.cube_cells[k] = ca.value1 as f64;
                     so.soa_blocks[k] = ca.oid0;
@@ -62,20 +73,34 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 so.valid = true;
             }
             if (flags & SIFT_PSYN_HAS_FAMILY_META) != 0 {
-                let _fa = lcall!(err, status => leaf::preaggregate::PreaggCostSynopsisToFamilyMeta::new(
-                    syn.cast_mut().cast(),
-                    fm_out.cast(),
-                ));
+                #[allow(unused_unsafe)]
+                let (__st, _fa) = unsafe {
+                    (leaf::preaggregate::PreaggCostSynopsisToFamilyMeta::new(
+                        syn.cast_mut().cast(),
+                        fm_out.cast(),
+                    ))
+                    .with_status(err)
+                };
+                if __st != sift_abi::SiftStatus::Ok {
+                    return __st;
+                }
             }
             return SiftStatus::Ok;
         }
         let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-        let _la = lcall!(err, status => leaf::preaggregate::DerivedLedgerRead {
-            flag0: true,
-            arg0: index.cast(),
-            arg1: meta.cast_mut().cast(),
-            arg2: (&raw mut ledger).cast(),
-        });
+        #[allow(unused_unsafe)]
+        let (__st, _la) = unsafe {
+            (leaf::preaggregate::DerivedLedgerRead {
+                flag0: true,
+                arg0: index.cast(),
+                arg1: meta.cast_mut().cast(),
+                arg2: (&raw mut ledger).cast(),
+            })
+            .with_status(err)
+        };
+        if __st != sift_abi::SiftStatus::Ok {
+            return __st;
+        }
 
         sift_pg_base::guard::copy_opt(
             (&raw const ledger.header).cast::<u8>(),
@@ -157,11 +182,15 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                         out.ncubes = ncubes as c_int;
                         for k in 0..ncubes {
                             let mut cst = crate::two::core::abi::CSiftPreaggCubeStats::default();
-                            let _cs = lcall!(err, ignore => leaf::preaggregate::PreaggPartCubeStats::new(
-                                k as c_int,
-                                pp.cast(),
-                                (&raw mut cst).cast(),
-                            ));
+                            #[allow(unused_unsafe)]
+                            let (_, _cs) = unsafe {
+                                (leaf::preaggregate::PreaggPartCubeStats::new(
+                                    k as c_int,
+                                    pp.cast(),
+                                    (&raw mut cst).cast(),
+                                ))
+                                .with_status(err)
+                            };
                             let mut sm = leaf::preaggregate::PreaggSampleSoaCube::new(
                                 3,
                                 k as c_int,
@@ -231,8 +260,10 @@ unsafe fn accum_part_family_meta(
         if !rd.flag0 {
             return Ok(false);
         }
-        let sh =
-            lcall!(err, ignore => leaf::preaggregate::DerivedPartShare::new(rec.cast_mut().cast()));
+        #[allow(unused_unsafe)]
+        let (_, sh) = unsafe {
+            (leaf::preaggregate::DerivedPartShare::new(rec.cast_mut().cast())).with_status(err)
+        };
         let mut sc =
             leaf::preaggregate::PreaggFamilyMetaScale::new(sh.cost0, pm.as_mut_ptr().cast());
 
@@ -260,7 +291,12 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
         if nlinks == 0 {
             return SiftStatus::Ok;
         }
-        let hg = lcall!(err, status => leaf::preaggregate::HorizonReadGuard::new(index.cast()));
+        #[allow(unused_unsafe)]
+        let (__st, hg) =
+            unsafe { (leaf::preaggregate::HorizonReadGuard::new(index.cast())).with_status(err) };
+        if __st != sift_abi::SiftStatus::Ok {
+            return __st;
+        }
         let guarded = hg.flag0;
         let old = pg_mcxt_current();
         let mut mc = leaf::primitives::AllocSetContextCreateInternal::new(
@@ -303,10 +339,14 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                         Err(e) => st = e,
                     }
                     if has && nlinks > 1 {
-                        let _sc = lcall!(err, ignore => leaf::preaggregate::PreaggFamilyMetaScale::new(
-                            f64::from(nlinks),
-                            fm_out.cast(),
-                        ));
+                        #[allow(unused_unsafe)]
+                        let (_, _sc) = unsafe {
+                            (leaf::preaggregate::PreaggFamilyMetaScale::new(
+                                f64::from(nlinks),
+                                fm_out.cast(),
+                            ))
+                            .with_status(err)
+                        };
                     }
                 }
             }
@@ -357,10 +397,14 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                         }
                     }
                     if st == SiftStatus::Ok && has && sampled > 0 && total_parts > sampled {
-                        let _sc = lcall!(err, ignore => leaf::preaggregate::PreaggFamilyMetaScale::new(
-                            f64::from(total_parts) / f64::from(sampled),
-                            fm_out.cast(),
-                        ));
+                        #[allow(unused_unsafe)]
+                        let (_, _sc) = unsafe {
+                            (leaf::preaggregate::PreaggFamilyMetaScale::new(
+                                f64::from(total_parts) / f64::from(sampled),
+                                fm_out.cast(),
+                            ))
+                            .with_status(err)
+                        };
                     }
                 }
             }
@@ -388,25 +432,33 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let av = lcall!(err, ignore => leaf::preaggregate::Scan::new(s_p));
+        #[allow(unused_unsafe)]
+        let (_, av) = unsafe { (leaf::preaggregate::Scan::new(s_p)).with_status(err) };
         if av.arg0.is_null() {
             return false;
         }
         let host = av.arg1;
         let snap = av.arg2;
-        let rm = lcall!(err, leaf::primitives::RelationGetDescr::new(host), false);
+        #[allow(unused_unsafe)]
+        let Some(rm) = super::ok_opt(unsafe {
+            (leaf::primitives::RelationGetDescr::new(host)).with_status(err)
+        }) else {
+            return false;
+        };
         let natts = rm.index0;
         if attno <= 0 || i32::from(attno) > natts {
             return false;
         }
-        let sm = lcall!(
-            err,
-            leaf::primitives::F2StoreOpen {
+        #[allow(unused_unsafe)]
+        let Some(sm) = super::ok_opt(unsafe {
+            (leaf::primitives::F2StoreOpen {
                 arg0: host,
                 ..Default::default()
-            },
-            false
-        );
+            })
+            .with_status(err)
+        }) else {
+            return false;
+        };
         let schema = &*sm.arg1.cast::<SiftColSchema>();
         let first: *const c_int = sm.arg2.cast();
         let leaf = *first.add(attno as usize);
@@ -430,27 +482,31 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
             );
             let l0_head = core::ptr::read_unaligned(rptr.add(404).cast::<u32>());
             if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
-                let l0 = lcall!(
-                    err,
-                    leaf::preaggregate::L0SlabRows::new(l0_head, part_id as i32, host),
-                    false
-                );
+                #[allow(unused_unsafe)]
+                let Some(l0) = super::ok_opt(unsafe {
+                    (leaf::preaggregate::L0SlabRows::new(l0_head, part_id as i32, host))
+                        .with_status(err)
+                }) else {
+                    return false;
+                };
                 *cur = CSiftUnitZone {
                     rows: l0.value0.min(u64::from(u32::MAX)) as u32,
                     ..Default::default()
                 };
             } else {
-                let pn = lcall!(
-                    err,
-                    leaf::preaggregate::F2PinHold {
+                #[allow(unused_unsafe)]
+                let Some(pn) = super::ok_opt(unsafe {
+                    (leaf::preaggregate::F2PinHold {
                         oid1: part_id as u32,
                         flag0: true,
                         arg0: host,
                         arg1: (rptr.add(16).cast_mut()).cast(),
                         ..Default::default()
-                    },
-                    false
-                );
+                    })
+                    .with_status(err)
+                }) else {
+                    return false;
+                };
                 let pin = pn.arg0;
                 let part = pn.arg1;
                 let gdir: *const CSiftGranuleDesc = pn.arg2.cast();
@@ -520,7 +576,11 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                             }
                         }
                     }
-                    let _cl = lcall!(err, ignore => leaf::preaggregate::Close::new(rd_buf.as_mut_ptr().cast()));
+                    #[allow(unused_unsafe)]
+                    let (_, _cl) = unsafe {
+                        (leaf::preaggregate::Close::new(rd_buf.as_mut_ptr().cast()))
+                            .with_status(err)
+                    };
                 }
                 let _uh = leaf::preaggregate::F2PinUnhold::new(pin.cast()).query();
             }

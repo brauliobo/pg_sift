@@ -11,8 +11,8 @@ use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::scan::fill::pg_scan::{
-    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_bind_gates, sift_pg_sf_json_op,
-    sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    set_inv_err, sf_json_exception_raise, sf_json_exception_read, sf_json_held_int,
+    sift_f2e_pg_varlena_bytes, sift_pg_sf_bind_gates, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
@@ -147,23 +147,10 @@ unsafe fn fill_exceptions_impl(
                     continue;
                 }
                 (*s).read_again[i >> 6] |= 1u64 << (i & 63);
-                let mut iv = 0i64;
-                let ok = sift_pg_sf_json_op(
-                    0,
-                    0,
-                    false,
-                    0,
-                    *cv.xpay.add(r),
-                    *cv.xplen.add(r),
-                    0.0,
-                    (*s).batch_cx,
-                    &mut iv,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut *err,
-                ) != 0;
+                let iv_opt =
+                    sf_json_held_int(*cv.xpay.add(r), *cv.xplen.add(r), (*s).batch_cx, err);
                 return_on_error!(err, ptr::null_mut());
-                if ok {
+                if let Some(iv) = iv_opt {
                     ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }
@@ -179,19 +166,17 @@ unsafe fn fill_exceptions_impl(
             (*s).read_again[i >> 6] |= 1u64 << (i & 63);
             let (mut iv, mut fv) = (0i64, 0.0f64);
             let mut sv = CSiftStrView::empty();
-            let res = sift_pg_sf_json_op(
-                1,
+            let res = sf_json_exception_read(
                 cr.typid,
                 cr.jsonb_cast,
                 cr.cls,
                 *cv.xpay.add(r),
                 *cv.xplen.add(r),
-                0.0,
                 (*s).batch_cx,
                 &mut iv,
                 &mut fv,
                 &mut sv,
-                &mut *err,
+                err,
             );
             return_on_error!(err, ptr::null_mut());
             if res == SAGG_JX_RAISES as i32 {
@@ -227,18 +212,12 @@ pub(crate) unsafe fn raise_row_impl(
         }
         let v = &*views.add((*c).leaf as usize);
         let ru = r as usize;
-        let _ = sift_pg_sf_json_op(
-            4,
+        sf_json_exception_raise(
             (*c).typid,
             (*c).jsonb_cast,
-            (*c).cls,
             *v.xpay.add(ru),
             *v.xplen.add(ru),
-            0.0,
             (*s).batch_cx,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
             err,
         );
     }

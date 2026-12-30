@@ -14,9 +14,7 @@ use crate::two::core::abi::{
     pag_fact_meas, pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
 };
 use crate::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
-use crate::two::core::pg::{
-    sift_f2pg_two_acc_combine, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
-};
+use crate::two::core::pg::{sift_f2pg_two_acc_combine, sift_f2pg_two_exact_float};
 use crate::two::core::spine::sift_two_put_payload;
 use crate::two::shared::cache::{
     TwoSharedComp, TwoSharedDim, TwoSharedDist, TwoSharedSel, two_preagg_month_matches,
@@ -503,7 +501,7 @@ pub(crate) unsafe fn two_preagg_scale_accs(
             sift_pg_base::guard::opt_slice_mut(ptr, na)
         };
         if !scale_two_accs(descs_init, tvec_init, exact_float, mult) {
-            sift_f2pg_two_err_op(1, ptr::null(), err);
+            let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(err);
             return;
         }
         for j in 0..na {

@@ -1,4 +1,4 @@
-use crate::common::host_alloc_in;
+use crate::common::{call_eb, host_alloc_in};
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -101,8 +101,6 @@ pub const STAT_CHILD_STR_GRANULES: usize = 192;
 pub const STAT_DIRTY_ROWS: usize = 200;
 pub const STAT_AIO_BATCHES: usize = 208;
 pub const STAT_AIO_BLOCKS: usize = 216;
-use crate::common::err_failed;
-use sift_abi::SiftErrBuf;
 pub use sift_abi::ffi::CSiftArrayLayout;
 /// C-ABI mirror of `PullGroup` (`ext_int.h`, 520 bytes).
 #[repr(C)]
@@ -318,8 +316,7 @@ pub(crate) unsafe fn pull_put_cell_impl(
     j: u32,
     c: *const CSiftCell,
     bools: bool,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cell = &*c;
         let iv = if cell.isnull { 0 } else { cell.i };
@@ -355,12 +352,16 @@ pub(crate) unsafe fn pull_put_cell_impl(
                 *data.cast::<CSiftStrView>().add(idx) = sv;
             }
             _ => {
-                pull_unholdable_impl(p, err);
+                pull_unholdable_impl(p)?;
             }
         }
+        Ok(())
     }
 }
-pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf) -> *const u8 {
+pub(crate) unsafe fn granule_tags(
+    p: *mut c_void,
+    i: c_int,
+) -> Result<*const u8, sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
         let xtag_arr = pull_field::<*mut *mut u8>(p, OFF_XTAG);
@@ -370,18 +371,22 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
             let n = (pull_field::<u32>(p, OFF_N)).max(1) as usize;
             let buf = host_alloc_in(gcx, n, 1, false).cast::<u8>();
             if buf.is_null() {
-                return ptr::null();
+                return Ok(ptr::null());
             }
             let spec = pull_spec(p);
             let (leaf, gv) = ((*spec.col.add(idx)).leaf, p.byte_add(OFF_GV));
-            sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, err);
-            return_on_error!(err, ptr::null());
+            call_eb(|eb| sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, eb))?;
             *slot = buf;
         }
-        *slot
+        Ok(*slot)
     }
 }
-unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut SiftErrBuf) {
+unsafe fn granule_nans(
+    p: *mut c_void,
+    i: c_int,
+    off: u16,
+    cnt: u16,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
         sift_f2_pull_nan_reset(p, i);
@@ -390,11 +395,11 @@ unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut S
         let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
         let v = &*vec_arr.add(idx);
         if !has_nan || v.all_valid {
-            return;
+            return Ok(());
         }
-        let tags = granule_tags(p, i, err);
-        if err_failed(err) || tags.is_null() {
-            return;
+        let tags = granule_tags(p, i)?;
+        if tags.is_null() {
+            return Ok(());
         }
         for j in 0..u32::from(cnt) {
             let ju = j as usize;
@@ -404,9 +409,15 @@ unsafe fn granule_nans(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut S
                 sift_f2_pull_put_nan(p.cast(), i, j, true, tag);
             }
         }
+        Ok(())
     }
 }
-unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut SiftErrBuf) {
+unsafe fn fill_slab_col(
+    p: *mut c_void,
+    i: c_int,
+    off: u16,
+    cnt: u16,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
         let spec = pull_spec(p);
@@ -443,8 +454,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
             } else {
                 nulls = true;
             }
-            pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err);
-            return_on_error!(err);
+            pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools)?;
             sift_f2_pull_put_nan(p.cast(), i, j, cell.isnull, cell.tag);
         }
         v.valid = if nulls { p_valid } else { ptr::null_mut() };
@@ -452,14 +462,14 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         v.len = cnt;
         v.dense = true;
         v.sel = ptr::null_mut();
+        Ok(())
     }
 }
 pub(crate) unsafe fn pull_index_fill_slice_impl(
     p: *mut c_void,
     off: u16,
     cnt: u16,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = pull_spec(p);
         let (is_slab, vec_arr, valid_arr, cur_arr) = (
@@ -486,8 +496,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
         );
         for i in 0..spec.ncols.max(0) {
             if is_slab {
-                fill_slab_col(p, i, off, cnt, err);
-                return_on_error!(err);
+                fill_slab_col(p, i, off, cnt)?;
                 continue;
             }
             let idx = i as usize;
@@ -503,47 +512,44 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 } else {
                     v.r#type
                 };
-                sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, err);
-                return_on_error!(err);
+                call_eb(|eb| {
+                    sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, eb);
+                })?;
                 *cur_on.add(idx) = true;
             }
             let mut has_exc = false;
-            let mut decode_into = |dst: *mut CSiftVec| -> bool {
-                sift_f2as_pg_vec_cursor_decode(
-                    cur_ptr,
-                    u32::from(off),
-                    cnt,
-                    dst,
-                    ptr::null_mut(),
-                    &mut has_exc,
-                    err,
-                );
+            let mut decode_into = |dst: *mut CSiftVec| -> Result<(), sift_host::SiftError> {
+                call_eb(|eb| {
+                    sift_f2as_pg_vec_cursor_decode(
+                        cur_ptr,
+                        u32::from(off),
+                        cnt,
+                        dst,
+                        ptr::null_mut(),
+                        &mut has_exc,
+                        eb,
+                    );
+                })?;
                 core::ptr::write_unaligned(
                     cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>(),
                     gcx_gen,
                 );
-                !err_failed(err)
+                Ok(())
             };
             if col_spec.jtype {
                 let mut b = *v;
                 b.r#type = sift_f2_pull_jtype_raw(p, col_spec.leaf);
-                if !decode_into(&mut b) {
-                    return;
-                }
+                decode_into(&mut b)?;
                 v.valid = b.valid;
                 v.all_valid = b.all_valid;
                 has_exc = false;
             } else if bool_buf.is_null() {
-                if !decode_into(v) {
-                    return;
-                }
+                decode_into(v)?;
             } else {
                 let mut b = *v;
                 b.r#type = SVEC_I64;
                 b.data = bool_buf.cast();
-                if !decode_into(&mut b) {
-                    return;
-                }
+                decode_into(&mut b)?;
                 let sv_out = v.data.cast::<CSiftStrView>();
                 for j in 0..usize::from(cnt) {
                     let valid_j = b.all_valid || {
@@ -571,17 +577,14 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 *v = b;
             }
             if has_exc {
-                pull_unholdable_impl(p, err);
-                return_on_error!(err);
+                pull_unholdable_impl(p)?;
             }
-            granule_nans(p, i, off, cnt, err);
-            return_on_error!(err);
-            pull_patch_col(p, i, off, cnt, err);
-            return_on_error!(err);
+            granule_nans(p, i, off, cnt)?;
+            call_eb(|eb| pull_patch_col(p, i, off, cnt, eb))?;
             if col_spec.jtype {
-                let tags = granule_tags(p, i, err);
-                if err_failed(err) || tags.is_null() {
-                    return;
+                let tags = granule_tags(p, i)?;
+                if tags.is_null() {
+                    return Ok(());
                 }
                 sift_f2_pull_fill_jtype(p, i, tags, off, cnt);
             }
@@ -600,20 +603,20 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             } else {
                 let mcur_ptr = mcur_arr.add(midx * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
                 if !*mcur_on.add(midx) {
-                    sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, err);
-                    return_on_error!(err);
+                    call_eb(|eb| {
+                        sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, eb);
+                    })?;
                     *mcur_on.add(midx) = true;
                 }
-                sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, err);
-                return_on_error!(err);
-                pull_patch_mask(p, m, off, cnt, err);
-                return_on_error!(err);
+                call_eb(|eb| sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, eb))?;
+                call_eb(|eb| pull_patch_mask(p, m, off, cnt, eb))?;
             }
             *masks_arr.add(midx) = CSiftVexprMaskIn {
                 bits: mb,
                 valid: ptr::null(),
             };
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn pull_index_payload_impl(
@@ -621,8 +624,7 @@ pub(crate) unsafe fn pull_index_payload_impl(
     i: c_int,
     at: u32,
     len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> *const c_char {
+) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
         let spec = pull_spec(p);
@@ -630,42 +632,41 @@ pub(crate) unsafe fn pull_index_payload_impl(
         let is_slab = pull_field::<bool>(p, OFF_IS_SLAB);
         if is_slab {
             let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
-            return rowbuf_payload(rb, leaf, at, len);
+            return Ok(rowbuf_payload(rb, leaf, at, len));
         }
-        let tags = granule_tags(p, i, err);
-        if err_failed(err) || tags.is_null() {
-            return ptr::null();
+        let tags = granule_tags(p, i)?;
+        if tags.is_null() {
+            return Ok(ptr::null());
         }
         let tag = *tags.add(at as usize);
         if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         let gv = p.byte_add(OFF_GV);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as i32, len, err)
+        call_eb(|eb| sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as i32, len, eb))
     }
 }
 pub(crate) unsafe fn pull_index_tag_impl(
     p: *mut u8,
     i: c_int,
     at: u32,
-    err: *mut SiftErrBuf,
-) -> u8 {
+) -> Result<u8, sift_host::SiftError> {
     unsafe {
         let p = p.cast();
         let idx = i as usize;
         let leaf = (*pull_spec(p).col.add(idx)).leaf;
         if pull_field::<bool>(p, OFF_IS_SLAB) {
             let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
-            return rowbuf_cell_direct(&*rb, leaf, at).tag;
+            return Ok(rowbuf_cell_direct(&*rb, leaf, at).tag);
         }
         if !pull_field::<*const u8>(p, OFF_GM).is_null() {
-            return sift_abi::col::SIFT_COLTAG_UNSURE;
+            return Ok(sift_abi::col::SIFT_COLTAG_UNSURE);
         }
-        let tags = granule_tags(p, i, err);
-        if err_failed(err) || tags.is_null() {
-            return sift_abi::col::SIFT_COLTAG_UNSURE;
+        let tags = granule_tags(p, i)?;
+        if tags.is_null() {
+            return Ok(sift_abi::col::SIFT_COLTAG_UNSURE);
         }
-        *tags.add(at as usize)
+        Ok(*tags.add(at as usize))
     }
 }

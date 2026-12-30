@@ -12,7 +12,7 @@ use crate::two::core::abi::{
     TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
-use crate::two::core::pg::{sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op};
+use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
@@ -683,7 +683,9 @@ unsafe fn run_pre_reduce_with_table(
                     is_new,
                     dst,
                 ) {
-                    sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
+                        host.err,
+                    );
                     return true;
                 }
             } else {
@@ -707,14 +709,18 @@ unsafe fn run_pre_reduce_with_table(
                         &host.agg_descs[..naggs],
                         acc_buf.as_mut_ptr(),
                     ) {
-                        sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                        let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
+                            host.err,
+                        );
                         return true;
                     }
                     &acc_buf[..naggs]
                 } else if *f.acc_ok.add(c as usize) {
                     sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
                 } else {
-                    sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(
+                        host.err,
+                    );
                     return true;
                 };
 

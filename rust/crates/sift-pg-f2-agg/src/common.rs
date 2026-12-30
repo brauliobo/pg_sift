@@ -141,6 +141,25 @@ pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create
 pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
 #[inline]
+pub(crate) fn call_eb<T>(f: impl FnOnce(*mut SiftErrBuf) -> T) -> Result<T, sift_host::SiftError> {
+    let mut out = None;
+    sift_pg_base::pg::error::pg_try(|eb| {
+        out = Some(f(eb as *mut SiftErrBuf));
+        err_status(eb)
+    })?;
+    out.ok_or_else(|| sift_host::SiftError::invariant("call_eb completed without output"))
+}
+#[inline]
+pub(crate) unsafe fn result_to_status(
+    err: *mut SiftErrBuf,
+    res: Result<(), sift_host::SiftError>,
+) -> SiftStatus {
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
+}
+#[inline]
 pub(crate) fn err_status(err: *const SiftErrBuf) -> SiftStatus {
     if err.is_null() {
         return SiftStatus::Ok;

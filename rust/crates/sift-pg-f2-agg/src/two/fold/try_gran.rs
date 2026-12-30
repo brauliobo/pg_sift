@@ -21,8 +21,8 @@ use crate::two::core::jexpr_memo::{
     PeriodRowCache, TwoJexprMemoGuard, lookup_init_mult_cached, lookup_next_cached, write_key_val,
 };
 use crate::two::core::pg::{
-    sift_f2pg_two_chunk_cx, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
-    sift_f2pg_two_gran_dist_read, sift_f2pg_two_pfree, sift_preagg_dist_values,
+    sift_f2pg_two_chunk_cx, sift_f2pg_two_exact_float, sift_f2pg_two_gran_dist_read,
+    sift_f2pg_two_pfree, sift_preagg_dist_values,
 };
 use crate::two::core::spine::{
     two_preagg_probe_spine, two_preagg_probe_spine_cached, two_preagg_put_ext_keys,
@@ -32,6 +32,10 @@ use crate::two::shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::SiftErrBuf;
+#[inline]
+unsafe fn fail_corrupt(msg: &core::ffi::CStr, err: *mut SiftErrBuf) {
+    let _ = unsafe { sift_fail_corrupt(msg.as_ptr().cast_mut().cast(), err) };
+}
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::{
     DIST_SRC_ZONE_CONST, TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
@@ -47,6 +51,7 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
 };
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::leaf::primitives::{float_overflow_error, sift_fail_corrupt};
 pub(super) struct RsTwoFoldHost<'a> {
     pub(super) ctx: &'a mut CTwoPreaggCtx,
     pub(super) o: *const CSiftF2GranOffer,
@@ -133,11 +138,7 @@ impl RsTwoFoldHost<'_> {
             let mut staged = if !f.keys.is_null() { f.key_mask } else { 0 };
             if staged != 0 {
                 if !*f.key_ok.add(cell as usize) {
-                    sift_f2pg_two_err_op(
-                        2,
-                        c"sift: a dictionary code is past its dictionary".as_ptr(),
-                        self.err,
-                    );
+                    fail_corrupt(c"sift: a dictionary code is past its dictionary", self.err);
                     return;
                 }
                 let mut src = f.keys.add((cell as usize) * (f.nkeys as usize));
@@ -158,11 +159,7 @@ impl RsTwoFoldHost<'_> {
                     sm &= sm - 1;
                     let sd = &*f.shared_dim[i];
                     if !sd.ok {
-                        sift_f2pg_two_err_op(
-                            2,
-                            c"sift: a dictionary code is past its dictionary".as_ptr(),
-                            self.err,
-                        );
+                        fail_corrupt(c"sift: a dictionary code is past its dictionary", self.err);
                         return;
                     }
                     staged |= 1u32 << (i as u32);
@@ -517,7 +514,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 false
             };
             if !ok {
-                sift_f2pg_two_err_op(1, ptr::null(), self.err);
+                let _ = float_overflow_error(self.err);
                 return;
             }
             if self.ctx.lookup_mult > 1 {
@@ -679,9 +676,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 let set = &sd.sets[c as usize];
                 self.cur_vals = sd.values.as_ptr().add(set.offset as usize);
                 if set.count == u32::MAX {
-                    sift_f2pg_two_err_op(
-                        2,
-                        c"sift: a list of distinct values is longer than its bytes".as_ptr(),
+                    fail_corrupt(
+                        c"sift: a list of distinct values is longer than its bytes",
                         self.err,
                     );
                     return 0;
@@ -693,9 +689,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     .add((c as usize) * (f.nsets as usize) + (slot as usize));
                 self.cur_vals = f.values.add(set.offset as usize);
                 if set.count == u32::MAX {
-                    sift_f2pg_two_err_op(
-                        2,
-                        c"sift: a list of distinct values is longer than its bytes".as_ptr(),
+                    fail_corrupt(
+                        c"sift: a list of distinct values is longer than its bytes",
                         self.err,
                     );
                     return 0;
@@ -730,10 +725,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 cnt
             };
             if n > cap {
-                sift_f2pg_two_err_op(
-                    2,
-                    c"sift: a set of distinct values names more codes than its dictionary holds"
-                        .as_ptr(),
+                fail_corrupt(
+                    c"sift: a set of distinct values names more codes than its dictionary holds",
                     self.err,
                 );
                 return 0;

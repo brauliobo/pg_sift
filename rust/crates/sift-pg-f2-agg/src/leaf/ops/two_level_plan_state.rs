@@ -81,7 +81,9 @@ unsafe fn two_op_pk(
         if ru.type_id != INT2OID && ru.type_id != INT4OID && ru.type_id != INT8OID {
             return false;
         }
-        let ik = lcall!(err, ignore => leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value));
+        #[allow(unused_unsafe)]
+        let (_, ik) =
+            unsafe { (leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value)).with_status(err) };
         *val_out = ik.number0;
         return true;
     }
@@ -172,7 +174,12 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ptr::read_unaligned(hb.add(122).cast::<i16>()),
         )
     };
-    let pi = lcall!(err, leaf::custom_scan::OuterPlanState::new(1, ps.cast()));
+    #[allow(unused_unsafe)]
+    let Some(pi) = super::ok_opt(unsafe {
+        (leaf::custom_scan::OuterPlanState::new(1, ps.cast())).with_status(err)
+    }) else {
+        return;
+    };
     let (tlist, qual, outer_ps, inner_ps, arr_plans, sub_ps, extra_list, scan_q1, scan_q2, pli) = (
         pi.arg0, pi.arg1, pi.arg2, pi.arg3, pi.arg4, pi.arg5, pi.arg6, pi.arg7, pi.arg8, pi.arg9,
     );
@@ -210,9 +217,13 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.next_p = p.attno;
             let nn = unsafe { pg_list_len(extra_list.cast()) };
             for i in 0..nn {
-                let nl = lcall!(err, ignore => leaf::custom_scan::Paramno::new(2, unsafe {
-                    pg_list_nth(extra_list.cast(), i).cast()
-                }));
+                #[allow(unused_unsafe)]
+                let (_, nl) = unsafe {
+                    (leaf::custom_scan::Paramno::new(2, unsafe {
+                        pg_list_nth(extra_list.cast(), i).cast()
+                    }))
+                    .with_status(err)
+                };
                 if nl.flag0
                     && nl.index1 == outer_var
                     && nl.index2 == i32::from(k.attno)
@@ -341,8 +352,10 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     {
         return;
     }
-    let rt =
-        lcall!(err, ignore => leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast()));
+    #[allow(unused_unsafe)]
+    let (_, rt) = unsafe {
+        (leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast())).with_status(err)
+    };
     if rt.oid1 != 0 || rt.oid0 != entity_relid || rt.flag0 {
         return;
     }

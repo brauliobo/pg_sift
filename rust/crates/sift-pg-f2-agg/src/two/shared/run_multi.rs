@@ -23,7 +23,7 @@ use crate::two::core::comp::{
 };
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_misc_op,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
     sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc, sift_f2pg_two_shared_flush_all_cb,
     sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
     sift_f2pg_two_stored_open_shared,
@@ -700,8 +700,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                             }
                             let pa = &mut *arms.add(pull_idx as usize);
                             if !pa.used_fallback && !pa.has_l0_overlay && !(*lead).star.is_null() {
-                                let _ = sift_f2pg_two_misc_op(
-                                    7,
+                                let _ = sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_open_raw(
                                     (*lead).star,
                                     (*lead).pipe.cast(),
                                     err,
@@ -820,8 +819,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                     ) {
                                         let a = &mut *arms.add(i);
                                         if !a.used_fallback && !(*u).star.is_null() {
-                                            let _ = sift_f2pg_two_misc_op(
-                                                7,
+                                            let _ = sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_open_raw(
                                                 (*u).star,
                                                 (*u).pipe.cast(),
                                                 err,
@@ -858,12 +856,18 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 }
                 two_preagg_shared_reset_cache(&mut sh, cl_err);
                 sh.caches.drain_part_derived(|p| {
-                    let _ =
-                        sift_f2pg_two_misc_op(3, (p as *mut u8).cast(), ptr::null_mut(), cl_err);
+                    let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_unlock(
+                        (p as *mut u8).cast(),
+                        cl_err,
+                    );
                 });
                 let _ = sift_r3_rs_derived_list_close_mvcc_cache(sh.mvcc_cache, cl_err);
                 if !cohort_stored.is_null() {
-                    let _ = sift_f2pg_two_misc_op(1, cohort_stored, ptr::null_mut(), cl_err);
+                    let _ =
+                        sift_pg_f2_storage::storage::leaf::custom_scan::preagg_stored_close_list(
+                            cohort_stored.cast(),
+                            cl_err,
+                        );
                 }
                 (crate::host().sift_mem_end)((&raw mut sh.part_mem).cast());
                 drop(sh);

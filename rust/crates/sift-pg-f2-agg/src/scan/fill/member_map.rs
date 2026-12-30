@@ -6,8 +6,9 @@ use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise
 use crate::common::{err_failed, host_alloc_in};
 use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_json_op,
-    sift_pg_sf_stat_op,
+    mem_jb_array_layout_from_lengths, mem_jb_make_array_length_expr, sf_json_array_length_raise,
+    sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create,
+    sift_host_pg_mcxt_reset, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -68,18 +69,12 @@ unsafe fn map_layout_for(
         if lay_ptr.is_null() {
             return ptr::null();
         }
-        let mut isnull_p = g.isnull.cast::<c_char>();
-        let _ = sift_pg_mem_jb_op(
-            7,
-            ptr::null_mut(),
-            ptr::null(),
+        let _ = mem_jb_array_layout_from_lengths(
             g.i.cast::<c_char>(),
             gran_n as u32,
             (*s).map_lay_cx,
-            ptr::null_mut(),
-            &mut isnull_p,
-            ptr::null_mut(),
-            lay_ptr.cast::<*mut c_void>(),
+            g.isnull.cast::<c_char>(),
+            lay_ptr.cast(),
             err,
         );
         lay_ptr
@@ -447,27 +442,13 @@ pub(crate) unsafe fn member_raise_impl(
         let cr = &*c;
         let m = member_cell_at_row(s, &*c, views, tid, r, &mut *err);
         return_on_error!(err);
-        let op = if (*cr.member).length {
-            5
+        if (*cr.member).length {
+            sf_json_array_length_raise(m.pay, m.plen, (*s).batch_cx, err);
         } else if m.kind == CellKind::Float {
-            6
+            sf_json_float_int_raise(cr.typid, m.f, err);
         } else {
-            4
-        };
-        let _ = sift_pg_sf_json_op(
-            op,
-            cr.typid,
-            cr.jsonb_cast,
-            cr.cls,
-            m.pay,
-            m.plen,
-            m.f,
-            (*s).batch_cx,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
+            sf_json_exception_raise(cr.typid, cr.jsonb_cast, m.pay, m.plen, (*s).batch_cx, err);
+        }
     }
 }
 pub(crate) unsafe fn member_raise_expr_impl(
@@ -483,21 +464,7 @@ pub(crate) unsafe fn member_raise_expr_impl(
         let m = member_cell_at_row(s, &*c, views, tid, r, &mut *err);
         return_on_error!(err, ptr::null_mut());
         if (*cr.member).length && m.kind == CellKind::Jsonb {
-            let mut expr_out = ptr::null_mut();
-            let _ = sift_pg_mem_jb_op(
-                4,
-                ptr::null_mut(),
-                ptr::null(),
-                m.pay,
-                m.plen,
-                (*s).batch_cx,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut expr_out,
-                err,
-            );
-            return expr_out;
+            return mem_jb_make_array_length_expr(m.pay, m.plen, (*s).batch_cx, err);
         }
         ptr::null_mut()
     }

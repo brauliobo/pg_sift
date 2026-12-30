@@ -1,4 +1,6 @@
-use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::common::{
+    call_eb, err_status, finish_out, host_alloc_in, result_to_status, sift_host_pg_mcxt_reset,
+};
 use crate::leaf::pg::{
     RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
     sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context,
@@ -64,16 +66,16 @@ unsafe fn pull_new(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     spec_in: &CSiftF2PullSpec,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 pull".as_ptr(), err);
-        if err_failed(err) || cx.is_null() {
-            return ptr::null_mut();
+        let cx =
+            call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 pull".as_ptr(), eb))?;
+        if cx.is_null() {
+            return Ok(ptr::null_mut());
         }
         let p = host_alloc_in(cx, SIFT_F2_PULL_SIZE, 8, true).cast::<u8>();
         if p.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let sp_in = *spec_in;
         let nc = sp_in.ncols.max(1) as usize;
@@ -120,11 +122,10 @@ unsafe fn pull_new(
             (OFF_PCX, c"sift f2 pull part"),
             (OFF_GCX, c"sift f2 pull granule"),
         ] {
-            let child = sift_f2agg_mcxt_create(cx, name.as_ptr(), err);
-            return_on_error!(err, ptr::null_mut());
+            let child = call_eb(|eb| sift_f2agg_mcxt_create(cx, name.as_ptr(), eb))?;
             *pull_field_mut::<*mut HostMemCtx>(p.cast(), off) = child;
         }
-        p.cast()
+        Ok(p.cast())
     }
 }
 unsafe fn pull_vectors(p: *mut c_void) {
@@ -191,23 +192,27 @@ pub unsafe fn sift_r3_rs_pull_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let p = pull_new(rel, snap, &*(spec), err);
-        if err_failed(err) || p.is_null() {
-            return finish_out(out, err, ptr::null_mut());
+        let res = (|| -> Result<*mut c_void, sift_host::SiftError> {
+            let p = pull_new(rel, snap, &*spec)?;
+            if p.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let init_res = if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
+                call_eb(|eb| pull_index_begin(p, &INDEX_HOST, false, ptr::null(), eb))
+            } else {
+                pull_table_begin_impl(p)
+            };
+            drop(_old_mcxt);
+            init_res?;
+            pull_vectors(p);
+            Ok(p)
+        })();
+        match res {
+            Ok(p) => finish_out(out, err, p),
+            Err(e) => result_to_status(err, Err(e)),
         }
-        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
-            pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err);
-        } else {
-            pull_table_begin_impl(p, err);
-        }
-        drop(_old_mcxt);
-        if err_failed(err) {
-            return finish_out(out, err, ptr::null_mut());
-        }
-        pull_vectors(p);
-        finish_out(out, err, p)
     }
 }
 pub unsafe fn sift_r3_rs_pull_begin_units(
@@ -219,19 +224,23 @@ pub unsafe fn sift_r3_rs_pull_begin_units(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let p = pull_new(index, snap, &*(spec), err);
-        if err_failed(err) || p.is_null() {
-            return finish_out(out, err, ptr::null_mut());
+        let res = (|| -> Result<*mut c_void, sift_host::SiftError> {
+            let p = pull_new(index, snap, &*spec)?;
+            if p.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let init_res = call_eb(|eb| pull_index_begin(p, &INDEX_HOST, true, staged, eb));
+            drop(_old_mcxt);
+            init_res?;
+            pull_vectors(p);
+            Ok(p)
+        })();
+        match res {
+            Ok(p) => finish_out(out, err, p),
+            Err(e) => result_to_status(err, Err(e)),
         }
-        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        pull_index_begin(p, &INDEX_HOST, true, staged, err);
-        drop(_old_mcxt);
-        if err_failed(err) {
-            return finish_out(out, err, ptr::null_mut());
-        }
-        pull_vectors(p);
-        finish_out(out, err, p)
     }
 }
 pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
@@ -249,7 +258,9 @@ pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftS
         pull_close_cursors(p, err);
         pull_release_pin(p, err);
         if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
-            pull_table_end_impl(p, err);
+            if let Err(e) = pull_table_end_impl(p) {
+                let _ = result_to_status(err, Err(e));
+            }
         }
         sift_r3_pg_cache_delete_context(cx, err);
         err_status(err)
@@ -276,13 +287,11 @@ unsafe fn poison_granule(p: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        pull_close_cursors(p, err);
-        return_on_error!(err);
+        call_eb(|eb| pull_close_cursors(p, eb))?;
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        sift_host_pg_mcxt_reset(gcx, err);
-        return_on_error!(err);
+        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(gcx, eb))?;
         let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
         *pull_field_mut::<u64>(p, OFF_GCX_GEN) = gcx_gen;
         let spec = pull_spec(p);
@@ -300,6 +309,7 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBu
         for i in 0..spec.ncols.max(0) as usize {
             (*vec_arr.add(i)).dict = ptr::null();
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
@@ -335,20 +345,22 @@ pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) {
         poison_granule(p);
     }
 }
-pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ngroups = pull_spec(p).ngroups;
         if ngroups == 0 {
-            sift_f2as_pg_err_raise(
-                0,
-                ptr::null_mut(),
-                0,
-                c"a column of the index holds a value its vector cannot".as_ptr(),
-                c"Read the column through a scan that decodes exceptions.".as_ptr(),
-                err,
-            );
-            return;
+            return call_eb(|eb| {
+                sift_f2as_pg_err_raise(
+                    0,
+                    ptr::null_mut(),
+                    0,
+                    c"a column of the index holds a value its vector cannot".as_ptr(),
+                    c"Read the column through a scan that decodes exceptions.".as_ptr(),
+                    eb,
+                );
+            });
         }
         poison_granule(p);
+        Ok(())
     }
 }

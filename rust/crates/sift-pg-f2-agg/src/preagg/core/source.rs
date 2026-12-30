@@ -8,9 +8,11 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_env, pg_list_append_oid, pg_list_append_ptr, pg_list_free,
-    pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, rel_base_ok, run_pg_ret,
-    sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined, sift_pg_pp_derived_op,
-    sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
+    pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, pp_derived_base_of_store,
+    pp_index_close, pp_preagg_index_granularity, pp_preagg_index_prepare, pp_rel_index_list,
+    pp_relid_relam, pp_try_index_open_nowait, rel_base_ok, run_pg_ret, sift_derived_kind,
+    sift_host_current_mcxt, sift_index_quarantined, sift_preagg_stored_oid_allowed,
+    store_open_inner,
 };
 use crate::common::host_free_ptr;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
@@ -293,14 +295,13 @@ pub(crate) unsafe fn stored_candidates_inner(
         return ptr::null_mut();
     }
     unsafe {
-        let indexes = sift_pg_pp_rel_op(4, preferred, heap, 0, ptr::null(), ptr::null(), err);
+        let indexes = pp_rel_index_list(heap, preferred, err);
         return_on_error!(err, ptr::null_mut());
         let mut out = ptr::null_mut();
         let n = pg_list_len(indexes.cast());
         for i in 0..n {
             let oid = pg_list_nth_oid(indexes.cast(), i);
-            let relam = sift_pg_pp_rel_op(5, oid, ptr::null_mut(), 0, ptr::null(), ptr::null(), err)
-                as usize as u32;
+            let relam = pp_relid_relam(oid, err);
             if has_err(err) {
                 pg_list_free(indexes.cast());
                 return ptr::null_mut();
@@ -358,36 +359,19 @@ pub(crate) unsafe fn stored_can_open_inner(
         if rel_base_ok(heap, base.cast(), err) {
             let st = store_open_inner(base.cast(), &mut *err);
             return_on_error!(err, false);
-            sift_pg_pp_derived_op(
-                0,
-                heap,
-                derived.cast(),
-                base.cast(),
-                st,
-                &mut b,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut *err,
-            );
+            pp_derived_base_of_store(heap, derived.cast(), base.cast(), st, &mut b, &mut *err);
             return_on_error!(err, false);
         }
-        let mut sp = ptr::null();
+        let mut sp = ptr::null::<c_void>();
         if !b.rel.is_null() {
-            sift_pg_pp_derived_op(
-                2,
-                heap,
+            if let Some(__p) = pp_preagg_index_prepare(
+                (heap).cast(),
                 derived.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut b,
-                &mut sp,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
+                ptr::from_mut(&mut b).cast(),
                 &mut *err,
-            );
+            ) {
+                *(&mut sp) = __p.cast();
+            };
             return_on_error!(err, false);
         }
         let sp = sp.cast::<CSiftPreaggIndexSpec>();
@@ -433,15 +417,7 @@ pub(crate) unsafe fn stored_open_inner(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let derived = sift_pg_pp_rel_op(
-            2,
-            indexoid,
-            ptr::null_mut(),
-            ACCESS_SHARE_LOCK,
-            ptr::null(),
-            ptr::null(),
-            err,
-        );
+        let derived = pp_try_index_open_nowait(indexoid, ACCESS_SHARE_LOCK, err);
         if derived.is_null() || has_err(err) {
             return false;
         }
@@ -449,7 +425,7 @@ pub(crate) unsafe fn stored_open_inner(
         if !stored_can_open_inner(
             heap,
             base.cast(),
-            derived,
+            derived.cast(),
             fact_quals,
             group_leaf,
             &mut binding,
@@ -458,43 +434,15 @@ pub(crate) unsafe fn stored_open_inner(
         ) || has_err(err)
         {
             let mut close_eb = SiftErrBuf::default();
-            sift_pg_pp_rel_op(
-                3,
-                0,
-                derived.cast(),
-                100 + ACCESS_SHARE_LOCK,
-                ptr::null(),
-                ptr::null(),
-                &mut close_eb,
-            );
+            pp_index_close(derived.cast(), ACCESS_SHARE_LOCK, &mut close_eb);
             return false;
         }
         let mut gran = 0u32;
-        sift_pg_pp_derived_op(
-            5,
-            ptr::null_mut(),
-            derived.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut gran,
-            &mut *err,
-        );
+        pp_preagg_index_granularity(derived.cast(), &mut gran, &mut *err);
         let ri = pg_rel_info(derived.cast(), true, err);
         if has_err(err) {
             let mut close_eb = SiftErrBuf::default();
-            sift_pg_pp_rel_op(
-                3,
-                0,
-                derived.cast(),
-                100 + ACCESS_SHARE_LOCK,
-                ptr::null(),
-                ptr::null(),
-                &mut close_eb,
-            );
+            pp_index_close(derived.cast(), ACCESS_SHARE_LOCK, &mut close_eb);
             return false;
         }
         let sr = &mut *stored;

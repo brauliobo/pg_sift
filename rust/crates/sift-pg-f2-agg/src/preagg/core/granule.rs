@@ -5,7 +5,9 @@ use super::abi::{
 };
 use super::host::{
     cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env,
-    pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
+    pg_snapshot_is_mvcc, pp_agg_correction_view, pp_preagg_cd_read, pp_preagg_cond_open,
+    pp_preagg_family_meta_read, pp_preagg_gran_read, pp_preagg_rows_known, pp_preagg_v2_subtract,
+    pp_serializable_conflict_out_needed, run_pg_ret, sift_host_check_interrupts,
     sift_preagg_physical_cost,
 };
 use super::pred::{
@@ -295,39 +297,37 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         };
         if !has_err(err) && !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0
         {
-            sift_pg_pp_call_c(
-                12,
-                par.stored.index.cast(),
-                record.cast_mut().cast(),
-                pb.part.cast_mut(),
-                ptr::addr_of_mut!(pb.cd).cast(),
-                0,
-                0,
-                err,
-            );
+            {
+                if let Some(__p) = pp_preagg_cd_read(
+                    par.stored.index.cast(),
+                    record.cast_mut().cast(),
+                    pb.part.cast_mut().cast(),
+                    err,
+                ) {
+                    *(ptr::addr_of_mut!(pb.cd)).cast::<*const u8>() = __p;
+                    true
+                } else {
+                    false
+                }
+            };
         }
         if !has_err(err) {
             pb.pp = sift_preagg_record_open(&par.stored, pb.rel, pb.part.cast(), record, o).cast();
         }
         if !has_err(err) && !pb.pp.is_null() {
-            let read_part = |op, out| {
-                sift_pg_pp_call_c(
-                    op,
-                    pb.rel.cast(),
-                    pb.part.cast_mut(),
-                    out,
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    err,
-                )
-            };
-            read_part(9, ptr::addr_of_mut!(pb.cond).cast());
+            if let Some(cond) = pp_preagg_cond_open(pb.rel.cast(), pb.part.cast_mut().cast(), err) {
+                pb.cond = cond.cast();
+            }
             if !has_err(err) && !pb.cond.is_null() {
                 pb.cond_streams = (*pb.cond).streams;
                 pb.ncond_streams = c_int::from((*pb.cond).nstreams);
             }
-            let fm_ok = read_part(10, ptr::addr_of_mut!(pb.family_meta).cast());
+            let fm_ok = pp_preagg_family_meta_read(
+                pb.rel.cast(),
+                pb.part.cast_mut().cast(),
+                ptr::addr_of_mut!(pb.family_meta).cast(),
+                err,
+            );
             if !has_err(err) && !fm_ok {
                 sift_preagg_family_meta_synth(pb.pp.cast(), 0, 0, 0, &mut pb.family_meta);
             }
@@ -470,27 +470,36 @@ unsafe fn paths_exact(
         if (*pb).nexc == 0 {
             return true;
         }
-        let mut hdr = ptr::null();
-        let o = offer.as_ptr();
-        for &kl in par.key_leaves() {
-            if kl >= 0 && !sift_agg_preagg_leaf_exact(pb, o, kl, &mut hdr, err) {
-                return false;
+        let res = (|| -> Result<bool, sift_host::SiftError> {
+            let mut hdr = ptr::null();
+            let o = offer.as_ptr();
+            for &kl in par.key_leaves() {
+                if kl >= 0 && !sift_agg_preagg_leaf_exact(pb, o, kl, &mut hdr)? {
+                    return Ok(false);
+                }
+            }
+            for (j, &al) in par.agg_leaves().iter().enumerate() {
+                if (*(*pb).agg.add(j)).src != ASRC_RESIDUAL
+                    && al >= 0
+                    && !sift_agg_preagg_leaf_exact(pb, o, al, &mut hdr)?
+                {
+                    return Ok(false);
+                }
+            }
+            for pred in offer.preds() {
+                if !sift_agg_preagg_leaf_exact(pb, o, pred.col, &mut hdr)? {
+                    return Ok(false);
+                }
+            }
+            sift_agg_preagg_quals_exact(pb, o, &mut hdr)
+        })();
+        match res {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = crate::common::result_to_status(err, Err(e));
+                false
             }
         }
-        for (j, &al) in par.agg_leaves().iter().enumerate() {
-            if (*(*pb).agg.add(j)).src != ASRC_RESIDUAL
-                && al >= 0
-                && !sift_agg_preagg_leaf_exact(pb, o, al, &mut hdr, err)
-            {
-                return false;
-            }
-        }
-        for pred in offer.preds() {
-            if !sift_agg_preagg_leaf_exact(pb, o, pred.col, &mut hdr, err) {
-                return false;
-            }
-        }
-        sift_agg_preagg_quals_exact(pb, o, &mut hdr, err)
     }
 }
 unsafe fn correct_cells(
@@ -531,19 +540,14 @@ unsafe fn correct_cells(
             }
         }
         let mut view = [0u64; 32];
-        sift_pg_pp_call_c(
-            6,
+        pp_agg_correction_view(
             offer.as_ptr().cast_mut().cast(),
             want.cast(),
             view.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            0,
-            0,
             err,
         );
         return_on_error!(err, false);
-        let ok = sift_pg_pp_call_c(
-            43,
+        let ok = pp_preagg_v2_subtract(
             ptr::from_ref(cd).cast_mut().cast(),
             gran.cast(),
             view.as_mut_ptr().cast(),
@@ -565,14 +569,10 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
             return false;
         };
         if offer.vis() == SIFT_GVIS_HEAP as u32 {
-            return sift_pg_pp_call_c(
-                0,
+            return pp_preagg_rows_known(
                 (*pa).vet.cast(),
-                (*pa).vis,
+                (*pa).vis.cast(),
                 offer.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                0,
-                0,
                 err,
             );
         }
@@ -585,16 +585,8 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         if !pg_env().serializable {
             return true;
         }
-        let conflict = sift_pg_pp_call_c(
-            1,
-            offer.rel().cast(),
-            offer.snap().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            err,
-        );
+        let conflict =
+            pp_serializable_conflict_out_needed(offer.rel().cast(), offer.snap().cast(), err);
         !has_err(err) && !conflict
     }
 }
@@ -625,8 +617,7 @@ unsafe fn read_and_fold_inner(
                     rspec.as_mut_ptr().cast(),
                     &mut rscratch,
                 );
-                sift_pg_pp_call_c(
-                    44,
+                pp_preagg_gran_read(
                     or.rel.cast(),
                     (*pb_ptr).pp.cast_mut().cast(),
                     rspec.as_mut_ptr().cast(),
@@ -904,8 +895,7 @@ unsafe fn call_pp_gran<T>(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        sift_pg_pp_call_c(
-            44,
+        pp_preagg_gran_read(
             rel.cast(),
             pp.cast_mut().cast(),
             ptr::null_mut(),

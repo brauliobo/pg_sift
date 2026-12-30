@@ -2,9 +2,9 @@ use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
     copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels,
-    sift_pg_pp_derived_op, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_op,
-    sift_pg_pp_rel_schema,
+    pg_plan_rel_info, pg_rel_info, pp_agg_pgexpr_vars, pp_derived_plan_base_oid,
+    pp_index_close, pp_index_open, pp_lookup_relid, sift_pg_pp_collect_query_rels,
+    sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
@@ -454,16 +454,7 @@ unsafe fn lookup_expr_match(
             return want_all;
         }
         let mut vars: *mut c_void = ptr::null_mut();
-        let ok = sift_pg_pp_call_c(
-            26,
-            expr.cast_mut().cast(),
-            ptr::addr_of_mut!(vars).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            err,
-        );
+        let ok = pp_agg_pgexpr_vars(expr.cast_mut().cast(), ptr::addr_of_mut!(vars).cast(), err);
         if !ok || has_err(err) {
             return want_all;
         }
@@ -612,15 +603,7 @@ pub(super) unsafe fn load_cand_lookup(
             }
             for i in 0..2 {
                 entry.lookup_raw_leaf[i] = find_lookup_raw(schema, (*def).group_leaf, decl.raw[i]);
-                entry.lookup_relid[i] = sift_pg_pp_rel_op(
-                    8,
-                    0,
-                    ptr::null_mut(),
-                    0,
-                    decl.schema[i],
-                    decl.relation[i],
-                    err,
-                ) as usize as u32;
+                entry.lookup_relid[i] = pp_lookup_relid(decl.schema[i], decl.relation[i], err);
                 return_on_error!(err);
             }
             let nc = (*def).plan.ncubes.max(0) as usize;
@@ -701,15 +684,7 @@ pub(super) unsafe fn plan_cand_get(
                 ..PreaggPlanCand::default()
             }
         };
-        let index = sift_pg_pp_rel_op(
-            1,
-            ix_oid,
-            ptr::null_mut(),
-            ACCESS_SHARE_LOCK,
-            ptr::null(),
-            ptr::null(),
-            err,
-        );
+        let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK, err);
         if has_err(err) || index.is_null() {
             return (entry, slot_opt, key, use_memo, plan_epoch);
         }
@@ -719,19 +694,7 @@ pub(super) unsafe fn plan_cand_get(
             entry.has_unnest = ri.has_unnest;
             if elem_unnest || (!entry.is_list_lookup && !entry.has_unnest) || env.arms_noted {
                 let mut rbase = ix_oid;
-                sift_pg_pp_derived_op(
-                    4,
-                    heap,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut rbase,
-                    ptr::null_mut(),
-                    &mut *err,
-                );
+                pp_derived_plan_base_oid((heap).cast(), &mut rbase, &mut *err);
                 if !has_err(err) {
                     entry.resolved_base_oid = rbase;
                     entry.base_resolved = true;
@@ -754,15 +717,7 @@ pub(super) unsafe fn plan_cand_get(
             }
         }
         let mut ce = SiftErrBuf::default();
-        sift_pg_pp_rel_op(
-            3,
-            0,
-            index.cast(),
-            100 + ACCESS_SHARE_LOCK,
-            ptr::null(),
-            ptr::null(),
-            &mut ce,
-        );
+        pp_index_close(index.cast(), ACCESS_SHARE_LOCK, &mut ce);
         save_cand(use_memo, plan_epoch, slot_opt, key, &entry);
         (entry, slot_opt, key, use_memo, plan_epoch)
     }

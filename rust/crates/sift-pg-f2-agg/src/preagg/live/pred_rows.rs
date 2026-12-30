@@ -11,8 +11,9 @@ use crate::abi_readers::part_hdr_dims;
 use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_realloc_ptr};
 use crate::preagg::core::abi::{CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored};
 use crate::preagg::core::host::{
-    has_err, pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pg_rel_info, sift_pg_pp_call_c,
-    sift_pg_pp_note_stat, sift_pg_pp_pred_ctx_op, sift_preagg_delta_ok,
+    has_err, pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pg_rel_info, pp_agg_correction_view,
+    pp_preagg_v2_subtract, pp_pred_ctx_begin, pp_pred_ctx_eval, sift_pg_pp_note_stat,
+    sift_preagg_delta_ok,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live_elem::sift_r3_rs_preagg_elem_live_replay_row;
@@ -87,17 +88,14 @@ unsafe fn eval_pred_row_once(
             }
         }
         return_on_error!(err, None);
-        let pass = sift_pg_pp_pred_ctx_op(
-            1,
-            ptr::null_mut(),
-            ptr::null_mut(),
+        let pass = pp_pred_ctx_eval(
             pred,
             base,
             cells.as_ptr().cast(),
             atts.as_ptr(),
             leaves.as_ptr(),
             atts.len() as i32,
-            &mut *err,
+            err,
         );
         if has_err(err) { None } else { Some(pass) }
     }
@@ -122,18 +120,7 @@ unsafe fn eval_predicate_rows(
         return_on_error!(err, false);
         let heap = par.heap_rel();
         let mut pred = CSiftDerivedPredicate::default();
-        sift_pg_pp_pred_ctx_op(
-            0,
-            heap,
-            ri.indpred,
-            &mut pred,
-            base,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
-            &mut *err,
-        );
+        pp_pred_ctx_begin(heap, ri.indpred, &mut pred, err);
         return_on_error!(err, false);
         let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base) else {
             sift_derived_predicate_end(ptr::addr_of_mut!(pred).cast());
@@ -381,8 +368,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 if nr > 0 {
                     let all_cells = target.ncells;
                     target.ncells = base_cells;
-                    let ok = sift_pg_pp_call_c(
-                        43,
+                    let ok = pp_preagg_v2_subtract(
                         ptr::from_ref(cd).cast_mut().cast(),
                         ptr::from_mut(target).cast(),
                         view_buf.as_mut_ptr().cast(),
@@ -574,18 +560,7 @@ pub(super) unsafe fn live_filter_pred_dead(
         }
         let base = &sr.binding;
         let mut pred = CSiftDerivedPredicate::default();
-        sift_pg_pp_pred_ctx_op(
-            0,
-            sr.heap,
-            ri.indpred,
-            &mut pred,
-            base,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
-            &mut *err,
-        );
+        pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred, err);
         if has_err(err) {
             *pred_ok = false;
             return false;
@@ -604,14 +579,10 @@ pub(super) unsafe fn live_filter_pred_dead(
         let mut kept = 0u16;
         if ok {
             let mut view = [0u64; 32];
-            sift_pg_pp_call_c(
-                6,
+            pp_agg_correction_view(
                 o.cast_mut().cast(),
                 want.cast(),
                 view.as_mut_ptr().cast(),
-                ptr::null_mut(),
-                0,
-                0,
                 err,
             );
             let mut cells: Vec<CSiftCell> = vec![FromZeros::new_zeroed(); atts.len()];

@@ -16,11 +16,10 @@ use crate::two::core::abi::{
 use crate::two::core::pg::{
     sift_derived_list_granule_dependent, sift_f2pg_two_cache_close,
     sift_f2pg_two_derived_open_query, sift_f2pg_two_list_copy, sift_f2pg_two_list_free,
-    sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_misc_op,
-    sift_f2pg_two_pfree, sift_f2pg_two_quals_eval_pg, sift_f2pg_two_rdep_check,
-    sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc, sift_f2pg_two_sort_stored,
-    sift_f2pg_two_stored_candidates, sift_f2pg_two_stored_open, sift_f2pg_two_validation_open,
-    sift_f2pg_two_validation_visit,
+    sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_pfree,
+    sift_f2pg_two_quals_eval_pg, sift_f2pg_two_rdep_check, sift_f2pg_two_rel_id,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_sort_stored, sift_f2pg_two_stored_candidates,
+    sift_f2pg_two_stored_open, sift_f2pg_two_validation_open, sift_f2pg_two_validation_visit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -212,7 +211,10 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
                 o.snap,
                 &mut *err,
             ) {
-                let _ = sift_f2pg_two_misc_op(2, dlp.cast(), ptr::null_mut(), err);
+                let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_close(
+                    dlp.cast(),
+                    err,
+                );
                 return ptr::null_mut();
             }
         } else {
@@ -223,7 +225,10 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
         if derived_list_matches_lctx(lctx, o, source, &*dlp, err) && !err_failed(err) {
             return dlp;
         }
-        let _ = sift_f2pg_two_misc_op(4, (&raw mut dlp).cast(), ptr::null_mut(), err);
+        let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
+            (&raw mut dlp).cast(),
+            err,
+        );
         ptr::null_mut()
     }
 }
@@ -383,7 +388,10 @@ pub(super) unsafe fn detach_derived_cubes(
         if !ctx.derived_cubes.is_null() {
             if !ctx.derived_shared {
                 let mut dp = (*ctx.derived_cubes).derived;
-                let _ = sift_f2pg_two_misc_op(4, (&raw mut dp).cast(), ptr::null_mut(), err);
+                let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
+                    (&raw mut dp).cast(),
+                    err,
+                );
                 (*ctx.derived_cubes).derived = dp;
             }
             let mut cand = ctx.derived_cubes;
@@ -424,7 +432,10 @@ pub unsafe extern "C" fn sift_rs_two_preagg_close_stored(
                     }
                     if !cr.stored_shared && !cr.stored.is_null() {
                         for &st in &pg_list_ptrs(cr.stored) {
-                            let _ = sift_f2pg_two_misc_op(0, st, ptr::null_mut(), err);
+                            let _ =
+                                sift_pg_f2_storage::storage::leaf::custom_scan::preagg_stored_close(
+                                    st, err,
+                                );
                         }
                     }
                 }
@@ -535,7 +546,10 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         }
         let offer = &*o;
         let slot = stored_slot(record, offer.g);
-        let _ = sift_f2pg_two_misc_op(5, lookup.cast(), ptr::null_mut(), err);
+        let _ = sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_load_deps(
+            lookup.cast(),
+            err,
+        );
         return_on_error!(err, false);
         if !sift_derived_list_granule_dependent(lookup, slot) {
             return true;

@@ -16,7 +16,7 @@ use crate::two::core::abi::{
 };
 use crate::two::core::comp::{two_preagg_gran_set_new, two_preagg_gran_set_skip};
 use crate::two::core::pg::{
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_misc_op,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
     sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
     two_preagg_try_granule,
 };
@@ -235,7 +235,11 @@ pub(super) unsafe fn two_preagg_pull(
                         return false;
                     }
                     if !(*u).star.is_null() {
-                        let _ = sift_f2pg_two_misc_op(7, (*u).star, (*u).pipe.cast(), err);
+                        let _ = sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_open_raw(
+                            (*u).star,
+                            (*u).pipe.cast(),
+                            err,
+                        );
                         return_on_error!(err, false);
                     }
                     ctx.progress.used_fallback = true;
@@ -258,12 +262,25 @@ pub(super) unsafe fn two_preagg_pull(
             return_on_error!(err, false);
             if !ctx.progress.used_fallback
                 || (*u).star.is_null()
-                || !sift_f2pg_two_misc_op(8, (*u).star, ptr::null_mut(), err)
+                || {
+                    let mut matched = false;
+                    !(sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_next_raw(
+                        (*u).star,
+                        &mut matched,
+                        err,
+                    )
+                    .is_ok()
+                        && matched)
+                }
                 || err_failed(err)
             {
                 break;
             }
-            let _ = sift_f2pg_two_misc_op(9, (*u).star, (*u).pipe.cast(), err);
+            let _ = sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_attach(
+                (*u).star,
+                (*u).pipe.cast(),
+                err,
+            );
             return_on_error!(err, false);
             sift_f2_unnest_dict_close(u.cast());
             let _ = sift_rs_unnest_dict_open(u.cast(), err);

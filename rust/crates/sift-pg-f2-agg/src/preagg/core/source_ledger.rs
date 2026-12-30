@@ -5,10 +5,12 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_nth,
-    pg_list_set_ptr, pg_pred_implied, pg_rel_info, run_pg_ret, sift_derived_cursor_find,
+    pg_list_set_ptr, pg_pred_implied, pg_rel_info, pp_derived_bound,
+    pp_derived_cursor_open, pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir,
+    pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_index_close, pp_preagg_cd_read,
+    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_packed_dv, run_pg_ret, sift_derived_cursor_find,
     sift_derived_granule_record, sift_derived_part_id, sift_f2agg_mcxt_create,
-    sift_f2e_pg_bms_is_member, sift_pg_pp_call_c, sift_pg_pp_derived_op, sift_pg_pp_note_stat,
-    sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat, sift_pg_pp_rel_schema,
 };
 use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot,
@@ -58,17 +60,10 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let sr = &mut *arg.cast::<CSiftPreaggStored>();
             let mut id = SiftDerivedLinkHeader::default();
-            sift_pg_pp_derived_op(
-                3,
-                ptr::null_mut(),
-                sr.index,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut sr.binding,
-                ptr::null_mut(),
-                &mut id,
-                ptr::null_mut(),
-                ptr::null_mut(),
+            pp_derived_identity(
+                ptr::from_mut(&mut sr.binding).cast(),
+                (sr.index).cast(),
+                ptr::from_mut(&mut id).cast(),
                 err,
             );
             return_on_error!(err);
@@ -86,52 +81,37 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 total_bytes: 0,
                 _pad4: [0; 320],
             };
-            sift_pg_pp_call_c(
-                19,
+            pp_preagg_cost_synopsis_read_meta_2(
                 sr.index.cast(),
                 ptr::addr_of_mut!(meta).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
                 err,
             );
             if has_err(err) {
                 (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
                 return;
             }
-            let has_dir = sift_pg_pp_call_c(
-                41,
-                ptr::addr_of_mut!(meta).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                err,
-            );
+            let has_dir = pp_derived_meta_has_dir(ptr::addr_of_mut!(meta).cast(), err);
             if sr.granularity != SIFT_PREAGG_GLOBAL as u32 && has_dir {
                 let mut cur: *mut c_void = ptr::null_mut();
-                sift_pg_pp_call_c(
-                    20,
-                    sr.index.cast(),
-                    ptr::addr_of_mut!(meta).cast(),
-                    ptr::addr_of_mut!(sr.ledger).cast(),
-                    ptr::addr_of_mut!(cur).cast(),
-                    0,
-                    0,
-                    err,
-                );
+                {
+                    if let Some(__p) = pp_derived_cursor_open(
+                        sr.index.cast(),
+                        ptr::addr_of_mut!(meta).cast(),
+                        ptr::addr_of_mut!(sr.ledger).cast(),
+                        err,
+                    ) {
+                        *(ptr::addr_of_mut!(cur)).cast::<*const u8>() = __p;
+                        true
+                    } else {
+                        false
+                    }
+                };
                 sr.cursor = cur;
             } else {
-                sift_pg_pp_call_c(
-                    21,
+                pp_derived_ledger_read(
                     sr.index.cast(),
                     ptr::addr_of_mut!(meta).cast(),
                     ptr::addr_of_mut!(sr.ledger).cast(),
-                    ptr::null_mut(),
-                    0,
-                    0,
                     err,
                 );
             }
@@ -179,36 +159,18 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         let base_oid = pg_rel_info(sr.binding.rel, false, err).oid;
         return_on_error!(err, false);
         let mut plan_base = ix_oid;
-        sift_pg_pp_derived_op(
-            4,
-            sr.heap,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut plan_base,
-            ptr::null_mut(),
-            &mut *err,
-        );
+        pp_derived_plan_base_oid((sr.heap).cast(), &mut plan_base, &mut *err);
         if has_err(err) || plan_base != base_oid {
             sr.rejected = true;
             return false;
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
         let mut full = CSiftDerivedBase::default();
-        sift_pg_pp_derived_op(
-            1,
-            sr.heap,
-            sr.index,
+        pp_derived_bound(
+            (sr.heap).cast(),
+            (sr.index).cast(),
             sr.binding.rel.cast(),
-            ptr::null_mut(),
-            &mut full,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+            ptr::from_mut(&mut full).cast(),
             &mut *err,
         );
         drop(_old_mcxt);
@@ -475,15 +437,7 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: &mu
                 sift_host_pg_mcxt_delete(sr.cd_cx, err);
             }
             (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
-            sift_pg_pp_rel_op(
-                3,
-                0,
-                sr.index,
-                100 + ACCESS_SHARE_LOCK,
-                ptr::null(),
-                ptr::null(),
-                err,
-            );
+            pp_index_close(sr.index, ACCESS_SHARE_LOCK, err);
         }
     }
 }
@@ -616,16 +570,19 @@ pub(crate) unsafe fn stored_cd_inner(
         let part = open_derived_part(sr.index, &rr.part, err);
         let mut cd: *const c_void = ptr::null();
         if !has_err(err) && !part.is_null() {
-            sift_pg_pp_call_c(
-                12,
-                sr.index.cast(),
-                record.cast_mut().cast(),
-                part.cast_mut(),
-                ptr::addr_of_mut!(cd).cast(),
-                0,
-                0,
-                err,
-            );
+            {
+                if let Some(__p) = pp_preagg_cd_read(
+                    sr.index.cast(),
+                    record.cast_mut().cast(),
+                    part.cast_mut().cast(),
+                    err,
+                ) {
+                    *(ptr::addr_of_mut!(cd)).cast::<*const u8>() = __p;
+                    true
+                } else {
+                    false
+                }
+            };
         }
         drop(_old_mcxt);
         return_on_error!(err, ptr::null());
@@ -684,17 +641,16 @@ unsafe fn stored_dv(
             } else {
                 dir
             };
-            dv_io = dptr;
-            sift_pg_pp_call_c(
-                14,
+            dv_io = pp_preagg_packed_dv(
                 sr.index.cast(),
                 record.cast_mut().cast(),
-                part.cast_mut(),
-                ptr::addr_of_mut!(dv_io).cast(),
+                part.cast_mut().cast(),
+                dptr.cast_mut().cast(),
                 u64::from(ng),
                 nrows,
                 err,
-            );
+            )
+            .map_or(dptr, |p| p.cast());
         }
         drop(_old_mcxt);
         return_on_error!(err, ptr::null());
@@ -722,17 +678,16 @@ pub(crate) unsafe fn part_baseline_inner(
             if ph.ngranules != ng {
                 return ptr::null();
             }
-            let mut dv_io = dir;
-            sift_pg_pp_call_c(
-                14,
+            let dv_io = pp_preagg_packed_dv(
                 sr.index.cast(),
                 record.cast_mut().cast(),
-                part.cast_mut(),
-                ptr::addr_of_mut!(dv_io).cast(),
+                part.cast_mut().cast(),
+                dir.cast_mut().cast(),
                 u64::from(ng),
                 ph.nrows,
                 err,
-            );
+            )
+            .map_or(dir, |p| p.cast());
             return if has_err(err) { ptr::null() } else { dv_io };
         }
         let (mut len, mut hdr_p) = (0u64, ptr::null_mut());
@@ -759,16 +714,7 @@ pub(crate) unsafe fn part_baseline_inner(
             *rows.add(g as usize) = gds_nrows(dir.cast(), g) as u16;
         }
         let mut hz = [0u8; 552];
-        sift_pg_pp_call_c(
-            40,
-            hz.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            err,
-        );
+        pp_dvd_horizon_open(hz.as_mut_ptr().cast(), err);
         return_on_error!(err, ptr::null());
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();

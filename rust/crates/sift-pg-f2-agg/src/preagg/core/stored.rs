@@ -10,12 +10,13 @@ use super::abi::{
 use super::cost::scan_preds_inner;
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_list_nth_oid, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc, run_pg_ret,
-    sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_call_c,
-    sift_pg_pp_note_stat, sift_pg_pp_rel_op, store_open_inner,
+    pg_list_nth_oid, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc,
+    pp_rel_index_list, pp_relid_relam, pp_stage_flush, pp_table_close, pp_table_open, run_pg_ret,
+    sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_note_stat,
+    store_open_inner,
 };
 use super::preagg_granule_visible_inner;
-use super::pred::compile_qual_inner;
+use super::pred::compile_qual_eb;
 use super::source::{
     copy_cstr_to_buf, derived_payload_slot, live_parts_inner, live_record_inner,
     part_hdr_ngranules, preagg_offer_reads_partials, preagg_record_unit, stored_close_inner,
@@ -105,7 +106,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                             .cast::<CSiftPreaggQual>();
                         let mut ok = true;
                         for i in 0..nq {
-                            if !compile_qual_inner(
+                            if !compile_qual_eb(
                                 pg_list_nth((*res).vqual.cast(), i).cast(),
                                 sq.add(i as usize),
                                 &mut nleaves,
@@ -320,23 +321,14 @@ unsafe fn row_open_month_partner(
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
             o.rel
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
-            sift_pg_pp_rel_op(
-                0,
-                ri.indrelid,
-                ptr::null_mut(),
-                0,
-                ptr::null(),
-                ptr::null(),
-                err,
-            )
-            .cast()
+            pp_table_open(ri.indrelid, 0, err).cast()
         } else {
             return false;
         };
         if has_err(err) || heap.is_null() {
             return false;
         }
-        let indexes = sift_pg_pp_rel_op(4, 0, heap, 0, ptr::null(), ptr::null(), err);
+        let indexes = pp_rel_index_list(heap, 0, err);
         let mut found = false;
         if !has_err(err) {
             let n = pg_list_len(indexes.cast());
@@ -345,9 +337,7 @@ unsafe fn row_open_month_partner(
                 if ixoid == day_oid {
                     continue;
                 }
-                let relam =
-                    sift_pg_pp_rel_op(5, ixoid, ptr::null_mut(), 0, ptr::null(), ptr::null(), err)
-                        as usize as u32;
+                let relam = pp_relid_relam(ixoid, err);
                 if has_err(err) || relam != am {
                     if has_err(err) {
                         break;
@@ -386,7 +376,7 @@ unsafe fn row_open_month_partner(
         pg_list_free(indexes.cast());
         if heap != o.rel {
             let mut ce = SiftErrBuf::default();
-            sift_pg_pp_rel_op(3, 0, heap, 0, ptr::null(), ptr::null(), &mut ce);
+            pp_table_close(heap, 0, &mut ce);
         }
         found && !has_err(err)
     }
@@ -729,16 +719,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         }
         let par = &mut *pa;
         if !pg_env().in_recovery && sift_stage_has_pending(base.cast()) {
-            sift_pg_pp_call_c(
-                17,
-                base.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                err,
-            );
+            pp_stage_flush(base.cast(), err);
             return_on_error!(err, ptr::null());
         }
         let store = store_open_inner(base.cast(), &mut *err);

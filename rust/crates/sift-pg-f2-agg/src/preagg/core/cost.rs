@@ -13,10 +13,9 @@ use super::cost_memo::{
 };
 use super::host::{
     has_err, pg_env, pg_list_len, pg_list_nth, pg_node_view, pg_rel_info, refuse_preagg_cand,
-    sift_agg_preagg_star_ok, sift_pg_pp_call_c, sift_pg_pp_rel_schema,
-    sift_preagg_elem_cube_per_cell, sift_preagg_elem_raw_budget, sift_preagg_physical_cost,
-    sift_preagg_plan_is_month_only, sift_preagg_stored_read_work, spec_range_days_inner,
-    store_open_inner,
+    sift_agg_preagg_star_ok, sift_pg_pp_rel_schema, sift_preagg_elem_cube_per_cell,
+    sift_preagg_elem_raw_budget, sift_preagg_physical_cost, sift_preagg_plan_is_month_only,
+    sift_preagg_stored_read_work, spec_range_days_inner, store_open_inner,
 };
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dim;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
@@ -348,16 +347,20 @@ unsafe fn prepare_and_match(
         };
         if w.covered && !def.is_null() {
             let ok = if is_map {
-                sift_pg_pp_call_c(
-                    25,
-                    spec.cast_mut().cast(),
-                    base.cast(),
-                    def.cast_mut().cast(),
-                    ptr::null_mut(),
-                    (matched_cube.cast::<c_void>()) as usize as u64,
-                    (map_cov.cast::<c_void>()) as usize as u64,
-                    err,
-                )
+                {
+                    let mut __ok = false;
+                    crate::map::contract::plan::sift_rs_map_preagg_plan_match(
+                        (spec.cast_mut()).cast(),
+                        (base).cast(),
+                        (def.cast_mut()).cast(),
+                        ptr::null_mut(),
+                        ((matched_cube.cast::<c_void>()) as usize as u64) as usize as *mut c_int,
+                        ((map_cov.cast::<c_void>()) as usize as u64) as usize as *mut _,
+                        &mut __ok,
+                        err,
+                    ) == sift_abi::SiftStatus::Ok
+                        && __ok
+                }
             } else {
                 let star_ok = (*spec).ext.is_null()
                     || ((*def).granularity != SIFT_PREAGG_GLOBAL as u32
@@ -413,16 +416,20 @@ unsafe fn prepare_and_match(
             return Some(facts);
         }
         let ok = if is_map {
-            sift_pg_pp_call_c(
-                25,
-                spec.cast_mut().cast(),
-                base.cast(),
-                ptr::from_ref(def).cast_mut().cast(),
-                w.scaled.as_ptr().cast_mut().cast(),
-                (matched_cube.cast::<c_void>()) as usize as u64,
-                (map_cov.cast::<c_void>()) as usize as u64,
-                err,
-            )
+            {
+                let mut ok = false;
+                crate::map::contract::plan::sift_rs_map_preagg_plan_match(
+                    spec.cast(),
+                    base.cast(),
+                    ptr::from_ref(def).cast(),
+                    w.scaled.as_ptr().cast(),
+                    ((matched_cube.cast::<c_void>()) as usize as u64) as usize as *mut c_int,
+                    ((map_cov.cast::<c_void>()) as usize as u64) as usize as *mut _,
+                    &mut ok,
+                    err,
+                ) == sift_abi::SiftStatus::Ok
+                    && ok
+            }
         } else {
             bindable_quals(
                 heap,

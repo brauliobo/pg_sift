@@ -1,4 +1,4 @@
-use crate::common::{err_failed, host_alloc_in};
+use crate::common::{call_eb, host_alloc_in};
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open,
     sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
@@ -16,7 +16,7 @@ use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_f2_agg::scan::{
     SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_UNKNOWN, elem_kind_val,
     elem_unheld, pull_array_unheld, push_unique_leaf,
@@ -91,8 +91,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
     p: *mut c_void,
     off: u16,
     cnt: u16,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = pull_spec(p);
         let (vec_arr, valid_arr, bools_arr, tbl) = (
@@ -142,8 +141,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 sift_f2_pull_put_nan(p.cast(), i, j, isnull, tag);
                 if !isnull {
                     let cell = view_cell(cv, row_at);
-                    pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err);
-                    return_on_error!(err);
+                    pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools)?;
                 }
             }
             v.valid = if nulls { p_valid } else { ptr::null_mut() };
@@ -152,6 +150,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
             v.dense = true;
             v.sel = ptr::null_mut();
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn pull_table_payload_impl(
@@ -197,11 +196,9 @@ unsafe fn table_granule(
     tid: *const u64,
     live: *const u64,
     bn: u32,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        pull_reset_granule_impl(p, err);
-        return_on_error!(err);
+        pull_reset_granule_impl(p)?;
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let words = (bn as usize).div_ceil(64) + 1;
@@ -325,11 +322,7 @@ unsafe fn table_granule(
                                 e as u32,
                                 &cell,
                                 false,
-                                err,
-                            );
-                            if err_failed(err) {
-                                break;
-                            }
+                            )?;
                         }
                         if !pc.kind && elem_unheld(isnull, tg, SIFT_COLTAG_JNULL) {
                             *p_poison.add(r >> 6) |= 1u64 << (r & 63);
@@ -338,20 +331,11 @@ unsafe fn table_granule(
                             *gr.child_valid[cu].add(e >> 6) |= 1u64 << (e & 63);
                         }
                     }
-                    if err_failed(err) {
-                        break;
-                    }
-                }
-                if err_failed(err) {
-                    break;
                 }
                 sift_f2_pull_child_ints(p, g, c);
             }
-            if err_failed(err) {
-                break;
-            }
         }
-        if !err_failed(err) && spec.ngroups > 0 {
+        if spec.ngroups > 0 {
             let key_leaf = pull_field::<*const bool>(p, OFF_KEY_LEAF);
             for i in 0..spec.ncols.max(0) as usize {
                 let leaf = (*spec.col.add(i)).leaf as usize;
@@ -374,34 +358,38 @@ unsafe fn table_granule(
         }
         pull_stat_add(p, STAT_GRANULES_READ, 1);
         drop(_old_mcxt);
+        Ok(())
     }
 }
-pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
+pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let tbl = &mut *pull_field::<*mut CPullTable>(p, OFF_TBL);
-        let got = sift_f2as_pg_store_scan_next(
-            tbl.scan,
-            &mut tbl.part,
-            &mut tbl.run,
-            &mut tbl.at,
-            ptr::from_mut(&mut tbl.b),
-            err,
-        );
-        if err_failed(err) || !got {
-            return false;
+        let got = call_eb(|eb| {
+            sift_f2as_pg_store_scan_next(
+                tbl.scan,
+                &mut tbl.part,
+                &mut tbl.run,
+                &mut tbl.at,
+                ptr::from_mut(&mut tbl.b),
+                eb,
+            )
+        })?;
+        if !got {
+            return Ok(false);
         }
         let (views, tid, live) = (tbl.b.views, tbl.b.tid, tbl.b.live);
         let bn = tbl.b.n.max(0) as u32;
-        table_granule(p, views, tid, live, bn, err);
-        !err_failed(err)
+        table_granule(p, views, tid, live, bn)?;
+        Ok(true)
     }
 }
-pub(crate) unsafe fn pull_table_end_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn pull_table_end_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let tbl = &*pull_field::<*const CPullTable>(p, OFF_TBL);
         if !tbl.scan.is_null() {
-            sift_f2as_pg_store_scan_close(tbl.scan, err);
+            call_eb(|eb| sift_f2as_pg_store_scan_close(tbl.scan, eb))?;
         }
+        Ok(())
     }
 }
 static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
@@ -411,19 +399,20 @@ static TABLE_HOST: CSiftF2PullHost = CSiftF2PullHost {
     end: None,
     visible: true,
 };
-pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = pull_spec(p);
         if spec.nmasks != 0 {
-            sift_f2as_pg_err_raise(
-                2,
-                ptr::null_mut(),
-                0,
-                c"the pull of a sift_table reads no mask".as_ptr(),
-                c"".as_ptr(),
-                err,
-            );
-            return;
+            return call_eb(|eb| {
+                sift_f2as_pg_err_raise(
+                    2,
+                    ptr::null_mut(),
+                    0,
+                    c"the pull of a sift_table reads no mask".as_ptr(),
+                    c"".as_ptr(),
+                    eb,
+                );
+            });
         }
         let max_leaves = ((spec.ncols.max(0) as usize)
             + (spec.ngroups.max(0) as usize) * (1 + SIFT_F2_PULL_MAX_CHILD))
@@ -444,9 +433,9 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         }
         let rel = pull_field::<*mut c_void>(p, OFF_INDEX);
         let snap = pull_field::<*mut c_void>(p, OFF_SNAP);
-        let store = sift_f2as_pg_store_open(rel.cast(), err);
-        if err_failed(err) || store.is_null() {
-            return;
+        let store = call_eb(|eb| sift_f2as_pg_store_open(rel.cast(), eb))?;
+        if store.is_null() {
+            return Ok(());
         }
         let t =
             host_alloc_in(ptr::null_mut(), size_of::<CPullTable>(), 8, true).cast::<CPullTable>();
@@ -486,14 +475,12 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.skip_gens = spec.skip_gens;
         o.nskip_gens = spec.nskip_gens;
         o.plan = spec.plan.cast();
-        (*t).scan = sift_f2as_pg_store_scan_open(o, err);
-        return_on_error!(err);
-        {
-            *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
-            *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;
-            *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*store).kinds.cast();
-            *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) =
-                sift_pg_f2_storage::storage::store::sift_f2_path_key_leaves(store);
-        }
+        (*t).scan = call_eb(|eb| sift_f2as_pg_store_scan_open(o, eb))?;
+        *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
+        *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;
+        *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*store).kinds.cast();
+        *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) =
+            sift_pg_f2_storage::storage::store::sift_f2_path_key_leaves(store);
+        Ok(())
     }
 }

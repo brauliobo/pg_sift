@@ -15,14 +15,17 @@ pub(crate) unsafe fn scan_open_bq(
 ) {
     unsafe {
         let mut inp = [0u64; 1400];
-        let _ = lcall!(
-            err,
-            leaf::custom_scan::AggInputInitRel::new(
+        #[allow(unused_unsafe)]
+        let Some(_) = super::ok_opt(unsafe {
+            (leaf::custom_scan::AggInputInitRel::new(
                 !sr.is_table,
                 inp.as_mut_ptr().cast(),
                 sr.host.cast(),
-            )
-        );
+            ))
+            .with_status(err)
+        }) else {
+            return;
+        };
         let sp = &*sr.spec;
         use leaf::preaggregate::{agg_bq_open, agg_bq_open_uncast};
         for (stage, open, output) in [
@@ -134,9 +137,14 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
                 ov.collid = a.collation;
                 ov.use_or = !arr || a.use_or;
                 if !arr {
-                    ov.comm_opno =
-                        lcall!(err, ignore => leaf::primitives::GetCommutator::new(8, ov.opno))
-                            .oid0;
+                    ov.comm_opno = {
+                        #[allow(unused_unsafe)]
+                        let (_, __r) = unsafe {
+                            (leaf::primitives::GetCommutator::new(8, ov.opno)).with_status(err)
+                        };
+                        __r
+                    }
+                    .oid0;
                 }
                 let strip = |n| {
                     leaf::primitives::LeafAStripRelabel::new(n)

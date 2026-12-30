@@ -642,12 +642,17 @@ unsafe fn put_patch(
     unsafe { sift_f2_pull_put_nan(p.cast(), col, u32::from(j), isnull, tag) };
     let nan_ptr = unsafe { *pull_field::<*mut *mut u64>(p, OFF_NAN).add(idx) };
     if tag != 0 && tag != SIFT_COLTAG_JNULL && !(!nan_ptr.is_null() && tag == SIFT_COLTAG_UNSURE) {
-        unsafe { pull_unholdable_impl(p, err) };
-        return_on_error!(err);
+        if let Err(e) = unsafe { pull_unholdable_impl(p) } {
+            let _ = unsafe { crate::common::result_to_status(err, Err(e)) };
+            return;
+        }
     }
     let is_bools = unsafe { !(*pull_field::<*mut *mut i64>(p, OFF_BOOLS).add(idx)).is_null() };
-    unsafe { pull_put_cell_impl(p, v.r#type, v.data, u32::from(j), cell, is_bools, err) };
-    return_on_error!(err);
+    if let Err(e) = unsafe { pull_put_cell_impl(p, v.r#type, v.data, u32::from(j), cell, is_bools) }
+    {
+        let _ = unsafe { crate::common::result_to_status(err, Err(e)) };
+        return;
+    }
     if isnull {
         unsafe { *v.valid.add(ju >> 6) &= !(1u64 << (ju & 63)) };
     } else {

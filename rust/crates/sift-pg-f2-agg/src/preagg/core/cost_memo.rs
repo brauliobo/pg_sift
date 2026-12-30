@@ -5,9 +5,12 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr, pg_list_len,
-    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info, rel_base_ok, run_pg_ret,
-    sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_derived_op,
-    sift_pg_pp_expr_leaf, sift_pg_pp_note_stat, store_open_inner,
+    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info,
+    pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_derived_base_of_store, pp_derived_bound,
+    pp_derived_identity, pp_derived_note_unusable, pp_expr_replace_rhs_placeholder,
+    pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2,
+    pp_preagg_index_prepare, rel_base_ok, run_pg_ret, sift_f2e_pg_bms_is_member,
+    sift_host_current_mcxt, sift_pg_pp_note_stat, store_open_inner,
 };
 use super::preagg_matches_inner;
 use super::source::stored_residual_inner;
@@ -153,19 +156,21 @@ unsafe fn derived_hdr_op(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        sift_pg_pp_derived_op(
-            op,
-            ptr::null_mut(),
-            index,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            binding,
-            ptr::null_mut(),
-            hdr,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        );
+        if op == 3 {
+            pp_derived_identity(
+                ptr::from_mut(binding).cast(),
+                index.cast(),
+                ptr::from_mut(hdr).cast(),
+                err,
+            );
+        } else {
+            pp_derived_note_unusable(
+                index.cast(),
+                ptr::from_mut(binding).cast(),
+                ptr::from_mut(hdr).cast(),
+                err,
+            );
+        }
     }
 }
 unsafe fn plan_scan_quals(
@@ -206,10 +211,10 @@ unsafe fn plan_scan_quals(
             let qv = nv(q, false);
             if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args.cast(), 1), false).kind != 6
             {
-                let mut copy: *mut c_void = ptr::null_mut();
-                let ok =
-                    sift_pg_pp_expr_leaf(8, 0, 0, 0, 0, q, ptr::addr_of_mut!(copy).cast(), err);
-                if !ok || has_err(err) {
+                let Some(copy) = pp_expr_replace_rhs_placeholder(q, err) else {
+                    return false;
+                };
+                if has_err(err) {
                     return false;
                 }
                 let lhs = nv(pg_list_nth(qv.args.cast(), 0), true);
@@ -293,14 +298,12 @@ pub(super) unsafe fn bindable_quals(
         let mut opt_prune = 0;
         if !(*spec).is_table
             && !(*spec).derived_quals_implied
-            && sift_pg_pp_call_c(
-                24,
+            && pp_agg_qual_plan_optional(
                 spec.cast_mut().cast(),
                 base.cast(),
                 ptr::addr_of_mut!(opt_iq).cast(),
                 ptr::addr_of_mut!(opt_vq).cast(),
-                ptr::addr_of_mut!(opt_prune) as usize as u64,
-                0,
+                (ptr::addr_of_mut!(opt_prune) as usize as u64) as usize as *mut c_int,
                 err,
             )
         {
@@ -343,14 +346,12 @@ pub(super) unsafe fn bindable_quals(
             } else {
                 let mut keys: *mut c_void = ptr::null_mut();
                 let mut nkeys: c_int = 0;
-                sift_pg_pp_call_c(
-                    36,
+                pp_agg_qual_scankeys(
                     base.cast(),
-                    plan_quals,
-                    (*spec).jsonqual,
+                    plan_quals.cast(),
+                    (*spec).jsonqual.cast(),
                     ptr::addr_of_mut!(keys).cast(),
-                    ptr::addr_of_mut!(nkeys) as usize as u64,
-                    0,
+                    (ptr::addr_of_mut!(nkeys) as usize as u64) as usize as *mut c_int,
                     err,
                 );
                 if !has_err(err) {
@@ -445,14 +446,11 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
             let mut meta: CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_pg_pp_call_c(
-                28,
+            pp_preagg_cost_synopsis_read_meta(
                 ctx.index.cast(),
                 syn.as_mut_ptr().cast(),
-                ptr::addr_of_mut!(has_syn).cast(),
                 ptr::addr_of_mut!(meta).cast(),
-                0,
-                0,
+                (ptr::addr_of_mut!(has_syn)).cast::<bool>(),
                 err,
             );
             if has_err(err) {
@@ -480,17 +478,11 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
             return_on_error!(err);
             let mut binding = CSiftDerivedBase::default();
-            sift_pg_pp_derived_op(
-                1,
-                ctx.heap,
-                ctx.index,
+            pp_derived_bound(
+                (ctx.heap).cast(),
+                (ctx.index).cast(),
                 ctx.base.cast(),
-                ptr::null_mut(),
-                &mut binding,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
+                ptr::from_mut(&mut binding).cast(),
                 err,
             );
             let mut identity = SiftDerivedLinkHeader::default();
@@ -512,14 +504,9 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             if facts.ready {
                 let mut base_meta: CSiftColMetaPageData =
                     sift_pg_base::zero::FromZeros::new_zeroed();
-                sift_pg_pp_call_c(
-                    19,
+                pp_preagg_cost_synopsis_read_meta_2(
                     ctx.base.cast(),
                     ptr::addr_of_mut!(base_meta).cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
                     err,
                 );
                 let bp = if !has_err(err) {
@@ -557,20 +544,15 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 let def_p = if !ctx.cached_def.is_null() {
                     ctx.cached_def
                 } else {
-                    let mut sp = ptr::null();
-                    sift_pg_pp_derived_op(
-                        2,
-                        ctx.heap,
-                        ctx.index,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut binding,
-                        &mut sp,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                    let mut sp = ptr::null::<c_void>();
+                    if let Some(__p) = pp_preagg_index_prepare(
+                        (ctx.heap).cast(),
+                        (ctx.index).cast(),
+                        ptr::from_mut(&mut binding).cast(),
                         err,
-                    );
+                    ) {
+                        *(&mut sp) = __p.cast();
+                    };
                     return_on_error!(err);
                     sp.cast::<CSiftPreaggIndexSpec>()
                 };
@@ -676,19 +658,7 @@ pub(super) unsafe fn catalog_definition(
         };
         let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(target_cx.cast()));
         let mut binding = CSiftDerivedBase::default();
-        sift_pg_pp_derived_op(
-            0,
-            heap,
-            index,
-            base.cast(),
-            store,
-            &mut binding,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
+        pp_derived_base_of_store(heap, index, base.cast(), store, &mut binding, &mut *err);
         if has_err(err) {
             drop(_old_mcxt.take());
             return ptr::null();
@@ -705,20 +675,15 @@ pub(super) unsafe fn catalog_definition(
                 return ptr::null();
             }
         }
-        let mut def_p = ptr::null();
-        sift_pg_pp_derived_op(
-            2,
-            heap,
-            index,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut binding,
-            &mut def_p,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+        let mut def_p = ptr::null::<c_void>();
+        if let Some(__p) = pp_preagg_index_prepare(
+            (heap).cast(),
+            (index).cast(),
+            ptr::from_mut(&mut binding).cast(),
             &mut *err,
-        );
+        ) {
+            def_p = __p.cast();
+        }
         drop(_old_mcxt.take());
         return_on_error!(err, ptr::null());
         entry.definition = def_p as usize;

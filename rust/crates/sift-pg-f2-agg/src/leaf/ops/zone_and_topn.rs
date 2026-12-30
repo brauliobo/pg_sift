@@ -12,17 +12,20 @@ pub(crate) unsafe fn zones_init_input(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let rm = lcall!(
-            err,
-            leaf::primitives::RelationGetDescr::new(host.cast()),
-            false
-        );
+        #[allow(unused_unsafe)]
+        let Some(rm) = super::ok_opt(unsafe {
+            (leaf::primitives::RelationGetDescr::new(host.cast())).with_status(err)
+        }) else {
+            return false;
+        };
         let tbl = rm.index1 as u8 != b'i';
-        let _ = lcall!(
-            err,
-            leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast()),
-            false
-        );
+        #[allow(unused_unsafe)]
+        let Some(_) = super::ok_opt(unsafe {
+            (leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast()))
+                .with_status(err)
+        }) else {
+            return false;
+        };
         let es = if !spec.is_null() {
             let sp = &*spec;
             if !sp.exec.is_null() {
@@ -39,20 +42,27 @@ pub(crate) unsafe fn zones_init_input(
             ptr::null_mut()
         };
         if !es.is_null() {
-            let _ = lcall!(
-                err,
-                leaf::preaggregate::AggInputBind::new(in_out.cast(), es.cast()),
-                false
-            );
+            #[allow(unused_unsafe)]
+            let Some(_) = super::ok_opt(unsafe {
+                (leaf::preaggregate::AggInputBind::new(in_out.cast(), es.cast())).with_status(err)
+            }) else {
+                return false;
+            };
         }
         if let Some(eo) = estate_out {
             *eo = es.cast();
         }
         if let Some(po) = params_out {
             *po = if !es.is_null() {
-                lcall!(err, ignore => leaf::preaggregate::EsQueryCxt::new(es.cast()))
-                    .arg2
-                    .cast()
+                {
+                    #[allow(unused_unsafe)]
+                    let (_, __r) = unsafe {
+                        (leaf::preaggregate::EsQueryCxt::new(es.cast())).with_status(err)
+                    };
+                    __r
+                }
+                .arg2
+                .cast()
             } else {
                 ptr::null_mut()
             };
@@ -77,7 +87,9 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
 ) -> bool {
     unsafe {
         *has_or_out = false;
-        let io = lcall!(err, ignore => leaf::primitives::IsOrclause404::new(clause.cast_mut()));
+        #[allow(unused_unsafe)]
+        let (_, io) =
+            unsafe { (leaf::primitives::IsOrclause404::new(clause.cast_mut())).with_status(err) };
         if io.flag0 {
             let mut has_or = false;
             let st = sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
@@ -120,7 +132,9 @@ pub(crate) unsafe fn src_index_par_plan(
         {
             return;
         }
-        let ei = lcall!(err, ignore => leaf::preaggregate::EsQueryCxt::new(estate.cast()));
+        #[allow(unused_unsafe)]
+        let (_, ei) =
+            unsafe { (leaf::preaggregate::EsQueryCxt::new(estate.cast())).with_status(err) };
         let mut is = sift_pg_base::req!(
             leaf::custom_scan::IndexBeginscan;
             arg0: heap.cast(), arg1: irel.cast(), arg2: ei.arg1.cast()
@@ -129,13 +143,21 @@ pub(crate) unsafe fn src_index_par_plan(
             return;
         }
         let scan = is.arg0;
-        let _ = lcall!(err, ignore => leaf::preaggregate::IndexRescan::new(scan.cast()));
-        let _ = lcall!(err, ignore => leaf::custom_scan::F2ScanSetScopeRouter::new(
-            scan.cast(),
-            ptr::null_mut::<u8>().cast(),
-            out.cast(),
-        ));
-        let _ = lcall!(err, ignore => leaf::custom_scan::IndexEndscan::new(scan.cast()));
+        #[allow(unused_unsafe)]
+        let (_, _) =
+            unsafe { (leaf::preaggregate::IndexRescan::new(scan.cast())).with_status(err) };
+        #[allow(unused_unsafe)]
+        let (_, _) = unsafe {
+            (leaf::custom_scan::F2ScanSetScopeRouter::new(
+                scan.cast(),
+                ptr::null_mut::<u8>().cast(),
+                out.cast(),
+            ))
+            .with_status(err)
+        };
+        #[allow(unused_unsafe)]
+        let (_, _) =
+            unsafe { (leaf::custom_scan::IndexEndscan::new(scan.cast())).with_status(err) };
     }
 }
 
@@ -162,11 +184,13 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
             return false;
         }
         for i in 0..n {
-            let ga = lcall!(
-                err,
-                leaf::custom_scan::SlotGetattr::new(i32::from(*atts.add(i)), slot.cast()),
-                false
-            );
+            #[allow(unused_unsafe)]
+            let Some(ga) = super::ok_opt(unsafe {
+                (leaf::custom_scan::SlotGetattr::new(i32::from(*atts.add(i)), slot.cast()))
+                    .with_status(err)
+            }) else {
+                return false;
+            };
             *vals.add(i) = ga.value0 as usize;
             *nulls.add(i) = ga.flag0;
         }

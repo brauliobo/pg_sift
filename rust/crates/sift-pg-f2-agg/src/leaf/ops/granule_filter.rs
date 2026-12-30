@@ -32,13 +32,20 @@ pub unsafe fn sift_rs_map_month_day_pair(
     } else {
         base
     };
-    let rd = lcall!(err, status => leaf::preaggregate::AggSpecRangeDays::new(
-        root.cast(),
-        rel.cast(),
-        heap.cast(),
-        base_idx.cast(),
-        spec.cast_mut().cast(),
-    ));
+    #[allow(unused_unsafe)]
+    let (__st, rd) = unsafe {
+        (leaf::preaggregate::AggSpecRangeDays::new(
+            root.cast(),
+            rel.cast(),
+            heap.cast(),
+            base_idx.cast(),
+            spec.cast_mut().cast(),
+        ))
+        .with_status(err)
+    };
+    if __st != sift_abi::SiftStatus::Ok {
+        return __st;
+    }
     let (full_days, window_days) = (rd.cost0, rd.cost1);
     if !rd.flag0
         || window_days <= 0.0
@@ -76,7 +83,9 @@ pub unsafe fn sift_rs_map_month_day_pair(
         );
         let st = unsafe { da.call(err) };
         let def = da.arg0;
-        let _cl = lcall!(err, ignore => leaf::primitives::IndexClose::new(1, idx_rel.cast()));
+        #[allow(unused_unsafe)]
+        let (_, _cl) =
+            unsafe { (leaf::primitives::IndexClose::new(1, idx_rel.cast())).with_status(err) };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -86,7 +95,10 @@ pub unsafe fn sift_rs_map_month_day_pair(
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
             {
-                let ma = lcall!(err, ignore => leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast()));
+                #[allow(unused_unsafe)]
+                let (_, ma) = unsafe {
+                    (leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast())).with_status(err)
+                };
                 if month_oid == 0 && ma.flag0 {
                     month_oid = ix_oid;
                 } else if day_oid == 0 && !ma.flag0 {
@@ -101,7 +113,10 @@ pub unsafe fn sift_rs_map_month_day_pair(
     if !veto_io.is_null() && unsafe { !(*veto_io).is_null() } {
         let vl = unsafe { *veto_io };
         for check_oid in [month_oid, day_oid] {
-            let va = lcall!(err, ignore => leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast()));
+            #[allow(unused_unsafe)]
+            let (_, va) = unsafe {
+                (leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast())).with_status(err)
+            };
             if !va.arg0.is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
                     == b"cube_cost_exceeds_raw"
@@ -120,7 +135,12 @@ pub unsafe fn sift_rs_map_month_day_pair(
             if oid == month_oid || oid == day_oid {
                 continue;
             }
-            let ap = lcall!(err, status => leaf::primitives::Lappend::new(kept.cast(), entry));
+            #[allow(unused_unsafe)]
+            let (__st, ap) =
+                unsafe { (leaf::primitives::Lappend::new(kept.cast(), entry)).with_status(err) };
+            if __st != sift_abi::SiftStatus::Ok {
+                return __st;
+            }
             kept = ap.arg0.cast();
         }
         unsafe { *veto_io = kept.cast() };

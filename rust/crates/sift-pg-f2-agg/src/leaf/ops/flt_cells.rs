@@ -23,12 +23,16 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let a9 = lcall!(err, ignore => leaf::preaggregate::AggSpecNvec::new(
-            9,
-            ptr::null_mut(),
-            ptr::null_mut::<u8>().cast(),
-            spec.cast_mut().cast(),
-        ));
+        #[allow(unused_unsafe)]
+        let (_, a9) = unsafe {
+            (leaf::preaggregate::AggSpecNvec::new(
+                9,
+                ptr::null_mut(),
+                ptr::null_mut::<u8>().cast(),
+                spec.cast_mut().cast(),
+            ))
+            .with_status(err)
+        };
         let nfcols = a9.index0;
         let nflt = a9.index1 as usize;
         let nvec = a9.index2.max(1) as usize;
@@ -83,15 +87,17 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
             *(*f).argvec.add(fvec + c) = (*f).vec.add(c);
         }
         for k in 0..nflt {
-            let ba = lcall!(
-                err,
-                leaf::preaggregate::AggClauseBind::new(
+            #[allow(unused_unsafe)]
+            let Some(ba) = super::ok_opt(unsafe {
+                (leaf::preaggregate::AggClauseBind::new(
                     (pg_list_nth(filter_list.cast(), k as c_int)).cast(),
                     spec.cast_mut().cast(),
                     (cl_p.cast::<u8>().add(k * clause_sz)).cast(),
-                ),
-                false
-            );
+                ))
+                .with_status(err)
+            }) else {
+                return false;
+            };
             *(*f).clause_ok.add(k) = ba.flag0;
         }
         true
@@ -276,7 +282,9 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     bloom_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let oa = lcall!(err, ignore => leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()));
+    #[allow(unused_unsafe)]
+    let (_, oa) =
+        unsafe { (leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast())).with_status(err) };
     *nrows_out = oa.oid1;
     *bloom_out = oa.value0;
     let part_ncols = oa.oid2;
@@ -287,7 +295,9 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     if unsafe { sa.call(err) } != SiftStatus::Ok || sa.arg0.is_null() {
         return false;
     }
-    let za = lcall!(err, ignore => leaf::preaggregate::Unconstify::new(4, o.cast_mut().cast()));
+    #[allow(unused_unsafe)]
+    let (_, za) =
+        unsafe { (leaf::preaggregate::Unconstify::new(4, o.cast_mut().cast())).with_status(err) };
     let ng = za.oid1;
     let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
         oa.arg0.cast(),
@@ -460,15 +470,19 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
     err: *mut SiftErrBuf,
 ) {
     let mut bs = super::elem_soa::all_rows_sel(n);
-    let _a = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateCellsProv::new(
-        eval_mask,
-        g.cast(),
-        (&raw mut bs).cast(),
-        keys.cast_mut().cast(),
-        argvec.cast_mut().cast(),
-        acc.cast_mut().cast(),
-        agg_mode.cast_mut().cast(),
-    ));
+    #[allow(unused_unsafe)]
+    let (_, _a) = unsafe {
+        (leaf::preaggregate::AggGroupUpdateCellsProv::new(
+            eval_mask,
+            g.cast(),
+            (&raw mut bs).cast(),
+            keys.cast_mut().cast(),
+            argvec.cast_mut().cast(),
+            acc.cast_mut().cast(),
+            agg_mode.cast_mut().cast(),
+        ))
+        .with_status(err)
+    };
 }
 pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     g: *mut c_void,
@@ -481,26 +495,34 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
     err: *mut SiftErrBuf,
 ) {
     if eval_mask == 0 {
-        let _ = lcall!(err, ignore => leaf::preaggregate::AggGroupMergeDist::new(
-            agg,
-            u32::from(n),
-            g.cast(),
-            keys.cast_mut().cast(),
-            v.cast(),
-        ));
+        #[allow(unused_unsafe)]
+        let (_, _) = unsafe {
+            (leaf::preaggregate::AggGroupMergeDist::new(
+                agg,
+                u32::from(n),
+                g.cast(),
+                keys.cast_mut().cast(),
+                v.cast(),
+            ))
+            .with_status(err)
+        };
         return;
     }
     let mut bs = super::elem_soa::all_rows_sel(n);
     unsafe {
         *argvec.add(agg as usize) = v;
-        let _ = lcall!(err, ignore => leaf::preaggregate::AggGroupUpdateDistCellsProv::new(
-            agg,
-            eval_mask,
-            g.cast(),
-            (&raw mut bs).cast(),
-            keys.cast_mut().cast(),
-            argvec.cast(),
-        ));
+        #[allow(unused_unsafe)]
+        let (_, _) = unsafe {
+            (leaf::preaggregate::AggGroupUpdateDistCellsProv::new(
+                agg,
+                eval_mask,
+                g.cast(),
+                (&raw mut bs).cast(),
+                keys.cast_mut().cast(),
+                argvec.cast(),
+            ))
+            .with_status(err)
+        };
         *argvec.add(agg as usize) = ptr::null_mut();
     }
 }

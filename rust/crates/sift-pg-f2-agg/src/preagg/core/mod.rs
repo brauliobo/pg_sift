@@ -43,11 +43,11 @@ pub(crate) use granule::{
 };
 use host::{
     has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
-    pg_mcxt_create_exact, pg_rel_oid, run_pg_ret, sift_agg_agg_linear, sift_agg_spec_cubeable,
-    sift_agg_star_dim_try, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_rel_op,
+    pg_mcxt_create_exact, pg_rel_oid, pp_agg_key_bin, pp_index_advice, pp_stat_add, run_pg_ret,
+    sift_agg_agg_linear, sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt,
     sift_stats_rollup_miss,
 };
-use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
+use pred::{compile_qual_eb, sift_agg_preagg_bind_preds};
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SVEC_DICT32, SVEC_I64, SVEC_NUM64,
@@ -181,13 +181,8 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
         }
         if total > 0 {
             let mut eb = SiftErrBuf::default();
-            sift_pg_pp_call_c(
-                2,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
+            pp_stat_add(
+                (u64::from(SIFT_STAT_UNITS_NO_ROLLUP)) as c_int,
                 total as u64,
                 &mut eb,
             );
@@ -219,7 +214,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         if nquals > 0 {
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..nquals {
-                if !compile_qual_inner(
+                if !compile_qual_eb(
                     pg_list_nth(sr.vqual.cast(), i).cast(),
                     quals.add(i as usize),
                     &mut nqual_leaves,
@@ -305,16 +300,14 @@ pub(crate) unsafe fn preagg_begin_inner(
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
             (*kb).data[i] = pg_alloc_aligned(sz, SIFT_VEC_ALIGN, err).cast();
             let mut bin: *const c_void = ptr::null();
-            sift_pg_pp_call_c(
-                4,
-                spec.cast_mut().cast(),
-                ptr::addr_of_mut!(bin).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                i as u64,
-                0,
-                err,
-            );
+            {
+                if let Some(__p) = pp_agg_key_bin(spec.cast_mut().cast(), i as u64, err) {
+                    *(ptr::addr_of_mut!(bin)).cast::<*const u8>() = __p;
+                    true
+                } else {
+                    false
+                }
+            };
             if !bin.is_null() && !has_err(err) {
                 par.bin_out[i] = pg_alloc_aligned(
                     SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
@@ -374,13 +367,11 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
                 {
                     let mut adv: *const c_char = ptr::null();
                     let mut tbl = 0u32;
-                    sift_pg_pp_rel_op(
-                        10,
+                    pp_index_advice(
                         par.misses.relid,
                         par.spec.cast_mut().cast(),
-                        0,
                         ptr::addr_of_mut!(adv).cast(),
-                        ptr::addr_of_mut!(tbl).cast(),
+                        ptr::addr_of_mut!(tbl),
                         err,
                     );
                     if !has_err(err) {
@@ -428,13 +419,8 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
                 1,
                 scanned as i64,
             );
-            sift_pg_pp_call_c(
-                2,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                u64::from(SIFT_STAT_UNITS_NO_ROLLUP),
+            pp_stat_add(
+                (u64::from(SIFT_STAT_UNITS_NO_ROLLUP)) as c_int,
                 scanned,
                 err,
             );
@@ -499,16 +485,14 @@ pub(crate) unsafe fn bind_cube(
             let mut kd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
                 let mut bin_p: *const c_void = ptr::null();
-                sift_pg_pp_call_c(
-                    4,
-                    par.spec.cast_mut().cast(),
-                    ptr::addr_of_mut!(bin_p).cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    i as u64,
-                    0,
-                    err,
-                );
+                {
+                    if let Some(__p) = pp_agg_key_bin(par.spec.cast_mut().cast(), i as u64, err) {
+                        *(ptr::addr_of_mut!(bin_p)).cast::<*const u8>() = __p;
+                        true
+                    } else {
+                        false
+                    }
+                };
                 if !bin_p.is_null() {
                     let b = bin_p.cast::<u8>();
                     let status = *b.add(28).cast::<c_int>();

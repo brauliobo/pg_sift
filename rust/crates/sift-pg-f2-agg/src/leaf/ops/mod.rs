@@ -39,6 +39,10 @@ pub(crate) use two_level_expressions::*;
 pub(crate) use two_level_plan_state::*;
 pub(crate) use two_level_storage::*;
 pub(crate) use zone_and_topn::*;
+#[inline]
+pub(super) fn ok_opt<T>(res: (sift_abi::SiftStatus, T)) -> Option<T> {
+    (res.0 == sift_abi::SiftStatus::Ok).then_some(res.1)
+}
 unsafe fn store_expression_result(
     status: sift_abi::SiftStatus,
     output: *mut core::ffi::c_void,

@@ -12,11 +12,12 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     vars_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::AggPgexprVars::new(expr.cast_mut().cast()),
-        false
-    );
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::AggPgexprVars::new(expr.cast_mut().cast())).with_status(err)
+    }) else {
+        return false;
+    };
     *vars_out = a.arg1.cast();
     a.flag0
 }
@@ -35,16 +36,18 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
     pin: *const P,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::AggPgexprOf::new(
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::AggPgexprOf::new(
             spec.cast_mut().cast(),
             d.cast_mut().cast(),
             it.cast_mut().cast(),
             pin.cast_mut().cast(),
-        ),
-        ptr::null_mut()
-    );
+        ))
+        .with_status(err)
+    }) else {
+        return ptr::null_mut();
+    };
     a.arg0
 }
 pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
@@ -104,11 +107,12 @@ pub(crate) unsafe fn sift_pg_map_elem_eval_open(
     quals: *mut sift_abi::PgList,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::handles::SiftAggElemEval {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::AggElemEvalOpen::new(quals.cast()),
-        ptr::null_mut()
-    );
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::AggElemEvalOpen::new(quals.cast())).with_status(err)
+    }) else {
+        return ptr::null_mut();
+    };
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_family_meta_read<O>(
@@ -133,14 +137,18 @@ pub(crate) unsafe fn sift_pg_map_read_projected<G>(
     g: *mut G,
     err: *mut SiftErrBuf,
 ) {
-    let _a = lcall!(err, ignore => leaf::preaggregate::PreaggGranReadProjected::new(
-        slot,
-        cube,
-        rel.cast(),
-        pp.cast_mut().cast(),
-        rs.cast_mut().cast(),
-        g.cast(),
-    ));
+    #[allow(unused_unsafe)]
+    let (_, _a) = unsafe {
+        (leaf::preaggregate::PreaggGranReadProjected::new(
+            slot,
+            cube,
+            rel.cast(),
+            pp.cast_mut().cast(),
+            rs.cast_mut().cast(),
+            g.cast(),
+        ))
+        .with_status(err)
+    };
 }
 pub(crate) unsafe fn sift_pg_map_exceeds_budget(
     rel: *mut HostRel,
@@ -252,18 +260,20 @@ pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     rec: *const SiftDerivedRecord,
     err: *mut SiftErrBuf,
 ) -> *mut O {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::DerivedListBindPart::new(
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::DerivedListBindPart::new(
             lb,
             o.cast_mut().cast(),
             rel.cast(),
             part.cast_mut().cast(),
             st.cast(),
             rec.cast_mut().cast(),
-        ),
-        ptr::null_mut()
-    );
+        ))
+        .with_status(err)
+    }) else {
+        return ptr::null_mut();
+    };
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
@@ -274,17 +284,19 @@ pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *const O {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::PreaggRecordOpen::new(
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::PreaggRecordOpen::new(
             st.cast_mut().cast(),
             rel.cast(),
             part.cast_mut().cast(),
             rec.cast_mut().cast(),
             o.cast_mut().cast(),
-        ),
-        ptr::null()
-    );
+        ))
+        .with_status(err)
+    }) else {
+        return ptr::null();
+    };
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_two_filter_dims_ok<S, X>(
@@ -312,22 +324,27 @@ pub(crate) unsafe fn sift_pg_map_stored_elem_record(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *const SiftDerivedRecord {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::PreaggStoredElemRecord::new(st, o.cast_mut().cast()),
-        ptr::null()
-    );
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::PreaggStoredElemRecord::new(st, o.cast_mut().cast())).with_status(err)
+    }) else {
+        return ptr::null();
+    };
     a.arg0.cast()
 }
 pub(crate) unsafe fn sift_pg_map_mem_init_validation(tr: *mut c_void, err: *mut SiftErrBuf) {
-    let _a = lcall!(err, ignore => leaf::primitives::MemInit::new(
-        tr.cast(),
-        (c"sift map lookup validation".as_ptr().cast_mut()).cast(),
-        true,
-        SIFT_BUDGET_WORK_MEM,
-        1,
-        1,
-    ));
+    #[allow(unused_unsafe)]
+    let (_, _a) = unsafe {
+        (leaf::primitives::MemInit::new(
+            tr.cast(),
+            (c"sift map lookup validation".as_ptr().cast_mut()).cast(),
+            true,
+            SIFT_BUDGET_WORK_MEM,
+            1,
+            1,
+        ))
+        .with_status(err)
+    };
 }
 pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     heap: *mut HostRel,
@@ -340,9 +357,9 @@ pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     m: *mut M,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    let a = lcall!(
-        err,
-        leaf::preaggregate::PreaggCoverParts {
+    #[allow(unused_unsafe)]
+    let Some(a) = super::ok_opt(unsafe {
+        (leaf::preaggregate::PreaggCoverParts {
             arg0: heap.cast(),
             arg1: host.cast(),
             arg2: snap.cast(),
@@ -351,8 +368,10 @@ pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
             arg5: sk.cast(),
             arg6: nsk.cast(),
             arg7: m.cast(),
-        },
-        ptr::null()
-    );
+        })
+        .with_status(err)
+    }) else {
+        return ptr::null();
+    };
     a.arg0.cast()
 }

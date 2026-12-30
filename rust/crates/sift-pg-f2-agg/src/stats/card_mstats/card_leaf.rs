@@ -4,7 +4,7 @@ use super::card::{
     card_open_part, choose_parts,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
-use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::common::{call_eb, err_failed, err_status, host_alloc_in, result_to_status};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
@@ -17,7 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::card_fold::scale_card_leaf_counts;
 use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
@@ -52,8 +52,7 @@ pub(super) unsafe fn sample_unheld(
     at: &[CardSample],
     ncols: usize,
     unheld: &mut [f64],
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         for s in at {
             let p = &parts[s.part];
@@ -79,9 +78,7 @@ pub(super) unsafe fn sample_unheld(
                 p.part,
                 p.dir.add(s.g as usize).cast(),
             );
-            if lg.call(&mut *err) != sift_abi::SiftStatus::Ok {
-                return;
-            }
+            sift_pg_base::pg::error::pg_try(|eb| lg.call(eb))?;
             let hdr = lg.arg1;
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
             for ((&col, &leaf), &nent) in matched_cols
@@ -90,12 +87,13 @@ pub(super) unsafe fn sample_unheld(
                 .zip(matched_entries.iter())
             {
                 let mut ov = leaf::preaggregate::Chunks::new(i32::from(col), hdr.cast());
-                let _ = ov.call(&mut *err);
+                let _ = sift_pg_base::pg::error::pg_try(|eb| ov.call(eb));
                 if ov.flag0 {
                     unheld[leaf] += f64::from(nent) * scale;
                 }
             }
         }
+        Ok(())
     }
 }
 use crate::preagg::dist::zone_has_int_range;
@@ -257,13 +255,11 @@ unsafe fn fold_leaf(
     max_granules: usize,
     lf: &mut LeafFold,
     zf: &mut ZoneFold,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let zsz = size_of::<SiftZone>() as u64;
         for pk in parts {
-            let part = card_open_part(index, locator, &pk.d, pk.part_id as u32, err);
-            return_on_error!(err);
+            let part = card_open_part(index, locator, &pk.d, pk.part_id as u32)?;
             let col = if pk.phys.is_null() {
                 leaf as i32
             } else {
@@ -288,17 +284,19 @@ unsafe fn fold_leaf(
                 pk.ng as usize
             ];
             let off = u64::from(col as u32) * u64::from(pk.ng) * zsz;
-            if !sift_f2e_pg_part_read_sec(
-                index,
-                part.cast(),
-                zs.cast(),
-                off,
-                u64::from(pk.ng) * zsz,
-                zbuf.as_mut_ptr().cast(),
-                err,
-            ) || err_failed(err)
-            {
-                return;
+            let ok = call_eb(|eb| {
+                sift_f2e_pg_part_read_sec(
+                    index,
+                    part.cast(),
+                    zs.cast(),
+                    off,
+                    u64::from(pk.ng) * zsz,
+                    zbuf.as_mut_ptr().cast(),
+                    eb,
+                )
+            })?;
+            if !ok {
+                return Ok(());
             }
             let weight = (pk.rows as f64) / (pk.d.nrows.max(1) as f64);
             for (g, zg) in zbuf.iter().enumerate() {
@@ -323,6 +321,7 @@ unsafe fn fold_leaf(
                 }
             }
         }
+        Ok(())
     }
 }
 fn fill_leaf(
@@ -404,8 +403,7 @@ pub(super) unsafe fn count_and_choose_parts(
     plan: &crate::views::PlanView<'_>,
     chosen: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     need_stats: bool,
-    err: &mut SiftErrBuf,
-) -> (u32, usize, u64) {
+) -> Result<(u32, usize, u64), sift_host::SiftError> {
     unsafe {
         let total_parts: u32 = plan
             .partlists()
@@ -422,33 +420,29 @@ pub(super) unsafe fn count_and_choose_parts(
             total_parts,
             &mut read_rows,
             need_stats,
-            err,
-        );
-        (total_parts, nchosen, read_rows)
+        )?;
+        Ok((total_parts, nchosen, read_rows))
     }
 }
 unsafe fn hydrate_chosen(
     rel: *mut HostRel,
     fv: *mut CF2CardView,
     work: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pc = leaf::preaggregate::PlanCacheGet {
             arg0: rel.cast(),
             arg1: work.cast(),
             ..Default::default()
         };
-        if pc.call(&mut *err) != sift_abi::SiftStatus::Ok {
-            return;
-        }
+        sift_pg_base::pg::error::pg_try(|eb| pc.call(eb))?;
         let plan_p = pc.arg0.cast::<CSiftPlanSnapshot>();
-        if err_failed(err) || plan_p.is_null() {
-            return;
+        if plan_p.is_null() {
+            return Ok(());
         }
         let mut meta = CF2ScanRelMeta::default();
-        if !sift_pg_scan_rel_meta(rel, (*fv).is_table, &mut meta, err) || err_failed(err) {
-            return;
+        if !call_eb(|eb| sift_pg_scan_rel_meta(rel, (*fv).is_table, &mut meta, eb))? {
+            return Ok(());
         }
         if (*fv).has_shm_key
             && (meta.schema_hash != (*fv).shm_key.schema_hash
@@ -459,20 +453,12 @@ unsafe fn hydrate_chosen(
             (*fv).needs_chosen = false;
             (*fv).has_shm_key = false;
             (*fv).sample_stale = true;
-            return;
+            return Ok(());
         }
         let plan = crate::views::PlanView::from_ref(&*plan_p);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
-        let (total_parts, nchosen, _) = count_and_choose_parts(
-            rel,
-            meta.locator,
-            meta.store,
-            &plan,
-            &mut chosen,
-            false,
-            &mut *err,
-        );
-        return_on_error!(err);
+        let (total_parts, nchosen, _) =
+            count_and_choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, false)?;
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
         if (*fv).has_shm_key
             && (plan.manifest_version() != (*fv).shm_key.manifest_version
@@ -486,6 +472,7 @@ unsafe fn hydrate_chosen(
         (*fv).nchosen = nchosen as u32;
         (*fv).granules = granules as u32;
         (*fv).needs_chosen = false;
+        Ok(())
     }
 }
 #[unsafe(no_mangle)]
@@ -523,10 +510,11 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                 return err_status(eb);
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
+            let mut step_res: Result<(), sift_host::SiftError> = Ok(());
             if (*fv).needs_chosen {
-                hydrate_chosen(rel.cast(), fv, work, eb);
+                step_res = hydrate_chosen(rel.cast(), fv, work);
             }
-            if !err_failed(eb) {
+            if step_res.is_ok() {
                 let mut lf = LeafFold::empty();
                 let mut zf = ZoneFold::default();
                 if (*fv).nchosen == 0 {
@@ -536,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     let _ = sift_pg_scan_rel_meta(rel.cast(), (*fv).is_table, &mut meta, eb);
                     if !err_failed(eb) {
                         let nch = (*fv).nchosen as usize;
-                        fold_leaf(
+                        step_res = fold_leaf(
                             rel.cast(),
                             meta.locator,
                             sift_pg_base::guard::opt_slice((*fv).chosen.as_ptr(), nch),
@@ -544,10 +532,9 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             (*fv).granules as usize,
                             &mut lf,
                             &mut zf,
-                            eb,
                         );
                     }
-                    if !err_failed(eb) {
+                    if step_res.is_ok() && !err_failed(eb) {
                         fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
                         let (n_samp, stride) = ((*fv).view.n_sample, (*fv).stride);
                         if !(*fv).sample_stale
@@ -578,12 +565,15 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                         }
                     }
                 }
-                if !err_failed(eb) {
+                if step_res.is_ok() && !err_failed(eb) {
                     *(*fv).col_loaded.add(col as usize) = 1;
                     if (*fv).has_shm_key && (*fv).nchosen > 0 {
                         card_shm_update_col_impl(rel.cast(), fv.cast(), col);
                     }
                 }
+            }
+            if let Err(e) = step_res {
+                let _ = result_to_status(eb, Err(e));
             }
             drop(_old_mcxt);
             let _ = sift_host_pg_mcxt_delete(work, eb);

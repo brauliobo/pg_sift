@@ -1,4 +1,6 @@
-use crate::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
+use crate::common::{
+    err_failed, finish_out, host_alloc_in, result_to_status, sift_f2e_pg_pdel_idx_has,
+};
 use crate::leaf::pg::{
     CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, cdi_gran_remaps, pdel_may_hit,
     sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
@@ -123,8 +125,10 @@ unsafe fn apply_pending_deletes(p: *mut c_void, any_tid: bool) {
 }
 unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     unsafe {
-        pull_reset_granule_impl(p, err);
-        return_on_error!(err, false);
+        if let Err(e) = pull_reset_granule_impl(p) {
+            let _ = result_to_status(err, Err(e));
+            return false;
+        }
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         *pull_field_mut::<bool>(p, OFF_IS_SLAB) = false;
@@ -387,8 +391,10 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
 }
 unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
-        pull_reset_granule_impl(p, err);
-        return_on_error!(err);
+        if let Err(e) = pull_reset_granule_impl(p) {
+            let _ = result_to_status(err, Err(e));
+            return;
+        }
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(gcx));
         *pull_field_mut::<bool>(p, OFF_SLAB_PENDING) = false;
@@ -607,7 +613,13 @@ pub unsafe fn sift_r3_rs_pull_payload(
             if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
                 pull_table_payload_impl(p, i, at, len)
             } else {
-                pull_index_payload_impl(p, i, at, len, err)
+                match pull_index_payload_impl(p, i, at, len) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = result_to_status(err, Err(e));
+                        ptr::null()
+                    }
+                }
             }
         })();
         finish_out(out, err, _res)
@@ -626,7 +638,13 @@ pub unsafe fn sift_r3_rs_pull_tag(
         let tag = if !pull_field::<*mut u8>(p.cast(), OFF_TBL).is_null() {
             pull_table_tag_impl(p, i, at)
         } else {
-            pull_index_tag_impl(p, i, at, err)
+            match pull_index_tag_impl(p, i, at) {
+                Ok(v) => v,
+                Err(e) => {
+                    let _ = result_to_status(err, Err(e));
+                    0
+                }
+            }
         };
         finish_out(out, err, tag)
     }
@@ -646,7 +664,13 @@ pub unsafe fn sift_r3_rs_pull_next(
                     return_on_error!(err, ptr::null());
                     let is_table = !pull_field::<*mut c_void>(p, OFF_TBL).is_null();
                     let ok = if is_table {
-                        pull_table_advance_impl(p, err)
+                        match pull_table_advance_impl(p) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                let _ = result_to_status(err, Err(e));
+                                false
+                            }
+                        }
                     } else {
                         pull_index_advance_impl(p, err)
                     };
@@ -668,12 +692,15 @@ pub unsafe fn sift_r3_rs_pull_next(
             }
             let is_table = !pull_field::<*mut c_void>(p, OFF_TBL).is_null();
             *pull_field_mut::<u16>(p, OFF_SLICE_OFF) = off;
-            if is_table {
-                pull_table_fill_slice_impl(p, off, cnt, err);
+            let fill_res = if is_table {
+                pull_table_fill_slice_impl(p, off, cnt)
             } else {
-                pull_index_fill_slice_impl(p, off, cnt, err);
+                pull_index_fill_slice_impl(p, off, cnt)
+            };
+            if let Err(e) = fill_res {
+                let _ = result_to_status(err, Err(e));
+                return ptr::null();
             }
-            return_on_error!(err, ptr::null());
             {
                 let host = &*pull_field::<*const CSiftF2PullHost>(p, OFF_HOST);
                 let is_slab = pull_field::<bool>(p, OFF_IS_SLAB);

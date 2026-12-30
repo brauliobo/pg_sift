@@ -9,8 +9,9 @@ use super::abi::{
     SIFT_PREAGG_GRANULE, SIFT_VIS_PART_SETTLED_DV, SPV_LIVE_DV,
 };
 use super::host::{
-    has_err, pg_alloc_cur, pg_env, pg_rel_info, pg_snapshot_is_mvcc, run_pg_ret,
-    sift_derived_classify_leaf, sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_preagg_cd_slot,
+    has_err, pg_alloc_cur, pg_env, pg_rel_info, pg_snapshot_is_mvcc, pp_agg_note_preagg_used,
+    pp_f2_deletes_heard, pp_preagg_cd_granule_digest, pp_preagg_part_open_section, run_pg_ret,
+    sift_derived_classify_leaf, sift_pg_pp_note_stat, sift_preagg_cd_slot,
     sift_r3_pg_count_index_scan,
 };
 use super::source::{
@@ -52,14 +53,12 @@ pub(crate) unsafe fn cd_granule_digest(
 ) -> [u64; 3] {
     let mut d = super::host::CSiftPreaggCdDigest::default();
     unsafe {
-        sift_pg_pp_call_c(
-            13,
+        pp_preagg_cd_granule_digest(
             patch.cast_mut().cast(),
             inputs.cast_mut().cast(),
             store.cast_mut().cast(),
             ptr::addr_of_mut!(d).cast(),
             bloom,
-            0,
             err,
         );
     }
@@ -406,16 +405,19 @@ pub unsafe extern "C" fn sift_preagg_record_open(
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {
             let tag = sift_preagg_record_section(stored, record, o);
             let mut out: *mut u8 = ptr::null_mut();
-            sift_pg_pp_call_c(
-                8,
-                rel.cast(),
-                part.cast_mut().cast(),
-                ptr::addr_of_mut!(out).cast(),
-                ptr::null_mut(),
-                u64::from(tag),
-                0,
-                err,
-            );
+            {
+                if let Some(__p) = pp_preagg_part_open_section(
+                    rel.cast(),
+                    part.cast_mut().cast(),
+                    u64::from(tag),
+                    err,
+                ) {
+                    *(ptr::addr_of_mut!(out)).cast::<*mut u8>() = __p;
+                    true
+                } else {
+                    false
+                }
+            };
             out.cast()
         })
     }
@@ -459,16 +461,7 @@ pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored, err: *mut Sif
             let oid = pg_rel_info(sr.index, false, err).oid;
             return_on_error!(err);
             sift_r3_pg_count_index_scan(sr.index);
-            sift_pg_pp_call_c(
-                18,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                u64::from(oid),
-                0,
-                err,
-            );
+            pp_agg_note_preagg_used(u64::from(oid), err);
             sift_maint_rel_obs_note_preagg(pg_env().dbid, oid, 1, 0, 0);
             sr.scanned = true;
         }
@@ -573,17 +566,7 @@ pub(crate) unsafe fn live_parts_inner(
             // (base == heap, rd_index == NULL); only a sift_col index needs
             // delete-tracking readiness on its heap.
             let del_heard = vis == SPV_LIVE_DV
-                && (is_table
-                    || sift_pg_pp_call_c(
-                        16,
-                        base,
-                        heap.cast(),
-                        snap.cast(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        err,
-                    ));
+                && (is_table || pp_f2_deletes_heard(base.cast(), heap.cast(), snap.cast(), err));
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let tail_ref =

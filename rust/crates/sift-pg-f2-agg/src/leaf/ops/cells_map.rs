@@ -163,7 +163,11 @@ pub(crate) unsafe fn sift_f2e_pg_cells_kb_bin_key(
     vec: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) {
-    let _a = lcall!(err, ignore => leaf::preaggregate::AggKeyBin::new(i, pa.cast(), pb.cast_mut().cast(), vec.cast()));
+    #[allow(unused_unsafe)]
+    let (_, _a) = unsafe {
+        (leaf::preaggregate::AggKeyBin::new(i, pa.cast(), pb.cast_mut().cast(), vec.cast()))
+            .with_status(err)
+    };
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_dist_batch_read(
     gran: *const c_void,
@@ -192,7 +196,8 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         let mut a0 = sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa);
 
         a0.call(err);
-        let a2 = lcall!(err, ignore => leaf::preaggregate::Vec::new(pa));
+        #[allow(unused_unsafe)]
+        let (_, a2) = unsafe { (leaf::preaggregate::Vec::new(pa)).with_status(err) };
         let fold_cap = a0.index3 as u32;
         let mut fold_cells: *mut c_int = a2.arg6.cast();
         let mut fold_acc: *mut CAggAcc = a2.arg7.cast();
@@ -439,18 +444,20 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
             }
             let mbytes = core::ffi::CStr::from_ptr(aj.arg1.cast::<c_char>()).to_bytes();
             if mbytes == kbytes {
-                let _ma = lcall!(
-                    err,
-                    leaf::preaggregate::AggPreaggMeasAcc::new(
+                #[allow(unused_unsafe)]
+                let Some(_ma) = super::ok_opt(unsafe {
+                    (leaf::preaggregate::AggPreaggMeasAcc::new(
                         j,
                         aj.index3,
                         spec_p.cast_mut().cast(),
                         cd.cast_mut().cast(),
                         grp.cast_mut().cast(),
                         (out.add(j as usize)).cast(),
-                    ),
-                    false
-                );
+                    ))
+                    .with_status(err)
+                }) else {
+                    return false;
+                };
                 matched = true;
             }
         }

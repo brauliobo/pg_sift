@@ -3,30 +3,30 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
-pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
-    op: c_int,
+pub(crate) unsafe fn pp_pred_ctx_begin(
     heap: *mut HostRel,
     indpred: *mut c_void,
+    pred: *mut CSiftDerivedPredicate,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut context = pred.cast();
+    unsafe {
+        leaf::preaggregate::derived_predicate_begin(heap.cast(), indpred.cast(), &mut context, err)
+            == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_pred_ctx_eval(
     pred: *mut CSiftDerivedPredicate,
     base: *const CSiftDerivedBase,
     cells: *const c_void,
     atts: *const c_int,
     leaves: *const c_int,
     n: c_int,
-    err: &mut SiftErrBuf,
+    err: *mut SiftErrBuf,
 ) -> bool {
+    let mut matched = false;
     unsafe {
-        if op == 0 {
-            let mut context = pred.cast();
-            return leaf::preaggregate::derived_predicate_begin(
-                heap.cast(),
-                indpred.cast(),
-                &mut context,
-                err,
-            ) == SiftStatus::Ok;
-        }
-        let mut matched = false;
-
         leaf::preaggregate::derived_scalar_datum(
             pred.cast(),
             base.cast_mut().cast(),
@@ -49,375 +49,723 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     add_rel: unsafe extern "C" fn(*mut c_void, usize, u32),
     err: &mut SiftErrBuf,
 ) {
-    let _a = lcall!(err, ignore => leaf::preaggregate::LeafBPpWalkQ::new(
-        level as u64,
-        record_covered,
-        q.cast_mut().cast(),
-        state,
-        core::ptr::with_exposed_provenance_mut(mark_cov as usize),
-        core::ptr::with_exposed_provenance_mut(add_rel as usize),
-    ));
+    let _a = {
+        #[allow(unused_unsafe)]
+        let (_, __r) = unsafe {
+            (leaf::preaggregate::LeafBPpWalkQ::new(
+                level as u64,
+                record_covered,
+                q.cast_mut().cast(),
+                state,
+                core::ptr::with_exposed_provenance_mut(mark_cov as usize),
+                core::ptr::with_exposed_provenance_mut(add_rel as usize),
+            ))
+            .with_status(err)
+        };
+        __r
+    };
 }
-pub(crate) unsafe fn sift_pg_pp_call_c(
-    op: c_int,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    mut c0: *mut c_void,
-    mut d0: *mut c_void,
+pub(crate) unsafe fn pp_preagg_rows_known(
+    vet: *mut u8,
+    vis: *mut u8,
+    offer: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut a = leaf::preaggregate::AggPreaggRowsKnown::new(vet.cast(), vis.cast(), offer.cast());
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
+}
+
+pub(crate) unsafe fn pp_serializable_conflict_out_needed(
+    rel: *mut u8,
+    snap: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut matched = false;
+    unsafe {
+        leaf::preaggregate::check_for_serializable_conflict_out_needed(
+            rel.cast(),
+            snap.cast(),
+            &mut matched,
+            err,
+        ) == SiftStatus::Ok
+            && matched
+    }
+}
+
+pub(crate) unsafe fn pp_stat_add(stat_id: c_int, delta: u64, err: *mut SiftErrBuf) -> bool {
+    let mut a = leaf::primitives::StatAdd::new(stat_id, delta);
+    unsafe { a.call(err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_agg_key_bin(
+    spec: *mut u8,
+    u0: u64,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    let mut result = spec;
+    (unsafe { leaf::preaggregate::agg_key_bin_107_0((&raw mut result).cast(), u0, err) }
+        == SiftStatus::Ok)
+        .then_some(result.cast_const())
+}
+
+pub(crate) unsafe fn pp_agg_correction_view(
+    offer: *mut u8,
+    want: *mut u8,
+    mut view_out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::agg_correction_view_107_0(
+            offer.cast(),
+            want.cast(),
+            (&raw mut view_out).cast(),
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_preagg_part_open_section(
+    rel: *mut u8,
+    part: *mut u8,
+    u0: u64,
+    err: *mut SiftErrBuf,
+) -> Option<*mut u8> {
+    let mut result = rel;
+    (unsafe {
+        leaf::preaggregate::preagg_part_open_section((&raw mut result).cast(), part.cast(), u0, err)
+    } == SiftStatus::Ok)
+        .then_some(result)
+}
+
+pub(crate) unsafe fn pp_preagg_cond_open(
+    rel: *mut u8,
+    part: *mut u8,
+    err: *mut SiftErrBuf,
+) -> Option<*mut u8> {
+    let mut result = rel;
+    (unsafe { leaf::preaggregate::preagg_cond_open((&raw mut result).cast(), part.cast(), err) }
+        == SiftStatus::Ok)
+        .then_some(result)
+}
+
+pub(crate) unsafe fn pp_preagg_family_meta_read(
+    rel: *mut u8,
+    part: *mut u8,
+    out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut a = leaf::preaggregate::PreaggFamilyMetaRead::new(rel.cast(), part.cast(), out.cast());
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
+}
+
+#[inline]
+fn rel_out_ptr(
+    mut result: *mut u8,
+    call: impl FnOnce(*mut *mut HostRel) -> SiftStatus,
+) -> Option<*const u8> {
+    (call((&raw mut result).cast()) == SiftStatus::Ok).then_some(result.cast_const())
+}
+
+#[inline]
+fn flag_ok(call: impl FnOnce(&mut bool) -> SiftStatus) -> bool {
+    let mut matched = false;
+    call(&mut matched) == SiftStatus::Ok && matched
+}
+
+pub(crate) unsafe fn pp_preagg_cd_read(
+    index: *mut u8,
+    record: *mut u8,
+    part: *mut u8,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    rel_out_ptr(index, |r| unsafe {
+        leaf::preaggregate::preagg_cd_read(r, record.cast(), part.cast(), err)
+    })
+}
+
+pub(crate) unsafe fn pp_preagg_cd_granule_digest(
+    patch: *mut u8,
+    inputs: *mut u8,
+    store: *mut u8,
+    mut out: *mut u8,
+    u0: u64,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::preagg_cd_granule_digest(
+            patch.cast(),
+            inputs.cast(),
+            store.cast(),
+            (&raw mut out).cast(),
+            u0,
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+#[inline]
+fn void_out_ptr(
+    mut result: *mut u8,
+    call: impl FnOnce(*mut *mut c_void) -> SiftStatus,
+) -> Option<*mut u8> {
+    (call((&raw mut result).cast()) == SiftStatus::Ok).then_some(result)
+}
+
+pub(crate) unsafe fn pp_preagg_packed_dv(
+    index: *mut u8,
+    record: *mut u8,
+    part: *mut u8,
+    in_ptr: *mut u8,
+    u0: u64,
+    u1: u64,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    void_out_ptr(index, |r| unsafe {
+        leaf::preaggregate::preagg_packed_dv(
+            r,
+            record.cast(),
+            part.cast(),
+            in_ptr.cast(),
+            u0,
+            u1,
+            err,
+        )
+    })
+    .map(|p| p.cast_const())
+}
+
+pub(crate) unsafe fn pp_f2_store_open_owner(rel: *mut u8, err: *mut SiftErrBuf) -> Option<*mut u8> {
+    let (st, a) = unsafe { leaf::primitives::F2StoreOpen223::new(rel.cast()).with_status(err) };
+    (st == SiftStatus::Ok).then_some(a.arg0.cast())
+}
+
+pub(crate) unsafe fn pp_f2_deletes_heard(
+    base: *mut u8,
+    heap: *mut u8,
+    snap: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    flag_ok(|m| unsafe {
+        leaf::preaggregate::f2_deletes_heard(base.cast(), heap.cast(), snap.cast(), m, err)
+    })
+}
+
+pub(crate) unsafe fn pp_stage_flush(rel: *mut u8, err: *mut SiftErrBuf) -> bool {
+    unsafe { leaf::preaggregate::stage_flush(rel.cast(), err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_agg_note_preagg_used(u0: u64, err: *mut SiftErrBuf) -> bool {
+    unsafe { leaf::preaggregate::agg_note_preagg_used(u0, err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_preagg_cost_synopsis_read_meta_2(
+    index: *mut u8,
+    meta: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut a = sift_pg_base::req!(leaf::custom_scan::PreaggCostSynopsisReadMeta; arg0: index.cast(), arg1: meta.cast());
+    unsafe { a.call(err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_derived_cursor_open(
+    index: *mut u8,
+    meta: *mut u8,
+    ledger: *mut u8,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    rel_out_ptr(index, |r| unsafe {
+        leaf::preaggregate::derived_cursor_open(r, meta.cast(), ledger.cast(), err)
+    })
+}
+
+pub(crate) unsafe fn pp_derived_ledger_read(
+    index: *mut u8,
+    meta: *mut u8,
+    ledger: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut a =
+        leaf::preaggregate::DerivedLedgerRead::new(index.cast(), meta.cast(), ledger.cast());
+    unsafe { a.call(err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_plan_cache_get(
+    rel: *mut u8,
+    b0: *mut u8,
+    want_plan: bool,
+    want_slab: bool,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    let p = if want_plan {
+        let (st, a) = unsafe {
+            leaf::preaggregate::PlanCacheGetPlan {
+                arg0: rel.cast(),
+                ..Default::default()
+            }
+            .with_status(err)
+        };
+        if st != SiftStatus::Ok {
+            return None;
+        }
+        a.arg0
+    } else {
+        let (st, a) = unsafe {
+            leaf::preaggregate::PlanCacheGet {
+                arg0: rel.cast(),
+                arg1: sift_pg_f2_storage::storage::leaf::pg_mcxt_current().cast(),
+                ..Default::default()
+            }
+            .with_status(err)
+        };
+        if st != SiftStatus::Ok {
+            return None;
+        }
+        a.arg0
+    };
+    let out_p = if want_slab && !p.is_null() {
+        let (st, sv) = unsafe {
+            leaf::preaggregate::F2SlabView::new(
+                rel.cast(),
+                b0.cast(),
+                p.cast(),
+                sift_pg_f2_storage::storage::leaf::pg_mcxt_current().cast(),
+            )
+            .with_status(err)
+        };
+        if st != SiftStatus::Ok {
+            return None;
+        }
+        sv.arg0
+    } else {
+        p
+    };
+    Some(out_p.cast())
+}
+
+pub(crate) unsafe fn pp_agg_qual_plan_optional(
+    a0: *mut u8,
+    b0: *mut u8,
+    c0: *mut u8,
+    d0: *mut u8,
+    count_out: *mut c_int,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut count = 0;
+    let mut matched = false;
+    let st = unsafe {
+        leaf::preaggregate::agg_qual_plan_optional(
+            a0.cast(),
+            b0.cast(),
+            c0.cast(),
+            d0.cast(),
+            &mut count,
+            &mut matched,
+            err,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return false;
+    }
+    unsafe { *count_out = count };
+    matched
+}
+
+pub(crate) unsafe fn pp_agg_pgexpr_vars(
+    expr: *mut u8,
+    vars_out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let (st, r) = unsafe { leaf::preaggregate::AggPgexprVars::new(expr.cast()).with_status(err) };
+    unsafe { super::store_expression_result(st, vars_out.cast(), r.arg1.cast(), r.flag0) }
+}
+
+pub(crate) unsafe fn pp_preagg_cost_synopsis_read_meta(
+    a0: *mut u8,
+    b0: *mut u8,
+    d0: *mut u8,
+    flag_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let (st, r) = unsafe {
+        leaf::custom_scan::PreaggCostSynopsisReadMeta::new(a0.cast(), d0.cast(), b0.cast())
+            .with_status(err)
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *flag_out = r.flag0 };
+    }
+    st == SiftStatus::Ok
+}
+
+pub(crate) unsafe fn pp_f2_pin_hold(
+    rel: *mut u8,
+    desc: *mut u8,
+    u0: u32,
+    pin_out: *mut *mut u8,
+    a1_out: *mut *const u8,
+    a2_out: *mut *const u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let (st, a) =
+        unsafe { leaf::preaggregate::F2PinHold::new(u0, rel.cast(), desc.cast()).with_status(err) };
+    if st != SiftStatus::Ok {
+        return false;
+    }
+    unsafe {
+        *pin_out = a.arg0.cast();
+        *a1_out = a.arg1.cast();
+        *a2_out = a.arg2.cast();
+    }
+    true
+}
+
+pub(crate) unsafe fn pp_f2_pin_dv_granule(
+    rel: *mut u8,
+    pin: *mut u8,
+    px: *mut u8,
+    u0: u64,
+    u1: u64,
+    pinned_out: *mut *const u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut pinned = ptr::null_mut();
+    let mut matched = false;
+    let st = unsafe {
+        leaf::preaggregate::f2_pin_dv_granule(
+            rel.cast(),
+            pin.cast(),
+            px.cast(),
+            &mut pinned,
+            u0,
+            u1,
+            &mut matched,
+            err,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return false;
+    }
+    unsafe { *pinned_out = pinned.cast() };
+    matched
+}
+
+pub(crate) unsafe fn pp_delta_open(
+    reader: *mut u8,
+    rel: *mut u8,
+    entry: *mut u8,
+    d0: *mut u8,
     u0: u64,
     u1: u64,
     err: *mut SiftErrBuf,
 ) -> bool {
+    let mut pinned = ptr::null_mut();
     unsafe {
-        match op {
-            0 => {
-                let mut a =
-                    leaf::preaggregate::AggPreaggRowsKnown::new(a0.cast(), b0.cast(), c0.cast());
-                a.call(err) == SiftStatus::Ok && a.flag0
-            }
-            2 => {
-                let mut a = leaf::primitives::StatAdd::new(u0 as c_int, u1);
-                a.call(err) == SiftStatus::Ok
-            }
-            10 => {
-                let mut a =
-                    leaf::preaggregate::PreaggFamilyMetaRead::new(a0.cast(), b0.cast(), c0.cast());
-                a.call(err) == SiftStatus::Ok && a.flag0
-            }
-            15 => {
-                let a = lcall!(err, leaf::primitives::F2StoreOpen223::new(a0.cast()), false);
-
-                *b0.cast::<*mut c_void>() = a.arg0.cast();
-                true
-            }
-            19 => {
-                let mut a = sift_pg_base::req!(leaf::custom_scan::PreaggCostSynopsisReadMeta; arg0: a0.cast(), arg1: b0.cast());
-                a.call(err) == SiftStatus::Ok
-            }
-            21 => {
-                let mut a =
-                    leaf::preaggregate::DerivedLedgerRead::new(a0.cast(), b0.cast(), c0.cast());
-                a.call(err) == SiftStatus::Ok
-            }
-            23 => {
-                let p = if u0 != 0 {
-                    let a = lcall!(
-                        err,
-                        leaf::preaggregate::PlanCacheGetPlan {
-                            arg0: a0.cast(),
-                            ..Default::default()
-                        },
-                        false
-                    );
-                    a.arg0
-                } else {
-                    let a = lcall!(
-                        err,
-                        leaf::preaggregate::PlanCacheGet {
-                            arg0: a0.cast(),
-                            arg1: sift_pg_f2_storage::storage::leaf::pg_mcxt_current().cast(),
-                            ..Default::default()
-                        },
-                        false
-                    );
-                    a.arg0
-                };
-                let out_p = if u1 != 0 && !p.is_null() {
-                    let sv = lcall!(
-                        err,
-                        leaf::preaggregate::F2SlabView::new(
-                            a0.cast(),
-                            b0.cast(),
-                            p.cast(),
-                            (sift_pg_f2_storage::storage::leaf::pg_mcxt_current()).cast(),
-                        ),
-                        false
-                    );
-                    sv.arg0
-                } else {
-                    p
-                };
-                {
-                    *c0.cast::<*const c_void>() = out_p.cast()
-                };
-                true
-            }
-            25 => {
-                let mut ok = false;
-                let st = crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                    a0.cast(),
-                    b0.cast(),
-                    c0.cast(),
-                    d0.cast(),
-                    u0 as usize as *mut c_int,
-                    u1 as usize as *mut _,
-                    &mut ok,
-                    err,
-                );
-                st == SiftStatus::Ok && ok
-            }
-            26 => {
-                let (st, r) = leaf::preaggregate::AggPgexprVars::new(a0.cast()).with_status(err);
-                super::store_expression_result(st, b0, r.arg1.cast(), r.flag0)
-            }
-            28 => {
-                let (st, r) = leaf::custom_scan::PreaggCostSynopsisReadMeta::new(
-                    a0.cast(),
-                    d0.cast(),
-                    b0.cast(),
-                )
-                .with_status(err);
-                if st == SiftStatus::Ok {
-                    *c0.cast::<bool>() = r.flag0;
-                }
-                st == SiftStatus::Ok
-            }
-            29 => {
-                let a = lcall!(
-                    err,
-                    leaf::preaggregate::F2PinHold::new(u0 as u32, a0.cast(), b0),
-                    false
-                );
-                {
-                    *c0.cast::<*mut c_void>() = a.arg0.cast();
-                    *d0.cast::<*const c_void>() = a.arg1;
-                    *(u1 as usize as *mut *const c_void) = a.arg2.cast();
-                }
-                true
-            }
-            34 => {
-                let mut a = leaf::preaggregate::Close::new(a0.cast());
-                a.call(err) == SiftStatus::Ok
-            }
-            41 => {
-                let mut present = false;
-
-                leaf::preaggregate::derived_meta_has_dir(a0, &mut present, err) == SiftStatus::Ok
-                    && present
-            }
-            44 if u0 == 0 || u0 == 1 => {
-                let status = if u0 == 0 {
-                    leaf::preaggregate::preagg_gran_read_projected(
-                        a0.cast(),
-                        b0,
-                        c0,
-                        d0,
-                        u1 as u32,
-                        (u1 >> 32) as c_int,
-                        err,
-                    )
-                } else {
-                    leaf::preaggregate::preagg_gran_read_view(
-                        a0.cast(),
-                        b0,
-                        d0,
-                        u1 as u32,
-                        (u1 >> 32) as c_int,
-                        err,
-                    )
-                };
-                status == SiftStatus::Ok
-            }
-            49 => {
-                let mut a = leaf::preaggregate::DerivedPlanBaseOid::new(
-                    5,
-                    ptr::read_unaligned(b0.cast::<u32>()),
-                    a0.cast(),
-                );
-                if a.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-
-                ptr::write_unaligned(b0.cast::<u32>(), a.oid0);
-                true
-            }
-            55 => {
-                let a = lcall!(
-                    err,
-                    leaf::primitives::RelationGetDescr {
-                        arg0: a0.cast(),
-                        ..Default::default()
-                    },
-                    false
-                );
-                {
-                    *b0.cast::<*const c_void>() = a.arg1.cast()
-                };
-                true
-            }
-            _ => {
-                let mut result = a0;
-                let mut pinned = ptr::null_mut();
-                let mut matched = false;
-                let mut granularity = 0;
-                let mut count = 0;
-                let status = match op {
-                    1 => leaf::preaggregate::check_for_serializable_conflict_out_needed(
-                        a0.cast(),
-                        b0.cast(),
-                        &mut matched,
-                        err,
-                    ),
-                    4 => leaf::preaggregate::agg_key_bin_107_0(&mut result, u0, err),
-                    6 => leaf::preaggregate::agg_correction_view_107_0(a0, b0.cast(), &mut c0, err),
-                    8 => leaf::preaggregate::preagg_part_open_section(
-                        (&raw mut result).cast(),
-                        b0,
-                        u0,
-                        err,
-                    ),
-                    9 => leaf::preaggregate::preagg_cond_open((&raw mut result).cast(), b0, err),
-                    12 => leaf::preaggregate::preagg_cd_read((&raw mut result).cast(), b0, c0, err),
-                    13 => {
-                        leaf::preaggregate::preagg_cd_granule_digest(a0, b0, c0, &mut d0, u0, err)
-                    }
-                    14 => leaf::preaggregate::preagg_packed_dv(
-                        &mut result,
-                        b0,
-                        c0,
-                        *d0.cast::<*mut c_void>(),
-                        u0,
-                        u1,
-                        err,
-                    ),
-                    16 => leaf::preaggregate::f2_deletes_heard(
-                        a0.cast(),
-                        b0.cast(),
-                        c0.cast(),
-                        &mut matched,
-                        err,
-                    ),
-                    17 => leaf::preaggregate::stage_flush(a0.cast(), err),
-                    18 => leaf::preaggregate::agg_note_preagg_used(u0, err),
-                    20 => leaf::preaggregate::derived_cursor_open(
-                        (&raw mut result).cast(),
-                        b0,
-                        c0,
-                        err,
-                    ),
-                    24 => leaf::preaggregate::agg_qual_plan_optional(
-                        a0,
-                        b0.cast(),
-                        c0.cast(),
-                        d0.cast(),
-                        &mut count,
-                        &mut matched,
-                        err,
-                    ),
-                    31 => leaf::preaggregate::f2_pin_dv_granule(
-                        a0.cast(),
-                        b0,
-                        c0,
-                        &mut pinned,
-                        u0,
-                        u1,
-                        &mut matched,
-                        err,
-                    ),
-                    32 => leaf::preaggregate::open(a0, b0.cast(), c0, d0, &mut pinned, u0, u1, err),
-                    33 => leaf::preaggregate::changes(&mut result, u0, err),
-                    35 => leaf::preaggregate::preagg_cd_prior_granule(
-                        &mut result,
-                        b0.cast(),
-                        c0,
-                        d0.cast(),
-                        u0,
-                        u1,
-                        err,
-                    ),
-                    36 => leaf::preaggregate::agg_qual_scankeys(
-                        a0.cast(),
-                        b0.cast(),
-                        c0.cast(),
-                        d0,
-                        &mut pinned,
-                        &mut count,
-                        &mut 0,
-                        err,
-                    ),
-                    40 => leaf::preaggregate::dvd_horizon_open(a0, err),
-                    43 => leaf::preaggregate::preagg_v2_subtract(
-                        a0,
-                        b0,
-                        c0,
-                        d0,
-                        u0,
-                        u1,
-                        &mut matched,
-                        err,
-                    ),
-                    44 => leaf::preaggregate::preagg_gran_read(a0.cast(), b0, d0, u1, err),
-                    45 => leaf::preaggregate::derived_base_of(
-                        a0.cast(),
-                        b0.cast(),
-                        c0.cast(),
-                        &mut d0,
-                        u0,
-                        err,
-                    ),
-                    46 => leaf::preaggregate::derived_bound_107_0(
-                        a0.cast(),
-                        b0.cast(),
-                        c0.cast(),
-                        &mut d0,
-                        err,
-                    ),
-                    47 => leaf::preaggregate::preagg_index_prepare(
-                        (&raw mut result).cast(),
-                        b0.cast(),
-                        c0,
-                        err,
-                    ),
-                    48 => leaf::preaggregate::derived_identity(a0, b0.cast(), &mut d0, err),
-                    50 => leaf::preaggregate::preagg_index_granularity(
-                        a0.cast(),
-                        &mut granularity,
-                        err,
-                    ),
-                    51 => leaf::preaggregate::derived_note_unusable(a0.cast(), b0, c0, err),
-                    52 => leaf::preaggregate::rel_unique_bound(a0.cast(), b0, &mut matched, err),
-                    53 => leaf::preaggregate::derived_bind(a0.cast(), b0.cast(), &mut c0, err),
-                    54 => leaf::preaggregate::derived_base_close(a0, b0.cast(), err),
-                    55 => leaf::preaggregate::preagg_veto_append(
-                        (&raw mut result).cast(),
-                        b0.cast(),
-                        0,
-                        err,
-                    ),
-                    56 => leaf::preaggregate::preagg_stored_oid_allowed(
-                        a0.cast(),
-                        0,
-                        &mut matched,
-                        err,
-                    ),
-                    57 => leaf::preaggregate::agg_index_advice((&raw mut result).cast(), b0, err),
-                    58 => {
-                        leaf::preaggregate::agg_cells_vqual_dict_var((&raw mut result).cast(), err)
-                    }
-                    _ => {
-                        leaf::preaggregate::agg_cells_vqual_absent_leaf(a0.cast(), &mut count, err)
-                    }
-                };
-                if status != SiftStatus::Ok {
-                    return false;
-                }
-                match op {
-                    4 => *b0.cast::<*const c_void>() = result,
-                    8 | 9 => *c0.cast::<*mut c_void>() = result,
-                    12 | 14 | 20 | 47 => *d0.cast::<*const c_void>() = result,
-                    24 | 25 => *(u0 as usize as *mut c_int) = count,
-                    31 => *d0.cast::<*const c_void>() = pinned,
-                    33 => *b0.cast::<*const c_void>() = result,
-                    35 => *a0.cast::<*mut c_void>() = result,
-                    36 => *(u0 as usize as *mut c_int) = count,
-                    50 => ptr::write_unaligned(b0.cast::<u32>(), granularity),
-                    _ => {}
-                }
-                match op {
-                    1 | 16 | 24 | 25 | 31 | 43 | 52 => matched,
-                    _ => true,
-                }
-            }
-        }
+        leaf::preaggregate::open(
+            reader.cast(),
+            rel.cast(),
+            entry.cast(),
+            d0.cast(),
+            &mut pinned,
+            u0,
+            u1,
+            err,
+        ) == SiftStatus::Ok
     }
+}
+
+pub(crate) unsafe fn pp_delta_changes(
+    reader: *mut u8,
+    u0: u64,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    let mut result = reader;
+    (unsafe { leaf::preaggregate::changes((&raw mut result).cast(), u0, err) } == SiftStatus::Ok)
+        .then_some(result.cast_const())
+}
+
+pub(crate) unsafe fn pp_delta_close(reader: *mut u8, err: *mut SiftErrBuf) -> bool {
+    let mut a = leaf::preaggregate::Close::new(reader.cast());
+    unsafe { a.call(err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_preagg_cd_prior_granule(
+    rel: *mut u8,
+    stored: *mut u8,
+    d0: *mut u8,
+    u0: u64,
+    u1: u64,
+    err: *mut SiftErrBuf,
+) -> Option<*mut u8> {
+    void_out_ptr(ptr::null_mut(), |r| unsafe {
+        leaf::preaggregate::preagg_cd_prior_granule(
+            r,
+            rel.cast(),
+            stored.cast(),
+            d0.cast(),
+            u0,
+            u1,
+            err,
+        )
+    })
+}
+
+pub(crate) unsafe fn pp_agg_qual_scankeys(
+    a0: *mut u8,
+    b0: *mut u8,
+    c0: *mut u8,
+    d0: *mut u8,
+    count_out: *mut c_int,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut pinned = ptr::null_mut();
+    let mut count = 0;
+    let st = unsafe {
+        leaf::preaggregate::agg_qual_scankeys(
+            a0.cast(),
+            b0.cast(),
+            c0.cast(),
+            d0.cast(),
+            &mut pinned,
+            &mut count,
+            &mut 0,
+            err,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return false;
+    }
+    unsafe { *count_out = count };
+    true
+}
+
+pub(crate) unsafe fn pp_dvd_horizon_open(hz: *mut u8, err: *mut SiftErrBuf) -> bool {
+    unsafe { leaf::preaggregate::dvd_horizon_open(hz.cast(), err) == SiftStatus::Ok }
+}
+
+pub(crate) unsafe fn pp_derived_meta_has_dir(meta: *mut u8, err: *mut SiftErrBuf) -> bool {
+    let mut present = false;
+    unsafe {
+        leaf::preaggregate::derived_meta_has_dir(meta.cast(), &mut present, err) == SiftStatus::Ok
+            && present
+    }
+}
+
+pub(crate) unsafe fn pp_preagg_v2_subtract(
+    cd: *mut u8,
+    gran: *mut u8,
+    view: *mut u8,
+    d0: *mut u8,
+    u0: u64,
+    u1: u64,
+    err: *mut SiftErrBuf,
+) -> bool {
+    flag_ok(|m| unsafe {
+        leaf::preaggregate::preagg_v2_subtract(
+            cd.cast(),
+            gran.cast(),
+            view.cast(),
+            d0.cast(),
+            u0,
+            u1,
+            m,
+            err,
+        )
+    })
+}
+
+pub(crate) unsafe fn pp_preagg_gran_read(
+    rel: *mut u8,
+    pp: *mut u8,
+    rspec: *mut u8,
+    out: *mut u8,
+    mode: u64,
+    u1: u64,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let status = unsafe {
+        if mode == 0 {
+            leaf::preaggregate::preagg_gran_read_projected(
+                rel.cast(),
+                pp.cast(),
+                rspec.cast(),
+                out.cast(),
+                u1 as u32,
+                (u1 >> 32) as c_int,
+                err,
+            )
+        } else if mode == 1 {
+            leaf::preaggregate::preagg_gran_read_view(
+                rel.cast(),
+                pp.cast(),
+                out.cast(),
+                u1 as u32,
+                (u1 >> 32) as c_int,
+                err,
+            )
+        } else {
+            leaf::preaggregate::preagg_gran_read(rel.cast(), pp.cast(), out.cast(), u1, err)
+        }
+    };
+    status == SiftStatus::Ok
+}
+
+pub(crate) unsafe fn pp_derived_base_of(
+    heap: *mut u8,
+    index: *mut u8,
+    base: *mut u8,
+    mut b_io: *mut u8,
+    store: u64,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_base_of(
+            heap.cast(),
+            index.cast(),
+            base.cast(),
+            (&raw mut b_io).cast(),
+            store,
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_derived_bound(
+    heap: *mut u8,
+    index: *mut u8,
+    base: *mut u8,
+    mut b_io: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_bound_107_0(
+            heap.cast(),
+            index.cast(),
+            base.cast(),
+            (&raw mut b_io).cast(),
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_preagg_index_prepare(
+    heap: *mut u8,
+    index: *mut u8,
+    b_io: *mut u8,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    rel_out_ptr(heap, |r| unsafe {
+        leaf::preaggregate::preagg_index_prepare(r, index.cast(), b_io.cast(), err)
+    })
+}
+
+pub(crate) unsafe fn pp_derived_identity(
+    b_io: *mut u8,
+    index: *mut u8,
+    mut hdr_out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_identity(
+            b_io.cast(),
+            index.cast(),
+            (&raw mut hdr_out).cast(),
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_derived_plan_base_oid(
+    heap: *mut u8,
+    oid_io: *mut u32,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut a = leaf::preaggregate::DerivedPlanBaseOid::new(
+        5,
+        unsafe { ptr::read_unaligned(oid_io) },
+        heap.cast(),
+    );
+    if unsafe { a.call(err) } != SiftStatus::Ok {
+        return false;
+    }
+    unsafe { ptr::write_unaligned(oid_io, a.oid0) };
+    true
+}
+
+pub(crate) unsafe fn pp_preagg_index_granularity(
+    index: *mut u8,
+    gran_out: *mut u32,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut granularity = 0;
+    if unsafe { leaf::preaggregate::preagg_index_granularity(index.cast(), &mut granularity, err) }
+        != SiftStatus::Ok
+    {
+        return false;
+    }
+    unsafe { ptr::write_unaligned(gran_out, granularity) };
+    true
+}
+
+pub(crate) unsafe fn pp_derived_note_unusable(
+    index: *mut u8,
+    b_io: *mut u8,
+    hdr_out: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_note_unusable(index.cast(), b_io.cast(), hdr_out.cast(), err)
+            == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_rel_unique_bound(
+    root: *mut u8,
+    rel: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let mut matched = false;
+    unsafe {
+        leaf::preaggregate::rel_unique_bound(root.cast(), rel.cast(), &mut matched, err)
+            == SiftStatus::Ok
+            && matched
+    }
+}
+
+pub(crate) unsafe fn pp_derived_bind(
+    heap: *mut u8,
+    derived: *mut u8,
+    mut binding: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_bind(
+            heap.cast(),
+            derived.cast(),
+            (&raw mut binding).cast(),
+            err,
+        ) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_derived_base_close(
+    derived: *mut u8,
+    heap: *mut u8,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        leaf::preaggregate::derived_base_close(derived.cast(), heap.cast(), err) == SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pp_relation_get_descr(
+    rel: *mut u8,
+    err: *mut SiftErrBuf,
+) -> Option<*const u8> {
+    let (st, a) = unsafe {
+        leaf::primitives::RelationGetDescr {
+            arg0: rel.cast(),
+            ..Default::default()
+        }
+        .with_status(err)
+    };
+    (st == SiftStatus::Ok).then_some(a.arg1.cast())
 }
