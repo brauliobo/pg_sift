@@ -297,12 +297,12 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(q_raw: *const c_void, vet_out: *mut boo
             let store = store_open_impl(rel)?;
             let s0 = stor_store_info(store, 0);
             if s0.status != 0 {
-                let mut meta = [0u8; 384];
-                let mut mr = ColumnProjection { index: (meta.as_mut_ptr()).cast(), ..ColumnProjection::new(6, 0, rel) };
+                let mut meta = core::mem::MaybeUninit::<sift_f2_manifest::wire::SiftColMetaPageData>::uninit();
+                let mut mr = ColumnProjection { index: meta.as_mut_ptr().cast(), ..ColumnProjection::new(6, 0, rel) };
                 mr.buffer_result()?;
                 let mut vr = PartitionTier {
                     partition: store.cast(),
-                    data: (meta.as_mut_ptr()).cast(),
+                    data: meta.as_mut_ptr().cast(),
                     ..PartitionTier::new(5, 0, rel)
                 };
                 vr.partition_result()?;
