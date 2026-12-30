@@ -127,6 +127,36 @@ fn vector_takes_the_exact_size_when_twice_as_much_does_not_fit() {
     assert_eq!((values.capacity(), budget.used(), budget.peak()), (61, 61, 121));
 }
 
+#[test]
+fn vector_grows_by_the_exact_size_asked_for() {
+    let budget = Budget::new(1000);
+    let mut values = BudgetVec::collect(&budget, 10, 0..10u8).unwrap();
+    values.reserve_exact(3).unwrap();
+    assert_eq!((values.capacity(), budget.used()), (13, 13));
+    assert!(BudgetVec::collect(&budget, 1000, 0..1u8).is_err());
+    assert!(BudgetVec::collect(&budget, 0, (0..2000).map(|_| 0u8)).is_err());
+    assert_eq!(budget.used(), 13);
+}
+
+#[test]
+fn values_leave_a_vector_without_new_memory() {
+    let budget = Budget::new(6);
+    let mut values = BudgetVec::collect(&budget, 6, 0..6u8).unwrap();
+    values.retain_mask(&[true, false, true, true, false, true]);
+    assert_eq!(*values, [0, 2, 3, 5]);
+    assert_eq!(values.swap_remove(1), 2);
+    assert_eq!((&*values, values.capacity()), (&[0, 5, 3][..], 6));
+}
+
+#[test]
+fn a_vector_beside_another_draws_from_its_budget() {
+    let budget = Budget::new(20);
+    let values = BudgetVec::collect(&budget, 4, 0..4u8).unwrap();
+    let wide = values.beside(4, values.iter().map(|&value| u32::from(value))).unwrap();
+    assert_eq!((&*wide, budget.used()), (&[0, 1, 2, 3][..], 20));
+    assert!(values.beside(1, [0u8]).is_err());
+}
+
 /// Workers with shares of their own, against a model that only adds up: the limit holds at every moment and all comes back.
 #[test]
 fn workers_never_exceed_the_shared_budget() {

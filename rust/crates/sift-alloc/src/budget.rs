@@ -221,6 +221,11 @@ impl Charge {
         self.bytes
     }
 
+    /// An empty charge to the same budget.
+    pub(crate) fn beside(&self) -> Self {
+        Self { budget: self.budget.clone(), bytes: 0 }
+    }
+
     /// Charges `more` bytes, or leaves the charge as it is.
     pub fn grow(&mut self, more: usize) -> Result<(), Full> {
         self.budget.take(more)?;

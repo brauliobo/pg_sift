@@ -17,6 +17,22 @@ impl<T: Copy> BudgetVec<T> {
         Ok(Self { values: Vec::new(), charge: budget.charge(0)? })
     }
 
+    /// Gathers `values`, of which there are about `room`.
+    pub fn collect(budget: &Budget, room: usize, values: impl IntoIterator<Item = T>) -> Result<Self, Full> {
+        Self::new(budget)?.gather(room, values)
+    }
+
+    /// Gathers `values` on the budget of this vector.
+    pub fn beside<U: Copy>(&self, room: usize, values: impl IntoIterator<Item = U>) -> Result<BudgetVec<U>, Full> {
+        BudgetVec { values: Vec::new(), charge: self.charge.beside() }.gather(room, values)
+    }
+
+    fn gather(mut self, room: usize, values: impl IntoIterator<Item = T>) -> Result<Self, Full> {
+        self.reserve_exact(room)?;
+        values.into_iter().try_for_each(|value| self.push(value))?;
+        Ok(self)
+    }
+
     pub fn capacity(&self) -> usize {
         self.values.capacity()
     }
@@ -25,6 +41,14 @@ impl<T: Copy> BudgetVec<T> {
     #[inline]
     pub fn reserve(&mut self, more: usize) -> Result<(), Full> {
         if more <= self.values.capacity() - self.values.len() { Ok(()) } else { self.enlarge(more) }
+    }
+
+    /// Makes room for `more` values and no others, for a caller that plans its growth.
+    pub fn reserve_exact(&mut self, more: usize) -> Result<(), Full> {
+        if more <= self.values.capacity() - self.values.len() {
+            return Ok(());
+        }
+        self.move_to(self.values.len().saturating_add(more))
     }
 
     #[cold]
@@ -67,6 +91,19 @@ impl<T: Copy> BudgetVec<T> {
     #[inline]
     pub fn truncate(&mut self, len: usize) {
         self.values.truncate(len);
+    }
+
+    /// Removes the value at `at` and puts the last one in its place.
+    #[inline]
+    pub fn swap_remove(&mut self, at: usize) -> T {
+        self.values.swap_remove(at)
+    }
+
+    /// Keeps the values at whose place `keep` holds, in their order.
+    pub fn retain_mask(&mut self, keep: &[bool]) {
+        debug_assert_eq!(keep.len(), self.values.len());
+        let mut kept = keep.iter();
+        self.values.retain(|_| kept.next().is_some_and(|&kept| kept));
     }
 
     /// Removes the values and keeps the memory.
