@@ -638,6 +638,8 @@ pg_regress() {
 			FRESH_PSQL=$(command -v psql)
 			export FRESH_PSQL FRESH_STATS=$out/fresh-stats PATH=$TMP/fresh-bin:$PATH
 		fi
+		# the tests of a directory f2 are tests of Format 2 in a Format 1 cluster too
+		[[ $SIFT_FORMAT == 2 || $1 != */f2/* ]] || export PGOPTIONS="${PGOPTIONS:-} -c sift.test_create_format1=off"
 		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" ${extra[@]+"${extra[@]}"} "$@"
 	)
 }
