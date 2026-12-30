@@ -1,11 +1,12 @@
-use crate::dispatch::host_try_out;
+use crate::dispatch::host_try;
 use crate::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
 use crate::rank_abi::CSiftParHit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_abi::{PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_abi::PgDsaArea;
+use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 const PAR_LATE: c_int = -1;
 use sift_pg_base::abi::consts::SIFT_PAR_FILTER_NONE;
@@ -89,13 +90,11 @@ unsafe fn spin_op(lock: *mut c_void, sub: i64) {
 unsafe fn dsa_alloc_try(
     area: *mut PgDsaArea,
     bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<(u64, *mut c_void), SiftStatus> {
-    let (st, c) = unsafe {
+) -> Result<(u64, *mut c_void), SiftError> {
+    let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Parallel; i0: 2, p0: area, i1: 0, u0: bytes as u64)
-            .with_status(err)
+            .try_run()?
     };
-    st.into_result()?;
     Ok((c.u1, c.p1.cast()))
 }
 #[inline]
@@ -202,13 +201,9 @@ pub(crate) unsafe fn par_set_bind_try(
     area: *mut c_void,
     data: *const u8,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let lay = unsafe { par_layout(sh) };
-    let (dp, addr) = match unsafe { dsa_alloc_try(area.cast(), len, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (dp, addr) = unsafe { dsa_alloc_try(area.cast(), len)? };
     unsafe {
         let bp = par_bind_ptr(sh, &lay);
         (*bp).bind = dp;
@@ -217,7 +212,7 @@ pub(crate) unsafe fn par_set_bind_try(
             sift_pg_base::guard::copy_opt(data.cast::<u8>(), addr.cast::<u8>(), len);
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn par_get_bind_raw(par: *const CSiftPar, len_out: *mut usize) -> *const c_void {
     unsafe {
@@ -293,16 +288,11 @@ pub(crate) unsafe fn par_units_grow_try(
     ncur: i64,
     ncap: i64,
     width: usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, SiftError> {
     let (sh, area) = unsafe { ((*par).sh, (*par).area) };
     let lay = unsafe { par_layout(sh) };
     let bytes = (ncap as usize).saturating_mul(width);
-    let (dp, dst) = match unsafe { dsa_alloc_try(area.cast(), bytes, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (dp, dst) = unsafe { dsa_alloc_try(area.cast(), bytes)? };
     unsafe {
         let up = par_units_ptr(sh, &lay);
         let old = (*up).units;
@@ -318,9 +308,8 @@ pub(crate) unsafe fn par_units_grow_try(
             dsa_free(area.cast(), old);
         }
         (*up).units = dp;
-        *out = dst;
     }
-    SiftStatus::Ok
+    Ok(dst)
 }
 pub(crate) unsafe fn par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
     unsafe {
@@ -365,18 +354,8 @@ pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
 pub(crate) unsafe fn par_dsa_alloc_try(
     area: *mut PgDsaArea,
     bytes: usize,
-    dp_out: &mut u64,
-    addr_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { dsa_alloc_try(area, bytes, err) } {
-        Ok((dp, addr)) => {
-            *dp_out = dp;
-            *addr_out = addr;
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+) -> Result<(u64, *mut c_void), SiftError> {
+    unsafe { dsa_alloc_try(area, bytes) }
 }
 pub(crate) unsafe fn par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
     unsafe {
@@ -407,22 +386,20 @@ pub(crate) unsafe fn par_slot_publish_try(
     par: *mut CSiftPar,
     hits: *const CSiftParHit,
     n: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
         let slot = par_slot_ptr(sh, &lay, (*par).slot);
         if n > 0 {
             let bytes = (n as usize) * size_of::<CSiftParHit>();
-            let (dp, addr) =
-                sift_pg_base::try_status!(value, dsa_alloc_try((*par).area.cast(), bytes, err));
+            let (dp, addr) = dsa_alloc_try((*par).area.cast(), bytes)?;
             sift_pg_base::guard::copy_opt(hits.cast::<u8>(), addr.cast::<u8>(), bytes);
             (*slot).hits = dp;
         }
         (*slot).nhits = n;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn par_finish_raw(par: *mut CSiftPar, streaming: bool) -> bool {
     unsafe {
@@ -472,18 +449,14 @@ pub(crate) unsafe fn par_slot_info(
 pub(crate) unsafe fn par_stream_alloc_slot_try(
     par: *mut CSiftPar,
     bytes: usize,
-    addr_out: &mut *mut CSiftParHit,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CSiftParHit, SiftError> {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
-        let (dp, addr) =
-            sift_pg_base::try_status!(value, dsa_alloc_try((*par).area.cast(), bytes, err));
+        let (dp, addr) = dsa_alloc_try((*par).area.cast(), bytes)?;
         (*par_slot_ptr(sh, &lay, (*par).slot)).hits = dp;
-        *addr_out = addr.cast();
+        Ok(addr.cast())
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn par_stream_is_done(sh: *mut c_void) -> bool {
     unsafe {
@@ -597,25 +570,19 @@ pub(crate) unsafe fn par_call_next_try(
     arg: *mut c_void,
     buf: *mut CSiftParHit,
     max: c_int,
-    n_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     let Some(f) = cb else {
-        *n_out = 0;
-        return SiftStatus::Ok;
+        return Ok(0);
     };
-    unsafe { host_try_out(n_out, err, || f(arg, buf, max)) }
+    unsafe { host_try(|| f(arg, buf, max)) }
 }
 pub(crate) unsafe fn par_call_emit_try(
     cb: SiftParEmitCb,
     arg: *mut c_void,
     hit: &CSiftParHit,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let Some(f) = cb else {
-        *ok_out = false;
-        return SiftStatus::Ok;
+        return Ok(false);
     };
-    unsafe { host_try_out(ok_out, err, || f(arg, hit)) }
+    unsafe { host_try(|| f(arg, hit)) }
 }

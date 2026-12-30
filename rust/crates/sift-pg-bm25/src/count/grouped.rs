@@ -384,20 +384,21 @@ unsafe fn verify_and_count_group_tid(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-    let (mut nm, mut ok) = (0u8, false);
+    let mut nm = 0u8;
     unsafe {
         plan.stats.candidates += 1;
-        status_ok(eval_call_group_verify(
-            verify,
-            arg,
-            tid,
-            false,
-            ptr::null_mut(),
-            keys.as_mut_ptr(),
-            &raw mut nm,
-            &raw mut ok,
+        let ok = crate::host::res_val_to_status(
+            eval_call_group_verify(
+                verify,
+                arg,
+                tid,
+                false,
+                ptr::null_mut(),
+                keys.as_mut_ptr(),
+                &raw mut nm,
+            ),
             err,
-        ))?;
+        )?;
         if ok {
             group_counts_add(gc, &keys[..ngcols], nm, err)?;
             *total += 1;
@@ -540,10 +541,10 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         );
                         let mut doc = ptr::null_mut();
                         let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-                        let (mut nm, mut ok) = (0u8, false);
+                        let mut nm = 0u8;
                         (*plan).stats.candidates += 1;
                         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cc.tmpcx);
-                        let st = eval_call_group_verify(
+                        let vres = eval_call_group_verify(
                             verify,
                             arg,
                             &raw mut tid,
@@ -551,15 +552,14 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                             &raw mut doc,
                             keys.as_mut_ptr(),
                             &raw mut nm,
-                            &raw mut ok,
-                            err,
                         );
-                        if st == SiftStatus::Ok && ok && doc_needed {
-                            ok = eval_doc_pass(plan, doc.cast());
-                        }
+                        let ok = match vres {
+                            Ok(true) if doc_needed => Ok(eval_doc_pass(plan, doc.cast())),
+                            other => other,
+                        };
                         drop(_old_mcxt);
                         pg_mcxt_reset(cc.tmpcx);
-                        st.into_result()?;
+                        let ok = crate::host::res_val_to_status(ok, err)?;
                         if ok {
                             group_counts_add(gc_ref, &keys[..gcols.len()], nm, err)?;
                             total += 1;

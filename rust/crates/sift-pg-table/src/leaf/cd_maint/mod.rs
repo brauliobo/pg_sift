@@ -50,8 +50,8 @@ use crate::leaf::cd_exec::{CSiftColDeltaOps, sift_col_delta_ops_init, sift_col_d
 pub use crate::leaf::cd_maint::flush::*;
 use crate::leaf::dml::dml_rel_ctx;
 use crate::leaf::{
-    cd_op, d_op, hold_gbuf_try, lock_op, sift_f2_pg_gate, sift_f2_pg_rel_info,
-    sift_f2_pg_snap_info, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
+    d_op, hold_gbuf_try, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
+    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::lock::row::sift_tbl_f2_record_update;
 use crate::row::orch::row_state_at_inner;
@@ -118,9 +118,7 @@ pub fn mc_cache_commit() -> bool {
 }
 pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut CSiftTblVis) -> bool {
     let v = unsafe { &*v_p };
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 1, p1: v.snap.cast(), b: x);
-    let _ = cd_op(8, &mut io);
-    io.b0
+    unsafe { crate::leaf::cd_snap_xid_in(v.snap.cast(), x) }
 }
 pub unsafe fn mc_xid_settled_status(
     v_p: *mut CSiftTblVis,
@@ -137,9 +135,7 @@ pub unsafe fn mc_xid_settled_status(
     if v.xc.is_mvcc {
         let st = unsafe { sift_xid_cache_status(ptr::from_mut(&mut v.xc), x) };
         let did_abort = if st != SIFT_XSTAT_COMMITTED {
-            let mut aio = sift_pg_base::req!(CSiftF2PgIo; a: 2, b: x);
-            let _ = cd_op(8, &mut aio);
-            aio.b0
+            crate::leaf::cd_xid_did_abort(x)
         } else {
             false
         };
@@ -189,8 +185,7 @@ pub unsafe fn mc_req_info_try(
         )
     };
     let is_mvcc = snap_ty == SNAPSHOT_MVCC;
-    let mut sio = sift_pg_base::req!(CSiftF2PgIo; a: 0, p1: v.snap.cast());
-    cd_op(8, &mut sio)?;
+    let sio = unsafe { crate::leaf::cd_snap_meta(v.snap.cast())? };
     unsafe {
         *o_p = CMapCacheReqInfo {
             loc: sift_shm::RelFileLocator {
@@ -249,9 +244,7 @@ pub unsafe fn mc_tail_info_try(
     Ok(())
 }
 pub fn cd_is_serializable() -> bool {
-    let mut env = crate::leaf::CSiftF2PgIo::default();
-    let _ = cd_op(1, &mut env);
-    env.b0
+    crate::leaf::cd_env_io().is_ok_and(|env| env.b0)
 }
 pub fn cd_mem_trim(b: usize) {
     sift_mem_trim_if_free(b);
@@ -378,10 +371,9 @@ pub unsafe fn cd_page_chain_pages(pg: *const c_char) -> c_int {
     })
 }
 pub unsafe fn cd_pm_info(pm: *const c_void, ng: &mut u32, bytes: &mut usize) {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 14, cp0: pm);
-    let _ = cd_op(7, &mut io);
-    *ng = io.b;
-    *bytes = io.u1 as usize;
+    let meta = unsafe { crate::leaf::cd_partmap_meta(pm.cast()) };
+    *ng = meta.ndirty_granules;
+    *bytes = meta.bytes;
 }
 pub unsafe fn cd_vt_entries(vt: *const CSiftPartTailView) -> *const CSiftColDeltaDirEntry {
     if vt.is_null() {
@@ -398,7 +390,7 @@ pub unsafe fn cdf_stage_rs(
     r: *const u8,
     a: u64,
 ) -> Result<(), SiftError> {
-    let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 19));
+    crate::leaf::cd_visit_id(19);
     let mut cd_p = crate::leaf::cd_stage_get_cd(txn)?;
     if cd_p.is_null() {
         let mut eb = SiftErrBuf::default();
@@ -417,20 +409,21 @@ pub unsafe fn cdf_stage_rs(
         if cd_p.is_null() {
             return Err(SiftError::oom("col_delta stage", ""));
         }
-        cd_op(
-            7,
-            &mut sift_pg_base::req!(CSiftF2PgIo; a: 16, p1: txn.cast(), p2: cd_p, p3: (sift_col_delta_stage_event as *mut u8).cast(), cp0: (sift_col_delta_stage_holds_in as *const u8).cast()),
-        )?;
+        unsafe {
+            crate::leaf::cd_txn_stage_set_host(
+                txn.cast(),
+                cd_p.cast(),
+                (sift_col_delta_stage_event as *mut u8).cast(),
+                (sift_col_delta_stage_holds_in as *const u8).cast(),
+                false,
+            );
+        }
     }
-    let mut env = crate::leaf::CSiftF2PgIo::default();
-    cd_op(1, &mut env)?;
+    let env = crate::leaf::cd_env_io()?;
     let it = unsafe { &mut *sift_col_delta_stage_add(cd_p.cast(), p, k, env.b, r) };
     it.manifest_gen = mg;
     it.anchor_tid = a;
-    cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 17, p1: txn.cast(), b: 1),
-    )?;
+    unsafe { crate::leaf::cd_txn_stage_pending_op(txn.cast(), 1, 0) };
     let bytes = unsafe { (*cd_p.cast::<CSiftColDeltaStage>()).bytes };
     unsafe { sift_stage_host_staged(txn, bytes) };
     Ok(())
@@ -449,23 +442,24 @@ pub unsafe fn cdf_subxact_rs(
         unsafe { sift_col_delta_stage_drop_sub(cd_p, sub) };
         let bytes = unsafe { (*cd_p).bytes };
         if bytes == 0 {
-            cd_op(
-                7,
-                &mut sift_pg_base::req!(CSiftF2PgIo; a: 17, p1: txn.cast(), b: 0),
-            )?;
+            unsafe { crate::leaf::cd_txn_stage_pending_op(txn.cast(), 0, 0) };
         }
         unsafe { sift_stage_host_dropped(txn, bytes) };
     }
     Ok(())
 }
 pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<(), SiftError> {
-    let mut sio = sift_pg_base::req!(CSiftF2PgIo; a: 15, p1: txn.cast());
-    cd_op(7, &mut sio)?;
-    unsafe { sift_col_delta_stage_free(sio.p2.cast()) };
-    cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 16, p1: txn.cast(), p2: ptr::null_mut(), b0: true),
-    )?;
+    unsafe {
+        let host = crate::leaf::cd_txn_stage_get_host(txn.cast());
+        sift_col_delta_stage_free(host.cast());
+        crate::leaf::cd_txn_stage_set_host(
+            txn.cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null(),
+            true,
+        );
+    }
     sift_mem_trim_if_free(128 * 1024);
     Ok(())
 }
@@ -481,10 +475,9 @@ pub unsafe fn cdf_flush_rs(
         return Ok(());
     }
     if at_end {
-        let mut xio = sift_pg_base::req!(CSiftF2PgIo; a: 1);
-        let _ = lock_op(8, &mut xio);
+        let top_xid = crate::leaf::lock_top_xid().unwrap_or(0) as u32;
         unsafe {
-            sift_col_delta_stage_normalize_top(cd, xio.u0 as u32);
+            sift_col_delta_stage_normalize_top(cd, top_xid);
             sift_col_delta_stage_coalesce(cd);
         }
     }
@@ -501,12 +494,9 @@ pub unsafe fn cdf_flush_rs(
     })();
     cd.flushing = false;
     drop(_cal_mcxt);
-    let _ = cd_op(8, &mut sift_pg_base::req!(CSiftF2PgIo; a: 5, p1: sc));
+    unsafe { crate::leaf::cd_mcxt_delete_release(sc.cast()) };
     res?;
-    cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 17, p1: txn.cast(), b: 2, c: cd.n as u32),
-    )?;
+    unsafe { crate::leaf::cd_txn_stage_pending_op(txn.cast(), 2, cd.n as u32) };
     unsafe { sift_stage_host_dropped(txn, cd.bytes) };
     Ok(())
 }

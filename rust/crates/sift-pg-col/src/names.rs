@@ -448,11 +448,7 @@ pub unsafe fn names_sql_dispatch(
             sift_cpg_arg_cstr(fcinfo, i, o, eb)
         })
     };
-    let text_z = |s: *const c_char| {
-        host_out(0usize, |o, eb| unsafe {
-            crate::pg_prim::cstr_to_text_z(s, o, eb)
-        })
-    };
+    let text_z = |s: *const c_char| unsafe { crate::pg_prim::cstr_to_text_z(s) };
     unsafe {
         match id {
             40 => {

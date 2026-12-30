@@ -328,15 +328,11 @@ pub(crate) unsafe fn iter_find_sb_rs(
             if let Some(nr_cb) = it.next_range
                 && it.next_sb >= it.sb_end
             {
-                let (mut lo, mut hi, mut ok) = (0u32, 0u32, false);
-                status_ok(eval_call_next_range(
-                    nr_cb,
-                    it.range_arg,
-                    &raw mut lo,
-                    &raw mut hi,
-                    &raw mut ok,
+                let (mut lo, mut hi) = (0u32, 0u32);
+                let ok = crate::host::res_val_to_status(
+                    eval_call_next_range(nr_cb, it.range_arg, &raw mut lo, &raw mut hi),
                     err,
-                ))?;
+                )?;
                 if !ok {
                     return Ok(false);
                 }

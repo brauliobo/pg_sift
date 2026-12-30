@@ -338,7 +338,7 @@ pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
 }
 pub fn key_order_check(
     relation: *mut sift_abi::HostRel,
-    spec: *mut sift_abi::handles::SiftAggSpec,
+    spec: *const core::ffi::c_char,
 ) -> Result<u64, SiftError> {
     let mut output: u64 = Default::default();
     {
@@ -350,13 +350,13 @@ pub fn key_order_check(
 }
 pub fn key_order_notice(
     relation: *mut sift_abi::HostRel,
-    spec: *mut sift_abi::handles::SiftAggSpec,
+    spec: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
     key_order_notice_rs(relation.cast(), spec.cast()).map(|()| {})
 }
 pub fn ignored_option(
     relation: *mut sift_abi::HostRel,
-    input_option: *mut c_void,
+    input_option: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
     unsafe {
         let opt = cstr_str(input_option.cast());
@@ -407,7 +407,7 @@ pub struct ParseBool {
     pub valid: u64,
     pub value: u64,
 }
-pub fn parse_bool(input: *mut c_void) -> Result<ParseBool, SiftError> {
+pub fn parse_bool(input: *const core::ffi::c_char) -> Result<ParseBool, SiftError> {
     unsafe {
         let mut output: ParseBool = Default::default();
         let s = cstr_str(input.cast());
@@ -425,7 +425,7 @@ pub struct ParseFloat {
     pub valid: u64,
     pub bits: u64,
 }
-pub fn parse_float(input: *mut c_void) -> Result<ParseFloat, SiftError> {
+pub fn parse_float(input: *const core::ffi::c_char) -> Result<ParseFloat, SiftError> {
     unsafe {
         let mut output: ParseFloat = Default::default();
         let s = cstr_str(input.cast()).trim();

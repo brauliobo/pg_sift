@@ -143,9 +143,7 @@ unsafe fn merge_pick_dead_inner(
         for i in 0..q.n {
             let e = *q.order.add(i as usize);
             let is_dead = if let Some(cb) = pol.mostly_dead {
-                let mut d = false;
-                pg_call_mostly_dead_try(cb, index, e, &mut d, eb).into_result()?;
-                d
+                crate::host::res_val_to_status(pg_call_mostly_dead_try(cb, index, e), eb)?
             } else {
                 let pct = if pol.dead_pct != 0 {
                     pol.dead_pct

@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_r3_segw_begin(
             w.rf = *rf;
             w.positions = positions;
             w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
-            status_ok(seg_sw_begin(wt, seg_gen, &raw mut w.sw, err))?;
+            w.sw = crate::host::res_val_to_status(seg_sw_begin(wt, seg_gen), err)?;
             let mut om = ptr::null_mut();
             status_ok(pg_alloc(mcxt, OFFMASK_BYTES, true, false, &raw mut om, err))?;
             w.offmask = om.cast();

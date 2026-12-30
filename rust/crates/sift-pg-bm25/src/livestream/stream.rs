@@ -228,17 +228,19 @@ unsafe fn stream_flush_rs(
         unsafe {
             if let Some(cb) = (*s.sink).postings {
                 let sw = &*s.w;
-                status_ok(seg_sink_postings(
-                    cb,
-                    s.arg,
-                    sw.keys,
-                    sw.tf,
-                    sw.dl,
-                    if haspos { sw.pos } else { ptr::null() },
-                    if haspos { sw.plen } else { ptr::null() },
-                    s.n as i32,
-                    &mut *err,
-                ))?;
+                crate::host::res_val_to_status(
+                    seg_sink_postings(
+                        cb,
+                        s.arg,
+                        sw.keys,
+                        sw.tf,
+                        sw.dl,
+                        if haspos { sw.pos } else { ptr::null() },
+                        if haspos { sw.plen } else { ptr::null() },
+                        s.n as i32,
+                    ),
+                    err,
+                )?;
             }
         }
     }
@@ -337,7 +339,10 @@ pub(super) unsafe extern "C" fn stream_term_cb(
                 && live.df > 0
                 && let Some(cb) = (*s.sink).term
             {
-                status_ok(seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
+                crate::host::res_val_to_status(
+                    seg_sink_term(cb, s.arg, term, len, &raw const live),
+                    err,
+                )?;
             }
             s.streaming = !buffered;
             if buffered || live.df > 0 {
@@ -358,7 +363,10 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             if buffered && s.n > 0 {
                 live.df = s.n;
                 if let Some(cb) = (*s.sink).term {
-                    status_ok(seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
+                    crate::host::res_val_to_status(
+                        seg_sink_term(cb, s.arg, term, len, &raw const live),
+                        err,
+                    )?;
                 }
                 stream_flush_rs(s, haspos, err)?;
             }
@@ -386,15 +394,10 @@ unsafe fn flush_docs(
             return Ok(());
         };
         let fp = if s.nf > 0 { fdl.as_ptr() } else { ptr::null() };
-        status_ok(seg_sink_docs(
-            cb,
-            s.arg,
-            keys.as_ptr(),
-            dl.as_ptr(),
-            fp,
-            n as i32,
+        crate::host::res_val_to_status(
+            seg_sink_docs(cb, s.arg, keys.as_ptr(), dl.as_ptr(), fp, n as i32),
             err,
-        ))
+        )
     }
 }
 pub unsafe fn sift_rs_r3_seg_readers(

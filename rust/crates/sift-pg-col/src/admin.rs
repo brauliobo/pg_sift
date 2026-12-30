@@ -112,10 +112,10 @@ pub unsafe fn sift_rs_cache_stats(
 fn display_name(table: &[u8]) -> Vec<u8> {
     for i in 0usize..table.len() {
         if table[i] == b'_' && i + 1 < table.len() && table[i + 1].is_ascii_digit() {
-            let mut q = i + 1;
-            while q < table.len() && table[q].is_ascii_digit() {
-                q += 1;
-            }
+            let q = table[i + 1..]
+                .iter()
+                .position(|b| !b.is_ascii_digit())
+                .map_or(table.len(), |p| i + 1 + p);
             if q == table.len() || table[q..].starts_with(b"_seg") {
                 let mut out = Vec::with_capacity(i + (table.len() - q) + 1);
                 out.extend_from_slice(&table[..i]);

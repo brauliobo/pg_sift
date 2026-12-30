@@ -146,20 +146,14 @@ pub(crate) unsafe fn dict_iter_next_skipping_status(
                 move |t: &[u8]| -> Result<Option<Vec<u8>>, SiftError> {
                     let mut next_p = ptr::null();
                     let mut next_len: c_int = 0;
-                    let (mut did_skip, mut seb) = (false, SiftErrBuf::default());
-                    let st = sift_bm25_host_dict_skip_try(
+                    let did_skip = sift_bm25_host_dict_skip_try(
                         skip,
                         arg,
                         t.as_ptr().cast::<c_char>(),
                         t.len() as i32,
                         &mut next_p,
                         &mut next_len,
-                        &mut did_skip,
-                        &mut seb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(SiftError::from_err_buf(st, &seb));
-                    }
+                    )?;
                     if !did_skip {
                         return Ok(None);
                     }
@@ -252,18 +246,13 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
             if loop_st != SiftStatus::Ok || !has {
                 break;
             }
-            let mut keep = false;
-            loop_st = sift_bm25_host_dict_visit_try(
-                visit,
-                arg,
-                term,
-                len,
-                &raw const info,
-                &mut keep,
-                &mut eb,
-            );
-            if loop_st != SiftStatus::Ok || !keep {
-                break;
+            match sift_bm25_host_dict_visit_try(visit, arg, term, len, &raw const info) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    loop_st = sift_pg_base::guard::write_error(&mut eb, &e);
+                    break;
+                }
             }
         }
         sift_dict_iter_close(it);
@@ -293,20 +282,14 @@ pub(crate) unsafe fn sift_dict_samples(
         let mut host = StreamDictHost((*d).sr);
         crate::query_api::checked_result(|| {
             sift_rs_dr_samples(&mut *(*d).rs, &mut host, max_samples, |t, post, cnt| {
-                let mut eb = SiftErrBuf::default();
-                let st = sift_bm25_host_dict_sample_try(
+                sift_bm25_host_dict_sample_try(
                     sample,
                     arg,
                     t.as_ptr().cast::<c_char>(),
                     t.len() as i32,
                     post,
                     cnt,
-                    &mut eb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
-                }
-                Ok(())
+                )
             })
         })
     };
@@ -322,21 +305,18 @@ pub(crate) unsafe fn matcher_create_status(
             Ok(p) => p,
             Err(st) => return st,
         };
-        let (mut raw_pfx, mut owned_pfx) = (ptr::null(), ptr::null_mut());
-        let mut raw_len: c_int = 0;
+        let (mut raw_pfx, mut owned_pfx, mut raw_len) = (ptr::null(), ptr::null_mut(), 0 as c_int);
         (*m).leaf = leaf;
         let kind = (*leaf).kind;
         if kind == SQ_FUZZY || kind == SQ_REGEX {
-            crate::try_status!(sift_bm25_host_matcher_raw_pfx(
-                kind,
-                (*leaf).text,
-                (*leaf).textlen,
-                (*leaf).re,
-                &mut raw_pfx,
-                &mut owned_pfx,
-                &mut raw_len,
-                eb
-            ));
+            match sift_bm25_host_matcher_raw_pfx(kind, (*leaf).text, (*leaf).textlen, (*leaf).re) {
+                Ok((p, o, l)) => {
+                    raw_pfx = p;
+                    owned_pfx = o;
+                    raw_len = l;
+                }
+                Err(e) => return sift_pg_base::guard::write_error(eb, &e),
+            }
         }
         let st2 = crate::guard::run_ffi(eb, || {
             sift_rs_tm_new(
@@ -454,20 +434,13 @@ unsafe extern "C" fn fst_visit_block_cb(arg: *mut c_void, block_id: u64) -> bool
                     Ok(ok)
                 },
                 |t, info| {
-                    let (mut keep, mut eb) = (true, SiftErrBuf::default());
-                    let st = sift_bm25_host_dict_visit_try(
+                    sift_bm25_host_dict_visit_try(
                         (*ctx).visit,
                         (*ctx).arg,
                         t.as_ptr().cast::<c_char>(),
                         t.len() as i32,
                         info,
-                        &mut keep,
-                        &mut eb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(SiftError::from_err_buf(st, &eb));
-                    }
-                    Ok(keep)
+                    )
                 },
             )?;
             Ok(())

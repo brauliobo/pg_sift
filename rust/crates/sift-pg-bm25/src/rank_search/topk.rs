@@ -114,12 +114,7 @@ pub(super) unsafe fn rank_budget(
 ) -> Result<(), SiftStatus> {
     let bytes = ((hits.max(0) as usize) + st.ties.capacity()) * size_of::<SiftHit>()
         + st.lazy.capacity() * size_of::<SiftLazyHit>();
-    let rc = unsafe { rank_budget_check(bytes, err) };
-    if rc != SiftStatus::Ok {
-        Err(rc)
-    } else {
-        Ok(())
-    }
+    unsafe { crate::host::res_val_to_status(rank_budget_check(bytes), err) }
 }
 pub(super) fn hot_take(r: &mut Ranker, vis: u64) -> u64 {
     r.hot.remove(&vis).unwrap_or(vis)
@@ -136,17 +131,13 @@ pub(super) unsafe fn rank_spill_head(
     err: &mut SiftErrBuf,
 ) -> Result<SiftHit, SiftStatus> {
     if !r.spill_ready {
-        let (mut key, mut root, mut score, mut ok) = (0u64, 0u64, 0.0f32, false);
-        status_ok(unsafe {
-            rank_hitspill_next_pair(
-                r.spill,
-                &raw mut key,
-                &raw mut root,
-                &raw mut score,
-                &raw mut ok,
+        let (mut key, mut root, mut score) = (0u64, 0u64, 0.0f32);
+        let ok = unsafe {
+            crate::host::res_val_to_status(
+                rank_hitspill_next_pair(r.spill, &raw mut key, &raw mut root, &raw mut score),
                 err,
-            )
-        })?;
+            )?
+        };
         r.spill_head = SiftHit { key: root, score };
         r.spill_ready = ok;
     }
@@ -159,13 +150,10 @@ unsafe fn spill_hits_slice(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if r.spill.is_null() {
-            status_ok(rank_hitspill_begin(
-                (*r.plan).mcxt,
-                rank_work_mem_kb() / 2,
-                false,
-                &raw mut r.spill,
+            r.spill = crate::host::res_val_to_status(
+                rank_hitspill_begin((*r.plan).mcxt, rank_work_mem_kb() / 2, false),
                 err,
-            ))?;
+            )?;
             if r.spill.is_null() {
                 r.spill_ok = false;
                 return Ok(false);
@@ -173,7 +161,7 @@ unsafe fn spill_hits_slice(
         }
         for &h in hits {
             let root = hot_take(r, h.key);
-            status_ok(rank_hitspill_put(r.spill, h.key, root, h.score, err))?;
+            crate::host::res_val_to_status(rank_hitspill_put(r.spill, h.key, root, h.score), err)?;
         }
     }
     Ok(true)
@@ -228,7 +216,7 @@ pub(super) unsafe fn tie_add(
             }
         }
         if !r.spill.is_null() {
-            status_ok(rank_hitspill_put(r.spill, key, root, score, err))?;
+            crate::host::res_val_to_status(rank_hitspill_put(r.spill, key, root, score), err)?;
             r.nhit += 1;
             return Ok(false);
         }

@@ -13,7 +13,6 @@ use crate::seg_abi::{
     SIFT_SEG_DIRTY, pc64, seg_sr_release, sift_block_sb,
 };
 use crate::segment::seg_sb_dirty_rs;
-use crate::status::status_ok;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -62,7 +61,12 @@ unsafe fn allvisible(
 ) -> Result<[u64; SIFT_PAGEMASK_WORDS], SiftStatus> {
     if sb != cc.sb {
         cc.sb = sb;
-        status_ok(unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), &mut *err) })?;
+        unsafe {
+            crate::host::res_val_to_status(
+                eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr()),
+                err,
+            )?;
+        }
     }
     Ok(cc.allvis)
 }
@@ -78,15 +82,10 @@ pub(super) unsafe fn visible_offsets(
         if ((av[page / 64] >> (page % 64)) & 1) != 0 {
             return Ok(offmask_popcount(offmask));
         }
-        let mut out = 0;
-        status_ok(eval_vis_filter_page(
-            cc.vis.cast(),
-            blk,
-            offmask.as_mut_ptr(),
-            &raw mut out,
+        crate::host::res_val_to_status(
+            eval_vis_filter_page(cc.vis.cast(), blk, offmask.as_mut_ptr()),
             err,
-        ))?;
-        Ok(out)
+        )
     }
 }
 unsafe fn recheck_page(
@@ -160,7 +159,13 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(tmpcx);
         let (mut doc, mut ok) = (ptr::null_mut(), false);
         let st = if let Some(vcb) = verify {
-            eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)
+            match eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc) {
+                Ok(v) => {
+                    ok = v;
+                    SiftStatus::Ok
+                }
+                Err(e) => sift_pg_base::guard::write_error(err, &e),
+            }
         } else {
             SiftStatus::Ok
         };
@@ -224,26 +229,18 @@ unsafe fn eval_pages_rs(
                 }
                 n += i64::from(left);
                 if let Some(scb) = step_fn {
-                    let mut cont = false;
-                    status_ok(eval_call_page_step(
-                        scb,
-                        fnarg,
-                        pm.blk,
-                        pm.offmask.as_ptr(),
-                        &raw mut cont,
+                    let cont = crate::host::res_val_to_status(
+                        eval_call_page_step(scb, fnarg, pm.blk, pm.offmask.as_ptr()),
                         err,
-                    ))?;
+                    )?;
                     if !cont {
                         break;
                     }
                 } else if let Some(fcb) = page_fn {
-                    status_ok(eval_call_page_fn(
-                        fcb,
-                        fnarg,
-                        pm.blk,
-                        pm.offmask.as_ptr(),
+                    crate::host::res_val_to_status(
+                        eval_call_page_fn(fcb, fnarg, pm.blk, pm.offmask.as_ptr()),
                         err,
-                    ))?;
+                    )?;
                 }
             }
             Ok(())
@@ -368,7 +365,7 @@ unsafe fn count_visible_rs(
     err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
-        status_ok(eval_count_gate(err))?;
+        crate::host::res_val_to_status(eval_count_gate(), err)?;
         let mut cc = CountCtx {
             plan,
             vis,

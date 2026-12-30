@@ -36,7 +36,7 @@ pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     (rfl & (1 << 4)) != 0
 }
 pub fn cd_xlog_pages_written() -> u64 {
-    crate::leaf::cd_op_u2(1)
+    crate::leaf::cd_env_io().map_or(0, |e| e.u2)
 }
 pub unsafe fn cd_gc_commit_empty(
     rel: *mut sift_abi::HostRel,
@@ -68,7 +68,7 @@ pub unsafe fn cd_gc_replace_segment(
     plan: &CSiftColDeltaCompactPlan,
     pfx: &CSiftColDeltaAnchor,
 ) {
-    crate::leaf::cd_op_ab(2, 4, 22);
+    crate::leaf::cd_visit_id(22);
     let e = unsafe { &*e_p };
     let mut out_a = cd_anchor_none();
     let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p.cast(), &mut out_a) };
@@ -263,42 +263,27 @@ pub unsafe fn cd_test_classify_bytes(
                 seq += 1;
             }
         }
-        let mut mio = CSiftF2PgIo {
-            a: 4,
-            p1: cx.cast(),
-            ..Default::default()
-        };
-        let _ = cd_op(8, &mut mio);
+        let bytes = crate::leaf::cd_mcxt_allocated(cx.cast()) as i64;
         sift_col_delta_pass_end(pass);
         drop(_outer_mcxt);
         pg_mcxt_delete(cx);
         sift_pg_base::guard::free_opt(live);
-        mio.u0 as i64
+        bytes
     }
 }
 /* ---- CDDIR / ParView / Cov helpers (`cd_api.rs`) ---- */
 pub unsafe fn cd_page_init_seal(page: *mut c_char, gen_id: u64, pid: u32, seal_only: bool) {
     if seal_only {
-        let _ = cd_op(
-            7,
-            &mut CSiftF2PgIo {
-                a: 7,
-                p1: page.cast(),
-                ..Default::default()
-            },
-        );
+        unsafe { crate::leaf::cd_page_seal(page.cast()) };
     } else {
-        let _ = cd_op(
-            7,
-            &mut CSiftF2PgIo {
-                a: 5,
-                p1: page.cast(),
-                u0: gen_id,
-                b: u32::from(SIFT_PT_COL_DELTA_DIR),
-                c: pid,
-                ..Default::default()
-            },
-        );
+        unsafe {
+            crate::leaf::cd_page_init_part(
+                page.cast(),
+                u32::from(SIFT_PT_COL_DELTA_DIR),
+                gen_id,
+                pid,
+            );
+        }
     }
 }
 pub unsafe fn cd_cddir_cov_append_prep(
@@ -365,13 +350,7 @@ pub unsafe fn cd_par_cdview_attach_set(
     tv.cd_cov = c.cast_mut().cast();
     tv.ncd_cov = nc;
     tv.cd_cov_complete = comp;
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 1,
-            ..Default::default()
-        },
-    );
+    crate::leaf::cd_test_cddir_dsm_hit();
 }
 pub unsafe fn cd_par_cdview_read(
     tv_p: *const CSiftPartTailView,
@@ -438,14 +417,7 @@ pub unsafe fn cd_cov_format_page_gen(
                 pb,
                 (lo, hi),
             );
-            cd_op(
-                7,
-                &mut CSiftF2PgIo {
-                    a: 1,
-                    p1: xlog.as_mut_ptr().cast(),
-                    ..Default::default()
-                },
-            )
+            crate::leaf::cd_xlog_done(xlog.as_mut_ptr().cast())
         });
     }
 }
@@ -456,15 +428,11 @@ pub fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) {
         return;
     }
     if !isnull {
-        let mut io = CSiftF2PgIo {
-            a: 2,
-            i0: p.val_bits as i64,
-            b: u32::from(scale),
-            ..Default::default()
-        };
-        let _ = cd_op(4, &mut io);
-        p.val_bits = io.cp1 as usize as u64;
-        p.vlen = io.c as u16;
+        if let Ok((cp1, vlen)) = unsafe { crate::leaf::cd_num64_varlena(p.val_bits as i64, scale) }
+        {
+            p.val_bits = cp1 as usize as u64;
+            p.vlen = vlen as u16;
+        }
     }
     p.flags = (p.flags & !SIFT_CDCOL_KIND_MASK) | ((SIFT_CELL_STR as u8) << 1);
 }
@@ -526,13 +494,7 @@ pub unsafe fn sift_col_delta_patch_widened(
 }
 /* ---- EPQ / Watch / WalkRev / FoldIdx / Foreign hooks ---- */
 pub fn cd_epq_arm_xact() {
-    let _ = cd_op(
-        8,
-        &mut CSiftF2PgIo {
-            a: 6,
-            ..Default::default()
-        },
-    );
+    crate::leaf::dispatch::cd::cd_epq_arm_xact();
 }
 pub unsafe fn cd_snap_mvcc_cid(snap: *mut sift_abi::HostSnap, out_cid: &mut u32) -> bool {
     if snap.is_null() {
@@ -702,8 +664,7 @@ pub unsafe fn cd_foreign_env(
             rel_number: rloc.rel_number,
         };
     }
-    let mut env = CSiftF2PgIo::default();
-    let _ = cd_op(1, &mut env);
+    let env = crate::leaf::cd_env_io().unwrap_or_default();
     *prim = (rfl & (1 << 1)) == 0;
     *xmin = env.i0 as u32;
     *tick = sift_cache_tick();

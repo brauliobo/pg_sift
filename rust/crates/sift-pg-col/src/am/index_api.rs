@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_jrnl_take(
         })
     }
 }
-pub unsafe extern "C" fn sift_jrnl_vouches(
+pub unsafe fn sift_jrnl_vouches(
     h: *mut sift_abi::HostRel,
     idx: *mut HostRel,
     st: *const SiftConnStampC,
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
         })
     }
 }
-pub unsafe extern "C" fn sift_jrnl_inserted_rows(
+pub unsafe fn sift_jrnl_inserted_rows(
     h: *mut sift_abi::HostRel,
     idx: *mut HostRel,
     st: *const SiftConnStampC,
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_jrnl_inserted_rows(
         })
     }
 }
-pub unsafe extern "C" fn sift_jrnl_changed(
+pub unsafe fn sift_jrnl_changed(
     h: *mut sift_abi::HostRel,
     idx: *mut HostRel,
     st: *const SiftConnStampC,

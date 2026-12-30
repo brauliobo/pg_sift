@@ -199,19 +199,9 @@ unsafe fn rust_node_to_c(
             if let Some(pos) = compiled_res.iter().position(|(pat, _)| pat == &n.text) {
                 re_ptr = compiled_res[pos].1;
             } else {
-                let mut nothing = false;
-                let mut eb = SiftErrBuf::default();
-                let st = sift_bm25_host_regex_compile(
-                    text_ptr,
-                    n.text.len() as i32,
-                    n.loc as i32,
-                    &mut re_ptr,
-                    &mut nothing,
-                    &mut eb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
-                }
+                let (re, _) =
+                    sift_bm25_host_regex_compile(text_ptr, n.text.len() as i32, n.loc as i32)?;
+                re_ptr = re;
             }
         }
         *raw = SiftQNode {
@@ -277,25 +267,16 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         Ok(a.analyze_fold(text))
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
-        let mut re_ptr = ptr::null_mut();
-        let mut nothing = false;
         let mut nul = Vec::with_capacity(pat.len() + 1);
         nul.extend_from_slice(pat);
         nul.push(0);
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
+        let (re_ptr, nothing) = unsafe {
             sift_bm25_host_regex_compile(
                 nul.as_ptr().cast::<c_char>(),
                 pat.len() as i32,
                 loc as i32,
-                &mut re_ptr,
-                &mut nothing,
-                &mut eb,
-            )
+            )?
         };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
         if nothing {
             return Ok(false);
         }

@@ -428,17 +428,13 @@ pub(crate) fn verify_step_heap(
     unsafe {
         let vctx = &*vctx_ptr.cast::<VerifyCtx>();
         let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
-        host_status!(pg_analyzer_cfg_from_index, index, &raw mut cfg)?;
+        pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
         let utf8 = sift_bm25_host_is_utf8();
-        let mut ts = ptr::null_mut();
-        if cfg.stemmer == 2 {
-            host_status!(
-                sift_bm25_host_ts_open,
-                cfg.tsconfig.as_ptr(),
-                cxt,
-                &raw mut ts
-            )?;
-        }
+        let ts = if cfg.stemmer == 2 {
+            sift_bm25_host_ts_open(cfg.tsconfig.as_ptr(), cxt)?
+        } else {
+            ptr::null_mut()
+        };
         let an = sift_rs_analyzer_create(&raw const cfg, utf8, ts);
         if an.is_null() {
             return Err(SiftError::oom(

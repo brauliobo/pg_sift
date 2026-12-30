@@ -5,7 +5,7 @@ use crate::fst::{
     sift_rs_fst_scan_collect,
 };
 use crate::host::{
-    host_alloc_zero_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_spool_close, pg_spool_write,
+    host_alloc_zero_checked, pg_mcxt_current, pg_pfree, pg_spool_close, pg_spool_write,
 };
 use crate::posblk::sift_rs_vec_u8_free;
 use crate::query_api::checked_call;
@@ -44,7 +44,10 @@ pub(crate) unsafe fn fst_flush_chunk_status(
         sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
         let st = if len > 0 && !ptr_u8.is_null() {
             if !(*b).sw.is_null() {
-                crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len, eb)
+                crate::host::res_to_status(
+                    crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len),
+                    eb,
+                )
             } else {
                 pg_spool_write((*b).spool, ptr_u8.cast(), len, eb)
             }
@@ -134,14 +137,11 @@ pub(crate) unsafe fn sift_fst_open_stream(
     mcxt: *mut HostMemCtx,
 ) -> *mut SiftFst {
     unsafe {
-        let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
         let alloc_len = (len as usize).max(1);
-        let st = pg_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb);
-        check_r3(st, &eb);
-        let buf = raw.cast::<u8>();
-        let st2 = pos_sr_read_try(sr, off, buf, len as usize, &mut eb);
-        check_r3(st2, &eb);
+        let buf = crate::host::unwrap_or_raise(crate::host::pg_alloc_res::<u8>(
+            mcxt, alloc_len, false, true,
+        ));
+        crate::host::unwrap_or_raise(pos_sr_read_try(sr, off, buf, len as usize));
         sift_fst_open_mem(buf, len, mcxt)
     }
 }
@@ -168,18 +168,21 @@ pub unsafe fn sift_fst_scan_blocks(
         if !handled {
             return false;
         }
-        let mut cb_st = SiftStatus::Ok;
+        let mut cb_err = Ok(());
         for i in 0..count {
-            let mut keep = true;
-            cb_st = sift_bm25_host_fst_block_cb_try(cb, arg, *blocks.add(i), &mut keep, &mut eb);
-            if cb_st != SiftStatus::Ok || !keep {
-                break;
+            match sift_bm25_host_fst_block_cb_try(cb, arg, *blocks.add(i)) {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    cb_err = Err(e);
+                    break;
+                }
             }
         }
         if !blocks.is_null() {
             pg_pfree(blocks);
         }
-        check_r3(cb_st, &eb);
+        crate::host::unwrap_or_raise(cb_err);
         true
     }
 }

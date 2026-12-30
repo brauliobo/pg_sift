@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_plan_bind(
     };
     p
 }
-pub unsafe extern "C" fn sift_plan_bind_bridge(
+pub unsafe fn sift_plan_bind_bridge(
     st_in: *mut CSiftIndexState,
     queries: *mut *mut CSiftQuery,
     nqueries: c_int,
@@ -315,20 +315,17 @@ pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) 
     unsafe { checked_call(|eb| sift_rs_r3_plan_export(p, len, &mut r, eb)) };
     r
 }
-pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
+pub unsafe fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_dir_export(dir, len, &mut r, eb)) };
     r
 }
-pub unsafe extern "C" fn sift_index_dir_export(
-    index: *mut HostRel,
-    len: *mut usize,
-) -> *mut c_void {
+pub unsafe fn sift_index_dir_export(index: *mut HostRel, len: *mut usize) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
     r
 }
-pub unsafe extern "C" fn sift_state_open_shared(
+pub unsafe fn sift_state_open_shared(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     shared: *const c_void,

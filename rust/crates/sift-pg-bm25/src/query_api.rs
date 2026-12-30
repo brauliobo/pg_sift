@@ -3,7 +3,7 @@ use crate::c::sift_host_limit_get;
 use crate::dispatch::{
     sift_bm25_host_analyzer_ts_begin, sift_bm25_host_is_utf8, sift_bm25_host_verify_mbstr_try,
 };
-use crate::host::{bm25_raise, check_interrupts, pg_mcxt_current, pg_raise_err, rs_register_drop};
+use crate::host::{bm25_raise, pg_mcxt_current, pg_raise_err, rs_register_drop};
 #[cfg(feature = "host-pg")]
 use crate::query::sift_rs_query_weigh;
 use crate::query::{
@@ -173,11 +173,9 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
         if i64::from(len) > lim.query_bytes {
             raise_query_too_long(len, lim.query_bytes);
         }
-        let mut eb = SiftErrBuf::default();
-        let vst = sift_bm25_host_verify_mbstr_try(src, len, &mut eb);
-        check_r3(vst, &eb);
+        crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(src, len));
         let mut q = ptr::null_mut();
-        eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_query_parse(src, len, &lim, is_utf8(), &mut q)
         });
@@ -193,7 +191,6 @@ pub unsafe fn sift_query_parse_any(
     unsafe {
         let lim = read_bm25_limits();
         let mut total_bytes = 0i64;
-        let mut eb = SiftErrBuf::default();
         for i in 0..n.max(0) as usize {
             let (s, l) = (*srcs.add(i), *lens.add(i));
             total_bytes += i64::from(l);
@@ -203,14 +200,11 @@ pub unsafe fn sift_query_parse_any(
             if i64::from(l) > lim.query_bytes {
                 raise_query_too_long(l, lim.query_bytes);
             }
-            let vst = sift_bm25_host_verify_mbstr_try(s, l, &mut eb);
-            check_r3(vst, &eb);
-            if let Err(ist) = check_interrupts(&mut eb) {
-                check_r3(ist, &eb);
-            }
+            crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(s, l));
+            crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
         }
         let mut q = ptr::null_mut();
-        eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_query_parse_any(srcs, lens, n, &lim, is_utf8(), &mut q)
         });

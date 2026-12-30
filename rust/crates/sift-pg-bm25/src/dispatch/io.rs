@@ -177,22 +177,19 @@ pub(crate) unsafe fn pg_walk_visit_try(
     tf: *const u8,
     dl: *const u16,
     n: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let Some(f) = cb else {
-        return SiftStatus::Ok;
+        return Ok(());
     };
-    unsafe { host_try_void(err, || f(arg, term, len, info, keys, tf, dl, n)) }
+    unsafe { crate::dispatch::host_try(|| f(arg, term, len, info, keys, tf, dl, n)) }
 }
 #[inline]
 pub(crate) unsafe fn pg_call_mostly_dead_try(
     cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
     index: *mut HostRel,
     e: *const SiftSegEntry,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { host_try_out(out, err, || cb(index.cast(), e)) }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { crate::dispatch::host_try(|| cb(index.cast(), e)) }
 }
 #[inline]
 pub(crate) unsafe fn pos_sr_read_try(
@@ -200,9 +197,8 @@ pub(crate) unsafe fn pos_sr_read_try(
     off: u64,
     dst: *mut u8,
     len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { seg_sr_read(sr.cast(), off, len, dst.cast(), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { seg_sr_read(sr.cast(), off, len, dst.cast()) }
 }
 /* ---- Knobs & phase visits (op 23) ---- */
 #[inline]

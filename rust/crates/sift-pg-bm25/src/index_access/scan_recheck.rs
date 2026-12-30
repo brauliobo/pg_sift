@@ -738,7 +738,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
                 let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
                 if sb != *vm_sb_io {
                     *vm_sb_io = sb;
-                    check_st(eval_vis_sb_mask(h.vis_ptr, sb, allvis, &mut eb), &eb);
+                    crate::host::unwrap_or_raise(eval_vis_sb_mask(h.vis_ptr, sb, allvis));
                 }
                 (((*allvis.add(pg / 64) >> (pg % 64)) & 1) != 0)
                     || bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid)

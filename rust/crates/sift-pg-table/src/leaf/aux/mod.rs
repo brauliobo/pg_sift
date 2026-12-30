@@ -24,7 +24,7 @@ use crate::host::{
     sift_r3_rs_num64_datum, sift_r3_stage_note_uncommitted_layout, store_open_impl,
 };
 pub use crate::leaf::aux::paths::*;
-use crate::leaf::{CSiftF2PgIo, c_op, cd_op, d_op, def_pth_op, tbl_extra, upg_op};
+use crate::leaf::{CSiftF2PgIo, c_op, d_op, def_pth_op, tbl_extra, upg_op};
 use crate::row::orch::read_row_state_inner;
 use crate::types::{
     CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftColRemap,
@@ -181,20 +181,7 @@ pub unsafe fn upg_corrupt_try(
     msg: *const c_char,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    a: 6,
-                    b: 0,
-                    cp0: msg.cast(),
-                    ..Default::default()
-                },
-            )
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || crate::leaf::cd_report_err(rel, 0, msg)) }
 }
 fn fmt_size_pretty(bytes: u64) -> String {
     let limit = 10 * 1024u64;
@@ -282,15 +269,7 @@ pub(crate) fn damage_other(message: &str) -> SiftError {
     unsafe { aux_damage_other_try(msg.as_ptr()) }.expect_err("SIFT_DAMAGE_OTHER_DATA raises ERROR")
 }
 unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::SiftError> {
-    cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 6,
-            b: 1,
-            cp0: msg.cast(),
-            ..Default::default()
-        },
-    )
+    crate::leaf::cd_report_err(ptr::null_mut(), 1, msg)
 }
 /* ---- Defaults & Paths host hooks ---- */
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {

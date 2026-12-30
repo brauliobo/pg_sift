@@ -6,7 +6,6 @@ pub mod par;
 pub mod seg;
 pub mod stats;
 use crate::SiftTermInfo;
-use crate::host::set_err;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -95,9 +94,9 @@ macro_rules! bm25_dual_try {
     )*) => {$(
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty,)* err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<(), sift_host::SiftError> {
             unsafe {
-                $crate::dispatch::host_try_void(err, || {
+                $crate::dispatch::host_try(|| {
                     #[cfg(feature = "host-pg")]
                     { $pg; }
                     #[cfg(not(feature = "host-pg"))]
@@ -111,9 +110,9 @@ macro_rules! bm25_dual_try {
     )*) => {$(
         #[inline]
         #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty,)* out: *mut $out_ty, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<$out_ty, sift_host::SiftError> {
             unsafe {
-                $crate::dispatch::host_try_out(out, err, || {
+                $crate::dispatch::host_try(|| {
                     #[cfg(feature = "host-pg")]
                     { $pg }
                     #[cfg(not(feature = "host-pg"))]
@@ -391,20 +390,19 @@ pub(crate) unsafe fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char) {
 unsafe fn compile_one_regex(
     pat: &[u8],
     loc: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut c_void, bool), SiftStatus> {
+) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
-    let (st, c) = unsafe {
+    let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
-        .with_status(err)
+        .try_run()?
     };
-    st.into_result()?;
     if c.i2 != 0 {
         let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }
             .to_str()
             .unwrap_or("invalid regex");
-        let full = format!("sift query: invalid regular expression: {rstr} at position {loc}");
-        return Err(set_err(err, SiftStatus::ErrSyntax, &full));
+        return Err(sift_host::SiftError::syntax(format!(
+            "sift query: invalid regular expression: {rstr} at position {loc}"
+        )));
     }
     Ok((c.p1, c.b1))
 }
@@ -412,30 +410,21 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
     pat: *const c_char,
     len: c_int,
     loc: c_int,
-    out_re: &mut *mut c_void,
-    out_nothing: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    *out_re = ptr::null_mut();
-    *out_nothing = false;
+) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     let slice = unsafe { crate::guard::opt_slice(pat.cast::<u8>(), len.max(0) as usize) };
-    let (raw_re, backref) = match unsafe { compile_one_regex(slice, loc, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (raw_re, backref) = unsafe { compile_one_regex(slice, loc)? };
     let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re).run() };
     if backref {
-        let full = format!(
+        return Err(sift_host::SiftError::syntax(format!(
             "sift query: back-references are not supported in a regular expression at position {loc}"
-        );
-        return set_err(err, SiftStatus::ErrSyntax, &full);
+        )));
     }
     let mut opt = 0usize;
     if slice.len() >= 2 && slice[0] == b'(' && slice[1] == b'?' {
-        let mut k = 2;
-        while k < slice.len() && b"cimnpstw".contains(&slice[k]) {
-            k += 1;
-        }
+        let k = slice[2..]
+            .iter()
+            .position(|b| !b"cimnpstw".contains(b))
+            .map_or(slice.len(), |p| p + 2);
         if k < slice.len() && slice[k] == b')' {
             opt = k + 1;
         }
@@ -445,74 +434,57 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
     anchored.extend_from_slice(b"^(?:");
     anchored.extend_from_slice(&slice[opt..]);
     anchored.extend_from_slice(b")$");
-    let (re, _) = match unsafe { compile_one_regex(&anchored, loc, err) } {
-        Ok(v) => v,
-        Err(st) => return st,
+    let (re, _) = unsafe { compile_one_regex(&anchored, loc)? };
+    let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).try_run() } {
+        Ok(pc) => pc,
+        Err(e) => {
+            let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
+            return Err(e);
+        }
     };
-    let (pst, pc) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).with_status(err) };
-    if pst != SiftStatus::Ok {
-        let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
-        return pst;
-    }
     if pc.b0 {
         unsafe { pg_pfree(pc.p1) };
         if (pc.i2 as usize) > SIFT_MAX_TERM_BYTES {
             let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
-            *out_nothing = true;
-            return SiftStatus::Ok;
+            return Ok((ptr::null_mut(), true));
         }
     }
-    let (rst, _) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re).with_status(err) };
-    if rst != SiftStatus::Ok {
+    if let Err(e) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re).try_run() } {
         let _ = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re).run() };
-        return rst;
+        return Err(e);
     }
-    *out_re = re;
-    SiftStatus::Ok
+    Ok((re, false))
 }
 pub(crate) unsafe fn sift_bm25_host_regex_exec(
     re_ptr: *mut c_void,
     s: *const c_char,
     len: c_int,
-    out_match: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     if re_ptr.is_null() {
-        *out_match = false;
-        return SiftStatus::Ok;
+        return Ok(false);
     }
     let mut rmsg = [0u8; 128];
-    let (st, c) = unsafe {
+    let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Regex; i0: 2, p0: re_ptr, p1: s.cast_mut(), i1: i64::from(len), p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
-        .with_status(err)
+        .try_run()?
     };
-    sift_pg_base::try_status!(st);
     if c.i2 == 2 {
         let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }
             .to_str()
             .unwrap_or("regex error");
-        let full = format!("regular expression failed: {rstr}");
-        return set_err(err, SiftStatus::ErrRegex, &full);
+        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Regex {
+            msg: format!("regular expression failed: {rstr}"),
+        }));
     }
-    *out_match = c.i2 == 0;
-    SiftStatus::Ok
+    Ok(c.i2 == 0)
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     kind: u32,
     text: *const c_char,
     textlen: c_int,
     re: *mut c_void,
-    out_ptr: &mut *const c_char,
-    out_owned: &mut *mut c_char,
-    out_len: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*const c_char, *mut c_char, c_int), sift_host::SiftError> {
     use sift_pg_base::abi::consts_shared::{SQ_FUZZY, SQ_REGEX};
-
-    *out_ptr = ptr::null();
-    *out_owned = ptr::null_mut();
-    *out_len = 0;
 
     if kind == SQ_FUZZY {
         let n = if textlen > 0 {
@@ -521,23 +493,15 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
         } else {
             0
         };
-
-        *out_ptr = text;
-        *out_len = n;
-
-        return SiftStatus::Ok;
+        return Ok((text, ptr::null_mut(), n));
     }
     if kind == SQ_REGEX {
-        let (st, c) =
-            unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).with_status(err) };
-        sift_pg_base::try_status!(st);
+        let c = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).try_run()? };
         if c.b0 {
-            *out_owned = c.p1.cast();
-            *out_ptr = c.p1.cast();
-            *out_len = c.i3 as i32;
+            return Ok((c.p1.cast(), c.p1.cast(), c.i3 as i32));
         }
     }
-    SiftStatus::Ok
+    Ok((ptr::null(), ptr::null_mut(), 0))
 }
 #[inline]
 pub(crate) fn sift_bm25_host_is_utf8() -> bool {
@@ -555,32 +519,17 @@ pub(crate) unsafe fn sift_bm25_host_ts_begin(ts: *mut c_void) {
 pub(crate) unsafe fn sift_bm25_host_ts_open(
     tsconfig: *const c_char,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe {
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Encoding; i0: 3, p0: tsconfig.cast_mut(), p1: mcxt)
-            .with_status(err)
+            .try_run()?
     };
-    unsafe {
-        *out = if st == SiftStatus::Ok {
-            c.p2
-        } else {
-            ptr::null_mut()
-        }
-    };
-    st
+    Ok(c.p2)
 }
 #[inline]
-pub(crate) fn sift_bm25_host_check_encoding(
-    utf8_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 4).with_status(err) };
-    if st == SiftStatus::Ok {
-        *utf8_out = c.b0;
-    }
-    st
+pub(crate) fn sift_bm25_host_check_encoding() -> Result<bool, sift_host::SiftError> {
+    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 4).try_run()? };
+    Ok(c.b0)
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -607,12 +556,10 @@ pub(crate) unsafe fn sift_bm25_host_options_read(
 pub(crate) unsafe fn sift_bm25_host_verify_mbstr_try(
     src: *const c_char,
     len: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: src.cast_mut(), i1: i64::from(len))
-            .with_status(err)
-            .0
+            .try_call()
     }
 }
 #[inline]
@@ -622,11 +569,11 @@ pub(crate) unsafe fn sift_bm25_host_text_read_try(
     offset: c_int,
     dst: *mut u8,
     len: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    cb.map_or(SiftStatus::Ok, |f| unsafe {
-        host_try_void(err, || f(arg, offset, dst, len))
-    })
+) -> Result<(), sift_host::SiftError> {
+    match cb {
+        Some(f) => unsafe { host_try(|| f(arg, offset, dst, len)) },
+        None => Ok(()),
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_term_emit_try(
@@ -636,26 +583,21 @@ pub(crate) unsafe fn sift_bm25_host_term_emit_try(
     len: c_int,
     pos: u32,
     positioned: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    cb.map_or(SiftStatus::Ok, |f| unsafe {
-        host_try_void(err, || f(arg, term, len, pos, positioned))
-    })
+) -> Result<(), sift_host::SiftError> {
+    match cb {
+        Some(f) => unsafe { host_try(|| f(arg, term, len, pos, positioned)) },
+        None => Ok(()),
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
     cb: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,
     blk: u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     match cb {
-        Some(f) => unsafe { host_try_out(out, err, || f(arg, blk)) },
-        None => {
-            *out = false;
-            SiftStatus::Ok
-        }
+        Some(f) => unsafe { host_try(|| f(arg, blk)) },
+        None => Ok(false),
     }
 }
 #[inline]
@@ -675,15 +617,10 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
     len: c_int,
     next: *mut *const c_char,
     nextlen: *mut c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     match cb {
-        Some(f) => unsafe { host_try_out(out, err, || f(arg, term, len, next, nextlen)) },
-        None => {
-            unsafe { *out = false };
-            SiftStatus::Ok
-        }
+        Some(f) => unsafe { host_try(|| f(arg, term, len, next, nextlen)) },
+        None => Ok(false),
     }
 }
 #[inline]
@@ -694,11 +631,11 @@ pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     len: c_int,
     post: u64,
     cnt: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    cb.map_or(SiftStatus::Ok, |f| unsafe {
-        host_try_void(err, || f(arg, term, len, post, cnt))
-    })
+) -> Result<(), sift_host::SiftError> {
+    match cb {
+        Some(f) => unsafe { host_try(|| f(arg, term, len, post, cnt)) },
+        None => Ok(()),
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
@@ -709,14 +646,9 @@ pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
     term: *const c_char,
     len: c_int,
     info: *const SiftTermInfo,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     match cb {
-        Some(f) => unsafe { host_try_out(out, err, || f(arg, term, len, info)) },
-        None => {
-            unsafe { *out = false };
-            SiftStatus::Ok
-        }
+        Some(f) => unsafe { host_try(|| f(arg, term, len, info)) },
+        None => Ok(false),
     }
 }

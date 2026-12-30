@@ -73,7 +73,7 @@ pub(crate) unsafe fn seg_live_stable_rs(
         }
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
-        seg_live2_header(&raw const l, &raw mut h, err).into_result()?;
+        crate::host::res_val_to_status(seg_live2_header(&raw const l, &raw mut h), err)?;
         let kept = (*live2_rs(s, err)?).h;
         Ok(kept.tbl_ndead == kept.ndead && h.ndead == kept.ndead)
     }

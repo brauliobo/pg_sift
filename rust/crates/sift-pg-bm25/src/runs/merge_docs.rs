@@ -214,7 +214,7 @@ fn report_merge_docs_rs(mo: &CMergeOut, done: u64, err: &mut SiftErrBuf) -> Resu
             if at >= home.merge_total {
                 at = home.merge_total - 1;
             }
-            status_ok(runs_report_progress(cb, at, home.merge_total, err))?;
+            crate::host::res_val_to_status(runs_report_progress(cb, at, home.merge_total), err)?;
         }
     }
     Ok(())

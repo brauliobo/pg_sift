@@ -69,18 +69,14 @@ pub(super) unsafe fn flush_sb(
         ))?;
         w.nsb += 1;
         let hdr = [w.sb_ndocs | ((code as u32) << 30), clen];
-        status_ok(seg_sw_write(
-            w.sw,
-            hdr.as_ptr().cast(),
-            size_of::<[u32; 2]>(),
+        crate::host::res_val_to_status(
+            seg_sw_write(w.sw, hdr.as_ptr().cast(), size_of::<[u32; 2]>()),
             err,
-        ))?;
-        status_ok(seg_sw_write(
-            w.sw,
-            chunk.as_ptr().cast(),
-            clen as usize,
+        )?;
+        crate::host::res_val_to_status(
+            seg_sw_write(w.sw, chunk.as_ptr().cast(), clen as usize),
             err,
-        ))?;
+        )?;
         sw_pad4(w.sw, err)?;
         for p in 0..SIFT_SB_PAGES {
             if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
@@ -93,7 +89,7 @@ pub(super) unsafe fn flush_sb(
                 code,
                 &mut buf,
             );
-            status_ok(seg_sw_write(w.sw, row_bytes.cast(), rlen, err))?;
+            crate::host::res_val_to_status(seg_sw_write(w.sw, row_bytes.cast(), rlen), err)?;
             sift_pg_base::guard::opt_slice_mut(
                 w.offmask.add(p * SIFT_OFFMASK_WORDS),
                 SIFT_OFFMASK_WORDS,
@@ -188,16 +184,16 @@ unsafe fn write_trailer(
             };
         for (c, slot) in astart.iter_mut().enumerate().take(nc as usize) {
             *slot = seg_sw_tell(w.sw);
-            status_ok(seg_sw_write_spool(w.sw, w.arecs[c].cast(), err))?;
+            crate::host::res_val_to_status(seg_sw_write_spool(w.sw, w.arecs[c].cast()), err)?;
             w.arecs[c] = ptr::null_mut();
         }
         if w.nf > 0 {
             fstart = seg_sw_tell(w.sw);
-            status_ok(seg_sw_write_spool(w.sw, w.frecs.cast(), err))?;
+            crate::host::res_val_to_status(seg_sw_write_spool(w.sw, w.frecs.cast()), err)?;
             w.frecs = ptr::null_mut();
             sw_pad4(w.sw, err)?;
         }
-        status_ok(seg_sw_write_spool(w.sw, w.sbdir.cast(), err))?;
+        crate::host::res_val_to_status(seg_sw_write_spool(w.sw, w.sbdir.cast()), err)?;
         if nc > 0 {
             status_ok(pg_spool_rewind(w.adir, err))?;
             for _ in 0..w.nsb {
@@ -210,12 +206,14 @@ unsafe fn write_trailer(
                         err,
                     ))?;
                     entry.rf.off += base_off;
-                    status_ok(seg_sw_write(
-                        w.sw,
-                        (&raw const entry).cast(),
-                        size_of::<CSiftAttrDirEntry>(),
+                    crate::host::res_val_to_status(
+                        seg_sw_write(
+                            w.sw,
+                            (&raw const entry).cast(),
+                            size_of::<CSiftAttrDirEntry>(),
+                        ),
                         err,
-                    ))?;
+                    )?;
                 }
             }
             pg_spool_close(w.adir);
@@ -232,27 +230,31 @@ unsafe fn write_trailer(
                     err,
                 ))?;
                 entry.off += fstart;
-                status_ok(seg_sw_write(
-                    w.sw,
-                    (&raw const entry).cast(),
-                    size_of::<CSiftFieldDlRef>(),
+                crate::host::res_val_to_status(
+                    seg_sw_write(
+                        w.sw,
+                        (&raw const entry).cast(),
+                        size_of::<CSiftFieldDlRef>(),
+                    ),
                     err,
-                ))?;
+                )?;
             }
             pg_spool_close(w.fdir);
-            status_ok(seg_sw_write(
-                w.sw,
-                (&raw const w.ft).cast(),
-                size_of::<CSiftFieldDlTrailer>(),
+            crate::host::res_val_to_status(
+                seg_sw_write(
+                    w.sw,
+                    (&raw const w.ft).cast(),
+                    size_of::<CSiftFieldDlTrailer>(),
+                ),
                 err,
-            ))?;
+            )?;
         }
         for (p, sz) in [
             ((&raw const recs_end).cast::<u8>(), size_of::<u64>()),
             ((&raw const colflags).cast::<u8>(), size_of::<u32>()),
             ((&raw const w.nsb).cast::<u8>(), size_of::<u32>()),
         ] {
-            status_ok(seg_sw_write(w.sw, p.cast(), sz, err))?;
+            crate::host::res_val_to_status(seg_sw_write(w.sw, p.cast(), sz), err)?;
         }
     }
     Ok(())
@@ -287,13 +289,11 @@ pub(super) unsafe fn finish_docs_rs(
             if w.fmt >= SIFT_SEGFMT_ATTR {
                 write_trailer(w, err)?;
             } else {
-                status_ok(seg_sw_write_spool(w.sw, w.sbdir.cast(), err))?;
-                status_ok(seg_sw_write(
-                    w.sw,
-                    (&raw const w.nsb).cast(),
-                    size_of::<u32>(),
+                crate::host::res_val_to_status(seg_sw_write_spool(w.sw, w.sbdir.cast()), err)?;
+                crate::host::res_val_to_status(
+                    seg_sw_write(w.sw, (&raw const w.nsb).cast(), size_of::<u32>()),
                     err,
-                ))?;
+                )?;
             }
             report_write(w, err)?;
             let pos = seg_sw_tell(w.sw);

@@ -58,7 +58,7 @@ pub use crate::leaf::cd_exec::stage::*;
 use crate::leaf::cd_fold::sift_col_delta_foreign_writers;
 use crate::leaf::cd_maint::{cdf_flush_rs, cdf_stage_rs};
 use crate::leaf::{
-    cd_op, d_op, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_f2_pg_xid_flags,
+    d_op, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_f2_pg_xid_flags,
     tbl_extra,
 };
 use crate::types::{
@@ -191,39 +191,17 @@ struct CStagePrefix {
 }
 /* ---- 1. Point lookup (`cd_point.rs`) ---- */
 pub fn cdp_work_mem_kb() -> usize {
-    let mut io = crate::leaf::CSiftF2PgIo::default();
-    let _ = cd_op(1, &mut io);
-    io.u0 as usize
+    crate::leaf::cd_env_io().map_or(0, |io| io.u0 as usize)
 }
 pub use crate::leaf::rel_locator as cdp_rel_loc;
 pub fn cdp_note_build_run() {
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 4,
-            b: 12,
-            ..Default::default()
-        },
-    );
+    crate::leaf::cd_visit_id(12);
 }
 pub fn cdp_note_matches() {
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 4,
-            b: 13,
-            ..Default::default()
-        },
-    );
+    crate::leaf::cd_visit_id(13);
 }
 pub fn cdp_inc_v2_neg() {
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 0,
-            ..Default::default()
-        },
-    );
+    crate::leaf::cd_test_cddir_v2_neg_hit();
 }
 pub unsafe fn cdp_read_data_try(
     rel: *mut HostRel,
@@ -262,13 +240,8 @@ pub unsafe fn cdp_read_data_try(
                 &format!("Invalid column delta link at block {blk}."),
             ));
         }
-        let mut oio = CSiftF2PgIo {
-            a: 13,
-            cp0: pg.cast(),
-            ..Default::default()
-        };
-        cd_op(7, &mut oio)?;
-        Ok((oio.u0, h_prev, u32::from(h_cp - 1)))
+        let opq = crate::leaf::cd_page_opaque_lsn(pg.cast());
+        Ok((opq.part_gen, h_prev, u32::from(h_cp - 1)))
     }
 }
 unsafe fn cdp_vis_try_cb(
@@ -312,14 +285,7 @@ pub unsafe fn cdp_visit_page_try(
     ops: *const c_void,
     col: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 4,
-            b: 14,
-            ..Default::default()
-        },
-    );
+    crate::leaf::cd_visit_id(14);
     let res = unsafe {
         sift_rs_cdp_visit_page(
             pg,

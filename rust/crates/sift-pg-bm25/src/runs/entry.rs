@@ -278,10 +278,12 @@ unsafe fn merge_to_run_status(
             if let Some(cb) = (*home).progress
                 && (*home).merge_total > 0
             {
-                crate::try_status!(runs_report_progress(
-                    cb,
-                    (*home).merge_done.min((*home).merge_total),
-                    (*home).merge_total,
+                crate::try_status!(crate::host::res_to_status(
+                    runs_report_progress(
+                        cb,
+                        (*home).merge_done.min((*home).merge_total),
+                        (*home).merge_total,
+                    ),
                     eb,
                 ));
             }
@@ -414,13 +416,13 @@ pub unsafe fn runs_segw_begin(
     budget: usize,
     arena: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
-        let mut attr_src = ptr::null_mut();
-        if attr_layout == 0 {
-            check_r3(pg_attr_src_try(wt, mcxt, &mut attr_src, &mut eb), &eb);
-        }
+        let attr_src = if attr_layout == 0 {
+            crate::host::unwrap_or_raise(pg_attr_src_try(wt, mcxt))
+        } else {
+            ptr::null_mut()
+        };
         sift_segw_use_arena(&mut *sw, arena);
         if !attr_src.is_null() {
             sift_segw_attrs(sw, attr_src.cast());

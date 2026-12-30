@@ -37,7 +37,10 @@ unsafe fn leaf_cursor_rs(
             *pc.add(i) = pci;
             *kid.add(i) = crate::posting_api::sift_post_cursor(pci.cast()).cast();
             if !cs.is_null() && !narrowed {
-                status_ok(eval_cs_append(&raw mut (*cs).posting, pci, cx, err))?;
+                crate::host::res_val_to_status(
+                    eval_cs_append(&raw mut (*cs).posting, pci, cx),
+                    err,
+                )?;
             }
         }
         let mut orc = ptr::null_mut();
@@ -79,7 +82,7 @@ unsafe fn all_cursor_rs(
             err,
         ))?;
         if !cs.is_null() {
-            status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
+            crate::host::res_val_to_status(eval_cs_append(&raw mut (*cs).ops, c, cx), err)?;
         }
         Ok(c)
     }
@@ -98,7 +101,7 @@ unsafe fn make_phrase_cursor_rs(
     unsafe {
         let c = eval_phrase_cursor(p, s, ph, kid, ic, cx);
         if !cs.is_null() && !c.is_null() && c != kid {
-            status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
+            crate::host::res_val_to_status(eval_cs_append(&raw mut (*cs).ops, c, cx), err)?;
         }
         Ok(c)
     }

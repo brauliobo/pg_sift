@@ -58,7 +58,7 @@ use crate::leaf::cd_exec::{
     CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add,
 };
 pub use crate::leaf::cd_fold::api::*;
-use crate::leaf::{cd_op, sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info};
+use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info};
 #[cfg(feature = "testing")]
 use crate::types::CSiftColDeltaRecs;
 use crate::types::{
@@ -161,7 +161,7 @@ static FOREIGN_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
 });
 /* ---- Fold/GC leaf hooks (`cd_fold_orch.rs`) ---- */
 pub fn cd_phase_visit(id: u32) {
-    let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: id));
+    crate::leaf::cd_visit_id(id);
 }
 pub unsafe fn cd_trail_read_blk_try(
     r: &CSiftColDeltaPageReader,
@@ -383,10 +383,14 @@ pub unsafe fn cd_fo_apply_gran(
                     let part = unsafe {
                         sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32)
                     };
-                    let mut rio = sift_pg_base::req!(CSiftF2PgIo; a: 9, p0: rel.cast(), p1: part.cast(), p3: cx.cast(), cp0: store_p.cast());
-                    let _ = cd_op(3, &mut rio);
                     unsafe {
-                        *remap = rio.p2;
+                        *remap = crate::leaf::cd_build_col_remap(
+                            store_p.cast(),
+                            rel,
+                            part.cast(),
+                            cx.cast(),
+                        )
+                        .cast();
                         *remap_gen = pg;
                     }
                 }
@@ -618,27 +622,19 @@ pub unsafe fn cd_fo_place_leaf(
 }
 pub unsafe fn cd_fo_finish_disk(d_p: *mut DiskChainRs, _pub_ok: bool, ho: u32) {
     let d = unsafe { &mut *d_p };
-    let _ = cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 2, p1: d.new_pages.as_mut_ptr().cast(), b: ho),
-    );
+    unsafe { crate::leaf::cd_newlog_catch_release(d.new_pages.as_mut_ptr().cast(), ho) };
 }
 pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
-    if has_out && npages > 0 {
-        let mut fio =
-            sift_pg_base::req!(CSiftF2PgIo; a: 2, cp0: c"compact_fold_prepared".as_ptr().cast());
-        let _ = cd_op(2, &mut fio);
-        if fio.b0 {
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe {
-                crate::leaf::sift_f2_pg_cd_op_try(
-                    2,
-                    &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 5, cp0: c"compact_fold_prepared".as_ptr().cast()),
-                    &mut eb,
-                )
-            };
-            unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) };
-        }
+    if has_out && npages > 0 && crate::leaf::cd_test_flag(c"compact_fold_prepared") {
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe {
+            crate::leaf::sift_f2_pg_cd_op_try(
+                2,
+                &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 5, cp0: c"compact_fold_prepared".as_ptr().cast()),
+                &mut eb,
+            )
+        };
+        unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) };
     }
 }
 #[derive(Debug)]
@@ -671,7 +667,7 @@ pub unsafe fn cd_fo_commit_edit(
     let edit = unsafe { &mut *edit_p };
     edit.set_col_delta = true;
     edit.new_col_delta = unsafe { core::ptr::read(na.cast()) };
-    let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 5, b: 1));
+    crate::leaf::cd_note_phase(1);
     unsafe { sift_ext_append(rel.cast(), nrel, fr.cast(), nf) };
     edit.struct_release = db;
     edit.nstruct_release = ndir;
@@ -692,7 +688,5 @@ pub fn cd_read_next_fxid() -> CFullTransactionId {
     }
 }
 pub fn cd_holdoff() -> u32 {
-    let mut env = crate::leaf::CSiftF2PgIo::default();
-    let _ = cd_op(1, &mut env);
-    env.c
+    crate::leaf::cd_env_io().map_or(0, |env| env.c)
 }

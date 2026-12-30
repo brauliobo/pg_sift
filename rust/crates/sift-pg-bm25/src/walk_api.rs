@@ -22,7 +22,7 @@ use crate::posting_api::{
     sift_post_open_verified, sift_post_window_bound, sift_post_window_seek,
 };
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
-use crate::query_api::{check_r3, checked_call};
+use crate::query_api::check_r3;
 use crate::seg_abi::{
     CDocCache, CDocMap, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
@@ -107,15 +107,12 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     let _ = core::fmt::Write::write_fmt(&mut out, args);
     out.b[out.n] = 0;
     unsafe {
-        checked_call(|eb| {
-            seg_corrupt_msg(
-                (*seg).index,
-                (*seg).entry.seg_gen,
-                out.b.as_ptr().cast(),
-                eb,
-            )
-        })
-    };
+        crate::host::unwrap_or_raise(seg_corrupt_msg(
+            (*seg).index,
+            (*seg).entry.seg_gen,
+            out.b.as_ptr().cast(),
+        ));
+    }
     unreachable!()
 }
 pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
@@ -510,21 +507,17 @@ unsafe extern "C" fn walk_term_cb(
             }
             prev = *(*w).tids.add((k - 1) as usize);
             if (*w).visit.is_some() {
-                check_r3(
-                    pg_walk_visit_try(
-                        (*w).visit,
-                        (*w).arg,
-                        term,
-                        len,
-                        info,
-                        (*w).tids,
-                        (*w).gtf,
-                        (*w).gdl,
-                        k as i32,
-                        &mut eb,
-                    ),
-                    &eb,
-                );
+                crate::host::unwrap_or_raise(pg_walk_visit_try(
+                    (*w).visit,
+                    (*w).arg,
+                    term,
+                    len,
+                    info,
+                    (*w).tids,
+                    (*w).gtf,
+                    (*w).gdl,
+                    k as i32,
+                ));
             }
             n += k;
         }
@@ -572,10 +565,7 @@ pub unsafe extern "C" fn sift_seg_walk(
         let mut stops = false;
         if !(*seg).index.is_null() {
             let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
-            check_r3(
-                pg_analyzer_cfg_from_index((*seg).index, &mut cfg, &mut eb),
-                &eb,
-            );
+            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index((*seg).index, &mut cfg));
             stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
         }
         let cur = pg_mcxt_current();

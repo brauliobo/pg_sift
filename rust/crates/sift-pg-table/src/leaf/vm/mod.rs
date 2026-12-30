@@ -46,7 +46,7 @@ use crate::host::{
 use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, lock_op, sift_f2_pg_my_db,
+    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, sift_f2_pg_my_db,
     sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
 };
 use crate::types::{
@@ -507,9 +507,7 @@ pub unsafe fn vmc_clear_one_try(
     if step == 0 {
         let cloc = crate::leaf::file_locator(rel);
         *out_loc = to_shm_loc(cloc);
-        let mut lio = sift_pg_base::req!(CSiftF2PgIo; a: 1);
-        lock_op(8, &mut lio)?;
-        *out_xid = lio.u0;
+        *out_xid = crate::leaf::lock_top_xid()?;
     } else {
         vm_op(&mut CSiftF2PgIo {
             p0: rel.cast(),

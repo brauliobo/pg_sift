@@ -36,7 +36,12 @@ pub(crate) unsafe fn seg_corrupt(
     msg: &core::ffi::CStr,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr(), err) }
+    unsafe {
+        crate::host::res_to_status(
+            seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr()),
+            err,
+        )
+    }
 }
 pub(super) unsafe fn seg_read_rs(
     seg: &mut CSiftSegment,
@@ -45,7 +50,7 @@ pub(super) unsafe fn seg_read_rs(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    status_ok(unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst, err) })
+    unsafe { crate::host::res_val_to_status(seg_sr_read(&raw mut seg.sr, off, len, dst), err) }
 }
 pub(super) unsafe fn window_grow(
     mcxt: *mut sift_abi::HostMemCtx,
@@ -151,14 +156,12 @@ pub unsafe fn sift_rs_r3_seg_open(
                 return Err(seg_corrupt(seg, c"The segment is not immutable.", err));
             }
             if ent.format > SIFT_BM25_SEGFMT_MAX {
-                return Err(seg_bad_format_err(
-                    index,
-                    ent.format,
-                    SIFT_BM25_SEGFMT_MAX,
-                    &mut *err,
+                return Err(crate::host::res_to_status(
+                    seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX),
+                    err,
                 ));
             }
-            status_ok(seg_read_header(index, entry, &raw mut seg.hdr, err))?;
+            seg.hdr = crate::host::res_val_to_status(seg_read_header(index, entry), err)?;
             seg.uncached = once;
             let h = &*seg.hdr;
             let avg_ok = h.avgdl_ref > 0.0 || (h.avgdl_ref == 0.0 && h.sum_dl == 0);
@@ -172,26 +175,30 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || !avg_ok
                 || h.live_npages == 0
             {
-                return Err(seg_corrupt_hdr(
-                    seg.index,
-                    seg.entry.seg_gen,
-                    h.seg_gen,
-                    h.ndocs,
-                    h.sb_lo,
-                    h.sb_hi,
-                    h.avgdl_ref,
-                    &mut *err,
+                return Err(crate::host::res_to_status(
+                    seg_corrupt_hdr(
+                        seg.index,
+                        seg.entry.seg_gen,
+                        h.seg_gen,
+                        h.ndocs,
+                        h.sb_lo,
+                        h.sb_hi,
+                        h.avgdl_ref,
+                    ),
+                    err,
                 ));
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
-            status_ok(seg_sr_init(
-                &raw mut seg.sr,
-                index,
-                ext_ptr,
-                h.nextents as i32,
-                ent.seg_gen,
-                &mut *err,
-            ))?;
+            crate::host::res_val_to_status(
+                seg_sr_init(
+                    &raw mut seg.sr,
+                    index,
+                    ext_ptr,
+                    h.nextents as i32,
+                    ent.seg_gen,
+                ),
+                err,
+            )?;
             let (size, s) = (
                 u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64),
                 &h.sections,

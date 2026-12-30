@@ -24,15 +24,7 @@ pub unsafe fn cds_map_key_now_try(
             ptr::null_mut(),
         );
         let latest = snap_ty == SNAPSHOT_ANY;
-        let snap_xcc = {
-            let mut sio = CSiftF2PgIo {
-                a: 0,
-                p1: v.snap.cast(),
-                ..Default::default()
-            };
-            cd_op(8, &mut sio)?;
-            sio.u0
-        };
+        let snap_xcc = { crate::leaf::cd_snap_meta(v.snap.cast())?.u0 };
         if !latest && (snap_ty != SNAPSHOT_MVCC || snap_xcc == 0) {
             *ok = false;
             return Ok(());
@@ -42,8 +34,7 @@ pub unsafe fn cds_map_key_now_try(
         let (mut loc, mut rfl) = (CRelFileLocator::default(), 0u8);
         sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl);
         let rec = (rfl & (1 << 1)) != 0;
-        let mut env = CSiftF2PgIo::default();
-        cd_op(1, &mut env)?;
+        let env = crate::leaf::cd_env_io()?;
         let k = &mut *k_p;
         *k = FromZeros::new_zeroed();
         k.part_id = e.part_id;
@@ -97,18 +88,13 @@ pub unsafe fn cds_map_key_now_try(
             } else {
                 SIFT_PT_COL_DELTA
             };
-            let exp = cd_op(
-                7,
-                &mut CSiftF2PgIo {
-                    a: 3,
-                    p0: rel.cast(),
-                    p1: pg.cast(),
-                    b: a.delta_head_blkno,
-                    c: (u32::from(tp) << 16) | (e.part_id as u32 & 0xFFFF),
-                    u0: e.part_id,
-                    u1: 0,
-                    ..Default::default()
-                },
+            let exp = crate::leaf::cd_page_expect_snap(
+                rel,
+                pg.cast(),
+                a.delta_head_blkno,
+                tp,
+                e.part_id as u32,
+                0,
             );
             if exp.is_ok() {
                 sift_rs_decode_head_page_stamp(
@@ -224,14 +210,7 @@ pub unsafe fn cds_load_map_try(
     }
 }
 pub unsafe fn cds_gran_changes(m: *mut u8, g: u32) -> *const u8 {
-    let mut io = CSiftF2PgIo {
-        a: 8,
-        p1: m.cast(),
-        b: g,
-        ..Default::default()
-    };
-    let _ = cd_op(3, &mut io);
-    io.cp1.cast()
+    unsafe { crate::leaf::cd_delta_changes(m.cast(), g).cast() }
 }
 pub unsafe fn cds_view_tail(v: *const u8, e: *const u8, ver: &mut u64) -> *const u8 {
     unsafe {
@@ -533,16 +512,15 @@ pub unsafe fn sift_col_delta_protected_attrs(
                 atts.push(a);
             }
         }
-        let mut io = CSiftF2PgIo {
-            p0: rel.cast(),
-            cp0: store_p.cast(),
-            cp1: atts.as_ptr().cast(),
-            a: atts.len() as u32,
-            b0: !has_connect,
-            ..Default::default()
-        };
-        let _ = cd_op(5, &mut io);
-        io.p1.cast()
+        crate::leaf::cd_index_deltas(
+            rel,
+            store_p.cast(),
+            atts.as_ptr().cast(),
+            atts.len() as u32,
+            !has_connect,
+        )
+        .unwrap_or(ptr::null_mut())
+        .cast()
     }
 }
 struct ChainOutRs {

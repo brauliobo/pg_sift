@@ -342,7 +342,13 @@ pub unsafe fn sift_rs_r3_state_open_dir(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, &mut *err) }
+    match unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir) } {
+        Ok(s) => {
+            unsafe { *out = s };
+            SiftStatus::Ok
+        }
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_r3_state_query(
     st: *mut CSiftIndexState,
@@ -371,7 +377,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
         for i in 0..(nqueries as usize) {
             total_q_leaves += (*(*queries.add(i))).nleaves;
             if total_q_leaves > max_leaves {
-                return eval_query_leaves_err(max_leaves, &mut *err);
+                return crate::host::res_to_status(eval_query_leaves_err(max_leaves), err);
             }
         }
         let mcxt = (*st).mcxt;
@@ -637,11 +643,8 @@ pub unsafe fn sift_rs_r3_plan_prefetch_blobs(
             }
         }
         if srs.len() > 1 {
-            return eval_sr_prefetch_multi(
-                srs.as_ptr(),
-                offs.as_ptr(),
-                lens.as_ptr(),
-                srs.len(),
+            return crate::host::res_to_status(
+                eval_sr_prefetch_multi(srs.as_ptr(), offs.as_ptr(), lens.as_ptr(), srs.len()),
                 err,
             );
         }

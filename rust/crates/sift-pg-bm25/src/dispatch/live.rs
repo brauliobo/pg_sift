@@ -6,7 +6,7 @@ use crate::bm25::{
     sift_live2_set_bounds, sift_live2_set_dead, sift_live2_write,
 };
 use crate::bmw128::SiftLive2BoundEntryC;
-use crate::dispatch::host_try_void;
+use crate::dispatch::host_try;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{
     CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader,
@@ -14,8 +14,9 @@ use crate::seg_abi::{
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 sift_pg_base::pg_extern! {
     pub(crate) fn bm25_budget_check(bytes: usize, limit_kb: c_int, what: *const c_char, guc: *const c_char, hint: *const c_char);
@@ -246,22 +247,8 @@ pub(crate) unsafe fn segcache_get(
     size: usize,
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
-    out_hit: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        pg_segcache_get_sr(
-            &raw mut (*seg).sr,
-            kind,
-            id,
-            size,
-            (*seg).mcxt,
-            obj,
-            handle,
-            out_hit,
-            err,
-        )
-    }
+) -> Result<bool, SiftError> {
+    unsafe { pg_segcache_get_sr(&raw mut (*seg).sr, kind, id, size, (*seg).mcxt, obj, handle) }
 }
 #[inline]
 pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
@@ -361,18 +348,11 @@ pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
 }
 #[cfg(all(feature = "host-pg", not(feature = "host-embed")))]
 #[inline]
-pub(crate) unsafe fn pg_seg_index_nfields_pg(
-    index: *mut HostRel,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn pg_seg_index_nfields_pg(index: *mut HostRel) -> Result<c_int, SiftError> {
     unsafe {
         let mut cfg = SiftAnalyzerConfig::default();
-        let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
-        if st == SiftStatus::Ok {
-            *out = c_int::from(cfg.nfields);
-        }
-        st
+        pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
+        Ok(c_int::from(cfg.nfields))
     }
 }
 #[inline]
@@ -381,13 +361,8 @@ pub(crate) unsafe fn pg_budget_check_label(
     limit_kb: c_int,
     what: *const c_char,
     guc: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            bm25_budget_check(bytes, limit_kb, what, guc, ptr::null())
-        })
-    }
+) -> Result<(), SiftError> {
+    unsafe { host_try(|| bm25_budget_check(bytes, limit_kb, what, guc, ptr::null())) }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

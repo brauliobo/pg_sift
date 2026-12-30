@@ -179,8 +179,7 @@ pub(crate) fn bm25_stats_snap(
                 segments += 1;
                 rows += e.ndocs;
                 if (e.flags & SIFT_SEG_DIRTY) != 0 {
-                    let mut hdr = ptr::null_mut();
-                    host_status!(seg_read_header, index, e, &raw mut hdr)?;
+                    let hdr = seg_read_header(index, e)?;
                     let h = *hdr;
                     pg_pfree(hdr);
                     let live = CSiftLive {
@@ -191,8 +190,7 @@ pub(crate) fn bm25_stats_snap(
                         nsb: h.sb_hi.wrapping_sub(h.sb_lo).wrapping_add(1),
                         nbits: h.ndocs,
                     };
-                    let mut ndead = 0u64;
-                    host_status!(seg_live_ndead, &raw const live, &raw mut ndead)?;
+                    let ndead = seg_live_ndead(&raw const live)?;
                     dead_rows += ndead;
                 }
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {

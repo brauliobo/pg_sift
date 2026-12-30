@@ -2,7 +2,7 @@ use super::*;
 use core::ffi::c_void;
 /* ---- Fast-intent host hooks ---- */
 fn fi_gucs() -> CSiftF2PgIo {
-    crate::leaf::lock_op_a(12, 14).unwrap_or_default()
+    crate::leaf::lock_rowlock_gucs()
 }
 pub fn fi_esc_buckets_default() -> u32 {
     fi_gucs().u0 as u32
@@ -20,7 +20,7 @@ pub unsafe fn fi_layout_buckets(s: *const CSiftRowLockShmLayout) -> u32 {
     unsafe { (*s).esc_buckets }
 }
 pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
-    crate::leaf::lock_op_a(8, 1).map(|io| io.u0 as u32)
+    crate::leaf::lock_top_xid().map(|u| u as u32)
 }
 pub unsafe fn fi_view(s_raw: *mut CSiftRowLockShmLayout, out_p: *mut CFastLayoutView) {
     unsafe {
@@ -126,21 +126,14 @@ pub fn lrow_ctid_moved_parts(ctid: CItemPointer) -> bool {
     ctid.blkid_hi == 0xFFFF && ctid.blkid_lo == 0xFFFF && ctid.posid == 0xFFFD
 }
 pub fn lrow_isolation_xact_snap() -> bool {
-    crate::leaf::lock_op_a(8, 4).is_ok_and(|io| io.b0)
+    crate::leaf::lock_in_recovery()
 }
 pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 0);
-    lock_op(8, &mut io)?;
-    *out = io.u0 as u32;
+    *out = crate::leaf::lock_cur_xid()?;
     Ok(())
 }
 pub fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 5,
-        ..Default::default()
-    };
-    lock_op(8, &mut io)?;
-    *out = io.p1;
+    *out = crate::leaf::lock_latest_snap()?.cast();
     Ok(())
 }
 pub unsafe fn lrow_stage_flush_try(
@@ -259,10 +252,7 @@ pub unsafe fn lrow_xact_wait_try(
     rel: *mut sift_abi::HostRel,
     wf: CItemPointer,
 ) -> Result<(), sift_host::SiftError> {
-    lock_op(
-        11,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: xmax, p0: rel.cast(), u0: citem_to_tid(wf), b0: true),
-    )
+    crate::leaf::lock_xact_wait_tuple(rel, xmax, citem_to_tid(wf))
 }
 pub unsafe fn lrow_fetch_and_ack_try(
     rel: *mut sift_abi::HostRel,
@@ -302,23 +292,19 @@ pub unsafe fn lrow_fetch_and_ack_try(
 /* ---- Overflow stripe helpers (direct Rust struct/atomic access) ---- */
 pub unsafe fn ovf_area_of(t: *mut CSiftRowLockTable, create: bool) -> *mut sift_abi::PgDsaArea {
     let tbl = unsafe { &mut *t };
-    let mut a = ptr::null_mut();
+    let mut a: *mut sift_abi::PgDsaArea = ptr::null_mut();
     if create && tbl.area_handle.load(Ordering::SeqCst) == 0 {
         let lock = tbl.area_lock.as_mut_ptr().cast();
         unsafe { sift_shm_host_lwlock_acq(lock, true) };
         if tbl.area_handle.load(Ordering::SeqCst) == 0 {
-            let mut io = sift_pg_base::req!(CSiftF2PgIo; p1: t.cast(), b0: true, b1: true);
-            let _ = lock_op(14, &mut io);
-            a = io.p2;
+            a = crate::leaf::lock_ovf_dsa_area(t.cast(), true, true);
         }
         unsafe { sift_shm_host_lwlock_rel(lock) };
     }
     if a.is_null() && tbl.area_handle.load(Ordering::SeqCst) != 0 {
-        let mut io = sift_pg_base::req!(CSiftF2PgIo; p1: t.cast(), b0: false, b1: create);
-        let _ = lock_op(14, &mut io);
-        a = io.p2;
+        a = crate::leaf::lock_ovf_dsa_area(t.cast(), false, create);
     }
-    a.cast()
+    a
 }
 pub unsafe fn ovf_stripe_view(t: *mut CSiftRowLockTable, si: c_int, out: *mut CStripeView) {
     unsafe {
@@ -418,19 +404,13 @@ pub fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     }
 }
 pub fn t1_cur_fxid() -> u64 {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 0);
-    let _ = lock_op(8, &mut io);
-    io.u0
+    crate::leaf::lock_cur_fxid().unwrap_or(0)
 }
 pub fn t1_top_fxid_at(xid: u32) -> u64 {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 1);
-    let _ = lock_op(8, &mut io);
-    xid_fxid_at(io.u0, xid)
+    xid_fxid_at(crate::leaf::lock_top_xid().unwrap_or(0), xid)
 }
 pub fn t1_xact_xmin() -> u32 {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 3);
-    let _ = lock_op(8, &mut io);
-    io.b
+    crate::leaf::lock_xact_xmin()
 }
 pub(crate) unsafe fn vm_oldest_xmin_fxid(rel: *mut sift_abi::HostRel) -> u64 {
     let old = crate::leaf::vm_oldest_xid(rel).unwrap_or(0);
@@ -582,19 +562,14 @@ pub fn esc_page_lock_try(
     dw: bool,
     acq: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 3, b: db, c: r, u0: u64::from(blk), i0: i64::from(mode), b0: dw);
-    lock_op(9, &mut io)?;
-    *acq = io.b1;
+    *acq = crate::leaf::lock_page_acquire(db, r, blk, mode, dw)?;
     Ok(())
 }
 pub fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
-    let _ = lock_op(
-        9,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: db, c: r, u0: u64::from(blk), i0: i64::from(mode)),
-    );
+    crate::leaf::lock_page_release(db, r, blk, mode);
 }
 pub fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
-    lock_op(11, &mut sift_pg_base::req!(CSiftF2PgIo; a: xid, b0: false))
+    crate::leaf::lock_xact_wait(xid)
 }
 pub unsafe fn esc_tmfd_set_xmax(tmfd: *mut CTmFailureData, xmax: u32) {
     unsafe { (*tmfd).xmax = xmax };

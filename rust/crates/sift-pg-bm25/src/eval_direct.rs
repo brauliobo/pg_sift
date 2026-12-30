@@ -314,7 +314,10 @@ pub(crate) unsafe fn eval_op_cursor(
             }
         }
         if !cs.is_null() {
-            crate::try_status!(eval_cs_append(&raw mut (*cs).ops, c.cast(), cx, err));
+            crate::try_status!(crate::host::res_to_status(
+                eval_cs_append(&raw mut (*cs).ops, c.cast(), cx),
+                err,
+            ));
         }
         *out = c.cast();
     }
@@ -349,7 +352,10 @@ pub(crate) unsafe fn eval_andnot_cursor(
         *kid.add(1) = drop_c.cast();
         sift_cur_andnot(an, kid, buf);
         if !cs.is_null() {
-            crate::try_status!(eval_cs_append(&raw mut (*cs).ops, an.cast(), cx, err));
+            crate::try_status!(crate::host::res_to_status(
+                eval_cs_append(&raw mut (*cs).ops, an.cast(), cx),
+                err,
+            ));
         }
         *out = an.cast();
     }

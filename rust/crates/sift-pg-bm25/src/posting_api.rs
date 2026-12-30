@@ -187,11 +187,11 @@ unsafe fn post_read_status(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = seg_sr_read(sr, off, bytes, out.cast(), eb);
-        if st == SiftStatus::Ok {
+        let res = seg_sr_read(sr, off, bytes, out.cast());
+        if res.is_ok() {
             seg_sr_unlock(sr);
         }
-        st
+        crate::host::res_to_status(res, eb)
     }
 }
 /* ---- Host adapter for `sift_bm25::posting::stream_driver` ---- */
@@ -439,7 +439,7 @@ unsafe fn post_open_mode(
                 blob = braw.cast::<u8>();
             } else {
                 let mut obj = ptr::null_mut();
-                let st = pg_segcache_get_sr(
+                kept = crate::host::unwrap_or_raise(pg_segcache_get_sr(
                     sr,
                     SIFT_SEGCACHE_BLOB,
                     (*info).post_off,
@@ -447,10 +447,7 @@ unsafe fn post_open_mode(
                     mcxt,
                     &mut obj,
                     &mut handle,
-                    &mut kept,
-                    &mut eb,
-                );
-                check_r3(st, &eb);
+                ));
                 blob = obj.cast::<u8>();
             }
             if kept {

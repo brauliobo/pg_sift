@@ -279,8 +279,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             let bytes = ((*c).ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !(*c).sr.is_null() && !(*c).uncached && (*c).ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
-                let mut hit = false;
-                let st = pg_segcache_get_sr(
+                let hit = crate::host::unwrap_or_raise(pg_segcache_get_sr(
                     (*c).sr,
                     SIFT_SEGCACHE_BOUNDS,
                     (*c).info.post_off,
@@ -288,10 +287,7 @@ pub unsafe extern "C" fn sift_post_bounds(
                     (*c).mcxt,
                     &mut obj,
                     &mut handle,
-                    &mut hit,
-                    &mut eb,
-                );
-                check_r3(st, &eb);
+                ));
                 if hit {
                     (*c).bounds = obj.cast::<CGroupBounds>();
                     (*c).nbounds = (*c).ng as i32;

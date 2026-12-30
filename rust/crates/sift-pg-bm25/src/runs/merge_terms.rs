@@ -290,8 +290,7 @@ unsafe fn runs_merge_terms_rs(
                     }
                 }
                 nterms = nterms.wrapping_add(1);
-                let tm_st = runs_test_merge_term(nterms, df, err);
-                tm_st.into_result()?;
+                crate::host::res_val_to_status(runs_test_merge_term(nterms, df), err)?;
                 if nterms.is_multiple_of(1024) {
                     check_interrupts(err)?;
                 }

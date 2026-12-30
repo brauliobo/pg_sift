@@ -66,7 +66,7 @@ pub struct ParseOrder {
     pub syntax: *mut c_void,
 }
 pub fn parse_order(
-    spec: *mut sift_abi::handles::SiftAggSpec,
+    spec: *const core::ffi::c_char,
     items: *mut c_void,
 ) -> Result<ParseOrder, SiftError> {
     unsafe {

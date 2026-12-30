@@ -1,6 +1,9 @@
 use crate::common::CSiftTouched;
 use crate::host_helpers::host_limit;
-use crate::leaf::{CSiftF2PgIo, lock_op};
+use crate::leaf::{
+    lock_spill_append, lock_spill_close, lock_spill_create_write, lock_spill_read,
+    lock_spill_reset_host, lock_spill_rewind,
+};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -48,13 +51,7 @@ sift_pg_base::pg_backend_local! {
 }
 
 fn spill_close_file(file: *mut sift_abi::HostBufFile) {
-    let _ = lock_op(
-        5,
-        &mut CSiftF2PgIo {
-            p1: file.cast(),
-            ..Default::default()
-        },
-    );
+    lock_spill_close(file);
 }
 
 pub fn sift_rs_esc_eff_caps(
@@ -95,13 +92,10 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
             .take(uniq)
             .map(CSiftTouched::from)
             .collect();
-        let mut io = CSiftF2PgIo {
-            cp0: c_sorted.as_ptr().cast(),
-            u0: (c_sorted.len() * size_of::<CSiftTouched>()) as u64,
-            ..Default::default()
-        };
-        lock_op(1, &mut io)?;
-        let bf: *mut sift_abi::HostBufFile = io.p1.cast();
+        let bf = lock_spill_create_write(
+            c_sorted.as_ptr().cast(),
+            (c_sorted.len() * size_of::<CSiftTouched>()) as u64,
+        )?;
         let stored = SPILL.with(|cell| {
             let mut st = cell.borrow_mut();
             if st.runs.len() < SIFT_SPILL_MAX_RUNS {
@@ -149,17 +143,17 @@ impl SpillCursor {
         }
         let want = self.rem.min(SIFT_SPILL_READ_BUF as u32);
         let mut raw = [CSiftTouched::default(); SIFT_SPILL_READ_BUF];
-        let mut io = CSiftF2PgIo {
-            p1: self.file.cast(),
-            p2: raw.as_mut_ptr().cast(),
-            u0: (want as u64) * (size_of::<CSiftTouched>() as u64),
-            b0: aborting,
-            ..Default::default()
+        let read_bytes = match lock_spill_read(
+            self.file,
+            raw.as_mut_ptr().cast(),
+            (want as u64) * (size_of::<CSiftTouched>() as u64),
+            aborting,
+        ) {
+            Ok(b) => b,
+            Err(_) if aborting => return Ok(false),
+            Err(e) => return Err(e),
         };
-        if let Err(e) = lock_op(4, &mut io) {
-            return if aborting { Ok(false) } else { Err(e) };
-        }
-        let got = (io.u1 / (size_of::<CSiftTouched>() as u64)) as u32;
+        let got = (read_bytes / (size_of::<CSiftTouched>() as u64)) as u32;
         let n = (got as usize).min(SIFT_SPILL_READ_BUF);
         for (dst, &src) in self.buf.iter_mut().zip(raw.iter()).take(n) {
             *dst = TouchedSpillRec::from(src);
@@ -179,20 +173,12 @@ impl SpillCursor {
 fn init_cursors(runs: &[SpillRun], aborting: bool) -> Result<(Vec<SpillCursor>, bool), SiftError> {
     let mut cursors: Vec<SpillCursor> = runs.iter().copied().map(SpillCursor::new).collect();
     for c in &mut cursors {
-        let mut io = CSiftF2PgIo {
-            p1: c.file.cast(),
-            b0: aborting,
-            b1: true,
-            ..Default::default()
+        let ok = match lock_spill_rewind(c.file, aborting) {
+            Ok(v) => v,
+            Err(_) if aborting => return Ok((cursors, false)),
+            Err(e) => return Err(e),
         };
-        if let Err(e) = lock_op(3, &mut io) {
-            return if aborting {
-                Ok((cursors, false))
-            } else {
-                Err(e)
-            };
-        }
-        if !io.b1 || !c.refill(aborting)? {
+        if !ok || !c.refill(aborting)? {
             return Ok((cursors, false));
         }
     }
@@ -248,13 +234,11 @@ fn append_keep(
     if keep_buf.is_empty() {
         return Ok(());
     }
-    let mut io = CSiftF2PgIo {
-        p1: core::ptr::from_mut(keep_bf).cast(),
-        cp0: keep_buf.as_ptr().cast(),
-        u0: (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
-        ..Default::default()
-    };
-    lock_op(2, &mut io)?;
+    lock_spill_append(
+        keep_bf,
+        keep_buf.as_ptr().cast(),
+        (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
+    )?;
     *keep_nrecs += keep_buf.len() as u32;
     keep_buf.clear();
     Ok(())
@@ -370,5 +354,5 @@ pub fn sift_rs_rowlock_spill_reset() {
             spill_close_file(r.file);
         }
     }
-    let _ = lock_op(6, &mut CSiftF2PgIo::default());
+    lock_spill_reset_host();
 }

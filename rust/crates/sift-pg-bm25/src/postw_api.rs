@@ -92,9 +92,7 @@ impl PostwHost for CSiftPostingWriter {
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         // SAFETY: `self.sw` and `data` are valid for the duration of the write.
-        crate::host::call_host(|eb| unsafe {
-            seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), eb)
-        })
+        unsafe { seg_sw_write(self.sw, data.as_ptr().cast(), data.len()) }
     }
 
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
@@ -102,7 +100,7 @@ impl PostwHost for CSiftPostingWriter {
         let sp = unsafe { &mut *self.sp };
         let idx = slot as usize;
         let s = sp.slot[idx];
-        crate::host::call_host(|eb| unsafe { seg_sw_write_spool(self.sw, s.cast(), eb) })?;
+        unsafe { seg_sw_write_spool(self.sw, s.cast())? };
         sp.slot[idx] = ptr::null_mut();
         Ok(())
     }

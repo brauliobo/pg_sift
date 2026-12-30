@@ -133,8 +133,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
         let cap = ((*specs).n).max(1) as usize;
         let mut eb = SiftErrBuf::default();
         let res = (|| -> Result<(*mut CParentKey, c_int), SiftError> {
-            let dst = crate::pg_prim::palloc_cur::<CParentKey>(cap, false, &mut eb)
-                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            let dst = crate::pg_prim::palloc_cur_res::<CParentKey>(cap, false)?;
             let mut n = 0usize;
             for i in 0..((*specs).n as usize) {
                 let s = (*specs).c[i];

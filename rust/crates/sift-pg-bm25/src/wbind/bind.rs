@@ -70,21 +70,13 @@ unsafe fn ensure_mtab_ent(
     mcxt: *mut sift_abi::HostMemCtx,
     key: &[u8],
     slot: &mut *mut CWbufTermEnt,
-    err: &mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if slot.is_null() {
             let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
             kbuf[..key.len()].copy_from_slice(key);
-            status_ok(eval_mtab_inc(
-                &raw mut lf.mtab,
-                mcxt,
-                kbuf.as_ptr(),
-                0,
-                false,
-                slot,
-                err,
-            ))?;
+            *slot = eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false);
         }
         (**slot).df += 1;
         Ok(())
@@ -336,23 +328,23 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
             }
             let entry = eval_dir_seg(dir, *p.wbufno.add(wi));
             let use_filter = !(fields && !eval_wbuf_has_field_totals(entry));
-            let mut reader = ptr::null_mut();
-            status_ok(eval_wbuf_open(
-                index,
-                entry,
-                p.mcxt,
-                if use_filter { Some(filter_cb) } else { None },
-                core::ptr::from_mut(p).cast(),
-                p.nphr > 0,
-                &raw mut reader,
+            let reader = crate::host::res_val_to_status(
+                eval_wbuf_open(
+                    index,
+                    entry,
+                    p.mcxt,
+                    if use_filter { Some(filter_cb) } else { None },
+                    core::ptr::from_mut(p).cast(),
+                    p.nphr > 0,
+                ),
                 err,
-            ))?;
+            )?;
             let mut doc = <CSiftWbufDoc as FromZeros>::new_zeroed();
             let mut seen = 0u64;
             let scan_res = (|| -> Result<(), SiftStatus> {
                 loop {
-                    let mut ok = false;
-                    status_ok(eval_wbuf_next(reader, &raw mut doc, &raw mut ok, err))?;
+                    let ok =
+                        crate::host::res_val_to_status(eval_wbuf_next(reader, &raw mut doc), err)?;
                     if !ok {
                         break;
                     }
@@ -426,15 +418,13 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                                 if counts {
                                     let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
                                     kbuf[..tlen].copy_from_slice(tslice);
-                                    status_ok(eval_mtab_inc(
+                                    let _ = eval_mtab_inc(
                                         &raw mut lf.mtab,
                                         p.mcxt,
                                         kbuf.as_ptr(),
                                         1,
                                         false,
-                                        ptr::null_mut(),
-                                        err,
-                                    ))?;
+                                    );
                                     if best[wi_l] == 0 {
                                         touched.push(wi_l as i32);
                                     }
@@ -552,7 +542,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                 Ok(())
             })();
             let (mut rn, mut rsum) = (0u64, 0u64);
-            let st_fin = eval_wbuf_finish(
+            let fin_res = eval_wbuf_finish(
                 reader,
                 !p.no_reads,
                 fields,
@@ -560,10 +550,9 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                 p.wbuf_fsum.as_mut_ptr(),
                 &raw mut rn,
                 &raw mut rsum,
-                err,
             );
             scan_res?;
-            st_fin.into_result()?;
+            crate::host::res_val_to_status(fin_res, err)?;
             ndocs += rn;
             sum_dl += rsum;
         }
@@ -650,15 +639,7 @@ pub(crate) fn import_wbuf_rs(
             for _ in 0..n {
                 let ent = ptr::read_unaligned(at.cast::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
-                status_ok(eval_mtab_inc(
-                    &raw mut lf.mtab,
-                    p.mcxt,
-                    ent.term.as_ptr(),
-                    ent.df,
-                    true,
-                    ptr::null_mut(),
-                    err,
-                ))?;
+                let _ = eval_mtab_inc(&raw mut lf.mtab, p.mcxt, ent.term.as_ptr(), ent.df, true);
             }
         }
         bind_stats(p, h.wbuf_ndocs, h.wbuf_sum_dl);

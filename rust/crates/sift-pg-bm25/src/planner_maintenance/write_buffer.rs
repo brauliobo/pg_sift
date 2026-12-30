@@ -4,7 +4,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
+#[cfg(feature = "testing")]
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::SiftAnalyzerConfig;
@@ -33,6 +35,7 @@ use crate::host::{check_interrupts, pg_alloc, pg_alloc_aligned};
 use crate::index_access::doc::{
     sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_bm25_keys_doc, sift_bm25_keys_unique,
 };
+#[cfg(feature = "testing")]
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::unique::{
     sift_bm25_unique_check, sift_bm25_unique_probe, sift_bm25_unique_release,
@@ -291,8 +294,7 @@ pub(super) fn prepare_insert(
             }
             let hint = &mut *rd_amcache.cast::<RsWbufHint>();
             let mut cfg = SiftAnalyzerConfig::default();
-            let mut eb = SiftErrBuf::default();
-            check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
+            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(index, &mut cfg));
             let st_raw = memory_context_alloc_zero(ii_cxt, size_of::<RsInsertState>());
             host::set_insert_cache(ii, st_raw.cast());
             let st = &mut *st_raw.cast::<RsInsertState>();

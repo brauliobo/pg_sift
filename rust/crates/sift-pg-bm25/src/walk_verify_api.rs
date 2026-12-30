@@ -21,7 +21,6 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_base::guard::opt_slice;
 pub(super) fn verify_live(w: &mut Walk) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(&*seg);
@@ -30,16 +29,12 @@ pub(super) fn verify_live(w: &mut Walk) {
         let dlen = (nsb as usize).div_ceil(8);
         let llen = (h.ndocs as usize).div_ceil(8);
         let mut lh = CSiftLiveHeaderData::default();
-        check_r3(
-            seg_live_copy(
-                &l,
-                0,
-                size_of::<CSiftLiveHeaderData>(),
-                (&raw mut lh).cast::<u8>(),
-                &mut eb,
-            ),
-            &eb,
-        );
+        crate::host::unwrap_or_raise(seg_live_copy(
+            &l,
+            0,
+            size_of::<CSiftLiveHeaderData>(),
+            (&raw mut lh).cast::<u8>(),
+        ));
         if sift_rs_walk_verify_live_legacy(
             nsb,
             h.live_npages,
@@ -64,21 +59,14 @@ pub(super) fn verify_live(w: &mut Walk) {
         let cur = pg_mcxt_current();
         let d_raw = host_alloc_arr_checked::<u8>(cur, dlen, false, false).cast::<c_void>();
         let l_raw = host_alloc_arr_checked::<u8>(cur, llen, false, false).cast::<c_void>();
-        check_r3(
-            seg_live_copy(
-                &l,
-                size_of::<CSiftLiveHeaderData>() as u64,
-                dlen,
-                d_raw.cast(),
-                &mut eb,
-            ),
-            &eb,
-        );
+        crate::host::unwrap_or_raise(seg_live_copy(
+            &l,
+            size_of::<CSiftLiveHeaderData>() as u64,
+            dlen,
+            d_raw.cast(),
+        ));
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
-        check_r3(
-            seg_live_copy(&l, live_start, llen, l_raw.cast(), &mut eb),
-            &eb,
-        );
+        crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, llen, l_raw.cast()));
         let mut live = 0u64;
         let dirty_flag = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let rc = sift_rs_walk_verify_live_legacy(
@@ -112,17 +100,16 @@ pub(super) fn verify_live(w: &mut Walk) {
     }
 }
 pub(super) fn verify_live2(w: &mut Walk) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = (*w).seg;
         let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
-        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
+        crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
         let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
         let dirty_raw = dirty.cast::<c_void>();
-        check_r3(seg_live2_dirty(&l, &h, dirty, &mut eb), &eb);
+        crate::host::unwrap_or_raise(seg_live2_dirty(&l, &h, dirty));
         let mut anydirty = false;
         for i in 0..dbytes {
             anydirty |= *dirty.add(i) != 0;
@@ -164,6 +151,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 let om = (*dm)
                     .om
                     .add(usize::from((*(*dm).ix).maskidx[p]) * SIFT_OFFMASK_WORDS);
+                let mut eb = SiftErrBuf::default();
                 let dl = dl_row_of(dm, p as i32, &mut eb);
                 if !sift_rs_verify_live2_page(
                     om,
@@ -211,11 +199,8 @@ pub(super) fn verify_live2(w: &mut Walk) {
             );
         }
         pg_pfree(dirty_raw);
-        let (mut bh, mut has_bh) = (CSiftLive2BoundsHdr::default(), false);
-        check_r3(
-            pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
-            &eb,
-        );
+        let mut bh = CSiftLive2BoundsHdr::default();
+        let has_bh = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h, &mut bh));
         if has_bh && bh.nentries > 0 {
             let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
@@ -227,16 +212,12 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 false,
             );
             let eraw = entries.cast::<c_void>();
-            check_r3(
-                seg_live_copy(
-                    &l,
-                    off,
-                    (n as usize) * size_of::<SiftLive2BoundEntry>(),
-                    entries.cast::<u8>(),
-                    &mut eb,
-                ),
-                &eb,
-            );
+            crate::host::unwrap_or_raise(seg_live_copy(
+                &l,
+                off,
+                (n as usize) * size_of::<SiftLive2BoundEntry>(),
+                entries.cast::<u8>(),
+            ));
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
                 pg_pfree(eraw);
                 walk_corrupt_fmt(
@@ -282,7 +263,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
         let seg = w.seg;
         let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
-        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
+        crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
         if h.tbl_ndead == h.ndead {
             let nslots = h.nslots.max(1) as usize;
             let cur = pg_mcxt_current();
@@ -299,7 +280,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
                     ),
                 );
             }
-            check_r3(pg_live2_dead_all(&l, &h, have, &mut eb), &eb);
+            crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, have));
             check_r3(sift_rs_r3_count_dead(&mut *seg, &h, want, &mut eb), &eb);
             for i in 0..(h.nslots as usize) {
                 if *have.add(i) != *want.add(i) {

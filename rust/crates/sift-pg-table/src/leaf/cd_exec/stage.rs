@@ -1,4 +1,5 @@
 use crate::leaf::cd_exec::*;
+use crate::leaf::dispatch::cd::*;
 /* ---- 3. Ops & Disk Reader ---- */
 unsafe extern "C" fn cdi_op_vis(c: *mut c_void, x: u32, cid: u32) -> bool {
     if c.is_null() {
@@ -43,17 +44,10 @@ pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) 
 }
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
     if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
-        cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 6,
-                b: 3,
-                p0: r,
-                cp0: c"a column delta page was recycled during the scan, retry"
-                    .as_ptr()
-                    .cast(),
-                ..Default::default()
-            },
+        cd_report_err(
+            r.cast(),
+            3,
+            c"a column delta page was recycled during the scan, retry".as_ptr(),
         )?;
     }
     Ok(())
@@ -73,33 +67,10 @@ pub(super) fn cdi_read_typed_rs(
         (sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
         sift_pg_base::guard::copy_opt(page, dst.cast::<u8>(), 8192);
         sift_f2_pg_buf_unlock_release(buf);
-        cd_op(
-            7,
-            &mut CSiftF2PgIo {
-                a: 3,
-                p0: d.rel.cast(),
-                p1: dst.cast(),
-                b: blk,
-                c: (u32::from(tp) << 16) | (d.part_id & 0xFFFF),
-                u0: u64::from(d.part_id),
-                u1: d.snap_manifest_ver,
-                ..Default::default()
-            },
-        )?;
-        let mut sio = CSiftF2PgIo {
-            a: 4,
-            cp0: dst.cast(),
-            ..Default::default()
-        };
-        cd_op(7, &mut sio)?;
-        if !sio.b1 {
-            let mut lio = CSiftF2PgIo {
-                a: 13,
-                cp0: dst.cast(),
-                ..Default::default()
-            };
-            cd_op(7, &mut lio)?;
-            cdi_retry_recycled(d.rel.cast(), blk, lio.u1, d.snap_manifest_ver)?;
+        cd_page_expect_snap(d.rel, dst.cast(), blk, tp, d.part_id, d.snap_manifest_ver)?;
+        if !cd_page_inspect(dst.cast()).sum_ok {
+            let lsn = cd_page_opaque_lsn(dst.cast()).lsn;
+            cdi_retry_recycled(d.rel.cast(), blk, lsn, d.snap_manifest_ver)?;
         }
         Ok(())
     }
@@ -185,13 +156,7 @@ pub unsafe fn cdi_head_mask_read_try(
                 blk.as_mut_ptr().cast(),
                 false,
             )?;
-            let mut sio = CSiftF2PgIo {
-                a: 4,
-                cp0: blk.as_ptr().cast(),
-                ..Default::default()
-            };
-            cd_op(7, &mut sio)?;
-            o.sum_ok = sio.b1;
+            o.sum_ok = cd_page_inspect(blk.as_ptr().cast()).sum_ok;
             if let Some(f) = sift_rs_decode_head_mask_page(blk.as_ptr().cast(), dir) {
                 o.used = f.used;
                 o.magic = f.magic;
@@ -290,17 +255,10 @@ fn cdi_load_pruned_rs(
             pg,
             ptr::from_mut(&mut tv),
         ) {
-            cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    a: 6,
-                    b: 3,
-                    p0: rel.cast(),
-                    cp0: c"column delta anchor moved during read, retry"
-                        .as_ptr()
-                        .cast(),
-                    ..Default::default()
-                },
+            cd_report_err(
+                rel,
+                3,
+                c"column delta anchor moved during read, retry".as_ptr(),
             )?;
         }
         cdi_read_cap_rs(rel, &now, &tv, smv, pr, c)
@@ -453,14 +411,9 @@ pub unsafe fn cdi_part_att_bloom_try(
             ptr::null_mut(),
         );
         if !m.is_null() {
-            let mut io = CSiftF2PgIo {
-                a: 14,
-                cp0: m.cast(),
-                ..Default::default()
-            };
-            cd_op(7, &mut io)?;
+            let pgen = cd_partmap_meta(m.cast()).part_gen;
             sift_col_delta_part_map_free(m);
-            Ok(io.u0)
+            Ok(pgen)
         } else {
             Ok(0)
         }
@@ -533,33 +486,22 @@ pub unsafe fn cdi_plan_try(
             if eq.b0 {
                 continue;
             }
-            let mut bio = CSiftF2PgIo {
-                a: 1,
-                p0: rel.cast(),
-                p1: x.cast(),
-                b: a as u32,
-                ..Default::default()
-            };
-            cd_op(4, &mut bio)?;
-            hi |= bio.b1;
-            hs |= bio.b2;
-            hp |= (bio.u0 & 1) != 0;
+            let fl = cd_attr_flags(x, a as u32);
+            hi |= fl.hot_blocking;
+            hs |= fl.summarized;
+            hp |= fl.protected;
             let n_null = *nn_ptr.add(au);
             let mut cell = CSiftCell::default();
             cell.isnull = n_null;
             if !n_null {
-                let mut cio = CSiftF2PgIo {
-                    a: 0,
-                    p0: rel.cast(),
-                    p1: nw_sl,
-                    p2: ptr::from_mut(&mut cell).cast(),
-                    cp0: store_p.cast(),
-                    b: a as u32,
-                    b0: (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov,
-                    ..Default::default()
-                };
-                cd_op(4, &mut cio)?;
-                ov |= cio.b1;
+                ov |= cd_stage_pack_cell(
+                    rel,
+                    nw_sl.cast(),
+                    ptr::from_mut(&mut cell).cast(),
+                    store_p.cast(),
+                    a as u32,
+                    (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov,
+                )?;
             }
             plan.flags |= sift_rs_time_col_flags_for_att(a, t0, t1);
             if (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov {
@@ -575,15 +517,7 @@ pub unsafe fn cdi_plan_try(
         }
         let gb_p = loc.gb.cast::<CSiftF2GranuleBuf>();
         let row_in_part = !gb_p.is_null() && !(*gb_p).pin.is_null() && (*(*gb_p).pin).part_gen != 0;
-        let mut tio = CSiftF2PgIo {
-            a: 1,
-            p0: rel.cast(),
-            p1: x.cast(),
-            b: 0,
-            ..Default::default()
-        };
-        cd_op(4, &mut tio)?;
-        let after_upd = tio.b0;
+        let after_upd = cd_has_after_update_triggers(rel, x)?;
         let mut chain_pages = 0u32;
         if row_in_part {
             let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
@@ -604,13 +538,7 @@ pub unsafe fn cdi_plan_try(
                 );
             }
         }
-        let mut cd_io = CSiftF2PgIo {
-            a: 15,
-            p1: ts.cast(),
-            ..Default::default()
-        };
-        let _ = cd_op(7, &mut cd_io);
-        let _ = cd_io;
+        let _ = cd_txn_stage_get_host(ts.cast());
         plan.reason = sift_rs_cdi_admit_plan(CdiAdmitPlanInput {
             live_attrs: live,
             row_in_part,
@@ -651,20 +579,15 @@ pub unsafe fn cdi_stage_plan_try(
         let store = store_open_impl(rel)?;
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&(*store).spec).cast(), &mut ts)?;
-        let mut env = CSiftF2PgIo::default();
-        cd_op(1, &mut env)?;
-        let mut xio = CSiftF2PgIo {
-            a: 0,
-            ..Default::default()
-        };
-        crate::leaf::lock_op(8, &mut xio)?;
+        let env = cd_env_io()?;
+        let xid = crate::leaf::lock_cur_xid()?;
         let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
         let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let n = sift_col_delta_encode(
             rec.as_mut_ptr(),
             rec.len() as u32,
             ptr::from_ref(&plan.target),
-            xio.u0 as u32,
+            xid,
             cid,
             fl,
             plan.cols.as_ptr(),
@@ -675,14 +598,9 @@ pub unsafe fn cdi_stage_plan_try(
                 "an admitted column delta does not fit a record",
             ));
         }
-        let mut stg_io = CSiftF2PgIo {
-            a: 15,
-            p1: ts.cast(),
-            ..Default::default()
-        };
-        cd_op(7, &mut stg_io)?;
-        if !stg_io.p2.is_null() {
-            let bytes = (*stg_io.p2.cast::<CStagePrefix>()).bytes;
+        let stg = cd_txn_stage_get_host(ts.cast());
+        if !stg.is_null() {
+            let bytes = (*stg.cast::<CStagePrefix>()).bytes;
             if bytes + u64::from(n) >= SIFT_COL_DELTA_TBL_STAGE_BYTES {
                 cdf_flush_rs(rel, ts, false, false)?;
             }
@@ -707,14 +625,10 @@ pub unsafe fn cdi_fresh_entry_try(
     let mut found = false;
     unsafe { sift_r3_del_manifest_find_entry_try(rel, pid, klo, o, &mut found) }?;
     if !found {
-        cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 6,
-                b: 4,
-                cp0: c"sift: partition is not in the manifest".as_ptr().cast(),
-                ..Default::default()
-            },
+        cd_report_err(
+            ptr::null_mut(),
+            4,
+            c"sift: partition is not in the manifest".as_ptr(),
         )?;
     }
     Ok(())

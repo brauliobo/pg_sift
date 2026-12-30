@@ -320,8 +320,10 @@ pub unsafe fn sift_rs_r3_index_dir_export(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut dir = ptr::null_mut();
-        crate::try_status!(eval_dir_read(index, &raw mut dir, err));
+        let dir = match eval_dir_read(index) {
+            Ok(d) => d,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
         let st = sift_rs_r3_dir_export(dir, len_out, out, err);
         pg_pfree(dir);
         st
@@ -340,6 +342,12 @@ pub unsafe fn sift_rs_r3_state_open_shared(
         } else {
             sift_shared_dir(shared)
         };
-        crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir.cast(), out, err)
+        match crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir.cast()) {
+            Ok(s) => {
+                *out = s;
+                SiftStatus::Ok
+            }
+            Err(e) => sift_pg_base::guard::write_error(err, &e),
+        }
     }
 }

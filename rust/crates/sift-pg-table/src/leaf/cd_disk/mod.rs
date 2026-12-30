@@ -51,7 +51,7 @@ use crate::leaf::CSiftF2PgIo;
 pub use crate::leaf::cd_disk::cb::*;
 pub use crate::leaf::cd_disk::writer::*;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::{cd_op, sift_f2_pg_rel_info};
+use crate::leaf::sift_f2_pg_rel_info;
 use crate::types::{
     CRowBuf, CSiftColDeltaMove, CSiftColDeltaRun, CSiftPartTailView, CSiftPartitionEntry,
     CSiftPlanSnapshot, CXidHorizonCache, SIFT_PARTENTRY_TAIL_BACKED,
@@ -174,17 +174,12 @@ pub const fn cd_anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
 }
 #[inline]
 pub fn cd_anchor_stamp(a: &CSiftColDeltaAnchor) -> u64 {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 7, cp0: ptr::from_ref(a).cast(), b: size_of::<CSiftColDeltaAnchor>() as u32);
-    let _ = cd_op(8, &mut io);
-    io.u0
+    unsafe { crate::leaf::cd_hash_bytes(ptr::from_ref(a).cast(), size_of::<CSiftColDeltaAnchor>()) }
 }
 #[inline]
 pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
     let c = std::ffi::CString::new(msg).unwrap_or_default();
-    let _ = cd_op(
-        2,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 0, p0: rel.cast(), cp0: c.as_ptr().cast()),
-    );
+    let _ = crate::leaf::cd_report_err(rel, 0, c.as_ptr());
     SiftError::invariant(msg)
 }
 #[inline]
@@ -213,14 +208,7 @@ pub fn cdc_seen_cap() -> u32 {
 pub unsafe fn cdc_want_add(p: &mut CSiftColDeltaCompactPlan, tid: u64) {
     unsafe {
         if p.want.is_null() {
-            let _ = cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    a: 4,
-                    b: 25,
-                    ..Default::default()
-                },
-            );
+            crate::leaf::cd_visit_id(25);
             p.want = fold_store_new();
         }
         if sift_rs_fold_store_want_add(p.want.cast(), tid).unwrap_or(false) {
@@ -236,12 +224,12 @@ pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
             crate::cd::fold_store::sift_rs_fold_store_visits(w.cast(), &mut searches, &mut splits)
         };
         if searches > 0 {
-            let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 27));
+            crate::leaf::cd_visit_id(27);
         }
         if splits > 0 {
-            let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 28));
+            crate::leaf::cd_visit_id(28);
         }
-        let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 26));
+        crate::leaf::cd_visit_id(26);
     }
     unsafe { fold_store_free(w.cast()) };
 }

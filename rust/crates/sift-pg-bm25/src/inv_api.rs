@@ -463,10 +463,14 @@ unsafe fn inv_write_tracked_inner(
             crate::try_status!(sift_rs_r3_segw_begin(
                 wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb
             ));
-            let mut attr_src = ptr::null_mut();
-            if layout == 0 {
-                crate::try_status!(pg_attr_src_try(wt, cxt, &mut attr_src, eb));
-            }
+            let attr_src = if layout == 0 {
+                match pg_attr_src_try(wt, cxt) {
+                    Ok(p) => p,
+                    Err(e) => return sift_pg_base::guard::write_error(eb, &e),
+                }
+            } else {
+                ptr::null_mut()
+            };
             let mut bt_raw = ptr::null_mut();
             crate::try_status!(pg_alloc(
                 cxt,

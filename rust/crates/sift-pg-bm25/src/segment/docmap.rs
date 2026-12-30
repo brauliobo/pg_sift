@@ -278,16 +278,17 @@ pub(crate) unsafe fn docmap_rs(
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
             docmap_read(seg, dm, ptr::null_mut(), err)?;
         } else {
-            let (mut handle, mut hit) = (ptr::null_mut(), false);
-            status_ok(seg_docdir_get(
-                seg,
-                nsb,
-                &raw mut dm.dir,
-                &raw mut dm.rank_base,
-                &raw mut handle,
-                &raw mut hit,
+            let mut handle = ptr::null_mut();
+            let hit = crate::host::res_val_to_status(
+                seg_docdir_get(
+                    seg,
+                    nsb,
+                    &raw mut dm.dir,
+                    &raw mut dm.rank_base,
+                    &raw mut handle,
+                ),
                 err,
-            ))?;
+            )?;
             if !hit {
                 docmap_read(seg, dm, handle, err)?;
             }
@@ -414,10 +415,8 @@ pub(crate) unsafe fn load_sb_rs(
                 r.sb, h0, h1
             ))
             .unwrap_or_else(|_| c"DOCMAP record has invalid header or chunk length.".to_owned());
-            return Err(seg_corrupt_msg(
-                seg.index,
-                seg.entry.seg_gen,
-                msg.as_ptr(),
+            return Err(crate::host::res_to_status(
+                seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr()),
                 err,
             ));
         }
@@ -495,13 +494,15 @@ pub(super) unsafe fn sb_bit_dirty(
                 };
                 dm.dirty_first = (byte / SIFT_DIRTY_WINDOW) * SIFT_DIRTY_WINDOW;
                 let nbytes = SIFT_DIRTY_WINDOW.min(l.nsb.div_ceil(8) - dm.dirty_first) as usize;
-                status_ok(seg_live_copy(
-                    &raw const l,
-                    start + u64::from(dm.dirty_first),
-                    nbytes,
-                    dm.dirty.as_mut_ptr(),
+                crate::host::res_val_to_status(
+                    seg_live_copy(
+                        &raw const l,
+                        start + u64::from(dm.dirty_first),
+                        nbytes,
+                        dm.dirty.as_mut_ptr(),
+                    ),
                     err,
-                ))?;
+                )?;
             }
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
@@ -516,13 +517,13 @@ pub(super) unsafe fn sb_bit_dirty(
                 err,
             ))?;
             seg.live = p;
-            let st = if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
+            let res = if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg, err)?).h;
-                seg_live2_dirty(&raw const l, &raw const h, seg.live.cast(), err)
+                seg_live2_dirty(&raw const l, &raw const h, seg.live.cast())
             } else {
-                seg_live_dirty(&raw const l, seg.live.cast(), err)
+                seg_live_dirty(&raw const l, seg.live.cast())
             };
-            st.into_result()?;
+            crate::host::res_val_to_status(res, err)?;
         }
         let b = *seg.live.cast::<u8>().add(byte as usize);
         Ok(((b >> (idx % 8)) & 1) != 0)

@@ -21,8 +21,9 @@ use crate::host::{
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::leaf::{
-    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
-    sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
+    CSiftF2PgIo, d_op, d2_op, lock_2pc_acquire, lock_2pc_present_host, lock_2pc_probe_host,
+    lock_mx_grow, lock_mx_read, sift_f2_pg_point, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty,
+    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
@@ -305,28 +306,10 @@ pub fn lock_2pc_acquire_try(
     lockmode: c_int,
     first: bool,
 ) -> Result<(), SiftError> {
-    lock_op(
-        9,
-        &mut CSiftF2PgIo {
-            a: 0,
-            b: dbid,
-            c: relid,
-            u0: tid,
-            i0: i64::from(lockmode),
-            b0: first,
-            ..Default::default()
-        },
-    )
+    lock_2pc_acquire(dbid, relid, tid, lockmode, first)
 }
 pub fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
-    let mut io = CSiftF2PgIo {
-        a: 1,
-        b: dbid,
-        c: relid,
-        ..Default::default()
-    };
-    let _ = lock_op(9, &mut io);
-    io.b0
+    lock_2pc_present_host(dbid, relid)
 }
 pub unsafe fn lock_2pc_probe(
     dbid: u32,
@@ -336,17 +319,11 @@ pub unsafe fn lock_2pc_probe(
     tmfd: *mut CTmFailureData,
 ) -> Result<c_int, SiftError> {
     let lm = sift_rs_lock_2pc_mode(mode);
-    let mut io = CSiftF2PgIo {
-        a: 2,
-        b: dbid,
-        c: relid,
-        u0: tid,
-        i0: i64::from(lm),
-        p1: tmfd.cast(),
-        ..Default::default()
-    };
-    lock_op(9, &mut io)?;
-    Ok(if io.u1 != 0 { TM_BEING_MODIFIED } else { TM_OK })
+    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd.cast())? {
+        TM_BEING_MODIFIED
+    } else {
+        TM_OK
+    })
 }
 pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut sift_abi::HostSnap) -> bool {
     let mut xmin = 0u32;
@@ -410,14 +387,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftE
     unsafe { mx_free(&mut *m_p) };
     let m = unsafe { &mut *m_p };
     m.mx = mx;
-    let mut io = CSiftF2PgIo {
-        a: 0,
-        b: mx,
-        p1: ptr::from_mut(&mut m.members).cast(),
-        ..Default::default()
-    };
-    lock_op(10, &mut io)?;
-    m.n = io.i0 as i32;
+    m.n = lock_mx_read(mx, ptr::from_mut(&mut m.members).cast())?;
     if m.n > 0 {
         let mut eb = SiftErrBuf::default();
         let raw = unsafe {
@@ -492,15 +462,7 @@ pub unsafe fn hold_do_try(
     } else if o.grow {
         let st = sift_rs_mx_status_of(mode);
         let fst = sift_rs_mx_status_of(o.first_mode);
-        let mut io = CSiftF2PgIo {
-            a: 2,
-            b: o.base,
-            c: o.first,
-            u0: (u64::from(fst) << 32) | u64::from(st),
-            ..Default::default()
-        };
-        lock_op(10, &mut io)?;
-        o.grown = io.u1 as u32;
+        o.grown = lock_mx_grow(o.base, o.first, fst, st)?;
         o.grown_from = o.base;
         o.grown_first = o.first;
     }

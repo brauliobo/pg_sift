@@ -42,7 +42,7 @@ use crate::host::{
 };
 pub use crate::leaf::cache::gcache::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PD_TID_SUCC, cd_op, pd_lock_page, sift_f2_pg_gate, sift_f2_pg_point,
+    CSiftF2PgIo, SIFT_PD_TID_SUCC, pd_lock_page, sift_f2_pg_gate, sift_f2_pg_point,
     sift_f2_pg_rel_info, sift_f2_pg_top_xact_cx,
 };
 use crate::row::orch::row_pack_read_block_rs;
@@ -174,26 +174,11 @@ fn report_chain_corruption(
     rel: *mut HostRel,
     message: &core::ffi::CStr,
 ) -> Result<(), sift_host::SiftError> {
-    cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            p0: rel.cast(),
-            a: 6,
-            cp0: message.as_ptr().cast(),
-            ..Default::default()
-        },
-    )
+    crate::leaf::cd_report_err(rel, 0, message.as_ptr())
 }
 fn pd_next_impl(p: &mut PendingProbe) -> c_int {
     unsafe {
-        let _ = cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 4,
-                b: 24,
-                ..Default::default()
-            },
-        );
+        crate::leaf::cd_visit_id(24);
         let (mut blk, mut held) = (0u32, 0usize);
         loop {
             let step = sift_rs_pend_probe_step(
@@ -544,14 +529,7 @@ pub unsafe fn cc_pd_load_try(
             let mut stamp = crate::f2::chain_cache::CPageStamp::default();
             let stable;
             if lim == 0 || count > lim {
-                let _ = cd_op(
-                    2,
-                    &mut CSiftF2PgIo {
-                        a: 4,
-                        b: 23,
-                        ..Default::default()
-                    },
-                );
+                crate::leaf::cd_visit_id(23);
                 #[cfg(feature = "testing")]
                 {
                     sift_pend_del_reads += 1;

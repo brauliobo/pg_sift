@@ -171,12 +171,8 @@ pub unsafe fn sift_r3_cache_stats_put(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*row;
-        let s_scope = host_out(0usize, |o, eb| {
-            crate::pg_prim::cstr_to_text_z(r.scope, o, eb)
-        })?;
-        let s_name = host_out(0usize, |o, eb| {
-            crate::pg_prim::cstr_to_text_z(r.name, o, eb)
-        })?;
+        let s_scope = crate::pg_prim::cstr_to_text_z(r.scope)?;
+        let s_name = crate::pg_prim::cstr_to_text_z(r.name)?;
         let vals: [usize; 8] = [
             s_scope,
             s_name,
@@ -214,15 +210,13 @@ pub unsafe fn sift_r3_shm_put_row(
             false,
             reason.is_null(),
         ];
-        vals[0] = host_out(0usize, |o, eb| crate::pg_prim::cstr_to_text_z(name, o, eb))?;
+        vals[0] = crate::pg_prim::cstr_to_text_z(name)?;
         if has_size {
             vals[2] = size as usize;
         }
         vals[6] = shared as usize;
         if !reason.is_null() {
-            vals[7] = host_out(0usize, |o, eb| {
-                crate::pg_prim::cstr_to_text_z(reason, o, eb)
-            })?;
+            vals[7] = crate::pg_prim::cstr_to_text_z(reason)?;
         }
         let rsi = access::sift_cm_call_info(fcinfo.cast(), 0).result_info;
         host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))

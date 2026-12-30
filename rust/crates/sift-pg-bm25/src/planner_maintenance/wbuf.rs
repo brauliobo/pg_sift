@@ -208,13 +208,7 @@ pub(super) fn lock_open_tail(
         unsafe { host_status!(pg_check_interrupts) }?;
         if h.seg_gen == 0 {
             let mut cfg = SiftAnalyzerConfig::default();
-            unsafe {
-                host_status!(
-                    crate::dispatch::io::pg_analyzer_cfg_from_index,
-                    index,
-                    &raw mut cfg
-                )
-            }?;
+            unsafe { crate::dispatch::io::pg_analyzer_cfg_from_index(index, &raw mut cfg) }?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(
                 index,

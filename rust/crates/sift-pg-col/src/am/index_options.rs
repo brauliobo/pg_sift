@@ -204,11 +204,8 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
             }
             15 => {
                 let vb = sift_pg_base::cstr::cstr_bytes(v);
-                let sp = if vb.starts_with(b"auto:") {
-                    let mut off = 5;
-                    while off < vb.len() && vb[off] == b' ' {
-                        off += 1;
-                    }
+                let sp = if let Some(rest) = vb.strip_prefix(b"auto:") {
+                    let off = 5 + rest.iter().take_while(|&&b| b == b' ').count();
                     v.add(off)
                 } else {
                     v

@@ -26,12 +26,8 @@ use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
 fn copy_palloc_val(cx: *mut HostMemCtx, val: &SiftColValue) -> usize {
-    let mut p = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) } == SiftStatus::Ok {
-        unsafe {
-            sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p.cast::<u8>(), val.len as usize)
-        };
+    if let Ok(p) = unsafe { crate::pg_prim::palloc_in_res::<u8>(cx, val.len as usize, true) } {
+        unsafe { sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p, val.len as usize) };
         return p as usize;
     }
     0
@@ -68,10 +64,8 @@ pub unsafe fn sift_flip7_types_values_to_datum(
                 _ => 16, // sizeof(TimeTzADT) = 16
             };
             let csz = if ty == SIFT_COLT_TIMETZ { 12 } else { asz };
-            let mut p = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx, asz, true, &mut p, &mut eb) } == SiftStatus::Ok {
-                unsafe { sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p.cast::<u8>(), csz) };
+            if let Ok(p) = unsafe { crate::pg_prim::palloc_in_res::<u8>(cx, asz, true) } {
+                unsafe { sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p, csz) };
                 return p as usize;
             }
             return 0;
@@ -220,17 +214,14 @@ unsafe fn dc_alloc_subcx(
     cx_out: &mut *mut HostMemCtx,
 ) -> (*mut HostMemCtx, *mut c_void) {
     *cx_out = ptr::null_mut();
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    if unsafe { sift_cpg_mcxt_create(parent, name.as_ptr(), true, &mut cx, &mut eb) }
-        != SiftStatus::Ok
-    {
+    let Ok(cx) = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_cpg_mcxt_create(parent, name.as_ptr(), true, out, eb)
+    }) else {
         return (ptr::null_mut(), ptr::null_mut());
-    }
-    let mut p = ptr::null_mut();
-    if unsafe { sift_cpg_palloc(cx.cast(), sz, zero, &mut p, &mut eb) } != SiftStatus::Ok {
+    };
+    let Ok(p) = (unsafe { crate::pg_prim::palloc_in_res(cx.cast(), sz, zero) }) else {
         return (ptr::null_mut(), ptr::null_mut());
-    }
+    };
     (cx, p)
 }
 pub unsafe fn sift_flip7_dc_alloc_bisect(
@@ -316,7 +307,6 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     lc_p: *const SiftLeafClust,
     scored: bool,
 ) {
-    let mut eb = SiftErrBuf::default();
     let mut v = [0usize; 11];
     let mut nulls = [
         false, false, false, true, true, true, true, true, true, true, true,
@@ -330,9 +320,10 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
         aq.name
     };
     v[0] = col_idx as usize;
-    if unsafe { crate::pg_prim::cstr_to_text_z(nm, &mut v[1], &mut eb) } != SiftStatus::Ok {
+    let Ok(nm_txt) = (unsafe { crate::pg_prim::cstr_to_text_z(nm) }) else {
         return;
-    }
+    };
+    v[1] = nm_txt;
     v[2] = units as usize;
     if scored {
         let lc = unsafe { &*lc_p };
@@ -356,14 +347,15 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
                 v[8] = unsafe { sift_cpg_f8_datum(lc.corr) };
             }
             nulls[9] = false;
-            if unsafe { crate::pg_prim::cstr_to_text_z(lc.verdict, &mut v[9], &mut eb) }
-                != SiftStatus::Ok
-            {
+            let Ok(v_txt) = (unsafe { crate::pg_prim::cstr_to_text_z(lc.verdict) }) else {
                 return;
-            }
+            };
+            v[9] = v_txt;
         }
     }
-    let _ = unsafe { sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nulls.as_ptr(), &mut eb) };
+    let _ = unsafe {
+        sift_pg_base::host_result!(sift_cpg_srf_put(rsi.cast(), v.as_ptr(), nulls.as_ptr()))
+    };
 }
 pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
     let mut c_res: u64 = 0;

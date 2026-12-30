@@ -102,53 +102,30 @@ pub unsafe fn sift_cpg_buffile_close(
 }
 
 #[inline]
-pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+pub unsafe fn palloc_in_res<T>(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> Result<*mut T, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
-            n * core::mem::size_of::<T>(),
-            zero,
-            out,
-            eb,
-        )
+        sift_cpg_palloc(cx, bytes, zero, out, eb)
     })
     .map(|p| p.cast())
 }
 #[inline]
-pub unsafe fn palloc_cur<T>(
-    n: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let mut ptr = core::ptr::null_mut();
-    let st = unsafe {
-        sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
-            n * core::mem::size_of::<T>(),
-            zero,
-            &mut ptr,
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(ptr.cast())
-    }
+pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+    unsafe { palloc_in_res::<T>(sift_cpg_mcxt_current(), n * core::mem::size_of::<T>(), zero) }
 }
 #[inline]
-pub unsafe fn cstr_to_text_z(
-    s: *const c_char,
-    out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn cstr_to_text_z(s: *const c_char) -> Result<usize, sift_host::SiftError> {
     unsafe {
         let len = if s.is_null() {
             0
         } else {
             core::ffi::CStr::from_ptr(s).to_bytes().len() as i32
         };
-        sift_cpg_cstr_to_text(if s.is_null() { c"".as_ptr() } else { s }, len, out, err)
+        let src = if s.is_null() { c"".as_ptr() } else { s };
+        sift_pg_base::guard::host_out(0usize, |out, eb| sift_cpg_cstr_to_text(src, len, out, eb))
     }
 }
 #[cfg(feature = "testing")]

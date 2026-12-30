@@ -108,19 +108,14 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
             return false;
         }
         let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
-        let mut eb = SiftErrBuf::default();
         if !(*l2).bounds_loaded {
             let l = seg_live_of(&*seg);
-            let mut n = 0u32;
-            let st2 = pg_live2_bounds_read(
+            let n = crate::host::unwrap_or_raise(pg_live2_bounds_read(
                 &l,
                 &raw const (*l2).h,
                 &raw mut (*l2).bounds,
                 (*seg).mcxt,
-                &mut n,
-                &mut eb,
-            );
-            check_r3(st2, &eb);
+            ));
             (*l2).nbounds = n;
             (*l2).bounds_loaded = true;
         }
@@ -204,7 +199,10 @@ unsafe fn sb_dirty_blocks_status(
         };
         if !pages_match {
             let msg = format!("The live rows of SB {sb} are not those of its pages.\0");
-            return seg_corrupt_msg((*seg).index, (*seg).entry.seg_gen, msg.as_ptr().cast(), eb);
+            return crate::host::res_to_status(
+                seg_corrupt_msg((*seg).index, (*seg).entry.seg_gen, msg.as_ptr().cast()),
+                eb,
+            );
         }
         let mut has_row = [false; SIFT_SB_PAGES];
         for (p, hr) in has_row.iter_mut().enumerate() {
@@ -232,15 +230,14 @@ impl LiveBoundsHost for BoundScan {
     }
 
     fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe {
+        unsafe {
             seg_live_copy(
                 &raw const self.live,
                 live2_dirty_start(&self.h) + base,
                 dst.len(),
                 dst.as_mut_ptr(),
-                eb,
             )
-        })
+        }
     }
 
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
@@ -474,13 +471,9 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         let mut bh = CSiftLive2BoundsHdr::default();
-        let mut has_bh = false;
         let mut eb = SiftErrBuf::default();
-        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
-        check_r3(
-            pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
-            &eb,
-        );
+        crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
+        let has_bh = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h, &mut bh));
         if !has_bh || bh.ndead == h.ndead {
             return;
         }
@@ -581,12 +574,11 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             entries = eraw.cast::<SiftLive2BoundEntryC>();
             sift_rs_lb_drain(&mut *bs.sess, entries.cast());
         }
-        let st_set =
-            crate::dispatch::io::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);
+        let res_set = crate::dispatch::io::pg_live2_set_bounds(&l, &h, entries, nout, h.ndead);
         (*l2).bounds_loaded = false;
         (*l2).rok = false;
         seg_sr_release(&raw mut (*seg).sr);
         pg_mcxt_delete(cx);
-        check_r3(st_set, &eb);
+        crate::host::unwrap_or_raise(res_set);
     }
 }

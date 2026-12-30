@@ -1,11 +1,10 @@
-use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
-use crate::query_api::{check_r3, checked_call};
+use crate::host::{pg_alloc_res, pg_mcxt_current, pg_pfree, raise_sift_err, unwrap_or_raise};
 use crate::rank_abi::CSiftParHit;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_core::sys::shm::bm25_eval_par::{
     sift_rs_par_cas_claim, sift_rs_par_estimate, sift_rs_par_morsel_size, sift_rs_par_next_range,
     sift_rs_par_next_task, sift_rs_par_next_units, sift_rs_par_units_claimed,
@@ -81,7 +80,7 @@ pub unsafe extern "C" fn sift_par_set_bind(
     data: *const u8,
     len: usize,
 ) {
-    unsafe { checked_call(|eb| par_set_bind_try(sh.cast(), area.cast(), data.cast(), len, eb)) };
+    unwrap_or_raise(unsafe { par_set_bind_try(sh.cast(), area.cast(), data.cast(), len) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
@@ -91,13 +90,9 @@ pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
     unsafe {
         let slot = par_attach_raw(par);
         if slot >= par_nslots((*par).sh.cast()) {
-            let mut eb = SiftErrBuf::default();
-            let st = set_err(
-                &mut eb,
-                SiftStatus::ErrInvariant,
+            raise_sift_err(SiftError::invariant(
                 "sift: more parallel participants than planned",
-            );
-            check_r3(st, &eb);
+            ));
         }
     }
 }
@@ -164,9 +159,7 @@ pub unsafe fn sift_par_units_grow(
     ncap: i64,
     width: usize,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe { checked_call(|eb| par_units_grow_try(par, ncur, ncap, width, &mut out, eb)) };
-    out
+    unwrap_or_raise(unsafe { par_units_grow_try(par, ncur, ncap, width) })
 }
 pub unsafe fn sift_par_units_publish(par: *mut CSiftPar, nunit: i64) {
     unsafe { par_units_publish_raw(par, nunit) };
@@ -175,7 +168,6 @@ pub unsafe fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut
     unsafe { par_units_attach_raw(par, nunit) }
 }
 pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let sbbytes = ((*f).nsb as usize) * size_of::<CSiftFilterSB>();
         let rowbytes = ((*f).nrow as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
@@ -186,15 +178,10 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
             lossy_pages: (*f).lossy_pages,
             tuples: (*f).tuples,
         };
-        let (mut dp, mut dst_raw) = (0u64, ptr::null_mut());
-        let st = par_dsa_alloc_try(
+        let (dp, dst_raw) = unwrap_or_raise(par_dsa_alloc_try(
             (*par).area.cast(),
             size_of::<ParFilterHdr>() + sbbytes + rowbytes,
-            &mut dp,
-            &mut dst_raw,
-            &mut eb,
-        );
-        check_r3(st, &eb);
+        ));
         let dst = dst_raw.cast::<u8>();
         sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
@@ -222,21 +209,13 @@ pub unsafe fn sift_par_filter_attach(
     par: *mut CSiftPar,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftFilter {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        check_r3(
-            pg_alloc(
-                mcxt,
-                size_of::<CSiftFilter>(),
-                true,
-                false,
-                &mut raw,
-                &mut eb,
-            ),
-            &eb,
-        );
-        let f = raw.cast::<CSiftFilter>();
+        let f = unwrap_or_raise(pg_alloc_res::<CSiftFilter>(
+            mcxt,
+            size_of::<CSiftFilter>(),
+            true,
+            false,
+        ));
         let hdr = par_filter_wait_raw(par).cast::<ParFilterHdr>();
         let sb_ptr = hdr.add(1).cast::<CSiftFilterSB>().cast_mut();
         (*f).sb = sb_ptr;
@@ -255,24 +234,17 @@ pub unsafe fn sift_par_filter_attach(
 }
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let st = if (*par).slot == LATE {
-            SiftStatus::Ok
-        } else {
-            par_slot_publish_try(par, hits, n, &mut eb)
-        };
-        check_r3(st, &eb);
+        if (*par).slot != LATE {
+            unwrap_or_raise(par_slot_publish_try(par, hits, n));
+        }
     }
 }
 pub unsafe extern "C" fn sift_par_finish(par: *mut CSiftPar) -> bool {
     unsafe { (*par).slot != LATE && par_finish_raw(par, false) }
 }
-pub(crate) unsafe fn par_collect_status(
+pub(crate) unsafe fn par_collect_res(
     par: *mut CSiftPar,
-    n_out: *mut i64,
-    hits_out: *mut *mut CSiftParHit,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(i64, *mut CSiftParHit), SiftError> {
     unsafe {
         let natt = par_nattached((*par).sh);
         let mut total = 0i64;
@@ -282,16 +254,12 @@ pub(crate) unsafe fn par_collect_status(
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             total += nh;
         }
-        let mut raw = ptr::null_mut();
-        crate::try_status!(pg_alloc(
+        let all = pg_alloc_res::<CSiftParHit>(
             pg_mcxt_current(),
             (total.max(1) as usize) * size_of::<CSiftParHit>(),
             false,
             true,
-            &mut raw,
-            eb,
-        ));
-        let all = raw.cast::<CSiftParHit>();
+        )?;
         let mut off = 0i64;
         for i in 0..natt {
             let mut nh = 0i64;
@@ -302,59 +270,46 @@ pub(crate) unsafe fn par_collect_status(
                 off += nh;
             }
         }
-        *n_out = off;
-        *hits_out = all;
-        SiftStatus::Ok
+        Ok((off, all))
     }
 }
 pub unsafe extern "C" fn sift_par_collect(par: *mut CSiftPar, n: *mut i64) -> *mut CSiftParHit {
-    let mut hits = ptr::null_mut();
-    unsafe { checked_call(|eb| par_collect_status(par, n, &mut hits, eb)) };
+    let (cnt, hits) = unwrap_or_raise(unsafe { par_collect_res(par) });
+    unsafe { *n = cnt };
     hits
 }
-pub(crate) unsafe fn par_stream_finish_status(
+pub(crate) unsafe fn par_stream_finish_res(
     par: *mut CSiftPar,
     next: SiftParNextCb,
     arg: *mut c_void,
-    emitter_out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         if (*par).slot == LATE {
-            *emitter_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
-        let last = par_finish_raw(par, true);
-        if last {
-            *emitter_out = true;
-            return SiftStatus::Ok;
+        if par_finish_raw(par, true) {
+            return Ok(true);
         }
-        let mut buf = ptr::null_mut();
-        crate::try_status!(par_stream_alloc_slot_try(
-            par,
-            SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>(),
-            &mut buf,
-            eb,
-        ));
+        let buf = par_stream_alloc_slot_try(par, SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>())?;
         let (sh, slot) = ((*par).sh, (*par).slot);
         loop {
             if par_stream_is_done(sh) {
                 par_stream_mark_eof(sh, slot);
                 break;
             }
-            let mut n: c_int = 0;
-            let nst = par_call_next_try(next, arg, buf, SIFT_PAR_STREAM_CHUNK as i32, &mut n, eb);
-            if nst != SiftStatus::Ok {
-                par_stream_mark_eof(sh, slot);
-                return nst;
-            }
+            let n = match par_call_next_try(next, arg, buf, SIFT_PAR_STREAM_CHUNK as i32) {
+                Ok(n) => n,
+                Err(e) => {
+                    par_stream_mark_eof(sh, slot);
+                    return Err(e);
+                }
+            };
             if !par_stream_publish_chunk(sh, slot, n) || n == 0 {
                 break;
             }
             par_stream_wait_consumed(sh, slot);
         }
-        *emitter_out = false;
-        SiftStatus::Ok
+        Ok(false)
     }
 }
 pub unsafe fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool {
@@ -386,23 +341,13 @@ unsafe fn par_src_refill(
     self_next: SiftParNextCb,
     self_arg: *mut c_void,
     self_buf: *mut CSiftParHit,
-    eb: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         if src.pos < src.n {
             return Ok(true);
         }
         if src.kind == 0 {
-            let mut n: c_int = 0;
-            let st = par_call_next_try(
-                self_next,
-                self_arg,
-                self_buf,
-                SIFT_PAR_STREAM_CHUNK as i32,
-                &mut n,
-                eb,
-            );
-            st.into_result()?;
+            let n = par_call_next_try(self_next, self_arg, self_buf, SIFT_PAR_STREAM_CHUNK as i32)?;
             src.n = i64::from(n);
             src.buf = self_buf;
             src.pos = 0;
@@ -457,31 +402,28 @@ fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
         }
     }
 }
-pub(crate) unsafe fn par_merge_stream_status(
+pub(crate) unsafe fn par_merge_stream_res(
     par: *mut CSiftPar,
     self_next: SiftParNextCb,
     self_arg: *mut c_void,
     emit: SiftParEmitCb,
     emit_arg: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let natt = par_nattached((*par).sh).max(0) as usize;
-        let mut self_buf_raw = ptr::null_mut();
-        if self_next.is_some() {
-            crate::try_status!(pg_alloc(
+        let self_buf = if self_next.is_some() {
+            pg_alloc_res::<CSiftParHit>(
                 pg_mcxt_current(),
                 SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>(),
                 false,
                 false,
-                &mut self_buf_raw,
-                eb,
-            ));
-        }
-        let self_buf = self_buf_raw.cast::<CSiftParHit>();
+            )?
+        } else {
+            ptr::null_mut()
+        };
         let mut srcs: Vec<ParMergeSrc> = Vec::with_capacity(natt);
         let mut heap: Vec<usize> = Vec::with_capacity(natt);
-        let mut status = SiftStatus::Ok;
+        let mut err_res: Result<(), SiftError> = Ok(());
         for i in 0..natt {
             let mut nh = 0i64;
             let (mut strm, mut addr) = (false, ptr::null());
@@ -511,19 +453,19 @@ pub(crate) unsafe fn par_merge_stream_status(
                     n: nh,
                 }
             };
-            match par_src_refill(par, &mut src, self_next, self_arg, self_buf, eb) {
+            match par_src_refill(par, &mut src, self_next, self_arg, self_buf) {
                 Ok(true) => {
                     srcs.push(src);
                     heap.push(i);
                 }
                 Ok(false) => srcs.push(src),
-                Err(st) => {
-                    status = st;
+                Err(e) => {
+                    err_res = Err(e);
                     break;
                 }
             }
         }
-        if status == SiftStatus::Ok {
+        if err_res.is_ok() {
             let mut idx = heap.len() / 2;
             while idx > 0 {
                 idx -= 1;
@@ -533,16 +475,17 @@ pub(crate) unsafe fn par_merge_stream_status(
                 let top = heap[0];
                 let h = *srcs[top].buf.add(srcs[top].pos as usize);
                 srcs[top].pos += 1;
-                let mut keep = false;
-                let est = par_call_emit_try(emit, emit_arg, &h, &mut keep, eb);
-                if est != SiftStatus::Ok {
-                    status = est;
-                    break;
-                }
+                let keep = match par_call_emit_try(emit, emit_arg, &h) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        err_res = Err(e);
+                        break;
+                    }
+                };
                 if !keep {
                     break;
                 }
-                match par_src_refill(par, &mut srcs[top], self_next, self_arg, self_buf, eb) {
+                match par_src_refill(par, &mut srcs[top], self_next, self_arg, self_buf) {
                     Ok(true) => heap_sift_down(&mut heap, 0, &srcs),
                     Ok(false) => {
                         let last = heap.pop().unwrap_or(0);
@@ -551,17 +494,17 @@ pub(crate) unsafe fn par_merge_stream_status(
                             heap_sift_down(&mut heap, 0, &srcs);
                         }
                     }
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        err_res = Err(e);
                         break;
                     }
                 }
             }
         }
         par_stream_set_done((*par).sh);
-        if !self_buf_raw.is_null() {
-            pg_pfree(self_buf_raw);
+        if !self_buf.is_null() {
+            pg_pfree(self_buf);
         }
-        status
+        err_res
     }
 }

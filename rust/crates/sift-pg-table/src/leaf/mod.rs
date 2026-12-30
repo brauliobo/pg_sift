@@ -14,8 +14,10 @@ pub mod ddl;
 pub mod dispatch;
 pub mod dml;
 pub mod helpers;
-pub mod lock;
 pub use crate::leaf::helpers::*;
+pub mod lock;
+pub mod lock_ops;
+pub use crate::leaf::lock_ops::*;
 pub mod mvcc;
 pub mod page_smp;
 pub mod scan;
@@ -245,38 +247,9 @@ pub unsafe fn cd_cb_bool_try(
     st
 }
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
+pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d_op_dispatch as d_op;
 pub use crate::leaf::dispatch::d2_op_dispatch as d2_op;
-pub fn lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_f2_pg_lock_op_try(op, io)) }
-}
-#[inline]
-pub(crate) fn lock_op_a(op: c_int, a: u32) -> Result<CSiftF2PgIo, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a,
-        ..Default::default()
-    };
-    lock_op(op, &mut io)?;
-    Ok(io)
-}
-pub use crate::leaf::dispatch::cd_op_dispatch as cd_op;
-#[inline]
-pub(crate) fn cd_op_u2(op: c_int) -> u64 {
-    let mut env = CSiftF2PgIo::default();
-    let _ = cd_op(op, &mut env);
-    env.u2
-}
-#[inline]
-pub(crate) fn cd_op_ab(op: c_int, a: u32, b: u32) {
-    let _ = cd_op(
-        op,
-        &mut CSiftF2PgIo {
-            a,
-            b,
-            ..Default::default()
-        },
-    );
-}
 fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         a: kind,

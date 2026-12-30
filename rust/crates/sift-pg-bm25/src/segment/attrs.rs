@@ -10,7 +10,6 @@ use crate::seg_abi::{
     SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEGCACHE_ATTRDIR,
     SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
 };
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -50,17 +49,18 @@ unsafe fn attr_dir_ref(
             )?;
             return Ok((&raw const dm.atmp).cast());
         }
-        let (mut dir, mut handle, mut hit) = (ptr::null_mut(), ptr::null_mut(), false);
-        status_ok(segcache_get(
-            seg,
-            SIFT_SEGCACHE_ATTRDIR,
-            off,
-            bytes,
-            &raw mut dir,
-            &raw mut handle,
-            &raw mut hit,
+        let (mut dir, mut handle) = (ptr::null_mut(), ptr::null_mut());
+        let hit = crate::host::res_val_to_status(
+            segcache_get(
+                seg,
+                SIFT_SEGCACHE_ATTRDIR,
+                off,
+                bytes,
+                &raw mut dir,
+                &raw mut handle,
+            ),
             err,
-        ))?;
+        )?;
         if !hit {
             seg_read_rs(seg, off, bytes, dir.cast(), err)?;
             if !handle.is_null() {

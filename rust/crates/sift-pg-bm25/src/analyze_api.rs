@@ -157,17 +157,12 @@ pub unsafe extern "C" fn sift_analyzer_create(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
     unsafe {
-        let mut utf8 = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_bm25_host_check_encoding(&mut utf8, &mut eb);
-        check_r3(st, &eb);
-        let mut ts = ptr::null_mut();
-        let ts_st = if (*cfg).stemmer == SIFT_STEM_TS {
-            sift_bm25_host_ts_open((*cfg).tsconfig.as_ptr(), mcxt, &mut ts, &mut eb)
+        let utf8 = crate::host::unwrap_or_raise(sift_bm25_host_check_encoding());
+        let ts = if (*cfg).stemmer == SIFT_STEM_TS {
+            crate::host::unwrap_or_raise(sift_bm25_host_ts_open((*cfg).tsconfig.as_ptr(), mcxt))
         } else {
-            SiftStatus::Ok
+            ptr::null_mut()
         };
-        check_r3(ts_st, &eb);
         let a = sift_rs_analyzer_create(cfg, utf8, ts);
         rs_register_drop(mcxt, a.cast(), sift_rs_analyzer_drop);
         a
@@ -331,10 +326,9 @@ unsafe fn analyze_source_inner(
             let mut chunk = buf;
             let take = (len - base).min(cap);
             let mut cut = take;
-            let st = sift_bm25_host_text_read_try(read, arg, base, chunk, take, eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) = sift_bm25_host_text_read_try(read, arg, base, chunk, take) {
                 pg_pfree(dyn_buf);
-                return st;
+                return sift_pg_base::guard::write_error(eb, &e);
             }
             if base + take < len {
                 let mut sep = take;
@@ -378,17 +372,15 @@ unsafe fn analyze_source_inner(
                             dyn_buf = nb.cast::<u8>();
                             dyncap = ncap;
                         }
-                        let rst = sift_bm25_host_text_read_try(
+                        if let Err(e) = sift_bm25_host_text_read_try(
                             read,
                             arg,
                             base + need,
                             dyn_buf.add(need as usize),
                             step,
-                            eb,
-                        );
-                        if rst != SiftStatus::Ok {
+                        ) {
                             pg_pfree(dyn_buf);
-                            return rst;
+                            return sift_pg_base::guard::write_error(eb, &e);
                         }
                         let end = need + step;
                         let mut spos: c_int = -1;
@@ -477,18 +469,16 @@ unsafe fn analyze_source_inner(
                     &mut nbatch,
                 );
                 for item in batch.iter().take(nbatch.max(0) as usize) {
-                    let est = sift_bm25_host_term_emit_try(
+                    if let Err(e) = sift_bm25_host_term_emit_try(
                         emit,
                         out,
                         item.term,
                         item.len,
                         item.pos,
                         item.positioned,
-                        eb,
-                    );
-                    if est != SiftStatus::Ok {
+                    ) {
                         pg_pfree(dyn_buf);
-                        return est;
+                        return sift_pg_base::guard::write_error(eb, &e);
                     }
                 }
                 pos = pos.wrapping_add(1);

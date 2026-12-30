@@ -3,7 +3,7 @@ use crate::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
-use crate::leaf::{CSiftF2PgIo, cd_op, d_op, sift_f2_pg_rel_info, vm_op};
+use crate::leaf::{CSiftF2PgIo, d_op, sift_f2_pg_rel_info, vm_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{CStr, c_void};
 use core::ptr;
@@ -150,36 +150,21 @@ pub fn set_slot_tid_for_rel(
 }
 pub fn cd_visit_n(id: u32, n: u64) {
     for _ in 0..n {
-        let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: id));
+        crate::leaf::cd_visit_id(id);
     }
 }
 pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
-    let mut fio = sift_pg_base::req!(CSiftF2PgIo; a: 2, cp0: pat.as_ptr().cast());
-    let _ = cd_op(2, &mut fio);
-    if fio.b0 {
-        cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 6,
-                b: 5,
-                cp0: match pat.to_bytes() {
-                    b"col_delta_dir_commit" => {
-                        c"col_delta dir commit failed (col_delta_dir_commit)"
-                    }
-                    _ => pat,
-                }
-                .as_ptr()
-                .cast(),
-                ..Default::default()
-            },
-        )?;
+    if crate::leaf::cd_test_flag(pat) {
+        let msg = match pat.to_bytes() {
+            b"col_delta_dir_commit" => c"col_delta dir commit failed (col_delta_dir_commit)",
+            _ => pat,
+        };
+        crate::leaf::cd_report_err(ptr::null_mut(), 5, msg.as_ptr())?;
     }
     Ok(())
 }
 pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c_void, SiftError> {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 15, p1: ts.cast());
-    cd_op(7, &mut io)?;
-    Ok(io.p2)
+    Ok(unsafe { crate::leaf::cd_txn_stage_get_host(ts.cast()).cast() })
 }
 pub fn dsm_attach_or_create(
     name: *const core::ffi::c_char,

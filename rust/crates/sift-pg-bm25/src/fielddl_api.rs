@@ -48,23 +48,13 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     }
     #[cfg(not(feature = "host-embed"))]
     {
-        let mut nf: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
+        unsafe {
             if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
-                match seg_nfields_rs(&mut *seg, &mut eb) {
-                    Ok(v) => {
-                        nf = v;
-                        SiftStatus::Ok
-                    }
-                    Err(s) => s,
-                }
+                crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
             } else {
-                pg_seg_index_nfields_pg((*seg).index, &mut nf, &mut eb)
+                crate::host::unwrap_or_raise(pg_seg_index_nfields_pg((*seg).index))
             }
-        };
-        check_r3(st, &eb);
-        nf
+        }
     }
 }
 struct FdlCtx {
@@ -191,11 +181,11 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let l = seg_live_of(&*seg);
             let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
             let mut dead = [0u64; SIFT_MAX_FIELDS];
-            let mut ok = false;
-            check_r3(
-                pg_live2_dead_fields(&l, &raw const (*l2).h, dead.as_mut_ptr(), &mut ok, &mut eb),
-                &eb,
-            );
+            let ok = crate::host::unwrap_or_raise(pg_live2_dead_fields(
+                &l,
+                &raw const (*l2).h,
+                dead.as_mut_ptr(),
+            ));
             if ok {
                 for (f, &d) in dead.iter().enumerate().take(nf as usize) {
                     *sum_dl.add(f) -= d;
@@ -209,20 +199,14 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         if ndocs < (*(*seg).hdr).ndocs {
             let mut obj = ptr::null_mut();
             let mut handle = ptr::null_mut();
-            let mut hit = false;
-            check_r3(
-                segcache_get(
-                    seg,
-                    SIFT_SEGCACHE_FIELDDEAD,
-                    (*(*seg).hdr).ndocs - ndocs,
-                    (nf as usize) * size_of::<u64>(),
-                    &mut obj,
-                    &mut handle,
-                    &mut hit,
-                    &mut eb,
-                ),
-                &eb,
-            );
+            let hit = crate::host::unwrap_or_raise(segcache_get(
+                seg,
+                SIFT_SEGCACHE_FIELDDEAD,
+                (*(*seg).hdr).ndocs - ndocs,
+                (nf as usize) * size_of::<u64>(),
+                &mut obj,
+                &mut handle,
+            ));
             let dead = obj.cast::<u64>();
             if !hit {
                 let mut fctx = FdlCtx::new(seg, nf);
@@ -303,14 +287,13 @@ unsafe extern "C" fn legacy_term_cb(
                         off + 1,
                         page
                     );
-                    let cst = seg_corrupt_msg(
+                    let res = seg_corrupt_msg(
                         (*(*lf).seg).index,
                         (*(*lf).seg).entry.seg_gen,
                         msg.as_ptr().cast(),
-                        &mut eb,
                     );
                     drop(msg);
-                    check_r3(cst, &eb);
+                    crate::host::unwrap_or_raise(res);
                 }
                 let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
                 let slot = (*lf).dl.add(rank * ((*lf).nf as usize) + f);
@@ -327,20 +310,15 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     nf: c_int,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut u16 {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
         let lim_kb = (seg_maint_budget() / 1024) as i32;
-        check_r3(
-            pg_budget_check_label(
-                bytes,
-                lim_kb,
-                c"the field lengths of a segment of an older format".as_ptr(),
-                c"maintenance_work_mem".as_ptr(),
-                &mut eb,
-            ),
-            &eb,
-        );
+        crate::host::unwrap_or_raise(pg_budget_check_label(
+            bytes,
+            lim_kb,
+            c"the field lengths of a segment of an older format".as_ptr(),
+            c"maintenance_work_mem".as_ptr(),
+        ));
         let cur = pg_mcxt_current();
         let dl_ptr = host_alloc_arr_checked::<u16>(
             mcxt,

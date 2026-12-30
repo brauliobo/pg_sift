@@ -284,12 +284,10 @@ pub(crate) unsafe fn facet_dict_terms_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mut n = 0u64;
-            let mut eb = SiftErrBuf::default();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
-                    let mut h = ptr::null_mut();
-                    check_st(seg_read_header(findex.cast(), en, &mut h, &mut eb), &eb);
+                    let h = crate::host::unwrap_or_raise(seg_read_header(findex.cast(), en));
                     n += (*h).nterms;
                     pg_pfree(h);
                     if n > cap {

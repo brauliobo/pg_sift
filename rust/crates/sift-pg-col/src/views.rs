@@ -79,6 +79,30 @@ impl<'a> ColSchemaView<'a> {
             self.children.get(s..e).unwrap_or(&[])
         }
     }
+
+    /// Returns the column descriptor at `idx`, if in bounds.
+    #[inline]
+    pub fn col(&self, idx: usize) -> Option<&'a SiftColDef> {
+        self.cols.get(idx)
+    }
+
+    /// Returns the schema fingerprint hash.
+    #[inline]
+    pub fn hash(&self) -> u32 {
+        self.raw.hash
+    }
+
+    /// Returns the number of column groups declared in the schema.
+    #[inline]
+    pub fn ngroups(&self) -> usize {
+        self.raw.ngroups.max(0) as usize
+    }
+
+    /// Returns the number of columns declared in the schema.
+    #[inline]
+    pub fn ncols(&self) -> usize {
+        self.cols.len()
+    }
 }
 
 /// Borrowed view over a [`SiftRsScopeSpecView`] scope specification.
@@ -130,6 +154,24 @@ impl<'a> ColSpecView<'a> {
             // SAFETY: caller guarantees `spec` is valid for `'a`.
             Some(unsafe { Self::from_ref(&*spec) })
         }
+    }
+
+    /// Returns `true` if this scope spec joins a secondary relation.
+    #[inline]
+    pub fn has_joined(&self) -> bool {
+        self.joined.is_some()
+    }
+
+    /// Returns `true` if this scope spec routes through a bridge (`via`) relation.
+    #[inline]
+    pub fn has_via(&self) -> bool {
+        self.via.is_some()
+    }
+
+    /// Returns `true` if `key_name` is non-empty.
+    #[inline]
+    pub fn has_key_name(&self) -> bool {
+        !self.key_name.is_empty()
     }
 }
 

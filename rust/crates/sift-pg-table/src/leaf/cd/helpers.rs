@@ -21,7 +21,6 @@ use crate::leaf::cd_disk::cd_anchor_sane;
 use crate::leaf::cd_fold::cd_invariant_fail;
 use crate::leaf::lock::sift_rowlock_txn_cx;
 use crate::leaf::scan_prune::sift_rs_f2_prune_new;
-use crate::leaf::{CSiftF2PgIo, cd_op};
 use crate::lock::touched::{
     CTouchedHostOps, sift_rs_touched_cx_gone, sift_rs_touched_set_host_ops,
 };
@@ -74,18 +73,13 @@ unsafe extern "C" fn foreign_host_resync_cx() {
 unsafe extern "C" fn foreign_host_reset_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
-        let mut mio = CSiftF2PgIo {
-            a: 4,
-            p1: cx,
-            ..Default::default()
-        };
-        let _ = cd_op(8, &mut mio);
+        let bytes = unsafe { crate::leaf::cd_mcxt_allocated(cx.cast()) };
         unsafe {
             pg_mcxt_reset(cx.cast());
             sift_cache_resync_context(cx.cast());
         }
-        if mio.u0 > 0 {
-            sift_mem_release_os(mio.u0 as usize);
+        if bytes > 0 {
+            sift_mem_release_os(bytes);
         }
     }
 }
@@ -146,16 +140,11 @@ pub unsafe extern "C" fn sift_rs_cddir_apply_tail(
             rec.min_xid,
             rec.max_xid,
         );
-        let mut oio = CSiftF2PgIo {
-            a: 13,
-            cp0: tpage.cast(),
-            ..Default::default()
-        };
-        let _ = cd_op(7, &mut oio);
+        let opq = crate::leaf::cd_page_opaque_lsn(tpage.cast());
         let mut tset: CSiftXlPartTailSet = FromZeros::new_zeroed();
-        tset.pgen = oio.u0;
+        tset.pgen = opq.part_gen;
         tset.tail_seq = pt.tail_seq + 1;
-        tset.part_id = oio.b;
+        tset.part_id = opq.part_id;
         tset.is_new = 0;
         tset.l0_head = pt.l0_head;
         tset.l0_pages = pt.l0_pages;

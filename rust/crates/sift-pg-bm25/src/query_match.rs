@@ -22,21 +22,11 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
             QKind::Term => Ok(term == ltext),
             QKind::Prefix => Ok(term.starts_with(ltext) || prefix_of_hashed_bytes(ltext, term)),
             QKind::Wildcard => Ok(wild_match(ltext, term)),
-            QKind::Regex => {
-                let mut matched = false;
-                let mut eb = SiftErrBuf::default();
-                let st = sift_bm25_host_regex_exec(
-                    leaf.re,
-                    term.as_ptr().cast::<c_char>(),
-                    term.len() as i32,
-                    &mut matched,
-                    &mut eb,
-                );
-                if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
-                }
-                Ok(matched)
-            }
+            QKind::Regex => sift_bm25_host_regex_exec(
+                leaf.re,
+                term.as_ptr().cast::<c_char>(),
+                term.len() as i32,
+            ),
             QKind::Fuzzy => {
                 let hl = leaf.headlen.max(0) as usize;
                 let k = leaf.fuzzy.max(0) as usize;

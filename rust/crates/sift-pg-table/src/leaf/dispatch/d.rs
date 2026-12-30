@@ -18,12 +18,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 Ok(())
             }
             3 => {
-                let mut xio = CSiftF2PgIo {
-                    a: 0,
-                    ..Default::default()
-                };
-                lock_op(8, &mut xio)?;
-                io.a = xio.u0 as u32;
+                io.a = crate::leaf::lock_cur_xid()?;
                 io.b = sift_r3_host_current_subxid();
                 if !io.p0.is_null() {
                     pg_call(103, io)?;

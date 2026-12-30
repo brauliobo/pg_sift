@@ -38,7 +38,9 @@ pub(super) unsafe fn report_write(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if let Some(cb) = w.progress {
-        status_ok(unsafe { seg_call_progress(cb, w.progress_arg, w.ndocs, err) })?;
+        unsafe {
+            crate::host::res_val_to_status(seg_call_progress(cb, w.progress_arg, w.ndocs), err)?;
+        }
     }
     Ok(())
 }
@@ -51,7 +53,7 @@ pub(super) unsafe fn sw_pad4(
         let pad = (align4(pos) - pos) as usize;
         if pad > 0 {
             let zeros = [0u8; 4];
-            status_ok(seg_sw_write(sw, zeros.as_ptr().cast(), pad, err))?;
+            crate::host::res_val_to_status(seg_sw_write(sw, zeros.as_ptr().cast(), pad), err)?;
         }
     }
     Ok(())
@@ -249,16 +251,18 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: &mut SiftErrBuf) -> Resul
                     m &= m - 1;
                 }
             }
-            status_ok(seg_call_attr_fetch(
-                fetch_cb,
-                w.attr.arg,
-                (w.sb << SIFT_SB_SHIFT) + (p as u32),
-                offs.as_ptr(),
-                n as i32,
-                vals.as_mut_ptr(),
-                states.as_mut_ptr(),
+            crate::host::res_val_to_status(
+                seg_call_attr_fetch(
+                    fetch_cb,
+                    w.attr.arg,
+                    (w.sb << SIFT_SB_SHIFT) + (p as u32),
+                    offs.as_ptr(),
+                    n as i32,
+                    vals.as_mut_ptr(),
+                    states.as_mut_ptr(),
+                ),
                 err,
-            ))?;
+            )?;
             let ncols = w.attr.ncols as usize;
             for c in 0..ncols {
                 if !w.attr.intlike[c] {

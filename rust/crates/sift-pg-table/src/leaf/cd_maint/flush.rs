@@ -24,13 +24,7 @@ pub unsafe fn cdf_compact_stage_try(
 ) -> Result<(), sift_host::SiftError> {
     let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
     let before = if !cd.records.is_null() {
-        let mut mio = CSiftF2PgIo {
-            a: 4,
-            p1: cd.records.cast(),
-            ..Default::default()
-        };
-        let _ = cd_op(8, &mut mio);
-        mio.u0 as usize
+        unsafe { crate::leaf::cd_mcxt_allocated(cd.records.cast()) }
     } else {
         0
     };
@@ -42,13 +36,7 @@ pub unsafe fn cdf_compact_stage_try(
     unsafe { sift_col_delta_stage_compact(cd_p.cast()) };
     if before > 0 {
         let after = if !cd.records.is_null() {
-            let mut mio = CSiftF2PgIo {
-                a: 4,
-                p1: cd.records.cast(),
-                ..Default::default()
-            };
-            let _ = cd_op(8, &mut mio);
-            mio.u0 as usize
+            unsafe { crate::leaf::cd_mcxt_allocated(cd.records.cast()) }
         } else {
             0
         };
@@ -156,13 +144,9 @@ fn cdf_append_locked(
         if (rfl & (1 << 4)) != 0 {
             let pc = index_max_pages(e.total_bytes, maxp);
             if pc < maxp {
-                let mut xio = CSiftF2PgIo {
-                    a: 2,
-                    ..Default::default()
-                };
-                let _ = lock_op(8, &mut xio);
-                let tg = if xio.u0 != 0 {
-                    xio.u0
+                let fxid = crate::leaf::lock_top_fxid_if_assigned();
+                let tg = if fxid != 0 {
+                    fxid
                 } else {
                     sift_f2d_read_next_fxid()
                 };
@@ -197,16 +181,7 @@ fn cdf_table_fallback(
         let store = &*store_p;
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
-        let mut fb_io = CSiftF2PgIo {
-            a: 0,
-            p0: rel.cast(),
-            ..Default::default()
-        };
-        cd_op(6, &mut fb_io)?;
-        let fb_ctx = fb_io.p1;
-        let fs = fb_io.p2;
-        let vs = fb_io.p3;
-        let natts = fb_io.b as usize;
+        let (fb_ctx, fs, vs, natts) = crate::leaf::cd_flush_bag_open(rel)?;
         let cur = sift_r3_mcxt_current();
         let rcx = crate::leaf::alloc_mcxt(cur, c"sift col_delta fallback row")?;
         let ncols = store.ncols.max(1) as usize;
@@ -269,23 +244,14 @@ fn cdf_table_fallback(
                         return Ok(());
                     }
                     let mut f_io = CSiftF2PgIo {
-                        p1: fs,
+                        p1: fs.cast(),
                         ..Default::default()
                     };
                     d_op(1, &mut f_io)?;
                     sift_f2_gbuf_unhold(loc.gb.cast());
-                    cd_op(
-                        6,
-                        &mut CSiftF2PgIo {
-                            a: 1,
-                            p1: fb_ctx,
-                            p2: fs,
-                            p3: vs,
-                            ..Default::default()
-                        },
-                    )?;
+                    crate::leaf::cd_flush_bag_copy_slot(fs, vs)?;
                     let mut v_io = CSiftF2PgIo {
-                        p1: vs,
+                        p1: vs.cast(),
                         ..Default::default()
                     };
                     d_op(1, &mut v_io)?;
@@ -312,7 +278,7 @@ fn cdf_table_fallback(
                                 d_op(
                                     10,
                                     &mut CSiftF2PgIo {
-                                        p1: vs,
+                                        p1: vs.cast(),
                                         p2: ptr::from_mut(&mut kc[l]).cast(),
                                         cp0: store_p.cast(),
                                         a: a as u32,
@@ -353,21 +319,17 @@ fn cdf_table_fallback(
                                 } else {
                                     0
                                 };
-                                let mut pio = CSiftF2PgIo {
-                                    a: 3,
-                                    p0: rel.cast(),
-                                    p1: vs,
-                                    p2: ptr::from_mut(&mut pt).cast(),
-                                    p3: rcx,
-                                    cp0: store_p.cast(),
-                                    b: a as u32,
-                                    c: (u32::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) << 8)
+                                let val = crate::leaf::cd_slot_patch_datum(
+                                    rel,
+                                    a as u32,
+                                    store_p.cast(),
+                                    (u32::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) << 8)
                                         | u32::from(sc),
-                                    ..Default::default()
-                                };
-                                cd_op(4, &mut pio)?;
+                                    ptr::from_mut(&mut pt).cast(),
+                                    rcx.cast(),
+                                )?;
                                 *nulls.add(au) = false;
-                                *vals.add(au) = pio.u0 as usize;
+                                *vals.add(au) = val as usize;
                             }
                         }
                     }
@@ -415,55 +377,24 @@ fn cdf_table_fallback(
                     d_op(
                         2,
                         &mut CSiftF2PgIo {
-                            p1: vs,
+                            p1: vs.cast(),
                             u0: nt,
                             a: rid,
                             ..Default::default()
                         },
                     )?;
-                    cd_op(
-                        6,
-                        &mut CSiftF2PgIo {
-                            a: 2,
-                            p1: fb_ctx,
-                            p2: vs,
-                            ..Default::default()
-                        },
-                    )?;
+                    crate::leaf::cd_flush_bag_insert_indexes(fb_ctx, vs)?;
                     remap.insert(ot, nt);
                     Ok(())
                 })();
                 drop(_old_mcxt);
                 pg_mcxt_reset(rcx.cast());
-                let _ = cd_op(
-                    6,
-                    &mut CSiftF2PgIo {
-                        a: 3,
-                        p1: fb_ctx,
-                        p2: fs,
-                        p3: vs,
-                        ..Default::default()
-                    },
-                );
+                let _ = crate::leaf::cd_flush_bag_clear_slots(fs, vs);
                 row_res?;
             }
-            cd_op(
-                6,
-                &mut CSiftF2PgIo {
-                    a: 4,
-                    p1: fb_ctx,
-                    ..Default::default()
-                },
-            )
+            crate::leaf::cd_flush_bag_flush_indexes(fb_ctx)
         })();
-        let _ = cd_op(
-            6,
-            &mut CSiftF2PgIo {
-                a: 5,
-                p1: fb_ctx,
-                ..Default::default()
-            },
-        );
+        crate::leaf::cd_flush_bag_close(fb_ctx);
         pg_mcxt_delete(rcx.cast());
         let _ = (
             sift_stage_delete_sub,
@@ -524,14 +455,7 @@ fn cdf_release_and_gate(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_rs_cdf_release_run(cd_p, ord, lo, hi)?;
-        let _ = cd_op(
-            2,
-            &mut CSiftF2PgIo {
-                a: 5,
-                b: 0,
-                ..Default::default()
-            },
-        );
+        crate::leaf::cd_note_phase(0);
         sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA);
         Ok(())
     }
@@ -575,14 +499,7 @@ pub unsafe fn cdf_flush_part_try(
             let klo = first_it.key_lo;
             let mut anchor = CSiftColDeltaAnchor::default();
             let (mut moved, mut pbytes) = (0i32, 0u64);
-            let _ = cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    a: 4,
-                    b: 18,
-                    ..Default::default()
-                },
-            );
+            crate::leaf::cd_visit_id(18);
             *re = 0;
             *pr = 0;
             let is_idx = crate::leaf::rel_is_index(rel);

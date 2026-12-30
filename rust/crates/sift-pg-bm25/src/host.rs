@@ -11,6 +11,52 @@ use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) use sift_pg_base::guard::{call_host, host_out};
+#[cold]
+#[inline(never)]
+pub(crate) fn raise_sift_err(e: sift_host::SiftError) -> ! {
+    let mut eb = SiftErrBuf::default();
+    e.write_to_buf(&mut eb);
+    unsafe { pg_raise_err(e.status(), &eb) }
+}
+#[inline]
+pub(crate) fn unwrap_or_raise<T>(res: Result<T, sift_host::SiftError>) -> T {
+    match res {
+        Ok(v) => v,
+        Err(e) => raise_sift_err(e),
+    }
+}
+#[inline]
+pub(crate) unsafe fn pg_alloc_res<T>(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    zero: bool,
+    huge: bool,
+) -> Result<*mut T, sift_host::SiftError> {
+    host_out(core::ptr::null_mut(), |out, eb| unsafe {
+        pg_alloc(cx, bytes, zero, huge, out, eb)
+    })
+    .map(|p| p.cast())
+}
+#[inline]
+pub(crate) unsafe fn res_to_status(
+    res: Result<(), sift_host::SiftError>,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
+}
+#[inline]
+pub(crate) unsafe fn res_val_to_status<T>(
+    res: Result<T, sift_host::SiftError>,
+    err: *mut SiftErrBuf,
+) -> Result<T, SiftStatus> {
+    match res {
+        Ok(v) => Ok(v),
+        Err(e) => Err(unsafe { sift_pg_base::guard::write_error(err, &e) }),
+    }
+}
 #[inline]
 pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), sift_host::SiftError> {
     if st == SiftStatus::Ok {

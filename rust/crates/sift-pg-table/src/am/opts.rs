@@ -126,11 +126,11 @@ fn parse_int_in(v: *const c_char, unit: i64, lo: i64, hi: i64) -> Result<bool, S
     Ok(a.ok && x >= lo && x <= hi)
 }
 fn parse_bool_rs(v: *const c_char) -> Result<(bool, bool), SiftError> {
-    let a = crate::f2::leaf_fast::parse_bool(v.cast_mut().cast())?;
+    let a = crate::f2::leaf_fast::parse_bool(v)?;
     Ok((a.valid != 0, a.value != 0))
 }
 fn parse_real_rs(v: *const c_char) -> Result<(bool, f64), SiftError> {
-    let a = crate::f2::leaf_fast::parse_float(v.cast_mut().cast())?;
+    let a = crate::f2::leaf_fast::parse_float(v)?;
     Ok((a.valid != 0, f64::from_bits(a.bits)))
 }
 use sift_pg_base::abi::consts::RELATION_RELATION_ID;
@@ -237,7 +237,7 @@ fn parse_key_order_opt(
     cp0: *const c_char,
     items: &mut [CKeyOrderItem; SIFT_KEY_ORDER_MAX],
 ) -> Result<Result<usize, *const c_char>, SiftError> {
-    let a = crate::f2::tuple::parse_order(cp0.cast_mut().cast(), items.as_mut_ptr().cast())?;
+    let a = crate::f2::tuple::parse_order(cp0, items.as_mut_ptr().cast())?;
     if !a.syntax.is_null() {
         Ok(Err(a.syntax.cast()))
     } else {
@@ -359,7 +359,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
             }
             5 => {
                 if !tbl_q_bool(Q_OPT_IS_BIN_UPGRADE, ptr::null(), ptr::null(), 0) {
-                    crate::f2::leaf_fast::ignored_option(io.p0.cast(), io.cp0.cast_mut().cast())?;
+                    crate::f2::leaf_fast::ignored_option(io.p0.cast(), io.cp0)?;
                 }
             }
             6 => {
@@ -441,8 +441,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 io.b0 = (a as u64) != 0;
             }
             13 => {
-                let a =
-                    crate::f2::leaf_fast::key_order_check(io.p0.cast(), io.cp0.cast_mut().cast())?;
+                let a = crate::f2::leaf_fast::key_order_check(io.p0.cast(), io.cp0)?;
                 io.p1 = core::ptr::with_exposed_provenance_mut(a as usize);
             }
             14 => {
@@ -458,7 +457,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 opt_invalidate_rs(io.u32_0)?;
                 crate::f2::pg::command_increment()?;
                 if io.b0 {
-                    crate::f2::leaf_fast::key_order_notice(rel.cast(), io.cp1.cast_mut().cast())?;
+                    crate::f2::leaf_fast::key_order_notice(rel.cast(), io.cp1)?;
                 }
                 crate::f2::pg::close_relation(rel.cast(), 0)?;
             }

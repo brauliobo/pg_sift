@@ -17,7 +17,6 @@ use crate::seg_abi::{
 use crate::segment::{
     docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
 };
-use crate::status::status_ok;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -197,13 +196,15 @@ unsafe fn scan_dead_rs(
                 let base = (byte / (BLCKSZ as u32)) * (BLCKSZ as u32);
                 if base != dirty_page {
                     let nbytes = (BLCKSZ as u32).min(h.nsb.div_ceil(8) - base) as usize;
-                    status_ok(seg_live_copy(
-                        &raw const l,
-                        live2_dirty_start(h) + u64::from(base),
-                        nbytes,
-                        dirty.as_mut_ptr(),
+                    crate::host::res_val_to_status(
+                        seg_live_copy(
+                            &raw const l,
+                            live2_dirty_start(h) + u64::from(base),
+                            nbytes,
+                            dirty.as_mut_ptr(),
+                        ),
                         err,
-                    ))?;
+                    )?;
                     dirty_page = base;
                 }
                 if (dirty[(byte - base) as usize] & (1u8 << ((sb - sb_lo) % 8))) == 0 {
@@ -398,14 +399,16 @@ unsafe fn write_dead_count(
         let n = (slot % cap) + 1;
         w.counts[(n - 1) as usize] = count;
         if n == cap || slot + 1 == w.header.nslots {
-            status_ok(seg_live2_set_dead(
-                &raw const w.live,
-                &raw const w.header,
-                slot + 1 - n,
-                n,
-                w.counts.as_ptr(),
-                &mut *err,
-            ))?;
+            crate::host::res_val_to_status(
+                seg_live2_set_dead(
+                    &raw const w.live,
+                    &raw const w.header,
+                    slot + 1 - n,
+                    n,
+                    w.counts.as_ptr(),
+                ),
+                err,
+            )?;
         }
     }
     Ok(())
@@ -423,7 +426,7 @@ pub unsafe fn sift_rs_r3_seg_refresh_dead(
         seg_refresh_bounds(s, rf);
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
-        let st = seg_live2_header(&raw const l, &raw mut h, err);
+        let st = crate::host::res_to_status(seg_live2_header(&raw const l, &raw mut h), err);
         crate::try_status!(st);
         if h.tbl_ndead == h.ndead {
             return SiftStatus::Ok;
@@ -440,13 +443,9 @@ pub unsafe fn sift_rs_r3_seg_refresh_dead(
             return st;
         }
         if h.nslots == 0 {
-            crate::try_status!(seg_live2_set_dead(
-                &raw const l,
-                &raw const h,
-                0,
-                0,
-                ptr::null(),
-                &mut *err
+            crate::try_status!(crate::host::res_to_status(
+                seg_live2_set_dead(&raw const l, &raw const h, 0, 0, ptr::null()),
+                err,
             ));
         }
         seg_sr_release(&raw mut s.sr);
@@ -507,14 +506,10 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                     dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
                                     (o + 1) as u16,
                                 );
-                                let mut is_dead = false;
-                                status_ok(seg_call_bulkdelete_cb(
-                                    cb,
-                                    &raw mut tid,
-                                    cbstate,
-                                    &raw mut is_dead,
-                                    &mut *err,
-                                ))?;
+                                let is_dead = crate::host::res_val_to_status(
+                                    seg_call_bulkdelete_cb(cb, &raw mut tid, cbstate),
+                                    err,
+                                )?;
                                 if is_dead {
                                     dead.push(
                                         first + (k as u64) * u64::from(rows.w) * 8 + (o as u64),
@@ -569,14 +564,10 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                         dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
                                         (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
                                     );
-                                    let mut is_dead = false;
-                                    status_ok(seg_call_bulkdelete_cb(
-                                        cb,
-                                        &raw mut tid,
-                                        cbstate,
-                                        &raw mut is_dead,
-                                        &mut *err,
-                                    ))?;
+                                    let is_dead = crate::host::res_val_to_status(
+                                        seg_call_bulkdelete_cb(cb, &raw mut tid, cbstate),
+                                        err,
+                                    )?;
                                     if is_dead {
                                         dead.push(r);
                                     } else {
@@ -619,8 +610,10 @@ pub unsafe fn sift_rs_r3_seg_live_docs(
             return SiftStatus::Ok;
         }
         let l = seg_live_of(s);
-        let mut ndead = 0u64;
-        crate::try_status!(seg_live_ndead(&raw const l, &raw mut ndead, err));
+        let ndead = match seg_live_ndead(&raw const l) {
+            Ok(v) => v,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
         *out = (*s.hdr).ndocs - ndead;
     }
     SiftStatus::Ok

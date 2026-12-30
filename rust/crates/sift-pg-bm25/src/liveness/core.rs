@@ -12,7 +12,6 @@ use crate::segment::{
     docmap_rs, indexed_rs, loaded_rs, note_sb_dirty, seg_corrupt, seg_docs_rs, seg_page_rs,
     seg_sb_dirty_rs,
 };
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -34,7 +33,7 @@ pub(crate) unsafe fn live2_rs(
         let l = seg_live_of(seg);
         let raw = crate::host::host_alloc_typed::<CLive2>(seg.mcxt, 1, true, false, err)?;
         let l2 = &mut *raw;
-        status_ok(seg_live2_header(&raw const l, &raw mut l2.h, err))?;
+        crate::host::res_val_to_status(seg_live2_header(&raw const l, &raw mut l2.h), err)?;
         let nfields = crate::segment::seg_nfields_rs(seg, err)?;
         let has_fl = (seg.fmt >= SIFT_SEGFMT_FIELDLIVE && seg.fmt < SIFT_SEGFMT_F21)
             || (seg.fmt >= SIFT_SEGFMT_F21 && nfields > 0);
@@ -76,16 +75,11 @@ pub(crate) unsafe fn live2_rows_rs(
             if sb < sb_lo || sb > sb_hi {
                 return Ok(ptr::null());
             }
-            let (mut len, mut rstart) = (0u64, 0u64);
-            status_ok(seg_live2_region(
-                &raw const l,
-                &raw const l2.h,
-                sb - sb_lo,
-                &raw mut len,
-                &raw mut rstart,
+            let mut len = 0u64;
+            l2.rstart = crate::host::res_val_to_status(
+                seg_live2_region(&raw const l, &raw const l2.h, sb - sb_lo, &raw mut len),
                 err,
-            ))?;
-            l2.rstart = rstart;
+            )?;
             if len == 0 {
                 return Ok(ptr::null());
             }
@@ -108,13 +102,10 @@ pub(crate) unsafe fn live2_rows_rs(
                 SIFT_SIMD_ALIGN,
                 err,
             )?;
-            status_ok(seg_live_copy(
-                &raw const l,
-                rstart,
-                len as usize,
-                l2.rbuf.add(24),
+            crate::host::res_val_to_status(
+                seg_live_copy(&raw const l, l2.rstart, len as usize, l2.rbuf.add(24)),
                 err,
-            ))?;
+            )?;
             let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
             for w in &r.pages {
@@ -251,7 +242,10 @@ unsafe fn live_sb_bits(
                 SIFT_SIMD_ALIGN,
                 err,
             )?;
-            status_ok(seg_live_copy(&raw const l, first, len, dm.live_bits, err))?;
+            crate::host::res_val_to_status(
+                seg_live_copy(&raw const l, first, len, dm.live_bits),
+                err,
+            )?;
             sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
@@ -476,14 +470,10 @@ pub(crate) unsafe fn seg_term_stats_rs(
         if info.slot >= 0 {
             let l = seg_live_of(seg);
             let kh = (*live2_rs(seg, err)?).h;
-            let mut dead = 0u32;
-            status_ok(seg_live2_dead(
-                &raw const l,
-                &raw const kh,
-                info.slot as u32,
-                &raw mut dead,
+            let dead = crate::host::res_val_to_status(
+                seg_live2_dead(&raw const l, &raw const kh, info.slot as u32),
                 err,
-            ))?;
+            )?;
             info.ldf -= info.df.min(dead);
             if kh.tbl_ndead < kh.ndead && info.ldf > 0 {
                 let ndocs = (*seg.hdr).ndocs;
@@ -514,14 +504,11 @@ pub(super) unsafe fn delete_ranks(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = seg_live_of(seg);
-        status_ok(seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
-        status_ok(seg_live_clear(
-            &raw const l,
-            sb - (*seg.hdr).sb_lo,
-            dead,
-            nd,
+        crate::host::res_val_to_status(seg_mark_dirty(seg.index, &raw mut seg.entry), err)?;
+        crate::host::res_val_to_status(
+            seg_live_clear(&raw const l, sb - (*seg.hdr).sb_lo, dead, nd),
             err,
-        ))?;
+        )?;
         let dm = &mut *docmap_rs(seg, err)?;
         dm.live_ok = false;
         dm.live_om_ok = false;
@@ -539,17 +526,19 @@ pub(super) unsafe fn delete_bits2(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = seg_live_of(seg);
-        status_ok(seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
+        crate::host::res_val_to_status(seg_mark_dirty(seg.index, &raw mut seg.entry), err)?;
         let l2 = &mut *live2_rs(seg, err)?;
-        status_ok(seg_live2_clear(
-            &raw const l,
-            &raw const l2.h,
-            sb - (*seg.hdr).sb_lo,
-            bits,
-            nd,
-            dead,
+        crate::host::res_val_to_status(
+            seg_live2_clear(
+                &raw const l,
+                &raw const l2.h,
+                sb - (*seg.hdr).sb_lo,
+                bits,
+                nd,
+                dead,
+            ),
             err,
-        ))?;
+        )?;
         l2.rok = false;
         l2.h.ndead += nd as u32;
         l2.h.dead_dl += dead.dl;

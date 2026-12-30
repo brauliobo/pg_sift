@@ -11,7 +11,7 @@ use crate::eval_abi::CSiftPlan;
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, set_err};
 use crate::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
 use crate::par_api::{
-    CSiftPar, par_merge_stream_status, par_stream_finish_status, sift_par_finish, sift_par_publish,
+    CSiftPar, par_merge_stream_res, par_stream_finish_res, sift_par_finish, sift_par_publish,
     sift_par_units_grow,
 };
 use crate::phrase_api::doc_pass;
@@ -283,7 +283,13 @@ pub(crate) unsafe fn rank_par_stream_finish(
     out_emitter: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { par_stream_finish_status(par.cast(), Some(next_cb), arg, out_emitter, err) }
+    match unsafe { par_stream_finish_res(par.cast(), Some(next_cb), arg) } {
+        Ok(em) => {
+            unsafe { *out_emitter = em };
+            SiftStatus::Ok
+        }
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
 }
 #[inline]
 pub(crate) unsafe fn rank_par_merge_stream(
@@ -294,5 +300,10 @@ pub(crate) unsafe fn rank_par_merge_stream(
     emit_arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { par_merge_stream_status(par.cast(), next_cb, next_arg, Some(emit_cb), emit_arg, err) }
+    unsafe {
+        crate::host::res_to_status(
+            par_merge_stream_res(par.cast(), next_cb, next_arg, Some(emit_cb), emit_arg),
+            err,
+        )
+    }
 }

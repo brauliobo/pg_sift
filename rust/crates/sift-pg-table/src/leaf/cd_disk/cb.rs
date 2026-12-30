@@ -25,10 +25,7 @@ unsafe extern "C" fn disk_dir_data_head_cb(ctx: *mut c_void, dh: u32) -> u32 {
     }
 }
 fn flush_new_pages(d: &mut DiskChainRs) -> Result<(), SiftError> {
-    cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 11, p1: d.new_pages.as_mut_ptr().cast()),
-    )
+    unsafe { crate::leaf::cd_newlog_end(d.new_pages.as_mut_ptr().cast()) }
 }
 unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -> u32 {
     unsafe {
@@ -107,11 +104,8 @@ unsafe extern "C" fn disk_dir_add_cb(
     let mut head = dh;
     unsafe {
         crate::common::tbl_pg_val(rel, || {
-            let _ = cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 4, b: 11));
-            cd_op(
-                7,
-                &mut sift_pg_base::req!(CSiftF2PgIo; a: 11, p1: d.new_pages.as_mut_ptr().cast()),
-            )?;
+            crate::leaf::cd_visit_id(11);
+            crate::leaf::cd_newlog_end(d.new_pages.as_mut_ptr().cast())?;
             d.tail_committed = false;
             sift_rs_disk_dir_add(DiskDirAddReq {
                 ctx: ptr::from_mut(&mut dc).cast(),
@@ -176,10 +170,7 @@ unsafe extern "C" fn disk_new_page_cb(
             if blk != INVALID_BLOCK_NUMBER {
                 d.alloc_blks.push(blk);
             }
-            let mut nio =
-                sift_pg_base::req!(CSiftF2PgIo; a: 10, p1: d.new_pages.as_mut_ptr().cast(), b: blk);
-            cd_op(7, &mut nio)?;
-            let page: *mut u8 = nio.p2.cast();
+            let page: *mut u8 = crate::leaf::cd_newlog_page(d.new_pages.as_mut_ptr().cast(), blk)?;
             sift_col_delta_page_init(page, gen_id, pid, prev, depth);
             let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>();
             let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>();
@@ -191,16 +182,10 @@ unsafe extern "C" fn disk_new_page_cb(
                 ));
             }
             d.chain_mask = *h_mask;
-            let mut lio =
-                sift_pg_base::req!(CSiftF2PgIo; a: 2, cp0: c"legacy_delta_header".as_ptr().cast());
-            let _ = cd_op(2, &mut lio);
-            if lio.b0 {
+            if crate::leaf::cd_test_flag(c"legacy_delta_header") {
                 *h_flags &= !SIFT_CDPG_CHAIN_MASK;
                 *h_mask = 0;
-                let _ = cd_op(
-                    7,
-                    &mut sift_pg_base::req!(CSiftF2PgIo; a: 7, p1: page.cast()),
-                );
+                crate::leaf::cd_page_seal(page.cast());
             }
             Ok(blk)
         })
@@ -221,7 +206,7 @@ unsafe extern "C" fn disk_commit_anchor_cb(ctx: *mut c_void, a: *const CSiftColD
                 d.committed = true;
                 d.alloc_blks.clear();
                 d.replace_blks.clear();
-                cd_op(2, &mut sift_pg_base::req!(CSiftF2PgIo; a: 3))?;
+                crate::leaf::cd_fail_inject_point()?;
                 return Ok(());
             }
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
@@ -295,10 +280,7 @@ pub unsafe fn cdio_dir_newest_data_try(
 }
 pub unsafe fn sift_col_delta_disk_writer(d_p: *mut DiskChainRs) -> CSiftColDeltaWriter {
     let d = unsafe { &mut *d_p };
-    let _ = cd_op(
-        7,
-        &mut sift_pg_base::req!(CSiftF2PgIo; a: 12, p0: d.rel.cast(), p1: d.new_pages.as_mut_ptr().cast()),
-    );
+    unsafe { crate::leaf::cd_newlog_init(d.new_pages.as_mut_ptr().cast(), d.rel) };
     d.tail_blk = if d.capture.is_null() {
         partentry_disk_tail_blk(unsafe { &*d.entry })
     } else {

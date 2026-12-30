@@ -401,8 +401,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                 drop(old);
                 pg_mcxt_delete(tmp.cast());
             } else {
-                let mut dir = ptr::null_mut();
-                check_st(eval_dir_read(h.index, &mut dir, &mut eb), &eb);
+                let dir = crate::host::unwrap_or_raise(eval_dir_read(h.index));
                 let mut len = 0usize;
                 let b = sift_dir_export(dir, &mut len);
                 sift_par_set_bind(par.sh.cast(), par.area.cast(), b.cast(), len);
@@ -471,11 +470,16 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
         let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
         if sb != *vm_sb_io {
             *vm_sb_io = sb;
-            crate::try_status!(eval_vis_sb_mask(h.vis_ptr, sb, allvis, err));
+            crate::try_status!(crate::host::res_to_status(
+                eval_vis_sb_mask(h.vis_ptr, sb, allvis),
+                err,
+            ));
         }
         if ((*allvis.add(pg / 64) >> (pg % 64)) & 1) == 0 {
-            let mut n = 0;
-            return eval_vis_filter_page(h.vis_ptr, blk, offmask, &mut n, err);
+            return crate::host::res_to_status(
+                eval_vis_filter_page(h.vis_ptr, blk, offmask).map(|_| ()),
+                err,
+            );
         }
         SiftStatus::Ok
     }

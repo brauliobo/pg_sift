@@ -9,7 +9,6 @@ use crate::bm25::{
 };
 use crate::dispatch::live::pg_analyzer_cfg_from_index;
 use crate::dispatch::pos_text_slice;
-use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
     create_empty_pathtarget, exprCollation, get_atttypetypmodcoll, get_func_name,
@@ -25,7 +24,7 @@ use crate::planner_maintenance::plan::ast::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode, SiftErrBuf};
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
@@ -188,8 +187,7 @@ pub(super) fn amcost_est(
         if !out && ii_inf.nkeys > 1 {
             let mut have = SiftAnalyzerConfig::default();
             let mut dflt = SiftAnalyzerConfig::default();
-            let mut eb = SiftErrBuf::default();
-            check_st(pg_analyzer_cfg_from_index(idx, &mut have, &mut eb), &eb);
+            crate::host::unwrap_or_raise(pg_analyzer_cfg_from_index(idx, &mut have));
             sift_analyzer_config_set_synthetic(
                 &mut have,
                 c_int::from(have.prefix_len),

@@ -45,9 +45,7 @@ const COL_SQL_CLUSTERING: c_int = 15;
 const COL_SQL_CHOICES: c_int = 16;
 
 unsafe fn cstr_text(s: *const c_char) -> Result<usize, SiftError> {
-    host_out(0usize, |out, eb| unsafe {
-        crate::pg_prim::cstr_to_text_z(s, out, eb)
-    })
+    unsafe { crate::pg_prim::cstr_to_text_z(s) }
 }
 
 fn sql_table_major(relid: u32) -> Result<u16, SiftError> {

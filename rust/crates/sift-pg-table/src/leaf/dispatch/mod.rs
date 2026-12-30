@@ -12,7 +12,7 @@ use sift_pg_base::pg::externs::{
 };
 use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
-mod cd;
+pub mod cd;
 mod d;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
@@ -30,8 +30,8 @@ pub use crate::leaf::dispatch::d::*;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
-    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, lock_op, sift_f2_pg_c_op_try,
-    sift_f2_pg_rel_info, sift_f2_pg_snap_info, sift_tbl_host_ops,
+    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_f2_pg_rel_info,
+    sift_f2_pg_snap_info, sift_tbl_host_ops,
 };
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,

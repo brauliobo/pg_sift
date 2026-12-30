@@ -395,12 +395,11 @@ pub(crate) fn sql_test_blob_op(
                     };
                     let len = (info.post_len - pos_sub) as usize;
                     let mut raw = vec![0u8; len.max(1)];
-                    let gr = host_status!(
-                        seg_sr_read,
+                    let gr = seg_sr_read(
                         &raw mut (*seg).sr,
                         info.post_off,
                         len,
-                        raw.as_mut_ptr().cast()
+                        raw.as_mut_ptr().cast(),
                     );
                     sift_seg_close(seg);
                     gr?;

@@ -95,9 +95,7 @@ impl KeySpoolHost for KsCtx {
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe {
-            crate::dispatch::io::seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), eb)
-        })
+        unsafe { crate::dispatch::io::seg_sw_write(self.sw, data.as_ptr().cast(), data.len()) }
     }
 
     fn tf_restarts_rewind(&mut self) -> Result<(), SiftError> {
@@ -131,15 +129,14 @@ struct PosCursorHost(*mut CSiftPostingCursor);
 impl PosIoHost for PosCursorHost {
     fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let view = unsafe { read_cursor_view(self.0) };
-        crate::host::call_host(|eb| unsafe {
+        unsafe {
             pos_sr_read_try(
                 view.sr,
                 view.posoff.wrapping_add(off),
                 dst.as_mut_ptr(),
                 dst.len(),
-                eb,
             )
-        })
+        }
     }
 
     fn on_ckpt_bytes(&mut self, bytes: u64) {

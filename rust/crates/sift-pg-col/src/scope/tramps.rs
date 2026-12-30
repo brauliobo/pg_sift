@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int
 pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |out| sift_rs_scope_stamp_key(index, out)) }
 }
-pub unsafe extern "C" fn sift_scope_legs_find(
+pub unsafe fn sift_scope_legs_find(
     index: *mut HostRel,
     scope: c_int,
     legs: *mut SiftScopeLegC,
