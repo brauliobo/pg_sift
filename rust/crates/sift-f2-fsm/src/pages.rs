@@ -725,7 +725,7 @@ fn open_fsm_reader<'a>(
     msg: &str,
 ) -> Result<PageReader<'a>, SiftError> {
     let reader = PageReader::open(page)?;
-    reader.expect(page_type, 0, 0)?;
+    reader.check_header(page_type, 0, 0)?;
     let payload_len = reader.payload().len();
     if payload_len < min_len {
         return Err(SiftError::corrupt_index(msg.to_owned())

@@ -35,11 +35,9 @@ use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{SiftCachePin, SiftMeasMaskC};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashSet;
 unsafe fn cached_slab_cells_inner(
@@ -256,146 +254,150 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
     let relhash = unsafe { sift_pg_w5a_f2_rel_hash(p.rel) };
-    let mut seen_gens = HashSet::new();
-    for i in 0..p.n.max(0) as usize {
-        let s_ptr = unsafe { p.s.add(i) };
-        let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
-        let mut meta_excl = false;
-        unsafe {
-            crate::pg_result(p.rel, || {
-                sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl)
-            })
-        };
-        if s.part_gen == 0
-            || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
-            || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) }
-            || !seen_gens.insert(s.part_gen)
-            || meta_excl
-        {
-            continue;
-        }
-        let st = unsafe { slot_dv_stamp(p_ptr, s_ptr) };
-        let key = CSiftDvDeltaKey {
-            locator: loc,
-            summary: sc.summary,
-            relhash,
-            has_relhash: true,
-            pad0: [0; 3],
-            part_gen: s.part_gen,
-            dv_gen: s.d.dv_gen,
-            dv_lsn: st.lsn,
-            dv_count: st.count,
-            dv_pages: st.pages,
-            ord: sc.ord,
-            meta_gen: p.pair_gen,
-            excl_key,
-            pad1: 0,
-            need: unsafe { *(&raw const decode_need).cast() },
-        };
-        let (mut pin, mut exact) = (ptr::null_mut::<SiftCachePin>(), false);
-        let cached =
-            unsafe { sift_scope_dv_delta_get(&key, p.snap, snap_xmin, &mut pin, &mut exact) };
-        if !cached.is_null() && exact {
-            unsafe {
-                fold_dv_entry(p_ptr, cached.cast(), scope_key, span, k);
-                sift_pin_cache_unpin(pin);
-            }
-            continue;
-        }
-        let ins_ok =
-            unsafe { sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin) };
-        let dv_ok = snap_xmin != 0 && (st.max_xid == 0 || st.max_xid < snap_xmin);
-        let settled = ins_ok && dv_ok;
-        let settled_after = if settled {
-            max_fxid(s.d.max_xid, st.max_xid)
-        } else {
-            0
-        };
-        let mut cx = ptr::null_mut();
-        unsafe {
-            let parent = sift_host_current_mcxt();
-            pg_rs_call(p.rel, |eb| {
-                sift_pg_mcxt_create(parent, c"sift scope DV rows".as_ptr(), false, &mut cx, eb)
-            });
-        }
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let mut built: CScopeDvDeltaEntry = FromZeros::new_zeroed();
-        built.nmeas = sc.shape.nmeas;
-        built.ndims = sc.shape.ndims;
-        built.has_time = sc.time_leaf >= 0;
-        let _ = unsafe { sift_f2s_slot_dv(p_ptr, s_ptr, 0) };
-        let dv = unsafe { &*(*s_ptr.cast::<CScopeSlotFull>()).dv };
-        let mut total = 0u32;
-        let mut built_ok = true;
-        for d in 0..dv.ndirty.max(0) as usize {
-            let mut rows_p = ptr::null();
-            total += unsafe {
-                sift_f2s_granule_gone(p_ptr, s_ptr, (*dv.gran.add(d)).granule_id, &mut rows_p)
-            };
-            if total > SIFT_DV_PART_CACHE_MAX_ROWS {
-                built_ok = false;
-                break;
-            }
-        }
-        if built_ok && total > 0 {
-            let retain_sel = settled && st.pages != 0;
-            unsafe {
-                crate::pg_result(p.rel, || {
-                    sift_rs_f2b_dv_entry_alloc(
-                        (&raw mut built).cast(),
-                        total,
-                        retain_sel,
-                        decode_need,
+    let ok = unsafe {
+        crate::pg_result_val(p.rel, || -> Result<bool, sift_host::SiftError> {
+            let mut seen_gens = HashSet::new();
+            for i in 0..p.n.max(0) as usize {
+                let s_ptr = p.s.add(i);
+                let s = &*s_ptr.cast::<CScopeSlotFull>();
+                let mut meta_excl = false;
+                sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl)?;
+                if s.part_gen == 0
+                    || !sift_rmask_want_span(&mask, s.base, s.ng)
+                    || !sift_f2s_slot_dirty(p_ptr, s_ptr.cast())
+                    || !seen_gens.insert(s.part_gen)
+                    || meta_excl
+                {
+                    continue;
+                }
+                let st = slot_dv_stamp(p_ptr, s_ptr);
+                let key = CSiftDvDeltaKey {
+                    locator: loc,
+                    summary: sc.summary,
+                    relhash,
+                    has_relhash: true,
+                    pad0: [0; 3],
+                    part_gen: s.part_gen,
+                    dv_gen: s.d.dv_gen,
+                    dv_lsn: st.lsn,
+                    dv_count: st.count,
+                    dv_pages: st.pages,
+                    ord: sc.ord,
+                    meta_gen: p.pair_gen,
+                    excl_key,
+                    pad1: 0,
+                    need: *(&raw const decode_need).cast(),
+                };
+                let (mut pin, mut exact) = (ptr::null_mut::<SiftCachePin>(), false);
+                let cached =
+                    sift_scope_dv_delta_get(&key, p.snap, snap_xmin, &mut pin, &mut exact);
+                if !cached.is_null() && exact {
+                    fold_dv_entry(p_ptr, cached.cast(), scope_key, span, k);
+                    sift_pin_cache_unpin(pin);
+                    continue;
+                }
+                let ins_ok = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
+                let dv_ok = snap_xmin != 0 && (st.max_xid == 0 || st.max_xid < snap_xmin);
+                let settled = ins_ok && dv_ok;
+                let settled_after = if settled {
+                    max_fxid(s.d.max_xid, st.max_xid)
+                } else {
+                    0
+                };
+                let mut cx = ptr::null_mut();
+                let parent = sift_host_current_mcxt();
+                sift_pg_base::guard::call_host(|eb| {
+                    sift_pg_mcxt_create(
+                        parent,
+                        c"sift scope DV rows".as_ptr(),
+                        false,
+                        &mut cx,
+                        eb,
                     )
-                });
-                let part = slot_part_open(p_ptr, s_ptr);
-                let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
-                crate::pg_result(p.rel, || {
-                    sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask)
-                });
-                sift_f2s_decode_dv_granules(
-                    p_ptr,
-                    s_ptr.cast(),
-                    core::ptr::from_ref(dv).cast(),
-                    *(&raw const decode_need).cast(),
-                    cached,
-                    total,
-                    (&raw mut built).cast(),
-                );
-                crate::pg_result(p.rel, || {
-                    sift_pg_w5a_part_set_read_page(part, false, &mut saved_rp, &mut saved_mask)
-                });
+                })?;
+                let mut built: CScopeDvDeltaEntry = FromZeros::new_zeroed();
+                let mut built_ok = true;
+                let step_res: Result<(), sift_host::SiftError> = (|| {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                    built.nmeas = sc.shape.nmeas;
+                    built.ndims = sc.shape.ndims;
+                    built.has_time = sc.time_leaf >= 0;
+                    let _ = sift_f2s_slot_dv(p_ptr, s_ptr, 0);
+                    let dv = &*(*s_ptr.cast::<CScopeSlotFull>()).dv;
+                    let mut total = 0u32;
+                    for d in 0..dv.ndirty.max(0) as usize {
+                        let mut rows_p = ptr::null();
+                        total += sift_f2s_granule_gone(
+                            p_ptr,
+                            s_ptr,
+                            (*dv.gran.add(d)).granule_id,
+                            &mut rows_p,
+                        );
+                        if total > SIFT_DV_PART_CACHE_MAX_ROWS {
+                            built_ok = false;
+                            break;
+                        }
+                    }
+                    if built_ok && total > 0 {
+                        let retain_sel = settled && st.pages != 0;
+                        sift_rs_f2b_dv_entry_alloc(
+                            (&raw mut built).cast(),
+                            total,
+                            retain_sel,
+                            decode_need,
+                        )?;
+                        let part = slot_part_open(p_ptr, s_ptr);
+                        let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
+                        sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask)?;
+                        sift_f2s_decode_dv_granules(
+                            p_ptr,
+                            s_ptr.cast(),
+                            core::ptr::from_ref(dv).cast(),
+                            *(&raw const decode_need).cast(),
+                            cached,
+                            total,
+                            (&raw mut built).cast(),
+                        );
+                        sift_pg_w5a_part_set_read_page(
+                            part,
+                            false,
+                            &mut saved_rp,
+                            &mut saved_mask,
+                        )?;
+                    }
+                    Ok(())
+                })();
+                if !cached.is_null() {
+                    sift_pin_cache_unpin(pin);
+                }
+                if let Err(e) = step_res {
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                    free_mask(&mask);
+                    return Err(e);
+                }
+                if !built_ok {
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                    return Ok(false);
+                }
+                if st.pages == 0
+                    || st.pages == (*s_ptr.cast::<CScopeSlotFull>()).dv_stream_len
+                {
+                    sift_scope_dv_delta_put(
+                        &key,
+                        p.snap,
+                        settled,
+                        settled_after,
+                        (&raw const built).cast(),
+                    );
+                }
+                fold_dv_entry(p_ptr, &built, scope_key, span, k);
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             }
-        }
-        drop(_mcxt);
-        if !cached.is_null() {
-            unsafe { sift_pin_cache_unpin(pin) };
-        }
-        if !built_ok {
-            let _eb = SiftErrBuf::default();
-            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast()) };
-            free_mask(&mask);
-            return false;
-        }
-        if st.pages == 0 || st.pages == unsafe { (*s_ptr.cast::<CScopeSlotFull>()).dv_stream_len } {
-            unsafe {
-                sift_scope_dv_delta_put(
-                    &key,
-                    p.snap,
-                    settled,
-                    settled_after,
-                    (&raw const built).cast(),
-                )
-            };
-        }
-        unsafe {
-            fold_dv_entry(p_ptr, &built, scope_key, span, k);
-            let _eb = SiftErrBuf::default();
-            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-        }
-    }
+            Ok(true)
+        })
+    };
     free_mask(&mask);
-    true
+    ok
 }
 #[inline]
 fn mix_sig_u64(h: u64, v: u64) -> u64 {

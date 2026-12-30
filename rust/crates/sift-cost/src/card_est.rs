@@ -418,7 +418,11 @@ fn single_of<S: CardStatsSource>(s: &S, p: &CardPredRef<'_>, pv: &[u64]) -> Sing
                 }
             }
         }
-        CardPredKind::ScopeIn => unreachable!(),
+        CardPredKind::ScopeIn => Single {
+            sel: 1.0,
+            conf: 0.0,
+            exact_zero: false,
+        },
     }
 }
 

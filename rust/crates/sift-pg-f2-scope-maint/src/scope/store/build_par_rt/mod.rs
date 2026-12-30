@@ -498,8 +498,8 @@ pub(super) unsafe fn participate(
     } else {
         "scope"
     };
-    let cname = sift_pg_base::cstr::cstring_lossy(format!("{pfx}.{who}"));
-    unsafe {
+    let mut init_writer = || unsafe {
+        let cname = sift_pg_base::cstr::cstring_lossy(format!("{pfx}.{who}"));
         sift_handoff_writer_init(
             out.cast(),
             handoff_slot(sh, who).cast(),
@@ -509,7 +509,8 @@ pub(super) unsafe fn participate(
             cx,
         );
         sift_handoff_writer_set_budget(out.cast(), (&raw mut hpb).cast());
-    }
+    };
+    init_writer();
     if !wc.is_null() {
         unsafe { (*wc).out = out };
     }

@@ -590,7 +590,8 @@ impl<'a> Daymask<'a> {
                         }
                         false
                     }
-                    SiftDaymaskMode::Empty | SiftDaymaskMode::Full => unreachable!(),
+                    SiftDaymaskMode::Empty => false,
+                    SiftDaymaskMode::Full => true,
                 }
             }
         }

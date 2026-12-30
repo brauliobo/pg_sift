@@ -57,7 +57,7 @@ ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-e
 PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
 THREAD_LOCAL_CEILING = 31
-PG_PANIC_CEILING = 299
+PG_PANIC_CEILING = 1
 INLINE_40_CEILING = 59
 INLINE_ATTR_RE = re.compile(r"^#\s*\[\s*inline(?:\s*\([^)]*\))?\s*\]$")
 FFI_CRATE = "rust/crates/sift-ffi/"

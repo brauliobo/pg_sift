@@ -168,9 +168,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
                 }
             } else {
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
-                let cname =
-                    std::ffi::CString::new(format!("fscope.{ord}.{}", fz.who)).unwrap_or_default();
+                let who = fz.who;
                 crate::pg_result(fz.index, || {
+                    let cname = sift_pg_base::cstr::cstring_lossy(format!("fscope.{ord}.{who}"));
                     sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f)
                 });
             }

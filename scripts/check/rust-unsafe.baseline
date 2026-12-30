@@ -1,0 +1,20 @@
+# Permanent per-crate unsafe block / unsafe fn ratchet baseline (only lower; never raise).
+sift-ffi	340	54
+sift-pg-agg-abi	10	19
+sift-pg-agg-exec	3658	3510
+sift-pg-agg-plan	5071	2322
+sift-pg-agg-plan-cold	155	127
+sift-pg-base	270	267
+sift-pg-bm25	2796	1978
+sift-pg-col	1393	947
+sift-pg-core	930	965
+sift-pg-f1	7120	4140
+sift-pg-f2-agg	3335	2544
+sift-pg-f2-scope	1259	757
+sift-pg-f2-scope-maint	6912	5134
+sift-pg-f2-storage	7828	5604
+sift-pg-f2-storage-maint	697	297
+sift-pg-runtime	2755	1687
+sift-pg-sys	23	13
+sift-pg-table	2907	1776
+sift-simd	68	44

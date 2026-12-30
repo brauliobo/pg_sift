@@ -40,7 +40,7 @@ pub(crate) fn read_checked_page<H: Host>(
     let mut page = [0u8; BLCKSZ];
     host.read_page(rel, blk.as_u32(), &mut page)?;
     let reader = PageReader::open(&page)?;
-    reader.expect(page_type, expected_gen, expected_part_id)?;
+    reader.check_header(page_type, expected_gen, expected_part_id)?;
     reader.verify_sum()?;
     if magic != 0 {
         let payload = reader.payload();

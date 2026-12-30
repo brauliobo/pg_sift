@@ -184,22 +184,23 @@ pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
 }
 #[inline]
 pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
-    let c = std::ffi::CString::new(msg).unwrap_or_default();
     let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::leaf::sift_f2_pg_cd_op_try(
-            2,
-            &mut CSiftF2PgIo {
-                a: 6,
-                b: 0,
-                p0: rel.cast(),
-                cp0: c.as_ptr().cast(),
-                ..Default::default()
-            },
-            &mut eb,
-        )
-    };
-    drop(c);
+    let st = (|| {
+        let c = sift_pg_base::cstr::cstring_lossy(msg);
+        unsafe {
+            crate::leaf::sift_f2_pg_cd_op_try(
+                2,
+                &mut CSiftF2PgIo {
+                    a: 6,
+                    b: 0,
+                    p0: rel.cast(),
+                    cp0: c.as_ptr().cast(),
+                    ..Default::default()
+                },
+                &mut eb,
+            )
+        }
+    })();
     unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 /* ---- Compact helpers (`cd_compact.rs`) ---- */

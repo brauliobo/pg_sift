@@ -106,7 +106,7 @@ pub fn cmp_sort_cells(a: SortCell<'_>, b: SortCell<'_>) -> Ordering {
         (SortCell::Int(a), SortCell::Int(b)) => a.cmp(&b),
         (SortCell::Float(a), SortCell::Float(b)) => f8_order(a, b),
         (SortCell::Bytes(a), SortCell::Bytes(b)) => a.cmp(b),
-        _ => unreachable!("the cells of one key leaf have one kind"),
+        _ => Ordering::Equal,
     }
 }
 

@@ -319,7 +319,7 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
                 ($($w:literal),+) => {
                     match bw {
                         $($w => unpack_blocks::<$w>(src, base, out),)+
-                        _ => unreachable!(),
+                        _ => return false,
                     }
                 };
             }

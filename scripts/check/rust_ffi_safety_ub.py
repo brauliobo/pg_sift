@@ -1,0 +1,158 @@
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ah) for rust-ffi-safety.py."""
+
+import re
+
+UNSAFE_BASELINE_REL = "scripts/check/rust-unsafe.baseline"
+FORBID_UNSAFE_FLOOR = 42
+
+VEC_FROM_RAW_RE = re.compile(r"\bVec::from_raw_parts\s*\(")
+STRING_FROM_RAW_RE = re.compile(r"\bString::from_raw_parts\s*\(")
+PANIC_CALL_RE = re.compile(
+    r"\.(?:unwrap|expect|unwrap_err|expect_err)\s*\("
+    r"|\b(?:panic|unreachable|todo|unimplemented)!\s*[\(\[\{]"
+)
+PAGE_READER_EXPECT_RE = re.compile(r"\.expect\s*\(\s*SiftPageType::")
+LIST_HELPER_FN_RE = re.compile(
+    r"\bfn\s+(list_items|slist_items|list_ints|list_oids|list_ptrs)\b[^{;]*\{"
+)
+PG_OWN_BOX_RE = re.compile(r"\bpg_own_box\s*\(")
+OWN_IN_CX_RE = re.compile(r"\bown_in_cx\s*\(")
+OWNED_DROP_RE = re.compile(r"\bowned_drop\s*\(")
+STATS_HOOK_C_RE = re.compile(r"\b\w*(?:get_relation_stats_hook|get_index_stats_hook|stats_hook)\w*\b")
+VARDATA_REL_C_RE = re.compile(r"\b(?:v|vardata)\s*->\s*rel\b")
+VARDATA_REL_RS_RE = re.compile(r"\b(?:v|vardata)\.\s*rel\b|\(\*(?:v|vardata)\)\.\s*rel\b")
+UNSAFE_BLOCK_RE = re.compile(r"\bunsafe\s*\{")
+UNSAFE_FN_RE = re.compile(r'\bunsafe\s+(?:extern\s+"[^"]+"\s+)?fn\b')
+FORBID_UNSAFE_RE = re.compile(r"#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]")
+
+
+def _find_balanced(text, open_idx, op="{", cl="}"):
+    depth, i, n = 0, open_idx, len(text)
+    while i < n:
+        c = text[i]
+        if c == op:
+            depth += 1
+        elif c == cl:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
+    """Run permanent avoidable-unsafe checks (aa)-(ae) on a stripped non-test Rust source."""
+    if not rel.endswith("sift-pg-base/src/guard.rs"):
+        for m in VEC_FROM_RAW_RE.finditer(prod):
+            audit["vec_from_raw_parts"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+        for m in STRING_FROM_RAW_RE.finditer(prod):
+            audit["string_from_raw_parts"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    if not (
+        rel.endswith("sift-ffi/src/selftest.rs")
+        or rel.endswith("sift-host/src/page_guard/xlog.rs")
+        or "/sift-host/src/shadow/" in rel
+        or rel.endswith("sift-f2-wire/src/page.rs")
+    ):
+        for m in PANIC_CALL_RE.finditer(prod):
+            tail = prod[m.start():m.start() + 64]
+            if PAGE_READER_EXPECT_RE.match(tail):
+                continue
+            audit["unwrap_expect_panic"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    for m in LIST_HELPER_FN_RE.finditer(prod):
+        fn_name = m.group(1)
+        end_b = _find_balanced(prod, m.end() - 1)
+        if end_b < 0:
+            continue
+        body = prod[m.end():end_b]
+        if re.search(rf"(?<!::)\b(?:self\.)?{fn_name}\s*\(", body):
+            audit["list_items_self_recursion"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()),
+                "detail": f"fn {fn_name} calls itself recursively",
+            })
+
+    if PG_OWN_BOX_RE.search(prod) and OWNED_DROP_RE.search(prod) and not OWN_IN_CX_RE.search(prod):
+        m = OWNED_DROP_RE.search(prod)
+        audit["pg_own_box_drop_mismatch"].append({
+            "file": rel, "crate": crate, "line": line_of(m.start()),
+            "detail": "file mixes pg_own_box (*mut SiftRsOwned) with owned_drop (*mut OwnedSlot) without own_in_cx",
+        })
+
+    if STATS_HOOK_C_RE.search(prod):
+        for m in VARDATA_REL_RS_RE.finditer(prod):
+            audit["pg_hook_uninit_vardata_rel"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()),
+                "detail": f"stats hook reads uninitialized output field `{m.group(0).strip()}`",
+            })
+
+
+def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):
+    """(af) Flag reads of uninitialized VariableStatData->rel inside C stats hooks."""
+    hits = []
+    if not pg_dir.is_dir():
+        return hits
+    for c_path in sorted(pg_dir.rglob("*.c")):
+        rel = c_path.relative_to(root).as_posix()
+        clean = strip_c(c_path.read_text(encoding="utf-8", errors="ignore"))
+        if not STATS_HOOK_C_RE.search(clean):
+            continue
+        line_of = line_index(clean)
+        for m in re.finditer(r"\b\w*stats_hook\w*\s*\([^)]*VariableStatData\s*\*\s*(\w+)\s*\)\s*\{", clean):
+            var = m.group(1)
+            end_b = _find_balanced(clean, m.end() - 1)
+            if end_b < 0:
+                continue
+            body = clean[m.end():end_b]
+            for rm in re.finditer(rf"\b{re.escape(var)}\s*->\s*rel\b", body):
+                hits.append({
+                    "file": rel, "crate": "postgres", "line": line_of(m.end() + rm.start()),
+                    "detail": f"stats hook reads uninitialized output field `{var}->rel`",
+                })
+    return hits
+
+
+def count_unsafe_in_prod(prod):
+    """Return (unsafe_block_count, unsafe_fn_count) for non-test Rust source."""
+    return len(UNSAFE_BLOCK_RE.findall(prod)), len(UNSAFE_FN_RE.findall(prod))
+
+
+def check_unsafe_baseline(root, unsafe_blocks, unsafe_fns, forbid_crates, gates):
+    """Enforce per-crate unsafe block/fn ratchets and #![forbid(unsafe_code)] crate floor."""
+    if len(forbid_crates) < FORBID_UNSAFE_FLOOR and (root / UNSAFE_BASELINE_REL).is_file():
+        gates["forbid_unsafe_floor"].append({
+            "file": "rust/crates", "line": 1,
+            "detail": f"#![forbid(unsafe_code)] crates dropped from floor {FORBID_UNSAFE_FLOOR} to {len(forbid_crates)}",
+        })
+    baseline_path = root / UNSAFE_BASELINE_REL
+    if not baseline_path.is_file():
+        return
+    base_blk, base_fn = {}, {}
+    for line in baseline_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) == 3:
+            base_blk[parts[0]] = int(parts[1])
+            base_fn[parts[0]] = int(parts[2])
+    all_crates = sorted(set(unsafe_blocks) | set(unsafe_fns) | set(base_blk) | set(base_fn))
+    for c in all_crates:
+        nb, nf = unsafe_blocks.get(c, 0), unsafe_fns.get(c, 0)
+        lb, lf = base_blk.get(c, 0), base_fn.get(c, 0)
+        if nb > lb:
+            gates["unsafe_ratchet"].append({
+                "file": f"rust/crates/{c}/src", "line": 1,
+                "detail": f"unsafe {{}} blocks grew from {lb} to {nb} (ratchet {UNSAFE_BASELINE_REL})",
+            })
+        if nf > lf:
+            gates["unsafe_ratchet"].append({
+                "file": f"rust/crates/{c}/src", "line": 1,
+                "detail": f"unsafe fn count grew from {lf} to {nf} (ratchet {UNSAFE_BASELINE_REL})",
+            })

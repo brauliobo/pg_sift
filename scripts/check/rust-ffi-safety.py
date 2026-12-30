@@ -14,8 +14,12 @@ Hard ratchet gates (default mode exits 1 on any violation):
           and zero banned C string fns (sprintf/strcpy/strcat/gets) in postgres/.
   (w)-(z) Zero Box::from_raw outside guard.rs, zero inline opt_slice(.cast::<T>()),
           zero manual bms_next(_member), and zero lcall! macro invocations.
+  (aa)-(ah) Zero Vec/String::from_raw_parts outside guard.rs, zero unwrap/expect/panic/unreachable
+            in non-test src/, zero list_items self-recursion, zero pg_own_box/owned_drop mismatch,
+            zero uninit VariableStatData->rel reads in stats hooks, per-crate unsafe block/fn ratchets,
+            and #![forbid(unsafe_code)] crate floor.
 
-Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline]
+Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
 
 import argparse
@@ -31,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rust_ffi_safety_lib import (
     CVOID_BASELINE_REL,
     RATCHET_CEILINGS,
+    UNSAFE_BASELINE_REL,
     check_ratchets,
     scan_rust_safety,
 )
@@ -46,6 +51,8 @@ def print_audit(gates, audit, elapsed):
         ("rust_static_mut", "(d) Rust-owned static mut"),
         ("bag_slot", "(e) indexed bag[] slots"),
         ("c_void_ratchet", "(f) *c_void ratchet baseline"),
+        ("unsafe_ratchet", "(ag) per-crate unsafe block/fn ratchet baseline"),
+        ("forbid_unsafe_floor", "(ah) #![forbid(unsafe_code)] crate floor"),
     ]
     for key, label in labels:
         items = gates[key]
@@ -107,6 +114,12 @@ def print_audit(gates, audit, elapsed):
         ("opt_slice_cast_gt1", "(x) inline opt_slice(.cast::<T>()) with align > 1"),
         ("manual_bms_next", "(y) manual bms_next(_member) iteration"),
         ("lcall_macro", "(z) deleted lcall! macro"),
+        ("vec_from_raw_parts", "(aa) Vec::from_raw_parts outside guard.rs"),
+        ("string_from_raw_parts", "(ab) String::from_raw_parts outside guard.rs"),
+        ("unwrap_expect_panic", "(ac) unwrap/expect/panic/unreachable in non-test src/"),
+        ("list_items_self_recursion", "(ad) self-recursive list_items/slist_items helper"),
+        ("pg_own_box_drop_mismatch", "(ae) pg_own_box mixed with owned_drop"),
+        ("pg_hook_uninit_vardata_rel", "(af) uninit VariableStatData->rel read in stats hook"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -375,7 +388,44 @@ def run_selftest():
         for k in ("box_from_raw", "opt_slice_cast_gt1", "manual_bms_next", "lcall_macro"):
             assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
 
-    print("rust-ffi-safety: selftest passed (gates a-z)")
+        # (aa)-(af) negative (allowed) and positive (caught) cases
+        (root / "rust/crates/sift-pg-base/src/guard.rs").write_text(
+            "pub unsafe fn take_v<T>(p: *mut T, n: usize) -> Vec<T> { Vec::from_raw_parts(p, n, n) }\n"
+            "pub unsafe fn take_s(p: *mut u8, n: usize) -> String { String::from_raw_parts(p, n, n) }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "#![forbid(unsafe_code)]\n"
+            "pub fn ok_list(l: u64) -> Vec<u64> { fn list_items(l: u64) -> Vec<u64> { vec![l] } list_items(l) }\n"
+            "pub fn ok_page(r: &PageReader) { let _ = r.expect(SiftPageType::Meta); }\n",
+            encoding="utf-8",
+        )
+        (root / "postgres/host.c").write_text(
+            "static bool ok_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) { return false; }\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("vec_from_raw_parts", "string_from_raw_parts", "unwrap_expect_panic", "list_items_self_recursion", "pg_own_box_drop_mismatch", "pg_hook_uninit_vardata_rel"):
+            assert not audit[k], f"false positive in {k}: {audit[k]}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn bad_aa_ae(p: *mut u8, x: Option<u32>) {\n"
+            "    let _ = Vec::from_raw_parts(p, 1, 1);\n"
+            "    let _ = String::from_raw_parts(p, 1, 1);\n"
+            "    let _ = x.unwrap();\n"
+            "    fn list_items(l: u64) -> Vec<u64> { list_items(l) }\n"
+            "    let _ = pg_own_box(p, 1); owned_drop(p);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (root / "postgres/host.c").write_text(
+            "static bool bad_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) { return v->rel != NULL; }\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("vec_from_raw_parts", "string_from_raw_parts", "unwrap_expect_panic", "list_items_self_recursion", "pg_own_box_drop_mismatch", "pg_hook_uninit_vardata_rel"):
+            assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
+
+    print("rust-ffi-safety: selftest passed (gates a-ah)")
     return 0
 
 
@@ -385,6 +435,7 @@ def main():
     ap.add_argument("--audit", action="store_true")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--update-cvoid-baseline", action="store_true")
+    ap.add_argument("--update-unsafe-baseline", action="store_true")
     ap.add_argument("--root", default=None)
     args = ap.parse_args()
     if args.selftest:
@@ -398,6 +449,15 @@ def main():
         ]
         (root / CVOID_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
         print(f"Updated {CVOID_BASELINE_REL}: {audit['c_void_total']} total *c_void across {len(audit['c_void_by_crate'])} crates")
+        return 0
+    if args.update_unsafe_baseline:
+        all_c = sorted(set(audit["unsafe_blocks_by_crate"]) | set(audit["unsafe_fns_by_crate"]))
+        rows = ["# Permanent per-crate unsafe block / unsafe fn ratchet baseline (only lower; never raise)."] + [
+            f"{k}\t{audit['unsafe_blocks_by_crate'].get(k, 0)}\t{audit['unsafe_fns_by_crate'].get(k, 0)}"
+            for k in all_c
+        ]
+        (root / UNSAFE_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
+        print(f"Updated {UNSAFE_BASELINE_REL}: {audit['unsafe_blocks_total']} unsafe blocks, {audit['unsafe_fns_total']} unsafe fns across {len(all_c)} crates ({len(audit['forbid_unsafe_crates'])} forbid crates)")
         return 0
     ratchet_errs, elapsed = check_ratchets(root, audit), time.monotonic() - t0
     if args.json:
@@ -413,8 +473,8 @@ def main():
     for err in ratchet_errs:
         print(f"rust-ffi-safety: [ratchet] {err}")
     summary = ", ".join(
-        [f"{k}={len(gates[k])}" for k in ("transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot", "c_void_ratchet")]
-        + [f"c_void_total={audit['c_void_total']}", f"e2_checked={audit['c_hooks_checked']}"]
+        [f"{k}={len(gates[k])}" for k in ("transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot", "c_void_ratchet", "unsafe_ratchet", "forbid_unsafe_floor")]
+        + [f"c_void_total={audit['c_void_total']}", f"unsafe={audit['unsafe_blocks_total']}/{audit['unsafe_fns_total']}", f"forbid={len(audit['forbid_unsafe_crates'])}", f"e2_checked={audit['c_hooks_checked']}"]
         + [f"{lbl}={len(audit[k])}/{RATCHET_CEILINGS[k]}" for k, lbl in (
             ("from_raw_parts_unguarded", "e1_raw_parts"), ("c_hooks_direct_err", "e2_direct"),
             ("c_hooks_pg_throw", "e2_throw"), ("unguarded_exports_panic_ops", "e3_panic"),
@@ -428,6 +488,9 @@ def main():
             ("while_bsearch", "u_bsearch"), ("banned_c_str_fn", "v_cstr_fn"),
             ("box_from_raw", "w_box_raw"), ("opt_slice_cast_gt1", "x_opt_cast"),
             ("manual_bms_next", "y_bms"), ("lcall_macro", "z_lcall"),
+            ("vec_from_raw_parts", "aa_vec_raw"), ("string_from_raw_parts", "ab_str_raw"),
+            ("unwrap_expect_panic", "ac_panic"), ("list_items_self_recursion", "ad_list_rec"),
+            ("pg_own_box_drop_mismatch", "ae_own_drop"), ("pg_hook_uninit_vardata_rel", "af_hook_rel"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

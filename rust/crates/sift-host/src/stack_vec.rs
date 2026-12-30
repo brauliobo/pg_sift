@@ -115,20 +115,20 @@ impl<T, const N: usize> StackVec<T, N> {
 impl<T: Copy, const N: usize> StackVec<T, N> {
     #[cold]
     #[inline(never)]
-    fn spill_with_extra(&mut self, extra: usize) -> &mut Vec<T> {
-        let new_vec = match &self.0 {
+    fn spill_with_extra(&mut self, extra: usize, f: impl FnOnce(&mut Vec<T>)) {
+        let mut new_vec = match &mut self.0 {
+            Storage::Heap(v) => {
+                f(v);
+                return;
+            }
             Storage::Inline { buf, len } => {
                 let mut v = Vec::with_capacity(len.saturating_add(extra).max(N.saturating_mul(2)));
                 v.extend_from_slice(&buf[..*len]);
                 v
             }
-            Storage::Heap(_) => unreachable!(),
         };
+        f(&mut new_vec);
         self.0 = Storage::Heap(new_vec);
-        match &mut self.0 {
-            Storage::Heap(v) => v,
-            Storage::Inline { .. } => unreachable!(),
-        }
     }
 
     #[inline]
@@ -139,7 +139,7 @@ impl<T: Copy, const N: usize> StackVec<T, N> {
                 *len += 1;
             }
             Storage::Inline { .. } => {
-                self.spill_with_extra(1).push(value);
+                self.spill_with_extra(1, |v| v.push(value));
             }
             Storage::Heap(v) => v.push(value),
         }
@@ -170,7 +170,7 @@ impl<T: Copy, const N: usize> StackVec<T, N> {
                 *len += 1;
             }
             Storage::Inline { .. } => {
-                self.spill_with_extra(1).insert(index, value);
+                self.spill_with_extra(1, |v| v.insert(index, value));
             }
             Storage::Heap(v) => v.insert(index, value),
         }
@@ -201,7 +201,7 @@ impl<T: Copy, const N: usize> StackVec<T, N> {
             }
             Storage::Inline { len, .. } => {
                 let extra = new_len.saturating_sub(*len);
-                self.spill_with_extra(extra).resize(new_len, value);
+                self.spill_with_extra(extra, |v| v.resize(new_len, value));
             }
             Storage::Heap(v) => v.resize(new_len, value),
         }
@@ -215,7 +215,7 @@ impl<T: Copy, const N: usize> StackVec<T, N> {
                 *len += other.len();
             }
             Storage::Inline { .. } => {
-                self.spill_with_extra(other.len()).extend_from_slice(other);
+                self.spill_with_extra(other.len(), |v| v.extend_from_slice(other));
             }
             Storage::Heap(v) => v.extend_from_slice(other),
         }

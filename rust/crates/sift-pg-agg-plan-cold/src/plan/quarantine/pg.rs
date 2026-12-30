@@ -399,25 +399,28 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                         entry_pg_quarantine_worker(10, 0, ptr::null_mut(), ptr::null_mut(), 0)
                     });
                     sift_rs_quar_mark_unflaggable_locked(&file);
-                    let name = String::from_utf8_lossy(&name_buf[..name_len]);
-                    let why = if eb.detail_len > 0 {
-                        String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize])
-                    } else {
-                        String::from_utf8_lossy(&eb.msg[..eb.msg_len as usize])
+                    let log_unflaggable = || {
+                        let name = String::from_utf8_lossy(&name_buf[..name_len]);
+                        let why = if eb.detail_len > 0 {
+                            String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize])
+                        } else {
+                            String::from_utf8_lossy(&eb.msg[..eb.msg_len as usize])
+                        };
+                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                            "sift index \"{name}\" is out of service in the registry of the server only"
+                        ));
+                        let det = sift_pg_base::cstr::cstring_lossy(format!(
+                            "Its metapage cannot be flagged: {why}"
+                        ));
+                        core_ereport(
+                            PG_LOG,
+                            0,
+                            &msg,
+                            Some(c"A restart forgets it until the damage is read again. REINDEX INDEX puts the index back in service."),
+                            Some(&det),
+                        );
                     };
-                    let msg = CString::new(format!(
-                        "sift index \"{name}\" is out of service in the registry of the server only"
-                    ))
-                    .unwrap_or_default();
-                    let det = CString::new(format!("Its metapage cannot be flagged: {why}"))
-                        .unwrap_or_default();
-                    core_ereport(
-                        PG_LOG,
-                        0,
-                        &msg,
-                        Some(c"A restart forgets it until the damage is read again. REINDEX INDEX puts the index back in service."),
-                        Some(&det),
-                    );
+                    log_unflaggable();
                     unflaggable = true;
                 }
             }

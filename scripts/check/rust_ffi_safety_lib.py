@@ -4,6 +4,15 @@ import bisect
 import re
 from collections import Counter, defaultdict
 
+from rust_ffi_safety_ub import (
+    FORBID_UNSAFE_RE,
+    UNSAFE_BASELINE_REL,
+    check_unsafe_baseline,
+    count_unsafe_in_prod,
+    scan_c_stats_hook_uninit,
+    scan_rs_extra_ub,
+)
+
 C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 RS_TOKEN_RE = re.compile(
@@ -37,13 +46,19 @@ RATCHET_CEILINGS = {
     "raw_from_raw_parts": 0,
     "raw_copy_nonoverlapping": 0,
     "unguarded_cstr_from_ptr": 0,
-    "raw_mcxt_switch": 1,
+    "raw_mcxt_switch": 0,
     "while_bsearch": 0,
     "banned_c_str_fn": 0,
     "box_from_raw": 0,
     "opt_slice_cast_gt1": 0,
     "manual_bms_next": 0,
     "lcall_macro": 0,
+    "vec_from_raw_parts": 0,
+    "string_from_raw_parts": 0,
+    "unwrap_expect_panic": 0,
+    "list_items_self_recursion": 0,
+    "pg_own_box_drop_mismatch": 0,
+    "pg_hook_uninit_vardata_rel": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -131,12 +146,15 @@ DROP_ALLOC_RE = re.compile(
     r"\b(?:Vec::(?:new|with_capacity)\s*(?::<[^>]*>)?\s*\(|"
     r"vec!\s*[\[\(\{]|"
     r"String::(?:new|from)\s*\(|"
+    r"CString::new\s*\(|"
+    r"cstring_lossy\s*\(|"
+    r"(?:HashMap|HashSet|BTreeMap|BTreeSet)::(?:new|with_capacity)\s*(?::<[^>]*>)?\s*\(|"
     r"Box::new\s*(?::<[^>]*>)?\s*\()"
     r"|\.(?:to_vec|to_string)\s*\("
     r"|\.collect\s*::\s*<\s*Vec\b"
 )
 PG_DIVERGE_RE = re.compile(
-    r"\b(?:pg_result|sift_pg_raise_status|bm25_raise|sift_agg_offset_value|sift_f2_sink_verdict)\s*(?::<[^>]*>)?\s*\("
+    r"\b(?:pg_result|pg_result_val|pg_raise_err|raise_sift_err|sift_pg_raise_status|bm25_raise|sift_agg_offset_value|sift_f2_sink_verdict)\s*(?::<[^>]*>)?\s*\("
 )
 FN_HEADER_RE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*(?:<|\()")
 CLOSURE_BLOCK_RE = re.compile(r"(?:move\s+)?\|[^|{}\n;]*\|\s*(?:->\s*[^{;]+)?\{")
@@ -450,8 +468,13 @@ def scan_rust_safety(root):
         "bag_slot": [],
         "c_void_ratchet": [],
         "untyped_pg_ffi_int": [],
+        "unsafe_ratchet": [],
+        "forbid_unsafe_floor": [],
     }
     cvoid_counts = Counter()
+    unsafe_blocks = Counter()
+    unsafe_fns = Counter()
+    forbid_crates = set()
     audit = {
         "opt_slice_calls": 0,
         "from_raw_parts_total": 0,
@@ -483,6 +506,12 @@ def scan_rust_safety(root):
         "opt_slice_cast_gt1": [],
         "manual_bms_next": [],
         "lcall_macro": [],
+        "vec_from_raw_parts": [],
+        "string_from_raw_parts": [],
+        "unwrap_expect_panic": [],
+        "list_items_self_recursion": [],
+        "pg_own_box_drop_mismatch": [],
+        "pg_hook_uninit_vardata_rel": scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index),
     }
     imported_c_syms = defaultdict(set)
 
@@ -661,6 +690,16 @@ def scan_rust_safety(root):
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
 
+        # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
+        scan_rs_extra_ub(prod, rel, crate, line_of, audit)
+        nb, nf = count_unsafe_in_prod(prod)
+        if nb:
+            unsafe_blocks[crate] += nb
+        if nf:
+            unsafe_fns[crate] += nf
+        if rel.endswith(f"{crate}/src/lib.rs") and FORBID_UNSAFE_RE.search(prod):
+            forbid_crates.add(crate)
+
         if crate not in FFI_CRATES:
             continue
 
@@ -783,6 +822,13 @@ def scan_rust_safety(root):
                     "line": 1,
                     "detail": f"*c_void count grew from {limit} to {cnt} (ratchet baseline {CVOID_BASELINE_REL})",
                 })
+
+    audit["unsafe_blocks_by_crate"] = dict(sorted(unsafe_blocks.items()))
+    audit["unsafe_fns_by_crate"] = dict(sorted(unsafe_fns.items()))
+    audit["unsafe_blocks_total"] = sum(unsafe_blocks.values())
+    audit["unsafe_fns_total"] = sum(unsafe_fns.values())
+    audit["forbid_unsafe_crates"] = sorted(forbid_crates)
+    check_unsafe_baseline(root, unsafe_blocks, unsafe_fns, forbid_crates, gates)
 
     return gates, audit
 

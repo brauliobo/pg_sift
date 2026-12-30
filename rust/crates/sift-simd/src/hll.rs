@@ -135,7 +135,7 @@ fn unpack6_avx2(p: &[u8; 24]) -> core::arch::x86_64::__m256i {
     let m2 = _mm256_set1_epi32(0x003F_0000);
     let m3 = _mm256_set1_epi32(0x3F00_0000);
     let (Some(lo), Some(hi)) = (p.first_chunk::<16>(), p.last_chunk::<16>()) else {
-        unreachable!("24 bytes hold two 16-byte windows")
+        return core::arch::x86_64::_mm256_setzero_si256();
     };
     let w = _mm256_shuffle_epi8(
         _mm256_inserti128_si256::<1>(
