@@ -1,6 +1,6 @@
 -- ORDER BY .. LIMIT over a scan joined to a table by a text key is served by Custom Scan (SiftAgg) Row Bound: the loaded table is a dimension of the scan, so no join
 -- is left to run for the rows of the heap. An inner join by a key with duplicates repeats the row for each match, a column of the joined table comes from its
--- match, a semi join (IN, EXISTS) keeps a row once; an anti join and a nondeterministic collation keep the normal plan.
+-- match, a semi join (IN, EXISTS) keeps a row once, an anti join (NOT EXISTS) the rows without a match; a nondeterministic collation keeps the normal plan.
 -- Every statement is run with the extension and with sift.enable_agg = off: the rows must be the same, each as many times.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -79,7 +79,7 @@ SELECT * FROM same($$SELECT ev.id FROM ev JOIN ku k ON k.k = ev.title WHERE k.w 
 SELECT * FROM same($$SELECT ev.id FROM ev JOIN kd k ON k.k = ev.title ORDER BY ev.id LIMIT 10$$);
 SELECT * FROM same($$SELECT ev.id, k.w FROM ev JOIN ku k ON k.k = ev.title ORDER BY ev.id LIMIT 10$$);
 SELECT * FROM same($$SELECT ev.id, k.w FROM ev JOIN kd k ON k.k = ev.title ORDER BY ev.id, k.w LIMIT 10$$);
--- not taken: an anti join, a nondeterministic collation
+-- an anti join; not taken: a nondeterministic collation
 SELECT * FROM same($$SELECT ev.id FROM ev WHERE NOT EXISTS (SELECT 1 FROM ku k WHERE k.k = ev.title) ORDER BY ev.id LIMIT 10$$);
 CREATE COLLATION ci_nd (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
 SELECT * FROM same($$SELECT ev.id FROM ev JOIN ku k ON k.k COLLATE ci_nd = ev.title COLLATE ci_nd ORDER BY ev.id LIMIT 10$$);

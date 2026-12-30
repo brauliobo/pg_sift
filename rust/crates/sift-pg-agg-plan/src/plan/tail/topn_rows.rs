@@ -39,7 +39,6 @@ use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
 use crate::plan::rewrites::plan::index_owned_impl;
 use crate::plan::rewrites::plan_compile::{compile_sort_key_impl, plan_rel_impl};
-use crate::plan::star::plan::{StarOutput, StarQuery};
 use crate::plan::tail::rows_out::rows_outputs_impl;
 use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
@@ -437,16 +436,6 @@ fn rebind_path_parent(mut p: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) 
         }
     }
 }
-fn add_star_join_rows_paths(
-    root: *mut sift_abi::PgNode,
-    join: *mut sift_abi::PgNode,
-    dst: *mut sift_abi::PgNode,
-    k: u32,
-    cut: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    StarQuery { root, input_rel: join, output_rel: dst, output: StarOutput::Rows(k), cut }.add_paths()?;
-    join_rows_paths(root, join, dst, k, cut)
-}
 pub fn add_rows_paths_impl(
     root: *mut sift_abi::PgNode,
     input_rel: *mut sift_abi::PgNode,
@@ -475,7 +464,7 @@ pub fn add_rows_paths_impl(
         if !join.is_null() && ((nodes::relation(join.cast())[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL {
             let cut = p_u64(join_cut_rels(u64_pm(root), u64_pm(output_rel))?);
             set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
-            add_star_join_rows_paths(root, join, output_rel, k, cut)?;
+            join_rows_paths(root, join, output_rel, k, cut)?;
         }
         return Ok(());
     }
@@ -608,7 +597,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
                 let tmp = crate::plan::host::pg::make_or_copy(26, relu.cast())?;
                 set::paths(tmp, ptr::null_mut(), 1);
                 let cut = p_u64(join_cut_rels(u64_pm(ru), u64_pm(relu))?);
-                add_star_join_rows_paths(ru.cast(), relu.cast(), tmp, SIFT_AGG_ROWS_ALL, cut)?;
+                join_rows_paths(ru.cast(), relu.cast(), tmp, SIFT_AGG_ROWS_ALL, cut)?;
                 let mut best = ptr::null_mut::<sift_abi::PgNode>();
                 for p in list_ptrs(read::relopt_pathlist(tmp).cast()) {
                     if best.is_null() || f64::from_bits(read::path_total(p)) < f64::from_bits(read::path_total(best)) {

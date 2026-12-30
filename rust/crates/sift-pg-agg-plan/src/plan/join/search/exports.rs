@@ -13,9 +13,7 @@ use sift_abi::PgNode;
 use sift_abi::handles::EquivalenceClass;
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
-use sift_col_api::agg_join::{
-    common, dim_guard_tree, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order,
-};
+use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 #[derive(Copy, Clone, Default)]
@@ -138,19 +136,6 @@ pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
 pub fn join_collect_lateral(root: u64, base: u64, topk: bool) -> Result<(u64, u64), SiftError> {
     sift_col_api::agg_join::rels::collect_lateral(&HOST, root, base, topk)
 }
-pub fn join_fact_empty_reads(
-    root: u64,
-    out_rel: u64,
-    cut: u64,
-    fact: u64,
-    sh: u64,
-) -> Result<(u32, u64, bool), SiftError> {
-    let ov = {
-        let (r, nr, eq) = raise_order::fact_empty_reads(&HOST, root, out_rel, cut, fact, sh)?;
-        [r as u64, nr, u64::from(eq)]
-    };
-    Ok((ov[0] as u32, ov[1], ov[2] != 0))
-}
 pub fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, SiftError> {
     sift_col_api::agg_join::rels::fact_needs_elem(&HOST, root, lns, (f as u32 as u64) as u32)
 }
@@ -161,45 +146,11 @@ pub fn join_for_clauses(
 ) -> Result<bool, SiftError> {
     common::join_for_clauses(&PgJoinHost { ctx: JoinExtCtx::ForClause(clause) }, root, base)
 }
-pub fn join_clause_op(ri: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    common::join_key_op(&HOST, u64_p(ri), false).map(|(op, _)| p_u64(op))
-}
 pub fn join_in_target(rel: *mut PgNode, v: *mut PgNode) -> Result<bool, SiftError> {
     common::in_target(&HOST, u64_p(rel), u64_p(v))
 }
-pub fn join_key_type_ok(typid: u32) -> Result<bool, SiftError> {
-    common::key_type_ok(&HOST, typid)
-}
 pub fn join_pair_expr(p: *mut PgNode, e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     pairs::pair_expr(p.cast(), e.cast()).map(p_u64)
-}
-pub fn join_first_quals_node(root: *mut PgNode, fact: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    join_first_quals(root.cast(), fact.cast()).map(p_u64)
-}
-pub fn join_dim_rel_readable_lim(root: *mut PgNode, rel: *mut PgNode) -> Result<(bool, bool), SiftError> {
-    let mut limited = false;
-    let readable = common::dim_rel_readable_lim(&HOST, u64_p(root), u64_p(rel), &mut limited)?;
-    Ok((readable, limited))
-}
-pub fn join_dim_dense_bytes(
-    root: *mut PgNode,
-    rel: *mut PgNode,
-    mode: u32,
-    nkeys: i32,
-    key: *mut PgNode,
-    fact_type: u32,
-    budget: u64,
-) -> Result<(f64, f64, bool), SiftError> {
-    common::dim_dense_bytes(&HOST, u64_p(root), u64_p(rel), mode, nkeys, u64_p(key), fact_type, budget)
-}
-pub fn join_dim_guards(
-    root: *mut PgNode,
-    out_rel: *mut PgNode,
-    dim_rels: *mut PgNode,
-    dims: *const PgNode,
-    ndims: usize,
-) -> Result<(bool, u32, u32), SiftError> {
-    dim_guard_tree::raw_dim_guards(&HOST, u64_p(root), u64_p(out_rel), u64_p(dim_rels), u64_p(dims), ndims, ndims)
 }
 pub fn join_place_period(sh: u64, ri: u64) -> Result<bool, SiftError> {
     period::place_period(&HOST, sh, ri)

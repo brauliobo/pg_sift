@@ -17,7 +17,7 @@ pub mod lazy_probe;
 #[cfg(feature = "host-pg")]
 pub mod leaves;
 #[cfg(feature = "host-pg")]
-pub mod plan;
+pub(crate) mod payload;
 #[cfg(feature = "host-pg")]
 pub mod probe;
 #[cfg(feature = "host-pg")]

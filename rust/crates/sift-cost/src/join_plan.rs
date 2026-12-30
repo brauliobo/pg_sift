@@ -3,8 +3,7 @@
 //! preserved-side validation (`src/agg/join/plan.c`).
 
 use crate::dim_guard::{
-    MODE_INNER_EQUI, MODE_LEFT_EQUI, MODE_RIGHT_EQUI, MODE_SEMI_EQUI, mode_filters, mode_is_period, mode_keeps_fact,
-    mode_preserves_dim,
+    MODE_INNER_EQUI, MODE_RIGHT_EQUI, MODE_SEMI_EQUI, mode_filters, mode_is_period, mode_keeps_fact, mode_preserves_dim,
 };
 use crate::star::cost::STAR_MAX_DIMS;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -17,12 +16,7 @@ pub const ROLE_NONE: i32 = -3;
 
 /// `JoinDimIr::flags` bits.
 pub const JDF_HAS_ON: u32 = 1 << 0;
-pub(crate) const JDF_LATERAL: u32 = 1 << 1;
 pub const JDF_CLOSING: u32 = 1 << 2;
-pub const JDF_IS_BASEREL: u32 = 1 << 3;
-pub const JDF_REL_OK: u32 = 1 << 4;
-pub(crate) const JDF_PUSH_SMALL_SIDE: u32 = 1 << 5;
-pub const JDF_KEY_NEEDS_LOOKUP: u32 = 1 << 6;
 
 /// `JoinShapeIr::flags` bits.
 pub const JSF_SEMI: u32 = 1 << 0;
@@ -30,9 +24,6 @@ pub(crate) const JSF_HAS_SUB_QUAL: u32 = 1 << 1;
 pub const JSF_HAS_RESID: u32 = 1 << 2;
 pub(crate) const JSF_HAS_SPLITS: u32 = 1 << 3;
 pub(crate) const JSF_HAS_TEST_DIMS: u32 = 1 << 4;
-pub(crate) const JSF_HAS_PREAGG: u32 = 1 << 5;
-pub(crate) const JSF_ROWS: u32 = 1 << 6;
-pub const JSF_HAS_AGGS: u32 = 1 << 7;
 pub const JSF_ELEM_NEST_OK: u32 = 1 << 8;
 pub const JSF_OUTER_COVERED_OK: u32 = 1 << 9;
 
@@ -94,11 +85,6 @@ impl RelMask {
     pub const fn count(&self) -> u32 {
         let [w0, w1, w2, w3] = self.w;
         w0.count_ones() + w1.count_ones() + w2.count_ones() + w3.count_ones()
-    }
-
-    #[inline]
-    pub(crate) const fn is_singleton(&self) -> bool {
-        self.count() == 1
     }
 
     #[inline]
@@ -495,41 +481,6 @@ pub const fn join_int_key(cls: u32, typid: u32) -> bool {
     (cls == SAGG_C_I32 || cls == SAGG_C_I64) && typid != NUMERICOID
 }
 
-fn needs_lookup(shape: &JoinShapeIr) -> bool {
-    if shape.elem_relid != 0 || (shape.flags & (JSF_HAS_RESID | JSF_HAS_SPLITS | JSF_HAS_TEST_DIMS)) != 0 {
-        return true;
-    }
-    let rows = (shape.flags & JSF_ROWS) != 0;
-    let has_aggs = (shape.flags & JSF_HAS_AGGS) != 0;
-    let has_preagg = (shape.flags & JSF_HAS_PREAGG) != 0;
-    for i in 0..shape.nd_usize() {
-        let d = &shape.dims[i];
-        if (d.flags & (JDF_LATERAL | JDF_HAS_ON | JDF_KEY_NEEDS_LOOKUP)) != 0
-            || d.nkeys == 0
-            || (d.flags & JDF_IS_BASEREL) == 0
-            || (d.mode == MODE_INNER_EQUI && !d.rels.is_singleton())
-            || (d.flags & JDF_REL_OK) == 0
-        {
-            return true;
-        }
-        if d.mode == MODE_SEMI_EQUI
-            && (rows
-                || shape.nd > 1
-                || d.nkeys > 1
-                || !has_aggs
-                || !d.rels.is_singleton()
-                || (d.flags & JDF_PUSH_SMALL_SIDE) == 0
-                || has_preagg)
-        {
-            return true;
-        }
-        if d.mode != MODE_INNER_EQUI && d.mode != MODE_LEFT_EQUI && d.mode != MODE_SEMI_EQUI {
-            return true;
-        }
-    }
-    false
-}
-
 fn pairs_ok(shape: &JoinShapeIr) -> bool {
     for i in 0..shape.nd_usize() {
         let d = &shape.dims[i];
@@ -571,7 +522,7 @@ fn semi_resid_ok(shape: &JoinShapeIr, resid_vars: &[RelMask]) -> bool {
     true
 }
 
-/// Final join-shape validation (`pairs_ok && needs_lookup && preserved_ok &&
+/// Final join-shape validation (`pairs_ok && preserved_ok &&
 /// semi_resid_ok && elem_nest_ok && splits/resid && outer_covered_ok`).
 pub fn validate_join_shape(shape: &JoinShapeIr, resid_vars: &[RelMask]) -> bool {
     let semi = (shape.flags & JSF_SEMI) != 0;
@@ -581,7 +532,6 @@ pub fn validate_join_shape(shape: &JoinShapeIr, resid_vars: &[RelMask]) -> bool 
     let elem_nest_ok = (shape.flags & JSF_ELEM_NEST_OK) != 0;
     let outer_cov_ok = (shape.flags & JSF_OUTER_COVERED_OK) != 0;
     pairs_ok(shape)
-        && needs_lookup(shape)
         && preserved_ok(shape, resid_vars)
         && (!semi || ((shape.nmain == 1 || has_sub) && semi_resid_ok(shape, resid_vars)))
         && elem_nest_ok
@@ -596,28 +546,6 @@ pub const fn join_key_prune_eligible(lateral: bool, mode: u8, has_elem: bool, ha
         return false;
     }
     mode == MODE_INNER_EQUI || mode == MODE_SEMI_EQUI || (mode == MODE_RIGHT_EQUI && !has_elem && !has_on)
-}
-
-/// Adjusts total lookup cost in `join_add`.
-pub fn join_add_total_cost(
-    base_xt: f64,
-    has_elem: bool,
-    elem_cost: f64,
-    topk: u32,
-    child_total_costs: &[f64],
-    child_dim_costs: &[f64],
-) -> f64 {
-    let mut xt = base_xt;
-    if has_elem {
-        xt += elem_cost;
-    }
-    if topk > 0 {
-        let n = child_total_costs.len().min(child_dim_costs.len());
-        for i in 0..n {
-            xt += child_total_costs[i] - child_dim_costs[i];
-        }
-    }
-    xt
 }
 
 /// Checks whether a raising fact qual costs less than `sub_qual` (`join_clauses`).

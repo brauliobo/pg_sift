@@ -1,7 +1,9 @@
 use super::*;
 use crate::plan::abi::join::{CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::plan::abi::rewrite::CAggPlan;
-use crate::plan::host::{client, fields, join as join_host};
+use crate::plan::consts::AGG_REFUSE_JOIN;
+use crate::plan::host::join as join_host;
+use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::join::pg::{
     bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag,
     pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
@@ -15,19 +17,52 @@ use crate::plan::join::search::exports::{
 };
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late, join_elem_nest_ok,
-    join_guessed_keys, join_lookup_cost, join_make_dims, join_one_dim, join_outer_covered_ok, join_rows_shape_ok,
-    join_skew_keys,
+    join_guessed_keys, join_make_dims, join_one_dim, join_outer_covered_ok, join_rows_shape_ok, join_skew_keys,
 };
+use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::{FactPaths, fact_paths};
-use crate::plan::star::plan::{StarOutput, StarQuery, project_payload};
+use crate::plan::star::payload::project_payload;
+use crate::plan::unnest::exists::plan::unnest_exists_cost_inner;
 use core::ptr;
-use sift_cost::join_plan::{
-    ROLE_FACT, join_add_total_cost, join_int_key, join_key_prune_eligible, validate_join_shape,
-};
+use sift_cost::join_plan::{ROLE_FACT, join_int_key, join_key_prune_eligible, validate_join_shape};
 use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::zero::FromZeros;
+fn has_preagg(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
+    let am = join_host::ext::catalog()?[1] as u32;
+    let indexes = join_host::structs::relation_subquery_ptrs(sh.fact.cast())[2];
+    for ix in crate::plan::host::client::list_ptrs(indexes.cast()) {
+        if am != 0 && join_host::structs::tail::index(ix)?[1] as u32 == am {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+/// One plain semi-join on a small table: its keys are pushed into the scan, which needs no lookup.
+fn pushes_semi_keys(root: *mut sift_abi::PgNode, sh: &CSiftAggJoinShape, rows: bool) -> Result<bool, SiftError> {
+    let d = &sh.dim[0];
+    let beside = [sh.elem.is_null(), sh.resid.is_null(), sh.splits.is_null(), sh.test_dims.is_null(), d.on.is_null()];
+    if rows || sh.nd != 1 || d.mode != SAGG_J_SEMI_EQUI || d.nkeys != 1 || beside.contains(&false) {
+        return Ok(false);
+    }
+    let probe = d.probe[0].cast_mut().cast();
+    if d.lateral || d.null_safe[0] || !d.kexpr[0].is_null() || pg_node_tag(probe)? != 1 || bms_num_members(d.rels)? != 1
+    {
+        return Ok(false);
+    }
+    let typid = pg_expr_type(probe)?;
+    let class = join_host::ext::aggregate_class(u64::from(typid), 0)?[0] as u32;
+    let parse = join_host::structs::planner(root)?[0];
+    Ok(join_int_key(class, typid)
+        && join_role(ptr::from_ref(sh).cast(), probe)? == ROLE_FACT
+        && !date_ts_pair(typid, pg_var_info(d.key[0].cast())?.2)
+        && (join_host::structs::query_flags(parse)?[0] >> 8) & 1 != 0
+        && join_host::structs::relation(d.rel.cast())?[0] & 0xff == 0
+        && join_dim_rel_ok(u64_p(root), u64_p(d.rel), sh.nd)?
+        && push_small_side(root, d.rel.cast())?
+        && !has_preagg(sh)?)
+}
 fn shape_ok(
     root: *mut sift_abi::PgNode,
     base: u64,
@@ -54,6 +89,9 @@ fn shape_ok(
         if !sh.dim[i].lateral
             && !join_dim_rel_passes(u64_p(root), u64_p(sh.dim[i].rel), sh.nd, sh.dim[i].mode, !sh.dim[i].on.is_null())?
         {
+            let rows = f64::from_bits(join_host::structs::relation_size(sh.dim[i].rel.cast())?[0]);
+            let why = format!("a lookup table ({rows:.0} rows) cannot be kept in its share of work_mem");
+            refuse::arm_refused_rs("single", AGG_REFUSE_JOIN, Some(&why), false, 0.0)?;
             return Ok(false);
         }
     }
@@ -61,58 +99,16 @@ fn shape_ok(
         return Ok(false);
     }
     join_elem_keys_late(root, sh)?;
-    let preagg_am = join_host::ext::catalog()?[1] as u32;
-    let mut has_preagg = false;
-    if preagg_am != 0 {
-        let ixs = join_host::structs::relation_subquery_ptrs(sh.fact.cast())[2];
-        for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
-            if (join_host::structs::tail::index(ix)?[1] as u32) == preagg_am {
-                has_preagg = true;
-            }
-        }
-    }
-    let parse = join_host::structs::planner(root)?[0];
-    let has_aggs = ((join_host::structs::query_flags(parse)?[0] >> 8) & 1) != 0;
     let mut ir = shape_ir_basic(sh)?;
     ir.flags = u32::from(sh.semi)
         | (u32::from(!sh.sub_qual.is_null()) << 1)
         | (u32::from(!sh.resid.is_null()) << 2)
         | (u32::from(!sh.splits.is_null()) << 3)
         | (u32::from(!sh.test_dims.is_null()) << 4)
-        | (u32::from(has_preagg) << 5)
-        | (u32::from(rows) << 6)
-        | (u32::from(has_aggs) << 7)
         | (u32::from(join_elem_nest_ok(sh)?) << 8)
         | (u32::from(join_outer_covered_ok(sh)?) << 9);
-    let nd_now = sh.nd.max(0) as usize;
-    for i in 0..nd_now {
-        let d = &sh.dim[i];
-        let mut k_needs = false;
-        for k in 0..d.nkeys.max(0) as usize {
-            if k_needs {
-                break;
-            }
-            let pr = d.probe[k].cast_mut();
-            let pty = pg_expr_type(pr.cast())?;
-            let pcls = join_host::ext::aggregate_class(u64::from(pty), 0)?[0] as u32;
-            if d.null_safe[k]
-                || !d.kexpr[k].is_null()
-                || pg_node_tag(pr.cast())? != 1
-                || join_role(ptr::from_ref(sh).cast(), pr.cast())? != ROLE_FACT
-                || !join_int_key(pcls, pty)
-                || (d.mode == SAGG_J_SEMI_EQUI && date_ts_pair(pty, pg_var_info(d.key[k].cast())?.2))
-            {
-                k_needs = true;
-            }
-        }
-        let is_base = (join_host::structs::relation(d.rel.cast())?[0] & 0xff) == 0;
-        ir.dims[i].flags = u32::from(!d.on.is_null())
-            | (u32::from(d.lateral) << 1)
-            | (u32::from(d.closing) << 2)
-            | (u32::from(is_base) << 3)
-            | (u32::from(join_dim_rel_ok(u64_p(root), u64_p(d.rel), sh.nd)?) << 4)
-            | (u32::from(d.mode == SAGG_J_SEMI_EQUI && push_small_side(root, d.rel.cast())?) << 5)
-            | (u32::from(k_needs) << 6);
+    for (d, flags) in sh.dim[..sh.nd.max(0) as usize].iter().zip(ir.dims.iter_mut().map(|d| &mut d.flags)) {
+        *flags = u32::from(!d.on.is_null()) | (u32::from(d.closing) << 2);
     }
     let resid_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast()) };
     let mut rvars = Vec::with_capacity(resid_iter.len());
@@ -120,7 +116,7 @@ fn shape_ok(
         let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
         rvars.push(bms_relmask(crate::pg::node_ptr(pg_pull_varnos(root, cl)?))?);
     }
-    Ok(validate_join_shape(&ir, &rvars))
+    Ok(validate_join_shape(&ir, &rvars) && !pushes_semi_keys(root, sh, rows)?)
 }
 fn shape_of(
     root: *mut sift_abi::PgNode,
@@ -263,23 +259,25 @@ impl FactPaths for JoinStmt {
             let sh = &*js.sh;
             let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
             let p0 = join_host::structs::tail::aggregate_plan(p)?;
-            let (xt0, xs) = join_lookup_cost(crate::pg::node_ptr(p0[0]), sh, js.input_rel)?;
+            let root = crate::pg::node_ptr(p0[0]);
+            let ap = p.cast::<CAggPlan>();
+            let (mut xs, mut xt0) = (0.0, 0.0);
+            let mut lookup = [(0.0f64, 0.0f64); SIFT_STAR_MAX_DIMS];
             let mut children = 0u64;
             let nd = sh.nd.max(0) as usize;
-            let mut ctot = [0.0f64; SIFT_STAR_MAX_DIMS];
-            let mut cdim = [0.0f64; SIFT_STAR_MAX_DIMS];
             let frelid = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
             join_host::ext::tail::set_plan_key_share(p, 1.0f64.to_bits(), 0)?;
             for d in 0..nd {
                 let jd = &sh.dim[d];
                 let child = project_payload(&mut *p.cast(), d, jd.rel.cast(), jd.path.cast())?;
                 children = list_append(children, u64_p(child))?;
-                ctot[d] = f64::from_bits(join_host::structs::tail::path_costs(child)?[2]);
-                cdim[d] = if js.topk > 0 {
-                    f64::from_bits(join_host::ext::dim_cost(crate::pg::node_ptr(p0[0]), child, sh.fact.cast())?)
-                } else {
-                    0.0
-                };
+                let x = (*ap).spec.ext;
+                let found = !(*ap).is_table
+                    && sift_agg_found_planned(root.cast(), (*ap).ops, (*ap).relid, x, d as i32, child.cast())?;
+                let dense = !x.is_null() && (&(*x).dim)[d].span > 0.0;
+                lookup[d] = join_dim_lookup_cost(root, sh, js.input_rel, d, found, dense)?;
+                xt0 += lookup[d].0;
+                xs += lookup[d].1;
                 if join_key_prune_eligible(jd.lateral, jd.mode as u8, !sh.elem.is_null(), !jd.on.is_null()) {
                     for k in 0..jd.nkeys.max(0) as usize {
                         let fvar =
@@ -309,18 +307,16 @@ impl FactPaths for JoinStmt {
             } else {
                 0.0
             };
-            let xt = join_add_total_cost(xt0, !sh.elem.is_null(), elem_cost, js.topk, &ctot[..nd], &cdim[..nd]);
-            let sp_ext = (&*client::fd_addr(p, fields::FD_AGGPLAN_SPEC).cast::<CSiftAggSpec>()).ext;
+            let sp_ext = (*ap).spec.ext;
+            if !sp_ext.is_null() && (*sp_ext).row_tests {
+                xt0 += unnest_exists_cost_inner(&mut *ap)? * (*ap).spec.key_share;
+            }
             let dead_dim_idx = if !sp_ext.is_null() && (&*sp_ext).unnest {
                 join_host::ext::two_dead_left_dim(sp_ext.cast())? as i64 as i32
             } else {
                 -1
             };
-            let (dead_tot, dead_start) = if dead_dim_idx >= 0 && (dead_dim_idx as usize) < nd {
-                join_dim_lookup_cost(crate::pg::node_ptr(p0[0]), sh, js.input_rel, dead_dim_idx as usize)?
-            } else {
-                (0.0, 0.0)
-            };
+            let (dead_tot, dead_start) = lookup[..nd].get(dead_dim_idx as usize).copied().unwrap_or_default();
             join_host::ext::tail::set_plan_dead_dimension(
                 p,
                 js.lift_rows.to_bits(),
@@ -335,7 +331,7 @@ impl FactPaths for JoinStmt {
                 group_exprs: u64_p(js.group_exprs),
                 children,
                 startup: xs,
-                total: xt,
+                total: xt0 + elem_cost,
                 input_rows: in_rows,
             })
         }
@@ -488,10 +484,6 @@ pub(crate) fn lookup_paths_impl(
     let mut heap_charge = if need > 64 { vec![1.0f64; need] } else { Vec::new() };
     let charge_ptr = if need > 64 { heap_charge.as_mut_ptr() } else { stack_charge.as_mut_ptr() };
     let cut = crate::pg::node_ptr(join_cut_rels(u64_p(r), u64_p(out_r))?);
-    if is_jrel {
-        let output = StarOutput::Groups { extra: ex, exprs: ge, charge: charge_ptr };
-        StarQuery { root: r, input_rel: in_r, output_rel: out_r, output, cut }.add_group_paths()?;
-    }
     if join_host::ext::plan_query_ok(r, out_r)? != 0 {
         let stmt = JoinStmt {
             input_rel: in_r,

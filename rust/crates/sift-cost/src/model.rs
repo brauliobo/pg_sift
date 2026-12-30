@@ -23,11 +23,6 @@ pub const SIFT_TABLE_VET_OPS: f64 = 8.0;
 pub(crate) const SIFT_IN_LEVEL_OPS: f64 = 2.3;
 pub(crate) const SIFT_IN_BITMAP_SPAN: f64 = 262_144.0;
 
-pub(crate) const SIFT_STAR_PROBE_OPS: f64 = 1.0;
-pub(crate) const SIFT_STAR_DENSE_PROBE_OPS: f64 = 0.5;
-pub(crate) const SIFT_STAR_LOAD_OPS: f64 = 2.0;
-pub(crate) const SIFT_STAR_DENSE_LOAD_OPS: f64 = 1.0;
-
 pub(crate) const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
 pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 pub(crate) const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;

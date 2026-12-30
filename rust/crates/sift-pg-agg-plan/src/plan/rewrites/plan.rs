@@ -36,7 +36,7 @@ pub use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_s
 pub use crate::plan::rewrites::plan_paths::*;
 use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
-use crate::plan::star::plan::group_key_resno;
+use crate::plan::star::payload::group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
