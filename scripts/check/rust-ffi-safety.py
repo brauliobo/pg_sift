@@ -387,6 +387,7 @@ def run_selftest():
             "    let _ = opt_slice(p.cast::<u8>(), 4);\n"
             "    let _ = opt_slice(p.cast::<bool>(), 4);\n"
             "    let q: *const u32 = p.cast(); let _ = opt_slice(q, 1);\n"
+            "    for x in opt_slice(q, 1) { let _ = x.cast::<u32>(); }\n"
             "}\n",
             encoding="utf-8",
         )
@@ -396,7 +397,7 @@ def run_selftest():
         (root / "rust/crates/sift-core/src/lib.rs").write_text(
             "pub unsafe fn bad_wz(p: *mut u8) {\n"
             "    let _ = Box::from_raw(p);\n"
-            "    let _ = opt_slice(p.cast::<u32>(), 2);\n"
+            "    let _ = opt_slice(\n        p.cast::<u32>(),\n        2,\n    );\n"
             "    let _ = bms_next_member(p, -1);\n"
             "    let _ = lcall!(err, x);\n"
             "}\n",

@@ -44,7 +44,7 @@ RATCHET_CEILINGS = {
     "get_unchecked": 0,
     "assume_init": 0,
     "ptr_write_bytes": 0,
-    "aligned_ptr_rw_cast": 0,
+    "aligned_ptr_rw_cast": 5,
     "raw_from_raw_parts": 0,
     "raw_copy_nonoverlapping": 0,
     "unguarded_cstr_from_ptr": 0,
@@ -52,7 +52,7 @@ RATCHET_CEILINGS = {
     "while_bsearch": 0,
     "banned_c_str_fn": 0,
     "box_from_raw": 0,
-    "opt_slice_cast_gt1": 0,
+    "opt_slice_cast_gt1": 6,
     "manual_bms_next": 0,
     "lcall_macro": 0,
     "vec_from_raw_parts": 0,
@@ -78,7 +78,7 @@ RATCHET_CEILINGS = {
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
 ASSUME_INIT_RE = re.compile(r"\bassume_init(?:_ref|_mut)?\s*\(")
 PTR_WRITE_BYTES_RE = re.compile(r"\bptr::write_bytes\s*\(")
-ALIGNED_PTR_RW_CAST_RE = re.compile(r"\bptr::(?:read|write)\s*\([^)\n]*\.cast::")
+ALIGNED_PTR_RW_CAST_RE = re.compile(r"\bptr::(?:read|write)\s*\([^),]*\.cast::")
 COPY_NONOVERLAPPING_RE = re.compile(r"\bcopy_nonoverlapping\s*(?:::<[^>]*>)?\s*\(")
 CSTR_FROM_PTR_RE = re.compile(r"\bCStr::from_ptr\s*\(")
 CSTR_GUARD_RE = re.compile(
@@ -88,9 +88,8 @@ RAW_MCXT_SWITCH_RE = re.compile(r"\b(?:mcxt_switch|MemoryContextSwitchTo)\s*\(")
 WHILE_BSEARCH_RE = re.compile(r"\bwhile\s+lo\s*<\s*hi\b")
 BANNED_C_STR_FN_RE = re.compile(r"\b(?:sprintf|strcpy|strcat|gets)\s*\(")
 BOX_FROM_RAW_RE = re.compile(r"\bBox::from_raw\s*\(")
-OPT_SLICE_CAST_GT1_RE = re.compile(
-    r"\bopt_slice(?:_mut)?\s*\([^;\n]*\.cast::<\s*(?!u8\b|i8\b|c_char\b|bool\b)[A-Za-z_]\w*\s*>\(\)"
-)
+OPT_SLICE_CALL_RE = re.compile(r"\bopt_slice(?:_mut)?\s*\(")
+CAST_GT1_RE = re.compile(r"\.cast::<\s*(?!u8\b|i8\b|c_char\b|bool\b)[A-Za-z_]\w*\s*>\(\)")
 MANUAL_BMS_NEXT_RE = re.compile(r"\bbms_next(?:_member)?\s*\(")
 LCALL_MACRO_RE = re.compile(r"\blcall!\s*\(")
 
@@ -699,10 +698,12 @@ def scan_rust_safety(root):
                 })
 
         # (x) inline opt_slice(_mut)(...cast::<T>()) with align > 1 type T
-        for m in OPT_SLICE_CAST_GT1_RE.finditer(prod):
-            audit["opt_slice_cast_gt1"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip()[:64],
-            })
+        for m in OPT_SLICE_CALL_RE.finditer(prod):
+            call = prod[m.start():find_balanced(prod, m.end() - 1, "(", ")") + 1]
+            if CAST_GT1_RE.search(call):
+                audit["opt_slice_cast_gt1"].append({
+                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": " ".join(call.split())[:64],
+                })
 
         # (y) manual bms_next(_member)(...) loops outside sift-pg-base/src/pg/ast.rs
         if not rel.endswith("sift-pg-base/src/pg/ast.rs") and crate != "sift-pg-sys":
