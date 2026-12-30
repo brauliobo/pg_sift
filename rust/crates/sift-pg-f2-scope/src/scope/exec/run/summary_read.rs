@@ -183,7 +183,7 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         };
         let gi = usize::from(sp.lc_group_idx);
-        if gi >= reader.groups.len() || reader.groups[gi].complete == 0 {
+        if gi >= reader.groups.len() || !reader.groups[gi].is_complete() {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);

@@ -162,3 +162,92 @@ fn slc2_day_bucketed_per_fact_and_merge() {
     assert_eq!(total_vcnt, 3);
     assert!((total_vsum - (6.0 + 9.0 + 7.0)).abs() < 1e-9);
 }
+
+#[test]
+fn slc2_merge_intersects_optional_lookup_group_and_preserves_kind_on_invalidate() {
+    let host = TestLz4Host::default();
+    let raw = SiftScopeListCubeGroup {
+        parent_leaf: 3,
+        nstr: 2,
+        nval: 1,
+        complete: 1,
+        str_leaf: [4, 5, 0],
+        val_leaf: [6, 0],
+        val_is_float: [1, 0],
+    };
+    let lookup = SiftScopeListCubeGroup {
+        parent_leaf: 3,
+        nstr: 2,
+        nval: 1,
+        complete: 3, // complete (1) | list_lookup (2)
+        str_leaf: [4, 5, 0],
+        val_leaf: [6, 0],
+        val_is_float: [1, 0],
+    };
+
+    // Case 1: source 1 has [raw, lookup], source 2 has only [raw] -> intersect to [raw].
+    let mut b1 = ListCubeBuilder::new(&[raw, lookup]);
+    b1.set_day_bucketed(true);
+    b1.add_fact(
+        0,
+        10,
+        101,
+        100,
+        &[[Some(b"dining"), Some(b"breakfast"), None]],
+        &[[Some(8.0), None]],
+    );
+    b1.add_fact(
+        1,
+        10,
+        101,
+        100,
+        &[[Some(b"food_drink"), Some(b"breakfast"), None]],
+        &[[Some(8.0), None]],
+    );
+    let s1 = b1.finish(Some(&host)).unwrap().unwrap();
+
+    let mut b2 = ListCubeBuilder::new(&[raw]);
+    b2.set_day_bucketed(true);
+    b2.add_fact(
+        0,
+        10,
+        102,
+        100,
+        &[[Some(b"dining"), Some(b"breakfast"), None]],
+        &[[Some(6.0), None]],
+    );
+    let s2 = b2.finish(Some(&host)).unwrap().unwrap();
+
+    let merged = merge_list_cubes(&[&s1, &s2], Some(&host)).unwrap().unwrap();
+    let r = ListCubeReader::open(&merged).unwrap();
+    assert_eq!(r.groups.len(), 1);
+    assert_eq!(r.groups[0].complete, 1);
+    let pk = r.read_pf_key(10, Some(&host)).unwrap().unwrap();
+    assert_eq!(pk.members, vec![101, 102]);
+    let m011: Vec<_> = pk.cells.iter().filter(|c| c.str_mask == 0b011).collect();
+    assert_eq!(m011.len(), 1);
+    assert_eq!(m011[0].fact_count, 2);
+    assert!((m011[0].val_fact_sum[0] - 14.0).abs() < 1e-9);
+
+    // Case 2: source 3 invalidates its lookup group (bit 1 preserved -> complete == 2);
+    // merging with source 1 succeeds and marks lookup group incomplete while keeping raw.
+    let mut b3 = ListCubeBuilder::new(&[raw, lookup]);
+    b3.set_day_bucketed(true);
+    b3.add_fact(
+        0,
+        10,
+        103,
+        100,
+        &[[Some(b"dining"), Some(b"breakfast"), None]],
+        &[[Some(10.0), None]],
+    );
+    b3.invalidate(1);
+    let s3 = b3.finish(Some(&host)).unwrap().unwrap();
+
+    let merged2 = merge_list_cubes(&[&s1, &s3], Some(&host)).unwrap().unwrap();
+    let r2 = ListCubeReader::open(&merged2).unwrap();
+    assert_eq!(r2.groups.len(), 2);
+    assert!(r2.groups[0].is_complete());
+    assert!(!r2.groups[1].is_complete());
+    assert_eq!(r2.groups[1].complete, 2);
+}

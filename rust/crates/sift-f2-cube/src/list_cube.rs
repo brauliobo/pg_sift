@@ -33,6 +33,8 @@ pub const SLC_HDR_SIZE: usize = 64;
 pub const SLC_GROUP_SIZE: usize = 22;
 pub const SLC_KEY_ENTRY_SIZE: usize = 32;
 pub const SLC_CELL_SIZE: usize = 96;
+pub const SLC_GROUP_COMPLETE: u8 = 1;
+pub const SLC_GROUP_LIST_LOOKUP: u8 = 2;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeListCubeGroup {
@@ -59,11 +61,21 @@ sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeGroup, SLC_GROUP_
 
 impl SiftScopeListCubeGroup {
     #[inline]
+    pub const fn is_complete(self) -> bool {
+        (self.complete & SLC_GROUP_COMPLETE) != 0
+    }
+
+    #[inline]
+    pub fn invalidate(&mut self) {
+        self.complete &= !SLC_GROUP_COMPLETE;
+    }
+
+    #[inline]
     pub(crate) fn schema_matches(&self, other: &Self) -> bool {
         self.parent_leaf == other.parent_leaf
             && self.nstr == other.nstr
             && self.nval == other.nval
-            && (self.complete & 2) == (other.complete & 2)
+            && (self.complete & SLC_GROUP_LIST_LOOKUP) == (other.complete & SLC_GROUP_LIST_LOOKUP)
             && self.str_leaf == other.str_leaf
             && self.val_leaf == other.val_leaf
     }
@@ -346,7 +358,7 @@ impl ListCubeBuilder {
 
     pub fn invalidate(&mut self, group_idx: u8) {
         if let Some(g) = self.groups.get_mut(usize::from(group_idx)) {
-            g.complete = 0;
+            g.invalidate();
         }
     }
 
@@ -360,7 +372,7 @@ impl ListCubeBuilder {
         elem_vals: &[[Option<f64>; SIFT_SLC_MAX_VAL]],
     ) {
         let g_idx = usize::from(group_idx);
-        if g_idx >= self.groups.len() || self.groups[g_idx].complete == 0 || elem_strs.is_empty() {
+        if g_idx >= self.groups.len() || !self.groups[g_idx].is_complete() || elem_strs.is_empty() {
             return;
         }
         let nstr = usize::from(self.groups[g_idx].nstr);
@@ -380,7 +392,7 @@ impl ListCubeBuilder {
                     match self.intern_bytes(s) {
                         Some(id) => *slot = id,
                         None => {
-                            self.groups[g_idx].complete = 0;
+                            self.groups[g_idx].invalidate();
                             return;
                         }
                     }
@@ -393,7 +405,7 @@ impl ListCubeBuilder {
                 str_id,
             };
             if !self.cells.contains_key(&key) && self.cells.len() >= max_cells {
-                self.groups[g_idx].complete = 0;
+                self.groups[g_idx].invalidate();
                 return;
             }
             let entry = self.cells.entry(key).or_default();
@@ -409,7 +421,7 @@ impl ListCubeBuilder {
                     continue;
                 };
                 if !val.is_finite() {
-                    self.groups[g_idx].complete = 0;
+                    self.groups[g_idx].invalidate();
                     return;
                 }
                 add_single_val(entry, v, val);
@@ -421,7 +433,7 @@ impl ListCubeBuilder {
                 group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals,
             )
         {
-            self.groups[g_idx].complete = 0;
+            self.groups[g_idx].invalidate();
         }
     }
 
@@ -448,7 +460,7 @@ impl ListCubeBuilder {
         vals: &[Option<f64>],
     ) {
         let g_idx = usize::from(group_idx);
-        if g_idx >= self.groups.len() || self.groups[g_idx].complete == 0 {
+        if g_idx >= self.groups.len() || !self.groups[g_idx].is_complete() {
             return;
         }
         let nstr = usize::from(self.groups[g_idx].nstr);
@@ -461,7 +473,7 @@ impl ListCubeBuilder {
                 match self.intern_bytes(s) {
                     Some(id) => *slot = id,
                     None => {
-                        self.groups[g_idx].complete = 0;
+                        self.groups[g_idx].invalidate();
                         return;
                     }
                 }
@@ -474,7 +486,7 @@ impl ListCubeBuilder {
             str_id,
         };
         if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_CELLS {
-            self.groups[g_idx].complete = 0;
+            self.groups[g_idx].invalidate();
             return;
         }
         let entry = self.cells.entry(key).or_default();
@@ -484,7 +496,7 @@ impl ListCubeBuilder {
                 continue;
             };
             if !val.is_finite() {
-                self.groups[g_idx].complete = 0;
+                self.groups[g_idx].invalidate();
                 return;
             }
             add_single_val(entry, v, val);
@@ -500,7 +512,7 @@ impl ListCubeBuilder {
         c: &SiftScopeListCubeCell,
     ) {
         let gi = usize::from(gidx);
-        if gi >= self.groups.len() || self.groups[gi].complete == 0 {
+        if gi >= self.groups.len() || !self.groups[gi].is_complete() {
             return;
         }
         let key = SlcCellKey {
@@ -510,7 +522,7 @@ impl ListCubeBuilder {
             str_id,
         };
         if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_CELLS {
-            self.groups[gi].complete = 0;
+            self.groups[gi].invalidate();
             return;
         }
         let nval = usize::from(self.groups[gi].nval).min(SIFT_SLC_MAX_VAL);
@@ -534,13 +546,13 @@ impl ListCubeBuilder {
     /// Serializes the `SLC1` section matching `sift_slc_builder_finish`.
     /// Returns `Ok(None)` when no group remains complete.
     pub fn finish(self, host: Option<&dyn Host>) -> Result<Option<Vec<u8>>, SiftError> {
-        if self.groups.is_empty() || !self.groups.iter().any(|g| g.complete != 0) {
+        if self.groups.is_empty() || !self.groups.iter().any(|g| g.is_complete()) {
             return Ok(None);
         }
         let mut kept: Vec<(SlcCellKey, SlcCellAcc)> = self
             .cells
             .into_iter()
-            .filter(|(k, _)| self.groups[usize::from(k.group_idx)].complete != 0)
+            .filter(|(k, _)| self.groups[usize::from(k.group_idx)].is_complete())
             .collect();
         sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
 
@@ -626,7 +638,7 @@ impl ListCubeBuilder {
         }
         out.extend_from_slice(&payload);
         if self.pf.active {
-            let kept_groups: Vec<bool> = self.groups.iter().map(|g| g.complete != 0).collect();
+            let kept_groups: Vec<bool> = self.groups.iter().map(|g| g.is_complete()).collect();
             self.pf.encode_trailer(&kept_groups, host, &mut out)?;
         }
         Ok(Some(out))
@@ -812,41 +824,70 @@ pub fn merge_list_cubes(
         }
         readers.push(ListCubeReader::open(src)?);
     }
-    let mut g0 = readers[0].groups.clone();
-    for r in &readers[1..] {
-        if r.groups.len() != g0.len() {
-            return Err(SiftError::corrupt_data("SLC1 merge group count mismatch"));
-        }
-        for (dst_g, src_g) in g0.iter_mut().zip(&r.groups) {
-            if !dst_g.schema_matches(src_g) {
-                return Err(SiftError::corrupt_data("SLC1 merge group schema mismatch"));
+    // Intersect groups across sources by schema so optional groups (e.g. a
+    // `list_lookup` group absent from one participant or older segment) are
+    // dropped cleanly rather than failing the merge.
+    let mut out_groups: Vec<SiftScopeListCubeGroup> = Vec::new();
+    let mut src_to_out: Vec<Vec<Option<u8>>> = readers
+        .iter()
+        .map(|r| vec![None; r.groups.len()])
+        .collect();
+    for (gi0, g0) in readers[0].groups.iter().enumerate() {
+        let mut matched = Vec::with_capacity(readers.len());
+        matched.push(gi0);
+        let mut combined = *g0;
+        let mut all_have = true;
+        for r in &readers[1..] {
+            if let Some((gi, g)) = r
+                .groups
+                .iter()
+                .enumerate()
+                .find(|(_, g)| g0.schema_matches(g))
+            {
+                if !g.is_complete() {
+                    combined.invalidate();
+                }
+                matched.push(gi);
+            } else {
+                all_have = false;
+                break;
             }
-            if src_g.complete == 0 {
-                dst_g.complete = 0;
+        }
+        if all_have {
+            let out_gi = out_groups.len() as u8;
+            out_groups.push(combined);
+            for (ri, src_gi) in matched.into_iter().enumerate() {
+                src_to_out[ri][src_gi] = Some(out_gi);
             }
         }
     }
+    if out_groups.is_empty() || !out_groups.iter().any(|g| g.is_complete()) {
+        return Ok(None);
+    }
     let all_day = readers.iter().all(|r| r.is_day_bucketed());
     let all_pf = all_day && readers.iter().all(|r| r.has_per_fact());
-    let mut builder = ListCubeBuilder::new(&g0);
+    let mut builder = ListCubeBuilder::new(&out_groups);
     builder.set_day_bucketed(all_day);
     if all_pf {
-        for r in &readers {
+        for (ri, r) in readers.iter().enumerate() {
             if let Some(pgs) = r.pf_groups() {
-                for (gi, pg) in pgs.iter().enumerate() {
+                for (src_gi, pg) in pgs.iter().enumerate() {
+                    let Some(out_gi) = src_to_out[ri].get(src_gi).copied().flatten() else {
+                        continue;
+                    };
                     for v in 0..SIFT_SLC_MAX_VAL {
                         if pg.val_has_null[v] != 0 {
-                            builder.pf.note_val_null(gi as u8, v);
+                            builder.pf.note_val_null(out_gi, v);
                         }
                         if pg.has_bins[v] != 0 {
-                            builder.pf.set_group_bins(gi as u8, v, pg.bin_cut[v]);
+                            builder.pf.set_group_bins(out_gi, v, pg.bin_cut[v]);
                         }
                     }
                 }
             }
         }
     }
-    for r in &readers {
+    for (ri, r) in readers.iter().enumerate() {
         let dict = r.read_dict()?;
         let mut smap = Vec::with_capacity(dict.len());
         for s in dict {
@@ -856,12 +897,19 @@ pub fn merge_list_cubes(
             let ke = r.key_entry(ki)?;
             let cells = r.read_key(ke.scope_key, host)?;
             for cell in &cells {
-                let gi = usize::from(cell.group_idx);
-                if gi >= builder.groups.len() || builder.groups[gi].complete == 0 {
+                let Some(out_gi) = src_to_out[ri]
+                    .get(usize::from(cell.group_idx))
+                    .copied()
+                    .flatten()
+                else {
+                    continue;
+                };
+                let gi = usize::from(out_gi);
+                if gi >= builder.groups.len() || !builder.groups[gi].is_complete() {
                     continue;
                 }
                 let Some(mapped) = remap_str_ids(&cell.str_id, &smap) else {
-                    builder.groups[gi].complete = 0;
+                    builder.groups[gi].invalidate();
                     continue;
                 };
                 let time_b = if !all_day && r.is_day_bucketed() {
@@ -869,7 +917,7 @@ pub fn merge_list_cubes(
                 } else {
                     cell.month
                 };
-                builder.merge_cell(cell.group_idx, ke.scope_key, time_b, mapped, cell);
+                builder.merge_cell(out_gi, ke.scope_key, time_b, mapped, cell);
             }
         }
         if all_pf && let Some(ref pf) = r.pf {
@@ -879,23 +927,30 @@ pub fn merge_list_cubes(
                     continue;
                 };
                 for cell in &pk.cells {
-                    let gi = usize::from(cell.group_idx);
-                    if gi >= builder.groups.len() || builder.groups[gi].complete == 0 {
+                    let Some(out_gi) = src_to_out[ri]
+                        .get(usize::from(cell.group_idx))
+                        .copied()
+                        .flatten()
+                    else {
+                        continue;
+                    };
+                    let gi = usize::from(out_gi);
+                    if gi >= builder.groups.len() || !builder.groups[gi].is_complete() {
                         continue;
                     }
                     let Some(mapped) = remap_str_ids(&cell.str_id, &smap) else {
-                        builder.groups[gi].complete = 0;
+                        builder.groups[gi].invalidate();
                         continue;
                     };
                     if !builder.pf.merge_cell(
-                        cell.group_idx,
+                        out_gi,
                         usize::from(builder.groups[gi].nval),
                         ke.scope_key,
                         mapped,
                         &pk.members,
                         cell,
                     ) {
-                        builder.groups[gi].complete = 0;
+                        builder.groups[gi].invalidate();
                     }
                 }
             }

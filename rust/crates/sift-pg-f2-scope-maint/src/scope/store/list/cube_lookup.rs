@@ -36,6 +36,7 @@ impl SlcLookupState {
     pub(crate) unsafe fn try_open(
         base_rel: *mut sift_abi::HostRel,
         store: *const sift_pg_table::types::CSiftF2Store,
+        snap: *mut sift_abi::HostSnap,
         cx: *mut sift_abi::HostMemCtx,
         groups: &mut [CSiftScopeListCubeGroup; SIFT_SLC_MAX_GROUPS],
         ng: &mut u16,
@@ -57,7 +58,7 @@ impl SlcLookupState {
                 &source,
                 st.ncols,
                 ptr::null(),
-                ptr::null_mut(),
+                snap,
                 cx,
                 ptr::null_mut(),
             );

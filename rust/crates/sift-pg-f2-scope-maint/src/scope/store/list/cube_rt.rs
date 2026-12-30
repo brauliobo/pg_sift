@@ -369,8 +369,14 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             return Ok(());
         }
         let parent_cx = sift_host_current_mcxt();
-        let lookup =
-            SlcLookupState::try_open(scan.rel, scan.store, parent_cx.cast(), &mut groups, &mut ng);
+        let lookup = SlcLookupState::try_open(
+            scan.rel,
+            scan.store,
+            scan.snap,
+            parent_cx.cast(),
+            &mut groups,
+            &mut ng,
+        );
         let lcb = sift_rs_slc_builder_new(
             opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
             ng,
