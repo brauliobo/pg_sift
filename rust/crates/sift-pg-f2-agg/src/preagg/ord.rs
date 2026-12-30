@@ -55,11 +55,6 @@ unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
     v
 }
 #[inline]
-fn f4_to_datum(v: f64) -> usize {
-    let f = v as f32;
-    f.to_bits() as usize
-}
-#[inline]
 unsafe fn f2_num_exc_datum_err(
     def: *const CColDef,
     cv: *const CColView,
@@ -154,17 +149,12 @@ unsafe fn f2_table_datum_err(
 
                 *d = req.datum as usize;
             } else {
-                *d = match typlen {
-                    1 => (iv as u8) as usize,
-                    2 => (iv as u16) as usize,
-                    4 => (iv as u32) as usize,
-                    _ => iv as usize,
-                };
+                *d = sift_abi::datum::from_len(typlen, iv);
             }
         } else if c.kind == SIFT_CELL_F8 {
             let fv = opt_slice(c.f, ru + 1)[ru];
 
-            *d = if typid == FLOAT4OID { f4_to_datum(fv) } else { fv.to_bits() as usize };
+            *d = if typid == FLOAT4OID { sift_pg_base::pg::float4::datum(fv) } else { fv.to_bits() as usize };
         } else if bare && opt_slice(c.tag, ru + 1).get(ru).copied().unwrap_or(0) != SIFT_COLTAG_WIDE_BLOB {
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,

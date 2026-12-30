@@ -43,7 +43,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         SIFT_COLT_INT2 => return Ok(unsafe { val.v.i } as i16 as usize),
         SIFT_COLT_INT4 | SIFT_COLT_DATE => return Ok(unsafe { val.v.i } as i32 as usize),
         SIFT_COLT_FLOAT4 => {
-            return Ok(sift_pg_base::pg::float4::narrow(unsafe { val.v.f }).to_bits() as usize);
+            return Ok(sift_pg_base::pg::float4::datum(unsafe { val.v.f }));
         }
         SIFT_COLT_FLOAT8 => return Ok(unsafe { val.v.f }.to_bits() as usize),
         SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {

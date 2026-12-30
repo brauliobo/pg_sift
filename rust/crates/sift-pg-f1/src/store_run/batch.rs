@@ -3,7 +3,7 @@ use crate::abi::ws::{
     PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT,
     SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64,
     SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC, SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC,
-    agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f4_datum, f8_datum,
+    agg_in_vec_fill, cstring_to_text_datum_try, cube_offer_try, delta_changes_try, delta_next_try, f8_datum,
     get_attname_try, get_base_type_try, get_typtype_try, numeric_datum_try, rd_read_try, rd_split_try, rd_tids_try,
     rd_vet_needed_try, sift_r3_mcxt_reset, src_bridge_unit_try, src_fetch_row_try, src_fill_docs_try,
     src_filter_key_try, src_filter_types_try, src_put_f8_int_try, src_put_num_match_try, src_read_presence_try,
@@ -218,16 +218,16 @@ fn datum_of(sp: &mut SiftF1SrcC, i: usize, l: &SiftSrcLeafC, v: &SiftSrcVecC, r:
             return Ok(out);
         }
         match typid {
-            BOOLOID => Ok(usize::from(src_int(v.data.cast(), l.vtype, r) != 0)),
-            INT2OID => Ok(((src_int(v.data.cast(), l.vtype, r) as i16) as u16) as usize),
-            INT4OID | DATEOID => Ok(((src_int(v.data.cast(), l.vtype, r) as i32) as u32) as usize),
+            BOOLOID | INT2OID | INT4OID | DATEOID => {
+                Ok(sift_abi::datum::from_int(typid, src_int(v.data.cast(), l.vtype, r)))
+            }
             FLOAT4OID => {
                 let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {
                     f64::NAN
                 } else {
                     ptr::read_unaligned(v.data.cast::<f64>().add(r as usize))
                 };
-                Ok(f4_datum(f))
+                Ok(sift_pg_base::pg::float4::datum(f))
             }
             FLOAT8OID => {
                 let f = if is_table && !v.ovf.is_null() && src_bit(v.ovf, r) {

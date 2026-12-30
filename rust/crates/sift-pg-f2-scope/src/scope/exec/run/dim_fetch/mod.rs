@@ -480,7 +480,7 @@ pub unsafe fn scope_acc_datum(
                 let hi = if bits < 0 { -1 } else { 0 };
                 return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0)?, false));
             }
-            return Ok((crate::scope::exec::run::core::int_key_datum(a.arg.typid, bits), false));
+            return Ok((sift_abi::datum::from_int(a.arg.typid, bits), false));
         }
         if stored_float {
             if a.restype == NUMERICOID {
@@ -563,11 +563,7 @@ pub unsafe fn dim_input_datum(
     if gkey == SIFT_SCOPE_DIM_NULL {
         return Ok((0, true));
     }
-    let d = if typid == BOOLOID {
-        usize::from(gkey != 0)
-    } else {
-        crate::scope::exec::run::core::int_key_datum(typid, gkey)
-    };
+    let d = if typid == BOOLOID { usize::from(gkey != 0) } else { sift_abi::datum::from_int(typid, gkey) };
     Ok((d, false))
 }
 

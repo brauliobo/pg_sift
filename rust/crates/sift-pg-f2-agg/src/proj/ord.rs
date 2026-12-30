@@ -411,15 +411,15 @@ pub(crate) unsafe fn f2_view_datum_err(
             return false;
         }
         match cd.r#type {
-            SIFT_COLT_INT2 => *value = (opt_slice(c.i, ru + 1)[ru] as u16) as usize,
+            SIFT_COLT_INT2 => *value = sift_abi::datum::from_i16(opt_slice(c.i, ru + 1)[ru] as i16),
             SIFT_COLT_INT4 | SIFT_COLT_DATE => {
-                *value = (opt_slice(c.i, ru + 1)[ru] as u32) as usize;
+                *value = sift_abi::datum::from_i32(opt_slice(c.i, ru + 1)[ru] as i32);
             }
             SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => {
                 *value = opt_slice(c.i, ru + 1)[ru] as usize;
             }
             SIFT_COLT_BOOL => *value = usize::from(opt_slice(c.i, ru + 1)[ru] != 0),
-            SIFT_COLT_FLOAT4 => *value = (opt_slice(c.f, ru + 1)[ru] as f32).to_bits() as usize,
+            SIFT_COLT_FLOAT4 => *value = sift_pg_base::pg::float4::datum(opt_slice(c.f, ru + 1)[ru]),
             SIFT_COLT_NUMERIC => {
                 let mut req = expr::F2AsKeyNumeric {
                     scale: i32::from(cd.scale),

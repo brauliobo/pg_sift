@@ -45,15 +45,6 @@ pub fn int_key_of(typid: Oid, d: Datum) -> i64 {
     }
 }
 
-#[inline]
-pub fn int_key_datum(typid: Oid, v: i64) -> Datum {
-    match typid {
-        INT2OID => (v as i16 as u16) as Datum,
-        INT4OID => (v as i32 as u32) as Datum,
-        _ => v as Datum,
-    }
-}
-
 pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
     let mut pairs: Vec<(i64, u32)> = keys.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect();
     sift_host::sort::sort_by_key(&mut pairs[..], |&(k, _)| k);

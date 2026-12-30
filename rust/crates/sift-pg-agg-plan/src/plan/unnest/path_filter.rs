@@ -51,10 +51,8 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
             Ok((tr.execute()?.arg0) as usize as u64)
         }
         BOOLOID => Ok(u64::from(lit.is_some_and(|l| l.b))),
-        INT2OID => Ok((iv as i16) as u16 as u64),
-        INT4OID => Ok((iv as i32) as u32 as u64),
         FLOAT8OID => Ok(fv.to_bits()),
-        _ => Ok(iv as u64),
+        _ => Ok(sift_abi::datum::from_int(typid, iv) as u64),
     }
 }
 pub fn unnest_cmp_pred_inner(col: c_int, typid: u32, op: i32, value: u64) -> Result<*mut sift_abi::PgNode, SiftError> {

@@ -340,20 +340,6 @@ pub(crate) unsafe fn cstring_to_text_datum_try(p: *const c_char, len: u32) -> Re
     Ok(c as usize)
 }
 #[inline]
-pub(crate) fn f4_datum(d: f64) -> usize {
-    let b: u32 = if !d.is_nan() {
-        (d as f32).to_bits()
-    } else {
-        let w = d.to_bits();
-        let mut bits = (((w >> 63) as u32) << 31) | 0x7F80_0000 | (((w >> 29) as u32) & 0x7F_FFFF);
-        if (bits & 0x7F_FFFF) == 0 {
-            bits |= 0x40_0000;
-        }
-        bits
-    };
-    b as usize
-}
-#[inline]
 pub(crate) fn f8_datum(f: f64) -> usize {
     f.to_bits() as usize
 }

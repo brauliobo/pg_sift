@@ -365,7 +365,7 @@ pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<D
             if start == DT_NOBEGIN || start == DT_NOEND {
                 return Ok(if sp.month_type == DATEOID {
                     let d = if start == DT_NOBEGIN { DATEVAL_NOBEGIN } else { DATEVAL_NOEND };
-                    (d as u32) as Datum
+                    sift_abi::datum::from_i32(d)
                 } else {
                     start as Datum
                 });
@@ -388,7 +388,7 @@ pub unsafe fn bucket_datum(sp: &CScopeSpec, grain: u32, bucket: i32) -> Result<D
             } else {
                 (start / USECS_PER_DAY) as i32
             };
-            Ok((d as u32) as Datum)
+            Ok(sift_abi::datum::from_i32(d))
         } else if sp.month_type == TIMESTAMPTZOID && sp.time_type == DATEOID && !sp.month_utc {
             let d = if start == DT_NOBEGIN {
                 DATEVAL_NOBEGIN

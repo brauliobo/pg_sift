@@ -59,14 +59,6 @@ fn int_key_pg(typid: u32, datum: usize) -> Result<i64, SiftError> {
     Ok(r)
 }
 #[inline]
-fn int_datum_of(otype: u32, v: i64) -> usize {
-    match otype {
-        INT2OID => (v as i16) as u16 as usize,
-        INT4OID | DATEOID => (v as i32) as u32 as usize,
-        _ => v as usize,
-    }
-}
-#[inline]
 unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
     unsafe {
         match otype {
@@ -120,13 +112,13 @@ pub(crate) unsafe fn ord_tuples_pg_try(
     let mut nulls = [true; INDEX_MAX_KEYS];
     let probe: i64 = 0x0102_0304_0506_0708;
     let gprobe: i64 = 0x1112_1314_1516_1718;
-    let d = int_datum_of(otype, probe);
+    let d = sift_abi::datum::from_int(otype, probe);
     *out_type = otype;
     let group = if pair {
         let (gtype, gattlen, _, _) = unsafe { tdesc_attr(desc.cast(), 0, 0) };
         *out_gtype = gtype;
         nulls[0] = false;
-        vals[0] = int_datum_of(gtype, gprobe);
+        vals[0] = sift_abi::datum::from_int(gtype, gprobe);
         Some((gtype, gattlen))
     } else {
         None

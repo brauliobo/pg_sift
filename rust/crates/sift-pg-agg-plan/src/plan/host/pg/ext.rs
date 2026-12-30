@@ -471,7 +471,7 @@ pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {
     Ok(float4::wide(f32::from_bits(value as u32)))
 }
 pub(crate) fn float4(value: f64) -> Result<u64, SiftError> {
-    Ok(u64::from(float4::narrow(value).to_bits()))
+    Ok(float4::datum(value) as u64)
 }
 pub fn float8(value: f64) -> Result<u64, SiftError> {
     Ok(value.to_bits())

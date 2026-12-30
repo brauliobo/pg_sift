@@ -220,10 +220,14 @@ unsafe fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32
         return Ok(Some((kc, if p.keytype == UUIDOID { 2956 } else { 67 })));
     }
     if p.keytype == INT2OID {
-        return Ok((i64::from(i16::MIN)..=i64::from(i16::MAX)).contains(&k).then_some((k as i16 as u16 as u64, 63)));
+        return Ok((i64::from(i16::MIN)..=i64::from(i16::MAX))
+            .contains(&k)
+            .then_some((sift_abi::datum::from_i16(k as i16) as u64, 63)));
     }
     if p.keytype == INT4OID {
-        return Ok((i64::from(i32::MIN)..=i64::from(i32::MAX)).contains(&k).then_some((k as i32 as u32 as u64, 65)));
+        return Ok((i64::from(i32::MIN)..=i64::from(i32::MAX))
+            .contains(&k)
+            .then_some((sift_abi::datum::from_i32(k as i32) as u64, 65)));
     }
     Ok(Some((k as u64, 467)))
 }

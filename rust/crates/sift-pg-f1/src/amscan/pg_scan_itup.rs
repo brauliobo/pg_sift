@@ -320,8 +320,8 @@ fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
 fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
     unsafe {
         match def.col_type {
-            SIFT_COLT_INT2 => Ok((*v.i.add(k) as i16) as u16 as usize),
-            SIFT_COLT_INT4 | SIFT_COLT_DATE => Ok((*v.i.add(k) as i32) as u32 as usize),
+            SIFT_COLT_INT2 => Ok(sift_abi::datum::from_i16(*v.i.add(k) as i16)),
+            SIFT_COLT_INT4 | SIFT_COLT_DATE => Ok(sift_abi::datum::from_i32(*v.i.add(k) as i32)),
             SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => Ok(*v.i.add(k) as usize),
             SIFT_COLT_BOOL => Ok(usize::from(*v.i.add(k) != 0)),
             SIFT_COLT_FLOAT4 => {

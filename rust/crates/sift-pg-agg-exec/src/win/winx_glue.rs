@@ -423,8 +423,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
                         let w128 = CWinI128 { lo: val.i as u64, hi: if val.i < 0 { -1 } else { 0 } };
                         return c_try(|| sift_agg_scaled_numeric(w128, fs.scale));
                     }
-                    let at = *w.arg_typid.add(fu);
-                    Ok(if at == INT4OID || at == DATEOID { (val.i as i32 as u32) as u64 } else { val.i as u64 })
+                    Ok(sift_abi::datum::from_int(*w.arg_typid.add(fu), val.i) as u64)
                 }
                 _ => Ok(val.i as u64),
             }

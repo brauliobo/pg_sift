@@ -408,17 +408,16 @@ unsafe fn f2as_pred_val_datum(d: &CColDef, typ: u32, v: *const CColValue, out: &
         if d.store == SIFT_COLS_INT {
             let iv = vr.v.i;
             let val = match typ {
-                BOOLOID => u64::from(iv != 0),
-                INT2OID => u64::from(iv as u16),
-                INT4OID | DATEOID => u64::from(iv as u32),
-                INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => iv as u64,
+                BOOLOID | INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
+                    sift_abi::datum::from_int(typ, iv) as u64
+                }
                 _ => return false,
             };
             *out = val;
             return true;
         }
         if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
-            *out = u64::from((vr.v.f as f32).to_bits());
+            *out = sift_pg_base::pg::float4::datum(vr.v.f) as u64;
             return true;
         }
         if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {

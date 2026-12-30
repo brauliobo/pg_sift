@@ -107,8 +107,8 @@ unsafe fn key_text_impl(index: *mut HostRel, def: &SiftColDef, key: i64) -> Resu
         };
         let d: u64 = match kind {
             SIFT_COLT_BOOL => u64::from(key != 0),
-            SIFT_COLT_INT2 => (key as i16) as u16 as u64,
-            SIFT_COLT_INT4 | SIFT_COLT_DATE => (key as i32) as u32 as u64,
+            SIFT_COLT_INT2 => sift_abi::datum::from_i16(key as i16) as u64,
+            SIFT_COLT_INT4 | SIFT_COLT_DATE => sift_abi::datum::from_i32(key as i32) as u64,
             SIFT_COLT_NUMERIC => sift_col_key_numeric(c_int::from(def.scale), key) as u64,
             SIFT_COLT_FLOAT4 => {
                 let f = sift_codec::f8_from_key(key);

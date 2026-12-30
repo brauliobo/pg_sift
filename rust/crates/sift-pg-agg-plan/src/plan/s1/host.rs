@@ -117,5 +117,5 @@ pub fn pg_make_i64_const(v: i64) -> Result<u64, SiftError> {
     pg_make_const(20, v as u64, -1, 8, false, true, 0, false)
 }
 pub fn pg_make_i32_const(v: i32) -> Result<u64, SiftError> {
-    pg_make_const(23, v as u32 as u64, -1, 4, false, true, 0, false)
+    pg_make_const(23, sift_abi::datum::from_i32(v) as u64, -1, 4, false, true, 0, false)
 }

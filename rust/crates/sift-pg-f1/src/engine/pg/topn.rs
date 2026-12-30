@@ -5,7 +5,7 @@ use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_ro
 use crate::engine::pg::gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS, SiftF1GOrdKeepC,
     SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID,
-    btree_strategy, gord_answered, int_key_type, key_datum, walk_shape_init,
+    btree_strategy, gord_answered, int_key_type, walk_shape_init,
 };
 use crate::engine::pg::gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
@@ -260,7 +260,7 @@ unsafe extern "C" fn topn_fetch_tramp(
                     let Some(j) = found_j else { break };
                     let nul = ((w.nulls >> j) & 1) != 0;
                     nul_sl[idx] = nul;
-                    val_sl[idx] = if nul { 0 } else { key_datum(s.typid[j], w.key[j]) as u64 };
+                    val_sl[idx] = if nul { 0 } else { sift_abi::datum::from_int(s.typid[j], w.key[j]) as u64 };
                     keyed = idx + 1;
                 }
                 if keyed == n {

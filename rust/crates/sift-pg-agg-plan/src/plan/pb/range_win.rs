@@ -491,7 +491,7 @@ pub(super) fn win_datum_rs(
         use sift_pg_agg_exec::consts::{SWIN_AVG, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_SUM};
         use stream_abi::{SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK};
         match fs.kind {
-            SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
+            SWIN_NTILE => Ok(sift_abi::datum::from_i32(v.as_i64() as i32) as u64),
             SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),
             SWIN_SUM => {
                 if fs.arg_type == SVEC_F64 {
@@ -539,16 +539,9 @@ pub(super) fn win_datum_rs(
                     return Ok(v.raw[0]);
                 }
                 if arg_ty == FLOAT4OID {
-                    return Ok((v.as_f64() as f32).to_bits() as u64);
+                    return Ok(sift_pg_base::pg::float4::datum(v.as_f64()) as u64);
                 }
-                let iv = v.as_i64();
-                Ok(if arg_ty == 21 {
-                    iv as i16 as u16 as u64
-                } else if arg_ty == 23 || arg_ty == 1082 {
-                    iv as i32 as u32 as u64
-                } else {
-                    iv as u64
-                })
+                Ok(sift_abi::datum::from_int(arg_ty, v.as_i64()) as u64)
             }
             _ => Ok(v.raw[0]),
         }

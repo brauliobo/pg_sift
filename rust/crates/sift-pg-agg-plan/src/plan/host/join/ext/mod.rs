@@ -305,7 +305,7 @@ pub fn int_key(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::inlines::sift_int_key(a, b) as u64)
 }
 pub fn int_key_datum(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::inlines::sift_int_key_datum(a, b as i64))
+    Ok(sift_abi::datum::from_int(a as u32, b as i64) as u64)
 }
 pub fn rel_ordered(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::rel_ordered_impl(a as u32, b != 0)?))

@@ -628,7 +628,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
         sift_rs_f2b_test_v3_info(&meta, s.as_mut_ptr(), &mut is_v3);
         let mut v = [0usize; 12];
         let nulls = [false; 12];
-        v[0] = (s[0] as i32) as u32 as usize;
+        v[0] = sift_abi::datum::from_i32(s[0] as i32);
         v[1] = usize::from(is_v3);
         for i in 1..10 {
             v[i + 1] = s[i] as usize;

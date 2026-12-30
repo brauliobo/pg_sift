@@ -254,12 +254,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     sift_r3_rs_num64_datum(io.i0, io.c as u8, &mut d)?;
                     io.u0 = d;
                 } else {
-                    io.u0 = match attlen {
-                        8 => io.i0 as u64,
-                        4 => (io.i0 as i32 as u32) as u64,
-                        2 => (io.i0 as i16 as u16) as u64,
-                        _ => (io.i0 as u8) as u64,
-                    };
+                    io.u0 = sift_abi::datum::from_len(attlen, io.i0) as u64;
                 }
                 Ok(())
             }
@@ -268,7 +263,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 let attlen = att.byte_add(pg_layout().att_len).cast::<i16>().read_unaligned();
                 if attlen == 4 {
                     let dv = f64::from_bits(io.u0);
-                    io.u0 = u64::from(sift_pg_base::pg::float4::narrow(dv).to_bits());
+                    io.u0 = sift_pg_base::pg::float4::datum(dv) as u64;
                 }
                 Ok(())
             }

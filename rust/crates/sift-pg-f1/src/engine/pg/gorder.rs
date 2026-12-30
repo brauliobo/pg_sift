@@ -134,14 +134,6 @@ fn key_of(t: u32, d: u64) -> i64 {
     }
 }
 #[inline]
-pub(crate) fn key_datum(t: u32, k: i64) -> usize {
-    match t {
-        INT2OID => (k as i16) as u16 as usize,
-        INT4OID | DATEOID => (k as i32) as u32 as usize,
-        _ => k as usize,
-    }
-}
-#[inline]
 fn bt_commute(strat: i32) -> i32 {
     match strat {
         1 => 5,
@@ -391,7 +383,7 @@ impl WalkHost {
                     let isn = ust_sl[at] == 2;
                     let u_idx = (uc.att - 1) as usize;
                     nulls_sl[u_idx] = isn;
-                    vals_sl[u_idx] = if isn { 0 } else { key_datum(uc.typid, uv_sl[at]) };
+                    vals_sl[u_idx] = if isn { 0 } else { sift_abi::datum::from_int(uc.typid, uv_sl[at]) };
                 }
                 pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot, b2: true).try_run()?;
                 Ok(self.uslot.cast())
@@ -430,7 +422,7 @@ impl WalkHost {
     }
     pub(crate) unsafe fn lead_datum(&self, key: i64, text: &[u8]) -> Result<usize, SiftError> {
         if self.collid == 0 {
-            return Ok(key_datum(self.typid, key));
+            return Ok(sift_abi::datum::from_int(self.typid, key));
         }
         Ok(unsafe { pg::f4_datum(0, false, 0.0, true, text.as_ptr().cast(), text.len() as u32, false, 0)? } as usize)
     }

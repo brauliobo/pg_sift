@@ -319,7 +319,7 @@ fn cols_ext(co: *mut sift_abi::PgNode, op: u32, a: u64, b: u64, c: i32) -> Resul
             if c < 0 {
                 out[0] = expressions::column_scale(p, b)?;
             } else {
-                out[0] = host_att(p, b as i16) as u32 as u64;
+                out[0] = u64::from(host_att(p, b as i16) as u32);
                 if c > 0 {
                     let satt = store_att(p, b as i32);
                     out[1] = u64::from((b as i32) > 0 && satt > 0 && run::leaf_holds(p, satt as u64, c as u64)? != 0);

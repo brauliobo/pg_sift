@@ -512,7 +512,7 @@ unsafe fn native_attr(v: &CSiftVec, dict: *const CSiftKeyDict, value: i64, out: 
             let o_bytes = dr.d.bytes.cast::<u8>().add(o0 as usize);
             *out = vstr_make(o_bytes, o1 - o0);
         } else if v.r#type == TWO_SVEC_I32 {
-            out.words[0] = (value as i32 as u32) as u64;
+            out.words[0] = u64::from(value as u32);
         } else if v.r#type == TWO_SVEC_BOOL {
             out.words[0] = u64::from(value != 0);
         } else {
@@ -584,7 +584,7 @@ fn project_native(
             if kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH {
                 let mut val = 0i64;
                 if two_preagg_cal_key(pb, grp, ctx.ext, f.has_const_month, f.const_month, ptr::null(), &mut val) {
-                    dst.words[0] = if v.r#type == TWO_SVEC_I32 { (val as i32 as u32) as u64 } else { val as u64 };
+                    dst.words[0] = if v.r#type == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
                     valid |= 1u32 << (i as u32);
                 }
                 continue;

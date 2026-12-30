@@ -164,8 +164,7 @@ pub(crate) fn scan_key(
 ) -> Result<(), SiftError> {
     let ty = type_id as u32;
     let d = match ty {
-        21 => value as i16 as u16 as u64,
-        23 => value as i32 as u32 as u64,
+        21 | 23 => sift_abi::datum::from_int(ty, value as i64) as u64,
         25 | 1043 | 1042 => {
             let sv = unsafe { &*text.cast::<ApStrView2>() };
             (unsafe {

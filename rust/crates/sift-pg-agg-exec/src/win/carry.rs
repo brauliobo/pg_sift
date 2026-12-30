@@ -31,8 +31,7 @@ pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
 #[inline]
 fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {
     match typid {
-        INT2OID => (v.i32s()[r] as i16 as u16) as usize,
-        INT4OID | DATEOID => (v.i32s()[r] as u32) as usize,
+        INT2OID | INT4OID | DATEOID => sift_abi::datum::from_int(typid, i64::from(v.i32s()[r])),
         FLOAT8OID => v.f64s()[r].to_bits() as usize,
         _ => v.i64s()[r] as usize,
     }

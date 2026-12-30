@@ -491,14 +491,6 @@ pub fn sift_int_key(ty: u64, v: u64) -> i64 {
         _ => v as i64,
     }
 }
-pub fn sift_int_key_datum(ty: u64, v: i64) -> u64 {
-    match ty {
-        16 => u64::from(v != 0),
-        21 => v as i16 as u16 as u64,
-        23 | 1082 => v as i32 as u32 as u64,
-        _ => v as u64,
-    }
-}
 pub fn sift_plan_disabled(plan: *const sift_abi::PgNode) -> (i64, f64) {
     let (dis, cost) = support::sift_plan_disabled_rs(plan);
     (i64::from(dis), cost)

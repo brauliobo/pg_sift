@@ -86,12 +86,7 @@ fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
 }
 #[inline]
 fn i64_to_datum(v: i64, typid: u32) -> u64 {
-    match typid {
-        OID_INT2 => (v as i16) as u16 as u64,
-        OID_INT4 => (v as i32) as u32 as u64,
-        OID_INT8 => v as u64,
-        _ => 0,
-    }
+    if matches!(typid, OID_INT2 | OID_INT4 | OID_INT8) { sift_abi::datum::from_int(typid, v) as u64 } else { 0 }
 }
 /* ---- Direct helpers called by `scope_union_probe.rs` ---- */
 pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftError> {

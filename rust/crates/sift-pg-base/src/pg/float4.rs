@@ -20,3 +20,7 @@ pub fn narrow(d: f64) -> f32 {
     }
     f32::from_bits(b)
 }
+#[inline]
+pub fn datum(d: f64) -> usize {
+    sift_abi::datum::from_f32(narrow(d))
+}

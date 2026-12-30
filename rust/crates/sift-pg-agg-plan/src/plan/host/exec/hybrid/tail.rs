@@ -37,7 +37,7 @@ fn handle_col_view_datum(a: &mut crate::plan::host::operations::ApStarExec) -> R
                     })
                 }?
             }
-            700 => u64::from((unsafe { *cv.f.add(r) } as f32).to_bits()),
+            700 => sift_pg_base::pg::float4::datum(unsafe { *cv.f.add(r) }) as u64,
             701 => unsafe { *cv.f.add(r) }.to_bits(),
             2950 => {
                 let b = pg::alloc(16)?;

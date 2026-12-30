@@ -472,14 +472,14 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
                 let mut vals = [0i64; 9];
                 host_result!(sift_rs_col_arena_status_vals(vals.as_mut_ptr()))?;
                 let v: [usize; 9] = [
-                    vals[0] as i32 as u32 as usize,
-                    vals[1] as i32 as u32 as usize,
+                    sift_abi::datum::from_i32(vals[0] as i32),
+                    sift_abi::datum::from_i32(vals[1] as i32),
                     vals[2] as usize,
                     vals[3] as usize,
                     vals[4] as usize,
                     vals[5] as usize,
                     vals[6] as usize,
-                    vals[7] as i32 as u32 as usize,
+                    sift_abi::datum::from_i32(vals[7] as i32),
                     vals[8] as usize,
                 ];
                 let nulls = [false; 9];
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize
             let max_s = if sift_cpg_arg_isnull(fcinfo, 1) { i32::MAX } else { sift_cpg_arg_i32(fcinfo, 1) };
             let (mut done, mut left) = (0, 0);
             sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)?;
-            let v: [usize; 2] = [done as u32 as usize, left as u32 as usize];
+            let v: [usize; 2] = [sift_abi::datum::from_i32(done), sift_abi::datum::from_i32(left)];
             let nulls = [false; 2];
             *out = host_out(0usize, |d, eb| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb))?;
             Ok(())

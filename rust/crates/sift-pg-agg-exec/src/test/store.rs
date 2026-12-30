@@ -221,7 +221,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                                     SVEC_F64 => {
                                         let fv = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
                                         if sa.typid == FLOAT4OID {
-                                            u64::from((fv as f32).to_bits())
+                                            sift_pg_base::pg::float4::datum(fv) as u64
                                         } else {
                                             fv.to_bits()
                                         }

@@ -44,7 +44,7 @@ pub(super) unsafe fn rel_schema_first(
 pub unsafe fn cell_datum(scale: i32, typid: Oid, c: &CSiftF2ScopeCell) -> Result<Datum, SiftError> {
     unsafe {
         match agg_class_of_oid(typid) {
-            SAGG_C_I32 => Ok((c.i as i32 as u32) as Datum),
+            SAGG_C_I32 => Ok(sift_abi::datum::from_i32(c.i as i32)),
             SAGG_C_I64 => {
                 if typid == NUMERICOID {
                     let hi = if c.i < 0 { -1 } else { 0 };
@@ -84,11 +84,7 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
     if !check_int_fk_range(v, to_b) {
         return None;
     }
-    Some(match to_b {
-        2 => (v as i16 as u16) as Datum,
-        4 => (v as i32 as u32) as Datum,
-        _ => v as Datum,
-    })
+    Some(sift_abi::datum::from_int(to_type, v))
 }
 
 unsafe fn excl_time_never_null(sc: *mut sift_abi::HostScope, root: *const SiftScopeL2RootC) -> Result<bool, SiftError> {

@@ -25,9 +25,7 @@ use crate::win::tseries::CSiftDateBin;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::ast::PgAstHost;
-use sift_agg_vexpr::stream::{
-    StreamDatumPlan, StreamKeyWidth, fill_stream_batch_sel, plan_stream_datum, stream_key_width,
-};
+use sift_agg_vexpr::stream::{StreamDatumPlan, fill_stream_batch_sel, plan_stream_datum};
 use sift_host::SiftError;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PRIV_INTS: usize = 0;
@@ -274,12 +272,7 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
                     *st.vals.add(i) = if is_null {
                         0
                     } else {
-                        let kv = *gr.key.add(ei);
-                        match stream_key_width(*st.spec.key_typid.add(ei)) {
-                            StreamKeyWidth::I16 => u64::from(kv as i16 as u16),
-                            StreamKeyWidth::I32 => u64::from(kv as i32 as u32),
-                            StreamKeyWidth::I64 => kv as u64,
-                        }
+                        sift_abi::datum::from_int(*st.spec.key_typid.add(ei), *gr.key.add(ei)) as u64
                     };
                 } else {
                     match stream_agg_datum_rs(&st.spec, (-1 - e) as usize, gr)? {

@@ -41,7 +41,7 @@ sift_pg_base::pg_try_status_fns! {
         *out = tid as usize;
     };
     pub sift_cpg_int4_array_datum(vals: *const i32, n: c_int, out: *mut usize) => {
-        *out = array_datum(vals, n, sift_abi::pg::INT4OID, |v| (v as u32) as usize);
+        *out = array_datum(vals, n, sift_abi::pg::INT4OID, sift_abi::datum::from_i32);
     };
     pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
         *out = array_datum(vals, n, sift_abi::pg::INT8OID, |v| v as usize);

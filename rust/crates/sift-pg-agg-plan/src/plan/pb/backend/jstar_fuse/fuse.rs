@@ -139,13 +139,7 @@ pub(crate) fn arm_quals(
         if hi - 1 != lo {
             return Ok(base_q);
         }
-        *slot = if matches!(ty, 20 | 1114 | 1184) {
-            lo as u64
-        } else if ty == 21 {
-            lo as i16 as u16 as u64
-        } else {
-            lo as i32 as u32 as u64
-        };
+        *slot = sift_abi::datum::from_int(ty as u32, lo) as u64;
     }
     let opf = rel_opf(rl, s_ix.is_null(), la, ty)?;
     let ono = if opf != 0 { pg::family_member(opf, ty, ty, 3)? } else { 0 };

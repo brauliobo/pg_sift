@@ -102,13 +102,10 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
 }
 
 pub(crate) fn integer_datum(x: i64, typid: u32, scale: i32) -> Result<usize, SiftError> {
-    match typid {
-        INT2OID => Ok((x as i16 as u16) as usize),
-        INT4OID | DATEOID => Ok((x as i32 as u32) as usize),
-        BOOLOID => Ok(usize::from(x != 0)),
-        NUMERICOID => numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale),
-        _ => Ok(x as usize),
+    if typid == NUMERICOID {
+        return numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale);
     }
+    Ok(sift_abi::datum::from_int(typid, x))
 }
 
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
@@ -119,7 +116,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             SVEC_BOOL | SVEC_I32 | SVEC_I64 => integer_datum(v.int_at(idx), typid, scale),
             SVEC_F64 => {
                 let x = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
-                if typid == FLOAT4OID { Ok(f4_datum(x)) } else { Ok(x.to_bits() as usize) }
+                if typid == FLOAT4OID { Ok(sift_pg_base::pg::float4::datum(x)) } else { Ok(x.to_bits() as usize) }
             }
             SVEC_NUM64 => {
                 let x = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
@@ -403,9 +400,6 @@ pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u
 }
 fn f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
-}
-fn f4_datum(x: f64) -> usize {
-    sift_pg_base::pg::float4::narrow(x).to_bits() as usize
 }
 pub fn datum_numeric_nan_res() -> Result<usize, SiftError> {
     numeric_wire(&[], 0, 0xC000, 0)

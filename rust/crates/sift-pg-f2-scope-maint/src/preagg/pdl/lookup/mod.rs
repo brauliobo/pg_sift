@@ -111,14 +111,14 @@ pub(super) fn entity_key_datum(pk_type: u32, key: i64) -> Option<u64> {
             if key < i64::from(i16::MIN) || key > i64::from(i16::MAX) {
                 None
             } else {
-                Some((key as i16) as u16 as u64)
+                Some(sift_abi::datum::from_i16(key as i16) as u64)
             }
         }
         PDL_INT4OID => {
             if key < i64::from(i32::MIN) || key > i64::from(i32::MAX) {
                 None
             } else {
-                Some((key as i32) as u32 as u64)
+                Some(sift_abi::datum::from_i32(key as i32) as u64)
             }
         }
         _ => Some(key as u64),

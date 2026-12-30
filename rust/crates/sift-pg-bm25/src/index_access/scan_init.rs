@@ -29,15 +29,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
-fn attr_to_datum_rs(typid: u32, v: i64) -> u64 {
-    match typid {
-        16 => u64::from(v != 0),
-        21 => u64::from(v as i16 as u16),
-        23 | 1082 => u64::from(v as i32 as u32),
-        _ => v as u64,
-    }
-}
-#[inline]
 fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
     unsafe {
         if a.norows || a.row[pg].is_null() {
@@ -249,7 +240,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                     if stv != SIFT_AV_UNKNOWN {
                         let isn = stv == SIFT_AV_NULL;
                         knull_sl[i] = isn;
-                        kkey_sl[i] = if isn { 0 } else { attr_to_datum_rs(keytype_sl[i], v) };
+                        kkey_sl[i] = if isn { 0 } else { sift_abi::datum::from_int(keytype_sl[i], v) as u64 };
                     } else {
                         requests::KeyAction::run_checked(|r| {
                             r.action = 1;

@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS};
-use crate::scope::exec::run::core::{bucket_datum, bucket_ok, int_key_datum, scope_key_datum};
+use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
 use crate::scope::exec::run::pg::{
     list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scube_copy, state_tail,
@@ -54,7 +54,7 @@ pub unsafe fn dim_push_row(
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
                 let typid = scan_col_typid(st_ptr, i as i32);
-                v[i] = int_key_datum(typid, v[i] as i64);
+                v[i] = sift_abi::datum::from_int(typid, v[i] as i64);
             } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
                 v[i] = st.member_key_datum;
             }
@@ -657,7 +657,7 @@ pub unsafe fn emit_row(
                         v[i] = 0;
                     } else {
                         let typid = scan_col_typid(st_ptr, i as i32);
-                        v[i] = int_key_datum(typid, key as i64);
+                        v[i] = sift_abi::datum::from_int(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
                     let (cv, cn) = period_col_val(sp, st.period, lidx);

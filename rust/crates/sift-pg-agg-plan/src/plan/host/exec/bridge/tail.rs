@@ -218,7 +218,7 @@ pub fn star_keys(
                             ty as u32,
                             coll as u32,
                             op_code,
-                            int_key_datum(ty as u32, value),
+                            sift_abi::datum::from_int(ty as u32, value) as u64,
                         );
                     })
                 }?;
@@ -237,7 +237,7 @@ pub fn star_keys(
             let len_arr = column(FD_SIFTSTARDIM_LEN).cast::<u32>();
             for j in 0..nks {
                 let d = if ii {
-                    int_key_datum(ty as u32, unsafe { *ps[i].keys.add(j) })
+                    sift_abi::datum::from_int(ty as u32, unsafe { *ps[i].keys.add(j) }) as u64
                 } else {
                     let row = unsafe { *ps[i].rows.add(j) } as usize;
                     let ptr_j = arena + unsafe { *col_arr.add(row) };

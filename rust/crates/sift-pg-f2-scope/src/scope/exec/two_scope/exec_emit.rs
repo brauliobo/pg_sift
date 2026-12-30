@@ -6,7 +6,6 @@ use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::f2::scope::common::{
     Datum, Oid, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, check_interrupts_rs,
 };
-use crate::f2::scope::exec::run::core::int_key_datum;
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, drop_tuple_slot, f2s_pg_phase_visit, fold_distinct_batch,
     fold_group_batch, free_expression_context, init_expr, list_nth, make_expression_context, make_tuple_slot, pg_alloc,
@@ -310,17 +309,17 @@ unsafe fn build_probe_slot(
                         let bs = unsafe { sv_str.as_bytes() };
                         set_val = Some(unsafe { cstring_to_text(bs.as_ptr().cast(), bs.len() as i32)? });
                     }
-                    StarPayVal::Bits(val) => set_val = Some(int_key_datum(typid, val as i64)),
+                    StarPayVal::Bits(val) => set_val = Some(sift_abi::datum::from_int(typid, val as i64)),
                 }
             } else if kp.kind == STWO_KEY_MONTH {
-                set_val = Some((month_first_day(g.month_bucket) as u32) as Datum);
+                set_val = Some(sift_abi::datum::from_i32(month_first_day(g.month_bucket)));
             } else if kp.kind == STWO_KEY_ATTR {
                 let gv = g.dim_keys[tp.skbind[s].dim as usize];
                 if tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_DICT_NULL {
                     // SAFETY: `sv.meta_ptr()` is valid for this scope.
                     set_val = unsafe { scope_dict_text(sv.meta_ptr(), gv as u32)? };
                 } else if !tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_NULL {
-                    set_val = Some(int_key_datum(typid, gv));
+                    set_val = Some(sift_abi::datum::from_int(typid, gv));
                 }
             }
             if let Some(d) = set_val {

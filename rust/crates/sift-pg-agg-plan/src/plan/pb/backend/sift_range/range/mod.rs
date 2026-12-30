@@ -368,13 +368,7 @@ pub(crate) fn merge_clause(
             if !cond {
                 continue;
             }
-            let d = if vt == 21 {
-                val as i16 as u16 as u64
-            } else if vt == 23 || vt == 1082 {
-                val as i32 as u32 as u64
-            } else {
-                val as u64
-            };
+            let d = sift_abi::datum::from_int(vt as u32, val) as u64;
             let vcp = pg::ast_copy(cl)?;
             let clause = range_clause(vcp, opno, vt, vc, vm as i64, d, &ti)?;
             cd = pg::append(cd, clause)?;

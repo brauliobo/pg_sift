@@ -137,17 +137,7 @@ pub struct CGroupKeyCol {
     pub sptr: *const c_char,
 }
 sift_pg_base::from_zeros!(CGroupKeyCol);
-use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
-
-#[inline(always)]
-pub(crate) fn int_datum_fast(typid: u32, x: i64) -> u64 {
-    match typid {
-        INT2OID => x as u16 as u64,
-        INT4OID | DATEOID => x as u32 as u64,
-        BOOLOID => u64::from(x != 0),
-        _ => x as u64,
-    }
-}
+use sift_abi::pg::NUMERICOID;
 
 #[inline(always)]
 unsafe fn write_int_or_numeric_key(
@@ -175,7 +165,7 @@ unsafe fn write_int_or_numeric_key(
             };
             *pg_n += 1;
         } else {
-            *values.add(ku) = int_datum_fast(typid, x);
+            *values.add(ku) = sift_abi::datum::from_int(typid, x) as u64;
         }
     }
 }

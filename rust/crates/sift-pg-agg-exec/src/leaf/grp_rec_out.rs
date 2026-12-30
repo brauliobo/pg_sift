@@ -13,7 +13,7 @@ use crate::group::cells::sift_rs_group_table_only;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::ext::sift_rs_group_ext_final;
 use crate::group::out::{
-    CGroupKeyCol, group_call_may_overflow, int_datum_fast, sift_rs_group_decode_keys_direct, sift_rs_grouping_value,
+    CGroupKeyCol, group_call_may_overflow, sift_rs_group_decode_keys_direct, sift_rs_grouping_value,
 };
 use crate::group::rec::{
     CSiftAggAccIn, CSiftAggStrIn, group_bulk_free, group_rec_state, sift_rs_group_acc_of_in,
@@ -25,7 +25,7 @@ use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
+use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
@@ -67,13 +67,10 @@ pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftE
     unsafe { c_try(|| sift_pg_base::pg::server::cstring_to_text_with_len(bytes.cast(), len as i32) as usize as u64) }
 }
 pub(super) fn int_datum(typid: u32, x: i64) -> Result<u64, SiftError> {
-    Ok(match typid {
-        INT2OID => x as u16 as u64,
-        INT4OID | DATEOID => x as u32 as u64,
-        BOOLOID => u64::from(x != 0),
-        NUMERICOID => unsafe { c_try(|| crate::abi::pg_sys::int64_to_numeric(x) as usize as u64)? },
-        _ => x as u64,
-    })
+    if typid == NUMERICOID {
+        return unsafe { c_try(|| crate::abi::pg_sys::int64_to_numeric(x) as usize as u64) };
+    }
+    Ok(sift_abi::datum::from_int(typid, x) as u64)
 }
 const SIFT_AGG_FSUM_MAX_ROWS: i64 = 137_438_953_472;
 
@@ -95,19 +92,6 @@ fn try_fsum_finite(acc: &CAggAcc) -> Option<f64> {
     let t = (i128::from(acc.v0 as i64) << (2 * FSUM_BITS)) + (i128::from(acc.v1) << FSUM_BITS) + i128::from(acc.aux);
     let val = (t as f64) * f64::from_bits(((exp + 1023) as u64) << 52);
     val.is_finite().then_some(val)
-}
-
-#[inline(always)]
-fn f4_narrow_bits(d: f64) -> u32 {
-    if !d.is_nan() {
-        return (d as f32).to_bits();
-    }
-    let w = d.to_bits();
-    let mut b = (((w >> 63) as u32) << 31) | 0x7f80_0000 | (((w >> 29) as u32) & 0x007f_ffff);
-    if (b & 0x007f_ffff) == 0 {
-        b |= 0x0040_0000;
-    }
-    b
 }
 
 enum ScalarAggFast {
@@ -185,7 +169,9 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
             }
             match a.arg.typid {
                 FLOAT8OID => ScalarAggFast::Datum(acc.v0, false),
-                FLOAT4OID => ScalarAggFast::Datum(u64::from(f4_narrow_bits(f64::from_bits(acc.v0))), false),
+                FLOAT4OID => {
+                    ScalarAggFast::Datum(sift_pg_base::pg::float4::datum(f64::from_bits(acc.v0)) as u64, false)
+                }
                 NUMERICOID => {
                     if a.arg.scale == 0 {
                         ScalarAggFast::Int64Numeric(acc.v0 as i64)
@@ -193,7 +179,7 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
                         ScalarAggFast::Fallback
                     }
                 }
-                typid => ScalarAggFast::Datum(int_datum_fast(typid, acc.v0 as i64), false),
+                typid => ScalarAggFast::Datum(sift_abi::datum::from_int(typid, acc.v0 as i64) as u64, false),
             }
         }
         _ => ScalarAggFast::Fallback,

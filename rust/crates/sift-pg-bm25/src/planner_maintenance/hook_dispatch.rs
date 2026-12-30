@@ -157,8 +157,12 @@ pub(super) fn index_correlation(
         let ii_info = host::idx_info(index);
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
-            let tup =
-                search_syscache3(SysCacheId::statrelattinh(), inf.oid as usize, (inf.key as i16) as u16 as usize, 0);
+            let tup = search_syscache3(
+                SysCacheId::statrelattinh(),
+                inf.oid as usize,
+                sift_abi::datum::from_i16(inf.key as i16),
+                0,
+            );
             if !tup.is_null() {
                 corr = host::correlation(tup.cast()).value;
                 release_syscache(tup);

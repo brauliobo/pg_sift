@@ -4,7 +4,7 @@ pub(crate) use crate::leaf::predicate_hooks::{
     collation_is_det_try, const_val, cstring_to_text_datum_try, cube_offer_try, deconstruct_text_array_try,
     delta_changes_try, delta_close_try, delta_next_try, expr_type_try, expr_var_attno, f1_close_pg_try,
     f1_found_leaf_try, f1_idx_reader_ptr, f1_init_source_base, f1_open_estate, f1_owns_rel_try, f1_rel_close_try,
-    f1_rel_open_try, f1_tbl_reader_ptr, f4_datum, f8_datum, f8_exact_int, get_attname_try, get_base_type_try,
+    f1_rel_open_try, f1_tbl_reader_ptr, f8_datum, f8_exact_int, get_attname_try, get_base_type_try,
     get_typlenbyval_try, get_typtype_try, jsonb_key_leaf_try, list_last_str, list_length, list_path_prefix_eq_try,
     member_payload_try, numeric_datum_try, open_reader_key_range_try, par_end_try, par_morsel_begin_try,
     par_morsel_try, par_unmatched_try, rd_begin_try, rd_close_try, rd_elems, rd_filter_types_try, rd_has_zone,

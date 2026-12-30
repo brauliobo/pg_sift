@@ -440,9 +440,7 @@ fn write_derive<H: PlanHost>(host: &H, d: &DeriveEntry) -> Result<(), H::Error> 
     u64s.push(d.src.attno as u32 as u64 | (u64::from(d.src.typid) << 32));
     u64s.push(d.src.src as u32 as u64 | ((d.src.slot as u32 as u64) << 32));
     u64s.push(
-        (d.src.scale as i16 as u16 as u64)
-            | ((d.src.jleaf as i16 as u16 as u64) << 16)
-            | ((d.src.jflags as u32 as u64) << 32),
+        u64::from(d.src.scale as u16) | (u64::from(d.src.jleaf as u16) << 16) | ((d.src.jflags as u32 as u64) << 32),
     );
     u64s.push(d.ncond as u32 as u64 | ((d.else_len as u32 as u64) << 32));
     u64s.push(d.utf8 as u64);
@@ -450,7 +448,7 @@ fn write_derive<H: PlanHost>(host: &H, d: &DeriveEntry) -> Result<(), H::Error> 
     for (i, cc) in d.cond.iter().enumerate() {
         u64s.push(cc.attno as u32 as u64 | (u64::from(cc.typid) << 32));
         u64s.push(cc.src as u32 as u64 | ((cc.slot as u32 as u64) << 32));
-        u64s.push((cc.jleaf as i16 as u16 as u64) | ((cc.jflags as u32 as u64) << 32));
+        u64s.push(u64::from(cc.jleaf as u16) | ((cc.jflags as u32 as u64) << 32));
         u64s.push(d.cval.get(i).copied().unwrap_or(0) as u64);
     }
     let mut eb = d.else_bytes;

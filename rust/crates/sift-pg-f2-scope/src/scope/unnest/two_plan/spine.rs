@@ -161,12 +161,7 @@ pub(crate) unsafe fn two_stream_word_datum(word: i64, typid: u32, codes: *const 
     if ((coded >> k) & 1) != 0 {
         return unsafe { sift_agg_genkeys_datum(codes, k as c_int, word) };
     }
-    match typid {
-        UN_OID_INT2 => (word as i16 as u16) as usize,
-        UN_OID_INT4 | UN_OID_DATE => (word as i32 as u32) as usize,
-        UN_OID_BOOL => usize::from(word != 0),
-        _ => word as usize,
-    }
+    sift_abi::datum::from_int(typid, word)
 }
 #[inline]
 pub(crate) unsafe fn two_stream_key(

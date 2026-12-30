@@ -58,7 +58,7 @@ impl F2eField {
     }
     #[inline]
     pub const fn i32(v: i32) -> Self {
-        Self { tag: 2, isnull: false, val: v as u32 as u64 }
+        Self { tag: 2, isnull: false, val: sift_abi::datum::from_i32(v) as u64 }
     }
     #[inline]
     pub const fn bool(v: bool) -> Self {

@@ -17,7 +17,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::float4::{narrow, wide};
+use sift_pg_base::pg::float4::wide;
 use sift_pg_col::host::types::SiftColVecC;
 use sift_pg_col::types::sift_flip7_types_key_numeric;
 #[inline]
@@ -67,12 +67,7 @@ pub(crate) fn image_datum_rs(attbyval: bool, attlen: i16, p: *const u8, len: u32
         if n > 0 {
             sift_pg_base::guard::copy_opt(p, buf.as_mut_ptr(), n);
         }
-        Ok(match attlen {
-            1 => u64::from(buf[0]),
-            2 => u64::from(u16::from_ne_bytes([buf[0], buf[1]])),
-            4 => u64::from(u32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]])),
-            _ => u64::from_ne_bytes(buf),
-        })
+        Ok(sift_abi::datum::from_len(attlen, i64::from_le_bytes(buf)) as u64)
     }
 }
 fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), SiftError> {
@@ -109,14 +104,9 @@ pub(crate) fn value_out_rs(
                 if def.col_type == SIFT_COLT_NUMERIC {
                     return sift_flip7_types_key_numeric(c_int::from(def.scale), iv).map(|d| d as u64);
                 }
-                Ok(match attlen {
-                    1 => (iv as i8 as u8) as u64,
-                    2 => (iv as i16 as u16) as u64,
-                    4 => (iv as i32 as u32) as u64,
-                    _ => iv as u64,
-                })
+                Ok(sift_abi::datum::from_len(attlen, iv) as u64)
             }
-            SIFT_COLS_F4 => Ok(u64::from(narrow(opt_slice(vec.f, i + 1)[i]).to_bits())),
+            SIFT_COLS_F4 => Ok(sift_pg_base::pg::float4::datum(opt_slice(vec.f, i + 1)[i]) as u64),
             SIFT_COLS_F8 => Ok(opt_slice(vec.f, i + 1)[i].to_bits()),
             SIFT_COLS_STR => {
                 let code = opt_slice(vec.codes, i + 1)[i] as usize;

@@ -217,7 +217,7 @@ unsafe fn two_preagg_shared_dim_get(
                     continue;
                 }
                 vals[cu].words[0] =
-                    if u32::from(vec_type) == TWO_SVEC_I32 { (val as i32 as u32) as u64 } else { val as u64 };
+                    if u32::from(vec_type) == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
                 valid[cu] = 1;
             } else {
                 let value = if cdr.dim_kind[du] == TWO_PDIM_DATE_DAY {
@@ -236,7 +236,7 @@ unsafe fn two_preagg_shared_dim_get(
                     };
                     vals[cu] = vstr_make(dict.d.bytes.cast::<u8>().add(o0 as usize), o1 - o0);
                 } else if u32::from(vec_type) == TWO_SVEC_I32 {
-                    vals[cu].words[0] = (value as i32 as u32) as u64;
+                    vals[cu].words[0] = u64::from(value as u32);
                 } else if u32::from(vec_type) == TWO_SVEC_BOOL {
                     vals[cu].words[0] = u64::from(value != 0);
                 } else {

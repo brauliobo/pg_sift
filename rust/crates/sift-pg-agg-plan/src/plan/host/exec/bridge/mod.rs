@@ -135,15 +135,6 @@ pub struct SiftStarPush {
     ranges: *mut c_void,
     empty: bool,
 }
-#[inline]
-pub fn int_key_datum(ty: u32, v: i64) -> u64 {
-    match ty {
-        21 => v as i16 as u16 as u64,
-        23 | 1082 => v as i32 as u32 as u64,
-        16 => u64::from(v != 0),
-        _ => v as u64,
-    }
-}
 #[derive(Debug)]
 pub struct BatchSelection {
     pub data: *mut sift_abi::PgNode,
@@ -262,11 +253,7 @@ pub fn extract_json(
             {
                 return Ok(2);
             } else {
-                out.value = match ty {
-                    20 => v as u64,
-                    23 => v as i32 as u32 as u64,
-                    _ => v as i16 as u16 as u64,
-                };
+                out.value = sift_abi::datum::from_int(ty, v) as u64;
                 return Ok(1);
             }
         }

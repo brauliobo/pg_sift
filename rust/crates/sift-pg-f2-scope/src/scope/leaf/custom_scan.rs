@@ -321,7 +321,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
                 *nulls.add(c) = false;
                 c += 1;
             }
-            *vals.add(c) = (*mo_io as u32) as usize;
+            *vals.add(c) = sift_abi::datum::from_i32(*mo_io as i32);
             *nulls.add(c) = false;
             c += 1;
             *vals.add(c) = b as usize;

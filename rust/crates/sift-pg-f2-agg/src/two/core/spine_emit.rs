@@ -505,7 +505,7 @@ fn extract_spine_key(
                     if vtype == TWO_SVEC_STRVIEW {
                         sift_agg_preagg_dict_str_vec(&raw mut tmp, &ctx.pb.dict[du], grp.keys[du], 0)?;
                     } else if vtype == TWO_SVEC_I32 {
-                        val.words[0] = (grp.keys[du] as i32 as u32) as u64;
+                        val.words[0] = u64::from(grp.keys[du] as u32);
                     } else if vtype == TWO_SVEC_BOOL {
                         val.words[0] = u64::from(grp.keys[du] != 0);
                     } else {
@@ -573,7 +573,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                             TWO_SVEC_BOOL => u64::from((val.words[0] as u8) != 0),
                             TWO_SVEC_F64 => {
                                 if typid == TWO_PG_FLOAT4OID {
-                                    u64::from((f64::from_bits(val.words[0]) as f32).to_bits())
+                                    sift_pg_base::pg::float4::datum(f64::from_bits(val.words[0])) as u64
                                 } else {
                                     val.words[0]
                                 }

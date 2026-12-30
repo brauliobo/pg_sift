@@ -572,12 +572,8 @@ pub unsafe extern "C" fn sift_host_realloc_huge(p: *mut u8, new_bytes: usize, er
     }
 }
 pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
-    use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
-    match typid {
-        INT2OID => (x as i16) as u16 as u64,
-        INT4OID | DATEOID => (x as i32) as u32 as u64,
-        BOOLOID => u64::from(x != 0),
-        NUMERICOID => unsafe { crate::abi::pg_sys::int64_to_numeric(x) as usize as u64 },
-        _ => x as u64,
+    if typid == sift_abi::pg::NUMERICOID {
+        return unsafe { crate::abi::pg_sys::int64_to_numeric(x) as usize as u64 };
     }
+    sift_abi::datum::from_int(typid, x) as u64
 }

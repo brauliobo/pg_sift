@@ -119,8 +119,8 @@ fn put_format(
     is_scope_journal: bool,
 ) -> Result<(), SiftError> {
     if !r.inspect.is_null() || r.peek.status == SIFT_FMT_OTHER {
-        row.put(ST_FORMAT_MAJOR, (r.peek.major as i16) as u16 as usize);
-        row.put(ST_FORMAT_MINOR, (r.peek.minor as i16) as u16 as usize);
+        row.put(ST_FORMAT_MAJOR, sift_abi::datum::from_i16(r.peek.major as i16));
+        row.put(ST_FORMAT_MINOR, sift_abi::datum::from_i16(r.peek.minor as i16));
     }
     if !row.nulls[ST_FORMAT_NOTE] {
         return Ok(());
