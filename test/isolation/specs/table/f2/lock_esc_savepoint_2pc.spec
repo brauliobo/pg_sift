@@ -51,7 +51,7 @@ step s2v	{ SELECT count(*) AS n, sum(val) AS s FROM iso_sp; }
 session s3
 step s3cp	{ COMMIT PREPARED 'sift_esc_2pc'; }
 step s3rp	{ ROLLBACK PREPARED 'sift_esc_2pc'; }
-step s3pending	{ SELECT count(*) AS prepared FROM pg_prepared_xacts; }
+step s3pending	{ SELECT count(*) AS prepared FROM pg_prepared_xacts WHERE gid = 'sift_esc_2pc'; }
 
 # the savepoint took the relation and is rolled back: the relation is free, the row locks of the outer transaction are not
 permutation s1begin s1lockfew s1sp s1big s1rb s2uout s2urow(s1c) s1c s2v

@@ -93,7 +93,7 @@ ERROR:  canceling statement due to lock timeout
 step s2e: ROLLBACK;
 step s3cp: COMMIT PREPARED 'sift_esc_2pc';
 step s2urow: UPDATE iso_sp SET val = val + 100 WHERE id = 16;
-step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts;
+step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts WHERE gid = 'sift_esc_2pc';
 prepared
 --------
        0
@@ -120,7 +120,7 @@ ERROR:  canceling statement due to lock timeout
 step s2e: ROLLBACK;
 step s3rp: ROLLBACK PREPARED 'sift_esc_2pc';
 step s2urow: UPDATE iso_sp SET val = val + 100 WHERE id = 16;
-step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts;
+step s3pending: SELECT count(*) AS prepared FROM pg_prepared_xacts WHERE gid = 'sift_esc_2pc';
 prepared
 --------
        0

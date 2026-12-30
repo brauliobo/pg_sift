@@ -755,8 +755,9 @@ tap() (
 	mkdir -p "$TMP"
 	scratch=$(cd "$TMP" && pwd -P)
 	# The kernel counts the socket address before resolving symlinks. Keep all files in the caller's scratch directory.
+	. "$REPO/scripts/ci/procs.sh"
 	short=$(mktemp -d /tmp/sift-tap.XXXXXX)
-	trap 'rm -rf "$short"' EXIT
+	trap 'stop_postmasters "$scratch" >/dev/null 2>&1 || true; rm -rf "$short"' EXIT
 	ln -s "$scratch" "$short/work"
 	TMP=$short/work
 	for t; do tests+=("test/t/$t.sh"); done

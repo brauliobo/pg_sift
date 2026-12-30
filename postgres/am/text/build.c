@@ -125,8 +125,10 @@ static bool rwait_pred(SiftBuildShared *sh, int kind, int arg) {
 static void rwait(SiftBuildShared *sh, int kind, int arg) {
 	ConditionVariable *cv = kind == 6 ? &sh->scan_cv : &sh->ranges.cv;
 	ConditionVariablePrepareToSleep(cv);
-	while (!rwait_pred(sh, kind, arg))
+	while (!rwait_pred(sh, kind, arg)) {
+		CHECK_FOR_INTERRUPTS();
 		ConditionVariableSleep(cv, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
+	}
 	ConditionVariableCancelSleep();
 }
 
