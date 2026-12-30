@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
+# The queue of the cargo builds of one user on one machine, shared by all worktrees: sourced by scripts/build/rust.sh, which calls admit before cargo and release after it.
+#   At most SIFT_RUST_BUILDS (10) builds run at a time, in the order of arrival. 0 lifts the limit and the memory check; CI and a system without flock, /proc or bash 5 have neither.
+#   SIFT_RUST_FIRST=FILE names checkouts, one on each line, that go first: at most three times in a row while others wait.
+#   A build starts when the available memory covers its peak, what the running builds may still take and a reserve for everything else. A head that waited two minutes
+#   lets up to three builds with a smaller peak pass.
+#   The place is a lock of the shell that runs cargo: a killed build releases it and no process of the build inherits it.
+#   rust-queue.sh --status     who runs and who waits
+#   rust-queue.sh --selftest
+reserve_mb=6144 patience=${SIFT_RUST_PATIENCE:-120}
+proc=${SIFT_RUST_PROC:-/proc} builds=${SIFT_RUST_BUILDS:-10} locks=${XDG_CACHE_HOME:-${HOME:-}/.cache}/sift-rust
+queue=$locks/queue
+
+# edited ROOT LIB: cargo built LIB with these flags and profiles, and at most three crates changed since. Its output is a hard link; a copy from the archive cache is not
+edited() {
+	local lib=$2 newer
+	[[ -n $(find "$lib" -links +1 2>/dev/null) ]] || return 1
+	for newer in "$1/rust/Cargo.toml" "$1/rust/Cargo.lock" "$1/scripts/build/rust.mk" "${lib%/*/*}/.rs-flags-$(basename "${lib%/*}")"; do
+		[[ ! $newer -nt $lib ]] || return 1
+	done
+	(( $(find "$1/rust/crates" -newer "$lib" \( -name '*.rs' -o -name Cargo.toml \) | sed "s|^$1/rust/crates/||; s|/.*||" | sort -u | wc -l) <= 3 ))
+}
+
+# the megabytes a build takes at its peak. Measured: 5.7 GiB for a full build, with six jobs and with four; 2.1 to 3.1 GiB after an edit in one crate, whatever depends on it
+peak_mb() {
+	if [[ -n ${1:-} ]] && edited "$1" "$2"; then echo 4096; return; fi
+	local jobs=${CARGO_BUILD_JOBS:-$(nproc)}
+	[[ ! ${MAKEFLAGS:-} =~ (^|\ )-j([0-9]+) ]] || jobs=${BASH_REMATCH[2]}
+	if ((jobs <= 4)); then echo $((jobs * 1536)); elif ((jobs <= 6)); then echo 6144; else echo $(((jobs < 16 ? jobs : 16) * 1024)); fi
+}
+
+# born PID: the start time of a process, which tells it from a later one with the same number
+born() {
+	local stat
+	{ read -r stat <"/proc/$1/stat"; } 2>/dev/null || return 1
+	read -ra stat <<<"${stat##*) }"
+	echo "${stat[19]}"
+}
+
+alive() { [[ $(born "$1") == "$2" ]]; }
+
+# owed_mb PID:PEAK...: what running builds may still take. A build that reached 3.5 GiB and fell under 45% of its highest is past its large crates and counts 1 GiB
+owed_mb() {
+	cat "$proc"/[0-9]*/status 2>/dev/null | awk -v builds="$*" -v dir="$queue" '
+		$1 == "Pid:" { pid = $2 } $1 == "PPid:" { parent[pid] = $2 } $1 == "RssAnon:" { held[pid] = $2 / 1024 }
+		END {
+			n = split(builds, build, " ")
+			for (i = 1; i <= n; i++) { split(build[i], b, ":"); peak[b[1]] = b[2]; now[b[1]] = 0 }
+			for (p in held) { for (q = p; q > 1 && !(q in peak); q = parent[q]); if (q in peak) now[q] += held[p] }
+			for (q in peak) {
+				high = 0; file = dir "/high." q
+				if ((getline high < file) > 0) close(file)
+				if (now[q] > high) { high = now[q]; print int(high) > file; close(file) }
+				if (high >= 3584 && now[q] < high * 0.45) owed += 1024
+				else if (peak[q] > now[q]) owed += peak[q] - now[q]
+			}
+			print int(owed)
+		}'
+}
+
+# roomy PEAK OWED: a quarter of a small machine is enough
+roomy() {
+	awk -v owed="$2" -v need=$(($1 + reserve_mb)) '
+		$1 == "MemTotal:" { quarter = $2 / 4096 } $1 == "MemAvailable:" { available = $2 / 1024 }
+		END { exit !(available - owed >= (need < quarter ? need : quarter)) }' "$proc/meminfo"
+}
+
+# waiting CLASS: the live tickets of a class, the oldest first
+waiting() {
+	local ticket field
+	for ticket in "$queue/wait.$1".*; do
+		IFS=. read -ra field <<<"${ticket##*/}"
+		if [[ -e $ticket ]]; then if alive "${field[3]}" "${field[4]}"; then echo "$ticket"; else rm -f "$ticket"; fi; fi
+	done
+}
+
+# turn TICKET PEAK: the head of the queue, or a smaller build that may pass a head without memory
+turn() {
+	local first other head since peak passed
+	first=$(waiting first | sed -n 1p) other=$(waiting other | sed -n 1p)
+	[[ ! -s $queue/streak ]] || streak=$(<"$queue/streak")
+	if [[ -n $first && ( -z $other || $streak -lt 3 ) ]]; then head=$first; else head=$other; fi
+	[[ $head != "$1" ]] || return 0
+	read -r since peak _ <"$head" && passed=$(($(wc -l <"$head") - 1)) || return 1
+	((EPOCHSECONDS - since >= patience && $2 < peak && passed < 3)) && passing=$head
+}
+
+claim() {
+	local i free= running= pid peak passing= streak=0
+	exec 8>"$queue/mutex"
+	flock 8
+	turn "$ticket" "$mine" || return 1
+	for ((i = 0; i < builds; i++)); do
+		exec 9<>"$locks/build-$i.lock"
+		if flock -n 9; then
+			free=${free:-$i}
+		else
+			# a build of an older checkout records nothing: about half of it is still to come
+			read -r pid peak <&9 || :
+			running+=" ${pid:--$i}:${peak:-2048}"
+		fi
+	done
+	exec 9>&-
+	[[ -n $free ]] && roomy "$mine" "$(owed_mb $running)" || return 1
+	exec 9<>"$locks/build-$free.lock"
+	flock -n 9 || return 1
+	echo "$$ $mine" >"$locks/build-$free.lock"
+	echo "$$ $EPOCHSECONDS $checkout" >"$queue/run.$free"
+	rm -f "$queue/high.$$" "$ticket"
+	[[ -z $passing ]] || echo passed >>"$passing"
+	if [[ $class == first ]]; then streak=$((streak + 1)); else streak=0; fi
+	echo "$streak" >"$queue/streak"
+}
+
+# admit ROOT LIB: returns when the build of LIB in the checkout ROOT may start, holding descriptor 9
+admit() {
+	[[ $builds != 0 && -z ${CI:-} && -r $proc/meminfo ]] || return 0
+	local checkout=${1##*/} class=other mine number=0 ticket told=
+	mine=$(peak_mb "$1" "${2:-}")
+	[[ ! -r ${SIFT_RUST_FIRST:-} ]] || ! grep -qxF -- "$checkout" "$SIFT_RUST_FIRST" || class=first
+	mkdir -p "$queue"
+	exec 8>"$queue/mutex"
+	flock 8
+	[[ ! -s $queue/number ]] || number=$(<"$queue/number")
+	echo $((number + 1)) >"$queue/number"
+	printf -v ticket '%s/wait.%s.%010d.%d.%s' "$queue" "$class" "$number" $$ "$(born $$)"
+	echo "$EPOCHSECONDS $mine $checkout" >"$ticket"
+	until claim; do
+		exec 8>&- 9>&-
+		[[ -n $told ]] || echo "rust-build: waiting for one of $builds builds and for memory (scripts/build/rust-queue.sh --status)" >&2
+		told=1
+		sleep "${SIFT_RUST_POLL:-1}"
+	done
+	exec 8>&-
+}
+
+release() { rm -f "$queue/high.$$"; exec 9>&-; }
+
+status() {
+	mkdir -p "$queue"
+	local i pid peak owner since checkout class ticket running= n=0
+	for ((i = 0; i < builds; i++)); do
+		[[ -e $locks/build-$i.lock ]] && ! flock -n "$locks/build-$i.lock" true || continue
+		read -r pid peak <"$locks/build-$i.lock" || :
+		# a build of an older checkout holds the place without a record: the one here is of an earlier build
+		read -r owner since checkout <"$queue/run.$i" && [[ $owner == "$pid" ]] || since= checkout='an older checkout'
+		running+=" ${pid:--$i}:${peak:-2048}"
+		echo "runs   ${since:+$((EPOCHSECONDS - since))s }$checkout, pid ${pid:--}, peak ${peak:--} MB, may still take $(owed_mb "${pid:--$i}:${peak:-2048}") MB"
+	done 2>/dev/null
+	while IFS= read -r ticket; do
+		read -r since peak checkout <"$ticket"
+		class=${ticket##*/wait.}
+		echo "waits  $((n += 1)). $((EPOCHSECONDS - since))s $checkout (${class%%.*}), needs $((peak + reserve_mb)) MB beside them"
+	done < <(waiting first; waiting other)
+	awk -v owed="$(owed_mb $running)" '$1 == "MemAvailable:" { printf "memory %d MB available, %d MB still to be taken by the running builds\n", $2 / 1024, owed }' "$proc/meminfo"
+}
+
+selftest() (
+	self=$(realpath "$0") t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+	export XDG_CACHE_HOME=$t SIFT_RUST_PROC=$t/proc SIFT_RUST_FIRST=$t/names SIFT_RUST_POLL=0.05 SIFT_RUST_PATIENCE=0 SIFT_RUST_BUILDS=1 CARGO_BUILD_JOBS=4
+	unset CI MAKEFLAGS
+	. "$self"
+	mkdir -p "$proc/70" "$queue"
+	fail() { echo "rust-queue: $*" >&2; exit 1; }
+	memory() { printf 'MemTotal: 67108864 kB\nMemAvailable: %s kB\n' $(($1 * 1024)) >"$proc/new" && mv "$proc/new" "$proc/meminfo"; }
+	job() { bash -c 'set -euo pipefail; . "$1"; admit "$2"; "${@:3}" 9>&-; release' _ "$self" "$@" 2>/dev/null; }
+	mark() { job "$1" sh -c "echo $1 >>'$t/order'"; }
+	tickets() { find "$queue" -name 'wait.*' -size +0 | wc -l; }
+	order() { [[ $(tr '\n' ' ' <"$t/order") == "$1 " ]] || fail "$2: $(tr '\n' ' ' <"$t/order")"; rm "$t/order"; }
+	free() { flock -n "$locks/build-0.lock" true || fail "$1"; }
+
+	memory 60000
+	printf '%s\n' f1 f2 f3 f4 f5 >"$t/names"
+	exec 6>"$locks/build-0.lock"; flock 6
+	n=0
+	for name in o1 o2 f1 f2 f3 f4 f5; do mark $name 6>&- & n=$((n + 1)); until (($(tickets) == n)); do :; done; done
+	CI=1 job ci true || fail "CI waits for a build"
+	[[ ! -e $t/order ]] || fail "a build ran above the limit"
+	exec 6>&-
+	wait
+	order 'f1 f2 f3 o1 f4 f5 o2' 'the first checkouts do not go first, three at most in a row'
+
+	job left sh -c "sleep 60 >/dev/null 2>&1 & echo \$! >'$t/left'"
+	free "a process left behind keeps the place"
+	kill "$(<"$t/left")"
+	job killed sh -c "echo \$PPID \$\$ >'$t/killed'; exec sleep 60" &
+	until [[ -s $t/killed ]]; do :; done
+	read -r shell child <"$t/killed"
+	{ kill -9 "$shell"; wait $!; } 2>/dev/null || :
+	free "a killed build keeps its place"
+	kill "$child"
+
+	# beside a build with a peak of 6000 MiB that holds 1000
+	exec 6<>"$locks/build-0.lock"; flock 6; echo '70 6000' >"$locks/build-0.lock"
+	printf 'Pid: 70\nPPid: 1\nRssAnon: 1024000 kB\n' >"$proc/70/status"
+	export SIFT_RUST_BUILDS=2
+	for case in 5000:0 1024:4000; do
+		echo "${case#*:}" >"$queue/high.70"
+		memory $((${case%:*} + 6144 + reserve_mb - 1))
+		mark tight 6>&- &
+		sleep 0.5
+		[[ ! -e $t/order ]] || fail "a build does not leave the ${case%:*} MiB a running one may still take"
+		memory $((${case%:*} + 6144 + reserve_mb))
+		wait $!
+		order tight 'a build that fits does not start'
+	done
+	exec 6>&-
+
+	memory $((1536 + reserve_mb))
+	CARGO_BUILD_JOBS=8 mark large &
+	until (($(tickets) == 1)); do :; done
+	for name in s1 s2 s3 s4; do CARGO_BUILD_JOBS=1 mark $name & until [[ -e $t/order && $(<"$t/order") == *$name* || $name == s4 ]]; do :; done; done
+	sleep 0.5
+	[[ $(tail -n 1 "$t/order") == s3 ]] || fail "small builds pass a large one without an end"
+	memory 60000
+	wait
+	order 's1 s2 s3 large s4' 'a small build does not pass a large one that has no memory'
+	mkdir -p "$t/tree/rust/target/sift-opt" "$t"/tree/rust/crates/{a,b,c,d}/src
+	lib=$t/tree/rust/target/sift-opt/libsift_rs.a
+	touch -d '1 hour ago' "$t"/tree/rust/{Cargo.toml,crates/{a,b,c,d}/src/lib.rs}
+	touch "$lib"
+	[[ $(peak_mb "$t/tree" "$lib") == 6144 ]] || fail "a copied library passes for one cargo built here"
+	ln "$lib" "$t/link"
+	touch -d '1 minute' "$t"/tree/rust/crates/{a,b,c}/src/lib.rs
+	[[ $(peak_mb "$t/tree" "$lib") == 4096 ]] || fail "an edit in three crates counts as a full build"
+	touch -d '1 minute' "$t/tree/rust/crates/d/src/lib.rs"
+	[[ $(peak_mb "$t/tree" "$lib") == 6144 ]] || fail "an edit in four crates counts as a small one"
+
+	exec 6<>"$locks/build-0.lock"; flock 6
+	echo '70 6000' >"$locks/build-0.lock"; echo '71 1 stale' >"$queue/run.0"
+	"$self" --status >"$t/status" 6>&-
+	grep -q '^runs   an older checkout, pid 70, peak 6000 MB' "$t/status" && grep -q '^memory 60000 MB available' "$t/status" || fail "the status is wrong: $(<"$t/status")"
+	exec 6>&-
+	echo "rust-queue selftest: ok"
+)
+
+if ! (return 0 2>/dev/null); then
+	set -euo pipefail
+	case ${1:-} in
+		--status) status ;;
+		--selftest) if command -v flock >/dev/null && [[ -r /proc/self/stat ]]; then selftest; else echo "rust-queue selftest: skipped without flock and /proc"; fi ;;
+		*) echo "usage: rust-queue.sh --status | --selftest" >&2; exit 2 ;;
+	esac
+fi

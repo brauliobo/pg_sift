@@ -23,6 +23,7 @@
 !scripts/build/exports.sh
 !scripts/build/magic.sh
 !scripts/build/rust.sh
+!scripts/build/rust-queue.sh
 !scripts/build/rust.mk
 !scripts/build/sha256.sh
 !scripts/build/sql-parts.sh

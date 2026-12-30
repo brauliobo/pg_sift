@@ -5,7 +5,7 @@ PG = postgres
 SIFT_ROOT := .
 include $(dir $(SIFT_MK))scripts/build/flags.mk
 # Build inputs outside sql/ (single source for subset build contexts: scripts/run/replication.sh, .dockerignore, test/t/lib/upgrade.bash).
-SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/ccache.mk scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/exports.sh scripts/build/flags.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/rust.sh scripts/build/rust.mk scripts/build/sha256.sh scripts/build/sql-parts.sh
+SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/ccache.mk scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/exports.sh scripts/build/flags.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/rust.sh scripts/build/rust-queue.sh scripts/build/rust.mk scripts/build/sha256.sh scripts/build/sql-parts.sh
 SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json include postgres shaders rust sql/pg_sift--*.sql sql/[0-9]*/*.sql scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql $(SIFT_BUILD_SCRIPTS)
 # SIFT_BUILD_DIR=DIR keeps the objects, their .d files and the generated headers (DIR/gen) of one build flavor under DIR, so that another flavor (SIFT_TESTING, SANITIZE,
 # SIFT_HARDEN, the PostgreSQL major...) built in the same checkout never rebuilds or overwrites them; unset, everything stays beside the sources. make clean removes DIR/postgres and DIR/gen alone.

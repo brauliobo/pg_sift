@@ -5,12 +5,15 @@
 #   SIFT_RUST_CACHE_MB (8192) MiB, the least recently used entries go first. SIFT_RUST_TOOLCHAIN=ID names the toolchain in the key instead of the versions of
 #   rustc and cargo: CI links one archive (a C ABI static library) into jobs whose own toolchain differs from the one that built it.
 #   In a git checkout with SIFT_OUT, the build directory records its owner and the stale build output beside it is pruned (scripts/build/tmpfs-reap.py --stale).
-#   At most SIFT_RUST_BUILDS (10) cargo builds run at a time for a user of this machine, first come, first served across worktrees; 0 lifts the limit, CI and a
-#   system without flock have none. A build also waits until the available memory covers its peak and what the running builds may still take, where /proc/meminfo tells. The lock is held while cargo runs, by this shell alone: a killed build releases it and no process of the build inherits it.
+#   Builds of one machine wait for their turn and for memory: scripts/build/rust-queue.sh.
 #   rust.sh --selftest
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-reserve_mb=6144
+admit() { :; }
+release() { :; }
+# without flock or bash 5 (macOS) a build starts at once
+# shellcheck source=scripts/build/rust-queue.sh
+((BASH_VERSINFO[0] < 5)) || ! command -v flock >/dev/null || . "$here/rust-queue.sh"
 
 key() {
 	{
@@ -42,67 +45,6 @@ prune_siblings() {
 	python3 -I "$here/tmpfs-reap.py" --stale "$parent"
 }
 
-# the megabytes a build takes at its peak: 5.5 GiB were measured with six jobs and four large crates at once, up to 2 GiB each
-peak_mb() {
-	local jobs=${CARGO_BUILD_JOBS:-$(nproc)}
-	[[ ! ${MAKEFLAGS:-} =~ (^|\ )-j([0-9]+) ]] || jobs=${BASH_REMATCH[2]}
-	if ((jobs <= 4)); then echo $((jobs * 1536)); elif ((jobs <= 6)); then echo 6144; else echo $(((jobs < 16 ? jobs : 16) * 1024)); fi
-}
-
-# owed_mb PID:PEAK...: what running builds may still take, their peaks less what each process and its descendants hold now
-owed_mb() {
-	cat "$proc"/[0-9]*/status 2>/dev/null | awk -v builds="$*" '
-		$1 == "Pid:" { pid = $2; } $1 == "PPid:" { parent[pid] = $2 } $1 == "RssAnon:" { held[pid] = $2 / 1024 }
-		END {
-			n = split(builds, build, " ")
-			for (i = 1; i <= n; i++) { split(build[i], b, ":"); left[b[1]] = b[2] }
-			for (p in held) { for (q = p; q > 1 && !(q in left); q = parent[q]); if (q in left) left[q] -= held[p] }
-			for (q in left) if (left[q] > 0) owed += left[q]
-			print int(owed)
-		}'
-}
-
-# roomy OWED: what is available covers what the running builds may still take, the peak of this one and a reserve for everything else; a quarter of a small machine is enough
-roomy() {
-	[[ -r $proc/meminfo ]] || return 0
-	awk -v owed="$1" -v need=$(($(peak_mb) + reserve_mb)) '
-		$1 == "MemTotal:" { quarter = $2 / 4096 } $1 == "MemAvailable:" { available = $2 / 1024 }
-		END { exit !(available - owed >= (need < quarter ? need : quarter)) }' "$proc/meminfo"
-}
-
-claim() {
-	local i free= running= pid peak
-	for ((i = 0; i < builds; i++)); do
-		exec 9<>"$locks/build-$i.lock"
-		if flock -n 9; then
-			free=${free:-$i}
-		else
-			# a build of a checkout from before the record: about half of it is still to come
-			read -r pid peak <&9 || :
-			running+=" ${pid:--$i}:${peak:-2048}"
-		fi
-	done
-	exec 9>&-
-	[[ -n $free ]] && roomy "$(owed_mb $running)" || return 1
-	exec 9<>"$locks/build-$free.lock"
-	flock -n 9 || return 1
-	echo "$$ $(peak_mb)" >"$locks/build-$free.lock"
-}
-
-# only the head of the queue looks for a free build
-admit() {
-	local proc=${SIFT_RUST_PROC:-/proc} builds=${SIFT_RUST_BUILDS:-10} locks=${XDG_CACHE_HOME:-$HOME/.cache}/sift-rust
-	[[ $builds != 0 && -z ${CI:-} ]] && command -v flock >/dev/null || return 0
-	mkdir -p "$locks"
-	exec 8>"$locks/queue.lock"
-	flock -n 8 && claim || {
-		echo "rust-build: waiting for one of $builds builds (SIFT_RUST_BUILDS) and for memory" >&2
-		flock 8
-		until claim; do sleep 0.5 8>&-; done
-	}
-	exec 8>&-
-}
-
 serve() {
 	[[ -f $entry ]] || return 1
 	echo "rust-build: $lib from $entry"
@@ -124,19 +66,19 @@ build() {
 	prune_siblings
 	# a package build sandbox has no writable home: it builds with cargo alone
 	[[ -w ${HOME:-} ]] || exec "$@"
-	[[ ${SIFT_RUST_CACHE:-1} != 0 ]] || { admit; compile "$@"; return; }
+	[[ ${SIFT_RUST_CACHE:-1} != 0 ]] || { admit "$root" "$lib"; compile "$@"; return; }
 	cache=${SIFT_RUST_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sift-rust}
 	mkdir -p "$cache" "$(dirname "$lib")"
 	local key entry stamp
 	key=$(key "$@") entry=$cache/$key.a
 	! serve || return 0
-	admit
+	admit "$root" "$lib"
 	# meanwhile the sources may have changed, or another worktree built the same tree
 	key=$(key "$@") entry=$cache/$key.a
 	! serve || return 0
 	stamp=$cache/$$.tmp
 	compile "$@"
-	exec 9>&-
+	release
 	# stored whenever cargo leaves the archive in place (including hardlinked reuse with an older mtime) and no source changed meanwhile
 	if [[ -f $lib && $(key "$@") == "$key" ]]; then
 		cp "$lib" "$stamp" && mv "$stamp" "$entry"
@@ -147,8 +89,8 @@ build() {
 
 selftest() {
 	local t; t=$(mktemp -d); trap "rm -rf '$t'" EXIT
-	export SIFT_RUST_CACHE_DIR=$t/cache XDG_CACHE_HOME=$t/xdg SIFT_RUST_PROC=$t/none
-	unset SIFT_OUT SIFT_RUST_CACHE SIFT_RUST_TOOLCHAIN SIFT_RUST_BUILDS
+	export SIFT_RUST_CACHE_DIR=$t/cache SIFT_RUST_BUILDS=0
+	unset SIFT_OUT SIFT_RUST_CACHE SIFT_RUST_TOOLCHAIN
 	printf '#!/bin/sh\n[ "$1" = -V ] && exec echo fake 1\necho run >>"%s/runs"\ncat "$2/rust/a.rs" >"$2/lib.a"\n' "$t" >"$t/cargo"
 	chmod +x "$t/cargo"
 	local wt
@@ -176,57 +118,9 @@ selftest() {
 	chmod +x "$t/cargo"
 	"$0" "$t/one" "$t/one/lib.a" "$t/cargo" build "$t/one" >/dev/null
 	[[ -n $(find "$t/cache" -name '*.a') ]] || { echo "rust-build: an older-mtime archive was not cached" >&2; return 1; }
-	! command -v flock >/dev/null || [[ ! -r /proc/locks ]] || queue_selftest "$t/queue"
 	incremental_selftest "$t/incremental"
 	echo "rust-build selftest: ok"
 }
-
-# one build at a time in the order of arrival; a killed build and one that leaves a process behind release their place
-queue_selftest() (
-	t=$1 locks=$XDG_CACHE_HOME/sift-rust
-	mkdir -p "$t/rust" "$locks"
-	unset CI
-	export SIFT_RUST_CACHE=0 SIFT_RUST_BUILDS=1
-	exec 6>"$locks/build-0.lock" 7>"$locks/queue.lock"
-	flock 6; flock 7
-	for i in 1 2 3 4; do
-		"$here/rust.sh" "$t" "$t/lib.a" sh -c "echo $i >>'$t/order'" 6>&- 7>&- 2>/dev/null &
-		until (( $(grep -c -- "-> FLOCK.*:$(ls -i "$locks/queue.lock" | awk '{ print $1 }') " /proc/locks) == i )); do :; done
-	done
-	exec 7>&-
-	CI=1 "$here/rust.sh" "$t" "$t/lib.a" true || { echo "rust-build: CI waits for a build" >&2; exit 1; }
-	[[ ! -e $t/order ]] || { echo "rust-build: a build ran above the limit" >&2; exit 1; }
-	exec 6>&-
-	wait
-	[[ $(tr -d '\n' <"$t/order") == 1234 ]] || { echo "rust-build: not first come, first served: $(tr '\n' ' ' <"$t/order")" >&2; exit 1; }
-	exec 6>"$locks/build-0.lock"; flock 6
-	# beside a build with a peak of 5000 MiB whose child holds 1000: the 4000 it may still take, the peak of this one and the reserve
-	export SIFT_RUST_BUILDS=2 SIFT_RUST_PROC=$t/proc CARGO_BUILD_JOBS=4
-	unset MAKEFLAGS
-	mkdir -p "$t/proc/70" "$t/proc/71" "$t/proc/72"
-	printf 'Pid: 70\nPPid: 1\nRssAnon: 0 kB\n' >"$t/proc/70/status"
-	printf 'Pid: 71\nPPid: 70\nRssAnon: 1024000 kB\n' >"$t/proc/71/status"
-	printf 'Pid: 72\nPPid: 1\nRssAnon: 9999999 kB\n' >"$t/proc/72/status"
-	echo "70 5000" >"$locks/build-0.lock"
-	for spare in -1 1; do
-		printf 'MemTotal: 67108864 kB\nMemAvailable: %s kB\n' $(((4000 + $(peak_mb) + reserve_mb + spare) * 1024)) >"$t/proc/meminfo"
-		timeout 2 "$here/rust.sh" "$t" "$t/lib.a" touch "$t/spare$spare" 6>&- 2>/dev/null || :
-	done
-	[[ ! -e $t/spare-1 && -e $t/spare1 ]] || { echo "rust-build: a build does not leave room for the growth of a running one" >&2; exit 1; }
-	SIFT_RUST_PROC=$t/none "$here/rust.sh" "$t" "$t/lib.a" touch "$t/unknown" 6>&- 2>/dev/null
-	[[ -e $t/unknown ]] || { echo "rust-build: unknown memory stops a build" >&2; exit 1; }
-	export SIFT_RUST_BUILDS=1 SIFT_RUST_PROC=$t/none
-	exec 6>&-
-	"$here/rust.sh" "$t" "$t/lib.a" sh -c "sleep 60 >/dev/null 2>&1 & echo \$! >'$t/left'"
-	flock -n "$locks/build-0.lock" true || { echo "rust-build: a process left behind keeps the build" >&2; exit 1; }
-	kill "$(<"$t/left")"
-	"$here/rust.sh" "$t" "$t/lib.a" sh -c "echo \$\$ >'$t/child'; exec sleep 60" &
-	until [[ -s $t/child ]]; do :; done
-	kill -9 $!
-	wait $! 2>/dev/null || :
-	flock -n "$locks/build-0.lock" true || { echo "rust-build: a killed build keeps its place" >&2; exit 1; }
-	kill "$(<"$t/child")"
-)
 
 # the shipped rules and profiles on a workspace of two crates, without a build variable: make and cargo build incrementally and an edit deep in a crate reaches the library
 incremental_selftest() {
