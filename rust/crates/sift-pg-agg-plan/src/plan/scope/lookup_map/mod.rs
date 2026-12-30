@@ -37,6 +37,7 @@ use sift_scope_plan::join_graph::{
 use sift_scope_plan::lookup::{classify_new_lookup_key, op_matches_key_types};
 use sift_scope_plan::map_each::{const_to_double_exact, map_leaf_cast_ok};
 const OID_FLOAT4: u32 = 700;
+const LOOKUP_FILTER_COLL_TAG: u32 = u32::MAX;
 use crate::plan::consts::OID_FLOAT8;
 const OID_TEXTARRAY: u32 = 1009;
 use crate::plan::consts::OID_VARCHAR;
@@ -301,6 +302,59 @@ fn rel_joininfo_subset(
     }
     Ok(true)
 }
+fn post_oj_lookup_filter_info(
+    root: *mut PgNode,
+    fact: *mut PgNode,
+    lrel: *mut PgNode,
+    map_rel: *mut PgNode,
+    ojrelid: u32,
+    ri: u64,
+) -> Result<Option<(u64, bool)>, SiftError> {
+    let rinfo = nodes::restrict_info_fields(ri)?;
+    let cl = rinfo.0;
+    if cl == 0 || rinfo.1 != 0 || nodes::node_quiet(cl)? == 0 || expr_type_mod_coll(cl)?.0 != OID_BOOL
+    {
+        return Ok(None);
+    }
+    let all_base = scope_pg::planner_query(root)?.1;
+    let req = bms_intersect(rinfo.2, all_base)?;
+    let is_post_oj = if ojrelid != 0 {
+        bms_is_member(ojrelid as i32, rinfo.2)?
+    } else {
+        bms_count(rinfo.2)? > bms_count(req)?
+    };
+    if !is_post_oj {
+        bms_free(req)?;
+        return Ok(None);
+    }
+    let (l_id, f_id) = (
+        scope_pg::relation_base(lrel)?.0 as u32,
+        scope_pg::relation_base(fact)?.0 as u32,
+    );
+    let m_id = if map_rel.is_null() { 0 } else { scope_pg::relation_base(map_rel)?.0 as u32 };
+    let mut rem = bms_del(req, l_id as i32)?;
+    if m_id != 0 {
+        rem = bms_del(bms_del(rem, m_id as i32)?, f_id as i32)?;
+    }
+    let req_ok = bms_is_empty(rem)?;
+    bms_free(rem)?;
+    if !req_ok {
+        return Ok(None);
+    }
+    let mut vnos = nodes::base_expression_relids(root, cl)?;
+    let mut has_map = false;
+    if m_id != 0 && bms_is_member(m_id as i32, vnos)? {
+        if map_val_var_bad(cl, m_id)? {
+            bms_free(vnos)?;
+            return Ok(None);
+        }
+        vnos = bms_del(vnos, m_id as i32)?;
+        has_map = true;
+    }
+    let ok = bms_count(vnos)? == 1 && bms_singleton_member(vnos)? as u32 == l_id;
+    bms_free(vnos)?;
+    Ok(ok.then_some((cl, has_map)))
+}
 fn add_lookup_rel(
     p: &mut CScopePlan,
     lrel: *mut PgNode,
@@ -363,6 +417,7 @@ fn add_lookup_rel(
         } else {
             0
         };
+        let mut saw_post_oj_ec = false;
         for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
             let e0 = scope_pg::equivalence(ec, 0)?;
             let mut ec_base = bms_del(bms_intersect(e0[2], all_base)?, l_id as i32)?;
@@ -374,16 +429,37 @@ fn add_lookup_rel(
             if bms_is_member(l_id as i32, e0[2])?
                 && (other || list_len(scope_pg::equivalence(ec, 1)?[1])? > 1)
             {
-                return Ok(false);
+                let post_oj_const = !other
+                    && (e0[0] & 2) != 0
+                    && (e0[0] & (1 | 4)) == 0
+                    && bms_is_member(ojrelid as i32, e0[2])?;
+                if !post_oj_const {
+                    return Ok(false);
+                }
+                saw_post_oj_ec = true;
             }
         }
         if l3.2 == 0 {
             return Ok(false);
         }
+        let mut has_map_filter = false;
+        let mut has_post_oj_filter = false;
         for item in crate::plan::scope::pg_leaf::list_ptrs(l3.2) {
-            if !extract_left_key(p, lrel, map_rel, ojrelid, item, &mut lr)? {
-                return Ok(false);
+            if extract_left_key(p, lrel, map_rel, ojrelid, item, &mut lr)? {
+                continue;
             }
+            let Some((_, has_map)) =
+                post_oj_lookup_filter_info(root.cast(), p.fact.cast(), lrel, map_rel, ojrelid, item)?
+            else {
+                return Ok(false);
+            };
+            has_map_filter |= has_map;
+            has_post_oj_filter = true;
+        }
+        if (saw_post_oj_ec && !has_post_oj_filter)
+            || (has_map_filter && lookup_map_key_idx(&lr) < 0)
+        {
+            return Ok(false);
         }
     } else {
         if l3.2 != 0 {
@@ -393,6 +469,7 @@ fn add_lookup_rel(
             let e_relids = scope_pg::equivalence(ec, 0)?[2];
             if bms_is_member(l_id as i32, e_relids)?
                 && bms_count(e_relids)? > 1
+                && list_len(scope_pg::equivalence(ec, 1)?[1])? > 1
                 && !extract_ec_key(p, lrel, map_rel, ec, &mut lr)?
             {
                 return Ok(false);
@@ -722,6 +799,15 @@ pub fn lookup_find_and_reg_group(
     }
     Ok(false)
 }
+fn register_lookup_out(
+    p: *mut CScopePlan,
+    k: c_int,
+    expr: u64,
+    is_key: bool,
+    has_map_key: bool,
+) -> c_int {
+    unsafe { sift_rs_scope_lookup_register_out(p, k, u2p(expr), is_key, has_map_key) }
+}
 fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
         return Ok(());
@@ -734,9 +820,7 @@ fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), 
     }
     let (k, has_map_key) = find_lookup_for_expr(pl, n)?;
     if k >= 0 {
-        if nodes::node_quiet(n)? == 0
-            || unsafe { sift_rs_scope_lookup_register_out(p, k, u2p(n), false, has_map_key) } < 0
-        {
+        if nodes::node_quiet(n)? == 0 || register_lookup_out(p, k, n, false, has_map_key) < 0 {
             *ok = false;
         }
         return Ok(());
@@ -761,6 +845,40 @@ pub(crate) fn walk_output_expressions(
         having => walk(having),
     }
 }
+fn add_post_oj_lookup_filters(p: *mut CScopePlan) -> Result<bool, SiftError> {
+    let pl = unsafe { &*p };
+    let root = pl.root.cast();
+    let map_rel = if pl.spec.map_each { pl.map_rel.cast() } else { ptr::null_mut() };
+    for k in 0..pl.nlookup_rels.max(0) as usize {
+        let lr = ScopePlanView::new(pl).lookup_rels()[k];
+        if !lr.left {
+            continue;
+        }
+        let l3 = scope_pg::relation_shape(lr.rel.cast())?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(l3.2) {
+            let Some((cl, has_map_key)) =
+                post_oj_lookup_filter_info(root, pl.fact.cast(), lr.rel.cast(), map_rel, 0, item)?
+            else {
+                continue;
+            };
+            if has_map_key && lookup_map_key_idx(&lr) < 0 {
+                return Ok(false);
+            }
+            let slot = register_lookup_out(p, k as c_int, cl, false, has_map_key);
+            if slot < 0 {
+                return Ok(false);
+            }
+            unsafe {
+                let lg = &mut *(*p).spec.lookup_groups.add(slot as usize);
+                if lg.r#type != OID_BOOL {
+                    return Ok(false);
+                }
+                lg.coll = LOOKUP_FILTER_COLL_TAG;
+            }
+        }
+    }
+    Ok(true)
+}
 pub fn lookup_walk_outs(
     p: *mut CScopePlan,
     out: *mut PgNode,
@@ -768,7 +886,10 @@ pub fn lookup_walk_outs(
 ) -> Result<bool, SiftError> {
     let mut ok = true;
     walk_output_expressions(out, extra, |expr| add_lookup_out_walk(p, expr, &mut ok))?;
-    Ok(ok)
+    if !ok {
+        return Ok(false);
+    }
+    add_post_oj_lookup_filters(p)
 }
 pub fn lookup_fk_col(p: *const CScopePlan, fk_att: i16) -> Result<i32, SiftError> {
     let f_id = scope_pg::relation_base(unsafe { (*p).fact.cast() })?.0;
