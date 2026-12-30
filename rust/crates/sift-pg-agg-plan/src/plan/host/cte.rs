@@ -29,47 +29,42 @@ pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
 }
 pub fn plan(a: &[u64]) -> Result<[*mut PgNode; 8], SiftError> {
     let mut out = [core::ptr::null_mut::<PgNode>(); 8];
-    if a[0] == 11 {
-        pg::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
-    } else {
-        let mut ap = crate::plan::host::operations::ApCteHost {
-            action: a[0],
-            plan: u2p(a[1]).cast(),
-            input: u2p(a[2]).cast(),
-            context: u2p(a[3]).cast(),
-            target: u2p(a[4]).cast(),
-            mode: a[2],
-            kind: a[3] as i64,
-            ..Default::default()
-        };
-        if a[0] == 6 {
-            ap.input = u2p(a[3]).cast();
-            ap.context = u2p(a[4]).cast();
-            ap.target = u2p(a[5]).cast();
-        } else if a[0] == 9 {
-            ap.mode = a[1];
-            ap.input = u2p(a[2]).cast();
+    let mut ap = crate::plan::host::operations::ApCteHost {
+        action: a[0],
+        plan: u2p(a[1]).cast(),
+        input: u2p(a[2]).cast(),
+        context: u2p(a[3]).cast(),
+        target: u2p(a[4]).cast(),
+        mode: a[2],
+        kind: a[3] as i64,
+        ..Default::default()
+    };
+    if a[0] == 6 {
+        ap.input = u2p(a[3]).cast();
+        ap.context = u2p(a[4]).cast();
+        ap.target = u2p(a[5]).cast();
+    } else if a[0] == 9 {
+        ap.input = u2p(a[1]).cast();
+    }
+    operations::cte_host(&mut ap)?;
+    match a[0] {
+        0 | 2 | 3 | 9 => out[0] = (ap.plan).cast(),
+        4 => {
+            out[0] = (ap.plan).cast();
+            out[1] = (ap.input).cast();
         }
-        operations::cte_host(&mut ap)?;
-        match a[0] {
-            0 | 2 | 3 | 9 => out[0] = (ap.plan).cast(),
-            4 => {
+        5 => out[0] = crate::pg::node_ptr(ap.action),
+        6 => {
+            if a[2] == 2 {
+                out[0] = crate::pg::node_ptr(ap.action);
+                out[1] = (ap.plan).cast();
+            } else if a[2] == 3 {
                 out[0] = (ap.plan).cast();
-                out[1] = (ap.input).cast();
+                out[1] = crate::pg::node_ptr(ap.action);
+                out[2] = (ap.input).cast();
             }
-            5 => out[0] = crate::pg::node_ptr(ap.action),
-            6 => {
-                if a[2] == 2 {
-                    out[0] = crate::pg::node_ptr(ap.action);
-                    out[1] = (ap.plan).cast();
-                } else if a[2] == 3 {
-                    out[0] = (ap.plan).cast();
-                    out[1] = crate::pg::node_ptr(ap.action);
-                    out[2] = (ap.input).cast();
-                }
-            }
-            _ => {}
         }
+        _ => {}
     }
     Ok(out)
 }

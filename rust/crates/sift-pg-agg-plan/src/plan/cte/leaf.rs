@@ -4,6 +4,7 @@
 //! `sift_pg_pl_cte_leaf` in `src/host_pg/agg_plan_pg_pl_cte.c`.
 pub use sift_plan_ir::cte_leaf_consts::*;
 
+use crate::plan::cte::stats_slot::StatsSlot;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::{pg, snapshot};
 use core::cell::RefCell;
@@ -206,7 +207,7 @@ pub struct ProbeOnceState {
     pub active: bool,
     pub prev_hook: *mut PgNode,
     pub mcxt: *mut PgNode,
-    pub subquery_vardata: *mut PgNode,
+    pub subquery_vardata: StatsSlot,
     pub subquery_root: *mut PgNode,
     pub probed: Vec<(u32, ProbedRelRs)>,
 }
@@ -217,7 +218,7 @@ impl Default for ProbeOnceState {
             active: false,
             prev_hook: ptr::null_mut(),
             mcxt: ptr::null_mut(),
-            subquery_vardata: ptr::null_mut(),
+            subquery_vardata: StatsSlot::NONE,
             subquery_root: ptr::null_mut(),
             probed: Vec::new(),
         }

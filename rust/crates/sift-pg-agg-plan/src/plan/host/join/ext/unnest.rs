@@ -187,5 +187,5 @@ pub fn cte_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_cte_series_nonempty((a).cast(), core::ptr::null_mut()) }.map(u64::from)?)
 }
 pub fn cte_func_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_cte_func_series_nonempty as *mut sift_abi::PgNode, a)?)
+    func_series_nonempty(a).map(u64::from)
 }

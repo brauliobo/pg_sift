@@ -58,7 +58,6 @@ agg_node_colls_det(const Node *n)
 #define AP_M(T, x) ((T *) (x))
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 extern SiftStatus sift_rs_cte_member_att(void *arg, const void *expr, int *att, Oid *typid, SiftErrBuf *err);
-extern SiftStatus sift_rs_cte_probe_stats(PlannerInfo *root, void *rte, AttrNumber att, void *stats, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cte_resolve_datum(void *cx, const void *expr, bool numeric, void *column, bool *out, SiftErrBuf *err);
 #define sift_rs_union_ix_cache_inval_cb ((void (*)(void)) sift_vtbl_agg_plan_host_pg[392])
 static bool ap_union_inval_reg = false;
@@ -97,67 +96,6 @@ static int ap_member_vatt_cb(void *arg, const Expr *e, Oid *typid) {
 	int att;
 	SIFT_RS_CALL(NULL, sift_rs_cte_member_att(arg, e, &att, typid, &_sift_eb));
 	return att;
-}
-static get_relation_stats_hook_type probe_once_prev = NULL;
-static const VariableStatData *probe_subq_vd = NULL;
-static const PlannerInfo *probe_subq_root = NULL;
-static Oid probe_first_oid[16];
-static const RelOptInfo *probe_first_rel[16];
-static int probe_first_n = 0;
-
-static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) {
-	bool found = false;
-	if (probe_once_prev == NULL) {
-		if (e == NULL || v == NULL)
-			return false;
-		if ((e->rtekind == RTE_SUBQUERY && !e->inh) || (e->rtekind == RTE_CTE && !e->self_reference)) {
-			probe_subq_vd = v;
-			probe_subq_root = r;
-			return false;
-		}
-		bool from_subq = (v == probe_subq_vd && r != probe_subq_root);
-		probe_subq_vd = NULL;
-		probe_subq_root = NULL;
-		if (from_subq || e->rtekind != RTE_RELATION || a <= 0)
-			return false;
-		RelOptInfo *rel = NULL;
-		if (r != NULL && r->simple_rte_array != NULL && r->simple_rel_array != NULL) {
-			for (int i = 1; i < r->simple_rel_array_size; i++) {
-				if (r->simple_rte_array[i] == e && r->simple_rel_array[i] != NULL) {
-					rel = r->simple_rel_array[i];
-					break;
-				}
-			}
-		}
-		if (rel == NULL || rel->indexlist == NIL)
-			return false;
-		for (int i = 0; i < probe_first_n; i++) {
-			if (probe_first_oid[i] == e->relid) {
-				if (probe_first_rel[i] == rel)
-					return false;
-				goto slow;
-			}
-		}
-		bool has_ordered = false;
-		foreach_ptr(IndexOptInfo, idx, rel->indexlist) {
-			if (idx->sortopfamily != NULL && idx->indpred == NIL) {
-				has_ordered = true;
-				break;
-			}
-		}
-		if (!has_ordered)
-			return false;
-		SIFT_RS_CALL(NULL, sift_rs_cte_probe_stats(r, e, a, v, &found, &_sift_eb));
-		if (!found && probe_first_n < 16) {
-			probe_first_oid[probe_first_n] = e->relid;
-			probe_first_rel[probe_first_n] = rel;
-			probe_first_n++;
-		}
-		return found;
-	}
-slow:
-	SIFT_RS_CALL(NULL, sift_rs_cte_probe_stats(r, e, a, v, &found, &_sift_eb));
-	return found;
 }
 static bool ap_resolve_datum_col_c(void *c, const Expr *e, bool n, SiftAggCol *o) {
 	bool resolved;
@@ -288,16 +226,7 @@ ap_d_pl_cte_host(ApCteHost *a)
 			((ScanWalk *) a->plan)->mark_cte((Query *) a->input, (CommonTableExpr *) a->context, (CteRead *) a->target, ((ScanWalk *) a->plan)->rewrite);
 		else if (sub == 9) {
 			a->plan = (void *) get_relation_stats_hook;
-			probe_subq_vd = NULL;
-			probe_subq_root = NULL;
-			probe_first_n = 0;
-			if (a->mode != 0) {
-				probe_once_prev = get_relation_stats_hook;
-				get_relation_stats_hook = ap_probe_once_stats_hook;
-			} else {
-				probe_once_prev = NULL;
-				get_relation_stats_hook = (get_relation_stats_hook_type) a->input;
-			}
+			get_relation_stats_hook = (get_relation_stats_hook_type) a->input;
 		} else if (sub == 13)
 			*AP_M(SiftAggCol, a->input) = sift_agg_member_col(&AP_M(AggPlan, a->plan)->spec, (AttrNumber) a->kind);
 		else if (sub == 15)

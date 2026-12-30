@@ -2,8 +2,7 @@ use crate::guard;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_append};
 use crate::plan::bridge::pg_ast::{from_ptr, to_ptr};
 use crate::plan::cte::adaptive_keys::{
-    adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, probe_once_stats_hook_rs,
-    try_adaptive_key_plan_rs,
+    adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, try_adaptive_key_plan_rs,
 };
 use crate::plan::cte::cols_api::{
     member_vatt_rs, plan_index_rs, plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, resolve_column_rs,
@@ -139,8 +138,8 @@ pub unsafe fn sift_cte_folded_query_cached(
 ) -> *mut sift_abi::PgNode {
     planner_entry(|| Ok(folded_query_cached_rs(fc.cast(), q.cast())?))
 }
-pub unsafe extern "C" fn sift_cte_func_series_nonempty(r: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| run_func_series_nonempty(&mut PgCteHost, from_ptr(r)))
+pub fn func_series_nonempty(series: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
+    run_func_series_nonempty(&mut PgCteHost, from_ptr(series))
 }
 pub unsafe fn sift_cte_hoist_in_body_and_deps(
     t: *mut sift_abi::PgNode,
@@ -452,22 +451,6 @@ pub unsafe extern "C" fn sift_rs_cte_member_att(
             if number != 0 {
                 *typid = ty;
             };
-            Ok(())
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cte_probe_stats(
-    root: *mut sift_abi::HostPlannerInfo,
-    rte: *mut PgNode,
-    att: i16,
-    stats: *mut PgNode,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guard::run_ffi(err, || {
-            *out = probe_once_stats_hook_rs(root.cast(), rte.cast(), att, stats)?;
             Ok(())
         })
     }

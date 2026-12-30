@@ -12,12 +12,13 @@ use crate::plan::cte::leaf::{
     FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF,
     FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS,
     FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME,
-    FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE,
-    PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, NK_QUERY, NK_RTE, PG_BOOL_NOT,
+    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
     PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
     QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_string, fd_get, fd_ptr, fd_set, fd_set_ptr,
     is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
+use crate::plan::cte::stats_slot::{StatsSlot, probe_once_relation_stats};
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -499,13 +500,13 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mcxt = expressions::current_context()?;
-    let prev = cte::plan(&[9, 1, 0, 0, 0, 0, 0, 0])?[0];
+    let prev = cte::plan(&[9, u64_p(probe_once_relation_stats as *const ()), 0, 0, 0, 0, 0, 0])?[0];
     PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         st.active = true;
         st.prev_hook = prev;
         st.mcxt = mcxt;
-        st.subquery_vardata = ptr::null_mut();
+        st.subquery_vardata = StatsSlot::NONE;
         st.subquery_root = ptr::null_mut();
         st.probed.clear();
     });
@@ -522,13 +523,13 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
         st.active = false;
         st.prev_hook = ptr::null_mut();
         st.mcxt = ptr::null_mut();
-        st.subquery_vardata = ptr::null_mut();
+        st.subquery_vardata = StatsSlot::NONE;
         st.subquery_root = ptr::null_mut();
         st.probed.clear();
         Some(ph)
     });
     if let Some(ph) = prev {
-        cte::plan(&[9, 0, u64_p(ph), 0, 0, 0, 0, 0])?;
+        cte::plan(&[9, u64_p(ph), 0, 0, 0, 0, 0, 0])?;
     }
     Ok(())
 }
@@ -614,9 +615,9 @@ pub fn probe_once_stats_hook_rs(
     root: *mut PgNode,
     rte: *mut PgNode,
     attnum: i16,
-    vardata: *mut PgNode,
+    stats: StatsSlot,
 ) -> Result<bool, SiftError> {
-    if rte.is_null() || vardata.is_null() {
+    if rte.is_null() || stats.is_none() {
         return Ok(false);
     }
     let rk = read::rte_kind(rte);
@@ -633,12 +634,12 @@ pub fn probe_once_stats_hook_rs(
             return Action::Prev(st.prev_hook);
         }
         if is_subq_or_cte {
-            st.subquery_vardata = vardata;
+            st.subquery_vardata = stats;
             st.subquery_root = root;
             return Action::Done;
         }
-        let from_subq = vardata == st.subquery_vardata && root != st.subquery_root;
-        st.subquery_vardata = ptr::null_mut();
+        let from_subq = stats == st.subquery_vardata && root != st.subquery_root;
+        st.subquery_vardata = StatsSlot::NONE;
         st.subquery_root = ptr::null_mut();
         if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
             return Action::Done;
@@ -647,21 +648,21 @@ pub fn probe_once_stats_hook_rs(
     });
     let mcxt = match action {
         Action::Prev(prev) => {
-            if expressions::relation_stats(prev, root, rte, attnum as i64 as u64, vardata)? != 0 {
+            if stats.ask(prev, root, rte, attnum)? {
                 return Ok(true);
             }
             if is_subq_or_cte {
                 PROBE_ONCE.with(|p| {
                     let mut st = p.borrow_mut();
-                    st.subquery_vardata = vardata;
+                    st.subquery_vardata = stats;
                     st.subquery_root = root;
                 });
                 return Ok(false);
             }
             let (from_subq, mcxt) = PROBE_ONCE.with(|p| {
                 let mut st = p.borrow_mut();
-                let fs = vardata == st.subquery_vardata && root != st.subquery_root;
-                st.subquery_vardata = ptr::null_mut();
+                let fs = stats == st.subquery_vardata && root != st.subquery_root;
+                st.subquery_vardata = StatsSlot::NONE;
                 st.subquery_root = ptr::null_mut();
                 (fs, st.mcxt)
             });
@@ -701,8 +702,7 @@ pub fn probe_once_stats_hook_rs(
         return Ok(false);
     }
     let sh = shadow_rel_for_rs(relid, root, rel, mcxt)?;
-    fd_set_ptr(vardata, FD_VSD_REL, sh);
-    cte::plan(&[11, u64_p(rte), u64_p(vardata), attnum as i64 as u64, 0, 0, 0, 0])?;
+    stats.answer(sh, rte, attnum)?;
     Ok(true)
 }
 

@@ -59,7 +59,7 @@ rust/crates/sift-pg-agg-plan/src/plan/expr/lower/conv.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/fuse/exec_safety.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/fuse/scope.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/group/order.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/host/cte.rs	26
+rust/crates/sift-pg-agg-plan/src/plan/host/cte.rs	24
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/tail.rs	7

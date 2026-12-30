@@ -53,7 +53,7 @@ pub use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
 pub use crate::plan::bridge::shells::{CSiftGraceJoin, sift_asof_close};
 pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter};
 pub use crate::plan::cte::exports::{
-    sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts, sift_cte_func_series_nonempty,
+    func_series_nonempty, sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts,
     sift_cte_series_nonempty,
 };
 pub use crate::plan::dim::cache::sift_dimcache_whole_table;

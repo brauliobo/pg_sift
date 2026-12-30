@@ -47,6 +47,8 @@ pub mod scan;
 #[cfg(feature = "host-pg")]
 pub mod scope;
 #[cfg(feature = "host-pg")]
+pub mod stats_slot;
+#[cfg(feature = "host-pg")]
 pub mod tree;
 pub(crate) mod tree_walk;
 pub mod trial;
