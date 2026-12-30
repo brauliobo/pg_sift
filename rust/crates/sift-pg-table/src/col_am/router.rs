@@ -4,28 +4,23 @@ use core::ptr;
 use core::sync::atomic::{AtomicI8, Ordering};
 use sift_abi::handles::IndexBulkDeleteResult;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_am::dispatch::{
-    CompareType, SIFT_FORMAT1_MAJOR, translate_cmptype, translate_strategy,
-};
+use sift_col_am::dispatch::{CompareType, SIFT_FORMAT1_MAJOR, translate_cmptype, translate_strategy};
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
 const SIFT_SKIP_WRITE: c_int = 0;
 const SIFT_SKIP_VACUUM: c_int = 1;
-use crate::host::{
-    sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
-};
+use crate::host::{sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format};
 use sift_pg_col::am::index_maintenance::{
     CostEstimateOut, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
-    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
-    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
-    sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
+    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
+    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
     sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
 };
 use sift_pg_col::am::relation_access::{
     sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
-    sift_r3_col_ops_check_build_try, sift_r3_col_ops_flush_held_try,
-    sift_r3_col_quarantine_skips_try, sift_r3_col_reset_test_workers,
+    sift_r3_col_ops_check_build_try, sift_r3_col_ops_flush_held_try, sift_r3_col_quarantine_skips_try,
+    sift_r3_col_reset_test_workers,
 };
 unsafe extern "C" {
     static sift_col_f1_ops: c_void;
@@ -53,10 +48,7 @@ impl Drop for FormatPushGuard {
 fn col_format_ops_table() -> [(u16, *const c_void); 2] {
     [
         (SIFT_FORMAT1_MAJOR, &raw const sift_col_f1_ops),
-        (
-            sift_col_am::dispatch::SIFT_FORMAT2_MAJOR_ID,
-            &raw const sift_col_v2_ops,
-        ),
+        (sift_col_am::dispatch::SIFT_FORMAT2_MAJOR_ID, &raw const sift_col_v2_ops),
     ]
 }
 #[inline]
@@ -69,11 +61,7 @@ pub fn ops_ptr_for_major(major: u16) -> Result<*const c_void, sift_host::SiftErr
         "Install the pg_sift release that wrote the index, or REINDEX it.",
     )
 }
-pub unsafe fn sift_rs_col_ops_of_major(
-    major: u16,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_ops_of_major(major: u16, out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let ops = ops_ptr_for_major(major)?;
@@ -83,10 +71,7 @@ pub unsafe fn sift_rs_col_ops_of_major(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_ops_for_build(
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let major = sift_new_relation_format_major();
@@ -123,19 +108,13 @@ pub unsafe fn sift_rs_col_route_ambuild(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_route_ambuildempty(
-    index: *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_route_ambuildempty(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let format1 = sift_r3_col_format1_only_try(index)?;
         let _guard = FormatPushGuard::push(format1);
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
-        host_result!(sift_r3_col_ops_check_build_try(
-            ops.cast(),
-            ptr::null_mut(),
-            index
-        ))?;
+        host_result!(sift_r3_col_ops_check_build_try(ops.cast(), ptr::null_mut(), index))?;
         host_result!(sift_r3_col_ambuildempty_run_try(ops.cast(), index))?;
         Ok(())
     }
@@ -193,11 +172,7 @@ unsafe fn route_vacuum_common(
 ) -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError> {
     let mut skip = false;
     unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip) };
-    if skip {
-        unsafe { sift_r3_col_vacuum_stats_try(stats).map(|p| p.cast()) }
-    } else {
-        run()
-    }
+    if skip { unsafe { sift_r3_col_vacuum_stats_try(stats).map(|p| p.cast()) } } else { run() }
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: *mut HostRel,
@@ -225,9 +200,7 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = route_vacuum_common(index, stats.cast(), || {
-            host_out(ptr::null_mut(), |res, eb| {
-                sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res, eb)
-            })
+            host_out(ptr::null_mut(), |res, eb| sift_r3_col_amvacuumcleanup_run_try(info.cast(), stats.cast(), res, eb))
         })?
         .cast();
         Ok(())
@@ -264,13 +237,7 @@ pub unsafe fn sift_rs_col_route_amcostestimate(
                 root,
                 path,
                 loop_count,
-                CostEstimateOut {
-                    startup,
-                    total,
-                    selectivity,
-                    correlation,
-                    pages,
-                },
+                CostEstimateOut { startup, total, selectivity, correlation, pages },
             )
         })
     }
@@ -301,14 +268,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let scan = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_col_ambeginscan_run_try(
-                index,
-                nkeys,
-                norderbys,
-                SIFT_META_QUARANTINED,
-                output,
-                eb,
-            )
+            sift_r3_col_ambeginscan_run_try(index, nkeys, norderbys, SIFT_META_QUARANTINED, output, eb)
         })?;
         *out = scan.cast();
         Ok(())

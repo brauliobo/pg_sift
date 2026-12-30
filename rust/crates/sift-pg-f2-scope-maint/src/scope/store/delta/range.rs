@@ -4,21 +4,20 @@ use crate::pg::externs::sift_f2_invalidator_register;
 use crate::scope::store::added_rt::{EmDayMemoKey, ExtraDsets, sift_f2b_hook_delta_em_scope_key};
 use crate::scope::store::caches::{CSiftScopeSpan, sift_cache_limit_bytes};
 use crate::scope::store::delta::rt::{
-    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
-    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_classify_edits,
-    sift_f2b_hook_delta_range_meta_info, sift_f2b_hook_delta_range_patch_edits,
-    sift_f2b_hook_delta_read_period_cube,
+    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence, sift_f2b_hook_delta_find_root_ord,
+    sift_f2b_hook_delta_range_classify_edits, sift_f2b_hook_delta_range_meta_info,
+    sift_f2b_hook_delta_range_patch_edits, sift_f2b_hook_delta_read_period_cube,
 };
 use crate::scope::store::delta::serve::{
-    CSiftScopeQueryNeeds, CubeBuf, fold_into, key_cube_impl, query_need_mask, range_bounds,
-    range_cube_dims, sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
-    sift_f2b_hook_scube_flatten_leaves, slice_cube_impl,
+    CSiftScopeQueryNeeds, CubeBuf, fold_into, key_cube_impl, query_need_mask, range_bounds, range_cube_dims,
+    sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out, sift_f2b_hook_scube_flatten_leaves,
+    slice_cube_impl,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{CSiftMeasMask, sift_f2b_hook_scube_free};
 use crate::scope::store::over::dv::{
-    SIFT_GONE_ABORT, SIFT_GONE_MANY, SIFT_GONE_ROWS, sift_f2b_hook_sc_parts,
-    sift_f2b_hook_scube_row_count, sift_rs_f2b_gone_span_cube,
+    SIFT_GONE_ABORT, SIFT_GONE_MANY, SIFT_GONE_ROWS, sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count,
+    sift_rs_f2b_gone_span_cube,
 };
 use crate::scope::store::query_rt::sift_f2b_hook_scube_dset_append;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -41,12 +40,7 @@ struct EmDayMemoSlot {
 
 impl EmDayMemoSlot {
     const fn new() -> Self {
-        Self {
-            key: None,
-            relhash: 0,
-            last_use: 0,
-            memo: EmDayPresenceMemo::new(),
-        }
+        Self { key: None, relhash: 0, last_use: 0, memo: EmDayPresenceMemo::new() }
     }
 
     fn clear(&mut self) {
@@ -68,12 +62,7 @@ impl EmDayMemoCache {
         Self {
             registered: false,
             tick: 0,
-            slots: [
-                EmDayMemoSlot::new(),
-                EmDayMemoSlot::new(),
-                EmDayMemoSlot::new(),
-                EmDayMemoSlot::new(),
-            ],
+            slots: [EmDayMemoSlot::new(), EmDayMemoSlot::new(), EmDayMemoSlot::new(), EmDayMemoSlot::new()],
         }
     }
 
@@ -107,9 +96,7 @@ impl EmDayMemoCache {
 
     fn invalidate(&mut self, hashvalue: u32) {
         for slot in &mut self.slots {
-            if slot.key.is_some()
-                && (hashvalue == 0 || slot.relhash == 0 || slot.relhash == hashvalue)
-            {
+            if slot.key.is_some() && (hashvalue == 0 || slot.relhash == 0 || slot.relhash == hashvalue) {
                 slot.clear();
             }
         }
@@ -172,11 +159,7 @@ fn range_fill_dsets(
         if !found_root {
             return Ok(false);
         }
-        let dneed = CSiftScopeNeedMask {
-            dset_mask: 1,
-            distinct: true,
-            ..CSiftScopeNeedMask::default()
-        };
+        let dneed = CSiftScopeNeedMask { dset_mask: 1, distinct: true, ..CSiftScopeNeedMask::default() };
         let mut cand = CubeBuf::default();
         let mut have_cand = false;
         let (mo_lo, mo_hi) = distinct_candidate_month_range(w_dlo, w_dhi);
@@ -218,23 +201,13 @@ fn range_fill_dsets(
             sift_f2b_hook_scube_free(cand.as_mut_ptr());
             return Ok(false);
         }
-        let meas_mask = if d1m >= 0 {
-            CSiftMeasMask::bit(d1m as u32)
-        } else {
-            CSiftMeasMask::ZERO
-        };
+        let meas_mask = if d1m >= 0 { CSiftMeasMask::bit(d1m as u32) } else { CSiftMeasMask::ZERO };
         let use_memo = sift_cache_limit_bytes() > 0;
         let memo_ctx = if use_memo {
             ensure_em_day_memo_registered();
-            let (memo_key, relhash) = sift_f2b_hook_delta_em_scope_key(
-                sc.cast(),
-                w_dlo,
-                w_dhi,
-                unfiltered_excl,
-                meas_mask,
-            );
-            let slot_idx =
-                EM_DAY_MEMO.with(|cache| cache.borrow_mut().select_slot(memo_key, relhash));
+            let (memo_key, relhash) =
+                sift_f2b_hook_delta_em_scope_key(sc.cast(), w_dlo, w_dhi, unfiltered_excl, meas_mask);
+            let slot_idx = EM_DAY_MEMO.with(|cache| cache.borrow_mut().select_slot(memo_key, relhash));
             Some((slot_idx, memo_key))
         } else {
             EM_DAY_MEMO.with(|cache| cache.borrow_mut().clear_all());
@@ -254,11 +227,7 @@ fn range_fill_dsets(
                     EM_DAY_MEMO.with(|cache| {
                         let mut c = cache.borrow_mut();
                         let slot = &mut c.slots[slot_idx];
-                        if slot.key == Some(memo_key) {
-                            slot.memo.get(ent_id)
-                        } else {
-                            None
-                        }
+                        if slot.key == Some(memo_key) { slot.memo.get(ent_id) } else { None }
                     })
                 });
                 if let Some(v) = cached {
@@ -280,12 +249,7 @@ fn range_fill_dsets(
                         &mut unknown,
                     )?;
                     if let Some((slot_idx, memo_key)) = memo_ctx {
-                        let val = EmDayPresenceVal {
-                            any_row,
-                            unknown,
-                            present: present.w,
-                            skip: skip.w,
-                        };
+                        let val = EmDayPresenceVal { any_row, unknown, present: present.w, skip: skip.w };
                         EM_DAY_MEMO.with(|cache| {
                             let mut c = cache.borrow_mut();
                             let slot = &mut c.slots[slot_idx];
@@ -401,14 +365,8 @@ pub(crate) fn range_cube_impl(
         let (found_root, key_ord) = {
             let mut __ho_val = (false, 0u32);
             let (found_root, key_ord) = &mut __ho_val;
-            (sift_f2b_hook_delta_find_root_ord(
-                sc.cast(),
-                key,
-                found_root,
-                key_ord,
-                root_buf.as_mut_ptr().cast(),
-            ))
-            .map(|()| __ho_val)
+            (sift_f2b_hook_delta_find_root_ord(sc.cast(), key, found_root, key_ord, root_buf.as_mut_ptr().cast()))
+                .map(|()| __ho_val)
         }?;
         let mut edit_guard = RangeEditGuard(SiftScopeEditC::default());
         if nchanged > 0 {
@@ -434,19 +392,11 @@ pub(crate) fn range_cube_impl(
             }
         }
         let (mut c_lo, mut c_hi) = (lo, hi);
-        if !range_bounds(
-            sc, key, qq, has_lo, hi_max, false, &mut c_lo, &mut c_hi, served,
-        )? {
+        if !range_bounds(sc, key, qq, has_lo, hi_max, false, &mut c_lo, &mut c_hi, served)? {
             return Ok(false);
         }
         let bounds = RangeDayBounds::from_timestamps(c_lo, c_hi);
-        let RangeDayBounds {
-            w_dlo,
-            w_dhi,
-            whole_lo,
-            whole_hi,
-            ..
-        } = bounds;
+        let RangeDayBounds { w_dlo, w_dhi, whole_lo, whole_hi, .. } = bounds;
         if want_dist_days && !bounds.is_whole_days() {
             if xs_on() {
                 {
@@ -513,13 +463,7 @@ pub(crate) fn range_cube_impl(
             have_base = have;
             if have_base && any_dirty {
                 let mut gone = CubeBuf::default();
-                let wspan = CSiftScopeSpan {
-                    lo: whole_lo,
-                    hi: whole_hi,
-                    all: false,
-                    hi_open: false,
-                    pad: [0; 6],
-                };
+                let wspan = CSiftScopeSpan { lo: whole_lo, hi: whole_hi, all: false, hi_open: false, pad: [0; 6] };
                 let p = sift_f2b_hook_sc_parts(sc.cast());
                 let mut wg = 0i32;
                 let r_g = sift_rs_f2b_gone_span_cube(p, key, wspan, gone.as_mut_ptr(), &mut wg);
@@ -593,21 +537,9 @@ pub(crate) fn range_cube_impl(
             }
             if has_added_cb {
                 let mut added = CubeBuf::default();
-                let wspan = CSiftScopeSpan {
-                    lo: whole_lo,
-                    hi: whole_hi,
-                    all: false,
-                    hi_open: false,
-                    pad: [0; 6],
-                };
+                let wspan = CSiftScopeSpan { lo: whole_lo, hi: whole_hi, all: false, hi_open: false, pad: [0; 6] };
                 let mut has_a = false;
-                let res_a = sift_f2b_hook_delta_added_cube_span(
-                    sc.cast(),
-                    key,
-                    wspan,
-                    added.as_mut_ptr(),
-                    &mut has_a,
-                );
+                let res_a = sift_f2b_hook_delta_added_cube_span(sc.cast(), key, wspan, added.as_mut_ptr(), &mut has_a);
                 if res_a.is_ok() && has_a && want_dist_days {
                     extra_dsets.collect_from(added.as_ptr().cast());
                 }
@@ -630,10 +562,8 @@ pub(crate) fn range_cube_impl(
             if sift_f2b_hook_scube_row_count(out.cast()) > 0 {
                 if want_dist_days {
                     if have_base {
-                        let rem_s = sift_pg_base::guard::opt_slice(
-                            edit_guard.0.removed,
-                            edit_guard.0.nremoved as usize,
-                        );
+                        let rem_s =
+                            sift_pg_base::guard::opt_slice(edit_guard.0.removed, edit_guard.0.nremoved as usize);
                         if !range_fill_dsets(
                             sc,
                             root_buf.as_ptr().cast(),

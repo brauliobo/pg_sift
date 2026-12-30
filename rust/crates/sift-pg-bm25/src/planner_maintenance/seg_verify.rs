@@ -1,19 +1,15 @@
 use super::seg_sql::{meta_ref_from_snap, open_seg_rs, seg_walk_op};
 use super::wread::{wbuf_close, wbuf_next, wbuf_open, wbuf_verify};
 use super::{host, sql_workers};
-use crate::analyze::{
-    RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop,
-};
+use crate::analyze::{RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop};
 use crate::analyze_doc::{
-    SiftRsAnalyzeDocArgs, sift_analyzer_spare_terms, sift_rs_analyze_doc,
-    sift_rs_analyzer_expand_prefixes,
+    SiftRsAnalyzeDocArgs, sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
 };
 use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::{pg_dir_segs, seg_maint_budget};
 use crate::dispatch::live::pg_analyzer_cfg_from_index;
 use crate::dispatch::{
-    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8,
-    sift_bm25_host_ts_open,
+    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
 };
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
@@ -45,11 +41,7 @@ impl VerifyBloom {
         let cap_bytes = (budget_kb.max(64) * 1024).min(64 * 1024 * 1024);
         let want_bits = (nelems.max(1).saturating_mul(12)).min((cap_bytes as u64) * 8);
         let words = ((want_bits + 63) / 64).max(64).next_power_of_two() as usize;
-        Self {
-            bits: vec![0u64; words],
-            mask: words * 64 - 1,
-            seed: 0x9E37_79B9_7F4A_7C15,
-        }
+        Self { bits: vec![0u64; words], mask: words * 64 - 1, seed: 0x9E37_79B9_7F4A_7C15 }
     }
     #[inline]
     fn hashes(&self, th: u64, key: u64, tf: u8) -> (usize, usize) {
@@ -93,11 +85,8 @@ struct VerifyCtx {
     seg_idx: usize,
 }
 fn compute_shared_ranges(segs: &[SiftSegEntry]) -> Vec<[u32; 2]> {
-    let mut imms: Vec<[u32; 2]> = segs
-        .iter()
-        .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-        .map(|e| [e.sb_lo, e.sb_hi])
-        .collect();
+    let mut imms: Vec<[u32; 2]> =
+        segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| [e.sb_lo, e.sb_hi]).collect();
     imms.sort_unstable();
     let mut out: Vec<[u32; 2]> = Vec::new();
     let mut hi_seen: Option<u32> = None;
@@ -120,21 +109,10 @@ fn compute_shared_ranges(segs: &[SiftSegEntry]) -> Vec<[u32; 2]> {
     }
     out
 }
-fn verify_disjoint_pair(
-    seg_a: *mut CSiftSegment,
-    seg_b: *mut CSiftSegment,
-) -> Result<(), SiftError> {
+fn verify_disjoint_pair(seg_a: *mut CSiftSegment, seg_b: *mut CSiftSegment) -> Result<(), SiftError> {
     unsafe {
-        let (a_lo, a_hi, a_gen) = (
-            (*(*seg_a).hdr).sb_lo,
-            (*(*seg_a).hdr).sb_hi,
-            (*seg_a).entry.seg_gen,
-        );
-        let (b_lo, b_hi, b_gen) = (
-            (*(*seg_b).hdr).sb_lo,
-            (*(*seg_b).hdr).sb_hi,
-            (*seg_b).entry.seg_gen,
-        );
+        let (a_lo, a_hi, a_gen) = ((*(*seg_a).hdr).sb_lo, (*(*seg_a).hdr).sb_hi, (*seg_a).entry.seg_gen);
+        let (b_lo, b_hi, b_gen) = ((*(*seg_b).hdr).sb_lo, (*(*seg_b).hdr).sb_hi, (*seg_b).entry.seg_gen);
         let mut sb = a_lo.max(b_lo);
         let hi = a_hi.min(b_hi);
         let mut da = <CSiftDocChunk as FromZeros>::new_zeroed();
@@ -188,13 +166,7 @@ pub(crate) fn verify_step_segment(
             let segs = opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize);
             vctx.shared = compute_shared_ranges(segs);
             let mut wcx = ptr::null_mut();
-            host_status!(
-                pg_mcxt_create,
-                cxt,
-                c"sift verify walk".as_ptr(),
-                false,
-                &raw mut wcx
-            )?;
+            host_status!(pg_mcxt_create, cxt, c"sift verify walk".as_ptr(), false, &raw mut wcx)?;
             vctx.walk_cx = wcx;
         }
         if entry.kind != SIFT_SEG_IMMUTABLE {
@@ -204,13 +176,7 @@ pub(crate) fn verify_step_segment(
         vctx.ndocs += entry.ndocs;
         vctx.sum_dl += entry.sum_dl;
         let mut segcx = ptr::null_mut();
-        host_status!(
-            pg_mcxt_create,
-            cxt,
-            c"sift verify segment".as_ptr(),
-            false,
-            &raw mut segcx
-        )?;
+        host_status!(pg_mcxt_create, cxt, c"sift verify segment".as_ptr(), false, &raw mut segcx)?;
         let score_ref = meta_ref_from_snap(snap);
         let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
         let seg = match open_seg_rs(index, &entry, segcx, true) {
@@ -268,19 +234,12 @@ pub(crate) fn verify_step_segment(
                 let mut nsegs: c_int = 0;
                 let segs = opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize);
                 for e in &segs[..seg_idx.min(segs.len())] {
-                    if e.kind != SIFT_SEG_IMMUTABLE
-                        || e.sb_hi < entry.sb_lo
-                        || entry.sb_hi < e.sb_lo
-                    {
+                    if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < entry.sb_lo || entry.sb_hi < e.sb_lo {
                         continue;
                     }
-                    super::maint::with_temp_segment(
-                        cxt,
-                        c"sift verify earlier",
-                        index,
-                        e,
-                        |earlier| verify_disjoint_pair(earlier, seg),
-                    )?;
+                    super::maint::with_temp_segment(cxt, c"sift verify earlier", index, e, |earlier| {
+                        verify_disjoint_pair(earlier, seg)
+                    })?;
                 }
             }
             Ok(())
@@ -312,13 +271,7 @@ struct HeapDumpCtx {
     pfx_an: *mut RsAnalyzer,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn dump_docs_cb(
-    arg: *mut c_void,
-    keys: *const u64,
-    _dl: *const u16,
-    _fdl: *const u16,
-    n: c_int,
-) {
+unsafe extern "C" fn dump_docs_cb(arg: *mut c_void, keys: *const u64, _dl: *const u16, _fdl: *const u16, n: c_int) {
     unsafe {
         let d = &mut *arg.cast::<HeapDumpCtx>();
         for &k in opt_slice(keys, n.max(0) as usize) {
@@ -326,12 +279,7 @@ unsafe extern "C" fn dump_docs_cb(
         }
     }
 }
-unsafe extern "C" fn dump_term_cb(
-    arg: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    _info: *const SiftTermInfo,
-) {
+unsafe extern "C" fn dump_term_cb(arg: *mut c_void, term: *const u8, len: c_int, _info: *const SiftTermInfo) {
     unsafe {
         let d = &mut *arg.cast::<HeapDumpCtx>();
         let bytes = opt_slice(term, len.max(0) as usize);
@@ -349,11 +297,7 @@ unsafe extern "C" fn dump_post_cb(
 ) {
     sift_pg_base::ffi_catch_or!((), {
         let (d, ks, ts) = unsafe {
-            (
-                &mut *arg.cast::<HeapDumpCtx>(),
-                opt_slice(keys, n.max(0) as usize),
-                opt_slice(tfs, n.max(0) as usize),
-            )
+            (&mut *arg.cast::<HeapDumpCtx>(), opt_slice(keys, n.max(0) as usize), opt_slice(tfs, n.max(0) as usize))
         };
         for i in 0..ks.len() {
             d.bf.add(d.th, ks[i], ts[i]);
@@ -430,28 +374,17 @@ pub(crate) fn verify_step_heap(
         let mut cfg = <SiftAnalyzerConfig as FromZeros>::new_zeroed();
         pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
         let utf8 = sift_bm25_host_is_utf8();
-        let ts = if cfg.stemmer == 2 {
-            sift_bm25_host_ts_open(cfg.tsconfig.as_ptr(), cxt)?
-        } else {
-            ptr::null_mut()
-        };
+        let ts = if cfg.stemmer == 2 { sift_bm25_host_ts_open(cfg.tsconfig.as_ptr(), cxt)? } else { ptr::null_mut() };
         let an = sift_rs_analyzer_create(&raw const cfg, utf8, ts);
         if an.is_null() {
-            return Err(SiftError::oom(
-                "failed to allocate verify analyzer",
-                String::new(),
-            ));
+            return Err(SiftError::oom("failed to allocate verify analyzer", String::new()));
         }
         let budget_kb = seg_maint_budget() / 1024;
         let mut ctx = HeapDumpCtx {
             bf: VerifyBloom::new(vctx.nelems, budget_kb),
             th: 0,
             an,
-            pfx_an: if cfg.prefix_len != 0 {
-                an
-            } else {
-                ptr::null_mut()
-            },
+            pfx_an: if cfg.prefix_len != 0 { an } else { ptr::null_mut() },
             err: None,
         };
         let mut nsegs: c_int = 0;
@@ -467,13 +400,7 @@ pub(crate) fn verify_step_heap(
             for e in &segs {
                 if e.kind == SIFT_SEG_IMMUTABLE {
                     let mut scx = ptr::null_mut();
-                    host_status!(
-                        pg_mcxt_create,
-                        cxt,
-                        c"sift verify heap seg".as_ptr(),
-                        false,
-                        &raw mut scx
-                    )?;
+                    host_status!(pg_mcxt_create, cxt, c"sift verify heap seg".as_ptr(), false, &raw mut scx)?;
                     let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
                         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(scx);
                         let r = host_status!(
@@ -502,14 +429,10 @@ pub(crate) fn verify_step_heap(
                             let key = (u64::from(blk) << 16) | u64::from(doc.tid.ip_posid);
                             ctx.bf.add(0, key, 0);
                             let nt = doc.nterms as usize;
-                            let (lens, tfs, hashes) = (
-                                opt_slice(doc.len, nt),
-                                opt_slice(doc.tf, nt),
-                                opt_slice(doc.hash, nt),
-                            );
+                            let (lens, tfs, hashes) =
+                                (opt_slice(doc.len, nt), opt_slice(doc.tf, nt), opt_slice(doc.hash, nt));
                             if !ctx.pfx_an.is_null() && nt > 0 {
-                                let spare =
-                                    sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize);
+                                let spare = sift_analyzer_spare_terms(ctx.pfx_an, doc.nterms as usize);
                                 let mut off = 0usize;
                                 for i in 0..nt {
                                     *spare.add(i) = SiftTermFreq {
@@ -534,8 +457,7 @@ pub(crate) fn verify_step_heap(
                                     &raw mut out_n
                                 )?;
                                 for tf in opt_slice(out_t, out_n.max(0) as usize) {
-                                    let tb =
-                                        opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
+                                    let tb = opt_slice(tf.term.cast::<u8>(), tf.len.max(0) as usize);
                                     ctx.bf.add(sift_bm25::varint::term_hash64(tb), key, tf.tf);
                                 }
                                 sift_analyzer_reset(ctx.pfx_an);
@@ -564,11 +486,7 @@ pub(crate) fn verify_step_heap(
         res
     }
 }
-pub(crate) fn bm25_check(
-    ck: *mut u8,
-    indexoid: u32,
-    heapallindexed: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn bm25_check(ck: *mut u8, indexoid: u32, heapallindexed: bool) -> Result<(), SiftError> {
     let mut vctx = VerifyCtx {
         seen: None,
         ndocs: 0,
@@ -578,18 +496,10 @@ pub(crate) fn bm25_check(
         walk_cx: ptr::null_mut(),
         seg_idx: 0,
     };
-    sql_workers::verify_run(
-        ck.cast(),
-        (&raw mut vctx).cast(),
-        u64::from(indexoid),
-        heapallindexed,
-    )?;
+    sql_workers::verify_run(ck.cast(), (&raw mut vctx).cast(), u64::from(indexoid), heapallindexed)?;
     Ok(())
 }
-pub(crate) fn sql_sift_verify(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    out: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sql_sift_verify(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
     let r = host::verify_args(fcinfo)?;
     if r.columnar {
         unsafe { *out = r.result };
@@ -601,12 +511,8 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let beg = sql_workers::sql_open(
-        fcinfo,
-        crate::host::ffi_input(c"test_wbuf_legacy_summary".as_ptr()),
-        false,
-        false,
-    )?;
+    let beg =
+        sql_workers::sql_open(fcinfo, crate::host::ffi_input(c"test_wbuf_legacy_summary".as_ptr()), false, false)?;
     let index = beg.index;
     let snap = beg.snap;
     let mut nsegs: c_int = 0;
@@ -617,18 +523,13 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
             if e.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let r = host::read_lane(
-                index,
-                u64::from(e.header_blk),
-                i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE),
-            )?;
+            let r = host::read_lane(index, u64::from(e.header_blk), i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE))?;
             let buf = r.buffer;
             if r.valid
                 && r.page_type == u64::from(SIFT_PT_WBUFHEADER)
                 && r.generation == e.seg_gen
-                && let Some(mut summary) = unsafe {
-                    super::wbuf_open::read_summary_from_page(r.data.cast(), r.used as usize)
-                }
+                && let Some(mut summary) =
+                    unsafe { super::wbuf_open::read_summary_from_page(r.data.cast(), r.used as usize) }
             {
                 summary.flags = 0;
                 host::write_summary(index, (&raw mut summary).cast(), buf, false)?;

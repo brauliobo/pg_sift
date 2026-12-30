@@ -56,11 +56,10 @@ use super::pg_leaf::sift_pg_fs_create as sift_f2b_hook_fs_create;
 use super::pg_leaf::sift_pg_fs_open as sift_f2b_hook_fs_open;
 use super::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
 use super::pg_leaf::{
-    sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed,
-    sift_f2b_hook_handoff_log_read, sift_f2b_hook_handoff_log_write, sift_f2b_hook_spill_append,
-    sift_f2b_hook_spill_finish_lz4, sift_f2b_hook_spill_free, sift_f2b_hook_spill_init,
-    sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len, sift_f2b_hook_spill_read,
-    sift_f2b_hook_spill_set_prefix,
+    sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed, sift_f2b_hook_handoff_log_read,
+    sift_f2b_hook_handoff_log_write, sift_f2b_hook_spill_append, sift_f2b_hook_spill_finish_lz4,
+    sift_f2b_hook_spill_free, sift_f2b_hook_spill_init, sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len,
+    sift_f2b_hook_spill_read, sift_f2b_hook_spill_set_prefix,
 };
 pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     w: *mut c_void,
@@ -93,10 +92,7 @@ pub(crate) unsafe fn sift_handoff_writer_init(
         w.mcxt = mcxt;
     }
 }
-pub(crate) unsafe fn sift_handoff_writer_set_budget(
-    w_ptr: *mut CSiftHandoffWriter,
-    budget: *mut CSiftScopePoolBudget,
-) {
+pub(crate) unsafe fn sift_handoff_writer_set_budget(w_ptr: *mut CSiftHandoffWriter, budget: *mut CSiftScopePoolBudget) {
     unsafe {
         let w = &mut *w_ptr;
         if !w.budget.is_null() && w.budget_held > 0 {
@@ -124,11 +120,7 @@ fn handoff_shm_take(w: &mut CSiftHandoffWriter, len: u64) -> u64 {
         }
         if !w.budget.is_null() {
             let b = &mut *w.budget;
-            let live = if !b.live_cx.is_null() {
-                b.used.max(sift_f2b_hook_mcxt_allocated(b.live_cx))
-            } else {
-                b.used
-            };
+            let live = if !b.live_cx.is_null() { b.used.max(sift_f2b_hook_mcxt_allocated(b.live_cx)) } else { b.used };
             if live >= b.limit {
                 return 0;
             }
@@ -180,11 +172,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
     out: *mut CSiftHandoffLen,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut res = CSiftHandoffLen {
-            shm_len: w.shm_len,
-            raw_len: w.raw_len,
-            disk_len: 0,
-        };
+        let mut res = CSiftHandoffLen { shm_len: w.shm_len, raw_len: w.raw_len, disk_len: 0 };
         if !w.file.is_null() {
             sift_f2b_hook_handoff_log_write(w.name, w.lz4.as_ptr().cast());
             res.disk_len = sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast())?;

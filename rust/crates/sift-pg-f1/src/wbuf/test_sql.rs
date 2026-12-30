@@ -5,18 +5,13 @@ use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::wbuf::batches::{
-    sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
-};
+use crate::wbuf::batches::{sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared};
 use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
-use crate::wbuf::lookup::{
-    sift_rs_cwbuf_bulkdelete, sift_rs_cwbuf_pages, sift_rs_cwbuf_summary, sift_rs_cwbuf_verify,
-};
+use crate::wbuf::lookup::{sift_rs_cwbuf_bulkdelete, sift_rs_cwbuf_pages, sift_rs_cwbuf_summary, sift_rs_cwbuf_verify};
 use crate::wbuf::read::{sift_cwbuf_close, sift_rs_cwbuf_next, sift_rs_cwbuf_open};
 use crate::wbuf::{
-    SIFT_COL_FORMAT_WBUFKEY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS,
-    SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftCWbufKeysC,
-    SiftSegEntryC, block_sb, key_block,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_LEAF_MASK,
+    SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftCWbufKeysC, SiftSegEntryC, block_sb, key_block,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -33,15 +28,7 @@ const TEST_ROW_COLUMNS: usize = 10;
 const ID_BITS: u32 = 24;
 const ID_MASK: u64 = (1u64 << ID_BITS) - 1;
 const ID_MUL: u64 = 0x9E37_79B1;
-const TEST_ROW_WORDS: [&[u8]; 7] = [
-    b"open",
-    b"paid",
-    b"shipped",
-    b"returned",
-    b"grocery",
-    b"toys",
-    b"garden",
-];
+const TEST_ROW_WORDS: [&[u8]; 7] = [b"open", b"paid", b"shipped", b"returned", b"grocery", b"toys", b"garden"];
 static SMALL_ROWS: AtomicBool = AtomicBool::new(false);
 use crate::common::put_row;
 use sift_abi::ffi::CSiftExtent;
@@ -85,11 +72,7 @@ fn tid_of(id: u64) -> CItemPointerData {
     let pos = id.wrapping_mul(ID_MUL) & ID_MASK;
     let blk = (pos >> 7) as u32;
     let off = ((pos & 127) + 1) as u16;
-    CItemPointerData {
-        bi_hi: (blk >> 16) as u16,
-        bi_lo: blk as u16,
-        ip_posid: off,
-    }
+    CItemPointerData { bi_hi: (blk >> 16) as u16, bi_lo: blk as u16, ip_posid: off }
 }
 fn id_of(tid: &CItemPointerData) -> u64 {
     let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
@@ -110,11 +93,7 @@ struct OwnedTestRow {
 impl OwnedTestRow {
     fn as_row(&mut self) -> SiftColRowC {
         for c in 0..TEST_ROW_COLUMNS {
-            self.elem_ptrs[c] = if self.elems[c].is_empty() {
-                ptr::null_mut()
-            } else {
-                self.elems[c].as_mut_ptr()
-            };
+            self.elem_ptrs[c] = if self.elems[c].is_empty() { ptr::null_mut() } else { self.elems[c].as_mut_ptr() };
         }
         SiftColRowC {
             tid: self.tid,
@@ -201,8 +180,7 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     unsafe {
         let mut st = Prng::seed(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(id));
         let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = FromZeros::new_zeroed();
-        let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] =
-            core::array::from_fn(|_| Vec::new());
+        let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] = core::array::from_fn(|_| Vec::new());
         let mut strings = Vec::new();
         let cols = crate::guard::opt_slice(sc.cols, TEST_ROW_COLUMNS);
         for c in 1..TEST_ROW_COLUMNS {
@@ -222,11 +200,7 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
         } else {
             val[5].v = st.range(0, 5) as usize;
         }
-        let nitems = if val[5].isnull {
-            0usize
-        } else {
-            val[5].v as i64 as usize
-        };
+        let nitems = if val[5].isnull { 0usize } else { val[5].v as i64 as usize };
         if !val[5].isnull {
             for c in 6..TEST_ROW_COLUMNS {
                 elems[c].resize(nitems, FromZeros::new_zeroed());
@@ -235,19 +209,11 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
                 }
             }
         }
-        OwnedTestRow {
-            val,
-            elems,
-            elem_ptrs: [ptr::null_mut(); TEST_ROW_COLUMNS],
-            _strings: strings,
-            tid: tid_of(id),
-        }
+        OwnedTestRow { val, elems, elem_ptrs: [ptr::null_mut(); TEST_ROW_COLUMNS], _strings: strings, tid: tid_of(id) }
     }
 }
 fn differs(what: &str, id: u64, leaf: i16, j: usize) -> SiftError {
-    SiftError::invariant(format!(
-        "row {id} differs from its generator: {what} of leaf {leaf} element {j}"
-    ))
+    SiftError::invariant(format!("row {id} differs from its generator: {what} of leaf {leaf} element {j}"))
 }
 fn same_value(
     def: &SiftColDef,
@@ -279,29 +245,19 @@ fn same_value(
     } else {
         let gf = f64::from_bits(got.v as u64);
         let wf = f64::from_bits(want.v as u64);
-        let ok = if exact {
-            gf.to_bits() == wf.to_bits()
-        } else {
-            f8_key(gf) == f8_key(wf)
-        };
+        let ok = if exact { gf.to_bits() == wf.to_bits() } else { f8_key(gf) == f8_key(wf) };
         if !ok {
             return Err(differs("float", id, def.id, j));
         }
     }
     Ok(())
 }
-fn check_row(
-    sc: *const SiftColSchema,
-    seed: u64,
-    got: &SiftColRowC,
-    exact: bool,
-) -> Result<u64, SiftError> {
+fn check_row(sc: *const SiftColSchema, seed: u64, got: &SiftColRowC, exact: bool) -> Result<u64, SiftError> {
     unsafe {
         let id = (*got.val).v as u64;
         let want = gen_row(&*(sc), seed, id);
-        let tid_eq = got.tid.bi_hi == want.tid.bi_hi
-            && got.tid.bi_lo == want.tid.bi_lo
-            && got.tid.ip_posid == want.tid.ip_posid;
+        let tid_eq =
+            got.tid.bi_hi == want.tid.bi_hi && got.tid.bi_lo == want.tid.bi_lo && got.tid.ip_posid == want.tid.ip_posid;
         if got.ncols != TEST_ROW_COLUMNS as i32 || !tid_eq {
             return Err(differs("tid", id, 0, 0));
         }
@@ -346,16 +302,7 @@ pub struct SiftRsTestWbufAppendArgs {
     pub crossed_out: *mut i64,
 }
 pub unsafe fn sift_rs_test_wbuf_append(
-    SiftRsTestWbufAppendArgs {
-        index,
-        sc,
-        seed,
-        first,
-        n,
-        busy,
-        cbs,
-        crossed_out,
-    }: SiftRsTestWbufAppendArgs,
+    SiftRsTestWbufAppendArgs { index, sc, seed, first, n, busy, cbs, crossed_out }: SiftRsTestWbufAppendArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
@@ -371,8 +318,7 @@ pub unsafe fn sift_rs_test_wbuf_append(
                 nbusy = (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr());
             }
             let mut full = false;
-            let st =
-                sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full);
+            let st = sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full);
             if nbusy > 0 {
                 (cb.unlock_busy)(bufs.as_ptr(), nbusy);
             }
@@ -411,9 +357,7 @@ pub unsafe fn sift_rs_test_wbuf_special(
             return Ok(());
         }
         if id % 1000 != 999 {
-            return Err(SiftError::invalid(
-                "only the rows with id % 1000 = 999 are big enough to be torn",
-            ));
+            return Err(SiftError::invalid("only the rows with id % 1000 = 999 are big enough to be torn"));
         }
         let mut owned = gen_row(&*(sc), seed, id as u64);
         let row = owned.as_row();
@@ -435,16 +379,7 @@ pub struct SiftRsTestWbufRowsArgs {
     pub cbs: *const WbufTestCbs,
 }
 pub unsafe fn sift_rs_test_wbuf_rows(
-    SiftRsTestWbufRowsArgs {
-        rsinfo,
-        index,
-        sc,
-        mcxt,
-        segs,
-        nsegs,
-        seed,
-        cbs,
-    }: SiftRsTestWbufRowsArgs,
+    SiftRsTestWbufRowsArgs { rsinfo, index, sc, mcxt, segs, nsegs, seed, cbs }: SiftRsTestWbufRowsArgs,
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cbs;
@@ -463,11 +398,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                         break;
                     }
                     let id = check_row(sc, seed, &row, true)?;
-                    put_row(
-                        rsinfo.cast(),
-                        [e.r#gen as usize, id as usize, usize::from(deleted)],
-                        [false; 3],
-                    )?;
+                    put_row(rsinfo.cast(), [e.r#gen as usize, id as usize, usize::from(deleted)], [false; 3])?;
                 }
                 Ok(())
             })();
@@ -531,10 +462,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                 sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)?;
             }
             let mut prev_sb = 0u32;
-            for (k, &b) in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (k, &b) in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize).iter().enumerate() {
                 let sb = (*b).sb;
                 if k > 0 && sb <= prev_sb {
                     return Err(SiftError::invariant(format!(
@@ -564,11 +492,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     }
                     sift_cbatch_row(b, x, &raw mut row);
                     let id = check_row(sc, seed, &row, false)?;
-                    put_row(
-                        rsinfo.cast(),
-                        [e.r#gen as usize, sb as usize, id as usize],
-                        [false; 3],
-                    )?;
+                    put_row(rsinfo.cast(), [e.r#gen as usize, sb as usize, id as usize], [false; 3])?;
                 }
             }
         }
@@ -610,11 +534,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = cbs;
-        let keys = SiftCWbufKeysC {
-            leaf: key_leaf,
-            lo,
-            hi,
-        };
+        let keys = SiftCWbufKeysC { leaf: key_leaf, lo, hi };
         for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
             if !is_wbuf(e) {
                 continue;
@@ -647,13 +567,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                     let kv = &*rr.val.add(key_leaf as usize);
                     put_row(
                         rsinfo.cast(),
-                        [
-                            e.r#gen as usize,
-                            id as usize,
-                            kv.v,
-                            usize::from(kv.overflow),
-                            usize::from(partial),
-                        ],
+                        [e.r#gen as usize, id as usize, kv.v, usize::from(kv.overflow), usize::from(partial)],
                         [false, false, kv.isnull, false, false],
                     )?;
                 }
@@ -674,16 +588,7 @@ pub struct SiftRsTestWbufInspectArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_test_wbuf_inspect(
-    SiftRsTestWbufInspectArgs {
-        rsinfo,
-        index,
-        sc,
-        segs,
-        nsegs,
-        want_pages,
-        cbs,
-        err,
-    }: SiftRsTestWbufInspectArgs,
+    SiftRsTestWbufInspectArgs { rsinfo, index, sc, segs, nsegs, want_pages, cbs, err }: SiftRsTestWbufInspectArgs,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -702,8 +607,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         let (mut nrecs, mut flags, mut kmin, mut kmax) = (0u16, 0u16, 0i64, 0i64);
                         (cb.page_head)(index, blk, &mut nrecs, &mut flags, &mut kmin, &mut kmax);
                         let leaf = if keyed {
-                            (((flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT) as i32)
-                                - 1
+                            (((flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT) as i32) - 1
                         } else {
                             -1
                         };
@@ -746,12 +650,7 @@ pub unsafe fn sift_rs_test_wbuf_inspect(
                         "immutable"
                     };
                     let kd = host_out(0usize, |output, err| {
-                        sift_cpg_cstr_to_text(
-                            kname.as_ptr().cast::<c_char>(),
-                            kname.len() as i32,
-                            output,
-                            err,
-                        )
+                        sift_cpg_cstr_to_text(kname.as_ptr().cast::<c_char>(), kname.len() as i32, output, err)
                     })?;
                     put_row(
                         rsinfo.cast(),

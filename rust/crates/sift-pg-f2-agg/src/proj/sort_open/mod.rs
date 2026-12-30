@@ -1,15 +1,12 @@
 pub(crate) mod exec_node;
 pub(crate) mod plan;
 pub(crate) mod plan_compile;
-use crate::common::{
-    PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::proj::merge::CSiftProjStream;
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
-    CPartStream, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0,
-    SIFT_PART_FLAG_HAS_TIME1, SPW_COL_DELTA, SiftAggSortScan, init_stream,
-    sift_r3_rs_sort_rest_row, sort_part_next_rs, stream_close,
+    CPartStream, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SPW_COL_DELTA,
+    SiftAggSortScan, init_stream, sift_r3_rs_sort_rest_row, sort_part_next_rs, stream_close,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -18,27 +15,18 @@ use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{DrainPartCandidate, rest_leaves_union, sort_drain_candidates};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{
-    CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjConst, CSiftProjLink, CSiftProjPred,
-    SIFT_PROJ_MAX_COLS, SPS_BASE,
+    CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjConst, CSiftProjLink, CSiftProjPred, SIFT_PROJ_MAX_COLS,
+    SPS_BASE,
 };
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::pg::error::pg_try;
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
-    let flag = if slot == 0 {
-        SIFT_PART_FLAG_HAS_TIME0 as u16
-    } else {
-        SIFT_PART_FLAG_HAS_TIME1 as u16
-    };
+    let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
     (d.flags & flag) != 0 && d.time_min[slot as usize] <= d.time_max[slot as usize]
 }
 #[inline]
-pub(crate) unsafe fn alloc_host_array<T>(
-    cx: *mut HostMemCtx,
-    n: usize,
-    align: usize,
-    zero: bool,
-) -> *mut T {
+pub(crate) unsafe fn alloc_host_array<T>(cx: *mut HostMemCtx, n: usize, align: usize, zero: bool) -> *mut T {
     unsafe { host_alloc_in(cx, n * size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
@@ -46,11 +34,7 @@ fn alloc_row_buf(store_ncols: c_int) -> *mut CSiftCell {
     unsafe { alloc_host_array(ptr::null_mut(), store_ncols.max(1) as usize, 8, false) }
 }
 #[inline]
-unsafe fn next_proj_gen(
-    l: &mut *const CSiftProjLink,
-    links_end: *const CSiftProjLink,
-    src_gen: u64,
-) -> Option<u64> {
+unsafe fn next_proj_gen(l: &mut *const CSiftProjLink, links_end: *const CSiftProjLink, src_gen: u64) -> Option<u64> {
     unsafe {
         while !(*l).is_null() && *l < links_end {
             let lr = &**l;
@@ -138,9 +122,7 @@ unsafe fn drain_parts_topk(
                 }
             }
         }
-        let part_cx = call_eb(|eb| {
-            sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj drain".as_ptr(), &mut *eb)
-        })?;
+        let part_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj drain".as_ptr(), &mut *eb))?;
         if part_cx.is_null() {
             return Ok(false);
         }
@@ -191,8 +173,7 @@ unsafe fn drain_parts_topk(
                 let scan_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
                 let part_res = (|| -> Result<bool, SiftError> {
                     let srv = *s.sv.serve.add(i as usize);
-                    let (dead, guard) =
-                        sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0)?;
+                    let (dead, guard) = sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0)?;
                     let mut l = l0;
                     while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
                         let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen)?;
@@ -287,24 +268,11 @@ unsafe fn open_part_streams(
                     return Ok(false);
                 }
                 let p_ptr = s.streams.add(idx);
-                init_stream(
-                    s,
-                    &mut *p_ptr,
-                    read,
-                    dead,
-                    guard,
-                    pr,
-                    row,
-                    srv.why == SPW_COL_DELTA,
-                    first_kind,
-                )?;
+                init_stream(s, &mut *p_ptr, read, dead, guard, pr, row, srv.why == SPW_COL_DELTA, first_kind)?;
                 s.nstreams += 1;
                 sift_proj_merge_add(
                     s.merge,
-                    CSiftProjStream {
-                        next: Some(sift_r3_pg_sort_part_next_cb),
-                        arg: p_ptr.cast::<c_void>(),
-                    },
+                    CSiftProjStream { next: Some(sift_r3_pg_sort_part_next_cb), arg: p_ptr.cast::<c_void>() },
                 );
                 let delta = sift_r3_pg_mcxt_child_delta(&mut s.last_child);
                 s.child_bytes += delta;
@@ -318,25 +286,17 @@ unsafe fn open_part_streams(
         Ok(true)
     }
 }
-pub(crate) unsafe fn open_streams(
-    s: &mut SiftAggSortScan,
-    q: &CSiftAggProjQuery,
-) -> Result<bool, SiftError> {
+pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery) -> Result<bool, SiftError> {
     unsafe {
         sift_r3_pg_phase_open_streams();
         let spec = &*s.sv.spec;
         let use_s = sift_agg_sort_use(s.sv.spec, q);
         let in_idx = sift_agg_in_seek_pred_index(s.sv.spec, &use_s, s.hv.preds, s.hv.npreds);
         let mut leaves = [0i32; 2 * SIFT_PROJ_MAX_COLS + SAGG_P_MAX];
-        let key_leaves: Vec<i16> = (0..spec.nkeys.max(0) as usize)
-            .map(|k| spec.key[k].leaf)
-            .collect();
-        let nleaves = rest_leaves_union(
-            &q.read[..q.nread.max(0) as usize],
-            &key_leaves,
-            q.norder.max(0) as usize,
-            &mut leaves,
-        ) as i32;
+        let key_leaves: Vec<i16> = (0..spec.nkeys.max(0) as usize).map(|k| spec.key[k].leaf).collect();
+        let nleaves =
+            rest_leaves_union(&q.read[..q.nread.max(0) as usize], &key_leaves, q.norder.max(0) as usize, &mut leaves)
+                as i32;
         let (skip, nskip) = sift_r3_pg_sort_served_gens(s.ctx_storage, s.src_ptr.cast())?;
         let limit_bytes = sift_r3_pg_mem_work_half();
         let held = sift_r3_pg_mcxt_alloc_bytes(true);
@@ -380,8 +340,7 @@ pub(crate) unsafe fn open_streams(
                 return Ok(false);
             }
             budget = budget.saturating_sub(bytes as usize);
-            vals =
-                host_alloc_in(ptr::null_mut(), bytes as usize, 8, false).cast::<CSiftProjConst>();
+            vals = host_alloc_in(ptr::null_mut(), bytes as usize, 8, false).cast::<CSiftProjConst>();
             if vals.is_null() {
                 return Ok(false);
             }
@@ -411,8 +370,7 @@ pub(crate) unsafe fn open_streams(
         if in_idx < 0 {
             preds_vec.push(s.hv.preds);
         } else {
-            let pv: *mut CSiftProjPred =
-                alloc_host_array(ptr::null_mut(), copies as usize, 8, false);
+            let pv: *mut CSiftProjPred = alloc_host_array(ptr::null_mut(), copies as usize, 8, false);
             if pv.is_null() {
                 return Ok(false);
             }
@@ -422,14 +380,11 @@ pub(crate) unsafe fn open_streams(
                 preds_vec.push(one);
             }
         }
-        s.seek_cx = call_eb(|eb| {
-            sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj seek".as_ptr(), &mut *eb)
-        })?;
+        s.seek_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj seek".as_ptr(), &mut *eb))?;
         if s.seek_cx.is_null() {
             return Ok(false);
         }
-        let (pps, nlay, first_kind) =
-            sift_r3_pg_sort_part_spec_new(s.hv.store, s.sv.spec, s.cv.cols)?;
+        let (pps, nlay, first_kind) = sift_r3_pg_sort_part_spec_new(s.hv.store, s.sv.spec, s.cv.cols)?;
         s.pps = pps;
         if s.pps.is_null() {
             return Ok(false);

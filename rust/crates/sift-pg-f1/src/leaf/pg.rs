@@ -4,35 +4,30 @@ use sift_abi::ffi::{CRelFileLocator, CSiftColDef, CSiftConnStamp, CSiftExtent, C
 #[cfg(feature = "testing")]
 use sift_abi::handles::ColUnit;
 use sift_abi::handles::{
-    ArrayType, B3ArenaHead, B3RefFetchEnv, BitmapHeapPath, BufferAccessStrategyData, ColScanAcc,
-    DictLook, ErrorContextCallback, Expr, F1ParScan, FmgrInfo, FromExpr, HeapTupleData,
-    IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData,
-    IndexVacuumInfo, OrphanShm, Path, RestrictInfo, ScanKeyData, ScopeSrcC, SiftAggBatch,
-    SiftAggFuseCohort, SiftAggGroup, SiftAggJsonValue, SiftAggScanArm, SiftAggStarRun,
-    SiftAggVexpr, SiftCDict, SiftCPaggSpec, SiftCUnitView, SiftCWbufHint, SiftCcPolicy,
-    SiftColBatch, SiftColDict, SiftColFill, SiftColLeafMemo, SiftColPred, SiftColRel, SiftColRow,
-    SiftColSample, SiftColSchema, SiftColSegment, SiftColSel, SiftColSource, SiftColUnit,
-    SiftColValue, SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs, SiftDirSnapshot,
-    SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange,
-    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftScopeFillHead, SiftScopeSpec,
-    SiftScopeSpecs, SiftSegEntry, SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit,
-    SiftStarPush, SiftStoreQuals, SiftStreamWriter, SiftTombChan, SortKeys, SortPgBundle,
-    TableScanDescData, TrackTriggerC, Tuplesortstate, WbufKey,
+    ArrayType, B3ArenaHead, B3RefFetchEnv, BitmapHeapPath, BufferAccessStrategyData, ColScanAcc, DictLook,
+    ErrorContextCallback, Expr, F1ParScan, FmgrInfo, FromExpr, HeapTupleData, IndexBuildResult, IndexBulkDeleteResult,
+    IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, OrphanShm, Path, RestrictInfo, ScanKeyData,
+    ScopeSrcC, SiftAggBatch, SiftAggFuseCohort, SiftAggGroup, SiftAggJsonValue, SiftAggScanArm, SiftAggStarRun,
+    SiftAggVexpr, SiftCDict, SiftCPaggSpec, SiftCUnitView, SiftCWbufHint, SiftCcPolicy, SiftColBatch, SiftColDict,
+    SiftColFill, SiftColLeafMemo, SiftColPred, SiftColRel, SiftColRow, SiftColSample, SiftColSchema, SiftColSegment,
+    SiftColSel, SiftColSource, SiftColUnit, SiftColValue, SiftColVisibility, SiftColWTest, SiftConnPred, SiftConnSpecs,
+    SiftDirSnapshot, SiftF1ReaderOps, SiftF1Scan, SiftF1Src, SiftF1UnitSink, SiftIxScan, SiftKeyMap, SiftKeyRange,
+    SiftMergePolicy, SiftMetaPageData, SiftOrdMerge, SiftScopeFillHead, SiftScopeSpec, SiftScopeSpecs, SiftSegEntry,
+    SiftSegHeaderData, SiftSrcBound, SiftSrcDict, SiftSrcUnit, SiftStarPush, SiftStoreQuals, SiftStreamWriter,
+    SiftTombChan, SortKeys, SortPgBundle, TableScanDescData, TrackTriggerC, Tuplesortstate, WbufKey,
 };
 use sift_abi::{
-    HostBufFile, HostIndexOptInfo, HostMemTracker, HostRelOptInfo, HostSlot, HostWriteTarget,
-    PgBitmapset, PgExprContext, PgTupleDesc,
+    HostBufFile, HostIndexOptInfo, HostMemTracker, HostRelOptInfo, HostSlot, HostWriteTarget, PgBitmapset,
+    PgExprContext, PgTupleDesc,
 };
 use sift_abi::{
-    HostF1Log, HostIndexScan, HostMemCtx, HostPlannerInfo, HostRel, HostSnap, PgExecutorState,
-    PgIndexInfo, PgList, SiftErrBuf, SiftStatus,
+    HostF1Log, HostIndexScan, HostMemCtx, HostPlannerInfo, HostRel, HostSnap, PgExecutorState, PgIndexInfo, PgList,
+    SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftKeyMap};
 #[inline]
-pub(crate) fn run<T: Default>(
-    call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T),
-) -> Result<T, SiftError> {
+pub(crate) fn run<T: Default>(call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T)) -> Result<T, SiftError> {
     crate::common::host_out(T::default(), |out, err| {
         let (status, value) = call(err);
         *out = value;
@@ -100,19 +95,8 @@ pub(crate) type IndexInfo = (
     bool,
     bool,
 );
-pub(crate) type RelationInfo = (
-    *mut PgList,
-    *mut PgList,
-    *mut PgList,
-    *mut PgList,
-    *mut PgBitmapset,
-    *mut PgBitmapset,
-    u32,
-    i32,
-    f64,
-    f64,
-    f64,
-);
+pub(crate) type RelationInfo =
+    (*mut PgList, *mut PgList, *mut PgList, *mut PgList, *mut PgBitmapset, *mut PgBitmapset, u32, i32, f64, f64, f64);
 pub(crate) type PlannerInfo = (
     *mut HostPlannerInfo,
     *mut HostRelOptInfo,

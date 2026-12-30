@@ -19,12 +19,8 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_col_shred_leaf: |a, attno, i, def| unsafe {
         crate::sys::root::col::jsonb::sift_col_shred_leaf(a.cast(), attno, i, def)
     },
-    sift_col_shred_nleaves: |a, attno| unsafe {
-        crate::sys::root::col::jsonb::sift_col_shred_nleaves(a.cast(), attno)
-    },
-    sift_col_shred_reset_keys: |a| unsafe {
-        crate::sys::root::col::jsonb::sift_col_shred_reset_keys(a.cast())
-    },
+    sift_col_shred_nleaves: |a, attno| unsafe { crate::sys::root::col::jsonb::sift_col_shred_nleaves(a.cast(), attno) },
+    sift_col_shred_reset_keys: |a| unsafe { crate::sys::root::col::jsonb::sift_col_shred_reset_keys(a.cast()) },
     sift_dsm_why: crate::sys::csys::shm_dsmreg::sift_dsm_why,
     sift_esc_buckets: crate::sys::shm::tbl_fast_intent::sift_esc_buckets,
     sift_esc_coarse_enter: crate::sys::shm::tbl_fast_intent::sift_esc_coarse_enter,
@@ -70,8 +66,7 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_mem_trim_if_free: crate::sys::crt::memtrack::sift_mem_trim_if_free,
     sift_mem_trim_os: crate::sys::crt::memtrack::sift_mem_trim_os,
     sift_mem_used: |t| unsafe { crate::sys::crt::memtrack::sift_mem_used(t.cast()) },
-    sift_names_option_names_column:
-        crate::sys::root::col::names_text::sift_names_option_names_column,
+    sift_names_option_names_column: crate::sys::root::col::names_text::sift_names_option_names_column,
     sift_new_relation_format_major: crate::sys::crt::meta_peek::sift_new_relation_format_major,
     sift_pacer_note_lock_yield: crate::sys::maint::pacer::sift_pacer_note_lock_yield,
     sift_pacer_record_foreground: crate::sys::maint::pacer::sift_pacer_record_foreground,
@@ -86,29 +81,25 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_r3_host_has_own_xid: crate::sys::crt::host::runtime::sift_r3_host_has_own_xid,
     sift_r3_host_horizon_removable: crate::sys::crt::host::runtime::sift_r3_host_horizon_removable,
     sift_r3_host_in_parallel_mode: crate::sys::crt::host::runtime::sift_r3_host_in_parallel_mode,
-    sift_r3_host_maint_is_autovacuum:
-        crate::sys::crt::host::runtime_ext::sift_r3_host_maint_is_autovacuum,
+    sift_r3_host_maint_is_autovacuum: crate::sys::crt::host::runtime_ext::sift_r3_host_maint_is_autovacuum,
     sift_r3_host_pstrdup_in_cur: crate::sys::crt::host::runtime_ext::sift_r3_host_pstrdup_in_cur,
     sift_r3_host_rel_lock_id: crate::sys::crt::host::runtime::sift_r3_host_rel_lock_id,
     sift_r3_host_snap_is_mvcc: crate::sys::crt::host::runtime::sift_r3_host_snap_is_mvcc,
     sift_rel_label: crate::sys::crt::entry_pg_ops_ext::sift_rel_label,
     sift_rs_dsm_find_build: crate::sys::csys::shm_dsmreg::sift_rs_dsm_find_build,
     sift_rs_dsm_try: crate::sys::csys::shm_dsmreg::sift_rs_dsm_try,
-    sift_rs_r3_cache_create_context:
-        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
+    sift_rs_r3_cache_create_context: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
     sift_rs_r3_horizon_read_guard: crate::sys::crt::horizon::sift_rs_r3_horizon_read_guard,
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
-        crate::sys::crt::memtrack::sift_rs_r3_mem_init(
-            crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
-                t: t.cast(),
-                name,
-                parent_cx,
-                create_child,
-                cls,
-                nparticipants,
-                noperators,
-                err,
-            },
-        )
+        crate::sys::crt::memtrack::sift_rs_r3_mem_init(crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
+            t: t.cast(),
+            name,
+            parent_cx,
+            create_child,
+            cls,
+            nparticipants,
+            noperators,
+            err,
+        })
     },
 };

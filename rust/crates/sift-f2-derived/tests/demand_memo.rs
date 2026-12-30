@@ -9,10 +9,7 @@ fn subtransaction_rows_follow_abort_and_commit() {
     assert!(d.note(10, 8, 1, 0, false));
     let first = d.next_after(0).unwrap();
     assert_eq!((first.base, first.changes, first.dirty), (10, 8, 0));
-    assert_eq!(
-        d.next_after(10).map(|r| (r.changes, r.dirty)),
-        Some((7, 15))
-    );
+    assert_eq!(d.next_after(10).map(|r| (r.changes, r.dirty)), Some((7, 15)));
     d.commit_sub(2, 1);
     d.abort_sub(2);
     assert_eq!(d.next_after(10).map(|r| r.dirty), Some(15));
@@ -25,12 +22,7 @@ fn subtransaction_rows_follow_abort_and_commit() {
 fn journal_demands_carry_no_change_bits() {
     let mut d = Demands::new();
     d.note(5, 3, 1, 4, true);
-    let want = SiftDerivedDemand {
-        base: 5,
-        changes: 0,
-        dirty: 4,
-        journal: true,
-    };
+    let want = SiftDerivedDemand { base: 5, changes: 0, dirty: 4, journal: true };
     assert_eq!(d.next_after(0), Some(want));
 }
 

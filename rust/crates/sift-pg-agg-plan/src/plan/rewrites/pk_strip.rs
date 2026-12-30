@@ -19,9 +19,9 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::group_exprs_ptr;
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_kids, expr_type_mod_coll, lappend,
-    list_first, list_len, list_nth, make_ands_explicit, make_ands_implicit, make_null_const,
-    make_null_test, query_kids, query_replace_kids, rt_fetch, tag_of,
+    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_kids, expr_type_mod_coll, lappend, list_first, list_len,
+    list_nth, make_ands_explicit, make_ands_implicit, make_null_const, make_null_test, query_kids, query_replace_kids,
+    rt_fetch, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
@@ -32,11 +32,7 @@ use crate::plan::host::rewrite::set;
 
 impl<'a> QueryLevel<'a> {
     fn new(query: *mut sift_abi::PgNode, parent: Option<&'a Self>) -> Self {
-        Self {
-            parent,
-            rtable: read::query_rtable(query).cast(),
-            depth: parent.map_or(0, |p| p.depth + 1),
-        }
+        Self { parent, rtable: read::query_rtable(query).cast(), depth: parent.map_or(0, |p| p.depth + 1) }
     }
 
     fn ancestor(&self, levels: u64) -> Option<&Self> {
@@ -64,10 +60,7 @@ fn col_use_walk(
         let lvl = read::var_levelsup(n);
         if lvl == scope.depth && varno == rti {
             if vatt <= 0
-                || !bms_is_empty(crate::plan::host::client::fd_get(
-                    n,
-                    fields::FD_VAR_VARNULLINGRELS,
-                ))
+                || !bms_is_empty(crate::plan::host::client::fd_get(n, fields::FD_VAR_VARNULLINGRELS))
                 || (*attno != 0 && vatt != *attno)
             {
                 *ok = false;
@@ -84,13 +77,7 @@ fn col_use_walk(
                         *ok = false;
                         return Ok(true);
                     }
-                    return col_use_walk(
-                        list_nth(jvars, i32::from(vatt) - 1)?.cast(),
-                        level,
-                        rti,
-                        attno,
-                        ok,
-                    );
+                    return col_use_walk(list_nth(jvars, i32::from(vatt) - 1)?.cast(), level, rti, attno, ok);
                 }
             }
         }
@@ -137,8 +124,7 @@ fn replace_var_mut(
             return Ok(Some(r));
         }
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
-            let jr = rt_fetch(collapsed_jrti, read::query_rtable(top_q).cast())?
-                .cast::<sift_abi::PgNode>();
+            let jr = rt_fetch(collapsed_jrti, read::query_rtable(top_q).cast())?.cast::<sift_abi::PgNode>();
             let jvars = read::rte_joinaliasvars(jr).cast();
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
             let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
@@ -196,12 +182,7 @@ fn cte_read_query(
         Some(QTW_IGNORE_JOINALIASES),
         TAG_VAR,
         true,
-        CteReadVisitor {
-            name,
-            scope: &scope,
-            read,
-            all,
-        },
+        CteReadVisitor { name, scope: &scope, read, all },
     )?;
     Ok(())
 }
@@ -242,12 +223,7 @@ fn cte_read_visit(
                     None,
                     TAG_VAR,
                     true,
-                    CteReadVisitor {
-                        name,
-                        scope,
-                        read,
-                        all,
-                    },
+                    CteReadVisitor { name, scope, read, all },
                 )?;
             }
         } else if rk == layout.rte_cte
@@ -263,11 +239,7 @@ fn cte_read_visit(
         cte_read_query(n, name, Some(scope), read, all)?;
         return Ok(WalkCtrl::Skip);
     }
-    Ok(if ast == 23 {
-        WalkCtrl::Skip
-    } else {
-        WalkCtrl::Recurse
-    })
+    Ok(if ast == 23 { WalkCtrl::Skip } else { WalkCtrl::Recurse })
 }
 
 fn cte_rte_walk(
@@ -329,8 +301,7 @@ fn check_constraint_rs(
         }
         if catalog::type_collatable(u64::from(at))? != 0 {
             let c1 = catalog::attribute_layout(u64::from(relid), i64::from(att) as u64)?.2 as u32;
-            let c2 =
-                catalog::attribute_layout(u64::from(confrel), i64::from(confatt) as u64)?.2 as u32;
+            let c2 = catalog::attribute_layout(u64::from(confrel), i64::from(confatt) as u64)?.2 as u32;
             let det = catalog::deterministic(u64::from(c2))? != 0;
             if c1 != c2 || c2 != *coll || !det || (eqcoll != 0 && eqcoll != c2) {
                 return Ok(false);
@@ -372,11 +343,7 @@ fn pk_ext_dispatch(
                 let mut attno = 0i16;
                 let mut ok = true;
                 let gep = group_exprs_ptr(a_p.cast());
-                let ge = if !gep.is_null() {
-                    (*gep).cast::<sift_abi::PgNode>()
-                } else {
-                    ptr::null_mut()
-                };
+                let ge = if !gep.is_null() { (*gep).cast::<sift_abi::PgNode>() } else { ptr::null_mut() };
                 if !ge.is_null() && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
                     ok = false;
                 } else {
@@ -395,16 +362,10 @@ fn pk_ext_dispatch(
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;
                 let relid = r0[1] as u32;
-                let has_sub = if inh {
-                    catalog::attribute_type(u64::from(relid), 0)?.1 != 0
-                } else {
-                    false
-                };
+                let has_sub = if inh { catalog::attribute_type(u64::from(relid), 0)?.1 != 0 } else { false };
                 let ok = ts_null
                     && if c == 0 {
-                        rk == RELKIND_RELATION
-                            && !(inh && has_sub)
-                            && !safety::relid_has_rls_impl(relid)?
+                        rk == RELKIND_RELATION && !(inh && has_sub) && !safety::relid_has_rls_impl(relid)?
                     } else {
                         (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE)
                             && !(rk == RELKIND_RELATION && inh && has_sub)
@@ -428,9 +389,7 @@ fn pk_ext_dispatch(
             }
             403 => {
                 let (mut opf, mut coll) = (0u32, 0u32);
-                let ok = check_constraint_rs(
-                    false, a as u32, b as i16, 0, 0, 0, 0, &mut opf, &mut coll,
-                )?;
+                let ok = check_constraint_rs(false, a as u32, b as i16, 0, 0, 0, 0, &mut opf, &mut coll)?;
                 out = [u64::from(ok), u64::from(opf), u64::from(coll), 0];
             }
             404 => {
@@ -446,8 +405,7 @@ fn pk_ext_dispatch(
                     &mut opf,
                     &mut coll,
                 )?;
-                let nn =
-                    ok && unique_key::att_not_null_impl(a as u32, i32::from(in_u64[0] as i16))?;
+                let nn = ok && unique_key::att_not_null_impl(a as u32, i32::from(in_u64[0] as i16))?;
                 out[0] = u64::from(ok);
                 out[1] = u64::from(nn);
             }
@@ -461,14 +419,7 @@ fn pk_ext_dispatch(
                     nq = lappend(nq.cast(), in_u64[nb + i])?.cast();
                 }
                 set::from_items(a_p, nl.cast());
-                set::from_quals(
-                    a_p,
-                    if !nq.is_null() {
-                        make_ands_explicit(nq.cast())?
-                    } else {
-                        0
-                    },
-                );
+                set::from_quals(a_p, if !nq.is_null() { make_ands_explicit(nq.cast())? } else { 0 });
             }
             406 => {
                 if c == 0 {
@@ -478,45 +429,29 @@ fn pk_ext_dispatch(
                     for &x in in_u64 {
                         rem = lappend(rem.cast(), x)?.cast();
                     }
-                    set::join_quals(
-                        a_p,
-                        if !rem.is_null() {
-                            make_ands_explicit(rem.cast())?
-                        } else {
-                            0
-                        },
-                    );
+                    set::join_quals(a_p, if !rem.is_null() { make_ands_explicit(rem.cast())? } else { 0 });
                 } else {
                     let rarg = read::join_right(a_p);
                     set::join_args(a_p, b, u64_p(rarg));
                 }
             }
             407 => {
-                let (e_rti, e_att, cjrti, av) = (
-                    in_u64[0] as u32,
-                    in_u64[1] as i16,
-                    in_u64[2] as u32,
-                    crate::pg::node_ptr(in_u64[3]),
-                );
+                let (e_rti, e_att, cjrti, av) =
+                    (in_u64[0] as u32, in_u64[1] as i16, in_u64[2] as u32, crate::pg::node_ptr(in_u64[3]));
                 set::jointree(a_p, b_p);
                 let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
                 let mut depth = 0i32;
                 let kids = query_kids(a_p, true, flags)?;
                 let mut nkids = Vec::with_capacity(kids.len());
                 for k in kids {
-                    nkids.push(replace_var_mut(
-                        k, a_p, e_rti, cjrti, e_att, av, &mut depth,
-                    )?);
+                    nkids.push(replace_var_mut(k, a_p, e_rti, cjrti, e_att, av, &mut depth)?);
                 }
                 let _ = query_replace_kids(a_p, &nkids, flags)?;
-                for rte in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                    read::query_rtable(a_p).cast(),
-                ) {
+                for rte in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(read::query_rtable(a_p).cast()) {
                     if read::rte_kind(rte) == 3 {
                         let jv = read::rte_joinaliasvars(rte).cast::<sift_abi::PgNode>();
                         if !jv.is_null() {
-                            let njv =
-                                replace_var_mut(jv, a_p, e_rti, cjrti, e_att, av, &mut depth)?;
+                            let njv = replace_var_mut(jv, a_p, e_rti, cjrti, e_att, av, &mut depth)?;
                             set::join_alias_vars(rte, njv, u64::MAX);
                         }
                     }
@@ -525,9 +460,7 @@ fn pk_ext_dispatch(
                 if !gep.is_null() {
                     let ge = (*gep).cast::<sift_abi::PgNode>();
                     if !ge.is_null() {
-                        let nge = crate::pg::node_ptr(replace_var_mut(
-                            ge, a_p, e_rti, cjrti, e_att, av, &mut depth,
-                        )?);
+                        let nge = crate::pg::node_ptr(replace_var_mut(ge, a_p, e_rti, cjrti, e_att, av, &mut depth)?);
                         *gep = nge.cast();
                     }
                 }

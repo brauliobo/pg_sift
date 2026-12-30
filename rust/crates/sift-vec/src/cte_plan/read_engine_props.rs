@@ -4,17 +4,15 @@
 use crate::cte_plan::left_engine::{run_left_nonempty_walk, run_left_spine_ok};
 use crate::cte_plan::left_spine::SPINE_PROOF_NONEMPTY;
 use crate::cte_plan::pg::{
-    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RK_CTE, RK_FUNCTION,
-    RK_SUBQUERY, TAG_CONST, TAG_FROM, TAG_JOIN, TAG_REF,
+    CteRead, PgAstExt, PgAstHost, RF_HAS_SEC, RF_LATERAL, RF_SELF_REF, RK_CTE, RK_FUNCTION, RK_SUBQUERY, TAG_CONST,
+    TAG_FROM, TAG_JOIN, TAG_REF,
 };
 use crate::cte_plan::read_engine::{
-    REXT_CHILD_COLS, REXT_FOLDED_Q, REXT_HAS_LHS_VAR, REXT_LHS_RELS, REXT_POST_SRF_CHECK,
-    REXT_SUB_QUALS_OK, ReadEngine, ReaderCols, ReaderOutputs, bms_to_vec,
+    REXT_CHILD_COLS, REXT_FOLDED_Q, REXT_HAS_LHS_VAR, REXT_LHS_RELS, REXT_POST_SRF_CHECK, REXT_SUB_QUALS_OK,
+    ReadEngine, ReaderCols, ReaderOutputs, bms_to_vec,
 };
 use crate::cte_plan::read_walk::{RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W};
-use crate::cte_plan::read_walk_from::{
-    PostSrfReaderShapeOkArgs, lateral_rarg_subquery_step, post_srf_reader_shape_ok,
-};
+use crate::cte_plan::read_walk_from::{PostSrfReaderShapeOkArgs, lateral_rarg_subquery_step, post_srf_reader_shape_ok};
 use crate::cte_plan::{JOIN_KIND_FULL, JOIN_KIND_INNER, JOIN_KIND_LEFT, JOIN_KIND_RIGHT};
 
 fn is_const_true_or_null<H: PgAstHost>(h: &mut H, n: u64) -> Result<bool, H::Error> {
@@ -54,9 +52,7 @@ impl ReadEngine {
         let t = h.tag(n)?;
         if t == TAG_JOIN {
             let jf = h.ast().join_fields(n)?;
-            return Ok(
-                jf[0] as u32 == JOIN_KIND_LEFT && self.lateral_nonempty_rarg(h, q, larg, jf[1])?
-            );
+            return Ok(jf[0] as u32 == JOIN_KIND_LEFT && self.lateral_nonempty_rarg(h, q, larg, jf[1])?);
         }
         if t != TAG_REF {
             return Ok(false);
@@ -94,11 +90,7 @@ impl ReadEngine {
                 return Ok(false);
             }
             let sqi = h.qinfo(sub)?;
-            let sjt_q = if sqi[2] != 0 {
-                h.ast().from_fields(sqi[2])?[1]
-            } else {
-                0
-            };
+            let sjt_q = if sqi[2] != 0 { h.ast().from_fields(sqi[2])?[1] } else { 0 };
             let vol = h.ast().volatile(sub)?;
             let sq_ok = sqi[2] != 0 && h.ext1(REXT_SUB_QUALS_OK, sjt_q)? != 0;
             let step = lateral_rarg_subquery_step(depth, sqi[0], vol, sq_ok);
@@ -155,14 +147,7 @@ impl ReadEngine {
                     self.walk_from_props(h, q, larg, flags, rt_flags)?;
                     if (flags & RT_UNCOND) != 0 {
                         let left_ok = (is_const_true_or_null(h, quals)?
-                            && run_left_nonempty_walk(
-                                h,
-                                q,
-                                &self.stack,
-                                larg,
-                                SPINE_PROOF_NONEMPTY,
-                                &[],
-                            )?)
+                            && run_left_nonempty_walk(h, q, &self.stack, larg, SPINE_PROOF_NONEMPTY, &[])?)
                             || run_left_spine_ok(h, q, &self.stack, n)?;
                         if left_ok {
                             self.walk_from_props(h, q, rarg, flags, rt_flags)?;
@@ -174,10 +159,7 @@ impl ReadEngine {
                 }
                 JOIN_KIND_INNER => {
                     let wmask = flags & (RT_UNCOND_W | RT_LOCAL_UNCOND_W);
-                    if wmask != 0
-                        && is_const_true_or_null(h, quals)?
-                        && self.lateral_nonempty_rarg(h, q, larg, rarg)?
-                    {
+                    if wmask != 0 && is_const_true_or_null(h, quals)? && self.lateral_nonempty_rarg(h, q, larg, rarg)? {
                         self.walk_from_props(h, q, larg, wmask, rt_flags)?;
                     }
                 }
@@ -200,11 +182,7 @@ impl ReadEngine {
         let qi = h.qinfo(q)?;
         let fi = h.qinfo(f)?;
         let bi = h.qinfo(self.body)?;
-        let f_fl = if fi[2] != 0 {
-            h.ast().from_fields(fi[2])?[0]
-        } else {
-            0
-        };
+        let f_fl = if fi[2] != 0 { h.ast().from_fields(fi[2])?[0] } else { 0 };
         let from_rti = if let Some(f0) = h.list_single(f_fl)?
             && h.tag(f0)? == TAG_REF
         {
@@ -230,16 +208,7 @@ impl ReadEngine {
         }) {
             return Ok(false);
         }
-        Ok(h.ext(
-            REXT_POST_SRF_CHECK,
-            f,
-            rconds,
-            rti,
-            &[self.body],
-            &[],
-            &mut [],
-        )?[0]
-            != 0)
+        Ok(h.ext(REXT_POST_SRF_CHECK, f, rconds, rti, &[self.body], &[], &mut [])?[0] != 0)
     }
 
     pub(crate) fn child_outputs<H: PgAstHost>(
@@ -258,11 +227,7 @@ impl ReadEngine {
             &[],
             &mut [],
         )?;
-        let poss = ReaderCols {
-            cols: bms_to_vec(h, p[0])?,
-            bms_ptr: p[0],
-            all: p[1] != 0,
-        };
+        let poss = ReaderCols { cols: bms_to_vec(h, p[0])?, bms_ptr: p[0], all: p[1] != 0 };
         let guar = if !self.sess.raising.is_empty() {
             let g = h.ext(
                 REXT_CHILD_COLS,
@@ -273,17 +238,10 @@ impl ReadEngine {
                 &[],
                 &mut [],
             )?;
-            ReaderCols {
-                cols: bms_to_vec(h, g[0])?,
-                bms_ptr: g[0],
-                all: g[1] != 0,
-            }
+            ReaderCols { cols: bms_to_vec(h, g[0])?, bms_ptr: g[0], all: g[1] != 0 }
         } else {
             poss.clone()
         };
-        Ok(ReaderOutputs {
-            guaranteed: guar,
-            possible: poss,
-        })
+        Ok(ReaderOutputs { guaranteed: guar, possible: poss })
     }
 }

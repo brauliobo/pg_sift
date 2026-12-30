@@ -5,10 +5,9 @@ use crate::common::{invariant_err, limit_err};
 use crate::core::freelist_profile::{SPACE_EXCLUSIVE, SPACE_LIMIT, SPACE_WRITTEN};
 pub(crate) use crate::store::shims::{
     sift_f1c_apply_free_page, sift_f1c_extend_try, sift_f1c_fl_walk_try, sift_f1c_horizon_try,
-    sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_meta_hwm_head,
-    sift_f1c_meta_set_fl_hwm_try, sift_f1c_read_locked_try, sift_f1c_rel_nblocks_try,
-    sift_f1c_rel_truncate_inval_try, sift_f1c_take_free_try, sift_f1c_unlock_release_buf,
-    sift_f1c_wal_conflict_try, sift_f1c_write_fl_chain_try,
+    sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_meta_hwm_head, sift_f1c_meta_set_fl_hwm_try,
+    sift_f1c_read_locked_try, sift_f1c_rel_nblocks_try, sift_f1c_rel_truncate_inval_try, sift_f1c_take_free_try,
+    sift_f1c_unlock_release_buf, sift_f1c_wal_conflict_try, sift_f1c_write_fl_chain_try,
 };
 use crate::store::store::rel_name;
 use crate::store::store::store_corrupt;
@@ -58,11 +57,7 @@ pub(crate) fn add_space_written(delta: u64) {
 fn space_fits(e: &CSiftFreeExtent, min: u32, limit: u32) -> bool {
     e.nblocks >= min && e.start < limit && min <= limit - e.start
 }
-fn reusable(
-    index: *mut sift_abi::HostRel,
-    safexid: u64,
-    horizon: &mut u64,
-) -> Result<bool, sift_host::SiftError> {
+fn reusable(index: *mut sift_abi::HostRel, safexid: u64, horizon: &mut u64) -> Result<bool, sift_host::SiftError> {
     if safexid == 0 || is_space_exclusive() {
         return Ok(true);
     }
@@ -71,12 +66,7 @@ fn reusable(
     }
     Ok(safexid < *horizon)
 }
-fn take_free(
-    index: *mut sift_abi::HostRel,
-    blk: u32,
-    idx: i32,
-    n: u32,
-) -> Result<u32, sift_host::SiftError> {
+fn take_free(index: *mut sift_abi::HostRel, blk: u32, idx: i32, n: u32) -> Result<u32, sift_host::SiftError> {
     unsafe { sift_f1c_take_free_try(index, blk, idx, n) }
 }
 pub(crate) fn extend_rel(
@@ -90,21 +80,14 @@ pub(crate) fn extend_rel(
     sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
     if u64::from(hwm) + u64::from(n) > u64::from(MAX_BLOCK_NUMBER) {
         return Err(limit_err(
-            format!(
-                "sift index \"{}\" cannot grow past {MAX_BLOCK_NUMBER} blocks",
-                rel_name(index)
-            ),
+            format!("sift index \"{}\" cannot grow past {MAX_BLOCK_NUMBER} blocks", rel_name(index)),
             "",
             "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
         ));
     }
     unsafe { sift_f1c_extend_try(index, metabuf, n, ptype, generation) }
 }
-fn extend_free(
-    index: *mut sift_abi::HostRel,
-    metabuf: i32,
-    n: u32,
-) -> Result<u32, sift_host::SiftError> {
+fn extend_free(index: *mut sift_abi::HostRel, metabuf: i32, n: u32) -> Result<u32, sift_host::SiftError> {
     let (first, buf) = extend_rel(index, metabuf, n, SiftPageType::Free as u16, 0)?;
     sift_f1c_unlock_release_buf(buf);
     Ok(first)
@@ -186,12 +169,7 @@ fn fl_walk<T>(
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
 ) -> Result<(), sift_host::SiftError> {
-    sift_f1c_fl_walk_try(
-        index,
-        metabuf,
-        cb,
-        core::ptr::from_mut(ctx).cast::<c_void>(),
-    )
+    sift_f1c_fl_walk_try(index, metabuf, cb, core::ptr::from_mut(ctx).cast::<c_void>())
 }
 fn pick_and_take_free(
     index: *mut sift_abi::HostRel,
@@ -220,18 +198,12 @@ fn pick_and_take_free(
         return Err(err);
     }
     if check_exclusive && is_space_exclusive() && limit != INVALID_BLOCK_NUMBER && p.idx < 0 {
-        return Err(invariant_err(
-            "sift: relocation reservation no longer fits below its planned end",
-        ));
+        return Err(invariant_err("sift: relocation reservation no longer fits below its planned end"));
     }
     if p.idx < 0 {
         return Ok(INVALID_BLOCK_NUMBER);
     }
-    let avail = if check_exclusive {
-        p.nblocks
-    } else {
-        p.nblocks.min(limit - p.start)
-    };
+    let avail = if check_exclusive { p.nblocks } else { p.nblocks.min(limit - p.start) };
     *got = want.min(avail);
     if p.safexid != 0 && !is_space_exclusive() {
         sift_f1c_wal_conflict_try(index, p.blk, p.safexid)?;
@@ -303,14 +275,7 @@ pub(crate) fn free_blocks_below_rs(
     if need == 0 {
         return Ok(true);
     }
-    let mut c = FreeCountBelow {
-        index,
-        limit,
-        need,
-        found: 0,
-        horizon: 0,
-        err: None,
-    };
+    let mut c = FreeCountBelow { index, limit, need, found: 0, horizon: 0, err: None };
     fl_walk(index, metabuf, count_free_below_cb, &mut c)?;
     if let Some(err) = c.err {
         return Err(err);
@@ -331,14 +296,7 @@ fn write_free_pages(
         }
         let (mut hwm, mut fl_head) = (0u32, INVALID_BLOCK_NUMBER);
         sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
-        sift_f1c_write_fl_chain_try(
-            index,
-            blks.as_ptr(),
-            k as i32,
-            ext.as_ptr(),
-            ext.len() as i32,
-            fl_head,
-        )?;
+        sift_f1c_write_fl_chain_try(index, blks.as_ptr(), k as i32, ext.as_ptr(), ext.len() as i32, fl_head)?;
         Ok(blks[0])
     }
 }
@@ -350,20 +308,14 @@ struct FreeScan {
 extern "C" fn scan_free_cb(view: *const CFreePageView, ctx: *mut c_void) -> bool {
     unsafe {
         let (v, s) = (&*view, &mut *ctx.cast::<FreeScan>());
-        if s.room == INVALID_BLOCK_NUMBER
-            && SIFT_FREELIST_CAP.saturating_sub(v.n as usize) >= s.need
-        {
+        if s.room == INVALID_BLOCK_NUMBER && SIFT_FREELIST_CAP.saturating_sub(v.n as usize) >= s.need {
             s.room = v.blk;
         }
         if v.n > 0 && !v.ext.is_null() {
             let slice = crate::guard::opt_slice(v.ext, v.n as usize);
             s.have.extend_from_slice(slice);
         }
-        s.have.push(CSiftFreeExtent {
-            start: v.blk,
-            nblocks: 1,
-            safexid: 0,
-        });
+        s.have.push(CSiftFreeExtent { start: v.blk, nblocks: 1, safexid: 0 });
         true
     }
 }
@@ -397,27 +349,16 @@ pub(crate) fn prepare_free_rs(
             }
             if let Some(last) = coalesced.last_mut() {
                 if last.start + last.nblocks > e.start {
-                    return Err(store_corrupt(
-                        index,
-                        format!("Block {} is released twice.", e.start),
-                    ));
+                    return Err(store_corrupt(index, format!("Block {} is released twice.", e.start)));
                 }
                 if last.start + last.nblocks == e.start {
                     last.nblocks += e.nblocks;
                     continue;
                 }
             }
-            coalesced.push(CSiftFreeExtent {
-                start: e.start,
-                nblocks: e.nblocks,
-                safexid,
-            });
+            coalesced.push(CSiftFreeExtent { start: e.start, nblocks: e.nblocks, safexid });
         }
-        let mut scan = FreeScan {
-            have: Vec::new(),
-            room: INVALID_BLOCK_NUMBER,
-            need: coalesced.len(),
-        };
+        let mut scan = FreeScan { have: Vec::new(), room: INVALID_BLOCK_NUMBER, need: coalesced.len() };
         sift_f1c_fl_walk_try(index, metabuf, scan_free_cb, (&raw mut scan).cast())?;
         let n = coalesced.len();
         for h in &scan.have {
@@ -425,18 +366,10 @@ pub(crate) fn prepare_free_rs(
             let lo = coalesced.partition_point(|e| e.start < hend);
             if lo > 0 && coalesced[lo - 1].start + coalesced[lo - 1].nblocks > h.start {
                 let blk = coalesced[lo - 1].start.max(h.start);
-                return Err(store_corrupt(
-                    index,
-                    format!("Block {blk} is released twice."),
-                ));
+                return Err(store_corrupt(index, format!("Block {blk} is released twice.")));
             }
         }
-        let dst = pg_alloc(
-            ptr::null_mut(),
-            n.max(1) * size_of::<CSiftFreeExtent>(),
-            false,
-        )?
-        .cast::<CSiftFreeExtent>();
+        let dst = pg_alloc(ptr::null_mut(), n.max(1) * size_of::<CSiftFreeExtent>(), false)?.cast::<CSiftFreeExtent>();
         if n > 0 {
             sift_pg_base::guard::copy_opt(coalesced.as_ptr(), dst, n);
         }
@@ -492,15 +425,7 @@ pub(crate) fn read_chain_rs(
     metabuf: i32,
     horizon: u64,
 ) -> Result<RsFreeChain, sift_host::SiftError> {
-    let mut c = RsFreeChain {
-        ext: Vec::new(),
-        pages: Vec::new(),
-        cleared: 0,
-        newest: 0,
-        index,
-        horizon,
-        err: None,
-    };
+    let mut c = RsFreeChain { ext: Vec::new(), pages: Vec::new(), cleared: 0, newest: 0, index, horizon, err: None };
     fl_walk(index, metabuf, collect_chain_cb, &mut c)?;
     if let Some(err) = c.err {
         return Err(err);
@@ -514,11 +439,7 @@ pub(crate) fn coalesce_exts(ext: &mut Vec<CSiftFreeExtent>) {
     let mut m = 0usize;
     for i in 0..ext.len() {
         let cur = ext[i];
-        if m > 0
-            && ext[m - 1].safexid == 0
-            && cur.safexid == 0
-            && ext[m - 1].start + ext[m - 1].nblocks == cur.start
-        {
+        if m > 0 && ext[m - 1].safexid == 0 && cur.safexid == 0 && ext[m - 1].start + ext[m - 1].nblocks == cur.start {
             ext[m - 1].nblocks += cur.nblocks;
         } else {
             ext[m] = cur;
@@ -529,11 +450,7 @@ pub(crate) fn coalesce_exts(ext: &mut Vec<CSiftFreeExtent>) {
 }
 pub(crate) fn free_own_pages(c: &mut RsFreeChain) {
     for &p in &c.pages {
-        c.ext.push(CSiftFreeExtent {
-            start: p,
-            nblocks: 1,
-            safexid: 0,
-        });
+        c.ext.push(CSiftFreeExtent { start: p, nblocks: 1, safexid: 0 });
     }
     coalesce_exts(&mut c.ext);
 }
@@ -561,10 +478,7 @@ pub(crate) fn rewrite_chain(
         let mut blks = Vec::with_capacity(k);
         let mut j = 0usize;
         for _ in 0..k {
-            j += c.ext[j..]
-                .iter()
-                .take_while(|e| e.safexid != 0 || e.nblocks == 0)
-                .count();
+            j += c.ext[j..].iter().take_while(|e| e.safexid != 0 || e.nblocks == 0).count();
             if j == c.ext.len() && trim {
                 c.ext.retain(|e| e.nblocks > 0);
                 return Ok(INVALID_BLOCK_NUMBER);

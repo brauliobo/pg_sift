@@ -5,8 +5,8 @@
 use crate::le;
 use crate::lookup::codecs::lookup_dict_decode_validate;
 use crate::lookup::{
-    SIFT_DERIVED_LEAF_BASE, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_HDR_BYTES,
-    SIFT_DERIVED_LIST_REFS, validate_derived_list_hdr,
+    SIFT_DERIVED_LEAF_BASE, SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_DERIVED_LIST_HDR_BYTES, SIFT_DERIVED_LIST_REFS,
+    validate_derived_list_hdr,
 };
 use crate::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use crate::{range_within, rup8_u64};
@@ -44,10 +44,7 @@ fn take_token<'a>(s: &'a str, tok: &str) -> Option<&'a str> {
         return None;
     }
     let rest = &s[tok.len()..];
-    if tok
-        .as_bytes()
-        .first()
-        .is_some_and(|&b| b.is_ascii_alphabetic())
+    if tok.as_bytes().first().is_some_and(|&b| b.is_ascii_alphabetic())
         && !rest.as_bytes().first().is_some_and(|&b| is_ascii_ws(b))
     {
         return None;
@@ -80,10 +77,7 @@ pub(crate) fn take_ident<'a>(s: &'a str, stops: &str) -> Result<(String, &'a str
         }
         return Err(true);
     }
-    let end = bytes
-        .iter()
-        .take_while(|b| !stops.as_bytes().contains(b))
-        .count();
+    let end = bytes.iter().take_while(|b| !stops.as_bytes().contains(b)).count();
     let trimmed = s[..end].trim_end_matches(|c: char| is_ascii_ws(c as u8));
     Ok((trimmed.to_string(), &s[end..]))
 }
@@ -166,10 +160,7 @@ fn parse_rel(p: &str) -> Result<(Option<String>, String, &str), LookupDeclErr> {
 /// When a `where` clause is present, `where_tail` receives the raw substring after
 /// `where` (trimmed of leading whitespace) so PG's SQL scanner can split any trailing
 /// `bypass` outside string literals and validate the WHERE expression.
-pub fn parse_lookup_decl(
-    input: &str,
-    unnest: Option<&str>,
-) -> Result<ParsedLookupDecl, LookupDeclErr> {
+pub fn parse_lookup_decl(input: &str, unnest: Option<&str>) -> Result<ParsedLookupDecl, LookupDeclErr> {
     let mut d = ParsedLookupDecl::default();
     let stops = if unnest.is_some() { ":-" } else { ":" };
     let (first, p) = need_ident(input, stops)?;
@@ -257,20 +248,13 @@ pub struct SchemaLeafMeta<'a> {
 
 /// Matches a leaf name against schema columns (`leaf()` in `decl.c`).
 pub fn match_schema_leaf(cols: &[SchemaLeafMeta<'_>], name: &str, parent: i32) -> Option<usize> {
-    let parent_path = if parent >= 0 {
-        cols.get(parent as usize).map_or("", |c| c.path)
-    } else {
-        ""
-    };
+    let parent_path = if parent >= 0 { cols.get(parent as usize).map_or("", |c| c.path) } else { "" };
     for (i, d) in cols.iter().enumerate() {
         if d.parent != parent || d.lane != 0 || d.derived {
             continue;
         }
         let mut path = name;
-        if parent < 0
-            && name.starts_with(d.att_name)
-            && name.as_bytes().get(d.att_name.len()) == Some(&b'.')
-        {
+        if parent < 0 && name.starts_with(d.att_name) && name.as_bytes().get(d.att_name.len()) == Some(&b'.') {
             path = &name[d.att_name.len() + 1..];
         }
         if (parent < 0 && d.path.is_empty() && d.att_name == name)
@@ -388,22 +372,14 @@ pub fn decode_derived_list_prefix(
     for i in 0..usize::from(n_out) {
         let doff = dict_off[i];
         let dlen = dict_len[i];
-        if out_attnum[i] < 1
-            || u64::from(doff) < end
-            || !doff.is_multiple_of(4)
-            || !span_ok(doff, dlen, poff)
-        {
+        if out_attnum[i] < 1 || u64::from(doff) < end || !doff.is_multiple_of(4) || !span_ok(doff, dlen, poff) {
             return Err(DerivedPrefixErr::InvalidDict);
         }
         let dslice = &data[doff as usize..(doff + dlen) as usize];
         let Some((n, off_rel, str_rel)) = lookup_dict_decode_validate(dslice, true) else {
             return Err(DerivedPrefixErr::InvalidDict);
         };
-        dicts[i] = DecodedDerivedDict {
-            n,
-            off_pos: (doff as usize) + off_rel,
-            bytes_pos: (doff as usize) + str_rel,
-        };
+        dicts[i] = DecodedDerivedDict { n, off_pos: (doff as usize) + off_rel, bytes_pos: (doff as usize) + str_rel };
         end = u64::from(doff) + u64::from(dlen);
     }
     Ok((n_out, dicts))

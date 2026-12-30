@@ -6,8 +6,7 @@
 use std::cell::Cell;
 
 use crate::wire::{
-    DimKind, PreaggCubeDesc, SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST,
-    SIFT_PCUBE_PER_FACT,
+    DimKind, PreaggCubeDesc, SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
 };
 
 pub(crate) const SIFT_TS_MIN_VALID: i64 = -211_813_488_000_000_000;
@@ -73,11 +72,7 @@ pub const fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
         };
         first * SIFT_DATEBIN_DAY
     };
-    if !ts_finite(out) || (out >= SIFT_TS_MIN_VALID && out < SIFT_TS_END_VALID) {
-        Some(out)
-    } else {
-        None
-    }
+    if !ts_finite(out) || (out >= SIFT_TS_MIN_VALID && out < SIFT_TS_END_VALID) { Some(out) } else { None }
 }
 
 thread_local! {
@@ -118,9 +113,7 @@ fn calendar_trunc_slow(ts: i64, stride: i64) -> Option<i64> {
                     SIFT_DATEBIN_QUARTER => 3i32,
                     _ => 1i32,
                 };
-                date_month(day as i32)
-                    .checked_add(step)
-                    .map(|nm| i64::from(month_first_day(nm)))
+                date_month(day as i32).checked_add(step).map(|nm| i64::from(month_first_day(nm)))
             };
             next_day.and_then(|nd| nd.checked_mul(SIFT_DATEBIN_DAY))
         };
@@ -161,8 +154,7 @@ pub const fn trunc_refines(source: i64, target: i64) -> bool {
     if source > 0 {
         return SIFT_DATEBIN_DAY % source == 0;
     }
-    (source == SIFT_DATEBIN_MONTH
-        && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR))
+    (source == SIFT_DATEBIN_MONTH && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR))
         || (source == SIFT_DATEBIN_QUARTER && target == SIFT_DATEBIN_YEAR)
 }
 

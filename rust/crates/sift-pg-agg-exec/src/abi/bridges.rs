@@ -5,8 +5,8 @@ use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
 use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
-    FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name,
-    win_func_result_oid, win_spec_order_free,
+    FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name, win_func_result_oid,
+    win_spec_order_free,
 };
 use sift_agg_two::cohort::{remap_coverage_masks, xdim_keys_match};
 pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
@@ -207,8 +207,7 @@ pub unsafe fn sift_rs_par_distinct_direct_slots(
     nmm: u32,
     direct_n_out: *mut u32,
 ) -> bool {
-    let Some(n) = par_distinct_direct_slots(lo, hi, has_null, state_cap, key_head_words, nsum, nmm)
-    else {
+    let Some(n) = par_distinct_direct_slots(lo, hi, has_null, state_cap, key_head_words, nsum, nmm) else {
         return false;
     };
     unsafe { sift_pg_base::guard::write_opt(direct_n_out, n) };

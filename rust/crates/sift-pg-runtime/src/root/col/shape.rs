@@ -1,8 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::root::col::abi::{
-    SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS,
-    SIFT_COL_SHAPE_RANGE, SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue,
-    SiftColVec, SiftColWTest, def_shape,
+    SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS, SIFT_COL_SHAPE_RANGE,
+    SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue, SiftColVec, SiftColWTest, def_shape,
 };
 use crate::root::host_alloc_in;
 use core::ffi::{c_int, c_void};
@@ -10,10 +9,9 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_col_am::shape::{
-    CIDROID, COLW_R_ELEM, COLW_R_UNARY, DATEOID, INETOID, INT4OID, INT8OID, NET_W6, SPAN_FIT,
-    ShapePlan, ShapePredSpec, TIMESTAMPOID, TIMESTAMPTZOID, bitmap_andnot_into, bitmap_or_into,
-    build_inet_plan, build_range_plan, build_unary_plan, encode_range_span, filter_parity_bits,
-    inet_v4_host_bits, net_node,
+    CIDROID, COLW_R_ELEM, COLW_R_UNARY, DATEOID, INETOID, INT4OID, INT8OID, NET_W6, SPAN_FIT, ShapePlan, ShapePredSpec,
+    TIMESTAMPOID, TIMESTAMPTZOID, bitmap_andnot_into, bitmap_or_into, build_inet_plan, build_range_plan,
+    build_unary_plan, encode_range_span, filter_parity_bits, inet_v4_host_bits, net_node,
 };
 #[repr(C)]
 struct SiftColShape {
@@ -39,9 +37,9 @@ unsafe fn sift_col_sel_count(sel: *mut SiftColSel) -> u32 {
     unsafe { crate::f1::scan::source::ops::sift_col_sel_count(sel.cast()) }
 }
 use crate::col::types::{
-    SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_unit_def_shape, sift_flip7_shape_decide,
-    sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info,
-    sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
+    SiftFlip7ShapeRangeDeserArgs, sift_flip7_col_unit_def_shape, sift_flip7_shape_decide, sift_flip7_shape_elem_key,
+    sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
+    sift_flip7_shape_range_elem_oid,
 };
 #[inline]
 unsafe fn sift_col_filter(
@@ -50,9 +48,7 @@ unsafe fn sift_col_filter(
     npreds: c_int,
     sel: *mut SiftColSel,
 ) -> bool {
-    unsafe {
-        crate::f1::leaf::b3_exports::sift_col_filter(unit.cast(), preds.cast(), npreds, sel.cast())
-    }
+    unsafe { crate::f1::leaf::b3_exports::sift_col_filter(unit.cast(), preds.cast(), npreds, sel.cast()) }
 }
 #[inline]
 unsafe fn sift_col_read(
@@ -64,10 +60,7 @@ unsafe fn sift_col_read(
     unsafe { crate::f1::leaf::b3_exports::sift_col_read(unit.cast(), col, sel.cast(), vec.cast()) };
 }
 #[inline]
-unsafe fn sift_colw_sel_copy(
-    unit: *const sift_abi::handles::SiftColUnit,
-    base: *const SiftColSel,
-) -> *mut SiftColSel {
+unsafe fn sift_colw_sel_copy(unit: *const sift_abi::handles::SiftColUnit, base: *const SiftColSel) -> *mut SiftColSel {
     unsafe { crate::f1::leaf::b3_exports::sift_colw_sel_copy(unit.cast(), base.cast()).cast() }
 }
 #[inline]
@@ -97,14 +90,8 @@ fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePl
             match spec {
                 ShapePredSpec::Scalar { col, op, key } => {
                     sh.val[alt][k] = SiftColValue::from_i64(key);
-                    sh.pred[alt][k] = SiftColPred {
-                        col,
-                        op,
-                        nvals: 1,
-                        vals: &raw const sh.val[alt][k],
-                        collid: 0,
-                        exc_pass: false,
-                    };
+                    sh.pred[alt][k] =
+                        SiftColPred { col, op, nvals: 1, vals: &raw const sh.val[alt][k], collid: 0, exc_pass: false };
                 }
                 ShapePredSpec::NotNull { col } => {
                     sh.pred[alt][k] = SiftColPred {
@@ -142,8 +129,7 @@ pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
 }
 pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {
     unsafe {
-        let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
-            (false, false, false, false, false);
+        let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) = (false, false, false, false, false);
         let (mut lo_val, mut hi_val) = (0i64, 0i64);
         if !sift_flip7_shape_range_deser(SiftFlip7ShapeRangeDeserArgs {
             d,
@@ -157,9 +143,7 @@ pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> 
         }) {
             return false;
         }
-        if let Some((f, l)) =
-            encode_range_span(empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val)
-        {
+        if let Some((f, l)) = encode_range_span(empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val) {
             *first = f;
             *last = l;
             true
@@ -168,11 +152,7 @@ pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> 
         }
     }
 }
-pub unsafe extern "C" fn sift_col_shape_values(
-    def: *const SiftColDef,
-    d: usize,
-    v: *mut SiftColValue,
-) {
+pub unsafe extern "C" fn sift_col_shape_values(def: *const SiftColDef, d: usize, v: *mut SiftColValue) {
     unsafe {
         let (Some(def_ref), vals) = (def.as_ref(), opt_slice_mut(v, 3)) else {
             return;
@@ -216,13 +196,8 @@ pub unsafe extern "C" fn sift_col_shape_test(
         let (Some(def_ref), Some(wt)) = (def.as_ref(), t.as_mut()) else {
             return;
         };
-        let sh_ptr = host_alloc_in(
-            mcxt,
-            size_of::<SiftColShape>(),
-            align_of::<SiftColShape>(),
-            true,
-        )
-        .cast::<SiftColShape>();
+        let sh_ptr =
+            host_alloc_in(mcxt, size_of::<SiftColShape>(), align_of::<SiftColShape>(), true).cast::<SiftColShape>();
         let Some(sh) = sh_ptr.as_mut() else {
             return;
         };
@@ -232,11 +207,8 @@ pub unsafe extern "C" fn sift_col_shape_test(
         wt.pred.col = def_ref.id as i32;
         let col = def_ref.id as i32;
         let plan = if op >= COLW_R_UNARY {
-            let elem = if op >= sift_col_am::shape::COLW_R_LOWER_INC {
-                sift_flip7_shape_range_elem_oid(typid)
-            } else {
-                0
-            };
+            let elem =
+                if op >= sift_col_am::shape::COLW_R_LOWER_INC { sift_flip7_shape_range_elem_oid(typid) } else { 0 };
             build_unary_plan(col, elem, op)
         } else if def_shape(def_ref) == SIFT_COL_SHAPE_INET {
             let (mut is_v4, mut bits, mut prefix) = (true, 0i32, 0u64);
@@ -247,8 +219,7 @@ pub unsafe extern "C" fn sift_col_shape_test(
             let fits = v > -SPAN_FIT && v < SPAN_FIT;
             build_range_plan(col, op, fits, false, 2 * v, 2 * v)
         } else {
-            let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
-                (false, false, false, false, false);
+            let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) = (false, false, false, false, false);
             let (mut lo_val, mut hi_val) = (0i64, 0i64);
             let ok = sift_flip7_shape_range_deser(SiftFlip7ShapeRangeDeserArgs {
                 d: operand,
@@ -260,9 +231,8 @@ pub unsafe extern "C" fn sift_col_shape_test(
                 hi_inc: &mut hi_inc,
                 hi_val: &mut hi_val,
             });
-            let encoded = ok
-                .then(|| encode_range_span(empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val))
-                .flatten();
+            let encoded =
+                ok.then(|| encode_range_span(empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val)).flatten();
             match encoded {
                 Some((f, l)) => build_range_plan(col, op, true, empty, f, l),
                 None => build_range_plan(col, op, false, empty, 0, 0),
@@ -278,16 +248,10 @@ pub unsafe extern "C" fn sift_colw_alts(
     npred: *mut c_int,
 ) -> c_int {
     unsafe {
-        let (Some(wt), alt_sl, npred_sl) =
-            (t.as_ref(), opt_slice_mut(alt, 2), opt_slice_mut(npred, 2))
-        else {
+        let (Some(wt), alt_sl, npred_sl) = (t.as_ref(), opt_slice_mut(alt, 2), opt_slice_mut(npred, 2)) else {
             return 0;
         };
-        if wt.verdict != SIFT_COLW_SHAPE
-            || wt.shape.is_null()
-            || alt_sl.len() < 2
-            || npred_sl.len() < 2
-        {
+        if wt.verdict != SIFT_COLW_SHAPE || wt.shape.is_null() || alt_sl.len() < 2 || npred_sl.len() < 2 {
             return 0;
         }
         let sh = &*wt.shape.cast::<SiftColShape>();
@@ -295,11 +259,8 @@ pub unsafe extern "C" fn sift_colw_alts(
             return 0;
         }
         let n = (sh.nalt as usize).min(2);
-        for ((dst_a, dst_n), (src_p, &src_n)) in alt_sl
-            .iter_mut()
-            .zip(npred_sl.iter_mut())
-            .zip(sh.pred.iter().zip(sh.npred.iter()))
-            .take(n)
+        for ((dst_a, dst_n), (src_p, &src_n)) in
+            alt_sl.iter_mut().zip(npred_sl.iter_mut()).zip(sh.pred.iter().zip(sh.npred.iter())).take(n)
         {
             *dst_a = src_p.as_ptr();
             *dst_n = src_n;
@@ -321,11 +282,7 @@ fn sel_andnot_into(dst: &mut SiftColSel, src: &SiftColSel) {
         sift_col_sel_count(dst);
     }
 }
-fn parity_rows(
-    unit: *const sift_abi::handles::SiftColUnit,
-    sh: &SiftColShape,
-    rows: &mut SiftColSel,
-) {
+fn parity_rows(unit: *const sift_abi::handles::SiftColUnit, sh: &SiftColShape, rows: &mut SiftColSel) {
     unsafe {
         let count = rows.count as usize;
         if count == 0 {
@@ -370,10 +327,8 @@ pub unsafe extern "C" fn sift_col_shape_apply(
         if wt.shape.is_null() {
             return false;
         }
-        let (sh, col_shape) = (
-            &*wt.shape.cast::<SiftColShape>(),
-            sift_flip7_col_unit_def_shape(unit.cast(), wt.pred.col),
-        );
+        let (sh, col_shape) =
+            (&*wt.shape.cast::<SiftColShape>(), sift_flip7_col_unit_def_shape(unit.cast(), wt.pred.col));
         let col = wt.pred.col;
         let sel_ref = &mut *sel;
         if sh.nalt == 1 && !sh.decide_all && !sh.decide_rows && col_shape == SIFT_COL_SHAPE_INET {
@@ -422,15 +377,7 @@ pub unsafe extern "C" fn sift_col_shape_apply(
             }
         }
         sift_col_sel_count(hard);
-        sift_flip7_shape_decide(
-            unit.cast(),
-            col,
-            sh.fn_info,
-            sh.operand,
-            sh.unary,
-            sh.negate,
-            hard,
-        );
+        sift_flip7_shape_decide(unit.cast(), col, sh.fn_info, sh.operand, sh.unary, sh.negate, hard);
         sel_or_into(res, hard);
         let nw = sel_ref.nwords as usize;
         opt_slice_mut(sel_ref.bits, nw).copy_from_slice(opt_slice(res.bits, nw));

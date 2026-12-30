@@ -2,8 +2,8 @@ mod common;
 
 use common::TestLz4Host;
 use sift_f2_cube::list_cube::{
-    ListCubeBuilder, ListCubeReader, SLC_CELL_SIZE, SLC_GROUP_SIZE, SLC_HDR_SIZE,
-    SLC_KEY_ENTRY_SIZE, SiftScopeListCubeGroup, merge_list_cubes,
+    ListCubeBuilder, ListCubeReader, SLC_CELL_SIZE, SLC_GROUP_SIZE, SLC_HDR_SIZE, SLC_KEY_ENTRY_SIZE,
+    SiftScopeListCubeGroup, merge_list_cubes,
 };
 
 #[test]
@@ -38,11 +38,7 @@ fn slc1_list_cube_build_read_invalidate_and_merge() {
     // Source 1
     let mut b1 = ListCubeBuilder::new(&groups);
     for i in 0..40 {
-        let tag = if i % 2 == 0 {
-            b"breakfast".as_slice()
-        } else {
-            b"pool".as_slice()
-        };
+        let tag = if i % 2 == 0 { b"breakfast".as_slice() } else { b"pool".as_slice() };
         let sent = b"positive".as_slice();
         b1.add(0, 100, 312, &[Some(tag), Some(sent)], &[Some(4.5)]);
         b1.add(0, 200, 312, &[Some(tag), None], &[Some(3.0)]);
@@ -52,20 +48,12 @@ fn slc1_list_cube_build_read_invalidate_and_merge() {
 
     // Source 2 (overlapping key 100 + new key 300; group 1 sees NaN -> invalidated!)
     let mut b2 = ListCubeBuilder::new(&groups);
-    b2.add(
-        0,
-        100,
-        312,
-        &[Some(b"breakfast"), Some(b"positive")],
-        &[Some(5.5)],
-    );
+    b2.add(0, 100, 312, &[Some(b"breakfast"), Some(b"positive")], &[Some(5.5)]);
     b2.add(0, 300, 313, &[Some(b"spa"), Some(b"neutral")], &[Some(4.0)]);
     b2.add(1, 100, 312, &[Some(b"wifi")], &[Some(f64::NAN)]); // invalidates group 1
     let slc2 = b2.finish(Some(&host)).unwrap().unwrap();
 
-    let merged = merge_list_cubes(&[&slc1, &slc2], Some(&host))
-        .unwrap()
-        .unwrap();
+    let merged = merge_list_cubes(&[&slc1, &slc2], Some(&host)).unwrap().unwrap();
     let reader = ListCubeReader::open(&merged).unwrap();
     assert_eq!(reader.groups[0].complete, 1);
     assert_eq!(reader.groups[1].complete, 0); // ANDed across sources!
@@ -110,35 +98,18 @@ fn slc2_day_bucketed_per_fact_and_merge() {
         10,
         101,
         100,
-        &[
-            [Some(b"G0"), Some(b"S0"), Some(b"pos")],
-            [Some(b"G0"), Some(b"S0"), Some(b"neg")],
-        ],
+        &[[Some(b"G0"), Some(b"S0"), Some(b"pos")], [Some(b"G0"), Some(b"S0"), Some(b"neg")]],
         &[[Some(5.0), None], [Some(7.0), None]],
     );
     // Fact 2 (member 102, day 101): (G0, S0, pos, 9.0) -> fact avg = 9.0 (bin 4: >8.0)
-    b1.add_fact(
-        0,
-        10,
-        102,
-        101,
-        &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]],
-        &[[Some(9.0), None]],
-    );
+    b1.add_fact(0, 10, 102, 101, &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]], &[[Some(9.0), None]]);
     let s1 = b1.finish(Some(&host)).unwrap().unwrap();
 
     let mut b2 = ListCubeBuilder::new(&groups);
     b2.set_day_bucketed(true);
     b2.set_group_bins(0, 0, [6.0, 8.0]);
     // Fact 3 (member 101 again, day 101): (G0, S0, pos, 7.0) -> fact avg = 7.0 (bin 2: (6,8))
-    b2.add_fact(
-        0,
-        10,
-        101,
-        101,
-        &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]],
-        &[[Some(7.0), None]],
-    );
+    b2.add_fact(0, 10, 101, 101, &[[Some(b"G0"), Some(b"S0"), Some(b"pos")]], &[[Some(7.0), None]]);
     let s2 = b2.finish(Some(&host)).unwrap().unwrap();
 
     let merged = merge_list_cubes(&[&s1, &s2], Some(&host)).unwrap().unwrap();
@@ -188,34 +159,13 @@ fn slc2_merge_intersects_optional_lookup_group_and_preserves_kind_on_invalidate(
     // Case 1: source 1 has [raw, lookup], source 2 has only [raw] -> intersect to [raw].
     let mut b1 = ListCubeBuilder::new(&[raw, lookup]);
     b1.set_day_bucketed(true);
-    b1.add_fact(
-        0,
-        10,
-        101,
-        100,
-        &[[Some(b"dining"), Some(b"breakfast"), None]],
-        &[[Some(8.0), None]],
-    );
-    b1.add_fact(
-        1,
-        10,
-        101,
-        100,
-        &[[Some(b"food_drink"), Some(b"breakfast"), None]],
-        &[[Some(8.0), None]],
-    );
+    b1.add_fact(0, 10, 101, 100, &[[Some(b"dining"), Some(b"breakfast"), None]], &[[Some(8.0), None]]);
+    b1.add_fact(1, 10, 101, 100, &[[Some(b"food_drink"), Some(b"breakfast"), None]], &[[Some(8.0), None]]);
     let s1 = b1.finish(Some(&host)).unwrap().unwrap();
 
     let mut b2 = ListCubeBuilder::new(&[raw]);
     b2.set_day_bucketed(true);
-    b2.add_fact(
-        0,
-        10,
-        102,
-        100,
-        &[[Some(b"dining"), Some(b"breakfast"), None]],
-        &[[Some(6.0), None]],
-    );
+    b2.add_fact(0, 10, 102, 100, &[[Some(b"dining"), Some(b"breakfast"), None]], &[[Some(6.0), None]]);
     let s2 = b2.finish(Some(&host)).unwrap().unwrap();
 
     let merged = merge_list_cubes(&[&s1, &s2], Some(&host)).unwrap().unwrap();
@@ -233,14 +183,7 @@ fn slc2_merge_intersects_optional_lookup_group_and_preserves_kind_on_invalidate(
     // merging with source 1 succeeds and marks lookup group incomplete while keeping raw.
     let mut b3 = ListCubeBuilder::new(&[raw, lookup]);
     b3.set_day_bucketed(true);
-    b3.add_fact(
-        0,
-        10,
-        103,
-        100,
-        &[[Some(b"dining"), Some(b"breakfast"), None]],
-        &[[Some(10.0), None]],
-    );
+    b3.add_fact(0, 10, 103, 100, &[[Some(b"dining"), Some(b"breakfast"), None]], &[[Some(10.0), None]]);
     b3.invalidate(1);
     let s3 = b3.finish(Some(&host)).unwrap().unwrap();
 
@@ -354,24 +297,10 @@ fn slc2_spill_matches_in_memory_and_isolates_group_dicts() {
     // Per-group dictionary isolation: overflowing group 0 must not invalidate group 1.
     let mut b_iso = ListCubeBuilder::new(&groups);
     b_iso.set_day_bucketed(true);
-    b_iso.add_fact(
-        1,
-        10,
-        101,
-        20000,
-        &[[Some(b"M0"), Some(b"MS0"), Some(b"pos")]],
-        &[[Some(7.5), None]],
-    );
+    b_iso.add_fact(1, 10, 101, 20000, &[[Some(b"M0"), Some(b"MS0"), Some(b"pos")]], &[[Some(7.5), None]]);
     for i in 0..65_540u32 {
         let s = format!("u{i}");
-        b_iso.add_fact(
-            0,
-            10,
-            101,
-            20000,
-            &[[Some(s.as_bytes()), None, None]],
-            &[[Some(5.0), None]],
-        );
+        b_iso.add_fact(0, 10, 101, 20000, &[[Some(s.as_bytes()), None, None]], &[[Some(5.0), None]]);
     }
     let iso_bytes = b_iso.finish(Some(&host)).unwrap().unwrap();
     let r_iso = ListCubeReader::open(&iso_bytes).unwrap();
@@ -386,9 +315,7 @@ fn slc2_spill_matches_in_memory_and_isolates_group_dicts() {
 
 #[test]
 fn slc2_dim_trailer_roundtrip_spill_and_merge() {
-    use sift_f2_cube::list_cube_dim::{
-        SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal,
-    };
+    use sift_f2_cube::list_cube_dim::{SLCD_KIND_INT, SLCD_KIND_TEXT, SiftScopeListCubeDimDesc, SlcDimVal};
 
     let host = TestLz4Host::default();
     let g = SiftScopeListCubeGroup {
@@ -401,20 +328,8 @@ fn slc2_dim_trailer_roundtrip_spill_and_merge() {
         val_is_float: [1, 0],
     };
     let dims = [
-        SiftScopeListCubeDimDesc {
-            dim_idx: 0,
-            dim_kind: SLCD_KIND_INT,
-            complete: 1,
-            pad: 0,
-            leaf: 10,
-        },
-        SiftScopeListCubeDimDesc {
-            dim_idx: 1,
-            dim_kind: SLCD_KIND_TEXT,
-            complete: 1,
-            pad: 0,
-            leaf: 11,
-        },
+        SiftScopeListCubeDimDesc { dim_idx: 0, dim_kind: SLCD_KIND_INT, complete: 1, pad: 0, leaf: 10 },
+        SiftScopeListCubeDimDesc { dim_idx: 1, dim_kind: SLCD_KIND_TEXT, complete: 1, pad: 0, leaf: 11 },
     ];
 
     let mut b1 = ListCubeBuilder::new(&[g]);
@@ -429,10 +344,7 @@ fn slc2_dim_trailer_roundtrip_spill_and_merge() {
         100,
         &[[Some(b"C0"), Some(b"S0"), None]],
         &[[Some(7.0), None]],
-        &[
-            (0, SlcDimVal::Int(Some(42))),
-            (1, SlcDimVal::Text(Some(b"alpha"))),
-        ],
+        &[(0, SlcDimVal::Int(Some(42))), (1, SlcDimVal::Text(Some(b"alpha")))],
     );
     b1.add_fact_with_dims(
         0,
@@ -466,16 +378,11 @@ fn slc2_dim_trailer_roundtrip_spill_and_merge() {
         100,
         &[[Some(b"C0"), Some(b"S0"), None]],
         &[[Some(5.0), None]],
-        &[
-            (0, SlcDimVal::Int(Some(42))),
-            (1, SlcDimVal::Text(Some(b"beta"))),
-        ],
+        &[(0, SlcDimVal::Int(Some(42))), (1, SlcDimVal::Text(Some(b"beta")))],
     );
     let s2 = b2.finish(Some(&host)).unwrap().unwrap();
 
-    let merged = merge_list_cubes(&[s1.as_slice(), s2.as_slice()], Some(&host))
-        .unwrap()
-        .unwrap();
+    let merged = merge_list_cubes(&[s1.as_slice(), s2.as_slice()], Some(&host)).unwrap().unwrap();
     let rm = ListCubeReader::open(&merged).unwrap();
     assert!(rm.has_dim());
     assert_eq!(rm.read_dim_dict().unwrap().len(), 2);

@@ -3,8 +3,8 @@
 
 #[cfg(feature = "host-pg")]
 use crate::host::{
-    sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order,
-    sift_afilt_record, sift_afilt_sample_cpu, sift_afilt_skipped,
+    sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order, sift_afilt_record,
+    sift_afilt_sample_cpu, sift_afilt_skipped,
 };
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
@@ -32,8 +32,6 @@ pub struct SiftLfOps {
     pub chunk_len: Option<unsafe extern "C" fn(*mut c_void, u32, i32) -> u32>,
     pub runnable: Option<unsafe extern "C" fn(*mut c_void, u32, i32) -> bool>,
 }
-
-
 
 /// C-ABI mirror of `SiftLazyFilter` in `src/col/f2/portable.h`.
 #[repr(C)]
@@ -129,30 +127,14 @@ pub unsafe extern "C" fn sift_lf_granule(
                 io = load(lfr.ctx, g, col_ptr, 1) as u32;
                 r.filter_bytes += u64::from(io);
             }
-            let t0 = if timed {
-                if let Some(now_ns) = ops.now_ns {
-                    now_ns(lfr.ctx)
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            };
+            let t0 = if timed { if let Some(now_ns) = ops.now_ns { now_ns(lfr.ctx) } else { 0.0 } } else { 0.0 };
             let Some(eval) = ops.eval else {
                 continue;
             };
             if !eval(lfr.ctx, g, slot, nrows, active, &mut live) {
                 continue;
             }
-            let t1 = if timed {
-                if let Some(now_ns) = ops.now_ns {
-                    (now_ns(lfr.ctx)) - t0
-                } else {
-                    0.0
-                }
-            } else {
-                0.0
-            };
+            let t1 = if timed { if let Some(now_ns) = ops.now_ns { (now_ns(lfr.ctx)) - t0 } else { 0.0 } } else { 0.0 };
             sift_afilt_record((&raw mut lfr.af), slot, before, live, t1, io, nrows);
             lfr.stats.conjunct_runs += 1;
         }
