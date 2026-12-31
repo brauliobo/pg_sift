@@ -102,9 +102,9 @@ pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_inse
     let plan = upsert_unbinned_col_key(n, SIFT_AGG_MAX_KEYS, &binned[..nb], allow_insert, |k| col_same(&sp.keys[k], c));
     commit_spec_key_slot(sp, c, plan)
 }
-pub fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i16, is_new_out: &mut bool) -> c_int {
+pub(super) fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i16) -> Option<(usize, bool)> {
     if d.nkeys < 0 || (d.nkeys as usize) > SIFT_STAR_MAX_KEYS || d.npay < 0 || (d.npay as usize) > SIFT_STAR_MAX_PAY {
-        return -1;
+        return None;
     }
     let nk = d.nkeys as usize;
     let np = d.npay as usize;
@@ -116,11 +116,8 @@ pub fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i1
     for (i, dst) in pcols.iter_mut().enumerate().take(np) {
         *dst = (d.pcol[i], d.pvarno[i]);
     }
-    let Some((slot, is_new)) =
-        plan_dim_wide_ref_slot(varattno, typlen, &kcols[..nk], &pcols[..np], d.prow_ref, SIFT_STAR_MAX_PAY)
-    else {
-        return -1;
-    };
+    let (slot, is_new) =
+        plan_dim_wide_ref_slot(varattno, typlen, &kcols[..nk], &pcols[..np], d.prow_ref, SIFT_STAR_MAX_PAY)?;
     if is_new {
         d.pcol[slot] = 0;
         d.ptype[slot] = INT8OID;
@@ -129,8 +126,7 @@ pub fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i1
         d.prow_ref |= 1u32 << slot;
         d.npay = (slot + 1) as i32;
     }
-    *is_new_out = is_new;
-    slot as i32
+    Some((slot, is_new))
 }
 fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
     a.attno == b.attno

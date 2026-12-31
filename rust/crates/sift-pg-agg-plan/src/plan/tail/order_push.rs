@@ -7,6 +7,7 @@ use crate::plan::bridge::pg::{
     make_int8_const, make_null_const, make_opclause, make_rtr, make_tlist_entry, make_var, pstrdup_bytes, rt_fetch,
     tag_of,
 };
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
@@ -17,6 +18,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT8OID, NUMERICOID};
 use sift_host::SiftError;
+use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_tail::{AvgNumCast, copies_cast_func_oid, plan_avg_outer_coercion};
 fn make_sgc(sref: u32, typid: u32) -> Result<u64, SiftError> {
     let ops = catalog::sort_operators(u64::from(typid), 0)?;
@@ -39,8 +41,8 @@ fn sum_of_expr(e: u64) -> Result<u64, SiftError> {
     let sumfn = catalog::lookup_function(b"sum\0".as_ptr().cast(), u64::from(t))? as u32;
     make_simple_agg(sumfn, t, e, 0, false)
 }
-fn update_setop_cols(n: *mut sift_abi::PgNode, cols: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if tag_of(n) != TAG_SETOP {
+fn update_setop_cols(n: PgPtr, cols: PgPtr) -> Result<(), SiftError> {
+    if tag_of(n.node()) != TAG_SETOP {
         return Ok(());
     }
     let (mut ct, mut ctm, mut cc) = (0u64, ptr::null_mut::<sift_abi::PgNode>(), 0u64);
@@ -50,11 +52,11 @@ fn update_setop_cols(n: *mut sift_abi::PgNode, cols: *mut sift_abi::PgNode) -> R
         ctm = lappend_int(ctm.cast(), etm)?.cast();
         cc = lappend_oid(cc, ec)?;
     }
-    set::set_types(n, ct, ctm.cast());
-    set::set_collations(n, cc);
-    let s0 = nodes::set_operation(n);
-    update_setop_cols(crate::pg::node_ptr(s0[1]), cols)?;
-    update_setop_cols(crate::pg::node_ptr(s0[2]), cols)
+    set::set_types(n.node(), ct, ctm.cast());
+    set::set_collations(n.node(), cc);
+    let s0 = nodes::set_operation(n.node());
+    update_setop_cols(PgPtr::new(crate::pg::node_ptr(s0[1])), cols)?;
+    update_setop_cols(PgPtr::new(crate::pg::node_ptr(s0[2])), cols)
 }
 pub(crate) fn shared_reduce_build_impl(
     a: u64,
@@ -371,7 +373,7 @@ pub(crate) fn shared_reduce_build_impl(
         }
         7 => {
             let atl = read::query_target_list(bp).cast::<c_void>();
-            update_setop_cols((read::query_set_operations(ap)).cast(), atl.cast())?;
+            update_setop_cols(PgPtr::new((read::query_set_operations(ap)).cast()), PgPtr::new(atl))?;
             let mut ntl = ptr::null_mut::<sift_abi::PgNode>();
             for (i, te) in list_ptrs(atl.cast()).enumerate() {
                 let rn = (i + 1) as i16;

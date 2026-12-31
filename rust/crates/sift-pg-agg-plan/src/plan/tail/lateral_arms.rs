@@ -11,11 +11,12 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::{collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl};
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_free, bms_is_member, copy_node, cstr_eq, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_first, list_free, list_len, list_make1, list_make1_int, list_make1_oid, list_member, list_nth_int,
-    list_nth_oid, list_ptrs, make_alias, make_andclause, make_int4_const, make_orclause, make_string_node,
-    make_tlist_entry, make_var, rt_fetch, run_pg, tag_of, vec_to_list,
+    bms_add_member, bms_free, bms_is_member, copy_node, cstr_eq, expr_type_mod_coll, lappend, list_first, list_free,
+    list_len, list_make1, list_make1_int, list_make1_oid, list_member, list_nth_int, list_nth_oid, list_ptrs,
+    make_alias, make_andclause, make_int4_const, make_orclause, make_string_node, make_tlist_entry, make_var, rt_fetch,
+    run_pg, tag_of, vec_to_list,
 };
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
@@ -28,61 +29,62 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
+use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_rewrites::dispatch_entry;
-fn mask_uncond_mut(n: *mut sift_abi::PgNode, uncond: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+fn mask_uncond_mut(n: PgPtr, uncond: PgPtr) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
-    if list_member(uncond, n)? {
-        return make_var(1, 1, expr_type_mod_coll(n)?.0, -1, 0, 0);
+    if list_member(uncond.node(), n.node())? {
+        return make_var(1, 1, expr_type_mod_coll(n.node())?.0, -1, 0, 0);
     }
-    let kids = expr_kids(n, true)?;
-    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
-    for k in kids {
-        nkids.push(mask_uncond_mut(k, uncond)?);
-    }
-    expr_replace_kids(n, &nkids)
+    super::replace_expr_kids(n, &mut |k| mask_uncond_mut(k, uncond))
 }
-fn lu_tag_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+fn lu_tag_info(a: PgPtr) -> Result<[u64; 4], SiftError> {
     if a.is_null() {
         return Ok([0; 4]);
     }
-    Ok(match tag_of(a) {
-        TAG_OPER_EXPR => [3, read::op_no(a), crate::plan::host::client::fd_get(a, fields::FD_OPEXPR_ARGS), 0],
+    Ok(match tag_of(a.node()) {
+        TAG_OPER_EXPR => {
+            [3, read::op_no(a.node()), crate::plan::host::client::fd_get(a.node(), fields::FD_OPEXPR_ARGS), 0]
+        }
         TAG_DISTINCT_EXPR => {
-            let [op, _, args, _] = nodes::comparison(a);
+            let [op, _, args, _] = nodes::comparison(a.node());
             [4, op, args, 0]
         }
-        TAG_FUNC_EXPR => [5, read::func_id(a), crate::plan::host::client::fd_get(a, fields::FD_FUNCEXPR_ARGS), 0],
-        TAG_BOOL_EXPR => {
-            [6, read::bool_op(a).min(2), crate::plan::host::client::fd_get(a, fields::FD_BOOLEXPR_ARGS), 0]
+        TAG_FUNC_EXPR => {
+            [5, read::func_id(a.node()), crate::plan::host::client::fd_get(a.node(), fields::FD_FUNCEXPR_ARGS), 0]
         }
+        TAG_BOOL_EXPR => [
+            6,
+            read::bool_op(a.node()).min(2),
+            crate::plan::host::client::fd_get(a.node(), fields::FD_BOOLEXPR_ARGS),
+            0,
+        ],
         tag @ (TAG_COERCE_IO | TAG_RELABEL) => {
             let coerce = tag == TAG_COERCE_IO;
-            let [arg, ty, _, _] = if coerce { nodes::coerce_io(a) } else { nodes::relabel(a) };
+            let [arg, ty, _, _] = if coerce { nodes::coerce_io(a.node()) } else { nodes::relabel(a.node()) };
             [if coerce { 7 } else { 8 }, ty, arg, 0]
         }
-        TAG_NULL_TEST => {
-            [9, u64::from(read::null_test(a) != 0), crate::plan::host::client::fd_get(a, fields::FD_NULLTEST_ARG), 0]
-        }
-        TAG_VAR => [12, read::var_type(a), 0, 0],
-        TAG_CASE_EXPR => [1, u64::from(expr_type_mod_coll(a)?.0), 0, 0],
+        TAG_NULL_TEST => [
+            9,
+            u64::from(read::null_test(a.node()) != 0),
+            crate::plan::host::client::fd_get(a.node(), fields::FD_NULLTEST_ARG),
+            0,
+        ],
+        TAG_VAR => [12, read::var_type(a.node()), 0, 0],
+        TAG_CASE_EXPR => [1, u64::from(expr_type_mod_coll(a.node())?.0), 0, 0],
         TAG_CASE_WHEN => {
-            let w = nodes::case_when(a);
+            let w = nodes::case_when(a.node());
             [2, 0, w[0], w[1]]
         }
         TAG_LIST => [10, 0, 0, 0],
-        TAG_BOOL_TEST => [11, 0, crate::plan::host::client::fd_get(a, fields::FD_BOOLEANTEST_ARG), 0],
+        TAG_BOOL_TEST => [11, 0, crate::plan::host::client::fd_get(a.node(), fields::FD_BOOLEANTEST_ARG), 0],
         _ => [0; 4],
     })
 }
-fn lu_rebuild_node(
-    c: i32,
-    a: *mut sift_abi::PgNode,
-    b: u64,
-    in_u64: &[u64],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let copy = |kind| crate::plan::host::pg::make_or_copy(kind, a).map(|node| node);
+fn lu_rebuild_node(c: i32, a: PgPtr, b: u64, in_u64: &[u64]) -> Result<PgPtr, SiftError> {
+    let copy = |kind| crate::plan::host::pg::make_or_copy(kind, a.node());
     match c {
         2 => {
             let cx = {
@@ -97,22 +99,22 @@ fn lu_rebuild_node(
                 args = (lappend(args.cast(), nw as usize as u64)?).cast();
             }
             set::case_args(cx, args.cast());
-            Ok(cx)
+            Ok(PgPtr::new(cx))
         }
         3 => {
             let nd = copy(13)?;
             set::coalesce_args(nd, crate::pg::node_ptr(b));
-            Ok(nd)
+            Ok(PgPtr::new(nd))
         }
         5 => {
             let nd = copy(14)?;
             set::boolean_args(nd, b);
-            Ok(nd)
+            Ok(PgPtr::new(nd))
         }
         6 => {
             let nd = copy(15)?;
             set::row_args(nd, in_u64[0], in_u64[1]);
-            Ok(nd)
+            Ok(PgPtr::new(nd))
         }
         7 => {
             let je = {
@@ -120,7 +122,7 @@ fn lu_rebuild_node(
                 set::json_input(nd, in_u64[0], in_u64[1]);
                 nd
             };
-            let jb = nodes::json_defaults(a);
+            let jb = nodes::json_defaults(a.node());
             let oe = if jb[0] != 0 {
                 let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
                 set::behavior_expr(n, in_u64[3]);
@@ -134,14 +136,14 @@ fn lu_rebuild_node(
                 set::behavior_expr(n, in_u64[4]);
                 set::json_error(je, n);
             }
-            Ok(je)
+            Ok(PgPtr::new(je))
         }
-        _ => Ok(ptr::null_mut()),
+        _ => Ok(PgPtr::default()),
     }
 }
 fn lu_ext_dispatch(
-    short_fn: *mut sift_abi::PgNode,
-    short_ctx: *mut sift_abi::PgNode,
+    short_fn: PgPtr,
+    short_ctx: PgPtr,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
     a_opt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
@@ -171,7 +173,7 @@ fn lu_ext_dispatch(
                 c,
                 ptr::null_mut(),
                 ptr::null_mut(),
-                unsafe { &mut *(&raw mut refs).cast() },
+                &mut refs,
             )?;
             if ok {
                 let rt = read::query_rtable(a).cast::<c_void>();
@@ -358,7 +360,7 @@ fn lu_ext_dispatch(
                 }
             }
         }
-        214 => out = lu_tag_info(a)?,
+        214 => out = lu_tag_info(PgPtr::new(a))?,
         215 => {
             let e = nodes::operator(a);
             let opno = e[0] as u32;
@@ -406,7 +408,7 @@ fn lu_ext_dispatch(
         }
         217 => {
             let uc = vec_to_list(in_u64)?;
-            let masked = crate::pg::node_ptr(mask_uncond_mut(copy_node(a)?, uc)?);
+            let masked = crate::pg::node_ptr(mask_uncond_mut(PgPtr::new(copy_node(a)?), PgPtr::new(uc))?);
             out[0] = u64::from(crate::ile::safety::node_may_raise_impl(masked)?);
             list_free(uc)?;
         }
@@ -417,9 +419,9 @@ fn lu_ext_dispatch(
                 cell.set(cell.get() + 1);
             }
             let r = if b != 0 {
-                invoke::mutate_expression(short_fn, a, short_ctx)
+                invoke::mutate_expression(short_fn.node(), a, short_ctx.node())
             } else {
-                invoke::ptr_ptr_ptr(short_fn, a, short_ctx).map(|value| (value) as usize as u64)
+                invoke::ptr_ptr_ptr(short_fn.node(), a, short_ctx.node()).map(|value| (value) as usize as u64)
             };
             if c != 0
                 && let Some(cell) = in_short
@@ -428,7 +430,7 @@ fn lu_ext_dispatch(
             }
             out[0] = r?;
         }
-        219 => out[0] = u64_p(lu_rebuild_node(c, a, b, in_u64)?),
+        219 => out[0] = u64_p(lu_rebuild_node(c, PgPtr::new(a), b, in_u64)?.node()),
         _ => {}
     }
     Ok(out)
@@ -437,7 +439,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
         // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
         let a_r = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) };
-        lu_ext_dispatch(ptr::null_mut(), ptr::null_mut(), None, op, a_r, b, c, u, i)
+        lu_ext_dispatch(PgPtr::default(), PgPtr::default(), None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, &handles, &mut out)?;
@@ -471,7 +473,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
                 let a_r = sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a));
-                lu_ext_dispatch(fn_ptr.cast(), ctx.cast(), in_short_cell, op, a_r, b, c, u, i)
+                lu_ext_dispatch(PgPtr::new(fn_ptr), PgPtr::new(ctx), in_short_cell, op, a_r, b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];
