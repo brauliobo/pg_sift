@@ -366,7 +366,8 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                     rd.skip_u(nnz * 2);
                 }
             } else if fl {
-                let Some((mn, mx)) = read_minmax_pair::<f64, _>(&mut rd, mcxt, rr.nn[m], nt, |r| {
+                let nns = crate::guard::opt_slice(rr.nn[m], nt);
+                let Some((mn, mx)) = read_minmax_pair::<f64, _>(&mut rd, mcxt, nns, |r| {
                     if r.rem() < 8 {
                         return None;
                     }
@@ -380,8 +381,8 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 rr.minf[m] = mn;
                 rr.maxf[m] = mx;
             } else {
-                let Some((mn, mx)) = read_minmax_pair::<i64, _>(&mut rd, mcxt, rr.nn[m], nt, |r| Some(r.get_zz()))
-                else {
+                let nns = crate::guard::opt_slice(rr.nn[m], nt);
+                let Some((mn, mx)) = read_minmax_pair::<i64, _>(&mut rd, mcxt, nns, |r| Some(r.get_zz())) else {
                     return false;
                 };
                 rr.min[m] = mn;
@@ -406,15 +407,23 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                 continue;
             }
             let nns = crate::guard::opt_slice(rr.nn[m], nt);
+            let mins = (!rr.min[m].is_null()).then(|| crate::guard::opt_slice(rr.min[m], nt));
+            let maxs = (!rr.max[m].is_null()).then(|| crate::guard::opt_slice(rr.max[m], nt));
+            let minfs = (!rr.minf[m].is_null()).then(|| crate::guard::opt_slice(rr.minf[m], nt));
+            let maxfs = (!rr.maxf[m].is_null()).then(|| crate::guard::opt_slice(rr.maxf[m], nt));
             for t in 0..nt {
                 if nns[t] > counts[t] {
                     return false;
                 }
                 if nns[t] > 0 {
-                    if !rr.min[m].is_null() && *rr.min[m].add(t) > *rr.max[m].add(t) {
+                    if let (Some(mn), Some(mx)) = (mins, maxs)
+                        && mn[t] > mx[t]
+                    {
                         return false;
                     }
-                    if !rr.minf[m].is_null() && *rr.minf[m].add(t) > *rr.maxf[m].add(t) {
+                    if let (Some(mn), Some(mx)) = (minfs, maxfs)
+                        && mn[t] > mx[t]
+                    {
                         return false;
                     }
                 }
@@ -432,46 +441,35 @@ pub unsafe fn sift_cpagg_rollup_decode(
 ) -> bool {
     unsafe { sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r) }
 }
-pub unsafe fn sift_cpagg_rollup_dim(
-    _s: *const SiftColSchema,
-    r: *const SiftCRollupC,
-    leaf: c_int,
-    mcxt: *mut HostMemCtx,
-    out: *mut SiftCHistDimC,
-) -> bool {
+pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: *mut HostMemCtx, o: &mut SiftCHistDimC) -> bool {
+    // SAFETY: `rr`'s column arrays hold `rr.ntuples` elements and `mcxt` is a live memory context.
     unsafe {
-        if r.is_null() || out.is_null() {
-            return false;
-        }
-        let rr = &*r;
         let Some(j) = (0..(rr.ndims as usize)).find(|&i| i32::from(rr.dim[i]) == leaf) else {
             return false;
         };
-        sift_pg_base::zero::zero_slice(out, 1);
-        let o = &mut *out;
+        *o = sift_pg_base::zero::FromZeros::new_zeroed();
         o.leaf = leaf;
         o.nmeas = rr.nmeas;
         let nt = rr.ntuples as usize;
-        let isnull_j = rr.isnull[j];
-        let key_j = rr.key[j];
+        let isnull_sl = (!rr.isnull[j].is_null()).then(|| crate::guard::opt_slice(rr.isnull[j], nt));
+        let key_sl = crate::guard::opt_slice(rr.key[j], nt);
+        let rcnt_sl = crate::guard::opt_slice(rr.count, nt);
+        let is_null_at = |idx: usize| isnull_sl.is_some_and(|s| s[idx] != 0);
         let mut ord: Vec<usize> = (0..nt).collect();
         sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
-            let na = !isnull_j.is_null() && *isnull_j.add(a) != 0;
-            let nb = !isnull_j.is_null() && *isnull_j.add(b) != 0;
+            let (na, nb) = (is_null_at(a), is_null_at(b));
             if na != nb {
                 return na.cmp(&nb);
             }
-            if !na {
-                let (ka, kb) = (*key_j.add(a), *key_j.add(b));
-                if ka != kb {
-                    return ka.cmp(&kb);
-                }
+            if !na && key_sl[a] != key_sl[b] {
+                return key_sl[a].cmp(&key_sl[b]);
             }
             a.cmp(&b)
         });
         o.key = host_alloc(mcxt, nt * size_of::<i64>(), 8, true).cast::<i64>();
         o.count = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
-        for m in 0..(rr.nmeas as usize) {
+        let nm = rr.nmeas as usize;
+        for m in 0..nm {
             o.meas[m] = rr.meas[m];
             o.nn[m] = host_alloc(mcxt, nt * size_of::<u32>(), 4, true).cast::<u32>();
             if !rr.sum[m].is_null() {
@@ -480,42 +478,42 @@ pub unsafe fn sift_cpagg_rollup_dim(
                 o.sumf[m] = host_alloc(mcxt, nt * size_of::<f64>(), 8, true).cast::<f64>();
             }
         }
+        let (okey, ocnt) = (crate::guard::opt_slice_mut(o.key, nt), crate::guard::opt_slice_mut(o.count, nt));
         let mut ng = 0usize;
         for (i, &t) in ord.iter().enumerate() {
-            let nul = !isnull_j.is_null() && *isnull_j.add(t) != 0;
+            let nul = is_null_at(t);
             let new_group = if i == 0 {
                 true
             } else {
                 let prev_t = ord[i - 1];
-                let prev_nul = !isnull_j.is_null() && *isnull_j.add(prev_t) != 0;
-                nul != prev_nul || (!nul && *key_j.add(t) != *key_j.add(prev_t))
+                let prev_nul = is_null_at(prev_t);
+                nul != prev_nul || (!nul && key_sl[t] != key_sl[prev_t])
             };
             if new_group {
                 ng += 1;
             }
             let g = ng - 1;
-            *o.key.add(g) = *key_j.add(t);
-            *o.count.add(g) += *rr.count.add(t);
-            for m in 0..(rr.nmeas as usize) {
-                let r_nn = *rr.nn[m].add(t);
-                let o_nn = *o.nn[m].add(g);
+            okey[g] = key_sl[t];
+            ocnt[g] += rcnt_sl[t];
+            for m in 0..nm {
+                let r_nn = crate::guard::opt_slice(rr.nn[m], nt)[t];
+                let o_nn_sl = crate::guard::opt_slice_mut(o.nn[m], nt);
+                let o_nn = o_nn_sl[g];
                 if !o.sumf[m].is_null() {
-                    if r_nn > 0 && o_nn == 0 {
-                        *o.sumf[m].add(g) = *rr.sumf[m].add(t);
-                    } else {
-                        *o.sumf[m].add(g) += *rr.sumf[m].add(t);
-                    }
+                    let r_sf = crate::guard::opt_slice(rr.sumf[m], nt)[t];
+                    let o_sf = crate::guard::opt_slice_mut(o.sumf[m], nt);
+                    o_sf[g] = if r_nn > 0 && o_nn == 0 { r_sf } else { o_sf[g] + r_sf };
                 }
                 if !o.sum[m].is_null() {
-                    let s0 = (*o.sum[m].add(g)).to_i128();
-                    let s1 = (*rr.sum[m].add(t)).to_i128();
-                    *o.sum[m].add(g) = SiftW128C::from_i128(s0.wrapping_add(s1));
+                    let s1 = crate::guard::opt_slice(rr.sum[m], nt)[t].to_i128();
+                    let o_sum = crate::guard::opt_slice_mut(o.sum[m], nt);
+                    o_sum[g] = SiftW128C::from_i128(o_sum[g].to_i128().wrapping_add(s1));
                 }
-                *o.nn[m].add(g) = o_nn + r_nn;
+                o_nn_sl[g] = o_nn + r_nn;
             }
         }
         o.ngroups = ng as u32;
-        o.has_null = ng > 0 && !isnull_j.is_null() && *isnull_j.add(ord[nt - 1]) != 0;
+        o.has_null = ng > 0 && is_null_at(ord[nt - 1]);
         true
     }
 }
@@ -632,28 +630,26 @@ fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) ->
 unsafe fn read_minmax_pair<T: Copy, F>(
     rd: &mut Rd<'_>,
     mcxt: *mut HostMemCtx,
-    nn_ptr: *const u32,
-    nt: usize,
+    nns: &[u32],
     mut read_one: F,
 ) -> Option<(*mut T, *mut T)>
 where
     F: FnMut(&mut Rd<'_>) -> Option<T>,
 {
+    let nt = nns.len();
+    // SAFETY: `mcxt` is a live memory context; `mn_ptr` and `mx_ptr` hold `nt` elements.
     unsafe {
         let mn_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
         let mx_ptr = host_alloc(mcxt, nt * size_of::<T>(), core::mem::align_of::<T>(), true).cast::<T>();
         if mn_ptr.is_null() || mx_ptr.is_null() {
             return None;
         }
-        let nns = crate::guard::opt_slice(nn_ptr, nt);
-        for pass in 0..2 {
-            let dst = if pass != 0 { mx_ptr } else { mn_ptr };
+        for dst_ptr in [mn_ptr, mx_ptr] {
+            let dst = crate::guard::opt_slice_mut(dst_ptr, nt);
             for (t, &nv) in nns.iter().enumerate() {
-                if nv == 0 {
-                    continue;
+                if nv != 0 {
+                    dst[t] = read_one(rd)?;
                 }
-                let v = read_one(rd)?;
-                *dst.add(t) = v;
             }
         }
         Some((mn_ptr, mx_ptr))

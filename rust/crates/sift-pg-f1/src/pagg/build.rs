@@ -1,15 +1,14 @@
 use crate::abi::F1SchemaView;
-use crate::core::wide::SiftW128C;
-use crate::core::{bit_test, f1_limit};
-use crate::guard::opt_slice;
+use crate::core::f1_limit;
 use crate::pagg::read::mirror_inner;
 use crate::pagg::rollup_build::build_rollup_vec;
 use crate::pagg::rollup_read::leaves_inner;
 use crate::pagg::types::{
-    PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_CAL_DAY, SIFT_CAL_YEAR, SIFT_PAGG_CAL, SIFT_PAGG_CAL_GROUPS,
-    SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET, SIFT_PAGG_EXC_DIV,
-    SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_PERMILLE, SiftCLeafAggC,
-    SiftCPaggDimC, SiftCPaggSpecC, cal_cells_inner, cal_days_inner, col_usable, has_ovf, put_zz, put_zz128,
+    ColSlice, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_CAL_DAY, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
+    SIFT_PAGG_CAL_GROUPS, SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET,
+    SIFT_PAGG_EXC_DIV, SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_PERMILLE,
+    SiftCLeafAggC, SiftCPaggDimC, SiftCPaggSpecC, cal_cells_inner, cal_days_inner, col_usable, has_ovf, put_zz,
+    put_zz128,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
@@ -22,29 +21,31 @@ use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
 use sift_host::SiftError;
 pub unsafe fn sift_cpagg_leaf_in(c: *const SiftCPaggColC, _lo: i64, _hi: i64, a: *mut SiftCLeafAggC) {
+    // SAFETY: caller passes null or live `SiftCPaggColC` and `SiftCLeafAggC`.
     unsafe {
-        if c.is_null() || a.is_null() {
+        let (Some(cr), Some(out)) = (c.as_ref(), a.as_mut()) else {
             return;
-        }
-        let cr = &*c;
+        };
+        let col = ColSlice::from_col(cr);
         let (mut sum, mut sumsq, mut flags) = (0i128, 0i128, 0u32);
-        let n = cr.n as usize;
-        if n > 0 && !cr.key.is_null() {
-            let keys = crate::guard::opt_slice(cr.key, n);
-            for (i, &kv) in keys.iter().enumerate() {
-                if bit_test(cr.nulls, i as u32) {
-                    continue;
-                }
-                let k = i128::from(kv);
-                sum += k;
-                let (v, ovf) = sumsq.overflowing_add(k * k);
-                sumsq = v;
-                if ovf {
-                    flags |= SIFT_CAGG_SUMSQ_OVF;
-                }
+        for (i, &kv) in col.keys.iter().enumerate() {
+            if col.is_null(i) {
+                continue;
+            }
+            let k = i128::from(kv);
+            sum += k;
+            let (v, ovf) = sumsq.overflowing_add(k * k);
+            sumsq = v;
+            if ovf {
+                flags |= SIFT_CAGG_SUMSQ_OVF;
             }
         }
-        *a = SiftCLeafAggC { sum: SiftW128C::from_i128(sum), sumsq: SiftW128C::from_i128(sumsq), flags, _pad: 0 };
+        *out = SiftCLeafAggC {
+            sum: crate::core::wide::SiftW128C::from_i128(sum),
+            sumsq: crate::core::wide::SiftW128C::from_i128(sumsq),
+            flags,
+            _pad: 0,
+        };
     }
 }
 pub unsafe fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCLeafAggC) {
@@ -126,55 +127,41 @@ pub(crate) fn group_rows(gid: &[u32], cnt: &[u32], ng: usize, perm: &mut [u32], 
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_int_groups(
-    mc: &SiftCPaggColC,
+    mc: ColSlice<'_>,
     perm: &[u32],
     gstart: &[u32],
     ng: usize,
-    nrows: u32,
     si: &mut [i128],
     nn: &mut [u32],
     mn: &mut [i64],
     mx: &mut [i64],
     minmax: bool,
 ) -> bool {
-    unsafe {
-        let has_nulls = if mc.nulls.is_null() {
-            false
-        } else {
-            let nw = (nrows as usize).div_ceil(64);
-            crate::guard::opt_slice(mc.nulls, nw).iter().any(|&w| w != 0)
-        };
-        let keys = opt_slice(mc.key, nrows as usize);
-        for g in 0..ng {
-            let first = gstart[g] as usize;
-            let end = gstart[g + 1] as usize;
-            let mut sum = 0i128;
-            let mut lo = i64::MAX;
-            let mut hi = i64::MIN;
-            let mut cnt = 0u32;
-            for &i in &perm[first..end] {
-                if has_nulls {
-                    if bit_test(mc.nulls, i) {
-                        continue;
-                    }
-                }
-                let v = keys[i as usize];
-                sum += i128::from(v);
-                cnt += 1;
-                if minmax {
-                    lo = lo.min(v);
-                    hi = hi.max(v);
-                }
+    let has_nulls = mc.has_nulls();
+    for g in 0..ng {
+        let (first, end) = (gstart[g] as usize, gstart[g + 1] as usize);
+        let (mut sum, mut lo, mut hi, mut cnt) = (0i128, i64::MAX, i64::MIN, 0u32);
+        for &i in &perm[first..end] {
+            let idx = i as usize;
+            if has_nulls && mc.is_null(idx) {
+                continue;
             }
-            si[g] = sum;
-            if has_nulls {
-                nn[g] = cnt;
+            let v = mc.keys[idx];
+            sum += i128::from(v);
+            cnt += 1;
+            if minmax {
+                lo = lo.min(v);
+                hi = hi.max(v);
             }
-            mn[g] = lo;
-            mx[g] = hi;
         }
-        has_nulls
+        si[g] = sum;
+        if has_nulls {
+            nn[g] = cnt;
+        }
+        mn[g] = lo;
+        mx[g] = hi;
     }
+    has_nulls
 }
 struct DimBuild {
     spec_idx: usize,
@@ -193,148 +180,147 @@ fn build_dim_vec(
     maxg: u32,
     minmax: bool,
 ) -> Option<(Vec<u8>, u32)> {
-    unsafe {
-        if !col_usable(dc, nrows) || nrows == 0 {
-            return None;
-        }
-        let nr = nrows as usize;
-        let hsize = (2 * ((maxg as usize) + 1)).next_power_of_two().max(16);
-        let mask = hsize - 1;
-        let direct = dc.ranged && (dc.hi as u64).wrapping_sub(dc.lo as u64) < (hsize as u64);
-        let mut hg = vec![-1i32; hsize];
-        let mut hk = vec![0i64; hsize];
-        let mut gkey = Vec::with_capacity((maxg as usize).min(256));
-        let mut cnt = Vec::with_capacity((maxg as usize).min(256));
-        let mut gid = vec![0u32; nr];
-        let mut nullg: Option<u32> = None;
-        let dkeys = crate::guard::opt_slice(dc.key, nr);
-        for i in 0..nr {
-            let g = if bit_test(dc.nulls, i as u32) {
-                match nullg {
-                    Some(ng) => ng,
-                    None => {
-                        if gkey.len() == (maxg as usize) {
-                            return None;
-                        }
-                        let ng = gkey.len() as u32;
-                        nullg = Some(ng);
-                        gkey.push(0);
-                        cnt.push(0u32);
-                        ng
-                    }
-                }
-            } else {
-                let k = dkeys[i];
-                let slot = if direct {
-                    (k - dc.lo) as usize
-                } else {
-                    let mut h = ((k as u64).wrapping_mul(SIFT_FIB64) >> 40) as usize & mask;
-                    while hg[h] >= 0 && hk[h] != k {
-                        h = (h + 1) & mask;
-                    }
-                    h
-                };
-                if hg[slot] < 0 {
+    if !col_usable(dc, nrows) || nrows == 0 {
+        return None;
+    }
+    // SAFETY: `dc` is ready with `nrows` entries.
+    let dcol = unsafe { ColSlice::from_col(dc) };
+    let nr = nrows as usize;
+    let hsize = (2 * ((maxg as usize) + 1)).next_power_of_two().max(16);
+    let mask = hsize - 1;
+    let direct = dc.ranged && (dc.hi as u64).wrapping_sub(dc.lo as u64) < (hsize as u64);
+    let mut hg = vec![-1i32; hsize];
+    let mut hk = vec![0i64; hsize];
+    let mut gkey = Vec::with_capacity((maxg as usize).min(256));
+    let mut cnt = Vec::with_capacity((maxg as usize).min(256));
+    let mut gid = vec![0u32; nr];
+    let mut nullg: Option<u32> = None;
+    for i in 0..nr {
+        let g = if dcol.is_null(i) {
+            match nullg {
+                Some(ng) => ng,
+                None => {
                     if gkey.len() == (maxg as usize) {
                         return None;
                     }
                     let ng = gkey.len() as u32;
-                    hk[slot] = k;
-                    hg[slot] = ng as i32;
-                    gkey.push(k);
+                    nullg = Some(ng);
+                    gkey.push(0);
                     cnt.push(0u32);
                     ng
-                } else {
-                    hg[slot] as u32
                 }
+            }
+        } else {
+            let k = dcol.keys[i];
+            let slot = if direct {
+                (k - dc.lo) as usize
+            } else {
+                let mut h = ((k as u64).wrapping_mul(SIFT_FIB64) >> 40) as usize & mask;
+                while hg[h] >= 0 && hk[h] != k {
+                    h = (h + 1) & mask;
+                }
+                h
             };
-            gid[i] = g;
-            cnt[g as usize] += 1;
-        }
-        let ng = gkey.len();
-        let mut ord: Vec<(bool, i64, usize)> = (0..ng).map(|g| (nullg == Some(g as u32), gkey[g], g)).collect();
-        sift_host::sort::sort_unstable_by(&mut ord[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        let mut mm = Vec::with_capacity(sd.nmeas as usize);
-        for i in 0..(sd.nmeas as usize) {
-            let ml = sd.meas[i];
-            if ml != sd.leaf && col_usable(&cols[ml as usize], nrows) {
-                mm.push(ml);
-            }
-        }
-        let mut out = Vec::new();
-        out.push(mm.len() as u8);
-        put_varint(&mut out, ng as u64);
-        out.push((if nullg.is_some() { PAGG_NULLGROUP } else { 0 }) | (if minmax { PAGG_MINMAX } else { 0 }));
-        for &ml in &mm {
-            put_varint(&mut out, ml as u64);
-        }
-        let nk = ng - usize::from(nullg.is_some());
-        let mut prev = 0i64;
-        for (i, &(_, key, _)) in ord[..nk].iter().enumerate() {
-            if i == 0 {
-                put_zz(&mut out, key);
+            if hg[slot] < 0 {
+                if gkey.len() == (maxg as usize) {
+                    return None;
+                }
+                let ng = gkey.len() as u32;
+                hk[slot] = k;
+                hg[slot] = ng as i32;
+                gkey.push(k);
+                cnt.push(0u32);
+                ng
             } else {
-                put_varint(&mut out, (key as u64).wrapping_sub(prev as u64));
+                hg[slot] as u32
             }
-            prev = key;
+        };
+        gid[i] = g;
+        cnt[g as usize] += 1;
+    }
+    let ng = gkey.len();
+    let mut ord: Vec<(bool, i64, usize)> = (0..ng).map(|g| (nullg == Some(g as u32), gkey[g], g)).collect();
+    sift_host::sort::sort_unstable_by(&mut ord[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut mm = Vec::with_capacity(sd.nmeas as usize);
+    for i in 0..(sd.nmeas as usize) {
+        let ml = sd.meas[i];
+        if ml != sd.leaf && col_usable(&cols[ml as usize], nrows) {
+            mm.push(ml);
         }
-        for &(_, _, g) in &ord {
-            put_varint(&mut out, u64::from(cnt[g]));
+    }
+    let mut out = Vec::new();
+    out.push(mm.len() as u8);
+    put_varint(&mut out, ng as u64);
+    out.push((if nullg.is_some() { PAGG_NULLGROUP } else { 0 }) | (if minmax { PAGG_MINMAX } else { 0 }));
+    for &ml in &mm {
+        put_varint(&mut out, ml as u64);
+    }
+    let nk = ng - usize::from(nullg.is_some());
+    let mut prev = 0i64;
+    for (i, &(_, key, _)) in ord[..nk].iter().enumerate() {
+        if i == 0 {
+            put_zz(&mut out, key);
+        } else {
+            put_varint(&mut out, (key as u64).wrapping_sub(prev as u64));
         }
-        let mut perm = vec![0u32; nr];
-        let mut gstart = vec![0u32; ng + 1];
-        group_rows(&gid, &cnt, ng, &mut perm, &mut gstart);
-        let mut nn = vec![0u32; ng];
-        let mut sf = vec![0f64; ng];
-        let mut si = vec![0i128; ng];
-        let mut mn = vec![0i64; ng];
-        let mut mx = vec![0i64; ng];
-        for &ml in &mm {
-            let mc = &cols[ml as usize];
-            let store = s.col(ml as usize).map_or(0, |d| d.store);
-            let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
-            nn.fill(0);
-            if fl {
-                let mkeys = crate::guard::opt_slice(mc.key, nr);
-                for i in 0..nr {
-                    if bit_test(mc.nulls, i as u32) {
-                        continue;
-                    }
-                    let v = f8_from_key(mkeys[i]);
-                    let g = gid[i] as usize;
-                    sf[g] = if nn[g] == 0 { v } else { sf[g] + v };
-                    nn[g] += 1;
+        prev = key;
+    }
+    for &(_, _, g) in &ord {
+        put_varint(&mut out, u64::from(cnt[g]));
+    }
+    let mut perm = vec![0u32; nr];
+    let mut gstart = vec![0u32; ng + 1];
+    group_rows(&gid, &cnt, ng, &mut perm, &mut gstart);
+    let mut nn = vec![0u32; ng];
+    let mut sf = vec![0f64; ng];
+    let mut si = vec![0i128; ng];
+    let mut mn = vec![0i64; ng];
+    let mut mx = vec![0i64; ng];
+    for &ml in &mm {
+        // SAFETY: `ml` passed `col_usable` so `cols[ml]` has `nrows` readable entries.
+        let mcol = unsafe { ColSlice::from_col(&cols[ml as usize]) };
+        let store = s.col(ml as usize).map_or(0, |d| d.store);
+        let fl = store == SIFT_COLS_F4 || store == SIFT_COLS_F8;
+        nn.fill(0);
+        if fl {
+            for i in 0..nr {
+                if mcol.is_null(i) {
+                    continue;
                 }
-                for &(_, _, g) in &ord {
-                    put_varint(&mut out, u64::from(nn[g]));
-                }
-                for &(_, _, g) in &ord {
-                    let v = if nn[g] != 0 { sf[g] } else { 0.0 };
-                    out.extend_from_slice(&v.to_le_bytes());
-                }
-            } else {
-                if !measure_int_groups(mc, &perm, &gstart, ng, nrows, &mut si, &mut nn, &mut mn, &mut mx, minmax) {
-                    nn.copy_from_slice(&cnt);
-                }
-                for &(_, _, g) in &ord {
-                    put_varint(&mut out, u64::from(nn[g]));
-                }
-                for &(_, _, g) in &ord {
-                    put_zz128(&mut out, si[g]);
-                }
-                if minmax {
-                    for pass in 0..2 {
-                        for &(_, _, g) in &ord {
-                            if nn[g] > 0 {
-                                put_zz(&mut out, if pass != 0 { mx[g] } else { mn[g] });
-                            }
+                let v = f8_from_key(mcol.keys[i]);
+                let g = gid[i] as usize;
+                sf[g] = if nn[g] == 0 { v } else { sf[g] + v };
+                nn[g] += 1;
+            }
+            for &(_, _, g) in &ord {
+                put_varint(&mut out, u64::from(nn[g]));
+            }
+            for &(_, _, g) in &ord {
+                let v = if nn[g] != 0 { sf[g] } else { 0.0 };
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        } else {
+            if !measure_int_groups(mcol, &perm, &gstart, ng, &mut si, &mut nn, &mut mn, &mut mx, minmax) {
+                nn.copy_from_slice(&cnt);
+            }
+            for &(_, _, g) in &ord {
+                put_varint(&mut out, u64::from(nn[g]));
+            }
+            for &(_, _, g) in &ord {
+                put_zz128(&mut out, si[g]);
+            }
+            if minmax {
+                for pass in 0..2 {
+                    for &(_, _, g) in &ord {
+                        if nn[g] > 0 {
+                            put_zz(&mut out, if pass != 0 { mx[g] } else { mn[g] });
                         }
                     }
                 }
             }
         }
-        Some((out, ng as u32))
     }
+    Some((out, ng as u32))
 }
 pub(crate) fn build_cube_vecs(
     s: F1SchemaView<'_>,
@@ -372,14 +358,16 @@ pub(crate) fn build_cube_vecs(
             if sd.cal {
                 let dc = &cols[sd.leaf as usize];
                 if col_usable(dc, nrows) {
+                    // SAFETY: `dc` passed `col_usable` so it holds `nrows` entries.
+                    let dcol = unsafe { ColSlice::from_col(dc) };
                     let mut days = vec![0i64; nrows as usize];
                     let mut cells = vec![0i64; nrows as usize];
                     let is_date = s.col(sd.leaf as usize).is_some_and(|d| d.col_type == SIFT_COLT_DATE);
-                    if cal_days_inner(dc, is_date, nrows, &mut days) {
+                    if cal_days_inner(dcol, is_date, nrows, &mut days) {
                         let g0 = if sd.grain != 0 { i32::from(sd.grain) } else { SIFT_CAL_DAY };
                         let g1 = if sd.grain != 0 { i32::from(sd.grain) } else { SIFT_CAL_YEAR };
                         for g in g0..=g1 {
-                            cal_cells_inner(dc, nrows, g, &days, &mut cells);
+                            cal_cells_inner(dcol, nrows, g, &days, &mut cells);
                             let mc = SiftCPaggColC {
                                 key: cells.as_ptr(),
                                 nulls: dc.nulls,
@@ -555,8 +543,9 @@ pub(crate) fn build_excepts_vecs(
                 continue;
             }
             let mut k = 0u32;
-            for i in 0..nrows {
-                if !bit_test(cols[c].nulls, i) {
+            let col = ColSlice::from_col(&cols[c]);
+            for i in 0..nrows as usize {
+                if !col.is_null(i) {
                     k += 1;
                 }
             }
@@ -567,10 +556,11 @@ pub(crate) fn build_excepts_vecs(
         }
         let xl = xleaf?;
         let mirror = mirror_inner(s, spec, cube, ecube)?;
+        let xl_col = ColSlice::from_col(&cols[xl]);
         let mut xrow = Vec::with_capacity(best as usize);
-        for i in 0..nrows {
-            if !bit_test(cols[xl].nulls, i) {
-                xrow.push(i);
+        for i in 0..nrows as usize {
+            if !xl_col.is_null(i) {
+                xrow.push(i as u32);
             }
         }
         let nx = xrow.len() as u32;
@@ -578,10 +568,11 @@ pub(crate) fn build_excepts_vecs(
         let mut tn: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut to: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let mut xc: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
+        let eoff_sl = if eoff.is_null() { None } else { Some(crate::guard::opt_slice(eoff, ncols)) };
         for c in 0..ncols {
             let src = &cols[c];
-            let off = if eoff.is_null() { ptr::null() } else { *eoff.add(c) };
-            if !need[c] || !src.ready || src.key.is_null() || (cdefs[c].parent >= 0 && off.is_null()) {
+            let off_ptr = eoff_sl.map_or(ptr::null(), |sl| sl[c]);
+            if !need[c] || !src.ready || src.key.is_null() || (cdefs[c].parent >= 0 && off_ptr.is_null()) {
                 xc.push(SiftCPaggColC {
                     key: ptr::null(),
                     nulls: ptr::null(),
@@ -594,9 +585,11 @@ pub(crate) fn build_excepts_vecs(
                 });
                 continue;
             }
+            let off_sl = (!off_ptr.is_null()).then(|| crate::guard::opt_slice(off_ptr, nrows as usize + 1));
+            let src_col = ColSlice::from_col(src);
             let mut n = 0usize;
             for &xr in &xrow {
-                n += if !off.is_null() { (*off.add(xr as usize + 1) - *off.add(xr as usize)) as usize } else { 1 };
+                n += off_sl.map_or(1, |o| (o[xr as usize + 1] - o[xr as usize]) as usize);
             }
             tk[c].resize(n.max(1), 0);
             tn[c].resize(n.div_ceil(64) + 1, 0);
@@ -605,14 +598,13 @@ pub(crate) fn build_excepts_vecs(
             }
             let mut out_i = 0usize;
             for &xr in &xrow {
-                let (e0, e1) =
-                    if !off.is_null() { (*off.add(xr as usize), *off.add(xr as usize + 1)) } else { (xr, xr + 1) };
-                for e in e0..e1 {
-                    tk[c][out_i] = *src.key.add(e as usize);
-                    if bit_test(src.nulls, e) {
+                let (e0, e1) = off_sl.map_or((xr, xr + 1), |o| (o[xr as usize], o[xr as usize + 1]));
+                for e in e0 as usize..e1 as usize {
+                    tk[c][out_i] = src_col.keys[e];
+                    if src_col.is_null(e) {
                         tn[c][out_i / 64] |= 1u64 << (out_i % 64);
                     }
-                    if !src.ovf.is_null() && bit_test(src.ovf, e) {
+                    if src_col.is_ovf(e) {
                         to[c][out_i / 64] |= 1u64 << (out_i % 64);
                     }
                     out_i += 1;

@@ -9,41 +9,39 @@ use sift_abi::varint::put_varint;
 use sift_f1_store::super_leaf::{UnitAggSample, rollup_super_leaf};
 use sift_host::SiftError;
 pub unsafe fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, out: *mut SiftCSuperLeafC) -> bool {
-    unsafe {
-        if out.is_null() {
-            return false;
-        }
-        sift_pg_base::zero::zero_slice(out, 1);
-        let samples: Vec<UnitAggSample> = u
-            .iter()
-            .map(|a| UnitAggSample {
-                min: a.min,
-                max: a.max,
-                nvals: a.nvals,
-                nnull: a.nnull,
-                sum: a.sum.to_i128(),
-                sumsq: a.sumsq.to_i128(),
-                flags: a.flags,
-                zflags: a.zflags,
-                has_sums: a.has_sums,
-            })
-            .collect();
-        let Some(res) = rollup_super_leaf(&samples, sums) else {
-            return false;
-        };
-        let o = &mut *out;
-        o.min = res.min;
-        o.max = res.max;
-        o.nvals = res.nvals;
-        o.nnull = res.nnull;
-        o.sum_lo = res.sum_lo;
-        o.sum_hi = res.sum_hi;
-        o.sumsq_lo = res.sumsq_lo;
-        o.sumsq_hi = res.sumsq_hi;
-        o.flags = res.flags;
-        o.zflags = res.zflags;
-        true
-    }
+    // SAFETY: caller passes null or a writable `SiftCSuperLeafC`.
+    let Some(o) = (unsafe { out.as_mut() }) else {
+        return false;
+    };
+    *o = SiftCSuperLeafC::default();
+    let samples: Vec<UnitAggSample> = u
+        .iter()
+        .map(|a| UnitAggSample {
+            min: a.min,
+            max: a.max,
+            nvals: a.nvals,
+            nnull: a.nnull,
+            sum: a.sum.to_i128(),
+            sumsq: a.sumsq.to_i128(),
+            flags: a.flags,
+            zflags: a.zflags,
+            has_sums: a.has_sums,
+        })
+        .collect();
+    let Some(res) = rollup_super_leaf(&samples, sums) else {
+        return false;
+    };
+    o.min = res.min;
+    o.max = res.max;
+    o.nvals = res.nvals;
+    o.nnull = res.nnull;
+    o.sum_lo = res.sum_lo;
+    o.sum_hi = res.sum_hi;
+    o.sumsq_lo = res.sumsq_lo;
+    o.sumsq_hi = res.sumsq_hi;
+    o.flags = res.flags;
+    o.zflags = res.zflags;
+    true
 }
 pub unsafe fn sift_cpagg_super_cube(
     s: *const SiftColSchema,

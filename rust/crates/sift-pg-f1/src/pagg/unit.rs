@@ -4,8 +4,8 @@ use crate::col::pg_prim::sift_cpg_rel_name;
 use crate::common::host_out;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::guard::{call_host, opt_slice};
-use crate::pagg::read::{sift_cpagg_decode_dim, sift_cpagg_elem_cube};
-use crate::pagg::rollup_read::{sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need, sift_cpagg_rollup_dim};
+use crate::pagg::read::{decode_dim, sift_cpagg_elem_cube};
+use crate::pagg::rollup_read::{rollup_dim, sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need};
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::root::c_logic_exports::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_col_unit_super, sift_rs_col_unit_allvisible};
@@ -35,10 +35,12 @@ fn seg_try(seg: *mut SiftColSegmentC, f: impl FnOnce(&mut SiftErrBuf) -> SiftSta
     })
 }
 fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
+    // SAFETY: `seg` is an open `SiftColSegmentC` with a live index relation.
     let (name, seg_gen) = unsafe {
         let sr = &*seg;
         let nm = sift_cpg_rel_name(sr.index);
-        let s = if nm.is_null() { "?" } else { core::ffi::CStr::from_ptr(nm).to_str().unwrap_or("?") };
+        let s =
+            if nm.is_null() { "?" } else { core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(nm)).unwrap_or("?") };
         let _ = seg_direct_status(seg, SiftStatus::ErrCorruptIndex);
         (s, sr.entry.seg_gen)
     };
@@ -54,7 +56,8 @@ unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
         Ok(exact || sift_col_unit_net_dead(unit) != 0)
     }
 }
-unsafe fn x_cube(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, *const u8, u32)>, SiftError> {
+unsafe fn x_cube<'a>(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, &'a [u8])>, SiftError> {
+    // SAFETY: `seg` is an open `SiftColSegmentC`; `sift_rs_cseg_xcube` returns a slice backed by `seg`'s context.
     unsafe {
         let sr = &*seg;
         if u16::from(sr.entry.format) < SIFT_COL_FORMAT_EXCEPT as u16 {
@@ -72,7 +75,7 @@ unsafe fn x_cube(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, *co
         if v >= (*sr.schema).ncols as u64 {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(Some((v as i32, b.add(used), n - used as u32)))
+        Ok(Some((v as i32, &slice[used..])))
     }
 }
 unsafe fn x_rollup(
@@ -108,22 +111,23 @@ unsafe fn hist_except(
     u: u32,
     dim: c_int,
     mcxt: *mut HostMemCtx,
-    need: *const SiftCRollupNeedC,
+    need: Option<&SiftCRollupNeedC>,
     h: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
+    // SAFETY: `seg` is open, `mcxt` is live, and `h` is a writable `SiftCHistDimC`.
     unsafe {
         let mut x: SiftCHistDimC = FromZeros::new_zeroed();
         let schema = &*(*seg).schema;
         let cols = opt_slice(schema.cols, schema.ncols as usize);
         let is_root = dim >= SIFT_PAGG_CAL || cols[dim as usize].parent < 0;
         if is_root {
-            let Some((_xl, blob, len)) = x_cube(seg, u)? else {
+            let Some((_xl, blob)) = x_cube(seg, u)? else {
                 return Ok(false);
             };
-            if len == 0 {
+            if blob.is_empty() {
                 return Ok(false);
             }
-            let found = decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, &raw mut x)?;
+            let found = decode_dim_or_corrupt(seg, u, blob, mcxt, dim, need, &mut x)?;
             return Ok(found > 0 && sift_rs_col_hist_subtract(h, &raw const x));
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
@@ -131,8 +135,7 @@ unsafe fn hist_except(
         if !x_rollup(seg, u, parent, mcxt, &raw mut r)? {
             return Ok(false);
         }
-        Ok(sift_cpagg_rollup_dim(schema, &raw const r, dim, mcxt, &raw mut x)
-            && sift_rs_col_hist_subtract(h, &raw const x))
+        Ok(rollup_dim(&r, dim, mcxt, &mut x) && sift_rs_col_hist_subtract(h, &raw const x))
     }
 }
 unsafe fn seg_hist(
@@ -141,9 +144,10 @@ unsafe fn seg_hist(
     net: bool,
     dim: c_int,
     mcxt: *mut HostMemCtx,
-    need: *const SiftCRollupNeedC,
-    out: *mut SiftCHistDimC,
+    need: Option<&SiftCRollupNeedC>,
+    out: &mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
+    // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
         let list = if dim >= SIFT_PAGG_CAL {
@@ -168,29 +172,29 @@ unsafe fn seg_hist(
         if blob.is_null() {
             return Ok(false);
         }
+        let bytes = opt_slice(blob, len as usize);
         if list < 0 {
-            return Ok(decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? > 0);
+            return Ok(decode_dim_or_corrupt(seg, u, bytes, mcxt, dim, need, out)? > 0);
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
         if !sift_cpagg_rollup_decode(schema, blob, len, mcxt, &raw mut r) {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(sift_cpagg_rollup_dim(schema, &raw const r, dim, mcxt, out))
+        Ok(rollup_dim(&r, dim, mcxt, out))
     }
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn decode_dim_or_corrupt(
     seg: *mut SiftColSegmentC,
     u: u32,
-    blob: *const u8,
-    len: u32,
+    blob: &[u8],
     mcxt: *mut HostMemCtx,
     dim: c_int,
-    need: *const SiftCRollupNeedC,
-    out: *mut SiftCHistDimC,
+    need: Option<&SiftCRollupNeedC>,
+    out: &mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
-    let found =
-        unsafe { sift_cpagg_decode_dim((*seg).schema, opt_slice(blob, len as usize), len, mcxt, dim, need, out) };
+    // SAFETY: `seg` is open with a live schema and `mcxt` is live.
+    let found = unsafe { decode_dim(&*(*seg).schema, blob, mcxt, dim, need, out) };
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }
@@ -201,9 +205,10 @@ unsafe fn super_hist(
     k: u32,
     dim: c_int,
     mcxt: *mut HostMemCtx,
-    need: *const SiftCRollupNeedC,
-    out: *mut SiftCHistDimC,
+    need: Option<&SiftCRollupNeedC>,
+    out: &mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
+    // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
         if dim >= SIFT_PAGG_CAL || opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent >= 0 {
@@ -221,7 +226,7 @@ unsafe fn super_hist(
             if blob.is_null() {
                 return Ok(false);
             }
-            if decode_dim_or_corrupt(seg, k, blob, len, mcxt, dim, need, out)? > 0 {
+            if decode_dim_or_corrupt(seg, k, opt_slice(blob, len as usize), mcxt, dim, need, out)? > 0 {
                 return Ok(true);
             }
         }
@@ -325,7 +330,7 @@ pub unsafe fn sift_rs_col_unit_keeps_except(
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
         let ok = if sift_col_unit_stored(unit, &mut seg_raw, &mut u) {
             let seg = seg_raw;
-            x_cube(seg, u)?.is_some_and(|(xl, _, _)| xl == leaf)
+            x_cube(seg, u)?.is_some_and(|(xl, _)| xl == leaf)
         } else {
             false
         };
@@ -362,23 +367,28 @@ pub unsafe fn sift_rs_col_unit_hist(
     dict: *mut SiftColDictC,
     out: &mut bool,
 ) -> Result<(), SiftError> {
+    // SAFETY: caller passes live `unit`, `mcxt`, optional `need`, writable `d`, and optional `dict`.
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
+        let need_ref = need.as_ref();
+        let out_d = &mut *d;
         let (ok, seg) = if sift_col_unit_super(unit, &mut seg_raw, &mut u) {
             let seg = seg_raw;
-            (super_hist(seg, u, dim, mcxt, need, d)?, seg)
+            (super_hist(seg, u, dim, mcxt, need_ref, out_d)?, seg)
         } else if !unit_preagg_ok(unit)? {
             (false, ptr::null_mut())
         } else {
             let _ = sift_col_unit_stored(unit, &mut seg_raw, &mut u);
             let seg = seg_raw;
             let net = sift_col_unit_net_dead(unit) != 0;
-            let got = seg_hist(seg, u, net, dim, mcxt, need, d)?
-                && ((*unit).except < 0 || hist_except(seg, u, dim, mcxt, need, d)?);
+            let got = seg_hist(seg, u, net, dim, mcxt, need_ref, out_d)?
+                && ((*unit).except < 0 || hist_except(seg, u, dim, mcxt, need_ref, out_d)?);
             (got, seg)
         };
-        if ok && !dict.is_null() && dim < SIFT_PAGG_CAL {
-            attach_seg_dict_view(seg, dim, dict, false)?;
+        if ok && dim < SIFT_PAGG_CAL {
+            if let Some(dict_ref) = dict.as_mut() {
+                attach_seg_dict_view(seg, dim, dict_ref, false)?;
+            }
         }
         *out = ok;
         Ok(())
@@ -387,9 +397,10 @@ pub unsafe fn sift_rs_col_unit_hist(
 unsafe fn attach_seg_dict_view(
     seg: *mut SiftColSegmentC,
     dim: c_int,
-    dict: *mut SiftColDictC,
+    dict: &mut SiftColDictC,
     zero_if_non_str: bool,
 ) -> Result<(), SiftError> {
+    // SAFETY: `seg` is open with a live schema.
     unsafe {
         let sr = &*seg;
         let schema = &*sr.schema;
@@ -400,7 +411,7 @@ unsafe fn attach_seg_dict_view(
             let id = (sr.entry.seg_gen << 8) | (dim as u64);
             sift_cdict_view(cdict, id, dict);
         } else if zero_if_non_str {
-            sift_pg_base::zero::zero_slice(dict, 1);
+            *dict = FromZeros::new_zeroed();
         }
         Ok(())
     }
@@ -451,8 +462,9 @@ pub unsafe fn sift_rs_col_unit_rollup(
                 return Ok(());
             }
         }
-        for j in 0..(r.ndims as usize) {
-            attach_seg_dict_view(seg, c_int::from(r.dim[j]), dict.add(j), true)?;
+        let dicts = crate::guard::opt_slice_mut(dict, r.ndims as usize);
+        for (j, d) in dicts.iter_mut().enumerate() {
+            attach_seg_dict_view(seg, c_int::from(r.dim[j]), d, true)?;
         }
         *out = true;
         Ok(())
@@ -466,7 +478,8 @@ pub unsafe fn sift_rs_pagg_seg_hist(
     out_hd: &mut SiftCHistDimC,
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok = unsafe { seg_hist(seg, u, false, dim, mcxt, ptr::null(), out_hd)? };
+    // SAFETY: caller passes an open `SiftColSegmentC` and live `mcxt`.
+    let ok = unsafe { seg_hist(seg, u, false, dim, mcxt, None, out_hd)? };
     *out_ok = ok;
     Ok(())
 }

@@ -73,11 +73,11 @@ fn decode_dim_into(
     leaf: i32,
     mcxt: *mut HostMemCtx,
     need: Option<&SiftCRollupNeedC>,
-    hd: *mut SiftCHistDimC,
+    hr: &mut SiftCHistDimC,
 ) -> bool {
+    // SAFETY: `mcxt` is a live PostgreSQL memory context for decoded array allocations.
     unsafe {
-        sift_pg_base::zero::zero_slice(hd, 1);
-        let hr = &mut *hd;
+        *hr = sift_pg_base::zero::FromZeros::new_zeroed();
         hr.leaf = leaf;
         let mut r = Rd::new(body);
         if r.rem() < 2 {
@@ -177,7 +177,8 @@ fn decode_dim_into(
                     return false;
                 }
                 hr.sumf[m] = sf_ptr;
-                sift_pg_base::guard::copy_opt(r.data.as_ptr().add(r.pos), sf_ptr.cast::<u8>(), ng * 8);
+                let dst_bytes: *mut u8 = sf_ptr.cast();
+                crate::guard::opt_slice_mut(dst_bytes, ng * 8).copy_from_slice(&r.data[r.pos..r.pos + ng * 8]);
                 r.pos += ng * 8;
                 continue;
             }
@@ -351,7 +352,7 @@ pub unsafe fn sift_cpagg_decode(
         };
         let hr = &mut *h;
         for (d, (leaf, blen)) in entries.iter().enumerate() {
-            if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt, None, &raw mut hr.dim[d]) {
+            if !decode_dim_into(sr, &p[..*blen], *leaf, mcxt, None, &mut hr.dim[d]) {
                 return false;
             }
             p = &p[*blen..];
@@ -360,37 +361,29 @@ pub unsafe fn sift_cpagg_decode(
         true
     }
 }
-pub unsafe fn sift_cpagg_decode_dim(
-    s: *const SiftColSchema,
+pub(crate) unsafe fn decode_dim(
+    s: &SiftColSchema,
     blob: &[u8],
-    len: u32,
     mcxt: *mut HostMemCtx,
     leaf: c_int,
-    need: *const SiftCRollupNeedC,
-    out: *mut SiftCHistDimC,
+    need: Option<&SiftCRollupNeedC>,
+    out: &mut SiftCHistDimC,
 ) -> c_int {
-    unsafe {
-        let Some(sr) = F1SchemaView::from_ptr(s) else {
-            return -1;
-        };
-        if blob.is_empty() || len == 0 || out.is_null() {
-            return -1;
-        }
-        let raw = blob;
-        let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
-            return -1;
-        };
-        let need_ref = need.as_ref();
-        for (lf, blen) in entries {
-            if lf == leaf
-                || (leaf >= SIFT_PAGG_CAL && lf >= SIFT_PAGG_CAL && lf % SIFT_PAGG_CAL == leaf % SIFT_PAGG_CAL)
-            {
-                return if decode_dim_into(sr, &p[..blen], lf, mcxt, need_ref, out) { 1 } else { -1 };
-            }
-            p = &p[blen..];
-        }
-        0
+    // SAFETY: `s` is a live `SiftColSchema` and `mcxt` is a live memory context.
+    let sr = unsafe { F1SchemaView::from_ref(s) };
+    if blob.is_empty() {
+        return -1;
     }
+    let Some((entries, mut p)) = read_dir(sr, blob, SIFT_PAGG_MAX_DIMS, true) else {
+        return -1;
+    };
+    for (lf, blen) in entries {
+        if lf == leaf || (leaf >= SIFT_PAGG_CAL && lf >= SIFT_PAGG_CAL && lf % SIFT_PAGG_CAL == leaf % SIFT_PAGG_CAL) {
+            return if decode_dim_into(sr, &p[..blen], lf, mcxt, need, out) { 1 } else { -1 };
+        }
+        p = &p[blen..];
+    }
+    0
 }
 pub unsafe fn sift_cpagg_elem_cube(
     s: *const SiftColSchema,

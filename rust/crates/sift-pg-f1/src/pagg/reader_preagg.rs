@@ -41,10 +41,10 @@ pub struct SiftSrcPreaggC {
 }
 sift_pg_base::from_zeros!(SiftSrcPreaggC);
 pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrcPreaggC) {
-    if spec.is_null() || pa.is_null() {
+    // SAFETY: caller passes null or valid `SiftCPaggSpecC` and `SiftSrcPreaggC`.
+    let (Some(sp), Some(out)) = (unsafe { (spec.as_ref(), pa.as_mut()) }) else {
         return;
-    }
-    let (sp, out) = unsafe { (&*spec, &mut *pa) };
+    };
     out.aggs = true;
     if sp.off {
         return;

@@ -3,7 +3,6 @@ pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) use crate::consts::SIFT_PAGG_MAX_DIMS;
 pub(crate) use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS};
 pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
-use crate::core::bit_test;
 use crate::core::wide::SiftW128C;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::runs::SiftCPaggColC;
@@ -220,13 +219,53 @@ impl<'a> Rd<'a> {
         true
     }
 }
-pub(crate) fn has_ovf(c: &SiftCPaggColC) -> bool {
-    if c.ovf.is_null() || c.n == 0 {
-        return false;
+/// Borrowed slice view of a `SiftCPaggColC`'s keys and optional null/overflow bitmaps.
+#[derive(Copy, Clone)]
+pub(crate) struct ColSlice<'a> {
+    pub(crate) keys: &'a [i64],
+    pub(crate) nulls: Option<&'a [u64]>,
+    pub(crate) ovf: Option<&'a [u64]>,
+}
+#[inline]
+fn bitmap_test(words: &[u64], i: usize) -> bool {
+    let w = i >> 6;
+    w < words.len() && ((words[w] >> (i & 63)) & 1) != 0
+}
+impl<'a> ColSlice<'a> {
+    /// # Safety
+    /// When `c.n > 0`, `c.key` (when non-null) must hold `c.n` readable `i64`s, and non-null `c.nulls`/`c.ovf`
+    /// must hold `c.n.div_ceil(64)` readable `u64` words for `'a`.
+    pub(crate) unsafe fn from_col(c: &SiftCPaggColC) -> Self {
+        let n = c.n as usize;
+        let nw = n.div_ceil(64);
+        // SAFETY: caller guarantees `c.key`, `c.nulls`, and `c.ovf` cover `n` rows for `'a`.
+        unsafe {
+            let keys = if c.key.is_null() || n == 0 { &[] } else { crate::guard::opt_slice(c.key, n) };
+            let nulls = (!c.nulls.is_null() && nw > 0).then(|| crate::guard::opt_slice(c.nulls, nw));
+            let ovf = (!c.ovf.is_null() && nw > 0).then(|| crate::guard::opt_slice(c.ovf, nw));
+            Self { keys, nulls, ovf }
+        }
     }
-    let nw = (c.n as usize).div_ceil(64);
-    let words = unsafe { crate::guard::opt_slice(c.ovf, nw) };
-    words.iter().any(|&w| w != 0)
+    #[inline]
+    pub(crate) fn is_null(&self, i: usize) -> bool {
+        self.nulls.is_some_and(|w| bitmap_test(w, i))
+    }
+    #[inline]
+    pub(crate) fn has_nulls(&self) -> bool {
+        self.nulls.is_some_and(|w| w.iter().any(|&x| x != 0))
+    }
+    #[inline]
+    pub(crate) fn is_ovf(&self, i: usize) -> bool {
+        self.ovf.is_some_and(|w| bitmap_test(w, i))
+    }
+    #[inline]
+    pub(crate) fn has_ovf(&self) -> bool {
+        self.ovf.is_some_and(|w| w.iter().any(|&x| x != 0))
+    }
+}
+pub(crate) fn has_ovf(c: &SiftCPaggColC) -> bool {
+    // SAFETY: `c` is a valid column descriptor from the current batch.
+    unsafe { ColSlice::from_col(c) }.has_ovf()
 }
 #[inline]
 pub(crate) fn col_usable(c: &SiftCPaggColC, nrows: u32) -> bool {
@@ -284,37 +323,32 @@ pub(crate) fn cal_type_inner(s: crate::abi::F1SchemaView<'_>, c: usize) -> bool 
         && d.store == SIFT_COLS_INT
         && d.parent < 0
 }
-pub(crate) fn cal_days_inner(c: &SiftCPaggColC, date: bool, nrows: u32, out: &mut [i64]) -> bool {
-    unsafe {
-        let lo = cal_min();
-        let hi = if date { PAGG_DATE_DAYS } else { PAGG_TS_DAYS };
-        for (i, slot) in out.iter_mut().take(nrows as usize).enumerate() {
-            if bit_test(c.nulls, i as u32) {
-                *slot = 0;
-                continue;
-            }
-            let k = *c.key.add(i);
-            let is_inf = if date {
-                k == i64::from(i32::MIN) || k == i64::from(i32::MAX)
-            } else {
-                k == i64::MAX || k == i64::MIN
-            };
-            if is_inf {
-                return false;
-            }
-            let d = if date { k } else { day_of(k) };
-            if d < lo || d > hi {
-                return false;
-            }
-            *slot = d;
+pub(crate) fn cal_days_inner(c: ColSlice<'_>, date: bool, nrows: u32, out: &mut [i64]) -> bool {
+    let lo = cal_min();
+    let hi = if date { PAGG_DATE_DAYS } else { PAGG_TS_DAYS };
+    for (i, slot) in out.iter_mut().take(nrows as usize).enumerate() {
+        if c.is_null(i) {
+            *slot = 0;
+            continue;
         }
-        true
+        let k = c.keys[i];
+        let is_inf =
+            if date { k == i64::from(i32::MIN) || k == i64::from(i32::MAX) } else { k == i64::MAX || k == i64::MIN };
+        if is_inf {
+            return false;
+        }
+        let d = if date { k } else { day_of(k) };
+        if d < lo || d > hi {
+            return false;
+        }
+        *slot = d;
     }
+    true
 }
-pub(crate) fn cal_cells_inner(c: &SiftCPaggColC, nrows: u32, grain: i32, days: &[i64], out: &mut [i64]) {
+pub(crate) fn cal_cells_inner(c: ColSlice<'_>, nrows: u32, grain: i32, days: &[i64], out: &mut [i64]) {
     let (mut last_day, mut last_cell, mut have) = (0i64, 0i64, false);
     for i in 0..(nrows as usize) {
-        if unsafe { bit_test(c.nulls, i as u32) } {
+        if c.is_null(i) {
             out[i] = 0;
             continue;
         }
@@ -333,6 +367,7 @@ pub unsafe fn sift_cpagg_cal_rows(
     c: *const SiftCPaggColC,
     cells: *mut i64,
 ) -> bool {
+    // SAFETY: caller passes live schema, `SiftCPaggColC`, and `c.n`-element `cells` buffer.
     unsafe {
         if s.is_null() || c.is_null() || cells.is_null() || leaf < 0 {
             return false;
@@ -340,14 +375,15 @@ pub unsafe fn sift_cpagg_cal_rows(
         let (Some(sv), cr) = (crate::abi::F1SchemaView::from_ptr(s), &*c) else {
             return false;
         };
+        let col = ColSlice::from_col(cr);
         let date = sv.col(leaf as usize).is_some_and(|d| d.col_type == SIFT_COLT_DATE);
         let n = cr.n as usize;
         let mut days = vec![0i64; n.max(1)];
-        if !cal_days_inner(cr, date, cr.n, &mut days) {
+        if !cal_days_inner(col, date, cr.n, &mut days) {
             return false;
         }
         let dst = crate::guard::opt_slice_mut(cells, n);
-        cal_cells_inner(cr, cr.n, grain, &days, dst);
+        cal_cells_inner(col, cr.n, grain, &days, dst);
         true
     }
 }
@@ -396,10 +432,15 @@ pub unsafe fn sift_cdsets_build(
         if s.is_null() || cols.is_null() || leaf.is_null() || cal < 0 || nleaf <= 0 {
             return Ok(());
         }
-        let date = &*cols.add(cal as usize);
+        let Some(sv) = crate::abi::F1SchemaView::from_ptr(s) else {
+            return Ok(());
+        };
+        let cslice = crate::guard::opt_slice(cols, sv.ncols());
+        let date = &cslice[cal as usize];
         if !date.ready || date.key.is_null() {
             return Ok(());
         }
+        let date_col = ColSlice::from_col(date);
         let nr = nrows as usize;
         let mut cell = vec![0i64; nr.max(1)];
         if !sift_cpagg_cal_rows(s, cal, SIFT_CAL_MONTH, date, cell.as_mut_ptr()) {
@@ -407,7 +448,7 @@ pub unsafe fn sift_cdsets_build(
         }
         let mut months: Vec<i64> = Vec::with_capacity(nr);
         for (i, &cval) in cell.iter().take(nr).enumerate() {
-            if !bit_test(date.nulls, i as u32) {
+            if !date_col.is_null(i) {
                 months.push(cval);
             }
         }
@@ -427,16 +468,18 @@ pub unsafe fn sift_cdsets_build(
         let mut built_leaves = 0u32;
         let leaves = crate::guard::opt_slice(leaf, nleaf.max(0) as usize);
         for &lf in leaves {
-            let c = &*cols.add(lf as usize);
-            if !c.ready || c.key.is_null() || has_ovf(c) {
+            let c = &cslice[lf as usize];
+            if !c.ready || c.key.is_null() {
                 continue;
             }
-            let mut lo = i64::MAX;
-            let mut hi = i64::MIN;
+            let col = ColSlice::from_col(c);
+            if col.has_ovf() {
+                continue;
+            }
+            let (mut lo, mut hi) = (i64::MAX, i64::MIN);
             for i in 0..nr {
-                let is_n = bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32);
-                if !is_n {
-                    let v = *c.key.add(i);
+                if !col.is_null(i) && !date_col.is_null(i) {
+                    let v = col.keys[i];
                     lo = lo.min(v);
                     hi = hi.max(v);
                 }
@@ -452,11 +495,10 @@ pub unsafe fn sift_cdsets_build(
             let mut words = vec![0u64; (nmonths as usize) * (nwords as usize)];
             let mut m = 0usize;
             for (i, &cval) in cell.iter().take(nr).enumerate() {
-                let is_n = bit_test(c.nulls, i as u32) || bit_test(date.nulls, i as u32);
-                if is_n {
+                if col.is_null(i) || date_col.is_null(i) {
                     continue;
                 }
-                let v = ((*c.key.add(i)) - wbase * 64) as usize;
+                let v = (col.keys[i] - wbase * 64) as usize;
                 if cval != months[m]
                     && let Ok(pos) = months.binary_search(&cval)
                 {
@@ -499,8 +541,9 @@ pub unsafe fn sift_cdsets_leaves(
             return -1;
         }
         *cal = cal_id as i32;
+        let leaf_sl = crate::guard::opt_slice_mut(leaf, nleaf as usize);
         let (mut at, mut prev) = (16u64 + mbytes, -1i32);
-        for i in 0..nleaf {
+        for (i, dst) in leaf_sl.iter_mut().enumerate() {
             if at + 16 > u64::from(len) {
                 return -1;
             }
@@ -518,7 +561,7 @@ pub unsafe fn sift_cdsets_leaves(
             }
             at += 16 + bytes;
             prev = lf as i32;
-            *leaf.add(i as usize) = lf as i32;
+            *dst = lf as i32;
         }
         if at == u64::from(len) { nleaf as i32 } else { -1 }
     }
