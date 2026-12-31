@@ -22,7 +22,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_table::rows::HostRow;
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
 /// Rows of the heap on their way to a buffer: the one projected last, and what it takes to project them.
-struct HeapRows {
+struct HeapRowProjector {
     index: *mut HostRel,
     cur: *mut c_void,
     values: *mut c_void,
@@ -34,14 +34,14 @@ struct HeapRows {
     key: RowKey,
 }
 
-impl Drop for HeapRows {
+impl Drop for HeapRowProjector {
     fn drop(&mut self) {
         // SAFETY: the cursor is open until here.
         let _ = unsafe { StageRows::new(0, 1, self.cur).flush_result() };
     }
 }
 
-impl HeapRows {
+impl HeapRowProjector {
     /// Projects the row at `tid`, which was fetched last, and hands it to `take`. `staged` rows have a key already.
     unsafe fn project(
         &mut self,
@@ -84,7 +84,7 @@ unsafe fn open_cur_state(
     want_cols: Option<&[bool]>,
     blks: *mut u32,
     nblks: u32,
-) -> Result<HeapRows, SiftError> {
+) -> Result<HeapRowProjector, SiftError> {
     unsafe {
         let f = sift_f2_rel(index);
         let mut rc = StorageAccess::new(11, 0, index);
@@ -123,7 +123,7 @@ unsafe fn open_cur_state(
         or.buffer = blks.cast();
 
         or.flush_result()?;
-        Ok(HeapRows {
+        Ok(HeapRowProjector {
             index,
             cur: or.source,
             values: or.target.cast(),

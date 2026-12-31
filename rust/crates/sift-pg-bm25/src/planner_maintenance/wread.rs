@@ -94,10 +94,10 @@ sift_pg_base::pg_backend_local! {
 }
 /// Reads the documents of a write buffer.
 pub(crate) struct WbufReader {
-    pages: Pages,
+    pages: WbufPages,
     docs: WbufReaderDriver,
 }
-struct Pages {
+struct WbufPages {
     index: *mut HostRel,
     entry: SiftSegEntry,
     lanes: LaneCursor,
@@ -111,7 +111,7 @@ fn page_data(page: &PageBytes) -> &[u8] {
 fn page_used(page: &PageBytes) -> usize {
     usize::from(u16_at(page, core::mem::offset_of!(PgPageHeader, pd_lower))).saturating_sub(SIFT_PAGE_DATA_OFFSET)
 }
-impl WbufPageHost for Pages {
+impl WbufPageHost for WbufPages {
     fn next_page(&mut self, filter: PageFilter<'_>, totals: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
         let format = u16::from(self.entry.format);
         let hs = hdr_size(format);
@@ -151,7 +151,7 @@ impl WbufReader {
         // SAFETY: the caller's.
         let lanes = unsafe { sift_lane_open(index, &(*entry).into()) }?;
         let page = Box::new([0; BLCKSZ]);
-        let pages = Pages { index, entry: *entry, lanes, page, used: 0 };
+        let pages = WbufPages { index, entry: *entry, lanes, page, used: 0 };
         Ok(Self { pages, docs: WbufReaderDriver::new(entry.seg_gen, need_pos) })
     }
     pub(crate) fn next(&mut self) -> Result<Option<WbufDoc<'_>>, SiftError> {
