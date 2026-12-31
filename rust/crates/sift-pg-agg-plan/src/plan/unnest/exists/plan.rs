@@ -3,6 +3,7 @@ use crate::hooks::{
     sift_rs_un_exists_norm_fn, sift_rs_un_exists_reuse_fixed_stream, sift_rs_un_exists_test_need,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, INDEX_VAR, SAGG_E_RECORDSET, SIFT_AGG_XFLAG_VATT};
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SAGG_E_UNNEST;
@@ -22,9 +23,7 @@ use crate::plan::unnest::host::{
     bms_is_subset, lappend, list_copy, list_len, list_make1, list_make3, list_nth, list_nth_cell_ptr_addr,
     make_bool_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
 };
-use crate::plan::unnest::host_plan::{
-    agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info,
-};
+use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info};
 use crate::plan::unnest::jsonb::{
     unnest_array_ok_inner, unnest_array_rte_inner, unnest_exists_rte_inner, unnest_rte_col_inner,
 };
@@ -45,20 +44,19 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
 use sift_pg_base::pg::ast::list_iter_ptr;
 fn stream_of<'a>(
-    p: *mut sift_abi::PgNode,
+    p: &CAggPlan,
     st: &'a mut TestStreams,
     array: *const sift_abi::PgNode,
     fn_kind: u32,
     at: &mut c_int,
 ) -> Result<Option<&'a mut CSiftAggElemRte>, SiftError> {
-    let pv = agg_plan_view(p.cast());
     for idx in st.nfixed..st.n {
         if st.rte[idx].r#fn == fn_kind && pg_equal(st.rte[idx].array.cast(), array)? {
             *at = idx as c_int;
             return Ok(Some(&mut st.rte[idx]));
         }
     }
-    if st.n == SIFT_AGG_XSTREAMS || (st.n > 0 && !pv.jb_streams()) {
+    if st.n == SIFT_AGG_XSTREAMS || (st.n > 0 && !p.jb_streams()) {
         return Ok(None);
     }
     let idx = st.n;
@@ -144,18 +142,13 @@ fn reuse_fixed_stream(
     b.test.stream = 0;
     Ok(true)
 }
-unsafe fn build_exists(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    st: &mut TestStreams,
-    b: &mut TestBuilt,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn build_exists(p: &CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> Result<bool, SiftError> {
     unsafe {
         let c = &*b.cand;
         let mut one = CSiftAggElemRte::default();
         if !c.td.is_null() {
             let td = &*c.td;
-            if !pv.has_jsonb() || !unnest_array_ok_inner(*pv.root, *pv.rel, td.rte.array.cast())? {
+            if !p.has_jsonb() || !unnest_array_ok_inner(p.root, p.rel.cast(), td.rte.array.cast())? {
                 return Ok(false);
             }
             b.elem_rel = td.elem_rel;
@@ -171,7 +164,7 @@ unsafe fn build_exists(
             rter.u32s[0] = relid;
             let rte = rter.execute()?.arg0;
             if !unnest_exists_rte_inner(rte.cast(), c.sp.cast(), &mut one)?
-                || !unnest_array_ok_inner(*pv.root, *pv.rel, one.array.cast())?
+                || !unnest_array_ok_inner(p.root, p.rel.cast(), one.array.cast())?
             {
                 return Ok(false);
             }
@@ -180,7 +173,7 @@ unsafe fn build_exists(
         if reuse_fixed_stream(st, &one, fn_kind, b)? {
             return Ok(true);
         }
-        let Some(rte) = stream_of(p.cast(), st, one.array.cast(), fn_kind, &mut b.test.stream)? else {
+        let Some(rte) = stream_of(p, st, one.array.cast(), fn_kind, &mut b.test.stream)? else {
             return Ok(false);
         };
         if fn_kind != SAGG_E_RECORDSET && rte.array.is_null() {
@@ -189,21 +182,16 @@ unsafe fn build_exists(
         Ok(fn_kind != SAGG_E_RECORDSET || merge_declared(rte, &one, b)?)
     }
 }
-unsafe fn build_path(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    st: &mut TestStreams,
-    b: &mut TestBuilt,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn build_path(p: &mut CAggPlan, st: &mut TestStreams, b: &mut TestBuilt) -> Result<bool, SiftError> {
     unsafe {
         let e = (*b.cand).node;
-        let is_table = *pv.is_table;
+        let is_table = p.is_table;
         let array = unnest_path_array_inner(e.cast(), is_table)?;
-        if array.is_null() || !unnest_array_ok_inner(*pv.root, *pv.rel, array.cast())? {
+        if array.is_null() || !unnest_array_ok_inner(p.root, p.rel.cast(), array.cast())? {
             return Ok(false);
         }
         let pfn = unnest_path_fn_inner(e.cast())?;
-        let Some(rte) = stream_of(p.cast(), st, array, pfn, &mut b.test.stream)? else {
+        let Some(rte) = stream_of(p, st, array, pfn, &mut b.test.stream)? else {
             return Ok(false);
         };
         if rte.array.is_null() {
@@ -213,44 +201,40 @@ unsafe fn build_path(
         b.test.nullable = true;
         b.heap = pg_copy(e.cast())?.cast();
         if !is_table {
-            return Ok(unnest_path_quals_inner(p.cast(), rte, e.cast(), &mut b.parts)?
+            return Ok(unnest_path_quals_inner(p, rte, e.cast(), &mut b.parts)?
                 && (!unnest_path_keyed_inner(e.cast())?
-                    || unnest_doc_leaf_inner(p.cast(), rte, &mut b.test.doc_leaf)?
+                    || unnest_doc_leaf_inner(p, rte, &mut b.test.doc_leaf)?
                     || b.test.need == 1));
         }
-        if pv.jb_exact_values() && b.test.need == 1 && unnest_path_keyed_inner(e.cast())? {
+        if p.jb_exact_values() && b.test.need == 1 && unnest_path_keyed_inner(e.cast())? {
             let mut typed = *rte;
             typed.names = list_copy(rte.names.cast())?.cast();
             typed.types = list_copy(rte.types.cast())?.cast();
             typed.kinds = list_copy(rte.kinds.cast())?.cast();
-            if unnest_path_quals_inner(p.cast(), &mut typed, e.cast(), &mut b.parts)? {
+            if unnest_path_quals_inner(p, &mut typed, e.cast(), &mut b.parts)? {
                 *rte = typed;
                 return Ok(true);
             }
         }
-        *pv.heap_rows = true;
+        p.heap_rows = true;
         Ok(true)
     }
 }
-unsafe fn array_elems_held(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    e: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+unsafe fn array_elems_held(p: &mut CAggPlan, e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut rte = CSiftAggElemRte::default();
     unnest_array_rte_inner(array_test_array_inner(e.cast())?, &mut rte)?;
     rte.r#fn = SAGG_E_UNNEST;
     let mut el = CSiftAggXElem::zero();
     let mut names = ptr::null_mut();
-    Ok(unsafe { unnest_elem_seed_inner(p.cast(), &rte, false, &mut el, &mut names)? } && el.image == 0)
+    Ok(unsafe { unnest_elem_seed_inner(p, &rte, false, &mut el, &mut names)? } && el.image == 0)
 }
 unsafe fn build_tests(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: &mut CAggPlan,
     cands: *const sift_abi::PgList,
     st: &mut TestStreams,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
     unsafe {
-        let rel_relids = crate::plan::unnest::host::rel_paths(*pv.rel)?.arg0;
+        let rel_relids = crate::plan::unnest::host::rel_paths(p.rel.cast())?.arg0;
         for item in crate::plan::unnest::host::list_ptrs(cands.cast()) {
             let c_ptr = item.cast::<TestCand>();
             let c = &*c_ptr;
@@ -265,7 +249,7 @@ unsafe fn build_tests(
             let b = mcxt_alloc(ptr::null_mut(), size_of::<TestBuilt>(), true)?.cast::<TestBuilt>();
             let built = &mut *b;
             built.cand = c_ptr;
-            built.index = list_len((*pv.tests).cast())?;
+            built.index = list_len(p.tests.cast())?;
             built.test = CSiftAggXTest::zero();
             built.test.need = sift_rs_un_exists_test_need(!c.r#where.is_null(), c.negated);
             built.test.joined = !c.bind.is_null() || defer_td;
@@ -274,18 +258,17 @@ unsafe fn build_tests(
             if !ok {
                 return Ok(false);
             }
-            *pv.tests = lappend((*pv.tests).cast(), b.cast())?.cast();
+            p.tests = lappend(p.tests.cast(), b.cast())?.cast();
         }
         Ok(true)
     }
 }
-unsafe fn seed_streams(p: *mut crate::plan::abi::rewrite::CAggPlan, st: &TestStreams) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn seed_streams(p: &mut CAggPlan, st: &TestStreams) -> Result<bool, SiftError> {
     unsafe {
-        let x = &mut *(*pv.xseed);
+        let x = &mut *p.xseed;
         for s in st.nfixed.max(1)..st.n {
             let (mut names, idx) = (ptr::null_mut(), x.nstreams as usize);
-            if !unnest_elem_seed_inner(p.cast(), &st.rte[s], false, &mut x.streams[idx], &mut names)? {
+            if !unnest_elem_seed_inner(p, &st.rte[s], false, &mut x.streams[idx], &mut names)? {
                 return Ok(false);
             }
             x.stream_names = lappend(x.stream_names.cast(), names.cast())?.cast();
@@ -295,32 +278,30 @@ unsafe fn seed_streams(p: *mut crate::plan::abi::rewrite::CAggPlan, st: &TestStr
         Ok(true)
     }
 }
-unsafe fn build_exists_quals(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn build_exists_quals(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let own = *pv.elem_rel;
+        let own = p.elem_rel;
         let mut ok = true;
         let res = (|| -> Result<bool, SiftError> {
-            for item in crate::plan::unnest::host::list_ptrs((*pv.tests).cast()) {
+            for item in crate::plan::unnest::host::list_ptrs(p.tests.cast()) {
                 let b = &mut *item.cast::<TestBuilt>();
-                *pv.elem_rel = b.elem_rel.cast();
-                *pv.elem_map = b.map.as_ptr();
-                *pv.elem_stream = b.test.stream;
+                p.elem_rel = b.elem_rel.cast();
+                p.elem_map = b.map.as_ptr();
+                p.elem_stream = b.test.stream;
                 ok = ok && ((*b.cand).sp.is_null() || exists_quals(p, b)?);
             }
             Ok(ok)
         })();
-        *pv.elem_rel = own;
-        *pv.elem_map = ptr::null();
-        *pv.elem_stream = 0;
+        p.elem_rel = own;
+        p.elem_map = ptr::null();
+        p.elem_stream = 0;
         res
     }
 }
-unsafe fn store_tests(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn store_tests(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let x = &mut *(*pv.xseed);
-        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+        let x = &mut *p.xseed;
+        for i_item in list_iter_ptr::<sift_abi::PgNode>(p.tests.cast()) {
             let b = &*i_item.cast::<TestBuilt>();
             x.test[x.ntests as usize] = b.test;
             x.ntests += 1;
@@ -347,11 +328,7 @@ impl TestInfo {
         list_nth_cell_ptr_addr(seed.test_quals.cast(), self.index)
     }
 }
-pub unsafe fn unnest_test_info_inner(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
-    at: c_int,
-    by_dim: bool,
-) -> Result<Option<TestInfo>, SiftError> {
+pub unsafe fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> Result<Option<TestInfo>, SiftError> {
     unsafe {
         let plan = &*p;
         let tests = plan.tests;
@@ -380,7 +357,7 @@ pub unsafe fn unnest_test_info_inner(
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_test_info(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
+    p: *const CAggPlan,
     at: c_int,
     by_dim: bool,
     elem_rel: *mut *mut sift_abi::HostRelOptInfo,
@@ -390,7 +367,7 @@ pub unsafe extern "C" fn sift_agg_unnest_test_info(
     tq: *mut *mut *mut sift_abi::PgList,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        let Some(info) = unnest_test_info_inner(p, at, by_dim)? else {
+        let Some(info) = unnest_test_info_inner(&mut *p.cast_mut(), at, by_dim)? else {
             return Ok(false);
         };
         crate::guard::write_opt(elem_rel, info.elem_rel);
@@ -405,31 +382,30 @@ pub unsafe extern "C" fn sift_agg_unnest_test_info(
     })
 }
 pub unsafe fn unnest_tests_beside_inner(
-    p: *mut sift_abi::PgNode,
+    p: &mut CAggPlan,
     own: &CSiftAggElemRte,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgNode,
     splits: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let pv = agg_plan_view(p.cast());
     unsafe {
-        let streams = pv.jb_streams();
-        let wflags = pv.jb_where_flags() && !*pv.is_table;
+        let streams = p.jb_streams();
+        let wflags = p.jb_where_flags() && !p.is_table;
         let cands = collect_cands(
-            *pv.root,
-            (*pv.rel).cast(),
+            p.root,
+            p.rel.cast(),
             out.cast(),
             extra,
             wflags,
-            *pv.is_table,
+            p.is_table,
             splits.cast(),
-            p.cast(),
-            (*pv.test_dims).cast(),
+            ptr::from_mut(p).cast(),
+            p.test_dims.cast(),
         )?;
         if cands.is_null() || !streams {
             return Ok(());
         }
-        let x = &mut *(*pv.xseed);
+        let x = &mut *p.xseed;
         for pass in 0..2 {
             let mut st = TestStreams::new();
             st.n = 1;
@@ -447,14 +423,14 @@ pub unsafe fn unnest_tests_beside_inner(
                 only_filter.cast()
             };
             if !try_cands.is_null()
-                && build_tests(p.cast(), try_cands.cast(), &mut st)?
-                && seed_streams(p.cast(), &st)?
-                && build_exists_quals(p.cast())?
-                && store_tests(p.cast())?
+                && build_tests(p, try_cands.cast(), &mut st)?
+                && seed_streams(p, &st)?
+                && build_exists_quals(p)?
+                && store_tests(p)?
             {
                 return Ok(());
             }
-            *pv.tests = ptr::null_mut();
+            p.tests = ptr::null_mut();
             x.nstreams = 0;
             x.ntests = 0;
             x.stream_names = ptr::null_mut();
@@ -466,21 +442,17 @@ pub unsafe fn unnest_tests_beside_inner(
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_tests_beside(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: *mut CAggPlan,
     own: *const CSiftAggElemRte,
     out: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     splits: *const sift_abi::PgList,
 ) {
-    pg_call(|| unsafe { unnest_tests_beside_inner(p.cast(), &*own, out.cast(), extra.cast(), splits.cast()) });
+    pg_call(|| unsafe { unnest_tests_beside_inner(&mut *p, &*own, out.cast(), extra.cast(), splits.cast()) });
 }
-unsafe fn test_flag(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
-    node: *const sift_abi::PgNode,
-) -> Result<c_int, SiftError> {
-    let pv = agg_plan_view(p.cast_mut());
+unsafe fn test_flag(p: &CAggPlan, node: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
     unsafe {
-        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+        for i_item in list_iter_ptr::<sift_abi::PgNode>(p.tests.cast()) {
             let b = &*i_item.cast::<TestBuilt>();
             let cand = &*b.cand;
             if cand.r#where.is_null() && pg_equal(cand.node.cast(), node.cast())? {
@@ -491,64 +463,54 @@ unsafe fn test_flag(
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_test_qual(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
+    p: *const CAggPlan,
     conjunct: *const sift_abi::PgNode,
 ) -> *mut sift_abi::handles::Expr {
-    pg_call_ret(ptr::null_mut(), || {
-        let pv = agg_plan_view(p.cast_mut());
-        unsafe {
-            let mut negated = false;
-            let node = test_node(*pv.root, conjunct, *pv.is_table, &mut negated)?;
-            let k = if !node.is_null() { test_flag(p, node.cast())? } else { -1 };
-            if k < 0 {
-                return Ok(ptr::null_mut());
-            }
-            let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
-            make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
-                .map(|p| p.cast())
+    pg_call_ret(ptr::null_mut(), || unsafe {
+        let p = &mut *p.cast_mut();
+        let mut negated = false;
+        let node = test_node(p.root, conjunct, p.is_table, &mut negated)?;
+        let k = if !node.is_null() { test_flag(p, node.cast())? } else { -1 };
+        if k < 0 {
+            return Ok(ptr::null_mut());
         }
+        let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
+        make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
+            .map(|p| p.cast())
     })
 }
-pub unsafe extern "C" fn sift_agg_unnest_test_vatt(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
-    e: *const sift_abi::handles::Expr,
-) -> c_int {
-    pg_call_ret(0, || {
-        let pv = agg_plan_view(p.cast_mut());
-        unsafe {
-            let mut negated = false;
-            let node = test_node(*pv.root, e.cast(), *pv.is_table, &mut negated)?;
-            let k = if !node.is_null() && !negated && node == e.cast() { test_flag(p, node.cast())? } else { -1 };
-            Ok(if k < 0 { 0 } else { SIFT_AGG_XFLAG_VATT + k })
-        }
+pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const CAggPlan, e: *const sift_abi::handles::Expr) -> c_int {
+    pg_call_ret(0, || unsafe {
+        let p = &mut *p.cast_mut();
+        let mut negated = false;
+        let node = test_node(p.root, e.cast(), p.is_table, &mut negated)?;
+        let k = if !node.is_null() && !negated && node == e.cast() { test_flag(p, node.cast())? } else { -1 };
+        Ok(if k < 0 { 0 } else { SIFT_AGG_XFLAG_VATT + k })
     })
 }
 pub unsafe extern "C" fn sift_agg_unnest_split_flag(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
+    p: *const CAggPlan,
     sp: *const sift_abi::handles::SubPlan,
     value: *const sift_abi::handles::Const,
 ) -> c_int {
-    pg_call_ret(-1, || {
-        let pv = agg_plan_view(p.cast_mut());
-        unsafe {
-            for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
-                let b = &*i_item.cast::<TestBuilt>();
-                let c = &*b.cand;
-                if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())? {
-                    return Ok(b.index);
-                }
+    pg_call_ret(-1, || unsafe {
+        let p = &mut *p.cast_mut();
+        for i_item in list_iter_ptr::<sift_abi::PgNode>(p.tests.cast()) {
+            let b = &*i_item.cast::<TestBuilt>();
+            let c = &*b.cand;
+            if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())? {
+                return Ok(b.index);
             }
-            Ok(-1)
         }
+        Ok(-1)
     })
 }
-pub unsafe fn unnest_test_ri_inner(p: *const sift_abi::PgNode, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p as *mut _);
+pub unsafe fn unnest_test_ri_inner(p: &CAggPlan, ri: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
-        if ri == (*pv.sub_qual).cast() {
+        if ri == p.sub_qual.cast() {
             return Ok(true);
         }
-        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+        for i_item in list_iter_ptr::<sift_abi::PgNode>(p.tests.cast()) {
             let b = &*i_item.cast::<TestBuilt>();
             if (*b.cand).r#where == ri.cast() {
                 return Ok(true);
@@ -558,115 +520,100 @@ pub unsafe fn unnest_test_ri_inner(p: *const sift_abi::PgNode, ri: *const sift_a
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_test_ri(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
-    ri: *const RestrictInfo,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_test_ri_inner(p.cast(), ri.cast()) })
+pub unsafe extern "C" fn sift_agg_unnest_test_ri(p: *const CAggPlan, ri: *const RestrictInfo) -> bool {
+    pg_call_ret(false, || unsafe { unnest_test_ri_inner(&mut *p.cast_mut(), ri.cast()) })
 }
-pub unsafe fn unnest_exists_cost_inner(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
-    let pv = agg_plan_view(p.cast());
+pub unsafe fn unnest_exists_cost_inner(p: &mut CAggPlan) -> Result<f64, SiftError> {
     unsafe {
         let mut test_ops = [0.0f64; SIFT_AGG_XTESTS];
         let mut parts = [0i32; SIFT_AGG_XTESTS];
-        let tests_iter = crate::plan::unnest::host::list_ptrs((*pv.tests).cast());
+        let tests_iter = crate::plan::unnest::host::list_ptrs(p.tests.cast());
         let n = tests_iter.len();
         for (i, item) in tests_iter.enumerate() {
             let b = &*item.cast::<TestBuilt>();
             let cand = &*b.cand;
             let array_test = cand.sp.is_null() && array_test_call_inner(cand.node.cast())?;
             test_ops[i] = if array_test {
-                array_test_ops_inner(*pv.root, cand.node.cast())?
-            } else if !b.parts.is_null() && !*pv.heap_rows {
+                array_test_ops_inner(p.root, cand.node.cast())?
+            } else if !b.parts.is_null() && !p.heap_rows {
                 VECTOR_TEST_ROW_OPERATORS
             } else {
                 EXISTS_ROW_OPERATORS
             };
             parts[i] = list_len(b.parts.cast())?;
         }
-        let rel_i = crate::plan::unnest::host::rel_paths(*pv.rel)?;
+        let rel_i = crate::plan::unnest::host::rel_paths(p.rel.cast())?;
         let read_share = unnest_read_share_inner(p, rel_i.f64s[0])?;
         let (cpu_op, _, _, _, _) = pg_globals()?;
-        let inits_cost = if !(*pv.xseed).is_null() {
-            exists_inits_cost_inner(*pv.root, (*(*pv.xseed)).test_inits.cast())?
-        } else {
-            0.0
-        };
+        let inits_cost =
+            if !p.xseed.is_null() { exists_inits_cost_inner(p.root, (*p.xseed).test_inits.cast())? } else { 0.0 };
         Ok(sift_rs_un_exists_cost(read_share, rel_i.f64s[1], cpu_op, inits_cost, &test_ops[..n], &parts[..n]))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_cost(p: *mut crate::plan::abi::rewrite::CAggPlan) -> f64 {
-    pg_call_ret(0.0, || unsafe { unnest_exists_cost_inner(p.cast()) })
+pub unsafe extern "C" fn sift_agg_unnest_exists_cost(p: *mut CAggPlan) -> f64 {
+    pg_call_ret(0.0, || unsafe { unnest_exists_cost_inner(&mut *p) })
 }
 pub unsafe fn unnest_tests_seed_inner(
-    p: *mut sift_abi::PgNode,
+    p: &mut CAggPlan,
     extra: *mut sift_abi::PgNode,
     splits: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
     unsafe {
         let mut st = TestStreams::new();
         let cands = collect_cands(
-            *pv.root,
-            (*pv.rel).cast(),
-            (*pv.out).cast(),
+            p.root,
+            p.rel.cast(),
+            p.out.cast(),
             extra,
-            pv.jb_where_flags() && !*pv.is_table,
-            *pv.is_table,
+            p.jb_where_flags() && !p.is_table,
+            p.is_table,
             splits.cast(),
-            p.cast(),
-            (*pv.test_dims).cast(),
+            ptr::from_mut(p).cast(),
+            p.test_dims.cast(),
         )?;
         if cands.is_null() {
             return Ok(true);
         }
-        if !build_tests(p.cast(), cands.cast(), &mut st)? {
+        if !build_tests(p, cands.cast(), &mut st)? {
             return Ok(false);
         }
-        if (*pv.tests).is_null() {
+        if p.tests.is_null() {
             return Ok(true);
         }
         if !unnest_seed_inner(p, ptr::null_mut(), &st.rte[0], false)?
-            || !seed_streams(p.cast(), &st)?
-            || !build_exists_quals(p.cast())?
+            || !seed_streams(p, &st)?
+            || !build_exists_quals(p)?
         {
             return Ok(false);
         }
-        (*(*pv.xseed)).row_tests = true;
-        store_tests(p.cast())
+        (*p.xseed).row_tests = true;
+        store_tests(p)
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_tests_seed(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: *mut CAggPlan,
     extra: *mut c_void,
     splits: *const sift_abi::PgList,
 ) -> bool {
-    pg_call_ret(false, || unsafe { unnest_tests_seed_inner(p.cast(), extra.cast(), splits.cast()) })
+    pg_call_ret(false, || unsafe { unnest_tests_seed_inner(&mut *p, extra.cast(), splits.cast()) })
 }
-pub unsafe fn unnest_exists_seed_inner(
-    p: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
+pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     unsafe {
-        let batch_ok = *pv.batch_ok;
-        let seeded = unnest_tests_seed_inner(p, extra, ptr::null())? && !(*pv.xseed).is_null();
+        let batch_ok = p.batch_ok;
+        let seeded = unnest_tests_seed_inner(p, extra, ptr::null())? && !p.xseed.is_null();
         if !seeded {
-            *pv.tests = ptr::null_mut();
-            *pv.xseed = ptr::null_mut();
-            *pv.batch_ok = batch_ok;
+            p.tests = ptr::null_mut();
+            p.xseed = ptr::null_mut();
+            p.batch_ok = batch_ok;
         }
         Ok(seeded)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_seed(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    extra: *mut c_void,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_exists_seed_inner(p.cast(), extra.cast()) })
+pub unsafe extern "C" fn sift_agg_unnest_exists_seed(p: *mut CAggPlan, extra: *mut c_void) -> bool {
+    pg_call_ret(false, || unsafe { unnest_exists_seed_inner(&mut *p, extra.cast()) })
 }
 pub unsafe fn unnest_exists_compile_inner(
-    p: *mut sift_abi::PgNode,
+    p: &mut CAggPlan,
     extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
@@ -754,9 +701,8 @@ pub(crate) fn unnest_exists_paths_impl(
             .is_null())
         },
         |p, _s_i, _source| {
-            let pv = agg_plan_view(p.cast());
             unsafe {
-                *pv.check_path_avg = pv.has_float8_paths_bounded();
+                p.check_path_avg = p.has_float8_paths_bounded();
                 if unnest_exists_seed_inner(p, extra.cast())?
                     && unnest_exists_compile_inner(p, extra.cast(), group_exprs.cast())?
                 {

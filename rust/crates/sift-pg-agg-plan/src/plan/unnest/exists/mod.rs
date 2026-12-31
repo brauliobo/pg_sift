@@ -1,3 +1,4 @@
+use crate::plan::abi::rewrite::CAggPlan;
 use sift_pg_base::pg::ast::list_iter_ptr;
 #[cfg(feature = "host-pg")]
 pub mod inits;
@@ -26,7 +27,7 @@ use crate::plan::unnest::host::{
     list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit, mcxt_alloc, mcxt_current, mutator_recurse,
     node_children, node_inspect, pg_copy, pg_equal,
 };
-use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
+use crate::plan::unnest::host_plan::safety_flag;
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
 use crate::plan::unnest::path::{unnest_path_call_inner, unnest_path_members_inner};
 use crate::plan::unnest::test_eval::unnest_or_arms_inner;
@@ -589,7 +590,7 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
     Ok(sift_rs_un_exists_cmp_op(&os[..no], &ns[..nn], op_out))
 }
 unsafe fn outer_cmp(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: &mut CAggPlan,
     b: &TestBuilt,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
     out: &mut CSiftAggXCmp,
@@ -621,7 +622,7 @@ unsafe fn outer_cmp(
     }
     let mut col = CSiftAggCol::default();
     let mut pr = requests::PlanAction {
-        arg0: p.cast(),
+        arg0: ptr::from_mut(p).cast(),
         arg1: list_nth(sp.ptrs[2].cast(), k)?,
         arg2: (&raw mut col).cast(),
         ..Default::default()
@@ -649,7 +650,7 @@ fn elem_clause_ok(q: *mut sift_abi::handles::Expr) -> Result<bool, SiftError> {
     .is_some())
 }
 unsafe fn add_cmp(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: &mut CAggPlan,
     b: &mut TestBuilt,
     clause: *const sift_abi::PgNode,
     group: c_int,
@@ -666,12 +667,7 @@ unsafe fn add_cmp(
     b.test.ncmps += 1;
     Ok(true)
 }
-unsafe fn add_or(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    b: &mut TestBuilt,
-    or_args: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn add_or(p: &mut CAggPlan, b: &mut TestBuilt, or_args: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     let group = list_len(b.ors.cast())? + 1;
     let mut arms = ptr::null_mut();
     unsafe {
@@ -681,11 +677,11 @@ unsafe fn add_or(
             let mut q = ptr::null_mut();
             if !exists_has_subplan_param_inner(arm, cand.sp.cast())?
                 && exists_collect_inits_inner(
-                    p.cast(),
+                    p.root,
                     cand.sub.cast(),
                     cand.sp.cast(),
                     arm.cast(),
-                    &mut *(&raw mut (*(*pv.xseed)).test_inits).cast(),
+                    &mut *(&raw mut (*p.xseed).test_inits).cast(),
                 )?
             {
                 q = elem_qual_inner(p, arm.cast(), true)?;
@@ -724,8 +720,7 @@ unsafe extern "C" fn bind_case_cb(
         cb_finish((res).map(|p| p.cast()), n, st, err)
     }
 }
-pub unsafe fn exists_quals(p: *mut crate::plan::abi::rewrite::CAggPlan, b: &mut TestBuilt) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, SiftError> {
     unsafe {
         let cand = &*b.cand;
         let br = crate::plan::unnest::host::rel_paths(b.elem_rel.cast())?.arg3;
@@ -752,11 +747,11 @@ pub unsafe fn exists_quals(p: *mut crate::plan::abi::rewrite::CAggPlan, b: &mut 
                 continue;
             }
             if !exists_collect_inits_inner(
-                p.cast(),
+                p.root,
                 cand.sub.cast(),
                 cand.sp.cast(),
                 clause.cast(),
-                &mut *(&raw mut (*(*pv.xseed)).test_inits).cast(),
+                &mut *(&raw mut (*p.xseed).test_inits).cast(),
             )? {
                 return Ok(false);
             }

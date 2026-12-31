@@ -1,11 +1,11 @@
 use super::*;
 pub fn unnest_pairs_cost(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     // SAFETY: `a` is a live `CAggPlan` and `b` is a live `RelOptInfo`.
-    Ok(unsafe { crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(a, b.cast()) }?.to_bits())
+    Ok(unsafe { crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(&mut *a.cast(), b.cast()) }?.to_bits())
 }
 pub fn unnest_ready(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     // SAFETY: `a` is a live `CAggPlan`.
-    Ok(u64::from(unsafe { crate::plan::unnest::plan::unnest_ready_inner(a) }?))
+    Ok(u64::from(unsafe { crate::plan::unnest::plan::unnest_ready_inner(&mut *a.cast()) }?))
 }
 pub fn series_quals(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_series_quals((a).cast()) }.map(u64::from)?)

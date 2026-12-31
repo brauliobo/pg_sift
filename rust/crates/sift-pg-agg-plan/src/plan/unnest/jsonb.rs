@@ -1,5 +1,6 @@
 use crate::hooks::{sift_agg_leaf_holds, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf};
 use crate::plan::abi::join::CSiftAggElemRte;
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT, F_JSONB_OBJECT_KEYS,
     F_JSONB_TO_RECORDSET, PARAM_EXEC, RELOPT_BASEREL, RTE_FUNCTION, SAGG_E_PATH, SAGG_E_RECORDSET,
@@ -19,7 +20,7 @@ use crate::plan::unnest::host::{
     get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len, list_nth, make_string_cstr, mutator_recurse,
     node_inspect, pg_copy, pg_equal, pull_varnos, text_datum_to_cstr,
 };
-use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
+use crate::plan::unnest::host_plan::{rel_info, rte_fetch};
 pub use crate::plan::unnest::jsonb_seed::{
     each_kind_slot_inner, each_value_inner, unnest_column_inner, unnest_doc_leaf_inner, unnest_elem_seed_inner,
     unnest_member_type_inner, unnest_seed_inner,
@@ -320,21 +321,20 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
     pg_call_ret(false, || unsafe { unnest_exists_rte_inner(rte.cast(), sp.cast(), &mut *out) })
 }
 pub unsafe fn seed_recordset(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: &CAggPlan,
     e: &mut CSiftAggXElem,
     rte: &CSiftAggElemRte,
     key: *const c_char,
     att: c_int,
     names: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
     unsafe {
-        let r = &*pv.leaves;
-        let len = *pv.sch_natts as usize + 1;
+        let r = &p.leaves;
+        let len = p.sch.natts as usize + 1;
         if !crate::guard::opt_slice(r.json, len)[att as usize] {
             return Ok(false);
         }
-        e.group_leaf = sift_agg_unnest_group_of(pv.leaves, att, key);
+        e.group_leaf = sift_agg_unnest_group_of(&p.leaves, att, key);
         if e.group_leaf < 0 {
             return Ok(false);
         }
@@ -354,7 +354,7 @@ pub unsafe fn seed_recordset(
         let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
         for (c, (nm, t)) in names_iter.zip(crate::plan::unnest::host::list_oids(rte.types.cast())).enumerate() {
             let s = node_inspect(nm)?.cstr;
-            let leaf = sift_agg_unnest_member_leaf(pv.leaves, att, e.group_leaf, s);
+            let leaf = sift_agg_unnest_member_leaf(&p.leaves, att, e.group_leaf, s);
             let kind = kinds.next().is_some_and(|v| v != 0);
             if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, cols.add(leaf as usize))) {
                 return Ok(false);
@@ -397,31 +397,23 @@ fn array_column(
     }
     Ok(-1)
 }
-pub unsafe fn rte_column(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    rte: &CSiftAggElemRte,
-    key_out: &mut *const c_char,
-) -> Result<c_int, SiftError> {
-    let pv = agg_plan_view(p);
-    unsafe {
-        let exprs = pv.has_jsonb();
-        let mut i = if !rte.key.is_null() { array_column((*pv.index).cast(), rte.base.cast(), exprs)? } else { -1 };
-        *key_out = rte.key;
-        if i < 0 {
-            i = array_column((*pv.index).cast(), rte.array.cast(), exprs)?;
-            *key_out = ptr::null();
-        }
-        Ok(i)
+pub unsafe fn rte_column(p: &CAggPlan, rte: &CSiftAggElemRte, key_out: &mut *const c_char) -> Result<c_int, SiftError> {
+    let exprs = p.has_jsonb();
+    let mut i = if !rte.key.is_null() { array_column(p.index.cast(), rte.base.cast(), exprs)? } else { -1 };
+    *key_out = rte.key;
+    if i < 0 {
+        i = array_column(p.index.cast(), rte.array.cast(), exprs)?;
+        *key_out = ptr::null();
     }
+    Ok(i)
 }
 pub unsafe fn table_column(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
+    p: &CAggPlan,
     rte: &CSiftAggElemRte,
     key_out: &mut *const c_char,
 ) -> Result<c_int, SiftError> {
-    let pv = agg_plan_view(p);
     let vn = node_inspect(rte.base.cast())?;
     *key_out = rte.key;
-    let natts = unsafe { *pv.sch_natts };
+    let natts = p.sch.natts;
     if vn.tag == TAG_VAR && vn.i32s[1] > 0 && vn.i32s[1] <= natts { Ok(vn.i32s[1]) } else { Ok(0) }
 }

@@ -242,12 +242,12 @@ impl StarStmt<'_> {
         let compiled = match self.query.output {
             // SAFETY: `plan` is the live plan and the other nodes belong to this planner run.
             StarOutput::Groups { extra, exprs, .. } if tests => {
-                return unsafe { unnest_exists_compile_inner(plan.cast(), extra, exprs) };
+                return unsafe { unnest_exists_compile_inner(&mut *plan, extra, exprs) };
             }
             StarOutput::Groups { extra, exprs, .. } => compile_on_impl(plan, extra, exprs)?,
             StarOutput::Rows(k) => rows_compile_impl(plan, k)?,
         };
-        Ok(compiled && (!tests || unsafe { unnest_ready_inner(plan.cast()) }?))
+        Ok(compiled && (!tests || unsafe { unnest_ready_inner(&mut *plan) }?))
     }
 
     fn cut_keeps_errors(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -291,7 +291,7 @@ impl StarStmt<'_> {
         }
         // SAFETY: `xseed` was allocated by `seed_dims`.
         let row_tests = unsafe { (*p.xseed).row_tests };
-        let tests_cost = if row_tests { unsafe { unnest_exists_cost_inner(plan.cast()) }? } else { 0.0 };
+        let tests_cost = if row_tests { unsafe { unnest_exists_cost_inner(&mut *plan) }? } else { 0.0 };
         let operator_cost = snapshot::planner_settings().operator_cost;
         Ok(star_add_costs(
             &found[..n],
@@ -318,7 +318,7 @@ impl FactPaths for StarStmt<'_> {
         let tests = star_allow_row_tests(self.query.output.topk(), p.is_table, morsels, unnest_raise)
             && !p.is_table
             // SAFETY: `p` is live and `extra` belongs to this planner run.
-            && unsafe { unnest_exists_seed_inner(ptr::from_mut(p).cast(), extra) }?;
+            && unsafe { unnest_exists_seed_inner(p, extra) }?;
         p.pg_input = self.query.input_rel.cast();
         p.check_path_avg = fd_get(p.ops.cast(), FD_SIFTSTOREOPS_ZONE) != 0 && (features.json & (1 << 13)) != 0;
         if !seed_dims(p, self.dims)? || !self.compile_output(p, tests)? || !self.cut_keeps_errors(p)? {

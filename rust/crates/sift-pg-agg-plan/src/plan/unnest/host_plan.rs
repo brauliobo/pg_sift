@@ -1,3 +1,4 @@
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 use crate::plan::cost::model::SiftCardStatsView;
@@ -6,114 +7,43 @@ use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
+use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::core_filter_eval::CSiftClause;
-use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-#[derive(Copy, Clone, Debug)]
-pub struct AggPlanView {
-    pub root: *mut *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut *mut sift_abi::PgNode,
-    pub out: *mut *mut sift_abi::HostRelOptInfo,
-    pub index: *mut *mut sift_abi::PgNode,
-    pub why_at: *mut *mut sift_abi::PgNode,
-    pub xseed: *mut *mut CSiftAggExt,
-    pub dim_rels: *mut *mut sift_abi::PgList,
-    pub elem_rel: *mut *mut sift_abi::HostRelOptInfo,
-    pub series_rel: *mut *mut sift_abi::HostRelOptInfo,
-    pub sub_qual: *mut *const sift_abi::handles::RestrictInfo,
-    pub key_quals: *mut *mut sift_abi::PgList,
-    pub tests: *mut *mut sift_abi::PgList,
-    pub test_dims: *mut *const sift_abi::PgList,
-    pub elem_map: *mut *const c_int,
-    pub leaves: *mut CSiftAggLeaves,
-    pub spec: *mut CSiftAggSpec,
-    pub relid: *mut u32,
-    pub why: *mut u32,
-    pub sch_natts: *mut c_int,
-    pub elem_ord_attno: *mut c_int,
-    pub elem_stream: *mut c_int,
-    pub pair_doc: *mut i16,
-    pub is_table: *mut bool,
-    pub batch_ok: *mut bool,
-    pub check_path_avg: *mut bool,
-    pub heap_rows: *mut bool,
-    pub in_filter_case: *mut bool,
-    pub ops_flags: u32,
-}
-impl AggPlanView {
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
+impl CAggPlan {
+    fn store_ops(&self) -> Option<&CSiftStoreOps> {
+        // SAFETY: a plan has no store or the operations of its store, which are static.
+        unsafe { self.ops.cast::<CSiftStoreOps>().as_ref() }
+    }
+    fn json_feature(&self, bit: u32) -> bool {
+        (crate::plan::host::inspect::features(self.ops.cast()).json as u32 >> bit) & 1 != 0
+    }
     pub fn has_jsonb(&self) -> bool {
-        (self.ops_flags & 2) != 0
+        self.store_ops().is_some_and(|ops| !ops.jsonb.is_null())
     }
     pub fn jb_row_quals(&self) -> bool {
-        (self.ops_flags & 4) != 0
+        self.json_feature(10)
     }
     pub fn jb_unnest_keys(&self) -> bool {
-        (self.ops_flags & 8) != 0
+        self.json_feature(5)
     }
     pub fn jb_exact_values(&self) -> bool {
-        (self.ops_flags & 16) != 0
+        self.json_feature(0)
     }
     pub fn jb_unnest_raise_rows(&self) -> bool {
-        (self.ops_flags & 32) != 0
+        self.json_feature(3)
     }
     pub fn jb_streams(&self) -> bool {
-        (self.ops_flags & 64) != 0
+        self.json_feature(11)
     }
     pub fn jb_where_flags(&self) -> bool {
-        (self.ops_flags & 128) != 0
+        self.json_feature(12)
     }
     pub fn has_float8_paths_bounded(&self) -> bool {
-        (self.ops_flags & 256) != 0
-    }
-}
-pub fn agg_plan_view(p: *mut crate::plan::abi::rewrite::CAggPlan) -> AggPlanView {
-    unsafe {
-        let plan = &*p;
-        let ops = plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
-        let jf = crate::plan::host::inspect::features(ops.cast()).json as u32;
-        let (jb, zn) = ops.as_ref().map_or((ptr::null(), ptr::null()), |ops| (ops.jsonb, ops.zone));
-        let ops_flags = u32::from(!ops.is_null())
-            | (u32::from(!jb.is_null()) << 1)
-            | (((jf >> 10) & 1) << 2)
-            | (((jf >> 5) & 1) << 3)
-            | ((jf & 1) << 4)
-            | (((jf >> 3) & 1) << 5)
-            | (((jf >> 11) & 1) << 6)
-            | (((jf >> 12) & 1) << 7)
-            | (u32::from(!zn.is_null() && ((jf >> 13) & 1) != 0) << 8);
-        AggPlanView {
-            root: &raw mut (*p).root,
-            rel: (&raw mut (*p).rel).cast(),
-            out: &raw mut (*p).out,
-            index: (&raw mut (*p).index).cast(),
-            why_at: &raw mut (*p).why_at,
-            xseed: &raw mut (*p).xseed,
-            dim_rels: &raw mut (*p).dim_rels,
-            elem_rel: &raw mut (*p).elem_rel,
-            series_rel: &raw mut (*p).series_rel,
-            sub_qual: &raw mut (*p).sub_qual,
-            key_quals: &raw mut (*p).key_quals,
-            tests: &raw mut (*p).tests,
-            test_dims: &raw mut (*p).test_dims,
-            elem_map: &raw mut (*p).elem_map,
-            leaves: &raw mut (*p).leaves,
-            spec: &raw mut (*p).spec,
-            relid: &raw mut (*p).relid,
-            why: &raw mut (*p).why,
-            sch_natts: &raw mut (*p).sch.natts,
-            elem_ord_attno: &raw mut (*p).elem_ord_attno,
-            elem_stream: &raw mut (*p).elem_stream,
-            pair_doc: &raw mut (*p).pair_doc,
-            is_table: &raw mut (*p).is_table,
-            batch_ok: &raw mut (*p).batch_ok,
-            check_path_avg: &raw mut (*p).check_path_avg,
-            heap_rows: &raw mut (*p).heap_rows,
-            in_filter_case: &raw mut (*p).in_filter_case,
-            ops_flags,
-        }
+        self.store_ops().is_some_and(|ops| !ops.zone.is_null()) && self.json_feature(13)
     }
 }
 pub(crate) fn root_info(root: *mut sift_abi::HostPlannerInfo) -> Result<requests::PlannerInfo, SiftError> {
@@ -146,14 +76,15 @@ pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, fact: *mut sift_abi::PgNode
     Ok(r.execute(20)?.u64s[0] != 0)
 }
 pub fn plan_add_path(
-    p: *mut sift_abi::PgNode,
+    p: &mut CAggPlan,
     group_exprs: *mut sift_abi::PgNode,
     having: *mut sift_abi::PgNode,
     startup: f64,
     total: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
-    let mut r = requests::JoinPath { arg0: p, arg1: group_exprs, arg2: having, ..Default::default() };
+    let mut r =
+        requests::JoinPath { arg0: ptr::from_mut(p).cast(), arg1: group_exprs, arg2: having, ..Default::default() };
     r.f64s[0] = startup;
     r.f64s[1] = total;
     r.f64s[2] = rows;
@@ -169,7 +100,7 @@ pub(crate) fn for_each_source_plan<F>(
     mut f: F,
 ) -> Result<(), SiftError>
 where
-    F: FnMut(*mut sift_abi::PgNode, &requests::SourceInfo, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
+    F: FnMut(&mut CAggPlan, &requests::SourceInfo, *mut sift_abi::PgNode) -> Result<bool, SiftError>,
 {
     let so = requests::Sources { arg0: root.cast(), arg1: fact, ..Default::default() }.execute()?;
     let srcs = so.arg0;
@@ -198,7 +129,7 @@ where
         let step = (|| -> Result<bool, SiftError> {
             let br = requests::PlanAction { arg0: p, arg1: s_i.arg0, arg2: source, ..Default::default() };
             if br.execute(17)?.u64s[0] != 0 {
-                return f(p, &s_i, source);
+                return f(unsafe { &mut *p.cast() }, &s_i, source);
             }
             Ok(true)
         })();

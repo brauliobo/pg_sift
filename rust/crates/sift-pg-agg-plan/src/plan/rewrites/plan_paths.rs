@@ -121,7 +121,7 @@ pub fn add_join_path_impl(
         let input_rows = if !ap.xseed.is_null() && (*ap.xseed).elem.semi {
             pg_rows
         } else {
-            crate::plan::unnest::plan_cost::unnest_rows_impl(p.cast(), pg_rows)?
+            crate::plan::unnest::plan_cost::unnest_rows_impl(ap, pg_rows)?
         };
         let num_paths = invoke::ptr_ptr(
             sift_agg_numeric_paths as *mut sift_abi::PgNode,
@@ -138,7 +138,7 @@ pub fn add_join_path_impl(
             refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
             return Ok(());
         }
-        let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(p.cast(), pg_rows)?;
+        let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(ap, pg_rows)?;
         let sg_est = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, true)?;
         let sg_raw = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, false)?;
         let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
@@ -255,7 +255,7 @@ pub fn add_join_path_impl(
         let force = snapshot::planner_settings().flags & 2 != 0;
         if !ap.elem_rel.is_null()
             && !force
-            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(p.cast(), f64::from_bits(cp1[1]))?
+            && crate::plan::unnest::plan_cost::unnest_native_wins_impl(ap, f64::from_bits(cp1[1]))?
         {
             return Ok(());
         }

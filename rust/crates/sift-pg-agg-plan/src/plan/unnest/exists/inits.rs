@@ -21,7 +21,7 @@ use crate::plan::unnest::host::{
     make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy,
     pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
-use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
+use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SubPlan;
@@ -487,14 +487,12 @@ fn adopt_initplan_ok(
         && !query_has_tablesample(parse.cast(), isp_sub.cast(), subroots)?)
 }
 pub unsafe fn exists_collect_inits_inner(
-    p: *const sift_abi::PgNode,
+    root: *mut sift_abi::HostPlannerInfo,
     sub: *const sift_abi::PgNode,
     sp: *const sift_abi::handles::SiftAggSpec,
     clause: *const sift_abi::PgNode,
     inits: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p as *mut _);
-    let root = unsafe { *pv.root };
     let par_param = node_inspect(sp.cast())?.ptrs[1];
     fn walk(
         n: *const sift_abi::PgNode,

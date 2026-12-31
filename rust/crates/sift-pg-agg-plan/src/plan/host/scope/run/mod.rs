@@ -606,7 +606,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                             let ge = unsafe {
                                 pg_try_call(|| (sift_agg_group_exprs_of(rt.cast())).cast::<sift_abi::PgNode>())
                             }?;
-                            ok = unsafe { unnest_exists_compile_inner(f.cast(), in_u(0).cast(), ge.cast()) }?;
+                            ok = unsafe { unnest_exists_compile_inner(&mut *f.cast(), in_u(0).cast(), ge.cast()) }?;
                         }
                     }
                 }

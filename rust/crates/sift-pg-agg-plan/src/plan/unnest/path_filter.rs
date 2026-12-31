@@ -3,6 +3,7 @@ use crate::hooks::{
     sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     BOOL_BTREE_FAM_OID, CLit, CSiftAggPathBound, INDEX_VAR, JBV_BINARY, JBV_NUMERIC, JBV_STRING, JSONPATH_LAX, OR_EXPR,
     SIFT_AGG_ELEM_VATT, SIFT_AGG_XPARTS, TEXT_BTREE_FAM_OID, UN_JPI_AND, UN_JPI_FILTER, UN_JPI_NOT, UN_JPI_OR,
@@ -96,7 +97,7 @@ pub fn unnest_cmp_pred_inner(col: c_int, typid: u32, op: i32, value: u64) -> Res
     make_opclause(opno, BOOLOID, false, lhs, rhs, 0, coll, true)
 }
 struct PathCtx<'a> {
-    p: *mut sift_abi::PgNode,
+    p: &'a CAggPlan,
     rte: &'a mut CSiftAggElemRte,
     vars: *const sift_abi::PgNode,
     strict: bool,
@@ -568,7 +569,7 @@ unsafe fn int_parts(c: &PathCtx<'_>, ints: *const sift_abi::PgList) -> Result<*m
     }
 }
 pub unsafe fn unnest_path_quals_inner(
-    p: *mut sift_abi::PgNode,
+    p: &CAggPlan,
     rte: &mut CSiftAggElemRte,
     e: *const sift_abi::PgNode,
     parts: &mut *mut sift_abi::PgList,

@@ -2,6 +2,7 @@ use crate::hooks::{
     sift_rs_un_col_pred, sift_rs_un_computes_only_months, sift_rs_un_match_type, sift_rs_un_matches_native,
     sift_rs_un_rows_from_heap,
 };
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
     AGG_REFUSE_NONE, CSiftAggInCol, JOIN_LEFT, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SVD_PG_EXPR, col_class,
     col_is_flag, unnest_class, vatt_col, vatt_is_json, xdim_key_is_col,
@@ -17,7 +18,7 @@ use crate::plan::unnest::host::{
     bms_equal, bms_make_singleton, expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len,
     list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
 };
-use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_item, safety_flag, xdim_key_col};
+use crate::plan::unnest::host_plan::{pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
 pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 use core::mem::size_of;
@@ -70,11 +71,10 @@ pub unsafe extern "C" fn sift_agg_quals_in_order(
 ) -> *mut sift_abi::PgList {
     pg_call_ret(ptr::null_mut(), || quals_in_order_inner(root, infos).map(|ptr| ptr.cast()))
 }
-unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn table_rows_ok(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let s = &*pv.spec;
-        if s.nbins > 0 && !pv.jb_exact_values() {
+        let s = &p.spec;
+        if s.nbins > 0 && !p.jb_exact_values() {
             return Ok(false);
         }
         for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
@@ -83,7 +83,7 @@ unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
             }
         }
         for v in 0..s.vectors() as i32 {
-            let vc = sift_agg_vec_col(pv.spec, v);
+            let vc = sift_agg_vec_col(&p.spec, v);
             if !vc.is_null() && table_datum(&*vc) {
                 return Ok(false);
             }
@@ -91,21 +91,17 @@ unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
         Ok(true)
     }
 }
-unsafe fn any_col(
-    p: *mut sift_abi::PgNode,
-    test: fn(&crate::plan::unnest::host_plan::AggPlanView, &CSiftAggCol) -> bool,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
-    let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(&pv, c);
+unsafe fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> Result<bool, SiftError> {
+    let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(p, c);
     unsafe {
-        let s = &*pv.spec;
+        let s = &p.spec;
         for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
             if read_passes(key) {
                 return Ok(true);
             }
         }
         for v in 0..s.vectors() as i32 {
-            let vc = sift_agg_vec_col(pv.spec, v);
+            let vc = sift_agg_vec_col(&p.spec, v);
             if !vc.is_null() && read_passes(&*vc) {
                 return Ok(true);
             }
@@ -128,7 +124,7 @@ unsafe fn any_col(
                         continue;
                     }
                     let key = xdim_key_col(&x.dim[d], k as i32)?;
-                    if test(&pv, &key) {
+                    if test(p, &key) {
                         return Ok(true);
                     }
                 }
@@ -137,19 +133,19 @@ unsafe fn any_col(
         for k in 0..s.nderive as usize {
             let d = &s.derive[k];
             if d.kind != SVD_PG_EXPR {
-                if test(&pv, &d.src) {
+                if test(p, &d.src) {
                     return Ok(true);
                 }
                 for c in 0..d.ncond as usize {
-                    if test(&pv, &d.cond[c]) {
+                    if test(p, &d.cond[c]) {
                         return Ok(true);
                     }
                 }
                 continue;
             }
-            let it = pgexpr_item(pv.spec, d)?;
+            let it = pgexpr_item(&p.spec, d)?;
             for c in 0..it.nin as usize {
-                if test(&pv, &it.col[c]) {
+                if test(p, &it.col[c]) {
                     return Ok(true);
                 }
             }
@@ -184,52 +180,40 @@ unsafe fn any_col(
         Ok(false)
     }
 }
-fn is_type_tag(pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
+fn is_type_tag(p: &CAggPlan, c: &CSiftAggCol) -> bool {
+    let ex = p.jb_unnest_keys() && p.jb_exact_values();
     sift_rs_un_col_pred(1, c, 0, ex)
 }
-fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCol) -> bool {
+fn is_untyped(p: &CAggPlan, col: &CSiftAggCol) -> bool {
     if col.src != SAGG_SRC_ATTR || col.derive != 0 || col_is_flag(col) {
         return false;
     }
     let c = if vatt_is_json(col.attno) { vatt_col(col.attno, col.attno, col.typid, col.scale) } else { *col };
-    let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
+    let ex = p.jb_unnest_keys() && p.jb_exact_values();
     sift_rs_un_col_pred(2, &c, col_class(&c), ex)
 }
-unsafe fn store_reads_cols(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
-    unsafe {
-        Ok(pv.has_jsonb()
-            && !any_col(p.cast(), is_non_native)?
-            && (pv.jb_exact_values() || !any_col(p.cast(), is_untyped)?))
-    }
+unsafe fn store_reads_cols(p: &CAggPlan) -> Result<bool, SiftError> {
+    unsafe { Ok(p.has_jsonb() && !any_col(p, is_non_native)? && (p.jb_exact_values() || !any_col(p, is_untyped)?)) }
 }
-unsafe fn agg_refuse_where(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
-    unsafe {
-        if *pv.why == AGG_REFUSE_NONE {
-            *pv.why = AGG_REFUSE_WHERE;
-            *pv.why_at = ptr::null_mut();
-            let mut r = requests::PricePlan::default();
-            r.i32s[0] = 2;
-            r.arg0 = p.cast();
-            r.execute()?;
-        }
-        Ok(false)
+unsafe fn agg_refuse_where(p: &mut CAggPlan) -> Result<bool, SiftError> {
+    if p.why == AGG_REFUSE_NONE {
+        p.why = AGG_REFUSE_WHERE;
+        p.why_at = ptr::null_mut();
+        let mut r = requests::PricePlan::default();
+        r.i32s[0] = 2;
+        r.arg0 = ptr::from_mut(p).cast();
+        r.execute()?;
     }
+    Ok(false)
 }
-pub unsafe fn where_order_unsafe_inner(
-    p: *mut sift_abi::PgNode,
-    rinfos: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
-    let raise_rows = pv.jb_unnest_raise_rows();
+pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    let raise_rows = p.jb_unnest_raise_rows();
     let mut where_test = false;
     let mut nontest_raises = false;
     let mut late_nontest = false;
     unsafe {
-        if !(*pv.tests).is_null() {
-            let ordered = quals_in_order_inner(*pv.root, rinfos.cast())?;
+        if !p.tests.is_null() {
+            let ordered = quals_in_order_inner(p.root, rinfos.cast())?;
             for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
                 let ri = node_inspect(ri_ptr)?;
                 if ri.i32s[0] != 0 {
@@ -238,10 +222,14 @@ pub unsafe fn where_order_unsafe_inner(
                 if unnest_test_ri_inner(p, ri_ptr)? {
                     where_test = true;
                 } else {
-                    let stripped = requests::PlanAction { arg0: p, arg1: ri.ptrs[0].cast(), ..Default::default() }
-                        .execute(45)?
-                        .arg0;
-                    if safety_flag(6, (*pv.root).cast(), stripped, 0)? {
+                    let stripped = requests::PlanAction {
+                        arg0: ptr::from_mut(p).cast(),
+                        arg1: ri.ptrs[0].cast(),
+                        ..Default::default()
+                    }
+                    .execute(45)?
+                    .arg0;
+                    if safety_flag(6, p.root.cast(), stripped, 0)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }
@@ -251,65 +239,59 @@ pub unsafe fn where_order_unsafe_inner(
     }
     Ok(where_test && if raise_rows { late_nontest } else { nontest_raises })
 }
-pub unsafe extern "C" fn sift_agg_unnest_where_order_unsafe(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    rinfos: *mut sift_abi::PgList,
-) -> bool {
-    pg_call_ret(false, || unsafe { where_order_unsafe_inner(p.cast(), rinfos.cast()) })
+pub unsafe extern "C" fn sift_agg_unnest_where_order_unsafe(p: *mut CAggPlan, rinfos: *mut sift_abi::PgList) -> bool {
+    pg_call_ret(false, || unsafe { where_order_unsafe_inner(&mut *p, rinfos.cast()) })
 }
-pub unsafe fn unnest_where_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
+pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let spec = &mut *pv.spec;
-        if *pv.heap_rows {
-            sift_rs_un_rows_from_heap(spec.ext);
+        let ext = p.spec.ext;
+        if p.heap_rows {
+            sift_rs_un_rows_from_heap(ext);
         }
-        let br = crate::plan::unnest::host::rel_paths(*pv.rel)?.arg3;
-        let ordered = quals_in_order_inner(*pv.root, br.cast())?;
+        let br = crate::plan::unnest::host::rel_paths(p.rel.cast())?.arg3;
+        let ordered = quals_in_order_inner(p.root, br.cast())?;
         for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
             if !unnest_test_ri_inner(p, ri_ptr)? {
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
-                (*spec.ext).heap_where =
-                    lappend((*spec.ext).heap_where.cast(), pg_copy(cl.cast_const().cast())?)?.cast();
+                (*ext).heap_where = lappend((*ext).heap_where.cast(), pg_copy(cl.cast_const().cast())?)?.cast();
             }
         }
         if where_order_unsafe_inner(p, br)? {
-            return agg_refuse_where(p.cast());
+            return agg_refuse_where(p);
         }
-        (*spec.ext).late_joined = late_joined_inner(spec.ext)?;
+        (*ext).late_joined = late_joined_inner(ext)?;
         let mut late_ok = true;
-        (*spec.ext).late_probe = late_probe_plan_inner(p, &mut late_ok)?.cast();
+        (*ext).late_probe = late_probe_plan_inner(p, &mut late_ok)?.cast();
         if !late_ok {
-            return agg_refuse_where(p.cast());
+            return agg_refuse_where(p);
         }
-        let test_dims_vqual_raises = !(*pv.test_dims).is_null()
-            && !spec.vqual.is_null()
-            && safety_flag(8, (*pv.root).cast(), spec.vqual.cast_const().cast(), 0)?;
-        if spec.indexqual.is_null() {
-            return if test_dims_vqual_raises { agg_refuse_where(p.cast()) } else { Ok(true) };
+        let test_dims_vqual_raises = !p.test_dims.is_null()
+            && !p.spec.vqual.is_null()
+            && safety_flag(8, p.root.cast(), p.spec.vqual.cast_const().cast(), 0)?;
+        if p.spec.indexqual.is_null() {
+            return if test_dims_vqual_raises { agg_refuse_where(p) } else { Ok(true) };
         }
         let mut clause = <sift_pg_agg_abi::core_filter_eval::CSiftClause as FromZeros>::new_zeroed();
         let mut cr = requests::TupleExec::default();
         cr.i32s[0] = 2;
         cr.arg0 = mcxt_current()?.cast();
-        cr.arg1 = spec.indexqual.cast();
-        cr.arg2 = pv.spec.cast();
+        cr.arg1 = p.spec.indexqual.cast();
+        cr.arg2 = ptr::from_ref(&p.spec).cast_mut().cast();
         cr.arg3 = (&raw mut clause).cast();
         if cr.execute()?.u64s[0] == 0 {
-            return agg_refuse_where(p.cast());
+            return agg_refuse_where(p);
         }
-        (*spec.ext).r#where = spec.indexqual.cast();
-        spec.indexqual = ptr::null_mut();
+        (*ext).r#where = p.spec.indexqual.cast();
+        p.spec.indexqual = ptr::null_mut();
         if any_col(p, is_non_native_qual)? || test_dims_vqual_raises {
-            return agg_refuse_where(p.cast());
+            return agg_refuse_where(p);
         }
         Ok(true)
     }
 }
-unsafe fn vquals_native(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn vquals_native(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let vars = pull_var_clause((*pv.spec).vqual.cast(), PVC_RECURSE_PLACEHOLDERS)?;
+        let vars = pull_var_clause(p.spec.vqual.cast(), PVC_RECURSE_PLACEHOLDERS)?;
         let mut ok = true;
         for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
             let vn = node_inspect(item)?;
@@ -333,8 +315,7 @@ unsafe fn vquals_native(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
             } else {
                 true
             };
-            ok =
-                cls != SAGG_C_DATUM && cls != SAGG_C_NONE && num64 && (vn.u32s[0] != BPCHAROID || pv.jb_exact_values());
+            ok = cls != SAGG_C_DATUM && cls != SAGG_C_NONE && num64 && (vn.u32s[0] != BPCHAROID || p.jb_exact_values());
             if !ok {
                 break;
             }
@@ -346,10 +327,9 @@ unsafe fn vquals_native(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
 pub unsafe extern "C" fn sift_agg_unnest_match_type(typid: u32) -> bool {
     pg_call_ret(false, || Ok(sift_rs_un_match_type(typid, get_base_type(typid)?)))
 }
-pub unsafe fn unnest_matches_native_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast());
+pub unsafe fn unnest_matches_native_inner(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        let x = &*(*pv.spec).ext;
+        let x = &*p.spec.ext;
         let mut br = [0u32; SIFT_AGG_RESID_COLS];
         let mut bd = [0u32; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
         for i in 0..x.nrcol as usize {
@@ -367,90 +347,84 @@ pub unsafe fn unnest_matches_native_inner(p: *mut sift_abi::PgNode) -> Result<bo
         Ok(sift_rs_un_matches_native(x, br.as_ptr(), bd.as_ptr()))
     }
 }
-unsafe fn unnest_computes(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p);
+unsafe fn unnest_computes(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        Ok((!*pv.is_table || table_rows_ok(p)?)
-            && sift_rs_un_computes_only_months(pv.spec)
-            && (*pv.spec).jsonqual.is_null()
+        Ok((!p.is_table || table_rows_ok(p)?)
+            && sift_rs_un_computes_only_months(&p.spec)
+            && p.spec.jsonqual.is_null()
             && store_reads_cols(p)?
             && vquals_native(p)?)
     }
 }
 pub unsafe fn unnest_compile_inner(
-    p: *mut sift_abi::PgNode,
+    p: &mut CAggPlan,
     extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let r = requests::PlanAction { arg0: p, arg1: extra, arg2: group_exprs, ..Default::default() };
-    Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p.cast())? })
+    let r =
+        requests::PlanAction { arg0: ptr::from_mut(p).cast(), arg1: extra, arg2: group_exprs, ..Default::default() };
+    Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p)? })
 }
-pub unsafe fn unnest_ready_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub unsafe fn unnest_ready_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        Ok(unnest_computes(p.cast())?
+        Ok(unnest_computes(p)?
             && !any_col(p, is_type_tag)?
             && unnest_elem_quals_inner(p)?
             && unnest_where_inner(p)?
             && unnest_matches_native_inner(p)?)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut crate::plan::abi::rewrite::CAggPlan) -> bool {
-    pg_call_ret(false, || unsafe { unnest_ready_inner(p.cast()) })
+pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut CAggPlan) -> bool {
+    pg_call_ret(false, || unsafe { unnest_ready_inner(&mut *p) })
 }
 pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
-    p: *const crate::plan::abi::rewrite::CAggPlan,
+    p: *const CAggPlan,
     a: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::handles::Aggref {
-    pg_call_ret(a.cast(), || {
-        let pv = agg_plan_view(p.cast_mut());
-        unsafe {
-            if (*pv.elem_rel).is_null() || (!(*pv.xseed).is_null() && (*(*pv.xseed)).elem.r#fn >= SAGG_E_EACH) {
-                return Ok(a.cast());
-            }
-            let an = node_inspect(a.cast())?;
-            if an.ptrs[1].is_null()
-                || list_len(an.ptrs[0].cast())? != 1
-                || !an.ptrs[3].is_null()
-                || !an.ptrs[2].is_null()
-            {
-                return Ok(a.cast());
-            }
-            let te = node_inspect(list_first(an.ptrs[0].cast())?)?;
-            let expr = te.ptrs[0];
-            let elem_id = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
-            if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR
-                || expr_type(expr.cast_const().cast())? != FLOAT8OID
-                || !bms_equal(
-                    pull_varnos(*pv.root, list_make2(an.ptrs[1].cast(), expr.cast())?.cast())?.cast(),
-                    bms_make_singleton(elem_id)?.cast(),
-                )?
-            {
-                return Ok(a.cast());
-            }
-            let mut cr = requests::EditNode::default();
-            cr.i32s[0] = 3;
-            cr.u32s[0] = FLOAT8OID;
-            cr.arg0 = an.ptrs[1].cast();
-            cr.arg1 = expr.cast();
-            cr.arg2 = make_null_const(FLOAT8OID, -1, 0)?;
-            let case_expr = cr.execute(35)?.arg0;
-            let plain = pg_copy(a.cast())?;
-            let mut sr = requests::EditNode::default();
-            sr.i32s[0] = 7;
-            sr.arg0 = plain;
-            sr.arg1 = ptr::null_mut();
-            sr.arg2 = case_expr;
-            sr.execute(36)?;
-            Ok(plain.cast())
+    pg_call_ret(a.cast(), || unsafe {
+        let p = &mut *p.cast_mut();
+        if p.elem_rel.is_null() || (!p.xseed.is_null() && (*p.xseed).elem.r#fn >= SAGG_E_EACH) {
+            return Ok(a.cast());
         }
+        let an = node_inspect(a.cast())?;
+        if an.ptrs[1].is_null() || list_len(an.ptrs[0].cast())? != 1 || !an.ptrs[3].is_null() || !an.ptrs[2].is_null() {
+            return Ok(a.cast());
+        }
+        let te = node_inspect(list_first(an.ptrs[0].cast())?)?;
+        let expr = te.ptrs[0];
+        let elem_id = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.i32s[0];
+        if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR
+            || expr_type(expr.cast_const().cast())? != FLOAT8OID
+            || !bms_equal(
+                pull_varnos(p.root, list_make2(an.ptrs[1].cast(), expr.cast())?.cast())?.cast(),
+                bms_make_singleton(elem_id)?.cast(),
+            )?
+        {
+            return Ok(a.cast());
+        }
+        let mut cr = requests::EditNode::default();
+        cr.i32s[0] = 3;
+        cr.u32s[0] = FLOAT8OID;
+        cr.arg0 = an.ptrs[1].cast();
+        cr.arg1 = expr.cast();
+        cr.arg2 = make_null_const(FLOAT8OID, -1, 0)?;
+        let case_expr = cr.execute(35)?.arg0;
+        let plain = pg_copy(a.cast())?;
+        let mut sr = requests::EditNode::default();
+        sr.i32s[0] = 7;
+        sr.arg0 = plain;
+        sr.arg1 = ptr::null_mut();
+        sr.arg2 = case_expr;
+        sr.execute(36)?;
+        Ok(plain.cast())
     })
 }
 fn table_datum(c: &CSiftAggCol) -> bool {
     sift_rs_un_col_pred(0, c, col_class(c), false)
 }
-fn is_non_native(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
+fn is_non_native(_: &CAggPlan, c: &CSiftAggCol) -> bool {
     sift_rs_un_col_pred(3, c, 0, false)
 }
-fn is_non_native_qual(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
+fn is_non_native_qual(_: &CAggPlan, c: &CSiftAggCol) -> bool {
     sift_rs_un_col_pred(4, c, 0, false)
 }
