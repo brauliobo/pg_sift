@@ -6,13 +6,11 @@ use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     GetSessionUserId, MyDatabaseId, MyProcPid, TopMemoryContext, read_stream_end, sift_catalog,
-    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages,
-    work_mem,
+    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
 use crate::csys::dsmreg_entry::sift_dsm_find;
-use crate::f1::store::entry;
 use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::ffi::CStr;
@@ -297,67 +295,6 @@ pub(crate) unsafe fn meta_ops_ptrs(p0: *mut u8) -> u64 {
 }
 pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe { u64::from(plan::sift_col_meta_plan_cache_peek(p0.cast(), p1.cast())) }
-}
-pub(crate) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
-    unsafe {
-        let wt = &*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        u64::from(!wt.bulk.is_null())
-    }
-}
-pub(crate) unsafe fn wt_expect(p0: *const u8) -> u64 {
-    unsafe { (*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).expect }
-}
-pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut u8 {
-    unsafe { ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index).cast::<c_void>().cast() }
-}
-pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
-    unsafe {
-        if p0.is_null() {
-            return 0;
-        }
-        let wt = &*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        if wt.have_meta {
-            let flags = wt.meta.as_ptr().add(20).cast::<u32>().read_unaligned();
-            return u64::from((flags & 2048) != 0);
-        }
-        if wt.index.is_null() {
-            return 0;
-        }
-        let (mut h, mut fl) = (0u32, 0u32);
-        u64::from(entry::sift_store_meta_peek(wt.index, &mut h, &mut fl) && (fl & 2048) != 0)
-    }
-}
-pub(crate) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
-    unsafe {
-        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        let bytes = i0 as usize;
-        let pages = (bytes / 8192).clamp(1, 64) as u16;
-        wt.bulk_pages = pages;
-        0
-    }
-}
-pub(crate) unsafe fn wt_set_expect(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
-    unsafe {
-        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        wt.expect = i0 as u64 / sift_abi::pg::BLCKSZ as u64;
-        0
-    }
-}
-pub(crate) unsafe fn wt_pace_worker(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
-    unsafe {
-        let wt = &mut *p0.cast_mut().cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        wt.paced = i0 != 0;
-        0
-    }
-}
-pub(crate) unsafe fn wt_charge(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
-    unsafe {
-        let wt = &*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>();
-        if wt.paced {
-            sift_f2_pace_pages(i0 as u64);
-        }
-        0
-    }
 }
 pub(crate) fn test_max_extents() -> u64 {
     const SIFT_MAX_EXTENTS_WORD: u64 = wire::SIFT_MAX_EXTENTS as u64;

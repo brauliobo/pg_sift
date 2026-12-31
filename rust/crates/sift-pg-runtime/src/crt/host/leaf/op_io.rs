@@ -1,7 +1,7 @@
 use crate::common;
+use crate::crt::host::cache_prog::sift_r3_host_pfree;
 use crate::crt::host::cb_sql::sr_stream_cb;
 use crate::crt::host::io_stream;
-use crate::crt::host::leaf::op_io;
 use crate::crt::host::pg;
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_err;
@@ -18,6 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::{HostRel, HostWriteTarget};
 #[cfg(feature = "testing")]
 use sift_f1_store::wire;
 use sift_host::SiftError;
@@ -25,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_f1::store::entry;
 use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 unsafe fn wt_push_extent(
-    owner: *mut sift_abi::HostWriteTarget,
+    owner: *mut HostWriteTarget,
     arr: &mut *mut CSiftExtent,
     n: &mut c_int,
     cap: &mut c_int,
@@ -46,11 +47,6 @@ unsafe fn wt_push_extent(
         *n += 1;
         Ok(())
     }
-}
-unsafe fn wt_bulk_write_buf(bulk: *mut u8, blk: u64, page: *mut u8) -> Result<(), SiftError> {
-    unsafe { pg::sift_crt_pg_bulk_write(bulk.cast(), page.cast(), blk)? };
-    progress_ops::sift_progress_build_pages(1);
-    Ok(())
 }
 unsafe fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta_pg: *mut u8, dir_pg: *mut u8) {
     unsafe {
@@ -121,12 +117,11 @@ unsafe fn sr_walk_range(
         Ok(())
     }
 }
-pub(crate) unsafe fn wt_begin(a_p0: *mut u8, a_i0: i64) -> Result<*mut sift_abi::HostWriteTarget, SiftError> {
+pub(crate) unsafe fn wt_begin(index: *mut HostRel, mode: c_int) -> Result<*mut HostWriteTarget, SiftError> {
     unsafe {
-        let (index, mode) = (a_p0, a_i0 as i32);
         let wt = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftWriteTarget>() as u64)?
             .cast::<CSiftWriteTarget>();
-        wt.index = index.cast();
+        wt.index = index;
         wt.mode = mode;
         if mode != 1 {
             let fork = if mode == 2 { 3 } else { 0 }; // INIT_FORKNUM=3, MAIN_FORKNUM=0
@@ -135,111 +130,76 @@ pub(crate) unsafe fn wt_begin(a_p0: *mut u8, a_i0: i64) -> Result<*mut sift_abi:
             }
             wt.next = 2; // FIRST_DATA_BLKNO
         }
-        Ok(ptr::from_mut(wt).cast())
+        Ok(wt.raw())
     }
 }
-pub(crate) unsafe fn wt_init_meta(
-    target: *mut sift_abi::HostWriteTarget,
-    k1: f32,
-    b: f32,
-    hash: u32,
-    flags: u32,
-    cfg: *const c_char,
-) {
-    unsafe {
-        let wt = &mut *target.cast::<CSiftWriteTarget>();
-        store::sift_dir_memo_drop(wt.index);
-        dirchain_memo::sift_dirchain_memo_drop(wt.index);
-        let meta = &mut wt.meta;
-        meta.fill(0);
-        meta[..4].copy_from_slice(&0x5349_4654_u32.to_ne_bytes());
-        meta[4..6].copy_from_slice(&1_u16.to_ne_bytes());
-        meta[6..8].copy_from_slice(&2_u16.to_ne_bytes());
-        meta[8..12].copy_from_slice(&k1.to_ne_bytes());
-        meta[12..16].copy_from_slice(&b.to_ne_bytes());
-        meta[16..20].copy_from_slice(&hash.to_ne_bytes());
-        meta[20..24].copy_from_slice(&flags.to_ne_bytes());
-        meta[24..32].copy_from_slice(&1_u64.to_ne_bytes());
-        meta[48..52].copy_from_slice(&u32::MAX.to_ne_bytes());
-        if !cfg.is_null() {
-            let bytes = core::ffi::CStr::from_ptr(cfg).to_bytes();
-            if !bytes.is_empty() {
-                let n = bytes.len().min(127);
-                meta[268..268 + n].copy_from_slice(&bytes[..n]);
-                meta[6..8].copy_from_slice(&5_u16.to_ne_bytes());
+/// What the target asks of the server. The relation is open and the bulk write is running while the target lives.
+impl CSiftWriteTarget {
+    pub(crate) fn raw(&mut self) -> *mut HostWriteTarget {
+        ptr::from_mut(self).cast()
+    }
+    pub(crate) fn is_bulk(&self) -> bool {
+        !self.bulk.is_null()
+    }
+    fn set_meta<const N: usize>(&mut self, at: usize, bytes: [u8; N]) {
+        self.meta[at..at + N].copy_from_slice(&bytes);
+    }
+    pub(crate) fn init_meta(&mut self, k1: f32, b: f32, hash: u32, flags: u32, cfg: &[u8]) {
+        store::sift_dir_memo_drop(self.index);
+        dirchain_memo::sift_dirchain_memo_drop(self.index);
+        self.meta.fill(0);
+        self.set_meta(0, 0x5349_4654_u32.to_ne_bytes());
+        self.set_meta(4, 1_u16.to_ne_bytes());
+        self.set_meta(6, if cfg.is_empty() { 2_u16 } else { 5 }.to_ne_bytes());
+        self.set_meta(8, k1.to_ne_bytes());
+        self.set_meta(12, b.to_ne_bytes());
+        self.set_meta(16, hash.to_ne_bytes());
+        self.set_meta(20, flags.to_ne_bytes());
+        self.set_meta(24, 1_u64.to_ne_bytes());
+        self.set_meta(48, u32::MAX.to_ne_bytes());
+        let cfg = &cfg[..cfg.len().min(127)];
+        self.meta[268..268 + cfg.len()].copy_from_slice(cfg);
+        self.have_meta = true;
+    }
+    /// Blocks of the existing store: the first one and how many, at least `min`.
+    pub(crate) fn take_shared(&mut self, want: u32, min: u32) -> Result<(u32, u32), SiftError> {
+        let owner = self.raw();
+        let mut got = 0u64;
+        unsafe {
+            let start =
+                pg::sift_crt_pg_reserve_below(self.index, u64::from(want), u64::from(min), 0, 0, &mut got)? as u32;
+            let ext = CSiftExtent { start, nblocks: got as u32 };
+            wt_push_extent(owner, &mut self.taken, &mut self.ntaken, &mut self.maxtaken, ext)?;
+            #[cfg(feature = "testing")]
+            if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
+                let page = entry::sift_alloc_page(self.index, wire::SiftPageType::Free as u32, 0);
+                UnlockReleaseBuffer(page);
             }
+            Ok((start, got as u32))
         }
-        wt.have_meta = true;
     }
-}
-pub(crate) unsafe fn wt_shared_take(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    a_u0: u64,
-    a_u1: u64,
-) -> Result<(u32, u32), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let mut ba_u3: u64 = 0;
-        let ba_ret = pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, 0, 0, &mut ba_u3)?;
-        let (start, got) = (ba_ret as u32, ba_u3 as u32);
-        wt_push_extent(a_p0, &mut wt.taken, &mut wt.ntaken, &mut wt.maxtaken, CSiftExtent { start, nblocks: got })?;
-        #[cfg(feature = "testing")]
-        if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
-            let page = entry::sift_alloc_page(wt.index, wire::SiftPageType::Free as u32, 0);
-            UnlockReleaseBuffer(page);
-        }
-        Ok((start, got))
+    pub(crate) fn reserve_below(&mut self, want: u32, min: u32, limit: u32) -> Result<(u32, u32), SiftError> {
+        let (want, min, limit, mut got) = (u64::from(want), u64::from(min), u64::from(limit), 0u64);
+        let start = unsafe { pg::sift_crt_pg_reserve_below(self.index, want, min, limit, 1, &mut got) }?;
+        Ok((start as u32, got as u32))
     }
-}
-pub(crate) unsafe fn wt_reserve_below(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    a_u0: u64,
-    a_u1: u64,
-    a_u2: u64,
-) -> Result<(u64, u64), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let mut u3 = 0u64;
-        let ret = pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, a_u2, 1, &mut u3)?;
-        Ok((ret, u3))
+    pub(crate) fn push_spare(&mut self, start: u32, nblocks: u32) -> Result<(), SiftError> {
+        let (owner, ext) = (self.raw(), CSiftExtent { start, nblocks });
+        unsafe { wt_push_extent(owner, &mut self.spare, &mut self.nspare, &mut self.maxspare, ext) }
     }
-}
-pub(crate) unsafe fn wt_spare_push(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let owner = ptr::from_mut(wt).cast();
-        wt_push_extent(
-            owner,
-            &mut wt.spare,
-            &mut wt.nspare,
-            &mut wt.maxspare,
-            CSiftExtent { start: a_u0 as u32, nblocks: a_u1 as u32 },
-        )
-    }
-}
-pub(crate) unsafe fn wt_log_batch(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    a_p1: *mut u8,
-    a_p2: *mut u8,
-    a_i0: i64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let blknos = {
-            let ptr: *const u32 = a_p1.cast();
-            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
-        };
-        let pages_base = a_p2.cast::<u8>();
-        let n = blknos.len();
-        if wt.paced {
+    /// # Safety
+    /// `pages` holds one page for each block of `blocks`, at most 16.
+    pub(crate) unsafe fn log_pages(&mut self, blocks: &[u32], pages: *mut u8) -> Result<(), SiftError> {
+        let n = blocks.len();
+        if self.paced {
             pace_crash::sift_f2_pace_pages(n as u64);
         }
         #[cfg(feature = "testing")]
         {
             let limit = crate::f1::store::upd::sift_test_fail_pages.load(atomic::Ordering::Relaxed);
             if limit > 0 {
-                wt.npages += n as i32;
-                if wt.npages > limit {
+                self.npages += n as i32;
+                if self.npages > limit {
                     return Err(pg_err(
                         crate::crt::host::pg_sqlstate(b"XX000"),
                         &format!("sift test: injected failure after {limit} pages"),
@@ -251,115 +211,116 @@ pub(crate) unsafe fn wt_log_batch(
         }
         let mut bufs = [0i32; 16];
         let mut srcs = [ptr::null_mut::<c_char>(); 16];
-        for i in 0..n {
-            bufs[i] = pg::sift_crt_pg_new_locked(wt.index.cast(), u64::from(blknos[i]))? as i32;
-            srcs[i] = pages_base.add(i * 8192).cast();
-        }
-        let res =
-            pg::sift_crt_pg_log_pages(wt.index.cast(), bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast(), n as i64);
-        for &b in &bufs[..n] {
-            UnlockReleaseBuffer(b);
-        }
-        res
-    }
-}
-pub(crate) unsafe fn wt_put_bulk(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &*a_p0.cast::<CSiftWriteTarget>();
-        wt_bulk_write_buf(wt.bulk.cast(), a_u0, a_p1)
-    }
-}
-pub(crate) unsafe fn wt_get_page(a_p0: *mut u8, a_p1: *mut u8) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let wt = &*a_p0.cast::<CSiftWriteTarget>();
-        if !wt.bulk.is_null() { pg::sift_crt_pg_bulk_buffer(wt.bulk.cast()) } else { Ok(a_p1) }
-    }
-}
-pub(crate) unsafe fn wt_put_page(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    a_p1: *mut u8,
-    a_u0: u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &*a_p0.cast::<CSiftWriteTarget>();
-        if !wt.bulk.is_null() {
-            let dst = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())?;
-            sift_pg_base::guard::copy_opt(a_p1.cast::<u8>(), dst, 8192);
-            wt_bulk_write_buf(wt.bulk.cast(), a_u0, dst.cast())
-        } else {
-            let blk = a_u0 as u32;
-            op_io::wt_log_batch(a_p0, crate::ffi_ptr(&raw const blk), a_p1, 1)
-        }
-    }
-}
-pub(crate) unsafe fn wt_finish_layout(a_p0: *mut sift_abi::HostWriteTarget) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        wt.meta.as_mut_ptr().add(52).cast::<u32>().write_unaligned(wt.next);
-        let mut meta_pg = common::AlignedPage::zero();
-        let mut dir_pg = common::AlignedPage::zero();
-        wt_fill_layout_pages(wt, meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
-        pg::sift_crt_pg_reserve_blocks(wt.index.cast(), meta_pg.0.as_mut_ptr().cast(), dir_pg.0.as_mut_ptr().cast())
-    }
-}
-pub(crate) unsafe fn wt_finish_bulk(a_p0: *mut sift_abi::HostWriteTarget) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        if !wt.bulk.is_null() {
-            if wt.nspare > 0 && !wt.spare.is_null() {
-                const FL_CAP: usize = 509;
-                let nsp = wt.nspare as usize;
-                let k = nsp.div_ceil(FL_CAP);
-                let first_fl = wt.next;
-                wt.next = wt.next.wrapping_add(k as u32);
-                for i in 0..k {
-                    let fp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())?;
-                    sift_page_init_data(fp.cast(), 8, 0); // SIFT_PT_FREELIST=8
-                    let start_idx = i * FL_CAP;
-                    let cnt = (nsp - start_idx).min(FL_CAP);
-                    let next_blk = if i + 1 < k { first_fl + (i as u32) + 1 } else { 0xFFFF_FFFF };
-                    fp.add(24).cast::<u32>().write_unaligned(next_blk);
-                    fp.add(28).cast::<u32>().write_unaligned(cnt as u32);
-                    for j in 0..cnt {
-                        let e = *wt.spare.add(start_idx + j);
-                        let dst = fp.add(32 + j * 16);
-                        dst.cast::<u32>().write_unaligned(e.start);
-                        dst.add(4).cast::<u32>().write_unaligned(e.nblocks);
-                        dst.add(8).cast::<u64>().write_unaligned(0); // freed_xid = Invalid
-                    }
-                    sift_page_set_used(fp.cast(), (8 + cnt * 16) as u16);
-                    wt_bulk_write_buf(wt.bulk.cast(), u64::from(first_fl + i as u32), fp.cast())?;
-                }
-                wt.meta.as_mut_ptr().add(48).cast::<u32>().write_unaligned(first_fl);
-                wt.nspare = 0;
+        unsafe {
+            for (i, &blk) in blocks.iter().enumerate() {
+                bufs[i] = pg::sift_crt_pg_new_locked(self.index.cast(), u64::from(blk))? as i32;
+                srcs[i] = pages.add(i * 8192).cast();
             }
-            wt.meta.as_mut_ptr().add(52).cast::<u32>().write_unaligned(wt.next);
-            let mp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())?;
-            let dp = pg::sift_crt_pg_bulk_buffer(wt.bulk.cast())?;
-            wt_fill_layout_pages(wt, mp, dp);
-            wt_bulk_write_buf(wt.bulk.cast(), 0, mp.cast())?;
-            wt_bulk_write_buf(wt.bulk.cast(), 1, dp.cast())?;
-            pg::sift_crt_pg_bulk_finish(wt.bulk.cast())?;
-            wt.bulk = ptr::null_mut();
+            let (to, from) = (bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast());
+            let res = pg::sift_crt_pg_log_pages(self.index.cast(), to, from, n as i64);
+            for &b in &bufs[..n] {
+                UnlockReleaseBuffer(b);
+            }
+            res
         }
+    }
+    fn bulk_page(&self) -> Result<*mut u8, SiftError> {
+        unsafe { pg::sift_crt_pg_bulk_buffer(self.bulk.cast()) }
+    }
+    /// # Safety
+    /// `page` came from `bulk_page` and is not written yet.
+    pub(crate) unsafe fn put_bulk(&self, page: *mut u8, blk: u32) -> Result<(), SiftError> {
+        unsafe { pg::sift_crt_pg_bulk_write(self.bulk.cast(), page.cast(), u64::from(blk)) }?;
+        progress_ops::sift_progress_build_pages(1);
         Ok(())
     }
-}
-pub(crate) unsafe fn wt_store_update_rel(
-    a_p0: *mut sift_abi::HostWriteTarget,
-    a_p1: *mut u8,
-    a_i0: i64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let (ptr_e, n_e) = if !a_p1.is_null() { (a_p1, a_i0 as i32) } else { (wt.taken.cast(), wt.ntaken) };
-        if n_e > 0 && !ptr_e.is_null() {
-            pg::sift_crt_pg_store_release(wt.index.cast(), ptr_e.cast(), i64::from(n_e))?;
+    /// A page to fill: one of the bulk write, or `local`.
+    pub(crate) fn page_or(&self, local: *mut u8) -> Result<*mut u8, SiftError> {
+        if self.is_bulk() { self.bulk_page() } else { Ok(local) }
+    }
+    /// # Safety
+    /// `page` holds one page.
+    pub(crate) unsafe fn put_page(&mut self, page: *mut u8, blk: u32) -> Result<(), SiftError> {
+        unsafe {
+            if !self.is_bulk() {
+                return self.log_pages(&[blk], page);
+            }
+            let dst = self.bulk_page()?;
+            sift_pg_base::guard::copy_opt(page, dst, 8192);
+            self.put_bulk(dst, blk)
         }
-        if a_p1.is_null() {
-            wt.ntaken = 0;
-            wt.nspare = 0;
+    }
+    pub(crate) fn finish_layout(&mut self) -> Result<(), SiftError> {
+        self.set_meta(52, self.next.to_ne_bytes());
+        let mut meta_pg = common::AlignedPage::zero();
+        let mut dir_pg = common::AlignedPage::zero();
+        let (meta, dir) = (meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
+        unsafe {
+            wt_fill_layout_pages(self, meta, dir);
+            pg::sift_crt_pg_reserve_blocks(self.index.cast(), meta.cast(), dir.cast())
         }
+    }
+    /// Writes the spare blocks as pages of the list of free blocks.
+    fn put_free_list(&mut self) -> Result<(), SiftError> {
+        const FL_CAP: usize = 509;
+        let spare = self.spare().to_vec();
+        if spare.is_empty() {
+            return Ok(());
+        }
+        let first = self.next;
+        let npages = spare.len().div_ceil(FL_CAP) as u32;
+        self.next = first.wrapping_add(npages);
+        for (blk, part) in (first..).zip(spare.chunks(FL_CAP)) {
+            let next_blk = if blk + 1 < first + npages { blk + 1 } else { u32::MAX };
+            let page = self.bulk_page()?;
+            unsafe {
+                sift_page_init_data(page.cast(), 8, 0); // SIFT_PT_FREELIST=8
+                page.add(24).cast::<[u32; 2]>().write_unaligned([next_blk, part.len() as u32]);
+                for (j, e) in part.iter().enumerate() {
+                    let free_since_ever = [0u32; 2];
+                    let record = [[e.start, e.nblocks], free_since_ever];
+                    page.add(32 + j * 16).cast::<[[u32; 2]; 2]>().write_unaligned(record);
+                }
+                sift_page_set_used(page.cast(), (8 + part.len() * 16) as u16);
+                self.put_bulk(page, blk)?;
+            }
+        }
+        self.set_meta(48, first.to_ne_bytes());
+        self.nspare = 0;
+        Ok(())
+    }
+    pub(crate) fn finish_bulk(&mut self) -> Result<(), SiftError> {
+        self.put_free_list()?;
+        self.set_meta(52, self.next.to_ne_bytes());
+        let (meta, dir) = (self.bulk_page()?, self.bulk_page()?);
+        unsafe {
+            wt_fill_layout_pages(self, meta, dir);
+            self.put_bulk(meta, 0)?;
+            self.put_bulk(dir, 1)?;
+            pg::sift_crt_pg_bulk_finish(self.bulk.cast())?;
+        }
+        self.bulk = ptr::null_mut();
+        Ok(())
+    }
+    pub(crate) fn give_back(&self, ext: &[CSiftExtent]) -> Result<(), SiftError> {
+        if ext.is_empty() {
+            return Ok(());
+        }
+        let (at, n) = (ext.as_ptr().cast_mut(), ext.len() as i64);
+        unsafe { pg::sift_crt_pg_store_release(self.index, at, n) }
+    }
+    pub(crate) fn set_taken(&mut self, taken: &[CSiftExtent]) -> Result<(), SiftError> {
+        let (owner, n) = (self.raw(), taken.len());
+        unsafe {
+            let list = pg::sift_crt_pg_alloc_owner(owner, mem::size_of_val(taken).max(8) as u64)?.cast();
+            sift_pg_base::guard::copy_opt(taken.as_ptr(), list, n);
+            if !self.taken.is_null() {
+                sift_r3_host_pfree(self.taken.cast());
+            }
+            self.taken = list;
+        }
+        self.ntaken = n as c_int;
+        self.maxtaken = n as c_int;
         Ok(())
     }
 }
