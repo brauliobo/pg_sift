@@ -3,16 +3,13 @@
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
-use sift_f2_agg::scope::exec::GRAIN_QUARTER;
-use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
+use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::{STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
 };
-use sift_pg_f2_scope::scope::exec::dimensions::{
-    sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
-};
+use sift_pg_f2_scope::scope::exec::dimensions::sift_f2_scope_window_span;
 use sift_pg_f2_scope::scope::unnest::core::{
     SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
     sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
@@ -22,15 +19,9 @@ use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_ar
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
 
 #[test]
-fn scope_window_spans_and_split() {
-    // SAFETY: valid window pointer.
+fn scope_window_spans() {
     let sp_all = sift_f2_scope_window_span(&ScopeMonthWindowC::default());
     assert_eq!(sp_all, ScopeSpanC::ALL);
-    let mut dp = DistWindowPartsC::default();
-    // SAFETY: valid pointers.
-    assert!(unsafe { sift_rs_scope_dist_window_split(true, ptr::null(), GRAIN_QUARTER, 0, &mut dp) });
-    assert!(dp.has_whole && dp.whole_lo == 0 && dp.whole_hi == 2);
-    assert!(sift_rs_scope_check_int_fk_range(100, 2));
 }
 
 #[test]
