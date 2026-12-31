@@ -210,8 +210,7 @@ pub fn add_join_path_impl(
         )?;
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
-        let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
-        crate::plan::ir::emit_cost::plan_scan_cost_impl(p.cast(), groups, &raw mut cp_st, &raw mut cp_tot)?;
+        let (cp_st, cp_tot) = crate::plan::ir::emit_cost::plan_scan_cost_impl(ap, groups)?;
         set::path_cost(cp, cp_st.to_bits(), cp_tot.to_bits());
         ap.spec.prune_share_ppm = if !ap.scan.is_null() {
             single_prune_share_ppm(f64::from_bits(nodes::range_prune(ap.scan as *mut sift_abi::PgNode)[0]))
@@ -267,12 +266,16 @@ pub fn add_join_path_impl(
         }
         let aggs_rc = sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
         let mut passes = 1.0f64;
-        let passes_extra = crate::plan::ir::emit_cost::star_pass_cost_impl(
-            ap.spec.ext,
-            child_paths.cast(),
-            f64::from_bits(cp1[2]) + aggs_rc * agg_rows,
-            &raw mut passes,
-        )?;
+        let passes_extra = if let Some(ext) = ap.spec.ext.as_ref() {
+            crate::plan::ir::emit_cost::star_pass_cost_impl(
+                ext,
+                sift_pg_base::pg::borrow::PgListRef::from_raw(child_paths.cast()),
+                f64::from_bits(cp1[2]) + aggs_rc * agg_rows,
+                &mut passes,
+            )?
+        } else {
+            -1.0
+        };
         if passes_extra < 0.0 {
             return Ok(());
         }
@@ -542,7 +545,13 @@ pub fn upper_paths_impl(
 ) -> Result<(), SiftError> {
     let ur = snapshot::planner_constants();
     if stage == ur.distinct as u32 {
-        distinct_paths_impl(root.cast(), input_rel.cast(), output_rel.cast())?;
+        if let (Some(r), Some(i), Some(o)) = (
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(input_rel.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()) },
+        ) {
+            distinct_paths_impl(r, i, o)?;
+        }
         return Ok(());
     }
     let scope_callbacks = |field| {

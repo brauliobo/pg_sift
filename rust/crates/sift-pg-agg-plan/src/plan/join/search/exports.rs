@@ -119,14 +119,16 @@ pub fn join_add_result(
     JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs,
 ) -> Result<(), SiftError> {
     if topk > 0 {
-        join_host::ext::tail::plan_rows_scan_price(
-            p_u64(p),
-            u64::from(topk),
-            input_rows.to_bits(),
-            p_u64(children),
-            startup.to_bits(),
-            total.to_bits(),
-        )?;
+        if let Some(plan_r) = unsafe { p_u64::<crate::plan::abi::rewrite::CAggPlan>(p).as_ref() } {
+            join_host::ext::tail::plan_rows_scan_price(
+                plan_r,
+                u64::from(topk),
+                input_rows.to_bits(),
+                p_u64(children),
+                startup.to_bits(),
+                total.to_bits(),
+            )?;
+        }
     } else {
         join_host::ext::tail::add_join_path(
             p_u64(p),

@@ -578,7 +578,7 @@ pub fn add_rows_partition_paths_impl(
     if run_part_plan(root, input_rel, output_rel, ptr::null_mut(), ptr::null_mut(), k, &raw mut first)? == 0 {
         return Ok(());
     }
-    let (fed, scan) = partition_rows_cost((&raw const first).cast())?;
+    let (fed, scan) = partition_rows_cost(&first)?;
     let prune_start =
         unsafe { pg_try_call(|| sift_agg_part_prune_at_start((&raw const first.spec).cast_mut().cast())) }?;
     let rows = f64::from_bits(nodes::relation_cost(input_rel)[0]);

@@ -13,12 +13,14 @@ use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::normalize::{
     SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg as sys;
 /* ---- 3. Calendar Grain & date_trunc Extraction ---- */
 #[derive(Copy, Clone)]
 struct GrainChain {
@@ -32,16 +34,20 @@ struct GrainWalkCtx {
     keep: i32,
     any: bool,
 }
-fn grain_unit_from_const(args: *const sift_abi::PgNode, is_field: bool) -> Result<Option<(i32, i32)>, SiftError> {
+fn grain_unit_from_const(args: PgListRef<'_, sys::Node>, is_field: bool) -> Result<Option<(i32, i32)>, SiftError> {
+    let Some(first) = args.iter().flatten().next() else {
+        return Ok(None);
+    };
+    let Some(datum) = crate::plan::bridge::support::text_const_datum(first.as_ptr().cast()) else {
+        return Ok(None);
+    };
     unsafe {
-        let Some(datum) = crate::plan::bridge::support::text_const_datum(list_first(args)) else {
-            return Ok(None);
-        };
         let mut name_p = ptr::null_mut();
         planner::call_host(|e| planner::sift_pg_plan_text_datum_get_cstring_7_0(&raw mut name_p, datum, e))?;
         let name = name_p.cast::<c_char>();
+        let len = if name.is_null() { 0 } else { CStr::from_ptr(name).to_bytes().len() };
         let (mut keep, mut stays) = (0i32, 0i32);
-        let ok = sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays);
+        let ok = sift_rs_calendar_grain_unit(is_field, name, len, &mut keep, &mut stays);
         sift_host_free(name);
         Ok(ok.then_some((keep, stays)))
     }
@@ -68,7 +74,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
             F_DATE_TRUNC_TEXT_TIMESTAMP | F_DATE_TRUNC_TEXT_TIMESTAMPTZ => {
                 in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP { PG_CK_PLAIN } else { PG_CK_LOCAL };
                 own.clock = in_clock;
-                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
+                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -84,7 +90,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
                 if !unsafe { sift_agg_utc_zone(list_nth(args.cast(), 2).cast()) } {
                     return Ok(None);
                 }
-                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
+                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -102,7 +108,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
                     PG_CK_PLAIN
                 };
                 own.clock = PG_CK_NUMBER;
-                let Some((kp, st)) = grain_unit_from_const(args.cast(), true)? else {
+                let Some((kp, st)) = grain_unit_from_const(unsafe { PgListRef::from_raw(args.cast()) }, true)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -338,12 +344,12 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     ok
 }
 pub(crate) fn distinct_paths_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    root: PgRef<'_, sys::PlannerInfo>,
+    input_rel: PgRef<'_, sys::RelOptInfo>,
+    output_rel: PgRef<'_, sys::RelOptInfo>,
 ) -> Result<(), SiftError> {
     let mut ri = [ptr::null_mut::<sift_abi::PgNode>(); 5];
-    let _ = planner_fields(root.cast(), ri.as_mut_ptr().cast());
+    let _ = planner_fields(root.as_ptr().cast(), ri.as_mut_ptr().cast());
     let q = ri[0].cast_const();
     let mut qi = [ptr::null_mut::<PgList>(); 8];
     let _ = query_fields(q.cast(), qi.as_mut_ptr().cast());
@@ -359,7 +365,7 @@ pub(crate) fn distinct_paths_impl(
         return Ok(());
     }
     planner::pg_try(|| unsafe {
-        crate::plan::rewrites::path_build::sift_agg_stage_target(root.cast(), 5, output_rel.cast())
+        crate::plan::rewrites::path_build::sift_agg_stage_target(root.as_ptr().cast(), 5, output_rel.as_ptr().cast())
     })?;
     let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
     let dcl = qi[6].cast_const();
@@ -371,9 +377,9 @@ pub(crate) fn distinct_paths_impl(
         })?;
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
-    let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
+    let _ = relation_fields(input_rel.as_ptr().cast(), ir.as_mut_ptr().cast());
     let call_paths = |sub: u8| -> Result<(), SiftError> {
-        let (r, i, o, k) = (root.cast(), input_rel.cast(), output_rel.cast(), keys.cast());
+        let (r, i, o, k) = (root.as_ptr().cast(), input_rel.as_ptr().cast(), output_rel.as_ptr().cast(), keys.cast());
         planner::pg_try(|| unsafe {
             match sub {
                 0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(r, i, o, ptr::null_mut(), k),
@@ -386,11 +392,15 @@ pub(crate) fn distinct_paths_impl(
         call_paths(0)?;
     } else {
         if !planner::pg_try(|| unsafe {
-            crate::plan::pb::exports::sift_agg_plan_shape(root.cast(), input_rel.cast(), output_rel.cast())
+            crate::plan::pb::exports::sift_agg_plan_shape(
+                root.as_ptr().cast(),
+                input_rel.as_ptr().cast(),
+                output_rel.as_ptr().cast(),
+            )
         })? {
             return Ok(());
         }
-        if !ir[5].is_null() && rte_inherits(root.cast(), ir[10].cast_const().cast()) != 0 {
+        if !ir[5].is_null() && rte_inherits(root.as_ptr().cast(), ir[10].cast_const().cast()) != 0 {
             call_paths(1)?;
         } else {
             call_paths(0)?;
