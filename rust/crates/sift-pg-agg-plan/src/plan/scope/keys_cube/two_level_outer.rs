@@ -122,7 +122,7 @@ fn pf_bin_cuts(p: *const CScopePlan, vidx: u8) -> Result<Option<[f64; 2]>, SiftE
 }
 
 fn match_pf_bin_atom(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -188,7 +188,7 @@ fn match_pf_bin_atom(
 }
 
 fn match_pf_bin_pred(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     pred: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -224,7 +224,7 @@ fn match_pf_bin_pred(
 }
 
 unsafe fn compile_outer_agg(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     agg: *mut sift_abi::PgNode,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -242,7 +242,7 @@ unsafe fn compile_outer_agg(
         let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         call.restype = restype;
         if af.1 != 0 {
-            let Some((vidx, bmask)) = match_pf_bin_pred(p, af.1, sub_rti, cols)? else {
+            let Some((vidx, bmask)) = match_pf_bin_pred(pl, af.1, sub_rti, cols)? else {
                 return Ok(false);
             };
             if !is_star {
@@ -316,28 +316,27 @@ unsafe fn compile_outer_agg(
                 _ => return Ok(false),
             }
         }
-        let pl = &mut *p;
         pg_regrow_array(&mut pl.spec.agg, pl.spec.naggs, &mut pl.cap_aggs, 16);
         let idx = pl.spec.naggs;
         opt_slice_mut(pl.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = call;
         pl.spec.naggs += 1;
-        sift_rs_scope_plan_add_col(p, agg, idx)?;
+        sift_rs_scope_plan_add_col(pl, agg, idx)?;
         Ok(true)
     }
 }
 
 pub(super) unsafe fn walk_outer_expr(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
     val_nn_mask: u8,
 ) -> Result<bool, SiftError> {
-    unsafe { walk_outer_expr_ex(p, node, sub_rti, cols, val_nn_mask, &mut |_| Ok(false)) }
+    unsafe { walk_outer_expr_ex(p, node, sub_rti, cols, val_nn_mask, &mut |_, _| Ok(false)) }
 }
 
 pub(super) unsafe fn walk_outer_expr_ex<F>(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
@@ -345,7 +344,7 @@ pub(super) unsafe fn walk_outer_expr_ex<F>(
     on_extra_var: &mut F,
 ) -> Result<bool, SiftError>
 where
-    F: FnMut(u64) -> Result<bool, SiftError>,
+    F: FnMut(&mut CScopePlan, u64) -> Result<bool, SiftError>,
 {
     unsafe {
         if node == 0 {
@@ -353,10 +352,9 @@ where
         }
         let t = tag(node)?;
         if t == ST_AGGREF {
-            return compile_outer_agg(p, addr_ptr(node), sub_rti, cols, val_nn_mask);
+            return compile_outer_agg(pl, addr_ptr(node), sub_rti, cols, val_nn_mask);
         }
         if t == ST_VAR {
-            let pl = &*p;
             return match resolve_sub_var(node, sub_rti, cols)? {
                 Some(InnerCol::LcStr(sidx)) => {
                     Ok(pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx))
@@ -364,13 +362,13 @@ where
                 Some(InnerCol::FactDim(_)) => Ok(pl.spec.ngroup_dims > 0),
                 Some(InnerCol::Period(_)) => Ok(pl.spec.nperiods > 0),
                 Some(InnerCol::Month) => Ok(pl.spec.by_month),
-                Some(InnerCol::Const(_)) | Some(InnerCol::MemberDim(_)) | None => on_extra_var(node),
+                Some(InnerCol::Const(_)) | Some(InnerCol::MemberDim(_)) | None => on_extra_var(pl, node),
                 _ => Ok(false),
             };
         }
         let kids = cat::walk_expr_children(node)?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-            if !walk_outer_expr_ex(p, item, sub_rti, cols, val_nn_mask, on_extra_var)? {
+            if !walk_outer_expr_ex(pl, item, sub_rti, cols, val_nn_mask, on_extra_var)? {
                 return Ok(false);
             }
         }

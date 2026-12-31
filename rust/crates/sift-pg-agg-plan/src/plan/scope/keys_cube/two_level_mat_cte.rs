@@ -199,9 +199,8 @@ pub(super) fn extract_mat_cte_sublinks_ex(
 /// Match a `MATERIALIZED` member CTE whose `WHERE` clause intersects two scope
 /// `IN` sublinks (one matching `cand`'s single-leg scope `ord` and the other
 /// matching a sibling scope cover probe via `sift_agg_scope_match_union_probe`).
-pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32) -> Result<bool, SiftError> {
+pub(super) unsafe fn try_match_twoscope_mat_cte(pl: &mut CScopePlan, ord: i32) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &mut *cand;
         if pl.pairs.is_null() {
             return Ok(false);
         }
@@ -245,7 +244,7 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32)
         pl.spec.cover_scope_ord = cord;
         pl.spec.cover_key = ckey;
         let fk = fact_attno(pl, pl.layout.member_col)?;
-        if !joined_by_member(cand, fk)? {
+        if !joined_by_member(pl, fk)? {
             return Ok(false);
         }
         Ok(true)

@@ -111,13 +111,11 @@ pub fn try_dim_compose(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         rtis,
         |_| Ok(true),
         |fact, pairs| {
-            let mut plan = CScopePlan {
-                scope: tc.scope.cast(),
-                root: tc.root,
-                fact: rel_at(tc.root.cast(), fact)?.cast(),
-                pairs: rel_at(tc.root.cast(), pairs)?.cast(),
-                ..FromZeros::new_zeroed()
-            };
+            let mut plan = Box::new(CScopePlan::new_zeroed());
+            plan.scope = tc.scope.cast();
+            plan.root = tc.root;
+            plan.fact = rel_at(tc.root.cast(), fact)?.cast();
+            plan.pairs = rel_at(tc.root.cast(), pairs)?.cast();
             if plan.pairs.is_null() || !rel_joininfo_empty(plan.pairs.cast())? {
                 return Ok(false);
             }
@@ -135,7 +133,7 @@ fn mapped_plan(
     outer: bool,
     map_rel: *mut PgNode,
     period_rel: *mut PgNode,
-) -> Result<Option<CScopePlan>, SiftError> {
+) -> Result<Option<Box<CScopePlan>>, SiftError> {
     let mut plan = init_aux_scope_plan(tc, fact, pairs, outer)?;
     if plan.pairs.is_null() {
         return Ok(None);
@@ -189,13 +187,13 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     })
 }
 pub unsafe fn sift_agg_scope_compile_arr_filter(
-    p: *mut CScopePlan,
+    plan: &mut CScopePlan,
     filter: *const sift_abi::PgNode,
     fclause_out: *mut c_int,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let (Some(plan), Some(fc_slot)) = (p.as_mut(), fclause_out.as_mut()) else {
+            let Some(fc_slot) = fclause_out.as_mut() else {
                 return Ok(false);
             };
             let (mut d, mut bit, mut neg) = (-1, -1, false);
@@ -211,14 +209,14 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
     }
 }
 pub unsafe fn sift_agg_scope_map_each_agg(
-    p: *mut CScopePlan,
+    plan: &mut CScopePlan,
     written: *mut sift_abi::PgNode,
     a: *mut sift_abi::PgNode,
     g: *mut CSiftAggCall,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let (Some(plan), Some(call)) = (p.as_mut(), g.as_mut()) else {
+            let Some(call) = g.as_mut() else {
                 return Ok(false);
             };
             if !plan.spec.map_each || plan.spec.naggs >= 32 {
@@ -236,7 +234,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 mut plain_ok,
             ) = (false, 0u32, ptr::null(), 0u32, ptr::null(), false, 0u32, false);
             map_agg_inspect(
-                &*p,
+                plan,
                 written,
                 a,
                 &mut is_star,
@@ -251,12 +249,12 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             let mut bmask = 0i32;
             if is_star {
                 if !filter.is_null() {
-                    let dim_ok = sift_agg_scope_compile_arr_filter(p, filter, &mut call.fclause)
-                        || sift_agg_scope_compile_dim_filter(p, filter, &mut call.fclause);
+                    let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
+                        || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
                     if dim_ok {
                         call.kind = SAGG_COUNT_STAR;
                     } else {
-                        if !sift_agg_scope_map_bin_filter(p, filter.cast(), &mut bmask) {
+                        if !sift_agg_scope_map_bin_filter(plan, filter.cast(), &mut bmask) {
                             return Ok(false);
                         }
                         call.kind = SAGG_COUNT;
@@ -273,7 +271,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 }
                 return Ok(true);
             }
-            if distinct_count(p, a, g)? {
+            if distinct_count(plan, a, g)? {
                 if call.fclause != 0 {
                     return Ok(false);
                 }
@@ -288,7 +286,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             }
             let case_pred = case_count(a, kind)?;
             if !case_pred.is_null() {
-                if !sift_agg_scope_map_bin_filter(p, case_pred.cast(), &mut bmask) {
+                if !sift_agg_scope_map_bin_filter(plan, case_pred.cast(), &mut bmask) {
                     return Ok(false);
                 }
                 call.kind = kind;
@@ -307,10 +305,10 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 return Ok(false);
             };
             if !filter.is_null() {
-                let dim_ok = sift_agg_scope_compile_arr_filter(p, filter, &mut call.fclause)
-                    || sift_agg_scope_compile_dim_filter(p, filter, &mut call.fclause);
+                let dim_ok = sift_agg_scope_compile_arr_filter(plan, filter, &mut call.fclause)
+                    || sift_agg_scope_compile_dim_filter(plan, filter, &mut call.fclause);
                 if !dim_ok {
-                    let bin_ok = kind == SAGG_COUNT && sift_agg_scope_map_bin_filter(p, filter.cast(), &mut bmask);
+                    let bin_ok = kind == SAGG_COUNT && sift_agg_scope_map_bin_filter(plan, filter.cast(), &mut bmask);
                     if bin_ok {
                         call.fclause = (bmask & 31) + 1;
                     } else {
@@ -333,24 +331,24 @@ pub unsafe fn sift_agg_scope_map_each_agg(
     }
 }
 pub unsafe fn sift_agg_scope_compile_lookup_group(
-    p: *mut CScopePlan,
+    plan: &mut CScopePlan,
     g: *mut sift_abi::PgNode,
     slot_out: *mut c_int,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            let (Some(plan), Some(slot_ref)) = (p.as_ref(), slot_out.as_mut()) else {
+            let Some(slot_ref) = slot_out.as_mut() else {
                 return Ok(false);
             };
             if plan.nlookup_rels == 0 || g.is_null() {
                 return Ok(false);
             }
-            let existing = sift_agg_scope_lookup_out_col(p, g);
+            let existing = sift_agg_scope_lookup_out_col(plan, g);
             if existing >= 0 {
                 *slot_ref = existing;
                 return Ok(true);
             }
-            lookup_find_and_reg_group(&mut *p, g, slot_ref)
+            lookup_find_and_reg_group(plan, g, slot_ref)
         })
     }
 }

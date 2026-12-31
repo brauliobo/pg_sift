@@ -29,20 +29,17 @@ use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck};
 use core::ffi::{c_char, c_int};
-use core::{iter, ptr, slice};
+use core::{iter, mem, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_scope_plan::plan_core::validate_summary_target;
 pub unsafe fn sift_rs_scope_plan_add_col(
-    p: *mut CScopePlan,
+    plan: &mut CScopePlan,
     e: *mut sift_abi::PgNode,
     what: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(plan) = p.as_mut() else {
-            return Ok(());
-        };
         for te in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast()) {
             let te_expr = crate::pg::node_ptr(nodes::target_entry_fields(te as usize as u64)?.0);
             if expr_eq(te_expr, e)? {
@@ -60,13 +57,10 @@ pub unsafe fn sift_rs_scope_plan_add_col(
     }
 }
 pub unsafe fn sift_rs_scope_plan_order_target_plan(
-    p: *mut CScopePlan,
+    plan: &mut CScopePlan,
     target_exprs: *const sift_abi::PgList,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(plan) = p.as_mut() else {
-            return Ok(());
-        };
         let ncols = plan.spec.ncols.max(0) as usize;
         if ncols == 0 {
             return Ok(());
@@ -98,62 +92,55 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         Ok(())
     }
 }
-pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
-    unsafe {
-        let plan = &mut *p;
-        let key_type = plan.spec.key_type;
-        let relid = tail::relation_info(plan.irel.cast()).map_or(0, |r| r[0] as u32);
-        let summary_oid = if plan.summary.is_null() {
-            0
-        } else {
-            tail::relation_info(plan.summary.cast()).map_or(0, |r| r[0] as u32)
-        };
-        let mut sp: CScopeSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-        sp.relid = relid;
-        sp.summary_oid = summary_oid;
-        sp.is_table = plan.index.is_null();
-        sp.ord = ord;
-        sp.key_type = key_type;
-        sp.group_dim = -1;
-        sp.use_rollup = -1;
-        sp.bin_band_meas = -1;
-        plan.spec = sp;
-        plan.cap_aggs = 0;
-        plan.cap_cols = 0;
-        plan.cap_groups = 0;
-        plan.cap_filters = 0;
-        plan.cap_lookup_groups = 0;
-        plan.key_expr = ptr::null_mut();
-        plan.month_expr = ptr::null_mut();
-        plan.dim_group_expr = ptr::null_mut();
-        plan.member_cover_expr = ptr::null_mut();
-        plan.bin_band_expr = ptr::null_mut();
-        plan.member_cover_path = ptr::null_mut();
-        plan.pairs_member_att = 0;
-        plan.bin_qual_meas = -1;
-        plan.bin_qual_mask = 63;
-        if plan.ndim_rels > 0 {
-            plan.spec.dim_joins =
-                pg_alloc_typed::<CScopeDimJoin>(plan.ndim_rels as usize, true).unwrap_or(ptr::null_mut());
-        }
-        if plan.nlookup_rels > 0 {
-            plan.spec.lookups =
-                pg_alloc_typed::<CScopeLookupJoin>(plan.nlookup_rels as usize, true).unwrap_or(ptr::null_mut());
-        }
-        plan.dim_null_exprs = ptr::null_mut();
-        plan.lookup_null_exprs = ptr::null_mut();
-        plan.lo_exprs = ptr::null_mut();
-        plan.hi_exprs = ptr::null_mut();
-        plan.dim_set_exprs = ptr::null_mut();
-        plan.period_exprs = ptr::null_mut();
-        plan.map_out_exprs = ptr::null_mut();
-        plan.scan_tlist = ptr::null_mut();
-        plan.f8_aggs = ptr::null_mut();
-        plan.map_has_cuts = false;
-        plan.has_map_distinct_id = false;
-        plan.has_map_distinct_ent = false;
-        plan.has_distinct_agg = false;
+pub unsafe fn reset_plan_spec(plan: &mut CScopePlan, ord: c_int) {
+    let key_type = plan.spec.key_type;
+    let relid = tail::relation_info(plan.irel.cast()).map_or(0, |r| r[0] as u32);
+    let summary_oid =
+        if plan.summary.is_null() { 0 } else { tail::relation_info(plan.summary.cast()).map_or(0, |r| r[0] as u32) };
+    let mut sp: CScopeSpec = sift_pg_base::zero::FromZeros::new_zeroed();
+    sp.relid = relid;
+    sp.summary_oid = summary_oid;
+    sp.is_table = plan.index.is_null();
+    sp.ord = ord;
+    sp.key_type = key_type;
+    sp.group_dim = -1;
+    sp.use_rollup = -1;
+    sp.bin_band_meas = -1;
+    plan.spec = sp;
+    plan.cap_aggs = 0;
+    plan.cap_cols = 0;
+    plan.cap_groups = 0;
+    plan.cap_filters = 0;
+    plan.cap_lookup_groups = 0;
+    plan.key_expr = ptr::null_mut();
+    plan.month_expr = ptr::null_mut();
+    plan.dim_group_expr = ptr::null_mut();
+    plan.member_cover_expr = ptr::null_mut();
+    plan.bin_band_expr = ptr::null_mut();
+    plan.member_cover_path = ptr::null_mut();
+    plan.pairs_member_att = 0;
+    plan.bin_qual_meas = -1;
+    plan.bin_qual_mask = 63;
+    if plan.ndim_rels > 0 {
+        plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.ndim_rels as usize, true).unwrap_or(ptr::null_mut());
     }
+    if plan.nlookup_rels > 0 {
+        plan.spec.lookups =
+            pg_alloc_typed::<CScopeLookupJoin>(plan.nlookup_rels as usize, true).unwrap_or(ptr::null_mut());
+    }
+    plan.dim_null_exprs = ptr::null_mut();
+    plan.lookup_null_exprs = ptr::null_mut();
+    plan.lo_exprs = ptr::null_mut();
+    plan.hi_exprs = ptr::null_mut();
+    plan.dim_set_exprs = ptr::null_mut();
+    plan.period_exprs = ptr::null_mut();
+    plan.map_out_exprs = ptr::null_mut();
+    plan.scan_tlist = ptr::null_mut();
+    plan.f8_aggs = ptr::null_mut();
+    plan.map_has_cuts = false;
+    plan.has_map_distinct_id = false;
+    plan.has_map_distinct_ent = false;
+    plan.has_distinct_agg = false;
 }
 fn extract_agg_target_vecs(aggs: &[sift_pg_agg_abi::acc::CSiftAggCall]) -> (Vec<u32>, Vec<i32>, Vec<i32>) {
     let (mut kinds, mut fclauses, mut attnos) =
@@ -205,6 +192,17 @@ enum Source {
 impl CScopePlan {
     fn has_exec(&self) -> bool {
         unsafe { self.scope.cast::<CSiftScopeOpsPrefix>().as_ref() }.is_some_and(|ops| !ops.exec.is_null())
+    }
+    pub fn boxed_copy(&self) -> Box<Self> {
+        Box::write(Box::new_uninit(), *self)
+    }
+    /// Takes back the store and index that `base` has, all that a rejected index changes.
+    fn bind_as(&mut self, base: &Self) {
+        self.ops = base.ops;
+        self.index = base.index;
+        self.leaf_index = base.leaf_index;
+        self.summary_index = base.summary_index;
+        self.table_opfamily = base.table_opfamily;
     }
     fn covers_member(&self) -> bool {
         self.spec.has_member_rel || self.spec.has_cover_probe || self.pairs_member_att != 0
@@ -268,36 +266,40 @@ fn compile_relation(
     extra: *mut PgGroupPathExtra,
     out: *mut PgNode,
 ) -> Result<bool, SiftError> {
-    let base = CScopePlan {
-        summary_index: ptr::null(),
-        index: ptr::null_mut(),
-        leaf_index: ptr::null_mut(),
-        table_opfamily: ptr::null(),
-        ..*plan
-    };
-    let rel = if base.leaf.is_null() { base.fact.cast() } else { base.leaf.cast() };
+    plan.summary_index = ptr::null();
+    plan.index = ptr::null_mut();
+    plan.leaf_index = ptr::null_mut();
+    plan.table_opfamily = ptr::null();
+    let rel = if plan.leaf.is_null() { plan.fact.cast() } else { plan.leaf.cast() };
     let indexes = list_nodes(client::read::relopt_indexlist(rel).cast());
-    let mut best: Option<(f64, CScopePlan)> = None;
+    let mut best: Option<(f64, Box<CScopePlan>)> = None;
+    let mut candidate = plan.boxed_copy();
     for index in iter::once(None).chain(indexes.map(Some)) {
-        let mut candidate = base;
-        let target = ptr::from_mut(&mut candidate).cast();
+        let target = ptr::from_mut(&mut *candidate).cast();
         let usable = match index {
             None => scope_table_usable_rs(target)?,
             Some(index) => summary::scope_candidate(target, rel, index)? != 0,
         };
-        if usable && compile_index(&mut candidate, like, source, extra, out)? {
-            let cost = candidate_cost(&raw const candidate)?;
+        if !usable {
+            candidate.bind_as(plan);
+            continue;
+        }
+        if compile_index(&mut candidate, like, source, extra, out)? {
+            let cost = candidate_cost(&candidate)?;
             if best.as_ref().is_none_or(|(least, _)| cost < *least) {
-                best = Some((cost, candidate));
+                best = Some((cost, mem::replace(&mut candidate, plan.boxed_copy())));
+                continue;
             }
         } else if plan.why.is_null() {
             plan.why = candidate.why;
         }
+        *candidate = *plan;
     }
-    if let Some((_, cheapest)) = best {
-        *plan = cheapest;
-    }
-    Ok(best.is_some())
+    let Some((_, cheapest)) = best else {
+        return Ok(false);
+    };
+    *plan = *cheapest;
+    Ok(true)
 }
 pub fn compile_summary(
     plan: &mut CScopePlan,
@@ -314,7 +316,7 @@ fn try_joined_relations(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         || try_list_cube(tc)?
         || try_deferred_lookup(tc)?)
 }
-fn pair_plan(tc: &TryAuxCtx, fact: c_int, pairs: c_int) -> Result<Option<(CScopePlan, bool)>, SiftError> {
+fn pair_plan(tc: &TryAuxCtx, fact: c_int, pairs: c_int) -> Result<Option<(Box<CScopePlan>, bool)>, SiftError> {
     let mut plan = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.root)?)?;
     if plan.fact.is_null() || plan.pairs.is_null() {
         return Ok(None);
@@ -328,11 +330,12 @@ fn compile_partitions(tc: &TryAuxCtx, plan: &CScopePlan, source: Source) -> Resu
     let count = leaves.len() as c_int;
     let mut parts = Vec::with_capacity(leaves.len());
     for leaf in leaves {
-        let mut part = CScopePlan { leaf: u2p(leaf), ..*plan };
+        let mut part = plan.boxed_copy();
+        part.leaf = u2p(leaf);
         if !compile_relation(&mut part, parts.first(), source, tc.extra, tc.out)? || !key_count_ok(&mut part, count)? {
             return Ok(Vec::new());
         }
-        parts.push(part);
+        parts.push(*part);
     }
     Ok(parts)
 }

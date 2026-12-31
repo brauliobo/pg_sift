@@ -336,7 +336,7 @@ pub(super) fn compile_member_arm(
                     return Ok(Some(res));
                 }
             }
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
         }
         Ok(None)
     }

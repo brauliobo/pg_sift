@@ -63,6 +63,6 @@ fn try_pair(tc: &TryAuxCtx, period_rel: PlannedRel, fact: i32, pairs: i32) -> Re
     if !compile_summary(&mut plan, tc.extra, tc.out)? {
         return Ok(false);
     }
-    add_path_parts(slice::from_mut(&mut plan), tc.input_rel, tc.out, tc.extra)?;
+    add_path_parts(slice::from_mut(&mut *plan), tc.input_rel, tc.out, tc.extra)?;
     Ok(true)
 }

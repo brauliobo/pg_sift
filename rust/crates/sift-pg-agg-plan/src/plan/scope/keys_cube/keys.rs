@@ -6,22 +6,18 @@ use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 use sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs;
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
-pub fn refuse_plan(p: *mut CScopePlan, why: *const c_char) {
-    unsafe {
-        let plan = &mut *p;
-        if plan.why.is_null() {
-            plan.why = why;
-        }
+pub fn refuse_plan(plan: &mut CScopePlan, why: *const c_char) {
+    if plan.why.is_null() {
+        plan.why = why;
     }
 }
 pub fn condition_text(
-    p: *const CScopePlan,
+    pl: &CScopePlan,
     c: *mut sift_abi::PgNode,
     inner: bool,
     prefix: bool,
 ) -> Result<String, SiftError> {
     unsafe {
-        let pl = &*p;
         let ptr = if inner {
             cat::deparse(c, u64::from(pl.leg.rel), u64::from(prefix))?
         } else {
@@ -30,26 +26,25 @@ pub fn condition_text(
         Ok((crate::guard::cstr_or_empty(ptr.cast::<c_char>())).to_owned())
     }
 }
-pub fn pairs_predicate_ok(p: *mut CScopePlan, rest: u64, inner: bool) -> Result<bool, SiftError> {
-    let pl = unsafe { &*p };
+pub fn pairs_predicate_ok(pl: &mut CScopePlan, rest: u64, inner: bool) -> Result<bool, SiftError> {
     let pred = copy_obj((pl.leg.pred) as usize as u64)?;
     let target_varno = if inner { 1u64 } else { scope_pg::relation_base(pl.pairs.cast())?.0 };
     let _ = cat::change_vars(pred, 1, target_varno)?;
     for cl in crate::plan::scope::pg_leaf::list_ptrs(rest) {
         if pred == 0 || nodes::implied(list_make1(cl)?, pred)? == 0 {
-            let txt = condition_text(p, crate::pg::node_ptr(cl), inner, true)?;
+            let txt = condition_text(pl, crate::pg::node_ptr(cl), inner, true)?;
             let msg = cstr_to_pg(&format!("the scope relation has another condition: {txt}"))?;
-            refuse_plan(p, msg);
+            refuse_plan(pl, msg);
             return Ok(false);
         }
     }
     if pred != 0 && (rest == 0 || nodes::implied(pred, rest)? == 0) {
         let ex = nodes::ands_explicit(pred)?;
-        let txt = condition_text(p, ex, inner, false)?;
+        let txt = condition_text(pl, ex, inner, false)?;
         let msg = cstr_to_pg(&format!(
             "the pairs of the scope are the rows of its unique btree that satisfy {txt}: the statement does not state it"
         ))?;
-        refuse_plan(p, msg);
+        refuse_plan(pl, msg);
         return Ok(false);
     }
     Ok(true)
@@ -127,7 +122,7 @@ pub fn keys_ext(
                 let mut dk = 0u8;
                 out[0] = scalar_dim(&*u2p::<CScopePlan>(a), u2p(b), &mut dk)? as i64 as u64;
             }
-            104 => out[0] = measure_of(u2p(a), u2p(b))? as i64 as u64,
+            104 => out[0] = measure_of(&mut *u2p::<CScopePlan>(a), u2p(b))? as i64 as u64,
             105 => {
                 let coll_bad =
                     (nodes::type_collatable(a)? & 1) != 0 && c != 0 && nodes::deterministic(c as u32 as u64)? == 0;
@@ -139,10 +134,10 @@ pub fn keys_ext(
                 let ops = &*scope.cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>();
                 out[0] = u64::from(ops.key_codes.is_some_and(|f| f(b as u32, c as u32)));
             }
-            107 => out[0] = pairs_attno(u2p(a), u2p(b))? as i64 as u64,
+            107 => out[0] = pairs_attno(&*u2p::<CScopePlan>(a), u2p(b))? as i64 as u64,
             108 => {
-                let p = u2p::<CScopePlan>(a);
-                let leg_key = (*p).leg.key;
+                let p = &*u2p::<CScopePlan>(a);
+                let leg_key = p.leg.key;
                 let vs = (nodes::pull_vars(crate::pg::node_ptr(b))?) as usize as u64;
                 for v in crate::plan::scope::pg_leaf::list_ptrs(vs) {
                     let att = if c != 0 { scope_pg::variable(v, 0)?[1] as i16 } else { pairs_attno(p, u2p(v))? };
@@ -152,9 +147,9 @@ pub fn keys_ext(
                     }
                 }
             }
-            109 => out[0] = u64::from(pairs_predicate_ok(u2p(a), b, c != 0)?),
+            109 => out[0] = u64::from(pairs_predicate_ok(&mut *u2p::<CScopePlan>(a), b, c != 0)?),
             110 => {
-                let p = u2p::<CScopePlan>(a);
+                let p = &mut *u2p::<CScopePlan>(a);
                 let msg = match c {
                     1 => c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr(),
                     2 => c"the scope key is bound more than once".as_ptr(),
@@ -240,8 +235,7 @@ pub fn keys_ext(
         Ok(out)
     }
 }
-pub fn pairs_col(p: *const CScopePlan, att: i16) -> Result<i16, SiftError> {
-    let pl = unsafe { &*p };
+pub fn pairs_col(pl: &CScopePlan, att: i16) -> Result<i16, SiftError> {
     if pl.pairs_member_att != 0 {
         return Ok(if att == pl.pairs_member_att { pl.leg.member } else { 0 });
     }
@@ -256,19 +250,18 @@ pub fn pairs_col(p: *const CScopePlan, att: i16) -> Result<i16, SiftError> {
     let ex = nodes::target_entry_fields(te)?.0;
     Ok(if tag(ex)? == 1 { scope_pg::variable(ex, 0)?[1] as i16 } else { 0 })
 }
-pub fn pairs_attno(p: *const CScopePlan, v: *const sift_abi::PgNode) -> Result<i16, SiftError> {
-    let pl = unsafe { &*p };
+pub fn pairs_attno(pl: &CScopePlan, v: *const sift_abi::PgNode) -> Result<i16, SiftError> {
     let v0 = scope_pg::variable((v.cast_mut()) as usize as u64, 0)?;
     let pid = scope_pg::relation_base(pl.pairs.cast())?.0;
-    if v0[0] == pid && v0[2] == 0 { pairs_col(p, v0[1] as i16) } else { Ok(0) }
+    if v0[0] == pid && v0[2] == 0 { pairs_col(pl, v0[1] as i16) } else { Ok(0) }
 }
-pub fn key_var(p: *const CScopePlan, n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn key_var(p: &CScopePlan, n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() || tag((n.cast_mut()) as usize as u64)? != 1 {
         return Ok(false);
     }
-    Ok(pairs_attno(p, n)? == unsafe { (*p).leg.key })
+    Ok(pairs_attno(p, n)? == p.leg.key)
 }
-pub fn key_count(p: *const CScopePlan, a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn key_count(p: &CScopePlan, a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ar = nodes::aggref_args_fields(a.cast_mut())?;
     if list_len(ar.0)? != 1 {
         return Ok(false);
@@ -285,7 +278,7 @@ pub fn key_count(p: *const CScopePlan, a: *const sift_abi::PgNode) -> Result<boo
     let coll = (ar.2 >> 32) as u32;
     Ok((nodes::type_collatable(u64::from(ty))? & 1) == 0 || coll == 0 || nodes::deterministic(u64::from(coll))? != 0)
 }
-pub fn distinct_count(p: *mut CScopePlan, a: *const sift_abi::PgNode, g: *mut CSiftAggCall) -> Result<bool, SiftError> {
+pub fn distinct_count(p: &mut CScopePlan, a: *const sift_abi::PgNode, g: *mut CSiftAggCall) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&keys_ext);
     let Some((slot, fc, vt, at)) = run_distinct_count(&h, p2u(p), p2u(a))? else {
         return Ok(false);
@@ -300,9 +293,8 @@ pub fn distinct_count(p: *mut CScopePlan, a: *const sift_abi::PgNode, g: *mut CS
     }
     Ok(true)
 }
-pub fn key_count_ok(p: *const CScopePlan, nparts: i32) -> Result<bool, SiftError> {
+pub fn key_count_ok(pl: &CScopePlan, nparts: i32) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &*p;
         let cols = crate::guard::opt_slice(pl.spec.col, pl.spec.ncols.max(0) as usize);
         let aggs = crate::guard::opt_slice(pl.spec.agg, pl.spec.naggs.max(0) as usize);
         let mut ak = Vec::with_capacity(aggs.len());
@@ -335,14 +327,14 @@ pub fn runtime_stable_expr(r: *mut sift_abi::PgNode) -> Result<bool, SiftError> 
     let n = r;
     Ok(nodes::has_vars(n)? == 0 && nodes::volatile(n)? == 0 && nodes::subplans(n)? == 0 && nodes::agg(n)? == 0)
 }
-pub fn key_bound(p: *mut CScopePlan) -> Result<bool, SiftError> {
-    let given = unsafe { (*p).spec.key_given };
+pub fn key_bound(p: &mut CScopePlan) -> Result<bool, SiftError> {
+    let given = p.spec.key_given;
     if !given {
         refuse_plan(p, c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr());
     }
     Ok(given)
 }
-pub fn key_filter(p: *mut CScopePlan) -> Result<bool, SiftError> {
+pub fn key_filter(p: &mut CScopePlan) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&keys_ext);
     run_key_filter(&h, p2u(p))
 }
@@ -364,7 +356,7 @@ pub fn case_count(a: *const sift_abi::PgNode, kind: u32) -> Result<*const sift_a
     }
 }
 pub fn bin_filter(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     n: *const sift_abi::PgNode,
     meas: *mut i32,
     mask: *mut i32,
@@ -380,7 +372,7 @@ pub fn bin_filter(
     Ok(true)
 }
 pub fn scan_by_key_ok(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     out: *const sift_abi::PgNode,
     extra: *const sift_abi::PgGroupPathExtra,
     by_key: &mut bool,
@@ -400,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_scope_bin_filter(
     meas: *mut c_int,
     mask: *mut c_int,
 ) -> bool {
-    unsafe { scope_pg_call(false, || bin_filter(p, n.cast(), meas, mask)) }
+    unsafe { scope_pg_call(false, || bin_filter(&mut *p, n.cast(), meas, mask)) }
 }
 pub unsafe extern "C" fn sift_agg_scope_runtime_stable_expr(r: *mut c_void) -> bool {
     unsafe { scope_pg_call(false, || runtime_stable_expr(r.cast())) }
@@ -519,7 +511,7 @@ pub fn rm_ext(
     }
 }
 pub fn route_match_query(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     ord: i32,
     fact_att: i16,
     pairs_att: i16,
@@ -530,49 +522,45 @@ pub fn route_match_query(
     let _ext =
         PgScopeHost::bind(|op, a, b, c, iu, ii, ib| rm_ext(legs_ptr, op, crate::pg::node_ptr(a), b, c, iu, ii, ib));
     let h = PgScopeHost::new(&_ext);
-    if let Some(k) = run_route_match_query(&h, (p.cast::<c_void>()) as usize as u64, ord, fact_att, pairs_att)? {
+    if let Some(k) = run_route_match_query(&h, ptr::from_mut(p) as usize as u64, ord, fact_att, pairs_att)? {
         unsafe { *keys_out = u2p(k) };
         return Ok(true);
     }
     Ok(false)
 }
 pub fn route_member_matches(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     dim: *const sift_abi::PgNode,
     fact_att: i16,
     ord_out: &mut i32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let _ = crate::plan::host::scope::summary::scope_open(p.cast())?;
-        let n = crate::plan::host::scope::summary::scope_count(p.cast())? as i32;
-        let mut ok = false;
-        let pl = &mut *p;
-        for o in 0..n {
-            if !read_layout(pl, o) || fact_attno(pl, pl.layout.member_col)? != fact_att || !single_pairs(pl, o)? {
-                continue;
-            }
-            let (legs, nlegs) = open_legs(pl, o)?;
-            let mut has_dim = false;
-            if nlegs > 0 && !dim.is_null() && legs[0].rel != 0 {
-                let drelids = scope_pg::relation_shape(dim.cast_mut())?.1;
-                for r in crate::plan::scope::pg_leaf::bms_members(drelids) {
-                    let rte = rte_fetch(pl.root.cast(), r as u32)?;
-                    if (scope_pg::range_entry(rte)?.0 & 0xF) == 5
-                        && scope_pg::range_relation(rte)?.0 as u32 == legs[0].rel
-                    {
-                        has_dim = true;
-                    }
+    let _ = crate::plan::host::scope::summary::scope_open(ptr::from_mut(pl).cast())?;
+    let n = crate::plan::host::scope::summary::scope_count(ptr::from_mut(pl).cast())? as i32;
+    let mut ok = false;
+    for o in 0..n {
+        if !read_layout(pl, o) || fact_attno(pl, pl.layout.member_col)? != fact_att || !single_pairs(pl, o)? {
+            continue;
+        }
+        let (legs, nlegs) = open_legs(pl, o)?;
+        let mut has_dim = false;
+        if nlegs > 0 && !dim.is_null() && legs[0].rel != 0 {
+            let drelids = scope_pg::relation_shape(dim.cast_mut())?.1;
+            for r in crate::plan::scope::pg_leaf::bms_members(drelids) {
+                let rte = rte_fetch(pl.root.cast(), r as u32)?;
+                if (scope_pg::range_entry(rte)?.0 & 0xF) == 5 && scope_pg::range_relation(rte)?.0 as u32 == legs[0].rel
+                {
+                    has_dim = true;
                 }
             }
-            if !has_dim {
-                *ord_out = o;
-                ok = true;
-                break;
-            }
         }
-        let _ = crate::plan::host::scope::summary::scope_close(p.cast())?;
-        Ok(ok)
+        if !has_dim {
+            *ord_out = o;
+            ok = true;
+            break;
+        }
     }
+    let _ = crate::plan::host::scope::summary::scope_close(ptr::from_mut(pl).cast())?;
+    Ok(ok)
 }
 pub fn route_find(
     plan: &mut CScopePlan,

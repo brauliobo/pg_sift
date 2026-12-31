@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use sift_abi::PgNode;
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
 pub fn pext_match_json(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     arg: *const PgNode,
     col_out: &mut i32,
     path_out: &mut i32,
@@ -28,7 +28,7 @@ pub fn pext_match_json(
         *key_out = u2p(found.3);
         true
     };
-    let r = tail::json_measure_leaf(p.cast(), (arg.cast_mut()) as usize as u64, 1, 0, 0)?;
+    let r = tail::json_measure_leaf(ptr::from_ref(p).cast(), (arg.cast_mut()) as usize as u64, 1, 0, 0)?;
     if r.0 != 0 {
         return Ok(report(r, r.2));
     }
@@ -36,7 +36,7 @@ pub fn pext_match_json(
     if bt == 12 {
         let ci = nodes::coerce_via_io_fields(bare)?;
         if let Some((alt_ty, _)) = measure_json_retry_cast(true, ci.1 as u32, 0) {
-            let r2 = tail::json_measure_leaf(p.cast(), bare, 2, u64::from(alt_ty), 0)?;
+            let r2 = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 2, u64::from(alt_ty), 0)?;
             if r2.0 != 0 {
                 return Ok(report(r2, ci.1));
             }
@@ -46,7 +46,7 @@ pub fn pext_match_json(
         if list_len(fe.0)? == 1
             && let Some((alt_ty, alt_fn)) = measure_json_retry_cast(false, 0, fe.1 as u32)
         {
-            let r2 = tail::json_measure_leaf(p.cast(), bare, 3, u64::from(alt_ty), u64::from(alt_fn))?;
+            let r2 = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 3, u64::from(alt_ty), u64::from(alt_fn))?;
             if r2.0 != 0 {
                 return Ok(report(r2, fe.2));
             }
@@ -586,14 +586,13 @@ pub fn dim_join_edge(
     Ok(true)
 }
 pub fn register_dim_out_expr(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     k: i32,
     d: i32,
     e: *mut PgNode,
     is_group_key: bool,
 ) -> Result<i32, SiftError> {
     unsafe {
-        let pl = &mut *p;
         for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
             if expr_eq(dg.expr.cast(), e)? {
                 return Ok(i as i32);
@@ -614,7 +613,7 @@ pub fn register_dim_out_expr(
             let ne = null_expr(pl.root.cast(), dr_id, e)?;
             pl.dim_null_exprs = u2p(lappend((pl.dim_null_exprs) as usize as u64, ne)?);
         }
-        let slot = sift_agg_scope_add_dim_group(p);
+        let slot = sift_agg_scope_add_dim_group(pl);
         if is_group_key {
             pl.spec.ngroup_key_dims += 1;
         }
@@ -632,7 +631,7 @@ pub fn register_dim_out_expr(
 }
 pub fn dim_rel_layout_dim(p: &CScopePlan, k: i32) -> Result<i32, SiftError> {
     let col = dim_fk_col(p, k)?;
-    Ok(if col > 0 { unsafe { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } } else { -1 })
+    Ok(if col > 0 { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } else { -1 })
 }
 pub fn pext_expr_single_rel(
     root: *mut sift_abi::HostPlannerInfo,
@@ -675,11 +674,10 @@ pub fn pext_topk_dim_rel_ok(root: *mut sift_abi::HostPlannerInfo, drel: *mut PgN
     }
     Ok(true)
 }
-pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
+pub fn add_dim_out_walk(pl: &mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
         return Ok(());
     }
-    let pl = unsafe { &*p };
     let view = ScopePlanView::new(pl);
     for dg in view.dim_groups() {
         if expr_eq(dg.expr.cast(), crate::pg::node_ptr(n))? {
@@ -699,7 +697,7 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
                 let np = u2p(n);
                 if d < 0
                     || !expr_quiet_or_lookup_subplan(pl.root.cast(), np)?
-                    || register_dim_out_expr(p, k, d, np, false)? < 0
+                    || register_dim_out_expr(pl, k, d, np, false)? < 0
                 {
                     *ok = false;
                 }
@@ -710,12 +708,12 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     bms_free(vnos)?;
     let kids = cat::walk_expr_children(n)?;
     for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-        add_dim_out_walk(p, item, ok)?;
+        add_dim_out_walk(pl, item, ok)?;
     }
     Ok(())
 }
 pub fn pext_walk_dim_outs(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     out: *mut PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
@@ -757,8 +755,8 @@ pub fn topk_dim_expr(p: &mut CScopePlan, e: u64, dim_needed: &mut [bool]) -> Res
     }
     Ok(-1)
 }
-pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftError> {
-    let dr = ScopePlanView::new(unsafe { &*p }).dim_rels()[k as usize].rel;
+pub fn pext_collect_topk_quals(p: &mut CScopePlan, k: i32) -> Result<(), SiftError> {
+    let dr = ScopePlanView::new(p).dim_rels()[k as usize].rel;
     let d0 = scope_pg::relation_base(dr.cast())?;
     let mut quals = 0u64;
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
@@ -768,7 +766,7 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
         quals = lappend(quals, q)?;
     }
     unsafe {
-        let spec = &(*p).spec;
+        let spec = &p.spec;
         crate::guard::opt_slice_mut(spec.topk_dims, spec.ntopk_dims as usize)[k as usize].quals = u2p(quals);
     }
     Ok(())
@@ -792,14 +790,11 @@ pub fn pext_ref_pair(ref_list: *const PgNode) -> Result<(i32, i32), SiftError> {
     ))
 }
 #[inline]
-pub fn pext_append_map_meas(p: *mut CScopePlan, m: i32, path: i32, key: *const c_char) -> Result<(), SiftError> {
+pub fn pext_append_map_meas(pl: &mut CScopePlan, m: i32, path: i32, key: *const c_char) -> Result<(), SiftError> {
     let t0 = cat::make_integer(m as i64 as u64)?;
     let t1 = cat::make_integer(path as i64 as u64)?;
     let t2 = cat::make_string(key as *mut sift_abi::PgNode)?;
     let triple = lappend(lappend(list_make1(t0)?, t1)?, t2)?;
-    unsafe {
-        let pl = &mut *p;
-        pl.spec.map_meas = u2p(lappend((pl.spec.map_meas) as usize as u64, triple)?);
-    }
+    pl.spec.map_meas = u2p(lappend((pl.spec.map_meas) as usize as u64, triple)?);
     Ok(())
 }

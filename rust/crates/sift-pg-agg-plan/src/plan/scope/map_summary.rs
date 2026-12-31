@@ -3,8 +3,7 @@ use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
-    const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe, map_prepare_cands,
-    map_slot_passes_quals,
+    const_lists_equal, map_eval_slot_row, map_inspect_bin_node, map_key_safe, map_prepare_cands, map_slot_passes_quals,
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
@@ -23,38 +22,6 @@ pub struct SiftRsMapMeasCand {
     pub has_bin: bool,
     pub matches_group: bool,
 }
-pub unsafe fn sift_agg_scope_map_rel_fn(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::PgNode,
-    p: *const CScopePlan,
-    allow_join: bool,
-    col_out: *mut c_int,
-    is_text_out: *mut bool,
-) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let (mut col, mut is_text) = (0i32, false);
-        ok = fn_rel_path(
-            root,
-            rel,
-            unsafe { p.as_ref() },
-            allow_join,
-            false,
-            if col_out.is_null() { None } else { Some(&mut col) },
-            if is_text_out.is_null() { None } else { Some(&mut is_text) },
-            None,
-            None,
-        )?;
-        if ok {
-            unsafe {
-                write_opt(col_out, col);
-                write_opt(is_text_out, is_text);
-            }
-        }
-        Ok(())
-    })();
-    ok
-}
 fn find_in_expr_list(
     list: *const sift_abi::PgNode,
     target: *const sift_abi::PgNode,
@@ -66,13 +33,10 @@ fn find_in_expr_list(
     }
     Ok(None)
 }
-pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
+pub unsafe fn sift_agg_scope_map_each_group(plan: &mut CScopePlan, g: *mut sift_abi::PgNode) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(p, g, true)? {
+        if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(plan, g, true)? {
             return Ok(());
         }
         if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g)?.is_none() {
@@ -84,12 +48,9 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut sift_abi
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut sift_abi::PgNode) -> c_int {
+pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut CScopePlan, n: *mut sift_abi::PgNode) -> c_int {
     let mut col = -1;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
         if !plan.spec.map_each || n.is_null() {
             return Ok(());
         }
@@ -97,7 +58,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut sift_a
             col = idx;
             return Ok(());
         }
-        if plan.spec.nmap_active == 1 && map_key_safe(p, n, true)? {
+        if plan.spec.nmap_active == 1 && map_key_safe(plan, n, true)? {
             plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (n) as usize as u64)?);
             col = plan.spec.nmap_groups;
             plan.spec.nmap_groups += 1;
@@ -106,13 +67,10 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut sift_a
     })();
     col
 }
-pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut CScopePlan) -> bool {
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
-            let Some(plan) = p.as_mut() else {
-                return Ok(());
-            };
             if !plan.spec.map_each {
                 ok = true;
                 return Ok(());
@@ -131,7 +89,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
             if plan.spec.nmap_groups > 0 {
                 for i in 0..nactive {
                     let m = i32::from(plan.spec.map_slots[i]);
-                    let row = map_eval_slot_row(&*p, m)?;
+                    let row = map_eval_slot_row(plan, m)?;
                     plan.spec.map_slot_vals =
                         u2p(lappend((plan.spec.map_slot_vals) as usize as u64, (row) as usize as u64)?);
                 }
@@ -189,15 +147,12 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
         ok
     }
 }
-fn eval_map_bin_filter_rec(p: *const CScopePlan, n: *const sift_abi::PgNode) -> Result<Option<c_int>, SiftError> {
-    let Some(plan) = (unsafe { p.as_ref() }) else {
-        return Ok(None);
-    };
+fn eval_map_bin_filter_rec(plan: &CScopePlan, n: *const sift_abi::PgNode) -> Result<Option<c_int>, SiftError> {
     if !plan.map_has_cuts || n.is_null() {
         return Ok(None);
     }
     let (mut kind, mut val, mut strat, mut swapped, mut args) = (0u8, 0.0, 0, false, ptr::null());
-    if !map_inspect_bin_node(p, &mut kind, &mut val, &mut strat, &mut swapped, &mut args, n)? {
+    if !map_inspect_bin_node(plan, &mut kind, &mut val, &mut strat, &mut swapped, &mut args, n)? {
         return Ok(None);
     }
     Ok(match kind {
@@ -208,7 +163,7 @@ fn eval_map_bin_filter_rec(p: *const CScopePlan, n: *const sift_abi::PgNode) -> 
             let is_and = kind == 3;
             let mut acc = if is_and { 31 } else { 0 };
             for sub in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) } {
-                let Some(bm) = eval_map_bin_filter_rec(p, sub)? else {
+                let Some(bm) = eval_map_bin_filter_rec(plan, sub)? else {
                     return Ok(None);
                 };
                 acc = if is_and { acc & bm } else { acc | bm };
@@ -225,7 +180,7 @@ pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {
-            if let Some(m) = eval_map_bin_filter_rec(p, n.cast())? {
+            if let Some(m) = eval_map_bin_filter_rec(&*p, n.cast())? {
                 write_opt(mask, m);
                 Ok(true)
             } else {
@@ -234,18 +189,15 @@ pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
         })
     }
 }
-pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
+pub unsafe fn sift_agg_scope_map_each_prepare(plan: &mut CScopePlan) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
         if plan.map_rel.is_null() {
             return Ok(());
         }
         let mut raw_cands = [SiftRsMapMeasCand::default(); SCOPE_LAYOUT_MEAS];
         let mut ncands = 0;
-        if !map_prepare_cands(p, raw_cands.as_mut_ptr(), &mut ncands)? {
+        if !map_prepare_cands(plan, raw_cands.as_mut_ptr(), &mut ncands)? {
             return Ok(());
         }
         let n = (ncands.max(0) as usize).min(SCOPE_LAYOUT_MEAS);
@@ -270,12 +222,12 @@ pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
         plan.spec.nmap_active = 0;
         for &m_u8 in &res.slots {
             let m = c_int::from(m_u8);
-            if map_slot_passes_quals(p, m)? {
+            if map_slot_passes_quals(plan, m)? {
                 let idx = plan.spec.nmap_active as usize;
                 plan.spec.map_slots[idx] = m_u8;
                 plan.spec.nmap_active += 1;
                 pext_append_map_meas(
-                    p,
+                    plan,
                     m,
                     plan.layout.meas_path[m as usize],
                     plan.layout.meas_key[m as usize].as_ptr(),
@@ -286,7 +238,7 @@ pub unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
             let rep = res.slots[0];
             plan.spec.map_slots[0] = rep;
             pext_append_map_meas(
-                p,
+                plan,
                 c_int::from(rep),
                 plan.layout.meas_path[usize::from(rep)],
                 plan.layout.meas_key[usize::from(rep)].as_ptr(),

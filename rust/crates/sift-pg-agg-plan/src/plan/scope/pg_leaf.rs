@@ -307,10 +307,10 @@ pub fn init_aux_scope_plan(
     fact_rti: i32,
     pairs_rti: i32,
     is_outer: bool,
-) -> Result<crate::plan::abi::scope::CScopePlan, SiftError> {
+) -> Result<Box<crate::plan::abi::scope::CScopePlan>, SiftError> {
     unsafe {
         let semi = &*tc.semi;
-        let mut p: crate::plan::abi::scope::CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut p = Box::new(<crate::plan::abi::scope::CScopePlan as sift_pg_base::zero::FromZeros>::new_zeroed());
         p.scope = tc.scope.cast();
         p.root = tc.root;
         p.fact = rel_at(tc.root.cast(), fact_rti)?.cast();
@@ -326,22 +326,19 @@ pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut si
     crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
 }
 pub unsafe fn walk_plan_outs(
-    p: *mut crate::plan::abi::scope::CScopePlan,
+    plan: &mut crate::plan::abi::scope::CScopePlan,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
     count: impl FnOnce(&crate::plan::abi::scope::CScopePlan) -> c_int,
     walk: impl FnOnce(
-        *mut crate::plan::abi::scope::CScopePlan,
+        &mut crate::plan::abi::scope::CScopePlan,
         *mut sift_abi::PgNode,
         *mut sift_abi::PgGroupPathExtra,
     ) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_ref() }) else {
-            return Ok(());
-        };
-        ok = if count(plan) == 0 { true } else { walk(p, out, extra)? };
+        ok = count(plan) == 0 || walk(plan, out, extra)?;
         Ok(())
     })();
     ok

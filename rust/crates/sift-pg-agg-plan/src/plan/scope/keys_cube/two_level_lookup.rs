@@ -213,7 +213,7 @@ pub(super) fn verify_lookup_entity_join(
 /// Match `CASE WHEN jsonb_exists(fact.doc, 'bypass') THEN lc.col ELSE lmap.out_col END`
 /// and return the corresponding `str_idx` (`0` or `1`) on the mapped list-cube group.
 pub(super) fn match_lookup_case_str(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     expr: u64,
     fact_rti: u64,
     lmap_rti: u64,
@@ -271,11 +271,10 @@ pub(super) fn match_lookup_case_str(
 }
 
 pub(super) fn pairs_joined_for_lmap_rti(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     lmap_rti: i32,
     require_semi: bool,
 ) -> Result<bool, SiftError> {
-    let pl = unsafe { &mut *p };
     let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
     let jinfo = scope_pg::planner_join_info(pl.root.cast())?.1;
     let mut has_semi = false;
@@ -302,12 +301,12 @@ pub(super) fn pairs_joined_for_lmap_rti(
 
 /// Verify that `p.pairs` is semi-joined to `p.fact` when `subroot` also carries
 /// the `JOIN_LEFT` to `lk.lmap_rti` (which `join_pairs` rejects).
-pub(super) fn pairs_joined_for_lookup(p: *mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
+pub(super) fn pairs_joined_for_lookup(p: &mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
     pairs_joined_for_lmap_rti(p, lk.lmap_rti, true)
 }
 
 pub(super) fn verify_lmap_not_null_filter(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     fact_rti: u64,
     lmap_rel: *mut sift_abi::PgNode,
     lmap_rti: u64,
@@ -329,10 +328,6 @@ pub(super) fn verify_lmap_not_null_filter(
 
 /// Verify that `lmap_rel->joininfo` carries `CASE(...) IS NOT NULL` on slot 0
 /// (`mi.cat IS NOT NULL`), matching the mapped list-cube's NULL-cat filter.
-pub(super) fn verify_lookup_not_null_filter(
-    p: *const CScopePlan,
-    fact_rti: u64,
-    lk: LookupRels,
-) -> Result<bool, SiftError> {
+pub(super) fn verify_lookup_not_null_filter(p: &CScopePlan, fact_rti: u64, lk: LookupRels) -> Result<bool, SiftError> {
     verify_lmap_not_null_filter(p, fact_rti, lk.lmap_rel, lk.lmap_rti as u64)
 }

@@ -32,7 +32,7 @@ use sift_pg_base::pg::borrow::PgRef;
 const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
 pub(super) struct DirectArmResult {
-    pub(super) cand: CScopePlan,
+    pub(super) cand: Box<CScopePlan>,
     pub(super) gi: u8,
     pub(super) inner_mask: u8,
     pub(super) val_nn_mask: u8,
@@ -303,7 +303,7 @@ pub(super) unsafe fn compile_direct_arm(
                         return Ok(Some(res));
                     }
                 }
-                let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+                let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
             }
         }
         Ok(None)
@@ -527,10 +527,8 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
             m.dim_exprs = dim_exprs;
             m
         });
-        let mut out_cand: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::guard::copy_opt(cand, &mut out_cand, 1);
         Ok(Some(DirectArmResult {
-            cand: out_cand,
+            cand: cand.boxed_copy(),
             gi: matched_gi as u8,
             inner_mask,
             val_nn_mask,

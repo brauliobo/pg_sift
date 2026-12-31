@@ -133,26 +133,26 @@ pub fn path_ext(
     }
 }
 pub fn scan_price(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     kept: f64,
     input_rel: *mut sift_abi::PgNode,
     groups: f64,
     first: bool,
     fallback: u64,
 ) -> Result<(f64, f64, u64), SiftError> {
-    let pl = unsafe { &*p };
     let rel = if pl.leaf.is_null() { pl.fact } else { pl.leaf };
     let ix = pl.leaf_index;
     let in_ch = scope_pg::relation_shape(input_rel)?.3;
     let in_rows = f64::from_bits(scope_pg::relation_size(input_rel)?[0]);
-    let p1 = cat::tail::group_plan_cost(p.cast(), groups.to_bits(), in_rows.to_bits(), u64::from(first))?;
+    let p1 =
+        cat::tail::group_plan_cost(ptr::from_mut(pl).cast(), groups.to_bits(), in_rows.to_bits(), u64::from(first))?;
     let base_open = f64::from_bits(p1.0);
     let base_scan = f64::from_bits(p1.1);
     let fold_cost = f64::from_bits(p1.2);
     let parts = f64::from_bits(p1.3);
     let opened = if ix.is_null() { 0.0 } else { (if pl.spec.by_key { parts } else { parts * kept }).max(1.0) };
     let ix_pages = if !ix.is_null() { nodes::indexoptinfo_indexoid_fields(ix.cast())?.2 >> 40 } else { 0 };
-    let p2 = cat::tail::plan_scan_cost(p.cast(), opened.to_bits(), ix_pages)?;
+    let p2 = cat::tail::plan_scan_cost(ptr::from_mut(pl).cast(), opened.to_bits(), ix_pages)?;
     let parts_open_cost = f64::from_bits(p2.0);
     let cold_share = if !ix.is_null() { f64::from_bits(p2.1) } else { 0.0 };
     let psafe = (p2.2 & 1) != 0;
@@ -213,9 +213,9 @@ pub fn scan_price(
     prices = lappend(prices, cat::make_integer(pw as i64 as u64)?)?;
     Ok((r.startup_cost, r.total_cost, prices))
 }
-pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, SiftError> {
+pub fn scope_alike(a: &CScopePlan, b: &CScopePlan) -> Result<bool, SiftError> {
     unsafe {
-        let (pa, pb) = (&*a, &*b);
+        let (pa, pb) = (a, b);
         let (mut x, mut y) = (pa.spec, pb.spec);
         x.relid = 0;
         y.relid = 0;
@@ -269,11 +269,10 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
     }
 }
 pub fn compile_scan_fact(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     extra: *mut sift_abi::PgGroupPathExtra,
     out_rel: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let pl = unsafe { &mut *p };
     let fbr = scope_pg::relation_base(pl.fact.cast())?.1;
     if nodes::rinfos_may_raise(fbr)? != 0 {
         return Ok(false);
@@ -317,7 +316,7 @@ pub fn compile_scan_fact(
         }
         let _ = cat::tail::set_grouppathextradata_havingqual(extra.cast(), mut_mask(saved_having)?)?;
     }
-    let ok = cat::tail::compile_scan_fact(p.cast(), extra.cast(), out_rel)? != 0;
+    let ok = cat::tail::compile_scan_fact(ptr::from_mut(pl).cast(), extra.cast(), out_rel)? != 0;
     if masked {
         let _ = cat::tail::planner_parse(root.cast(), saved_tlist)?;
         let _ = cat::tail::set_reloptinfo_reltarget(out_rel, saved_target)?;

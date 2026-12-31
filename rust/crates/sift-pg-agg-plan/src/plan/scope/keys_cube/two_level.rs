@@ -112,7 +112,7 @@ pub(super) fn resolve_sub_var(expr: u64, sub_rti: u64, cols: &[InnerCol]) -> Res
     Ok(Some(cols[(att - 1) as usize]))
 }
 
-pub(super) fn compile_lc_pred_on(p: *mut CScopePlan, pred: u64, is_where: bool) -> Result<Option<i32>, SiftError> {
+pub(super) fn compile_lc_pred_on(pl: &mut CScopePlan, pred: u64, is_where: bool) -> Result<Option<i32>, SiftError> {
     // Check `en.val IS NOT NULL` for WHERE predicates first.
     if is_where {
         let (t, n) = strip_relabel(pred)?;
@@ -121,9 +121,8 @@ pub(super) fn compile_lc_pred_on(p: *mut CScopePlan, pred: u64, is_where: bool) 
             // nt.1 == 1 => IS_NOT_NULL, nt.2 == 0 => !argisrow
             if nt.1 == 1
                 && nt.2 == 0
-                && let Some(vidx) = lc_var_col_idx(p, addr_ptr(nt.0), true)?
+                && let Some(vidx) = lc_var_col_idx(pl, addr_ptr(nt.0), true)?
             {
-                let pl = unsafe { &mut *p };
                 if usize::from(pl.spec.lc_nfilters) >= SCOPE_MAX_LC_FILTERS_C {
                     return Ok(None);
                 }
@@ -135,7 +134,7 @@ pub(super) fn compile_lc_pred_on(p: *mut CScopePlan, pred: u64, is_where: bool) 
             }
         }
     }
-    with_lc_host(|h| sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(h, ptr_addr(p), pred, is_where))
+    with_lc_host(|h| sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(h, ptr_addr(pl), pred, is_where))
 }
 
 pub(in crate::plan::scope) fn query_plain_select_shape(
@@ -190,7 +189,7 @@ pub(super) fn cand_has_unsupported_features(cand: &CScopePlan) -> bool {
 }
 
 pub(super) unsafe fn classify_inner_aggref(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     bare: u64,
     fid: u64,
     id_attno: i16,
@@ -329,7 +328,7 @@ pub(super) fn emit_two_level_cand(
 }
 
 unsafe fn compile_inner_spec(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     subroot: *mut sift_abi::HostPlannerInfo,
     lookup: Option<LookupRels>,
     periods: &mut Periods<'_>,
@@ -340,13 +339,12 @@ unsafe fn compile_inner_spec(
     fact_dim_out: &mut Option<super::two_level_dim::FactDimMatch>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &mut *p;
-        let Some(matched) = lc_prepare_schema_ex(p, lookup.is_some(), true)? else {
+        let Some(matched) = lc_prepare_schema_ex(pl, lookup.is_some(), true)? else {
             return Ok(false);
         };
         let fid = scope_pg::relation_base(pl.fact.cast())?.0;
         if let Some(lk) = lookup
-            && (!verify_lookup_entity_join(subroot, fid as i32, lk)? || !verify_lookup_not_null_filter(p, fid, lk)?)
+            && (!verify_lookup_entity_join(subroot, fid as i32, lk)? || !verify_lookup_not_null_filter(pl, fid, lk)?)
         {
             return Ok(false);
         }
@@ -374,11 +372,11 @@ unsafe fn compile_inner_spec(
         for i in 0..ng {
             let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), i)?, tlist)?;
             if let Some(lk) = lookup {
-                if let Some(sidx) = match_lookup_case_str(p, ptr_addr(expr), fid, lk.lmap_rti as u64)? {
+                if let Some(sidx) = match_lookup_case_str(pl, ptr_addr(expr), fid, lk.lmap_rti as u64)? {
                     inner_mask |= 1u8 << sidx;
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(p, expr, false)? {
+            } else if let Some(sidx) = lc_var_col_idx(pl, expr, false)? {
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
@@ -417,11 +415,11 @@ unsafe fn compile_inner_spec(
             let resno = (i as usize) + 1;
             let e = tf.0;
             if let Some(lk) = lookup {
-                if let Some(sidx) = match_lookup_case_str(p, e, fid, lk.lmap_rti as u64)? {
+                if let Some(sidx) = match_lookup_case_str(pl, e, fid, lk.lmap_rti as u64)? {
                     cols_out[resno - 1] = InnerCol::LcStr(sidx);
                     continue;
                 }
-            } else if let Some(sidx) = lc_var_col_idx(p, addr_ptr(e), false)? {
+            } else if let Some(sidx) = lc_var_col_idx(pl, addr_ptr(e), false)? {
                 cols_out[resno - 1] = InnerCol::LcStr(sidx as u8);
                 continue;
             }
@@ -465,7 +463,7 @@ unsafe fn compile_inner_spec(
                 }
             }
             if t == ST_AGGREF
-                && let Some(ic) = classify_inner_aggref(p, bare, fid, id_attno, id_notnull, val_nn_mask)?
+                && let Some(ic) = classify_inner_aggref(pl, bare, fid, id_attno, id_notnull, val_nn_mask)?
             {
                 cols_out[resno - 1] = ic;
             }
@@ -518,8 +516,8 @@ pub(super) unsafe fn init_base_scope_plan(
     has_lmap: bool,
     inner_folded: u32,
     inner_folded_att: i16,
-) -> Result<CScopePlan, SiftError> {
-    let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
+) -> Result<Box<CScopePlan>, SiftError> {
+    let mut p = Box::new(<CScopePlan as sift_pg_base::zero::FromZeros>::new_zeroed());
     p.scope = tc.scope.cast();
     p.root = subroot;
     p.fact = fact.cast();
@@ -536,17 +534,14 @@ pub(super) unsafe fn open_scope_candidate(
     base: &CScopePlan,
     fact: *mut sift_abi::PgNode,
     ixinfo: *mut sift_abi::PgNode,
-) -> Result<Option<(CScopePlan, i32)>, SiftError> {
-    unsafe {
-        let mut cand: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::guard::copy_opt(base, &mut cand, 1);
-        if crate::plan::host::scope::summary::scope_candidate((&raw mut cand).cast(), fact, ixinfo)? == 0 {
-            return Ok(None);
-        }
-        let _ = crate::plan::pb::scope::scope_open_rs((&raw mut cand).cast());
-        let nscopes = crate::plan::host::scope::summary::scope_count((&raw mut cand).cast()).unwrap_or(0) as i32;
-        Ok(Some((cand, nscopes)))
+) -> Result<Option<(Box<CScopePlan>, i32)>, SiftError> {
+    let mut cand = base.boxed_copy();
+    if crate::plan::host::scope::summary::scope_candidate((&raw mut *cand).cast(), fact, ixinfo)? == 0 {
+        return Ok(None);
     }
+    let _ = crate::plan::pb::scope::scope_open_rs((&raw mut *cand).cast());
+    let nscopes = crate::plan::host::scope::summary::scope_count((&raw mut *cand).cast()).unwrap_or(0) as i32;
+    Ok(Some((cand, nscopes)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -722,7 +717,7 @@ unsafe fn try_two_level_pair(
                 matched_ok = true;
                 break;
             }
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
             if matched_ok {
                 return Ok(true);
             }

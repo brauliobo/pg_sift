@@ -9,8 +9,7 @@ use crate::plan::views::{ScopePlanView, ScopeSpecView};
 use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
-pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
-    let pl = unsafe { &*p };
+pub fn candidate_cost(pl: &CScopePlan) -> Result<f64, SiftError> {
     let (_, price_tot) = read_price(pl)?;
     let src = if !pl.summary_index.is_null() { pl.summary_index.cast_mut() } else { pl.index.cast() };
     let (mut rows, mut has_rows) = (0u64, false);
@@ -234,8 +233,7 @@ pub fn add_path_parts(
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p_ptr = parts.as_mut_ptr();
-        let p = &*p_ptr;
+        let p = &parts[0];
         let root = p.root;
         let nparts = parts.len() as i32;
         let mut prune: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -306,7 +304,7 @@ pub fn add_path_parts(
         }
         let mut cpaths = list_make1(fb)?;
         if p.ndim_rels > 0 {
-            cpaths = list_concat(cpaths, (sift_agg_scope_dim_join_paths(p_ptr)) as usize as u64)?;
+            cpaths = list_concat(cpaths, (sift_agg_scope_dim_join_paths(p)) as usize as u64)?;
         }
         if !p.key_path.is_null() {
             cpaths = lappend(cpaths, (p.key_path) as usize as u64)?;
@@ -315,7 +313,7 @@ pub fn add_path_parts(
             cpaths = lappend(cpaths, (p.member_cover_path) as usize as u64)?;
         }
         if p.nlookup_rels > 0 {
-            cpaths = list_concat(cpaths, (sift_agg_scope_lookup_paths(p_ptr)) as usize as u64)?;
+            cpaths = list_concat(cpaths, (sift_agg_scope_lookup_paths(p)) as usize as u64)?;
         }
         let mut leaves = 0u64;
         if !p.leaf.is_null() {
@@ -326,11 +324,11 @@ pub fn add_path_parts(
         }
         let (mut scopes, mut scans, mut prices) = (0u64, 0u64, 0u64);
         let (mut st_cost, mut tot_cost) = (0.0f64, 0.0f64);
-        for part_ptr in (0..parts.len()).map(|i| p_ptr.add(i)) {
-            let part = &mut *part_ptr;
+        let scan = p.spec.scan;
+        for (i, part) in parts.iter_mut().enumerate() {
             part.spec.once = part.once;
             scopes = lappend(scopes, summary::scope_spec_pack((&raw const part.spec).cast())? as usize as u64)?;
-            if p.spec.scan {
+            if scan {
                 let is_tab = part.index.is_null();
                 let memb =
                     if is_tab { part.layout.member_col as i16 } else { fact_attno(part, part.layout.member_col)? };
@@ -356,7 +354,7 @@ pub fn add_path_parts(
                         js,
                     )?
                 };
-                let (ps, pt, sp) = scan_price(part_ptr, kept, input_rel.cast(), groups, part_ptr == p_ptr, fb)?;
+                let (ps, pt, sp) = scan_price(part, kept, input_rel.cast(), groups, i == 0, fb)?;
                 st_cost += ps;
                 tot_cost += pt;
                 scans = lappend(scans, summary::spec_pack((&raw const part.scan_spec).cast())? as usize as u64)?;
@@ -367,6 +365,7 @@ pub fn add_path_parts(
                 tot_cost += pt;
             }
         }
+        let p = &parts[0];
         let share = f64::from_bits(tail::plan_cost_op((&raw mut prune).cast(), 1, root.cast(), nparts as u64, 0, 0)?.0);
         let sexprs = scope_exprs(p)?;
         let cp_exprs = nodes::pathtarget_exprs(nodes::path_pathtarget_fields((cp) as usize as u64)?.0 as usize as u64)?;

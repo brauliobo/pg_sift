@@ -392,9 +392,8 @@ pub fn resolve_semi(
     let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
     Ok(CSiftScopeSemi { base: u2p(base), rels: rels.cast(), folded, folded_att })
 }
-pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
+pub fn attach_cover_semi(pl: &mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &mut *p;
         if pl.folded == 0 || pl.folded_member_att == 0 {
             return Ok(true);
         }

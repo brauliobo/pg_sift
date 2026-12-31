@@ -105,73 +105,70 @@ pub fn member_equality(ec: u64, typid: u32) -> Result<bool, SiftError> {
     let opf = cat::tail::type_operators(u64::from(typid), 0x200)?.0 as u32;
     Ok((e0[0] & 1) == 0 && (coll == 0 || nodes::deterministic(u64::from(coll))? != 0) && list_member_oid(e1[0], opf)?)
 }
-pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError> {
-    unsafe {
-        let pl = &*p;
-        let p_relids = scope_pg::relation_shape(pl.pairs.cast())?.1;
-        let f_relids = scope_pg::relation_shape(pl.fact.cast())?.1;
-        let f_id = scope_pg::relation_base(pl.fact.cast())?.0;
-        let allowed = if pl.folded != 0 { bms_add(bms_copy(p_relids)?, pl.folded as i32)? } else { p_relids };
-        let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
-        let mut found = false;
-        for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
-            let e0 = scope_pg::equivalence(ec, 0)?;
-            let mems = e0[1];
-            let mut extra = 0i32;
-            let mems_iter = crate::plan::scope::pg_leaf::list_ptrs(mems);
-            let nmems = mems_iter.len() as i32;
-            for mem in mems_iter {
-                let em_relids = scope_pg::equivalence(mem, 3)?[2];
-                if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
-                    extra += 1;
-                } else {
-                    for lr in crate::plan::views::ScopePlanView::new(pl).lookup_rels() {
-                        let lr_id = scope_pg::relation_base(lr.rel.cast())?.0 as i32;
-                        if bms_is_member(lr_id, em_relids)? {
-                            extra += 1;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (e0[0] & (2 | 4)) == 0 && (pl.route || nmems - extra == 2) {
-                let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
-                    (false, true, pl.folded_member_att == 0, 0u32);
-                for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
-                    let em_expr = crate::pg::node_ptr(scope_pg::equivalence(mem, 2)?[0]);
-                    let v = nodes::plain_var(em_expr)?;
-                    if v == 0 || !bms_is_empty(scope_pg::variable(v, 0)?[3])? {
-                        is_vars = false;
+pub fn joined_by_member(pl: &CScopePlan, fk: i16) -> Result<bool, SiftError> {
+    let p_relids = scope_pg::relation_shape(pl.pairs.cast())?.1;
+    let f_relids = scope_pg::relation_shape(pl.fact.cast())?.1;
+    let f_id = scope_pg::relation_base(pl.fact.cast())?.0;
+    let allowed = if pl.folded != 0 { bms_add(bms_copy(p_relids)?, pl.folded as i32)? } else { p_relids };
+    let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
+    let mut found = false;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
+        let e0 = scope_pg::equivalence(ec, 0)?;
+        let mems = e0[1];
+        let mut extra = 0i32;
+        let mems_iter = crate::plan::scope::pg_leaf::list_ptrs(mems);
+        let nmems = mems_iter.len() as i32;
+        for mem in mems_iter {
+            let em_relids = scope_pg::equivalence(mem, 3)?[2];
+            if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
+                extra += 1;
+            } else {
+                for lr in crate::plan::views::ScopePlanView::new(pl).lookup_rels() {
+                    let lr_id = scope_pg::relation_base(lr.rel.cast())?.0 as i32;
+                    if bms_is_member(lr_id, em_relids)? {
+                        extra += 1;
                         break;
                     }
-                    let v0 = scope_pg::variable(v, 0)?;
-                    has_fact |= v0[0] == f_id && v0[1] as i16 == fk;
-                    if pl.folded != 0
-                        && pl.folded_member_att != 0
-                        && v0[0] == u64::from(pl.folded)
-                        && v0[1] as i16 == pl.folded_member_att
-                    {
-                        has_folded = true;
-                    }
-                    if pairs_attno(p, u2p(v))? == pl.leg.member {
-                        pairs_ty = scope_pg::variable(v, 1)?[0] as u32;
-                    }
                 }
-                if is_vars && has_fact && has_folded && pairs_ty != 0 && member_equality(ec, pairs_ty)? {
-                    found = true;
-                    continue;
-                }
-            }
-            if !pl.route
-                && !((e0[0] & 2) != 0 && (e0[0] & 1) == 0)
-                && bms_overlap(e0[2], p_relids)?
-                && (bms_overlap(e0[2], f_relids)? || (pl.key_path.is_null() && !bms_is_subset(e0[2], allowed)?))
-            {
-                return Ok(false);
             }
         }
-        Ok(found)
+        if (e0[0] & (2 | 4)) == 0 && (pl.route || nmems - extra == 2) {
+            let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
+                (false, true, pl.folded_member_att == 0, 0u32);
+            for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+                let em_expr = crate::pg::node_ptr(scope_pg::equivalence(mem, 2)?[0]);
+                let v = nodes::plain_var(em_expr)?;
+                if v == 0 || !bms_is_empty(scope_pg::variable(v, 0)?[3])? {
+                    is_vars = false;
+                    break;
+                }
+                let v0 = scope_pg::variable(v, 0)?;
+                has_fact |= v0[0] == f_id && v0[1] as i16 == fk;
+                if pl.folded != 0
+                    && pl.folded_member_att != 0
+                    && v0[0] == u64::from(pl.folded)
+                    && v0[1] as i16 == pl.folded_member_att
+                {
+                    has_folded = true;
+                }
+                if pairs_attno(pl, u2p(v))? == pl.leg.member {
+                    pairs_ty = scope_pg::variable(v, 1)?[0] as u32;
+                }
+            }
+            if is_vars && has_fact && has_folded && pairs_ty != 0 && member_equality(ec, pairs_ty)? {
+                found = true;
+                continue;
+            }
+        }
+        if !pl.route
+            && !((e0[0] & 2) != 0 && (e0[0] & 1) == 0)
+            && bms_overlap(e0[2], p_relids)?
+            && (bms_overlap(e0[2], f_relids)? || (pl.key_path.is_null() && !bms_is_subset(e0[2], allowed)?))
+        {
+            return Ok(false);
+        }
     }
+    Ok(found)
 }
 pub fn plain_table(rte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let r0 = scope_pg::range_entry(rte)?;
@@ -513,8 +510,7 @@ pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {
     };
     Ok(scope_pg::range_relation(rte)?.0 as u32)
 }
-pub fn match_refuse_flags(p: *const CScopePlan, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
-    let pl = unsafe { &*p };
+pub fn match_refuse_flags(pl: &CScopePlan, leg0_rel: u32) -> Result<(bool, bool), SiftError> {
     let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
     let rte = rte_fetch(pl.root.cast(), pid)?;
     let written = crate::pg::node_ptr(scope_pg::range_entry(rte)?.1);
@@ -534,9 +530,8 @@ pub fn match_refuse_flags(p: *const CScopePlan, leg0_rel: u32) -> Result<(bool, 
     }
     Ok((pairs_eq, only_bad))
 }
-pub fn match_set_join_why(p: *mut CScopePlan, fk: i16) -> Result<(), SiftError> {
+pub fn match_set_join_why(pl: &mut CScopePlan, fk: i16) -> Result<(), SiftError> {
     unsafe {
-        let pl = &mut *p;
         if pl.why.is_null() {
             let fid = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
             let f_oid = scope_pg::range_relation(rte_fetch(pl.root.cast(), fid)?)?.0;

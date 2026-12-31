@@ -153,7 +153,7 @@ pub fn map_each_setup(
             (ptr::null_mut(), ptr::null_mut());
         for r in crate::plan::scope::pg_leaf::bms_members(rels) {
             let rel = rel_at(root.cast(), r)?;
-            if sift_agg_scope_map_rel_fn(root, rel, ptr::null(), false, ptr::null_mut(), ptr::null_mut()) {
+            if fn_rel_path(root, rel, None, false, false, None, None, None, None)? {
                 if !map_rel.is_null() {
                     return Ok(false);
                 }
@@ -314,10 +314,9 @@ pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut 
     }
     Ok(false)
 }
-pub fn map_key_safe(p: *const CScopePlan, n: *mut sift_abi::PgNode, require_var: bool) -> Result<bool, SiftError> {
+pub fn map_key_safe(pl: &CScopePlan, n: *mut sift_abi::PgNode, require_var: bool) -> Result<bool, SiftError> {
     let nd = n;
     let t = tag((nd) as usize as u64)?;
-    let pl = unsafe { &*p };
     if nd.is_null()
         || matches!(t, 28 | 29 | 11 | 49)
         || nodes::mutable(nd)? != 0
@@ -348,17 +347,17 @@ pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> R
     .0;
     eval_const_node(sub, expr)
 }
-pub fn expected_path(p: *const CScopePlan, att: i32, path: u64, suffix: &str) -> Result<Option<String>, SiftError> {
+pub fn expected_path(p: &CScopePlan, att: i32, path: u64, suffix: &str) -> Result<Option<String>, SiftError> {
     unsafe {
-        let ncols = cat::tail::schema_col(p.cast(), 0, 0)?[0] as i32;
+        let ncols = cat::tail::schema_col(ptr::from_ref(p).cast(), 0, 0)?[0] as i32;
         if ncols <= 0 {
             return Ok(None);
         }
         let mut col_name: Option<String> = None;
         for c in 0..ncols {
-            let ci = cat::tail::schema_col(p.cast(), 0, c as u64)?;
+            let ci = cat::tail::schema_col(ptr::from_ref(p).cast(), 0, c as u64)?;
             if (ci[1] as u16 as i16 as i32) == att {
-                let np = crate::pg::node_ptr(cat::tail::schema_col(p.cast(), 1, c as u64)?[0]);
+                let np = crate::pg::node_ptr(cat::tail::schema_col(ptr::from_ref(p).cast(), 1, c as u64)?[0]);
                 if !np.is_null() {
                     col_name = Some((guard::cstr_or_empty(np.cast::<c_char>())).to_owned());
                     break;
@@ -378,12 +377,11 @@ pub fn expected_path(p: *const CScopePlan, att: i32, path: u64, suffix: &str) ->
     }
 }
 pub fn map_prepare_cands(
-    p: *mut CScopePlan,
+    pl: &mut CScopePlan,
     cands_out: *mut SiftRsMapMeasCand,
     ncands_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &mut *p;
         let (mut map_path, mut map_col, mut map_is_text) = (0u64, 0i32, false);
         if !fn_rel_path(
             pl.root,
@@ -399,23 +397,23 @@ pub fn map_prepare_cands(
             return Ok(false);
         }
         (pl.map_col, pl.map_is_text) = (map_col, map_is_text);
-        let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
+        let Some(want_path) = expected_path(pl, pl.map_col, map_path, ".*")? else {
             return Ok(false);
         };
         let br = scope_pg::relation_base(pl.map_rel.cast())?.1;
         for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
             let ri = nodes::restrict_info_fields(item)?;
-            if ri.1 != 0 || !map_key_safe(p, u2p(ri.0), false)? {
+            if ri.1 != 0 || !map_key_safe(pl, u2p(ri.0), false)? {
                 return Ok(false);
             }
         }
-        let ncols = cat::tail::schema_col(p.cast(), 0, 0)?[0] as i32;
+        let ncols = cat::tail::schema_col(ptr::from_ref(pl).cast(), 0, 0)?[0] as i32;
         let nmeas = pl.layout.nmeas.max(0) as usize;
         let out_sl = guard::opt_slice_mut(cands_out, nmeas);
         for m in 0..nmeas {
             let vl = pl.layout.meas_path[m] - 1;
             let grp = if vl >= 0 && vl < ncols {
-                cat::tail::schema_col(p.cast(), 0, vl as u64)?[3] as i64 as i32
+                cat::tail::schema_col(ptr::from_ref(pl).cast(), 0, vl as u64)?[3] as i64 as i32
             } else {
                 -1
             };
@@ -426,7 +424,7 @@ pub fn map_prepare_cands(
                 && grp >= 0
                 && grp < ncols
                 && {
-                    let gci = cat::tail::schema_col(p.cast(), 0, grp as u64)?;
+                    let gci = cat::tail::schema_col(ptr::from_ref(pl).cast(), 0, grp as u64)?;
                     let gkind = ((gci[1] >> 16) & 0xFFFF) as u16;
                     let gp = guard::cstr_or_empty(u2p::<c_char>(gci[2]));
                     gkind == 2 && gp == want_path
@@ -446,8 +444,7 @@ pub fn map_prepare_cands(
         Ok(true)
     }
 }
-pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, SiftError> {
-    let pl = unsafe { &*p };
+pub fn map_slot_passes_quals(pl: &CScopePlan, slot_m: i32) -> Result<bool, SiftError> {
     let m0 = scope_pg::relation_base(pl.map_rel.cast())?;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     for item in crate::plan::scope::pg_leaf::list_ptrs(m0.1) {
@@ -583,7 +580,7 @@ pub fn const_double(c_node: *const sift_abi::PgNode, out: &mut f64) -> Result<bo
     Ok(false)
 }
 pub fn map_inspect_bin_node(
-    p: *const CScopePlan,
+    pl: &CScopePlan,
     kind_out: &mut u8,
     val_out: &mut f64,
     strat_out: &mut i32,
@@ -591,7 +588,6 @@ pub fn map_inspect_bin_node(
     bool_args_out: &mut *const sift_abi::PgNode,
     n_raw: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let pl = unsafe { &*p };
     let n = (n_raw.cast_mut()) as usize as u64;
     let t = tag(n)?;
     if t == 6 {

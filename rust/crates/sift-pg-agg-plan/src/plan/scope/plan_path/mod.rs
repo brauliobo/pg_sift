@@ -140,8 +140,8 @@ pub fn measure_col(pl: &mut CScopePlan, arg: *const sift_abi::PgNode, is_f8_leaf
         Ok(sift_agg_scope_measure_json(pl, arg.cast(), is_f8_leaf))
     }
 }
-pub fn measure_of(p: *mut CScopePlan, arg: *const sift_abi::PgNode) -> Result<i32, SiftError> {
-    measure_col(unsafe { &mut *p }, arg, &mut false)
+pub fn measure_of(p: &mut CScopePlan, arg: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+    measure_col(p, arg, &mut false)
 }
 pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     if rel.is_null() {
@@ -156,7 +156,7 @@ pub fn member_var(p: &CScopePlan, n: *mut sift_abi::PgNode) -> Result<bool, Sift
     let (t, bare) = strip_relabel((n) as usize as u64)?;
     Ok(t == 1 && index_col(p, u2p(bare))? == p.layout.member_col)
 }
-fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, SiftError> {
+fn compile_walk(n: *mut sift_abi::PgNode, pl: &mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
         if n.is_null() {
             return Ok(false);
@@ -166,24 +166,23 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             return Ok(true);
         }
         if t == 21 {
-            return Ok(!compile_agg(&mut *p, n)?);
+            return Ok(!compile_agg(pl, n)?);
         }
-        let pl = &*p;
-        if key_var(p, n)? && (pl.spec.by_key || pl.spec.key_given) {
-            sift_rs_scope_plan_add_col(p, n, -1)?;
+        if key_var(pl, n)? && (pl.spec.by_key || pl.spec.key_given) {
+            sift_rs_scope_plan_add_col(pl, n, -1)?;
             return Ok(false);
         }
         if pl.spec.by_member && member_var(pl, n)? {
-            sift_rs_scope_plan_add_col(p, n, -5)?;
+            sift_rs_scope_plan_add_col(pl, n, -5)?;
             return Ok(false);
         }
         if !pl.month_expr.is_null() && expr_eq(n, pl.month_expr.cast())? {
-            sift_rs_scope_plan_add_col(p, n, -2)?;
+            sift_rs_scope_plan_add_col(pl, n, -2)?;
             return Ok(false);
         }
         for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
             if expr_eq(n, dg.expr.cast())? {
-                sift_rs_scope_plan_add_col(p, n, -6 - (i as i32) * 8)?;
+                sift_rs_scope_plan_add_col(pl, n, -6 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
@@ -191,57 +190,57 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.key_rel_group_exprs.cast()).enumerate()
         {
             if expr_eq(n, item)? {
-                sift_rs_scope_plan_add_col(p, n, -6 - 1 - (i as i32) * 8)?;
+                sift_rs_scope_plan_add_col(pl, n, -6 - 1 - (i as i32) * 8)?;
                 return Ok(false);
             }
         }
         if let Some(pc) = period_slot(pl, n)? {
-            sift_rs_scope_plan_add_col(p, n, pc)?;
+            sift_rs_scope_plan_add_col(pl, n, pc)?;
             return Ok(false);
         }
         if pl.spec.gset_flags != 0 {
             let n_base = crate::plan::scope::compile::unwrap_phv(n);
             let sn = crate::plan::scope::compile::strip_nulling_ptr(n_base)?;
             if let Some(pc2) = period_slot(pl, sn)? {
-                sift_rs_scope_plan_add_col(p, n, pc2)?;
+                sift_rs_scope_plan_add_col(pl, n, pc2)?;
                 return Ok(false);
             }
             if !pl.bin_band_expr.is_null() {
                 let sb = crate::plan::scope::compile::strip_nulling_ptr(pl.bin_band_expr.cast())?;
                 if expr_eq(sn, sb)? {
-                    sift_rs_scope_plan_add_col(p, n, -6 - 6)?;
+                    sift_rs_scope_plan_add_col(pl, n, -6 - 6)?;
                     return Ok(false);
                 }
             }
         }
         let (mut slot, mut kind) = (-1i32, 3i32);
         if pl.spec.map_each {
-            let s = sift_agg_scope_map_each_out_col(p, n);
+            let s = sift_agg_scope_map_each_out_col(pl, n);
             if s >= 0 {
                 slot = s;
                 kind = 3;
             }
         }
         if slot < 0 && pl.spec.list_cube {
-            let s = list_cube_out_col(p, n)?;
+            let s = list_cube_out_col(pl, n)?;
             if s >= 0 {
                 slot = s;
                 kind = 7;
             }
         }
         if slot < 0 && pl.spec.nlookup_groups > 0 {
-            let s = sift_agg_scope_lookup_out_col(p, n);
+            let s = sift_agg_scope_lookup_out_col(pl, n);
             if s >= 0 {
                 slot = s;
                 kind = 5;
             }
         }
         if slot >= 0 {
-            sift_rs_scope_plan_add_col(p, n, -6 - kind - slot * 8)?;
+            sift_rs_scope_plan_add_col(pl, n, -6 - kind - slot * 8)?;
             return Ok(false);
         }
         if !pl.bin_band_expr.is_null() && expr_eq(n, pl.bin_band_expr.cast())? {
-            sift_rs_scope_plan_add_col(p, n, -6 - 6)?;
+            sift_rs_scope_plan_add_col(pl, n, -6 - 6)?;
             return Ok(false);
         }
         if t == 1 {
@@ -249,15 +248,14 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
         }
         let kids = cat::walk_expr_children((n) as usize as u64)?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-            if compile_walk(crate::pg::node_ptr(item), p)? {
+            if compile_walk(crate::pg::node_ptr(item), pl)? {
                 return Ok(true);
             }
         }
         Ok(false)
     }
 }
-pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
-    let pl = unsafe { &*p };
+pub fn plan_fact_rinfo_clause(pl: &CScopePlan, idx: i32) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
     let br = scope_pg::relation_base(pl.fact.cast())?.1;
     let ri = nodes::restrict_info_fields(list_nth(br, idx)?)?;
     if ri.1 != 0 {
@@ -287,7 +285,7 @@ pub fn plan_inspect_qual(p: &CScopePlan, clause: u64) -> Result<(bool, bool, i32
     Ok((is_nt, is_null_op, null_col, is_op))
 }
 pub fn plan_out_walk_and_exprs(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     out: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(bool, *const sift_abi::PgNode), SiftError> {
@@ -333,9 +331,8 @@ pub fn plan_agg_prep(
     }
     Ok((written, restype, has_distinct, u2p(wr.1), u2p(single_arg)))
 }
-pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
+pub fn plan_pairs_groups_ok(pl: &mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
-        let pl = &mut *p;
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
         for lr in ScopePlanView::new(pl).lookup_rels() {
             if lr.rel == pl.pairs || bms_is_member(pid, scope_pg::relation_shape(lr.rel.cast())?.1)? {
@@ -346,7 +343,7 @@ pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
         let tlist = scope_pg::query_shape(r6.0)?[3];
         for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
             let g = cat::sort_expression(sgc as usize as u64, tlist)?;
-            if !key_var(p, g)? && bms_is_member(pid, nodes::varnos(pl.root.cast(), g as usize as u64)?)? {
+            if !key_var(pl, g)? && bms_is_member(pid, nodes::varnos(pl.root.cast(), g as usize as u64)?)? {
                 if pl.why.is_null() {
                     let dp = cat::deparse_planning(pl.root.cast(), g, 1)?;
                     let txt = crate::guard::cstr_or_empty(dp.cast::<c_char>());
@@ -384,8 +381,8 @@ pub fn plan_upper_precheck(
         && scope_pg::relation_paths(out_rel)?.0 != 0
         && scope_pg::relation_shape(in_rel)?.3 != 0)
 }
-pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
-    let sum = unsafe { (*p).summary };
+pub fn plan_refuse_derived(p: &CScopePlan) -> Result<(), SiftError> {
+    let sum = p.summary;
     let oid = tail::relation_info(sum.cast())?[0];
     let am = tail::relation_shape(sum.cast())?.0;
     let name = tail::open_relation_name(sum.cast())?;
