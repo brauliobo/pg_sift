@@ -15,12 +15,28 @@ bool		bsysscan;
 MemoryContext CurrentMemoryContext;
 volatile sig_atomic_t InterruptPending;
 
-/* no case here may raise or count */
-bool errstart(int level, const char *domain) { abort(); }
-bool errstart_cold(int level, const char *domain) { abort(); }
+/* only a call below c_caught may raise, and none may count */
+static sigjmp_buf *caught;
+static uint64 report[4];
+bool errstart(int level, const char *domain) { if (caught == NULL) abort(); report[0] = level, report[1] = P(domain); return true; }
+bool errstart_cold(int level, const char *domain) { return errstart(level, domain); }
+int errmsg_internal(const char *format,...) { va_list args; va_start(args, format); report[2] = P(format), report[3] = va_arg(args, int); va_end(args); return 0; }
+void errfinish(const char *file, int line, const char *function) { CALL(12, report[0], report[1], report[2], report[3], file != NULL, function != NULL); siglongjmp(*caught, 1); }
+extern bool c_caught(void (*call) (void));
+bool c_caught(void (*call) (void))
+{
+	sigjmp_buf jump;
+
+	caught = &jump;
+	if (sigsetjmp(jump, 0) == 0)
+		return call(), caught = NULL, false;
+	return caught = NULL, true;
+}
+extern const char raised[];
+const char raised[] = "attribute %d";
+extern void c_raise(void);
+void c_raise(void) { elog(ERROR, raised, 7); }
 void ProcessInterrupts(void) { abort(); }
-void errfinish(const char *file, int line, const char *function) { abort(); }
-int errmsg_internal(const char *format,...) { abort(); }
 void pgstat_assoc_relation(Relation rel) { abort(); }
 
 void *palloc0(Size size) { CALL(1, size); return calloc(1, size); }

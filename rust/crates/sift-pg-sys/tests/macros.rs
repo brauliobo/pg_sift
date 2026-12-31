@@ -324,6 +324,22 @@ fn tuple_cases(stored: &[u16], flags: &[u16], bitmaps: &[u8]) -> Vec<Case> {
 }
 
 #[test]
+fn errors() {
+    unsafe extern "C" {
+        fn c_caught(call: unsafe extern "C" fn()) -> bool;
+        fn c_raise();
+        static raised: [c_char; 13];
+    }
+    unsafe extern "C" fn ours() {
+        unsafe { raise(|| _ = errmsg_internal((&raw const raised).cast(), 7)) }
+    }
+    let _server = server();
+    let [rust, c] = [ours as unsafe extern "C" fn(), c_raise].map(|call| traced(|| unsafe { c_caught(call) }));
+    assert!(rust.0 && rust.1[0] == 12);
+    assert_eq!(rust, c);
+}
+
+#[test]
 fn relations_and_call_frames() {
     let _server = server();
     let mut class: FormData_pg_class = unsafe { zeroed() };

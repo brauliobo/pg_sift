@@ -6,14 +6,14 @@ use core::ffi::{CStr, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_sys::{Node, pg as sys};
+use sift_pg_sys::{Node, pg as sys, version};
 
 type Clauses<'a> = PgListRef<'a, Node>;
 type Root<'a> = PgRef<'a, sys::PlannerInfo>;
 
 pub fn bitmap_entries_in_work_mem() -> Result<f64, SiftError> {
     // SAFETY: only this backend writes its settings.
-    Ok(guard(|| unsafe { sys::bitmap_entries_in_work_mem() })?)
+    Ok(guard(|| unsafe { version::bitmap_entries_in_work_mem() })?)
 }
 
 /// SAFETY: as `PgRef::from_raw`. A null pointer is an error: the planner always sets the object.
@@ -64,7 +64,7 @@ pub fn plan_subquery<'a>(
     name: &CStr,
 ) -> Result<PgRef<'a, sys::PlannerInfo>, SiftError> {
     // SAFETY: both are live, and the new planner state lives in the context of its parent.
-    unsafe { live(guard(|| sys::plan_subquery(raw(parent), raw(query), name))?) }
+    unsafe { live(guard(|| version::plan_subquery(raw(parent), raw(query), name))?) }
 }
 pub fn output_param(root: Root<'_>, kind: u32, collation: u32) -> Result<*mut sys::Param, SiftError> {
     // SAFETY: the planner state is live.
@@ -97,7 +97,7 @@ pub fn add_index_paths(
     rel: PgRef<'_, sys::RelOptInfo>,
     every_kind_disabled: bool,
 ) -> Result<bool, SiftError> {
-    let forced = sys::DISABLED_PATHS_COST_MORE && every_kind_disabled;
+    let forced = version::DISABLED_PATHS_COST_MORE && every_kind_disabled;
     let allow = |on| {
         // SAFETY: only this backend writes its settings.
         unsafe { (sys::enable_indexscan, sys::enable_bitmapscan, sys::enable_indexonlyscan) = (on, on, on) }
@@ -144,12 +144,12 @@ pub fn nestloop_path(
                 (*extra).restrictlist = sys::list_append_unique_ptr((*extra).restrictlist, clause.cast());
             }
         }
-        sys::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
+        version::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
     })?)
 }
 pub fn nestloop_allowed(join: PgRef<'_, sys::RelOptInfo>) -> bool {
     // SAFETY: the relation is live.
-    unsafe { sys::nestloop_allowed(join.as_ptr()) }
+    unsafe { version::nestloop_allowed(join.as_ptr()) }
 }
 /// The clauses that equivalence classes give for joining `inner` to `outer`; the sets hold range table indexes.
 pub fn implied_equalities<'a>(
@@ -195,7 +195,7 @@ pub fn distinct_projection(
     let rel = final_relation(root, false)?;
     // SAFETY: all are live.
     Ok(guard(|| unsafe {
-        let unique = sys::create_sorted_unique_path(raw(root), raw(rel), raw(path), columns as c_int, groups);
+        let unique = version::create_sorted_unique_path(raw(root), raw(rel), raw(path), columns as c_int, groups);
         sys::create_projection_path(raw(root), raw(rel), unique, raw(target)).cast()
     })?)
 }
@@ -452,7 +452,7 @@ pub fn sampled_entries(
             return 0.0;
         }
         let (heap, index) = (sys::table_open(relid, sys::NoLock), sys::index_open(index, lock));
-        let scan = sys::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
+        let scan = version::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
         let mut entries = 0.0;
         for sample in 0..i64::from(samples) {
             let at = ((2 * sample + 1) * i64::from(count) / (2 * i64::from(samples))) as usize;
