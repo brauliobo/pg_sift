@@ -35,6 +35,7 @@ pub mod pg_ext_types;
 pub mod plan_bounds;
 pub mod plan_consts;
 pub mod qual;
+pub mod query;
 pub mod rawkey;
 pub mod refusal;
 pub mod refusal_tracker;
