@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_core_host: sift_pg_base::FnTable<136> = sift_pg_base::FnTable([
+pub static sift_vtbl_core_host: sift_pg_base::FnTable<128> = sift_pg_base::FnTable([
     crate::sys::runtime::arena::sift_alloc as *const (),
     crate::sys::runtime::arena::sift_alloc0 as *const (),
     crate::sys::runtime::arena::sift_alloc_aligned as *const (),
@@ -78,15 +78,7 @@ pub static sift_vtbl_core_host: sift_pg_base::FnTable<136> = sift_pg_base::FnTab
     crate::sys::runtime::shm_morsel::sift_morsel_claim as *const (),
     crate::sys::runtime::pacer::sift_pacer_decide as *const (),
     crate::sys::runtime::pacer::sift_pacer_delay_ms as *const (),
-    crate::sys::runtime::shm_par::sift_par_topk_init as *const (),
-    crate::sys::runtime::shm_par::sift_par_topk_merge as *const (),
-    crate::sys::runtime::shm_par::sift_par_topk_offer as *const (),
     crate::sys::root::range::sift_prefix_range as *const (),
-    crate::sys::runtime::shm_par::sift_radix_init as *const (),
-    crate::sys::runtime::shm_par::sift_radix_publish as *const (),
-    crate::sys::runtime::shm_par::sift_radix_reserve_flush as *const (),
-    crate::sys::runtime::shm_par::sift_radix_scan as *const (),
-    crate::sys::runtime::shm_par::sift_radix_simd_init as *const (),
     crate::sys::root::range::sift_range_apart as *const (),
     crate::sys::root::range::sift_range_contains as *const (),
     crate::sys::root::range::sift_range_overlap as *const (),

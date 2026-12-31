@@ -176,17 +176,17 @@ typedef struct SiftSbbfOps
 	uint64		(*probe_word) (const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 mask);
 } SiftSbbfOps;
 extern const SiftSbbfOps sift_sbbf_ops_scalar;
-#define sift_sbbf_ops_for ((const SiftSbbfOps *(*)(SiftSimdLevel level)) sift_vtbl_core_host[94])
-#define sift_sbbf_insert_scalar ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[93])
-#define sift_sbbf_probe_scalar ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[99])
-#define sift_sbbf_insert_atomic ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[92])
+#define sift_sbbf_ops_for ((const SiftSbbfOps *(*)(SiftSimdLevel level)) sift_vtbl_core_host[86])
+#define sift_sbbf_insert_scalar ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[85])
+#define sift_sbbf_probe_scalar ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[91])
+#define sift_sbbf_insert_atomic ((void (*)(void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[84])
 extern void sift_sbbf_insert(void *blocks, uint32 nblocks, uint64 hash);
-#define sift_sbbf_probe ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[95])
-#define sift_sbbf_probe_batch_at ((uint16 (*)(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n)) sift_vtbl_core_host[98])
-#define sift_sbbf_probe_any ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[97])
-#define sift_sbbf_probe_all ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[96])
-#define sift_sbbf_blocks_for ((uint32 (*)(uint64 n_keys, uint32 bits_per_key)) sift_vtbl_core_host[90])
-#define sift_sbbf_fpr ((double (*)(uint64 n_keys, uint32 nblocks)) sift_vtbl_core_host[91])
+#define sift_sbbf_probe ((bool (*)(const void *blocks, uint32 nblocks, uint64 hash)) sift_vtbl_core_host[87])
+#define sift_sbbf_probe_batch_at ((uint16 (*)(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n)) sift_vtbl_core_host[90])
+#define sift_sbbf_probe_any ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[89])
+#define sift_sbbf_probe_all ((bool (*)(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)) sift_vtbl_core_host[88])
+#define sift_sbbf_blocks_for ((uint32 (*)(uint64 n_keys, uint32 bits_per_key)) sift_vtbl_core_host[82])
+#define sift_sbbf_fpr ((double (*)(uint64 n_keys, uint32 nblocks)) sift_vtbl_core_host[83])
 typedef enum SiftCmpOp
 {
 	SCMP_EQ = 0,

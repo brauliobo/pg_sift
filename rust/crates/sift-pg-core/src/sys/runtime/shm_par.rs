@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::SIFT_SIMD_SCALAR;
@@ -19,13 +19,6 @@ pub struct CShmArena {
     pub cap: usize,
     pub used: usize,
     pub high_water: usize,
-}
-#[inline]
-unsafe fn arena_init_raw(a: &mut CShmArena, slab: *mut u8, cap: usize) {
-    a.base = slab;
-    a.cap = cap;
-    a.used = 0;
-    a.high_water = 0;
 }
 #[inline]
 pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usize) -> *mut u8 {
@@ -122,235 +115,11 @@ pub unsafe extern "C" fn sift_err_fill(err: *mut CShmErr, code: u32, arg0: u32, 
         err.msg[n] = 0;
     }
 }
-pub type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
-pub type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CParTopK) -> bool;
-/// C-ABI mirror of `SiftParTopK` in `src/core/sift.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParTopK {
-    pub slot: *mut u8,
-    pub elem_size: usize,
-    pub k: u32,
-    pub n: u32,
-    pub str_arena: CShmArena,
-    pub better: Option<TopKBetterFn>,
-    pub store: Option<TopKStoreFn>,
-    pub ctx: *const c_void,
-}
 /// C-ABI mirror of `SiftAtomicBound` in `src/core/sift.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAtomicBound {
     pub key: AtomicU64,
-}
-#[inline]
-unsafe fn topk_elem(tk: &CParTopK, i: u32) -> *mut u8 {
-    unsafe { tk.slot.add((i as usize) * tk.elem_size) }
-}
-unsafe fn topk_swap(tk: &CParTopK, i: u32, j: u32) {
-    unsafe {
-        let a = topk_elem(tk, i);
-        let b = topk_elem(tk, j);
-        ptr::swap_nonoverlapping(a, b, tk.elem_size);
-    }
-}
-unsafe fn topk_sift_up(tk: *const CParTopK, mut i: u32) {
-    let tk = unsafe { &*tk };
-    let Some(better) = tk.better else {
-        return;
-    };
-    unsafe {
-        let ctx = tk.ctx;
-        while i > 0 {
-            let parent = (i - 1) / 2;
-            if !better(topk_elem(tk, parent).cast(), topk_elem(tk, i).cast(), ctx) {
-                break;
-            }
-            topk_swap(tk, i, parent);
-            i = parent;
-        }
-    }
-}
-unsafe fn topk_sift_down(tk: *const CParTopK, mut i: u32) {
-    let tk = unsafe { &*tk };
-    let Some(better) = tk.better else {
-        return;
-    };
-    unsafe {
-        let n = tk.n;
-        let ctx = tk.ctx;
-        loop {
-            let mut worst = i;
-            let left = 2 * i + 1;
-            let right = left + 1;
-            if left < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, left).cast(), ctx) {
-                worst = left;
-            }
-            if right < n && better(topk_elem(tk, worst).cast(), topk_elem(tk, right).cast(), ctx) {
-                worst = right;
-            }
-            if worst == i {
-                return;
-            }
-            topk_swap(tk, i, worst);
-            i = worst;
-        }
-    }
-}
-unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> bool {
-    unsafe {
-        let tk_ref = &*tk;
-        if let Some(store_fn) = tk_ref.store {
-            return store_fn(topk_elem(tk_ref, i).cast(), cand, tk);
-        }
-        sift_pg_base::guard::copy_opt(cand.cast::<u8>(), topk_elem(tk_ref, i), tk_ref.elem_size);
-        true
-    }
-}
-pub unsafe extern "C" fn sift_par_topk_init(
-    tk: *mut CParTopK,
-    a: *mut CShmArena,
-    k: u32,
-    elem_size: usize,
-    str_bytes: usize,
-    better: Option<TopKBetterFn>,
-    store: Option<TopKStoreFn>,
-    ctx: *const c_void,
-) -> bool {
-    let Some(tk) = (unsafe { tk.as_mut() }) else {
-        return false;
-    };
-    if a.is_null() {
-        return false;
-    }
-    let Some(total_bytes) = elem_size.checked_mul(k as usize) else {
-        return false;
-    };
-    unsafe {
-        *tk = CParTopK {
-            slot: ptr::null_mut(),
-            elem_size,
-            k,
-            n: 0,
-            str_arena: CShmArena { base: ptr::null_mut(), cap: 0, used: 0, high_water: 0 },
-            better,
-            store,
-            ctx,
-        };
-        let slot = arena_alloc0_raw(a, total_bytes, ARENA_ALIGN);
-        let str_ptr = if str_bytes > 0 { arena_alloc_raw(&mut *a, str_bytes, ARENA_ALIGN) } else { ptr::null_mut() };
-        tk.slot = slot;
-        if slot.is_null() || (str_bytes > 0 && str_ptr.is_null()) {
-            return false;
-        }
-        if str_bytes > 0 {
-            arena_init_raw(&mut tk.str_arena, str_ptr, str_bytes);
-        }
-        true
-    }
-}
-pub unsafe extern "C" fn sift_par_topk_offer(tk: *mut CParTopK, cand: *const c_void) -> bool {
-    if tk.is_null() || cand.is_null() {
-        return false;
-    }
-    unsafe {
-        let tk_ref = &mut *tk;
-        if tk_ref.n < tk_ref.k {
-            let idx = tk_ref.n;
-            if !topk_store_into(tk, idx, cand) {
-                return false;
-            }
-            (&mut *tk).n = idx + 1;
-            topk_sift_up(tk, idx);
-            return true;
-        }
-        let Some(better) = tk_ref.better else {
-            return true;
-        };
-        if tk_ref.k == 0 || !better(cand, tk_ref.slot.cast(), tk_ref.ctx) {
-            return true;
-        }
-        if !topk_store_into(tk, 0, cand) {
-            return false;
-        }
-        topk_sift_down(tk, 0);
-        true
-    }
-}
-pub unsafe extern "C" fn sift_par_topk_merge(
-    heap: *const *mut CParTopK,
-    nw: c_int,
-    out: *mut CShmArena,
-    sorted: *mut *const *const c_void,
-    n_out: *mut u32,
-) -> bool {
-    if heap.is_null() || nw <= 0 || out.is_null() || sorted.is_null() || n_out.is_null() {
-        return false;
-    }
-    let nw_usize = nw as usize;
-    unsafe {
-        let heaps = sift_pg_base::guard::opt_slice(heap, nw_usize);
-        let Some(first) = heaps[0].as_ref() else {
-            return false;
-        };
-        let Some(better) = first.better else {
-            return false;
-        };
-        let ctx = first.ctx;
-        let mut total = 0usize;
-        for &h in heaps {
-            total = match total.checked_add((&*h).n as usize) {
-                Some(v) => v,
-                None => return false,
-            };
-        }
-        let alloc_elems = total.max(1);
-        let ptr_sz = core::mem::size_of::<*const c_void>();
-        let Some(alloc_bytes) = alloc_elems.checked_mul(2 * ptr_sz) else {
-            return false;
-        };
-        let raw = arena_alloc_raw(&mut *out, alloc_bytes, ptr_sz);
-        if raw.is_null() {
-            return false;
-        }
-        let v = raw.cast::<*const c_void>();
-        let tmp = v.add(alloc_elems);
-        let mut fill = 0usize;
-        for &h in heaps {
-            let hr = &*h;
-            for i in 0..hr.n {
-                *v.add(fill) = topk_elem(hr, i).cast();
-                fill += 1;
-            }
-        }
-        for shift in 0..usize::BITS {
-            let width = 1usize << shift;
-            if width >= total {
-                break;
-            }
-            for lo in (0..total).step_by(2 * width) {
-                let mid = (lo + width).min(total);
-                let hi = (lo + 2 * width).min(total);
-                let (mut i, mut j) = (lo, mid);
-                for o in lo..hi {
-                    let take_j = j < hi && (i >= mid || better(*v.add(j), *v.add(i), ctx));
-                    *tmp.add(o) = if take_j {
-                        let vj = *v.add(j);
-                        j += 1;
-                        vj
-                    } else {
-                        let vi = *v.add(i);
-                        i += 1;
-                        vi
-                    };
-                }
-            }
-            sift_pg_base::guard::copy_opt(tmp, v, total);
-        }
-        *sorted = v;
-        *n_out = total.min(first.k as usize) as u32;
-        true
-    }
 }
 pub unsafe extern "C" fn sift_bound_init(b: *mut CAtomicBound, key: u64) {
     if let Some(b) = unsafe { b.as_ref() } {
@@ -473,8 +242,7 @@ unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
     }
     unsafe { sift_pg_base::guard::copy_opt(src, dst, RADIX_LINE) };
 }
-pub extern "C" fn sift_radix_simd_init() {}
-pub extern "C" fn sift_radix_publish() {
+pub fn sift_radix_publish() {
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
     {
         if sift_simd::cpu_state().active_level() > SIFT_SIMD_SCALAR {
@@ -482,7 +250,7 @@ pub extern "C" fn sift_radix_publish() {
         }
     }
 }
-pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
+pub unsafe fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
     let (Some(o), Some(a_ref)) = (unsafe { o.as_mut() }, unsafe { a.as_ref() }) else {
         return;
     };
@@ -524,7 +292,7 @@ unsafe fn radix_stream_reserve(o: &mut CRadixOut, p: usize, len: u32) -> *mut u8
         b.add(1).cast::<u8>().add(off as usize)
     }
 }
-pub unsafe extern "C" fn sift_radix_reserve_flush(o: *mut CRadixOut, p: u32, len: u32) -> *mut c_void {
+pub unsafe fn sift_radix_reserve_flush(o: *mut CRadixOut, p: u32, len: u32) -> *mut c_void {
     let pi = p as usize;
     let Some(o) = (unsafe { o.as_mut() }) else {
         return ptr::null_mut();
@@ -559,12 +327,7 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(o: *mut CRadixOut, p: u32, len
         o.line[pi].0.as_mut_ptr().cast()
     }
 }
-pub unsafe extern "C" fn sift_radix_scan(
-    o: *const CRadixOut,
-    p: u32,
-    fn_cb: Option<RadixChunkFn>,
-    arg: *mut c_void,
-) -> bool {
+pub unsafe fn sift_radix_scan(o: *const CRadixOut, p: u32, fn_cb: Option<RadixChunkFn>, arg: *mut c_void) -> bool {
     let pi = p as usize;
     let Some(cb) = fn_cb else {
         return false;

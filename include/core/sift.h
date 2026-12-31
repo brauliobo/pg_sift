@@ -300,19 +300,19 @@ typedef struct SiftSpoolRef
 } SiftSpoolRef;
 extern Size sift_spool_arena_size(Size budget);
 extern Size sift_spool_arena_used(SiftSpoolArena *arena);
-#define sift_spool_budget ((SiftSpool *(*)(Size budget)) sift_vtbl_core_host[105])
-#define sift_spool_pool ((SiftSpool *(*)(SiftSpoolPool *pool)) sift_vtbl_core_host[110])
+#define sift_spool_budget ((SiftSpool *(*)(Size budget)) sift_vtbl_core_host[97])
+#define sift_spool_pool ((SiftSpool *(*)(SiftSpoolPool *pool)) sift_vtbl_core_host[102])
 extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
 extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
 extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[104])
-#define sift_spool_write ((void (*)(SiftSpool *sp, const void *data, Size len)) sift_vtbl_core_host[114])
-#define sift_spool_len ((uint64 (*)(const SiftSpool *sp)) sift_vtbl_core_host[108])
+#define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[96])
+#define sift_spool_write ((void (*)(SiftSpool *sp, const void *data, Size len)) sift_vtbl_core_host[106])
+#define sift_spool_len ((uint64 (*)(const SiftSpool *sp)) sift_vtbl_core_host[100])
 extern uint64 sift_spool_temp_bytes(const SiftSpool *sp);
 extern bool sift_spool_spilled(const SiftSpool *sp);
-#define sift_spool_rewind ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[112])
-#define sift_spool_read ((void (*)(SiftSpool *sp, void *dst, Size len)) sift_vtbl_core_host[111])
-#define sift_spool_close ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[106])
+#define sift_spool_rewind ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[104])
+#define sift_spool_read ((void (*)(SiftSpool *sp, void *dst, Size len)) sift_vtbl_core_host[103])
+#define sift_spool_close ((void (*)(SiftSpool *sp)) sift_vtbl_core_host[98])
 static inline Size
 sift_alloc_bytes(Size n, Size width)
 {
@@ -360,8 +360,8 @@ sift_regrow_to(MemoryContext cx, void *p, Size bytes)
 #ifdef SIFT_TESTING
 extern bool sift_test_quiet_build_notice;
 #endif
-#define sift_ux_should_emit_build ((bool (*)(int64_t elapsed_us, uint64_t rows, bool chose_by_itself, bool changed_format)) sift_vtbl_core_host[132])
-#define sift_ux_should_emit_timing ((bool (*)(int64_t elapsed_us)) sift_vtbl_core_host[133])
+#define sift_ux_should_emit_build ((bool (*)(int64_t elapsed_us, uint64_t rows, bool chose_by_itself, bool changed_format)) sift_vtbl_core_host[124])
+#define sift_ux_should_emit_timing ((bool (*)(int64_t elapsed_us)) sift_vtbl_core_host[125])
 typedef struct SiftUxOp
 {
 	const char *am;				/* "sift_col", "sift_table" or "sift" */
@@ -384,11 +384,11 @@ typedef struct SiftUxOp
 	const char *shrink_deferred;	/* VACUUM: why the free end of the file stayed ("streaming standby"), or NULL */
 	uint64_t	free_blocks;	/* the free blocks that stay with shrink_deferred */
 } SiftUxOp;
-#define sift_ux_build_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[129])
-#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[135])
-#define sift_ux_maintain_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[131])
-#define sift_ux_upgrade_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[134])
-#define sift_ux_check_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[130])
+#define sift_ux_build_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[121])
+#define sift_ux_vacuum_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[127])
+#define sift_ux_maintain_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[123])
+#define sift_ux_upgrade_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[126])
+#define sift_ux_check_line ((const char *(*)(char *buf, size_t len, const SiftUxOp *op)) sift_vtbl_core_host[122])
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define sift_damage_prepare()		((void) 0)
 static inline int
@@ -445,15 +445,15 @@ typedef struct SiftRange
 #define sift_bound_cmp ((int (*)(const SiftBound *a, const SiftBound *b)) sift_vtbl_core_host[6])
 #define sift_bound_depth ((uint32_t (*)(const SiftBound *a, const SiftBound *b)) sift_vtbl_core_host[7])
 #define sift_bound_prefix_next ((bool (*)(const SiftBound *p, SiftBound *out)) sift_vtbl_core_host[14])
-#define sift_range_overlap ((bool (*)(const SiftRange *a, const SiftRange *b)) sift_vtbl_core_host[89])
-#define sift_range_contains ((bool (*)(const SiftRange *r, const SiftBound *key)) sift_vtbl_core_host[88])
-#define sift_range_apart ((uint32_t (*)(const SiftRange *r, const uint64_t *weight, uint32_t n, uint32_t *out)) sift_vtbl_core_host[87])
+#define sift_range_overlap ((bool (*)(const SiftRange *a, const SiftRange *b)) sift_vtbl_core_host[81])
+#define sift_range_contains ((bool (*)(const SiftRange *r, const SiftBound *key)) sift_vtbl_core_host[80])
+#define sift_range_apart ((uint32_t (*)(const SiftRange *r, const uint64_t *weight, uint32_t n, uint32_t *out)) sift_vtbl_core_host[79])
 typedef struct SiftKeyRange
 {
 	SiftRange	keys;
 	bool		shared;
 } SiftKeyRange;
-#define sift_prefix_range ((void (*)(const SiftBound *prefix, uint32_t ncomp, SiftRange *out)) sift_vtbl_core_host[81])
+#define sift_prefix_range ((void (*)(const SiftBound *prefix, uint32_t ncomp, SiftRange *out)) sift_vtbl_core_host[78])
 #define SIFT_METAPAGE_BLKNO		0
 typedef enum SiftPageType
 {
@@ -694,28 +694,6 @@ typedef struct SiftErrLatch
 #define sift_errlatch_get ((bool (*)(const SiftErrLatch *latch, SiftErr *err)) sift_vtbl_core_host[30])
 #define sift_err_fill ((void (*)(SiftErr *err, SiftErrCode code, uint32 arg0, uint32 arg1, const char *msg)) sift_vtbl_core_host[29])
 extern void sift_err_rethrow(Relation rel, const SiftErr *err) __attribute__((noreturn));
-typedef bool (*SiftTopKBetter) (const void *a, const void *b, const void *ctx);
-struct SiftParTopK;
-typedef bool (*SiftTopKStore) (void *dst, const void *cand, struct SiftParTopK *tk);
-typedef struct SiftParTopK
-{
-	uint8	   *slot;			/* k elements of elem_size bytes: a binary heap, the worst at slot 0 */
-	size_t		elem_size;
-	uint32		k;
-	uint32		n;
-	SiftArena	str;			/* what store copies: the bytes behind the elements */
-	SiftTopKBetter better;
-	SiftTopKStore store;		/* NULL: the candidate is copied as it is */
-	const void *ctx;
-} SiftParTopK;
-#define sift_par_topk_init ((bool (*)(SiftParTopK *tk, SiftArena *a, uint32 k, size_t elem_size, size_t str_bytes, SiftTopKBetter better, SiftTopKStore store, const void *ctx)) sift_vtbl_core_host[78])
-#define sift_par_topk_offer ((bool (*)(SiftParTopK *tk, const void *cand)) sift_vtbl_core_host[80])
-static inline const void *
-sift_par_topk_worst(const SiftParTopK *tk)
-{
-	return tk->n == tk->k ? tk->slot : NULL;
-}
-#define sift_par_topk_merge ((bool (*)(SiftParTopK *const *heap, int nw, SiftArena *out, const void ***sorted, uint32 *n)) sift_vtbl_core_host[79])
 typedef struct SiftAtomicBound
 {
 	_Atomic uint64 key;
@@ -780,59 +758,5 @@ sift_sb_pad8(StringInfo s)
 	static const char zeros[8] = {0};
 	if (s->len & 7)
 		sift_sb_append(s, zeros, 8 - (s->len & 7));
-}
-#define SIFT_RADIX_BITS		6
-#define SIFT_RADIX_PARTS	(1 << SIFT_RADIX_BITS)
-#define SIFT_RADIX_LINE		64
-typedef struct SiftRadixBlock SiftRadixBlock;
-typedef struct SiftRadixStream
-{
-	SiftRadixBlock *head;
-	SiftRadixBlock *tail;
-	uint64		nrec;
-} SiftRadixStream;
-typedef struct SiftRadixOut
-{
-	SiftArena  *arena;
-	uint32		block_max;
-	SiftRadixStream st[SIFT_RADIX_PARTS];
-	uint8		fill[SIFT_RADIX_PARTS];
-	_Alignas(64) uint8 line[SIFT_RADIX_PARTS][SIFT_RADIX_LINE];
-} SiftRadixOut;
-static inline uint32
-sift_radix_part(uint64 h)
-{
-	return (uint32) (h >> (64 - SIFT_RADIX_BITS));
-}
-#define sift_radix_simd_init ((void (*)(void)) sift_vtbl_core_host[86])
-#define sift_radix_init ((void (*)(SiftRadixOut *o, SiftArena *a)) sift_vtbl_core_host[82])
-#define sift_radix_publish ((void (*)(void)) sift_vtbl_core_host[83])
-#define sift_radix_reserve_flush ((void *(*)(SiftRadixOut *o, uint32 p, uint32 len)) sift_vtbl_core_host[84])
-static inline void *
-sift_radix_reserve(SiftRadixOut *o, uint32 p, uint32 len)
-{
-	const uint32 fill = o->fill[p];
-	if (len > SIFT_RADIX_LINE - fill)
-		return sift_radix_reserve_flush(o, p, len);
-	o->fill[p] = fill + len;
-	o->st[p].nrec++;
-	return o->line[p] + fill;
-}
-static inline bool
-sift_radix_put(SiftRadixOut *o, uint32 p, const void *rec, uint32 len)
-{
-	void	   *dst = sift_radix_reserve(o, p, len);
-	if (dst == NULL)
-		return false;
-	if (len > 0)
-		memcpy(dst, rec, len);
-	return true;
-}
-typedef bool (*SiftRadixChunkFn) (void *arg, const uint8 *data, uint32 len);
-#define sift_radix_scan ((bool (*)(const SiftRadixOut *o, uint32 p, SiftRadixChunkFn fn, void *arg)) sift_vtbl_core_host[85])
-static inline uint64
-sift_radix_nrec(const SiftRadixOut *o, uint32 p)
-{
-	return o->st[p].nrec;
 }
 #endif /* SIFT_H */

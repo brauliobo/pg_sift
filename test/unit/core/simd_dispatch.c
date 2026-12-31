@@ -543,67 +543,6 @@ test_ht_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
 	}
 }
 
-typedef struct RadixSumCtx
-{
-	uint64		sum;
-	uint64		bytes;
-} RadixSumCtx;
-
-static bool
-radix_sum_chunk(void *arg, const uint8 *data, uint32 len)
-{
-	RadixSumCtx *ctx = arg;
-
-	for (uint32 i = 0; i < len; i += 8)
-	{
-		uint64		v;
-
-		memcpy(&v, data + i, sizeof(v));
-		ctx->sum += v;
-	}
-	ctx->bytes += len;
-	return true;
-}
-
-static void
-test_radix_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
-{
-	uint64		ref_sum = 0,
-				ref_bytes = 0;
-
-	for (int li = 0; li < nlevels; li++)
-	{
-		void	   *slab = palloc(2 * 1024 * 1024);
-		SiftArena	arena;
-		SiftRadixOut out;
-		RadixSumCtx ctx = {0, 0};
-
-		sift_cpu_set_level(levels[li]);
-		sift_arena_init(&arena, slab, 2 * 1024 * 1024);
-		sift_radix_init(&out, &arena);
-		for (uint64 i = 0; i < 4096; i++)
-		{
-			uint64		rec[2] = {i, i * 17 + 3};
-
-			SIFT_CHECK(sift_radix_put(&out, (uint32) (i & (SIFT_RADIX_PARTS - 1)), rec, sizeof(rec)));
-		}
-		sift_radix_publish();
-		for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
-			SIFT_CHECK(sift_radix_scan(&out, p, radix_sum_chunk, &ctx));
-		if (li == 0)
-		{
-			ref_sum = ctx.sum;
-			ref_bytes = ctx.bytes;
-		}
-		else
-		{
-			SIFT_CHECK(ctx.sum == ref_sum);
-			SIFT_CHECK(ctx.bytes == ref_bytes);
-		}
-		pfree(slab);
-	}
-}
-
 static void
 test_kll_fmv_parity(const SiftSimdLevel *levels, int nlevels)
 {
@@ -654,7 +593,6 @@ main(void)
 	sift_like_simd_init();
 	sift_hll_simd_init();
 	sift_ht_simd_init();
-	sift_radix_simd_init();
 
 	levels[nlevels++] = SIFT_SIMD_SCALAR;
 	if (sift_cpu.detected >= SIFT_SIMD_AVX2)
@@ -669,7 +607,6 @@ main(void)
 	test_hash_and_bitmap_rebind(levels, nlevels);
 	test_hll_rebind_and_parity(levels, nlevels);
 	test_ht_rebind_and_parity(levels, nlevels);
-	test_radix_rebind_and_parity(levels, nlevels);
 	test_kll_fmv_parity(levels, nlevels);
 
 	sift_cpu_set_level(sift_cpu.detected);

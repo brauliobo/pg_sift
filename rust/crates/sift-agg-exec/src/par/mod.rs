@@ -8,6 +8,7 @@ pub mod chunk_pool;
 pub mod derive;
 pub mod dsm;
 pub mod exec;
+pub mod kept_rows;
 pub mod radix_buf;
 pub mod threads_pack;
 pub mod win_slots;

@@ -19,7 +19,6 @@ use crate::hll::sift_hll_simd_init;
 pub(crate) use crate::pg::externs::{get_rel_name, get_rel_relkind};
 use crate::root::nan_fold::sift_nan_init;
 use crate::runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
-use crate::runtime::shm_par::sift_radix_simd_init;
 use crate::shred::sift_like_simd_init;
 use crate::sketches::sift_sbbf_init;
 use crate::table::am::vm_recycle::sift_tbl_vm_recycle_init;
@@ -334,7 +333,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_vx_str_init();
         sift_ht_simd_init();
         sift_hll_simd_init();
-        sift_radix_simd_init();
         sift_quarantine_plan_init();
         sift_kernels_init();
         sift_sbbf_init();

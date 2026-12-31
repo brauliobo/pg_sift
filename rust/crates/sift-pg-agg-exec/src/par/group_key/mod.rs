@@ -52,13 +52,6 @@ pub struct CSiftParGroupRow {
     pub sum: [u64; 64],
 }
 sift_pg_base::from_zeros!(CSiftParGroupRow);
-/// C-ABI mirror of `SiftParGroupKey` (`src/agg/par/group_key.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParGroupKey {
-    pub word: *const u64,
-    pub str_vals: *const CSiftStrRef,
-}
 #[inline]
 const fn pad8(len: u32) -> u32 {
     if len == SIFT_STR_NULL { 0 } else { (len + 7) & !7u32 }
@@ -284,7 +277,6 @@ const _: () = {
     assert!(offset_of!(CSiftParGroupSpec, topk) == 76);
     assert!(size_of::<CSiftParGroupRow>() == 1296);
     assert!(offset_of!(CSiftParGroupRow, count) == 776);
-    assert!(size_of::<CSiftParGroupKey>() == 16);
     assert!(offset_of!(CRadixOut, st) == 16);
     assert!(offset_of!(CRadixOut, fill) == 1552);
     assert!(offset_of!(CRadixOut, line) == 1664);

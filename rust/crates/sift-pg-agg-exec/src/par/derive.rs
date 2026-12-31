@@ -61,6 +61,14 @@ pub struct CSiftStrRef {
     pub p: *const u8,
     pub len: u32,
 }
+impl CSiftStrRef {
+    pub const fn of(text: Option<&[u8]>) -> Self {
+        match text {
+            Some(text) => Self { p: text.as_ptr(), len: text.len() as u32 },
+            None => Self { p: ptr::null(), len: SIFT_STR_NULL },
+        }
+    }
+}
 #[inline]
 pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
     unsafe {

@@ -26,11 +26,10 @@ use sift_pg_runtime::runtime::shm_budget::{
     sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
 use sift_pg_runtime::runtime::shm_par::{
-    CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32,
-    sift_bound_i64, sift_bound_init, sift_bound_key_f32, sift_bound_key_i64, sift_bound_load, sift_bound_raise,
-    sift_err_fill, sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek, sift_errlatch_post, sift_par_topk_init,
-    sift_par_topk_merge, sift_par_topk_offer, sift_radix_init, sift_radix_mark, sift_radix_publish,
-    sift_radix_reserve_flush, sift_radix_rewind, sift_radix_scan, sift_radix_simd_init,
+    CAtomicBound, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32, sift_bound_i64,
+    sift_bound_init, sift_bound_key_f32, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill,
+    sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek, sift_errlatch_post, sift_radix_init, sift_radix_mark,
+    sift_radix_publish, sift_radix_reserve_flush, sift_radix_rewind, sift_radix_scan,
 };
 use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::RelFileLocator;
@@ -56,11 +55,6 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
         ),
         (80, 136, 32, 8)
     );
-}
-
-unsafe extern "C" fn i64_desc_better(a: *const c_void, b: *const c_void, _ctx: *const c_void) -> bool {
-    // SAFETY: test passes valid `*const i64` pointers.
-    unsafe { *a.cast::<i64>() > *b.cast::<i64>() }
 }
 
 unsafe extern "C" fn collect_radix_bytes(arg: *mut c_void, data: *const u8, len: u32) -> bool {
@@ -116,60 +110,9 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     assert!(sift_bound_key_f32(-1.5) < sift_bound_key_f32(2.25));
     assert_eq!(sift_bound_f32(sift_bound_key_f32(-3.5)), -3.5);
 
-    // 3. Top-K heap + merge
+    // 3. Radix output + mark/rewind
     #[repr(C, align(64))]
     struct Slab([u8; 65536]);
-    let mut slab = Slab([0u8; 65536]);
-    let mut arena = CShmArena { base: slab.0.as_mut_ptr(), cap: slab.0.len(), used: 0, high_water: 0 };
-    let mut tk1 = CParTopK {
-        slot: ptr::null_mut(),
-        elem_size: 0,
-        k: 0,
-        n: 0,
-        str_arena: arena,
-        better: None,
-        store: None,
-        ctx: ptr::null(),
-    };
-    let mut tk2 = tk1;
-    // SAFETY: valid aligned arena and stack TopK handles.
-    unsafe {
-        assert!(sift_par_topk_init(
-            &mut tk1,
-            &mut arena,
-            3,
-            size_of::<i64>(),
-            0,
-            Some(i64_desc_better),
-            None,
-            ptr::null()
-        ));
-        assert!(sift_par_topk_init(
-            &mut tk2,
-            &mut arena,
-            3,
-            size_of::<i64>(),
-            0,
-            Some(i64_desc_better),
-            None,
-            ptr::null()
-        ));
-        for v in [10i64, 50, 20, 80, 30] {
-            assert!(sift_par_topk_offer(&mut tk1, (&v as *const i64).cast()));
-        }
-        for v in [15i64, 95, 45, 70] {
-            assert!(sift_par_topk_offer(&mut tk2, (&v as *const i64).cast()));
-        }
-        let heaps = [&mut tk1 as *mut CParTopK, &mut tk2 as *mut CParTopK];
-        let mut sorted: *const *const c_void = ptr::null();
-        let mut n = 0u32;
-        assert!(sift_par_topk_merge(heaps.as_ptr(), 2, &mut arena, &mut sorted, &mut n));
-        assert_eq!(n, 3);
-        let top: Vec<i64> = (0..3).map(|i| *(*sorted.add(i)).cast::<i64>()).collect();
-        assert_eq!(top, vec![95, 80, 70]);
-    }
-
-    // 4. Radix output + mark/rewind
     let mut r_slab = Slab([0u8; 65536]);
     let mut r_arena = CShmArena { base: r_slab.0.as_mut_ptr(), cap: r_slab.0.len(), used: 0, high_water: 0 };
     let mut rout = CRadixOut {
@@ -188,7 +131,6 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
         fill: [0; 64],
         line: [[0; 64]; 64],
     };
-    sift_radix_simd_init();
     // SAFETY: valid aligned radix structs and arena.
     unsafe {
         sift_radix_init(&mut rout, &mut r_arena);
@@ -207,7 +149,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
         assert!(collected.iter().all(|&b| b == 0xAA));
     }
 
-    // 5. MorselQueue init/claim/drain/theta
+    // 4. MorselQueue init/claim/drain/theta
     let local = LocalMorselQueue::<62>::default();
     let queue = local.queue();
     assert!(queue.init(&[10, 6, 4], Some(&[100, 60, 40]), 4));

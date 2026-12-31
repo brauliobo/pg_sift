@@ -158,8 +158,7 @@ pub unsafe fn radix_stage_slot_inner(l: *mut CSiftRadixLocal<'_>, hash: u64, len
         }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_put(l: *mut CSiftRadixLocal<'_>, hash: u64, rec: *const c_void, len: u32) {
+pub unsafe fn sift_radix_put(l: *mut CSiftRadixLocal<'_>, hash: u64, rec: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);

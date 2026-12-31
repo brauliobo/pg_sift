@@ -115,6 +115,7 @@ pub struct DistResult {
     pub out_tail: *mut DistOut,
     pub cnt: u64,
 }
+sift_pg_base::from_zeros!(DistScan, DistResult);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftParDistinct {
@@ -238,11 +239,9 @@ pub unsafe extern "C" fn sift_par_distinct_create(
         let nw = (*ar).n as usize;
         let boot = &mut (*ar).w[CSiftParArenas::LEADER].state;
         let d_ptr = boot.alloc(size_of::<CSiftParDistinct>(), SIFT_ARENA_ALIGN, true).cast::<CSiftParDistinct>();
-        let (false, Some(scans), Some(results)) = (
-            d_ptr.is_null(),
-            alloc_per_worker::<DistScan>(boot, nw, SIFT_ARENA_ALIGN),
-            alloc_per_worker::<DistResult>(boot, nw, SIFT_ARENA_ALIGN),
-        ) else {
+        let (false, Some(scans), Some(results)) =
+            (d_ptr.is_null(), alloc_per_worker::<DistScan>(boot, nw), alloc_per_worker::<DistResult>(boot, nw))
+        else {
             fail_mem(err, c"parallel distinct: no room for the state");
             return ptr::null_mut();
         };

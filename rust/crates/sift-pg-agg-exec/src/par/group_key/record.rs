@@ -2,8 +2,9 @@ use crate::group::cmp::CSiftCompact;
 use crate::par::group_key::*;
 use crate::par::tseries::CSiftParGroupBatch;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
+use sift_agg_exec::par::kept_rows::{Row, RowOrder};
 use sift_ht::hash::hash1;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
@@ -224,50 +225,67 @@ pub unsafe fn pgk_parse(
         }
     }
 }
-pub unsafe fn pgk_cmp(s: &CSiftParGroupSpec, a: CSiftParGroupKey, b: CSiftParGroupKey) -> c_int {
-    unsafe {
-        let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;
-        let anulls = if s.has_knulls { *a.word.add(nkeys) } else { 0 };
-        let bnulls = if s.has_knulls { *b.word.add(nkeys) } else { 0 };
-        for j in 0..nkeys {
-            let ord = if !is_str(s, j) {
-                let na = ((anulls >> j) & 1) != 0;
-                let nb = ((bnulls >> j) & 1) != 0;
-                if na || nb {
-                    if na == nb {
-                        Ordering::Equal
-                    } else if na == s.str_nulls_last {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Less
-                    }
-                } else {
-                    (*a.word.add(j)).cmp(&*b.word.add(j))
-                }
-            } else {
-                let (x, y) = (*a.str_vals.add(j), *b.str_vals.add(j));
-                if x.len == SIFT_STR_NULL || y.len == SIFT_STR_NULL {
-                    if x.len == y.len {
-                        Ordering::Equal
-                    } else if (x.len == SIFT_STR_NULL) == s.str_nulls_last {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Less
-                    }
-                } else {
-                    let xb = if x.len == 0 { &[] } else { crate::guard::opt_slice(x.p, x.len as usize) };
-                    let yb = if y.len == 0 { &[] } else { crate::guard::opt_slice(y.p, y.len as usize) };
-                    xb.cmp(yb)
-                }
-            };
-            if ord != Ordering::Equal {
-                return match ord {
-                    Ordering::Less => -1,
-                    Ordering::Greater => 1,
-                    Ordering::Equal => 0,
+fn nulls_apart(a: bool, b: bool, nulls_last: bool) -> Ordering {
+    if nulls_last { a.cmp(&b) } else { b.cmp(&a) }
+}
+fn key_order(s: &CSiftParGroupSpec, a: &impl Row, b: &impl Row) -> Ordering {
+    let nkeys = usize::from(s.nk) - usize::from(s.has_knulls);
+    let (anulls, bnulls) = if s.has_knulls { (a.word(nkeys), b.word(nkeys)) } else { (0, 0) };
+    (0..nkeys)
+        .map(|j| {
+            if is_str(s, j) {
+                return match (a.text(j), b.text(j)) {
+                    (Some(x), Some(y)) => x.cmp(y),
+                    (x, y) => nulls_apart(x.is_none(), y.is_none(), s.str_nulls_last),
                 };
             }
+            let (na, nb) = ((anulls >> j) & 1 != 0, (bnulls >> j) & 1 != 0);
+            if na || nb { nulls_apart(na, nb, s.str_nulls_last) } else { a.word(j).cmp(&b.word(j)) }
+        })
+        .find(|&ord| ord != Ordering::Equal)
+        .unwrap_or(Ordering::Equal)
+}
+/// The number that orders a group: its count, one of its sums, or none when the keys alone order the groups.
+fn metric(s: &CSiftParGroupSpec, r: &impl Row) -> i64 {
+    match s.order {
+        SIFT_PAR_GROUP_BY_KEY => 0,
+        0 => r.id() as i64,
+        sum => r.word(usize::from(s.nk) + usize::from(sum) - 1) as i64,
+    }
+}
+impl RowOrder for CSiftParGroupSpec {
+    fn better<A: Row, B: Row>(&self, a: &A, b: &B) -> bool {
+        let (ma, mb) = (metric(self, a), metric(self, b));
+        if ma != mb {
+            return if self.desc { ma > mb } else { ma < mb };
         }
-        0
+        key_order(self, a, b).is_lt()
+    }
+}
+/// A group of a table that is offered to the best: its count, its keys and then its sums.
+#[derive(Debug)]
+pub struct GroupRow<'r> {
+    sp: &'r CSiftParGroupSpec,
+    row: &'r CSiftParGroupRow,
+}
+impl<'r> GroupRow<'r> {
+    /// # Safety
+    /// The text keys of `row` point to their bytes.
+    pub const unsafe fn new(sp: &'r CSiftParGroupSpec, row: &'r CSiftParGroupRow) -> Self {
+        Self { sp, row }
+    }
+}
+impl Row for GroupRow<'_> {
+    fn id(&self) -> u64 {
+        self.row.count
+    }
+    fn word(&self, i: usize) -> u64 {
+        let nk = usize::from(self.sp.nk);
+        if i < nk { self.row.key[i] } else { self.row.sum[i - nk] }
+    }
+    fn text(&self, i: usize) -> Option<&[u8]> {
+        let text = is_str(self.sp, i).then(|| self.row.str_vals[i]).filter(|text| text.len != SIFT_STR_NULL)?;
+        // SAFETY: `new` was promised valid texts.
+        Some(unsafe { opt_slice(text.p, text.len as usize) })
     }
 }

@@ -1,26 +1,27 @@
-use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
-use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
+use crate::abi::agg::CSiftParArenas;
+use crate::group::cmp::{ArenaText, CSiftArena, CSiftCompact, cmp_init, cmp_reserve};
+use crate::par::derive::CSiftStrRef;
 use crate::par::group::{
     CSiftParGroup, CSiftParGroupHooks, CSiftRadixOut, FOLD_CHUNK, GroupFold, GroupResult, PG_CACHE_LINE_SIZE,
     SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED, SIFT_PAR_GROUP_MAX_KEYS, SIFT_RADIX_PARTS,
-    SiftTopEnt, TAB_FIRST, deliver_table, ent_better, ent_store, fail_mem, group_phase1, group_prepare, group_seal,
-    minmax_mask, tab_open, table_each, top_ent_bytes, top_ent_key, words_hash,
+    TAB_FIRST, deliver_table, fail_mem, group_phase1, group_prepare, group_seal, is_str_key, minmax_mask, tab_open,
+    table_each, words_hash,
 };
 use crate::par::group_dict::{dict_fast_records, drain_worker_dict, finish_dict_fast};
 use crate::par::group_key::{
     CSiftParGroupRow, CSiftParGroupSpec, pgk_add, pgk_layout, pgk_parse, pgk_word_rec_size, sift_par_group_spec_holds,
 };
-use crate::par::rows::{CSiftParOps, CSiftParTopK};
+use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::handles::{SiftParArenas, SiftParGroup};
+use sift_agg_exec::par::kept_rows::{KeptRows, Row, Shape, merge};
 use sift_pg_base::per_worker::PerWorker;
-use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish, sift_radix_scan,
-};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish, sift_radix_scan};
 struct FoldCtx {
     sp: *const CSiftParGroupSpec,
     tab: *mut CSiftCompact,
@@ -161,24 +162,23 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
             return;
         }
         g.merge.used = 0;
-        let heaps = g.results.all_mut().iter_mut().map(|r| &raw mut r.tk);
-        let Some(sorted) = merge_worker_topk(&mut g.merge, heaps) else {
-            return;
-        };
         let Some(emit) = g.hooks.emit else {
             return;
         };
+        let results = g.results.sealed();
+        let Some(order) = g.merge.slice::<u64>(results.len() * usize::from(g.sp.topk)) else {
+            return;
+        };
+        let best = |t: usize| &results[t].best;
         let (nk, nsum) = (g.sp.nk as usize, g.sp.nsum as usize);
-        for ent in sorted {
-            let e = &*ent.cast::<SiftTopEnt>();
-            let key = top_ent_key(&g.sp, e);
+        for (t, slot) in merge(results.len(), best, &g.sp, order) {
+            let group = best(t).row(slot);
             let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
-            row.count = e.count;
-            sift_pg_base::guard::copy_opt(key.word, row.key.as_mut_ptr(), nk);
-            sift_pg_base::guard::copy_opt(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);
-            if g.sp.strs != 0 {
-                let nstr = nk - usize::from(g.sp.has_knulls);
-                sift_pg_base::guard::copy_opt(key.str_vals, row.str_vals.as_mut_ptr(), nstr);
+            row.count = group.id();
+            row.key[..nk].copy_from_slice(&group.words()[..nk]);
+            row.sum[..nsum].copy_from_slice(&group.words()[nk..]);
+            for j in (0..nk).filter(|&j| is_str_key(&g.sp, j)) {
+                row.str_vals[j] = CSiftStrRef::of(group.text(j));
             }
             emit(g.hooks.arg, 0, &row);
         }
@@ -220,23 +220,35 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
         }
     })
 }
-pub unsafe fn alloc_per_worker<W>(boot: &mut CSiftArena, nw: usize, align: usize) -> Option<PerWorker<W>> {
-    let entries = boot.alloc(size_of::<W>() * nw, align, true).cast::<W>();
-    (!entries.is_null()).then(|| unsafe { PerWorker::from_raw(entries, nw) })
+/// One entry for each thread, all zero.
+pub unsafe fn alloc_per_worker<W: FromZeros>(boot: &mut CSiftArena, nw: usize) -> Option<PerWorker<W>> {
+    unsafe { init_per_worker(boot, nw, |_| Some(W::new_zeroed())) }
 }
-pub unsafe fn merge_worker_topk(
-    merge: &mut CSiftArena,
-    heaps: impl ExactSizeIterator<Item = *mut CSiftParTopK>,
-) -> Option<&[*const c_void]> {
-    let nw = heaps.len();
-    let mut heap = [ptr::null_mut::<CSiftParTopK>(); SIFT_PAR_MAX_THREADS];
-    for (slot, h) in heap.iter_mut().zip(heaps) {
-        *slot = h;
+pub unsafe fn init_per_worker<W>(
+    boot: &mut CSiftArena,
+    nw: usize,
+    mut entry: impl FnMut(usize) -> Option<W>,
+) -> Option<PerWorker<W>> {
+    let entries = boot.alloc(size_of::<W>() * nw, SIFT_ARENA_ALIGN.max(align_of::<W>()), false).cast::<W>();
+    if entries.is_null() {
+        return None;
     }
-    let (mut sorted, mut n): (*const *const c_void, _) = (ptr::null(), 0u32);
     unsafe {
-        sift_par_topk_merge(heap.as_ptr().cast(), nw as c_int, ptr::from_mut(merge).cast(), &mut sorted, &mut n)
-            .then(|| crate::guard::opt_slice(sorted, n as usize))
+        for t in 0..nw {
+            entries.add(t).write(entry(t)?);
+        }
+        Some(PerWorker::from_raw(entries, nw))
+    }
+}
+/// Memory of a run for the best rows of one thread.
+///
+/// # Safety
+/// The arena is not reset, and its memory lives, as long as the result is used.
+pub unsafe fn kept_rows_in(arena: &mut CSiftArena, shape: Shape, text: usize) -> Option<KeptRows<'static, ArenaText>> {
+    // SAFETY: the caller keeps the memory of the arena.
+    unsafe {
+        let (numbers, small) = (arena.slice(shape.numbers())?, arena.slice(shape.small())?);
+        Some(KeptRows::new(shape, numbers, small, arena.text(text)?))
     }
 }
 #[unsafe(no_mangle)]
@@ -290,11 +302,17 @@ pub unsafe extern "C" fn sift_par_group_create(
         let ar = ar_raw.cast::<CSiftParArenas>();
         let nw = (*ar).n as usize;
         let boot = &mut (*ar).w[CSiftParArenas::LEADER].state;
+        let (nk, has_text) = (usize::from(sp.nk), sp.topk > 0 && sp.strs != 0);
+        let shape = Shape { k: sp.topk.into(), words: nk + usize::from(sp.nsum), texts: if has_text { nk } else { 0 } };
         let g_ptr = boot.alloc(size_of::<CSiftParGroup>(), PG_CACHE_LINE_SIZE, true).cast::<CSiftParGroup>();
         let (false, Some(folds), Some(results)) = (
             g_ptr.is_null(),
-            alloc_per_worker::<GroupFold>(boot, nw, PG_CACHE_LINE_SIZE),
-            alloc_per_worker::<GroupResult>(boot, nw, PG_CACHE_LINE_SIZE),
+            alloc_per_worker::<GroupFold>(boot, nw),
+            init_per_worker(boot, nw, |t| {
+                let work = &mut (*ar).w[t].work;
+                let text = if has_text { (work.cap - work.used) / 8 } else { 0 };
+                Some(GroupResult { fin: CSiftRadixOut::new_zeroed(), best: kept_rows_in(work, shape, text)? })
+            }),
         ) else {
             fail_mem(err, c"parallel aggregation: no room for the state");
             return ptr::null_mut();
@@ -320,7 +338,7 @@ pub unsafe extern "C" fn sift_par_group_create(
             df.v.store(false, Ordering::Relaxed);
         }
         if sp.topk > 0 {
-            let bytes = 2 * nw * usize::from(sp.topk) * size_of::<*const c_void>();
+            let bytes = nw * usize::from(sp.topk) * size_of::<u64>();
             let p = boot.alloc(bytes, SIFT_ARENA_ALIGN, false).cast::<u8>();
             if p.is_null() {
                 fail_mem(err, c"parallel aggregation: no room for the merge of the K best");
@@ -348,23 +366,6 @@ pub unsafe extern "C" fn sift_par_group_create(
             sift_radix_init((&raw mut wt.raw).cast(), (state as *mut CSiftArena).cast());
             sift_radix_init((&raw mut wt.pa).cast(), (state as *mut CSiftArena).cast());
             sift_radix_init((&raw mut rt.fin).cast(), (state as *mut CSiftArena).cast());
-            if g.sp.topk > 0 {
-                let str_bytes = if g.sp.strs != 0 { (work.cap - work.used) / 8 } else { 0 };
-                let ok = sift_par_topk_init(
-                    (&raw mut rt.tk).cast(),
-                    (work as *mut CSiftArena).cast(),
-                    u32::from(g.sp.topk),
-                    top_ent_bytes(&g.sp),
-                    str_bytes,
-                    Some(ent_better),
-                    Some(ent_store),
-                    ptr::from_ref(&g.sp).cast(),
-                );
-                if !ok {
-                    fail_mem(err, c"parallel aggregation: an arena is too small for its K best");
-                    return ptr::null_mut();
-                }
-            }
             if !high_card {
                 if !cmp_init(&mut wt.local, TAB_FIRST) {
                     fail_mem(err, c"parallel aggregation: an arena is too small for its first table");

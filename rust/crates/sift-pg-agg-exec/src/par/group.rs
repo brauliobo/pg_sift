@@ -1,29 +1,25 @@
 use crate::abi::agg::CSiftParArenas;
 use crate::consts::SIFT_RADIX_BITS;
-use crate::group::cmp::{CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put};
+use crate::group::cmp::{ArenaText, CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put};
 use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
 use crate::par::group_key::{
-    CSiftParGroupKey, CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_add, pgk_batch_bytes, pgk_cmp, pgk_put,
-    pgk_slot_row, pgk_word_rec_size,
+    CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, GroupRow, pgk_add, pgk_batch_bytes, pgk_put, pgk_slot_row,
+    pgk_word_rec_size,
 };
-use crate::par::rows::CSiftParTopK;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::agg::SIFT_STR_NULL;
+use sift_agg_exec::par::kept_rows::KeptRows;
 use sift_ht::hash::hash1;
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_par_topk_offer, sift_radix_mark, sift_radix_publish, sift_radix_reserve_flush,
-    sift_radix_rewind,
+    sift_err_fill, sift_radix_mark, sift_radix_publish, sift_radix_reserve_flush, sift_radix_rewind,
 };
 pub const SIFT_RADIX_PARTS: usize = 1 << SIFT_RADIX_BITS;
 use crate::consts::SIFT_RADIX_LINE;
 const SIFT_RADIX_BLOCK_FIRST: u64 = 4096;
-use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
 use crate::consts::SIFT_PAR_GROUP_LOW;
 pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
 pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
@@ -81,13 +77,6 @@ pub struct CSiftParGroupHooks {
     pub overflow: Option<GroupOverflowFn>,
     pub arg: *mut c_void,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftTopEnt {
-    pub candidate: *const CSiftParGroupRow,
-    pub count: u64,
-    pub words: [u64; 0],
-}
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupFold {
@@ -97,11 +86,12 @@ pub struct GroupFold {
     pub pa: CSiftRadixOut,
     pub dict: DictWorker,
 }
+sift_pg_base::from_zeros!(CSiftRadixOut, GroupFold);
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupResult {
     pub fin: CSiftRadixOut,
-    pub tk: CSiftParTopK,
+    pub best: KeptRows<'static, ArenaText>,
 }
 #[repr(C, align(64))]
 #[derive(Debug)]
@@ -373,120 +363,12 @@ pub unsafe extern "C" fn group_phase1(
         ok
     }
 }
-#[inline]
-pub unsafe fn top_ent_key(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> CSiftParGroupKey {
-    unsafe {
-        if !e.candidate.is_null() {
-            let r = &*e.candidate;
-            CSiftParGroupKey { word: r.key.as_ptr(), str_vals: r.str_vals.as_ptr() }
-        } else {
-            let w_ptr = e.words.as_ptr();
-            let s_ptr = w_ptr.add(usize::from(sp.nk) + usize::from(sp.nsum)).cast::<CSiftStrRef>();
-            CSiftParGroupKey { word: w_ptr, str_vals: s_ptr }
-        }
-    }
-}
-#[inline]
-fn metric_of(sp: &CSiftParGroupSpec, e: &SiftTopEnt) -> i64 {
-    unsafe {
-        if sp.order == SIFT_PAR_GROUP_BY_KEY {
-            return 0;
-        }
-        if sp.order == 0 {
-            return e.count as i64;
-        }
-        let sum =
-            if !e.candidate.is_null() { (*e.candidate).sum.as_ptr() } else { e.words.as_ptr().add(sp.nk as usize) };
-        *sum.add(usize::from(sp.order - 1)) as i64
-    }
-}
-pub unsafe extern "C" fn ent_better(a: *const c_void, b: *const c_void, ctx: *const c_void) -> bool {
-    unsafe {
-        let (sp, x, y) = (&*ctx.cast::<CSiftParGroupSpec>(), &*a.cast::<SiftTopEnt>(), &*b.cast::<SiftTopEnt>());
-        let mx = metric_of(sp, x);
-        let my = metric_of(sp, y);
-        if mx != my {
-            return if sp.desc { mx > my } else { mx < my };
-        }
-        pgk_cmp(sp, top_ent_key(sp, x), top_ent_key(sp, y)) < 0
-    }
-}
-#[inline]
-pub fn top_ent_bytes(sp: &CSiftParGroupSpec) -> usize {
-    let base = offset_of!(SiftTopEnt, words) + (usize::from(sp.nk) + usize::from(sp.nsum)) * 8;
-    if sp.strs != 0 {
-        let raw = base + (sp.nk as usize) * (size_of::<CSiftStrRef>() + size_of::<u32>());
-        (raw + 7) & !7
-    } else {
-        base
-    }
-}
-pub unsafe extern "C" fn ent_store(
-    dst: *mut c_void,
-    cand: *const c_void,
-    tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
-) -> bool {
-    sift_pg_base::ffi_catch_keep!(false, {
-        unsafe {
-            let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
-            let tk = &mut *tk_ptr;
-            let (sp, r, e) = (
-                &*tk.ctx.cast::<CSiftParGroupSpec>(),
-                &*(*cand.cast::<SiftTopEnt>()).candidate,
-                &mut *dst.cast::<SiftTopEnt>(),
-            );
-            let nk = sp.nk as usize;
-            let nsum = sp.nsum as usize;
-            let words = e.words.as_mut_ptr();
-            let sum = words.add(nk);
-            if sp.strs != 0 {
-                let str_arr = sum.add(nsum).cast::<CSiftStrRef>();
-                let cap_arr = str_arr.add(nk).cast::<u32>();
-                for j in 0..nk {
-                    if !is_str_key(sp, j) {
-                        continue;
-                    }
-                    let (sj, cj) = (&mut *str_arr.add(j), &mut *cap_arr.add(j));
-                    sj.len = r.str_vals[j].len;
-                    if sj.len == SIFT_STR_NULL {
-                        continue;
-                    }
-                    if sj.p.is_null() || sj.len > *cj {
-                        let bytes = u64::from(sj.len).max(64).next_power_of_two();
-                        if bytes > u64::from(u32::MAX) {
-                            return false;
-                        }
-                        let p = tk.str_arena.alloc(bytes as usize, 8, false).cast::<u8>();
-                        if p.is_null() {
-                            return false;
-                        }
-                        sj.p = p;
-                        *cj = bytes as u32;
-                    }
-                    if sj.len > 0 {
-                        sift_pg_base::guard::copy_opt(r.str_vals[j].p, sj.p.cast_mut(), sj.len as usize);
-                    }
-                }
-            }
-            {
-                sift_pg_base::guard::copy_opt(r.key.as_ptr(), words, nk);
-                sift_pg_base::guard::copy_opt(r.sum.as_ptr(), sum, nsum);
-            }
-            e.candidate = ptr::null();
-            e.count = r.count;
-            true
-        }
-    })
-}
 pub unsafe fn deliver_table(g: &CSiftParGroup, tab: &CSiftCompact, out: &mut GroupResult) -> bool {
     unsafe {
         if g.sp.topk == 0 {
             return table_to_radix(&g.sp, tab, &mut out.fin);
         }
-        table_each(&g.sp, tab, |r| {
-            let cand = SiftTopEnt { candidate: r, count: r.count, words: [] };
-            sift_par_topk_offer((&raw mut out.tk).cast(), ptr::from_ref(&cand).cast())
-        })
+        table_each(&g.sp, tab, |r| out.best.offer(&GroupRow::new(&g.sp, r), &g.sp))
     }
 }
 pub unsafe fn tab_open(g: &CSiftParGroup, tab: &mut CSiftCompact, work: *mut CSiftArena, groups: u64) -> bool {

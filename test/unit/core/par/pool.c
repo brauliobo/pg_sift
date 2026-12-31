@@ -1,5 +1,5 @@
 /*
- * core/par/pool.c - core/par: the radix streams, the top-K heap and its bound, the pool, and the morsel driver, on four threads that the trap shim flags as workers (no palloc, no ereport).
+ * core/par/pool.c - core/par: the shared bound, the pool, and the morsel driver, on four threads that the trap shim flags as workers (no palloc, no ereport).
  */
 #include "postgres.h"
 
@@ -16,7 +16,6 @@
 #include "test/common/check.h"
 
 #define WORKERS		4
-#define SLAB		(8 << 20)
 
 static uint64
 mix(uint64 i)
@@ -24,7 +23,26 @@ mix(uint64 i)
 	return sift_fmix64(i + 1);
 }
 
-#include "scatter_cases.h"
+static void
+test_bound_keys(void)
+{
+	static const int64 vals[] = {INT64_MIN, -5, -1, 0, 1, 7, INT64_MAX};
+	static const float fl[] = {-INFINITY, -1e30f, -2.5f, -0.0f, 0.0f, 1e-30f, 3.5f, 1e30f, INFINITY};
+	SiftAtomicBound b;
+
+	for (int i = 1; i < 7; i++)
+		SIFT_CHECK(sift_bound_key_i64(vals[i - 1], true) < sift_bound_key_i64(vals[i], true) &&
+			  sift_bound_key_i64(vals[i - 1], false) > sift_bound_key_i64(vals[i], false));
+	for (int i = 1; i < 9; i++)
+		SIFT_CHECK(sift_bound_key_f32(fl[i - 1]) <= sift_bound_key_f32(fl[i]));
+	for (int i = 0; i < 9; i++)
+		SIFT_CHECK(sift_bound_f32(sift_bound_key_f32(fl[i])) == fl[i]);
+	sift_bound_init(&b, 10);
+	sift_bound_raise(&b, 5);
+	SIFT_CHECK(sift_bound_load(&b) == 10);
+	sift_bound_raise(&b, 11);
+	SIFT_CHECK(sift_bound_load(&b) == 11);
+}
 
 /* ---- pool: jobs on helper threads that have every signal blocked, cancel, the drain of a FATAL exit, the end of the threads ---- */
 
@@ -404,16 +422,18 @@ test_pool_wait_interrupt(void)
 }
 #endif
 
-/* ---- driver: every item scatters into the partitions in phase 1, each partition is summed in phase 2; a failure, an overflow and a cancel in the middle of a run ---- */
+/* ---- driver: every item is added to its partition in phase 1, each partition is summed in phase 2; a failure, an overflow and a cancel in the middle of a run ---- */
 
 #define ITEMS		(1u << 21)
+#define PARTS		64
 
 typedef struct SumCtx
 {
 	SiftParArenas *ar;
-	SiftRadixOut out[SIFT_PAR_MAX_THREADS];
-	uint64		psum[SIFT_RADIX_PARTS];
-	uint64		pcnt[SIFT_RADIX_PARTS];
+	uint64		tsum[SIFT_PAR_MAX_THREADS][PARTS];
+	uint64		tcnt[SIFT_PAR_MAX_THREADS][PARTS];
+	uint64		psum[PARTS];
+	uint64		pcnt[PARTS];
 	uint64		wfold[SIFT_PAR_MAX_THREADS];
 	atomic_int	ran[SIFT_PAR_MAX_THREADS];
 	uint32		fail_at;
@@ -457,7 +477,8 @@ sum_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *do
 			sift_err_fill(err, c->fail_code, i, 0, "phase 1 failed");
 			return false;
 		}
-		SIFT_CHECK(sift_radix_put(&c->out[t], sift_radix_part(v), &v, 8));
+		c->tsum[t][v % PARTS] += v;
+		c->tcnt[t][v % PARTS]++;
 		c->wfold[t]++;
 	}
 	SIFT_CHECK(sift_arena_alloc(scratch, 100, 8) != NULL);
@@ -476,22 +497,7 @@ sum_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *do
 static bool
 sum_seal(void *vc, uint32 *nparts, SiftErr *err)
 {
-	*nparts = SIFT_RADIX_PARTS;
-	return true;
-}
-
-static bool
-sum_chunk(void *arg, const uint8 *data, uint32 len)
-{
-	SumCtx	   *c = arg;
-	uint64		v;
-
-	for (uint32 off = 0; off < len; off += 8)
-	{
-		memcpy(&v, data + off, 8);
-		c->psum[sift_radix_part(v)] += v;
-		c->pcnt[sift_radix_part(v)]++;
-	}
+	*nparts = PARTS;
 	return true;
 }
 
@@ -508,7 +514,10 @@ sum_phase2(void *vc, int t, uint32 part, SiftArena *work, SiftErr *err)
 		return false;
 	}
 	for (int v = 0; v < c->ar->n; v++)
-		SIFT_CHECK(sift_radix_scan(&c->out[v], part, sum_chunk, c));
+	{
+		c->psum[part] += c->tsum[v][part];
+		c->pcnt[part] += c->tcnt[v][part];
+	}
 	return true;
 }
 
@@ -536,9 +545,7 @@ sum_setup(SumCtx *c, uint32 nthreads)
 	pgshim_reset();
 	memset(c, 0, sizeof(*c));
 	c->fail_at = c->cancel_at = c->drain_at = c->fail_part = UINT32_MAX;
-	c->ar = sift_par_arenas_create(CurrentMemoryContext, nthreads, 64 << 10, (size_t) ITEMS * 16 + (1 << 20), 1 << 20);
-	for (uint32 t = 0; t < nthreads; t++)
-		sift_radix_init(&c->out[t], &c->ar->w[t].state);
+	c->ar = sift_par_arenas_create(CurrentMemoryContext, nthreads, 64 << 10, 1 << 20, 1 << 20);
 }
 
 static uint64
@@ -583,7 +590,7 @@ test_run_sums(void)
 		sum_setup(&c, w);
 		run_it(&a);
 		SIFT_CHECK(a.ok && c.finished && !c.drained && !sift_par_pool_busy());
-		for (int p = 0; p < SIFT_RADIX_PARTS; p++)
+		for (int p = 0; p < PARTS; p++)
 		{
 			sum += c.psum[p];
 			cnt += c.pcnt[p];
@@ -710,13 +717,7 @@ int
 main(void)
 {
 	pgshim_keep();
-	test_radix_scatter();
-	test_radix_full_arena();
 	test_bound_keys();
-	test_topk(200000, 10);
-	test_topk(200000, 1000);
-	test_topk(300, 1000);
-	test_topk(5000, 1);
 	test_pool_threads();
 	if (unit_wants("pool_settings"))
 		test_pool_settings();
