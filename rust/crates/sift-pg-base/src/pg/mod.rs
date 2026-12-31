@@ -71,6 +71,8 @@ pub mod pages;
 #[cfg(feature = "host-pg")]
 pub mod planner;
 #[cfg(feature = "host-pg")]
+pub mod planning;
+#[cfg(feature = "host-pg")]
 pub mod rel;
 #[cfg(feature = "host-pg")]
 mod rel_kind;

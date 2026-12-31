@@ -11,7 +11,7 @@ use crate::preagg::core::abi::{
     NO_LOCK,
 };
 use crate::preagg::core::host::{
-    pg_env, pg_ix_info, plan_rel_info, pp_derived_base_close, pp_derived_bind, pp_f2_store_open_owner, pp_get_rel_name,
+    pg_env, pg_ix_info, pp_derived_base_close, pp_derived_bind, pp_f2_store_open_owner, pp_get_rel_name,
     pp_index_close, pp_index_open, pp_rel_unique_bound, pp_table_close, pp_table_open, rel_info,
     sift_derived_proj_orderable, sift_host_current_mcxt,
 };
@@ -34,7 +34,9 @@ use sift_pg_agg_exec::f2_proj::{
 };
 use sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_base::pg::{PgError, entry, guard};
 use sift_pg_f2_scope::preagg::proj_build::sift_proj_columns_of_store;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_spec_uses;
@@ -144,7 +146,12 @@ pub(crate) unsafe fn build_sort_query(
     }
     query
 }
-unsafe fn limit_ok(root: *mut sift_abi::HostPlannerInfo, sh: &CPgSortShape) -> Result<bool, SiftError> {
+/// The rows that a LIMIT asks for, or a guess for one that the plan does not know yet.
+unsafe fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
+    let query = root.parse().as_ptr();
+    unsafe { sift_r3_rs_sort_plan_limit(root.as_ptr().cast(), query.cast(), i64::from(SORT_LIMIT_GUESS)) }
+}
+unsafe fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> {
     if !sh.has_limit || !sh.limit_opt_count {
         return Ok(false);
     }
@@ -152,18 +159,16 @@ unsafe fn limit_ok(root: *mut sift_abi::HostPlannerInfo, sh: &CPgSortShape) -> R
         if !sift_r3_rs_sort_bound_fixed(sh.limit_count)? || !sift_r3_rs_sort_bound_fixed(sh.limit_offset)? {
             return Ok(false);
         }
-        let ri = plan_rel_info(root.cast(), ptr::null_mut())?;
-        let lim = sift_r3_rs_sort_plan_limit(root.cast(), ri.parse, i64::from(SORT_LIMIT_GUESS))?;
-        Ok(lim > 0)
+        Ok(limit_rows(root)? > 0)
     }
 }
 unsafe fn shape_ok(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PgRef<'_, PlannerInfo>,
     rel: *mut sift_abi::HostRel,
     rte: *mut sift_abi::PgNode,
 ) -> Result<Option<CPgSortShape>, SiftError> {
     unsafe {
-        let sh = sift_pg_ps_shape(root, rel, rte);
+        let sh = sift_pg_ps_shape(root.as_ptr().cast(), rel, rte);
         if !sh.base_ok {
             return Ok(None);
         }
@@ -176,8 +181,8 @@ unsafe fn shape_ok(
         Ok((ordered || ulim).then_some(sh))
     }
 }
-pub(super) struct SortPlanCtx {
-    pub(super) root: *mut sift_abi::HostPlannerInfo,
+pub(super) struct SortPlanCtx<'p> {
+    pub(super) root: PgRef<'p, PlannerInfo>,
     pub(super) rel: *mut sift_abi::HostRel,
     pub(super) sh: CPgSortShape,
     pub(super) ix: *mut c_void,
@@ -197,7 +202,7 @@ pub(super) struct SortPlanCtx {
     pub(super) read_rows: f64,
     pub(super) base_rows: f64,
 }
-impl SortPlanCtx {
+impl SortPlanCtx<'_> {
     pub(super) unsafe fn store_att(&self, attno: i16) -> c_int {
         let (natts, _, _, _) = unsafe { store_fields(self.store) };
         let keys =
@@ -206,7 +211,7 @@ impl SortPlanCtx {
     }
     unsafe fn add_order(&mut self, pk: *const c_void) -> Result<bool, SiftError> {
         unsafe {
-            let Some(ok) = sift_pg_ps_order_key(self.root.cast(), self.rel.cast(), self.heap, pk)? else {
+            let Some(ok) = sift_pg_ps_order_key(self.root.as_ptr().cast(), self.rel.cast(), self.heap, pk)? else {
                 return Ok(false);
             };
             let att = self.store_att(ok.att);
@@ -251,12 +256,7 @@ impl SortPlanCtx {
             }
             let cols_raw = sift_proj_columns_of_store(self.owner.cast(), self.store.cast());
             self.cols = CSiftProjColumns { n: cols_raw.n, col: cols_raw.col.cast() };
-            let mut lim = -1;
-            if !unbounded {
-                let ri = plan_rel_info(self.root, ptr::null_mut())?;
-                lim = sift_r3_rs_sort_plan_limit(self.root, ri.parse, i64::from(SORT_LIMIT_GUESS))?;
-            }
-            self.limit = lim;
+            self.limit = if unbounded { -1 } else { limit_rows(self.root)? };
             let derived = rel_info(self.derived.cast(), false)?.oid;
             self.spec = SortSpec::new(self.ix_oid, derived, self.sh.limit_count.cast(), self.sh.limit_offset.cast());
             self.kept.clear();
@@ -320,7 +320,8 @@ impl SortPlanCtx {
             let mut fetched = 0.0f64;
             let mut spc_random = 0.0f64;
             if !self.ix.is_null() && read > 0.0 && (!only_stored || self.sh.allvisfrac < 1.0) {
-                let mut a = leaf::custom_scan::Min::new(self.root.cast(), self.rel.cast(), self.ix.cast(), read);
+                let mut a =
+                    leaf::custom_scan::Min::new(self.root.as_ptr().cast(), self.rel.cast(), self.ix.cast(), read);
                 pg_try(|eb| a.call(eb))?;
                 fetched = a.cost0;
                 spc_random = a.cost1;
@@ -351,7 +352,7 @@ impl SortPlanCtx {
                     )
                 })?;
             }
-            let (root, rel) = (self.root.cast::<PlannerInfo>(), self.rel.cast::<RelOptInfo>());
+            let (root, rel) = (self.root.as_ptr(), self.rel.cast::<RelOptInfo>());
             Ok(guard(|| {
                 let scan = sift_pg_sys::makeNode!(CustomPath);
                 (*scan).path.pathtype = pg::NodeTag::T_CustomScan;
@@ -395,21 +396,26 @@ unsafe extern "C-unwind" fn offer_paths(
         if let Some(previous) = PREVIOUS_HOOK.with(Cell::get) {
             previous(root, rel, rti, rte);
         }
-        entry::run(ptr::null_mut(), || Ok(add_projection_paths(root.cast(), rel.cast(), rte.cast())?));
+        entry::run(ptr::null_mut(), || {
+            planning(root, |plan| {
+                Ok(plan.given(rel).map_or(Ok(()), |rel| add_projection_paths(plan, rel, rte.cast()))?)
+            })
+        });
     }
 }
 
 unsafe fn add_projection_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    plan: Planning<'_>,
+    rel: PgRef<'_, RelOptInfo>,
     rte: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let am = (*(crate::host().sift_catalog)()).proj_am;
         let has_proj = am != 0
-            && pg::foreach::<pg::IndexOptInfo>((*rel.cast::<RelOptInfo>()).indexlist)
-                .any(|index| (*index).relam == am && !(*index).hypothetical);
-        let shape = shape_ok(root, rel.cast(), rte)?;
+            && rel.indexlist().of::<pg::IndexOptInfo>().any(|index| index.relam() == am && !index.hypothetical());
+        let (rel, root): (*mut sift_abi::HostRelOptInfo, *mut sift_abi::HostPlannerInfo) =
+            (rel.as_ptr().cast(), plan.root().as_ptr().cast());
+        let shape = shape_ok(plan.root(), rel.cast(), rte)?;
         if !(has_proj || shape.is_some()) || !guard(|| sift_query_touches_sift(root))? {
             return Ok(());
         }
@@ -438,7 +444,7 @@ unsafe fn add_projection_paths(
                 return Ok(());
             }
             let mut ctx = SortPlanCtx {
-                root,
+                root: plan.root(),
                 rel: rel.cast(),
                 sh,
                 ix: ptr::null_mut(),

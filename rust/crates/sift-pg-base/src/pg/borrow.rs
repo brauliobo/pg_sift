@@ -63,6 +63,18 @@ impl<'a, T> PgRef<'a, T> {
     }
 }
 
+/// The pointer of a handle that can be missing, for calls of PostgreSQL: NULL for `None`.
+pub trait PgRefOpt<T> {
+    fn as_ptr(self) -> *mut T;
+}
+
+impl<T> PgRefOpt<T> for Option<PgRef<'_, T>> {
+    #[inline(always)]
+    fn as_ptr(self) -> *mut T {
+        self.map_or(core::ptr::null_mut(), PgRef::as_ptr)
+    }
+}
+
 /// What the cells of a list hold.
 ///
 /// # Safety

@@ -44,7 +44,7 @@ enum QualKey {
     Residual,
     Key(FilterKey),
 }
-unsafe fn qual_key_of(ctx: &SortPlanCtx, ri: *mut c_void, att_first: *const c_int) -> Result<QualKey, SiftError> {
+unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const c_int) -> Result<QualKey, SiftError> {
     unsafe {
         let mut cvf = leaf::custom_scan::ContainVolatileFunctions::new(ri);
         sift_pg_base::pg::error::pg_try(|eb| cvf.call(eb))?;
@@ -155,7 +155,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx, ri: *mut c_void, att_first: *const c_in
         }))
     }
 }
-impl SortPlanCtx {
+impl SortPlanCtx<'_> {
     pub(super) unsafe fn compile_quals(&mut self) -> Result<bool, SiftError> {
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
@@ -195,8 +195,11 @@ impl SortPlanCtx {
             self.spec.residual = !residual.is_null();
             let mut res_sel = 1.0f64;
             if self.spec.residual {
-                let mut cs =
-                    leaf::custom_scan::ClauselistSelectivity::new(self.root.cast(), residual.cast(), self.rel.cast());
+                let mut cs = leaf::custom_scan::ClauselistSelectivity::new(
+                    self.root.as_ptr().cast(),
+                    residual.cast(),
+                    self.rel.cast(),
+                );
                 sift_pg_base::pg::error::pg_try(|eb| cs.call(eb))?;
                 res_sel = cs.cost0;
             }
@@ -221,7 +224,7 @@ impl SortPlanCtx {
             return Ok(None);
         }
         unsafe {
-            let (need, rid) = ps_collect_varattnos(self.root, self.rel)?;
+            let (need, rid) = ps_collect_varattnos(self.root.as_ptr().cast(), self.rel)?;
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema).cols_ptr();
             let mut stored = Vec::new();
