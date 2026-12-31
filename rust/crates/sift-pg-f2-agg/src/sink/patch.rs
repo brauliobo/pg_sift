@@ -59,7 +59,6 @@ const OFF_UNIT_PART: usize = 5392;
 use crate::consts::SIFT_GVIS_HEAP;
 use crate::scan::fill::scan::CSiftParPartRef;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
-static EMPTY_PLAN_SNAPSHOT: [u8; 608] = [0u8; 608];
 #[inline]
 pub(crate) unsafe fn pull_col_schema(rel: *mut HostRel) -> Result<*const SiftColSchema, SiftError> {
     unsafe {
@@ -96,7 +95,7 @@ pub(crate) unsafe fn pull_index_begin(
         sift_rs_f2_pull_prune_begin(prune.cast(), index.cast(), spec.cast())?;
         if units_only {
             *pull_field_mut::<*const HostPendingIndex>(p, OFF_STAGED_PX) = staged_in.cast();
-            *pull_field_mut::<*const CSiftPlanSnapshot>(p, OFF_PLAN) = EMPTY_PLAN_SNAPSHOT.as_ptr().cast();
+            *pull_field_mut::<*const CSiftPlanSnapshot>(p, OFF_PLAN) = ptr::null();
         } else {
             let mut staged_px = ptr::null();
             let mut plan = ptr::null();
@@ -263,12 +262,14 @@ unsafe fn pending_head(
         res
     }
 }
-pub(crate) unsafe fn pull_begin_entry(p: *mut CSiftF2Pull) -> Result<(), SiftError> {
+pub(crate) unsafe fn pull_begin_entry(
+    p: *mut CSiftF2Pull,
+    plan: &CSiftPlanSnapshot,
+    ent: usize,
+) -> Result<(), SiftError> {
     unsafe {
         let ecx = pf::<*mut HostMemCtx>(p, OFF_ECX);
         sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ecx, eb))?;
-        let plan = &*pf::<*const CSiftPlanSnapshot>(p, OFF_PLAN);
-        let ent = pf::<c_int>(p, OFF_ENT) as usize;
         let (parts_arr, tails_arr, lists_arr) = (
             plan.partitions.cast::<CSiftPartitionEntry>(),
             plan.tails.cast::<CSiftPartTailView>(),

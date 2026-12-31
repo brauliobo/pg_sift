@@ -124,15 +124,14 @@ pub(crate) unsafe fn advance_part_check(p: *const CSiftF2Pull) -> Option<u64> {
             return None;
         }
         let pi = pf::<c_int>(p, OFF_PI);
-        let list = &*pf::<*const CSiftPlanPartList>(p, OFF_LIST);
+        let list = pf::<*const CSiftPlanPartList>(p, OFF_LIST).as_ref()?;
         let parts = opt_slice(list.parts, list.nparts.max(0) as usize);
         usize::try_from(pi).ok().and_then(|i| parts.get(i)).map(|pt| pt.part_gen)
     }
 }
-pub(crate) unsafe fn advance_entry_check(p: *const CSiftF2Pull) -> bool {
-    unsafe {
-        let ent = pf::<c_int>(p, OFF_ENT);
-        let plan = &*pf::<*const CSiftPlanSnapshot>(p, OFF_PLAN);
-        ent < plan.npartitions
-    }
+pub fn plan_next_entry(plan: Option<&CSiftPlanSnapshot>, ent: c_int) -> Option<(&CSiftPlanSnapshot, usize)> {
+    plan.filter(|p| ent >= 0 && ent < p.npartitions).map(|p| (p, ent as usize))
+}
+pub unsafe fn advance_entry_check<'a>(p: *const CSiftF2Pull) -> Option<(&'a CSiftPlanSnapshot, usize)> {
+    unsafe { plan_next_entry(pf::<*const CSiftPlanSnapshot>(p, OFF_PLAN).as_ref(), pf::<c_int>(p, OFF_ENT)) }
 }

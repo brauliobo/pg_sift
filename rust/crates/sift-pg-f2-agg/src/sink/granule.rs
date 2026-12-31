@@ -14,10 +14,10 @@ use crate::sink::patch::{
 use crate::sink::slice::{
     CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, OFF_CD, OFF_CHUNKS, OFF_DIR, OFF_DV, OFF_E,
     OFF_ENT, OFF_ES, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GM, OFF_GRP, OFF_GV, OFF_HOST, OFF_INDEX, OFF_IS_SLAB,
-    OFF_KEY_LEAF, OFF_LG, OFF_LIST, OFF_LIVE, OFF_MASKS, OFF_N, OFF_OFF, OFF_OUT, OFF_PART, OFF_PD, OFF_PI, OFF_PLAN,
-    OFF_POISON, OFF_PRUNE, OFF_PX, OFF_RB, OFF_SLAB_PENDING, OFF_SLAB_VISIBLE, OFF_SLICE_OFF, OFF_SNAP, OFF_STAGED_PX,
-    OFF_STATS, OFF_TBL, OFF_TIDS, OFF_TIX, OFF_VEC, STAT_DIRTY_ROWS, STAT_ELEM_DICT_SKIPPED, STAT_ELEM_ELIDED,
-    STAT_ELEM_SKIPPED, STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pf, pf_mut, pspec, pull_field,
+    OFF_KEY_LEAF, OFF_LG, OFF_LIST, OFF_LIVE, OFF_MASKS, OFF_N, OFF_OFF, OFF_OUT, OFF_PART, OFF_PD, OFF_PI, OFF_POISON,
+    OFF_PRUNE, OFF_PX, OFF_RB, OFF_SLAB_PENDING, OFF_SLAB_VISIBLE, OFF_SLICE_OFF, OFF_SNAP, OFF_STAGED_PX, OFF_STATS,
+    OFF_TBL, OFF_TIDS, OFF_TIX, OFF_VEC, STAT_DIRTY_ROWS, STAT_ELEM_DICT_SKIPPED, STAT_ELEM_ELIDED, STAT_ELEM_SKIPPED,
+    STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pf, pf_mut, pspec, pull_field,
     pull_index_fill_slice_impl, pull_index_payload_impl, pull_index_tag_impl, pull_stat_add,
 };
 use crate::sink::table::{
@@ -46,7 +46,6 @@ use sift_pg_f2_storage::storage::part::pull_prune::{
     sift_f2_pull_elem_runs, sift_rs_f2_pull_prune_elems, sift_rs_f2_pull_prune_entry, sift_rs_f2_pull_prune_part,
     sift_rs_f2_pull_prune_rows,
 };
-use sift_pg_table::types::CSiftPlanSnapshot;
 use sift_vec::VEC_LEN;
 const PULL_LIVE_MIN_WORDS: usize = 512;
 unsafe fn poison_live_by_tag(
@@ -412,11 +411,9 @@ unsafe fn pull_index_advance_impl(p: *mut CSiftF2Pull) -> Result<bool, SiftError
                 }
                 continue;
             }
-            if !advance_entry_check(p) {
+            let Some((plan, ent)) = advance_entry_check(p) else {
                 return Ok(false);
-            }
-            let plan = &*pf::<*const CSiftPlanSnapshot>(p, OFF_PLAN);
-            let ent = pf::<c_int>(p, OFF_ENT) as usize;
+            };
             let parts_arr = plan.partitions.cast::<CSiftPartitionEntry>();
             let mut pruned_ent = false;
             sift_rs_f2_pull_prune_entry(prune.cast(), parts_arr.add(ent).cast(), &mut pruned_ent)?;
@@ -425,7 +422,7 @@ unsafe fn pull_index_advance_impl(p: *mut CSiftF2Pull) -> Result<bool, SiftError
                 pull_stat_add(p, STAT_PARTITIONS_SKIPPED, 1);
                 continue;
             }
-            pull_begin_entry(p)?;
+            pull_begin_entry(p, plan, ent)?;
         }
     }
 }
@@ -565,7 +562,7 @@ pub unsafe fn sift_r3_rs_pull_next(
                 let out_ref = &mut *out_ptr;
                 out_ref.elem = pf::<*const CSiftF2ElemStream>(pull, OFF_ES).cast();
             }
-            let _ = (OFF_PLAN, OFF_STAGED_PX, OFF_E, OFF_LIST);
+            let _ = (OFF_STAGED_PX, OFF_E, OFF_LIST);
             Ok(out_ptr.cast_const())
         })();
         match res {
