@@ -128,6 +128,14 @@ impl<S: ByteSink> RunOutput<S> {
     }
 }
 
+impl<S: ByteSink> RunOutput<S> {
+    pub(super) fn postings(&mut self, batch: &PostingBatch<'_>) -> Result<(), SiftError> {
+        let (records, lengths) = batch.positions.map_or((None, &[][..]), |p| (Some(p.records), p.lengths));
+        encode_dump_postings(&mut self.last, batch.keys, batch.tf, batch.lengths, records, lengths, &mut self.buf);
+        self.flush_full()
+    }
+}
+
 impl<S: ByteSink> Output for RunOutput<S> {
     fn docs(&mut self, docs: &DocBatch<'_>) -> Result<(), SiftError> {
         encode_dump_docs(&mut self.last, docs.keys, docs.lengths, docs.field_lengths, self.fields, &mut self.buf);

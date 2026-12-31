@@ -56,12 +56,7 @@ impl<S: ByteSink, W: Workspace> SegmentSink for Copy<'_, S, W> {
             self.out.begin_term(&self.term, u64::from(self.documents), postings.positions.is_some())?;
             self.announced = true;
         }
-        let mut records = postings.positions.map_or(&[][..], |positions| positions.records);
-        for (i, (&key, &tf)) in postings.keys.iter().zip(postings.tf).enumerate() {
-            let (record, rest) = records.split_at(postings.positions.map_or(0, |p| p.lengths[i] as usize));
-            self.out.posting(key, tf, postings.lengths[i], record)?;
-            records = rest;
-        }
+        self.out.postings(postings)?;
         self.work.check()
     }
 }

@@ -4,6 +4,7 @@ use sift_host::SiftError;
 use sift_page::{PageSource, StreamReader};
 
 use super::docs::PackedLengths;
+use super::group::GroupRows;
 use super::liveness::Liveness;
 use super::meta::SegmentMeta;
 use super::postings::{Postings, TermInfo};
@@ -51,6 +52,8 @@ pub fn stream<S: PageSource + Clone>(
         dirty: live.dead_docs()? > 0,
         docs: LiveDocs { segment: docs, live, budget, used: 0, kept: HashMap::new(), last: None },
         batch: Batch::default(),
+        found: Found::default(),
+        tf: Vec::new(),
     };
     while let Some((name, term)) = terms.next()? {
         reader.stream(name, term, sink)?;
@@ -167,14 +170,7 @@ impl<S: PageSource + Clone, L: Liveness> LiveDocs<'_, S, L> {
         let (mut from, mut documents) = (0, 0);
         while let Some(group) = postings.seek(from)? {
             let group = group.documents();
-            let docs = self.superblock(group.sb)?;
-            if docs.live.is_none() {
-                documents += group.count;
-            } else {
-                for key in group.keys() {
-                    documents += u32::from(docs.length(key)?.is_some());
-                }
-            }
+            documents += self.superblock(group.sb)?.count_live(&group)?;
             let Some(next) = group.sb.checked_add(1) else { break };
             from = next;
         }
@@ -197,14 +193,66 @@ const fn parts_of(key: u64) -> (u32, usize, usize) {
     ((page >> SIFT_SB_SHIFT) as u32, page % SIFT_SB_PAGES, (key & 0xFFFF) as usize - 1)
 }
 
+fn words_of(rows: &[u8]) -> impl Iterator<Item = u64> {
+    rows.chunks(8).map(|bytes| {
+        let mut word = [0; 8];
+        word[..bytes.len()].copy_from_slice(bytes);
+        u64::from_le_bytes(word)
+    })
+}
+
 impl SuperblockDocs {
-    /// The length of a document, `None` when it is dead.
-    fn length(&self, key: u64) -> Result<Option<u16>, SiftError> {
-        let (_, page, offset) = parts_of(key);
-        let found = self.lengths.get(page, offset).filter(|&(_, length)| length > 0);
-        let (row, length) = found.ok_or_else(|| corrupt("Posting is not a doc of the segment."))?;
-        let lives = self.live.as_ref().is_none_or(|rows| rows[row][offset / 64] >> (offset % 64) & 1 != 0);
-        Ok(lives.then_some(length))
+    /// How many documents of a group live.
+    fn count_live(&self, group: &GroupRows<'_>) -> Result<u32, SiftError> {
+        let Some(live) = &self.live else {
+            return Ok(group.count);
+        };
+        let mut count = 0;
+        for (page, rows) in group.pages() {
+            let (row, _) = self.lengths.row(page).ok_or_else(|| corrupt("Posting is not a doc of the segment."))?;
+            count += words_of(rows).zip(&live[row]).map(|(word, live)| (word & live).count_ones()).sum::<u32>();
+        }
+        Ok(count)
+    }
+}
+
+/// The documents of a group and their lengths, 0 for a dead one.
+#[derive(Default)]
+struct Found {
+    keys: Vec<u64>,
+    lengths: Vec<u16>,
+    has_dead: bool,
+}
+
+impl Found {
+    fn read(&mut self, docs: &SuperblockDocs, group: GroupRows<'_>) -> Result<(), SiftError> {
+        self.keys.clear();
+        self.lengths.clear();
+        self.has_dead = false;
+        self.keys.reserve(group.count as usize);
+        self.lengths.reserve(group.count as usize);
+        for (page, rows) in group.pages() {
+            let stored = docs.lengths.row(page).ok_or_else(|| corrupt("Posting is not a doc of the segment."))?;
+            let (row, stored) = stored;
+            let live = docs.live.as_ref().map(|live| &live[row]);
+            let first = key_of(docs.sb, page, 0);
+            for (at, mut word) in words_of(rows).enumerate() {
+                let lives = live.map_or(u64::MAX, |live| live[at]);
+                self.has_dead |= word & !lives != 0;
+                while word != 0 {
+                    let bit = word.trailing_zeros();
+                    word &= word - 1;
+                    let offset = at * 64 + bit as usize;
+                    let length = stored.get(offset);
+                    if length == 0 {
+                        return Err(corrupt("Posting is not a doc of the segment."));
+                    }
+                    self.keys.push(first + offset as u64);
+                    self.lengths.push(if lives >> bit & 1 != 0 { length } else { 0 });
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -218,6 +266,15 @@ struct Batch {
 }
 
 impl Batch {
+    /// Adds what fits of the postings from `at` on. Returns where the rest begins.
+    fn extend(&mut self, found: &Found, tf: &[u8], at: usize) -> usize {
+        let end = tf.len().min(at + BATCH_POSTINGS - self.keys.len());
+        self.keys.extend_from_slice(&found.keys[at..end]);
+        self.tf.extend_from_slice(&tf[at..end]);
+        self.lengths.extend_from_slice(&found.lengths[at..end]);
+        end
+    }
+
     const fn is_full(&self) -> bool {
         self.keys.len() >= BATCH_POSTINGS || self.positions.len() >= BATCH_POSITION_BYTES
     }
@@ -245,11 +302,13 @@ struct TermReader<'m, S: PageSource, L> {
     dirty: bool,
     docs: LiveDocs<'m, S, L>,
     batch: Batch,
+    found: Found,
+    tf: Vec<u8>,
 }
 
 impl<S: PageSource + Clone, L: Liveness> TermReader<'_, S, L> {
     fn stream(&mut self, name: &[u8], term: TermInfo, sink: &mut impl SegmentSink) -> Result<(), SiftError> {
-        let Self { bytes, counting, dirty, docs, batch } = self;
+        let Self { bytes, counting, dirty, docs, batch, found, tf } = self;
         let fields = docs.segment.meta().fields.as_ref().map_or(0, |fields| fields.sum_dl.len());
         let field = name[0].checked_sub(SIFT_FIELD_BASE).map(usize::from).filter(|&field| field < fields);
         let has_positions = term.meta.flags & SIFT_TERM_POS != 0;
@@ -257,12 +316,17 @@ impl<S: PageSource + Clone, L: Liveness> TermReader<'_, S, L> {
         let mut postings = Postings::new(&mut *bytes, term.clone())?;
         let mut from = 0;
         while let Some(mut group) = postings.seek(from)? {
-            let (sb, keys) = (group.documents().sb, group.documents().keys().collect::<Vec<_>>());
-            let frequencies = group.frequencies(0, keys.len() as u32)?.to_vec();
-            let stored = docs.superblock(sb)?;
-            let lengths = keys.iter().map(|&key| stored.length(key)).collect::<Result<Vec<_>, _>>()?;
-            for (document, ((&key, frequency), length)) in (0..).zip(keys.iter().zip(frequencies).zip(lengths)) {
-                let Some(mut length) = length else { continue };
+            let sb = group.documents().sb;
+            found.read(docs.superblock(sb)?, group.documents())?;
+            tf.clear();
+            tf.extend_from_slice(group.frequencies(0, found.keys.len() as u32)?);
+            let whole = !has_positions && field.is_none() && !found.has_dead;
+            let mut at = 0;
+            while at < found.keys.len() {
+                if found.lengths[at] == 0 {
+                    at += 1;
+                    continue;
+                }
                 if batch.is_full() {
                     if !announced {
                         let documents = if *dirty { docs.count(&mut *counting, &term)? } else { term.meta.df };
@@ -271,17 +335,20 @@ impl<S: PageSource + Clone, L: Liveness> TermReader<'_, S, L> {
                     }
                     batch.flush(sink)?;
                 }
-                if let Some(field) = field {
-                    length = docs.field_length(field, key)?;
+                if whole {
+                    at = batch.extend(found, tf, at);
+                    continue;
                 }
+                let (key, length) = (found.keys[at], found.lengths[at]);
                 batch.keys.push(key);
-                batch.tf.push(frequency);
-                batch.lengths.push(length);
+                batch.tf.push(tf[at]);
+                batch.lengths.push(field.map_or(Ok(length), |field| docs.field_length(field, key))?);
                 if has_positions {
-                    let record = group.position_record(document)?;
+                    let record = group.position_record(at as u32)?;
                     batch.positions.extend_from_slice(record);
                     batch.position_lengths.push(record.len() as u32);
                 }
+                at += 1;
             }
             let Some(next) = sb.checked_add(1) else { break };
             from = next;

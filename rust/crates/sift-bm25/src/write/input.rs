@@ -1,6 +1,13 @@
 use sift_host::SiftError;
 use sift_page::ByteSource;
 
+/// The most bytes of a number.
+const LONGEST: usize = 10;
+
+fn endless() -> SiftError {
+    SiftError::invariant("sift: a number in a temporary file does not end")
+}
+
 /// Reads bytes and numbers in order through a buffer.
 #[derive(Debug)]
 pub(super) struct Input<R> {
@@ -26,14 +33,25 @@ impl<R: ByteSource> Input<R> {
 
     pub(super) fn number(&mut self) -> Result<u64, SiftError> {
         let mut value = 0;
-        for shift in (0..64).step_by(7) {
+        // a number that is whole in the buffer needs no look at its end for each byte
+        if let Some(bytes) = self.buf[..self.end].get(self.at..self.at + LONGEST) {
+            for (i, &byte) in bytes.iter().enumerate() {
+                value |= u64::from(byte & 0x7f) << (7 * i);
+                if byte & 0x80 == 0 {
+                    self.at += i + 1;
+                    return Ok(value);
+                }
+            }
+            return Err(endless());
+        }
+        for i in 0..LONGEST {
             let byte = self.byte()?;
-            value |= u64::from(byte & 0x7f) << shift;
+            value |= u64::from(byte & 0x7f) << (7 * i);
             if byte & 0x80 == 0 {
                 return Ok(value);
             }
         }
-        Err(SiftError::invariant("sift: a number in a temporary file does not end"))
+        Err(endless())
     }
 
     pub(super) fn exact(&mut self, mut dst: &mut [u8]) -> Result<(), SiftError> {

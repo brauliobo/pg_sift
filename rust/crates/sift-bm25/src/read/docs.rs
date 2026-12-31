@@ -10,7 +10,7 @@ use crate::seg_abi_consts::SIFT_DL_CODE_SHIFT;
 use crate::segment::masks::{OffsetMask, PageMask, has_page, pages_before, pages_of};
 use crate::segment::{dl_row_bytes, expand_dl, packed_dl};
 use crate::varint::align4;
-use crate::{SIFT_BLK_PAGES, SIFT_SB_PAGES};
+use crate::{SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
 const ROW_ALIGN: usize = 16;
 const NONE: usize = usize::MAX;
@@ -248,6 +248,7 @@ impl<'s, B: ByteSource> SbDocs<'s, B> {
         let row = |page: usize| (index[page].stored_at - *rows_at as u32, index[page].len);
         Ok(PackedLengths {
             pages: *pages,
+            before: core::array::from_fn(|word| pages_before(pages, word * 64) as u16),
             rows: pages_of(*pages).map(row).collect(),
             stored: record[*rows_at..].into(),
             code: *code,
@@ -269,21 +270,39 @@ impl<'s, B: ByteSource> SbDocs<'s, B> {
 #[derive(Debug)]
 pub(super) struct PackedLengths {
     pages: PageMask,
+    /// How many pages have documents before each word of `pages`.
+    before: [u16; SIFT_PAGEMASK_WORDS],
     rows: Box<[(u32, u16)]>,
     stored: Box<[u8]>,
     code: i32,
 }
 
 impl PackedLengths {
-    /// The number of the page among those with documents, and the length at `offset` in it.
-    pub(super) fn get(&self, page: usize, offset: usize) -> Option<(usize, u16)> {
-        let row = pages_before(&self.pages, page);
-        let &(start, len) = self.rows.get(row).filter(|_| has_page(&self.pages, page))?;
-        (offset < usize::from(len)).then(|| (row, packed_dl(&self.stored[start as usize..], offset, self.code)))
+    /// The number of a page among those with documents, and its lengths.
+    pub(super) fn row(&self, page: usize) -> Option<(usize, PackedRow<'_>)> {
+        let (word, bit) = (self.pages[page / 64], 1 << (page % 64));
+        let row = usize::from(self.before[page / 64]) + (word & (bit - 1)).count_ones() as usize;
+        let &(start, len) = self.rows.get(row).filter(|_| word & bit != 0)?;
+        Some((row, PackedRow { stored: &self.stored[start as usize..], len: len.into(), code: self.code }))
     }
 
     pub(super) fn memory(&self) -> usize {
         size_of_val(&self.rows[..]) + self.stored.len()
+    }
+}
+
+/// The lengths of the documents of one page.
+pub(super) struct PackedRow<'a> {
+    stored: &'a [u8],
+    len: usize,
+    code: i32,
+}
+
+impl PackedRow<'_> {
+    /// The length at `offset`, 0 where there is no document.
+    #[inline]
+    pub(super) fn get(&self, offset: usize) -> u16 {
+        if offset < self.len { packed_dl(self.stored, offset, self.code) } else { 0 }
     }
 }
 
