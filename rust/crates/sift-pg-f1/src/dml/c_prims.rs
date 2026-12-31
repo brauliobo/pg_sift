@@ -38,10 +38,6 @@ pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     let t = unsafe { *tid };
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
-#[inline]
-pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
-    unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
-}
 pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]
 pub(crate) fn window_mcxt() -> Result<PgMemCtx<'static>, SiftError> {

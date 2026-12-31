@@ -18,7 +18,7 @@ use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_INSERT, SIFT_TBL
 use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_int;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSlot, HostSnap};
@@ -163,27 +163,32 @@ fn delete(
 }
 /// The minimal tuple of a slot, freed when it is a copy.
 struct SlotTuple {
-    tuple: *mut MinimalTupleData,
+    tuple: NonNull<MinimalTupleData>,
     copied: bool,
 }
 impl SlotTuple {
     fn read(t: &F1Table<'_>, slot: &mut HostSlot) -> Result<Self, SiftError> {
         let (tuple, copied) = detoast_slot_tuple_rs(t.rel(), ptr::from_mut(slot))?;
-        Ok(Self { tuple: tuple.cast(), copied })
+        let tuple =
+            NonNull::new(tuple.cast()).ok_or_else(|| SiftError::invariant("detoast_slot_tuple returned null"))?;
+        Ok(Self { tuple, copied })
+    }
+    fn as_ptr(&self) -> *mut MinimalTupleData {
+        self.tuple.as_ptr()
     }
     fn bytes(&self) -> &[u8] {
         let t_len =
-            crate::table::f2::leaf::tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, self.tuple.cast(), ptr::null(), 0)
+            crate::table::f2::leaf::tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, self.as_ptr().cast(), ptr::null(), 0)
                 as usize;
         // SAFETY: `self.tuple` is a live minimal tuple of `t_len` bytes.
-        unsafe { sift_pg_base::guard::opt_slice(self.tuple.cast::<u8>(), t_len) }
+        unsafe { sift_pg_base::guard::opt_slice(self.as_ptr().cast::<u8>(), t_len) }
     }
 }
 impl Drop for SlotTuple {
     fn drop(&mut self) {
         if self.copied {
             // SAFETY: this value owns the copy.
-            unsafe { heap_free_minimal_tuple(self.tuple.cast()) };
+            unsafe { heap_free_minimal_tuple(self.as_ptr().cast()) };
         }
     }
 }
@@ -203,7 +208,7 @@ fn is_hot(
     }
     t.read_tuple(tid, row)?;
     let attrs = indexed.attrs.cast();
-    Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple.cast(), new.tuple.cast())? != 0)
+    Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple.cast(), new.as_ptr().cast())? != 0)
 }
 /// Appends the row of `slot` as the successor of `old`; true when the indexes need no entry.
 fn update(
@@ -230,7 +235,7 @@ fn update(
     if published {
         t.read_tuple(old, row)?;
         // SAFETY: the table is open, and both tuples live.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.tuple, row.tuple) }?;
+        unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.as_ptr(), row.tuple) }?;
     }
     drop(new);
     check_conflict(t)?;
@@ -287,7 +292,7 @@ fn complete_speculative(t: &mut F1Table<'_>, slot: &mut HostSlot, keep: bool) ->
     if is_published(t)? {
         let tuple = SlotTuple::read(t, slot)?;
         // SAFETY: the slot holds the row, and the table is open.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_INSERT as i32, tuple.tuple, ptr::null_mut())? };
+        unsafe { log_change(t.rel(), SIFT_TBL_ACT_INSERT as i32, tuple.as_ptr(), ptr::null_mut())? };
     }
     Ok(())
 }

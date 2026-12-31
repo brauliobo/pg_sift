@@ -72,9 +72,14 @@ pub unsafe extern "C" fn sift_dirchain_read(
     }
 }
 pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts: *mut *mut CSiftDirPart) -> c_int {
+    if chain.is_null() || parts.is_null() {
+        return 0;
+    }
+    // SAFETY: caller passes a live `CSiftDirChain` and writable `parts` output pointer.
     unsafe {
         let c = &*chain;
-        sift_rs_f1_dirchain_parts(c.leaf, c.nleaves, parts)
+        let leaves = sift_pg_base::guard::opt_slice(c.leaf, c.nleaves as usize);
+        sift_rs_f1_dirchain_parts(leaves, &mut *parts)
     }
 }
 #[unsafe(no_mangle)]

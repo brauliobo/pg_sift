@@ -129,14 +129,13 @@ pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u3
         }
     }
 }
-pub unsafe fn sift_dv_rekey_slots(slots: *mut CSiftTomb, n: u32, generation: u64, part: u32) {
-    if n < 2 || slots.is_null() {
+pub fn sift_dv_rekey_slots(slots: &mut [CSiftTomb], generation: u64, part: u32) {
+    if slots.len() < 2 {
         return;
     }
-    let raw = unsafe { crate::guard::opt_slice_mut(slots, n as usize) };
-    let mut rs: Vec<RsTomb> = raw.iter().copied().map(RsTomb::from).collect();
+    let mut rs: Vec<RsTomb> = slots.iter().copied().map(RsTomb::from).collect();
     if dv_rekey_slots(&mut rs, generation, part).is_ok() {
-        for (dst, src) in raw.iter_mut().zip(rs) {
+        for (dst, src) in slots.iter_mut().zip(rs) {
             *dst = from_rs_tomb(src);
         }
     }
@@ -178,26 +177,14 @@ pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mu
         }
     }
 }
-pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        if r.is_null() || bits.is_null() {
-            return Ok(());
-        }
-        let rec = to_rs_dv_rec(&*r);
-        let max_row = rec.desc.row_lo.saturating_add(rec.desc.span).saturating_add(1) as usize;
-        let nwords = max_row.div_ceil(64).max(1);
-        let dst = crate::guard::opt_slice_mut(bits, nwords);
-        rec.or_bits(dst)
-    }
+pub fn sift_dv_or_bits(r: &CSiftDvRec, bits: &mut [u64]) -> Result<(), SiftError> {
+    to_rs_dv_rec(r).or_bits(bits)
 }
-pub unsafe fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) -> Result<(), SiftError> {
-    unsafe {
-        if r.is_null() || rows.is_null() {
-            return Ok(());
-        }
-        let rec = to_rs_dv_rec(&*r);
-        let expanded = rec.rows()?;
-        crate::guard::opt_slice_mut(rows, expanded.len()).copy_from_slice(&expanded);
-        Ok(())
-    }
+pub fn sift_dv_rows(r: &CSiftDvRec, rows: &mut [u32]) -> Result<(), SiftError> {
+    let expanded = to_rs_dv_rec(r).rows()?;
+    let dst = rows
+        .get_mut(..expanded.len())
+        .ok_or_else(|| SiftError::invariant("deletion record row buffer shorter than decoded rows"))?;
+    dst.copy_from_slice(&expanded);
+    Ok(())
 }

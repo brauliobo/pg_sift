@@ -25,36 +25,26 @@ pub struct CSiftFreeExtent {
     pub safexid: u64,
 }
 const _: () = assert!(size_of::<CSiftFreeExtent>() == 16);
-pub unsafe fn sift_rs_f1_dirchain_parts(
-    leaves: *const ChainRef,
-    nleaves: u32,
-    out_parts: *mut *mut CSiftDirPart,
-) -> i32 {
-    unsafe {
-        if out_parts.is_null() {
-            return 0;
+pub fn sift_rs_f1_dirchain_parts(leaves: &[ChainRef], out_parts: &mut *mut CSiftDirPart) -> i32 {
+    let mut parts = Vec::new();
+    let mut first = 0u32;
+    for r in leaves {
+        let count = u32::from(r.n);
+        if r.lineage != 0 {
+            parts.push(CSiftDirPart { lineage: r.lineage, first, n: count, lo: r.lo });
         }
-        let mut parts = Vec::new();
-        if nleaves > 0 && !leaves.is_null() {
-            let slice = crate::guard::opt_slice(leaves, nleaves as usize);
-            let mut first = 0u32;
-            for r in slice {
-                let count = u32::from(r.n);
-                if r.lineage != 0 {
-                    parts.push(CSiftDirPart { lineage: r.lineage, first, n: count, lo: r.lo });
-                }
-                first = first.saturating_add(count);
-            }
-        }
-        let alloc_count = parts.len().max(1);
-        let bytes = alloc_count * size_of::<CSiftDirPart>();
-        let dst = host_alloc_in(core::ptr::null_mut(), bytes, false).cast::<CSiftDirPart>();
-        if dst.is_null() {
-            *out_parts = core::ptr::null_mut();
-            return 0;
-        }
-        sift_pg_base::guard::write_slice(dst, parts.as_ref());
-        *out_parts = dst;
-        parts.len() as i32
+        first = first.saturating_add(count);
     }
+    let alloc_count = parts.len().max(1);
+    let bytes = alloc_count * size_of::<CSiftDirPart>();
+    // SAFETY: allocates `alloc_count` `CSiftDirPart` entries in the current memory context.
+    let dst = unsafe { host_alloc_in(core::ptr::null_mut(), bytes, false).cast::<CSiftDirPart>() };
+    if dst.is_null() {
+        *out_parts = core::ptr::null_mut();
+        return 0;
+    }
+    // SAFETY: `dst` has room for `alloc_count >= parts.len()` entries.
+    unsafe { sift_pg_base::guard::write_slice(dst, parts.as_ref()) };
+    *out_parts = dst;
+    parts.len() as i32
 }

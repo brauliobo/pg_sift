@@ -89,8 +89,7 @@ fn damaged_deletion_record_is_an_error() {
             data: [0u8; _],
         };
         let mut rows = [7u32];
-        // SAFETY: the record is refused before `rows` is written.
-        assert!(unsafe { sift_dv_rows(&rec, rows.as_mut_ptr()) }.is_err());
+        assert!(sift_dv_rows(&rec, &mut rows).is_err());
         assert_eq!(rows, [7]);
     }
 }
@@ -157,8 +156,8 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     assert_eq!(sl, nout);
     // SAFETY: `out` has at least 2 slots.
 
-    // SAFETY: rekey to generation 99, part 11.
-    unsafe { sift_dv_rekey_slots(out, nout, 99, 11) };
+    // SAFETY: `out` holds `nout` live `CSiftTomb` slots.
+    sift_dv_rekey_slots(unsafe { sift_pg_base::guard::opt_slice_mut(out, nout as usize) }, 99, 11);
 
     let mut rec =
         CSiftDvRec { generation: 0, xid: 0, cid: 0, desc: CSiftDvDesc::default(), bitmap: false, data: [0u8; _] };
@@ -171,13 +170,11 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     assert_eq!(rec.desc.count, rows.len() as u32);
 
     let mut expanded = vec![0u32; rows.len()];
-    // SAFETY: `expanded` has capacity `rec.desc.count`.
-    unsafe { sift_dv_rows(&rec, expanded.as_mut_ptr()) }.unwrap();
+    sift_dv_rows(&rec, &mut expanded).unwrap();
     assert_eq!(expanded, rows);
 
     let mut bits = vec![0u64; 32];
-    // SAFETY: `bits` covers up to row 2047.
-    unsafe { sift_dv_or_bits(&rec, bits.as_mut_ptr()) }.unwrap();
+    sift_dv_or_bits(&rec, &mut bits).unwrap();
     for &r in &rows {
         assert_ne!(bits[(r / 64) as usize] & (1u64 << (r % 64)), 0);
     }
@@ -200,8 +197,7 @@ fn f1_store_dirchain_parts() {
         ChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
     ];
     let mut parts_ptr: *mut CSiftDirPart = ptr::null_mut();
-    // SAFETY: `leaves` has 2 entries and `parts_ptr` is writable.
-    let nparts = unsafe { sift_rs_f1_dirchain_parts(leaves.as_ptr(), 2, &mut parts_ptr) };
+    let nparts = sift_rs_f1_dirchain_parts(&leaves, &mut parts_ptr);
     assert_eq!(nparts, 1);
     assert!(!parts_ptr.is_null());
     // SAFETY: `parts_ptr` holds 1 valid `CSiftDirPart`.

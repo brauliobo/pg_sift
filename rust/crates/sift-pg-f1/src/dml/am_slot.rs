@@ -604,7 +604,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     use crate::dml::c_prims::{mcxt_delete, mcxt_reset};
     use crate::dml::core::SiftTblPageHdr;
     use crate::dml::leaf::{SIFT_PT_WBUFDATA, SIFT_SEG_IMMUTABLE};
-    use crate::dml::maint_orch::sift_tbl_promote;
+    use crate::dml::maint_orch::promote_rs;
     use crate::dml::seg_layout::seg_is_unfrozen;
     use crate::pagg::read::sift_cpagg_decode;
     use crate::pagg::types::SiftCHistC;
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         let st = tbl_rel(&*rel)?;
                         close_wbuf(&*rel, st, 1)?;
                         let oldest = crate::table::f2::pg::oldest_xid(rel)?;
-                        let _ = sift_tbl_promote(rel, st.as_host(), oldest, true);
+                        let _ = promote_rs(&*rel, st, oldest, true)?;
                         Ok(())
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 1);
@@ -683,31 +683,23 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                         if damage.blobs >= i64::from(iarg0) {
                                             break;
                                         }
-                                        let cb = crate::dml::stor_direct::cube(seg, u64::from(u))?;
-                                        if !cb.data.is_null() {
+                                        if let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? {
                                             crate::table::f2::pg::cube_damage(
                                                 sc.cast_mut().cast(),
-                                                cb.data,
+                                                cb.as_ptr().cast_mut().cast(),
                                                 cx,
                                                 (&raw mut damage).cast(),
-                                                cb.length as u32,
+                                                cb.len() as u32,
                                             )?;
                                         }
                                         continue;
                                     }
                                     let _ = mcxt_reset(cx.cast::<sift_abi::HostMemCtx>().as_ref());
-                                    let cb = crate::dml::stor_direct::cube(seg, u64::from(u))?;
+                                    let Some(cb) = crate::dml::stor_direct::cube(seg, u64::from(u))? else {
+                                        continue;
+                                    };
                                     let mut h = SiftCHistC::new_zeroed();
-                                    let cb_bytes: *const u8 = cb.data.cast();
-                                    if cb.data.is_null()
-                                        || !sift_cpagg_decode(
-                                            sc.cast(),
-                                            opt_slice(cb_bytes, (cb.length as u32) as usize),
-                                            cb.length as u32,
-                                            cx.cast(),
-                                            &mut h,
-                                        )
-                                    {
+                                    if !sift_cpagg_decode(sc.cast(), cb, cb.len() as u32, cx.cast(), &mut h) {
                                         continue;
                                     }
                                     let mut any = false;

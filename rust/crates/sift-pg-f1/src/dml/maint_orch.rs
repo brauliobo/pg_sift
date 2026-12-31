@@ -4,7 +4,7 @@ use crate::dml::core_orch::F1TblRel;
 use crate::dml::load_exec::{load_publish_c_rs, load_refused_c_rs};
 use crate::dml::promote::promote_sealed;
 use crate::dml::seg_maint::{freeze_groups_rs, merge_rs};
-use crate::table::common::{tbl_pg_val, tbl_pg_void};
+use crate::table::common::tbl_pg_void;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -45,14 +45,6 @@ pub(crate) fn settle_rs(
         }
         Ok(promoted)
     })
-}
-pub unsafe fn sift_tbl_promote(
-    rel: *mut HostRel,
-    st: *mut sift_abi::HostTableState,
-    oldest: u32,
-    vacuum: bool,
-) -> c_int {
-    unsafe { tbl_pg_val(rel, || promote_rs(&*rel, F1TblRel::from_host(st), oldest, vacuum)) }
 }
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     // SAFETY: `sift_rs_f1_load_reg_find` returns a live `LoadState` in the backend registry.

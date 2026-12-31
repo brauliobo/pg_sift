@@ -428,14 +428,7 @@ pub(crate) fn scan_store_rs(
         unsafe { store_tuple_free_rs(slot, tup) }
     }
 }
-/// # Safety
-/// `scan` must point to a live `SiftTblScan`.
-pub(crate) unsafe fn scan_next_stored_rs(
-    scan: *mut sift_abi::HostIndexScan,
-    rv: &mut CSiftTblRowVer,
-) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees `scan` is a live `SiftTblScan`.
-    let s = unsafe { SiftTblScan::from_raw(scan) };
+pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan, rv: &mut CSiftTblRowVer) -> Result<bool, SiftError> {
     s.in_context(|s| {
         let found = s.run_engine(ptr::null_mut(), ptr::null_mut(), |eng, host| eng.next_version(host))?;
         if let Some(meta) = found {

@@ -7,6 +7,7 @@ use crate::dml::core_orch::tbl_rel;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
+use crate::dml::scan::SiftTblScan;
 use crate::dml::scan::exec::scan_next_stored_rs;
 use crate::dml::seg_layout::layout_adopt_rs;
 use crate::dml::vac::VacOracle;
@@ -60,7 +61,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let sort = crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(scan.cast(), &mut rv)? {
+                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
                             crate::table::f2::pg::put_tuple(sort, rv.tuple.cast())?;
@@ -101,7 +102,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let (sort, in_slot) = (ks.sort, ks.slot);
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(scan.cast(), &mut rv)? {
+                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
                             crate::table::f2::pg::put_slot(sort.cast(), in_slot.cast(), rv.tuple.cast())?;
@@ -126,7 +127,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 } else if !bulk.copy_from(&*old_table, old_st, &mut keep)? {
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
                     let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(scan.cast(), &mut rv)? {
+                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
                             bulk.add_tuple(TupleRef::new(rv.tuple)?)?;

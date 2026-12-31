@@ -230,7 +230,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                             .unwrap_or_default();
                             return pg::run(|eb| pg::raw::damage_data(msg.as_ptr(), seg.index, eb));
                         }
-                        sift_dv_or_bits(o.rec, bits)?;
+                        sift_dv_or_bits(r, opt_slice_mut(bits, nw))?;
                     }
                     Ok(())
                 });

@@ -234,10 +234,9 @@ impl DvWalkState {
         }
     }
     fn append_moved(&mut self, generation: u64, unit: u32) -> Result<(), SiftError> {
-        let (slots, n) = (self.cur.as_mut_ptr(), self.cur.len());
+        sift_dv_rekey_slots(&mut self.cur, generation, unit);
         unsafe {
-            sift_dv_rekey_slots(slots, n as u32, generation, unit);
-            pg::tomb_append_many(self.index.cast(), self.log, slots.cast(), n as i64)
+            pg::tomb_append_many(self.index.cast(), self.log, self.cur.as_mut_ptr().cast(), self.cur.len() as i64)
         }
     }
     fn append_deletes(&mut self, keys: &[u64]) -> Result<(), SiftError> {

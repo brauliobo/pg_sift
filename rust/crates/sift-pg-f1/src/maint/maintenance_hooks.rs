@@ -375,11 +375,26 @@ pub(crate) unsafe fn sift_cpg_mnt_seg_bound_cb(
 }
 #[inline]
 pub(crate) unsafe fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) -> Result<(), SiftError> {
-    unsafe { sift_dv_or_bits(rec.cast(), mask) }
+    if rec.is_null() || mask.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller passes a live `CSiftDvRec` and writable `mask` covering `row_lo + span + 1` bits.
+    unsafe {
+        let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
+        let max_row = r.desc.row_lo.saturating_add(r.desc.span).saturating_add(1) as usize;
+        sift_dv_or_bits(r, sift_pg_base::guard::opt_slice_mut(mask, max_row.div_ceil(64).max(1)))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError> {
-    unsafe { sift_dv_rows(rec.cast(), rows) }
+    if rec.is_null() || rows.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller passes a live `CSiftDvRec` and writable `rows` buffer for `desc.count` entries.
+    unsafe {
+        let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
+        sift_dv_rows(r, sift_pg_base::guard::opt_slice_mut(rows, r.desc.count as usize))
+    }
 }
 pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
     idx: *mut HostRel,
