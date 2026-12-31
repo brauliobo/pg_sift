@@ -362,7 +362,7 @@ SiftStatus sift_ile_children(uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_L
 SiftStatus
 sift_ile_rls(uint64 relation, uint64 user, uint64 *out, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(out[0] = (uint64) check_enable_rls((Oid) relation, (Oid) user, true););
+	SIFT_LEAF_TRY(out[0] = (uint64) check_enable_rls((Oid) relation, (Oid) user, true));
 }
 
 SiftStatus sift_ile_setting(uint64 arg0, uint64 arg1, List *arg2, const Query *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(

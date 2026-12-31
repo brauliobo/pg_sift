@@ -216,14 +216,6 @@ typedef struct SiftSegment
 } SiftSegment;
 #define sift_seg_open ((SiftSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_bm25_host[69])
 #define sift_seg_close ((void (*)(SiftSegment *seg)) sift_vtbl_bm25_host[62])	/* releases buffers only */
-typedef struct SiftDocChunk
-{
-	uint32		sb;
-	uint32		ndocs;
-	uint64		pagemask[SIFT_PAGEMASK_WORDS];
-	uint64		rank_base;		/* segment rank of the SB's first doc */
-	bool		dirty;			/* some doc in this SB was vacuumed */
-} SiftDocChunk;
 extern PGDLLIMPORT int sift_docdir_min_sb;
 typedef enum SiftSegcacheKind
 {
@@ -305,15 +297,6 @@ typedef struct SiftSegStats
 typedef void (*SiftWalkVisit) (void *arg, const char *term, int len, const SiftTermInfo *info,
 							   const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n);
 #define sift_seg_walk ((void (*)(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegStats *st, SiftWalkVisit visit, void *arg)) sift_vtbl_bm25_host[70])
-typedef struct SiftSegSink
-{
-	void		(*docs) (void *arg, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
-	void		(*term) (void *arg, const char *term, int len, const SiftTermInfo *info);
-	void		(*postings) (void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl, const uint8 *pos,
-							 const uint32 *poslen, int n);
-	bool		field_posting_dl;
-} SiftSegSink;
-/* every term of the segment, in order, to sink->term */
 typedef struct SiftSegCursor SiftSegCursor;
 typedef struct SiftSegReaders SiftSegReaders;
 #define sift_seg_cursor ((SiftSegCursor *(*)(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen)) sift_vtbl_bm25_host[63])

@@ -41,7 +41,6 @@ typedef struct SiftTblPageHdr
 	BlockNumber ovf_next;		/* OVERFLOW pages: the next page of the row's bytes */
 	uint16		slot[SIFT_TBL_MAX_OFF];
 } SiftTblPageHdr;
-#define TBL_PAGE(page)	((SiftTblPageHdr *) SiftPageGetData(page))
 #define TBL_PAGE_INIT	MAXALIGN(sizeof(SiftTblPageHdr))
 typedef struct SiftTblRec
 {

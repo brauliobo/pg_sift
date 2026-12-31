@@ -33,13 +33,8 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DEFER_US			(5 * USECS_PER_SEC)
 #define SIFT_MAINT_DEFER_STARVE_US	(300 * USECS_PER_SEC)
 #define SIFT_MAINT_TIER_DEFAULT		(-1)
-#define SIFT_MAINT_DBSTATE			1024
-#define SIFT_MAINT_STARVED_NAPS		2
 #define SIFT_MAINT_REFUSED			64
-#define SIFT_MAINT_REL_BUCKETS		16384
-#define SIFT_MAINT_DB_DIR_CAP		2048
 #define SIFT_MAINT_REL_HOLDS		64
-#define SIFT_MAINT_CLEAN_SLOTS		256
 #define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
 typedef enum SiftMaintKind
 {
@@ -200,7 +195,6 @@ typedef struct SiftMaintClaim
 	TimestampTz first_due;
 } SiftMaintClaim;
 StaticAssertDecl(SIFT_MAINT_L0_WATCHDOG_HITS <= UINT8_MAX, "watchdog hits fit in a slot");
-#define SIFT_MAINT_REAPED			(SIFT_MSTEP_GONE + 1)
 #define SIFT_MAINT_RECENT 4096
 typedef struct SiftMaintTicket
 {

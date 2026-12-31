@@ -8,7 +8,7 @@ col/f2/meta.h	allocate*2	sift_part_buf_reserve
 col/f2/portable.h	loop	sift_tail_blocks_from
 col/f2/preagg/v2.h	loop	sift_pag_enum_hash
 col/f2/preagg/v2.h	loop	sift_preagg_wire_layout_buf
-col/f2/preagg/v2.h	loop*2	sift_rowbuf_visit_top_tag sift_rowbuf_visit_wide
+col/f2/preagg/v2.h	loop*2	sift_rowbuf_visit_top_tag
 col/f2/tier/ffi.h	allocate	sift_scope_spill_flush
 col/f2/tier/ffi.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
 col/f2/tier/ffi.h	allocate*2	sift_scope_spill_read_block

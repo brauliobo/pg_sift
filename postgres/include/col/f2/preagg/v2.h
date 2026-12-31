@@ -705,23 +705,6 @@ sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftR
 				visit(rb, c, r, arg);
 	}
 }
-typedef void (*SiftRowBufWideVisit) (const SiftRowBuf *rb, int col, int row, const char *bytes, uint32 len, void *arg);
-static inline void
-sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit visit, void *arg)
-{
-	if (rb == NULL || rb->tag == NULL || rb->xpay == NULL)
-		return;
-	r0 = Max(r0, 0);
-	r1 = Min(r1, rb->n);
-	for (int c = 0; c < rb->ncols; c++)
-	{
-		if (sift_rowbuf_is_child(rb, c) || rb->tag[c] == NULL || rb->xpay[c] == NULL)
-			continue;
-		for (int r = r0; r < r1; r++)
-			if (rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay[c][r] != NULL)
-				visit(rb, c, r, rb->xpay[c][r], rb->xplen[c][r], arg);
-	}
-}
 #define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[280])
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
 typedef struct SiftColRemap SiftColRemap;

@@ -267,13 +267,6 @@ extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const Si
 														 const SiftF2Store *store, SiftPreaggCdDigest applied);
 struct SiftDerivedListBuild;
 #include "agg/engine.h"
-typedef struct SiftPreaggVisibleParts
-{
-	const SiftPartDesc **clean;
-	uint64	   *cd_bloom;
-	int         nclean;
-	int         nparts;
-} SiftPreaggVisibleParts;
 typedef struct SiftPreaggBindLayout
 {
 	int			ncubes;

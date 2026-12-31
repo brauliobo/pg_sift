@@ -227,7 +227,6 @@ typedef struct SiftColDeltaPartMap
 } SiftColDeltaPartMap;
 extern SiftColDeltaPartMap *sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule, uint64 max_cut, const SiftColDeltaOps *ops, const char **why);
 extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
-typedef struct SiftColDeltaCollector SiftColDeltaCollector;
 extern const SiftColDeltaGranMap *sift_col_delta_gran_map(const SiftColDeltaPartMap *map, uint32 granule_id);
 #define SIFT_COL_DELTA_MAP_LAYERS	4
 typedef struct SiftColDeltaPatchIter

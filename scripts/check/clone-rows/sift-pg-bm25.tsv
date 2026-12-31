@@ -184,7 +184,6 @@
 16	struct	CPosCtx
 6	struct	CSegCurs
 7	struct	CSiftAttrTest
-7	struct	CSiftDocChunk
 7	struct	CSiftEstimate
 7	struct	CSiftFieldDlTrailer
 12	struct	CSiftFilter

@@ -35,7 +35,7 @@ postgres/am/col/rel.c	allocate*2	sift_root_pg_cache
 postgres/am/col/rel.c	allocate*2 loop*3	sift_col_make_row
 postgres/am/col/rel.c	loop	sift_root_pg_stats
 postgres/am/col/rel.c	read	sift_root_pg_page
-postgres/am/table/dml.c	allocate*2 loop*3 write	sift_table_pg_lock_index_heap
+postgres/am/table/dml.c	allocate loop*3 write	sift_table_pg_lock_index_heap
 postgres/am/table/dml.c	callback	t_cluster t_idx_build t_upd
 postgres/am/table/page.c		f1_delta_next f1_delta_open
 postgres/am/table/page.c	allocate	f1_delta_changes
@@ -45,7 +45,6 @@ postgres/am/table/page.c	loop*6 write*2	sift_page_edit_end
 postgres/am/scope/memo.c	allocate	member_of_group sift_store_pg_column
 postgres/am/scope/memo.c	allocate loop	sift_sc_parent
 postgres/am/scope/memo.c	allocate*4 loop	sift_store_pg_tomb
-postgres/am/scope/memo.c	callback	tomb_close_runs
 postgres/am/scope/memo.c	loop	sift_sc_predicate_attrs sift_store_pg_catalog
 postgres/am/scope/memo.c	read*4	sift_store_pg_buffer
 postgres/am/scope/memo.c	write	sift_store_pg_wal
@@ -121,7 +120,6 @@ postgres/buf/tier/compact.c	write	sift_f2c_par_write_wide sift_tier_pg_op_try
 postgres/buf/store/agg.c	allocate	sift_f2agg_context_huge sift_f2agg_resize
 postgres/buf/store/agg.c	loop	leaf_a_phase_visit leaf_a_strip_relabel
 postgres/buf/derived/rel.c	callback	pdl_aminsert
-postgres/buf/derived/vacuum.c	callback	pg_pred_free
 postgres/buf/tier/gbuf.c	callback	st_same_shard
 postgres/buf/derived/deps.c	loop	sift_f2c_hyb_copy_preagg_plan sift_f2c_needs_dicts
 postgres/buf/derived/deps.c	read	sift_f2c_par_read_wide
@@ -130,7 +128,6 @@ postgres/buf/wal/tail.c		sift_f2s3_tail_visit
 postgres/buf/wal/tail.c	loop	chk_heap_flush_recheck f2r_seal_state sift_f2s3_chk_par_run_try
 postgres/buf/wal/tail.c	loop*2	sift_scope_meta_fit
 postgres/buf/page/pin.c		f2r_visit_admit_directory f2r_visit_fingerprint f2r_visit_load f2r_visit_plan_scope_map_get f2r_visit_plan_scope_map_put
-postgres/buf/page/pin.c	allocate	sift_f2s3_pin_win_init_cx_try
 postgres/buf/page/pin.c	allocate*2 loop	sift_f2s3_pin_win_attach_part_try
 postgres/buf/page/pin.c	allocate*4 loop*3	sift_f2s3_pin_win_take_check_try
 postgres/buf/page/pin.c	loop*2	f2r_read_scope_map sift_f2s3_pin_win_drain_batch_try
@@ -160,8 +157,8 @@ postgres/exec/scan/index.c	loop	f1a1_exec_param_of_parent f1a1_scan_add
 postgres/exec/store/filter.c	allocate	sift_f2_card_view_alloc
 postgres/exec/store/filter.c	loop	leaf_b_bin_key
 postgres/exec/agg/proj.c	allocate	sift_pg_f2exec_tuplesort_begin_heap
-postgres/exec/agg/proj.c	callback	leaf_c_raise_jexpr sort_pathlist um_begin
-postgres/exec/agg/proj.c	loop	f2s_find_var_walk leaf_c_expr_mut sift_proj_merge_next
+postgres/exec/agg/proj.c	callback	leaf_c_raise_jexpr
+postgres/exec/agg/proj.c	loop	f2s_find_var_walk leaf_c_expr_mut
 postgres/exec/agg/proj.c	read write	sift_cd_pg_tmp_read
 postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
@@ -174,7 +171,7 @@ postgres/exec/agg/topn.c	loop*2	sift_two_pg_unique tgv_dim_vars_m tgv_qual_nn
 postgres/exec/agg/topn.c	loop*6	sift_two_pg_groups
 postgres/exec/scan/column.c		f2e_stream_note sift_f2as_pg_phase
 postgres/exec/scan/column.c	allocate	sift_col_plan_memo_htab
-postgres/exec/scan/column.c	allocate*3	f2e_parallel_spans
+postgres/exec/scan/column.c	allocate*2	f2e_parallel_spans
 postgres/exec/scan/column.c	callback	f2as_arms_mask_cb
 postgres/exec/agg/pipe.c	allocate	sift_host_approx_ensure_acc sift_scan_pg_attrs sift_scan_pg_open
 postgres/exec/agg/pipe.c	callback	spill_err_ctx
@@ -205,7 +202,6 @@ postgres/exec/agg/derived.c	allocate	sift_plan_limit
 postgres/exec/agg/derived.c	loop*3	two_preagg_sort_stored
 postgres/exec/store/loc.c		f2e_loc_begin f2e_loc_candidates sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
 postgres/exec/store/loc.c	allocate	sift_agg_correction_view
-postgres/exec/store/loc.c	allocate loop	f2e_loc_finish
 postgres/exec/store/loc.c	loop	sift_f2_agg_strip_relabel_node
 postgres/exec/store/sections.c	allocate	f2e_worker_state
 postgres/exec/store/sections.c	loop	check_partitions f2e_check_relation f2e_emit mt_derived_parts_cb
@@ -215,15 +211,14 @@ postgres/exec/sql/spi.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
 postgres/exec/sql/spi.c	loop	shard_sum
 postgres/exec/agg/fast.c	loop	sift_agg_node_list
 postgres/rt/text_host.c		BM25_RUNTIME_LEAF
-postgres/rt/text_host.c	allocate	rs_register_drop_handle sift_bm25_alloc_aligned
+postgres/rt/text_host.c	allocate	sift_bm25_alloc_aligned
 postgres/rt/text_host.c	allocate*2	sift_bm25_repalloc
 postgres/rt/text_host.c	allocate*3	sift_bm25_alloc
-postgres/rt/text_host.c	callback	bm25_regex_free rs_drop_cb
 postgres/rt/text_host.c	loop	bm25_raise
-postgres/rt/err.c	allocate	sift_host_mcxt_register_cb sift_host_realloc sift_host_xlog_start sift_rs_own
+postgres/rt/err.c	allocate	sift_host_realloc sift_host_xlog_start
+postgres/rt/reset.c	allocate	sift_rs_own
 postgres/rt/err.c	allocate*2	sift_host_alloc
 postgres/rt/err.c	allocate*2 loop*2	sift_host_buf_read_slices
-postgres/rt/err.c	callback	sift_rs_owned_cb
 postgres/rt/err.c	loop	sift_host_buf_release_batch
 postgres/rt/err.c	loop*2 read	sift_host_buf_read_batch
 postgres/rt/err.c	read	sift_host_buf_read
@@ -248,9 +243,6 @@ postgres/plan/path/hybrid.c	loop*2	ap_d_scope_cat
 postgres/plan/path/cte.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
 postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
-postgres/plan/path/table.c	allocate*2	sift_ile_callback
-postgres/plan/path/table.c	loop	sift_agg_join_closing_dim
-postgres/plan/path/table.c	loop*2	ile_dim_sample_entries
 postgres/plan/path/window.c	allocate*2 loop	sift_ca_row
 postgres/plan/cost/order.c		f2r_cost_visit f2r_journal_info
 postgres/plan/cost/order.c	allocate	f2r_column_clauses f2r_copy_sample f2r_planner_indexes
@@ -261,7 +253,7 @@ postgres/plan/cost/order.c	loop*2	f2r_cost_inputs f2r_visit_stored
 postgres/plan/cost/order.c	loop*3	f2r_candidates
 postgres/plan/maint/catalog.c	allocate	sift_ks_needs
 postgres/plan/maint/catalog.c	allocate loop	sift_cm_dep_scan sift_ile_record_types
-postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs sift_maint_worker_by_pid
+postgres/plan/maint/catalog.c	loop	ile_rte_check_conjs
 postgres/plan/maint/catalog.c	loop*3	ile_family_of_user
 postgres/plan/qual/prune.c	allocate	sift_prune_begin
 postgres/plan/qual/prune.c	allocate loop	sift_prune_levels

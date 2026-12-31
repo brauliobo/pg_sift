@@ -63,7 +63,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  fields                 | SIFT_MAX_FIELDS                 |                  14 | t         | t
  first_cols             | SIFT_AGG_FIRST_MAX_COLS         |                  32 | t         | t
  float_sum_rows         | SIFT_AGG_FSUM_MAX_ROWS          |        137438953472 | t         | t
- fold_bytes             | FOLD_MAX_LEN                    |           715827882 | t         | t
+ fold_bytes             | MAX_FOLDED                      |           715827882 | t         | t
  fsm_chain_slabs        | SIFT_FSM_CHAIN_SLABS            |                 203 | t         | t
  fsm_release_batch      | SIFT_FSM_PAGE_CAP               |                 508 | t         | t
  fsm_root_slabs         | SIFT_FSM_ROOT_SLABS             |                 198 | t         | t

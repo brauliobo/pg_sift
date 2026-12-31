@@ -18,7 +18,7 @@ no_room="SET sift.test_dsm_fail = 'sift_rowlock';"
 tables() { sql rm "SELECT count(*) FROM sift._test_dsm_entries() WHERE name = 'sift_rowlock'"; }
 no_table() { [[ $(tables) == 0 ]]; }
 fresh() { node_stop rm; node_start rm || bail "restart failed"; no_table || bail "the table of the row locks exists before the case asks for it"; }
-update() { sql rm "SET lock_timeout = '1s'" "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING 'updated'" 2>&1; }
+update() { sql rm "SET lock_timeout = '1s'" "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING 'updated'" 2>&1; } # timeout-ok: lock_timeout verifies a blocked writer waits on a held row lock
 waits() { out=$(update); [[ $out == *"lock timeout"* ]]; }
 works() { out=$(update); [[ $out == *updated* ]]; }
 hold() { sess_open rm a; sess_say a "$1"; sess_say a "SELECT 'holds ' || id FROM t WHERE id = 1 FOR UPDATE;"; sess_wait a '^holds 1' 30 || bail "the session does not get its row: $(cat "$D/a.out")"; }
@@ -59,7 +59,7 @@ sess_close a
 fresh
 works || bail "the first writer failed: $out"
 hold "BEGIN;"
-out=$(sql rm "$no_room" "SET lock_timeout = '1s'" "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING 'updated'" 2>&1)
+out=$(sql rm "$no_room" "SET lock_timeout = '1s'" "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING 'updated'" 2>&1) # timeout-ok: lock_timeout verifies a blocked writer waits on a held row lock
 check "a session that has no room to make the table uses the one that is there" grep -q 'lock timeout' <<<"$out"
 file=$D/data/pg_dynshmem/mmap.$(sql rm "SELECT handle FROM sift._test_dsm_entries() WHERE name = 'sift_rowlock'")
 mv "$file" "$D/away" || bail "the table of the row locks has no file"

@@ -152,7 +152,7 @@ SiftStatus sift_ile_expression(void *arg0, uint64 arg1, uint64 arg2, uint64 *out
 			: U(get_tle_by_resno(P(List, arg0), (AttrNumber) arg2));
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(out[0] = arg1 == 2 ? U(eval_const_expressions(NULL, P(Node, arg0))) : U(list_make2(P(void, arg0), P(void, arg2))););
+	SIFT_LEAF_TRY(out[0] = arg1 == 2 ? U(eval_const_expressions(NULL, P(Node, arg0))) : U(list_make2(P(void, arg0), P(void, arg2))));
 }
 SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			if (arg2 == 3) {

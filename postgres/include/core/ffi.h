@@ -730,7 +730,6 @@ typedef struct SiftStandbyHorizon
 	SiftHorizonSample slot[SIFT_HORIZON_RING_SLOTS];
 } SiftStandbyHorizon;
 StaticAssertDecl(sizeof(SiftStandbyHorizon) == 8 + SIFT_HORIZON_RING_SLOTS * 16, "the ring is its 8 samples and two words");
-extern void sift_horizon_ring_init(SiftStandbyHorizon *r);
 typedef struct SiftParPace
 {
 	bool		paced;

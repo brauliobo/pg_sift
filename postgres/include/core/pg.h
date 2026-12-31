@@ -85,12 +85,6 @@ sift_shm_my_procno(void)
 	return sift_shm_procno;
 }
 static inline void
-sift_shm_lock_init(SiftShmLock *lock, int tranche_id)
-{
-	(void) tranche_id;
-	pthread_mutex_init(lock, NULL);
-}
-static inline void
 sift_shm_lock(SiftShmLock *lock)
 {
 	pthread_mutex_lock(lock);
@@ -133,11 +127,6 @@ static inline int
 sift_shm_my_procno(void)
 {
 	return MyProcNumber;
-}
-static inline void
-sift_shm_lock_init(SiftShmLock *lock, int tranche_id)
-{
-	LWLockInitialize(lock, tranche_id);
 }
 static inline void
 sift_shm_lock(SiftShmLock *lock)

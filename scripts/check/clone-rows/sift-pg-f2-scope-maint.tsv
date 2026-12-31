@@ -478,7 +478,6 @@
 11	struct	CPdlPaths
 7	struct	CPreaggMergePart
 5	struct	CPreaggSoaSample
-6	struct	CPreaggVisibleParts
 15	struct	CProbeEnv
 29	struct	CScopeCursor
 15	struct	CScopeDvDeltaEntry

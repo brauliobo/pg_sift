@@ -1,8 +1,8 @@
 -- A cleanup that cannot be registered fails its statement: nothing is taken that would never be given back, and no cache keeps memory that is gone.
 SET client_min_messages = error;
-DROP SCHEMA IF EXISTS on_reset_failure CASCADE;
-CREATE SCHEMA on_reset_failure;
-SET search_path = on_reset_failure, public;
+DROP SCHEMA IF EXISTS reset_cleanup_error CASCADE;
+CREATE SCHEMA reset_cleanup_error;
+SET search_path = reset_cleanup_error, public;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_limits = 'f2_granule_rows=512';
@@ -38,6 +38,24 @@ SELECT 'delete' AS statement, * FROM sweep('DELETE FROM facts WHERE id % 50 = 0'
 UNION ALL SELECT 'update', * FROM sweep('UPDATE facts SET v = v + 1 WHERE id % 40 = 0')
 UNION ALL SELECT 'row locks', * FROM sweep('SELECT count(*) FROM (SELECT id FROM facts WHERE id % 30 = 0 FOR UPDATE) x')
 UNION ALL SELECT 'read', * FROM sweep('SELECT count(*), sum(v) FROM facts WHERE v > 3');
+ statement | failed | ignored 
+-----------+--------+---------
+ delete    | t      | 
+ update    | t      | 
+ row locks | t      | 
+ read      | t      | 
+(4 rows)
+
 SELECT 'summary build' AS statement, * FROM sweep('CREATE INDEX members_rollup ON members USING sift_scope (m, day) WITH (pairs = ''links(m,k) using direct'', dims = ''kind'', measures = ''x'', refresh = ''manual'')', 'DROP INDEX members_rollup');
+   statement   | failed | ignored 
+---------------+--------+---------
+ summary build | t      | 
+(1 row)
+
 SELECT count(*), count(DISTINCT id), sum(v) > 0 AS sums FROM facts;
-DROP SCHEMA on_reset_failure CASCADE;
+ count | count | sums 
+-------+-------+------
+  5000 |  5000 | t
+(1 row)
+
+DROP SCHEMA reset_cleanup_error CASCADE;
