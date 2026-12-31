@@ -41,6 +41,9 @@ pub fn cut_of_rs(a: *const sift_abi::PgNode) -> CSiftCut {
 pub fn cut_mark_rs(a: *mut sift_abi::PgNode, cut: CSiftCut) {
     let _ai = query::tail::aggref_set_loc(a, cut_encode(cut.kind, cut.n) as i64);
 }
+pub extern "C" fn sift_agg_cut_of(a: *const sift_abi::handles::Aggref) -> CSiftCut {
+    cut_of_rs(a.cast())
+}
 pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
     cut_mark_rs(a.cast(), cut);
 }

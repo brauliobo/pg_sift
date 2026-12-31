@@ -2,6 +2,7 @@ pub use crate::pg::p2u;
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::batch;
 use crate::plan::qual::batch_pipe::bq_filter;
+use crate::plan::qual::contains::contains_quals;
 use crate::plan::qual::jsonb::{doc_of, eval, expr_has_jsonb, rel_leaves_schema};
 use crate::plan::s1::host::{s1_pg_call, s1_pg_ptr};
 use core::ffi::{c_char, c_int, c_void};
@@ -46,6 +47,12 @@ pub unsafe extern "C" fn sift_agg_bq_clause_stage(
 }
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const sift_abi::PgNode, quals: *const sift_abi::PgNode) -> bool {
     unsafe { s1_pg_call(false, || batch::bq_vx_stable(inp.cast(), quals.cast())) }
+}
+pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
+    ix: *const sift_abi::PgNode,
+    vqual: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
+    unsafe { s1_pg_ptr(|| batch::bq_pg_clauses(ix, vqual.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_bq_open(
     cx: *mut sift_abi::HostMemCtx,
@@ -100,6 +107,9 @@ pub unsafe fn sift_agg_bq_text(
 }
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     unsafe { s1_pg_call(0, || batch::qual_private_strategy_rs(opno, opfamily)) }
+}
+pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const sift_abi::PgNode) -> bool {
+    unsafe { s1_pg_call(false, || batch::qual_like_exact(pattern)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
@@ -210,6 +220,12 @@ pub unsafe fn sift_agg_source_over_quals(
 ) -> *mut sift_abi::handles::SiftAggSource {
     unsafe { s1_pg_ptr(|| batch::source_over_quals(cx.cast(), inner.cast(), inp.cast(), sq)).cast() }
 }
+pub unsafe extern "C" fn sift_agg_contains_quals(
+    rel: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
+    unsafe { s1_pg_ptr(|| Ok(crate::pg::node_ptr(contains_quals(u64_p(rel), u64_p(clause))?))) }
+}
 pub unsafe extern "C" fn sift_agg_json_payload_member(
     payload: *const c_char,
     len: u32,
@@ -279,11 +295,27 @@ pub unsafe extern "C" fn sift_agg_doc_chain(
         })
     }
 }
+pub unsafe extern "C" fn sift_agg_json_qual(
+    rel: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
+    unsafe { s1_pg_ptr(|| eval::json_qual(rel, clause)) }
+}
 pub unsafe extern "C" fn sift_agg_json_presence(
     rel: *const sift_abi::PgNode,
     clause: *const sift_abi::PgNode,
 ) -> c_int {
     unsafe { s1_pg_call(0, || eval::json_presence(rel, clause)) }
+}
+pub unsafe extern "C" fn sift_agg_values_exact(rel: *const sift_abi::PgNode) -> bool {
+    unsafe { s1_pg_call(false, || eval::values_exact(rel)) }
+}
+pub unsafe extern "C" fn sift_agg_json_group(
+    rel: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+) -> bool {
+    unsafe { s1_pg_call(false, || eval::bind_json_column(5, rel, e, out.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_json_read(
     rel: *const sift_abi::PgNode,
@@ -323,8 +355,17 @@ pub unsafe extern "C" fn sift_agg_json_type_col(
 ) -> bool {
     unsafe { s1_pg_call(false, || eval::json_type_col(rel, v, out.cast())) }
 }
+pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const sift_abi::PgNode) -> bool {
+    unsafe { s1_pg_call(false, || eval::json_type_clash(s.cast())) }
+}
 pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> bool {
     eval::json_text_unambiguous(s)
+}
+pub unsafe extern "C" fn sift_agg_json_text_qual(
+    rel: *const sift_abi::PgNode,
+    op: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
+    unsafe { s1_pg_ptr(|| eval::json_text_qual(rel, op)) }
 }
 pub unsafe extern "C" fn sift_agg_json_append_scankeys(
     jsonqual: *mut sift_abi::PgNode,

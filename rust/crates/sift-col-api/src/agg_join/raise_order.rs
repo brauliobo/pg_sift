@@ -11,6 +11,7 @@ use crate::agg_join::host::JM_INNER_EQUI;
 use crate::agg_join::host::JM_LEFT_EQUI;
 use crate::agg_join::host::JM_RANGE_LEFT;
 use crate::agg_join::host::JM_RANGE_SMALL;
+use crate::agg_join::host::JM_SEMI_EQUI;
 use crate::agg_join::host::JoinHost;
 use crate::agg_join::host::NTAG_ALT_SUBPLAN;
 use crate::agg_join::host::NTAG_OPEXPR;
@@ -389,6 +390,57 @@ fn fact_probed_raises<H: JoinHost>(
         &[if quals_first { 1 } else { 0 }, reads as u64, dim_none, hdr.fact_ptr],
     )?;
     Ok(false)
+}
+
+pub fn fact_empty_reads<H: JoinHost>(
+    h: &H,
+    root: u64,
+    out: u64,
+    cut_bms: u64,
+    fact_ptr: u64,
+    sh: u64,
+) -> Result<(u32, u64, bool), H::Error> {
+    let fact_info = h.pg_op(AggJoinOp::RelInfo, fact_ptr, 0, 0)?;
+    let fact_bri = fact_info[2];
+    let fact_relid = h.bms_read(fact_info[1])?.first_member().unwrap_or(0);
+    if !h.rinfos_raise(root, fact_bri)? {
+        return Ok((EMPTY_NONE, 0, false));
+    }
+    let cut = h.bms_read(cut_bms)?;
+    if cut.contains(fact_relid) {
+        let guarded = h.ext0(RO_EXT_FACT_PROBED_META, root, fact_ptr, 102)?[0] != 0;
+        if !guarded && sh != 0 {
+            let nd = h.shape_hdr(sh)?.nd;
+            let mut sf_rels = RelSet::empty();
+            for d in 0..nd {
+                let jd = h.shape_dim(sh, d)?;
+                if jd.mode == JM_INNER_EQUI || jd.mode == JM_SEMI_EQUI {
+                    sf_rels.union_with(&h.bms_read(jd.rels_bms)?);
+                }
+            }
+            if !sf_rels.is_empty() && cut_param_rels_match(h, root, out, sh, &sf_rels)? {
+                return Ok((EMPTY_NONE, 0, true));
+            }
+        }
+        let Some((reads, nr_bms)) = unparam_cut_safe(h, root, out, fact_relid, 0)? else {
+            return Ok((EMPTY_UNKNOWN, 0, false));
+        };
+        let eff = first_reads_or_unknown(h, root, fact_ptr, reads)?;
+        return Ok((eff, nr_bms, false));
+    }
+    let er = h.ext_u64(RO_EXT_FACT_PROBED_META, root, out, 100, &[fact_relid as u64, 0])?;
+    let eff = first_reads_or_unknown(h, root, fact_ptr, er[0] as u32)?;
+    Ok((eff, er[1], false))
+}
+
+fn first_reads_or_unknown<H: JoinHost>(h: &H, root: u64, fact_ptr: u64, reads: u32) -> Result<u32, H::Error> {
+    if reads == EMPTY_FIRST {
+        let fq = h.ext0(RO_EXT_FACT_PROBED_META, root, fact_ptr, 103)?[0];
+        if alternative_subplan(h, fq)? {
+            return Ok(EMPTY_UNKNOWN);
+        }
+    }
+    Ok(reads)
 }
 
 fn dim_quals_raise_unsafe<H: JoinHost>(

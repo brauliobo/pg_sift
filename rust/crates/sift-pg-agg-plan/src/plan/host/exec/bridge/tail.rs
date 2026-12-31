@@ -288,8 +288,7 @@ pub fn star_keys(
     }
     unsafe { *count.cast::<c_int>() = no as i32 };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
-    // SAFETY: `state` is the live star run of this scan.
-    unsafe { (*state.cast::<crate::plan::star::run::CSiftAggStarRun>()).key_filters = nfl as u32 };
+    crate::plan::host::invoke::void_ptr_u32(sift_agg_star_set_key_filters as *mut sift_abi::PgNode, state, nfl)?;
     let result = out;
     Ok(result)
 }

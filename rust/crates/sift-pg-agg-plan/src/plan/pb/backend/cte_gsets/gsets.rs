@@ -234,8 +234,16 @@ pub(crate) fn add_path(
     } else {
         ptr::null_mut()
     };
-    crate::plan::rewrites::plan::add_group_path_impl(plan.cast(), group.output.cast(), group.expressions, hv)?;
-    if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(plan.cast(), hv)? {
+    crate::plan::host::invoke::void_ptr_ptr_ptr_ptr(
+        sift_agg_add_group_path as *mut sift_abi::PgNode,
+        plan,
+        group.output.cast(),
+        group.expressions,
+        hv,
+    )?;
+    if parallel
+        && crate::plan::host::invoke::bool_ptr_ptr(sift_agg_outputs_as_written as *mut sift_abi::PgNode, plan, hv)? == 0
+    {
         let rt = fd_ptr(plan, FD_AGGPLAN_ROOT);
         let rl = fd_ptr(plan, FD_AGGPLAN_REL);
         let out = fd_ptr(plan, FD_AGGPLAN_OUT);
@@ -254,8 +262,9 @@ pub(crate) fn add_path(
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
             if crate::plan::rewrites::plan::compile_on_impl(pp.cast(), group.extra, group.expressions)? {
-                crate::plan::rewrites::plan::add_group_path_impl(
-                    pp.cast(),
+                crate::plan::host::invoke::void_ptr_ptr_ptr_ptr(
+                    sift_agg_add_group_path as *mut sift_abi::PgNode,
+                    pp,
                     group.output.cast(),
                     group.expressions,
                     hv,
@@ -304,7 +313,12 @@ pub(crate) fn compile_head(
         cols_api::plan_index_rs(p, index_rel)?;
     }
     let ok = !fd_ptr(p, FD_AGGPLAN_OPS).is_null()
-        && crate::plan::rewrites::plan::compile_head_impl(p.cast(), group.extra, group.expressions)?;
+        && crate::plan::host::invoke::bool_ptr_ptr_ptr(
+            sift_agg_compile_head as *mut sift_abi::PgNode,
+            p,
+            group.extra,
+            group.expressions,
+        )? != 0;
     Ok((p, if ok { members_flags(p, true)? } else { 0 }))
 }
 pub(crate) fn write_spec(plan: Ptr, spec: Ptr, targets: Ptr) -> Result<(), SiftError> {

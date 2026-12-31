@@ -337,7 +337,7 @@ fn star_load_radix(r_u64: *mut sift_abi::PgNode, d: usize, budget: u64, pass: u3
 }
 fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {
     if !r.keyed_read.is_null() {
-        unsafe { crate::plan::dim::keyed_open::dimcache_keyed_close(r.keyed_read.cast()) }?;
+        let _ = star_leaves::dimcache_keyed_close(r.keyed_read.cast())?;
         r.keyed_read = ptr::null_mut();
     }
     if is_shared {

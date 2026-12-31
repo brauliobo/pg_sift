@@ -14,6 +14,7 @@ use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_result_vec_type};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
+use crate::plan::rewrites::offset_sums::sift_agg_collapse_offset_sums;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
 use core::ptr;
@@ -595,7 +596,7 @@ pub fn parallel_safe(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Re
     pg::parallel_safe(a0, a1)
 }
 pub fn collapse_offset_sums(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(a0)
+    invoke::ptr_ptr(sift_agg_collapse_offset_sums as *mut sift_abi::PgNode, a0)
 }
 pub fn aggresolver_elem_relid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_SIFTAGGRESOLVER_ELEM_RELID))

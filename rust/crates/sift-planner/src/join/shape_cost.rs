@@ -108,7 +108,6 @@ pub(crate) const fn is_existence_dim(mode: u32, nkeys: i32, has_on: bool) -> boo
 }
 
 /// Pure cost calculation matching `load_at` in `shape.c`.
-/// `row_load_cost` is the price of one row put into the lookup table: two operators, one for a dense key range.
 #[inline]
 pub fn dim_load_cost(
     mode: u32,
@@ -117,12 +116,12 @@ pub fn dim_load_cost(
     fact_rows: f64,
     path_rows: f64,
     read_cost: f64,
-    row_load_cost: f64,
+    cpu_operator_cost: f64,
 ) -> f64 {
     let exist = is_existence_dim(mode, nkeys, has_on);
-    let cross = if nkeys == 0 && !exist { fact_rows * path_rows * row_load_cost } else { 0.0 };
+    let cross = if nkeys == 0 && !exist { fact_rows * path_rows * cpu_operator_cost * 2.0 } else { 0.0 };
     let load_rows = if exist { path_rows.min(1.0) } else { path_rows };
-    read_cost + load_rows * row_load_cost + cross
+    read_cost + load_rows * cpu_operator_cost * 2.0 + cross
 }
 
 /// Pure cost calculation matching `sift_agg_join_dim_lookup_cost` + `sift_agg_join_key_pairs`.
@@ -140,8 +139,7 @@ pub fn dim_lookup_cost(
     path_rows: f64,
     most_pairs: f64,
     cond_selectivity: f64,
-    load_cost: f64,
-    dense: bool,
+    dim_read_cost: f64,
     on_per_tuple: f64,
     resid_per_tuple: f64,
     cpu_tuple_cost: f64,
@@ -156,8 +154,8 @@ pub fn dim_lookup_cost(
         let denom = cond_selectivity.max(probes / most_pairs);
         (probes / denom).max(probes)
     };
-    let probe_ops = if dense { 0.5 } else { 1.0 };
-    let mut total = load_cost + if exist { 0.0 } else { probes * cpu_operator_cost * probe_ops };
+    let mut total = dim_load_cost(mode, nkeys, has_on, fact_rows, path_rows, dim_read_cost, cpu_operator_cost)
+        + if exist { 0.0 } else { probes * cpu_operator_cost };
     if has_on || has_resid_or_splits {
         total += pairs * (cpu_tuple_cost + on_per_tuple + resid_per_tuple);
     }
@@ -289,13 +287,25 @@ pub fn elem_keys_late_demote_mask(
 }
 
 /// Checks `rows_dim_ok` / `sift_agg_join_rows_shape_ok` across all dimensions.
-pub fn rows_shape_ok(has_resid: bool, modes: &[u32], one_table_or_unique: &[bool]) -> bool {
+pub fn rows_shape_ok(
+    has_resid: bool,
+    modes: &[u32],
+    has_key_relid: &[bool],
+    has_on: &[bool],
+    unique_on_keys: &[bool],
+) -> bool {
     if has_resid {
         return false;
     }
-    for (&mode, &keyed) in modes.iter().zip(one_table_or_unique) {
+    let n = modes.len().min(has_key_relid.len()).min(has_on.len()).min(unique_on_keys.len());
+    for i in 0..n {
+        let mode = modes[i];
         let filters = matches!(mode, SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI);
-        let ok = filters || (keyed && (mode == SAGG_J_INNER_EQUI || mode == SAGG_J_LEFT_EQUI));
+        let ok = filters
+            || ((mode == SAGG_J_INNER_EQUI || mode == SAGG_J_LEFT_EQUI)
+                && has_key_relid[i]
+                && !has_on[i]
+                && unique_on_keys[i]);
         if !ok {
             return false;
         }

@@ -344,7 +344,7 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         let p1 = crate::plan::node::snapshot::plan_details(n0.plan)?;
         let ndims = if spec.ext.is_null() { 0 } else { (&*spec.ext).ndims };
         let paths = if nsources > 0 && (pg_list_len(p1.chain_or_operators.cast())? as i32) > ndims {
-            super::misc::numeric_paths(spec_ptr)?
+            super::misc::sift_agg_numeric_paths(spec_ptr)
         } else {
             ptr::null_mut()
         };

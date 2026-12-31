@@ -1,5 +1,4 @@
 use super::*;
-use crate::plan::fuse::show::scope_const_keys;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
@@ -234,7 +233,7 @@ pub(crate) fn explain_scope_marker(
         let mp = sift_pg_base::pg::gateway::pstrdup_checked(&msg)?.cast();
         exp_txt(c"Scope Index", mp)?;
         pg::index_close(ix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        let ck = (unsafe { scope_const_keys(ks.cast()) }? as i64 as u64) as i64;
+        let ck = crate::plan::host::invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, ks)? as i64;
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut sift_abi::PgNode)?;
         if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && !qual.is_null() {

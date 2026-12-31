@@ -356,7 +356,8 @@ pub fn read_columns(
     } else {
         m
     };
-    let bq = crate::plan::qual::batch::bq_pg_clauses(index.cast(), quals.cast())?;
+    let bq =
+        crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_bq_pg_clauses as *mut sift_abi::PgNode, index.cast(), quals)?;
     Ok(ReadColumnsResult { filter: f.cast(), measure: m.cast(), combined: m2.cast(), clauses: bq.cast() })
 }
 pub fn compatible_types(left: *mut sift_abi::PgNode, right: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -409,5 +410,5 @@ pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::qual::batch::bq_pg_clauses(index.cast(), quals.cast())?)
+    Ok(crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_bq_pg_clauses as *mut sift_abi::PgNode, index.cast(), quals)?)
 }

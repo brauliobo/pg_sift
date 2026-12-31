@@ -269,19 +269,21 @@ pub unsafe extern "C" fn sift_agg_star_dim_try(r: *const CSiftAggStarRun, d: c_i
     let du = d as usize;
     if r.have[du] && r.found[du].is_null() && !star_dim_lim(r, du) { &raw const r.dim[du] } else { ptr::null() }
 }
-pub(crate) unsafe fn star_dim(r: *const CSiftAggStarRun, d: c_int) -> Result<*const CSiftStarDim, SiftError> {
+pub unsafe extern "C" fn sift_agg_star_dim(r: *const CSiftAggStarRun, d: c_int) -> *const CSiftStarDim {
     unsafe {
-        if r.is_null() {
-            return Ok(ptr::null());
-        }
-        let (rr, du) = (&*r, d as usize);
-        if star_dim_lim(rr, du) {
-            return Err(SiftError::limit(
-                "a lookup dimension of an EXISTS exceeded work_mem",
-                "Increase work_mem or run the statement with sift.enable_agg = off.",
-            ));
-        }
-        Ok(if rr.have[du] && rr.found[du].is_null() { &raw const rr.dim[du] } else { ptr::null() })
+        s1_pg_call(ptr::null(), || {
+            if r.is_null() {
+                return Ok(ptr::null());
+            }
+            let (rr, du) = (&*r, d as usize);
+            if star_dim_lim(rr, du) {
+                return Err(SiftError::limit(
+                    "a lookup dimension of an EXISTS exceeded work_mem",
+                    "Increase work_mem or run the statement with sift.enable_agg = off.",
+                ));
+            }
+            Ok(if rr.have[du] && rr.found[du].is_null() { &raw const rr.dim[du] } else { ptr::null() })
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_star_one_pass(r: *const CSiftAggStarRun) -> bool {

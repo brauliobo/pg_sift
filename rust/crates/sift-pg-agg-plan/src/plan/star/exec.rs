@@ -511,9 +511,9 @@ unsafe fn hash_add_key_int1(d: &mut CSiftStarDim, k: i64) -> bool {
         true
     }
 }
-pub(crate) fn star_dim_add_key(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
-    // SAFETY: a dimension that is being filled owns its dense bitmap of `dcap` keys and its arena.
+pub unsafe extern "C" fn sift_star_dim_add_key(d_ptr: *mut CSiftStarDim, row_ptr: *const CSiftStarRow) -> bool {
     unsafe {
+        let (d, row) = (&mut *d_ptr, &*row_ptr);
         if d.dense {
             if !row.key_null[0] {
                 let k = row.key_i[0];

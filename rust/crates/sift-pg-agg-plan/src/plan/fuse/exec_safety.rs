@@ -654,17 +654,19 @@ pub unsafe extern "C" fn agg_lookup_skip_unsafe(state: *const c_void, probed: bo
         walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
     })
 }
-pub(crate) fn subplan_is_quiet(planned: *const c_void, plan: *const c_void) -> Result<bool, SiftError> {
-    if planned.is_null() || plan.is_null() {
-        return Ok(false);
-    }
-    let p0 = snapshot::plan_tree(plan as *mut sift_abi::PgNode, ptr::null_mut())?;
-    if p0.has_external_params {
-        return Ok(false);
-    }
-    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: planned.cast(), fact: ptr::null() };
-    let mut walker = FusePlanWalker::new(0, true, true);
-    Ok(!walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), 0)?)
+pub unsafe extern "C" fn sift_agg_subplan_is_quiet(planned: *const c_void, plan: *const c_void) -> bool {
+    rs_out(|| {
+        if planned.is_null() || plan.is_null() {
+            return Ok(false);
+        }
+        let p0 = snapshot::plan_tree(plan as *mut sift_abi::PgNode, ptr::null_mut())?;
+        if p0.has_external_params {
+            return Ok(false);
+        }
+        let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: planned.cast(), fact: ptr::null() };
+        let mut walker = FusePlanWalker::new(0, true, true);
+        Ok(!walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), 0)?)
+    })
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
     w_ptr: *mut CPlanRaiseWalk,

@@ -1,6 +1,9 @@
-//! Which columns of a looked-up table a joined aggregate reads, and where it keeps them.
+//! Safe-Rust implementation of star-join planning, key extraction, cost
+//! pricing, dominance pruning, column resolution, and hoist eligibility
+//! (`src/agg/star/plan.c`).
 
 use crate::dim_guard::{MODE_INNER_EQUI, mode_keeps_fact};
+use crate::model::{SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS};
 use crate::star::dim_cost::STAR_MAX_PAY;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
@@ -11,10 +14,162 @@ pub const SAGG_SRC_ATTR: u32 = 0;
 /// `SIFT_AGG_SCALE_DATUM` sentinel (`src/agg/engine.h`).
 pub const SIFT_AGG_SCALE_DATUM: i32 = -1;
 
+/// Finds dimension index of `rti` in `dim_relids[..nd]`, or `-1`.
+#[inline]
+pub fn star_dim_of(dim_relids: &[u32], rti: u32) -> i32 {
+    for (i, &r) in dim_relids.iter().enumerate() {
+        if r == rti {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+/// Validates one special join of a star query and sets its bit in `left_mask`.
+#[inline]
+pub fn star_join_step(
+    dim_relids: &[u32],
+    is_left: bool,
+    rhs_singleton: bool,
+    rhs_rti: u32,
+    left_mask: &mut u32,
+) -> bool {
+    if !is_left || !rhs_singleton {
+        return false;
+    }
+    let d = star_dim_of(dim_relids, rhs_rti);
+    if d < 0 {
+        return false;
+    }
+    *left_mask |= 1u32 << (d as u32);
+    true
+}
+
+/// Checks if a single candidate output path dominates `reads`.
+#[inline]
+pub fn star_path_dominates(reads: f64, disabled: bool, skip_agg: bool, total_cost: f64, order_ok: bool) -> bool {
+    !disabled && !skip_agg && total_cost <= reads && order_ok
+}
+
 /// Checks whether a `Param` node is hoistable (`resolve_dim_expr_mutator`).
 #[inline]
 pub const fn star_hoist_param_ok(is_extern: bool, is_exec: bool, in_subparams: bool, initplan_ok: bool) -> bool {
     is_extern || (is_exec && (in_subparams || initplan_ok))
+}
+
+/// Validates and classifies a single join clause (`clause_key`).
+///
+/// Returns `0` = reject, `1` = skip (clone), `2` = add key on `dim_out` with
+/// `swapped_out` indicating whether `(a, b)` must be swapped so `a` is fact.
+pub fn star_classify_clause_key(
+    fact_rti: u32,
+    dim_relids: &[u32],
+    left_mask: u32,
+    is_clone: bool,
+    is_key_op: bool,
+    is_pushed_down: bool,
+    a_valid: bool,
+    a_varno: u32,
+    b_valid: bool,
+    b_varno: u32,
+    a_in_outer: bool,
+    b_in_outer: bool,
+) -> (u8, i32, bool) {
+    if is_clone {
+        return (1, -1, false);
+    }
+    if !is_key_op || !a_valid || !b_valid {
+        return (0, -1, false);
+    }
+    let swapped = b_varno == fact_rti;
+    let (fa, db, dim_in_outer) = if swapped { (b_varno, a_varno, a_in_outer) } else { (a_varno, b_varno, b_in_outer) };
+    if fa != fact_rti {
+        return (0, -1, false);
+    }
+    let d = star_dim_of(dim_relids, db);
+    if d < 0 {
+        return (0, -1, false);
+    }
+    let is_left = ((left_mask >> (d as u32)) & 1) != 0;
+    if is_pushed_down == is_left || (is_left && dim_in_outer) {
+        return (0, -1, false);
+    }
+    (2, d, swapped)
+}
+
+/// Validates `none_rels` (256-bit mask) against `dim_relids` and `left_mask`,
+/// building `dim_empty_none` (`try_fact`).
+pub fn star_empty_none_mask_bits(dim_relids: &[u32], left_mask: u32, none_bits: &[u64; 4]) -> Option<u32> {
+    let mut mask = 0u32;
+    for (wi, &word_init) in none_bits.iter().enumerate() {
+        let mut w = word_init;
+        while w != 0 {
+            let rti = ((wi as u32) << 6) + w.trailing_zeros();
+            w &= w - 1;
+            let d = star_dim_of(dim_relids, rti);
+            if d < 0 || ((left_mask >> (d as u32)) & 1) != 0 {
+                return None;
+            }
+            mask |= 1u32 << (d as u32);
+        }
+    }
+    Some(mask)
+}
+
+/// Returns true iff a dimension table fits the star memory budget (`dim_fits`).
+#[inline]
+pub fn star_dim_fits(bytes: f64, limited: bool, budget: u64) -> bool {
+    let factor = if limited { 2.0 } else { 1.0 };
+    bytes * factor <= budget as f64
+}
+
+/// Accumulates startup and total extra costs for `star_add_fn`.
+pub fn star_add_costs(
+    found: &[bool],
+    dim_costs: &[f64],
+    child_rows: &[f64],
+    dense: &[bool],
+    input_rows: f64,
+    cpu_operator_cost: f64,
+    row_tests: bool,
+    unnest_exists_cost: f64,
+    key_share: f64,
+) -> (f64, f64) {
+    let n = found.len().min(dim_costs.len()).min(child_rows.len()).min(dense.len());
+    let mut xs = 0.0;
+    let mut xt = 0.0;
+    for i in 0..n {
+        let load_ops = if dense[i] { SIFT_STAR_DENSE_LOAD_OPS } else { SIFT_STAR_LOAD_OPS };
+        let probe_ops = if dense[i] { SIFT_STAR_DENSE_PROBE_OPS } else { SIFT_STAR_PROBE_OPS };
+        if !found[i] {
+            xs += dim_costs[i];
+            xt += dim_costs[i] + child_rows[i] * cpu_operator_cost * load_ops;
+        }
+        xt += input_rows * cpu_operator_cost * probe_ops;
+    }
+    if row_tests {
+        let share = if key_share > 0.0 { key_share } else { 1.0 };
+        xt += unnest_exists_cost * share;
+    }
+    (xs, xt)
+}
+
+/// Sorts candidate fact indices `(relid, tuples)` by `tuples DESC, relid ASC`
+/// (`by_tuples_desc`).
+pub fn star_sort_facts(relids: &mut [u32], tuples: &mut [f64]) {
+    let n = relids.len().min(tuples.len());
+    let mut pairs: Vec<(u32, f64)> = (0..n).map(|i| (relids[i], tuples[i])).collect();
+    sift_host::sort::sort_by(&mut pairs[..], &mut |a, b| {
+        if a.1 != b.1 {
+            if a.1 > b.1 { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
+        } else {
+            a.0.cmp(&b.0)
+        }
+    });
+    for (i, (r, t)) in pairs.into_iter().enumerate() {
+        relids[i] = r;
+        tuples[i] = t;
+    }
 }
 
 /// Checks `star_compile_fn` unnest-exists allowance.

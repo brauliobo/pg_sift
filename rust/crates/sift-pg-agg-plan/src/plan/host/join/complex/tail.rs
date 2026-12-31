@@ -499,8 +499,14 @@ fn dimcache_exec(
     Ok(ap)
 }
 pub fn dimcache_whole_table(a: *mut PgNode, b: u64) -> Result<(u64, u64), SiftError> {
-    crate::plan::dim::cache::dimcache_whole_table(a, b as i16)
-        .map(|(heap, att)| (heap as usize as u64, i64::from(att) as u64))
+    let mut att = 0i16;
+    let p = crate::plan::host::invoke::ptr_ptr_int_ptr(
+        ext::sift_dimcache_whole_table as *mut PgNode,
+        a,
+        b,
+        (&raw mut att).cast(),
+    )?;
+    Ok(((p) as usize as u64, i64::from(att) as u64))
 }
 pub fn dimension_cache_find(
     a: *mut PgNode,

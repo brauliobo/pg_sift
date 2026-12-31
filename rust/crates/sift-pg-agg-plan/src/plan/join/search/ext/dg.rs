@@ -2,9 +2,9 @@ use crate::plan::abi::join::CSiftAggJoinDim;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE,
-    list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag,
-    pg_strip_relabel, pg_var_info,
+    CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE,
+    OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type,
+    pg_node_tag, pg_strip_relabel, pg_var_info,
 };
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
@@ -436,6 +436,18 @@ pub(crate) fn handle_dg_ext(
                 }
                 5 => out[0] = u64::from(pairs::subquery_blocking(&HOST, a, b)?),
                 6 => out[0] = u64::from(pairs::need_block(&HOST, a)?),
+                100..=199 => {
+                    let gd = &*pc_u64::<CSiftAggGuardDim>(a).add((c - 100) as usize);
+                    out[0] = u64_p(gd.rels);
+                    out[1] = u64::from(gd.mode as u8)
+                        | (u64::from(gd.has_on) << 8)
+                        | (u64::from(gd.nkeys as u8) << 16)
+                        | (u64::from(gd.null_safe) << 32);
+                }
+                200..=299 => {
+                    let gd = &*pc_u64::<CSiftAggGuardDim>(a).add((c - 200) as usize);
+                    out[0] = u64_p(gd.keys[b as usize].cast_mut());
+                }
                 300 => {
                     let jd = &*pc_u64::<CSiftAggJoinDim>(a);
                     let mut ns = 0u32;

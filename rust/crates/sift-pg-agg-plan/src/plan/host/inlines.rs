@@ -725,5 +725,5 @@ pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::P
     Ok(unsafe { pg_try_call(|| (exports::sift_vn_rewrite_aggs_opts(e.cast(), true)).cast::<sift_abi::PgNode>()) }?)
 }
 pub fn sift_vn_rewrite_tlist(tl: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tl.cast(), true)?)
+    Ok(crate::plan::host::invoke::ptr_ptr_bool(exports::sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode, tl, 1)?)
 }

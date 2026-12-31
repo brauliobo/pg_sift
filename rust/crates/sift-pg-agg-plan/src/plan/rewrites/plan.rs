@@ -28,7 +28,7 @@ use crate::plan::join::search::exports::agg_spec_ext;
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
 };
-use crate::plan::pb::rules_cte::const_keys_number;
+use crate::plan::pb::rules_cte::sift_agg_const_keys_number;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::path_build::{postgres_join_path_impl, spec_collect_params_impl};
 pub use crate::plan::rewrites::plan_compile::*;
@@ -36,7 +36,7 @@ pub use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_s
 pub use crate::plan::rewrites::plan_paths::*;
 use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
-use crate::plan::star::payload::group_key_resno;
+use crate::plan::star::plan::group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
@@ -93,7 +93,8 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
                 add_scan_var(p, out_e)?;
             }
         }
-        let nconst = const_keys_number(p.cast(), glen as i32);
+        let nconst = invoke::int_ptr_int(sift_agg_const_keys_number as *mut sift_abi::PgNode, p.cast(), glen as u64)?
+            as i64 as i32;
         let (ok, cg) = compile_keys_finish(
             ap.spec.nkeys,
             nconst,
@@ -399,8 +400,24 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
 pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
     unsafe { run_pg(false, || index_owned_impl(ix as *mut _)) }
 }
+pub unsafe extern "C" fn sift_agg_outputs_as_written(p: *const CAggPlan, having: *const c_void) -> bool {
+    unsafe { run_pg(false, || outputs_as_written_impl(p, having as *mut sift_abi::PgNode)) }
+}
+pub unsafe extern "C" fn sift_agg_compile_head(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
+    unsafe { run_pg(false, || compile_head_impl(p, extra.cast(), group_exprs.cast())) }
+}
 pub unsafe fn sift_agg_compile_on(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
     unsafe { run_pg(false, || compile_on_impl(p, extra.cast(), group_exprs.cast())) }
+}
+pub unsafe extern "C" fn sift_agg_add_group_path(
+    p: *mut CAggPlan,
+    output_rel: *mut sift_abi::HostRelOptInfo,
+    group_exprs: *mut PgList,
+    having: *mut c_void,
+) {
+    unsafe {
+        run_pg((), || add_group_path_impl(p, output_rel.cast(), group_exprs.cast(), having.cast()));
+    }
 }
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group

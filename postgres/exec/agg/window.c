@@ -460,9 +460,9 @@ SiftStatus sift_two_pg_aggregate(bool *flag0, bool *flag1, bool *flag2, int64 in
 		(*value1) = ((const SiftTwoExtPlan *)arg1)->base.agg[(int)index1].src;
 		(*flag0) = ((const SiftTwoExtPlan *)arg0)->base.agg[(int)index1].has_bin;
 		(*flag1) = ((const SiftTwoExtPlan *)arg1)->base.agg[(int)index1].has_bin;
-		/* two parts: the padding between op and val holds no value */
-		const SiftTwoBinPred *a = &arg0->base.agg[(int)index1].bin, *b = &arg1->base.agg[(int)index1].bin;
-		(*flag2) = memcmp(a, b, offsetof(SiftTwoBinPred, op) + sizeof(a->op)) == 0 && memcmp(a->val, b->val, sizeof(a->val)) == 0;
+		(*flag2) = memcmp(&((const SiftTwoExtPlan *)arg0)->base.agg[(int)index1].bin,
+						  &((const SiftTwoExtPlan *)arg1)->base.agg[(int)index1].bin,
+						  sizeof(((const SiftTwoExtPlan *)arg0)->base.agg[(int)index1].bin)) == 0;
 		(*index2) = ((const SiftTwoExtPlan *)arg0)->base.agg[(int)index1].ecol;
 		(*index3) = ((const SiftTwoExtPlan *)arg1)->base.agg[(int)index1].ecol;
 	}

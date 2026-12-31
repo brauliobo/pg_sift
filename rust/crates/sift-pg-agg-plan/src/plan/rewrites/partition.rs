@@ -11,12 +11,12 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
-use crate::plan::fuse::api::{fuse_plan_ok_impl, sift_agg_fuse_plan_paths};
+use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
-use crate::plan::ir::emit_cost::partition_rows_cost;
+use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
 use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
@@ -287,13 +287,13 @@ fn pt_ext_dispatch(
                 let ap = &mut *p;
                 ap.spec.date_range_raises = false;
                 ap.spec.fuse_paths_flags = 0;
-                if ok {
-                    let (quiet, range_raises) = fuse_plan_ok_impl(ap.root, &raw const ap.spec)?;
-                    ap.spec.may_raise = !quiet;
-                    ap.spec.date_range_raises = range_raises;
-                } else {
-                    ap.spec.may_raise = false;
-                }
+                ap.spec.may_raise = ok
+                    && invoke::bool_ptr_ptr_ptr(
+                        sift_agg_fuse_plan_ok as *mut sift_abi::PgNode,
+                        ap.root.cast(),
+                        (&raw const ap.spec) as *mut sift_abi::PgNode,
+                        (&raw mut ap.spec.date_range_raises).cast(),
+                    )? == 0;
                 if ok && !ap.spec.may_raise {
                     let _ =
                         invoke::void_ptr(sift_agg_fuse_plan_paths as *mut sift_abi::PgNode, (&raw mut ap.spec).cast())?;
@@ -583,7 +583,12 @@ pub fn add_rows_partition_paths_impl(
     if run_part_plan(root, input_rel, output_rel, ptr::null_mut(), ptr::null_mut(), k, &raw mut first)? == 0 {
         return Ok(());
     }
-    let (fed, scan) = partition_rows_cost((&raw const first).cast())?;
+    let mut scan = 0.0f64;
+    let fed = f64::from_bits(invoke::f64_ptr_ptr(
+        sift_agg_partition_rows_cost as *mut sift_abi::PgNode,
+        (&raw const first) as *mut sift_abi::PgNode,
+        (&raw mut scan).cast(),
+    )?);
     let prune_start = invoke::bool_ptr(
         sift_agg_part_prune_at_start as *mut sift_abi::PgNode,
         (&raw const first.spec) as *mut sift_abi::PgNode,
@@ -652,6 +657,12 @@ pub unsafe extern "C" fn sift_agg_table_attnos(
         }))
     })
     .cast()
+}
+pub(crate) fn join_fact_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    Ok(crate::plan::pb::core::plan_fact_ok_rs(root, fact.cast())? || partitioned_rel_ok_impl(root.cast(), fact)?)
 }
 pub unsafe fn sift_agg_partition_paths(
     root: *mut sift_abi::HostPlannerInfo,

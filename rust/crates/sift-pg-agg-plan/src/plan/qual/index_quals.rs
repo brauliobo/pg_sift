@@ -20,14 +20,17 @@ use crate::plan::bridge::rewrite::u2p;
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::cte::cols_api;
-use crate::plan::fuse::show::json_length_qual;
+use crate::plan::fuse::show::sift_agg_json_length_qual;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
 use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
 use crate::plan::pb::exports::sift_agg_tid_qual;
-use crate::plan::qual::exports::{sift_agg_json_doc_att, sift_agg_qual_private_strategy, sift_agg_rel_leaves};
+use crate::plan::qual::exports::{
+    sift_agg_contains_quals, sift_agg_json_doc_att, sift_agg_json_qual, sift_agg_json_text_qual,
+    sift_agg_qual_like_exact, sift_agg_qual_private_strategy, sift_agg_rel_leaves,
+};
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -409,8 +412,11 @@ fn ql_ext_tail(
                         c == 4 || hd || (ap.is_table && !tjson) || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                     if !skip {
                         let rel = plan_rel_impl(p_ptr)?;
-                        out[0] =
-                            (crate::plan::qual::jsonb::eval::json_qual((&raw const rel).cast(), b_p)?) as usize as u64;
+                        out[0] = (invoke::ptr_ptr_ptr(
+                            sift_agg_json_qual as *mut PgNode,
+                            (&raw const rel) as *mut sift_abi::PgNode,
+                            b_p,
+                        )?) as usize as u64;
                     }
                     out[1] = u64::from(hd);
                 }
@@ -426,7 +432,11 @@ fn ql_ext_tail(
                 }
                 10 => {
                     let rel = plan_rel_impl(p_ptr)?;
-                    let ts = crate::plan::qual::contains::contains_quals((&raw const rel).cast(), b_p)?;
+                    let ts = invoke::ptr_ptr_ptr(
+                        sift_agg_contains_quals as *mut PgNode,
+                        (&raw const rel) as *mut sift_abi::PgNode,
+                        b_p,
+                    )?;
                     out[0] = (ts) as usize as u64;
                     if ts.is_null() {
                         out[1] = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
@@ -468,7 +478,12 @@ fn ql_ext_tail(
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()
                             } else {
-                                (json_length_qual((&raw const rel).cast(), b_p.cast())?).cast()
+                                (invoke::ptr_ptr_ptr(
+                                    sift_agg_json_length_qual as *mut PgNode,
+                                    (&raw const rel) as *mut sift_abi::PgNode,
+                                    b_p,
+                                )?)
+                                .cast()
                             };
                             if !iq.is_null() {
                                 ap.spec.indexqual = (lappend(ap.spec.indexqual.cast(), (iq) as usize as u64)?).cast();
@@ -585,7 +600,7 @@ pub fn ql_ext_dispatch(
                 let lk = (eff == COL_STRAT_LIKE || eff == COL_STRAT_NOT_LIKE)
                     && agg_class(ct) == SAGG_C_TEXT
                     && on_const_nn
-                    && crate::plan::qual::batch::qual_like_exact(on)?;
+                    && invoke::bool_ptr(sift_agg_qual_like_exact as *mut PgNode, on)? != 0;
                 let nf = ct == NUMERICOID && tm >= VARHDRSZ && sift_agg_numeric_typmod_scale(tm) == sc;
                 let nk =
                     ct == NUMERICOID && on_const_nn && sift_col_numeric_key_fits(sc, read::const_value(on) as usize);
@@ -692,8 +707,11 @@ pub fn ql_ext_dispatch(
             let is_u = has_unnest_seed(ap);
             if is_u && !ap.is_table {
                 let rel = plan_rel_impl(p_ptr)?;
-                out[0] =
-                    (crate::plan::qual::jsonb::eval::json_text_qual((&raw const rel).cast(), b_p)?) as usize as u64;
+                out[0] = (invoke::ptr_ptr_ptr(
+                    sift_agg_json_text_qual as *mut PgNode,
+                    (&raw const rel) as *mut sift_abi::PgNode,
+                    b_p,
+                )?) as usize as u64;
             }
         }
         909 => {

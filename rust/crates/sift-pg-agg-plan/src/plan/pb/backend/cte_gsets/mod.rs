@@ -25,6 +25,7 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
+use crate::plan::rewrites::plan::{sift_agg_add_group_path, sift_agg_compile_head, sift_agg_outputs_as_written};
 use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
 use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;

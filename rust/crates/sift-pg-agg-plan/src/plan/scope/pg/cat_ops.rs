@@ -19,6 +19,7 @@ use crate::plan::pb::exports::card::{
     sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost, sift_agg_scan_price,
 };
 use crate::plan::pb::exports::sift_agg_group_spill_cost;
+use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
 use crate::plan::s1::exports::sift_agg_spec_serial_why;
 use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::{c_int, c_void};
@@ -106,9 +107,7 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         ]);
     }
     if b == 4 {
-        crate::plan::rewrites::path_build::spec_collect_params_impl(a.cast(), unsafe {
-            &mut *crate::pg::node_ptr(g(0)).cast()
-        })?;
+        invoke::void_ptr_ptr(sift_agg_spec_collect_params as *mut sift_abi::PgNode, a, crate::pg::node_ptr(g(0)))?;
         return Ok([0; 4]);
     }
     if b == 3 {

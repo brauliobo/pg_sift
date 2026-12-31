@@ -5,7 +5,6 @@ use crate::plan::host::inlines::copy_string;
 use crate::plan::host::scope::run::*;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
-use crate::plan::order::osa::osa_shippable;
 use core::ffi::c_void;
 use core::mem;
 use sift_pg_base::pg::pg_try_call;
@@ -53,7 +52,9 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let vol = is_vol(tfn_id)? || is_vol(ffn)?;
             let par = is_ps(agg_oid)? && is_ps(tfn_id)? && is_ps(cfn)? && is_ps(sfn)? && is_ps(dfn)?;
             let pgcat = unsafe { pg_try_call(|| (get_func_namespace((agg_oid) as u32)) as u64) }? == 11;
-            let osa = !a.plan.is_null() && osa_shippable(a.plan.cast())?;
+            let osa = !a.plan.is_null()
+                && crate::plan::host::invoke::bool_ptr(sift_agg_osa_shippable as *mut sift_abi::PgNode, a.plan.cast())?
+                    != 0;
             a.action = u64::from(vol)
                 | (u64::from(cfn != 0) << 1)
                 | (u64::from(is_polymorphic(tty as u32)) << 2)

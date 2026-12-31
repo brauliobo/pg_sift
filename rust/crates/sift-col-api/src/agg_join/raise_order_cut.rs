@@ -268,8 +268,7 @@ pub(crate) fn star_filter_covers_cut<H: JoinHost>(h: &H, plan: u64, sh: u64) -> 
     let elem_semi = ((meta[0] >> 1) & 1) != 0;
     let has_x_resid = ((meta[0] >> 2) & 1) != 0;
     let limit_d = meta[1] as usize;
-    let only_tests_rows = hdr.sub_qual != 0 && hdr.nmain == hdr.nd;
-    if !x_present || (elem_semi && !only_tests_rows) || hdr.splits_list != 0 {
+    if !x_present || elem_semi || hdr.splits_list != 0 {
         return Ok(None);
     }
     if has_x_resid {

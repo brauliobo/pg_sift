@@ -6,6 +6,7 @@ pub mod scope_summary;
 use super::{bridge, u2p};
 use crate::guard;
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
+use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;

@@ -1,5 +1,6 @@
 use crate::guard::run_ffi;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
+use crate::plan::abi::join::SIFT_STAR_MAX_KEYS;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
@@ -18,7 +19,6 @@ pub const OID_INT8RANGE: u32 = 3926;
 pub use crate::abi::consts::C_COLLATION_OID;
 pub use crate::abi::consts::F_JSONB_BUILD_ARRAY_ANY;
 pub use crate::abi::consts::SVD_PG_EXPR;
-pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 pub use crate::plan::consts::{
     AGG_REFUSE_JOIN as SIFT_AGG_REFUSE_JOIN, F_JSONB_EQ, INDEX_VAR, INNER_VAR, OUTER_VAR, SIFT_AGG_ARM_SINGLE,
     SIFT_AGG_PGX_RELID, SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT,
@@ -29,6 +29,18 @@ pub use sift_plan_ir::join_pg_wire_types::{
     CSiftLookupReads, PgCostGucs, SAGG_RCAT_BUDGET, SAGG_RCAT_CHILD_UNAVAIL, SAGG_RCAT_EVAL_ORDER, SAGG_RCAT_SHAPE,
     TEXT_EQUAL_OP,
 };
+/// C-ABI mirror of `SiftAggGuardDim` (`src/agg/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggGuardDim {
+    pub rels: *mut c_void,
+    pub mode: u32,
+    pub has_on: bool,
+    pub nkeys: c_int,
+    pub keys: [*const c_void; SIFT_STAR_MAX_KEYS],
+    pub null_safe: u32,
+}
+pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 /// C-ABI mirror of `SiftBatchFilter` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

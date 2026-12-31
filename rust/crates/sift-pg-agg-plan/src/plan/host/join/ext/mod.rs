@@ -1,4 +1,3 @@
-use crate::plan::fuse::api::group_order_may_raise;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
@@ -53,10 +52,12 @@ pub use crate::plan::cte::exports::{
     func_series_nonempty, sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts,
     sift_cte_series_nonempty,
 };
+pub use crate::plan::dim::cache::sift_dimcache_whole_table;
 pub use crate::plan::expr::lower::{
     sift_agg_input_add_value, sift_agg_input_add_var, sift_agg_input_init_info, sift_agg_input_init_rel,
     sift_agg_input_init_table,
 };
+pub use crate::plan::fuse::api::sift_agg_group_order_may_raise;
 pub use crate::plan::group::node::{
     sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_new_within, sift_agg_group_next,
     sift_agg_group_update,
@@ -64,12 +65,14 @@ pub use crate::plan::group::node::{
 pub use crate::plan::group::order::{
     sift_agg_explain_groups, sift_agg_order_end, sift_agg_order_next, sift_agg_order_run,
 };
+pub use crate::plan::ir::emit_cost::{sift_agg_plan_rows_scan_price, sift_agg_star_dim_bytes};
 pub use crate::plan::ir::extract_grain::sift_agg_compile_fact;
 pub use crate::plan::join::grace::{sift_rs_gjoin_build, sift_rs_gjoin_build_done, sift_rs_gjoin_probe};
 pub use crate::plan::join::grace_spill::sift_rs_gjoin_stats;
 pub use crate::plan::node::datum::{
     sift_agg_result_put, sift_agg_result_vec_type, sift_agg_type_native, vec_datum_res,
 };
+pub use crate::plan::node::explain::sift_agg_explain_join_names;
 pub use crate::plan::node::misc::{sift_agg_exec_begin, sift_agg_exec_reset};
 pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::exports::card::{
@@ -88,7 +91,9 @@ pub use crate::plan::pb::exports::{
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
-pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};
+pub use crate::plan::rewrites::path_build::{
+    sift_agg_explain_count, sift_agg_explain_index, sift_agg_spec_collect_params,
+};
 pub use crate::plan::rewrites::plan::{sift_agg_compile_on, sift_agg_index_owned};
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
 pub use crate::plan::scope::route_plan::{sift_agg_scope_route_build, sift_agg_scope_route_explain};
@@ -100,6 +105,7 @@ pub use crate::plan::scope::scan_shell::{
 pub use crate::plan::star::run_exports::sift_agg_star_budget;
 pub use crate::plan::tail::lateral_arms::{sift_agg_is_lateral_arm_case, sift_agg_short_mutator};
 pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
+pub use crate::plan::tail::topn_rows::{sift_agg_rows_add, sift_agg_rows_compile};
 pub use crate::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim;
 pub use crate::plan::unnest::exists::plan::{
     sift_agg_unnest_exists_seed, sift_agg_unnest_split_flag, sift_agg_unnest_test_info, sift_agg_unnest_test_ri,
@@ -165,7 +171,11 @@ pub fn result_type(a: u64, b: u64, c: *mut PgNode) -> Result<[u64; 4], SiftError
 pub fn aggregate_errors(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode) -> Result<[u64; 4], SiftError> {
     return Ok([
         if !a.is_null() { u64::from(cols_api::gen_raises_rs(a)?) } else { 0 },
-        if !b.is_null() { u64::from(group_order_may_raise(unsafe { &*b.cast() })?) } else { 0 },
+        if !b.is_null() {
+            crate::plan::host::invoke::bool_ptr(sift_agg_group_order_may_raise as *mut PgNode, b)?
+        } else {
+            0
+        },
         if !c.is_null() { u64::from(crate::plan::host::inlines::sift_agg_ext_piped(c)) } else { 0 },
         0,
     ]);
@@ -393,7 +403,7 @@ pub fn session_dependent(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::util::packed_expr_matches(a, false)?))
 }
 pub fn has_numeric_paths(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_agg_has_numeric_paths as *mut PgNode, a)?)
+    Ok(crate::plan::host::invoke::bool_ptr(sift_agg_has_numeric_paths as *mut PgNode, a)?)
 }
 pub fn piped_keeps_fact(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::piped_keeps_fact_rs(a)?))
@@ -417,19 +427,17 @@ pub fn star_dim_bytes(
     value4: u64,
     value5: u64,
 ) -> Result<u64, SiftError> {
-    Ok(Ok::<f64, SiftError>(unsafe {
-        crate::plan::ir::emit_cost::star_dim_bytes(
-            a as u32,
-            b as u32,
-            value0.cast(),
-            value1 as i32,
-            f64::from_bits(value2),
-            value3 as i32 as f64,
-            f64::from_bits(value4),
-            value5,
-        )
-    })?
-    .to_bits())
+    Ok(crate::plan::host::invoke::f64_u32_u32_ptr_int_f64_f64_f64_u64(
+        sift_agg_star_dim_bytes as *mut PgNode,
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        (value3 as i32 as f64).to_bits(),
+        value4,
+        value5,
+    )?)
 }
 pub fn rte_stored(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_agg_rte_stored(a)))

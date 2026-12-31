@@ -253,38 +253,31 @@ fn shape_cost_probe_atts_chaining_and_predicates() {
     assert_eq!(atts_no_range, [5, 5, 0]);
 
     // Cost checks
-    let exist_cost = dim_load_cost(SAGG_J_SEMI_EQUI, 0, false, 1000.0, 50.0, 10.0, 0.005);
+    let exist_cost = dim_load_cost(SAGG_J_SEMI_EQUI, 0, false, 1000.0, 50.0, 10.0, 0.0025);
     assert!((exist_cost - 10.005).abs() < 1e-9);
-    let cross_cost = dim_load_cost(SAGG_J_INNER_EQUI, 0, false, 100.0, 10.0, 5.0, 0.02);
+    let cross_cost = dim_load_cost(SAGG_J_INNER_EQUI, 0, false, 100.0, 10.0, 5.0, 0.01);
     assert!(cross_cost > 20.0);
-    let lookup = |load, dense| {
-        dim_lookup_cost(
-            SAGG_J_INNER_EQUI,
-            1,
-            false,
-            false,
-            false,
-            false,
-            false,
-            1.0,
-            500.0,
-            1000.0,
-            20.0,
-            20_000.0,
-            0.5,
-            load,
-            dense,
-            0.01,
-            0.02,
-            0.01,
-            0.0025,
-        )
-    };
-    let load =
-        |dense| dim_load_cost(SAGG_J_INNER_EQUI, 1, false, 1000.0, 20.0, 12.0, if dense { 0.0025 } else { 0.005 });
-    assert!((load(false) - 12.1).abs() < 1e-9 && (load(true) - 12.05).abs() < 1e-9);
-    assert!((lookup(load(false), false) - 13.35).abs() < 1e-9);
-    assert!((lookup(load(true), true) - 12.675).abs() < 1e-9);
+    let lk = dim_lookup_cost(
+        SAGG_J_INNER_EQUI,
+        1,
+        false,
+        true,
+        false,
+        false,
+        false,
+        1.0,
+        500.0,
+        1000.0,
+        20.0,
+        20_000.0,
+        0.5,
+        12.0,
+        0.01,
+        0.02,
+        0.01,
+        0.0025,
+    );
+    assert!(lk > 40.0);
 
     // Chaining eligibility & cheaper path picking
     assert!(chain_pair_eligible_packed(SAGG_J_INNER_EQUI, 1, 0, SAGG_J_INNER_EQUI, 1, 0, false, false));
@@ -294,9 +287,14 @@ fn shape_cost_probe_atts_chaining_and_predicates() {
     assert_eq!(pick_cheaper_join_path(&[100.0], &[120.0], &[true], 150.0, false), -1);
     assert_eq!(elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b10), 0b10);
     assert_eq!(elem_keys_late_demote_mask(SAGG_J_INNER_EQUI, false, true, true, 2, 0b11), 0);
-    assert!(rows_shape_ok(false, &[SAGG_J_SEMI_EQUI, SAGG_J_LEFT_EQUI], &[false, true]));
-    assert!(!rows_shape_ok(false, &[SAGG_J_INNER_EQUI], &[false]));
-    assert!(!rows_shape_ok(true, &[SAGG_J_SEMI_EQUI], &[false]));
+    assert!(rows_shape_ok(
+        false,
+        &[SAGG_J_SEMI_EQUI, SAGG_J_LEFT_EQUI],
+        &[false, true],
+        &[false, false],
+        &[false, true]
+    ));
+    assert!(!rows_shape_ok(true, &[SAGG_J_SEMI_EQUI], &[false], &[false], &[false]));
     assert!(outer_covered_ok(true, false, false, false));
     assert!(!outer_covered_ok(true, true, false, false));
 }

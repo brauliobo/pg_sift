@@ -40,6 +40,7 @@ use crate::plan::join::search::exports::{join_in_target, placeholder_is_expr};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
+use crate::plan::qual::exports::sift_agg_values_exact;
 use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
 use crate::plan::star::columns;
 
@@ -233,7 +234,10 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
             }
             6 => {
                 let rel = plan_rel_impl(p)?;
-                if crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?
+                if invoke::bool_ptr(
+                    sift_agg_values_exact as *mut sift_abi::PgNode,
+                    (&raw const rel) as *mut sift_abi::PgNode,
+                )? != 0
                     && compile_sort_key_impl(p, crate::pg::node_ptr(a), &raw mut col)?
                 {
                     out[0] = u64::from(push_col_key(p, &col, false, b)?);

@@ -1,7 +1,6 @@
 use super::*;
 use crate::ile::{call_raises, safety};
 use crate::plan::bridge::{ast_helpers, pg};
-use crate::plan::fuse::exec_safety::subplan_is_quiet;
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::datum;
 use crate::plan::qual::jsonb;
@@ -170,7 +169,7 @@ pub(crate) fn drop_restated(node: *mut sift_abi::PgNode, other: *mut sift_abi::P
     Ok(crate::plan::host::invoke::bool_ptr_ptr(sift_agg_cte_drop_restated as *mut sift_abi::PgNode, node, other)?)
 }
 pub(crate) fn quiet_subplan(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    subplan_is_quiet(node.cast(), other.cast()).map(u64::from)
+    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_subplan_is_quiet(node.cast(), other.cast()))) }?)
 }
 pub(crate) fn having_safe(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_gset_having_safe(node.cast()) }.map(u64::from)?)

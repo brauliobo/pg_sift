@@ -471,10 +471,6 @@ pub fn dim_mask_eval<H: JoinHost>(h: &H, sh: u64, target_bms: u64, want_none: bo
 
 pub fn dim_null_skip_mask<H: JoinHost>(h: &H, root: u64, out: u64, sh: u64) -> Result<u32, H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let fact_quals = h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, hdr.fact_ptr, 0, 0)?[2];
-    if !h.rinfos_raise(root, fact_quals)? {
-        return Ok(0);
-    }
     let paths = own_paths(h, root, out)?;
     let par = h.ext0(ER_EXT_OWN_PATHS_META, out, 0, 5)?[0];
     let elem_rels =
