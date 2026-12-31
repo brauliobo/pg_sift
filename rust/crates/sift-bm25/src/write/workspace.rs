@@ -8,8 +8,13 @@ pub trait Workspace {
     /// Bytes the write may hold in memory.
     fn budget(&self) -> usize;
 
-    /// Temporary bytes that stay in memory up to `memory`.
+    /// Temporary bytes that stay in memory up to `memory`. They are read in any order.
     fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError>;
+
+    /// Temporary bytes that are read in order, from the start or from a mark.
+    fn run(&self) -> Result<Self::Spool, SiftError> {
+        self.spool(0)
+    }
 
     /// Lets the caller stop the write or slow it down.
     fn check(&self) -> Result<(), SiftError>;
@@ -19,19 +24,42 @@ pub trait Workspace {
     }
 }
 
+/// A place in a spool where a reader can start. It is valid in every process that can open the spool.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct SpoolMark(pub u64);
+
 /// Bytes that are appended first and then read, any number of times.
 pub trait Spool: ByteSink {
     type Reader<'s>: ByteSource
     where
         Self: 's;
 
-    fn reader(&self) -> Result<Self::Reader<'_>, SiftError>;
+    /// Makes the next byte a place where a reader can start.
+    fn mark(&mut self) -> Result<SpoolMark, SiftError>;
+
+    /// The bytes from `from` on. A reader costs little: code makes one for each piece it needs.
+    fn reader(&self, from: SpoolMark) -> Result<Self::Reader<'_>, SiftError>;
+
+    /// Bytes a reader holds in memory.
+    fn reader_memory(&self) -> usize;
 }
 
 impl Spool for Vec<u8> {
     type Reader<'s> = &'s [u8];
 
-    fn reader(&self) -> Result<&[u8], SiftError> {
-        Ok(self)
+    fn mark(&mut self) -> Result<SpoolMark, SiftError> {
+        Ok(SpoolMark(self.len() as u64))
     }
+
+    fn reader(&self, from: SpoolMark) -> Result<&[u8], SiftError> {
+        self.get(from.0 as usize..).ok_or_else(|| SiftError::invariant("sift: a spool is read after its end"))
+    }
+
+    fn reader_memory(&self) -> usize {
+        0
+    }
+}
+
+pub(super) fn read_all<S: Spool>(spool: &S) -> Result<S::Reader<'_>, SiftError> {
+    spool.reader(SpoolMark::default())
 }

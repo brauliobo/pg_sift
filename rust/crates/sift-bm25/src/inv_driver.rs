@@ -30,29 +30,45 @@ const fn doc_dl(d: u64) -> u16 {
 
 /// Host callbacks for `InvDriver` (`src/bm25/bridge/inv.c`).
 pub trait InvHost {
-    fn check_reserve(&mut self, build_limit: usize, extra_bytes: usize, rs_live: usize) -> Result<(), SiftError>;
-    fn check_interrupts(&mut self) -> Result<(), SiftError>;
+    fn check_reserve(&mut self, _build_limit: usize, _extra_bytes: usize, _rs_live: usize) -> Result<(), SiftError> {
+        Ok(())
+    }
+    fn check_interrupts(&mut self) -> Result<(), SiftError> {
+        Ok(())
+    }
     fn segw_add_docs(
         &mut self,
-        keys: &[u64],
-        dl: &[u16],
-        fdl: Option<&[u16]>,
-        attrs: Option<&[i64]>,
-        nulls: Option<&[u8]>,
-    ) -> Result<(), SiftError>;
-    fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError>;
+        _keys: &[u64],
+        _dl: &[u16],
+        _fdl: Option<&[u16]>,
+        _attrs: Option<&[i64]>,
+        _nulls: Option<&[u8]>,
+    ) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no segment"))
+    }
+    fn segw_begin_term(&mut self, _term: &[u8], _df: u32, _haspos: bool) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no segment"))
+    }
     fn segw_put_postings(
         &mut self,
-        keys: &[u64],
-        tf: &[u8],
-        dl: &[u16],
-        pos: &[u8],
-        plen: &[u32],
-        haspos: bool,
-    ) -> Result<(), SiftError>;
-    fn segw_end_term(&mut self) -> Result<(), SiftError>;
-    fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError>;
-    fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError>;
+        _keys: &[u64],
+        _tf: &[u8],
+        _dl: &[u16],
+        _pos: &[u8],
+        _plen: &[u32],
+        _haspos: bool,
+    ) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no segment"))
+    }
+    fn segw_end_term(&mut self) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no segment"))
+    }
+    fn run_sample(&mut self, _term: &[u8]) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no run"))
+    }
+    fn run_put(&mut self, _data: &[u8]) -> Result<(), SiftError> {
+        Err(SiftError::invariant("sift: this host takes no run"))
+    }
 }
 
 /// Summary statistics returned by `InvDriver::spill_run`.
@@ -489,7 +505,7 @@ impl InvDriver {
             let t = &self.terms[st.idx as usize];
             let toff = t.term_off as usize;
             let tslice = &self.tbytes[toff..toff + usize::from(t.len)];
-            host.segw_begin_term(tslice, t.haspos)?;
+            host.segw_begin_term(tslice, t.df, t.haspos)?;
             let mut cur = InvTermCursor::new(t);
             while cur.left > 0 {
                 let n = read_term_chunk(

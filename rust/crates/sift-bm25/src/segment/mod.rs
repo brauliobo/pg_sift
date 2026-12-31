@@ -1,3 +1,4 @@
+pub mod batch;
 pub mod header;
 pub mod live;
 pub mod masks;

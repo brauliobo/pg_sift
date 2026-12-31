@@ -128,7 +128,7 @@ impl InvHost for CSiftInvBuf {
         }
     }
 
-    fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError> {
+    fn segw_begin_term(&mut self, term: &[u8], _df: u32, haspos: bool) -> Result<(), SiftError> {
         let pw = unsafe { sift_rs_r3_segw_begin_term(self.sw, term.as_ptr(), term.len() as i32)? };
         // SAFETY: `self.bt` is valid for the duration of `write_segment`.
         unsafe {

@@ -615,7 +615,7 @@ impl InvHost for DummyInvHost {
         self.docs_seen += keys.len();
         Ok(())
     }
-    fn segw_begin_term(&mut self, term: &[u8], _: bool) -> Result<(), SiftError> {
+    fn segw_begin_term(&mut self, term: &[u8], _: u32, _: bool) -> Result<(), SiftError> {
         self.terms_seen.push(String::from_utf8_lossy(term).into_owned());
         Ok(())
     }

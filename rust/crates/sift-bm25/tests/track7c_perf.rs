@@ -70,7 +70,7 @@ impl InvHost for CaptureInvHost {
         self.docs_seen += keys.len();
         Ok(())
     }
-    fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError> {
+    fn segw_begin_term(&mut self, term: &[u8], _df: u32, haspos: bool) -> Result<(), SiftError> {
         self.cur_term.clear();
         self.cur_term.extend_from_slice(term);
         self.cur_haspos = haspos;

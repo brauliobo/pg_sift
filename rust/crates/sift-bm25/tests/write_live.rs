@@ -31,10 +31,9 @@ impl LiveRun for Run {
     }
 }
 
-fn run(sink: &MemPages, pages: Extent) -> Run {
-    let bytes =
-        StreamReader::open(sink.clone(), vec![pages], PageId::new(LIVE, GENERATION)).expect("the pages are readable");
-    Run { pages, bytes }
+fn run(sink: &MemPages, pages: Extent) -> Result<Run, SiftError> {
+    let bytes = StreamReader::open(sink.clone(), vec![pages], PageId::new(LIVE, GENERATION))?;
+    Ok(Run { pages, bytes })
 }
 
 #[test]
@@ -42,7 +41,7 @@ fn every_document_of_a_new_segment_lives() {
     for (superblocks, docs) in [(1, 1), (1, 64), (3, 65), (40, 8191), (9000, 300_001)] {
         let mut sink = MemPages::new();
         let pages = write_rank_rows(&mut sink, GENERATION, superblocks, docs).expect("written");
-        let mut live = RankLive::open(run(&sink, pages), superblocks, docs).expect("opened");
+        let mut live = RankLive::open(run(&sink, pages).expect("readable"), superblocks, docs).expect("opened");
         assert_eq!(live.ndead().expect("counted"), 0);
         let mut dirty = vec![9; (superblocks as usize).div_ceil(8)];
         live.dirty(&mut dirty).expect("read");
@@ -72,7 +71,7 @@ fn regions_and_counts_of_a_new_segment_are_found() {
         let sources = (&mut ends.as_slice(), &mut rows.as_slice());
         let pages = write_region_rows(&mut sink, GENERATION, superblocks, slots, with_fields, sources.0, sources.1)
             .expect("written");
-        let mut live = RegionLive::open(run(&sink, pages), superblocks, 1 << 20).expect("opened");
+        let mut live = RegionLive::open(run(&sink, pages).expect("readable"), superblocks, 1 << 20).expect("opened");
         assert_eq!((live.header.nslots, live.header.ndead), (slots, 0));
         assert_eq!(live.dead_fields().expect("read").is_some(), with_fields);
         for (superblock, &(start, end)) in expected.iter().enumerate() {
