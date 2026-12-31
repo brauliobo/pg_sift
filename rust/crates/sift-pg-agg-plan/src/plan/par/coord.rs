@@ -11,13 +11,13 @@ use crate::plan::consts::{
 };
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{
-    SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN,
-    SAGG_SUM, SAGG_SUM_DISTINCT,
+    SAGG_AVG, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_ht::hash::hash1;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_exec::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
-use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
+use sift_pg_agg_exec::common::agg_kind_distinct;
 use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
 use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 pub use sift_plan_ir::par_coord_records::SiftRsParChunkBudgetArgs;
@@ -34,24 +34,8 @@ pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
     }
 }
 pub unsafe extern "C" fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32 {
-    unsafe {
-        let base = spec.cast::<u8>();
-        let (naggs, agg_ptr) = (
-            core::ptr::read_unaligned(base.add(SPEC_OFF_NAGGS).cast::<i32>()),
-            core::ptr::read_unaligned(base.add(SPEC_OFF_AGG).cast::<*const u8>()),
-        );
-        if agg_ptr.is_null() || naggs <= 0 {
-            return 0;
-        }
-        let mut n = 0u32;
-        for j in 0..naggs as usize {
-            let kind = core::ptr::read_unaligned(agg_ptr.add(j * SIFT_AGG_CALL_SIZE + CALL_OFF_KIND).cast::<u32>());
-            if matches!(kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT) {
-                n += 1;
-            }
-        }
-        n
-    }
+    let spec = unsafe { &*spec.cast::<CSiftAggSpec>() };
+    spec.calls.iter().filter(|call| agg_kind_distinct(call.kind)).count() as u32
 }
 pub fn sift_rs_par_share(slot_bytes: u64, stage_cap: u32, n_parts: u32, is_ungrouped_dist: bool) -> u64 {
     let staging = u64::from(stage_cap) * u64::from(n_parts);

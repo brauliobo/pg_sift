@@ -1,13 +1,11 @@
 use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE;
-use sift_pg_agg_exec::consts::{
-    CALL_OFF_ARG, CALL_OFF_KIND, CALL_OFF_NXCOLS, COL_OFF_SCALE, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE,
-    SIFT_AGG_SCALE_DATUM, SPEC_OFF_AGG, SPEC_OFF_NAGGS, SPEC_OFF_NSETS,
-};
+use sift_pg_agg_exec::common::agg_kind_distinct;
+use sift_pg_agg_exec::consts::SIFT_AGG_SCALE_DATUM;
 const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
 const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
 const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
@@ -104,38 +102,20 @@ pub unsafe fn sift_rs_dist_fill_value(
     }
 }
 pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const sift_abi::PgNode) -> bool {
-    unsafe {
-        use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
-        let base = spec.cast::<u8>();
-        let (naggs, agg_ptr, nsets) = (
-            ptr::read_unaligned(base.add(SPEC_OFF_NAGGS).cast::<i32>()),
-            ptr::read_unaligned(base.add(SPEC_OFF_AGG).cast::<*const u8>()),
-            ptr::read_unaligned(base.add(SPEC_OFF_NSETS).cast::<i32>()),
-        );
-        if nsets != 0 || agg_ptr.is_null() || naggs <= 0 {
+    let spec = unsafe { &*spec.cast::<CSiftAggSpec>() };
+    if !spec.sets.is_empty() {
+        return false;
+    }
+    let mut any = false;
+    for call in spec.calls.iter().filter(|call| agg_kind_distinct(call.kind)) {
+        if call.kind != SAGG_COUNT_DISTINCT
+            || call.nxcols != 0
+            || call.arg.scale == SIFT_AGG_SCALE_DATUM
+            || !matches!(call.arg.typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700)
+        {
             return false;
         }
-        let mut any = false;
-        for j in 0..naggs as usize {
-            let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
-            let (kind, nxcols, typid, scale) = (
-                ptr::read_unaligned(call.add(CALL_OFF_KIND).cast::<u32>()),
-                ptr::read_unaligned(call.add(CALL_OFF_NXCOLS).cast::<i32>()),
-                ptr::read_unaligned(call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>()),
-                ptr::read_unaligned(call.add(CALL_OFF_ARG + COL_OFF_SCALE).cast::<i32>()),
-            );
-            let is_dist = matches!(kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT);
-            if is_dist {
-                if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
-                    return false;
-                }
-                let flat_oid = matches!(typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700);
-                if !flat_oid {
-                    return false;
-                }
-                any = true;
-            }
-        }
-        any
+        any = true;
     }
+    any
 }

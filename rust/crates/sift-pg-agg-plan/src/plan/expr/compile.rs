@@ -34,7 +34,7 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
-use crate::plan::expr::coalesce::sift_rs_has_float_sum_avg_native;
+use crate::plan::expr::coalesce::has_native_float_sum_avg;
 use crate::plan::expr::eval::publish_result;
 use crate::plan::expr::numeric::sift_rs_vn_derive;
 use sift_pg_agg_abi::value_cache::ValueCache;
@@ -572,10 +572,10 @@ pub fn pgexpr_bind(
 }
 pub fn has_float_sum_avg(s_ptr: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
-        if sift_rs_has_float_sum_avg_native(s_ptr.cast()) {
+        let s = &*s_ptr;
+        if has_native_float_sum_avg(s) {
             return Ok(true);
         }
-        let s = &*s_ptr;
         let list =
             if !s.gen_written.is_null() { (s.gen_written).cast::<PgList>() } else { (s.genref).cast::<PgList>() };
         for a in list_iter_ptr::<PgNode>(list.cast()) {
