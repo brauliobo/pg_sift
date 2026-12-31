@@ -21,7 +21,7 @@ use crate::index_access::host::system::bm25a_check_interrupts_try;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::safe_requests::limit;
-use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED};
+use crate::index_access::scan_exec::{SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::scan_init::bm25a_csc_ranked_vis;
 use crate::index_access::{guarded_call, requests};
 use crate::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
@@ -57,11 +57,11 @@ fn attr_datum_rs(typid: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_abi::PgNode) {
+pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: *mut sift_abi::PgNode) {
     let _ = unsafe {
         guarded_call(|| {
             let a = requests::InspectScan::run_infallible(|r| {
-                r.scan = pg_handles.cast();
+                r.scan = pg_handles.as_ptr().cast();
                 r.node = node.cast();
             });
             let (cxt, tmpcx, idx, heap, cps, heap_opened) = (a.context, a.temporary, a.index, a.heap, a.slot, a.flag);
@@ -81,14 +81,14 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_ab
             }
             MemoryContextDelete(tmpcx.cast());
             MemoryContextDelete(cxt.cast());
-            pfree(pg_handles.cast());
+            pfree(pg_handles.as_ptr().cast());
         })
     };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_explain_rs(
     node: *mut sift_abi::PgNode,
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     ancestors: *mut c_void,
     es: *mut sift_abi::PgExplainState,
     mode: c_int,
@@ -108,7 +108,7 @@ pub(crate) unsafe fn cscan_explain_rs(
         guarded_call(|| {
             let a = requests::ExplainScan::run_checked(|r| {
                 r.node = node.cast();
-                r.scan = pg_handles.cast();
+                r.scan = pg_handles.as_ptr().cast();
                 r.state = ancestors.cast();
                 r.explain = es.cast();
                 r.kind = i64::from(mode);
@@ -230,7 +230,7 @@ pub(crate) unsafe fn cscan_explain_rs(
     }
 }
 pub(crate) unsafe fn cscan_semi_scan_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     semi_idx: c_int,
     max_set: c_int,
     col_out: &mut c_int,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
         guarded_call(|| {
             let a = requests::SemiInfo::run_checked(|r| {
                 r.index = i64::from(semi_idx);
-                r.scan = pg_handles.cast();
+                r.scan = pg_handles.as_ptr().cast();
             });
             let mut eb = SiftErrBuf::zero();
             let (roid, col, att) = (a.relid as u32, a.column as c_int, a.attribute as i16);
@@ -316,7 +316,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
     }
 }
 pub(crate) unsafe fn fb_bind_clause_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     idx: c_int,
     root_out: &mut *const crate::SiftQNode,
     k1_out: &mut f32,
@@ -328,7 +328,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             *ok_out = false;
             let a = requests::BindClause::run_checked(|r| {
                 r.action = i64::from(idx);
-                r.scan = pg_handles.cast();
+                r.scan = pg_handles.as_ptr().cast();
             });
             if a.valid {
                 return;
@@ -387,7 +387,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             requests::BindClause::run_checked(|r| {
                 r.action = -2;
                 r.index = i64::from(idx);
-                r.scan = pg_handles.cast();
+                r.scan = pg_handles.as_ptr().cast();
                 r.clause = an.cast();
                 r.data = q.cast();
             });
@@ -398,7 +398,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_scan_op_rs(
     op: c_int,
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     idx: c_int,
     keep: bool,
     score: f32,
@@ -414,7 +414,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
             score: score.into(),
             max_score: max_score.into(),
             valid: keep,
-            scan: pg_handles.cast(),
+            scan: pg_handles.as_ptr().cast(),
             ..Default::default()
         };
         let st = unsafe { a.call(err) };
@@ -431,7 +431,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                 let a = requests::FallbackScan::run_checked(|r| {
                     r.action = 3;
                     r.count = i64::from(idx);
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                 });
                 if a.matched {
                     *ptr_out = McxtRef::from_raw(a.slot.cast()).switch(|| {
@@ -444,7 +444,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
             } else if op == 5 || op == 7 || op == 8 {
                 let a = requests::FallbackScan::run_checked(|r| {
                     r.action = i64::from(op);
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                 });
                 let (rows, cxt, rowslot) = (a.slot, a.context, a.data);
                 if op == 5 {
@@ -459,7 +459,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     if op == 8 {
                         ExecDropSingleTupleTableSlot(rowslot.cast());
                         MemoryContextDelete(cxt.cast());
-                        pfree(pg_handles.cast());
+                        pfree(pg_handles.as_ptr().cast());
                     }
                 }
             }
@@ -572,7 +572,7 @@ pub(crate) unsafe fn fb_plan_build_rs(
     }
 }
 pub(crate) unsafe fn cscan_unordered_fetch_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     blk: u32,
     off: u16,
     need_recheck: bool,
@@ -581,26 +581,26 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let h = &*pg_handles;
+            let h = pg_handles.as_ptr();
             let mut tid = CItemPointerData::new(blk, off);
             *pass_out = false;
             *slot_out = ptr::null_mut();
-            if sift_vis_fetch(h.vis_ptr.cast(), (&raw mut tid).cast(), h.heapslot) {
+            if sift_vis_fetch((*h).vis_ptr.cast(), (&raw mut tid).cast(), (*h).heapslot) {
                 let mut ok = true;
                 if need_recheck {
-                    ok = McxtRef::from_raw(h.tmpcx).switch(|| {
+                    ok = McxtRef::from_raw((*h).tmpcx).switch(|| {
                         let dcall = requests::ScanAction::run_checked(|r| {
                             r.action = 6;
-                            r.scan = pg_handles.cast();
+                            r.scan = pg_handles.as_ptr().cast();
                         });
-                        !dcall.state.is_null() && sift_plan_recheck(h.plan, dcall.state.cast())
+                        !dcall.state.is_null() && sift_plan_recheck((*h).plan, dcall.state.cast())
                     });
-                    pg_mcxt_reset(h.tmpcx);
+                    pg_mcxt_reset((*h).tmpcx);
                 }
                 if ok {
                     let q = requests::ScanExpression::run_checked(|r| {
                         r.action = 0;
-                        r.scan = pg_handles.cast();
+                        r.scan = pg_handles.as_ptr().cast();
                     });
                     *pass_out = q.matched;
                     *slot_out = q.result.cast();
@@ -611,7 +611,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_check_hit_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     blk: u32,
     off: u16,
     score: f32,
@@ -625,10 +625,10 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
             let mut tid = CItemPointerData::new(blk, off);
             *kept_out = false;
             *slot_out = ptr::null_mut();
-            if bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid) {
+            if bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid) {
                 let q = requests::ScanExpression::run_checked(|r| {
                     r.action = 1;
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                     r.score = score.into();
                     r.max_score = max_score.into();
                     r.valid = late;
@@ -641,7 +641,7 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_verify_leaf_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     blk_io: &mut u32,
     off_io: &mut u16,
     wd: bool,
@@ -656,38 +656,39 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let h = &*pg_handles;
+            let h = pg_handles.as_ptr();
             let blk = *blk_io;
             let mut tid = CItemPointerData::new(blk, *off_io);
             let mut doc = ptr::null_mut();
-            let ok = if late && !wd && !sift_plan_recheck_possible(&*h.plan) {
+            let ok = if late && !wd && !sift_plan_recheck_possible(&*(*h).plan) {
                 true
             } else if !wd
-                && !h.rank.is_null()
-                && sift_rank_tied(&*h.rank)
-                && h.quals.is_null()
-                && (*h.vis_ptr.cast::<CSiftVis>()).use_vm
-                && h.heap_is_pg_heap
+                && !(*h).rank.is_null()
+                && sift_rank_tied(&*(*h).rank)
+                && (*h).quals.is_null()
+                && (*(*h).vis_ptr.cast::<CSiftVis>()).use_vm
+                && (*h).heap_is_pg_heap
             {
                 let sb = blk >> SIFT_SB_SHIFT;
                 let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
                 if sb != *vm_sb_io {
                     *vm_sb_io = sb;
-                    crate::host::unwrap_or_raise(eval_vis_sb_mask(h.vis_ptr, sb, allvis.as_mut_ptr()));
+                    crate::host::unwrap_or_raise(eval_vis_sb_mask((*h).vis_ptr, sb, allvis.as_mut_ptr()));
                 }
-                (((allvis[pg / 64] >> (pg % 64)) & 1) != 0) || bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid)
-            } else if !bm25a_csc_ranked_vis(pg_handles.cast(), &mut tid) {
+                (((allvis[pg / 64] >> (pg % 64)) & 1) != 0)
+                    || bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid)
+            } else if !bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid) {
                 false
-            } else if !h.quals.is_null() && !late {
+            } else if !(*h).quals.is_null() && !late {
                 let q = requests::ScanExpression::run_checked(|r| {
                     r.valid = isc;
                     r.action = 2;
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                 });
                 if q.matched && wd {
                     doc = requests::ScanAction::run_checked(|r| {
                         r.action = 6;
-                        r.scan = pg_handles.cast();
+                        r.scan = pg_handles.as_ptr().cast();
                     })
                     .state;
                 }
@@ -695,7 +696,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             } else if wd {
                 doc = requests::ScanAction::run_checked(|r| {
                     r.action = 6;
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                 })
                 .state;
                 !doc.is_null()
@@ -710,7 +711,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
     }
 }
 pub(crate) unsafe fn cscan_epq_finish_rs(
-    pg_handles: *mut CScanHead,
+    pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
     slot_out: &mut *mut HostSlot,
@@ -719,7 +720,7 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     unsafe {
         let mut q = requests::ScanExpression {
             action: 3,
-            scan: pg_handles.cast(),
+            scan: pg_handles.as_ptr().cast(),
             score: score.into(),
             max_score: max_score.into(),
             ..Default::default()
@@ -731,14 +732,14 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
         st
     }
 }
-pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: *mut CScanHead) -> (bool, *mut CSiftAttrTest, c_int) {
+pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: &ScanHandles) -> (bool, *mut CSiftAttrTest, c_int) {
     unsafe {
-        let h = &*pg_handles;
-        let src = h.attr_ptr.cast::<CSiftAttrTest>();
-        if h.nattr <= 0 || src.is_null() {
+        let h = pg_handles.as_ptr();
+        let src = (*h).attr_ptr.cast::<CSiftAttrTest>();
+        if (*h).nattr <= 0 || src.is_null() {
             return (false, ptr::null_mut(), 0);
         }
-        let (base, count) = (h.nattr_base, h.nattr as usize);
+        let (base, count) = ((*h).nattr_base, (*h).nattr as usize);
         let at = palloc(count * core::mem::size_of::<CSiftAttrTest>()).cast::<CSiftAttrTest>();
         let (src_sl, at_sl) = (opt_slice(src, count), opt_slice_mut(at, count));
         let mut m = 0usize;
@@ -748,7 +749,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: *mut CScanHead) ->
                 let ev = requests::ScanAction::run_checked(|r| {
                     r.action = 2;
                     r.index = i as i64;
-                    r.scan = pg_handles.cast();
+                    r.scan = pg_handles.as_ptr().cast();
                 });
                 if ev.is_null {
                     let isn = ev.is_array;

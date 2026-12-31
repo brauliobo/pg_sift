@@ -7,13 +7,13 @@ use crate::index_access::host::build::{
 };
 use crate::index_access::host::system::bm25a_is_utf8;
 use crate::index_access::safe_requests::limit;
-use crate::index_access::scan_exec::CScanHead;
+use crate::index_access::scan_exec::ScanHandles;
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs};
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
 use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
@@ -35,7 +35,7 @@ enum FallbackOp {
     EpqFill = 9,
 }
 struct FbScanState {
-    pg_handles: NonNull<CScanHead>,
+    pg_handles: ScanHandles,
     nclause: usize,
     clauses: Vec<Box<RsFbClause>>,
     need_max: bool,
@@ -48,17 +48,7 @@ impl FbScanState {
         sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| {
             // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
             unsafe {
-                fb_scan_op_rs(
-                    op as c_int,
-                    self.pg_handles.as_ptr(),
-                    idx as c_int,
-                    keep,
-                    score,
-                    self.max_score,
-                    ok,
-                    p,
-                    eb,
-                )
+                fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score, ok, p, eb)
             }
         })
     }
@@ -96,7 +86,7 @@ impl FbScanState {
         for i in 0..self.nclause {
             let (mut root, mut k1, mut b, mut ok) = (ptr::null(), 0.0f32, 0.0f32, false);
             // SAFETY: `self.pg_handles` is live and `i < self.nclause`.
-            unsafe { fb_bind_clause_rs(self.pg_handles.as_ptr(), i as c_int, &mut root, &mut k1, &mut b, &mut ok) }?;
+            unsafe { fb_bind_clause_rs(&self.pg_handles, i as c_int, &mut root, &mut k1, &mut b, &mut ok) }?;
             if !ok {
                 self.empty = true;
                 return Ok(());
@@ -156,7 +146,7 @@ impl FbScanState {
     }
     fn epq_next(&mut self) -> Result<*mut sift_abi::HostSlot, SiftError> {
         // SAFETY: `self.pg_handles` is live.
-        let fetched = unsafe { bm25a_cscan_epq_fetch_try(self.pg_handles.as_ptr()) }?;
+        let fetched = unsafe { bm25a_cscan_epq_fetch_try(&self.pg_handles) }?;
         if !fetched {
             return Ok(ptr::null_mut());
         }
@@ -170,7 +160,7 @@ impl FbScanState {
         let score = self.row_score()?;
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: `self.pg_handles` is live.
-            unsafe { cscan_epq_finish_rs(self.pg_handles.as_ptr(), score, self.max_score, output, eb) }
+            unsafe { cscan_epq_finish_rs(&self.pg_handles, score, self.max_score, output, eb) }
         })
     }
     fn release(&mut self) -> Result<(), SiftError> {
@@ -273,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
         unsafe {
             let fb = &mut *rs_ptr.cast::<FbScanState>();
             fb.release()?;
-            bm25a_cscan_rescan_leaf(fb.pg_handles.as_ptr(), node.cast());
+            bm25a_cscan_rescan_leaf(&fb.pg_handles, node.cast());
         }
         Ok(())
     })

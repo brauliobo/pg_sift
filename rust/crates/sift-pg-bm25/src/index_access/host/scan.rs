@@ -2,6 +2,7 @@ use crate::eval_abi::CSiftGroupCounts;
 use crate::index_access::host::build::{Bm25aCScanPlanInfo, Bm25aColDesc};
 use crate::index_access::requests;
 use crate::index_access::requests::Request;
+use crate::index_access::scan_exec::ScanHandles;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -56,25 +57,24 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     }
     st
 }
-pub(crate) unsafe fn bm25a_cscan_rescan_leaf(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
-    node: *mut sift_abi::PgNode,
-) {
-    let a = requests::Rescan { scan: pg_handles.cast(), state: node.cast() };
+pub(crate) unsafe fn bm25a_cscan_rescan_leaf(pg_handles: &ScanHandles, node: *mut sift_abi::PgNode) {
+    let a = requests::Rescan { scan: pg_handles.as_ptr().cast(), state: node.cast() };
     unsafe { a.invoke_infallible() };
 }
 pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
+    pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `pg_handles` is the head of a live `CScanPg`; `bm25a_csc_fill_slot` runs inside `guarded_call`.
-    crate::index_access::guarded_call(|| unsafe { bm25a_csc_fill_slot(pg_handles.cast(), score, max_score).cast() })
+    crate::index_access::guarded_call(|| unsafe {
+        bm25a_csc_fill_slot(pg_handles.as_ptr().cast(), score, max_score).cast()
+    })
 }
 pub(crate) unsafe fn bm25a_cscan_count_slot_try(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
+    pg_handles: &ScanHandles,
     grouped: bool,
-    gcounts: *const CSiftGroupCounts,
+    gcounts: &CSiftGroupCounts,
     idx: c_int,
     scalar_n: i64,
 ) -> Result<*mut c_void, SiftError> {
@@ -83,7 +83,7 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
             index: i64::from(idx),
             count: scalar_n,
             found: grouped,
-            scan: pg_handles.cast(),
+            scan: pg_handles.as_ptr().cast(),
             counts: crate::host::ffi_input(gcounts),
             ..Default::default()
         }
@@ -91,26 +91,19 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     }?;
     Ok(a.slot.cast())
 }
-pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: *mut crate::index_access::scan_exec::CScanHead, n: i64) {
-    let a = requests::CountTuples { count: n, scan: pg_handles.cast() };
+pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) {
+    let a = requests::CountTuples { count: n, scan: pg_handles.as_ptr().cast() };
     unsafe { a.invoke_infallible() };
 }
-pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
-) -> Result<bool, SiftError> {
-    let a = unsafe { requests::FetchEpq { scan: pg_handles.cast(), ..Default::default() }.invoke() }?;
+pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Result<bool, SiftError> {
+    let a = unsafe { requests::FetchEpq { scan: pg_handles.as_ptr().cast(), ..Default::default() }.invoke() }?;
     Ok(a.found)
 }
-pub(crate) unsafe fn bm25a_cscan_attr_append(
-    pg_handles: *mut crate::index_access::scan_exec::CScanHead,
-    col: c_int,
-    set: *mut i64,
-    nset: c_int,
-) {
+pub(crate) unsafe fn bm25a_cscan_attr_append(pg_handles: &ScanHandles, col: c_int, set: *mut i64, nset: c_int) {
     let a = requests::AppendAttribute {
         column: i64::from(col),
         kind: i64::from(nset),
-        scan: pg_handles.cast(),
+        scan: pg_handles.as_ptr().cast(),
         data: set.cast(),
     };
     unsafe { a.invoke_infallible() };
