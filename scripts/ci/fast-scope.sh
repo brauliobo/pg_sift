@@ -19,7 +19,9 @@ if ! needs_postgresql; then
 	exit 0
 fi
 base=$(scripts/ci/base.sh ci-fast.yml)
-tests=$(scripts/ci.sh affected --regress "$AFFECTED_SECONDS" "$base" | paste -sd' ' -)
+left=$(mktemp) pushed=
+! git merge-base --is-ancestor "${BEFORE:-none}" HEAD 2>/dev/null || pushed=$BEFORE
+tests=$(PUSHED=$pushed REGRESS_LEFT=$left scripts/ci.sh affected --regress "$AFFECTED_SECONDS" "$base" | paste -sd' ' -)
 printf '%s\n' postgresql=true "tests=$tests" >>"$GITHUB_OUTPUT"
 if [[ $base == all ]]; then echo "No finished run before this commit has passed its PostgreSQL tests: every regression test is a candidate."
 else
@@ -27,4 +29,4 @@ else
 	echo
 	git log --format='- %h %s' "$base..HEAD"
 fi | tee -a "$GITHUB_STEP_SUMMARY"
-printf '\n%s regression tests besides the smoke, cheapest first, within %s seconds\n' "$(wc -w <<<"$tests")" "$AFFECTED_SECONDS" | tee -a "$GITHUB_STEP_SUMMARY"
+printf '\n%s affected regression tests besides the smoke: the ones this push changed, then the cheapest within %s seconds. %s more are left to the full run (ci.yml).\n' "$(wc -w <<<"$tests")" "$AFFECTED_SECONDS" "$(wc -l <"$left")" | tee -a "$GITHUB_STEP_SUMMARY"

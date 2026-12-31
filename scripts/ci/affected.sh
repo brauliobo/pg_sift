@@ -105,17 +105,21 @@ compat_push_affected() {
 		echo '^$'
 	fi
 }
-# regress_within SECS REGEX FILE...: the regression tests REGEX picks and the smoke does not run, the ones FILE... change first, then the cheapest, up to SECS measured seconds
+# tests_of_files: the tests whose own files are on standard input, test/sql/NAME.sql and test/expected/NAME.out or NAME_N.out
+tests_of_files() { sed -nE -e 's#^test/sql/(.+)\.sql$#\1#p' -e 's#^test/expected/(.+)_[0-9]\.out$#\1#p' -e 's#^test/expected/(.+)\.out$#\1#p'; }
+# regress_within SECS REGEX FILE...: the regression tests REGEX picks and the smoke does not run, the ones FILE... change first, then the cheapest, up to SECS seconds of the tests and
+# their setup. The tests that changed since the commit PUSHED run whatever SECS says; the ones left out go to the file REGRESS_LEFT
 regress_within() {
-	local secs=$1 re=$2 f t
-	local -A skip=() changed=()
+	local secs=$1 re=$2 t
+	local -A skip=() changed=() pushed=()
 	source "$REPO/scripts/ci/weights.sh"
 	shift 2
 	while IFS= read -r t; do skip[$t]=1; done < <(cat "$REPO/scripts/ci/smoke.txt" "$REPO/scripts/ci/behavior.txt")
-	for f; do [[ $f =~ ^test/(sql|expected)/(.+)\.(sql|out)$ ]] && changed[${BASH_REMATCH[2]}]=1; done
+	while IFS= read -r t; do changed[$t]=1; done < <(printf '%s\n' "$@" | tests_of_files)
+	[[ -z ${PUSHED:-} ]] || while IFS= read -r t; do pushed[$t]=1; done < <(git -C "$REPO" diff --name-only --no-renames "$PUSHED" HEAD | tests_of_files)
 	for t in $(tests sql .sql); do
-		[[ -z ${skip[$t]:-} && installcheck-$t =~ $re ]] && printf '%s\t%s\t%s\n' "$(( ! ${changed[$t]:-0} ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
-	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" '(total += $2) <= secs { print $3 }'
+		[[ -z ${skip[$t]:-} && ( -v pushed[$t] || installcheck-$t =~ $re ) ]] && printf '%s\t%s\t%s\n' "$(( ${pushed[$t]:-0} ? 0 : ${changed[$t]:-0} ? 1 : 2 ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
+	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" -v setup="$REGRESS_SETUP_SECS" -v left="${REGRESS_LEFT:-/dev/null}" '{ total += $2 + setup } $1 == 0 || total <= secs { print $3; next } { print $3 > left }'
 }
 if [[ $MODE == affected ]]; then
 	shift

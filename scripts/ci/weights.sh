@@ -41,6 +41,7 @@ regress_part_secs() {
 	local t n=$1
 	for t in "${@:2}"; do echo "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}"; done | awk -v n="$n" '{ total += $1 } END { printf "%d", total / n + 1 }'
 }
+REGRESS_SETUP_SECS=0.1    # the seconds the runner spends around each test: its database, the start of pg_regress, the check for leftovers
 REGRESS_BATCH_OVERHEAD=2   # the seconds a batch spends outside its tests: the database, the leak and leftover checks (scripts/pgtest.sh regress)
 declare -A W_PLAN=()   # weights set by the plan, including regression batches packed from measured test times
 # the lanes of the fast gate with assertions, each a job of the pool with a server of its own, and their measured seconds (lane 5 runs regression tests, which are the batches of these shards)

@@ -48,8 +48,8 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE_JOBS: ^PostgreSQL 18
           SCOPE: diff
-          # the measured seconds of the regression tests; they run on every core of the runner
-          AFFECTED_SECONDS: 300
+          # seconds of the regression tests and their setup, on four processors: about two minutes
+          AFFECTED_SECONDS: 480
         run: scripts/ci/fast-scope.sh
 
   checks:
@@ -200,7 +200,7 @@ jobs:
 
       - name: Regression tests of the changes
         if: ${{ matrix.suite == 'affected' }}
-        timeout-minutes: 7
+        timeout-minutes: 12
         env:
           SELECTED: ${{ needs.scope.outputs.tests }}
           SIFT_TMP: ${{ runner.temp }}/affected
