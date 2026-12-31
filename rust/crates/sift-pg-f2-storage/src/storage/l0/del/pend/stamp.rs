@@ -1,7 +1,7 @@
 use crate::storage::l0::del::pend::*;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) fn pend_del_stamp_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
     }
 }
 pub unsafe fn sift_pend_del_read(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
     p_3: *mut c_int,
@@ -135,9 +135,9 @@ pub unsafe fn sift_pend_del_read(
     p_5: *mut c_int,
 ) -> *mut CPendDelRec {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), core::ptr::null_mut(), |out, eb| {
             sift_r3_pend_del_read_chain(
-                p_0,
+                p_0.as_ptr(),
                 p_1,
                 p_2,
                 core::ptr::null_mut(),
@@ -188,20 +188,20 @@ pub unsafe fn sift_r3_pend_del_read_chain(
     }
 }
 pub fn sift_r3_pend_del_trim_settled(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u32,
     head: u32,
     released: &mut *mut u32,
     nreleased: &mut c_int,
     out_blk: &mut u32,
 ) -> Result<(), SiftError> {
-    let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
+    let b = trim_settled_impl(rel.as_ptr(), part_id, head, released, nreleased)?;
     *out_blk = b;
     Ok(())
 }
 
 pub unsafe fn sift_r3_pend_del_tail_suffix(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     s: &CPendDelSnap,
     prefix: *const CPendDelRec,
@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         }
         let mut decoded = 0;
         let tmp = read_chain_impl(
-            rel,
+            rel.as_ptr(),
             part_id,
             s.tail_blk,
             ptr::null_mut(),
@@ -282,7 +282,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
     }
 }
 pub unsafe fn sift_r3_pend_del_stamp(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     head: u32,
     scope: c_int,
@@ -293,7 +293,7 @@ pub unsafe fn sift_r3_pend_del_stamp(
     Ok(())
 }
 pub unsafe fn sift_r3_pend_del_settleable(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     pages: *const u32,
     npages: c_int,

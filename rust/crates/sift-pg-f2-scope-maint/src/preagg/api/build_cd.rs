@@ -268,7 +268,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 &mut cd_len,
             );
             if !cd_data.is_null() {
-                sift_granule_state_ensure_compat(index);
+                sift_granule_state_ensure_compat(&*index);
                 sections[nsections as usize] = CSecInput {
                     tag: sift_f2_wire::tags::SiftSectionTag::SecGranuleState as u16,
                     data: cd_data.cast(),

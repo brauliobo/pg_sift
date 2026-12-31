@@ -51,7 +51,7 @@ fn value_len(v: &CDefaultVal) -> u32 {
 }
 #[inline]
 fn attnum_ok(a: i64) -> bool {
-    let lim = unsafe { sift_f2d_limit_defaults_attnum() };
+    let lim = sift_f2d_limit_defaults_attnum();
     a >= 1 && a <= lim
 }
 fn value_ok(v: &CDefaultVal) -> bool {
@@ -59,7 +59,7 @@ fn value_ok(v: &CDefaultVal) -> bool {
         return v.kind >= SIFT_DEFAULT_INT && v.kind <= SIFT_DEFAULT_STR && v.slen == 0;
     }
     if v.kind == SIFT_DEFAULT_STR {
-        let lim = unsafe { sift_f2d_limit_defaults_bytes() };
+        let lim = sift_f2d_limit_defaults_bytes();
         u64::from(v.slen) <= lim && (!v.s.is_null() || v.slen == 0)
     } else {
         v.kind == SIFT_DEFAULT_INT || v.kind == SIFT_DEFAULT_F8

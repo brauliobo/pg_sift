@@ -44,6 +44,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_part_appends: crate::sys::crt::host::runtime::sift_part_appends,
     sift_part_cd_append_counter: crate::sys::crt::host::runtime::sift_part_cd_append_counter,
     sift_part_cd_appends: crate::sys::crt::host::runtime::sift_part_cd_appends,
+    sift_shm_register_before_exit: crate::sys::crt::host::shm_budget::sift_shm_register_before_exit,
     sift_index_ident: crate::sys::crt::host::runtime_ext::sift_index_ident,
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,

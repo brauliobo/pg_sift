@@ -29,7 +29,7 @@ struct TierOp {
 pub extern "C" fn sift_tier_grace_us() -> i64 {
     tier_grace_us(sift_mf_pg_max_standby_delay())
 }
-pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange) {
+pub(crate) fn apply_tier_inner(meta: &mut SiftColMetaPageData, ch: &MfChange<'_>) {
     meta.tier_dir_blk = ch.tier_dir_blk;
     meta.ntier_parts = ch.ntier_parts;
     meta.tier_dir_gen = ch.tier_dir_gen;
@@ -45,23 +45,23 @@ fn merge_leaf_ops(refs: &[SiftTierPartRef], ops: &[TierOp]) -> (Vec<SiftTierPart
     let tuples: Vec<(u64, bool, SiftTierPartRef)> = ops.iter().map(|o| (o.part_gen, o.is_drop, o.tref)).collect();
     merge_tier_leaf_ops(refs, &tuples)
 }
-struct TierEditCtx<'a> {
+struct TierEditCtx<'a, 'c> {
     rel: *mut sift_abi::HostRel,
     t: &'a mut MfTree,
-    ch: &'a mut MfChange,
+    ch: &'a mut MfChange<'c>,
     created: &'a mut MfCreated,
     version: u64,
     pgen: u64,
     created_start: usize,
     root_shrank: bool,
 }
-impl TierEditCtx<'_> {
+impl TierEditCtx<'_, '_> {
     fn rel_handle(&self) -> RelHandle {
         RelHandle::from_raw(self.rel)
     }
     fn edit_gen(&mut self) -> Result<u64, SiftError> {
         if self.pgen == 0 {
-            self.pgen = new_gen_inner(self.rel, 1)?;
+            self.pgen = new_gen_inner(unsafe { &*self.rel }, 1)?;
         }
         Ok(self.pgen)
     }
@@ -72,7 +72,7 @@ impl TierEditCtx<'_> {
     fn alloc_blks(&mut self, n: usize) -> Result<Vec<u32>, SiftError> {
         let mut blks = Vec::with_capacity(n);
         for _ in 0..n {
-            blks.push(self.created.alloc_page(self.rel)?);
+            blks.push(self.created.alloc_page(unsafe { &*self.rel })?);
         }
         Ok(blks)
     }
@@ -108,7 +108,7 @@ impl TierEditCtx<'_> {
             let cnt = per.min(n - from);
             keys.push(format_page(page_buf, pgen, self.version, &items[from..from + cnt], blks[i])?);
         }
-        write_pages_inner(self.rel, &blks, &imgs)?;
+        write_pages_inner(unsafe { &*self.rel }, &blks, &imgs)?;
         Ok(keys)
     }
     fn write_leaf_pages(&mut self, refs: &[SiftTierPartRef]) -> Result<Vec<SiftTierDirKey>, SiftError> {
@@ -272,26 +272,26 @@ impl TierEditCtx<'_> {
                 format_tier_interior(&mut img, pgen, self.version, hdr.level, &keys)?;
             }
         }
-        write_image_inner(self.rel, new_blk, &img)?;
+        write_image_inner(unsafe { &*self.rel }, new_blk, &img)?;
         self.add_old(old_blk)?;
         Ok(new_blk)
     }
 }
 unsafe fn find_tier_one(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &mut MfTree,
     meta: *const SiftColMetaPageData,
     part_gen: u64,
     out_ref: *mut SiftTierPartRef,
 ) -> Result<bool, SiftError> {
     let (mut found, mut pages) = (false, 0i32);
-    unsafe { sift_rs_tierdir_find(rel, meta, part_gen, out_ref, &mut found, &mut pages) }?;
+    unsafe { sift_rs_tierdir_find(rel.as_ptr(), meta, part_gen, out_ref, &mut found, &mut pages) }?;
     t.state.pages_read += pages;
     Ok(found)
 }
 
 unsafe fn prepare_tier_ops(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &mut MfTree,
     meta: &SiftColMetaPageData,
     set_tier: *const SiftTierPartRef,
@@ -394,9 +394,9 @@ unsafe fn prepare_tier_ops(
     }
 }
 pub(crate) fn build_tier_inner(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &mut MfTree,
-    ch: &mut MfChange,
+    ch: &mut MfChange<'_>,
     e: &CSiftManifestEdit,
     expire_gens: &[u64],
     created: &mut MfCreated,
@@ -410,7 +410,7 @@ pub(crate) fn build_tier_inner(
             prepare_tier_ops(rel, t, &meta, e.set_tier, e.nset_tier, e.drop_tier_gens, e.ndrop_tier, expire_gens)?;
         let created_start = created.blks.len();
         let mut ctx = TierEditCtx {
-            rel,
+            rel: rel.as_ptr(),
             t,
             ch,
             created,

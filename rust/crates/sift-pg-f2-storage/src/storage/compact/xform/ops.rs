@@ -6,11 +6,12 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::{CompactLineageHdr, CompactLineageSrc};
 use sift_f2_compact::visit::CompactVisit;
+use sift_pg_base::pg::RelFields as _;
 const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
 const CLNG_GRAN_BYTES: usize = 16;
 const CLNG_DICT_BYTES: usize = 16;
-use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, sift_f2d_rel_locator};
+use crate::f2::storage::abi::base::pg_alloc;
 use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
 use crate::f2::storage::common::{invalid_err, oom_err};
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
@@ -19,10 +20,10 @@ use crate::f2::storage::compact::xform::root_cache::{
     CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::guard::opt_slice;
-pub use crate::host::CSiftLineageEvent;
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
 pub use crate::host::CSiftLineageLog;
 use crate::host::SiftDerivedLedger;
+pub use crate::host::{CSiftLineageEvent, LineageLists};
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 pub use sift_f2_compact::compact_xform_ops_wire_types::{CSiftLineageEventHdr, CSiftLineageLogHdr};
 use sift_f2_compact::xform::{
@@ -54,7 +55,6 @@ pub struct CSiftTransformPreaggCorrs {
 sift_pg_base::from_zeros!(CSiftTransformPreaggCorrs);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
-const _: () = assert!(core::mem::size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftTransformPreaggCorrs>() == 48);
 const _: () = assert!(size_of::<CSiftTransformDirEntry>() == size_of::<SiftTransformDirEntry>());
@@ -148,15 +148,13 @@ pub(crate) fn rust_src_to_c(s: &CompactLineageSrc) -> CSiftCompactLineageSrc {
 }
 pub(crate) use crate::f2::storage::compact::lineage::to_src_rs as c_src_to_rust;
 pub(crate) fn read_xform_event_via_c(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &SiftTransformDirEntry,
     load_corrs: bool,
 ) -> Result<Option<XformEventData>, SiftError> {
-    unsafe {
-        let ce = rust_dir_to_c(entry);
-        let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_event_full(rel, &ce, load_corrs)?;
-        PgResolveHost::take_event(view)
-    }
+    let ce = rust_dir_to_c(entry);
+    let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_event_full(rel, &ce, load_corrs)?;
+    PgResolveHost::take_event(view)
 }
 #[inline]
 pub(crate) fn to_c_clng_hdr(h: CompactLineageHdr) -> CSiftCompactLineageHdr {
@@ -198,15 +196,14 @@ fn root_view_slices(rv: &CSiftTransformRootView) -> RootDirSlices<'_> {
     RootDirSlices { next_seq: rv.root.next_seq, retired_seq: rv.dir_hdr.retired_seq, dir, out_idx }
 }
 fn resolved_lineage_key(
-    base_rel: *mut HostRel,
+    base_rel: &HostRel,
     part_gen: u64,
     header_blk: u32,
     ngranules: u32,
     nrows: u64,
     previous: *const SiftDerivedLedger,
 ) -> ResolvedLineageKey {
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_f2d_rel_locator(base_rel, &mut loc) };
+    let loc = base_rel.locator();
     let (
         prev_ptr,
         prev_root_blk,
@@ -373,7 +370,7 @@ impl ResolveHost for PgResolveHost {
     fn read_cached_part_event(&mut self, part_gen: u64, header_blk: u32) -> Result<Option<XformEventData>, SiftError> {
         unsafe {
             let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
-                self.rel, part_gen, header_blk,
+                &*self.rel, part_gen, header_blk,
             )?;
             Self::take_event(view)
         }
@@ -409,14 +406,14 @@ impl ResolveHost for PgResolveHost {
         entry: &SiftTransformDirEntry,
         load_corrs: bool,
     ) -> Result<Option<XformEventData>, SiftError> {
-        read_xform_event_via_c(self.rel, entry, load_corrs)
+        read_xform_event_via_c(unsafe { &*self.rel }, entry, load_corrs)
     }
     fn read_part_event(&mut self) -> Result<Option<XformEventData>, SiftError> {
         unsafe {
             if self.part.is_null() {
                 return Ok(None);
             }
-            let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(self.rel, self.part)?;
+            let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(&*self.rel, self.part)?;
             Self::take_event(view)
         }
     }
@@ -431,7 +428,7 @@ impl ResolveHost for PgResolveHost {
 }
 
 pub unsafe fn sift_rs_xform_resolve_preagg(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     part_gen: u64,
     header_blk: u32,
     ngranules: u32,
@@ -446,7 +443,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             return Err(invalid_err("null resolve_preagg arg"));
         }
         *ok_out = false;
-        let cache_key = resolved_lineage_key(base_rel.cast(), part_gen, header_blk, ngranules, nrows, previous.cast());
+        let cache_key = resolved_lineage_key(base_rel, part_gen, header_blk, ngranules, nrows, previous.cast());
         let hit = RESOLVED_LINEAGE_CACHE.with(|c| {
             let cache = c.borrow();
             if let Some(entry) = cache.get(&cache_key) {
@@ -460,7 +457,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             *ok_out = true;
             return Ok(());
         }
-        let mut host = PgResolveHost { rel: base_rel.cast(), part: part.cast(), prev: previous };
+        let mut host = PgResolveHost { rel: base_rel.as_ptr().cast(), part: part.cast(), prev: previous };
         let Some(res) = resolve_preagg_chain(
             &mut host,
             part_gen,
@@ -493,7 +490,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     }
 }
 pub unsafe fn sift_rs_xform_source_gens(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     part_gen: u64,
     gens_set: *mut c_void,
@@ -504,7 +501,7 @@ pub unsafe fn sift_rs_xform_source_gens(
             return Err(invalid_err("null source_gens ok_out"));
         }
         *ok_out = false;
-        let mut host = PgResolveHost { rel: base_rel.cast(), part, prev: ptr::null() };
+        let mut host = PgResolveHost { rel: base_rel.as_ptr().cast(), part, prev: ptr::null() };
         let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
             return Ok(());
         };
@@ -516,7 +513,7 @@ pub unsafe fn sift_rs_xform_source_gens(
     }
 }
 pub unsafe fn sift_rs_xform_to_scope_log(
-    rel: *mut HostRel,
+    rel: &HostRel,
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -526,7 +523,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         };
         *lo = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok = false;
-        let mut host = PgResolveHost { rel, part: ptr::null(), prev: ptr::null() };
+        let mut host = PgResolveHost { rel: rel.as_ptr(), part: ptr::null(), prev: ptr::null() };
         let Some(built) = build_scope_log_wire(&mut host)? else {
             return Ok(());
         };
@@ -539,67 +536,44 @@ pub unsafe fn sift_rs_xform_to_scope_log(
                 return Err(oom_err());
             }
             for (i, m) in built.events.iter().enumerate() {
-                let ev = CSiftLineageEvent {
-                    hdr: CSiftLineageEventHdr {
-                        seq: m.seq,
-                        base_manifest_version: m.base_manifest_version,
-                        part_id: m.part_id,
-                        flags: m.flags,
-                        nold: m.nold,
-                        nnew: m.nnew,
-                        nmap: m.nmap,
-                        nfolded_del: 0,
-                        nfolded_upd: 0,
-                        pad: 0,
-                    },
-                    old_parts: opt_off_ptr::<crate::storage::compact::xform::draft::CSiftLineagePartRef>(
-                        raw_ptr,
-                        m.old_off,
-                        u32::from(m.nold),
-                    )
-                    .cast_mut(),
-                    old_fold: opt_off_ptr::<u64>(raw_ptr, m.fold_off, u32::from(m.nold)).cast_mut(),
-                    folded_att_bloom: m.folded_att_bloom,
-                    has_folded_bloom: m.has_folded_bloom,
-                    _pad: [0; 7],
-                    new_parts: opt_off_ptr::<crate::storage::compact::xform::draft::CSiftLineagePartRef>(
-                        raw_ptr,
-                        m.new_off,
-                        u32::from(m.nnew),
-                    )
-                    .cast_mut(),
-                    gran_map: opt_off_ptr::<crate::storage::compact::xform::draft::CSiftLineageGranMap>(
-                        raw_ptr,
-                        m.map_off,
-                        u32::from(m.nmap),
-                    )
-                    .cast_mut(),
-                    folded: ptr::null_mut(),
+                let hdr = CSiftLineageEventHdr {
+                    seq: m.seq,
+                    base_manifest_version: m.base_manifest_version,
+                    part_id: m.part_id,
+                    flags: m.flags,
+                    nold: m.nold,
+                    nnew: m.nnew,
+                    nmap: m.nmap,
+                    nfolded_del: 0,
+                    nfolded_upd: 0,
+                    pad: 0,
                 };
-                *p.add(i) = ev;
+                let lists = LineageLists {
+                    old_parts: opt_off_ptr(raw_ptr, m.old_off, u32::from(m.nold)),
+                    old_fold: opt_off_ptr(raw_ptr, m.fold_off, u32::from(m.nold)),
+                    new_parts: opt_off_ptr(raw_ptr, m.new_off, u32::from(m.nnew)),
+                    gran_map: opt_off_ptr(raw_ptr, m.map_off, u32::from(m.nmap)),
+                    folded: ptr::null(),
+                };
+                p.add(i).write(CSiftLineageEvent::new(hdr, lists, m.has_folded_bloom.then_some(m.folded_att_bloom)));
             }
             p
         } else {
             ptr::null_mut()
         };
-        *log_out = CSiftLineageLog {
-            hdr: CSiftLineageLogHdr {
-                magic: SIFT_LINEAGE_MAGIC,
-                version: SIFT_LINEAGE_VERSION,
-                nevents: ndir.min(u32::from(u16::MAX)) as u16,
-                next_seq: built.next_seq,
-            },
-            nevents: ndir,
-            pad: 0,
-            events: evs_ptr,
-            raw: raw_ptr,
+        let hdr = CSiftLineageLogHdr {
+            magic: SIFT_LINEAGE_MAGIC,
+            version: SIFT_LINEAGE_VERSION,
+            nevents: ndir.min(u32::from(u16::MAX)) as u16,
+            next_seq: built.next_seq,
         };
+        *log_out = CSiftLineageLog::new(hdr, ndir, evs_ptr, raw_ptr);
         *ok_out = true;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_xform_has_folded(
-    rel: *mut HostRel,
+    rel: &HostRel,
     retired: &[u64],
 
     deltas_only: bool,
@@ -610,7 +584,7 @@ pub unsafe fn sift_rs_xform_has_folded(
         return Err(invalid_err("null folded_out"));
     }
     let ret_slice = retired;
-    let mut host = PgResolveHost { rel, part: ptr::null(), prev: ptr::null() };
+    let mut host = PgResolveHost { rel: rel.as_ptr(), part: ptr::null(), prev: ptr::null() };
     let (folded, add_rows) = check_has_folded_events(&mut host, ret_slice, deltas_only, !rows_inout.is_null())?;
     unsafe {
         *folded_out = folded;

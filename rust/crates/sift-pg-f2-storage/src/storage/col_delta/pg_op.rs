@@ -1,7 +1,7 @@
 use super::{CCdScanInfo, CF2KeyRange};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
+use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
 use crate::f2::storage::compact::runner::pg_try::pg_try_into_err;
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::host::{sift_cache_create_context, sift_horizon};
@@ -9,6 +9,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::xact;
 use sift_pg_sys::pg::GetMemoryChunkSpace;
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
@@ -44,7 +45,7 @@ pub unsafe fn sift_cd_pg_rel_info(
 ) {
     unsafe {
         if !loc.is_null() {
-            let _ = crate::f2::storage::store::types::sift_store_locator(rel, loc.cast());
+            let _ = crate::f2::storage::store::types::sift_store_locator(&*rel, loc.cast());
         }
         if !is_index.is_null() {
             *is_index =
@@ -176,7 +177,7 @@ pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let xid = sift_cd_pg_top_xid();
-        let target = if xid != 0 { xid } else { sift_f2_pg_next_full_xid() };
+        let target = if xid != 0 { xid } else { xact::next_full_xid() };
         sift_pg_base::pg::pg_try_call(move || {
             *pinned_out = sift_horizon(rel).value < target;
         })

@@ -31,8 +31,8 @@ pub use quarantine::{
 };
 pub use reader::{FsmReader, FsmStats};
 pub use slab::{
-    SlabDirectory, meta_below_reserve_raw, meta_reserve, slab_dir_choose_take, slab_ending_at, slab_first_free,
-    slab_free_class, slab_init, slab_table_find, slab_take_window, slab_used_count, slab_used_prefix,
+    SlabDirectory, meta_below_reserve_raw, meta_reserve, slab_ending_at, slab_first_free, slab_free_class, slab_init,
+    slab_table_find, slab_take_window, slab_used_count, slab_used_prefix,
 };
 pub use slab_reclaim::{
     EmptySlabVictim, HostMovePlan, SuffixTrimVictim, effective_high_water, meta_move_short_below, meta_short_below,

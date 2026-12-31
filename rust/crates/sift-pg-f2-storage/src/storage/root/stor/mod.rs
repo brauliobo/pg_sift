@@ -65,7 +65,7 @@ impl StorageMetadata {
     pub unsafe fn inspect(&mut self) {
         unsafe {
             match self.kind {
-                0 | 1 | 2 | 4 | 6 => sift_pg_f2_stor_fast1_pg(self),
+                1 | 2 | 4 | 6 => sift_pg_f2_stor_fast1_pg(self),
                 5 if self.mode <= 3 => sift_pg_f2_stor_fast_vis(self),
                 10 => sift_pg_f2_stor_fast_resown(self),
                 11 => sift_pg_f2_stor_fast_gpu(self),
@@ -150,9 +150,6 @@ pub struct StorageAccess {
 }
 const _: () = assert!(size_of::<StorageAccess>() == 208);
 impl StorageAccess {
-    pub(crate) fn op(kind: i32, mode: i32) -> Self {
-        Self { kind, mode, ..Default::default() }
-    }
     pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
         Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }
@@ -325,12 +322,6 @@ pub(crate) fn sql_err(
     .with_hint(hint)
 }
 #[inline]
-pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> StorageMetadata {
-    let mut r = StorageMetadata { name: loc_out.cast(), ..StorageMetadata::new(3, 0, rel) };
-    unsafe { r.inspect() };
-    r
-}
-#[inline]
 pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> StorageMetadata {
     let mut r = StorageMetadata::new(8, idx, rel);
     unsafe { r.inspect() };
@@ -340,12 +331,6 @@ pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> StorageMetadat
 pub(crate) unsafe fn stor_store_info(store: *const sift_pg_table::types::CSiftF2Store, part: i32) -> StoreLayout {
     let mut r = StoreLayout { kind: 9, mode: part, store: crate::host::input_ptr(store), ..Default::default() };
     unsafe { r.inspect() };
-    r
-}
-#[inline]
-pub(crate) fn stor_globals() -> StorageMetadata {
-    let mut r = StorageMetadata::default();
-    unsafe { sift_pg_f2_stor_fast1_pg(&mut r) };
     r
 }
 #[inline]

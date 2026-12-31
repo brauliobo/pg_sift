@@ -2,9 +2,7 @@ pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::abi::pg_types::CMallinfo2;
-use crate::abi::pg_types::{
-    CBufferUsageHead, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb,
-};
+use crate::abi::pg_types::{CBufferUsageHead, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb};
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::handles::{SiftFfiFrame, SiftRsOwned};
@@ -103,7 +101,6 @@ unsafe extern "C" {
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
     pub fn TransactionIdIsInProgress(xid: u32) -> bool;
     pub safe fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
-    pub fn smgrGetPendingDeletes(for_commit: bool, ptr: *mut *mut CRelFileLocator) -> c_int;
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn malloc_trim(pad: usize) -> c_int;

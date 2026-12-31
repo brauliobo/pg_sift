@@ -10,9 +10,7 @@ use std::sync::OnceLock;
 #[cfg(feature = "host-pg")]
 pub mod pg_hash;
 #[cfg(feature = "host-pg")]
-mod trampoline;
-#[cfg(feature = "host-pg")]
-pub use trampoline::host_try_unit;
+pub use sift_pg_base::pg::pg_try_eb;
 mod agg_types;
 pub use agg_types::*;
 #[cfg(feature = "host-pg")]
@@ -82,6 +80,8 @@ mod crt;
 pub use crt::*;
 #[cfg(feature = "host-pg")]
 mod csys;
+#[cfg(feature = "host-pg")]
+pub mod segment;
 #[cfg(feature = "host-pg")]
 pub use csys::*;
 #[cfg(feature = "host-pg")]
@@ -280,8 +280,6 @@ fn host() -> &'static F2StorageHost {
 }
 #[cfg(feature = "host-pg")]
 use crate::consts::*;
-#[cfg(feature = "host-pg")]
-use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
 use sift_f2_scope_store::list_meas::{LIST_MAX, LIST_VAL_BYTES};
 #[cfg(feature = "host-pg")]

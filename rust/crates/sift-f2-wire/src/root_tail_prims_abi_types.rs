@@ -47,9 +47,3 @@ pub struct CTailOwnerCounters {
     pub owner_writes: u64,
     pub owner_peak: u64,
 }
-
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTailLockRes {
-    pub lock_skipped: bool,
-    pub standby_skipped: bool,
-}

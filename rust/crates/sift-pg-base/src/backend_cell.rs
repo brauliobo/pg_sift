@@ -285,14 +285,21 @@ impl<T> PgBackendRaw<T> {
     #[track_caller]
     pub fn as_ptr(&self) -> *mut T {
         #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
-        assert_backend_thread(core::any::type_name::<T>());
+        assert_owner_thread(core::any::type_name::<T>());
         self.0.get()
     }
 }
 
 #[track_caller]
-fn assert_backend_thread(state: &str) {
+fn assert_owner_thread(state: &str) {
     assert!(!POOL_WORKER.get(), "a pool worker used {state}, state of the backend thread");
+}
+
+/// Stops a pool worker that is about to read state of PostgreSQL.
+#[inline]
+#[track_caller]
+pub fn assert_backend_thread() {
+    assert!(!POOL_WORKER.get(), "a pool worker used state of the backend thread");
 }
 
 /// Per-thread backend state of test builds, where production has one static.
@@ -313,7 +320,7 @@ impl<T> Deref for PgBackendTls<T> {
 
     #[track_caller]
     fn deref(&self) -> &LocalKey<T> {
-        assert_backend_thread(self.name);
+        assert_owner_thread(self.name);
         self.slot
     }
 }

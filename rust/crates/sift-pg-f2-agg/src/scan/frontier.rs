@@ -4,8 +4,7 @@ use crate::leaf::pg::{
     CSiftPlanPartList, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_unit_call, sift_f2as_pg_part_key_marks,
     sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_pin_open,
     sift_f2as_pg_pin_unhold, sift_f2as_pg_point_dir_cands, sift_f2as_pg_scan_survey, sift_f2as_pg_stat_add,
-    sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count, sift_f2as_pg_stride_sub_overlaps,
-    sift_f2as_pg_stride_sub_time,
+    sift_f2as_pg_stride_read_tstride,
 };
 use crate::proj::ord_frontier::{sift_f2as_pg_frontier_partition_step, sift_f2as_pg_frontier_walk_begin};
 use core::ffi::{c_int, c_void};
@@ -25,7 +24,8 @@ use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_sparse;
 use sift_pg_f2_storage::storage::l0::del::pend::stamp::sift_pdel_idx_release;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::meta::daymask::SiftDaymaskC;
-use sift_pg_f2_storage::storage::meta::key_marks::SiftKeyMarksC;
+use sift_pg_f2_storage::storage::meta::key_marks::{HeldKeyMarks, KeyMarks};
+use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
 use sift_pg_table::col::api::SiftColSchema;
@@ -65,16 +65,18 @@ pub(crate) struct CFrontierPartInfo {
     pub(crate) wanted: bool,
     pub(crate) in_time: bool,
 }
+/// The key marks of a part, which live as long as the part.
+unsafe fn held_marks<'p>(marks: *const c_void) -> Option<KeyMarks<'p>> {
+    unsafe { marks.cast::<HeldKeyMarks>().as_ref() }.and_then(HeldKeyMarks::get)
+}
 #[derive(Copy, Clone, Debug)]
 struct CStrideMaskView {
-    sub_km: *const c_void,
     sub_plan: *const c_void,
     sub_time_use: bool,
     sub_time_col: u16,
     sub_time_lo: i64,
     sub_time_hi: i64,
     key_ok_init: bool,
-    sub_key_bytes: u8,
     stride_zones: *const SiftZone,
     stride_leaf: c_int,
     stride_lo: i64,
@@ -200,16 +202,16 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
             }
             let part = (&*pin_p).part;
             let km = crate::common::call_eb(|eb| sift_f2as_pg_part_key_marks(rel, part, f, &mut *eb))?;
-            if let Some(kmr) = km.cast::<SiftKeyMarksC>().as_ref()
-                && kmr.has_sub
+            if let Some(kmr) = held_marks(km)
+                && kmr.has_sub()
             {
                 part_preds.sub_km = km;
                 let kp_ptr = (&raw const state.keyplan).cast::<u8>();
                 if state.keyplan.state as u32 == SIFT_KEY_PLAN_RANGES as u32 {
                     part_preds.sub_plan = kp_ptr.cast();
                 }
-                if kmr.sub_time_col > 0 {
-                    let (su, slo, shi) = query_tw(c_int::from(kmr.sub_time_col) - 1);
+                if kmr.sub_time_col() > 0 {
+                    let (su, slo, shi) = query_tw(c_int::from(kmr.sub_time_col()) - 1);
                     part_preds.sub_time_use = su;
                     part_preds.sub_time_lo = slo;
                     part_preds.sub_time_hi = shi;
@@ -245,9 +247,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
     unsafe {
         let part_preds = &*pp.cast::<CPartPreds>();
         let active = opt_slice_mut(active, (nrows.max(0) as usize).div_ceil(64));
-        let km = part_preds.sub_km;
-        let kmr = km.cast::<SiftKeyMarksC>().as_ref();
-        let has_sub = kmr.is_some_and(|k| k.has_sub);
+        let marks = held_marks(part_preds.sub_km).filter(|marks| marks.has_sub());
         let (sub_plan, exc, nexc, patch, npatch) = (
             part_preds.sub_plan,
             part_preds.exc.cast::<u8>(),
@@ -255,14 +255,14 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             part_preds.patch.cast::<u8>(),
             part_preds.npatch,
         );
-        let mut key_ok_init = has_sub && !sub_plan.is_null();
+        let mut key_ok_init = marks.is_some() && !sub_plan.is_null();
         if key_ok_init {
             let f = sift_f2as_pg_f2_rel(rel, err);
             if err_failed(err) || f.is_null() {
                 return err_status(err);
             }
             let fr = &*f;
-            let km_nkey = kmr.map_or(0, |k| c_int::from(k.nkey));
+            let km_nkey = marks.map_or(0, |marks| c_int::from(marks.nkey()));
             let lim = fr.nkey.min(km_nkey).max(0) as usize;
             for &key_col in &fr.key_cols[..lim] {
                 let kc = c_int::from(key_col);
@@ -273,14 +273,12 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             }
         }
         let mv = CStrideMaskView {
-            sub_km: if has_sub { km } else { ptr::null() },
             sub_plan,
             sub_time_use: part_preds.sub_time_use,
-            sub_time_col: kmr.map_or(0, |k| k.sub_time_col),
+            sub_time_col: marks.map_or(0, |marks| marks.sub_time_col()),
             sub_time_lo: part_preds.sub_time_lo,
             sub_time_hi: part_preds.sub_time_hi,
             key_ok_init,
-            sub_key_bytes: kmr.map_or(0, |k| k.key_bytes),
             stride_zones: part_preds.stride_zones,
             stride_leaf: part_preds.stride_leaf,
             stride_lo: part_preds.stride_lo,
@@ -290,30 +288,23 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
             patch: patch.cast(),
             npatch,
         };
-        if !mv.sub_km.is_null() && (!mv.sub_plan.is_null() || mv.sub_time_use) {
+        if let Some(marks) = marks.filter(|_| !mv.sub_plan.is_null() || mv.sub_time_use) {
             let key_ok = mv.key_ok_init;
             let time_ok = mv.sub_time_use && mv.sub_time_col > 0 && {
                 let tc = i32::from(mv.sub_time_col) - 1;
                 !sift_f2_exc_has(mv.patch.cast(), mv.npatch, g, tc) && !sift_f2_exc_has(mv.exc.cast(), mv.nexc, g, tc)
             };
-            let marks = &*mv.sub_km.cast::<SiftKeyMarksC>();
-            let nf = sift_f2as_pg_stride_sub_count(marks, g);
+            let nf = marks.sub_count(g);
             let expected_nf = (nrows.max(0) as u32).div_ceil(SIFT_KEY_SUBGRAN_ROWS);
             if (key_ok || time_ok) && nf == expected_nf {
                 for (i, words) in active.chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64).enumerate() {
                     let i = i as u32;
                     let mut keep = true;
                     if key_ok {
-                        keep = sift_f2as_pg_stride_sub_overlaps(mv.sub_plan.cast(), marks, g, i, mv.sub_key_bytes);
+                        keep = sift_key_plan_overlaps(mv.sub_plan.cast(), marks.sub_lo(g, i), marks.sub_hi(g, i));
                     }
-                    if keep && time_ok {
-                        let mut tmin = 0i64;
-                        let mut tmax = 0i64;
-                        let has_t = sift_f2as_pg_stride_sub_time(marks, g, i, &mut tmin, &mut tmax);
-                        let meets = time_meets(tmin, tmax, mv.sub_time_lo, mv.sub_time_hi);
-                        if has_t && (tmin > tmax || !meets) {
-                            keep = false;
-                        }
+                    if time_ok && let Some((tmin, tmax)) = marks.sub_time_bounds(g, i) {
+                        keep &= tmin <= tmax && time_meets(tmin, tmax, mv.sub_time_lo, mv.sub_time_hi);
                     }
                     if !keep {
                         sift_f2as_pg_stat_add(1, clear_active(words));

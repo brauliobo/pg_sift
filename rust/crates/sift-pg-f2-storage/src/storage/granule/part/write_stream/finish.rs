@@ -461,7 +461,10 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
                     let _old_mcxt = unsafe { PgMcxtGuard::switch(old) };
                     unsafe {
                         crate::f2::storage::part::base::format_exports::sift_r3_part_in_memory(
-                            w.rel, &pin, &mut desc, &mut mpart,
+                            w.rel.as_ref(),
+                            &pin,
+                            &mut desc,
+                            &mut mpart,
                         )
                     }?;
                 }

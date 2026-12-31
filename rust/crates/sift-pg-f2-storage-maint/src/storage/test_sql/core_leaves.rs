@@ -89,7 +89,7 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
         let mr = {
             mf_read_range(
-                rel.raw(),
+                &*rel.raw(),
                 lo.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
                 hi.as_ref().map_or(ptr::null(), |b| b.as_ptr()),
             )
@@ -105,7 +105,7 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 pub fn sql_f2_check(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let parts = manifest_check(rel.raw())?;
-    let st = fsm_check_rs(rel.raw())?;
+    let st = fsm_check_rs(unsafe { &*rel.raw() })?;
     SqlRet::text(&format!(
         "parts={parts} quarantined={}/{} meta_free={}/{}",
         st.quarantine_extents, st.quarantine_blocks, st.meta_free, st.meta_total
@@ -292,7 +292,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                     let rows = dir_rows_vec(rel.raw(), p)?;
                     let mut slen = 0u32;
                     sift_r3_dv_read_stream(
-                        rel.raw(),
+                        &*rel.raw(),
                         (&raw const *pd).cast::<CPartDesc>(),
                         rows.as_ptr(),
                         &mut slen,

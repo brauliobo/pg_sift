@@ -52,7 +52,7 @@ pub unsafe fn cds_map_key_now_try(
         let a: CSiftColDeltaAnchor = if let Some(tv) = tv_ref {
             core::ptr::read_unaligned(ptr::from_ref(&tv.col_delta).cast())
         } else {
-            let raw = sift_manifest_read_col_delta(rel, e_p.cast());
+            let raw = sift_manifest_read_col_delta(&*rel, e_p.cast());
             core::ptr::read(ptr::from_ref(&raw).cast())
         };
         k.anchor_magic = a.magic;
@@ -263,7 +263,7 @@ pub unsafe fn cds_point_read_try(
             return Ok((ptr::null(), true));
         }
         sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH);
-        let guard = StructReadGuard::begin(rel)?;
+        let guard = StructReadGuard::begin(&*rel)?;
         let mut now = *entry_p.cast::<CSiftPartitionEntry>();
         let v = &*vis_p.cast::<CSiftTblVis>();
         let mut snap_ty = 0i32;
@@ -355,14 +355,14 @@ pub unsafe fn sift_col_delta_writers_of(
         }
         let t = CSiftColDeltaTarget { part_gen: pin.part_gen, granule_id: gb.granule_id, row_ordinal: loc.row, tid };
         crate::common::tbl_pg_val(rel, || {
-            let guard = StructReadGuard::begin(rel)?;
+            let guard = StructReadGuard::begin(&*rel)?;
             let mut rloc = CRelFileLocator::default();
             sift_f2_pg_rel_info(rel, &mut rloc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             let app = sift_part_appends(&rloc, e.part_id as u32);
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             if loc.captured_version != 0 {
                 part_tail_read_captured_inner(
-                    rel,
+                    &*rel,
                     &*ptr::from_ref(&e).cast::<sift_f2_manifest::wire::SiftPartitionEntry>(),
                     loc.captured_version,
                     &mut *ptr::from_mut(&mut tv),

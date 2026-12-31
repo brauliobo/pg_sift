@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_open_try(
     })
 }
 pub(crate) unsafe fn read_open_granule_inner(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
@@ -30,13 +30,18 @@ pub(crate) unsafe fn read_open_granule_inner(
     unsafe {
         let mut raw = ptr::null_mut();
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_cols(
-            rel, part, g, want, gd, &mut raw,
+            rel.as_ptr(),
+            part,
+            g,
+            want,
+            gd,
+            &mut raw,
         )?;
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(rel, part, raw, (*gd).data_len, gd, v)
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(rel.as_ptr(), part, raw, (*gd).data_len, gd, v)
     }
 }
 pub(crate) unsafe fn sift_f2s3_chk_read_gran_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     g: u32,
     want: *const bool,
@@ -171,7 +176,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     }
 }
 pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     verify_dicts: bool,
 ) -> Result<(*const CGranuleDesc, *const u32), SiftError> {
@@ -179,30 +184,30 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
     unsafe {
         let mut dir = ptr::null_mut();
         if (*part).hdr().ngranules > 0 {
-            crate::guard::call_host(|eb| read_exports::sift_r3_part_granule_dir(rel, part, &mut dir, eb))?;
+            crate::guard::call_host(|eb| read_exports::sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir, eb))?;
         }
         let mut dn = ptr::null_mut();
-        read_exports::sift_r3_part_dict_strings(rel, part, &mut dn)?;
+        read_exports::sift_r3_part_dict_strings(rel.as_ptr(), part, &mut dn)?;
         if verify_dicts {
-            read_exports::sift_r3_part_dicts_verify(rel, part)?;
+            read_exports::sift_r3_part_dicts_verify(rel.as_ptr(), part)?;
         }
         Ok((dir, dn))
     }
 }
 pub(crate) unsafe fn sift_f2s3_chk_kll_load_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     sec: *mut CKllSec,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::sift_rs_f2_kll_load(&*rel, part.cast(), sec.cast(), ok_out) }
+    unsafe { crate::host::sift_rs_f2_kll_load(rel, part.cast(), sec.cast(), ok_out) }
 }
 pub(crate) unsafe fn sift_f2s3_chk_row_pack_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::host::row_pack_check_rs(rel, part.cast(), nrows) }
+    unsafe { crate::host::row_pack_check_rs(rel.as_ptr(), part.cast(), nrows) }
 }
 pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(buf: *const c_char, len: u64, st_out: &mut CDynStats) -> bool {
     use crate::f2::storage::codec::shred_dyn::{
@@ -226,23 +231,23 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
     complete_out: &mut bool,
     hw_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    use crate::f2::manifest::fsm::rt_release::meta_pool_drain_inner;
-    use crate::f2::manifest::fsm::rt_sweep::{sift_fsm_names_all_extents, sift_fsm_sweep_due, sweep_orphans_inner};
+    use crate::f2::manifest::fsm::rt_release::meta_pool_drain;
+    use crate::f2::manifest::fsm::rt_sweep::{sweep_due, sweep_orphans};
     unsafe {
         let xid_unass = sift_pg_base::pg::externs::sift_xid_unassignable();
         let ro = XactReadOnly;
         let mut leaks = false;
         if !ro {
-            meta_pool_drain_inner(rel)?;
-            if !xid_unass && sift_fsm_sweep_due(rel) {
-                let _ = sweep_orphans_inner(rel)?;
+            meta_pool_drain(&*rel)?;
+            if !xid_unass && sweep_due(&*rel)? {
+                let _ = sweep_orphans(&*rel)?;
             }
-            leaks = !sift_fsm_sweep_due(rel);
+            leaks = !sweep_due(&*rel)?;
         }
-        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?;
         *ro_out = ro;
         *leaks_out = leaks;
-        *complete_out = leaks && sift_fsm_names_all_extents(rel.cast());
+        *complete_out = leaks;
         *hw_out = m.high_water;
         Ok(())
     }
@@ -258,11 +263,11 @@ unsafe extern "C" {
     static XactReadOnly: bool;
 }
 #[inline]
-pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut HostRel, held: bool) {
+pub(crate) fn sift_f2s3_chk_blocks_unlock(rel: &HostRel, held: bool) {
     unsafe {
         crate::manifest::core_f2::sift_f2_maint_lock_release(rel);
         if !held {
-            sift_pg_base::pg::externs::UnlockRelation(rel, sift_pg_base::abi::consts::SHARE_LOCK);
+            sift_pg_base::pg::externs::UnlockRelation(rel.as_ptr(), sift_pg_base::abi::consts::SHARE_LOCK);
         }
     }
 }

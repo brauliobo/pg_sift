@@ -3,72 +3,22 @@ use crate::f2::storage::abi::base::{CColDef, CRelFileLocator};
 use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_L0_GC_SHARD_MASK};
 use crate::f2::storage::abi::structs::CSiftColSchema;
 #[cfg(feature = "testing")]
-use crate::f2::storage::l0::uniq::api::sift_uniq_shm_reserve;
-#[cfg(feature = "testing")]
-use crate::f2::storage::l0::uniq::shm::sift_uniq_key_begin;
-use crate::f2::storage::l0::uniq::unique::sift_f2_unique_key_exact;
+use crate::f2::storage::l0::uniq::shm::uniq_shm_reserve;
 #[cfg(feature = "testing")]
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey};
-use crate::f2::storage::root::stor::{
-    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
-    stor_rel_info,
-};
+use crate::f2::storage::root::stor::{ColumnProjection, StorageAccess, StoreLayout, stor_mcxt_alloc_zero};
 use crate::host::sift_part_shard_stripe;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
+#[cfg(feature = "testing")]
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Shared LWLock / DSM / XID / Uniq leaves (from f2_storage_pg_hooks.c) ---- */
-pub unsafe fn sift_r3_uniq_tranche_new(name: *const c_char) -> c_int {
-    unsafe { StoreLayout::run_store(5, 0, name).result_code }
-}
-pub unsafe fn sift_r3_uniq_tranche_reg(tranche: c_int, name: *const c_char) {
-    let mut r = StoreLayout { result_code: tranche, ..StoreLayout::new(5, 1, name) };
-    unsafe { r.inspect() };
-}
-pub fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
-    unsafe { StoreLayout::run_store(0, tranche, lock) };
-}
-pub fn sift_r3_uniq_lwlock_acq(lock: *mut c_void, exclusive: bool) {
-    unsafe { StoreLayout::run_store(1, i32::from(exclusive), lock) };
-}
-pub fn sift_r3_uniq_lwlock_rel(lock: *mut c_void) {
-    unsafe { StoreLayout::run_store(2, 0, lock) };
-}
-pub unsafe fn sift_r3_uniq_dsm_try(
-    name: *const c_char,
-    sz: usize,
-    init_cb: unsafe extern "C" fn(*mut c_void),
-) -> *mut c_void {
-    let mut r = StoreLayout {
-        host: crate::host::input_ptr(init_cb as *const ()),
-        value: sz as u64,
-        ..StoreLayout::new(3, 0, name)
-    };
-    unsafe { r.inspect() };
-    r.schema
-}
-pub fn sift_r3_uniq_xid_runs(xid: u32) -> bool {
-    unsafe { StorageMetadata::run_oid(5, 1, xid).mode != 0 }
-}
-pub unsafe fn sift_r3_uniq_xid_is_current(xid: u32) -> bool {
-    unsafe { StorageMetadata::run_oid(5, 0, xid).mode != 0 }
-}
-pub unsafe fn sift_r3_uniq_cur_xid_try() -> Result<u32, SiftError> {
-    let mut r = StorageAccess::op(4, 0);
-    unsafe { r.open_result()? };
-    Ok(r.oid)
-}
-pub unsafe fn sift_r3_uniq_cur_subxid() -> u32 {
-    stor_globals().block
-}
-pub fn sift_r3_uniq_completions() -> u64 {
-    stor_globals().size
-}
-pub unsafe fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
+pub fn sift_r3_uniq_test_dsm_fail_owned() -> bool {
     unsafe { StoreLayout::run(6, 5).result_code != 0 }
 }
 pub fn sift_r3_uniq_gate_abort() {
@@ -77,7 +27,7 @@ pub fn sift_r3_uniq_gate_abort() {
 pub fn sift_r3_uniq_step_unlink() {
     unsafe { StoreLayout::run(6, 4) };
 }
-pub unsafe fn sift_r3_uniq_phase_visit(which: c_int) {
+pub fn sift_r3_uniq_phase_visit(which: c_int) {
     if which == 0 || which == 1 {
         unsafe { StoreLayout::run(7, 50 + which) };
     }
@@ -89,12 +39,17 @@ pub fn sift_r3_uniq_key_exact(typid: u32, collation: u32) -> bool {
 }
 #[cfg(feature = "testing")]
 fn reserve_test_key(stripe: i32, n: u32, xid: u32) -> bool {
-    let mut k = CUniqKey::default();
     let loc = CRelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 990001 };
-    unsafe { sift_uniq_key_begin(&mut k, &loc, (stripe as u32) | (n << 8), 1) };
+    let mut k = CUniqKey::new(loc, (stripe as u32) | (n << 8));
     k.fp64 = u64::from(n);
     let tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 1 };
-    unsafe { sift_uniq_shm_reserve(&k, xid, &tid) }
+    // SAFETY: the test calls it from a session, outside of any other call.
+    unsafe {
+        pg_global::result_out(false, |out| {
+            *out = uniq_shm_reserve(&k, xid, tid)?;
+            Ok(())
+        })
+    }
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_rs_test_uniq_shm_fill(stripe: i32, n: i32, xid: u32) -> i32 {
@@ -255,15 +210,15 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
     out_info: *mut UniqFilterPgInfo,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ri = stor_rel_info(rel, ptr::null_mut());
-        if ri.ordinal == 0 || ri.result_code != RELKIND_INDEX {
+        let index = &*rel;
+        let Some(info_pg) = index.index().filter(|i| i.unique && i32::from(index.kind()) == RELKIND_INDEX) else {
+            return Ok(false);
+        };
+        let nkeys = info_pg.keys as i32;
+        if nkeys <= 0 || info_pg.keys > INDEX_MAX_KEYS {
             return Ok(false);
         }
-        let nkeys = ri.detail;
-        if nkeys <= 0 || nkeys as usize > INDEX_MAX_KEYS {
-            return Ok(false);
-        }
-        let schema_ptr = crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(rel);
+        let schema_ptr = crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(&*rel);
         if schema_ptr.is_null() {
             return Ok(false);
         }
@@ -274,15 +229,16 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
         let info = &mut *out_info;
         *info = sift_pg_base::zero::FromZeros::new_zeroed();
         info.nkey_cols = nkeys;
-        info.nulls_not_distinct = ri.width != 0;
-        let colls = ri.snapshot.cast::<u32>();
+        info.nulls_not_distinct = info_pg.nulls_not_distinct;
         let mut ok = true;
         for k in 0..nkeys as usize {
-            let ai = stor_rel_att(rel, k as i32);
-            let typid = ai.oid;
-            let coll = *colls.add(k);
+            let (Some(col), Some(key)) = (index.column(k), index.index_key(k)) else {
+                ok = false;
+                break;
+            };
+            let (typid, coll) = (col.type_id, key.collation);
             let c = find_key_leaf(schema, (k as i16) + 1);
-            if c < 0 || !sift_f2_unique_key_exact(typid, coll) {
+            if c < 0 || !sift_r3_uniq_key_exact(typid, coll) {
                 ok = false;
                 break;
             }
@@ -304,10 +260,10 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             info.is_numeric[k] = d.r#type == SIFT_COLT_NUMERIC;
             (*pgc).def[k] = schema.cols_ptr().add(c as usize);
             (*pgc).typid[k] = typid;
-            (*pgc).typlen[k] = ai.result_code as i16;
-            (*pgc).typbyval[k] = ai.count != 0;
+            (*pgc).typlen[k] = col.len;
+            (*pgc).typbyval[k] = col.by_value;
             (*pgc).collation[k] = coll;
-            if ai.count == 0 || typid == NUMERICOID {
+            if !col.by_value || typid == NUMERICOID {
                 info.need_scratch = true;
             }
         }

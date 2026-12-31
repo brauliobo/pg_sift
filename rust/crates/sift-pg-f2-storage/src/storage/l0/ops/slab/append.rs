@@ -97,7 +97,7 @@ unsafe fn open_slab(
             }
         }
         let mut tail = CSiftPartTailView::new_zeroed();
-        part_tail_read_inner(rel, &entry, &mut tail)?;
+        part_tail_read_inner(&*rel, &entry, &mut tail)?;
         let head = tail.l0_head;
         if head != INVALID_BLOCK_NUMBER {
             if SlabKind::of(&*rel, part_id as u32, head)?.directory {

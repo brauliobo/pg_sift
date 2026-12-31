@@ -402,10 +402,6 @@ pub fn find_tier_batch<H: Host>(
     Ok((results, total_pages))
 }
 
-// ---------------------------------------------------------------------------
-// TTL Policy Classification & Planning (`src/col/f2/ttl.{h,c}`)
-// ---------------------------------------------------------------------------
-
 /// Marks a tiered ref as delete-pending with grace deadline (`sift_tier_ref_expire`).
 #[inline]
 pub const fn expire_tier_ref(ref_: &SiftTierPartRef, now_us: i64, grace_us: i64) -> SiftTierPartRef {

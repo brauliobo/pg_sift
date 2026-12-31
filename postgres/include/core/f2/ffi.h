@@ -457,7 +457,7 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[378])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[373])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[7])
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 #define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[6])
@@ -549,7 +549,7 @@ extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *
 struct XLogReaderState;
 extern void sift_l0_xlog_redo(struct XLogReaderState *r);
 extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
-#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[246])
+#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[244])
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"
@@ -600,26 +600,6 @@ typedef struct SiftQueueDirectory
 } SiftQueueDirectory;
 StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue directory fits its trailer");
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
-typedef struct FsmCtx
-{
-	Relation	rel;
-	Buffer		buf0;
-	bool		exclusive;		/* the caller holds AccessExclusiveLock on the relation: no scan, and so no reader of an older manifest, exists, whatever the safexid of a retired extent (core/f1/freelist/freelist.c, space mode) */
-	FullTransactionId standby_horizon;	/* valid with exclusive: a standby streams, whose queries a scan of this primary does not see, and an extent is reclaimed once its safexid precedes this */
-	bool		reclaimed_batch;
-	bool		recycled_empty;
-	bool		coalesced;		/* sift_fsm_coalesce_lists ran: one bounded pass per call of the allocator */
-	bool		in_reclaim;		/* reclaim_locked is under way: it needs pages of the slabs itself and must not be asked to reclaim from inside */
-	bool		trim_inner_slabs;
-	bool		keep_empty;		/* the slabs with no page in use are not given back (sift_fsm_recycle_empty_slabs): the caller made them to fill them */
-	bool		shared;			/* block 0 is held shared: an allocation from the lists, which sift_fsm_ctx_exclusive turns into an exclusive hold where it must */
-	FullTransactionId horizon;	/* what the queue of released extents is matured against, taken before block 0 (sift_fsm_ctx_horizon); invalid: nothing in it is matured */
-	FullTransactionId standby_lag;	/* the standby-safe horizon taken with it while a physical standby streams (invalid: none streams) */
-	bool		vacuum_reading;	/* a VACUUM read lock-free when horizon was taken */
-} FsmCtx;
-#define sift_fsm_ctx_horizon ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[27])
-#define sift_fsm_ctx_try ((void (*)(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff)) sift_vtbl_f2_storage_host_pg[190])
-#define sift_fsm_reclaim_batch ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[28])
 #define SIFT_UNCOMMITTED_EXT_INLINE		8
 #define SIFT_UNCOMMITTED_PART_INLINE	4
 typedef struct SiftUncommittedPart
@@ -675,10 +655,10 @@ typedef struct SiftOwnerStats
 	uint64		peak;
 } SiftOwnerStats;
 extern SiftOwnerStats sift_owner_stats;
-#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[222])
+#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[220])
 typedef struct SiftManifestBatch SiftManifestBatch;
-#define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[40])
-#define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[41])
+#define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[38])
+#define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[39])
 typedef struct SiftManifestWalk
 {
 	Relation	rel;
@@ -725,7 +705,7 @@ typedef struct SiftSourcePage
 	uint32		n;
 	SiftPartDesc parts[SIFT_SOURCE_PAGE_PARTS];
 } SiftSourcePage;
-#define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[38])
+#define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[36])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_manifest_partlist_reads;
 #endif

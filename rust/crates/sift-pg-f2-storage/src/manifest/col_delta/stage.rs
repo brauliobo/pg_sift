@@ -2,8 +2,8 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelt
 use crate::manifest::SIFT_FIB64;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
-    internal_err, sift_r3_current_mcxt, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-    sift_r3_pfree, sift_r3_top_xact_mcxt, try_alloc, try_realloc,
+    internal_err, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree,
+    sift_r3_top_xact_mcxt, try_alloc, try_realloc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -12,6 +12,7 @@ use sift_abi::HostMemCtx;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 /* ---- per-transaction stage ---- */
 #[inline]
 const fn part_slot_of(part_id: u64, mask: u32) -> u32 {
@@ -327,7 +328,7 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
     unsafe {
         let stage = &*st;
         let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
-        let ord: *mut c_int = try_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast();
+        let ord: *mut c_int = try_alloc(xact::current_context(), cap, false, false)?.cast();
         let mut live = 0usize;
         let mut largest = 0u64;
         for i in 0..stage.n {

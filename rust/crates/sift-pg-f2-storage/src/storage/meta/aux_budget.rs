@@ -7,8 +7,7 @@ pub use sift_f2_part::meta_aux_budget_wire_types::{
     SIFT_AUX_BLOOM_MIN_NDV, SIFT_AUX_CAP_PERMILLE, SIFT_AUX_COMP_CAP_PERMILLE, SIFT_AUX_STATS_MIN_ROWS,
     SIFT_AUX_STATS_PERMYRIAD, SIFT_AUX_TRIGRAM_MIN_AVG, SiftAuxBudget,
 };
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_aux_begin(
+pub unsafe fn sift_aux_begin(
     b: *mut SiftAuxBudget,
     d_total: u64,
     mut d_comp: u64,
@@ -40,8 +39,7 @@ pub unsafe extern "C" fn sift_aux_charge(b: *mut SiftAuxBudget, bytes: u64) -> b
     br.rem = if fits { br.rem - bytes } else { 0 };
     fits
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_aux_marks(b: *mut SiftAuxBudget, nbytes: u64) -> bool {
+pub unsafe fn sift_aux_marks(b: *mut SiftAuxBudget, nbytes: u64) -> bool {
     if b.is_null() {
         return false;
     }
@@ -52,8 +50,7 @@ pub unsafe extern "C" fn sift_aux_marks(b: *mut SiftAuxBudget, nbytes: u64) -> b
     br.rem -= br.rem.min(nbytes);
     true
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_aux_col_stats(b: *mut SiftAuxBudget, nbytes: u64) -> bool {
+pub unsafe fn sift_aux_col_stats(b: *mut SiftAuxBudget, nbytes: u64) -> bool {
     unsafe {
         if b.is_null() {
             return false;
@@ -78,8 +75,7 @@ pub unsafe extern "C" fn sift_aux_skip_budget(b: *const SiftAuxBudget) -> u64 {
         br.rem.min(br.d_comp.wrapping_mul(SIFT_AUX_SKIP_COMP_PERMILLE) / 1000)
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_aux_kll_k(b: *const SiftAuxBudget, spec_k: u32) -> u32 {
+pub unsafe fn sift_aux_kll_k(b: *const SiftAuxBudget, spec_k: u32) -> u32 {
     if b.is_null() {
         return 0;
     }

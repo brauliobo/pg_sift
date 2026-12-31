@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CColIn, CColPred};
+use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
 };
@@ -245,10 +245,7 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
 pub use crate::codec_policy::sift_cc_policy_default;
 pub use crate::f2::storage::codec::granule_float::sift_alp_npatch;
 pub use crate::host::sift_colz_decompress;
-#[inline]
-pub unsafe fn sift_f2_undecided(def: *const CR3ColDef, p: *const CColPred) -> bool {
-    unsafe { crate::host::sift_f2_undecided(def.cast(), p.cast()) }
-}
+pub(crate) use crate::host::sift_f2_undecided;
 #[inline]
 pub unsafe fn sift_fsst_train(
     t: *mut crate::codec::SiftFsst,
@@ -259,24 +256,9 @@ pub unsafe fn sift_fsst_train(
 ) {
     unsafe { crate::codec::sift_fsst_train(t, p, len, nn as u32, permille) }
 }
-#[inline]
-pub unsafe fn sift_fsst_encode(t: *const crate::codec::SiftFsst, s: *const c_char, len: u32, out: *mut u8) -> u32 {
-    unsafe { crate::codec::sift_fsst_encode(t.cast(), s, len, out) }
-}
-#[inline]
-pub unsafe fn sift_fsst_encode_safe_prefix(
-    t: *const crate::codec::SiftFsst,
-    s: *const c_char,
-    len: u32,
-    out: *mut u8,
-    raw_out: *mut u32,
-) -> u32 {
-    unsafe { crate::codec::sift_fsst_encode_safe_prefix(t.cast(), s, len, out, raw_out) }
-}
-#[inline]
-pub unsafe fn sift_fsst_decode(t: *const crate::codec::SiftFsst, coded: *const u8, len: u32, out: *mut u8) -> u32 {
-    unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
-}
+pub(crate) use crate::codec::sift_fsst_decode;
+pub(crate) use crate::codec::sift_fsst_encode;
+pub(crate) use crate::codec::sift_fsst_encode_safe_prefix;
 pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 pub use crate::host::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {

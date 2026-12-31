@@ -152,19 +152,19 @@ fn read_col_meta(rel: *mut HostRel) -> Result<sift_f2_manifest::wire::SiftColMet
 }
 /// Hands the partitions that hold keys of `[lo, hi)` to `visit`, in key order.
 pub fn visit_partitions(
-    rel: *mut HostRel,
+    rel: &HostRel,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,
     visit: EntryVisitor<'_>,
 ) -> Result<(), SiftError> {
-    let meta = read_col_meta(rel)?;
+    let meta = read_col_meta(rel.as_ptr())?;
     if meta.partdir_root_blk != INVALID_BLOCK_NUMBER {
         visit_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, lo, hi, false, visit)?;
     }
     Ok(())
 }
 pub fn partitions(
-    rel: *mut HostRel,
+    rel: &HostRel,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,
 ) -> Result<Vec<SiftPartitionEntry>, SiftError> {

@@ -171,7 +171,8 @@ impl SinkHost for PgCompact<'_> {
             if adopt_dicts && self.job.adopt.is_null() && self.job.adopt_cx.is_null() {
                 let (ad, acx) = pg_try(move || {
                     let mut acx_raw = ptr::null_mut();
-                    let ad = sift_compact_adopt_part_dicts(rel, (&raw const pending).cast(), part_id, cx, &mut acx_raw);
+                    let ad =
+                        sift_compact_adopt_part_dicts(&*rel, (&raw const pending).cast(), part_id, cx, &mut acx_raw);
                     (ad, acx_raw)
                 })?;
                 self.job.adopt = ad;
@@ -200,7 +201,7 @@ impl SinkHost for PgCompact<'_> {
             let horizon = crate::f2::storage::abi::base::sift_f2d_xid_horizon_value(self.job.hc);
             let res = self.job.res;
             pg_try_void(move || {
-                sift_compact_join_outputs(rel, part_id, out, slots_ptr, n, mspec_ptr, cut, bounds_hold, horizon, res);
+                sift_compact_join_outputs(&*rel, part_id, out, slots_ptr, n, mspec_ptr, cut, bounds_hold, horizon, res);
             })
         }
     }
@@ -252,7 +253,7 @@ impl GranuleHost for PgCompact<'_> {
                     .cast::<c_char>();
                 sift_part_read_granule_into(rel, (*ins).part, g, ptr::null(), gd, rec);
                 *view_ptr = sift_granule_open_part(rel, (*ins).part, rec, (*gd).data_len, gd);
-                *vers_ptr = sift_part_read_vers(rel, (*ins).part, (*ins).dir, g).cast();
+                *vers_ptr = sift_part_read_vers(rel, (*ins).part.cast(), (*ins).dir.cast(), g).cast();
                 i32::from((*(*view_ptr).hdr).nrows)
             })
         }
@@ -320,7 +321,7 @@ impl GranuleHost for PgCompact<'_> {
                     r1,
                 );
                 if !(*ins).remap.is_null() {
-                    sift_compact_drop_cols_wide(rel, view_ptr.cast(), (*ins).remap, r0, r1, rel_ext, nrel);
+                    sift_compact_drop_cols_wide(&*rel, view_ptr.cast(), (*ins).remap, r0, r1, rel_ext, nrel);
                 }
                 if !keep_dead {
                     sift_corr_row_capture_dead(corr_ptr, one.cast(), pgen, g, r0 as u32, dead);

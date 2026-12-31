@@ -380,7 +380,13 @@ fn track_read_us(index: *mut HostRel, heap: *mut HostRel) -> Result<i64, SiftErr
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
     let ready = unsafe {
-        crate::f2::storage::root::dml::track::track_readiness_ver(index, heap, snap, ptr::null_mut(), ptr::null_mut())?
+        crate::f2::storage::root::dml::track::track_readiness_ver(
+            &*index,
+            &*heap,
+            snap,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?
     } == crate::f2::consts::SIFT_SCOPE_READY;
     let us = start.elapsed().as_micros() as i64;
     Ok(if ready { 1 } else { -1 } * (1 + us))

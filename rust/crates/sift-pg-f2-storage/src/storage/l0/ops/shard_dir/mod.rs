@@ -81,13 +81,6 @@ const _: () = assert!(core::mem::size_of::<CL0Flush>() == 56);
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards as sift_r3_l0s_gc_lock_shards;
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
 #[inline]
-pub fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
-    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock, tranche);
-}
-pub use crate::f2::storage::build::core::build::{
-    sift_r3_bld_lwlock_acquire as sift_r3_l0s_shm_lock, sift_r3_bld_lwlock_release as sift_r3_l0s_shm_unlock,
-};
-#[inline]
 pub unsafe fn sift_l0_dir_totals(
     io: *const CL0PageIO,
     anchor: u32,

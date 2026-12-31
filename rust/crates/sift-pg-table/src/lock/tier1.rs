@@ -25,7 +25,7 @@ use crate::lock::tier1_settle::{
 use crate::lock::tier1_xact::sweep_all;
 use core::ffi::c_int;
 use core::ptr;
-use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_base::c::limit_of;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
@@ -361,7 +361,7 @@ fn set_staged_impl(
                 unsafe { sift_mx_free(self.0) };
             }
         }
-        let cap = sift_host_limit_get(c"rowlock_staged".as_ptr(), i64::from(SIFT_ROWLOCK_STAGED_CAP)) as u32;
+        let cap = limit_of(c"rowlock_staged", i64::from(SIFT_ROWLOCK_STAGED_CAP)) as u32;
         let mut placed;
         loop {
             sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);

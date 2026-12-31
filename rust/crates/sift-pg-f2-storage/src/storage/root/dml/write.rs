@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
 }
 
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     stats: *mut super::write_host::CIndexBulkDeleteResult,
     slots: &[CSiftPartitionEntry],
@@ -151,14 +151,14 @@ pub unsafe extern "C" fn sift_f2_aminsert(
     }
 }
 unsafe fn try_settled_manifest_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
         let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
         let mut defer_slabs = false;
         let nu = usize::try_from(mr.n).unwrap_or(0);
@@ -229,27 +229,27 @@ unsafe fn try_settled_manifest_impl(
         }
         if changed {
             sift_host_free(mr.entries);
-            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
+            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel.as_ptr(), ptr::null(), ptr::null(), &mut mr))?;
         }
         *out = mr;
         Ok(true)
     }
 }
 pub unsafe fn sift_f2_try_settled_manifest(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
     out: *mut CSiftManifestRead,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |res| {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |res| {
             *res = try_settled_manifest_impl(rel, spec, budget, &mut *out)?;
             Ok(())
         })
     }
 }
 pub unsafe fn sift_f2_settled_manifest(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
     unsafe {
@@ -260,9 +260,9 @@ pub unsafe fn sift_f2_settled_manifest(
         mr
     }
 }
-pub(crate) unsafe fn track_probe_heap_try(rel: *mut HostRel, heap: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) fn track_probe_heap_try(rel: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))?;
+        sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel.as_ptr()))?;
         let mut stats = [0u8; 128];
         let res = sift_f2s3_wr_probe_index_parts_try(
             rel,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn track_probe_heap_try(rel: *mut HostRel, heap: *mut HostRel)
             false,
             true,
         );
-        sift_horizon_vacuum_read_end(rel);
+        sift_horizon_vacuum_read_end(rel.as_ptr());
         res
     }
 }

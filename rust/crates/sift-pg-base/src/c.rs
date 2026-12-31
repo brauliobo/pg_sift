@@ -126,3 +126,9 @@ pub unsafe fn buffile_read_exact(file: *mut HostBufFile, dst: *mut u8, len: usiz
 pub unsafe fn buffile_seek(file: *mut HostBufFile, fileno: i32, offset: i64, whence: i32) -> Result<(), SiftError> {
     unsafe { crate::host_result!(sift_host_buffile_seek(file, fileno, offset, whence)) }
 }
+
+/// The limit `name`, or `def` when no test has changed it.
+pub fn limit_of(name: &core::ffi::CStr, def: i64) -> i64 {
+    // SAFETY: C compares the terminated name with its table of limits and keeps no pointer.
+    unsafe { sift_host_limit_get(name.as_ptr(), def) }
+}

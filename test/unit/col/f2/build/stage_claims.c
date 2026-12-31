@@ -554,13 +554,11 @@ void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDic
 int64 sift_epoch_of(const SiftCompactCut *cut, int64 val) { pgshim_unreached("sift_epoch_of"); }
 int64 sift_epoch_of_row(const SiftCompactCut *cut, const SiftPartSpec *spec, const SiftRowBuf *rb, int r) { pgshim_unreached("sift_epoch_of_row"); }
 uint32 sift_epoch_part_flag(const SiftCompactCut *cut, int64 epoch_id) { pgshim_unreached("sift_epoch_part_flag"); }
-void sift_extlist_write(void) { pgshim_unreached("sift_extlist_write"); }
 void sift_f2_build_index(void) { pgshim_unreached("sift_f2_build_index"); }
 void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny) { pgshim_unreached("sift_f2_build_note_tiny"); }
 void sift_f2_build_part_gen(void) { pgshim_unreached("sift_f2_build_part_gen"); }
 void sift_f2_build_part_id(void) { pgshim_unreached("sift_f2_build_part_id"); }
 void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc, const SiftPendDelRec *ended, int nended) { pgshim_unreached("sift_f2_build_record_part"); }
-void sift_f2_build_rel(void) { pgshim_unreached("sift_f2_build_rel"); }
 void sift_f2_build_worker_budget(void) { pgshim_unreached("sift_f2_build_worker_budget"); }
 void sift_f2_col_stats_codes(void) { pgshim_unreached("sift_f2_col_stats_codes"); }
 void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len) { pgshim_unreached("sift_f2_col_stats_finish"); }
@@ -570,7 +568,6 @@ SiftF2KllBuild * sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols,
 void sift_f2_marks_add_granule_sub(SiftKeyMarksBuilder *b, const SiftKeySpec *spec, const uint16 *key_cols, int time_col, const SiftColIn *gcols, int nrows) { pgshim_unreached("sift_f2_marks_add_granule_sub"); }
 SiftKeyVal sift_f2_marks_cell_val(const SiftColIn *c, int row) { pgshim_unreached("sift_f2_marks_cell_val"); }
 bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec) { pgshim_unreached("sift_f2_rel_key_spec"); }
-void sift_f2_unique_order_visit(void) { pgshim_unreached("sift_f2_unique_order_visit"); }
 void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out) { pgshim_unreached("sift_fsm_alloc_bulk_extent"); }
 BlockNumber sift_fsm_alloc_meta_page(Relation rel) { pgshim_unreached("sift_fsm_alloc_meta_page"); }
 void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid) { pgshim_unreached("sift_fsm_release"); }

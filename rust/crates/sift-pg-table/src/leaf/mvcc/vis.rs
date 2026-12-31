@@ -95,14 +95,13 @@ pub unsafe fn vis_dirty_point_try(
     vis_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
-    let tids = unsafe { gbuf_tids_res(gb.cast())? };
-    let tid = unsafe { *tids.add(usize::from(row)) };
+    let (rel, tid) = unsafe { (&*vr.rel, *gbuf_tids_res(gb.cast())?.add(usize::from(row))) };
     *retry_out = false;
     *vis_out = false;
     if !unsafe { dirty_ins_res(vr, gb.cast(), row, entry.cast(), tid)? } {
         return Ok(());
     }
-    if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+    if !entry_current_inner(rel, entry.cast(), mver, &mut mver)? {
         *retry_out = true;
         return Ok(());
     }
@@ -111,7 +110,7 @@ pub unsafe fn vis_dirty_point_try(
     let dead = {
         let _hg = HorizonGuard { rel: vr.rel, guarded };
         if guarded {
-            if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+            if !entry_current_inner(rel, entry.cast(), mver, &mut mver)? {
                 *retry_out = true;
                 false
             } else {
@@ -122,7 +121,7 @@ pub unsafe fn vis_dirty_point_try(
         }
     };
     if !*retry_out && !dead {
-        if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+        if !entry_current_inner(rel, entry.cast(), mver, &mut mver)? {
             *retry_out = true;
         } else {
             *vis_out = true;

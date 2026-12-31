@@ -92,14 +92,16 @@ pub(super) fn put(
 }
 
 pub(super) fn load_framed(
-    scan: *mut HostF2Scan,
-    rel: *mut HostRel,
+    scan: &HostF2Scan,
+    rel: &HostRel,
     lg: *mut CSiftLazyGranule,
     chunks: &[i32],
     rows: *const u16,
     nrows: i32,
 ) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_load(scan, rel, lg, chunks.as_ptr(), chunks.len() as i32, rows, nrows, err) })
+    call_host(|err| unsafe {
+        sift_scan_load(scan.as_ptr(), rel.as_ptr(), lg, chunks.as_ptr(), chunks.len() as i32, rows, nrows, err)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

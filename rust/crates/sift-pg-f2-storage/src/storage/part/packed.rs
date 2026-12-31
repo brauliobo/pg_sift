@@ -1,109 +1,106 @@
+use crate::f2::consts::{SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_SLOT_MAX_BYTES};
 use crate::f2::storage::abi::base::{
-    CPackItem, CPackedSlot, CPartDesc, CPartHeaderData, SIFT_PART_FLAG_INLINE_STREAM, pg_alloc,
-    sift_f2d_page_init_packed, sift_f2d_page_seal_used, sift_f2d_part_open_desc_try, sift_f2d_pglz_compress,
-    sift_f2d_xlog_write_packed_try,
+    CPackedSlot, CPartDesc, CPartHeaderData, SIFT_PART_FLAG_INLINE_STREAM, sift_f2d_part_open_desc_try,
 };
+use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
-use core::ffi::{c_char, c_int};
+use crate::f2::storage::root::stor::hooks::{pglz_compress, write_packed_page};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_f2_wire::page::{BLCKSZ, PageWriter, SiftPageType};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_3;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const PACKED_PGLZ: u32 = 0x5047_5A33;
-use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
-use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
-const SIFT_PACKED_PAGE_HDR_SIZE: u32 = 272;
-use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
-#[inline]
-const fn maxalign(n: u32) -> u32 {
-    (n + 7) & !7
-}
-#[inline]
-const fn pglz_max_output(dlen: u32) -> usize {
-    (dlen as usize) + 4
-}
-pub unsafe fn sift_rs_pack_item(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
+const SLOTS_OFF: usize = 16;
+const IMAGES_OFF: usize = SLOTS_OFF + SIFT_PACKED_MAX_SLOTS * size_of::<CPackedSlot>();
+const _: () = assert!(IMAGES_OFF == 272);
+/// One part as it is written into a slot of a packed page.
+#[derive(Debug)]
+pub struct PackItem {
+    part_gen: u64,
     part_id: u32,
-    out_item: &mut CPackItem,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
+    version: u16,
+    fmt21_flags: u32,
+    /// Empty for a part that does not fit into a slot.
+    image: Vec<u8>,
+}
+impl PackItem {
+    pub fn read(rel: &HostRel, desc: &CPartDesc, part_id: u32) -> Result<Self, SiftError> {
+        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_f2d_part_open_desc_try(rel.as_ptr(), desc, part_id, output, eb)
         })?;
-        let (part_gen, part) = ((*d).part_gen, &*part_ptr);
-        let hdr = part.hdr();
-        let inline_payload = part.inline_payload_ptr().cast_const();
-        let inline_len = part.inline_len();
-        let mut item =
-            CPackItem { part_gen, part_id: hdr.part_id, _pad0: 0, image: ptr::null(), len: 0, _pad1: [0; 6] };
-        if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
-            && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES as usize
-        {
-            item.image = inline_payload;
-            item.len = inline_len as u16;
-            if hdr.version >= SIFT_PARTHDR_VERSION_2_3 && hdr.inline_meta_len > 0 {
-                let off = hdr.inline_meta_off;
-                let img = pg_alloc(ptr::null_mut(), pglz_max_output(u32::from(item.len)), false);
-                if !img.is_null() {
-                    let n = sift_f2d_pglz_compress(
-                        item.image.add(off as usize),
-                        (u32::from(item.len) - off) as i32,
-                        img.add(off as usize).cast::<c_char>(),
-                    );
-                    if n > 0 && off + (n as u32) < u32::from(item.len) {
-                        sift_pg_base::guard::copy_opt(item.image.cast::<u8>(), img, off as usize);
-                        ptr::write_unaligned(img.cast::<u32>(), PACKED_PGLZ);
-                        item.image = img.cast::<c_char>();
-                        item.len = (off + (n as u32)) as u16;
-                    }
-                }
+        // SAFETY: opened just now, and an inline part holds `inline_len` bytes of its stream.
+        let (hdr, inline) = unsafe {
+            let p = &*part;
+            (p.hdr(), opt_slice(p.inline_payload_ptr().cast::<u8>(), p.inline_len() as usize))
+        };
+        let fits = hdr.flags & SIFT_PART_FLAG_INLINE_STREAM != 0 && inline.len() <= SIFT_PACKED_SLOT_MAX_BYTES as usize;
+        let image = match fits {
+            false => Vec::new(),
+            true if hdr.version >= SIFT_PARTHDR_VERSION_2_3 && hdr.inline_meta_len > 0 => {
+                compressed(inline, hdr.inline_meta_off as usize).unwrap_or_else(|| inline.to_vec())
             }
-        }
-        *out_item = item;
-        Ok(())
+            true => inline.to_vec(),
+        };
+        Ok(Self {
+            part_gen: desc.part_gen,
+            part_id: hdr.part_id,
+            version: hdr.version,
+            fmt21_flags: hdr.fmt21_flags,
+            image,
+        })
+    }
+    pub fn len(&self) -> usize {
+        self.image.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.image.is_empty()
     }
 }
-pub unsafe fn sift_rs_pack_write(
-    rel: *mut HostRel,
-    items: *const CPackItem,
-    n: c_int,
-    blk_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut page = [0u8; 8192];
-        sift_f2d_page_init_packed(page.as_mut_ptr());
-        let count = n.max(0) as usize;
-        let islice = sift_pg_base::guard::opt_slice(items, count);
-        let data = &mut page[PAGE_DATA_OFF..];
-        data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
-        data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
-        data[6..8].copy_from_slice(&(count as u16).to_le_bytes());
-        let hdr_sz = core::mem::size_of::<CPartHeaderData>();
-        let mut end = SIFT_PACKED_PAGE_HDR_SIZE;
-        for (i, item) in islice.iter().enumerate() {
-            if (item.len as usize) >= hdr_sz && !item.image.is_null() {
-                let h = ptr::read_unaligned(item.image.cast::<CPartHeaderData>());
-                sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0)?;
-            }
-            end = maxalign(end);
-            let slot = CPackedSlot { part_gen: item.part_gen, part_id: item.part_id, off: end as u16, len: item.len };
-            let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
-            ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
-            if item.len > 0 && !item.image.is_null() {
-                sift_pg_base::guard::copy_opt(
-                    item.image.cast::<u8>(),
-                    data.as_mut_ptr().add(end as usize),
-                    usize::from(item.len),
-                );
-            }
-            end += u32::from(item.len);
-        }
-        data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
-        sift_f2d_page_seal_used(page.as_mut_ptr(), end);
-        let mut blk = 0u32;
-        sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk)?;
-        *blk_out = blk;
-        Ok(())
+/// `image` with everything from `meta` on compressed, when that makes it smaller.
+fn compressed(image: &[u8], meta: usize) -> Option<Vec<u8>> {
+    let source = image.get(meta..)?;
+    let mut out = vec![0; meta + source.len() + 4];
+    let len = meta + pglz_compress(source, &mut out[meta..])?;
+    if len >= image.len() {
+        return None;
     }
+    out[..meta].copy_from_slice(&image[..meta]);
+    out[..4].copy_from_slice(&PACKED_PGLZ.to_le_bytes());
+    out.truncate(len);
+    Some(out)
+}
+/// Writes the items into the slots of one new page and returns its block.
+pub fn pack_write(rel: &HostRel, items: &[PackItem]) -> Result<u32, SiftError> {
+    if items.len() > SIFT_PACKED_MAX_SLOTS {
+        return Err(SiftError::invalid(format!("{} parts do not fit into one packed page", items.len())));
+    }
+    let mut page = [0u8; BLCKSZ];
+    let mut writer = PageWriter::init(&mut page, SiftPageType::PackedPart, 0, 0);
+    let data = writer.payload_area_mut();
+    data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
+    data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
+    data[6..8].copy_from_slice(&(items.len() as u16).to_le_bytes());
+    let mut end = IMAGES_OFF;
+    for (i, item) in items.iter().enumerate() {
+        let slot = SLOTS_OFF + i * size_of::<CPackedSlot>();
+        if item.len() >= size_of::<CPartHeaderData>() {
+            // SAFETY: the relation is open.
+            unsafe { sift_rs_part_publish_caps(rel.as_ptr(), item.version, item.fmt21_flags, 0)? };
+        }
+        end = end.next_multiple_of(8);
+        data[slot..slot + 8].copy_from_slice(&item.part_gen.to_le_bytes());
+        data[slot + 8..slot + 12].copy_from_slice(&item.part_id.to_le_bytes());
+        data[slot + 12..slot + 14].copy_from_slice(&(end as u16).to_le_bytes());
+        data[slot + 14..slot + 16].copy_from_slice(&(item.len() as u16).to_le_bytes());
+        let room = data.get_mut(end..end + item.len());
+        room.ok_or_else(|| SiftError::invalid("a packed page is too small for its parts"))?
+            .copy_from_slice(&item.image);
+        end += item.len();
+    }
+    data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
+    writer.set_used(end)?;
+    writer.seal()?;
+    write_packed_page(rel, &page)
 }

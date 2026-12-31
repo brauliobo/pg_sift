@@ -99,7 +99,7 @@ pub(super) struct PartLocateHit {
 }
 
 pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     part_id: u64,
     cs: &CandSet<'_>,
@@ -111,9 +111,9 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
 ) -> Result<PartLocateHit, sift_host::SiftError> {
     unsafe {
         let mut part = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id as u32, &mut part))?;
+        sift_pg_base::host_result!(sift_r3_part_open_desc(rel.as_ptr(), d, part_id as u32, &mut part))?;
         let mut dir = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_part_granule_dir(rel, part, &mut dir))?;
+        sift_pg_base::host_result!(sift_r3_part_granule_dir(rel.as_ptr(), part, &mut dir))?;
         let ng = (&*part).hdr().ngranules;
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
@@ -127,20 +127,21 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
         if dv_blk != INVALID_BLOCK_NUMBER {
             sift_r3_dv_image_read(rel, d, grows, &mut unaborted, &mut dead)?;
         }
-        let (mk, nm) = sift_r3_del_locate_with_cs(rel, part, dir, cs, tid_min, tid_max, done, dead.cast_const(), rm)?;
+        let (mk, nm) =
+            sift_r3_del_locate_with_cs(rel.as_ptr(), part, dir, cs, tid_min, tid_max, done, dead.cast_const(), rm)?;
         Ok(PartLocateHit { nm, mk, dead_rows: dead.cast_const(), ngranules: ng, grows, unaborted })
     }
 }
 
 pub unsafe fn sift_rs_del_apply_dv_delta(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
     updated: *mut CPartDesc,
     nupdated: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_dv_write_delta(rel, d, append))?;
+        sift_pg_base::host_result!(sift_r3_dv_write_delta(rel.as_ptr(), d, append))?;
         let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
         {
             let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
@@ -156,7 +157,7 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
     }
 }
 
-pub unsafe fn sift_rs_del_lf_raced(
+pub fn sift_rs_del_lf_raced(
     now_manifest_blk: u32,
     v_manifest_blk: u32,
     now_manifest_gen: u64,

@@ -4,7 +4,7 @@ use super::super::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, sift_col_delta_patches_all,
     sift_col_delta_patches_of,
 };
-use super::super::{corrupt_index_err, sift_r3_current_mcxt, try_alloc};
+use super::super::{corrupt_index_err, try_alloc};
 use super::*;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,

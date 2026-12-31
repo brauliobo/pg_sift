@@ -65,6 +65,7 @@ c_unsafe fn sift_part_cd_append_counter(
     part_id: u32,
 ) -> *mut core::sync::atomic::AtomicU64;
 rs_unsafe fn sift_part_cd_appends(loc: *const sift_abi::ffi::CRelFileLocator, part_id: u32) -> u64;
+c_unsafe fn sift_shm_register_before_exit(func: unsafe extern "C" fn(i32, usize), arg: usize);
 c_unsafe fn sift_index_ident(index: *mut sift_abi::HostRel) -> *const c_char;
 c_unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;

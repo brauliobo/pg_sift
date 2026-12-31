@@ -213,20 +213,16 @@ pub(super) fn attach_recycled() -> Result<(), SiftError> {
     }
 }
 pub(super) fn touch_xact() -> Result<u32, SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::host::sift_xact_touch();
-            GetCurrentSubTransactionId()
-        })
-    }
+    pg_try(move || {
+        crate::host::sift_xact_touch();
+        GetCurrentSubTransactionId()
+    })
 }
 pub(super) fn register_xact() -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            let _ = crate::host::sift_xact_callback(Some(store_xact_end_cb_rs), ptr::null_mut());
-            crate::host::sift_subxact_callback(Some(store_subxact_end_cb_rs), ptr::null_mut());
-        })
-    }
+    pg_try(move || {
+        let _ = crate::host::sift_xact_callback(Some(store_xact_end_cb_rs), ptr::null_mut());
+        crate::host::sift_subxact_callback(Some(store_subxact_end_cb_rs), ptr::null_mut());
+    })
 }
 pub(super) fn register_cache() -> Result<(), SiftError> {
     unsafe {
@@ -295,7 +291,7 @@ pub(super) fn cached_plan(rel: *mut sift_abi::HostRel, flushed: bool) -> Result<
                     crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()),
                 )
             } else {
-                crate::f2::storage::root::cache::sift_plan_cache_get_plan(rel)
+                crate::f2::storage::root::cache::sift_plan_cache_get_plan(&*rel)
             }
             .cast_mut()
             .cast()
@@ -324,7 +320,7 @@ pub(super) fn part_appends(rel: *mut sift_abi::HostRel, part_id: u64) -> Result<
     unsafe {
         pg_try(move || {
             let mut loc = sift_abi::ffi::CRelFileLocator::default();
-            super::types::sift_store_locator(rel, (&raw mut loc).cast());
+            super::types::sift_store_locator(&*rel, (&raw mut loc).cast());
             let appends: u64 = sift_part_appends(&loc, part_id as u32);
             let delta: u64 =
                 if super::types::sift_store_recovery() { 0 } else { sift_part_cd_appends(&loc, part_id as u32) };

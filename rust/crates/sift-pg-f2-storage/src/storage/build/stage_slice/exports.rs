@@ -67,11 +67,11 @@ pub unsafe fn sift_r3_stage_measure_slice(rb: *const CRowBuf, out_len: &mut usiz
     *out_len = len;
     Ok(())
 }
-fn buffile_write_raw(out: *mut sift_abi::HostBufFile, data: *const u8, len: usize) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::c::buffile_write(out, data, len) }
+fn buffile_write_raw(out: &sift_abi::HostBufFile, data: *const u8, len: usize) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::c::buffile_write(out.as_ptr(), data, len) }
 }
 pub unsafe fn sift_r3_stage_stream_begin(
-    out: *mut sift_abi::HostBufFile,
+    out: &sift_abi::HostBufFile,
     fileno: &mut c_int,
     offset: &mut i64,
     written_out: &mut usize,
@@ -88,7 +88,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     rb: &CRowBuf,
     dels: *const CSliceStageDel,
     ndels: c_int,
-    out: *mut sift_abi::HostBufFile,
+    out: &sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let (rb_ref, del_s) = unsafe { (rb, raw_slice(dels, ndels.max(0) as usize)) };
@@ -105,7 +105,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     Ok(())
 }
 pub fn sift_r3_stage_stream_end(
-    out: *mut sift_abi::HostBufFile,
+    out: &sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let sentinel = CStageChunkHdr::default();

@@ -29,27 +29,28 @@ use crate::f2::storage::l0::rowbuf::{
     CRowBuf, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell, sift_rowbuf_free, sift_rowbuf_rows,
 };
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_span_capacity};
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
 use crate::f2::storage::root::stor::hooks::sift_f2d_alloc_huge;
 use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, stor_mcxt_alloc_zero, stor_mcxt_create,
-    stor_mcxt_delete, stor_rel_info, stor_store_info,
+    stor_mcxt_delete, stor_store_info,
 };
 use crate::guard::call_host;
 use crate::host::{
     CDerivedBase, CDerivedPredicate, CSiftProjPartSpec, CSiftProjSpec, SiftDerivedBuildPrefix, SiftDerivedRecord,
     sift_derived_append, sift_mem_release_os,
 };
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 const SIFT_PROJ_PART_ID: u32 = 1;
 const SIFT_PROJ_SEC_KEY_MARKS: u16 = 0x020D;
 pub(super) use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
@@ -63,7 +64,7 @@ pub struct SiftProjRead {
     pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub dir: *mut CGranuleDesc,
     pub dv: *mut c_void,
-    pub marks: SiftKeyMarksC,
+    pub marks: HeldKeyMarks,
 }
 use crate::f2::storage::build::metadata_hooks::CDvCursor;
 #[repr(C)]
@@ -107,7 +108,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             let inner = (|| -> Result<(), SiftError> {
                 if (*writer_slot).is_null() {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
-                    let pgen = new_gen_inner(index, 1)?;
+                    let pgen = new_gen_inner(&*index, 1)?;
                     *part_gen_slot = pgen;
                     let mut w = ptr::null_mut();
                     {
@@ -213,16 +214,11 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 for i in 0..layout.nlay as usize {
                     lay_leaves[i] = layout.lay[i].leaf;
                 }
-                let indkey = if base.rel == heap {
-                    ptr::null()
-                } else {
-                    stor_rel_info(base.rel, ptr::null_mut()).descriptor.cast::<i16>()
-                };
                 let leaf_attno = s0.parent.cast::<i16>();
                 for c in 0..s0.mode as usize {
                     let mut att = i32::from(*leaf_attno.add(c));
-                    if !indkey.is_null() && att > 0 {
-                        att = i32::from(*indkey.add((att - 1) as usize));
+                    if att > 0 {
+                        att = (*base.rel).index_attno(att as usize - 1).map_or(att, i32::from);
                     }
                     if att > 0 {
                         let mut br = StorageMetadata {
@@ -376,7 +372,7 @@ unsafe fn proj_read_open_inner(
         let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_part_open_desc(rel, d, part_id, output, eb)
         })?;
-        let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
+        let dir = { WriteDeletes::granule_directory(&*rel, part.cast()) }?;
         let mut dv: *mut c_void = ptr::null_mut();
         if { (*d).dv_blk } != INVALID_BLOCK_NUMBER {
             let ng = part_ngranules(part);
@@ -386,7 +382,7 @@ unsafe fn proj_read_open_inner(
             }
             let mut dv_typed = ptr::null_mut();
             let _: u32 = sift_pg_base::guard::result_out(0, |output| {
-                sift_r3_dv_read_stream(rel, d, grows.as_ptr(), output, &mut dv_typed)
+                sift_r3_dv_read_stream(&*rel, d, grows.as_ptr(), output, &mut dv_typed)
             })?;
             dv = dv_typed.cast();
         }
@@ -479,7 +475,7 @@ pub unsafe fn sift_r3_proj_seek_try(
                 return Ok(());
             }
             let cap = sift_key_span_capacity(plan.cast(), ng);
-            if read.marks.base.is_null() {
+            if read.marks.get().is_none() {
                 let mut cr = StorageAccess::new(2, 4, read_ptr);
                 cr.access_result()?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.result.cast());
@@ -490,14 +486,11 @@ pub unsafe fn sift_r3_proj_seek_try(
                 });
                 drop(_mcxt);
                 sres?;
-                let merr = sift_key_marks_open(blob.cast(), len, ks.cast(), ng, &mut read.marks);
-                if !merr.is_null() {
-                    let s = { CStr::from_ptr(merr) }.to_string_lossy();
-                    return Err(corrupt_err(format!("{s}.")));
-                }
+                read.marks = HeldKeyMarks::open(blob.cast(), len, &*ks.cast(), ng)
+                    .map_err(|error| corrupt_err(format!("{}.", error.damage_text())))?;
             }
             let sp = scope_alloc((cap.max(1) as usize) * size_of::<[u32; 2]>(), false)?.cast::<[u32; 2]>();
-            let ns = sift_key_marks_spans(&read.marks, plan.cast(), sp);
+            let ns = read.marks.get().map_or(0, |marks| sift_key_marks_spans(&marks, plan.cast(), sp));
             *spans_out = sp;
             *nspans_out = ns;
             *found_out = true;

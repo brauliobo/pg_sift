@@ -155,7 +155,7 @@ pub fn sift_batch_route(nslots: c_int, published: bool, row_triggers: bool) -> c
     }
 }
 pub fn sift_batch_flush_rows(budget_bytes: u64, row_bytes: u64) -> u32 {
-    let granule = unsafe { sift_f2d_granule_rows() };
+    let granule = sift_f2d_granule_rows();
     let mut rows = budget_bytes / row_bytes.max(1);
     if rows >= granule {
         rows -= rows % granule;
@@ -251,8 +251,12 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CS
         compute_key_sig(&cols[..nsort.min(SIFT_KEY_ORDER_MAX)])
     }
 }
-pub unsafe fn sift_f2_part_key_sig(p_0: *mut HostRel, p_1: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| sift_rs_f2_part_key_sig(p_0, p_1, out, eb)) }
+pub unsafe fn sift_f2_part_key_sig(p_0: &HostRel, p_1: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    unsafe {
+        crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), 0, |out, eb| {
+            sift_rs_f2_part_key_sig(p_0.as_ptr(), p_1, out, eb)
+        })
+    }
 }
 pub unsafe fn sift_rs_f2_part_key_sig(
     rel: *mut HostRel,
@@ -336,7 +340,7 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(
 }
 /* ---- 4. pending.c ---- */
 unsafe fn collect_unsorted_pending_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
@@ -366,20 +370,20 @@ unsafe fn collect_unsorted_pending_dead(
     }
 }
 pub unsafe fn sift_f2_pending_dead_head(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u64,
     p_2: u32,
     p_3: *const sift_abi::HostSnap,
     p_4: &mut c_int,
 ) -> *mut u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
             sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
 pub unsafe fn sift_rs_f2_pending_dead_head(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
@@ -404,7 +408,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
     }
 }
 pub unsafe fn sift_rs_f2_pending_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CSiftPartitionEntry,
     snap: *const sift_abi::HostSnap,
     n_out: &mut c_int,
@@ -412,7 +416,7 @@ pub unsafe fn sift_rs_f2_pending_dead(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_f2d_part_pd_head_try(rel, entry.cast(), output, eb)
+            sift_f2d_part_pd_head_try(rel.as_ptr(), entry.cast(), output, eb)
         })?;
         let part_id = (*entry.cast::<CSiftPartitionEntry>()).part_id;
         sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr)?;
@@ -438,11 +442,11 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
     p_4: *const sift_abi::HostPendingIndex,
 ) -> *mut sift_abi::HostPendingIndex {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_f2_pending_index_head(p_0, p_1, p_2, p_3, p_4, out))
+        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_f2_pending_index_head(&*p_0, p_1, p_2, p_3, p_4, out))
     }
 }
 pub unsafe fn sift_rs_f2_pending_index_head(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
@@ -461,7 +465,7 @@ pub unsafe fn sift_rs_f2_pending_index_head(
 }
 /* ---- 5. check_objects.c ---- */
 pub unsafe fn sift_rs_f2_check_section_sums(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -485,7 +489,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
                 let n = (SUM_WINDOW as u64).min(s.len - off);
                 sift_pg_base::pg::error::check_interrupts()?;
                 sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel,
+                    rel.as_ptr(),
                     part,
                     s,
                     off,
@@ -503,21 +507,21 @@ pub unsafe fn sift_rs_f2_check_section_sums(
     }
 }
 pub unsafe fn sift_rs_f2_check_l0(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_check_l0_try(rel, spec, entry.cast()) }
+    unsafe { sift_f2d_check_l0_try(rel.as_ptr(), spec, entry.cast()) }
 }
-pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_check_objects_try(rel) }
+pub unsafe fn sift_rs_f2_check_objects(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_f2d_check_objects_try(rel.as_ptr()) }
 }
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 use crate::f2::consts::SIFT_WALK_EAGER;
 pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nblks = 0u32;
-        sift_f2d_main_nblocks_try(wr.rel, &mut nblks)?;
+        sift_f2d_main_nblocks_try(&*wr.rel, &mut nblks)?;
         wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);
         if wr.steps > wr.bound {
             let what = if wr.what.is_null() {
@@ -533,13 +537,6 @@ pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_hos
         Ok(())
     }
 }
-pub unsafe fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
-    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_mf_write_image(rel, blk, image)) };
-}
-pub unsafe fn sift_rs_mf_write_image(
-    rel: *mut HostRel,
-    blk: u32,
-    image: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_mf_write_image_try(rel, blk, image) }
+pub unsafe fn sift_mf_write_image(rel: &HostRel, blk: u32, image: *const c_char) {
+    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_f2d_mf_write_image_try(rel, blk, image)) };
 }

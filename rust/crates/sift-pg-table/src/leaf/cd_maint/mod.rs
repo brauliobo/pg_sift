@@ -208,7 +208,7 @@ pub unsafe fn mc_tail_info_try(
     if !vt_p.is_null() {
         tv = unsafe { *vt_p };
     } else {
-        part_tail_read_inner(rel, unsafe { &*e_p }, unsafe { &mut *ptr::from_mut(&mut tv) })?;
+        unsafe { part_tail_read_inner(&*rel, &*e_p, &mut *ptr::from_mut(&mut tv)) }?;
     }
     let anc: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
     let ok = cd_anchor_sane(&anc) && cd_anchor_has_chain(&anc);
@@ -443,14 +443,11 @@ pub unsafe fn cdf_flush_rs(
     let sc = crate::leaf::alloc_mcxt(top.cast(), c"sift column delta flush")?;
     let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cast()) };
     cd.flushing = true;
-    let res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let st = store_open_impl(rel)?;
-            let next = sift_f2d_read_next_fxid();
-            sift_rs_col_delta_flush_stage_loop(rel, st, txn, ptr::from_mut(cd).cast(), pr, next)
-        })
-    }
-    .flatten();
+    let res = (|| -> Result<(), SiftError> {
+        let st = store_open_impl(rel)?;
+        let next = sift_f2d_read_next_fxid();
+        unsafe { sift_rs_col_delta_flush_stage_loop(rel, st, txn, ptr::from_mut(cd).cast(), pr, next) }
+    })();
     cd.flushing = false;
     drop(_cal_mcxt);
     unsafe { crate::leaf::cd_mcxt_delete_release(sc.cast()) };

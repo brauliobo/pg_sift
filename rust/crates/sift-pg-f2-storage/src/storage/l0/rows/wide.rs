@@ -18,10 +18,9 @@ use sift_pg_table::types::CSiftF2Store;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_F2_HOST_TABLE;
 use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::fsm::rt_release::release_inner;
-use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::fsm::rt_release;
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::storage::l0::ops::slab::read_slab;
-use crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator;
 use crate::f2::storage::store::store_open_impl;
 
 type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec);
@@ -53,7 +52,7 @@ pub unsafe fn spill_wide(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftE
     // SAFETY: the caller promises it.
     unsafe {
         let (_, host) = host_of(rel)?;
-        if host.host_kind == SIFT_F2_HOST_TABLE { spill_wide_values(rel, rows) } else { Ok(()) }
+        if host.host_kind == SIFT_F2_HOST_TABLE { spill_wide_values(&*rel, rows) } else { Ok(()) }
     }
 }
 
@@ -89,7 +88,7 @@ unsafe fn release_pages(
         let Some(release) = host_of(rel)?.1.release_wide_ref else {
             return Ok(());
         };
-        release_inner(rel, &extents_of(rel, release, rows, is_dead)?, 0)
+        rt_release::release(&*rel, &extents_of(rel, release, rows, is_dead)?, 0)
     }
 }
 
@@ -136,10 +135,4 @@ pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Resul
         read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
         extents_of(host_rel, release, &rows, |_, _| true)
     }
-}
-
-/// Lets the next sweep look for pages of `rel` that nothing refers to.
-pub fn note_orphans(rel: &HostRel) {
-    // SAFETY: this reads the relation.
-    unsafe { sift_fsm_note_orphans(&sift_r3_uniq_rel_locator(ptr::from_ref(rel).cast_mut())) };
 }

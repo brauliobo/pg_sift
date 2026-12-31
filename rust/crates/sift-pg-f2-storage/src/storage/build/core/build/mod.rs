@@ -1,5 +1,6 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::l0::uniq::build::KeySort;
 use sift_pg_base::zero::FromZeros;
 pub mod exports;
 mod run;
@@ -41,6 +42,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::lwlock::LwLock;
 pub const SIFT_PARTLIST_CAP: usize = 25;
 pub use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
@@ -176,7 +178,7 @@ fn b_tick(b: CBuildPtr) -> *mut c_void {
     unsafe { b.field(8192) }
 }
 #[inline]
-fn b_unique(b: CBuildPtr) -> *mut *mut c_void {
+fn b_unique<'a>(b: CBuildPtr) -> *mut *mut KeySort<'a> {
     unsafe { b.field(8200) }
 }
 #[inline]
@@ -220,14 +222,6 @@ fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
     unsafe { b.field(8312) }
 }
 #[inline]
-pub fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
-    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true);
-}
-#[inline]
-pub fn sift_r3_bld_lwlock_release(lock: *mut c_void) {
-    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_rel(lock);
-}
-#[inline]
 pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     rb: *mut CRowBuf,
     spec: *const CSiftPartSpec,
@@ -268,20 +262,15 @@ pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bl
 pub use crate::f2::storage::build::core::pg::build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try, sift_r3_bld_ambuild_prelude_try,
     sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try, sift_r3_bld_derived_view_end,
-    sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_heap,
-    sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row, sift_r3_bld_f2_progress_rows_flush,
-    sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try, sift_r3_bld_gate_scan_try,
-    sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try,
+    sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try, sift_r3_bld_f2_progress_phase, sift_r3_bld_f2_progress_row,
+    sift_r3_bld_f2_progress_rows_flush, sift_r3_bld_f2_rel_try, sift_r3_bld_f2_row_try, sift_r3_bld_forget_file_try,
+    sift_r3_bld_gate_scan_try, sift_r3_bld_gate_write_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_commit_try,
     sift_r3_bld_manifest_new_gen_try, sift_r3_bld_manifest_split_empty_try, sift_r3_bld_part_write_rows_try,
     sift_r3_bld_read_ended_try, sift_r3_bld_sample_plan_try, sift_r3_bld_sample_visit_try,
     sift_r3_bld_set_col_building, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_monotonic,
     sift_r3_bld_stats_on_error, sift_r3_bld_stats_set, sift_r3_bld_table_index_scan_try,
 };
 pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan as sift_r3_bld_concurrent_scan_try;
-pub use crate::f2::storage::l0::uniq::unique::{
-    sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try,
-    sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try,
-};
 fn run_full(b: CBuildPtr) -> bool {
     unsafe {
         let rb = &**b_rb(b);
@@ -328,23 +317,14 @@ unsafe fn commit_parts(b: CBuildPtr, parts: *const CPartDesc, n: c_int) -> Resul
 }
 fn commit_written(b: CBuildPtr, ended: bool) -> Result<(), SiftError> {
     unsafe {
-        let lock = *b_commit_lock(b);
-        if !lock.is_null() {
-            sift_r3_bld_lwlock_acquire(lock);
+        let _held = LwLock::from_ptr(*b_commit_lock(b)).map(LwLock::lock);
+        let nw = *b_nwritten(b);
+        commit_parts(b, b_written(b), nw)?;
+        *b_nwritten(b) = 0;
+        if ended {
+            write_ended(b)?;
         }
-        let res = (|| -> Result<(), SiftError> {
-            let nw = *b_nwritten(b);
-            commit_parts(b, b_written(b), nw)?;
-            *b_nwritten(b) = 0;
-            if ended {
-                write_ended(b)?;
-            }
-            Ok(())
-        })();
-        if !lock.is_null() {
-            sift_r3_bld_lwlock_release(lock);
-        }
-        res
+        Ok(())
     }
 }
 fn hand_over(b: CBuildPtr) {
@@ -375,7 +355,7 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
     unsafe {
         let freed = (**b_rb(b)).mem_bytes as usize;
         sift_r3_bs_rowbuf_free(*b_rb(b));
-        sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
+        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
         sift_r3_p1_mem_release_os(freed);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
         let res = bs_rowbuf_new(f2rel_spec(b.f()));

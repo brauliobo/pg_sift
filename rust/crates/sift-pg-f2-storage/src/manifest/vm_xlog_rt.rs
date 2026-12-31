@@ -1,4 +1,5 @@
 #![allow(clippy::missing_safety_doc)]
+use super::edit::{PgBuf, PgXlog};
 #[cfg(feature = "testing")]
 use super::pg_io::BUFFER_LOCK_SHARE;
 use super::pg_io::{BUFFER_LOCK_EXCLUSIVE, pg_call_res};
@@ -10,10 +11,8 @@ use crate::f2::manifest::tail_xlog::{
 use crate::manifest::core_f2::Cf2OpenRelation;
 use crate::manifest::core_f2::*;
 use crate::storage::l0::del::CXlPdAppend;
-#[cfg(feature = "testing")]
-use core::ffi::c_char;
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{ManuallyDrop, size_of};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
@@ -27,6 +26,7 @@ use sift_f2_manifest::vm_page::{
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::wal::{RedoRead, WalField, WalRecord, WalText, describe, resolve_snapshot_conflict};
 #[cfg(feature = "testing")]
 use sift_pg_base::pg_leaf;
@@ -72,31 +72,32 @@ fn page_is_new(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     u16::at(page, 14) == 0
 }
 pub(crate) unsafe fn part_tail_write_xlog_inner(
-    rel: *mut HostRel,
+    rel: &HostRel,
     buf: i32,
     rec: *const CSiftXlPartTailSet,
 ) -> Result<(), SiftError> {
     unsafe {
         let page = buf_page(buf);
-        let rf = cf2_rel_flags(rel);
-        let loc = rf.p1.cast::<CRelFileLocator>();
-        let needs_wal = (rf.n0 & 2) != 0;
+        let loc = &(*rel).locator();
+        let needs_wal = (*rel).needs_wal();
         let pt_cd = page.add(SIFT_PAGE_DATA_OFFSET + 56);
         let rec_cd = (&raw const (*rec).col_delta).cast::<u8>();
         let cd_ch = (*rec).is_new != 0 || opt_slice(pt_cd, 32) != opt_slice(rec_cd, 32);
         let appends = sift_part_append_counter(loc, (*rec).part_id);
         let cd_app = if cd_ch { sift_part_cd_append_counter(loc, (*rec).part_id) } else { ptr::null_mut() };
         if needs_wal && !sift_vm_rmgr_active() {
-            let mut x = super::pg_io::PgXlog::start(rel, buf)?;
-            let pg = x.register_borrowed(buf, if (*rec).is_new != 0 { 1 } else { 0 })?;
-            sift_part_tail_apply(pg, rec);
+            // SAFETY: the caller hands over the locked page, which is released below.
+            let mut tail = ManuallyDrop::new(PgBuf::from_raw(buf));
+            let mut x = PgXlog::start_keeping(rel, &mut tail)?;
+            let page = if (*rec).is_new != 0 { x.register_kept_new()? } else { x.register_kept()? };
+            sift_part_tail_apply(x.page_mut(page).as_mut_ptr(), rec);
             x.finish()?;
         } else {
             sift_part_tail_apply(page, rec);
             let flags = 2u32 | if (*rec).is_new != 0 { 1 } else { 0 };
             sift_cf2_rt_xlog_crit(
                 1,
-                rel,
+                rel.as_ptr(),
                 buf,
                 ptr::null(),
                 0,
@@ -117,7 +118,7 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
 }
 pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
     pg_call_res(rel, || unsafe {
-        let buf = crate::manifest::rt::io_meta::blk_new_inner(rel, blk)?;
+        let buf = crate::manifest::rt::io_meta::blk_new_inner(&*rel, blk)?;
         let page = buf_page(buf);
         let pd_lower = u16::from_ne_bytes(*image.add(12).cast::<[u8; 2]>()) as usize;
         let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
@@ -172,7 +173,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
                 page[18..20].copy_from_slice(&(((SIFT_RS_BLCKSZ as u16) & 0xFF00) | 4).to_ne_bytes());
             }
             vm_page_or_words(page, &idx, &bits);
-            let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
+            let loc = (*rel).locator();
             let rec = CSiftXlVmSet {
                 locator: loc,
                 vm_blkno: BufferGetBlockNumber(vmbuf),
@@ -210,7 +211,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
         let bits = if page_is_new(page) { 0 } else { vm_page_bits(page, vblock) };
         if bits != 0 {
             vm_page_clear_block(page, vblock, VISIBILITYMAP_VALID_BITS);
-            let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
+            let loc = (*rel).locator();
             let rec = CSiftXlVmClear { locator: loc, vblock, flags: VISIBILITYMAP_VALID_BITS, pad: [0; 3] };
             let lower = (24 + vm_page_nonzero_words(page) * 8) as u32;
             sift_cf2_rt_xlog_crit(
@@ -407,9 +408,8 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                     let meta = sift_pg_base::pg::pg_try_call(|| {
                         crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
                     })?;
-                    let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
-                    super::core_walk_meta::sift_rs_f2_check_meta_compat(
-                        rname,
+                    sift_f2_manifest::block_walk_ops::validate_meta_compat(
+                        || (*rel.cast::<sift_abi::HostRel>()).name(),
                         meta.common.compat_flags,
                         meta.common.ro_compat_flags,
                         arg1 as u64,
@@ -417,23 +417,28 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                     )
                 }
                 1 => {
-                    *out_val = i64::from(crate::manifest::mf::rt_read::sift_rs_test_f2_middle_leaf(rel.cast()));
+                    *out_val = i64::from(crate::manifest::mf::rt_read::sift_rs_test_f2_middle_leaf(
+                        &*rel.cast::<sift_abi::HostRel>(),
+                    ));
                     Ok(())
                 }
                 2 => {
-                    let loc = cf2_rel_flags(rel.cast()).p1.cast::<CRelFileLocator>();
-                    crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc);
+                    crate::manifest::fsm::rt_sweep::note_orphans(&*rel.cast::<sift_abi::HostRel>());
                     Ok(())
                 }
                 3 | 4 => {
-                    let b = crate::manifest::rt::io_meta::blk_read_inner(rel.cast(), 1, BUFFER_LOCK_SHARE)?;
+                    let b = crate::manifest::rt::io_meta::blk_read_inner(
+                        &*rel.cast::<sift_abi::HostRel>(),
+                        1,
+                        BUFFER_LOCK_SHARE,
+                    )?;
                     let page = buf_page(b);
                     let swept_start = u32::from_ne_bytes(*page.add(SIFT_PAGE_DATA_OFFSET + 104).cast::<[u8; 4]>());
                     UnlockReleaseBuffer(b);
                     *out_val = if which == 3 {
                         i64::from(swept_start)
                     } else {
-                        i64::from(swept_start == super::core_f2_dsm_rt::orphan_hints_life())
+                        i64::from(swept_start == super::core_f2_dsm_rt::orphan_hints_life()?)
                     };
                     Ok(())
                 }

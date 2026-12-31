@@ -29,15 +29,12 @@ fn desc_is_slab(d: &CPartDesc) -> bool {
 sift_pg_base::pg_backend_local! {
     static PIN_CACHE: RefCell<PinCacheTable<usize>> = RefCell::new(PinCacheTable::new());
 }
+use crate::f2::storage::col_delta::sift_f2_inval_hits;
 use crate::f2::storage::root::scan::locate::{f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits};
 use crate::f2::storage::root::stor::{
     sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact, sift_r3_gb_pin_build_try,
     sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info, sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,
 };
-#[inline]
-fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool {
-    unsafe { crate::f2::storage::col_delta::sift_f2_inval_hits(relhash, hashvalue) }
-}
 #[inline]
 fn slot_from_entry(entry: *mut c_void) -> Option<usize> {
     let raw = entry as usize;
@@ -49,7 +46,7 @@ fn entry_from_slot(slot: usize) -> *mut c_void {
 }
 #[inline]
 unsafe fn pin_key_of(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
 ) -> PinCacheKey {
@@ -147,7 +144,7 @@ pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
     }
 }
 pub unsafe fn sift_f2_pin_is_cached(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
 ) -> bool {
@@ -189,7 +186,7 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut sift_abi::handles::Sift
         }
     }
 }
-pub unsafe fn sift_f2_gbuf_forget(rel: *mut HostRel) {
+pub fn sift_f2_gbuf_forget(rel: &HostRel) {
     unsafe {
         let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
         sift_r3_gb_rel_key_info(rel, ptr::null(), &mut spc, &mut db, &mut rnum, &mut relid, &mut shash);
@@ -293,7 +290,7 @@ pub unsafe fn sift_r3_pin_open(
             let build_pin = || -> Result<(*mut c_void, u32, u32), SiftError> {
                 let mut pin_p = ptr::null_mut();
                 let (mut rid, mut rhash) = (0u32, 0u32);
-                sift_r3_gb_pin_build_try(rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash)?;
+                sift_r3_gb_pin_build_try(&*rel, store, d, part_id, &mut pin_p, &mut rid, &mut rhash)?;
                 Ok((pin_p, rid, rhash))
             };
             if force_uncached || cache_off || is_slab {
@@ -304,7 +301,7 @@ pub unsafe fn sift_r3_pin_open(
             }
             let mut pins_cx = ptr::null_mut();
             sift_r3_gb_pin_cache_cx_try(&mut pins_cx)?;
-            let key = pin_key_of(rel, store, d);
+            let key = pin_key_of(&*rel, store, d);
             let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
             sift_r3_gb_stats_pin(hit.is_some());
             let (slot_id, pin_p, built) = if let Some((id, addr)) = hit {
@@ -344,7 +341,7 @@ pub unsafe fn sift_r3_pin_open(
 /// # Safety
 /// `rel` must be open, and `e` the entry of the partition whose slab at `l0_head` holds the row.
 pub unsafe fn sift_r3_gbuf_single_row(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const c_void,
     l0_head: u32,
     rows: &Rows,

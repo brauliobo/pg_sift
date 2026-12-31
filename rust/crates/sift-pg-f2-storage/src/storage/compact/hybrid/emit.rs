@@ -9,7 +9,7 @@ use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
     SiftAuxBudget, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_aux_skip_budget,
 };
-use crate::f2::storage::meta::key_marks::{sift_key_marks_aux_bytes, sift_key_marks_sound};
+use crate::f2::storage::meta::key_marks::{HeldKeyMarks, sift_key_marks_aux_bytes, sift_key_marks_sound};
 use crate::f2::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
 };
@@ -44,27 +44,7 @@ unsafe fn push_sec(secs: *mut CCrcSecInput, nsec_inout: &mut c_int, tag: u16, da
         *nsec_inout += 1;
     }
 }
-/// C-ABI mirror of `SiftKeyMarks` (`src/col/f2/key/marks.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyMarks {
-    pub base: *const u8,
-    pub ngranules: u32,
-    pub nkey: u8,
-    pub key_bytes: u8,
-    pub has_hi: bool,
-    pub exact: bool,
-    pub has_sub: bool,
-    pub _pad0: u8,
-    pub sub_frame_rows: u16,
-    pub sub_time_col: u16,
-    pub _pad1: u16,
-    pub total_sub: u32,
-    pub sub_stride: u32,
-    pub sub_off: *const u32,
-    pub sub_base: *const u8,
-}
-/// Full C-ABI mirror of `SiftHybridIn` (`src/col/f2/journal.h`, 632 bytes).
+/// A part that a compaction reads.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridIn {
@@ -76,17 +56,13 @@ pub struct CSiftHybridIn {
     pub _pad0: u32,
     pub grows: *mut u16,
     pub dead: CCompactDead,
-    pub km: CSiftKeyMarks,
-    pub km_ok: bool,
-    pub _pad1: [u8; 7],
+    pub marks: HeldKeyMarks,
     pub zones: *const ZoneRaw,
     pub tix: *const c_void,
     pub tid_end: *const u32,
     pub pp: *mut c_void,
     pub derived: *mut c_void,
     pub derived_pa: *const c_char,
-    pub km_blob: *mut c_void,
-    pub km_len: u64,
     pub pa_blob: *mut c_void,
     pub pa_len: u64,
     pub cs_blob: *mut c_void,
@@ -106,8 +82,6 @@ pub struct CSiftHybridIn {
     pub force_rewrite: bool,
     pub _pad4: [u8; 7],
 }
-const _: () = assert!(core::mem::size_of::<CSiftKeyMarks>() == 48);
-const _: () = assert!(core::mem::size_of::<CSiftHybridIn>() == 632);
 
 pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     in_parts: *const CSiftHybridIn,
@@ -214,7 +188,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     }
 }
 pub(crate) fn check_granule_codec_bad_inner(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     gd: &CGranuleDesc,
     cdiff: &[u8],
@@ -229,7 +203,7 @@ pub(crate) fn check_granule_codec_bad_inner(
         let sec_off = (*gs).off;
         let mut hbuf = vec![0u8; hdrlen];
         sift_f2d_part_read_bytes_try(
-            rel,
+            rel.as_ptr(),
             part,
             sec_off.wrapping_add(gd.data_off),
             hdrlen as u64,
@@ -256,9 +230,8 @@ fn splice_marks(nkey_cols: u8, key_bytes: u8, cins: &[CSiftHybridIn], cgrs: &[CS
         if og.km_broken {
             return None;
         }
-        if if og.is_pass { !cins[usize::from(og.src_part)].km.exact } else { og.key_cut } {
-            exact = false;
-        }
+        let is_exact = |part: &CSiftHybridIn| part.marks.get().is_some_and(|marks| marks.is_exact());
+        exact &= if og.is_pass { is_exact(&cins[usize::from(og.src_part)]) } else { !og.key_cut };
         key_los.push(og.key_lo);
         key_his.push(og.key_hi);
     }

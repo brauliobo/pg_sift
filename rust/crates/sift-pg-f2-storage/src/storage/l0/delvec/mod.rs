@@ -244,7 +244,6 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     }
     SiftStatus::Ok
 }
-pub use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current as sift_r3_dv_xid_is_current;
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_init_try(
     hc: *mut CXidHorizonCacheBuf,
@@ -286,7 +285,7 @@ pub use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid, sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
 };
 pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
@@ -295,7 +294,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller passes an open relation, and room for the payload of a page.
     unsafe {
-        let page = ReadPage::read(&*rel, blk)?;
+        let page = ReadPage::read(rel, blk)?;
         let page = &*page;
         let pr = sift_f2_wire::page::PageReader::open(page)?;
         pr.check_header(sift_f2_wire::page::SiftPageType::Delvec, dv_gen, sift_f2_wire::page::SIFT_PART_ID_ANY)?;
@@ -306,7 +305,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     }
 }
 pub(crate) unsafe fn sift_r3_dv_read_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
@@ -316,14 +315,14 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     Ok(used)
 }
 pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     dv_blk: u32,
     len_out: *mut u32,
     untailed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller passes an open relation, and the page starts with the header.
     unsafe {
-        let page = ReadPage::read(&*rel, dv_blk)?;
+        let page = ReadPage::read(rel, dv_blk)?;
         let h = &*page.as_ptr().add(24).cast::<CDvHeaderData>();
         *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
         *len_out = h.stream_len;

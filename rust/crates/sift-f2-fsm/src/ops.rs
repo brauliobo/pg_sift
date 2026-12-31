@@ -8,7 +8,7 @@ use sift_host::{BlockNo, ExtentRange, SiftError};
 
 use crate::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use crate::quarantine::quarantine_note;
-use crate::slab::{slab_has_free, slab_init, slab_is_partial, slab_mark_allocated};
+use crate::slab::{slab_init, slab_mark_allocated};
 use crate::wire::{
     SIFT_FSM_CHAIN_HDR_SIZE, SIFT_FSM_CHAIN_SLAB_ARRAY_OFF, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_MAGIC,
     SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP,
@@ -284,52 +284,6 @@ pub fn append_mvcc_release_in_buf(
     }
     seal_root_page_buf(root_buf);
     Ok(())
-}
-
-/// Builds sorted permutation indices and O(1) free/partial slab bitmaps for
-/// `SiftFsmSlabDir` (`chain.c:index_slabs`).
-pub fn build_slab_dir_index(slabs: &[(SiftFsmSlab, i32, bool)]) -> (Vec<usize>, Vec<u64>, Vec<u64>, i32, i32) {
-    let n = slabs.len();
-    let mut order: Vec<usize> = (0..n).collect();
-    if n > 1 && !order.windows(2).all(|w| slabs[w[0]].0.start <= slabs[w[1]].0.start) {
-        sift_host::sort::sort_by_key(&mut order[..], |&i| slabs[i].0.start);
-    }
-    let words = n.div_ceil(64).max(1);
-    let mut has_free_bits = vec![0u64; words];
-    let mut has_partial_bits = vec![0u64; words];
-    let mut lowest_free = -1i32;
-    let mut lowest_partial = -1i32;
-    for (pos, &orig_idx) in order.iter().enumerate() {
-        let (ref s, _, chain_host) = slabs[orig_idx];
-        if slab_has_free(s) {
-            has_free_bits[pos >> 6] |= 1u64 << (pos & 63);
-            if lowest_free < 0 {
-                lowest_free = pos as i32;
-            }
-            if slab_is_partial(s, chain_host) {
-                has_partial_bits[pos >> 6] |= 1u64 << (pos & 63);
-                if lowest_partial < 0 {
-                    lowest_partial = pos as i32;
-                }
-            }
-        }
-    }
-    (order, has_free_bits, has_partial_bits, lowest_free, lowest_partial)
-}
-
-/// Binary searches sorted `(start, nblocks)` slab ranges for `blk` (`chain.c:sift_fsm_dir_find`).
-pub fn find_slab_in_sorted(ranges: &[(u32, u32)], blk: u32) -> Option<usize> {
-    ranges
-        .binary_search_by(|&(start, nblocks)| {
-            if blk < start {
-                core::cmp::Ordering::Greater
-            } else if blk >= start.saturating_add(nblocks) {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Equal
-            }
-        })
-        .ok()
 }
 
 /// Extracts all contiguous free-block runs `(start, nblocks)` from `slab` (`block_walk.c:walk_allocator`).

@@ -205,10 +205,7 @@ pub(crate) fn copy_slice_to_pg<T: Copy>(src: &[T], alloc_min_one: bool) -> Resul
     Ok(raw)
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn opt_cstr_str<'a>(p: *const c_char) -> &'a str {
-    unsafe { crate::guard::cstr_or_empty(p) }
-}
+pub(crate) use crate::guard::cstr_or_empty;
 #[cfg(feature = "host-pg")]
 pub use crate::host::sift_f2c_current_mem_ctx;
 #[cfg(feature = "host-pg")]
@@ -216,11 +213,11 @@ pub use sift_pg_base::pg::check_interrupts;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_open_desc<P>(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut P {
-    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, desc.cast(), part_id).cast() }
+    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), desc.cast(), part_id).cast() }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -241,28 +238,11 @@ pub(crate) use crate::f2::storage::part::base::api::sift_part_view_section as pa
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn part_write(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     input: *const c_void,
 ) -> crate::f2::storage::abi::SiftPartDesc {
-    let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel, input.cast()) };
+    let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel.as_ptr(), input.cast()) };
     unsafe { ptr::read((&raw const d).cast()) }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn compact_lineage_read_for_ledger(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    previous: *const c_void,
-    lin_out: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage_read_for_ledger(
-            rel,
-            part,
-            previous,
-            lin_out.cast(),
-        )
-    }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

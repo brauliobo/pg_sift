@@ -560,7 +560,7 @@ pub unsafe fn cd_fo_hz_reinit(hc_p: *mut CXidHorizonCache) {
     unsafe { sift_xid_horizon_init(hc, hz) };
 }
 pub fn cd_read_next_fxid() -> CFullTransactionId {
-    CFullTransactionId { value: unsafe { sift_f2d_read_next_fxid() } }
+    CFullTransactionId { value: sift_f2d_read_next_fxid() }
 }
 pub fn cd_holdoff() -> u32 {
     crate::leaf::cd_env_io().map_or(0, |env| env.c)

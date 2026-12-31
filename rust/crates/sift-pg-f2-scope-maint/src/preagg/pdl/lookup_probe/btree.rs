@@ -133,9 +133,9 @@ pub(super) fn eval_lookup_btree(
         }
         break;
     }
-    let mut scored = sift_f2_part::lookup::dict::BtreePrefixScore::default();
     let is_unique = (rel_indflags(idx.cast()) & 4) != 0;
-    if !crate::host::sift_rs_lookup_btree_score(cand.mask, want, is_unique, partial, nconst, nind, &mut scored) {
+    let scored = sift_f2_part::lookup::dict::score_lookup_btree(cand.mask, want, is_unique, partial, nconst, nind);
+    if !scored.ok {
         return Ok(false);
     }
     if partial {

@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
     }
 }
 unsafe fn read_hdr_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     se: *const CSecDirEntry,
     nrows: u64,
@@ -241,7 +241,7 @@ unsafe fn read_hdr_impl(
     let mut hdr = TidHashHdr::default();
     unsafe {
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-            rel,
+            rel.as_ptr(),
             part,
             se,
             0,
@@ -267,7 +267,7 @@ unsafe fn read_hdr_impl(
     Ok(hdr)
 }
 pub unsafe fn sift_rs_tid_hash_read_header(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     se: *const CSecDirEntry,
     nrows: u64,
@@ -280,7 +280,7 @@ pub unsafe fn sift_rs_tid_hash_read_header(
     }
 }
 pub unsafe fn sift_rs_tid_hash_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_tid_hash_check(
         for at in (0..nb + 1).step_by(CHECK_CHUNK) {
             let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                rel,
+                rel.as_ptr(),
                 part,
                 se,
                 hdr_sz + at * 4,
@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_tid_hash_check(
             let n = (CHECK_CHUNK as u64).min(nrows - at);
             sift_pg_base::pg::error::check_interrupts()?;
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                rel,
+                rel.as_ptr(),
                 part,
                 se,
                 entries_at + at * slot_bytes,

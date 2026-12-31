@@ -78,40 +78,17 @@ pub use crate::pg::externs::sift_manifest_new_gen;
 pub unsafe fn sift_part_granule_dir(rel: *mut HostRel, part: *const CSiftPart) -> *mut CGranuleDesc {
     (unsafe { crate::host::sift_part_granule_dir(rel, part) }).cast()
 }
-#[inline]
-unsafe fn sift_part_read_tids(rel: *mut HostRel, part: *const CSiftPart, dir: *const CGranuleDesc, g: u32) -> *mut u64 {
-    unsafe { crate::host::sift_part_read_tids(rel, part.cast(), dir.cast(), g) }
-}
+use crate::f2::storage::common::check_interrupts;
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_adopt_limit;
 #[cfg(feature = "testing")]
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_test_compact_delete_take, sift_f2c_test_delete_aborted_subxact,
 };
+use crate::host::sift_part_read_tids;
+#[cfg(feature = "testing")]
+use crate::storage::compact::runner::rust_deps::sift_del_bulk;
 #[cfg(feature = "testing")]
 use crate::storage::compact::runner::rust_deps::sift_manifest_find_entry;
-#[cfg(feature = "testing")]
-unsafe fn sift_del_bulk(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
-    fold_pending: bool,
-    spec: *const CSiftPartSpec,
-) -> c_int {
-    unsafe {
-        crate::storage::compact::runner::rust_deps::sift_del_bulk(
-            rel,
-            part_id,
-            key_lo,
-            recs.cast(),
-            n,
-            fold_pending,
-            spec,
-        )
-    }
-}
-use crate::f2::storage::common::check_interrupts;
 unsafe fn gran_bits_slice<'a>(bits_arr: *const *const u64, gid: u32, nrows: u16) -> Option<&'a [u64]> {
     unsafe {
         if bits_arr.is_null() {
@@ -192,11 +169,11 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
             let _mcxt = (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
             if (*part_ptr).is_null() {
                 let mut icx_raw: *mut HostMemCtx = ptr::null_mut();
-                *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw);
+                *part_ptr = sift_compact_open_input(&*rel, d.cast(), part_id, &mut icx_raw);
                 *icx_ptr = icx_raw;
                 *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
             }
-            let tids = sift_part_read_tids(rel, *part_ptr, *dir_ptr, gid);
+            let tids = sift_part_read_tids(rel, (*part_ptr).cast(), (*dir_ptr).cast(), gid);
             if let Some(cb) = row_tids {
                 let n = if nrows != 0 { u32::from(nrows) } else { u32::from((*(*dir_ptr).add(gid as usize)).nrows) };
                 cb(fold, (*d).part_gen, gid, tids, n);
@@ -207,7 +184,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
     }
 }
 pub unsafe fn sift_compact_collect_meanwhile(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     d: &CSiftPartDesc,
     committed: *const *const u64,
@@ -216,7 +193,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel, || {
+        run_pg_call(rel.as_ptr(), || {
             if now.is_null() || del.is_null() {
                 return Err(invalid_err("null collect_meanwhile arg"));
             }
@@ -224,7 +201,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
             sift_xid_horizon_init(&mut hc, CFullTransactionId { value: 0 });
             let row_tids = if !fold.is_null() { sift_f2c_fold_row_tids_fn() } else { None };
             let mut st = AdoptReadState {
-                rel,
+                rel: rel.as_ptr(),
                 part_id: u64::from(part_id),
                 d,
                 part: ptr::null_mut(),
@@ -278,7 +255,7 @@ pub unsafe fn sift_compact_collect_meanwhile(
 }
 
 pub unsafe fn sift_compact_collect_settled_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     d: &CSiftPartDesc,
     ngranules: u32,
@@ -289,12 +266,12 @@ pub unsafe fn sift_compact_collect_settled_dead(
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel, || {
+        run_pg_call(rel.as_ptr(), || {
             if del.is_null() || settled.is_null() {
                 return Ok(());
             }
             let mut st = AdoptReadState {
-                rel,
+                rel: rel.as_ptr(),
                 part_id,
                 d,
                 part: ptr::null_mut(),
@@ -328,7 +305,7 @@ pub unsafe fn sift_compact_collect_settled_dead(
 }
 
 pub unsafe fn sift_compact_collect_unsettled_dead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     ngranules: u32,
@@ -341,7 +318,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
     del: *mut CSiftCompactDeletes,
 ) {
     unsafe {
-        run_pg_call(rel, || {
+        run_pg_call(rel.as_ptr(), || {
             if d.is_null() || (*d).dv_blk == INVALID_BLOCK_NUMBER || all.is_null() || del.is_null() {
                 return Ok(());
             }
@@ -350,7 +327,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
             let _walk_owned = McxtOwnedGuard::new(walk_cx, true);
             let _walk_sw = McxtSwitchGuard::switch(walk_cx);
             let mut st = AdoptReadState {
-                rel,
+                rel: rel.as_ptr(),
                 part_id,
                 d,
                 part: ptr::null_mut(),
@@ -408,14 +385,14 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
     }
 }
 pub unsafe fn sift_compact_adopt_deletes(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     del: *const CSiftCompactDeletes,
     out: *mut CSiftPartDesc,
     nout: c_int,
 ) -> bool {
     unsafe {
-        run_pg_call_out(rel, false, || {
+        run_pg_call_out(rel.as_ptr(), false, || {
             if del.is_null() {
                 return Err(invalid_err("null adopt_deletes arg"));
             }
@@ -442,8 +419,8 @@ pub unsafe fn sift_compact_adopt_deletes(
                     let nrecs = c_twice.len() as i32;
                     let done_ptr = done.as_mut_ptr();
                     let (ng, dir, nmarks, marks_ptr) = pg_try(move || {
-                        let part = sift_part_open_desc(rel, outk, part_id as u32);
-                        let dir = sift_part_granule_dir(rel, part);
+                        let part = sift_part_open_desc(rel.as_ptr(), outk.cast(), part_id as u32);
+                        let dir = sift_part_granule_dir(rel.as_ptr(), part);
                         let ng = (*part).hdr().ngranules;
                         let base = if (*outk).dv_blk != INVALID_BLOCK_NUMBER {
                             let grows_c = crate::f2::storage::abi::base::pg_alloc(
@@ -462,7 +439,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         };
                         let mut marks_out = ptr::null_mut();
                         let nm = sift_del_locate(
-                            rel,
+                            rel.as_ptr(),
                             part,
                             dir,
                             twice_ptr,
@@ -506,7 +483,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         } else {
                             ptr::null_mut()
                         };
-                        let dv_gen = sift_manifest_new_gen(rel, 1);
+                        let dv_gen = sift_manifest_new_gen(rel.as_ptr(), 1);
                         let mut slen = 0u32;
                         let bytes = sift_dv_image_merge(
                             base,
@@ -519,7 +496,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                             &mut slen,
                         );
                         let stream = CSiftDvStream { bytes, len: slen, _pad: 0, dv_gen };
-                        sift_dv_write_streams(rel, part_id as u32, &stream, &mut rep_ptr, 1, ptr::null_mut());
+                        sift_dv_write_streams(rel.as_ptr(), part_id as u32, &stream, &mut rep_ptr, 1, ptr::null_mut());
                         *outk = replacement;
                         sift_compact_release_outputs_dv(rel, (&raw const original).cast());
                     })?;
@@ -543,9 +520,9 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 ) {
     unsafe {
         let mut icx: *mut HostMemCtx = ptr::null_mut();
-        let part = sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx);
+        let part = sift_compact_open_input(&*rel, d.cast(), part_id as u32, &mut icx);
         let dir = sift_part_granule_dir(rel, part);
-        let tids = sift_part_read_tids(rel, part, dir, 0);
+        let tids = sift_part_read_tids(rel, part.cast(), dir.cast(), 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;
         sift_f2d_mcxt_delete(icx);
         let recs: Vec<CPendDelRec> = (0..n).map(|i| CPendDelRec { tid: *tids.add(i), xmax, cmax: 0 }).collect();
@@ -562,7 +539,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 }
 #[cfg(feature = "testing")]
 pub unsafe fn sift_compact_test_delete_meanwhile(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: &CSiftPartDesc,
@@ -571,7 +548,7 @@ pub unsafe fn sift_compact_test_delete_meanwhile(
     unsafe {
         let mut xmax = 0u32;
         let n = sift_f2c_test_compact_delete_take(&mut xmax);
-        sift_compact_test_delete_first(rel, part_id, key_lo, d, spec, n, xmax);
+        sift_compact_test_delete_first(rel.as_ptr(), part_id, key_lo, d, spec, n, xmax);
     }
 }
 #[cfg(feature = "testing")]
@@ -585,7 +562,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
 ) {
     unsafe {
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = FromZeros::new_zeroed();
-        if !sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
+        if !sift_manifest_find_entry(&*rel, part_id, key_lo, (&raw mut e).cast()) {
             run_pg_call(rel, || {
                 Err(SiftError::invalid(format!("sift test: partition {part_id} is not in the manifest")))
             });

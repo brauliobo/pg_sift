@@ -221,7 +221,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
             sift_pg_base::host_result!(sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0))?;
             if !owns_file {
-                (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
+                (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(&*spill_file)?;
             }
             cursor_read_spill(cur, (&raw mut shdr).cast(), core::mem::size_of::<CStageSliceHdr>())?;
             if shdr.magic != STAGE_SLICE_MAGIC {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn stage_cursor_close_impl(cur_ptr: *mut CStageSliceCursor) ->
         let ext = &mut *cur_ptr.cast::<CStageSliceCursorExt>();
         let cur = &mut ext.pub_;
         if cur.owns_file && !cur.spill_file.is_null() {
-            sift_r3_st_buffile_close_try(cur.spill_file)?;
+            sift_r3_st_buffile_close_try(&*cur.spill_file)?;
         }
         scope_free(cur.io_buf);
         scope_free(cur.comp_buf);

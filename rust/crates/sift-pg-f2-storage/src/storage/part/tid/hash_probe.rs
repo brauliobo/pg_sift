@@ -1,6 +1,6 @@
 use super::*;
 pub unsafe fn sift_rs_tid_hash_find(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     tid: u64,
@@ -22,7 +22,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         let bkt = u64::from(tid_hash_bucket(tid, hdr.log2_buckets));
         let mut span = [0u32; 2];
         crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-            rel,
+            rel.as_ptr(),
             part,
             se,
             hdr_sz + bkt * 4,
@@ -45,7 +45,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         }
         if cnt > 0 {
             let rst = sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel,
+                rel.as_ptr(),
                 part,
                 se,
                 entries_at + u64::from(span[0]) * slot_bytes,
@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_tid_hash_find(
 }
 
 pub unsafe fn sift_rs_tid_hash_probe(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     nrows: u64,
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_tid_hash_probe(
                         pg_free(pr.tids.cast::<u8>());
                         pr.tids = ptr::null_mut();
                     }
-                    sift_pg_base::host_result!(sift_f2d_part_read_tids_try(rel, part, dir, g, &mut pr.tids))?;
+                    sift_pg_base::host_result!(sift_f2d_part_read_tids_try(rel.as_ptr(), part, dir, g, &mut pr.tids))?;
                     pr.granule = g;
                 }
                 if u64::from(h.row_idx) < gd.row_base || u64::from(h.row_idx) - gd.row_base >= u64::from(gd.nrows) {
@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_tid_hash_probe(
     }
 }
 pub unsafe fn sift_rs_f2_tid_dir_granules(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     tid: u64,
     make: bool,
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                         {
                             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
                             crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(
-                                rel,
+                                rel.as_ptr(),
                                 pin.cast(),
                                 g,
                                 tids.as_mut_ptr(),

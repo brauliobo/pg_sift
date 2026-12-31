@@ -8,6 +8,7 @@ use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::common::oom_err;
+use crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -60,12 +61,10 @@ struct LeadRange {
     null_only: bool,
     nan: bool,
 }
-use crate::f2::storage::build::hooks::{
-    sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps, sift_f2d_manifest_overlaps, sift_f2d_spec_int_keys,
-};
+use crate::f2::storage::build::hooks::sift_f2d_spec_int_keys;
 use crate::f2::storage::build::metadata_hooks::{
-    sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_mf_leaf_search, sift_f2d_pack_prefix,
-    sift_f2d_row_key_prefix_next,
+    sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_pack_prefix, sift_f2d_row_key_prefix_next,
+    sift_rs_mf_leaf_search,
 };
 #[inline]
 fn lead_empty(r: &mut LeadRange) {
@@ -227,12 +226,12 @@ pub unsafe extern "C" fn sift_f2_key_set(
 ) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_f2_key_set(p_0, p_1.cast(), p_2, p_3, p_4, out, eb)
+            sift_rs_f2_key_set(&*p_0, p_1.cast(), p_2, p_3, p_4, out, eb)
         })
     }
 }
 pub unsafe fn sift_rs_f2_key_set(
-    rel: *mut HostRel,
+    rel: &HostRel,
     f: *const c_void,
     preds: *const CColPred,
     npreds: c_int,
@@ -246,7 +245,7 @@ pub unsafe fn sift_rs_f2_key_set(
             let spec = (f.cast::<u8>().add(136)).cast::<u8>();
             let sig = sift_f2_spec_key_sig(spec.cast());
             let mut tgen = 0u64;
-            sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen)?;
+            sift_f2d_key_trusted_gen_try(rel.as_ptr(), sig, &mut tgen)?;
             let ksr = &mut *ks;
             ksr.trusted_gen = tgen;
             let pslice = if npreds <= 0 || preds.is_null() {
@@ -333,12 +332,12 @@ pub unsafe fn sift_f2_key_partitions(
         }
         let rr = &*range;
         if rr.has_hi {
-            let last = sift_f2d_mf_leaf_search(entries, n, rr.hi.as_ptr());
+            let last = sift_rs_mf_leaf_search(entries.cast(), n, rr.hi.as_ptr());
             let key_lo =
                 sift_pg_base::guard::opt_slice(entries.cast::<u8>().add((last as usize) * 192 + 8), SIFT_BOUND_BYTES);
             *end = last + c_int::from(key_lo < &rr.hi[..]);
         }
-        sift_f2d_mf_leaf_search(entries, n, rr.lo.as_ptr())
+        sift_rs_mf_leaf_search(entries.cast(), n, rr.lo.as_ptr())
     }
 }
 pub unsafe fn sift_f2_key_range_meets(d: *const u8, k: *const CF2KeyRange) -> bool {
@@ -381,7 +380,7 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
     unsafe {
         sift_f2d_key_bound_image(lo, ks.bound_flags.as_ptr(), c_int::from(ks.nbound_keys), false, first.as_mut_ptr());
         sift_f2d_key_bound_image(hi, ks.bound_flags.as_ptr(), c_int::from(ks.nbound_keys), true, last.as_mut_ptr());
-        sift_f2d_key_plan_overlaps(ks.bound_plan.cast(), first.as_ptr(), last.as_ptr(), SIFT_KEY_BYTES_MAX as u32)
+        sift_key_plan_overlaps(ks.bound_plan.cast(), &first, &last)
     }
 }
 pub unsafe fn sift_f2_key_range_plan(
@@ -425,9 +424,8 @@ pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> 
         let ksr = &*ks;
         let elo = e.cast::<u8>().add(8);
         let ehi = e.cast::<u8>().add(48);
-        let klo = if ksr.hull.has_lo { ksr.hull.lo.as_ptr() } else { ptr::null() };
-        let khi = if ksr.hull.has_hi { ksr.hull.hi.as_ptr() } else { ptr::null() };
-        let overlaps = sift_f2d_manifest_overlaps(elo, ehi, klo, khi);
+        let (klo, khi) = (ksr.hull.has_lo.then_some(&ksr.hull.lo), ksr.hull.has_hi.then_some(&ksr.hull.hi));
+        let overlaps = sift_f2_manifest::bounds::bound_overlaps(&*elo.cast(), &*ehi.cast(), klo, khi);
         overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
     }
 }

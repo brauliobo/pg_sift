@@ -82,7 +82,7 @@ pub unsafe fn ops_has_unkeyed_part_try(rel: *mut HostRel, out: &mut bool) -> Res
     let mut u = false;
     let _ = unsafe {
         sift_f2_inspect_partitions(
-            rel,
+            &*rel,
             true,
             Some(core::ptr::read(ptr::from_ref(&(ops_unkeyed_cb as *const u8)).cast())),
             ptr::from_mut(&mut u).cast(),

@@ -8,7 +8,9 @@ mod try_call;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_f2_manifest::wire::SIFT_TIER_OBJ_V2;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -29,8 +31,8 @@ use sift_pg_f2_storage::storage::meta::key_enc::{
     SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_tuple_cmp, sift_key_val_cmp, sift_key_val_encodable,
 };
 use sift_pg_f2_storage::storage::meta::key_marks::{
-    SiftKeyMarksC, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes, sift_key_marks_begin,
-    sift_key_marks_enable_subgran, sift_key_marks_finish, sift_key_marks_open, sift_key_marks_verify,
+    HeldKeyMarks, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes, sift_key_marks_begin,
+    sift_key_marks_enable_subgran, sift_key_marks_finish, sift_key_marks_verify,
 };
 use sift_pg_f2_storage::storage::meta::key_plan::{SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build};
 use sift_pg_f2_storage::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_plan_overlaps};
@@ -56,11 +58,11 @@ use sift_pg_f2_storage::storage::meta::ux::{
     sift_f2_ux_chose, sift_f2_ux_log_due, sift_f2_ux_table_vacuum_line,
 };
 use sift_pg_f2_storage::storage::tier::core::{
-    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_crc32c_extend, sift_tier_plan_ranges,
+    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_plan_ranges,
 };
 use sift_pg_f2_storage::storage::tier::obj::{
-    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build, sift_tier_obj_digest,
-    sift_tier_obj_free, sift_tier_object_key_ver,
+    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartRefC, SiftTierPartSrcC, sift_tier_obj_build,
+    sift_tier_obj_digest, sift_tier_obj_free, sift_tier_ref_key,
 };
 use sift_pg_f2_storage::storage::tier::obj_parse::{sift_tier_obj_parse_header, sift_tier_obj_parse_tail};
 
@@ -78,16 +80,6 @@ extern "C" fn sift_ffi_frame_pop(_frame: *mut c_void) {}
 #[unsafe(no_mangle)]
 extern "C" fn sift_pg_raise_status(_frame: *mut c_void, status: SiftStatus, _err: *const SiftErrBuf) -> ! {
     panic!("the server would raise {status:?}")
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_rethrow(_caught: *const c_void) -> ! {
-    panic!("the server would raise the caught error again")
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_host_pg_mcxt_delete(_cx: *mut c_void, _err: *mut c_void) -> SiftStatus {
-    SiftStatus::Ok
 }
 
 #[unsafe(no_mangle)]
@@ -247,9 +239,9 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         assert!(sift_key_marks_verify(mblob, mlen, &spec, 2).is_null());
         assert!(sift_key_marks_aux_bytes(mblob.cast(), mlen) < mlen);
 
-        let mut km = MaybeUninit::<SiftKeyMarksC>::uninit();
-        assert!(sift_key_marks_open(mblob.cast(), mlen, &spec, 2, km.as_mut_ptr()).is_null());
-        let km = km.assume_init();
+        let held = HeldKeyMarks::open(mblob.cast(), mlen, &spec, 2).unwrap();
+        let km = held.get().unwrap();
+        assert!(HeldKeyMarks::new_zeroed().get().is_none());
 
         let pred = SiftKeyPredC {
             col: 0,
@@ -265,7 +257,7 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let nspans = sift_key_marks_spans(&km, &plan, spans.as_mut_ptr());
         assert_eq!(nspans, 1);
         assert_eq!(spans[0], [1, 2]);
-        assert!(!sift_key_plan_overlaps(&plan, km.base, km.base.add(16), km.key_bytes));
+        assert!(!sift_key_plan_overlaps(&plan, km.lo(0), km.hi(0).unwrap()));
         sift_host_free(mblob);
     }
 }
@@ -336,23 +328,19 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         assert!(sift_aux_trigram_ok(&ab, true, 24, false));
         assert!(sift_aux_charge(&mut ab, 256));
 
-        let mut buf: [c_char; 256] = [0; 256];
         let census = SiftF2Census {
             parts: 4,
             granules: 120,
             codecs: SiftF2Codecs { constant: 2, delta: 5, packed: 0, inlined: 0, coded: 1 },
         };
-        let extra = CStr::from_ptr(sift_f2_ux_build_extra(buf.as_mut_ptr(), buf.len(), &census)).to_str().unwrap();
+        let extra = sift_f2_ux_build_extra(&census);
         assert_eq!(extra, "4 parts, 120 granules, codecs: 2 const, 5 delta, 1 coded");
         let ch = SiftF2Choices { key_order: true, paths: false, scope: true };
         assert!(sift_f2_ux_chose(&ch));
-        assert_eq!(
-            CStr::from_ptr(sift_f2_ux_choices(buf.as_mut_ptr(), buf.len(), &ch)).to_str().unwrap(),
-            "key_order, scope"
-        );
+        assert_eq!(sift_f2_ux_choices(&ch), "key_order, scope");
         assert!(sift_f2_ux_log_due(5_000, 5));
         let tf = SiftF2TableFacts {
-            name: c"t".as_ptr(),
+            name: "t".to_string(),
             elapsed_us: 1_500_000,
             removed: 1000,
             batches: 1,
@@ -363,7 +351,7 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
             bytes_before: 4096,
             bytes_after: 2048,
         };
-        let line = CStr::from_ptr(sift_f2_ux_table_vacuum_line(buf.as_mut_ptr(), buf.len(), &tf)).to_str().unwrap();
+        let line = sift_f2_ux_table_vacuum_line(&tf);
         assert!(line.contains("sift_table \"t\": removed 1,000 rows (1 batch)"));
 
         let bits = [0b1011u64, 0b1100u64];
@@ -384,9 +372,6 @@ unsafe extern "C" fn mem_read_stream(arg: *mut c_void, off: u64, n: u64, dst: *m
 fn tier_obj_ttl_and_cube_helpers() {
     // SAFETY: exercises C-ABI tiering `.siftpart` v1 build/parse, TTL, and cube helpers.
     unsafe {
-        let crc_whole = sift_tier_crc32c_extend(0, b"123456789".as_ptr().cast(), 9);
-        assert_eq!(crc_whole, 0xE306_9283);
-
         let mut err = SiftTierErrC::default();
         let raw_ranges = [SiftTierRawRangeC { off: 1000, len: 500 }, SiftTierRawRangeC { off: 1600, len: 500 }];
         let mut planned: *mut SiftTierPlanRangeC = ptr::null_mut();
@@ -397,7 +382,10 @@ fn tier_obj_ttl_and_cube_helpers() {
         sift_host_free(planned.cast());
 
         let mut key_buf: [c_char; 128] = [0; 128];
-        assert!(sift_tier_object_key_ver(key_buf.as_mut_ptr(), 128, 1, 2, 3, 4, true) > 0);
+        let named =
+            SiftTierPartRefC { rel_number: 2, part_id: 3, part_gen: 4, flags: SIFT_TIER_OBJ_V2, ..Default::default() };
+        assert_eq!(sift_tier_ref_key(key_buf.as_mut_ptr(), 38, 1, &named), -1);
+        assert_eq!(sift_tier_ref_key(key_buf.as_mut_ptr(), 39, 1, &named), 38);
         assert_eq!(CStr::from_ptr(key_buf.as_ptr()).to_str().unwrap(), "r0000000000000001/n2-p3-g4-v2.siftpart");
 
         let image = [0xAAu8; 128];

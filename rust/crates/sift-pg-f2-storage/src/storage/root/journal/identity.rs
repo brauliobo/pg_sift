@@ -14,18 +14,18 @@ use sift_f2_wire::key_journal::identity::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
-pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftError> {
+pub(crate) unsafe fn peek_bound_att(index: &HostRel) -> Result<i16, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(11, 1);
-        if crate::host::sift_index_quarantined(index) {
+        if crate::host::sift_index_quarantined(index.as_ptr()) {
             return Ok(0);
         }
         let mut eb = SiftErrBuf::default();
-        let (st, rf) = crate::host::f2_rel_fields(index, true, &mut eb);
+        let (st, rf) = crate::host::f2_rel_fields(index.as_ptr(), true, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let nblocks = rf.blocks as u32;
         let (mut has_r, mut r) = (false, CJrnlColRelCache::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index, true, &mut has_r, &mut r))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), true, &mut has_r, &mut r))?;
         if has_r && r.known {
             return Ok(if r.lineage != 0 { r.key_att } else { 0 });
         }
@@ -42,10 +42,10 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
         Ok(peek_jrnl_bound_att(&page))
     }
 }
-unsafe fn check_eligible_att(heap: *mut HostRel, att: i16, require_notnull: bool) -> Result<(c_int, u32), SiftError> {
+fn check_eligible_att(heap: &HostRel, att: i16, require_notnull: bool) -> Result<(c_int, u32), SiftError> {
     let mut oid = 0u32;
     let status = sift_pg_base::guard::host_out(SIFT_JID_NONE, |output, eb| unsafe {
-        sift_jrnl_eligible(heap, att, require_notnull, &mut oid, output, eb)
+        sift_jrnl_eligible(heap.as_ptr(), att, require_notnull, &mut oid, output, eb)
     })?;
     Ok((status, oid))
 }
@@ -58,7 +58,7 @@ pub unsafe fn resolve_identity(
     unsafe {
         sift_f2s3_jrnl_visit(12, 1);
         let explicit_att = sift_jrnl_explicit(index);
-        let bound_att = if inspect_header { peek_bound_att(index)? } else { 0 };
+        let bound_att = if inspect_header { peek_bound_att(&*index)? } else { 0 };
         let named = select_named_att(bound_att, explicit_att, referenced_key);
         if named != 0 {
             if named_att_conflicts(named, explicit_att, referenced_key) {
@@ -69,7 +69,7 @@ pub unsafe fn resolve_identity(
                     bound_attnum: named,
                 });
             }
-            let (status, uoid) = check_eligible_att(heap, named, explicit_att == 0)?;
+            let (status, uoid) = check_eligible_att(&*heap, named, explicit_att == 0)?;
             return Ok(CJournalIdentity {
                 status,
                 attnum: if status == SIFT_JID_OK { named } else { 0 },
@@ -82,7 +82,7 @@ pub unsafe fn resolve_identity(
             sift_pg_base::guard::host_out(0i16, |output, eb| sift_jrnl_primary(heap, &mut pk_oid, output, eb))?;
         let mut pk_status = SIFT_JID_NONE;
         if pk_oid != 0 {
-            let (pst, _) = check_eligible_att(heap, pk_att, true)?;
+            let (pst, _) = check_eligible_att(&*heap, pk_att, true)?;
             pk_status = pst;
             if pk_status == SIFT_JID_OK {
                 return Ok(CJournalIdentity {
@@ -93,7 +93,7 @@ pub unsafe fn resolve_identity(
                 });
             }
         }
-        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(heap)?;
+        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(&*heap)?;
         let len = usize::try_from(nc).unwrap_or(0);
         let pairs: Vec<(i16, u32)> =
             opt_slice(atts_ptr, len).iter().copied().zip(opt_slice(oids_ptr, len).iter().copied()).collect();
@@ -112,13 +112,13 @@ pub unsafe fn resolve_identity(
     }
 }
 pub(super) unsafe fn bind_lock_identity(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     referenced_key: i16,
     context: &str,
 ) -> Result<CJournalIdentity, SiftError> {
     unsafe {
-        let id = resolve_identity(heap, index, referenced_key, true)?;
+        let id = resolve_identity(heap.as_ptr(), index.as_ptr(), referenced_key, true)?;
         if id.status != SIFT_JID_OK {
             let idx_name = rel_or_att_name(index, 0)?;
             let heap_name = rel_or_att_name(heap, 0)?;
@@ -143,7 +143,7 @@ pub(super) unsafe fn bind_lock_identity(
             });
         }
         sift_pg_base::host_result!(sift_jrnl_lock_key(id.unique_oid))?;
-        let recheck = resolve_identity(heap, index, referenced_key, true)?;
+        let recheck = resolve_identity(heap.as_ptr(), index.as_ptr(), referenced_key, true)?;
         if recheck.status != SIFT_JID_OK || recheck.attnum != id.attnum || recheck.unique_oid != id.unique_oid {
             let idx_name = rel_or_att_name(index, 0)?;
             return Err(SiftError::invalid(format!(
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_f2_journal_bind_lock(
             run_ffi(eb, || {
                 let ctx =
                     if context.is_null() { "journal" } else { CStr::from_ptr(context).to_str().unwrap_or("journal") };
-                *out = bind_lock_identity(heap, index, referenced_key, ctx)?;
+                *out = bind_lock_identity(&*heap, &*index, referenced_key, ctx)?;
                 Ok(())
             })
         })

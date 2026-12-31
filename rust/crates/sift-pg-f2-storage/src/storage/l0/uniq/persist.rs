@@ -1,197 +1,124 @@
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::common::scope_free;
-use crate::f2::storage::l0::uniq::{
-    CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room, sift_r3_uniq_dsm_try,
-    sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init, sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new,
-    sift_r3_uniq_tranche_reg, uniq_bloom_bytes,
-};
-use core::ffi::{c_int, c_void};
+use crate::f2::storage::l0::uniq::bloom::Block;
+use crate::f2::storage::l0::uniq::cache::has_room;
+use crate::f2::storage::l0::uniq::{CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64};
+use crate::host::segment::{SharedState, attach};
+use core::cell::Cell;
+use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::lwlock::{LwLock, Tranche};
+use sift_pg_base::pg::{McxtRef, PgSlice, PgVec};
 const UNIQ_PERSIST_SHARDS: usize = 16;
 const UNIQ_PERSIST_WAYS: usize = 2;
-const UNIQ_PERSIST_MAX_BYTES: usize = 131_072;
-const UNIQ_PERSIST_MAX_WORDS: usize = UNIQ_PERSIST_MAX_BYTES / 8;
+const UNIQ_PERSIST_MAX_BLOCKS: usize = 131_072 / size_of::<Block>();
 #[repr(C)]
 struct UniqBloomSlot {
-    in_use: bool,
-    loc: CRelFileLocator,
-    id: CUniqPartId,
-    nblocks: u32,
-    ntags: u32,
+    in_use: Cell<bool>,
+    loc: Cell<CRelFileLocator>,
+    id: Cell<CUniqPartId>,
+    nblocks: Cell<u32>,
     tick: AtomicU64,
-    words: [u64; UNIQ_PERSIST_MAX_WORDS],
+    blocks: [Cell<Block>; UNIQ_PERSIST_MAX_BLOCKS],
 }
-#[repr(C, align(64))]
+#[repr(C, align(128))]
 struct UniqBloomShard {
-    lock: [u8; 128], // LWLockPadded
+    lock: LwLock,
     slots: [UniqBloomSlot; UNIQ_PERSIST_WAYS],
 }
 #[repr(C, align(64))]
 struct UniqBloomPool {
-    tranche: c_int,
-    _pad: [u8; 60],
     clock: AtomicU64,
     stores: AtomicU64,
     hits: AtomicU64,
-    _pad2: [u8; 40],
     shard: [UniqBloomShard; UNIQ_PERSIST_SHARDS],
 }
-static POOL_PTR: AtomicPtr<UniqBloomPool> = AtomicPtr::new(ptr::null_mut());
-#[inline]
-fn uniq_shard_of(loc: &CRelFileLocator, id: &CUniqPartId) -> usize {
-    let h1 = ((loc.db_oid as u64) << 32) | (loc.rel_number as u64);
-    let h2 = sift_fold64(id.part_gen, ((id.blk as u64) << 32) | id.xmin);
-    (sift_fmix64(sift_fold64(h1, h2)) as usize) & (UNIQ_PERSIST_SHARDS - 1)
-}
-unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
-    let u = ptr_raw.cast::<UniqBloomPool>();
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), core::mem::size_of::<UniqBloomPool>()).fill(0);
-        let tr = sift_r3_uniq_tranche_new(c"SiftUniqBloom".as_ptr());
-        (*u).tranche = tr;
-        (*u).clock.store(0, Ordering::Relaxed);
-        (*u).stores.store(0, Ordering::Relaxed);
-        (*u).hits.store(0, Ordering::Relaxed);
-        for s in 0..UNIQ_PERSIST_SHARDS {
-            sift_r3_uniq_lwlock_init((*u).shard[s].lock.as_mut_ptr().cast(), tr);
-            for w in 0..UNIQ_PERSIST_WAYS {
-                (*u).shard[s].slots[w].tick.store(0, Ordering::Relaxed);
-            }
-        }
+// SAFETY: only cells, atomics and locks; zeros are valid for all of them, and the whole pool is zeroed.
+unsafe impl SharedState for UniqBloomPool {
+    const NAME: &'static CStr = c"sift_uniq_bloom_2";
+    const LOCKS: &'static CStr = c"SiftUniqBloom";
+    const ZEROED: usize = size_of::<Self>();
+    fn init(&self, tranche: Tranche) {
+        self.shard.iter().for_each(|s| s.lock.init(tranche));
     }
 }
-fn uniq_pool_get() -> *mut UniqBloomPool {
-    unsafe {
-        let mut p = POOL_PTR.load(Ordering::Relaxed);
-        if p.is_null() {
-            let raw = sift_r3_uniq_dsm_try(
-                c"sift_uniq_bloom_1".as_ptr(),
-                core::mem::size_of::<UniqBloomPool>(),
-                uniq_pool_init,
-            );
-            if !raw.is_null() {
-                p = raw.cast();
-                sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqBloom".as_ptr());
-                POOL_PTR.store(p, Ordering::Relaxed);
-            }
-        }
-        p
+sift_pg_base::pg_backend_local! {
+    static POOL: Cell<Option<&'static UniqBloomPool>> = const { Cell::new(None) };
+}
+fn pool() -> Result<Option<&'static UniqBloomPool>, SiftError> {
+    if POOL.get().is_none() {
+        POOL.set(attach()?);
+    }
+    Ok(POOL.get())
+}
+impl UniqBloomSlot {
+    fn holds(&self, loc: &CRelFileLocator, id: &CUniqPartId) -> bool {
+        self.in_use.get() && self.loc.get() == *loc && self.id.get() == *id
     }
 }
-#[inline]
-fn slot_matches(s: &UniqBloomSlot, loc: &CRelFileLocator, id: &CUniqPartId) -> bool {
-    s.in_use && s.loc == *loc && s.id == *id
+impl UniqBloomPool {
+    fn shard_of(&self, loc: &CRelFileLocator, id: &CUniqPartId) -> &UniqBloomShard {
+        let h1 = ((loc.db_oid as u64) << 32) | (loc.rel_number as u64);
+        let h2 = sift_fold64(id.part_gen, ((id.blk as u64) << 32) | id.xmin);
+        &self.shard[(sift_fmix64(sift_fold64(h1, h2)) as usize) & (UNIQ_PERSIST_SHARDS - 1)]
+    }
+    fn touch(&self, slot: &UniqBloomSlot) {
+        slot.tick.store(self.clock.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+    }
 }
-pub(crate) fn uniq_persist_load_impl(
+/// A copy of the filter of a part in `memory`.
+pub(super) fn uniq_persist_load<'m>(
     loc: &CRelFileLocator,
     id: &CUniqPartId,
-    cx: *mut sift_abi::HostMemCtx,
-    bloom_out: &mut *mut u64,
-    nblocks_out: &mut u32,
-    ntags_out: &mut u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let u_ptr = uniq_pool_get();
-        if u_ptr.is_null() {
-            return Ok(false);
-        }
-        let u = &mut *u_ptr;
-        let sh = &mut u.shard[uniq_shard_of(loc, id)];
-        let (mut bytes, mut nb, mut nt) = (0usize, 0u32, 0u32);
-        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
-        for s in &sh.slots {
-            if slot_matches(s, loc, id) {
-                bytes = uniq_bloom_bytes(s.nblocks);
-                nb = s.nblocks;
-                nt = s.ntags;
-                let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-                s.tick.store(t, Ordering::Relaxed);
-                break;
-            }
-        }
-        sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
-        if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !sift_r3_uniq_cache_room(bytes) {
-            return Ok(false);
-        }
-        let copy = sift_f2d_alloc_huge(cx, bytes, false)?.cast::<u64>();
-        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
-        for s in &sh.slots {
-            if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {
-                sift_pg_base::guard::copy_opt(s.words.as_ptr().cast::<u8>(), copy.cast::<u8>(), bytes);
-                let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-                s.tick.store(t, Ordering::Relaxed);
-                u.hits.fetch_add(1, Ordering::Relaxed);
-                sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
-                *bloom_out = copy;
-                *nblocks_out = nb;
-                *ntags_out = nt;
-                return Ok(true);
-            }
-        }
-        sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
-        scope_free(copy);
-        Ok(false)
+    memory: McxtRef<'m>,
+) -> Result<Option<PgSlice<'m, Block>>, SiftError> {
+    let Some(pool) = pool()? else { return Ok(None) };
+    let shard = pool.shard_of(loc, id);
+    let held = shard.lock.share();
+    let found = shard.slots.iter().find(|s| s.holds(loc, id)).map(|s| s.nblocks.get());
+    drop(held);
+    let Some(count) = found else { return Ok(None) };
+    if !has_room(count as usize * size_of::<Block>()) {
+        return Ok(None);
     }
-}
-pub(crate) unsafe fn sift_uniq_persist_store(
-    loc_r: &CRelFileLocator,
-    id_r: &CUniqPartId,
-    bloom: *const u64,
-    nblocks: u32,
-    ntags: u32,
-) {
-    unsafe {
-        let u_ptr = uniq_pool_get();
-        let bytes = uniq_bloom_bytes(nblocks);
-        if u_ptr.is_null() || bloom.is_null() || bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES {
-            return;
-        }
-        let u = &mut *u_ptr;
-        let sh = &mut u.shard[uniq_shard_of(loc_r, id_r)];
-        sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), true);
-        let mut victim = -1isize;
-        let mut oldest = u64::MAX;
-        for (i, s) in sh.slots.iter().enumerate() {
-            if slot_matches(s, loc_r, id_r) {
-                victim = i as isize;
-                break;
-            }
-            if !s.in_use {
-                victim = i as isize;
-                oldest = 0;
-            } else {
-                let t = s.tick.load(Ordering::Relaxed);
-                if t < oldest {
-                    oldest = t;
-                    victim = i as isize;
-                }
-            }
-        }
-        if victim >= 0 {
-            let s = &mut sh.slots[victim as usize];
-            s.in_use = true;
-            s.loc = *loc_r;
-            s.id = *id_r;
-            s.nblocks = nblocks;
-            s.ntags = ntags;
-            let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
-            s.tick.store(t, Ordering::Relaxed);
-            sift_pg_base::guard::copy_opt(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes);
-            u.stores.fetch_add(1, Ordering::Relaxed);
-        }
-        sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());
+    let mut blocks = PgVec::with_capacity_in(memory, count as usize)?;
+    let held = shard.lock.share();
+    let Some(s) = shard.slots.iter().find(|s| s.holds(loc, id) && s.nblocks.get() == count) else { return Ok(None) };
+    for block in &s.blocks[..count as usize] {
+        blocks.push(block.get())?;
     }
+    pool.touch(s);
+    pool.hits.fetch_add(1, Ordering::Relaxed);
+    drop(held);
+    blocks.into_slice().map(Some)
 }
+pub(super) fn uniq_persist_store(loc: &CRelFileLocator, id: &CUniqPartId, blocks: &[Block]) -> Result<(), SiftError> {
+    if blocks.is_empty() || blocks.len() > UNIQ_PERSIST_MAX_BLOCKS {
+        return Ok(());
+    }
+    let Some(pool) = pool()? else { return Ok(()) };
+    let shard = pool.shard_of(loc, id);
+    let _held = shard.lock.lock();
+    let age = |s: &&UniqBloomSlot| if s.in_use.get() { s.tick.load(Ordering::Relaxed) } else { 0 };
+    let same = shard.slots.iter().find(|s| s.holds(loc, id));
+    let Some(s) = same.or_else(|| shard.slots.iter().min_by_key(age)) else { return Ok(()) };
+    s.in_use.set(true);
+    s.loc.set(*loc);
+    s.id.set(*id);
+    s.nblocks.set(blocks.len() as u32);
+    pool.touch(s);
+    s.blocks.iter().zip(blocks).for_each(|(to, from)| to.set(*from));
+    pool.stores.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+}
+/// How many filters the shared pool has taken and handed out.
+///
+/// # Safety
+/// Called from C, with room for a number at both addresses.
 pub unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64) {
-    let u_ptr = uniq_pool_get();
-    unsafe {
-        if !u_ptr.is_null() {
-            *stores = (*u_ptr).stores.load(Ordering::Relaxed);
-            *hits = (*u_ptr).hits.load(Ordering::Relaxed);
-        } else {
-            *stores = 0;
-            *hits = 0;
-        }
-    }
+    let counts = |p: &UniqBloomPool| (p.stores.load(Ordering::Relaxed), p.hits.load(Ordering::Relaxed));
+    let read = |out: &mut (u64, u64)| Ok(*out = pool()?.map_or((0, 0), counts));
+    // SAFETY: the caller upholds the contract.
+    unsafe { (*stores, *hits) = pg_result_out(ptr::null_mut(), (0, 0), read) }
 }

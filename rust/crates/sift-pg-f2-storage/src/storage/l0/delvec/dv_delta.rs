@@ -536,7 +536,7 @@ pub(super) fn dv_head_page(
 ) -> Result<CDvHeaderData, SiftError> {
     unsafe {
         let mut used = 0u32;
-        sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
+        sift_r3_dv_read_page_lsn_try(&*rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
         let mut h = CDvHeaderData::default();
         let hsz = core::mem::size_of::<CDvHeaderData>();
         sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);

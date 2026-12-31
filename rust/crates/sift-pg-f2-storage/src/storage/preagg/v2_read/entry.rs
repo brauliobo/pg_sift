@@ -10,7 +10,7 @@ use sift_abi::HostRel;
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_preagg_gran_nulls_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     p: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
     }
 }
 pub unsafe fn sift_rs_preagg_gran_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_preagg_gran_read(
     }
 }
 pub unsafe fn sift_rs_preagg_gran_wire_len(
-    rel: *mut HostRel,
+    rel: &HostRel,
     p: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
     }
 }
 pub unsafe fn sift_rs_preagg_cube_skipped_grans(
-    rel: *mut HostRel,
+    rel: &HostRel,
     p: &CPreaggPart,
     cube: c_int,
     out_cnt: *mut u32,
@@ -91,7 +91,7 @@ pub unsafe fn sift_rs_preagg_cube_skipped_grans(
     }
 }
 pub unsafe fn sift_rs_preagg_dist_span_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: &CPreaggPart,
     off: u64,
     len: u64,
@@ -104,7 +104,7 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
     }
 }
 pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     gran: *const CPreaggGran,
     refs: &[*const SiftPreaggDistRef],
     n: c_int,

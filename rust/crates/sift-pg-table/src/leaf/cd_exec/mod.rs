@@ -310,7 +310,7 @@ pub unsafe fn cdp_chain_dir_try(
     unsafe {
         let reader = sift_col_delta_disk_reader(&mut disk);
         let read = sift_rs_cddir_read_dir_chain(a, &reader, 0, true, true)?;
-        sift_f2_cddir_handle_error(rel, ptr::from_ref(a).cast(), pid, ver, read.dir_blks, read.why);
+        sift_f2_cddir_handle_error(&*rel, ptr::from_ref(a).cast(), pid, ver, read.dir_blks, read.why);
         let dir = Rc::new(ChainDir {
             entries: opt_slice(read.entries, usize::from(a.npages)).to_vec(),
             cov: opt_slice(read.cov, read.ncov as usize).to_vec(),

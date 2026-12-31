@@ -19,6 +19,7 @@ pub mod core_f2_wrap_f2r;
 pub mod core_f2_wrap_mf;
 pub mod core_io;
 pub mod core_walk_meta;
+pub mod edit;
 pub mod fm;
 pub mod fm_entry;
 pub mod fsm;
@@ -27,6 +28,7 @@ pub mod journal_pack;
 pub mod mf;
 pub mod ops;
 pub mod owners_batch;
+pub mod page;
 pub mod pg_io;
 pub mod prog_vm_rt;
 pub mod rt;
@@ -47,7 +49,7 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<83> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<81> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
@@ -75,8 +77,6 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<83> = sift_pg_ba
     fsm::release_guard::sift_uncommitted_guard_disarm as *const (),
     fsm::release_guard::sift_uncommitted_guard_finish as *const (),
     fsm::release_guard::sift_uncommitted_guard_init as *const (),
-    fsm::rt_reclaim::sift_fsm_ctx_horizon as *const (),
-    fsm::rt_reclaim::sift_fsm_reclaim_batch as *const (),
     fsm::rt_release::sift_fsm_check as *const (),
     fsm::rt_release::sift_fsm_release_unpublished as *const (),
     fsm::rt_release::sift_fsm_release_unpublished_blocks as *const (),
@@ -88,8 +88,8 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<83> = sift_pg_ba
     mf::rt_parts::sift_manifest_read_scopes as *const (),
     mf::rt_parts::sift_source_next as *const (),
     mf::rt_edit::sift_manifest_merge as *const (),
-    mf::rt_owners::sift_manifest_batch_begin as *const (),
-    mf::rt_owners::sift_manifest_batch_end as *const (),
+    batch::sift_manifest_batch_begin as *const (),
+    batch::sift_manifest_batch_end as *const (),
     mf::rt_read::sift_manifest_any_partition as *const (),
     mf::rt_read::sift_manifest_find_entry_ver as *const (),
     mf::rt_read::sift_manifest_lock_pair as *const (),

@@ -1,3 +1,5 @@
+use crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL;
+use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
@@ -31,10 +33,21 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
                     }
                 }
                 let _sg = SnapPopGuard;
-                crate::f2::storage::root::dml::track_prims::trk_install(heap, idx.cast(), true)?;
-                crate::f2::storage::root::dml::track_prims::journal_if_whole(heap, idx.cast())?;
+                crate::f2::storage::root::dml::track_prims::trk_install(
+                    &*heap,
+                    &*idx.cast::<sift_abi::HostRel>(),
+                    true,
+                )?;
+                crate::f2::storage::root::dml::track_prims::journal_if_whole(
+                    &*heap,
+                    &*idx.cast::<sift_abi::HostRel>(),
+                )?;
             }
-            let (whole, w) = crate::f2::storage::root::dml::track_prims::trk_trigger_whole(heap, idx.cast(), true)?;
+            let (whole, w) = crate::f2::storage::root::dml::track_prims::trk_trigger_whole(
+                &*heap,
+                &*idx.cast::<sift_abi::HostRel>(),
+                true,
+            )?;
             let mut xmin_ok = !reindex || w.xmin == 2;
             if whole && w.id == witness && !xmin_ok {
                 xmin_ok = host_out(false, |output, eb| leaf::f2r_seal_visible(heap, w.xmin, output, eb))?;
@@ -47,14 +60,9 @@ pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> 
                 } else {
                     MetaEdit::Heard { witness, xid }
                 };
-                meta_edit_inner(idx.cast(), edit)?;
+                meta_edit_inner(&*idx.cast::<sift_abi::HostRel>(), edit)?;
             } else {
-                crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
-                    idx.cast(),
-                    crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL,
-                    0,
-                    core::ptr::null(),
-                );
+                maint_request(&*idx.cast(), SIFT_MK_TRACK_SEAL, None)?;
             }
             Ok(())
         })();
@@ -76,7 +84,10 @@ pub(super) fn relops_write_hash(index_oid: u32, hash: u32) -> Result<(), SiftErr
     unsafe {
         let idx = host_out(core::ptr::null_mut(), |output, eb| leaf::f2r_try_index_open(index_oid, false, output, eb))?;
         if !idx.is_null() {
-            let res = crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(idx.cast(), hash);
+            let res = crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(
+                &*idx.cast::<sift_abi::HostRel>(),
+                hash,
+            );
             leaf::f2r_index_close(idx.cast(), false);
             res?;
         }
@@ -89,7 +100,7 @@ pub(super) unsafe fn relops_stored_meta(index: *mut HostRel) -> Result<Option<(u
         if !c.physical {
             return Ok(None);
         }
-        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*index)?;
         Ok(Some((c.oid, m.schema_hash, m.state_flags)))
     }
 }
@@ -457,7 +468,7 @@ pub(super) unsafe fn rel_holds_check(
             return Ok(holds);
         }
         let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*entry, &mut tv)?;
+        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(&*rel, &*entry, &mut tv)?;
         Ok(tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER)
     }
 }

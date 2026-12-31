@@ -1,4 +1,4 @@
-use super::super::{SIFT_FIB64, page_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc};
+use super::super::{SIFT_FIB64, page_used, sift_fmix64, sift_r3_pfree, tid_block_bit, try_alloc};
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaPageData};
@@ -11,6 +11,7 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::xact;
 /* ---- remap map ---- */
 #[inline]
 fn slot_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
@@ -52,7 +53,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     unsafe {
         let n = m.n as usize;
         let (slots, parts, grans) = {
-            let cx = sift_r3_current_mcxt();
+            let cx = xact::current_context();
             m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
             m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
             (opt_slice(m.slot, n), opt_slice_mut(m.parts, n), opt_slice_mut(m.grans, n))
@@ -78,7 +79,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
         let cap = (2 * (m.n as u32)).max(64).next_power_of_two();
         m.ht_mask = cap - 1;
         let (slot_ht, new_ht, by_new) = {
-            let cx = sift_r3_current_mcxt();
+            let cx = xact::current_context();
             m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
             m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
             (opt_slice_mut(m.slot_ht, cap as usize), opt_slice_mut(m.new_ht, cap as usize), opt_slice(m.by_new, n))
@@ -138,7 +139,7 @@ pub unsafe fn sift_rs_cd_remap_build(
                 return Ok(());
             }
             sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
-            let cx = sift_r3_current_mcxt();
+            let cx = xact::current_context();
             let map_ptr: *mut CSiftCdRemapMap = try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast();
             let map = &mut *map_ptr;
             map.slot = try_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast();

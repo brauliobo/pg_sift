@@ -212,7 +212,7 @@ pub(super) unsafe fn build_parts_cb(
             && (*previous).n > 0
             && !(dplan.dirty_parts > 0 && dplan.rebuild_reasons == SIFT_DREBUILD_LINEAGE && n == (*previous).n)
         {
-            sift_fsm_reclaim_maintenance(index);
+            sift_fsm_reclaim_maintenance(&*index);
         }
         let mut next_cursor = SiftDerivedResumeCursor::default();
         let mut pos: c_int = 0;

@@ -281,13 +281,13 @@ impl SiftCdiValidation {
         }
     }
 }
-struct SlabReader {
+struct SlabReader<'r> {
     validation: *mut SiftCdiValidation,
-    index: *mut HostRel,
+    index: &'r HostRel,
     spec: *const CSiftPartSpec,
     image: [u8; BLCKSZ],
 }
-unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTailView) -> Result<(), SiftError> {
+unsafe fn collect_slab(reader: &mut SlabReader<'_>, part_id: u64, tv: &CSiftPartTailView) -> Result<(), SiftError> {
     unsafe {
         let c = &mut *reader.validation;
         if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
@@ -312,7 +312,7 @@ unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTail
         if tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
-        for page in SlabWalk::new(&*reader.index, part_id as u32, tv.l0_head) {
+        for page in SlabWalk::new(reader.index, part_id as u32, tv.l0_head) {
             sift_cd_pg_misc_hook(0, 3, ptr::null());
             let page = page?;
             let (blk, directory) = (page.blk, page.header.is_dir());
@@ -338,7 +338,7 @@ unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTail
     }
 }
 unsafe fn collect_part(
-    index: *mut HostRel,
+    index: &HostRel,
     entry: &CSiftPartitionEntry,
     anchor: &CCdAnchor,
     moves: &mut PartMoves,
@@ -349,7 +349,7 @@ unsafe fn collect_part(
     unsafe {
         let mut bound = { (*moves.parts).nparts }.max(0) as u64;
         let why = sift_cd_pg_walk_reverse_try(
-            index,
+            index.as_ptr(),
             entry.part_id as u32,
             version,
             anchor,
@@ -363,7 +363,7 @@ unsafe fn collect_part(
         let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
         moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
         let res2 = sift_cd_pg_walk_reverse_try(
-            index,
+            index.as_ptr(),
             entry.part_id as u32,
             version,
             anchor,
@@ -405,7 +405,7 @@ unsafe fn collect_part(
             let mut deleted = false;
             {
                 sift_cd_pg_move_deleted_try(
-                    index,
+                    index.as_ptr(),
                     entry.part_id as u32,
                     part_desc,
                     (slot.row >> 16) as u32,
@@ -423,13 +423,13 @@ unsafe fn collect_part(
 }
 unsafe fn build_membership(
     c: &mut SiftCdiValidation,
-    index: *mut HostRel,
+    index: &HostRel,
     view: &CPlanSnapshotPrefix,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_cd_pg_misc_hook(0, 5, ptr::null());
         let _g = McxtRestoreGuard::switch_to(c.cx);
-        let spec = sift_cd_pg_store_spec_try(index)?;
+        let spec = sift_cd_pg_store_spec_try(index.as_ptr())?;
         let mut reader = SlabReader { validation: c as *mut SiftCdiValidation, index, spec, image: [0u8; BLCKSZ] };
         c.tids.close();
         c.tids = RemapPages::new(0);
@@ -441,7 +441,7 @@ unsafe fn build_membership(
             let (entry, parts) = (&*view.partitions.add(i), view.partlists.add(i));
             let mut tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
 
-            sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?;
+            sift_cd_pg_part_tail_read_captured_try(index.as_ptr(), entry, view.manifest_version, &mut tv)?;
             collect_slab(&mut reader, entry.part_id, &tv)?;
             if { (*parts).nparts } == 0 || !tv.has_col_delta {
                 continue;
@@ -491,7 +491,7 @@ unsafe fn locate_member_cb(
         sift_cd_pg_misc_hook(1, 2, ptr::null());
         run_pg_out(rel.cast(), false, || {
             if !c.built || c.version != view.manifest_version {
-                build_membership(c, rel.cast(), view)?;
+                build_membership(c, &*rel.cast::<sift_abi::HostRel>(), view)?;
             }
             let _g = McxtRestoreGuard::switch_to(c.cx);
             c.probes += 1;
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
         val.slabs.accesses + val.heads.accesses,
         val.par_worker,
         membership,
-        size_of::<SlabReader>()
+        size_of::<SlabReader<'_>>()
     ))
     .unwrap_or_default();
         sift_cd_pg_misc_hook(2, 0, msg.as_ptr());

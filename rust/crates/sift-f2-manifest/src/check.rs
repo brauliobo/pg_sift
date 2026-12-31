@@ -56,20 +56,6 @@ pub struct CheckReport {
     pub owner_slots_visited: u64,
 }
 
-/// Runs the manifest directory consistency check (`sift_manifest_check`) over
-/// Block 0, `PartDir`, `PartList`/deltas, `PartTail`, `ScopeDir`, `TierDir`,
-/// and `PackOwners`. When `walk_col_deltas` is `true`, also validates every
-/// attached `ColDelta` chain.
-pub fn check_manifest_directory<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    walk_col_deltas: bool,
-) -> Result<(MetaPage, CheckReport), SiftError> {
-    let meta = MetaPage::read(host, rel, None, false)?;
-    let report = check_manifest_directory_with_meta(host, rel, &meta, walk_col_deltas)?;
-    Ok((meta, report))
-}
-
 /// Runs the manifest directory consistency check against a caller-locked Block 0 snapshot.
 pub fn check_manifest_directory_with_meta<H: Host>(
     host: &H,

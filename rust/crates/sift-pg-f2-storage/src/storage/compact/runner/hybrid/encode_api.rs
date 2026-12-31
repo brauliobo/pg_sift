@@ -1,7 +1,7 @@
 use crate::f2::consts::{SIFT_AUX_SKIP_MIN_ROWS, SIFT_MAX_PART_LEVEL};
 use crate::f2::storage::abi::base::{
-    CColIn, CGranuleDesc, CPartBuf, CVariantExcSummary, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free,
-    sift_f2d_meta_read_f2, sift_f2d_part_buf_append_try,
+    CColIn, CPartBuf, CVariantExcSummary, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free, sift_f2d_meta_read_f2,
+    sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::consts::{
     GRANULE_FRAME_ROWS, PG_FROZEN_XID, SIFT_AUX_SKIP_AGG_CAP, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP,
@@ -25,7 +25,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
-use sift_abi::handles::{SiftDictEnc, SiftPreaggBuild, SiftPreaggPlan};
+use sift_abi::handles::{SiftPreaggBuild, SiftPreaggPlan};
 pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
@@ -78,10 +78,7 @@ struct CSiftAuxBudget {
 const _: () = assert!(size_of::<CSiftGranuleIn>() == 96);
 const _: () = assert!(size_of::<CSiftPreaggBudget>() == 64);
 const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
-#[inline]
-unsafe fn sift_granule_encode_buf(buf: *mut CPartBuf, gi: *const CSiftGranuleIn) -> CGranuleDesc {
-    unsafe { crate::host::sift_granule_encode_buf(buf.cast(), gi.cast()) }
-}
+use crate::host::sift_granule_encode_buf;
 #[inline]
 unsafe fn sift_range_zone_build(
     buf: *mut CPartBuf,
@@ -101,17 +98,7 @@ unsafe fn sift_preagg_v2_begin(
 ) -> *mut SiftPreaggBuild {
     (unsafe { crate::host::sift_preagg_v2_begin(plan.cast(), ngranules, crate::host::input_ptr(budget)) }).cast()
 }
-#[inline]
-unsafe fn sift_preagg_v2_add_granule(
-    pa: *mut SiftPreaggBuild,
-    g: u32,
-    cols: *const CColIn,
-    nrows: c_int,
-    dicts: *const *const SiftDictEnc,
-    data_len: u64,
-) -> bool {
-    unsafe { crate::host::sift_preagg_v2_add_granule(pa.cast(), g, cols.cast(), nrows, dicts.cast(), data_len) }
-}
+use crate::host::sift_preagg_v2_add_granule;
 #[inline]
 pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
     unsafe {
@@ -249,11 +236,11 @@ pub unsafe fn sift_hybrid_encode_slice(
                 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
-            ogr.out_col_digests = sift_col_digest_cols(h.rel, gcols.cast(), nc, cnt).cast();
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(&*h.rel) {
+            ogr.out_col_digests = sift_col_digest_cols(&*h.rel, gcols.cast(), nc, cnt).cast();
         }
         let mut gbuf: CPartBuf = FromZeros::new_zeroed();
-        ogr.gd = sift_granule_encode_buf(&mut gbuf, &gi);
+        ogr.gd = sift_granule_encode_buf((&raw mut gbuf).cast(), (&raw const gi).cast());
         if xinfo.single_xact {
             ogr.gd.flags |= SIFT_GDESC_SINGLE_XACT;
             ogr.gd.single_cmin = xinfo.single_cmin;
@@ -326,7 +313,14 @@ pub unsafe fn sift_hybrid_encode_slice(
             let mut pab: CSiftPreaggBudget = FromZeros::new_zeroed();
             pab.slack = h.slack;
             let pa = sift_preagg_v2_begin((&raw const h.pa_plan).cast(), 1, &pab);
-            if !sift_preagg_v2_add_granule(pa, 0, gcols, cnt, h.dp.dicts.cast(), u64::from(ogr.gd.data_len)) {
+            if !sift_preagg_v2_add_granule(
+                pa.cast(),
+                0,
+                gcols.cast(),
+                cnt,
+                h.dp.dicts.cast(),
+                u64::from(ogr.gd.data_len),
+            ) {
                 ogr.gd.flags |= SIFT_GDESC_PREAGG_SKIP;
             }
             ogr.gd.flags |= SIFT_GDESC_HAS_PREAGG;

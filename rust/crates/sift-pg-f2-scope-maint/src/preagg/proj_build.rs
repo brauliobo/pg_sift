@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_proj_columns_of_store(
         let alloc_n = ncols.max(1) as usize;
         let cols = host_alloc_array::<SiftProjColumnC>(alloc_n, true);
         for l in 0..ncols {
-            sift_proj_host_fill_col(rel, store.cast(), l, cols.add(l as usize));
+            sift_proj_host_fill_col(&*rel, store.cast(), l, cols.add(l as usize));
         }
         SiftProjColumnsC { n: ncols, _pad0: 0, col: cols }
     }

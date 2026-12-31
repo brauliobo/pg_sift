@@ -1,0 +1,61 @@
+//! State that all backends share, each kind in a named segment of dynamic shared memory.
+
+use super::{SiftDsmInitFn, sift_dsm_try, sift_dsm_why};
+use core::cell::Cell;
+use core::ffi::{CStr, c_void};
+use core::mem::{align_of, size_of};
+use sift_host::SiftError;
+use sift_pg_base::pg::guard;
+use sift_pg_base::pg::lwlock::Tranche;
+
+/// # Safety
+/// Other backends change the value while this one holds a shared reference: all of it that changes after `init` lies in cells, atomics and
+/// locks. `ZEROED` leading bytes of zeros and any bytes after them are a valid value.
+pub unsafe trait SharedState: 'static {
+    const NAME: &'static CStr;
+    const LOCKS: &'static CStr;
+    const ZEROED: usize;
+    /// Fills a new segment, before another backend can see it.
+    fn init(&self, tranche: Tranche);
+}
+
+#[repr(C)]
+struct Segment<T> {
+    tranche: Cell<Tranche>,
+    state: T,
+}
+
+fn segment<T>(raw: *mut c_void) -> *mut Segment<T> {
+    raw.wrapping_byte_add(raw.align_offset(align_of::<Segment<T>>())).cast()
+}
+
+unsafe extern "C" fn init<T: SharedState>(raw: *mut c_void, _: *mut c_void) {
+    let new = segment::<T>(raw);
+    // SAFETY: `attach` asked for a whole segment and the way to its first aligned byte, and only this backend knows the memory yet.
+    let new = unsafe {
+        new.cast::<u8>().write_bytes(0, core::mem::offset_of!(Segment<T>, state) + T::ZEROED);
+        &*new
+    };
+    new.tranche.set(Tranche::new(T::LOCKS));
+    new.state.init(new.tranche.get());
+}
+
+/// The state, made by the first backend that asks, or `None` when shared memory has no room for it. [`shortage`] then tells why.
+pub fn attach<T: SharedState>() -> Result<Option<&'static T>, SiftError> {
+    let bytes = size_of::<Segment<T>>() + align_of::<Segment<T>>();
+    let init: SiftDsmInitFn = init::<T>;
+    // SAFETY: the name is a C string and `init` fills a segment of this size.
+    let raw = guard(|| unsafe { sift_dsm_try(T::NAME.as_ptr(), bytes, init) })?;
+    if raw.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: `init` has filled the segment, which stays mapped until the backend ends.
+    let found = unsafe { &*segment::<T>(raw) };
+    found.tranche.get().register(T::LOCKS);
+    Ok(Some(&found.state))
+}
+
+pub fn shortage() -> String {
+    // SAFETY: the reason is a C string of this backend, copied before the next call can change it.
+    unsafe { sift_pg_base::cstr::cstr_lossy(sift_dsm_why()) }.into()
+}

@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_promo_infer(
 ) -> bool {
     unsafe {
         if !dict.is_null() {
-            return sift_promo_prefix_infer(col, n, dict, out);
+            return sift_promo_prefix_infer(col.cast(), n, dict, out.cast());
         }
         let cr = &*col;
         if cr.kind != (SIFT_CELL_STR as i32)
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_promo_infer(
             || cr.group1 > 0
             || cr.s.is_null()
         {
-            return sift_promo_prefix_infer(col, n, ptr::null(), out);
+            return sift_promo_prefix_infer(col.cast(), n, ptr::null(), out.cast());
         }
         let nr = n.max(0) as usize;
         let mut nn = 0usize;
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_promo_infer(
             }
         }
         let Some(best) = pick_slot(&count, sampled) else {
-            return sift_promo_prefix_infer(col, n, ptr::null(), out);
+            return sift_promo_prefix_infer(col.cast(), n, ptr::null(), out.cast());
         };
         let chosen = slot_promo(best);
         *out = chosen;
@@ -139,7 +139,8 @@ pub unsafe extern "C" fn sift_promo_infer(
                 conforming += 1;
             }
         }
-        conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE || sift_promo_prefix_infer(col, n, ptr::null(), out)
+        conforming * 1000 >= (nn as i64) * SIFT_PROMO_PART_PERMILLE
+            || sift_promo_prefix_infer(col.cast(), n, ptr::null(), out.cast())
     }
 }
 #[unsafe(no_mangle)]

@@ -54,10 +54,7 @@ unsafe fn sift_part_add_tstride_section(
 ) {
     unsafe { crate::host::sift_part_add_tstride_section(secs.cast(), nsec, ng, tstride_off, tstrides.cast()) };
 }
-#[inline]
-unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const CSiftPartIn) -> CSiftPartDesc {
-    unsafe { crate::storage::compact::runner::rust_deps::sift_part_write(rel, inp.cast()) }
-}
+use crate::storage::compact::runner::rust_deps::sift_part_write;
 unsafe fn emit_subpart(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
@@ -439,7 +436,7 @@ unsafe fn emit_subpart(
             fmt21_flags,
             _tail: [0; 28],
         };
-        let mut d = sift_part_write(h.rel, &inp);
+        let mut d = sift_part_write(h.rel, (&raw const inp).cast());
         d.ext_flags |= ext_flags;
         d.time_min = tmin;
         d.time_max = tmax;

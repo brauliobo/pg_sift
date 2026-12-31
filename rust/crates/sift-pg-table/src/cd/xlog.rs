@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_col_delta_xlog_append(
     b_ptr: *const CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
     let flags = crate::leaf::rel_flags(rel);
-    if unsafe { sift_f2_pg_rel_needs_wal(rel) } && (flags & 32) == 0 {
+    if unsafe { sift_f2_pg_rel_needs_wal(&*rel) } && (flags & 32) == 0 {
         let mut x = crate::types::CSiftXlog::default();
         unsafe { sift_f2_pg_xlog_start_try(rel, &mut x) }?;
         let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
@@ -221,7 +221,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
         } else {
             0
         };
-        if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
+        if sift_f2_pg_rel_needs_wal(&*rel) && (flags & 32) == 0 {
             let dblk = sift_f2_pg_buf_blkno(dbuf);
             let mut x = crate::types::CSiftXlog::default();
             sift_f2_pg_xlog_start_try(rel, &mut x)?;

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 mod world;
 use super::abi::{
@@ -18,11 +19,8 @@ unsafe fn sift_f2a_test_probed_pairmap(
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
-        let _ = super::abi::sift_f2a_allocset_exact_create(
-            crate::host::sift_r3_current_mcxt(),
-            c"scope probe test".as_ptr(),
-            &mut cx,
-        );
+        let _ =
+            super::abi::sift_f2a_allocset_exact_create(xact::current_context(), c"scope probe test".as_ptr(), &mut cx);
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(&raw mut mem, c"scope probe test".as_ptr(), cx, true, 32 * 1024);
         let mut rows = SpoolMemory::from_raw(&raw mut mem).spool(Spooled::PairsAndKeys)?;

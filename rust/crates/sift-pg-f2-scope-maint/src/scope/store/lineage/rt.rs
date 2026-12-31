@@ -264,14 +264,12 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
             } else {
                 SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW
             };
-            let v = sift_rs_f2b_lineage_eval_folded(
-                opt_slice(ret, nret as usize),
-                opt_slice(log.events, log.nevents as usize),
-                fm,
-                !rows.is_null(),
-                rows,
-            );
-            *out = v;
+            let retired = opt_slice(ret, nret as usize);
+            let (found, folded) = sift_rs_f2b_lineage_eval_folded(retired, log.events(), fm, !rows.is_null());
+            if let Some(rows) = rows.as_mut() {
+                *rows += folded;
+            }
+            *out = found;
             sift_f2s_lineage_free(&mut log);
         }
         Ok(())
@@ -340,7 +338,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
             opt_slice(xf_len.as_ptr(), (xf_fl.len() as u32) as usize),
             &xf_sr,
             xl,
-            opt_slice(log.events, log.nevents as usize),
+            log.events(),
             lf,
         );
         sift_f2s_lineage_free(&mut log);
@@ -532,21 +530,11 @@ unsafe fn lineage_prune_in_cx(
         }
         let mut got = false;
         let rs = sift_rs_f2b_lineage_read(rel, log, &mut got);
-        if rs.is_err() || !got || log.hdr.nevents == 0 {
+        if rs.is_err() || !got || log.events().is_empty() {
             return rs;
         }
-        let mut buf = ptr::null_mut();
-        let (mut blen, mut nk) = (0u32, 0u32);
-        sift_rs_f2b_lineage_prune_encode(
-            &narr,
-            &log.hdr,
-            log.events,
-            u32::from(log.hdr.nevents),
-            &mut buf,
-            &mut blen,
-            &mut nk,
-        )?;
-        if nk < u32::from(log.hdr.nevents) {
+        let (bytes, kept) = sift_rs_f2b_lineage_prune_encode(&narr, log);
+        if kept < log.events().len() {
             let (mut opt, mut re, mut nrel) = (ptr::null_mut(), ptr::null_mut(), 0i32);
             let rs = sift_pg_part_open(rel, oref.header_blk, oref.meta_gen, 0, &mut opt);
             rs?;
@@ -556,21 +544,21 @@ unsafe fn lineage_prune_in_cx(
                 header_blk: INVALID_BLOCK_NUMBER,
                 ..CSiftManifestScopeRef::default()
             };
-            if nk > 0 && !buf.is_null() {
+            if !bytes.is_empty() {
                 let mut gen_id = 0u64;
                 sift_pg_manifest_new_gen(rel, 1, &mut gen_id)?;
-                let sec = CSecInput::from_bytes(SEC_SCOPE_LINEAGE, buf.cast(), u64::from(blen));
+                let sec =
+                    CSecInput::from_bytes(SEC_SCOPE_LINEAGE, bytes.as_ptr().cast_mut().cast(), bytes.len() as u64);
                 let rs = sift_rs_f2b_write_sections(
                     rel,
                     i32::from(SIFT_SCOPE_LINEAGE_ORD),
                     &raw const sec,
                     1,
                     gen_id,
-                    nk,
+                    kept as u32,
                     ptr::null_mut(),
                     &mut nref,
                 );
-                sift_host_free(buf);
                 rs?;
                 nref.flags = SIFT_SCOPEREF_LINEAGE;
             }

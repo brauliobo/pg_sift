@@ -1,8 +1,8 @@
 use super::{CTierPgOp, tier_op_c};
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
+use crate::f2::storage::abi::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
 use crate::f2::storage::abi::structs::CSiftCompactCut;
-use crate::f2::storage::abi::{SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
@@ -14,6 +14,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CTierSrc {
@@ -59,7 +60,9 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     rel: *mut HostRel,
     remote: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(rel, remote.cast()).cast()) }
+    unsafe {
+        pg_try(move || crate::f2::storage::tier::build_anchor::sift_tier_host_pf_open(&*rel, remote.cast()).cast())
+    }
 }
 pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
     obj: *mut CTierObj,
@@ -108,7 +111,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 12 => {
                     let e_ref = &*a.e;
                     let anc = if (e_ref.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(a.rel, a.e.cast())
+                        crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*a.rel, a.e.cast())
                     } else {
                         sift_pg_base::zero::FromZeros::new_zeroed()
                     };
@@ -118,7 +121,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     let part_id = (&*a.e).part_id;
                     let mut rel_ext = ptr::null_mut();
                     let mut nrel = crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
-                        a.rel,
+                        &*a.rel,
                         part_id,
                         a.p0,
                         a.n0,
@@ -129,7 +132,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     );
                     if a.b0 && a.n1 > 0 {
                         nrel = crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
-                            a.rel,
+                            &*a.rel,
                             a.store,
                             part_id as u32,
                             a.p0.cast(),
@@ -145,13 +148,13 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                 }
                 14 => {
                     crate::f2::storage::compact::runner::drop_api::sift_drop_clear_vm(
-                        a.rel,
+                        &*a.rel,
                         a.p0.cast(),
                         a.n0,
                         a.p1.cast(),
                         a.n1,
                     );
-                    let _ = sift_wal_snapshot_conflict(a.rel, INVALID_BLOCK_NUMBER, sift_f2_pg_next_full_xid());
+                    let _ = sift_wal_snapshot_conflict(a.rel, INVALID_BLOCK_NUMBER, xact::next_full_xid());
                 }
                 15 => {
                     let ed = CSiftManifestEdit {
@@ -200,7 +203,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(a.rel, a.d.cast(), part_id).cast();
                 }
                 18 => {
-                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(a.rel, a.part);
+                    a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(&*a.rel, a.part);
                 }
                 19 => {
                     a.b0 = part_has_col_delta(a.rel, a.e);

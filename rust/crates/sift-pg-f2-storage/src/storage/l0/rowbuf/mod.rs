@@ -185,16 +185,16 @@ pub unsafe fn sift_r3_rb_str_arena_copy(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_r3_rb_row_cap() -> i64 {
-    unsafe { crate::c::sift_host_limit_get(c"rowbuf_rows".as_ptr(), 26_843_545) }
+pub fn sift_r3_rb_row_cap() -> i64 {
+    crate::c::limit_of(c"rowbuf_rows", 26_843_545)
 }
 #[inline]
-pub unsafe fn sift_r3_rb_elem_cap() -> u64 {
-    unsafe { crate::c::sift_host_limit_get(c"rowbuf_elems".as_ptr(), 134_217_727) as u64 }
+pub fn sift_r3_rb_elem_cap() -> u64 {
+    crate::c::limit_of(c"rowbuf_elems", 134_217_727) as u64
 }
 #[inline]
-pub unsafe fn sift_r3_rb_granule_rows() -> c_int {
-    unsafe { crate::c::sift_host_limit_get(c"f2_granule_rows".as_ptr(), 8192) as i32 }
+pub fn sift_r3_rb_granule_rows() -> c_int {
+    crate::c::limit_of(c"f2_granule_rows", 8192) as i32
 }
 #[inline]
 pub unsafe fn sift_r3_rb_num64_datum_try(

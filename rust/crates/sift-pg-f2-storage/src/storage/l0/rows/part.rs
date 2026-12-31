@@ -38,7 +38,7 @@ pub(crate) unsafe fn write_l0_part(
     // SAFETY: the caller promises an open relation, and the lent rows live until the part is written.
     unsafe {
         lent.bulk_tail = bulk && rows.len() >= sift_f2d_granule_rows() as usize;
-        let part_gen = if admission.is_none() { sift_r3_pf_manifest_new_gen_try(rel)? } else { 0 };
+        let part_gen = if admission.is_none() { sift_r3_pf_manifest_new_gen_try(&*rel)? } else { 0 };
         sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
             rel,
             part_id: part_id as u32,

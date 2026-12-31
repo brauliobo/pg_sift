@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(
                     {
                         let part = slot_part_open(p, s_ptr);
                         *cd_p = part_deltas(
-                            p.rel,
+                            &*p.rel,
                             p.mr.entries.add(k as usize),
                             p.tails.add(k as usize),
                             p.mr.version,

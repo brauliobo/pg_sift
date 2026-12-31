@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CColPred, CColValue, CSecDirEntry, PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section, sift_f2d_undecided,
+    SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2_undecided, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, oom_err};
@@ -139,8 +139,7 @@ fn key_nnz(rows: &CSiftRows, k: &PointKey) -> usize {
     }
     (0..nrows).filter(|&r| nulls[..k.nleaves].iter().all(|col| col.is_empty() || !col[r])).count()
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_point_col_bytes(nnz: u32) -> u64 {
+pub fn sift_point_col_bytes(nnz: u32) -> u64 {
     let nb = 1u64 << point_column_buckets(nnz);
     (core::mem::size_of::<CPointCol>() as u64) + (nb + 1) * 4 + u64::from(nnz) * 4 + 16
 }
@@ -157,14 +156,7 @@ fn append_bytes_strinfo(
     // SAFETY: the reference is to an initialized buffer.
     unsafe { string_info::append(ptr::from_mut(out).cast(), data) }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_point_col_put(
-    p_0: *const u64,
-    p_1: *const u32,
-    p_2: u32,
-    p_3: *mut c_void,
-    p_4: *mut CPointCol,
-) {
+pub unsafe fn sift_point_col_put(p_0: *const u64, p_1: *const u32, p_2: u32, p_3: *mut c_void, p_4: *mut CPointCol) {
     unsafe { pg_global::result(|| sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4)) };
 }
 pub unsafe fn sift_rs_point_col_put(
@@ -199,8 +191,7 @@ pub unsafe fn sift_rs_point_col_put(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_int) -> bool {
+pub fn sift_point_dir_fits(spent: u64, cost: u64, part_bytes: u64, out_len: c_int) -> bool {
     let max_sec = (PG_MAX_ALLOC_SIZE - 1024) as u64;
     let pct_cap = if part_bytes <= u64::MAX / SIFT_POINT_MAX_PCT {
         (part_bytes * SIFT_POINT_MAX_PCT) / 100

@@ -431,7 +431,7 @@ pub fn sql_f2_drop_part(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let mut nrel: c_int = 0;
     unsafe {
         sift_rs_tier_release_extents(
-            rel.raw(),
+            &*rel.raw(),
             entry.part_id,
             parts.as_ptr().cast(),
             parts.len() as c_int,

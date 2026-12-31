@@ -62,7 +62,7 @@ fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
     exc.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }
 unsafe fn col_clustering_inner(
-    index: *mut HostRel,
+    index: &HostRel,
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
@@ -76,7 +76,7 @@ unsafe fn col_clustering_inner(
         for c in 0..ncols {
             let mut scored = false;
             if state.units > 0 {
-                sift_pg_base::host_result!(leaf::f2r_scalar_int(index, c, &mut scored))?;
+                sift_pg_base::host_result!(leaf::f2r_scalar_int(index.as_ptr(), c, &mut scored))?;
             }
             za.clear();
             let mut nbad = 0i64;
@@ -111,7 +111,7 @@ unsafe fn col_clustering_inner(
             let za_ptr = if za.is_empty() { ptr::null_mut() } else { za.as_mut_ptr() };
             sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_emit_cluster(
                 rsi,
-                index.cast(),
+                index.as_ptr().cast(),
                 c,
                 state.units,
                 za_ptr.cast(),
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                 let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
                     crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
                 })?;
-                col_clustering_inner(idx.cast(), result.cast(), width)?;
+                col_clustering_inner(&*idx.cast::<sift_abi::HostRel>(), result.cast(), width)?;
                 *out = 0;
                 Ok(())
             })

@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
+    sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
 };
 use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
         let cap = if alg > 0 { sift_f2d_colz_bound(alg, raw_bytes) } else { 0 };
         let mut buf = if cap > 0 { vec![0u8; cap] } else { Vec::new() };
         let clen =
-            if cap > 0 { sift_f2d_colz_compress(alg, 0, planes.as_ptr(), raw_bytes, buf.as_mut_ptr(), cap) } else { 0 };
+            if cap > 0 { sift_colz_compress(alg, 0, planes.as_ptr(), raw_bytes, buf.as_mut_ptr(), cap) } else { 0 };
         if clen != 0 && clen < raw_bytes {
             hdr[0] = alg as u32;
             hdr[2] = clen as u32;
@@ -337,7 +337,7 @@ pub(crate) unsafe fn sift_rs_frames_f8(
                         "Build pg_sift with support for the compression library that wrote the section.",
                     ));
                 }
-                if !sift_f2d_colz_decompress(
+                if !sift_colz_decompress(
                     alg as i32,
                     p.add(12),
                     comp_len as usize,

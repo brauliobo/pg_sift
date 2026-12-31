@@ -338,29 +338,6 @@ pub fn alloc_meta_page_flow<H: MetaGrowHost>(host: &H) -> Result<(u32, bool), Si
     Ok((blk, grew))
 }
 
-/// Flips a block's free bit in a slab and updates `has_free_bits`/`has_partial_bits`
-/// (`flip` in `chain.c`).
-pub fn slab_flip_and_update_dir_bits(
-    slab: &mut crate::wire::SiftFsmSlab,
-    blk: BlockNo,
-    free: bool,
-    chain_host: bool,
-    k: usize,
-    has_free_bits: &mut [u64],
-    has_partial_bits: &mut [u64],
-    lowest_free: &mut i32,
-    lowest_partial: &mut i32,
-) -> Result<(), SiftError> {
-    use crate::slab::{bitmap_set_lowest, slab_flip_checked, slab_has_free, slab_is_partial};
-
-    slab_flip_checked(slab, blk, free)?;
-    let hf = free || slab_has_free(slab);
-    let hp = hf && slab_is_partial(slab, chain_host);
-    bitmap_set_lowest(has_free_bits, lowest_free, k, hf);
-    bitmap_set_lowest(has_partial_bits, lowest_partial, k, hp);
-    Ok(())
-}
-
 /// Spills one slab from `root_buf` into an existing chain page (`existing_chain_buf`) or
 /// creates a new chain page image in `new_chain_buf` (`sift_fsm_spill_root_slab` in `chain.c`).
 ///

@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_lookup_decl_parse(
 }
 pub unsafe fn sift_rs_lookup_is_bypass_suffix(s: *const c_char, ok_out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let text = crate::f2::storage::common::opt_cstr_str(s);
+        let text = crate::f2::storage::common::cstr_or_empty(s);
         ok_out.write(is_bypass_suffix(text));
         Ok(())
     }
@@ -123,7 +123,7 @@ pub unsafe fn sift_rs_lookup_match_leaf(
             .iter()
             .map(|c| {
                 let att = sift_pg_base::guard::cstr_or_empty(c.att_name);
-                let path = crate::f2::storage::common::opt_cstr_str(c.path);
+                let path = crate::f2::storage::common::cstr_or_empty(c.path);
                 SchemaLeafMeta { parent: c.parent, lane: c.lane, derived: c.derived, att_name: att, path }
             })
             .collect();

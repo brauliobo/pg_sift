@@ -153,8 +153,8 @@ typedef struct SiftLazyFilter
 	void	   *ctx;
 	SiftLfStats stats;
 } SiftLazyFilter;
-#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[218])
-#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[217])
+#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[216])
+#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[215])
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */
@@ -249,22 +249,7 @@ typedef struct SiftKeySubMarksHdr
 	uint16		time_col;		/* 1 + leaf index of primary time column, or 0 */
 } SiftKeySubMarksHdr;
 StaticAssertDecl(sizeof(SiftKeySubMarksHdr) == 8, "SiftKeySubMarksHdr must be 8 bytes");
-typedef struct SiftKeyMarks
-{
-	const uint8 *base;
-	uint32		ngranules;
-	uint8		nkey;
-	uint8		key_bytes;
-	bool		has_hi;
-	bool		exact;
-	bool		has_sub;
-	uint16		sub_frame_rows;
-	uint16		sub_time_col;	/* 1 + leaf index of primary time column, or 0 */
-	uint32		total_sub;
-	uint32		sub_stride;		/* key_bytes * 2 + (sub_time_col > 0 ? 16 : 0) */
-	const uint32 *sub_off;		/* ngranules + 1 offsets into sub_base */
-	const uint8 *sub_base;
-} SiftKeyMarks;
+typedef struct SiftKeyMarks SiftKeyMarks;
 typedef struct SiftKeyMarksBuilder SiftKeyMarksBuilder;
 #define SIFT_KEY_PLAN_MAX_RANGES	16
 typedef enum SiftKeyOp

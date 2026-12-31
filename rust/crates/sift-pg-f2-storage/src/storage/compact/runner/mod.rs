@@ -73,11 +73,11 @@ use crate::f2::storage::root::stor::{
     sift_f2d_compact_read_one_input_try, sift_f2d_spool_read_desc_try,
 };
 /* ---- 1. compact/wide.c ---- */
-pub unsafe fn sift_compact_drop_row_wide(rel: *mut HostRel, rb: *const c_void, r: c_int, ev: *mut c_void) {
-    unsafe { pg_result(rel, || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
+pub unsafe fn sift_compact_drop_row_wide(rel: &HostRel, rb: *const c_void, r: c_int, ev: *mut c_void) {
+    unsafe { pg_result(rel.as_ptr(), || sift_rs_compact_drop_row_wide(rel, rb, r, ev)) };
 }
 pub unsafe fn sift_rs_compact_drop_row_wide(
-    rel: *mut HostRel,
+    rel: &HostRel,
     rb: *const c_void,
     r: c_int,
     ev: *mut c_void,
@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_compact_drop_row_wide(
     Ok(())
 }
 pub unsafe fn sift_compact_drop_cols_wide(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: *const c_void,
     p_2: *const c_void,
     p_3: c_int,
@@ -94,10 +94,10 @@ pub unsafe fn sift_compact_drop_cols_wide(
     p_5: *mut *mut CExtent,
     p_6: *mut c_int,
 ) {
-    unsafe { pg_result(p_0, || sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)) };
+    unsafe { pg_result(p_0.as_ptr(), || sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6)) };
 }
 pub unsafe fn sift_rs_compact_drop_cols_wide(
-    rel: *mut HostRel,
+    rel: &HostRel,
     v: *const c_void,
     remap: *const c_void,
     r0: c_int,
@@ -110,15 +110,15 @@ pub unsafe fn sift_rs_compact_drop_cols_wide(
 }
 /* ---- 2. compact/dead.c ---- */
 pub unsafe fn sift_compact_bits_of(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const c_void,
     ngranules: u32,
     grows: *const u16,
     hc: *mut c_void,
 ) -> CCompactDead {
     unsafe {
-        pg_result_out(rel, CCompactDead::default(), |dead| {
-            sift_rs_compact_bits_of(rel, d.cast(), ngranules, grows, hc, dead)
+        pg_result_out(rel.as_ptr(), CCompactDead::default(), |dead| {
+            sift_rs_compact_bits_of(rel.as_ptr(), d.cast(), ngranules, grows, hc, dead)
         })
     }
 }
@@ -176,25 +176,27 @@ pub unsafe fn sift_rs_compact_bits_of(
 }
 /* ---- 3. compact/ranges.c ---- */
 pub unsafe fn sift_compact_ranges_begin(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u32,
     p_2: *const sift_pg_base::abi::CSiftPartSpec,
     p_3: *const c_void,
     p_4: c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out))
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
+            sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out)
+        })
     }
 }
 pub unsafe fn sift_rs_compact_ranges_begin(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     parts: *const c_void,
     n: c_int,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_ranges_begin_try(rel, part_id, spec, parts, n, out_ptr) }?;
+    unsafe { sift_f2d_compact_ranges_begin_try(rel.as_ptr(), part_id, spec, parts, n, out_ptr) }?;
     Ok(())
 }
 pub unsafe fn sift_compact_ranges_end(ranges: *mut c_void) {
@@ -216,7 +218,7 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
 /* ---- 4. compact/inputs.c ---- */
 
 pub unsafe fn sift_compact_read_inputs(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: c_int,
@@ -226,14 +228,14 @@ pub unsafe fn sift_compact_read_inputs(
     p_7: *mut c_void,
 ) -> *mut u8 {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
             sift_rs_compact_read_inputs(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
 
 pub unsafe fn sift_rs_compact_read_inputs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     parts: *const u8,
     nparts: c_int,

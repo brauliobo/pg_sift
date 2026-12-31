@@ -173,6 +173,7 @@ CreateStandaloneExprContext
 CreateTemplateTupleDesc
 CreateTrigStmt
 CreateTupleDescCopy
+CreateTupleDescTruncatedCopy
 CteScan
 CurrentMemoryContext
 CurrentResourceOwner
@@ -671,6 +672,7 @@ PGC_S_OVERRIDE
 PGC_S_USER
 PGC_USERSET
 PGIOAlignedBlock
+PGLZ_strategy_always
 PGS_CONSIDER_NONPARTIAL
 PGS_NESTLOOP_PLAIN
 PG_CACHE_LINE_SIZE
@@ -1003,8 +1005,11 @@ TYPALIGN_INT
 TYPALIGN_SHORT
 TYPECACHE_BTREE_OPFAMILY
 TYPECACHE_EQ_OPR
+TYPECACHE_EQ_OPR_FINFO
 TYPECACHE_GT_OPR
+TYPECACHE_HASH_EXTENDED_PROC_FINFO
 TYPECACHE_HASH_PROC
+TYPECACHE_HASH_PROC_FINFO
 TYPECACHE_LT_OPR
 TYPECACHE_RANGE_INFO
 TYPTYPE_RANGE
@@ -1047,6 +1052,8 @@ TransactionIdIsCurrentTransactionId
 TransactionIdIsInProgress
 TransactionIdPrecedes
 TransactionXmin
+TransamVariables
+TransamVariablesData
 Trigger
 TupleDesc
 TupleDescCopyEntry
@@ -1113,6 +1120,7 @@ ValidateIndexState
 ValuesScan
 Var
 VariableStatData
+WAL_LEVEL_REPLICA
 WARNING
 WJB_BEGIN_ARRAY
 WJB_BEGIN_OBJECT
@@ -1141,7 +1149,9 @@ XACT_EVENT_PARALLEL_PRE_COMMIT
 XACT_EVENT_PREPARE
 XACT_EVENT_PRE_COMMIT
 XACT_EVENT_PRE_PREPARE
+XACT_SERIALIZABLE
 XIDOID
+XLTW_InsertIndex
 XLR_INFO_MASK
 XLogBeginInsert
 XLogInsert
@@ -1651,6 +1661,7 @@ pg_tm
 pg_usleep
 pg_verifymbstr
 pg_wchar
+pglz_compress
 pgstat_count_heap_delete
 pgstat_count_heap_insert
 pgstat_count_heap_update

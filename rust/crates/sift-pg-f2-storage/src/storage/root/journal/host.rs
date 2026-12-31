@@ -120,11 +120,7 @@ fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
 unsafe fn rel_locator(index: *mut HostRel, in_rec_out: &mut bool) -> CRelFileLocator {
     unsafe {
         *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress();
-
-        {
-            let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
-            core::ptr::read(loc)
-        }
+        sift_pg_base::pg::RelFields::locator(&*index)
     }
 }
 pub unsafe fn sift_f2s3_jrnl_shm_lookup(
@@ -238,15 +234,15 @@ unsafe fn collect_depend_edges(
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_jrnl_has_consumer(origin, heap_oid, output, eb) })
 }
-unsafe fn collect_index_oids(heap: *mut HostRel) -> Result<(*mut u32, usize), sift_host::SiftError> {
+fn collect_index_oids(heap: &HostRel) -> Result<(*mut u32, usize), sift_host::SiftError> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
     unsafe {
-        sift_pg_base::host_result!(sift_jrnl_index_oids(heap, &mut oids, &mut count))?;
+        sift_pg_base::host_result!(sift_jrnl_index_oids(heap.as_ptr(), &mut oids, &mut count))?;
     }
     Ok((oids, count))
 }
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
 ) -> Result<(*mut i16, *mut u32, c_int), sift_host::SiftError> {
     unsafe {
         let (raw_oids, nmax) = collect_index_oids(heap)?;
@@ -273,7 +269,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         for i in 0..nmax {
             let ioid = *raw_oids.add(i);
             let mut att = 0;
-            if let Err(e) = sift_pg_base::host_result!(sift_jrnl_unique_att(heap, ioid, &mut att)) {
+            if let Err(e) = sift_pg_base::host_result!(sift_jrnl_unique_att(heap.as_ptr(), ioid, &mut att)) {
                 if !raw_oids.is_null() {
                     pg_free(raw_oids);
                 }
@@ -293,12 +289,12 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
 }
 pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     journal_oid: u32,
-    heap: *mut HostRel,
+    heap: &HostRel,
     att_out: &mut i16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *att_out = 0;
-        let heap_oid = sift_pg_base::sys::pg_relation_id(heap.cast());
+        let heap_oid = sift_pg_base::sys::pg_relation_id(heap.as_ptr().cast());
         let (edges, ne) = collect_depend_edges(journal_oid, true, heap_oid)?;
         let (mut found, mut conflict) = (0i16, false);
         for i in 0..ne {
@@ -359,7 +355,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: *mu
             let mut heap = ptr::null_mut();
             sift_pg_base::host_result!(sift_jrnl_heap_open(heap_oid, &mut heap))?;
             let res: Result<(), sift_host::SiftError> = (|| {
-                let (oids, noids) = collect_index_oids(heap.cast())?;
+                let (oids, noids) = collect_index_oids(&*heap.cast::<sift_abi::HostRel>())?;
                 for i in 0..noids {
                     let ioid = *oids.add(i);
                     let mut key = 0;
@@ -406,7 +402,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: *mu
 }
 
 pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     index_oid: u32,
     lk_out: *mut i16,
     k0_out: *mut i16,
@@ -425,7 +421,13 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
             }
             let (mut lk, mut k0, mut k1, mut valid) = (0, 0, 0, false);
             if let Err(err) = sift_pg_base::host_result!(sift_jrnl_lookup_spec(
-                heap, e.rel, &mut lk, &mut k0, &mut k1, &mut valid, &mut ovf
+                heap.as_ptr(),
+                e.rel,
+                &mut lk,
+                &mut k0,
+                &mut k1,
+                &mut valid,
+                &mut ovf
             )) {
                 if !edges.is_null() {
                     pg_free(edges);
@@ -528,7 +530,7 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     heap_tid: *const c_void,
     specs: *const JournalMapSpec,
     nspecs: c_int,
@@ -542,7 +544,7 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         let mut buf = 0;
         let mut fetch_ok = false;
         sift_pg_base::host_result!(sift_jrnl_fetch(
-            heap,
+            heap.as_ptr(),
             heap_tid,
             tup_buf.as_mut_ptr().cast(),
             &mut buf,
@@ -552,7 +554,7 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         if fetch_ok {
             for i in start_i..nspecs {
                 match tuple_map_hash_one(
-                    heap,
+                    heap.as_ptr(),
                     ptr::null_mut(),
                     tup_buf.as_mut_ptr().cast(),
                     ptr::null(),

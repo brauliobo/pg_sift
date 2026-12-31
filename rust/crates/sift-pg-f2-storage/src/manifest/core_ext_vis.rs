@@ -72,7 +72,8 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     out_head: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        *out_head = sift_r3_extlist_chain_write_try(rel, n, SIFT_EXTLIST_CAP as c_int, guard, part_gen, part_id, ext)?;
+        *out_head =
+            sift_r3_extlist_chain_write_try(&*rel, n, SIFT_EXTLIST_CAP as c_int, guard, part_gen, part_id, ext)?;
         Ok(())
     }
 }
@@ -103,7 +104,7 @@ pub unsafe fn sift_rs_vis_f2_part(
     unsafe {
         let guard = &mut *g;
         sift_r3_vis_f2_part_try(
-            guard.index,
+            &*guard.index,
             e.cast(),
             d.cast(),
             &mut guard.part_id,
@@ -119,7 +120,7 @@ pub unsafe fn sift_rs_vis_f2_part(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_vis_f2_manifest_now(index: *mut HostRel, out_ver: *mut u64) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_vis_f2_manifest_now(index: &HostRel, out_ver: *mut u64) -> Result<(), SiftError> {
     unsafe {
         *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
         Ok(())
@@ -133,7 +134,7 @@ pub unsafe fn sift_rs_vis_f2_desc(g: *mut CSiftVisF2Guard, d: *const c_void) -> 
             guard.moved = true;
             return Ok(());
         }
-        { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d.cast(), g) }?;
+        { sift_r3_vis_f2_desc_try(&*guard.index, guard.scan_ver, d.cast(), g) }?;
         Ok(())
     }
 }
@@ -144,13 +145,13 @@ fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
         }
         if g.dv_len != 0 {
             let mut cur_len = 0u32;
-            sift_r3_vis_dv_stream_len_try(g.index, g.dv_blk, &mut cur_len)?;
+            sift_r3_vis_dv_stream_len_try(&*g.index, g.dv_blk, &mut cur_len)?;
             g.moved = cur_len != g.dv_len;
         }
         fence(Ordering::Acquire);
-        let now = sift_r3_vis_f2_manifest_now_try(g.index)?;
+        let now = sift_r3_vis_f2_manifest_now_try(&*g.index)?;
         if !g.moved && now != g.checked_ver {
-            let same = sift_r3_vis_part_unchanged_try(g.index, g.part_id, g.key_lo.as_ptr(), g.part_gen, g.dv_gen)?;
+            let same = sift_r3_vis_part_unchanged_try(&*g.index, g.part_id, g.key_lo.as_ptr(), g.part_gen, g.dv_gen)?;
             g.moved = !same;
             g.checked_ver = now;
         }

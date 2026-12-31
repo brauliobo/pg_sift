@@ -35,7 +35,7 @@ pub unsafe fn sift_f2v_drop_store_has_reclaim(store: *const CSiftF2Store) -> boo
     unsafe { (*(*store).host).reclaim_dead_blobs.is_some() }
 }
 pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut CSiftF2Store,
     gb: *mut CSiftF2GranuleBuf,
     v: *mut T,
@@ -47,13 +47,13 @@ pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
         if let Ok(p) = crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false) {
             sift_pg_base::guard::opt_slice_mut(p, nwords * size_of::<u64>()).fill(0xFF);
             if let Some(f) = (*(*store).host).reclaim_dead_blobs {
-                f(rel, store, (&raw const gbr.view).cast(), p.cast(), v.cast());
+                f(rel.as_ptr(), store, (&raw const gbr.view).cast(), p.cast(), v.cast());
             }
             crate::c::sift_host_free(p);
         }
     }
 }
-pub unsafe fn sift_f2v_drop_read_anchor(rel: *mut HostRel, e: *const CSiftPartitionEntry, out: *mut u8) {
+pub unsafe fn sift_f2v_drop_read_anchor(rel: &HostRel, e: *const CSiftPartitionEntry, out: *mut u8) {
     unsafe {
         let a = crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast());
         sift_pg_base::guard::copy_opt((&raw const a).cast::<u8>(), out, size_of_val(&a));
@@ -61,7 +61,7 @@ pub unsafe fn sift_f2v_drop_read_anchor(rel: *mut HostRel, e: *const CSiftPartit
 }
 
 pub unsafe fn sift_f2v_drop_commit_manifest(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     drop_gens: *const u64,
@@ -83,23 +83,23 @@ pub unsafe fn sift_f2v_drop_commit_manifest(
         ..Default::default()
     };
     unsafe {
-        let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(rel, &ed);
+        let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(rel.as_ptr(), &ed);
     }
 }
-pub unsafe fn sift_f2v_meta_version(rel: *mut HostRel) -> u64 {
-    unsafe { sift_col_meta_read(rel).manifest_version }
+pub unsafe fn sift_f2v_meta_version(rel: &HostRel) -> u64 {
+    unsafe { sift_col_meta_read(rel.as_ptr()).manifest_version }
 }
-pub unsafe fn sift_f2v_meta_read<T>(rel: *mut HostRel, out: *mut T) {
+pub unsafe fn sift_f2v_meta_read<T>(rel: &HostRel, out: *mut T) {
     unsafe {
-        let m = sift_col_meta_read(rel);
+        let m = sift_col_meta_read(rel.as_ptr());
         sift_pg_base::guard::copy_opt((&raw const m).cast::<u8>(), out.cast::<u8>(), size_of::<SiftColMetaPageData>());
     }
 }
-pub unsafe fn sift_f2v_meta_compat_flags(rel: *mut HostRel) -> u64 {
-    unsafe { sift_col_meta_read(rel).common.compat_flags }
+pub unsafe fn sift_f2v_meta_compat_flags(rel: &HostRel) -> u64 {
+    unsafe { sift_col_meta_read(rel.as_ptr()).common.compat_flags }
 }
 pub unsafe fn sift_f2v_read_col_delta_anchor(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     npages_out: &mut u32,
     flags_out: &mut u16,
@@ -112,12 +112,12 @@ pub unsafe fn sift_f2v_read_col_delta_anchor(
         *head_out = a.delta_head_blkno;
     }
 }
-pub unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut HostRel) -> bool {
+pub unsafe fn sift_f2v_has_tier_or_ttl(rel: &HostRel) -> bool {
     unsafe {
         let mut tier = CSiftTierPolicy::default();
         let mut ttl = CSiftTtlPolicy::default();
         crate::f2::storage::tier::policy::sift_tier_policy_of(rel, &mut tier)
-            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
+            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel.as_ptr(), &mut ttl)
     }
 }
 #[cfg(feature = "testing")]
@@ -254,13 +254,15 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             let unit = (*store).time_unit[slot as usize];
             let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
             let res = sift_pg_base::pg::guard(move || {
-                crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(rel, store, slot, cut, horizon)
+                crate::storage::compact::runner::drop_api::sift_f2_drop_parts_before_rs(
+                    &*rel, store, slot, cut, horizon,
+                )
             })??;
             pg_try(move || {
                 if res.parts_dropped > 0 {
                     sift_derived_request_for_base(rel);
                 }
-                sift_vac_rel_close_nolock(rel);
+                sift_vac_rel_close_nolock(&*rel);
             })?;
             *out = res;
             Ok(())

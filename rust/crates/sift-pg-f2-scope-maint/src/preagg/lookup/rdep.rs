@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         }
         let ng = (*(*src).part).hdr().ngranules;
         let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
-        if sift_derived_list_stamps_current(verdict, src, (*view).snapshot) {
+        if sift_derived_list_stamps_current(verdict.cast(), src, (*view).snapshot) {
             return stale;
         }
         let cache = sift_derived_list_view_cache(source, ncols, view);

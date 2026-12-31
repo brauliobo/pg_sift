@@ -216,7 +216,7 @@ pub struct CScanBatchView {
     pub deferred: DeferredLoadTail,
 }
 pub use crate::host::CSiftF2GranOffer;
-pub use sift_f2_part::build_scan_wire_types::{CConjunctInit, CSiftUniqHit};
+pub use sift_f2_part::build_scan_wire_types::CConjunctInit;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Unit {
@@ -226,20 +226,6 @@ pub struct CF2Unit {
     pub tv: *const CSiftPartTailView,
     pub manifest_ver: u64,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUniqHits {
-    pub n: c_int,
-    pub _pad: u32,
-    pub hit: *const CSiftUniqHit,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUniqLookup {
-    pub plan: *const CPlanSnapshotPrefix,
-    pub hits: CSiftUniqHits,
-}
-sift_pg_base::from_zeros!(CSiftUniqLookup);
 const _: () = assert!(size_of::<CPartPreds>() == 160);
 const _: () = assert!(size_of::<CPartCx>() == 216);
 const _: () = assert!(size_of::<CSiftLazyGranule>() == 104);
@@ -250,7 +236,6 @@ const _: () = assert!(size_of::<CGranuleView>() == 64);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CGranuleWindow>() == 32);
-const _: () = assert!(size_of::<CSiftUniqLookup>() == 24);
 unsafe extern "C" {
     pub(crate) fn sift_scan_pg_info(s: *mut sift_abi::HostF2Scan, out: *mut CScanPgInfo);
     pub(crate) fn sift_scan_pg_set(s: *mut sift_abi::HostF2Scan, field: c_int, val: usize);
@@ -258,7 +243,7 @@ unsafe extern "C" {
     pub(crate) fn sift_scan_pg_misc_cb_c(op: c_int, a: *mut CScanOp);
 }
 #[inline]
-pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
+pub(crate) unsafe fn sift_scan_pg_gran_stat(s: &sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe { super::op_dispatch::scan_pg_gran_stat(s, field, add) };
 }
 pub(crate) use super::op_dispatch::scan_pg_stat as sift_scan_pg_stat;
@@ -295,7 +280,7 @@ impl Drop for PartCxResetGuard {
     }
 }
 pub(crate) unsafe fn ensure_part_cx_guard(
-    s: *mut sift_abi::HostF2Scan,
+    s: &sift_abi::HostF2Scan,
     info: &CScanPgInfo,
 ) -> Result<(PartCxResetGuard, *mut c_void), SiftError> {
     let mut part_cx = info.part_cx;
@@ -304,15 +289,15 @@ pub(crate) unsafe fn ensure_part_cx_guard(
         let g = ExactCxGuard::new(info.cx, c"sift f2 scan part")?;
         part_cx = g.0.cast();
         core::mem::forget(g);
-        unsafe { sift_scan_pg_set(s, 6, part_cx as usize) };
+        unsafe { sift_scan_pg_set(s.as_ptr(), 6, part_cx as usize) };
     }
     Ok((PartCxResetGuard(if use_part_cx { part_cx.cast() } else { ptr::null_mut() }), part_cx.cast()))
 }
-pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
+pub(crate) unsafe fn rel_key_sig(rel: &HostRel) -> u32 {
     let mut f_ptr = ptr::null();
     unsafe {
         crate::f2::storage::col_delta::sift_cd_pg_col_info(
-            rel,
+            rel.as_ptr(),
             ptr::null(),
             0,
             ptr::null_mut(),
@@ -326,20 +311,20 @@ pub(crate) unsafe fn rel_key_sig(rel: *mut HostRel) -> u32 {
     }
 }
 pub(crate) unsafe fn load_chunks_and_stat(
-    rel: *mut HostRel,
-    s: *const sift_abi::HostF2Scan,
+    rel: &HostRel,
+    s: &sift_abi::HostF2Scan,
     lg: *mut CSiftLazyGranule,
     chunks: &[c_int],
 ) -> Result<(), SiftError> {
     if !chunks.is_empty() {
         let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, chunks)?;
-        unsafe { sift_scan_pg_gran_stat(s.cast_mut(), GSTAT_BYTES_COMP, bytes) };
+        unsafe { sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, bytes) };
     }
     Ok(())
 }
 pub(crate) unsafe fn skip_probe_one(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &HostRel,
+    s: &sift_abi::HostF2Scan,
     part: *const CSiftPart,
     skip: *mut c_void,
     sqk: *mut c_void,
@@ -359,7 +344,7 @@ pub(crate) unsafe fn skip_probe_one(
     Ok(verdict)
 }
 pub(crate) unsafe fn exc_blocks_pred_op(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pin: *mut CSiftF2PartPin,
     part: *const CSiftPart,
     schema: *const CSiftColSchema,
@@ -370,11 +355,11 @@ pub(crate) unsafe fn exc_blocks_pred_op(
 ) -> Result<bool, SiftError> {
     super::op_dispatch_ops::scan_exc_blocks_pred(rel, pin, part, schema, p.col, p, exc, nexc, g, false)
 }
-pub(crate) unsafe fn row_mask_for_granule(info: &CScanPgInfo, s: *mut sift_abi::HostF2Scan, g: u32) -> *const u64 {
+pub(crate) unsafe fn row_mask_for_granule(info: &CScanPgInfo, s: &sift_abi::HostF2Scan, g: u32) -> *const u64 {
     if !info.flag(FLG_HAS_ROW_MASK) {
         return ptr::null();
     }
-    let mut mop = CScanOp { s, g, ..Default::default() };
+    let mut mop = CScanOp { s: s.as_ptr(), g, ..Default::default() };
     unsafe { sift_scan_pg_misc_cb(10, &mut mop) };
     mop.p0.cast::<u64>()
 }

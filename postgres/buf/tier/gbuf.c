@@ -111,7 +111,7 @@ PG_FUNCTION_INFO_V1(sift_approx_percentile);
 PG_FUNCTION_INFO_V1(sift_approx_quantiles);
 PG_FUNCTION_INFO_V1(sift_proj_handler);
 
-#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[282])
+#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[277])
 Datum sift_approx_percentile(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, true); }
 Datum sift_approx_quantiles(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, false); }
 
@@ -134,9 +134,9 @@ sift_proj_handler(PG_FUNCTION_ARGS) {
 
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
-#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[309])
-#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[277])
-#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[278])
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[304])
+#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[272])
+#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[273])
 #define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])
 #define sift_rs_test_uniq_shm_reserve_one ((bool (*)(int32 stripe, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[14])
 const void *
@@ -172,15 +172,7 @@ Datum sift_test_uniq_shm_sweep(PG_FUNCTION_ARGS) {
 void
 sift_pg_f2_stor_fast1_pg(StorageMetadata *r) {
 	int32		k = r->kind;
-	if (k == 0)
-		*r = (StorageMetadata){
-			.relation = TopTransactionContext,
-			.value = SharedInvalidMessageCounter, .size = TransamVariables->xactCompletionCount,
-			.oid = GetCurrentCommandId(false), .block = GetCurrentSubTransactionId(), .part_id = InterruptHoldoffCount, .xid = 0,
-			.kind = 0, .mode = temp_file_limit, .result_code = (int32) SIFT_RETRY_TRIES, .count = IsolationIsSerializable()};
-	else if (k == 1 || k == 2)
-		r->mode = k == 1 ? pglz_compress(ST_C(char, r->relation), r->mode, ST_M(char, r->name), PGLZ_strategy_always) : pglz_decompress(ST_C(char, r->relation), r->mode, ST_M(char, r->name), r->result_code, true);
-	else if (k == 4)
+	if (k == 4)
 		*r = (StorageMetadata) {.oid = ((Snapshot) r->relation)->xmin, .kind = k, .mode = (int32) ((Snapshot) r->relation)->snapshot_type, .result_code = IsMVCCSnapshot((Snapshot) r->relation)};
 	else if (k == 6) {
 		const struct varlena *pa = (const struct varlena *) DatumGetPointer((Datum) r->value);
@@ -247,31 +239,7 @@ void sift_pg_f2_stor_fast1_sift(StorageMetadata *r) {
 	if (k == 3) {
 		Relation	rel = (Relation) r->relation;
 		int			inc = rel->rd_options ? ((const SiftProjOptions *) rel->rd_options)->include : 0;
-		if (r->name)
-			*ST_M(RelFileLocator, r->name) = rel->rd_locator;
-		*r = (StorageMetadata){
-			.relation = rel,
-			.name = (void *) RelationGetRelationName(rel),
-			.descriptor = rel->rd_index ? (void *) rel->rd_index->indkey.values : NULL,
-			.snapshot = rel->rd_index ? (void *) rel->rd_indcollation : NULL,
-			.owner = rel->rd_index ? (void *) rel->rd_indoption : NULL,
-			.oid = RelationGetNumberOfBlocks(rel),
-			.block = RelationGetRelid(rel),
-			.part_id = sift_f2_rel_hash(rel),
-			.xid = rel->rd_rel->relam,
-			.flags = rel->rd_index ? rel->rd_index->indrelid : InvalidOid,
-			.kind = k,
-			.mode = rel->rd_rel->relpersistence,
-			.result_code = rel->rd_rel->relkind,
-			.count = rel->rd_index ? rel->rd_index->indnatts : 0,
-			.detail = rel->rd_index ? IndexRelationGetNumberOfKeyAttributes(rel) : 0,
-			.ordinal = rel->rd_index && rel->rd_index->indisunique,
-			.width = rel->rd_index && rel->rd_index->indnullsnotdistinct,
-			.status = rel->rd_index ? (inc == 0 ? IndexRelationGetNumberOfAttributes(rel) ==
-																	  IndexRelationGetNumberOfKeyAttributes(rel)
-																: inc == 2)
-													: 0
-		};
+		r->status = rel->rd_index && (inc == 0 ? IndexRelationGetNumberOfAttributes(rel) == IndexRelationGetNumberOfKeyAttributes(rel) : inc == 2);
 	}
 	else if (k == 5)
 		r->mode = r->mode == 4   ? (sift_compact_fold != NULL &&

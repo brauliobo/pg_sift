@@ -289,7 +289,7 @@ pub unsafe fn sift_r3_part_read_tstride(
             if h.total_strides > 0 && h.total_strides <= 4096 {
                 let mut vals = ptr::null_mut();
                 sift_r3_gp_part_read_sec_kept_try(
-                    rel,
+                    &*rel,
                     part,
                     sec,
                     data,

@@ -2,12 +2,13 @@ use super::*;
 use crate::f2::manifest::rt::io_meta::{f2_pages, report_damage};
 use sift_page::{PageAt, PageSource, PinnedPage};
 pub unsafe fn sift_r3_part_in_memory(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     pin: &CPartIn,
     d_out: *mut CPartDesc,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let rel = rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr);
         let nsec = pin.nsections as usize;
         let mut secs = sift_pg_base::guard::opt_slice(pin.sections, nsec).to_vec();
         sift_host::sort::sort_by_key(&mut secs[..], |s| s.tag);
@@ -92,11 +93,11 @@ pub unsafe fn sift_r3_part_open_desc(
         crate::guard::run_ffi(err, || {
             let pgen = *pd_part_gen_mut(d.cast_mut());
             if (pd_ext_flags(d) & SIFT_PART_EXT_REMOTE) != 0 {
-                let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, d)?;
+                let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(&*rel, d)?;
                 let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
                 let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
-                let header =
-                    PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
+                let header = PartHeader::parse_remote(image, at)
+                    .map_err(|found| name_index(rel, report_damage(&*rel, found)))?;
                 *out = keep_part(rel, &header, remote)?;
                 return Ok(());
             }
@@ -110,7 +111,7 @@ pub unsafe fn sift_r3_part_open_desc(
     }
 }
 pub unsafe fn sift_r3_part_move_tail_guarded(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: *const CExtent,
@@ -151,7 +152,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                     if at >= nto {
                         return Err(corrupt_err(format!(
                             "index \"{}\": the blocks reserved for the move of part {pgen} hold fewer pages than the stream has above block {cut}",
-                            relname_str(rel)
+                            relname_str(rel.as_ptr())
                         )));
                     }
                     let t = *to.add(at as usize);
@@ -171,7 +172,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             if at != nto {
                 return Err(corrupt_err(format!(
                     "index \"{}\": the blocks reserved for the move of part {} hold more pages than the stream has above block {cut}",
-                    relname_str(rel),
+                    relname_str(rel.as_ptr()),
                     part_part_gen(part)
                 )));
             }
@@ -216,7 +217,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut extlist = INVALID_BLOCK_NUMBER;
         if (ninline as i32) < next {
             sift_r3_pf_extlist_write_try(
-                rel,
+                rel.as_ptr(),
                 h.part_gen,
                 h.part_id,
                 ext.add(ninline as usize),

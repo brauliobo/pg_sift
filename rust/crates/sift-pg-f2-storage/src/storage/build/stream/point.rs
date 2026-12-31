@@ -10,7 +10,7 @@ fn stream_skip_finish_impl(w: &CStreamWriterPtr, aux: *const c_void, out: &mut C
         if !w.want_skip() || nstreams == 0 || (budget == 0 && !w.has_explicit_skip()) {
             return Ok(false);
         }
-        let off_max = sift_host_limit_get(c"skip_off_max".as_ptr(), i64::from(u32::MAX)) as u64;
+        let off_max = limit_of(c"skip_off_max", i64::from(u32::MAX)) as u64;
         let mut auto_cap = 0u64;
         let mut exp_cap = 0u64;
         sift_r3_saux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
@@ -122,7 +122,7 @@ fn point_stream_free_col(w: &CStreamWriterPtr, pc: &mut CPointStreamCol) {
 }
 fn point_stream_init(w: &CStreamWriterPtr, gcols: *const CColIn) {
     unsafe {
-        let max_pt_cols = sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as i32;
+        let max_pt_cols = limit_of(c"point_cols", SIFT_POINT_MAX_COLS as i64) as i32;
         *w.point_inited() = true;
         if !w.want_point() {
             return;
@@ -277,7 +277,7 @@ fn stream_point_finish_impl(
         {
             return Ok(false);
         }
-        let max_cols = sift_host_limit_get(c"point_cols".as_ptr(), SIFT_POINT_MAX_COLS as i64) as usize;
+        let max_cols = limit_of(c"point_cols", SIFT_POINT_MAX_COLS as i64) as usize;
         let npt = (*w.npt_cols()) as usize;
         let mut kept = [ptr::null_mut::<CPointStreamCol>(); SIFT_POINT_MAX_COLS];
         let mut nkeep = 0usize;

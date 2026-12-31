@@ -45,9 +45,16 @@ pub fn part_read_phys_bytes_impl(
         let last = (phys_off + len - 1) / (SIFT_PAGE_PAYLOAD as u64);
         if first == last {
             let blk = sift_part_page_block(part, first);
-            sift_r3_part_read_page_cached_try(rel, part, blk, phys_off % (SIFT_PAGE_PAYLOAD as u64), len, dst.cast())?;
+            sift_r3_part_read_page_cached_try(
+                &*rel,
+                part,
+                blk,
+                phys_off % (SIFT_PAGE_PAYLOAD as u64),
+                len,
+                dst.cast(),
+            )?;
         } else {
-            sift_r3_part_read_streamed_try(rel, part, phys_off, len, dst.cast())?;
+            sift_r3_part_read_streamed_try(&*rel, part, phys_off, len, dst.cast())?;
         }
         Ok(())
     }
@@ -66,7 +73,7 @@ pub fn part_read_bytes_impl(
         }
         let remote = part_remote(part);
         if !remote.is_null() {
-            return crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read(rel, remote, off, len, dst);
+            return crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read(&*rel, remote, off, len, dst);
         }
         if !part_wide(part).is_null() {
             return wide_read_bytes_impl(rel, part, off, len, dst);
@@ -135,7 +142,13 @@ fn blocked_dir(
         let cached = (&*entry).blk_dir;
         if cached.is_null() {
             let mut dir = ptr::null_mut();
-            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(rel, part, sec, cx.cast(), &mut dir)?;
+            crate::f2::storage::part::sec_comp::sift_rs_part_blocked_dir_open(
+                rel.as_ref(),
+                part,
+                sec,
+                cx.cast(),
+                &mut dir,
+            )?;
             let slot = &mut *entry;
             slot.blk_dir = dir.cast();
             return Ok(dir);
@@ -156,7 +169,7 @@ fn decoded_section(
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 let dir = blocked_dir(rel, part, sec)?;
                 crate::f2::storage::part::sec_comp::sift_rs_part_blocked_decompress_all(
-                    rel,
+                    rel.as_ref(),
                     part,
                     s,
                     dir.cast(),
@@ -220,7 +233,7 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
             }
             let dir = blocked_dir(rel, part, sec)?;
             crate::f2::storage::part::sec_comp::sift_rs_part_blocked_read_slice(
-                rel,
+                rel.as_ref(),
                 part,
                 sec,
                 dir.cast(),
@@ -336,7 +349,7 @@ pub unsafe fn sift_r3_part_read_ranges(
                 for &r in sift_pg_base::guard::opt_slice(ranges, nu) {
                     check_range(part, r.off, r.len as u64)?;
                 }
-                return wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode);
+                return wide_read_ranges_impl(&*rel, part, ranges, n, dst_base, mode);
             }
             let remote = part_remote(part);
             if !remote.is_null() {
@@ -344,7 +357,7 @@ pub unsafe fn sift_r3_part_read_ranges(
                     check_range(part, r.off, r.len as u64)?;
                 }
                 crate::f2::storage::tier::build_anchor::sift_rs_tier_host_read_ranges(
-                    rel,
+                    &*rel,
                     remote,
                     ranges.cast(),
                     n,
@@ -373,10 +386,10 @@ pub unsafe fn sift_r3_part_read_ranges(
             let mut slices = vec![CCopySlice::default(); (cap as usize).max(1)];
             let nreqs = sift_part_slice_ranges(part, sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
             if nreqs == 1 {
-                sift_r3_part_read_single_req_try(rel, part, reqs.as_ptr(), slices.as_ptr(), dst_base)?;
+                sift_r3_part_read_single_req_try(&*rel, part, reqs.as_ptr(), slices.as_ptr(), dst_base)?;
             } else if nreqs > 1 {
                 sift_r3_part_ios_exec_slices_try(
-                    rel,
+                    &*rel,
                     reqs.as_ptr(),
                     nreqs,
                     slices.as_ptr(),

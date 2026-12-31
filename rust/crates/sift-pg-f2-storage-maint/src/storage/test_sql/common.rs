@@ -177,14 +177,9 @@ pub fn manifest_check(rel: *mut HostRel) -> Result<u64, SiftError> {
     let c = requests::CheckManifest { relation: (rel).cast(), ..Default::default() }.run()?;
     Ok(c.count)
 }
-pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
-    requests::DrainMeta { relation: (rel).cast() }.run()?;
-    let info = rel_info(rel, false)?;
-    let mut out = CSiftFsmStats::default();
-    unsafe {
-        sift_rs_fsm_check(rel, info.relkind == crate::f2::storage::test_sql::host::RELKIND_INDEX_BYTE, &mut out)
-    }?;
-    Ok(out)
+pub fn fsm_check_rs(rel: &HostRel) -> Result<CSiftFsmStats, SiftError> {
+    requests::DrainMeta { relation: rel.as_ptr().cast() }.run()?;
+    sift_rs_fsm_check(rel)
 }
 pub fn check_compact_locks_rs(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
     let info = rel_info(rel, false)?;
@@ -213,7 +208,7 @@ pub fn find_parts_rs(
     unsafe {
         let part_id = arg_i64(fcinfo, idarg)?;
         let lo = arg_bound_rs(fcinfo, loarg)?;
-        let mr = { mf_read_range(rel, lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel, lo.as_ptr(), ptr::null()) }?;
         if mr.n == 0 || mr.entries.is_null() {
             if !mr.entries.is_null() {
                 pg_free(mr.entries);
@@ -231,7 +226,7 @@ pub fn find_parts_rs(
 }
 pub fn read_parts_vec(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<Vec<CSiftPartDesc>, SiftError> {
     unsafe {
-        let (ptr, np) = { mf_read_parts(rel, entry) }?;
+        let (ptr, np) = { mf_read_parts(&*rel, entry) }?;
         let out = if np > 0 && !ptr.is_null() {
             {
                 {
@@ -251,7 +246,7 @@ pub fn read_parts_vec(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<
 }
 pub fn read_all_partitions(rel: *mut HostRel) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
     unsafe {
-        let mr = { mf_read_range(rel, ptr::null(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel, ptr::null(), ptr::null()) }?;
         let entries = if mr.n > 0 && !mr.entries.is_null() {
             { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) }.to_vec()
         } else {
@@ -645,7 +640,7 @@ pub fn pending_dead_vec_rs(
 ) -> Result<Vec<u64>, SiftError> {
     let mut pend_ptr = ptr::null_mut();
     let mut npend: c_int = 0;
-    unsafe { sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr) }?;
+    unsafe { sift_rs_f2_pending_dead(&*rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr) }?;
     if npend > 0 && !pend_ptr.is_null() {
         Ok(unsafe { sift_pg_base::guard::opt_slice(pend_ptr, npend.max(0) as usize) }.to_vec())
     } else {
@@ -666,7 +661,7 @@ pub fn dv_read_stream_rs(
     let mut slen = 0u32;
     unsafe {
         crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
-            rel,
+            &*rel,
             (&raw const *d).cast::<CPartDesc>(),
             rows.as_ptr(),
             &mut slen,

@@ -174,7 +174,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GroupCommit
 StaticAssertDecl(sizeof(SiftPartStripe) == PG_CACHE_LINE_SIZE, "SiftPartStripe must occupy exactly one 128 B cache line");
 StaticAssertDecl(sizeof(SiftL0GroupCommit) == sizeof(SiftCombPool) + SIFT_L0_GC_SLOTS * 4096, "SiftL0GroupCommit is the lines of the pool and 1 MB of slots");
 typedef void (*SiftL0GcApplyFn) (void *ctx, SiftL0GcSlot *const *items, uint32 n);
-#define sift_l0_gc_init ((void (*)(SiftL0GroupCommit *gc)) sift_vtbl_f2_storage_host_pg[215])
+#define sift_l0_gc_init ((void (*)(SiftL0GroupCommit *gc)) sift_vtbl_f2_storage_host_pg[213])
 #include "col/granule/granule.h"
 #include "col/f2/meta.h"
 #include "core/f2/meta.h"
@@ -356,9 +356,9 @@ typedef struct SiftHybEpochs
 	int		   *ht;
 	int			ht_cap;
 } SiftHybEpochs;
-#define sift_hyb_epochs_init ((void (*)(SiftHybEpochs *he)) sift_vtbl_f2_storage_host_pg[213])
-#define sift_hyb_epochs_find ((int (*)(const SiftHybEpochs *he, int64 epoch_id)) sift_vtbl_f2_storage_host_pg[212])
-#define sift_hyb_epochs_ensure ((int (*)(SiftHybEpochs *he, int64 epoch_id)) sift_vtbl_f2_storage_host_pg[211])
+#define sift_hyb_epochs_init ((void (*)(SiftHybEpochs *he)) sift_vtbl_f2_storage_host_pg[211])
+#define sift_hyb_epochs_find ((int (*)(const SiftHybEpochs *he, int64 epoch_id)) sift_vtbl_f2_storage_host_pg[210])
+#define sift_hyb_epochs_ensure ((int (*)(SiftHybEpochs *he, int64 epoch_id)) sift_vtbl_f2_storage_host_pg[209])
 extern PGDLLIMPORT int sift_dead_rewrite_pct;
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_compact_delete;
@@ -464,7 +464,7 @@ typedef enum SiftCompactAction
 	SIFT_COMPACT_JOIN_ONLY,
 	SIFT_COMPACT_PURGE_DEAD
 } SiftCompactAction;
-#define sift_partition_compact_opts ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)) sift_vtbl_f2_storage_host_pg[244])
+#define sift_partition_compact_opts ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)) sift_vtbl_f2_storage_host_pg[242])
 #define sift_compact_pack_tails ((int (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[39])
 #ifdef SIFT_TESTING
 extern void sift_compact_note(const SiftCompactResult *res, bool join_only, bool done);
@@ -602,7 +602,7 @@ typedef enum ZoneVerdict
 	Z_ALL						/* every row of the granule passes it: it is not tested */
 } ZoneVerdict;
 struct SiftPredSet;
-#define sift_f2_zone_verdict ((ZoneVerdict (*)(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[171])
+#define sift_f2_zone_verdict ((ZoneVerdict (*)(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, uint32 nrows, bool exceptions, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[170])
 #ifdef SIFT_TESTING
 typedef struct SiftF2ScanStats
 {

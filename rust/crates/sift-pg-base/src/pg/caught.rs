@@ -1,9 +1,12 @@
+use core::ffi::CStr;
 use core::ptr::{self, NonNull};
+use std::ffi::CString;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::{HostReport, SiftError, SiftErrorKind, SqlState};
+use sift_pg_sys::pg;
 
-use super::{externs::sift_pg_raise_status, frame::CSiftFfiFrame, report::attach};
+use super::{RelFields as _, externs::sift_pg_raise_status, frame::CSiftFfiFrame, guard, report::attach};
 use crate::{guard::err_from_buf, kept};
 
 unsafe extern "C-unwind" {
@@ -123,6 +126,25 @@ impl PgError {
     #[cold]
     pub fn in_current_context(self) -> Self {
         if self.report().is_some() { self } else { self.edit(|_| ()) }
+    }
+
+    /// Names the constraint of `table` that the error is about. The detail is in the encoding of the database.
+    #[cold]
+    pub fn of_constraint(self, table: &HostRel, name: &str, detail: Option<Vec<u8>>) -> Self {
+        // SAFETY: the relation is open, so its row of pg_class is there. The name is null or a copy in the current context.
+        let schema = guard(|| unsafe {
+            let class = (*table.as_ptr().cast::<pg::RelationData>()).rd_rel;
+            pg::get_namespace_name((*class).relnamespace)
+        });
+        let schema = match schema {
+            Ok(name) => NonNull::new(name).map(|name| unsafe { CStr::from_ptr(name.as_ptr()) }.to_owned()),
+            Err(error) => return error,
+        };
+        self.edit(|report| {
+            (report.schema_name, report.table_name) = (schema, CString::new(table.name()).ok());
+            report.constraint_name = CString::new(name).ok();
+            report.detail = detail.and_then(|text| CString::new(text).ok());
+        })
     }
 
     /// Edits the error as PostgreSQL reports it.

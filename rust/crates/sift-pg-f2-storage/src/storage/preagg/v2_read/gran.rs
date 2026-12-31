@@ -250,12 +250,14 @@ unsafe fn read_planned_soa_blocks(
             compact[buf_off..buf_off + copy_len].copy_from_slice(&hdr_slice[r_start as usize..have_len as usize]);
             let rem = r_end - have_len;
             if rem > 0 {
-                preagg_read_bytes(rel, pp, from + have_len, rem, unsafe {
+                preagg_read_bytes(unsafe { &*rel }, pp, from + have_len, rem, unsafe {
                     compact.as_mut_ptr().add(buf_off + copy_len)
                 })?;
             }
         } else {
-            preagg_read_bytes(rel, pp, from + r_start, r_end - r_start, unsafe { compact.as_mut_ptr().add(buf_off) })?;
+            preagg_read_bytes(unsafe { &*rel }, pp, from + r_start, r_end - r_start, unsafe {
+                compact.as_mut_ptr().add(buf_off)
+            })?;
         }
     }
     let ranges = &scratch.ranges;
@@ -271,7 +273,7 @@ unsafe fn read_planned_soa_blocks(
     })
 }
 pub(super) fn gran_read_stored(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -290,7 +292,7 @@ pub(super) fn gran_read_stored(
             return Err(corrupt("a granule number"));
         }
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        *out = empty_preagg_gran(rel, pp as *const _, cur_cx.cast(), g);
+        *out = empty_preagg_gran(rel.as_ptr(), pp as *const _, cur_cx.cast(), g);
         ensure_granule_dir_impl(rel, pp, cd, r)?;
         let (from, to) = gran_wire_range(cd, layout, r.dir, g);
         let wlen = to.saturating_sub(from);
@@ -385,7 +387,7 @@ pub(super) fn gran_read_stored(
                         };
                         read_planned_soa_blocks(
                             ReadPlannedSoaArgs {
-                                rel,
+                                rel: rel.as_ptr(),
                                 pp,
                                 cd,
                                 r,
@@ -548,7 +550,7 @@ unsafe fn filter_cells_in_place(
     }
 }
 pub(super) fn gran_read_filled(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     cube: c_int,
     g: u32,
@@ -664,7 +666,7 @@ pub(super) fn gran_read_filled(
     }
 }
 pub(super) fn dist_span_read_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     off: u64,
     len: u64,

@@ -304,11 +304,11 @@ pub unsafe fn sift_f2as_pg_pin_aux(
 ) -> *const c_void {
     unsafe {
         try_pg_or(err, ptr::null(), || match kind {
-            0 => sift_f2_pin_dv(rel, pin.cast()).cast(),
+            0 => sift_f2_pin_dv(&*rel, pin.cast()).cast(),
             1 => sift_f2_pin_dv_granule(rel, pin.cast(), arg).cast(),
             2 => sift_f2_pin_tidx(rel, pin.cast()).cast(),
-            4 => sift_f2_pin_daymask(rel, pin.cast()).cast(),
-            5 => sift_f2_pin_point(rel, pin.cast()).cast(),
+            4 => sift_f2_pin_daymask(&*rel, pin.cast()).cast(),
+            5 => sift_f2_pin_point(&*rel, pin.cast()).cast(),
             6 => sift_f2_pin_exc(rel, pin.cast(), &mut 0).cast(),
             _ => sift_f2_pin_zones(rel, pin.cast(), arg as c_int).cast(),
         })

@@ -72,17 +72,9 @@ pub(crate) struct HybFill {
     pub(crate) own_rec: bool,
     pub(crate) held_max: u64,
 }
-#[inline]
-unsafe fn sift_part_read_granule(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    g: u32,
-    gd_out: *mut CGranuleDesc,
-) -> *mut c_char {
-    unsafe { crate::host::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
-}
 use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
 use crate::f2::storage::compact::runner::hybrid::point_api::sift_part_read_granule_cols;
+use crate::host::sift_part_read_granule;
 #[inline]
 unsafe fn sift_granule_open(
     rel: *mut HostRel,
@@ -188,9 +180,9 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         let mut gd: CGranuleDesc = FromZeros::new_zeroed();
                         fr.rec = sift_part_read_granule(
                             hx.rel,
-                            (*hx.in_parts.add(usize::from(og.src_part))).part,
+                            (*hx.in_parts.add(usize::from(og.src_part))).part.cast(),
                             og.src_g,
-                            &mut gd,
+                            (&raw mut gd).cast(),
                         );
                         fr.own_rec = true;
                     }
@@ -248,10 +240,10 @@ unsafe fn granule_range(hx: *const CSiftHybridCtx, og: *const CSiftHybridOutGran
         } else {
             sift_part_read_granule_cols(
                 h.rel,
-                (*h.in_parts.add(usize::from(ogr.src_part))).part,
+                (*h.in_parts.add(usize::from(ogr.src_part))).part.cast(),
                 ogr.src_g,
                 want,
-                &mut gd,
+                (&raw mut gd).cast(),
             )
         };
         let v = sift_granule_open(h.rel, rec, gd.data_len, &gd);
@@ -376,7 +368,7 @@ pub(crate) unsafe fn add_kll_section(
             };
             let mut gd = og.gd;
             let rec = if !part.is_null() {
-                sift_part_read_granule_cols(h.rel, part, og.src_g, want, &mut gd)
+                sift_part_read_granule_cols(h.rel, part.cast(), og.src_g, want, (&raw mut gd).cast())
             } else {
                 og.rec
             };

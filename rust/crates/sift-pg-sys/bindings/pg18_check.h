@@ -104,6 +104,21 @@ AT(ScanKeyData, sk_func, 16)
 AT(ScanKeyData, sk_argument, 64)
 SIZE(FullTransactionId, 8)
 AT(FullTransactionId, value, 0)
+SIZE(TransamVariablesData, 72)
+AT(TransamVariablesData, nextOid, 0)
+AT(TransamVariablesData, oidCount, 4)
+AT(TransamVariablesData, nextXid, 8)
+AT(TransamVariablesData, oldestXid, 16)
+AT(TransamVariablesData, xidVacLimit, 20)
+AT(TransamVariablesData, xidWarnLimit, 24)
+AT(TransamVariablesData, xidStopLimit, 28)
+AT(TransamVariablesData, xidWrapLimit, 32)
+AT(TransamVariablesData, oldestXidDB, 36)
+AT(TransamVariablesData, oldestCommitTsXid, 40)
+AT(TransamVariablesData, newestCommitTsXid, 44)
+AT(TransamVariablesData, latestCompletedXid, 48)
+AT(TransamVariablesData, xactCompletionCount, 56)
+AT(TransamVariablesData, oldestClogXid, 64)
 SIZE(FormData_pg_attribute, 100)
 AT(FormData_pg_attribute, attrelid, 0)
 AT(FormData_pg_attribute, attname, 4)
@@ -3133,6 +3148,7 @@ VALUE(B_AUTOVAC_WORKER, 4)
 VALUE(B_BG_WORKER, 5)
 VALUE(PROGRESS_COMMAND_VACUUM, 1)
 VALUE(PROGRESS_COMMAND_CREATE_INDEX, 4)
+VALUE(XLTW_InsertIndex, 5)
 VALUE(PGC_SIGHUP, 2)
 VALUE(PGC_SUSET, 5)
 VALUE(PGC_USERSET, 6)
@@ -3934,11 +3950,20 @@ VALUE(TYPECACHE_BTREE_OPFAMILY, 512)
 #ifdef TYPECACHE_EQ_OPR
 VALUE(TYPECACHE_EQ_OPR, 1)
 #endif
+#ifdef TYPECACHE_EQ_OPR_FINFO
+VALUE(TYPECACHE_EQ_OPR_FINFO, 32)
+#endif
 #ifdef TYPECACHE_GT_OPR
 VALUE(TYPECACHE_GT_OPR, 4)
 #endif
+#ifdef TYPECACHE_HASH_EXTENDED_PROC_FINFO
+VALUE(TYPECACHE_HASH_EXTENDED_PROC_FINFO, 32768)
+#endif
 #ifdef TYPECACHE_HASH_PROC
 VALUE(TYPECACHE_HASH_PROC, 16)
+#endif
+#ifdef TYPECACHE_HASH_PROC_FINFO
+VALUE(TYPECACHE_HASH_PROC_FINFO, 128)
 #endif
 #ifdef TYPECACHE_LT_OPR
 VALUE(TYPECACHE_LT_OPR, 2)
@@ -3995,6 +4020,7 @@ VALUE(VISIBILITYMAP_ALL_VISIBLE, 1)
 #ifdef VISIBILITYMAP_VALID_BITS
 VALUE(VISIBILITYMAP_VALID_BITS, 3)
 #endif
+VALUE(WAL_LEVEL_REPLICA, 1)
 #ifdef WARNING
 VALUE(WARNING, 19)
 #endif
@@ -4006,6 +4032,9 @@ VALUE(WJB_END_ARRAY, 5)
 VALUE(WJB_END_OBJECT, 7)
 VALUE(WJB_KEY, 1)
 VALUE(WJB_VALUE, 2)
+#ifdef XACT_SERIALIZABLE
+VALUE(XACT_SERIALIZABLE, 3)
+#endif
 #ifdef XIDOID
 VALUE(XIDOID, 28)
 #endif

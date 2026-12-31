@@ -155,7 +155,7 @@ unsafe fn not_moved_on_cb(
             let pgen = (*gb.pin).part_gen;
             let tid = *gb.tids.add(row as usize);
             crate::f2::storage::col_delta::remap::sift_cdi_remap_is_current(
-                cur.index,
+                &*cur.index,
                 entry,
                 pgen,
                 gb.granule_id,
@@ -197,7 +197,7 @@ unsafe fn locate_remapped_cb(
                 let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
                 let mut rebuilt = false;
                 let tail_p = if cur.tail.is_null() { ptr::null_mut() } else { &mut tv };
-                let hit = remap_lookup_impl(cur.index, &entry, view.manifest_version, tid, tail_p, &mut rebuilt)?;
+                let hit = remap_lookup_impl(&*cur.index, &entry, view.manifest_version, tid, tail_p, &mut rebuilt)?;
                 if rebuilt {
                     REMAP_BUILDS.fetch_add(1, Ordering::Relaxed);
                 }

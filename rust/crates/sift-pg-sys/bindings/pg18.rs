@@ -54,6 +54,7 @@ opaque!(
     LockInstanceData,
     MemoryContextData,
     OnConflictExpr,
+    PGLZ_Strategy,
     PGPROC,
     ParallelIndexScanDescData,
     ParallelWorkerInfo,
@@ -935,6 +936,24 @@ pub type RepOriginId = uint16;
 #[derive(Debug, Copy, Clone)]
 pub struct FullTransactionId {
     pub value: uint64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TransamVariablesData {
+    pub nextOid: Oid,
+    pub oidCount: uint32,
+    pub nextXid: FullTransactionId,
+    pub oldestXid: TransactionId,
+    pub xidVacLimit: TransactionId,
+    pub xidWarnLimit: TransactionId,
+    pub xidStopLimit: TransactionId,
+    pub xidWrapLimit: TransactionId,
+    pub oldestXidDB: Oid,
+    pub oldestCommitTsXid: TransactionId,
+    pub newestCommitTsXid: TransactionId,
+    pub latestCompletedXid: FullTransactionId,
+    pub xactCompletionCount: uint64,
+    pub oldestClogXid: TransactionId,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -5916,7 +5935,9 @@ pub struct BulkWriteState {
 pub type BulkWriteBuffer = *mut PGIOAlignedBlock;
 pub type pg_on_exit_callback =
     ::core::option::Option<unsafe extern "C-unwind" fn(code: ::core::ffi::c_int, arg: Datum)>;
-impl XLTW_Oper {}
+impl XLTW_Oper {
+    pub const XLTW_InsertIndex: XLTW_Oper = XLTW_Oper(5);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct XLTW_Oper(pub ::core::ffi::c_uint);
@@ -6254,6 +6275,7 @@ unsafe extern "C-unwind" {
         procedure: RegProcedure,
         argument: Datum,
     );
+    pub static mut TransamVariables: *mut TransamVariablesData;
     pub fn TransactionIdDidCommit(transactionId: TransactionId) -> bool;
     pub fn TransactionIdDidAbort(transactionId: TransactionId) -> bool;
     pub fn TransactionIdPrecedes(id1: TransactionId, id2: TransactionId) -> bool;
@@ -6334,6 +6356,7 @@ unsafe extern "C-unwind" {
     pub fn list_copy_deep(oldlist: *const List) -> *mut List;
     pub fn CreateTemplateTupleDesc(natts: ::core::ffi::c_int) -> TupleDesc;
     pub fn CreateTupleDescCopy(tupdesc: TupleDesc) -> TupleDesc;
+    pub fn CreateTupleDescTruncatedCopy(tupdesc: TupleDesc, natts: ::core::ffi::c_int) -> TupleDesc;
     pub fn TupleDescCopyEntry(dst: TupleDesc, dstAttno: AttrNumber, src: TupleDesc, srcAttno: AttrNumber);
     pub fn FreeTupleDesc(tupdesc: TupleDesc);
     pub fn TupleDescInitEntry(
@@ -7086,6 +7109,13 @@ unsafe extern "C-unwind" {
     pub fn vacuum_xid_failsafe_check(cutoffs: *const VacuumCutoffs) -> bool;
     pub fn vacuum_delay_point(is_analyze: bool);
     pub fn VacuumUpdateCosts();
+    pub static PGLZ_strategy_always: *const PGLZ_Strategy;
+    pub fn pglz_compress(
+        source: *const ::core::ffi::c_char,
+        slen: int32,
+        dest: *mut ::core::ffi::c_char,
+        strategy: *const PGLZ_Strategy,
+    ) -> int32;
     pub static mut pg_global_prng_state: pg_prng_state;
     pub fn pg_prng_seed(state: *mut pg_prng_state, seed: uint64);
     pub fn pg_prng_uint64(state: *mut pg_prng_state) -> uint64;
@@ -8290,8 +8320,11 @@ pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
+pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;
+pub const TYPECACHE_HASH_EXTENDED_PROC_FINFO: i32 = 32768;
 pub const TYPECACHE_HASH_PROC: i32 = 16;
+pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;
 pub const TYPECACHE_RANGE_INFO: i32 = 2048;
 pub const TYPTYPE_RANGE: ::core::ffi::c_char = 114;
@@ -8311,6 +8344,7 @@ pub const VARHDRSZ: i32 = 4;
 pub const VISIBILITYMAP_ALL_FROZEN: i32 = 2;
 pub const VISIBILITYMAP_ALL_VISIBLE: i32 = 1;
 pub const VISIBILITYMAP_VALID_BITS: i32 = 3;
+pub const WAL_LEVEL_REPLICA: i32 = 1;
 pub const WARNING: i32 = 19;
 pub const WJB_BEGIN_ARRAY: i32 = 4;
 pub const WJB_BEGIN_OBJECT: i32 = 6;
@@ -8320,6 +8354,7 @@ pub const WJB_END_ARRAY: i32 = 5;
 pub const WJB_END_OBJECT: i32 = 7;
 pub const WJB_KEY: i32 = 1;
 pub const WJB_VALUE: i32 = 2;
+pub const XACT_SERIALIZABLE: i32 = 3;
 pub const XIDOID: Oid = 28;
 pub const XLR_INFO_MASK: i32 = 15;
 layout!(varlena, 4, 1, [vl_len_ 0, vl_dat 4]);
@@ -8339,6 +8374,7 @@ layout!(FmgrInfo, 48, 8, [fn_addr 0, fn_oid 8, fn_nargs 12, fn_strict 14, fn_ret
 layout!(FunctionCallInfoBaseData, 32, 8, [flinfo 0, context 8, resultinfo 16, fncollation 24, isnull 28, nargs 30, args 32]);
 layout!(ScanKeyData, 72, 8, [sk_flags 0, sk_attno 4, sk_strategy 6, sk_subtype 8, sk_collation 12, sk_func 16, sk_argument 64]);
 layout!(FullTransactionId, 8, 8, [value 0]);
+layout!(TransamVariablesData, 72, 8, [nextOid 0, oidCount 4, nextXid 8, oldestXid 16, xidVacLimit 20, xidWarnLimit 24, xidStopLimit 28, xidWrapLimit 32, oldestXidDB 36, oldestCommitTsXid 40, newestCommitTsXid 44, latestCompletedXid 48, xactCompletionCount 56, oldestClogXid 64]);
 layout!(FormData_pg_attribute, 100, 4, [attrelid 0, attname 4, atttypid 68, attlen 72, attnum 74, atttypmod 76, attndims 80, attbyval 82, attalign 83, attstorage 84, attcompression 85, attnotnull 86, atthasdef 87, atthasmissing 88, attidentity 89, attgenerated 90, attisdropped 91, attislocal 92, attinhcount 94, attcollation 96]);
 layout!(Node, 4, 4, [type_ 0]);
 layout!(ListCell, 8, 8, [ptr_value 0, int_value 0, oid_value 0, xid_value 0]);

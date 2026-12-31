@@ -42,8 +42,7 @@ pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder
         joints: [MJointAcc::default(); SIFT_MSTATS_JOINT_MAX],
     }))
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mstats_free(b: *mut SiftMStatsBuilder) {
+pub unsafe fn sift_mstats_free(b: *mut SiftMStatsBuilder) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 fn col_acc_mut(b: &mut SiftMStatsBuilder, c: i32, repeat: u64) -> Option<&mut MColAcc> {

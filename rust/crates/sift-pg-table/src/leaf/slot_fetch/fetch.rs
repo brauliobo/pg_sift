@@ -201,7 +201,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                 }
                 let mut pd = false;
                 (pending_dead_try(ptr::from_mut(&mut f.vis).cast(), e.cast(), 0, p.tid, &mut pd))?;
-                if pd || !entry_current_inner(rel, e.cast(), ver, &mut ver)? {
+                if pd || !entry_current_inner(&*rel, e.cast(), ver, &mut ver)? {
                     return Ok(());
                 }
                 let gb = if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
@@ -269,7 +269,7 @@ fn ft_attempt(
         };
         if row >= 0 {
             let holds = sift_pg_base::guard::result_out(false, |output| sift_r3_stage_holds_in(rel, tid, tid, output))?;
-            if holds || !entry_current_inner(rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)? {
+            if holds || !entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)? {
                 row = -1;
             }
         }
@@ -285,7 +285,8 @@ fn ft_attempt(
                 &mut ok,
             ))?;
             if !ok {
-                if locked || entry_current_inner(rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)?
+                if locked
+                    || entry_current_inner(&*rel, ptr::from_ref(&f.entry).cast(), f.gb_version, &mut f.gb_version)?
                 {
                     return Ok(0);
                 }

@@ -10,7 +10,7 @@ use sift_abi::handles::{
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     schema: *const sift_abi::handles::SiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
@@ -33,7 +33,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         *ok_out = eligible_out;
         *has_zone_out = false;
         if eligible_out && zone_leaf >= 0 {
-            let zptr = crate::f2::storage::part::pin_scan::pin_zones(rel, pin.cast(), zone_leaf)?;
+            let zptr = crate::f2::storage::part::pin_scan::pin_zones(rel.as_ptr(), pin.cast(), zone_leaf)?;
             if !zptr.is_null() {
                 *has_zone_out = true;
                 *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
@@ -45,7 +45,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
 
 pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     cx: *mut HostMemCtx,
-    rel: *mut HostRel,
+    rel: &HostRel,
     schema: *const sift_abi::handles::SiftColSchema,
     _host: *const c_void,
     pin: *const CSiftF2PartPin,
@@ -62,7 +62,12 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
     unsafe {
         let mut exc = core::ptr::null();
         let mut nexc: c_int = 0;
-        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(rel, crate::host::input_ptr(pin), &mut nexc, &mut exc)?;
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
+            rel.as_ptr(),
+            crate::host::input_ptr(pin),
+            &mut nexc,
+            &mut exc,
+        )?;
         let ntp = usize::try_from(ntpreds).unwrap_or(0);
         for k in 0..ntp {
             let col = *tpreds.byte_add(k * 32).cast::<c_int>();
@@ -74,7 +79,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
         let ready = sift_pg_base::guard::host_out(false, |output, eb| {
             f2e_pin_predicates(
                 cx,
-                rel,
+                rel.as_ptr(),
                 schema.cast_mut(),
                 pin.cast_mut(),
                 tpreds.cast_mut(),
@@ -96,7 +101,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
 
 pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     cx: *mut HostMemCtx,
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut HostSnap,
     c_part: *const c_void,
     g: u32,
@@ -118,7 +123,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         })?;
         let slab = (*slot).slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel,
+            rel.as_ptr(),
             (*pin).part,
             g,
             wmask.as_ptr(),
@@ -126,7 +131,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             slab.cast(),
         )?;
         crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel,
+            rel.as_ptr(),
             (*pin).part,
             slab.cast(),
             gd.data_len,
@@ -140,7 +145,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         (*slot).nrows = gd.nrows;
         (*slot).decided = decided;
         let dg = sift_pg_base::guard::result_out(core::ptr::null(), |out| {
-            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin.cast(), g, out)
+            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel.as_ptr(), pin.cast(), g, out)
         })?;
         let mut ndead = 0u16;
         if !dg.is_null() {
@@ -159,7 +164,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
     }
 }
 pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     c_part: *const c_void,
     g: u32,
     tids_out: *mut u64,
@@ -173,7 +178,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         let rec = crate::f2::storage::common::pg_alloc_cur(usize::try_from(gd.data_len).unwrap_or(0).max(1), false)?;
         let rg = crate::f2::storage::common::PgFreePtr(rec.cast());
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
-            rel,
+            rel.as_ptr(),
             part,
             g,
             none.as_ptr(),
@@ -181,7 +186,14 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             rg.0.cast(),
         )?;
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(rel, part, rg.0.cast(), gd.data_len, gd, &mut v)?;
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(
+            rel.as_ptr(),
+            part,
+            rg.0.cast(),
+            gd.data_len,
+            gd,
+            &mut v,
+        )?;
         crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, c_int::from(gd.nrows), tids_out)?;
         Ok(())
     }

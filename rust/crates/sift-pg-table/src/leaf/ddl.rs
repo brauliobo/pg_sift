@@ -389,17 +389,18 @@ pub unsafe fn ddl_build_col_map_try(
     }
 }
 pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    let index = unsafe { &*rel };
     unsafe { sift_r3_stage_flush(rel) }?;
     let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
     unsafe { upg_peek_try(rel, &mut pk) }?;
     if pk.status == SIFT_FMT_EMPTY as i32 {
         return Ok(());
     }
-    let mr = crate::leaf::partitions(rel, None, None)?;
+    let mr = crate::leaf::partitions(index, None, None)?;
     let mut store: *mut CSiftF2Store = ptr::null_mut();
     for e in &mr {
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        part_tail_read_inner(rel, e, unsafe { &mut *ptr::from_mut(&mut tv) })?;
+        unsafe { part_tail_read_inner(index, e, &mut *ptr::from_mut(&mut tv)) }?;
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             if store.is_null() {
                 store = store_open_impl(rel)?;

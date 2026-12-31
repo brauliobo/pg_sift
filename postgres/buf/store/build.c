@@ -44,12 +44,6 @@ sift_comb_queue_cool(SiftCombQueue *q)
 		pg_atomic_write_u32(&q->hot_epoch, epoch - 1);
 }
 
-static inline bool
-sift_f2_build_needs_unique_sort(const SiftF2Build *bs)
-{
-	return bs->index->rd_index->indisunique && !sift_f2_unique_order_matches(bs->index, bs->f);
-}
-
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc);
@@ -553,7 +547,6 @@ bl_op_build_par_val(uint32 op, BuildIndex *r) {
 			else
 				s == 0	 ? (void) (SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN), 0)
 				: s == 1 ? (void) (SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE), 0)
-				: s == 2 ? (void) (r->result_code = sift_f2_build_needs_unique_sort(BL_C(SiftF2Build, r->heap)))
 				: s == 3 ? (void) (r->value =
 									   sift_alloc_grow((Size) r->value, (Size) r->size, "staged build output"))
 				: s == 4 ? sift_col_shred_reset_keys(sift_col_rel(rel)->shred)

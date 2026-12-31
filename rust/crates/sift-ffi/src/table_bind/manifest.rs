@@ -21,7 +21,7 @@ pub(super) static TABLE: ManifestHost = ManifestHost {
     sift_bulk_page: |w, blk| unsafe { crate::f2::manifest::rt::bulk::bulk_page_inner(&mut *w.cast(), blk) },
     sift_bulk_run_abort: |run| unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_abort(run.cast()) },
     sift_bulk_run_begin: |rel, ext, next| unsafe {
-        crate::f2::manifest::rt::bulk::bulk_run_begin_inner(rel, ext, next).map(|p| p.cast())
+        crate::f2::manifest::rt::bulk::bulk_run_begin_inner(&*rel, ext, next).map(|p| p.cast())
     },
     sift_bulk_run_end: |run| unsafe { crate::f2::manifest::rt::bulk::bulk_run_end_inner(run.cast()) },
     sift_bulk_run_fresh: |run, blk| unsafe { crate::f2::manifest::rt::bulk::sift_bulk_run_fresh(run.cast(), blk) },

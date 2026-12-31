@@ -293,7 +293,9 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
     unsafe {
         let info = read_spec_info(opaque.cast());
         if info.has_lookup {
-            crate::pg_result(index, || crate::host::lookup_route_finish(index, opaque.cast(), previous, build.cast()));
+            crate::pg_result(index, || {
+                crate::host::lookup_route_finish(&*index, opaque.cast(), previous, build.cast())
+            });
             return;
         }
         if info.granularity != SIFT_PREAGG_GLOBAL || (*build).ledger.n == 0 {

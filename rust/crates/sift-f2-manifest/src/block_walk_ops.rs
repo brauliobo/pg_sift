@@ -315,7 +315,7 @@ pub fn validate_store_open_meta(
     min_size: usize,
     known_compat: u64,
     for_write: bool,
-    rel_name: &str,
+    rel_name: impl Fn() -> String,
     is_table: bool,
     index_ident: &str,
 ) -> Result<(), SiftError> {
@@ -343,7 +343,8 @@ pub fn validate_store_open_meta(
     if fmt_major != SIFT_FORMAT2_MAJOR {
         return Err(SiftError::prereq(
             format!(
-                "{kind_label} \"{rel_name}\" uses on-disk format major {fmt_major}.{fmt_minor}, but this pg_sift requires format major {SIFT_FORMAT2_MAJOR}"
+                "{kind_label} \"{}\" uses on-disk format major {fmt_major}.{fmt_minor}, but this pg_sift requires format major {SIFT_FORMAT2_MAJOR}",
+                rel_name()
             ),
             rebuild_hint(),
         ));
@@ -351,7 +352,8 @@ pub fn validate_store_open_meta(
     if fmt_minor > SIFT_FORMAT2_MINOR {
         return Err(SiftError::unsupported(
             format!(
-                "{kind_label} \"{rel_name}\" uses on-disk format {fmt_major}.{fmt_minor}, but this pg_sift reads up to {SIFT_FORMAT2_MAJOR}.{SIFT_FORMAT2_MINOR}"
+                "{kind_label} \"{}\" uses on-disk format {fmt_major}.{fmt_minor}, but this pg_sift reads up to {SIFT_FORMAT2_MAJOR}.{SIFT_FORMAT2_MINOR}",
+                rel_name()
             ),
             "Install the pg_sift release that wrote the relation.",
         ));
@@ -372,7 +374,8 @@ pub fn validate_store_open_meta(
     if struct_size < min_size {
         return Err(SiftError::prereq(
             format!(
-                "{kind_label} \"{rel_name}\" has a metapage of {struct_size} bytes, written by a pre-release layout of format major {SIFT_FORMAT2_MAJOR}; this pg_sift needs {min_size} bytes"
+                "{kind_label} \"{}\" has a metapage of {struct_size} bytes, written by a pre-release layout of format major {SIFT_FORMAT2_MAJOR}; this pg_sift needs {min_size} bytes",
+                rel_name()
             ),
             rebuild_hint(),
         ));
@@ -384,7 +387,7 @@ pub fn validate_store_open_meta(
 
 /// Validates compat and ro_compat bitmasks (`sift_meta_check_compat` in `meta.c`).
 pub fn validate_meta_compat(
-    rel_name: &str,
+    rel_name: impl Fn() -> String,
     compat_flags: u64,
     ro_compat_flags: u64,
     known_compat: u64,
@@ -393,7 +396,7 @@ pub fn validate_meta_compat(
     let unknown_compat = compat_flags & !known_compat;
     if unknown_compat != 0 {
         return Err(SiftError::unsupported(
-            format!("sift index \"{rel_name}\" needs features this pg_sift does not have"),
+            format!("sift index \"{}\" needs features this pg_sift does not have", rel_name()),
             "Install the pg_sift release that wrote the index.",
         )
         .with_detail(format!("Required feature bits 0x{unknown_compat:x} are unknown.")));
@@ -401,7 +404,7 @@ pub fn validate_meta_compat(
     let unknown_ro = ro_compat_flags & !SIFT_KNOWN_ROCOMPAT_MASK;
     if for_write && unknown_ro != 0 {
         return Err(SiftError::unsupported(
-            format!("sift index \"{rel_name}\" can be read but not written by this pg_sift"),
+            format!("sift index \"{}\" can be read but not written by this pg_sift", rel_name()),
             "Install the pg_sift release that wrote the index.",
         )
         .with_detail(format!("Write-protected feature bits 0x{unknown_ro:x} are unknown.")));

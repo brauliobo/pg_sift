@@ -1,17 +1,16 @@
 use crate::f2::manifest::col_delta_diff::{
     CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move, sift_rs_diff_finish_shred,
 };
-use crate::f2::manifest::fsm::rt_release::release_inner;
+use crate::f2::manifest::fsm::rt_release::release;
 use crate::f2::manifest::mf::rt_read::StructReadGuard;
-use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_PRED_BOTH};
 use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::build::du::{buf_page_and_blk, reset_mcxt};
 use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
 use crate::f2::storage::root::rel::rel::sift_f2_row;
 use crate::f2::storage::root::stor::{
-    PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
-    stor_rel_info,
+    PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_mcxt_alloc_zero,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -19,7 +18,10 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
+use sift_pg_base::pg::{RelFields as _, xact};
+use sift_pg_sys::pg;
 const SIFT_CACHE_CLS_ZONE: c_int = 2;
 /* ---- Core f2d hooks (f2_storage_pg_hooks.c) ---- */
 pub unsafe fn sift_f2d_alloc_huge(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
@@ -31,7 +33,7 @@ pub unsafe fn sift_f2d_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mu
     unsafe { r.access_ctx_ptr() }
 }
 pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
-    stor_globals().relation.cast()
+    xact::top_context().cast()
 }
 pub unsafe fn sift_f2d_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = StorageAccess { context: crate::host::input_ptr(name), ..StorageAccess::new(2, 0, parent) };
@@ -44,16 +46,22 @@ pub unsafe fn sift_f2d_mcxt_create_exact(
     let mut r = StorageAccess { context: crate::host::input_ptr(name), ..StorageAccess::new(2, 1, parent) };
     unsafe { r.access_ptr() }
 }
-pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
-    let mut r = StorageMetadata { name: dst.cast(), ..StorageMetadata::new(1, slen, src) };
-    unsafe { r.inspect() };
-    r.mode
-}
-pub unsafe fn sift_f2d_rel_locator(rel: *mut HostRel, out: *mut CRelFileLocator) {
-    let _ = unsafe { stor_rel_info(rel, out.cast()) };
+/// The compressed length, or `None` when `source` does not get smaller. `target` needs 4 bytes more than `source`.
+pub fn pglz_compress(source: &[u8], target: &mut [u8]) -> Option<usize> {
+    assert!(target.len() >= source.len() + 4);
+    // SAFETY: PostgreSQL writes at most 4 bytes more than it reads.
+    let len = unsafe {
+        pg::pglz_compress(
+            source.as_ptr().cast(),
+            source.len() as i32,
+            target.as_mut_ptr().cast(),
+            pg::PGLZ_strategy_always,
+        )
+    };
+    usize::try_from(len).ok()
 }
 pub unsafe fn sift_f2d_rel_nblocks(rel: *mut HostRel) -> u32 {
-    unsafe { stor_rel_info(rel, ptr::null_mut()).oid }
+    unsafe { sift_pg_sys::pg::RelationGetNumberOfBlocksInFork(rel.cast(), sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM) }
 }
 pub unsafe fn sift_f2d_snap_info(snap: *const sift_abi::HostSnap, snap_type: &mut c_int, xmin: &mut u32) {
     let mut r = StorageMetadata::new(4, 0, snap);
@@ -71,21 +79,17 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
     };
     unsafe { r.access_result() }
 }
-pub unsafe fn sift_f2d_xlog_write_packed_try(
-    rel: *mut HostRel,
-    page_img: *const u8,
-    blk_out: &mut u32,
-) -> Result<(), SiftError> {
-    let mut r = StorageAccess { context: crate::host::input_ptr(page_img), ..StorageAccess::new(6, 0, rel) };
+pub fn write_packed_page(rel: &HostRel, page: &[u8; BLCKSZ]) -> Result<u32, SiftError> {
+    let mut r = StorageAccess { context: crate::host::input_ptr(page), ..StorageAccess::new(6, 0, rel.as_ptr()) };
+    // SAFETY: the relation is open and the page is whole.
     unsafe { r.access_result() }?;
-    *blk_out = r.oid;
-    Ok(())
+    Ok(r.oid)
 }
 pub unsafe fn sift_f2d_fsm_release_try(rel: *mut HostRel, exts: &[CExtent], n: c_int) -> Result<(), SiftError> {
     if n <= 0 || exts.is_empty() {
         return Ok(());
     }
-    release_inner(rel, exts, 0)
+    release(unsafe { &*rel }, exts, 0)
 }
 pub unsafe fn sift_f2d_meta_upgrade_minor_try(rel: *mut HostRel, minor: u16, bits: u64) -> Result<(), SiftError> {
     crate::f2::storage::root::rel::meta::upgrade_minor_inner(rel, minor, bits)
@@ -118,14 +122,14 @@ pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_f2d_range_zone_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_abi::handles::SiftPart,
     n_out: &mut c_int,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     *n_out = 0;
     *out_ptr = ptr::null_mut();
-    let mut r = StorageAccess { context: crate::host::input_ptr(part), ..StorageAccess::new(7, 0, rel) };
+    let mut r = StorageAccess { context: crate::host::input_ptr(part), ..StorageAccess::new(7, 0, rel.as_ptr()) };
     unsafe { r.open_result() }?;
     *n_out = r.mode;
     *out_ptr = r.result;
@@ -170,16 +174,16 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
     let mut r = StorageAccess { context: crate::host::input_ptr(blks), oid: n, ..StorageAccess::new(8, 0, rel) };
     unsafe { r.access(err) }
 }
-pub unsafe fn sift_f2d_mf_write_image_try(rel: *mut HostRel, blk: u32, image: *const c_char) -> Result<(), SiftError> {
-    let mut r = StorageAccess { context: crate::host::input_ptr(image), oid: blk, ..StorageAccess::new(7, 0, rel) };
+pub unsafe fn sift_f2d_mf_write_image_try(rel: &HostRel, blk: u32, image: *const c_char) -> Result<(), SiftError> {
+    let mut r =
+        StorageAccess { context: crate::host::input_ptr(image), oid: blk, ..StorageAccess::new(7, 0, rel.as_ptr()) };
     unsafe { r.access_result() }
 }
 pub fn sift_f2d_meta_cache_stamp() -> (u64, u32, u64, u32) {
-    let g = { stor_globals() };
-    (g.value, g.oid, g.size, g.block)
+    (xact::invalidation_count(), xact::current_command_id(), xact::completion_count(), xact::current_subxact())
 }
 pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
     tail_buf: *mut u8,
@@ -209,11 +213,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
                 tlen = avail;
             }
         }
-        let mut loc = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-        unsafe {
-            sift_f2d_rel_locator(rel, &mut loc);
-            sift_col_meta_plan_put_page((&raw const loc), pg)
-        };
+        unsafe { sift_col_meta_plan_put_page(&rel.locator(), pg) };
         if !tail_len_out.is_null() {
             unsafe { *tail_len_out = tlen };
         }
@@ -271,7 +271,7 @@ unsafe fn diff_shred(
     elem: *mut *mut crate::f2::manifest::col_delta_types::CSiftCell,
 ) -> Result<(), SiftError> {
     unsafe {
-        let natts = { stor_rel_info(env.index, ptr::null_mut()).count } as usize;
+        let natts = (*env.index).index().map_or(0, |i| i.columns);
         let mut masked = [false; INDEX_MAX_KEYS];
         let mut key = [0u8; 40];
         for a in 0..natts {
@@ -352,15 +352,15 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
         let pred = sift_f2_pred_move(old_in, new_in);
         (*res).pred = pred;
         if pred == SIFT_PRED_BOTH {
-            let natts = stor_rel_info(env.index, ptr::null_mut()).count;
+            let index = &*env.index;
+            let natts = index.index().map_or(0, |i| i.columns);
             let mut atts = [CSiftF2AttDesc { attlen: 0, attbyval: false }; INDEX_MAX_KEYS];
             let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
-            for a in 0..natts as usize {
-                let ai = stor_rel_att(env.index, a as i32);
-                atts[a] = CSiftF2AttDesc { attlen: ai.result_code as i16, attbyval: ai.count != 0 };
-                att_is_jsonb[a] = ai.oid == JSONBOID;
+            for (a, col) in (0..natts).filter_map(|a| Some((a, index.column(a)?))) {
+                atts[a] = CSiftF2AttDesc { attlen: col.len, attbyval: col.by_value };
+                att_is_jsonb[a] = col.type_id == JSONBOID;
             }
-            let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
+            let changed = sift_f2_att_diff(&atts[..natts], &ov, &on, &nv, &nn);
             (*res).nchanged_atts = changed.count_ones() as c_int;
             if changed != 0 {
                 let mut rcr = StorageAccess::new(11, 0, env.index);
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 let oe = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let ne = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<usize>())? }.cast();
                 let want = { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
-                let schema = { crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(env.index) };
+                let schema = { crate::f2::storage::root::stor::compact_prune::sift_f2d_col_rel_schema(&*env.index) };
                 {
                     diff_shred(env, rowcxt.cast(), oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
                     diff_shred(env, rowcxt.cast(), newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                         schema,
                         opt_slice(f.kinds.cast(), nc_n),
                         opt_slice(f.parent, nc_n),
-                        &att_is_jsonb[..natts as usize],
+                        &att_is_jsonb[..natts],
                         &f.key_cols[..f.nkey as usize],
                         changed,
                         want,

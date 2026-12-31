@@ -10,7 +10,7 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_transform_resolve_preagg(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
@@ -18,9 +18,9 @@ pub unsafe fn sift_transform_resolve_preagg(
     unsafe {
         sift_f2_pg_xform_visit(1);
         let p = &*part;
-        pg_result_out(base_rel.cast(), false, |ok| {
+        pg_result_out(base_rel.as_ptr().cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
-                base_rel.cast(),
+                base_rel,
                 p.hdr().part_gen,
                 p.header_blk,
                 p.hdr().ngranules,
@@ -34,14 +34,14 @@ pub unsafe fn sift_transform_resolve_preagg(
     }
 }
 pub unsafe fn sift_transform_resolve_preagg_desc(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     desc: *const CSiftPartDesc,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
         let d = &*desc;
-        pg_result_out(base_rel.cast(), false, |ok| {
+        pg_result_out(base_rel.as_ptr().cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
                 d.part_gen,
@@ -57,24 +57,24 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
     }
 }
 pub unsafe fn sift_transform_source_gens(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     gens: *mut c_void,
 ) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr().part_gen;
-        pg_result_out(base_rel.cast(), false, |ok| sift_rs_xform_source_gens(base_rel.cast(), part, pgen, gens, ok))
+        pg_result_out(base_rel.as_ptr().cast(), false, |ok| sift_rs_xform_source_gens(base_rel, part, pgen, gens, ok))
     }
 }
-pub unsafe fn sift_transform_to_scope_log(rel: *mut sift_abi::HostRel, log: *mut CSiftLineageLog) -> bool {
+pub unsafe fn sift_transform_to_scope_log(rel: &sift_abi::HostRel, log: *mut CSiftLineageLog) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(3);
-        pg_result_out(rel, false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))
+        pg_result_out(rel.as_ptr(), false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))
     }
 }
 pub unsafe fn sift_transform_has_folded(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     retired: *const u64,
     nretired: u32,
     deltas_only: bool,
@@ -82,7 +82,7 @@ pub unsafe fn sift_transform_has_folded(
 ) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(4);
-        pg_result_out(rel, false, |folded| {
+        pg_result_out(rel.as_ptr(), false, |folded| {
             sift_rs_xform_has_folded(rel, opt_slice(retired, nretired as usize), deltas_only, rows, folded)
         })
     }

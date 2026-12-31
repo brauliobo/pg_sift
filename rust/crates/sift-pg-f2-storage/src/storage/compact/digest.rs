@@ -101,8 +101,8 @@ unsafe fn digest_one_col(cols: *const u8, c: usize, nrows: c_int, attnum: i16) -
         Some(CTransformColDigest { attnum, _pad: [0; 6], hash_lo: h0, hash_hi: h1 })
     }
 }
-pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut HostRel) -> bool {
-    unsafe { pg_result_out(p_0, false, |out| sift_rs_col_lineage_write_allowed(p_0, out)) }
+pub unsafe fn sift_col_lineage_write_allowed(p_0: &HostRel) -> bool {
+    unsafe { pg_result_out(p_0.as_ptr(), false, |out| sift_rs_col_lineage_write_allowed(p_0.as_ptr(), out)) }
 }
 pub unsafe fn sift_rs_col_lineage_write_allowed(
     rel: *mut HostRel,
@@ -118,16 +118,13 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
         Ok(())
     }
 }
-pub unsafe fn sift_col_digest_cols(
-    p_0: *mut HostRel,
-    p_1: *const u8,
-    p_2: c_int,
-    p_3: c_int,
-) -> *mut CTransformColDigest {
-    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out)) }
+pub unsafe fn sift_col_digest_cols(p_0: &HostRel, p_1: *const u8, p_2: c_int, p_3: c_int) -> *mut CTransformColDigest {
+    unsafe {
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out))
+    }
 }
 pub unsafe fn sift_rs_col_digest_cols(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cols: *const u8,
     ncols: c_int,
     nrows: c_int,
@@ -160,17 +157,15 @@ pub unsafe fn sift_rs_col_digest_cols(
         Ok(())
     }
 }
-pub unsafe fn sift_col_digest_rowbuf(
-    p_0: *mut HostRel,
-    p_1: *mut c_void,
-    p_2: *const c_void,
-) -> *mut CTransformColDigest {
+pub unsafe fn sift_col_digest_rowbuf(p_0: &HostRel, p_1: *mut c_void, p_2: *const c_void) -> *mut CTransformColDigest {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out))
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
+            sift_rs_col_digest_rowbuf(p_0, p_1.cast(), p_2.cast(), out)
+        })
     }
 }
 pub unsafe fn sift_rs_col_digest_rowbuf(
-    rel: *mut HostRel,
+    rel: &HostRel,
     rb: *mut CSiftRowBuf,
     spec: *const CSiftPartSpec,
     out_ptr: *mut *mut CTransformColDigest,

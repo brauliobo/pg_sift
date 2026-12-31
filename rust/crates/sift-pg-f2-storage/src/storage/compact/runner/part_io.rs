@@ -6,60 +6,58 @@ pub unsafe fn sift_compact_output_row_cap(mem: *const u8) -> c_int {
     unsafe { sift_f2d_compact_output_row_cap(mem.cast()) }
 }
 pub unsafe fn sift_compact_open_input(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
     p_3: &mut *mut sift_abi::HostMemCtx,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out)) }
+    unsafe {
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out))
+    }
 }
 pub unsafe fn sift_rs_compact_open_input(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
     cx: &mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *part_out = sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx)?;
+        *part_out = sift_f2d_compact_open_input_raw_try(rel.as_ptr(), d.cast(), part_id, cx)?;
         Ok(())
     }
 }
 pub unsafe fn sift_compact_adopt_part_dicts(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
     p_3: *mut sift_abi::HostMemCtx,
     p_4: &mut *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     unsafe {
-        pg_result_out(p_0, core::ptr::null(), |out| sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out))
+        pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| {
+            sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out)
+        })
     }
 }
 pub unsafe fn sift_rs_compact_adopt_part_dicts(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
     parent: *mut sift_abi::HostMemCtx,
     cx: &mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_adopt_dicts_try(rel, d, part_id, parent, cx, out_ds) }
+    unsafe { sift_f2d_compact_adopt_dicts_try(rel.as_ptr(), d, part_id, parent, cx, out_ds) }
 }
 pub unsafe fn sift_compact_release_part(
     p_0: *const sift_pg_col::host::types::CSiftPart,
     p_1: *mut *mut CExtent,
     p_2: *mut c_int,
 ) {
-    unsafe { sift_pg_base::pg::frame::global::result(|| sift_rs_compact_release_part(p_0, p_1, p_2)) };
+    unsafe { sift_pg_base::pg::frame::global::result(|| sift_f2d_compact_release_part_try(p_0, p_1, p_2)) };
 }
-pub unsafe fn sift_rs_compact_release_part(
-    part: *const sift_pg_col::host::types::CSiftPart,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_release_part_try(part, rel_ext, nrel) }
-}
+
 pub unsafe fn sift_compact_preagg_slack(parts: *const u8, nparts: c_int, gens: &[u64], _ngens: c_int) -> u64 {
     unsafe {
         let gslice = gens;
@@ -77,34 +75,22 @@ pub unsafe fn sift_compact_preagg_slack(parts: *const u8, nparts: c_int, gens: &
         SIFT_PAG_BUDGET_SLACK.saturating_mul(mine).checked_div(all).unwrap_or(SIFT_PAG_BUDGET_SLACK)
     }
 }
-pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut sift_abi::HostRel, p_1: *const c_void) {
-    unsafe { sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs_dv(p_0, p_1)) };
+pub unsafe fn sift_compact_release_outputs_dv(p_0: &sift_abi::HostRel, p_1: *const c_void) {
+    unsafe { sift_pg_base::pg::frame::pg_result(p_0.as_ptr(), || sift_r3_dv_release(p_0, p_1.cast())) };
 }
-pub unsafe fn sift_rs_compact_release_outputs_dv(
-    rel: *mut sift_abi::HostRel,
-    out: *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, out.cast()) }
-}
+pub(crate) use crate::f2::storage::l0::delvec::sift_r3_dv_release;
 pub unsafe fn sift_compact_release_outputs(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: *mut u8, p_3: c_int) {
-    unsafe { sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(p_0, || sift_f2d_compact_release_outputs_try(p_0, p_1, p_2, p_3)) };
 }
-pub unsafe fn sift_rs_compact_release_outputs(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    out: *mut u8,
-    nout: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_release_outputs_try(rel, part_id, out, nout) }
-}
-pub unsafe fn sift_compact_release_outputs_quiet(rel: *mut sift_abi::HostRel, part_id: u64, out: *mut u8, nout: c_int) {
+
+pub unsafe fn sift_compact_release_outputs_quiet(rel: &sift_abi::HostRel, part_id: u64, out: *mut u8, nout: c_int) {
     if out.is_null() || nout <= 0 {
         return;
     }
-    unsafe { sift_f2d_compact_release_outputs_quiet(rel, part_id, out, nout) };
+    unsafe { sift_f2d_compact_release_outputs_quiet(rel.as_ptr(), part_id, out, nout) };
 }
 pub unsafe fn sift_compact_join_outputs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     out: *mut u8,
     slots: *const c_int,
@@ -116,26 +102,12 @@ pub unsafe fn sift_compact_join_outputs(
     res: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_compact_join_outputs(rel, part_id, out, slots, n, spec, cut, bounds_hold, horizon, res)
+        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+            sift_f2d_compact_join_outputs_try(rel, part_id, out, slots, n, spec, cut, bounds_hold, horizon, res)
         });
     }
 }
 
-pub unsafe fn sift_rs_compact_join_outputs(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    out: *mut u8,
-    slots: *const c_int,
-    n: c_int,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    cut: *const c_void,
-    bounds_hold: bool,
-    horizon: u64,
-    res: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_compact_join_outputs_try(rel, part_id, out, slots, n, spec, cut, bounds_hold, horizon, res) }
-}
 pub unsafe fn sift_compact_drop_dead_outputs(out: *mut u8, nout: *mut c_int, from: c_int, es: *mut CSiftEpochSink) {
     unsafe {
         let (n, esr) = (*nout, &*es.cast::<CSiftEpochSink>());
@@ -197,11 +169,11 @@ pub unsafe fn sift_compact_neighbours_due(mr: *const CSiftManifestRead) -> bool 
         false
     }
 }
-pub unsafe fn sift_compact_merge_due(p_0: *mut sift_abi::HostRel, p_1: *const u8) -> bool {
-    unsafe { pg_result_out(p_0, false, |out| sift_rs_compact_merge_due(p_0, p_1, out)) }
+pub unsafe fn sift_compact_merge_due(p_0: &sift_abi::HostRel, p_1: *const u8) -> bool {
+    unsafe { pg_result_out(p_0.as_ptr(), false, |out| sift_rs_compact_merge_due(p_0, p_1, out)) }
 }
 pub unsafe fn sift_rs_compact_merge_due(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     e: *const u8,
     due_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -214,7 +186,7 @@ pub unsafe fn sift_rs_compact_merge_due(
         let mut neighbour = [0u8; PART_ENTRY_SIZE];
         let ehi = e.add(48);
         if *ehi != 0 {
-            sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr())?;
+            sift_f2d_mf_find_key_try(rel.as_ptr(), ehi, neighbour.as_mut_ptr())?;
             if can_join_entries(e, neighbour.as_ptr()) {
                 *due_out = true;
                 return Ok(());
@@ -233,14 +205,14 @@ pub unsafe fn sift_rs_compact_merge_due(
                 break;
             }
         }
-        sift_f2d_mf_find_key_try(rel, left.as_ptr(), neighbour.as_mut_ptr())?;
+        sift_f2d_mf_find_key_try(rel.as_ptr(), left.as_ptr(), neighbour.as_mut_ptr())?;
         *due_out = can_join_entries(neighbour.as_ptr(), e);
         Ok(())
     }
 }
-pub unsafe fn sift_compact_merge_neighbours(p_0: *mut sift_abi::HostRel) -> c_int {
+pub unsafe fn sift_compact_merge_neighbours(p_0: &sift_abi::HostRel) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), 0, |out| {
             *out = sift_f2d_compact_merge_neighbours_try(p_0)?;
             Ok(())
         })
@@ -255,20 +227,20 @@ pub unsafe fn sift_compact_part_follows(a: *const u8, b: *const u8) -> bool {
     ar.key_hi < br.key_lo
 }
 pub unsafe fn sift_compact_parts_joinable(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const *mut sift_pg_col::host::types::CSiftPart,
     p_2: *const *const c_void,
     p_3: c_int,
     p_4: bool,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, false, |out| {
+        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), false, |out| {
             sift_rs_compact_parts_joinable(p_0, p_1, p_2, p_3, p_4, false, out)
         })
     }
 }
 pub(crate) unsafe fn sift_rs_compact_parts_joinable(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     at: *const *const c_void,
     n: c_int,
@@ -294,7 +266,7 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
                 return Ok(());
             }
         }
-        sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out)?;
+        sift_f2d_parts_joinable_try(rel.as_ptr(), src, n, freeze, ok_out)?;
         let _ = (
             sift_host_check_interrupts,
             sift_f2_spec_key_sig,
@@ -310,7 +282,7 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
     }
 }
 pub unsafe fn sift_compact_join_parts_at_level(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     at: *const *const c_void,
     n: c_int,
@@ -325,7 +297,7 @@ pub unsafe fn sift_compact_join_parts_at_level(
     out: *mut u8,
 ) -> bool {
     unsafe {
-        pg_result_out(rel, false, |j| {
+        pg_result_out(rel.as_ptr(), false, |j| {
             *j = sift_rs_compact_join_parts(
                 rel,
                 part_id,
@@ -348,7 +320,7 @@ pub unsafe fn sift_compact_join_parts_at_level(
 }
 
 pub unsafe fn sift_rs_compact_join_parts(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     at: *const *const c_void,
     n: c_int,

@@ -1,4 +1,4 @@
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{
     CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
@@ -236,7 +236,7 @@ fn zstd_for(
     adopt: *const CGranulePartDict,
 ) -> Result<(*mut sift_abi::handles::ZstdCDict, *mut u8, u32), SiftError> {
     unsafe {
-        let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
+        let zlim = limit_of(c"zstd_dict_bytes", 16_384) as u64;
         let mut dict_cap = zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(sm.total_bytes / 16)) as usize;
         if let Some(adopt) = adopt.as_ref().filter(|a| u64::from(a.n) <= zlim) {
             dict_cap = dict_cap.max(adopt.n as usize);

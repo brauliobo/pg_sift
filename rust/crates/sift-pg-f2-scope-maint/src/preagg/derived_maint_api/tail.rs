@@ -125,7 +125,8 @@ unsafe fn live_tail_part(
             }
             LiveTailPageAction::CheckMetaBlock => {}
         }
-        *tail_dir = ptype != SIFT_PT_PACKED_PART && ptype != SIFT_PT_FSM_SLABS && sift_fsm_is_meta_block(index, hw - 1);
+        *tail_dir =
+            ptype != SIFT_PT_PACKED_PART && ptype != SIFT_PT_FSM_SLABS && sift_fsm_is_meta_block(&*index, hw - 1);
         ptr::null()
     }
 }
@@ -163,9 +164,9 @@ pub(crate) unsafe fn sift_derived_part_hi_block(p: *const CSiftPart) -> u32 {
 }
 pub(super) unsafe fn tail_rehome_start(index: *mut sift_abi::HostRel, hw: u32, reusable: u64) -> u32 {
     unsafe {
-        let mut top = sift_fsm_slab_rehome_start(index, hw);
+        let mut top = sift_fsm_slab_rehome_start(&*index, hw);
         if top == INVALID_BLOCK_NUMBER && reusable > 0 && reusable < u64::from(hw) {
-            top = sift_fsm_slab_rehome_start(index, hw - (reusable as u32));
+            top = sift_fsm_slab_rehome_start(&*index, hw - (reusable as u32));
         }
         top
     }
@@ -179,7 +180,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
     unsafe {
         let mut nblocks = 0u32;
         let _ = sift_host_derived_meta_hw(index, &mut nblocks);
-        let eff_hw = sift_fsm_effective_high_water(index, hw, nblocks);
+        let eff_hw = sift_fsm_effective_high_water(&*index, hw, nblocks);
         let (mut reusable, mut has_pending) = (0u64, false);
         let mut top = tail_rehome_start(index, hw, 0);
         let avail = sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending);
@@ -213,7 +214,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
             0
         };
         let rcut =
-            if top != INVALID_BLOCK_NUMBER { sift_fsm_rehome_cut(index, top, eff_hw) } else { INVALID_BLOCK_NUMBER };
+            if top != INVALID_BLOCK_NUMBER { sift_fsm_rehome_cut(&*index, top, eff_hw) } else { INVALID_BLOCK_NUMBER };
         let found = eval_tail_cut_final(EvalTailCutFinalArgs {
             eff_hw,
             reusable,
@@ -309,7 +310,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     let meta_ok = fits_slab
                         && slabs.all(|done| {
                             let target = done.saturating_add(SIFT_FSM_META_SLAB).min(final_meta);
-                            sift_fsm_move_meta_below(index, cut, target)
+                            sift_fsm_move_meta_below(&*index, cut, target)
                         });
                     if meta_ok {
                         sift_host_derived_relocate_batch_exec(
@@ -339,7 +340,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
     unsafe {
         let mut nblocks = 0u32;
         let raw_hw = sift_host_derived_meta_hw(index, &mut nblocks);
-        let hw = sift_fsm_effective_high_water(index, raw_hw, nblocks);
+        let hw = sift_fsm_effective_high_water(&*index, raw_hw, nblocks);
         if hw == 0 || hw > nblocks || sift_maint_standby_blocks_tail() || sift_xid_unassignable() {
             return false;
         }
@@ -352,7 +353,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         if !sift_derived_tail_cut(index, previous, raw_hw, &mut cut) {
             return false;
         }
-        let reusable = sift_fsm_reusable_blocks(index);
+        let reusable = sift_fsm_reusable_blocks(&*index);
         let span_cut = sift_f2_derived::schedule_exec::compute_span_cut(
             hw,
             reusable,

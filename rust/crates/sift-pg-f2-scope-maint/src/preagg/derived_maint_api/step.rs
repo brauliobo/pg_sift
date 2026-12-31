@@ -274,12 +274,12 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             !c.base_rel.is_null(),
             building,
             ledger_facts(prev).defers_to_backpressure(),
-        ) && sift_host_derived_backpressure(c.index)
+        ) && sift_host_derived_backpressure(&*c.index)
         {
             parts = SIFT_MSTEP_DEFERRED;
         } else {
             if prev.n > 0 && (c.plan.is_null() || has_build_op) {
-                sift_fsm_reclaim_maintenance(c.index);
+                sift_fsm_reclaim_maintenance(&*c.index);
             }
             if !c.plan.is_null() && !has_build_op {
                 parts = build_parts_cb(

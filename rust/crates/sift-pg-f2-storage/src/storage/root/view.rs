@@ -59,43 +59,13 @@ unsafe extern "C" {
     fn sift_f2d_view_fail_numeric_exc();
 }
 use crate::host::sift_granule_chunk_len;
-#[inline]
-unsafe fn sift_granule_exc_payload_in(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    r: c_int,
-    er: *mut CExcReader,
-    len_out: *mut u32,
-) -> *const c_char {
-    unsafe { crate::host::sift_granule_exc_payload_in(v, c, r, er.cast(), len_out) }
-}
-#[inline]
-unsafe fn sift_granule_str_codes_cap(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    dc: *mut u32,
-    cap: u32,
-    nl: *mut bool,
-    d: *mut CGranuleDict,
-) -> bool {
-    unsafe { crate::host::sift_granule_str_codes_cap(v, c, dc, cap, nl, d.cast()) }
-}
+use crate::host::sift_granule_exc_payload_in;
+use crate::host::sift_granule_str_codes_cap;
 #[inline]
 unsafe fn sift_granule_strs(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, sc: *mut CStrCell) {
     unsafe { crate::host::sift_granule_strs(v, c, sc.cast()) };
 }
-#[inline]
-unsafe fn sift_granule_point_str_codes(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    rows: *const u16,
-    nrows: u16,
-    sc: *mut u32,
-    sn: *mut bool,
-    d: *mut CGranuleDict,
-) -> bool {
-    unsafe { crate::host::sift_granule_point_str_codes(v, c, rows, nrows, sc, sn, d.cast()) }
-}
+use crate::host::sift_granule_point_str_codes;
 #[inline]
 unsafe extern "C" fn sift_granule_point_ints(
     v: *const sift_pg_col::host::types::CGranuleView,
@@ -136,18 +106,8 @@ unsafe fn sift_granule_ints(v: *const sift_pg_col::host::types::CGranuleView, c:
 unsafe fn sift_granule_f8(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, fv: *mut f64, nl: *mut bool) {
     unsafe { crate::host::sift_granule_f8(v, c, fv, nl) };
 }
+use crate::host::sift_cfstr_memo_strs_in;
 use crate::host::sift_granule_tags;
-#[inline]
-unsafe fn sift_cfstr_memo_strs_in(
-    memo: *const sift_abi::handles::SiftStrMemo,
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    rows: *const u16,
-    nrows: u16,
-    sc: *mut CStrCell,
-) -> bool {
-    unsafe { crate::host::sift_cfstr_memo_strs_in(memo.cast(), v, c, rows, nrows, sc.cast()) }
-}
 #[inline]
 unsafe fn sift_vec_cursor_open_key_present(
     v: *const sift_abi::handles::SiftGranuleView,
@@ -156,10 +116,7 @@ unsafe fn sift_vec_cursor_open_key_present(
 ) {
     unsafe { crate::host::sift_vec_cursor_open_key_present(v.cast(), c, cur.cast()) };
 }
-#[inline]
-unsafe fn sift_vec_cursor_key_present(cur: *mut CGranVecCursor, off: u16, cnt: u16, mask: *mut u64) -> c_int {
-    unsafe { crate::host::sift_vec_cursor_key_present(cur.cast(), off, cnt, mask) }
-}
+use crate::host::sift_vec_cursor_key_present;
 use sift_pg_core::sys::runtime::arena::{sift_alloc, sift_alloc0, sift_free};
 #[inline]
 fn cc_cap32(n: c_int) -> usize {
@@ -196,7 +153,7 @@ pub unsafe fn sift_f2_decode_payloads(v: *const sift_pg_col::host::types::CGranu
             let lengths = opt_slice_mut(xl, n as usize);
             for &row in opt_slice(rows, nexc as usize) {
                 let row = row as usize;
-                payloads[row] = sift_granule_exc_payload_in(v, c, row as i32, &mut er, &mut lengths[row]);
+                payloads[row] = sift_granule_exc_payload_in(v, c, row as i32, (&raw mut er).cast(), &mut lengths[row]);
             }
             sift_exc_reader_close(&mut er);
         }
@@ -228,7 +185,7 @@ unsafe fn strs_view(
             let dc_bytes = (cap * size_of::<u32>()).max(nu * size_of::<u32>() + SIFT_VEC_PAD);
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
-            if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
+            if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d.cast()) {
                 opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();
                 cv.dict = d;
@@ -548,7 +505,13 @@ pub unsafe fn sift_f2_decode_elem_view(
                 }
                 let payload = &mut opt_slice_mut(xp, nu)[r];
                 if payload.is_null() {
-                    *payload = sift_granule_exc_payload_in(v, c, r as i32, &mut er, &mut opt_slice_mut(xl, nu)[r]);
+                    *payload = sift_granule_exc_payload_in(
+                        v,
+                        c,
+                        r as i32,
+                        (&raw mut er).cast(),
+                        &mut opt_slice_mut(xl, nu)[r],
+                    );
                 }
             }
             sift_exc_reader_close(&mut er);
@@ -596,7 +559,7 @@ pub unsafe fn sift_f2_decode_keyp(v: *const sift_abi::handles::SiftGranuleView, 
         for off in (0..n).step_by(SIFT_VEC_LEN) {
             let mut mask = [0u64; SIFT_VEC_WORDS];
             let cnt = (SIFT_VEC_LEN as i32).min(n - off) as u16;
-            let st = sift_vec_cursor_key_present(&mut cur, off as u16, cnt, mask.as_mut_ptr());
+            let st = sift_vec_cursor_key_present((&raw mut cur).cast(), off as u16, cnt, mask.as_mut_ptr());
             sift_f2rs_expand_keyp_mask(st, mask.as_ptr(), cnt, kp.add(off as usize));
         }
         sift_vec_cursor_close(&mut cur);

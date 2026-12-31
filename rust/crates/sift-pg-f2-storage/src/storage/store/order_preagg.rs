@@ -314,7 +314,7 @@ impl CubeMatch<'_> {
     }
 }
 fn cube_granule_coverage(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     pp: &CSiftPreaggPart,
     cd: &SiftPreaggCubeDesc,
@@ -437,11 +437,11 @@ impl PreaggPlan<'_> {
                     |cd| query.matches(cd, self.sp, self.elem_dims, self.fonly),
                     |i, cd| {
                         if header.is_none() {
-                            part = pg_part_open_desc(rel, d, part_id as u32)?;
-                            header = preagg_part_open(rel, part)?.as_ref();
+                            part = pg_part_open_desc(&*rel, d, part_id as u32)?;
+                            header = preagg_part_open(&*rel, part)?.as_ref();
                         }
                         let value = match header {
-                            Some(pp) => cube_granule_coverage(rel, part, pp, cd)?,
+                            Some(pp) => cube_granule_coverage(&*rel, part, pp, cd)?,
                             None => 0.0,
                         };
                         if hit {
@@ -454,8 +454,8 @@ impl PreaggPlan<'_> {
             if let Some(mut cached) = self.cached(d)? {
                 return measure(&mut cached, ptr::null_mut(), None, true);
             }
-            let part = pg_part_open_desc(rel, d, part_id as u32)?;
-            let header = preagg_part_open(rel, part)?.as_ref();
+            let part = pg_part_open_desc(&*rel, d, part_id as u32)?;
+            let header = preagg_part_open(&*rel, part)?.as_ref();
             let physical = if !part.is_null() && self.is_table {
                 let map = crate::storage::store::op_dispatch::build_map(ptr::from_ref(st).cast_mut(), rel, part, cx)?;
                 let phys = store_part_phys_impl(st, map.cast(), cx)?;
@@ -476,15 +476,16 @@ impl PreaggPlan<'_> {
         }
     }
 }
-fn preagg_part_open(rel: *mut sift_abi::HostRel, part: *const CSiftPart) -> Result<*const CSiftPreaggPart, SiftError> {
+fn preagg_part_open(rel: &sift_abi::HostRel, part: *const CSiftPart) -> Result<*const CSiftPreaggPart, SiftError> {
     if part.is_null() {
         return Ok(ptr::null());
     }
     let po_preagg = crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())?;
     Ok(po_preagg.cast())
 }
-fn synopsis_has_preagg(rel: *mut sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
-    let (op_found, op_has_info) = crate::storage::store::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
+fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
+    let (op_found, op_has_info) =
+        crate::storage::store::op_dispatch_meta::has_preagg(rel.as_ptr(), plan.cast_mut().cast())?;
     Ok(op_found || !op_has_info)
 }
 unsafe fn preagg_answered_impl(
@@ -509,7 +510,7 @@ unsafe fn preagg_answered_impl(
         let (elem_dims, fonly) = (el_dims, el_filters);
         let rel = pg_open_rel(relid)?;
         let res = (|| -> Result<f64, SiftError> {
-            if !synopsis_has_preagg(rel.cast(), ptr::null())? {
+            if !synopsis_has_preagg(&*rel.cast::<sift_abi::HostRel>(), ptr::null())? {
                 return Ok(0.0);
             }
             let po_plan = crate::storage::store::op_dispatch::cached_plan(rel.cast(), false)?;
@@ -518,7 +519,7 @@ unsafe fn preagg_answered_impl(
             if pl.total_rows <= pl.total_dead {
                 return Ok(0.0);
             }
-            if !synopsis_has_preagg(rel.cast(), plan)? {
+            if !synopsis_has_preagg(&*rel.cast::<sift_abi::HostRel>(), plan)? {
                 return Ok(0.0);
             }
             let vis = if is_table {
@@ -619,12 +620,17 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
             let heap = if sp.is_table {
                 base
             } else {
-                let hi_oid = unsafe { crate::storage::store::types::sift_store_heap_oid(base.cast()) };
+                let hi_oid =
+                    unsafe { crate::storage::store::types::sift_store_heap_oid(&*base.cast::<sift_abi::HostRel>()) };
                 pg_open_rel(hi_oid as u32)?
             };
             let share_res = match pg_open_rel(derived) {
                 Ok(index) => {
-                    let out = crate::storage::store::op_dispatch_meta::derived_share(heap, index, base);
+                    let out = crate::storage::store::op_dispatch_meta::derived_share(
+                        unsafe { &*heap },
+                        unsafe { &*index },
+                        unsafe { &*base },
+                    );
                     pg_close_rel(index, true);
                     out
                 }

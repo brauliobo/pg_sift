@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
-                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel, part_id, key_lo, ep.cast())
+                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(&*rel, part_id, key_lo, ep.cast())
             })?;
             if !found {
                 let mut ri = CTierPgOp { rel, ..Default::default() };
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             sift_pg_base::guard::copy_opt(key_lo, (&raw mut req.part_key).cast::<u8>(), 40);
             let rp = &raw const req;
             let enq = pg_try(move || {
-                sift_vac_rel_close_nolock(rel);
+                sift_vac_rel_close_nolock(&*rel);
                 crate::host::sift_maint_enqueue_here(rp)
             })?;
             Ok(crate::host::sift_maint_enq_name(enq))

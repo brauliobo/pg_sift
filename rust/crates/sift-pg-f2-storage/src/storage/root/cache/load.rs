@@ -15,7 +15,7 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
-    rel: *mut HostRel,
+    rel: &HostRel,
     registry: &CShmIndexMeta,
     is_unique: bool,
 ) -> Result<bool, SiftError> {
@@ -117,7 +117,7 @@ unsafe fn load_snap(
             let scope_maps = if sr.scope_maps.is_null() || ns == 0 {
                 ptr::null_mut()
             } else {
-                let elem_sz = sift_f2s3_cache_scope_map_sizeof();
+                let elem_sz = f2r_scope_map_size();
                 let next = alloc_in(scx.cast(), ns * elem_sz, true)?;
                 let nsm = usize::try_from(sr.nscope_maps).unwrap_or(0);
                 if nsm > 0 {
@@ -334,7 +334,7 @@ unsafe fn load_snap(
 pub(super) unsafe fn build_snap(
     mut s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
-    rel: *mut HostRel,
+    rel: &HostRel,
     meta: &CShmIndexMeta,
     mcxt: *mut sift_abi::HostMemCtx,
     env: &F2CacheEnv,

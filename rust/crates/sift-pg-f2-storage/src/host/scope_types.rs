@@ -1,5 +1,8 @@
 use super::*;
+use crate::f2::storage::compact::xform::draft::{CSiftLineageFoldedRow, CSiftLineageGranMap, CSiftLineagePartRef};
+use crate::f2::storage::compact::xform::ops::{CSiftLineageEventHdr, CSiftLineageLogHdr};
 pub use sift_pg_base::abi::agg_types::CScopeMemberArrays;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParLeader {
@@ -137,24 +140,63 @@ pub struct CScopePlanSynopsis {
     pub top_keys: [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
 }
 sift_pg_base::from_zeros!(CScopePlanSynopsis);
-#[repr(C)]
+/// An event of a lineage log. Its lists are in the memory of the log.
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageEvent {
-    pub hdr: crate::f2::storage::compact::xform::ops::CSiftLineageEventHdr,
-    pub old_parts: *mut crate::f2::storage::compact::xform::draft::CSiftLineagePartRef,
-    pub old_fold: *mut u64,
-    pub folded_att_bloom: u64,
-    pub has_folded_bloom: bool,
-    pub _pad: [u8; 7],
-    pub new_parts: *mut crate::f2::storage::compact::xform::draft::CSiftLineagePartRef,
-    pub gran_map: *mut crate::f2::storage::compact::xform::draft::CSiftLineageGranMap,
-    pub folded: *mut crate::f2::storage::compact::xform::draft::CSiftLineageFoldedRow,
+    hdr: CSiftLineageEventHdr,
+    lists: LineageLists,
+    folded_columns: Option<u64>,
+}
+/// Where the lists of an event start. A list that the event does not have is null.
+#[derive(Copy, Clone, Debug)]
+pub struct LineageLists {
+    pub old_parts: *const CSiftLineagePartRef,
+    pub old_fold: *const u64,
+    pub new_parts: *const CSiftLineagePartRef,
+    pub gran_map: *const CSiftLineageGranMap,
+    pub folded: *const CSiftLineageFoldedRow,
+}
+impl CSiftLineageEvent {
+    /// # Safety
+    /// Each list that is not null has as many entries as `hdr` says, and they stay as they are while this value or a
+    /// copy of it is used.
+    pub const unsafe fn new(hdr: CSiftLineageEventHdr, lists: LineageLists, folded_columns: Option<u64>) -> Self {
+        Self { hdr, lists, folded_columns }
+    }
+    pub const fn header(&self) -> &CSiftLineageEventHdr {
+        &self.hdr
+    }
+    pub fn old_parts(&self) -> &[CSiftLineagePartRef] {
+        // SAFETY: `new` got a list of this length. The same holds for the lists below.
+        unsafe { opt_slice(self.lists.old_parts, self.hdr.nold.into()) }
+    }
+    /// A digest for each old part, when the event has them.
+    pub fn old_fold(&self) -> &[u64] {
+        // SAFETY: as above.
+        unsafe { opt_slice(self.lists.old_fold, self.hdr.nold.into()) }
+    }
+    pub fn new_parts(&self) -> &[CSiftLineagePartRef] {
+        // SAFETY: as above.
+        unsafe { opt_slice(self.lists.new_parts, self.hdr.nnew.into()) }
+    }
+    pub fn gran_map(&self) -> &[CSiftLineageGranMap] {
+        // SAFETY: as above.
+        unsafe { opt_slice(self.lists.gran_map, self.hdr.nmap.into()) }
+    }
+    pub fn folded(&self) -> &[CSiftLineageFoldedRow] {
+        // SAFETY: as above.
+        unsafe { opt_slice(self.lists.folded, usize::from(self.hdr.nfolded_del) + usize::from(self.hdr.nfolded_upd)) }
+    }
+    /// A filter of the columns whose changes were folded into the new parts, when it is known.
+    pub const fn folded_columns(&self) -> Option<u64> {
+        self.folded_columns
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLineageFoldBuf {
     pub cx: *mut HostMemCtx,
-    pub rows: *mut crate::f2::storage::compact::xform::draft::CSiftLineageFoldedRow,
+    pub rows: *mut CSiftLineageFoldedRow,
     pub n: u32,
     pub cap: u32,
     pub ndel: u32,
@@ -166,11 +208,33 @@ sift_pg_base::from_zeros!(CSiftLineageFoldBuf);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLineageLog {
-    pub hdr: crate::f2::storage::compact::xform::ops::CSiftLineageLogHdr,
-    pub nevents: u32,
-    pub pad: u32,
-    pub events: *mut CSiftLineageEvent,
-    pub raw: *mut u8,
+    pub hdr: CSiftLineageLogHdr,
+    nevents: u32,
+    pad: u32,
+    events: *mut CSiftLineageEvent,
+    raw: *mut u8,
+}
+impl CSiftLineageLog {
+    /// # Safety
+    /// `events` is null or has `nevents` entries. They and `raw`, where their lists are, are memory of the host that
+    /// stays as it is until the log is freed.
+    pub const unsafe fn new(
+        hdr: CSiftLineageLogHdr,
+        nevents: u32,
+        events: *mut CSiftLineageEvent,
+        raw: *mut u8,
+    ) -> Self {
+        Self { hdr, nevents, pad: 0, events, raw }
+    }
+    pub fn events(&self) -> &[CSiftLineageEvent] {
+        // SAFETY: `new` made this value, or it is all zeros.
+        unsafe { opt_slice(self.events, self.nevents as usize) }
+    }
+    /// The memory of the events and of their lists, which is no longer the log's.
+    pub fn take(&mut self) -> (*mut CSiftLineageEvent, *mut u8) {
+        let log = core::mem::take(self);
+        (log.events, log.raw)
+    }
 }
 sift_pg_base::from_zeros!(CSiftLineageLog);
 #[repr(C)]

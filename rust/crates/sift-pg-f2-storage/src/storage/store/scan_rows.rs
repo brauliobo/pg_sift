@@ -21,7 +21,7 @@ use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin, CSiftPart
 use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::meta::lazy::sift_lf_count;
 use crate::storage::store::pg::{
-    pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys, pg_snap_is_mvcc,
+    pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys, sift_store_mvcc,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -69,7 +69,7 @@ impl PointRows for StoreRowHost {
     fn verify(&mut self) -> Result<usize, SiftError> {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
         let chunk = unsafe { (*r.cands.pred).col + 1 };
-        let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
+        let _ = pg_gbuf_ensure_chunks(unsafe { &*o.rel }, r.gb, &[chunk])?;
         let vf_verified = crate::storage::store::filter::verify_rows(
             (&raw mut r.cands).cast(),
             unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
@@ -168,7 +168,7 @@ impl PendingDeletes for StoreRowHost {
             if px.is_null() && s.staged_px.is_null() {
                 return Ok(false);
             }
-            let tidx_p = pg_pin_tidx(o.rel, pin)?;
+            let tidx_p = pg_pin_tidx(&*o.rel, pin)?;
             let g = (*r.gb).granule_id as usize;
             let te = tidx_p.add(g * SIFT_TID_INDEX_ENTRY_BYTES);
             Ok((!px.is_null() && sift_pdel_idx_may_hit_granule(px, te))
@@ -274,7 +274,7 @@ pub unsafe fn sift_store_partition_in_window(
 }
 
 pub(crate) fn sift_f2_dyn_prune_granule(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     dyn_preds: *const CSiftDynPred,
@@ -283,7 +283,7 @@ pub(crate) fn sift_f2_dyn_prune_granule(
     patches: *const CSiftColDeltaGranMap,
     all_patched: bool,
 ) -> c_int {
-    run_store(rel, 0, || {
+    run_store(rel.as_ptr(), 0, || {
         Ok(dyn_prune_granule_impl(rel, schema, pin, dyn_preds, ndyn_preds, g, patches, all_patched)? as i32)
     })
 }
@@ -352,7 +352,7 @@ pub(crate) fn granule_batch(p: *mut CSiftStorePart, b: *mut CScanBatchView) -> R
             return Ok(false);
         }
         let table = is_table_scan(s);
-        let need_tids_early = !o.bridge.is_null() || (table && (s.tvis.serializable || !pg_snap_is_mvcc(o.snap)));
+        let need_tids_early = !o.bridge.is_null() || (table && (s.tvis.serializable || !sift_store_mvcc(o.snap)));
         let mut pdel_checked = false;
         let mut bscores: *mut f32 = ptr::null_mut();
         if table && !need_tids_early {
@@ -480,7 +480,7 @@ pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftErro
                 pr.nspans.max(0) as usize,
             )
         };
-        let (_, zones) = pg_pin_zones_for_phys(rel, pin, phys, bleaf)?;
+        let (_, zones) = pg_pin_zones_for_phys(&*rel, pin, phys, bleaf)?;
         let mut ranks = vec![i64::MIN; ng as usize];
         for g in 0..ng {
             let z = if zones.is_null() { ptr::null() } else { zones.add(g as usize) };

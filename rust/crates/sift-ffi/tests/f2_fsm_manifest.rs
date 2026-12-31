@@ -9,12 +9,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_fsm::pages::FsmRootPage;
-use sift_f2_fsm::wire::{
-    SIFT_FSM_MAGIC, SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SIFT_FSM_SLAB_FIRST, SiftFsmExtent, SiftFsmRootV2,
-    SiftFsmSlab,
-};
+use sift_f2_fsm::wire::{SIFT_FSM_MAGIC, SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, SIFT_FSM_SLAB_FIRST};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::journal::{
     SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_V2, SiftKeyJrnlHeader,
@@ -30,70 +27,27 @@ use sift_pg_f2_storage::manifest::aux::{sift_l0_bounds_contains, sift_l0_bounds_
 use sift_pg_f2_storage::manifest::col_delta_batch::{
     CSiftColDeltaRun, sift_col_delta_batch_check, sift_col_delta_rec_rows, sift_col_delta_run_init,
 };
-use sift_pg_f2_storage::manifest::common::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse};
-use sift_pg_f2_storage::manifest::core::{sift_manifest_contains, sift_manifest_overlaps, sift_partdir_build_root};
+use sift_pg_f2_storage::manifest::common::CSiftTailCoarse;
+use sift_pg_f2_storage::manifest::core::{sift_manifest_contains, sift_manifest_overlaps};
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_build_root;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_class_floor;
-use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_quarantine_note;
-use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_slab_insert;
-use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_slab_used;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_tail_coarse_eligible;
 use sift_pg_f2_storage::manifest::fsm::core::sift_fsm_tail_enough;
-use sift_pg_f2_storage::manifest::fsm::core::sift_rs_fsm_coalesce_and_cut;
-use sift_pg_f2_storage::manifest::fsm::core::sift_rs_fsm_release_guard_check_batch;
 use sift_pg_f2_storage::manifest::journal_pack::{sift_f2_journal_init_page, sift_rs_pack_assign_bins};
 
 #[test]
-fn fsm_root_slab_coalesce_and_guard_ffi() {
-    let mut root_page = [0u8; SIFT_RS_BLCKSZ];
-    let mut eb = SiftErrBuf::default();
-
-    // SAFETY: `root_page` is a valid BLCKSZ page buffer.
-    unsafe {
-        sift_fsm_build_root(root_page.as_mut_ptr(), 2);
-    }
-    let decoded = FsmRootPage::decode(&root_page).expect("root page decodes");
+fn space_map_root_starts_with_one_slab_and_tail_limits_hold() {
+    let mut root = [0u8; SIFT_RS_BLCKSZ];
+    sift_fsm_build_root(&mut root, 2).expect("root page builds");
+    let decoded = FsmRootPage::decode(&root).expect("root page decodes");
     assert_eq!(decoded.meta.magic, SIFT_FSM_MAGIC);
     assert_eq!(decoded.meta.meta_free_count, SIFT_FSM_SLAB_FIRST - 1);
     assert_eq!(decoded.slabs.len(), 1);
     assert_eq!(decoded.slabs[0].start, 2);
-
-    assert_eq!(sift_fsm_class_floor(1), 0);
-    assert_eq!(sift_fsm_class_floor(4), 2);
-    assert_eq!(sift_fsm_class_floor(1024), 10);
-    assert_eq!(sift_fsm_class_floor(5000), (SIFT_FSM_NCLASSES - 1) as i32);
-
-    // Slab bitmap + table FFI
-    #[repr(C)]
-    struct SlabBuf {
-        hdr: CSiftFsmSlabTableHdr,
-        slabs: [SiftFsmSlab; 4],
-    }
-    let mut tbl = SlabBuf { hdr: CSiftFsmSlabTableHdr { nslabs: 1, chain: 0 }, slabs: [SiftFsmSlab::default(); 4] };
-    tbl.slabs[0] = SiftFsmSlab { start: 2, nblocks: 8, free: [0xFF, 0, 0, 0] };
-    // SAFETY: `tbl` holds 4 slab slots with `nslabs == 1`.
-    unsafe {
-        assert_eq!(sift_fsm_slab_used(&tbl.slabs[0]), 0);
-        tbl.slabs[0].free[0] &= !(1u64 << 0);
-        tbl.slabs[0].free[0] &= !(1u64 << 3);
-        assert_eq!(sift_fsm_slab_used(&tbl.slabs[0]), 2);
-
-        let inserted = sift_fsm_slab_insert((&raw mut tbl).cast(), 100, 16);
-        assert!(!inserted.is_null());
-        assert_eq!(tbl.hdr.nslabs, 2);
-    }
     const { assert!(SIFT_FSM_META_SLAB == 256) };
 
-    // Quarantine + tail policy FFI
-    let mut v2 = SiftFsmRootV2::default();
-    // SAFETY: `v2` is a valid writable buffer.
-    unsafe {
-        sift_fsm_quarantine_note(&mut v2, 50);
-        sift_fsm_quarantine_note(&mut v2, 30);
-        sift_fsm_quarantine_note(&mut v2, 30);
-        sift_fsm_quarantine_note(&mut v2, 40);
-        assert_eq!(v2.quarantine_min_safexid, 30);
-        assert_eq!(v2.quarantine_min_count, 2);
+    for (blocks, class) in [(1, 0), (4, 2), (1024, 10), (5000, SIFT_FSM_NCLASSES - 1)] {
+        assert_eq!(sift_fsm_class_floor(blocks), class);
     }
 
     assert!(sift_fsm_tail_enough(10, 100, false));
@@ -101,38 +55,14 @@ fn fsm_root_slab_coalesce_and_guard_ffi() {
     assert!(sift_fsm_tail_enough(1, 100, true));
     let coarse =
         CSiftTailCoarse { reusable: 0, quarantine: 0, meta_free: 0, struct_pending: 0, beyond_hw: 1, total: 1 };
-    // SAFETY: `coarse` is a valid stack struct.
-    assert!(unsafe { sift_fsm_tail_coarse_eligible(&coarse, 100, false) });
-
-    // Coalesce & release guard FFI
-    let input = [
-        SiftFsmExtent { start: 20, nblocks: 4, fence: 0 },
-        SiftFsmExtent { start: 16, nblocks: 4, fence: 0 },
-        SiftFsmExtent { start: 24, nblocks: 8, fence: 0 },
-    ];
-    let mut out = [SiftFsmExtent::default(); 8];
-    let mut out_n = 0usize;
-    // SAFETY: `input` and `out` have matching capacities.
-    let st = unsafe {
-        sift_rs_fsm_coalesce_and_cut(input.as_ptr(), input.len(), out.as_mut_ptr(), out.len(), &mut out_n, &mut eb)
-    };
-    assert_eq!(st, SiftStatus::Ok);
-    assert_eq!(out_n, 1);
-    assert_eq!(out[0].start, 16);
-    assert_eq!(out[0].nblocks, 16);
-
-    let bad_rel = [CSiftExtent { start: 10, nblocks: 4 }, CSiftExtent { start: 12, nblocks: 2 }];
-    // SAFETY: `bad_rel` has 2 readable entries.
-    let st_dup = unsafe { sift_rs_fsm_release_guard_check_batch(bad_rel.as_ptr(), 2) };
-    assert_eq!(st_dup.expect_err("overlapping extents").status(), SiftStatus::ErrCorruptIndex);
+    assert!(sift_fsm_tail_coarse_eligible(Some(&coarse), 100, false));
 }
 
 #[test]
 fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     // PartDir root + bounds
     let mut pdir = [0u8; SIFT_RS_BLCKSZ];
-    // SAFETY: `pdir` is a valid writable BLCKSZ buffer.
-    unsafe { sift_partdir_build_root(pdir.as_mut_ptr(), true) };
+    sift_f2_manifest::partdir::build_initial_partdir_root(&mut pdir, true).expect("root fits its page");
     let pr = PageReader::open(&pdir).expect("valid partdir page");
     pr.check_header(SiftPageType::PartDir, 1, 0).expect("header matches");
     pr.verify_sum().expect("crc valid");

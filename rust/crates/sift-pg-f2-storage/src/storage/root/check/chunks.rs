@@ -14,7 +14,7 @@ use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::granule::dec::exports::sift_chunk_close;
 use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
-use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::guard::opt_slice;
 use core::ptr;
@@ -35,8 +35,7 @@ pub(super) struct ChunkCheckState {
     pub ngranules: u32,
     pub zones: *const CSiftZone,
     pub tid_ends: *const u32,
-    pub has_marks: bool,
-    pub marks: SiftKeyMarksC,
+    pub marks: HeldKeyMarks,
     pub km_spec: CKeySpec,
     pub sort_cols: *const u16,
     pub exc: *const CVariantExcSummary,
@@ -53,18 +52,6 @@ fn chunk_err(cc: &ChunkCheckState, g: u32, c: usize, detail: impl core::fmt::Dis
 unsafe fn granule_tid_end(rec: *const core::ffi::c_char) -> u32 {
     let tid_ref = unsafe { &*rec.add(16).cast::<CChunkRef>() };
     tid_ref.off.wrapping_add(tid_ref.len)
-}
-#[inline]
-fn key_marks_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
-    let kb = km.key_bytes as usize;
-    let stride = kb * if km.has_hi { 2 } else { 1 };
-    unsafe { opt_slice(km.base.add((g as usize) * stride), kb) }
-}
-#[inline]
-fn key_marks_hi(km: &SiftKeyMarksC, g: u32) -> &[u8] {
-    let kb = km.key_bytes as usize;
-    let stride = kb * 2;
-    unsafe { opt_slice(km.base.add((g as usize) * stride + kb), kb) }
 }
 unsafe fn check_fsst(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk, lens: *const u32) -> Result<(), SiftError> {
     unsafe {
@@ -290,15 +277,13 @@ pub(super) fn check_chunks(cc: &mut ChunkCheckState, v: &CGranuleView, g: u32) -
             }
         }
         let (nrows, nchunks) = ((*v.hdr).nrows, (*v.hdr).nchunks);
-        if cc.has_marks && nrows > 0 {
+        if let Some(marks) = cc.marks.get().filter(|_| nrows > 0) {
             let mut lo = [0u8; SIFT_KEY_BYTES_MAX];
             let mut hi = [0u8; SIFT_KEY_BYTES_MAX];
             row_mark(cc, v, 0, &mut lo)?;
             row_mark(cc, v, nrows - 1, &mut hi)?;
-            let kb = cc.marks.key_bytes as usize;
-            let lo_ref = key_marks_lo(&cc.marks, g);
-            let hi_bad = cc.marks.has_hi && { hi[..kb] != *key_marks_hi(&cc.marks, g) };
-            if lo[..kb] != *lo_ref || hi_bad {
+            let differs = |found: &[u8], marked: &[u8]| found[..marked.len()] != *marked;
+            if differs(&lo, marks.lo(g)) || marks.hi(g).is_some_and(|marked| differs(&hi, marked)) {
                 return Err(corrupt_err(format!(
                     "Part {}: the key marks of granule {g} are not the keys of its first and its last row.",
                     cc.part_gen

@@ -1,39 +1,27 @@
 pub use sift_abi::hash::{SIFT_FIB64, SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_FOLD64};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-pub mod api;
-pub mod parts;
+pub(crate) mod bloom;
+pub mod build;
+pub(crate) mod cache;
+pub mod insert;
+mod key;
+pub mod order;
+mod part_io;
+mod parts;
 pub mod persist;
-pub mod pg;
-pub mod pg_ops;
+mod plan;
+pub mod probe;
+mod row;
 pub mod shm;
-pub mod slab;
-pub mod slab_io;
-pub mod unique;
-pub(crate) use self::slab_io::{
-    sift_r3_uniq_chain_stamp_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
-};
-use crate::f2::storage::abi::base::CPartDesc;
-pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
-pub use crate::storage::l0::uniq::pg::{
-    sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
-    sift_r3_uniq_check_live_self_try, sift_r3_uniq_find_conflict_try, sift_r3_uniq_fold_tids_try,
-    sift_r3_uniq_index_nkeyatts, sift_r3_uniq_index_nulls_not_distinct, sift_r3_uniq_insert_prep_try,
-    sift_r3_uniq_insert_state_try, sift_r3_uniq_key_violation_try, sift_r3_uniq_lookup_try, sift_r3_uniq_lru_enter_try,
-    sift_r3_uniq_lru_find, sift_r3_uniq_lru_forget, sift_r3_uniq_order_matches_try, sift_r3_uniq_order_violation_try,
-    sift_r3_uniq_parts_lru_set_filter, sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_part_sec_try,
-    sift_r3_uniq_read_part_tags_try, sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_rel_spec_snap_try,
-    sift_r3_uniq_reset_probe_cx, sift_r3_uniq_stage_row_try, sift_r3_uniq_wait_conflict_try,
-    sift_r3_uniq_warm_probe_try,
-};
-use core::ffi::{c_char, c_int, c_void};
-pub use persist::*;
-pub use shm::*;
-use sift_abi::HostRel;
-pub use slab::*;
-pub use unique::*;
-pub const SIFT_UNIQ_BLOOM_BLOCK_WORDS: usize = 8;
+mod slab;
+mod slab_io;
+mod violation;
 pub use crate::f2::consts::{SIFT_UNIQ_BLOOM_BLOCK_BYTES, SIFT_UNIQ_BLOOM_PROBES};
 pub use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
+pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
+use core::ffi::{c_int, c_void};
+use sift_abi::HostRel;
+use sift_pg_base::pg::RelFields as _;
 pub const SIFT_UNIQ_BLOOM_MAX_BYTES: usize = 1024 * 1024;
 pub const SIFT_UNIQ_SHM_STRIPES: usize = 256;
 pub const SIFT_UNIQ_SHM_BUCKETS: usize = 65536;
@@ -61,63 +49,6 @@ pub fn sift_fmix64(mut x: u64) -> u64 {
     x = x.wrapping_mul(SIFT_FMIX64_B);
     x ^ (x >> 33)
 }
-#[inline]
-pub fn uniq_bloom_tag(fp64: u64) -> u32 {
-    let t = (fp64 >> 32) as u32;
-    if t != 0 { t } else { 1 }
-}
-#[inline]
-pub fn uniq_bloom_nblocks(nkeys: u32, bpk: u32) -> u32 {
-    if nkeys == 0 {
-        return 1;
-    }
-    let bits = (nkeys as u64) * (bpk as u64);
-    let mut nb = bits.div_ceil(SIFT_UNIQ_BLOOM_BLOCK_BITS).max(1);
-    let max_nb = (SIFT_UNIQ_BLOOM_MAX_BYTES / SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize) as u64;
-    if nb > max_nb {
-        nb = max_nb;
-    }
-    nb as u32
-}
-#[inline]
-pub fn uniq_bloom_bytes(nblocks: u32) -> usize {
-    (nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize
-}
-#[inline]
-pub fn uniq_bloom_hashes(tag: u32, nblocks: u32) -> (u32, u64) {
-    let h1 = sift_fmix64((tag as u64).wrapping_mul(SIFT_FIB64));
-    let h2 = sift_fmix64(h1 ^ SIFT_FOLD64);
-    let blk = ((((h1 as u32) as u64) * (nblocks as u64)) >> 32) as u32;
-    (blk, h2)
-}
-#[inline]
-pub unsafe fn uniq_bloom_put(words: *mut u64, nblocks: u32, tag: u32) {
-    unsafe {
-        let (blk, h2) = uniq_bloom_hashes(tag, nblocks);
-        let block = words.add((blk as usize) * SIFT_UNIQ_BLOOM_BLOCK_WORDS);
-        for j in 0..SIFT_UNIQ_BLOOM_PROBES {
-            let b = ((h2 >> (9 * j)) & 511) as usize;
-            *block.add(b >> 6) |= 1u64 << (b & 63);
-        }
-    }
-}
-#[inline]
-pub unsafe fn uniq_bloom_has(words: *const u64, nblocks: u32, tag: u32) -> bool {
-    unsafe {
-        if nblocks == 0 || words.is_null() {
-            return false;
-        }
-        let (blk, h2) = uniq_bloom_hashes(tag, nblocks);
-        let block = words.add((blk as usize) * SIFT_UNIQ_BLOOM_BLOCK_WORDS);
-        for j in 0..SIFT_UNIQ_BLOOM_PROBES {
-            let b = ((h2 >> (9 * j)) & 511) as usize;
-            if (*block.add(b >> 6) & (1u64 << (b & 63))) == 0 {
-                return false;
-            }
-        }
-        true
-    }
-}
 pub use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -127,7 +58,6 @@ pub struct CUniqPartId {
     pub blk: u32,
     pub _pad: u32,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUniqKey {
     pub locator: CRelFileLocator,
@@ -135,10 +65,6 @@ pub struct CUniqKey {
     pub fp64: u64,
     pub len: u16,
     pub bytes: [u8; SIFT_UNIQ_INLINE_MAX],
-    pub _pad0: u16,
-    pub ncols: c_int,
-    pub added: c_int,
-    pub _pad1: u32,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -147,33 +73,6 @@ pub struct CUniqHit {
     pub tid: CItemPointerData,
     pub external: bool,
     pub _pad: u8,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CUniqHits {
-    pub n: c_int,
-    pub _pad: u32,
-    pub hit: *mut CUniqHit,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CShmUniqEntry {
-    pub locator: CRelFileLocator,
-    pub key_hash: u32,
-    pub key_fp64: u64,
-    pub xid: u32,
-    pub prev_slot: u32,
-    pub heap_tid: u64,
-    pub inline_key: [u8; SIFT_UNIQ_INLINE_MAX],
-    pub inline_len: u16,
-    pub state: u16,
-    pub next_slot: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CUniqLookup {
-    pub plan: *const c_void,
-    pub hits: CUniqHits,
 }
 pub use crate::f2::storage::build::granule_hooks::CUniqFilterHdr;
 #[repr(C)]
@@ -188,27 +87,10 @@ pub use crate::f2::storage::col_delta::CF2KeyRange;
 pub use crate::f2::storage::l0::delvec::CChainStamp;
 pub use crate::f2::storage::part::prune::CF2KeySet;
 pub use sift_f2_l0::l0_wire::L0ShardDirData as CL0ShardDirData;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUniqConflict {
-    pub found: c_int,
-    pub in_stage: bool,
-    pub _pad0: [u8; 3],
-    pub xwait: u32,
-    pub token: u32,
-    pub at: CItemPointerData,
-    pub _pad1: u16,
-}
-pub type CUniqSlabKeyFn = unsafe fn(*mut c_void, *mut c_void) -> Result<u64, sift_host::SiftError>;
-pub type CUniqFpPutFn = unsafe fn(*mut c_void, u64) -> bool;
 const _: () = assert!(core::mem::size_of::<CRelFileLocator>() == 12);
 const _: () = assert!(core::mem::size_of::<CItemPointerData>() == 6);
 const _: () = assert!(core::mem::size_of::<CUniqPartId>() == 24);
-const _: () = assert!(core::mem::size_of::<CUniqKey>() == 56);
 const _: () = assert!(core::mem::size_of::<CUniqHit>() == 12);
-const _: () = assert!(core::mem::size_of::<CUniqHits>() == 16);
-const _: () = assert!(core::mem::size_of::<CShmUniqEntry>() == 64);
-const _: () = assert!(core::mem::size_of::<CUniqLookup>() == 24);
 const _: () = assert!(core::mem::size_of::<CUniqFilterHdr>() == 16);
 const _: () = {
     assert!(core::mem::size_of::<CL0HeapRef>() == 12);
@@ -235,170 +117,19 @@ pub(crate) fn pe_key_hi(pe: *const u8) -> *const u8 {
     unsafe { pe.add(48) }
 }
 #[inline]
-pub(crate) fn pe_l0_slab_blk_mut(pe: *mut u8) -> *mut u32 {
-    unsafe { pe.add(104).cast() }
-}
-#[inline]
 pub(crate) fn tv_l0_head(tv: *const u8) -> u32 {
     unsafe { *tv.add(28).cast() }
 }
-#[inline]
-pub(crate) fn tv_l0_head_mut(tv: *mut u8) -> *mut u32 {
-    unsafe { tv.add(28).cast() }
-}
-pub use crate::f2::storage::l0::gbuf::{
-    sift_cache_commit as sift_r3_uniq_cache_commit, sift_cache_room as sift_r3_uniq_cache_room,
-};
+pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 pub use crate::host::sift_cache_limit_bytes as sift_r3_uniq_cache_limit_bytes;
 pub use crate::host::sift_cache_used_in_xact as sift_r3_uniq_cache_used_in_xact;
-pub use crate::host::sift_dsm_why as sift_r3_uniq_dsm_why;
-#[inline]
-pub unsafe fn sift_r3_uniq_cache_create_cx_try(
-    name: *const c_char,
-    parent: *mut sift_abi::HostMemCtx,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, err| unsafe {
-        if !parent.is_null() {
-            sift_r3_host_cache_create_child(parent, name, out, err)
-        } else {
-            crate::host::sift_rs_r3_cache_create_context(name, out, err)
-        }
-    })
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::host::sift_cache_delete_context(cx) };
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_varlena_inline(datum: usize, out_ptr: &mut *const u8, out_len: &mut c_int) -> bool {
-    let p = datum as *const u8;
-    unsafe {
-        let b0 = *p;
-        if (b0 & 1) != 0 {
-            if b0 == 1 {
-                return false;
-            }
-            *out_len = i32::from(b0 >> 1) - 1;
-            *out_ptr = p.add(1);
-            return true;
-        }
-        if (b0 & 2) != 0 {
-            return false;
-        }
-        let h = u32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]);
-        *out_len = ((h >> 2) & 0x3FFF_FFFF) as i32 - 4;
-        *out_ptr = p.add(4);
-        true
-    }
-}
-pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
-    let mut loc = crate::f2::storage::abi::base::CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-    unsafe { crate::f2::storage::abi::base::sift_f2d_rel_locator(rel, &mut loc) };
-    CRelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
+    unsafe { (*rel).locator() }
 }
-pub use crate::f2::manifest::core::sift_manifest_overlaps as sift_r3_uniq_manifest_overlaps;
-#[inline]
-pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2KeySet) -> bool {
-    unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index) }
-}
-pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
-#[inline]
-pub unsafe fn sift_r3_uniq_first_reaching(plan: *const sift_pg_sys::pg::Plan, lo: *const u8) -> c_int {
-    unsafe { sift_f2_first_reaching(plan.cast(), lo) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_last_overlapping(plan: *const sift_pg_sys::pg::Plan, first: c_int, hi: *const u8) -> c_int {
-    unsafe { sift_f2_last_overlapping(plan.cast(), first, hi) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_walk_init(
-    w: *mut crate::f2::storage::root::entry::CWalk,
-    rel: *mut HostRel,
-    label: *const c_char,
-) {
-    unsafe {
-        *w = crate::f2::storage::root::entry::CWalk { rel, what: label, steps: 0, bound: 1024 };
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_walk_on_try(
-    w: *mut crate::f2::storage::root::entry::CWalk,
-    blk: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let wr = &mut *w.cast::<crate::f2::storage::root::entry::CWalk>();
-        if blk == INVALID_BLOCK_NUMBER {
-            return Ok(false);
-        }
-        wr.steps += 1;
-        if wr.steps > wr.bound {
-            crate::f2::storage::root::entry::sift_rs_walk_grow(&mut *wr, blk)?;
-        }
-        Ok(true)
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_slab_lru_find(loc: &CRelFileLocator, part_id: u64) -> *mut c_void {
-    unsafe { sift_r3_uniq_lru_find(false, loc, part_id, core::ptr::null_mut(), core::ptr::null_mut()) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_slab_lru_enter_try(
-    loc: &CRelFileLocator,
-    part_id: u64,
-    filter: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let _ = unsafe { sift_r3_uniq_lru_enter_try(false, loc, part_id, filter)? };
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_slab_lru_forget(loc: *const CRelFileLocator) {
-    unsafe { sift_r3_uniq_lru_forget(false, loc) };
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_parts_lru_find(
-    loc: &CRelFileLocator,
-    part_id: u64,
-    entry_out: &mut *mut c_void,
-    used_out: &mut u64,
-) -> *mut c_void {
-    unsafe { sift_r3_uniq_lru_find(true, loc, part_id, entry_out, used_out) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_parts_lru_enter_try(
-    loc: &CRelFileLocator,
-    part_id: u64,
-    filter: *mut c_void,
-) -> Result<(*mut c_void, u64), sift_host::SiftError> {
-    unsafe { sift_r3_uniq_lru_enter_try(true, loc, part_id, filter) }
-}
-#[inline]
-pub unsafe fn sift_r3_uniq_parts_lru_forget(loc: *const CRelFileLocator) {
-    unsafe { sift_r3_uniq_lru_forget(true, loc) };
-}
-#[inline]
-unsafe fn sift_f2_first_reaching(plan: *const sift_abi::handles::SiftPlanSnapshot, lo: *const u8) -> c_int {
-    unsafe { crate::f2::storage::build::scan::sift_f2_first_reaching(plan.cast(), lo) }
-}
-#[inline]
-unsafe fn sift_f2_last_overlapping(
-    plan: *const sift_abi::handles::SiftPlanSnapshot,
-    first: c_int,
-    hi: *const u8,
-) -> c_int {
-    unsafe { crate::f2::storage::build::scan::sift_f2_last_overlapping(plan.cast(), first, hi) }
-}
-use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;
 pub use crate::f2::storage::root::stor::{
-    sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try, sift_r3_uniq_dsm_try,
-    sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
-    sift_r3_uniq_lwlock_rel, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink, sift_r3_uniq_test_dsm_fail_owned,
-    sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
+    sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact, sift_r3_uniq_phase_visit, sift_r3_uniq_step_unlink,
+    sift_r3_uniq_test_dsm_fail_owned,
 };
 sift_pg_base::ptr_field_accessors! {
     pub(crate) fn plan_npartitions_mut(p: *mut c_void) -> *mut c_int = @84;

@@ -43,7 +43,7 @@ pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) 
     unsafe { *o = col_delta_ops_init(v) };
 }
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
-    if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
+    if unsafe { sift_standby_recycled(&*r.cast(), b, s, v) } {
         cd_report_err(r.cast(), 3, c"a column delta page was recycled during the scan, retry".as_ptr())?;
     }
     Ok(())
@@ -202,13 +202,13 @@ fn cdi_load_pruned_rs(
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             part_tail_read_inner(
-                rel,
+                &*rel,
                 &*ptr::from_ref(e).cast::<sift_f2_manifest::wire::SiftPartitionEntry>(),
                 &mut *ptr::from_mut(&mut tv),
             )?;
             return cdi_read_cap_rs(rel, e, &tv, smv, pr, c);
         }
-        let guard = StructReadGuard::begin(rel)?;
+        let guard = StructReadGuard::begin(&*rel)?;
         let mut now = *e;
         let pg = if !pr.is_null() { (*pr).part_gen } else { 0 };
         if !sift_part_tail_read_chain_at(
@@ -465,9 +465,9 @@ pub unsafe fn cdi_plan_try(
                 &mut found,
             )?;
             if found && (cur.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages = u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&cur).cast()).npages);
+                chain_pages = u32::from(sift_manifest_read_col_delta(&*rel, ptr::from_ref(&cur).cast()).npages);
             } else if (loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                chain_pages = u32::from(sift_manifest_read_col_delta(rel, ptr::from_ref(&loc.entry).cast()).npages);
+                chain_pages = u32::from(sift_manifest_read_col_delta(&*rel, ptr::from_ref(&loc.entry).cast()).npages);
             }
         }
         let _ = cd_txn_stage_get_host(ts.cast());

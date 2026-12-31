@@ -10,6 +10,7 @@ use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
 pub use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
@@ -159,7 +160,7 @@ pub(crate) fn sift_f2c_compact_visit(tag: c_int) {
 }
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock, sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
+    sift_f2c_page_lock, sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
 };
 use crate::storage::compact::runner::rust_deps::sift_part_tail_read;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE};
@@ -282,7 +283,7 @@ pub unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) ->
     }
     unsafe { sift_pg_base::pg::pg_try_eb(err, f) }
 }
-pub unsafe fn pg_try<R, F>(f: F) -> Result<R, SiftError>
+pub fn pg_try<R, F>(f: F) -> Result<R, SiftError>
 where
     R: Copy,
     F: Copy + FnOnce() -> R,
@@ -291,11 +292,12 @@ where
         assert!(!needs_drop::<F>());
         assert!(!needs_drop::<R>());
     }
+    // SAFETY: neither the closure nor its result has a destructor that a jump could skip.
     unsafe { sift_pg_base::pg::pg_try_call(f) }
 }
 #[inline]
 pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
-    unsafe { pg_try(f) }
+    pg_try(f)
 }
 #[inline]
 pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
@@ -341,13 +343,13 @@ pub(crate) struct PageLockGuard {
 }
 impl PageLockGuard {
     pub(crate) unsafe fn acquire(rel: *mut HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
-        let got = unsafe { pg_try(move || sift_f2c_page_lock(rel, blkno, nowait))? };
+        let got = unsafe { pg_try(move || sift_f2c_page_lock(&*rel, blkno, nowait))? };
         Ok(got.then_some(Self { rel, blkno }))
     }
 }
 impl Drop for PageLockGuard {
     fn drop(&mut self) {
-        unsafe { sift_f2c_page_unlock(self.rel, self.blkno) };
+        unsafe { sift_f2c_page_unlock(&*self.rel, self.blkno) };
     }
 }
 pub(crate) struct CommitLockGuard {
@@ -356,7 +358,7 @@ pub(crate) struct CommitLockGuard {
 impl CommitLockGuard {
     pub(crate) unsafe fn acquire() -> Option<Self> {
         unsafe {
-            let holdoff = sift_f2c_holdoff_count();
+            let holdoff = xact::interrupt_holdoff_count();
             if sift_maint_par_commit_lock() { Some(Self { holdoff }) } else { None }
         }
     }

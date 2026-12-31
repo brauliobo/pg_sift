@@ -4,15 +4,14 @@ pub use crate::storage::compact::runner::vac::run_types::{
     SIFT_PHASE_RELOCATE, rewrite_output_budget, sift_f2_fold_due_raw, sift_f2_vac_output_budget,
 };
 use sift_abi::handles::SiftF2Trace;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_sys::pg::IndexVacuumInfo;
 #[inline]
 pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const core::ffi::c_char {
     unsafe { (crate::host::sift_list_lookup_option(rel)).cast() }
 }
 pub(crate) use crate::f2::consts::SIFT_MK_SLAB_FLUSH;
-use crate::f2::storage::abi::base::{
-    CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_rel_locator,
-};
+use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset};
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_MK_COMPACT_L2};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -81,8 +80,8 @@ const _: () = assert!(size_of::<CSiftSlabDue>() == 16);
 const _: () = assert!(size_of::<CSiftFsmStats>() == 192);
 const _: () = assert!(size_of::<CSiftColMeta>() == 432);
 const _: () = assert!(size_of::<CIndexBulkDeleteResult>() == 40);
-pub(crate) struct RunHostCtx {
-    pub rel: *mut HostRel,
+pub(crate) struct RunHostCtx<'r> {
+    pub rel: &'r HostRel,
     pub spec: *const CSiftPartSpec,
     pub e: *const CSiftPartitionEntry,
     pub horizon: u64,
@@ -111,8 +110,8 @@ pub(crate) struct RunHostCtx {
     pub window: *mut CSiftMaintWindow,
     pub meta_after: CSiftColMeta,
 }
-impl RunHostCtx {
-    pub fn base(rel: *mut HostRel, spec: *const CSiftPartSpec, horizon: u64, cut: CSiftCompactCut) -> Self {
+impl<'r> RunHostCtx<'r> {
+    pub fn base(rel: &'r HostRel, spec: *const CSiftPartSpec, horizon: u64, cut: CSiftCompactCut) -> Self {
         Self {
             rel,
             spec,
@@ -156,7 +155,7 @@ pub use crate::host::sift_f2_scope_refresh_merged;
 pub use crate::pg::externs::sift_xid_unassignable;
 #[inline]
 pub(crate) unsafe fn sift_col_open_meta(rel: *mut HostRel, out: *mut CSiftColMeta) -> *mut c_void {
-    (unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_open_meta(rel, out.cast()) }).cast_mut().cast()
+    (unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_open_meta(&*rel, out.cast()) }).cast_mut().cast()
 }
 pub use crate::f2::storage::compact::runner::vac::maint_api::sift_col_meta_note_ok;
 #[inline]
@@ -184,14 +183,15 @@ pub(crate) unsafe fn sift_f2_say_vacuum(tr: *mut c_void, level: c_int, removed: 
 }
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_finish_sweep_u64set, sift_f2v_is_autovac, sift_f2v_keeps_dead, sift_f2v_limits_cd_fold,
-    sift_f2v_maint_ring_swap, sift_f2v_now_us, sift_f2v_rel_id, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index,
-    sift_f2v_sweep_env, sift_f2v_vac_update_costs,
+    sift_f2v_maint_ring_swap, sift_f2v_now_us, sift_f2v_rel_indisvalid, sift_f2v_rel_is_index, sift_f2v_sweep_env,
+    sift_f2v_vac_update_costs,
 };
 pub(crate) use crate::storage::compact::runner::pg_try::{sift_col_delta_fold_gens, sift_col_delta_gc};
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_compact_pack_tails;
 pub use crate::storage::compact::runner::rust_deps::sift_del_bulk;
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_f2_track_seal_step;
 pub use crate::storage::compact::runner::rust_deps::sift_fsm_meta_pool_drain;
+pub(crate) use crate::storage::compact::runner::rust_deps::sift_fsm_quarantine_backpressure;
 pub(crate) use crate::storage::compact::runner::rust_deps::sift_fsm_sweep_due;
 pub use crate::storage::compact::runner::rust_deps::sift_fsm_tail_shrink;
 pub use crate::storage::compact::runner::rust_deps::{
@@ -199,9 +199,6 @@ pub use crate::storage::compact::runner::rust_deps::{
     sift_f2_tail_relocate_ex,
 };
 pub(crate) use crate::storage::compact::runner::rust_deps::{sift_f2_journal_trim, sift_f2_rel};
-pub(crate) use crate::storage::compact::runner::rust_deps::{
-    sift_fsm_quarantine_backpressure, sift_fsm_quarantine_backpressure_for,
-};
 pub use crate::storage::compact::runner::rust_deps::{
     sift_fsm_reclaim, sift_fsm_reclaim_maintenance, sift_fsm_reusable_blocks, sift_fsm_stats_fast,
 };
@@ -227,7 +224,7 @@ pub unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
     }
 }
 pub unsafe fn sift_f2_fold_due(rel: *mut HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
-    unsafe { sift_f2_fold_due_raw(rel, u32::from(anchor.npages), anchor.flags, bytes) }
+    unsafe { sift_f2_fold_due_raw(&*rel, u32::from(anchor.npages), anchor.flags, bytes) }
 }
 pub unsafe fn sift_f2_vac_stage_chunk(
     batch: *mut CSiftCompactBatch,
@@ -356,7 +353,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
             sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1) as u64, &cut, &mut ngroups)
         } else {
             sift_f2_vac_plan_partition(
-                rel,
+                &*rel,
                 spec,
                 e,
                 parts,
@@ -376,7 +373,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
             && ngroups == 0
             && plan_budget < full_budget
             && sift_f2_vac_planned_groups(
-                rel,
+                &*rel,
                 spec,
                 e,
                 horizon,
@@ -396,7 +393,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
         let (mut _mp, mut _fb, mut l0_max) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
         let dead_scale = sift_f2_compact_policy(rel).dead_scale;
-        let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
+        let mut hctx = RunHostCtx::base(&*rel, spec, horizon, cut);
         hctx.e = e;
         hctx.cx = cx;
         hctx.groups = groups;
@@ -451,7 +448,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let f = pg_try(move || sift_f2_rel(rel))?;
             let mut meta_before: CSiftColMeta = sift_pg_base::zero::FromZeros::new_zeroed();
             let mb_ptr = &raw mut meta_before;
-            pg_try_void(move || sift_f2v_meta_read(rel, mb_ptr))?;
+            pg_try_void(move || sift_f2v_meta_read(&*rel, mb_ptr))?;
             let capture_cutoff = stats.is_null();
             if stats.is_null() {
                 stats = pg_alloc(ptr::null_mut(), size_of::<CIndexBulkDeleteResult>(), true).cast();
@@ -469,8 +466,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             sift_f2v_maint_ring_swap(true, &mut prev_ring);
             let budget_owner = sift_f2v_is_autovac() && sift_maint_step_begin();
             let mut vac_read = false;
-            let mut loc = CRelFileLocator::default();
-            sift_f2d_rel_locator(rel, &mut loc);
+            let loc = (*rel).locator();
             let pass_gen_floor = meta_before.next_gen.min(sift_lease_gen_cursor(&*(&raw const loc).cast())?);
             let budget = if full { u64::MAX } else { sift_vacuum_rewrite_budget(false) };
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
@@ -499,7 +495,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                             sift_horizon_vacuum_read_end(self.rel);
                         }
                         if self.vac_hold {
-                            sift_maint_rel_vacuum_end(sift_f2v_rel_id(self.rel), self.vac_done, self.vac_owed);
+                            sift_maint_rel_vacuum_end((*self.rel).oid(), self.vac_done, self.vac_owed);
                         }
                         if self.budget_owner {
                             sift_maint_step_end();
@@ -523,7 +519,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 cx,
                 errctx: ptr::null_mut(),
             };
-            let mut hctx = RunHostCtx::base(rel, &(&*f).spec, horizon, cut);
+            let mut hctx = RunHostCtx::base(&*rel, &(&*f).spec, horizon, cut);
             hctx.cx = cx;
             hctx.info = info;
             hctx.stats = stats;
@@ -541,12 +537,12 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let vh = pg_try(move || {
                 let mut hold = false;
                 if !sift_f2v_is_autovac() || full {
-                    hold = sift_maint_rel_vacuum_begin(sift_f2v_rel_id(rel), capture_cutoff);
+                    hold = sift_maint_rel_vacuum_begin((*rel).oid(), capture_cutoff);
                 }
                 sift_f2_trace_begin(tr_ptr.cast(), rel, SIFT_JOB_VACUUM, verbose);
                 hold
             })?;
-            sift_errctx_push(ec_ptr.cast(), sift_f2v_rel_id(rel));
+            sift_errctx_push(ec_ptr.cast(), (*rel).oid());
             fin.errctx = ec_ptr;
             fin.vac_hold = vh;
             hctx.vac_hold = vh;

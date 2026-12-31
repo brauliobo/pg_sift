@@ -1,320 +1,265 @@
-use crate::f2::manifest::fsm::alloc::sift_rs_fsm_slab_pick;
+use crate::f2::manifest::core_f2_wrap::rel_nblocks;
+use crate::f2::manifest::edit::{Lock, PageSlot, PgBuf, PgXlog};
 use crate::f2::manifest::fsm::core::sift_fsm_class_floor;
-use crate::f2::manifest::fsm::ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
-use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
-use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
-use crate::f2::manifest::fsm::rt::{read_list_page_inner, read_root_inner};
-use crate::f2::manifest::fsm::rt_chain::{
-    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp, root_slabs_hdr,
-    sift_fsm_dir_free, table_slabs_ptr, xlog_registered,
-};
-use crate::f2::manifest::fsm::rt_slab::slab_take_window_inner;
+use crate::f2::manifest::fsm::rehome_coalesce::meta_move_active;
+#[cfg(feature = "testing")]
+use crate::f2::manifest::fsm::rt::read_root;
+use crate::f2::manifest::fsm::rt::{FsmCtx, read_list_page};
+use crate::f2::manifest::fsm::rt_chain::{SlabDir, change_chain_page, read_chain_page};
+use crate::f2::manifest::fsm::rt_slab::slab_take_window;
 use crate::f2::manifest::fsm::slab_sweep::{
-    CRsRelLocator, sift_rs_fsm_chain_memo_find, sift_rs_fsm_chain_memo_put, sift_rs_fsm_chain_memo_set_free,
-    sift_rs_fsm_chain_memo_with_free, sift_rs_fsm_slab_set_in_page,
+    chain_memo_find, chain_memo_put, chain_memo_set_free, chain_memo_with_free, locator,
 };
-use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf, PgXlog,
-    XLOG_PAGE_LIMIT, pg_call_res, sift_f2_pg_buf_unlock_release, sift_f2_pg_now_us, sift_f2_pg_run_cb_try,
-    sift_f2_pg_xlog_register_try,
-};
-use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, SIFT_FSM_BLKNO, sift_f2_pg_rel_locator};
-use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use crate::f2::manifest::page::Table;
+use crate::f2::manifest::pg_io::{SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, pg_check_interrupts, sift_f2_pg_now_us};
 use sift_abi::HostRel;
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_f2_fsm::wire::SiftFsmSlab;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_fsm::alloc::pick_free_slab_owner;
+use sift_f2_fsm::pages::FsmListPage;
+use sift_f2_fsm::repack::visit_list_pages;
+use sift_f2_fsm::slab::slab_table_find;
+use sift_f2_fsm::slab_ops::slab_set_in_page;
+#[cfg(feature = "testing")]
+use sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmExtent};
-use sift_f2_manifest::meta::meta_seal_buf;
-use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use sift_host::SiftError;
-/* ---- List operations (formerly core/f2/fsm/lists.c) ---- */
-pub(crate) unsafe fn push_class_in_inner(
-    c: &CFsmCtx,
-    x: *mut CSiftXlog,
-    root: *mut u8,
-    cls: c_int,
-    ext: *const SiftFsmExtent,
-    n: c_int,
-) -> Result<c_int, SiftError> {
-    unsafe {
-        let rel = c.rel;
-        let m = fsm_meta_mut(root);
-        let head = m.class_head[cls as usize];
-        let mut page = ptr::null_mut();
-        if head != INVALID_BLOCK_NUMBER {
-            page = xlog_registered(x, head);
-            if page.is_null() {
-                let hbuf = read_list_page_inner(rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
-                let nentries = (*hbuf.page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
-                if (nentries as usize) < SIFT_FSM_PAGE_CAP {
-                    let raw_hbuf = hbuf.buf;
-                    let res = sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page);
-                    if res.is_ok() {
-                        let _ = hbuf.into_raw();
-                    }
-                    res?;
-                }
-            }
-            if !page.is_null() {
-                let nentries = (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>()).nentries;
-                if (nentries as usize) >= SIFT_FSM_PAGE_CAP {
-                    page = ptr::null_mut();
-                }
-            }
-        }
-        if page.is_null() {
-            if (*x).n == XLOG_PAGE_LIMIT - 1 && (*root_slabs_hdr(root)).chain != 0 {
+use sift_host::{BlockNo, SiftError};
+
+/// The first page of a list when it has room for one more extent.
+fn head_with_room(rel: &HostRel, x: &mut PgXlog<'_>, cls: usize, head: u32) -> Result<Option<PageSlot>, SiftError> {
+    if head == INVALID_BLOCK_NUMBER {
+        return Ok(None);
+    }
+    if let Some(slot) = x.find(head) {
+        return Ok(((x.page(slot).list().nentries as usize) < SIFT_FSM_PAGE_CAP).then_some(slot));
+    }
+    let buf = read_list_page(rel, head, cls as u16, Lock::Exclusive)?;
+    if buf.page().list().nentries as usize >= SIFT_FSM_PAGE_CAP {
+        return Ok(None);
+    }
+    x.register(buf).map(Some)
+}
+
+/// Lists free extents of one class, and returns how many had room.
+pub(crate) fn push_class_in(
+    rel: &HostRel,
+    x: &mut PgXlog<'_>,
+    root: PageSlot,
+    cls: usize,
+    extents: &[SiftFsmExtent],
+) -> Result<usize, SiftError> {
+    let head = x.page(root).meta().class_head[cls];
+    let page = match head_with_room(rel, x, cls, head)? {
+        Some(page) => page,
+        None => {
+            if x.len() == XLOG_PAGE_LIMIT as usize - 1 && x.page(root).table(Table::Root).chain != 0 {
                 return Ok(0);
             }
-            let blk = slab_take_inner(rel, x, root)?;
-            if blk == INVALID_BLOCK_NUMBER {
+            let Some(blk) = slab_take(rel, x, root)? else {
                 return Ok(0);
-            }
-            let buf = PgBuf::new_blk(rel, blk)?;
-            let raw_buf = buf.buf;
-            let r = sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page);
-            if r.is_ok() {
-                let _ = buf.into_raw();
-            }
-            r?;
-            sift_rs_fsm_init_list_page(page, cls as u16, 0, head);
-            m.class_head[cls as usize] = blk;
+            };
+            let page = x.register_new(PgBuf::new_blk(rel, blk)?)?;
+            x.page_mut(page).init_list(cls as u16, 0, head);
+            x.page_mut(root).meta_mut().class_head[cls] = blk;
+            page
         }
-        let take = sift_rs_fsm_list_insert_sorted(page, ext, n)?;
-        m.class_free_extents[cls as usize] = m.class_free_extents[cls as usize].wrapping_add(take as u32);
-        Ok(take)
-    }
+    };
+    let taken = FsmListPage::insert_sorted_desc_in_buf(x.page_mut(page), extents)?;
+    let listed = &mut x.page_mut(root).meta_mut().class_free_extents[cls];
+    *listed = listed.wrapping_add(taken as u32);
+    Ok(taken)
 }
-pub(crate) fn push_free_run_step_inner(c: &CFsmCtx, mut start: u32, mut n: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let before = n;
-        let mut x = PgXlog::start(c.rel, c.buf0)?;
-        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
-        let root = x.register_owned(root_buf, 0)?;
-        while n > 0 && x.raw.n < XLOG_PAGE_LIMIT {
-            let cls = sift_fsm_class_floor(u64::from(n));
-            let extent = SiftFsmExtent { start, nblocks: 1u32 << cls, fence: 0 };
-            if push_class_in_inner(c, &mut x.raw, root, cls, &extent, 1)? == 0 {
-                break;
-            }
-            start += extent.nblocks;
-            n -= extent.nblocks;
+
+/// Lists the front of a free run as far as the change has room, and returns how many blocks of it.
+pub(crate) fn push_run_in(
+    rel: &HostRel,
+    x: &mut PgXlog<'_>,
+    root: PageSlot,
+    start: u32,
+    n: u32,
+) -> Result<u32, SiftError> {
+    let mut left = n;
+    while left > 0 && !x.is_full() {
+        let cls = sift_fsm_class_floor(u64::from(left));
+        let extent = SiftFsmExtent { start: start + (n - left), nblocks: 1 << cls, fence: 0 };
+        if push_class_in(rel, x, root, cls, &[extent])? == 0 {
+            break;
         }
-        if n == before {
-            x.abort();
-        } else {
-            sift_fsm_root_seal(root);
-            x.finish()?;
-        }
-        Ok(before - n)
+        left -= extent.nblocks;
     }
+    Ok(n - left)
 }
-pub unsafe extern "C" fn sift_fsm_ctx_try(
-    c: *mut CFsmCtx,
-    fn_ptr: unsafe extern "C" fn(*mut CFsmCtx, *mut c_void),
-    arg: *mut c_void,
-    _holdoff: u32,
-) {
-    unsafe {
-        let rel = (*c).rel;
-        pg_call_res(rel, || {
-            let res = sift_f2_pg_run_cb_try(fn_ptr, c, arg);
-            if res.is_err() {
-                sift_f2_pg_buf_unlock_release((*c).buf0);
-            }
-            res
-        });
+
+/// Lists the front of a free run in one change, and returns how many blocks of it.
+pub(crate) fn push_free_run_step(c: &mut FsmCtx<'_>, start: u32, n: u32) -> Result<u32, SiftError> {
+    let rel = c.rel;
+    let (mut x, root) = c.change_root()?;
+    let listed = push_run_in(rel, &mut x, root, start, n)?;
+    if listed > 0 {
+        x.page_mut(root).seal_root();
+        x.finish()?;
     }
+    Ok(listed)
 }
-pub(crate) fn note_shrink_inner(rel: *mut HostRel, buf_guard: PgBuf, blocked: u16, cut: bool) -> Result<(), SiftError> {
-    let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
-    let p0 = x.register_owned(buf_guard, 0)?;
-    unsafe {
-        let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
+
+pub(crate) fn note_shrink(rel: &HostRel, meta: PgBuf, blocked: u16, cut: bool) -> Result<(), SiftError> {
+    let mut x = PgXlog::start(rel)?;
+    let meta = x.register(meta)?;
+    x.page_mut(meta).edit_index_meta(|m| {
         m.shrink_blocked = blocked;
         if cut {
             m.last_shrink_at = sift_f2_pg_now_us();
         }
-        let sz = m.common.struct_size as usize;
-        meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
-    }
+    });
     x.finish()
 }
-unsafe fn slab_owner_inner(rel: *mut HostRel, root: *mut u8, x: *mut CSiftXlog, blk: u32) -> Result<u32, SiftError> {
-    unsafe {
-        if sift_rs_fsm_table_find(root_slabs_hdr(root), blk) >= 0 {
-            return Ok(SIFT_FSM_BLKNO);
-        }
-        let head = (*root_slabs_hdr(root)).chain;
-        if head == 0 {
-            return Ok(INVALID_BLOCK_NUMBER);
-        }
-        let stamp = root_chain_stamp(root);
-        let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        if let Some(owner) = sift_rs_fsm_chain_memo_find(loc, head, stamp, blk) {
-            return Ok(owner);
-        }
-        let mut d = dir_read_inner(rel, root, x)?;
-        let (mut starts, mut ends, mut owners) = (Vec::new(), Vec::new(), Vec::new());
-        for i in 0..d.n as usize {
-            let on_p = *d.on.add(i);
-            if on_p > 0 {
-                let s = &**d.slab.add(i);
-                starts.push(s.start);
-                ends.push(s.start + s.nblocks);
-                owners.push(*d.blk.add(on_p as usize));
-            }
-        }
-        sift_fsm_dir_free(&mut d);
-        sift_rs_fsm_chain_memo_put(loc, head, stamp, &starts, ends.as_ptr(), owners.as_ptr(), starts.len() as u32);
-        Ok(sift_rs_fsm_chain_memo_find(loc, head, stamp, blk).unwrap_or(INVALID_BLOCK_NUMBER))
-    }
+
+/// Hands every page of a list to `visit`, and returns the last page.
+pub(crate) fn visit_list(
+    rel: &HostRel,
+    head: u32,
+    size_class: u16,
+    mut visit: impl FnMut(&FsmListPage) -> Result<(), SiftError>,
+) -> Result<u32, SiftError> {
+    let read = |blk| Ok(**read_list_page(rel, blk, size_class, Lock::Share)?.page());
+    visit_list_pages(head, size_class, rel_nblocks(rel)? as usize, read, pg_check_interrupts, |_, page| visit(page))
 }
-pub(crate) unsafe fn slab_contains_in_inner(
-    rel: *mut HostRel,
-    root: *mut u8,
-    x: *mut CSiftXlog,
-    blk: u32,
-) -> Result<bool, SiftError> {
-    Ok(unsafe { slab_owner_inner(rel, root, x, blk)? } != INVALID_BLOCK_NUMBER)
-}
-pub(crate) unsafe fn slab_pick_inner(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    root: *mut u8,
-    page: &mut *mut u8,
-) -> Result<*mut SiftFsmSlab, SiftError> {
-    unsafe {
-        let head = (*root_slabs_hdr(root)).chain;
-        let stamp = if head != 0 { root_chain_stamp(root) } else { 0 };
-        let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        let skip = if head != 0 { sift_rs_fsm_chain_memo_with_free(loc, head, stamp) } else { 0 };
-        *page = root;
-        let prefer_partial = !sift_fsm_meta_move_active(rel);
-        let Some((owner, idx, new_hint)) = sift_rs_fsm_slab_pick(root.cast_const(), prefer_partial, skip, |blk| {
-            let mut out_page = [0u8; BLCKSZ];
-            let p = xlog_registered(x, blk);
-            if !p.is_null() {
-                sift_pg_base::guard::copy_opt(p, out_page.as_mut_ptr(), BLCKSZ);
-            } else {
-                let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
-                sift_pg_base::guard::copy_opt(buf.page, out_page.as_mut_ptr(), BLCKSZ);
-            }
-            Ok(out_page)
-        })?
-        else {
-            return Ok(ptr::null_mut());
-        };
-        if owner == SIFT_FSM_BLKNO {
-            return Ok(table_slabs_ptr(root_slabs_hdr(root)).add(idx as usize));
-        }
-        if new_hint != 0 && head != 0 {
-            sift_rs_fsm_chain_memo_set_free(loc, head, stamp, new_hint);
-        }
-        let p = lock_and_register_chain_page(rel, x, owner)?;
-        *page = p;
-        Ok(table_slabs_ptr(chain_slabs_hdr(p)).add(idx as usize))
-    }
-}
-unsafe fn lock_and_register_chain_page(rel: *mut HostRel, x: *mut CSiftXlog, owner: u32) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let reg = xlog_registered(x, owner);
-        if !reg.is_null() {
-            return Ok(reg);
-        }
-        let buf = chain_read_buf_inner(rel, owner, BUFFER_LOCK_EXCLUSIVE)?;
-        let (mut out_p, raw_buf) = (ptr::null_mut(), buf.buf);
-        let r = sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut out_p);
-        if r.is_ok() {
-            let _ = buf.into_raw();
-        }
-        r?;
-        Ok(out_p)
-    }
-}
-pub(crate) unsafe fn slab_take_inner(rel: *mut HostRel, x: *mut CSiftXlog, root: *mut u8) -> Result<u32, SiftError> {
-    let (mut blk, mut mask) = (INVALID_BLOCK_NUMBER, 0u32);
-    unsafe { slab_take_window_inner(rel, x, root, 1, &mut blk, &mut mask)? };
-    Ok(blk)
-}
-unsafe fn slab_set_inner(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    root: *mut u8,
-    owner: u32,
-    blk: u32,
-    free: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if owner == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::corrupt_index(format!("Block {blk} is outside the metadata slabs.")));
-        }
-        let chain_page =
-            if owner == SIFT_FSM_BLKNO { ptr::null_mut() } else { lock_and_register_chain_page(rel, x, owner)? };
-        sift_rs_fsm_slab_set_in_page(root, chain_page, owner, blk, free)
-    }
-}
-pub(crate) unsafe fn slab_can_put_inner(
-    rel: *mut HostRel,
-    root: *mut u8,
-    x: *mut CSiftXlog,
-    blk: u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let owner = slab_owner_inner(rel, root, x, blk)?;
-        Ok(owner == SIFT_FSM_BLKNO || !xlog_registered(x, owner).is_null() || { (*x).n } < XLOG_PAGE_LIMIT)
-    }
-}
-pub(crate) unsafe fn slab_put_inner(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-    root: *mut u8,
-    blk: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let owner = slab_owner_inner(rel, root, x, blk)?;
-        slab_set_inner(rel, x, root, owner, blk, true)
-    }
-}
-pub(crate) unsafe fn slab_mark_inner(
-    rel: *mut HostRel,
-    blk: *const u32,
-    n: c_int,
-    free: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if n <= 0 || blk.is_null() {
-            return Ok(());
-        }
-        let mut rem = sift_pg_base::guard::opt_slice(blk, n as usize);
-        while !rem.is_empty() {
-            let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
-            let root_buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_EXCLUSIVE)?;
-            let root = x.register_owned(root_buf, 0)?;
-            let mut taken = 0usize;
-            for &b in rem {
-                let owner = slab_owner_inner(rel, root, &mut x.raw, b)?;
-                if owner != SIFT_FSM_BLKNO && x.raw.n == XLOG_PAGE_LIMIT && (xlog_registered(&x.raw, owner)).is_null() {
-                    break;
-                }
-                slab_set_inner(rel, &mut x.raw, root, owner, b, free)?;
-                taken += 1;
-            }
-            rem = &rem[taken..];
-            sift_fsm_root_seal(root);
-            x.finish()?;
-        }
+
+/// The extents in the queue of released blocks.
+#[cfg(feature = "testing")]
+pub fn queue_extents(rel: &HostRel) -> Result<Vec<SiftFsmExtent>, SiftError> {
+    let root = read_root(rel, Lock::Share)?;
+    let mut queue = Vec::new();
+    visit_list(rel, root.page().meta().quarantine_head, SIFT_FSM_CLASS_QUEUE, |page| {
+        queue.extend_from_slice(&page.entries);
         Ok(())
-    }
+    })?;
+    Ok(queue)
 }
-pub(crate) unsafe fn sift_fsm_recycle_empty_slabs(c: *mut CFsmCtx, limit: u32) -> u32 {
-    unsafe { sift_fsm_recycle_slabs_batch(c.cast(), limit, false) }
-}
-pub(crate) unsafe fn sift_fsm_recycle_tail_slabs(c: *mut CFsmCtx) {
-    unsafe {
-        let _ = sift_fsm_recycle_slabs_batch(c.cast(), u32::MAX, true);
+
+/// The page that lists the slab with the block, if a slab has it.
+fn slab_owner(rel: &HostRel, x: &PgXlog<'_>, root: PageSlot, blk: u32) -> Result<Option<u32>, SiftError> {
+    let page = x.page(root);
+    if slab_table_find(page.slabs(Table::Root)?, BlockNo::new(blk)).is_some() {
+        return Ok(Some(SIFT_FSM_BLKNO));
     }
+    let head = page.table(Table::Root).chain;
+    if head == 0 {
+        return Ok(None);
+    }
+    let (loc, stamp) = (locator(rel), page.chain_stamp());
+    if let Some(owner) = chain_memo_find(loc, head, stamp, blk) {
+        return Ok(owner);
+    }
+    chain_memo_put(loc, head, stamp, SlabDir::read(rel, x, root)?.chain_addresses());
+    Ok(chain_memo_find(loc, head, stamp, blk).flatten())
+}
+
+pub(crate) fn slab_contains(rel: &HostRel, x: &PgXlog<'_>, root: PageSlot, blk: u32) -> Result<bool, SiftError> {
+    Ok(slab_owner(rel, x, root, blk)?.is_some())
+}
+
+/// A slab with a free page: the page that lists it, now part of the change, and its place there.
+pub(crate) fn slab_pick(
+    rel: &HostRel,
+    x: &mut PgXlog<'_>,
+    root: PageSlot,
+) -> Result<Option<(PageSlot, usize)>, SiftError> {
+    let page = x.page(root);
+    let head = page.table(Table::Root).chain;
+    let (loc, stamp) = (locator(rel), page.chain_stamp());
+    let skip = if head == 0 { 0 } else { chain_memo_with_free(loc, head, stamp) };
+    let picked = pick_free_slab_owner(page, !meta_move_active(rel), skip, |blk| {
+        Ok(match x.find(blk) {
+            Some(slot) => **x.page(slot),
+            None => **read_chain_page(rel, blk, Lock::Share)?.page(),
+        })
+    })?;
+    let Some((owner, index, hint)) = picked else {
+        return Ok(None);
+    };
+    if owner == SIFT_FSM_BLKNO {
+        return Ok(Some((root, index)));
+    }
+    if hint != 0 && head != 0 {
+        chain_memo_set_free(loc, head, stamp, hint);
+    }
+    Ok(Some((change_chain_page(rel, x, owner)?, index)))
+}
+
+/// Takes one free metadata page.
+pub(crate) fn slab_take(rel: &HostRel, x: &mut PgXlog<'_>, root: PageSlot) -> Result<Option<u32>, SiftError> {
+    Ok(slab_take_window(rel, x, root, 1)?.map(|(first, _)| first))
+}
+
+fn slab_set(
+    rel: &HostRel,
+    x: &mut PgXlog<'_>,
+    root: PageSlot,
+    owner: Option<u32>,
+    blk: u32,
+    free: bool,
+) -> Result<(), SiftError> {
+    let outside = || SiftError::corrupt_index(format!("Block {blk} is outside the metadata slabs."));
+    let owner = owner.ok_or_else(outside)?;
+    let (root, chain) = if owner == SIFT_FSM_BLKNO {
+        (x.page_mut(root), None)
+    } else {
+        let chain = change_chain_page(rel, x, owner)?;
+        let [root, chain] = x.pages_mut([root, chain])?;
+        (root, Some(&mut **chain))
+    };
+    slab_set_in_page(root, chain, BlockNo::new(owner), BlockNo::new(blk), free)
+}
+
+fn owner_fits(x: &PgXlog<'_>, owner: Option<u32>) -> bool {
+    owner == Some(SIFT_FSM_BLKNO) || !x.is_full() || owner.is_some_and(|owner| x.find(owner).is_some())
+}
+
+/// Whether the change has room to return the page to its slab.
+pub(crate) fn slab_can_put(rel: &HostRel, x: &PgXlog<'_>, root: PageSlot, blk: u32) -> Result<bool, SiftError> {
+    Ok(owner_fits(x, slab_owner(rel, x, root, blk)?))
+}
+
+/// Returns the front of a run to its slabs as far as the change has room, and returns how many blocks of it.
+pub(crate) fn slab_put_run(
+    rel: &HostRel,
+    x: &mut PgXlog<'_>,
+    root: PageSlot,
+    start: u32,
+    n: u32,
+) -> Result<u32, SiftError> {
+    for i in 0..n {
+        let owner = slab_owner(rel, x, root, start + i)?;
+        if !owner_fits(x, owner) {
+            return Ok(i);
+        }
+        slab_set(rel, x, root, owner, start + i, true)?;
+    }
+    Ok(n)
+}
+
+pub(crate) fn slab_put(rel: &HostRel, x: &mut PgXlog<'_>, root: PageSlot, blk: u32) -> Result<(), SiftError> {
+    let owner = slab_owner(rel, x, root, blk)?;
+    slab_set(rel, x, root, owner, blk, true)
+}
+
+/// Marks metadata pages as free or taken, in as many changes as they need.
+pub(crate) fn slab_mark(rel: &HostRel, mut blks: &[u32], free: bool) -> Result<(), SiftError> {
+    while !blks.is_empty() {
+        let mut x = PgXlog::start(rel)?;
+        let root = x.register(PgBuf::read(rel, SIFT_FSM_BLKNO, Lock::Exclusive)?)?;
+        let mut marked = 0;
+        for &blk in blks {
+            let owner = slab_owner(rel, &x, root, blk)?;
+            if owner.is_some() && !owner_fits(&x, owner) {
+                break;
+            }
+            slab_set(rel, &mut x, root, owner, blk, free)?;
+            marked += 1;
+        }
+        blks = &blks[marked..];
+        x.page_mut(root).seal_root();
+        x.finish()?;
+    }
+    Ok(())
 }

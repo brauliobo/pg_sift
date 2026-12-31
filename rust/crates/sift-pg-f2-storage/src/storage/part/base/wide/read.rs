@@ -1,6 +1,6 @@
 use super::*;
 pub(crate) fn wide_read_ranges_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
@@ -14,7 +14,7 @@ pub(crate) fn wide_read_ranges_impl(
     if n == 1 {
         let r0 = unsafe { *ranges };
         return wide_read_one(
-            rel,
+            rel.as_ptr(),
             part,
             r0.off,
             r0.len as u64,
@@ -31,7 +31,7 @@ pub(crate) fn wide_read_ranges_impl(
         let off = r.off;
         let len = r.len as u64;
         if off < wp.meta.granules_sec_off || off + len > wp.meta.granules_sec_off + wp.meta.granules_sec_len {
-            wide_read_one(rel, part, off, len, unsafe { dst_base.add(r.dst_off as usize) }, cache_put)?;
+            wide_read_one(rel.as_ptr(), part, off, len, unsafe { dst_base.add(r.dst_off as usize) }, cache_put)?;
             continue;
         }
         let lo = unsafe { sift_pg_base::guard::opt_slice(wp.granules, wp.ngranules as usize) }
@@ -40,7 +40,7 @@ pub(crate) fn wide_read_ranges_impl(
             || off + len
                 > unsafe { (*wp.granules.add(lo as usize)).virt_off + (*wp.granules.add(lo as usize)).data_len as u64 }
         {
-            wide_read_one(rel, part, off, len, unsafe { dst_base.add(r.dst_off as usize) }, cache_put)?;
+            wide_read_one(rel.as_ptr(), part, off, len, unsafe { dst_base.add(r.dst_off as usize) }, cache_put)?;
             continue;
         }
         let gi = unsafe { &*wp.granules.add(lo as usize) };
@@ -76,7 +76,15 @@ pub(crate) fn wide_read_ranges_impl(
     }
     sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     for (sid, raw_off, plen, dst_off) in pieces {
-        read_stream_span(rel, part, sid, raw_off, plen as u64, unsafe { dst_base.add(dst_off as usize) }, cache_put)?;
+        read_stream_span(
+            rel.as_ptr(),
+            part,
+            sid,
+            raw_off,
+            plen as u64,
+            unsafe { dst_base.add(dst_off as usize) },
+            cache_put,
+        )?;
     }
     Ok(())
 }
@@ -84,7 +92,7 @@ pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
     if wp.is_null() { 0 } else { unsafe { &*wp }.meta.phys_bytes }
 }
 pub unsafe fn sift_r3_wide_open(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *mut CWidePart,
 ) -> Result<(), sift_host::SiftError> {
@@ -124,7 +132,7 @@ pub unsafe fn sift_r3_wide_open(
         let cx = sift_r3_mcxt_current();
         let wp = scope_alloc(core::mem::size_of::<CWidePart>(), true)?.cast::<CWidePart>();
         let mut blob = vec![0u8; m.idx_phys_len as usize];
-        part_read_phys_bytes_impl(rel, part, m.idx_phys_off, m.idx_phys_len, blob.as_mut_ptr().cast())?;
+        part_read_phys_bytes_impl(rel.as_ptr(), part, m.idx_phys_off, m.idx_phys_len, blob.as_mut_ptr().cast())?;
         let mut ih = CWideIdxHdr::default();
         sift_pg_base::guard::copy_opt(blob.as_ptr(), (&raw mut ih).cast::<u8>(), ihsz as usize);
         if ih.magic != SIFT_WIDE_IDX_MAGIC
@@ -199,13 +207,13 @@ pub unsafe fn sift_r3_wide_open(
     }
 }
 pub fn sift_r3_wide_read_bytes(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    wide_read_bytes_impl(rel, part, off, len, dst)
+    wide_read_bytes_impl(rel.as_ptr(), part, off, len, dst)
 }
 #[derive(Debug)]
 pub struct SiftR3WidePrefetchPagesArgs {
@@ -350,7 +358,7 @@ pub unsafe fn sift_r3_wide_prefetch_pages(
     }
 }
 pub unsafe fn sift_r3_wide_check(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -369,7 +377,7 @@ pub unsafe fn sift_r3_wide_check(
                 continue;
             }
             let sid = if slot == 0 { SIFT_WIDE_STREAM_HDR } else { (slot - 1) as u32 };
-            let sd_p = wide_load_stream_dir(rel, part, wp, sid)?;
+            let sd_p = wide_load_stream_dir(rel.as_ptr(), part, wp, sid)?;
             let sd = &*sd_p;
             let data_base = (core::mem::size_of::<CWideStreamHdr>() as u64)
                 + (sd.hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
@@ -383,7 +391,7 @@ pub unsafe fn sift_r3_wide_check(
                         bd.file_off, bd.raw_len
                     )));
                 }
-                let mut ctx = WideBlockLoadCtx { rel, part, loc, sd: sd_p, block_idx: bidx, err: None };
+                let mut ctx = WideBlockLoadCtx { rel: rel.as_ptr(), part, loc, sd: sd_p, block_idx: bidx, err: None };
                 raw += wide_block_load_inner(&mut ctx, &mut scratch[..wp.meta.block_size as usize])? as u64;
             }
             if raw != sd.hdr.raw_bytes {

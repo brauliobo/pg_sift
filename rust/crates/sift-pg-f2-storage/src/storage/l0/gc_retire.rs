@@ -1,11 +1,10 @@
-use crate::f2::manifest::fsm::rt_release::release_inner;
+use crate::f2::manifest::fsm::rt_release::release;
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::href::sift_r3_l0h_next_fxid;
 use crate::f2::storage::l0::ops::shard_dir::CL0Flush;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::SiftL0GroupCommit;
 use sift_abi::{HostMemCtx, HostRel};
@@ -80,7 +79,7 @@ pub(crate) fn dir_release(rel: &HostRel, part_id: u32, anchor: u32, draining: bo
 
 fn release_pages(rel: &HostRel, blocks: &[u32]) -> Result<(), SiftError> {
     let pages: Vec<_> = blocks.iter().map(|&start| CSiftExtent { start, nblocks: 1 }).collect();
-    release_inner(ptr::from_ref(rel).cast_mut(), &pages, unsafe { sift_r3_l0h_next_fxid() })
+    release(rel, &pages, unsafe { sift_r3_l0h_next_fxid() })
 }
 
 /// Gives the pages back that a flush published without.

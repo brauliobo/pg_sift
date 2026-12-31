@@ -69,23 +69,20 @@ pub(crate) unsafe fn sift_pg_spec_shape(spec: *mut sift_abi::handles::SiftAggSpe
 }
 /* ---- 1. lineage_remap hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
-    ev_ptr: *const CSiftLineageEvent,
-    gm_ptr: &CSiftLineageGranMap,
+    ev: &CSiftLineageEvent,
+    gm: &CSiftLineageGranMap,
     absorbed_ptr: *const SiftScopeAbsorbedC,
     read_bloom: u64,
 ) -> bool {
     unsafe {
-        let (ev, gm) = (&*ev_ptr, gm_ptr);
-        let (ab, old_fold, folded_att_bloom) = (absorbed_ptr, ev.old_fold, ev.folded_att_bloom);
-        let has_folded_bloom = ev.has_folded_bloom;
-        let di = (ev.hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
-            && has_folded_bloom
+        let ab = absorbed_ptr;
+        let di = (ev.header().flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0
             && read_bloom != 0
-            && (folded_att_bloom & read_bloom) == 0;
+            && ev.folded_columns().is_some_and(|columns| columns & read_bloom == 0);
         Phase::LineageMapHolds.visit();
-        for (j, op) in sift_pg_base::guard::opt_slice(ev.old_parts, usize::from(ev.hdr.nold)).iter().enumerate() {
+        for (j, op) in ev.old_parts().iter().enumerate() {
             if op.part_gen == gm.old_gen {
-                let fd = if di || old_fold.is_null() { 0 } else { *old_fold.add(j) };
+                let fd = if di { 0 } else { ev.old_fold().get(j).copied().unwrap_or(0) };
                 let d = sift_scope_absorbed_delta(ab, gm.old_gen);
                 let dig = if d.is_null() { 0 } else { (*d).digest };
                 if fd != dig {
@@ -114,7 +111,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
         Phase::LineagePlanRemap.visit();
         sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), ab_buf.cast())?;
         *mg = old.hdr.max_part_gen;
-        *nev = log.nevents;
+        *nev = log.events().len() as u32;
         Ok(())
     }
 }
@@ -144,25 +141,6 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
 }
 pub(crate) unsafe fn sift_f2b_hook_lineage_aff_set_off(aff: *mut CHandoffAffPart, a: u32, loff: u32) {
     unsafe { (*aff.add(a as usize)).local_off = loff };
-}
-pub(crate) unsafe fn sift_f2b_hook_lineage_ev_info(
-    log_ptr: *const CSiftLineageLog,
-    e: u32,
-    evp: &mut *const c_void,
-    fl: &mut u32,
-    pid: &mut u64,
-    nm: &mut u32,
-    gm: &mut *const CSiftLineageGranMap,
-) {
-    unsafe {
-        let log = &*log_ptr;
-        let ev = &*log.events.add(e as usize);
-        *evp = core::ptr::from_ref(ev).cast();
-        *fl = ev.hdr.flags;
-        *pid = ev.hdr.part_id;
-        *nm = u32::from(ev.hdr.nmap);
-        *gm = ev.gran_map;
-    }
 }
 pub(crate) use self::sift_pg_gen_map_find as sift_f2b_hook_gen_map_find;
 pub(crate) use crate::scope::store::pg::sift_pg_u64set_has as sift_f2b_hook_u64set_has;

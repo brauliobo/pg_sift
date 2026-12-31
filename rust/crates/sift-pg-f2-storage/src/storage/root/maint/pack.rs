@@ -1,13 +1,15 @@
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
+use crate::f2::manifest::fsm::check::sift_rs_fsm_meta_used_from;
+use crate::f2::manifest::fsm::rt_release::reclaim_rel;
 use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
 use crate::f2::storage::root::tail::prims::{
-    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_leaf_from_try,
+    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes,
+    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_leaf_from_try,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
@@ -85,8 +87,8 @@ pub(crate) unsafe fn sift_f2s3_pack_match_swap_rs(
         nm as i32
     }
 }
-unsafe fn survey_part(
-    rel: *mut HostRel,
+fn survey_part(
+    rel: &HostRel,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
     cands: &mut Vec<PackCand>,
@@ -108,10 +110,11 @@ unsafe fn survey_part(
 }
 unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
-        let (ents, nents) = pack_read_packable(rel)?;
+        let (ents, nents) = pack_read_packable(&*rel)?;
         let mut cands = Vec::with_capacity(64);
-        let res =
-            super::walk_entry_parts(rel, ents, nents, c"sift pack survey", |e, d| survey_part(rel, e, d, &mut cands));
+        let res = super::walk_entry_parts(&*rel, ents, nents, c"sift pack survey", |e, d| {
+            survey_part(&*rel, e, d, &mut cands)
+        });
         sift_host_free(ents);
         res?;
         if cands.is_empty() {
@@ -163,10 +166,10 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
             groups[g].slots = raw[g].slots;
             groups[g].n = raw[g].n as i32;
         }
-        sift_f2s3_pack_commit_batch_try(rel, &c[..n], &groups[..ng])
+        sift_f2s3_pack_commit_batch_try(&*rel, &c[..n], &groups[..ng])
     }
 }
-unsafe fn pack_batch(rel: *mut HostRel, cands: &[PackCand], bins: &[PackBin]) -> Result<c_int, SiftError> {
+fn pack_batch(rel: &HostRel, cands: &[PackCand], bins: &[PackBin]) -> Result<c_int, SiftError> {
     unsafe {
         sift_f2s3_pack_visit(0);
         let caller = sift_f2s3_tail_mcxt_current();
@@ -186,7 +189,7 @@ unsafe fn pack_batch(rel: *mut HostRel, cands: &[PackCand], bins: &[PackBin]) ->
                 if n > 0 {
                     sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(first as i32, bins.len() as i32, false))?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
-                    let r = pack_bins(rel, &cands[at..at + n]);
+                    let r = pack_bins(rel.as_ptr(), &cands[at..at + n]);
                     drop(_mcxt);
                     pg_mcxt_reset(tmp);
                     packed += r?;
@@ -212,7 +215,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
             run_ffi(eb, || {
                 sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))?;
                 let res = (|| -> Result<c_int, SiftError> {
-                    if !crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(rel)? {
+                    if !crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(&*rel)? {
                         return Ok(0);
                     }
                     let mut cands = survey(rel)?;
@@ -221,7 +224,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
                     }
                     let bins = assign_bins(&mut cands);
                     let _ = bins.first().map(|b| b.used);
-                    pack_batch(rel, &cands, &bins)
+                    pack_batch(&*rel, &cands, &bins)
                 })();
                 sift_horizon_vacuum_read_end(rel);
                 *out = res?;
@@ -243,7 +246,7 @@ pub(crate) fn sample_tail_peak(t: &CTail) {
 }
 pub(crate) unsafe fn rehome_packed_try(rel: *mut HostRel, from: u32, t: *const CTail) -> Result<(), SiftError> {
     unsafe {
-        let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?.common.compat_flags;
+        let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?.common.compat_flags;
         if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
             return Ok(());
         }
@@ -261,7 +264,7 @@ pub(crate) unsafe fn rehome_packed_try(rel: *mut HostRel, from: u32, t: *const C
                         continue;
                     }
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-                    let r = survey_part(rel, &lst.entry, d, &mut cands);
+                    let r = survey_part(&*rel, &lst.entry, d, &mut cands);
                     sample_tail_peak(tr);
                     drop(_mcxt);
                     pg_mcxt_reset(scratch);
@@ -275,8 +278,7 @@ pub(crate) unsafe fn rehome_packed_try(rel: *mut HostRel, from: u32, t: *const C
                 let r = pack_bins(rel, &cands[at..at + bin.n]);
                 let swapped = r?;
                 if swapped > 0 {
-                    let mut u = 0u64;
-                    sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(rel, 3, 0, 0, &mut u, ptr::null_mut()))?;
+                    reclaim_rel(&*rel, true, true)?;
                 }
                 sample_tail_peak(tr);
                 drop(_mcxt);
@@ -284,25 +286,16 @@ pub(crate) unsafe fn rehome_packed_try(rel: *mut HostRel, from: u32, t: *const C
                 at += bin.n;
             }
             if !bins.is_empty() && !tr.resume.is_null() && (*tr.resume).directory_done && nl > 0 {
-                let mut meta_used = 0u64;
-                sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
-                    rel,
-                    7,
-                    u64::from(from),
-                    0,
-                    &mut meta_used,
-                    ptr::null_mut()
-                ))?;
-                if meta_used != 0 {
+                if sift_rs_fsm_meta_used_from(&*rel, from)? != 0 {
                     let e = &(*tr.lists.add(nl - 1)).entry;
                     let mut mr = FromZeros::new_zeroed();
                     let mut path_hi = 0u32;
-                    sift_f2s3_tail_mf_leaf_from_try(rel, e.key_lo.as_ptr(), &mut mr, &mut path_hi)?;
+                    sift_f2s3_tail_mf_leaf_from_try(&*rel, e.key_lo.as_ptr(), &mut mr, &mut path_hi)?;
                     if !mr.entries.is_null() {
                         sift_host_free(mr.entries);
                     }
                     if path_hi >= from {
-                        pack_rehome_tail_commit(rel, e)?;
+                        pack_rehome_tail_commit(&*rel, e)?;
                     }
                 }
             }

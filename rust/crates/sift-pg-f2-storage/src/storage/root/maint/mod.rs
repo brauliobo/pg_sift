@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 pub(crate) unsafe fn walk_entry_parts(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ents: *const CSiftPartitionEntry,
     nents: c_int,
     cx_name: &CStr,
@@ -30,7 +30,7 @@ pub(crate) unsafe fn walk_entry_parts(
             for e in sift_pg_base::guard::opt_slice(ents, nu) {
                 let mut raw = ptr::null_mut();
                 let mut np: c_int = 0;
-                sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel, e, &mut raw, &mut np))?;
+                sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel.as_ptr(), e, &mut raw, &mut np))?;
                 let pd = raw.cast::<CSiftPartDesc>();
                 for p in 0..usize::try_from(np).unwrap_or(0) {
                     let d = &*pd.add(p);

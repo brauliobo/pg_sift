@@ -93,7 +93,7 @@ pub unsafe fn sift_r3_part_read_tids(
     }
 }
 pub unsafe fn sift_r3_part_visit_tids(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g0: u32,
@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             return Ok(());
         }
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
-        let ends = part_tid_ends_impl(rel, part)?;
+        let ends = part_tid_ends_impl(rel.as_ptr(), part)?;
         let ends = sift_pg_base::guard::opt_slice(ends, super::part_ngranules(part) as usize);
         let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
         let mut w0 = 0u32;
@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_part_visit_tids(
                 off_acc += align8(end);
             }
             host_result!(sift_r3_gp_visit_read_ranges_try(
-                &*rel,
+                rel,
                 part.cast(),
                 ranges.as_ptr(),
                 wn as i32,

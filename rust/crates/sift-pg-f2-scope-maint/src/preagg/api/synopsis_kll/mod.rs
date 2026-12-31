@@ -629,7 +629,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
                 break 'done;
             }
             sift_plan_ensure_hydrated(binding.rel, (&raw mut plan).cast(), cx);
-            if sift_plan_has_l0(binding.rel, (&raw mut plan).cast(), cx) {
+            if sift_plan_has_l0(&*binding.rel, (&raw mut plan).cast(), cx) {
                 break 'done;
             }
             let identity = sift_derived_identity(binding, ctx.index);

@@ -128,7 +128,7 @@ pub(super) unsafe fn slab_locate_rs(
         let row = rows.tids().iter().position(|&at| at == tid);
         *found_out = row.is_some();
         if let Some(row) = row {
-            let gb = sift_r3_gbuf_single_row(rel, e.cast(), l0_head, &rows, row)?;
+            let gb = sift_r3_gbuf_single_row(&*rel, e.cast(), l0_head, &rows, row)?;
             *loc_out = CSiftF2Loc { entry: *e, gb, ..CSiftF2Loc::new_zeroed() };
         }
         Ok(())

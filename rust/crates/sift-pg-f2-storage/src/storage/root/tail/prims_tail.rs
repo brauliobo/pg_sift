@@ -1,11 +1,11 @@
-use super::prims::{CScopeChunkExtent, sift_f2s3_tail_fsm_action_try};
+use super::prims::CScopeChunkExtent;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_f2s3_tail_xform_root_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     rv_out: &mut CSiftTransformRootView,
     ok_out: &mut bool,
@@ -22,7 +22,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         let mut raw = core::ptr::null_mut();
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
             crate::f2::storage::part::base::read::sift_r3_part_read_section(
-                rel,
+                rel.as_ptr(),
                 part,
                 sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
                 output,
@@ -41,16 +41,6 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
     }
 }
 pub(crate) use crate::f2::storage::root::maint::pack::rehome_packed_try as sift_f2s3_tail_rehome_packed_try;
-pub(super) unsafe fn tail_fsm_u64(
-    rel: *mut HostRel,
-    action: c_int,
-    a: u64,
-    b: u64,
-) -> Result<u64, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(0, |out, err| unsafe {
-        sift_f2s3_tail_fsm_action_try(rel, action, a, b, out, core::ptr::null_mut(), err)
-    })
-}
 unsafe extern "C" {
     pub fn sift_f2s3_tail_compact_pref_try(
         rel: *mut HostRel,

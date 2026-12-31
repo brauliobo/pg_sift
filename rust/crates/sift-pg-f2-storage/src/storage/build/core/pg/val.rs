@@ -5,6 +5,7 @@ use crate::f2::storage::build::core::validate::{CBuildSnapshot, CCandidateRows, 
 use crate::f2::storage::root::stor::ColumnProjection;
 use crate::storage::build::core::pg::par::sift_r3_par_pcxt_nworkers;
 use core::ffi::{c_int, c_void};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
@@ -12,19 +13,23 @@ use std::ffi::CString;
 
 /* ---- `build_ffi/validate.rs` hooks ---- */
 pub unsafe fn sift_r3_val_concurrent_scan_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    scan: *mut sift_abi::HostIndexScan,
+    heap: &HostRel,
+    index: &HostRel,
+    scan: Option<&sift_abi::HostIndexScan>,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex { index: index.cast(), info: scan.cast(), ..BuildIndex::new(0, 0, heap) };
+    let mut r = BuildIndex {
+        index: index.as_ptr().cast(),
+        info: scan.map_or(ptr::null_mut(), sift_abi::HostIndexScan::as_ptr).cast(),
+        ..BuildIndex::new(0, 0, heap.as_ptr())
+    };
     unsafe { r.validate_result()? };
     Ok(r.state)
 }
 pub unsafe fn sift_r3_val_capture_try(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     ctx: *mut c_void,
 ) -> Result<*mut CBuildSnapshot, SiftError> {
-    let mut r = BuildIndex { index: ctx.cast(), ..BuildIndex::new(0, 1, scan) };
+    let mut r = BuildIndex { index: ctx.cast(), ..BuildIndex::new(0, 1, scan.as_ptr()) };
     unsafe { r.validate_result()? };
     Ok(r.info.cast())
 }
@@ -61,7 +66,7 @@ pub unsafe fn sift_r3_val_file_close(fd: c_int) {
     unsafe { BuildMetadata::run_code(4, 1, fd) };
 }
 pub unsafe fn sift_r3_val_fill_vm_window_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     vm_buf: &mut c_int,
     nblocks: u32,
     start: u32,
@@ -75,7 +80,8 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
         let width = (nblocks as u64).saturating_sub(base).min(u64::from(VALIDATE_BLOCKS_PER_WORD)) as u32;
         let mut word: u64 = 0;
         for bit in 0..width {
-            let mut vr = ColumnProjection { oid: (base + u64::from(bit)) as u32, ..ColumnProjection::new(2, vm, heap) };
+            let mut vr =
+                ColumnProjection { oid: (base + u64::from(bit)) as u32, ..ColumnProjection::new(2, vm, heap.as_ptr()) };
             unsafe { vr.buffer_result()? };
             vm = vr.mode;
             if (vr.block & sift_pg_sys::pg_layout().sift_validation_vm_flag) == 0 {
@@ -92,28 +98,32 @@ pub unsafe fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
     unsafe { BuildMetadata::run_code(4, 2, vm_buf) };
 }
 pub unsafe fn sift_r3_val_scan_ctx_begin_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut sift_abi::HostSlot, *mut c_void), SiftError> {
-    let mut r = BuildIndex { index: snap.cast(), ..BuildIndex::new(2, 0, heap) };
+    let mut r = BuildIndex { index: snap.cast(), ..BuildIndex::new(2, 0, heap.as_ptr()) };
     unsafe { r.validate_result()? };
     Ok((r.info.cast(), r.state))
 }
 pub unsafe fn sift_r3_val_scan_ctx_end(
-    slot: *mut sift_abi::HostSlot,
+    slot: &sift_abi::HostSlot,
     moves: *mut c_void,
-    scan: *mut sift_abi::HostIndexScan,
+    scan: Option<&sift_abi::HostIndexScan>,
 ) {
-    let mut r = BuildMetadata { info: moves.cast(), descriptor: scan.cast(), ..BuildMetadata::new(4, 3, slot) };
+    let mut r = BuildMetadata {
+        info: moves.cast(),
+        descriptor: scan.map_or(ptr::null_mut(), sift_abi::HostIndexScan::as_ptr).cast(),
+        ..BuildMetadata::new(4, 3, slot.as_ptr())
+    };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_scan_tidrange_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     snap: *mut sift_abi::HostSnap,
     moves: *mut c_void,
     scan_io: &mut *mut c_void,
-    slot: *mut sift_abi::HostSlot,
+    slot: &sift_abi::HostSlot,
     build_snap: *mut c_void,
     lo_blk: u32,
     hi_blk: u32,
@@ -127,7 +137,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
             info: (*scan_io).cast(),
             oid: lo_blk,
             block: hi_blk,
-            ..BuildIndex::new(2, 1, heap)
+            ..BuildIndex::new(2, 1, heap.as_ptr())
         };
         br.validate_result()?;
         let scan = br.info;
@@ -136,7 +146,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
         let mut rblk = INVALID_BLOCK_NUMBER;
         loop {
             let mut nr = BuildIndex {
-                index: slot.cast(),
+                index: slot.as_ptr().cast(),
                 info: build_snap.cast(),
                 state: (roots.as_mut_ptr()).cast(),
                 oid: rblk,
@@ -153,7 +163,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                 continue;
             }
             let root_tid = nr.value;
-            let mut hr = BuildIndex { index: moves.cast(), value: root_tid, ..BuildIndex::new(2, 4, index) };
+            let mut hr = BuildIndex { index: moves.cast(), value: root_tid, ..BuildIndex::new(2, 4, index.as_ptr()) };
             hr.validate_result()?;
             if hr.result_code != 0 {
                 continue;
@@ -189,8 +199,8 @@ pub unsafe fn sift_r3_val_est_snap_space(snap: *mut sift_abi::HostSnap) -> usize
     unsafe { r.inspect() };
     r.value as usize
 }
-pub unsafe fn sift_r3_val_workers_try(heap: *mut HostRel, selected: u32) -> Result<c_int, SiftError> {
-    let mut r = BuildIndex { oid: selected, ..BuildIndex::new(3, 0, heap) };
+pub unsafe fn sift_r3_val_workers_try(heap: &HostRel, selected: u32) -> Result<c_int, SiftError> {
+    let mut r = BuildIndex { oid: selected, ..BuildIndex::new(3, 0, heap.as_ptr()) };
     unsafe { r.validate_result()? };
     let w = r.result_code;
     Ok(if w == 0 || r.count != -1 || r.detail != 0 { w } else { 0 })
@@ -303,12 +313,13 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
     }
 }
 pub unsafe fn sift_r3_val_ins_begin_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     state: *mut CValidateIndexState,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex { index: index.cast(), info, state: state.cast(), ..BuildIndex::new(4, 4, heap) };
+    let mut r =
+        BuildIndex { index: index.as_ptr().cast(), info, state: state.cast(), ..BuildIndex::new(4, 4, heap.as_ptr()) };
     unsafe { r.validate_result()? };
     Ok(r.slot.cast())
 }
@@ -316,8 +327,8 @@ pub unsafe fn sift_r3_val_ins_end(ins: *mut c_void, info: *mut sift_abi::PgIndex
     let mut r = BuildMetadata { info: info.cast(), ..BuildMetadata::new(4, 7, ins) };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_r3_val_progress_start_try(index: *mut HostRel, selected: u32) -> Result<(), SiftError> {
-    let mut r = BuildIndex { oid: selected, ..BuildIndex::new(4, 5, index) };
+pub unsafe fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {
+    let mut r = BuildIndex { oid: selected, ..BuildIndex::new(4, 5, index.as_ptr()) };
     unsafe { r.validate_result() }
 }
 pub unsafe fn sift_r3_val_progress_finish_try(completed: u32) -> Result<(), SiftError> {
@@ -329,7 +340,7 @@ pub unsafe fn sift_r3_val_snapshot_usage(buf_out: *mut u8, wal_out: *mut u8) {
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_log_done(
-    heap: *mut HostRel,
+    heap: &HostRel,
     blocks_before: u64,
     worker_blocks: u64,
     plan_ptr: *const CValidationPlan,
@@ -354,14 +365,14 @@ pub unsafe fn sift_r3_val_log_done(
         };
         #[cfg(feature = "testing")]
         {
-            let hb = sift_r3_val_heap_blocks(heap);
+            let hb = sift_r3_val_heap_blocks(heap.as_ptr());
             log_s(format!(
                 "sift validation candidates: main_fork_blks={} blocks_selected={}",
                 worker_blocks.wrapping_add(hb).wrapping_sub(blocks_before),
                 plan.selected
             ));
         }
-        let _ = (heap, blocks_before, worker_blocks);
+        let _ = (heap.as_ptr(), blocks_before, worker_blocks);
         log_s(format!(
             "sift validation plan: windows={} words={} capacity={} queues={} store_kb={} claimed={} completed={} selected={} reserved={} budget={}",
             plan.windows,

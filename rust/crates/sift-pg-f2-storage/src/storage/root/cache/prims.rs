@@ -22,10 +22,10 @@ pub(crate) struct PlanPreaggHdr {
     cubes: *mut u8,
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
-pub(super) unsafe fn cache_env(rel: *mut HostRel) -> F2CacheEnv {
+pub(super) unsafe fn cache_env(rel: &HostRel) -> F2CacheEnv {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
-        crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
+        crate::f2::storage::common::pg_rs_call(rel.as_ptr(), |eb| leaf::f2r_cache_env(rel.as_ptr(), &mut c, eb));
     }
     F2CacheEnv {
         locator: crate::f2::storage::abi::base::CRelFileLocator {
@@ -42,11 +42,9 @@ pub(super) unsafe fn cache_env(rel: *mut HostRel) -> F2CacheEnv {
     }
 }
 pub(super) use leaf::f2r_cache_init as sift_f2s3_cache_init_cx_try;
-pub(super) fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
-    unsafe { leaf::f2r_cache_note(hit) }
-}
+pub(super) use leaf::f2r_cache_note;
 pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     meta: &mut CShmIndexMeta,
     mr: *mut CSiftManifestRead,
     scopes: *mut *mut CSiftManifestScopeRef,
@@ -68,7 +66,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
             if want_scopes { &mut ns } else { ptr::null_mut() },
         )?;
         sift_pg_base::guard::copy_opt((&raw const r), mr, 1);
-        *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
+        *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel.as_ptr(), &page);
         if want_scopes {
             *scopes = sc_ptr.cast();
             sift_pg_base::guard::write_opt(nscopes, ns);
@@ -76,15 +74,13 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         Ok(())
     }
 }
-pub(super) unsafe fn cache_meta_shm(rel: *mut HostRel) -> Result<CShmIndexMeta, sift_host::SiftError> {
+pub(crate) fn cache_meta_shm(rel: &HostRel) -> Result<CShmIndexMeta, sift_host::SiftError> {
     unsafe {
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-        Ok(crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m))
+        Ok(crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel.as_ptr(), &m))
     }
 }
-pub(super) fn sift_f2s3_cache_scope_map_sizeof() -> usize {
-    unsafe { leaf::f2r_scope_map_size() }
-}
+pub(super) use leaf::f2r_scope_map_size;
 pub(super) unsafe fn cache_scope_map_key(m: *const c_void) -> leaf::RootScopeMapKey {
     let mut c = leaf::RootScopeMapKey::default();
     unsafe { leaf::f2r_scope_map_key(m, &mut c) };

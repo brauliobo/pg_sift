@@ -219,7 +219,7 @@ pub(super) unsafe fn write_cube(
                     &mut cd_len,
                 );
                 if !cd_data.is_null() {
-                    sift_granule_state_ensure_compat(index);
+                    sift_granule_state_ensure_compat(&*index);
                     sections[pin.nsections as usize] = CSecInput {
                         tag: sift_f2_wire::tags::SiftSectionTag::SecGranuleState as u16,
                         data: cd_data.cast(),

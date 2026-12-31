@@ -44,7 +44,8 @@ pub unsafe fn sift_f2d_pin_zones_try(
     out_ptr: &mut *mut CZone,
 ) -> Result<(), sift_host::SiftError> {
     let mut out_c = ptr::null();
-    let res = unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(index, pin.cast(), leaf, &mut out_c) };
+    let res =
+        unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(&*index, pin.cast(), leaf, &mut out_c) };
     *out_ptr = crate::host::input_ptr(out_c);
     res
 }
@@ -55,7 +56,7 @@ pub unsafe fn sift_f2d_skip_open_try(
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = ptr::null_mut();
-    let res = unsafe { crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r) };
+    let res = unsafe { crate::f2::storage::part::skip_probe::sift_rs_skip_open(&*index, part, &mut r) };
     *out_ptr = r.cast();
     res
 }
@@ -72,7 +73,7 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
-            index,
+            &*index,
             part,
             skip.cast(),
             sq.cast(),
@@ -134,19 +135,19 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     key: *const u8,
     out_entry: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key, out_entry.cast()) }
+    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(&*rel, key, out_entry.cast()) }
 }
 #[inline]
-pub unsafe fn sift_f2d_limit_defaults_attnum() -> i64 {
-    unsafe { crate::c::sift_host_limit_get(c"defaults_attnum".as_ptr(), 1664) }
+pub fn sift_f2d_limit_defaults_attnum() -> i64 {
+    crate::c::limit_of(c"defaults_attnum", 1664)
 }
 #[inline]
-pub unsafe fn sift_f2d_limit_defaults_bytes() -> u64 {
-    unsafe { crate::c::sift_host_limit_get(c"defaults_bytes".as_ptr(), 16 << 20) as u64 }
+pub fn sift_f2d_limit_defaults_bytes() -> u64 {
+    crate::c::limit_of(c"defaults_bytes", 16 << 20) as u64
 }
 #[inline]
-pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
-    unsafe { crate::c::sift_host_limit_get(c"defaults_total_bytes".as_ptr(), 64 << 20) as u64 }
+pub fn sift_f2d_limit_defaults_total_bytes() -> u64 {
+    crate::c::limit_of(c"defaults_total_bytes", 64 << 20) as u64
 }
 pub(crate) unsafe fn read_col_meta_page_res(
     rel: *mut HostRel,
@@ -154,7 +155,7 @@ pub(crate) unsafe fn read_col_meta_page_res(
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     unsafe {
         crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
-            rel,
+            &*rel,
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -185,7 +186,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
+            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(&*rel, entry.cast(), &mut tv)?;
             *head_out = tv.pd_head();
             Ok(())
         })
@@ -219,7 +220,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         let cx = TempCxGuard::new(ptr::null_mut(), c"sift f2 check l0".as_ptr())?;
         let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
-        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(&*rel, entry.cast(), &mut tv)?;
         let part_id = (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id;
         if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let (spec, snap) = (&*spec, ptr::null_mut());
@@ -289,9 +290,9 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
             })?;
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
-            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part)?;
+            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(&*rel, part)?;
             if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
-                crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, part)?;
+                crate::f2::storage::compact::xform::gc::sift_rs_xform_verify_full(&*rel, part)?;
             } else {
                 sift_pg_base::host_result!(crate::host::sift_rs_f2b_ctree_verify(rel, part))?;
             }

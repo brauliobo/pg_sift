@@ -148,14 +148,14 @@ pub(crate) fn hot_flush_impl(
         if shm.is_null() && !started.is_null() && !t.is_null() {
             return Ok(false);
         }
-        let res = sift_r3_l0_hot_flush_body_try(t, shm.cast(), rel, part_id, key_lo, spec, anchor, started);
+        let res = sift_r3_l0_hot_flush_body_try(t, shm.cast(), &*rel, part_id, key_lo, spec, anchor, started);
         if !shm.is_null() {
             unhold(shm);
         }
         let (admitted, has_part, mut part) = res?;
         if admitted {
             let lvl = *pd_level_mut(&mut part);
-            sift_r3_l0_hot_flush_post_try(rel, part_id, has_part, lvl)?;
+            sift_r3_l0_hot_flush_post_try(&*rel, part_id, has_part, lvl)?;
         }
         Ok(admitted)
     }
@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_l0_settle(
         );
         unhold(shm);
         if let Err(error) = result {
-            crate::f2::storage::l0::rows::note_orphans(&*rel);
+            crate::f2::manifest::fsm::rt_sweep::note_orphans(&*rel);
             return Err(error);
         }
         Ok(SIFT_L0_HOT)

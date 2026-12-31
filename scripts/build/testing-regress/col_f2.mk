@@ -224,6 +224,7 @@ TESTING_REGRESS += col/f2/nan_key_scan
 TESTING_REGRESS += col/f2/ordered_part_col_delta
 TESTING_REGRESS += col/f2/ordered_pred_budget
 TESTING_REGRESS += col/f2/ordered_scan
+TESTING_REGRESS += col/f2/orphan_hint_slots
 TESTING_REGRESS += col/f2/pack_many_partitions
 TESTING_REGRESS += col/f2/pack_one_commit
 TESTING_REGRESS += col/f2/pack_summary_corrupt

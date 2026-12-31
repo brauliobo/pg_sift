@@ -27,7 +27,6 @@ use crate::f2::storage::part::prune::{sift_f2_key_set, sift_f2_part_overlaps};
 use crate::f2::storage::root::stor::gbuf::{
     CGbufPinSlot, pin_slot_attach, pin_slot_detach, sift_f2_pin_disown, sift_f2_pin_hold, sift_f2_pin_unhold,
 };
-use crate::f2::storage::root::stor::hooks::sift_f2d_rel_locator;
 use crate::f2::storage::root::stor::{
     ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, stor_mcxt_alloc_zero,
     stor_mcxt_create, stor_mcxt_reg_cb, stor_store_info,
@@ -46,6 +45,7 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull;
 #[inline]
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
@@ -123,7 +123,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
         o.heap = q.heap;
         o.store = store.cast();
         o.snap = q.snap;
-        sift_f2d_rel_locator(rel, &raw mut o.loc);
+        o.loc = (*rel).locator();
         o.ncols = q.ncols;
         for c in 0..o.ncols as usize {
             let l = q.leaf[c];

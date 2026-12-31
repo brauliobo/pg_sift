@@ -67,7 +67,7 @@ use self::part_view_section as sift_part_view_section;
 use crate::f2::storage::lookup::impact::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
-    unsafe { part_write(rel, part_in.cast()) }
+    unsafe { part_write(&*rel, part_in.cast()) }
 }
 use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use sift_pg_core::sys::runtime::spool::{sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled};
@@ -106,18 +106,18 @@ unsafe fn route_count(ledger: *const SiftDerivedLedger, first: c_int) -> c_int {
         n
     }
 }
-unsafe fn open_route_sec(index: *mut sift_abi::HostRel, rr: &SiftDerivedRecord) -> Option<(*const u8, u64)> {
+unsafe fn open_route_sec(index: &sift_abi::HostRel, rr: &SiftDerivedRecord) -> Option<(*const u8, u64)> {
     unsafe {
         if rr.link.derived_gen == 0 {
             return None;
         }
-        let part = sift_part_open_desc(index, &rr.part, SIFT_DERIVED_PART_ID);
+        let part = sift_part_open_desc(index.as_ptr(), &rr.part, SIFT_DERIVED_PART_ID);
         let sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
         if sec.is_null() {
             return None;
         }
-        let len = sift_part_section_length(index, part, sec);
-        let data = sift_part_view_section(index, part, sec);
+        let len = sift_part_section_length(index.as_ptr(), part, sec);
+        let data = sift_part_view_section(index.as_ptr(), part, sec);
         let bytes = opt_slice(data.cast::<u8>(), len as usize);
         let is_v2 = bytes.len() >= 6 && u16::from_le_bytes([bytes[4], bytes[5]]) == SIFT_LOOKUP_ROUTE_VERSION_V2;
         if is_v2 {
@@ -131,7 +131,7 @@ unsafe fn open_route_sec(index: *mut sift_abi::HostRel, rr: &SiftDerivedRecord) 
     }
 }
 pub(crate) unsafe fn lookup_route_open(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     parent_cx: *mut sift_abi::HostMemCtx,
@@ -290,21 +290,16 @@ struct FreshRdepDesc {
     data: *const u8,
     len: u64,
 }
-unsafe fn load_fresh_rdep(
-    index: *mut sift_abi::HostRel,
-    part_desc: &SiftPartDesc,
-    spec64: u64,
-    ord: u32,
-) -> FreshRdepDesc {
+unsafe fn load_fresh_rdep(index: &sift_abi::HostRel, part_desc: &SiftPartDesc, spec64: u64, ord: u32) -> FreshRdepDesc {
     let mut out = FreshRdepDesc { ordinal: ord, mode: 0, data: ptr::null(), len: 0 };
     unsafe {
-        let part = sift_part_open_desc(index, part_desc, SIFT_DERIVED_PART_ID);
+        let part = sift_part_open_desc(index.as_ptr(), part_desc, SIFT_DERIVED_PART_ID);
         let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
         if deps_sec.is_null() {
             return out;
         }
-        let dlen = sift_part_section_length(index, part, deps_sec);
-        let ddata = sift_part_view_section(index, part, deps_sec);
+        let dlen = sift_part_section_length(index.as_ptr(), part, deps_sec);
+        let ddata = sift_part_view_section(index.as_ptr(), part, deps_sec);
         let ng = (*part).hdr().ngranules;
         if !sift_deps_sec_validate_header(ddata, dlen, ng, spec64).is_null() {
             return out;
@@ -359,7 +354,7 @@ unsafe fn publish_leaves(
     }
 }
 pub unsafe fn lookup_route_finish(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     previous: *const SiftDerivedLedger,
     build_raw: *mut SiftDerivedBuildPrefix,
@@ -370,7 +365,10 @@ pub unsafe fn lookup_route_finish(
     let build = build_raw;
     unsafe {
         let current = &raw mut (*build).ledger;
-        if (*current).n == 0 || sift_meta_resolve_minor(index) < SIFT_F2_FMT_2_4 || !format_24_ext_write_allowed() {
+        if (*current).n == 0
+            || sift_meta_resolve_minor(index.as_ptr()) < SIFT_F2_FMT_2_4
+            || !format_24_ext_write_allowed()
+        {
             return Ok(());
         }
         if (*build).partial_step {
@@ -546,13 +544,13 @@ pub unsafe fn lookup_route_finish(
                 part_in.inline_extent_cap = -1;
                 part_in._pad3 = 1;
                 let mut fresh = SiftDerivedRecord::default();
-                let new_gen = sift_manifest_new_gen(index, 1);
+                let new_gen = sift_manifest_new_gen(index.as_ptr(), 1);
                 part_in.part_gen = new_gen;
                 fresh.link.derived_gen = new_gen;
-                fresh.part = sift_part_write(index, &part_in);
+                fresh.part = sift_part_write(index.as_ptr(), &part_in);
                 let guard_ptr = build.byte_add(size_of::<SiftDerivedBuildPrefix>());
                 sift_uncommitted_guard_track_part(guard_ptr.cast(), &fresh.part, SIFT_DERIVED_PART_ID);
-                sift_lookup_deps_note_written(index, true);
+                sift_lookup_deps_note_written(index.as_ptr(), true);
                 publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, &fresh);
             } else {
                 for i in 0..pn {

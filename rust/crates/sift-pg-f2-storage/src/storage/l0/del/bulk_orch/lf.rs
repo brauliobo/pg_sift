@@ -33,7 +33,7 @@ pub(super) unsafe fn lf_attempt(
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends) = (0u64, 0u64);
         let snap_ok =
-            sift_r3_del_lf_snapshot_try(rel, part_id, key_lo, &mut entry, &mut tv, &mut ver, &mut cd_appends)?;
+            sift_r3_del_lf_snapshot_try(&*rel, part_id, key_lo, &mut entry, &mut tv, &mut ver, &mut cd_appends)?;
         if !snap_ok || tv.l0_head() != INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
@@ -86,9 +86,9 @@ pub(super) unsafe fn lf_attempt(
             return Ok(true);
         }
         let comb = combine_recs(pend, npend, recs_in, n_in)?;
-        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
+        let rm_ptr = sift_r3_del_cdi_remap_load_try(&*rel, &entry, &tv, ver)?;
         let rm_guard = RemapGuard(rm_ptr);
-        let (parts, nparts) = mf_read_parts(rel, &entry)?;
+        let (parts, nparts) = mf_read_parts(&*rel, &entry)?;
         let remapped = build_remapped_set(rm_ptr);
         let mut done = vec![false; comb.n.max(1) as usize];
         let mut work: Vec<LfWork> = (0..nparts.max(0))
@@ -124,7 +124,7 @@ pub(super) unsafe fn lf_attempt(
                 if w.append.is_null() {
                     let rem = (nparts as usize - p) as u64;
                     write_merged_dv(
-                        rel,
+                        &*rel,
                         part_id as u32,
                         d,
                         hit.dead_rows,
@@ -160,16 +160,16 @@ pub(super) unsafe fn lf_attempt(
         let mut now_entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut now_tv = CPartTailViewBuf([0; 264]);
         let mut raced = false;
-        if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut now_entry)? {
+        if !key_hi.is_null() && !route_check(&*rel, part_id, key_lo, key_hi, &mut now_entry)? {
             *range_changed = true;
             raced = true;
         }
-        if !raced && !del_entry_tail(rel, part_id, key_lo, &mut now_entry, &mut now_tv)? {
+        if !raced && !del_entry_tail(&*rel, part_id, key_lo, &mut now_entry, &mut now_tv)? {
             raced = true;
         }
         if !raced {
             let (mut is_idx, mut now_cd) = (false, 0u64);
-            sift_r3_del_rel_is_index_appends(rel, part_id, &mut is_idx, &mut now_cd);
+            sift_r3_del_rel_is_index_appends(&*rel, part_id, &mut is_idx, &mut now_cd);
             sift_rs_del_lf_raced(
                 now_entry.manifest_blk,
                 entry.manifest_blk,
@@ -197,7 +197,7 @@ pub(super) unsafe fn lf_attempt(
             }
             if work[p].orig_stream_len != 0 {
                 let mut st_dv = CChainStamp::default();
-                sift_r3_dv_stamp(rel, (*parts.add(p)).dv_blk, &mut st_dv)?;
+                sift_r3_dv_stamp(&*rel, (*parts.add(p)).dv_blk, &mut st_dv)?;
                 if st_dv.pages != work[p].orig_stream_len {
                     raced = true;
                 }
@@ -206,7 +206,7 @@ pub(super) unsafe fn lf_attempt(
         let (mut suffix, mut nsuffix) = (ptr::null_mut(), 0);
         if !raced && fold_pd {
             let mut suf_ok = false;
-            sift_r3_pend_del_tail_suffix(rel, part_id, &snap, pend, npend, &mut suffix, &mut nsuffix, &mut suf_ok)?;
+            sift_r3_pend_del_tail_suffix(&*rel, part_id, &snap, pend, npend, &mut suffix, &mut nsuffix, &mut suf_ok)?;
             if !suf_ok {
                 raced = true;
             }
@@ -233,7 +233,7 @@ pub(super) unsafe fn lf_attempt(
             if settled != INVALID_BLOCK_NUMBER {
                 let mut new_s = INVALID_BLOCK_NUMBER;
                 sift_r3_pend_del_trim_settled(
-                    rel,
+                    &*rel,
                     part_id as u32,
                     settled,
                     &mut settled_pages,
@@ -247,7 +247,7 @@ pub(super) unsafe fn lf_attempt(
             pend_rb.nsettled_pages = nsettled_pages;
             nsettle = comb.nkeep;
             let check_np = if nsettled_pages == 0 && nsuffix == 0 { npend_pages } else { 0 };
-            let (ir, np, pb) = compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
+            let (ir, np, pb) = compute_pend_settleable(&*rel, part_id, pend_pages, check_np, nsettle, settled)?;
             nin_recs = ir;
             npin = np;
             pend_rb.pend_base = pb;
@@ -271,17 +271,17 @@ pub(super) unsafe fn lf_attempt(
                 continue;
             }
             let d = parts.add(p);
-            sift_r3_del_derived_req_try(rel, pd_level(d) > 0, w.marks)?;
+            sift_r3_del_derived_req_try(&*rel, pd_level(d) > 0, w.marks)?;
             if !w.append.is_null() {
-                sift_rs_del_apply_dv_delta(rel, d, w.append, updated.as_mut_ptr(), &mut nupdated)?;
+                sift_rs_del_apply_dv_delta(&*rel, d, w.append, updated.as_mut_ptr(), &mut nupdated)?;
             } else {
                 updated[nupdated as usize] = w.out;
                 nupdated += 1;
-                sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
+                sift_r3_dv_extents_push(&*rel, d, &mut rel_ext, &mut nrel)?;
             }
         }
         build_stage_and_commit(
-            rel,
+            &*rel,
             part_id,
             key_lo,
             &now_entry,
@@ -304,8 +304,8 @@ pub(super) unsafe fn lf_attempt(
             &mut pend_rb,
         )?;
         if !fold_pd {
-            append_pd_recs(rel, part_id, key_lo, comb.keep, comb.nkeep, 0)?;
-            append_pd_recs(rel, part_id, key_lo, waiting, nwaiting, wait)?;
+            append_pd_recs(&*rel, part_id, key_lo, comb.keep, comb.nkeep, 0)?;
+            append_pd_recs(&*rel, part_id, key_lo, waiting, nwaiting, wait)?;
         }
         sift_r3_del_mem_used(mem);
         drop(lock_guard);

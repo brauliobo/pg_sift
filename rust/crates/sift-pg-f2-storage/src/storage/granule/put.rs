@@ -422,14 +422,14 @@ pub unsafe fn sift_rs_range_zone_read(
 }
 pub unsafe fn sift_rs_range_zone_join(
     out: *mut CPartBuf,
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut n: c_int = 0;
         let mut src = ptr::null();
-        sift_rs_range_zone_read(rel, part, &mut n, &mut src)?;
+        sift_rs_range_zone_read(rel.as_ptr(), part, &mut n, &mut src)?;
         if n <= 0 || src.is_null() {
             return Ok(());
         }

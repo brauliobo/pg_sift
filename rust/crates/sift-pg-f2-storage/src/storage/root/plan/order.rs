@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                 if !s.rows.is_null() {
                     return sift_pg_base::host_result!(sift_f2s3_order_visit_stored_try(heap, sample, visit, arg));
                 }
-                let scan = order_scan_open(heap)?;
+                let scan = order_scan_open(&*heap)?;
                 let rres = (|| -> Result<(), SiftError> {
                     let ranges = s.nranges;
                     let mut seen: c_int = 0;
@@ -65,9 +65,9 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                         );
                         let limit = s.capacity.min(seen + quota);
                         seen = order_visit_range(
-                            heap,
+                            &*heap,
                             scan.snap.cast(),
-                            scan.slot.cast(),
+                            &*scan.slot.cast::<sift_abi::HostSlot>(),
                             start,
                             len,
                             i,
@@ -98,12 +98,12 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
     unsafe {
         pg_rs_call_out(index, 0u32, |out, eb| {
             run_ffi(eb, || {
-                let prelude = order_auto_prelude(heap, index, sample)?;
+                let prelude = order_auto_prelude(&*heap, &*index, sample)?;
                 let paths_pending = prelude.paths_pending;
                 let mut deferred = false;
                 if prelude.pending {
                     let mut cands = [CAutoCandInfo::default(); 32];
-                    let nc = order_cands(heap, index, cands.as_mut_ptr(), cands.len() as c_int)?;
+                    let nc = order_cands(&*heap, &*index, cands.as_mut_ptr(), cands.len() as c_int)?;
                     let ncu = usize::try_from(nc).unwrap_or(0);
                     let rows = u32::try_from((*sample).nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
                     let mut sum = Vec::with_capacity(ncu);

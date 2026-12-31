@@ -1,7 +1,7 @@
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
-    sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
+    sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::xform::root_cache::{
@@ -26,6 +26,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::xform_wire::RootParseErr;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[cfg(feature = "testing")]
@@ -40,18 +41,11 @@ thread_local! {
     static RCACHE_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_xform_pg_cache_counted, sift_xform_pg_cache_register};
+use crate::storage::compact::runner::pg_leaves::sift_transform_find_lineage_ref;
 use crate::storage::compact::runner::pg_leaves::{
     sift_xform_pg_attach_pin, sift_xform_pg_meta_dir_fields, sift_xform_pg_take_pin_id,
 };
 use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_meta_read;
-#[inline]
-unsafe fn sift_transform_find_lineage_ref(
-    rel: *mut HostRel,
-    meta: *const sift_abi::handles::SiftColMetaPageData,
-    out: *mut CSiftManifestScopeRef,
-) -> bool {
-    unsafe { crate::storage::compact::runner::pg_leaves::sift_transform_find_lineage_ref(rel, meta.cast(), out) }
-}
 #[cfg(feature = "testing")]
 pub fn sift_xform_test_stats_take(reset: bool, reads: &mut u64, hits: &mut u64, writes: &mut u64, sorts: &mut u64) {
     *reads = XFORM_ROOT_READS.load(Ordering::Relaxed);
@@ -92,12 +86,12 @@ pub(crate) fn note_full_sort() {
 }
 /* ---- Shared non-throwing Rust helpers for xform_log/gc/batch ---- */
 pub(crate) fn open_part_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     header_blk: u32,
     part_gen: u64,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut part = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part)) }?;
+    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, 0, &mut part)) }?;
     Ok(part)
 }
 pub(crate) fn part_blocks_raw_try(
@@ -116,10 +110,7 @@ pub(crate) fn read_sec_raw_try(
     unsafe { sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, tag, &mut len, &mut raw)) }?;
     Ok((raw, len))
 }
-pub(crate) fn read_meta_dir_try(
-    rel: *mut HostRel,
-    meta_buf: &mut [u8; 512],
-) -> Result<(u64, u32, u32, u64), SiftError> {
+pub(crate) fn read_meta_dir_try(rel: &HostRel, meta_buf: &mut [u8; 512]) -> Result<(u64, u32, u32, u64), SiftError> {
     let mp = meta_buf.as_mut_ptr();
     unsafe {
         pg_try_void(move || sift_f2v_meta_read(rel, mp))?;
@@ -130,13 +121,13 @@ pub(crate) fn read_meta_dir_try(
     }
 }
 pub(crate) fn find_lineage_ref_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     meta_buf: *const u8,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
     unsafe {
         let mut sref: CSiftManifestScopeRef = sift_pg_base::zero::FromZeros::new_zeroed();
         let sp = &raw mut sref;
-        let found = pg_try(move || sift_transform_find_lineage_ref(rel, meta_buf.cast(), sp))?;
+        let found = pg_try(move || sift_transform_find_lineage_ref(rel.as_ptr(), meta_buf.cast(), sp))?;
         Ok(found.then_some(sref))
     }
 }
@@ -154,12 +145,7 @@ where
         res
     }
 }
-pub(crate) fn rcache_install_or_invalidate(
-    rel: *mut HostRel,
-    sref: &CSiftManifestScopeRef,
-    raw: *mut u8,
-    raw_len: u64,
-) {
+pub(crate) fn rcache_install_or_invalidate(rel: &HostRel, sref: &CSiftManifestScopeRef, raw: *mut u8, raw_len: u64) {
     unsafe {
         if !raw.is_null() {
             let _ = rcache_install_try(
@@ -175,8 +161,7 @@ pub(crate) fn rcache_install_or_invalidate(
             );
             pg_free(raw);
         } else {
-            let mut loc = CRelFileLocator::default();
-            sift_f2d_rel_locator(rel, &mut loc);
+            let loc = rel.locator();
             sift_transform_root_cache_invalidate(&loc);
         }
     }
@@ -283,7 +268,7 @@ pub(crate) unsafe fn parse_root_bytes_try(raw: *mut u8, len: u64) -> Result<Opti
 }
 
 pub(crate) unsafe fn rcache_lookup_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     meta_buf: *const u8,
     nscopes: u32,
     dir_blk: u32,
@@ -298,8 +283,7 @@ pub(crate) unsafe fn rcache_lookup_try(
         *found_ref_out = false;
         sift_pg_base::guard::write_opt(ext_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(next_out, 0);
-        let mut loc = CRelFileLocator::default();
-        sift_f2d_rel_locator(rel, &mut loc);
+        let loc = rel.locator();
         if nscopes == 0 || dir_blk == INVALID_BLOCK_NUMBER {
             sift_transform_root_cache_invalidate(&loc);
             return Ok(false);
@@ -347,14 +331,13 @@ pub(crate) unsafe fn rcache_lookup_try(
     }
 }
 pub(crate) unsafe fn rcache_lookup_part_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     header_blk: u32,
     meta_gen: u64,
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_f2d_rel_locator(rel, &mut loc);
+        let loc = rel.locator();
         rcache_lookup_ref_inner(
             &loc,
             header_blk,
@@ -370,7 +353,7 @@ pub(crate) unsafe fn rcache_lookup_part_try(
 }
 
 pub(crate) unsafe fn rcache_install_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     scope_dir_gen: u64,
     scope_dir_blk: u32,
     sref: *const CSiftManifestScopeRef,
@@ -389,8 +372,7 @@ pub(crate) unsafe fn rcache_install_try(
         let mut est = 0usize;
         sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est)?;
         let _ = sift_cache_room(est);
-        let mut loc = CRelFileLocator::default();
-        sift_f2d_rel_locator(rel, &mut loc);
+        let loc = rel.locator();
         let limit = sift_cache_limit_bytes();
         let tick = sift_cache_tick();
         let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
@@ -423,7 +405,7 @@ pub(crate) unsafe fn rcache_install_try(
         Ok(true)
     }
 }
-pub(crate) unsafe fn read_root_try(rel: *mut HostRel, out: *mut CSiftTransformRootView) -> Result<bool, SiftError> {
+pub(crate) unsafe fn read_root_try(rel: &HostRel, out: *mut CSiftTransformRootView) -> Result<bool, SiftError> {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut meta_buf = [0u8; 512];
@@ -448,7 +430,7 @@ pub(crate) unsafe fn read_root_try(rel: *mut HostRel, out: *mut CSiftTransformRo
         }
         with_scratch_mcxt(c"sift transform root part".as_ptr(), |caller| {
             let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
-            let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
+            let (raw, len) = read_sec_raw_try(rel.as_ptr(), part, SEC_TRANSFORM_EVENT)?;
             let (ext, next) = part_blocks_raw_try(part)?;
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
             note_root_read();
@@ -467,20 +449,19 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
     }
 }
 pub unsafe fn sift_transform_root_cache_repoint(
-    rel: *mut HostRel,
+    rel: &HostRel,
     old_ref: *const CSiftManifestScopeRef,
     new_ref: *const CSiftManifestScopeRef,
 ) {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_f2d_rel_locator(rel, &mut loc);
-        pg_result(rel, || sift_rs_rcache_repoint(&loc, old_ref, new_ref));
+        let loc = rel.locator();
+        pg_result(rel.as_ptr(), || sift_rs_rcache_repoint(&loc, old_ref, new_ref));
     }
 }
 pub unsafe extern "C" fn sift_transform_read_root(rel: *mut HostRel, out: *mut CSiftTransformRootView) -> bool {
     unsafe {
         pg_result_out(rel, false, |ok| {
-            *ok = read_root_try(rel, out)?;
+            *ok = read_root_try(&*rel, out)?;
             Ok(())
         })
     }

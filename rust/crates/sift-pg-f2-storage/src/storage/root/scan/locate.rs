@@ -83,8 +83,8 @@ pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_hash_find_try, sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_gidx,
     sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release, sift_f2s3_loc_pin_uncache_if_over,
     sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta, sift_f2s3_loc_slab_env_try,
-    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_dir_grans_try,
-    sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,
+    sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at, sift_f2s3_loc_tid_limit,
+    sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try, sift_rs_f2_tid_dir_granules,
 };
 pub extern "C" fn sift_f2s3_loc_cache_count_rs() -> c_int {
     TIDS.with(|c| c.borrow().by_loc.len() as i32)
@@ -188,7 +188,7 @@ pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
         unsafe { f2_locate_invalidate(rid) };
     }
 }
-unsafe fn build_tid_index(rel: *mut HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
+unsafe fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
     unsafe {
         sift_f2s3_loc_visit_build();
         let np = usize::try_from(v.npartitions).unwrap_or(0);
@@ -216,7 +216,7 @@ unsafe fn build_tid_index(rel: *mut HostRel, v: &CSiftPlanSnapshot) -> Result<Bo
         let mut relid = 0u32;
         let mut relhash = 0u32;
         let mut is_idx = false;
-        sift_f2s3_loc_rel_meta(rel, &mut relid, &mut relhash, &mut is_idx);
+        sift_f2s3_loc_rel_meta(rel.as_ptr(), &mut relid, &mut relhash, &mut is_idx);
         let bytes = size_of::<TidIndex>()
             + partitions.len() * 16
             + (slots.len() + loose.len()) * size_of::<TidSlotC>()
@@ -250,7 +250,7 @@ unsafe extern "C" fn tid_visit_done_cb(arg: *mut c_void) {
     }
 }
 pub(super) unsafe fn acquire_tid_index(
-    rel: *mut HostRel,
+    rel: &HostRel,
     v: &CSiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
@@ -345,7 +345,7 @@ pub unsafe fn locate_checked_packed_res(
         let mut pins = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
         let res = (|| -> Result<bool, SiftError> {
-            let staged = sift_f2s3_loc_stage_flush_if_try(rel, tid)?;
+            let staged = sift_f2s3_loc_stage_flush_if_try(&*rel, tid)?;
             let pk = if staged { ptr::null_mut() } else { packed };
             let mut found = false;
             sift_f2s3_loc_point_try(
@@ -374,7 +374,7 @@ pub unsafe fn locate_checked_packed_res(
 }
 
 pub unsafe fn sift_f2_locate_checked_packed(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
@@ -384,10 +384,10 @@ pub unsafe fn sift_f2_locate_checked_packed(
     version: *mut u64,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
                 *out = locate_checked_packed_res(LocateCheckedPackedResArgs {
-                    rel,
+                    rel: rel.as_ptr(),
                     store,
                     tid,
                     check,
@@ -410,7 +410,7 @@ pub unsafe fn sift_f2_locate_checked(
     loc: *mut CSiftF2Loc,
     version: *mut u64,
 ) -> bool {
-    unsafe { sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version) }
+    unsafe { sift_f2_locate_checked_packed(&*rel, store, tid, check, arg, ptr::null_mut(), loc, version) }
 }
 /// A `TidIndex` over the intervals `[i, ends[i]]`, for the lookups of the scaling gate.
 ///

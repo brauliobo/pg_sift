@@ -221,19 +221,6 @@ typedef struct F2tReleaseUnpublished
 	int64 mode;
 } F2tReleaseUnpublished;
 extern SiftStatus sift_f2t_release_unpublished(F2tReleaseUnpublished *c, SiftErrBuf *err);
-typedef struct F2tReclaimBatch
-{
-	void *relation;
-} F2tReclaimBatch;
-extern SiftStatus sift_f2t_reclaim_batch(F2tReclaimBatch *c, SiftErrBuf *err);
-typedef struct F2tShareRoot
-{
-	void *relation;
-	int64 buffer;
-	uint64 holdoff;
-	uint64 head;
-} F2tShareRoot;
-extern SiftStatus sift_f2t_share_root(F2tShareRoot *c, SiftErrBuf *err);
 typedef struct F2tMaintenance
 {
 	void *relation;

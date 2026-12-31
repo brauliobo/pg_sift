@@ -17,7 +17,7 @@ use crate::f2::storage::granule::part::read_exports::{
     SiftR3LazyGranuleLoadFramedArgs, sift_r3_lazy_granule_load_framed,
 };
 use crate::f2::storage::meta::daymask::sift_daymask_overlaps;
-use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::key_plan::SIFT_KEY_PLAN_RANGES;
 use crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use crate::f2::storage::part::marks::sift_rs_part_key_marks;
@@ -148,24 +148,10 @@ pub(super) unsafe fn subgran_prune_rows(
         if pr.part.is_null() || nrows == 0 || (pr.npred <= 0 && pr.nzone_tests <= 0) {
             return Ok(true);
         }
-        let f = sift_f2d_f2_rel(pr.index);
-        let mut km_void = ptr::null();
-        { sift_rs_part_key_marks(pr.index, pr.part, f.cast(), &mut km_void) }?;
-        let km_ptr = km_void.cast::<SiftKeyMarksC>();
-        if km_ptr.is_null() {
-            return Ok(true);
-        }
-        let km = &*km_ptr;
-        if !km.has_sub
-            || km.sub_frame_rows != SIFT_KEY_SUBGRAN_ROWS
-            || g >= km.ngranules
-            || km.sub_off.is_null()
-            || km.sub_base.is_null()
-        {
-            return Ok(true);
-        }
-        let (s0, s1) = (*km.sub_off.add(g as usize), *km.sub_off.add((g + 1) as usize));
-        let nf = s1.saturating_sub(s0);
+        let f = sift_f2d_f2_rel(&*pr.index);
+        let marks = sift_rs_part_key_marks(&*pr.index, pr.part, f.cast())?;
+        let Some(km) = marks.and_then(HeldKeyMarks::get) else { return Ok(true) };
+        let nf = km.sub_count(g);
         if nf == 0 || nf != nrows.div_ceil(u32::from(SIFT_KEY_SUBGRAN_ROWS)) {
             return Ok(true);
         }
@@ -186,8 +172,8 @@ pub(super) unsafe fn subgran_prune_rows(
 
         let mut top_time: Option<(i64, i64)> = None;
         let mut zt_times: Vec<Vec<(i64, i64)>> = Vec::new();
-        if km.sub_time_col > 0 {
-            let tcol = c_int::from(km.sub_time_col) - 1;
+        if km.sub_time_col() > 0 {
+            let tcol = c_int::from(km.sub_time_col()) - 1;
             if !pr_has_exc(pr, g, tcol, true) && !pr_has_exc(pr, g, tcol, false) {
                 if pr.npred > 0 && !pr.pred.is_null() {
                     let mut ruse = false;
@@ -228,8 +214,6 @@ pub(super) unsafe fn subgran_prune_rows(
         if rows_s.len() < nw {
             return Ok(true);
         }
-        let kb = usize::from(km.key_bytes);
-        let stride = km.sub_stride as usize;
         let plan_ptr = ptr::from_ref(&pr.plan).cast();
         let mut any_alive = false;
 
@@ -239,15 +223,11 @@ pub(super) unsafe fn subgran_prune_rows(
             if rows_s[w0..w1].iter().all(|&w| w == 0) {
                 continue;
             }
-            let off = ((s0 + fi) as usize) * stride;
-            let sub_ptr = km.sub_base.add(off);
-            let mut keep = true;
-            if use_key && !{ sift_key_plan_overlaps(plan_ptr, sub_ptr, sub_ptr.add(kb), km.key_bytes) } {
-                keep = false;
-            }
-            if keep && use_time {
-                let tmin = i64::from_le_bytes(*(sub_ptr.add(kb * 2).cast::<[u8; 8]>()));
-                let tmax = i64::from_le_bytes(*(sub_ptr.add(kb * 2 + 8).cast::<[u8; 8]>()));
+            let mut keep = !use_key || sift_key_plan_overlaps(plan_ptr, km.sub_lo(g, fi), km.sub_hi(g, fi));
+            if keep
+                && use_time
+                && let Some((tmin, tmax)) = km.sub_time_bounds(g, fi)
+            {
                 if tmin > tmax {
                     keep = false;
                 } else if let Some((lo, hi)) = top_time
@@ -271,7 +251,7 @@ pub(super) unsafe fn subgran_prune_rows(
 /// Loads chunk `ch` for `cfilt`, using partial 256-row frame I/O when `ch` is a
 /// framed integer chunk and fewer than half of its frames are live in `rows`.
 pub(super) unsafe fn load_chunk_for_cfilt(
-    index: *mut HostRel,
+    index: &HostRel,
     lg: &mut CSiftLazyGranule,
     ch: c_int,
     rows: *const u64,
@@ -308,7 +288,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
                 let mut bytes = 0u64;
 
                 sift_r3_lazy_granule_load_framed(SiftR3LazyGranuleLoadFramedArgs {
-                    rel: index,
+                    rel: index.as_ptr(),
                     lg: ptr::from_mut(lg).cast(),
                     chunks: &ch,
                     n: 1,
@@ -322,7 +302,7 @@ pub(super) unsafe fn load_chunk_for_cfilt(
             }
         }
         {
-            sift_f2d_lazy_granule_load_try(index, ptr::from_mut(lg).cast(), &ch, 1)?;
+            sift_f2d_lazy_granule_load_try(index.as_ptr(), ptr::from_mut(lg).cast(), &ch, 1)?;
             Ok(*lg.loaded.add(ch as usize))
         }
     }

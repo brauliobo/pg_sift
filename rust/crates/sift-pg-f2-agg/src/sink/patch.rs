@@ -93,7 +93,7 @@ pub(crate) unsafe fn pull_index_begin(
         *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = f_ref.key_leaf;
         let prune = p.byte_add(OFF_PRUNE);
         let spec = p.byte_add(OFF_SPEC);
-        sift_rs_f2_pull_prune_begin(prune.cast(), index.cast(), spec.cast())?;
+        sift_rs_f2_pull_prune_begin(prune.cast(), &*index.cast::<sift_abi::HostRel>(), spec.cast())?;
         if units_only {
             *pull_field_mut::<*const HostPendingIndex>(p, OFF_STAGED_PX) = staged_in.cast();
             *pull_field_mut::<*const CSiftPlanSnapshot>(p, OFF_PLAN) = ptr::null();
@@ -236,7 +236,13 @@ pub(crate) unsafe fn pull_begin_part(p: *mut CSiftF2Pull) -> Result<(), SiftErro
             *pf_mut::<*mut CSiftColDeltaPartMap>(p, OFF_CD) = cd;
             let prune = p.byte_add(OFF_PRUNE);
             let stats = p.byte_add(OFF_STATS);
-            sift_rs_f2_pull_prune_open(prune.cast(), index.cast(), pin.cast(), cd.cast(), stats.cast())?;
+            sift_rs_f2_pull_prune_open(
+                prune.cast(),
+                &*index.cast::<sift_abi::HostRel>(),
+                pin.cast(),
+                cd.cast(),
+                stats.cast(),
+            )?;
             Ok(true)
         })();
         sift_f2as_pg_cache_stats_pop(prev_cache);

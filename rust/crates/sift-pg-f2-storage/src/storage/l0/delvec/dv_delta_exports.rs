@@ -89,24 +89,20 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_stamp(
-    rel: *mut HostRel,
-    dv_blk: u32,
-    out: *mut CChainStamp,
-) -> Result<(), sift_host::SiftError> {
-    let st = dv_stamp_impl(rel, dv_blk)?;
+pub unsafe fn sift_r3_dv_stamp(rel: &HostRel, dv_blk: u32, out: *mut CChainStamp) -> Result<(), sift_host::SiftError> {
+    let st = dv_stamp_impl(rel.as_ptr(), dv_blk)?;
     unsafe { *out = st };
     Ok(())
 }
 pub unsafe fn sift_r3_dv_part_ndead(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
         let res = if dv_blk != INVALID_BLOCK_NUMBER {
-            dv_stamp_impl(rel, dv_blk)?.count
+            dv_stamp_impl(rel.as_ptr(), dv_blk)?.count
         } else {
             *desc_u64_mut(d.cast_mut(), DESC_NDEAD_OFF)
         };
@@ -139,7 +135,7 @@ pub unsafe fn sift_r3_dv_refresh_desc(
     }
 }
 pub unsafe fn sift_r3_dv_dirty_granules(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     granule_rows: *const u16,
     ngranules: u32,
@@ -153,7 +149,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
             return Ok(());
         }
         let mut cov_ndirty = 0u32;
-        if dv_v2_dirty_granules_impl(rel, d, ngranules, dirty_bits, &mut cov_ndirty)? {
+        if dv_v2_dirty_granules_impl(rel.as_ptr(), d, ngranules, dirty_bits, &mut cov_ndirty)? {
             *out = cov_ndirty;
             return Ok(());
         }
@@ -164,7 +160,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         );
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
         let mut lsn = 0u64;
-        let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
+        let h = dv_head_page(rel.as_ptr(), dv_blk, dv_gen, &mut page, &mut lsn)?;
         if dirty_bits.is_null() && (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0 {
             *out = h.ndirty_granules;
             return Ok(());
@@ -250,7 +246,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
     }
 }
 pub unsafe fn sift_r3_dv_consolidate(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     out_total: *mut c_int,

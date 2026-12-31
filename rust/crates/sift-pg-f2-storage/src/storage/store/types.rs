@@ -293,47 +293,45 @@ pub(crate) unsafe fn sift_store_close_rel(rel: *mut HostRel, unlock: bool) {
         sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK });
     }
 }
-pub(crate) unsafe fn sift_store_close_table(rel: *mut HostRel) {
+pub(crate) unsafe fn sift_store_close_table(rel: &HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
+        sift_pg_base::pg::externs::table_close(rel.as_ptr(), sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_natts(rel: *mut HostRel) -> c_int {
-    unsafe { sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(rel.cast())) }
+pub(crate) fn sift_store_natts(rel: &HostRel) -> c_int {
+    unsafe { sift_pg_base::sys::pg_tupdesc_natts(sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast())) }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_kind(rel: *mut HostRel) -> u64 {
-    unsafe { u64::from(sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast()))) }
+pub(crate) fn sift_store_kind(rel: &HostRel) -> u64 {
+    unsafe {
+        u64::from(sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())))
+    }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_pages(rel: *mut HostRel) -> u64 {
-    unsafe { sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.cast())) as u64 }
+pub(crate) fn sift_store_pages(rel: &HostRel) -> u64 {
+    unsafe { sift_pg_base::sys::pg_pg_class_pages(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) as u64 }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_local(rel: *mut HostRel) -> bool {
-    unsafe { sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast())) == b't' }
+pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
+    unsafe {
+        sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.as_ptr().cast())) == b't'
+    }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_heap_oid(rel: *mut HostRel) -> u64 {
-    unsafe { u64::from(sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.cast()))) }
+pub(crate) unsafe fn sift_store_heap_oid(rel: &HostRel) -> u64 {
+    unsafe {
+        u64::from(sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast())))
+    }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_blocks(rel: *mut HostRel) -> u64 {
+pub(crate) unsafe fn sift_store_blocks(rel: &HostRel) -> u64 {
     unsafe {
         u64::from(sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(
-            rel,
+            rel.as_ptr(),
             sift_pg_base::sys::pg_layout().main_forknum,
         ))
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_store_invalidations() -> i64 {
-    unsafe { sift_pg_sys::pg::SharedInvalidMessageCounter as i64 }
-}
-#[inline]
-pub(crate) unsafe fn sift_store_command() -> i64 {
-    unsafe { i64::from(sift_pg_base::pg::externs::GetCurrentCommandId(false)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
@@ -346,21 +344,21 @@ pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_locator(rel: *mut HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32 {
+pub(crate) unsafe fn sift_store_locator(rel: &HostRel, loc: *mut sift_abi::ffi::CRelFileLocator) -> u32 {
     let layout = sift_pg_base::sys::pg_layout();
-    let base = rel.cast::<u8>();
+    let base = rel.as_ptr().cast::<u8>();
     unsafe {
         let rd = |off| base.byte_add(off).cast::<u32>().read_unaligned();
         (*loc).spc_oid = rd(layout.relation_spc);
         (*loc).db_oid = rd(layout.relation_db);
         (*loc).rel_number = rd(layout.relation_number);
-        sift_pg_base::sys::pg_relation_id(rel.cast())
+        sift_pg_base::sys::pg_relation_id(rel.as_ptr().cast())
     }
 }
-pub(crate) unsafe fn sift_store_attributes(rel: *mut HostRel, fields: *mut sift_abi::handles::CStoreAttField) {
+pub(crate) unsafe fn sift_store_attributes(rel: &HostRel, fields: *mut sift_abi::handles::CStoreAttField) {
     let layout = sift_pg_base::sys::pg_layout();
     unsafe {
-        let desc = sift_pg_base::sys::pg_relation_desc(rel.cast());
+        let desc = sift_pg_base::sys::pg_relation_desc(rel.as_ptr().cast());
         let natts = sift_pg_base::sys::pg_tupdesc_natts(desc).max(0) as usize;
         let out = fields.cast::<CStoreAttField>();
         for i in 0..natts {
@@ -481,10 +479,10 @@ pub(crate) unsafe fn sift_store_quals(
         valid
     }
 }
-pub(crate) unsafe fn sift_store_visible(rel: *mut HostRel) -> f64 {
+pub(crate) unsafe fn sift_store_visible(rel: &HostRel) -> f64 {
     use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
     unsafe {
-        let hoid = sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.cast()));
+        let hoid = sift_pg_base::sys::pg_pg_index_indrelid(sift_pg_base::sys::pg_relation_index(rel.as_ptr().cast()));
         let hrel = sift_pg_base::pg::server::relation_open(hoid, ACCESS_SHARE_LOCK);
         let cls = sift_pg_base::sys::pg_relation_class(hrel.cast());
         let pages = sift_pg_base::sys::pg_pg_class_pages(cls);
@@ -494,14 +492,8 @@ pub(crate) unsafe fn sift_store_visible(rel: *mut HostRel) -> f64 {
         share
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_store_append(
-    list: *mut sift_abi::PgList,
-    item: *mut sift_abi::HostPendingIndex,
-) -> *mut sift_abi::PgList {
-    unsafe { sift_pg_base::pg::server::lappend(list, item.cast()) }
-}
 pub use crate::pg::externs::sift_f2_rel_hash;
+pub(crate) use sift_pg_base::pg::server::lappend;
 pub(crate) fn run_store<T>(rel: *mut HostRel, default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     run_pg_out(rel, default, f)
 }

@@ -25,7 +25,7 @@ struct WideSpool {
 }
 impl WideSpool {
     fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
-        unsafe { sift_r3_pf_buffile_write_try(self.file, bytes.as_ptr().cast(), bytes.len()) }
+        unsafe { sift_r3_pf_buffile_write_try(&*self.file, bytes.as_ptr().cast(), bytes.len()) }
     }
     fn write(&mut self, src: &[u8]) -> Result<(c_int, i64), SiftError> {
         unsafe {
@@ -327,7 +327,7 @@ fn insert_wide_sec(
     }
 }
 pub unsafe fn sift_wide_should_write(
-    _rel: *mut sift_abi::HostRel,
+    _rel: &sift_abi::HostRel,
     pin_ptr: *const CPartIn,
     secs: *const CSecInput,
     nsec: c_int,
@@ -343,7 +343,7 @@ pub unsafe fn sift_wide_should_write(
     if (pin.flags & SIFT_PART_FLAG_SCOPE) != 0 || pin.ngranules == 0 || pin.ncols == 0 {
         return false;
     }
-    let min_cols = unsafe { crate::c::sift_host_limit_get(c"wide_part_min_cols".as_ptr(), 32) } as i32;
+    let min_cols = crate::c::limit_of(c"wide_part_min_cols", 32) as i32;
     if (pin.fmt21_flags & SIFT_PART_F21_WIDE) == 0 && (pin.level < 1 || (pin.ncols as i32) < min_cols) {
         return false;
     }

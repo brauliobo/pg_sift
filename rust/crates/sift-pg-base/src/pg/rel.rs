@@ -6,10 +6,70 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
+use sift_abi::pg::NAMEDATALEN;
 use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, NameData, Oid, RelFileLocator, Relation, RelationData};
 
 use super::rel_kind::narrow;
 use super::{LockMode, PgError, RelKind, SqlState, guard};
+
+#[derive(Clone, Copy, Debug)]
+pub struct TableColumn {
+    pub type_id: u32,
+    pub typmod: i32,
+    pub len: i16,
+    pub by_value: bool,
+    pub dropped: bool,
+    name: Name,
+}
+
+impl TableColumn {
+    pub fn name(&self) -> &[u8] {
+        self.name.as_bytes()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Name([u8; NAMEDATALEN]);
+
+impl Name {
+    fn new(name: &pg::NameData) -> Self {
+        Self(name.data.map(|c| c as u8))
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        self.0.split(|&b| b == 0).next().unwrap_or(&self.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct IndexShape {
+    pub table: u32,
+    pub columns: usize,
+    pub keys: usize,
+    pub unique: bool,
+    pub nulls_not_distinct: bool,
+    /// Whether writers must insert into it.
+    pub ready: bool,
+}
+
+/// What the running transaction has made of a relation.
+#[derive(Clone, Copy, Debug)]
+pub struct MadeHere {
+    pub relation: bool,
+    /// The file it has now.
+    pub current_file: bool,
+    /// The first file that replaced the one it had before the transaction.
+    pub first_file: bool,
+}
+
+/// One column of an index.
+#[derive(Clone, Copy, Debug)]
+pub struct IndexKey {
+    /// The column of the table, or 0 for an expression.
+    pub attno: i16,
+    pub collation: u32,
+    pub options: i16,
+}
 
 /// What we ask an open relation. A `&HostRel` is one that stays open while the reference lives.
 pub trait RelFields {
@@ -25,6 +85,27 @@ pub trait RelFields {
     fn blocks(&self) -> Result<u32, PgError>;
     /// The same relation as one of the kind `R`, or the error 42809 for a relation of another kind.
     fn narrow<R: RelKind>(&self) -> Result<&R, PgError>;
+    fn persistence(&self) -> u8;
+    fn is_index(&self) -> bool {
+        self.kind() == b'i'
+    }
+    fn is_temporary(&self) -> bool {
+        self.persistence() == b't'
+    }
+    fn is_partition(&self) -> bool;
+    /// The row count of the last `ANALYZE` or `VACUUM`, or -1.
+    fn row_estimate(&self) -> f32;
+    fn made_here(&self) -> MadeHere;
+    fn needs_wal(&self) -> bool;
+    fn access_method(&self) -> u32;
+    fn column_count(&self) -> usize;
+    /// Column `index`, counted from 0.
+    fn column(&self, index: usize) -> Option<TableColumn>;
+    fn index(&self) -> Option<IndexShape>;
+    /// The table column of index column `index`, counted from 0; `None` also for a table.
+    fn index_attno(&self, index: usize) -> Option<i16>;
+    /// Key `index`, counted from 0; `None` for a column that is only included, and for a table.
+    fn index_key(&self, index: usize) -> Option<IndexKey>;
 }
 
 /// What an open relation says about itself, copied.
@@ -55,6 +136,21 @@ impl RelFacts {
             }
         }
     }
+}
+
+fn entry(rel: &HostRel) -> &pg::RelationData {
+    // SAFETY: an open relation has an initialized entry, and only this thread writes it.
+    unsafe { &*rel.as_ptr().cast() }
+}
+
+fn class(rel: &HostRel) -> &pg::FormData_pg_class {
+    // SAFETY: as in `entry`; an open relation has its row of pg_class.
+    unsafe { &*entry(rel).rd_rel }
+}
+
+fn index_row(rel: &HostRel) -> Option<&pg::FormData_pg_index> {
+    // SAFETY: as in `entry`; the row of pg_index is null or complete.
+    unsafe { entry(rel).rd_index.as_ref() }
 }
 
 impl RelFields for HostRel {
@@ -98,6 +194,89 @@ impl RelFields for HostRel {
     #[inline]
     fn narrow<R: RelKind>(&self) -> Result<&R, PgError> {
         narrow(self)
+    }
+
+    fn persistence(&self) -> u8 {
+        class(self).relpersistence as u8
+    }
+
+    fn is_partition(&self) -> bool {
+        class(self).relispartition
+    }
+
+    fn row_estimate(&self) -> f32 {
+        class(self).reltuples
+    }
+
+    fn made_here(&self) -> MadeHere {
+        let at = entry(self);
+        MadeHere {
+            relation: at.rd_createSubid != 0,
+            current_file: at.rd_newRelfilelocatorSubid != 0,
+            first_file: at.rd_firstRelfilelocatorSubid != 0,
+        }
+    }
+
+    fn needs_wal(&self) -> bool {
+        let made = self.made_here();
+        // SAFETY: only the backend thread writes this global, and a relation is open only there.
+        let archived = unsafe { (&raw const pg::wal_level).read() } >= pg::WAL_LEVEL_REPLICA;
+        self.persistence() == b'p' && (archived || !(made.relation || made.first_file))
+    }
+
+    fn access_method(&self) -> u32 {
+        class(self).relam
+    }
+
+    fn column_count(&self) -> usize {
+        // SAFETY: an open relation has a descriptor.
+        unsafe { (*entry(self).rd_att).natts as usize }
+    }
+
+    fn column(&self, index: usize) -> Option<TableColumn> {
+        if index >= self.column_count() {
+            return None;
+        }
+        // SAFETY: the descriptor has a column of this number.
+        let at = unsafe { &*pg::TupleDescAttr(entry(self).rd_att, index) };
+        Some(TableColumn {
+            type_id: at.atttypid,
+            typmod: at.atttypmod,
+            len: at.attlen,
+            by_value: at.attbyval,
+            dropped: at.attisdropped,
+            name: Name::new(&at.attname),
+        })
+    }
+
+    fn index(&self) -> Option<IndexShape> {
+        let at = index_row(self)?;
+        Some(IndexShape {
+            table: at.indrelid,
+            columns: at.indnatts as usize,
+            keys: at.indnkeyatts as usize,
+            unique: at.indisunique,
+            nulls_not_distinct: at.indnullsnotdistinct,
+            ready: at.indisready,
+        })
+    }
+
+    fn index_attno(&self, index: usize) -> Option<i16> {
+        if index >= self.index()?.columns {
+            return None;
+        }
+        // SAFETY: `indkey` has one number for each column of the index.
+        Some(unsafe { (&raw const (*entry(self).rd_index).indkey.values).cast::<i16>().add(index).read() })
+    }
+
+    fn index_key(&self, index: usize) -> Option<IndexKey> {
+        if index >= self.index()?.keys {
+            return None;
+        }
+        let (attno, at) = (self.index_attno(index)?, entry(self));
+        // SAFETY: both arrays have one entry for each key.
+        let (collation, options) = unsafe { (at.rd_indcollation.add(index).read(), at.rd_indoption.add(index).read()) };
+        Some(IndexKey { attno, collation, options })
     }
 }
 

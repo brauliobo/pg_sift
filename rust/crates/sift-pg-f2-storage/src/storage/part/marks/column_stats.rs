@@ -252,8 +252,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(mb: *mut SiftMStatsBuilder, cols
         }
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_col_stats_codes(b: *mut c_void, c: c_int, dict: *const CDictEnc, seen: *const u64) {
+pub unsafe fn sift_f2_col_stats_codes(b: *mut c_void, c: c_int, dict: *const CDictEnc, seen: *const u64) {
     unsafe {
         let ndv = sift_f2d_col_stats_ndv(b, c);
         let dr = &*dict;
@@ -290,7 +289,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     }
 }
 pub unsafe fn sift_rs_part_col_stats(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cs: *mut c_void,
     ok_out: &mut bool,
@@ -302,7 +301,7 @@ pub unsafe fn sift_rs_part_col_stats(
         }
         let mut blob = ptr::null_mut();
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb)
+            sift_f2d_part_read_sec_try(rel.as_ptr(), part, SEC_COL_STATS, output, &mut blob, eb)
         })?;
         let hdr = &*part.cast::<CPartHeaderData>();
         let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(blob, len, hdr.ncols, hdr.ngranules, cs.cast());
@@ -315,7 +314,7 @@ pub unsafe fn sift_rs_part_col_stats(
     }
 }
 pub unsafe fn sift_rs_f2_marks_join(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     secs: *mut CCrcSecInput,
@@ -331,9 +330,13 @@ pub unsafe fn sift_rs_f2_marks_join(
             for i in 0..nu {
                 let mut b = ptr::null_mut();
                 let mut l = 0u64;
-                if let Err(e) =
-                    sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, *src.add(i), tag, &mut l, &mut b))
-                {
+                if let Err(e) = sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+                    rel.as_ptr(),
+                    *src.add(i),
+                    tag,
+                    &mut l,
+                    &mut b
+                )) {
                     for pb in &blobs[..i] {
                         if !pb.is_null() {
                             pg_free(pb.cast_mut());
@@ -354,7 +357,7 @@ pub unsafe fn sift_rs_f2_marks_join(
             let mut mlen = 0u64;
             let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
             if !mjoined.is_null() {
-                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined.cast(), mlen, false);
+                sift_part_add_section(secs.cast(), nsec, SEC_MERGEABLE_STATS, 0, mjoined.cast(), mlen, false);
             }
         }
         let specs = [
@@ -387,7 +390,7 @@ pub unsafe fn sift_rs_f2_marks_join(
                     _ => ptr::null_mut(),
                 };
                 if !joined.is_null() {
-                    sift_f2d_part_add_section(secs, nsec, tag, 0, joined.cast(), len, false);
+                    sift_part_add_section(secs.cast(), nsec, tag, 0, joined.cast(), len, false);
                     *ext_flags |= flag;
                 }
             }
@@ -407,23 +410,23 @@ pub unsafe fn sift_rs_f2_marks_join(
     }
 }
 pub unsafe fn sift_f2_seed_filter(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const c_void,
     p_3: *const CColPred,
     p_4: c_int,
     p_5: *mut c_void,
 ) {
-    unsafe { pg_result(p_0, || sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5)) };
+    unsafe { pg_result(p_0.as_ptr(), || sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5)) };
 }
 pub unsafe fn sift_rs_f2_seed_filter(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     preds: *const CColPred,
     npreds: c_int,
     af: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_seed_filter_apply_try(rel, part, d.cast(), preds, npreds, af.cast()) }?;
+    unsafe { sift_f2d_seed_filter_apply_try(rel.as_ptr(), part, d.cast(), preds, npreds, af.cast()) }?;
     Ok(())
 }

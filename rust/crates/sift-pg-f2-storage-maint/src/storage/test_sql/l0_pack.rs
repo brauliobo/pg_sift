@@ -1,4 +1,4 @@
-use crate::f2::manifest::fsm::repack::fsm_visit_list;
+use crate::f2::manifest::fsm::rt_lists::queue_extents;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::l0::ops::CStageDel;
@@ -29,7 +29,6 @@ const F2T_FIRST_SLAB_BLKNO: u32 = 2;
 const F2T_OWNER_HEIGHT: i32 = 4;
 const F2T_PART_FLAG_PACKED_SLOT: u16 = 1 << 11;
 use crate::f2::storage::abi::consts::F2T_SOURCE_PAGE_PARTS;
-const F2T_FSM_CLASS_QUEUE: c_int = 11;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CRouteStats {
@@ -311,7 +310,7 @@ fn drain_parts(rel: *mut HostRel, batch: *mut c_void, e: &CSiftPartitionEntry, v
                 let mut next: c_int = 0;
                 {
                     sift_rs_tier_release_extents(
-                        rel,
+                        &*rel,
                         1,
                         page.parts.as_ptr().cast(),
                         page.n as c_int,
@@ -372,18 +371,8 @@ pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
 pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let blk = arg_i64(fcinfo, 1)? as u32;
-    let sc = requests::ShareRoot { relation: (rel.raw()).cast(), ..Default::default() }.run()?;
-    let root = sc.buffer;
-    let holdoff = sc.holdoff;
-    let qhead = sc.head as u32;
-    let mut count = 0;
-    let res = fsm_visit_list(rel.raw(), qhead, F2T_FSM_CLASS_QUEUE as u16, |_, page| {
-        count += page.entries.iter().filter(|e| blk >= e.start && blk - e.start < e.nblocks).count() as i32;
-        Ok(())
-    });
-    let mut rel_c = requests::CatchRelease { buffer: root, holdoff };
-    let _ = rel_c.call();
-    res?;
+    let queue = queue_extents(unsafe { &*rel.raw() })?;
+    let count = queue.iter().filter(|e| blk >= e.start && blk - e.start < e.nblocks).count() as i32;
     Ok(SqlRet::i32(count))
 }
 pub fn sql_pack_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

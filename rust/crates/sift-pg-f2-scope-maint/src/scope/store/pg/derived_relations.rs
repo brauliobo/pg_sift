@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
     let mcxt = crate::scope::store::pg::pg_cur_mcxt();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_plan_ensure_inputs(base.cast(), plan_io.cast(), mcxt, 0);
+            crate::host::sift_plan_ensure_inputs(&*base.cast::<sift_abi::HostRel>(), plan_io.cast(), mcxt, 0);
         })
     }
 }
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
         let mcxt = sift_pg_base::pg::mcxt::mcxt_current();
 
         crate::scope::store::pg::pg_try_copy(|| {
-            *has_l0_out = crate::host::sift_plan_has_l0(base.cast(), plan_io.cast(), mcxt)
+            *has_l0_out = crate::host::sift_plan_has_l0(&*base.cast::<sift_abi::HostRel>(), plan_io.cast(), mcxt)
         })
     }
 }

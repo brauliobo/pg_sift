@@ -47,7 +47,7 @@ pub struct CSiftColMeta {
     pub total_l0: u64,
 }
 sift_pg_base::from_zeros!(CSiftColMeta);
-pub unsafe fn sift_f2_fold_due_raw(rel: *mut HostRel, npages: u32, flags: u16, bytes: u64) -> bool {
+pub unsafe fn sift_f2_fold_due_raw(rel: &HostRel, npages: u32, flags: u16, bytes: u64) -> bool {
     unsafe {
         let (mut max_pages, mut _fb, mut _l0) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut max_pages, &mut _fb, &mut _l0);
@@ -57,7 +57,7 @@ pub unsafe fn sift_f2_fold_due_raw(rel: *mut HostRel, npages: u32, flags: u16, b
         }
         let idx_max = sift_table_f2::col_delta::chain::index_max_pages(bytes, max_pages);
         let ceiling = SIFT_CDDIR_SOFT_FOLD_PAGES.min(max_pages).min(idx_max);
-        pg_result_out(rel, false, |due| {
+        pg_result_out(rel.as_ptr(), false, |due| {
             sift_rs_vac_index_fold_due(npages, flags, bytes, ceiling, SIFT_COL_DELTA_FOLD_MIN_PAGES, due)
         })
     }

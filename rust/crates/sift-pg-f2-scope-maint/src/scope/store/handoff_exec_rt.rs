@@ -19,6 +19,7 @@ use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 use crate::scope::store::Phase;
 use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::cow::root::sift_f2s_obj_limit;
+use crate::scope::store::dims::lin_rt::sift_f2b_hook_lineage_map_holds;
 use crate::scope::store::lineage::api::{
     sift_f2s_handoff_build_object, sift_f2s_handoff_rewrite_ent_route, sift_f2s_handoff_rewrite_mpost,
     sift_f2s_lineage_read,
@@ -27,7 +28,7 @@ use crate::scope::store::lineage::handoff::{
     CLineageHandoffOut, CSiftHandoffAffPart, sift_rs_f2b_lineage_plan_map_exec, sift_rs_f2b_lineage_plan_v3_exec,
 };
 use crate::scope::store::lineage::remap::{
-    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap, sift_f2s_lineage_map_holds,
+    CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
 };
 use crate::scope::store::pg::sift_pg_w4_v3_remap_run;
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeRefreshBudget};
@@ -108,8 +109,8 @@ unsafe extern "C" fn sift_scpool_borrow(arg: *mut c_void, src: *mut c_void, off:
     unsafe { crate::f2::cube::api_build::sift_scpool_borrow(arg, src.cast_const().cast(), off, len) }
 }
 unsafe fn lh_map_holds_cb(
-    ev: *const CSiftLineageEvent,
-    gm: *const CSiftLineageGranMap,
+    ev: &CSiftLineageEvent,
+    gm: &CSiftLineageGranMap,
     absorbed: *const c_void,
     read_bloom: u64,
     ok_out: *mut bool,
@@ -117,7 +118,7 @@ unsafe fn lh_map_holds_cb(
 ) -> SiftStatus {
     unsafe {
         Phase::MapsHold.visit();
-        *ok_out = sift_f2s_lineage_map_holds(ev.cast(), &*gm, absorbed, read_bloom);
+        *ok_out = sift_f2b_hook_lineage_map_holds(ev, gm, absorbed.cast(), read_bloom);
     }
     SiftStatus::Ok
 }

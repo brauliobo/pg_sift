@@ -1,8 +1,5 @@
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
-use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc,
-    try_realloc,
-};
+use super::{INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_pfree, tid_block_bit, try_alloc, try_realloc};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_idx::remap::{
     sift_cd_remap_granule_in_dirty, sift_cd_remap_part_cursor_init, sift_cd_remap_supersedes,
@@ -21,6 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::xact;
 const SIFT_TID_HASH_VER_V3: u16 = 3;
 use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
 use crate::f2::manifest::common::MAX_ALLOC_SIZE;
@@ -41,7 +39,7 @@ fn sift_r3_vac_maint_budget(div: c_int) -> usize {
     crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
 }
 unsafe fn vac_open_part_masks(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const c_void,
     d: *const c_void,
     part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
@@ -55,9 +53,9 @@ unsafe fn vac_open_part_masks(
     unsafe {
         if (*part_p).is_null() {
             let pid = (*e.cast::<CSiftPartitionEntry>()).part_id as u32;
-            host_result!(sift_r3_part_open_desc(rel, d.cast(), pid, part_p))?;
+            host_result!(sift_r3_part_open_desc(rel.as_ptr(), d.cast(), pid, part_p))?;
             *dir_p = sift_pg_base::guard::host_out(ptr::null_mut(), |gdir, err| {
-                sift_r3_part_granule_dir(rel, (*part_p).cast_const(), gdir, err)
+                sift_r3_part_granule_dir(rel.as_ptr(), (*part_p).cast_const(), gdir, err)
             })?
             .cast();
         }
@@ -83,7 +81,7 @@ unsafe fn vac_part_desc_info(d: *const c_void) -> (u64, u32, u64) {
 }
 
 unsafe fn sift_r3_vac_tid_hash_setup_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     out_se_off: &mut u64,
@@ -100,14 +98,22 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
     }
 }
 unsafe fn sift_r3_vac_part_read_ranges_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CSiftByteRange,
     n: c_int,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(rel, part, ranges.cast(), n, dst.cast(), 1, err)
+        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
+            rel.as_ptr(),
+            part,
+            ranges.cast(),
+            n,
+            dst.cast(),
+            1,
+            err,
+        )
     })
 }
 use crate::f2::storage::root::stor::{sift_r3_vac_record_tid_try, sift_r3_vac_scan_block_cb_try};
@@ -219,7 +225,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let dead_budget = sift_r3_vac_maint_budget(4);
         let max_dead = (dead_budget / size_of::<u64>()).min(MAX_ALLOC_SIZE / size_of::<u64>()).max(64);
         let mut cap = (ndirty * 4).max(64).min(max_dead);
-        let cx = sift_r3_current_mcxt();
+        let cx = xact::current_context();
         let mut dead_tids: *mut u64 = try_alloc(cx, cap * size_of::<u64>(), false, false)?.cast();
         let (mut ndead, mut ok) = (0usize, true);
         let mut blk_buf = [0u64; 512];
@@ -293,7 +299,7 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
     unsafe {
         pg_result(rel, || {
             sift_rs_vac_sparse_remaps(
-                rel,
+                &*rel,
                 e.cast(),
                 d,
                 rm,
@@ -310,7 +316,7 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
 }
 
 pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const c_void,
     d: *const c_void,
     rm: *const CSiftCdRemapMap,
@@ -371,13 +377,13 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_vac_sparse_probe_hash(rel, part, d, dir, masks.cast(), rm, tids, ntids, record, arg, probes_done)
+            sift_rs_vac_sparse_probe_hash(&*rel, part, d, dir, masks.cast(), rm, tids, ntids, record, arg, probes_done)
         });
     }
 }
 
 pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,
@@ -557,7 +563,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     let g = grp[0].0;
                     let gtids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-                            rel,
+                            rel.as_ptr(),
                             part,
                             dir.cast(),
                             g,

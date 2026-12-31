@@ -87,6 +87,13 @@ impl<'a, T> PgVec<'a, T> {
         unsafe { PgBox::from_raw(values.as_ptr()) }.ok_or_else(|| SiftError::invariant("null host allocation"))
     }
 
+    /// Moves the values into memory of Rust.
+    pub fn into_vec(mut self) -> Vec<T> {
+        let len = core::mem::take(&mut self.len);
+        // SAFETY: this vector no longer counts its `len` values, and each of them moves once.
+        (0..len).map(|at| unsafe { self.ptr.add(at).read() }).collect()
+    }
+
     #[cold]
     #[inline(never)]
     fn grow(&mut self, extra: usize) -> Result<(), SiftError> {

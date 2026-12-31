@@ -205,7 +205,7 @@ impl MergeHost {
         let column = |i: i32| {
             call_host_init(0u64, |out, err| {
                 // SAFETY: the slot holds a row with the columns of the sort.
-                let (status, value, _) = unsafe { pg_slot_getattr(sort.get.cast(), i, err) };
+                let (status, value, _) = unsafe { pg_slot_getattr(&*sort.get.cast(), i, err) };
                 *out = value;
                 status
             })

@@ -8,9 +8,9 @@ use crate::f2::storage::build::core::{CBuildRange, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr, CStageDelHash};
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::uniq::order::SortedKeys;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicU32;
-use sift_abi::HostRel;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
 pub use sift_f2_part::build_core_stage_abi_types::{
@@ -240,18 +240,6 @@ pub fn sift_r3_st_mem_maint_kb() -> usize {
 pub unsafe fn sift_r3_st_chunk_cx(ptr: *const u8) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_host_mcxt_chunk_ctx(crate::host::input_ptr(ptr)) }
 }
-pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
-#[inline]
-pub unsafe fn sift_r3_st_unique_order_matches_try(
-    index: *mut HostRel,
-    f: *const CF2Rel,
-) -> Result<bool, sift_host::SiftError> {
-    let mut out = false;
-    unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(index, f.cast(), &mut out)?;
-    }
-    Ok(out)
-}
 #[inline]
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
     unsafe {
@@ -352,9 +340,7 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
     unique: *mut c_void,
     top: *const CStageSliceCursor,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(unique.cast(), crate::host::input_ptr(top))
-    }
+    unsafe { (*unique.cast::<SortedKeys<'_>>()).visit(crate::host::input_ptr(top)) }
 }
 pub use crate::f2::storage::build::core::pg::par_val::{
     sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try, sift_r3_st_buffile_create_fileset_try,

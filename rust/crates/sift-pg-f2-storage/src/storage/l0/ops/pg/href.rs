@@ -7,7 +7,7 @@ use crate::f2::storage::l0::del::pend::CPendDelIndex;
 use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, sift_href_sort_dedup, sift_href_unique_blocks};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
-use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata, stor_rel_info};
+use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
 use crate::host::{
     CXidCache, CXidHorizonCache, input_ptr, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
     sift_xid_horizon_status,
@@ -17,6 +17,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_table::rows::HostRow;
@@ -95,8 +96,8 @@ unsafe fn open_cur_state(
         let mut want_att = [false; 32];
         let mut pruned = false;
         if let Some(want_cols) = want_cols {
-            let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
-            let natts = stor_rel_info(index, ptr::null_mut()).count;
+            let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(&*index);
+            let natts = (*index).index().map_or(0, |i| i.columns as i32);
             for col in 0..ncols {
                 if want_cols.get(col).copied().unwrap_or(false) {
                     let a = i32::from(((*schema).cols()[col]).attno);

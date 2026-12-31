@@ -50,7 +50,7 @@ impl DeleteMetadata {
         let sift = match op {
             1 => matches!(self.kind, 4 | 5),
             2 => true,
-            4 => matches!(self.kind, 3 | 4 | 5 | 7),
+            4 => matches!(self.kind, 3 | 4 | 5),
             _ => false,
         };
         unsafe { if sift { sift_pg_f2_du_fast_sift(op, self) } else { sift_pg_f2_du_fast_pg(op, self) } }
@@ -87,10 +87,10 @@ impl WriteDeletes {
         Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }
     pub(crate) unsafe fn granule_directory(
-        rel: *mut HostRel,
+        rel: &HostRel,
         part: *mut sift_abi::handles::SiftPart,
     ) -> Result<*mut CGranuleDesc, SiftError> {
-        let mut request = Self { kind: 12, relation: rel.cast(), snapshot: part.cast(), ..Default::default() };
+        let mut request = Self { kind: 12, relation: rel.as_ptr().cast(), snapshot: part.cast(), ..Default::default() };
         unsafe { request.delete_result()? };
         Ok(request.snapshot.cast())
     }
@@ -112,67 +112,6 @@ impl WriteDeletes {
         }
     }
 }
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct UniqueIndex {
-    pub value: u64,
-    pub size: u64,
-    pub offset: u64,
-    pub reserved_values: [u64; 3],
-    pub reserved_positions: [i64; 2],
-    pub index: *mut sift_abi::HostRel,
-    pub heap: *mut sift_abi::HostRel,
-    pub key: *mut u8,
-    pub slot: *mut sift_abi::HostSlot,
-    pub context: *mut sift_abi::HostMemCtx,
-    pub values: *mut c_void,
-    pub nulls: *mut c_void,
-    pub reserved_pointers: [*mut c_void; 1],
-    pub oid: u32,
-    pub block: u32,
-    pub part_id: u32,
-    pub reserved_ids: [u32; 5],
-    pub kind: i32,
-    pub mode: i32,
-    pub result_code: i32,
-    pub reserved_indices: [i32; 5],
-}
-const _: () = assert!(size_of::<UniqueIndex>() == 192);
-impl UniqueIndex {
-    pub(crate) fn new<T>(kind: i32, mode: i32, index: *const T) -> Self {
-        Self { kind, mode, index: crate::host::input_ptr(index), ..Default::default() }
-    }
-    pub unsafe fn probe(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_uniq(10, self, err) }
-    }
-    pub unsafe fn probe_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.probe(err) })
-    }
-    pub unsafe fn publish_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.publish(err) })
-    }
-    pub unsafe fn conflict_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.conflict(err) })
-    }
-    pub unsafe fn executor_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.executor(err) })
-    }
-    pub unsafe fn executor(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_uniq(12, self, err) }
-    }
-    pub unsafe fn conflict(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_uniq(11, self, err) }
-    }
-    pub unsafe fn sort_result(&mut self) -> Result<(), SiftError> {
-        crate::guard::call_host(|err| unsafe { self.sort(err) })
-    }
-    pub unsafe fn sort(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_uniq(14, self, err) }
-    }
-    pub unsafe fn publish(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-        unsafe { sift_pg_f2_du_op_uniq(13, self, err) }
-    }
-}
 unsafe extern "C" {
     pub(crate) fn sift_pg_f2_du_fast_pg(op: u32, r: *mut DeleteMetadata);
     pub(crate) fn sift_pg_f2_du_fast_sift(op: u32, r: *mut DeleteMetadata);
@@ -181,7 +120,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_f2_du_op_vis(r: *mut WriteDeletes);
     pub(crate) fn sift_pg_f2_du_op_del1(r: *mut WriteDeletes);
     pub(crate) fn sift_pg_f2_du_op_del2(r: *mut WriteDeletes);
-    pub(crate) fn sift_pg_f2_du_op_uniq(op: u32, r: *mut UniqueIndex);
 }
 #[inline]
 pub(crate) unsafe fn res_to_status<T>(res: Result<T, SiftError>, err: *mut SiftErrBuf) -> (Option<T>, SiftStatus) {
@@ -195,7 +133,7 @@ pub(crate) unsafe fn unit_to_status(res: Result<(), SiftError>, err: *mut SiftEr
     unsafe { res_to_status(res, err).1 }
 }
 pub(crate) unsafe fn mf_find_entry_inner(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<(bool, u64, sift_f2_manifest::wire::SiftPartitionEntry), SiftError> {
@@ -203,7 +141,7 @@ pub(crate) unsafe fn mf_find_entry_inner(
     let (ver, entry) = find_key_ver_inner(rel, key, false)?;
     Ok((entry.part_id == part_id, ver, entry))
 }
-pub(crate) unsafe fn mf_part_tail_read_res(rel: *mut HostRel, entry: *const u8, tv: *mut u8) -> Result<(), SiftError> {
+pub(crate) unsafe fn mf_part_tail_read_res(rel: &HostRel, entry: *const u8, tv: *mut u8) -> Result<(), SiftError> {
     unsafe {
         let ent = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
         let view = &mut *tv.cast::<crate::f2::manifest::common::CSiftPartTailView>();

@@ -79,13 +79,13 @@ impl<'a> VacuumTable<'a> {
     }
 
     fn parts(self, entry: &SiftPartitionEntry) -> Result<Vec<SiftPartDesc>, PgError> {
-        Ok(guard(|| read_parts_vec(self.raw(), entry, None, None, None, None))??.unwrap_or_default())
+        Ok(guard(|| read_parts_vec(self.rel.handle(), entry, None, None, None, None))??.unwrap_or_default())
     }
 
     /// Where the rows and deletes are that no part has yet.
     fn tail(self, entry: &SiftPartitionEntry) -> Result<CSiftPartTailView, PgError> {
         let mut tail = CSiftPartTailView::new_zeroed();
-        guard(|| part_tail_read_inner(self.raw(), entry, &mut tail))??;
+        guard(|| part_tail_read_inner(self.rel.handle(), entry, &mut tail))??;
         Ok(tail)
     }
 

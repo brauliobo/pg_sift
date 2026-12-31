@@ -46,7 +46,7 @@ fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> 
                 o.plan
             } else {
                 super::op_dispatch_scan::matching_view(
-                    o.rel,
+                    &*o.rel,
                     sr.store,
                     (scan_part_match_cb as *const ()).cast_mut().cast(),
                     sr.ks.as_ptr().cast_mut().cast(),
@@ -173,8 +173,8 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
             return Ok(s);
         }
         if table {
-            super::op_dispatch_scan::begin_visibility(oref.rel, oref.snap, (&raw mut (*s).tvis).cast())?;
-            let cd_delta = super::op_dispatch_scan::begin_delta(oref.rel, (&raw mut (*s).tvis).cast(), cx)?;
+            super::op_dispatch_scan::begin_visibility(&*oref.rel, oref.snap, (&raw mut (*s).tvis).cast())?;
+            let cd_delta = super::op_dispatch_scan::begin_delta(&*oref.rel, (&raw mut (*s).tvis).cast(), cx)?;
             let mut bloom = 0u64;
             for leaf in 0..ncols {
                 if *(*s).want.add(leaf) {
@@ -192,7 +192,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
                 )?;
             }
         } else {
-            let (sd_dead, sd_count) = super::op_dispatch_scan::stage_dead(oref.rel, oref.snap)?;
+            let (sd_dead, sd_count) = super::op_dispatch_scan::stage_dead(&*oref.rel, oref.snap)?;
             let si_index = super::op_dispatch_scan::staged_index(sd_dead, sd_count)?;
             (*s).staged_px = si_index.cast_const();
         }
@@ -265,7 +265,7 @@ fn morsel_part(s: *mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<*mut CS
         (*m.part).has_col_delta = (m.e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
         part_read_begin(m.part)?;
         let (rel, store, has_gsink) = ((*(*s).o).rel, (*s).store, !(*(*s).o).gran_sink.is_null());
-        let pin = pg_pin_open_and_attach(m.part, rel, store, &raw const m.d, m.e.part_id as u32)?;
+        let pin = pg_pin_open_and_attach(m.part, &*rel, store, &raw const m.d, m.e.part_id as u32)?;
         if has_gsink {
             pg_pin_ensure_read_page(pin)?;
         }
@@ -341,7 +341,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
     unsafe {
         run_store(rel, false, || {
             let map = (*pin).col_map.cast::<CSiftF2ColMap>();
-            let (exc, nexc) = pg_pin_exc(rel, pin)?;
+            let (exc, nexc) = pg_pin_exc(&*rel, pin)?;
             let pslice = crate::guard::opt_slice(preds, npreds.max(0) as usize);
             let nrows = (*pin_gdir(pin, g)).nrows;
             for (k, pr) in pslice.iter().enumerate() {
@@ -350,7 +350,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
                 if leaf < 0 {
                     continue;
                 }
-                let zbase = pg_pin_zones(rel, pin, leaf)?;
+                let zbase = pg_pin_zones(&*rel, pin, leaf)?;
                 if zbase.is_null() {
                     continue;
                 }
@@ -359,7 +359,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
                 else {
                     continue;
                 };
-                let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
+                let exc_blk = pg_exc_blocks_pred(&*rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
                 let pset =
                     if psets.is_null() { ptr::null_mut() } else { psets.byte_add(k * SIFT_PRED_SET_BYTES).cast() };
                 let z = zbase.add(g as usize);
@@ -446,7 +446,7 @@ pub unsafe fn sift_f2_store_scan_sink(o: *const CSiftStoreScanOpts, sink: *mut c
             }
             let s = store_scan_open_impl(o)?;
             let mut errctx = [0u8; SIFT_ERRCTX_BYTES];
-            pg_errctx_push(&mut errctx, oref.rel)?;
+            pg_errctx_push(&mut errctx, &*oref.rel)?;
             let res = (|| -> Result<(), SiftError> {
                 (*s).sink = sink;
                 (*s).sink_arg = sink_arg;

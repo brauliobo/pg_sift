@@ -4,7 +4,7 @@ pub use self::plan::{
     sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds, sift_r3_f2_stage_reduce,
 };
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::core::commit::{
@@ -131,7 +131,7 @@ unsafe fn open_batch_cursors(
             }
             if !reduce_out.is_null() && !sf.is_null() && sf == reduce_out {
                 if owns_file {
-                    let _ = sift_r3_st_buffile_close_try(sf);
+                    let _ = sift_r3_st_buffile_close_try(&*sf);
                 }
                 return Err(corrupt_err("sift: staged reduce input aliases output"));
             }
@@ -149,7 +149,7 @@ unsafe fn open_batch_cursors(
                 Ok(c) => *cursor_slot = c,
                 Err(e) => {
                     if owns_file {
-                        let _ = sift_r3_st_buffile_close_try(sf);
+                        let _ = sift_r3_st_buffile_close_try(&*sf);
                     }
                     return Err(e);
                 }
@@ -166,7 +166,7 @@ fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
         }
         let (ended, nended) = sift_r3_part_stream_finish(sw, &mut es.desc)?;
         es.unrecorded = true;
-        sift_r3_f2_build_record_part(es.bs, es.part_idx, &es.desc, ended, nended)?;
+        sift_r3_f2_build_record_part(&*es.bs, es.part_idx, &es.desc, ended, nended)?;
         es.unrecorded = false;
         sift_r3_part_stream_free(sw)?;
         es.writer = ptr::null_mut();
@@ -212,8 +212,8 @@ fn part_sink_abort(es: &mut StagePartSink) {
         }
         if es.unrecorded {
             part_stream_release_parts_impl(
-                sift_r3_f2_build_index(es.bs).cast(),
-                sift_r3_f2_build_part_id(es.bs, es.part_idx),
+                sift_r3_f2_build_index(&*es.bs).cast(),
+                sift_r3_f2_build_part_id(&*es.bs, es.part_idx),
                 &es.desc,
                 1,
             );
@@ -256,7 +256,7 @@ unsafe fn stage_merge_batch(
             if !reduced_out.is_null() {
                 let mut hdr_written = 0usize;
                 sift_r3_stage_stream_begin(
-                    reduce_out,
+                    &*reduce_out,
                     &mut (*reduced_out).fileno,
                     &mut (*reduced_out).offset,
                     &mut hdr_written,
@@ -324,7 +324,7 @@ unsafe fn stage_merge_batch(
                         || sift_r3_st_rowbuf_at_cap(dst_rb, 0)
                     {
                         let (freed, mut cw) = ((*dst_rb).mem_bytes as usize, 0usize);
-                        sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, reduce_out, &mut cw)?;
+                        sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, &*reduce_out, &mut cw)?;
                         sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true);
                         build_rowbuf_reset_impl(&mut *dst_rb);
                         if freed > (*dst_rb).mem_bytes as usize {
@@ -348,8 +348,8 @@ unsafe fn stage_merge_batch(
             if !reduced_out.is_null() {
                 let freed = (*dst_rb).mem_bytes as usize;
                 let (mut cw, mut ew) = (0usize, 0usize);
-                sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, reduce_out, &mut cw)?;
-                sift_r3_stage_stream_end(reduce_out, &mut ew)?;
+                sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, &*reduce_out, &mut cw)?;
+                sift_r3_stage_stream_end(&*reduce_out, &mut ew)?;
                 sift_r3_st_stats_add_spill(st, (cw + ew) as u64, 0, 1, true);
                 let (out_fileno, out_offset) = ((*reduced_out).fileno, (*reduced_out).offset);
                 *reduced_out = CStageSlice {
@@ -383,7 +383,7 @@ unsafe fn stage_merge_batch(
         }
         for h in handles.iter() {
             if !h.file.is_null() {
-                let _ = sift_r3_st_buffile_close_try(h.file);
+                let _ = sift_r3_st_buffile_close_try(&*h.file);
             }
         }
         if !dst_rb.is_null() {

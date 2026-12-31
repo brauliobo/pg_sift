@@ -41,7 +41,7 @@ use crate::storage::compact::runner::hybrid::encode_api::{sift_hybrid_encode_sli
 use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_pass_freeze_gd;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactDead, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void, run_pg_call_out,
-    sift_f2c_compact_visit, sift_f2c_interrupts_hold,
+    sift_f2c_compact_visit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -51,6 +51,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::{sift_ext_append, sift_ext_vec_drain};
 #[repr(C)]
@@ -108,13 +109,13 @@ unsafe fn decode_rewrites(
                     .cast::<c_char>();
                 sift_part_read_granule_into(h.rel, inp.part, it.g, ptr::null(), gd, rec);
                 let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
-                let vers = sift_part_read_vers(h.rel, inp.part, inp.dir, it.g);
+                let vers = sift_part_read_vers(h.rel, inp.part.cast(), inp.dir.cast(), it.g);
                 let one = sift_rowbuf_new(h.spec.cast()).cast::<CSiftRowBuf>();
                 sift_rowbuf_add_granule(one.cast(), (&raw const v), vers.cast(), h.spec.cast(), ptr::null());
                 drop(_mcxt);
-                if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(h.rel) {
+                if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(&*h.rel) {
                     it.src_nrows = (*one).n as u32;
-                    it.src_col_digests = sift_col_digest_rowbuf(h.rel, one.cast(), h.spec.cast()).cast();
+                    it.src_col_digests = sift_col_digest_rowbuf(&*h.rel, one.cast(), h.spec.cast()).cast();
                 }
                 let settled_ptr = inp.dead.settled.cast::<*const u64>();
                 sift_corr_row_capture_dead(h.corr_buf.cast(), one.cast(), inp.d.part_gen, it.g, 0, settled_ptr);
@@ -261,7 +262,7 @@ unsafe fn emit_rew_range(
     unsafe {
         while *rpos < rto {
             (*rows).nrows = rto;
-            let step = sift_rows_granule_len(rows, *rpos);
+            let step = sift_rows_granule_len(ptr::from_mut(rows).cast(), *rpos);
             *out = grow_out_grans(*out, cap, *ng);
             sift_hybrid_encode_slice(hx, rb, *rpos, *rpos + step, epoch_id, (*out).add(*ng as usize));
             *ng += 1;
@@ -399,7 +400,7 @@ unsafe fn interleave_side(
             (*res).aborted_dropped,
             cross_granule,
         )?;
-        if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
+        if !h.draft.is_null() && sift_col_lineage_write_allowed(&*h.rel) {
             pg_try_void(move || {
                 sift_hybrid_match_col_lineage(hx.cast(), items.cast(), total, epoch_id, out.cast(), ng);
             })?;
@@ -498,7 +499,7 @@ pub unsafe fn sift_compact_hybrid_write(
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_hyb_classify_granules(
                     hx_ptr.cast(),
-                    rel,
+                    &*rel,
                     opt_slice((*hx_ptr).in_parts, ngens.max(0) as usize),
                     ngens,
                     (*hx_ptr).dp.dominant,
@@ -629,9 +630,9 @@ pub unsafe fn sift_compact_hybrid_write(
             close_hybrid_spill(hx_ptr);
             if let Err(err) = emit_res {
                 hcx_mcxt.take();
-                sift_f2c_interrupts_hold(true);
-                sift_compact_release_outputs_quiet(rel, part_id, made_parts.cast(), made_n);
-                sift_f2c_interrupts_hold(false);
+                let held = xact::hold_interrupts();
+                sift_compact_release_outputs_quiet(&*rel, part_id, made_parts.cast(), made_n);
+                drop(held);
                 sift_mem_delete_release(hcx);
                 return Err(err);
             }

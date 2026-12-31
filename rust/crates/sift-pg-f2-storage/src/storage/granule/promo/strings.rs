@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         let pm = *pm_ptr;
         let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
         let mut px = CPromoPrefix { plen: 0, min_digits: 0, prefix: [0; 32] };
-        if prefixed && !sift_prefix_derive(col, n, &mut px) {
+        if prefixed && !sift_prefix_derive(col.cast(), n, (&raw mut px).cast()) {
             nn = 0;
         }
         let nnu = nn.max(0) as usize;
@@ -33,7 +33,13 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
             let mut tv = 0i64;
             let ok = if nn > 0 {
                 if prefixed {
-                    sift_prefix_typed(&px, sb.as_ptr().cast::<c_char>(), sb.len() as u32, tag, &mut tv)
+                    sift_prefix_typed(
+                        (&raw const px).cast(),
+                        sb.as_ptr().cast::<c_char>(),
+                        sb.len() as u32,
+                        tag,
+                        &mut tv,
+                    )
                 } else if let Some(v) = row_is_typed(pm, sb, tag) {
                     tv = v;
                     true
@@ -235,7 +241,7 @@ pub(crate) unsafe fn decode_promoted_strings(
                 ti += 1;
                 let slot_ptr = arena.add(dst * SIFT_PROMO_ARENA_ROW);
                 let flen = if pm.kind == SIFT_PROMO_PREFIX_INT {
-                    sift_prefix_format(&px, v, slot_ptr.cast::<c_char>())
+                    sift_prefix_format((&raw const px).cast(), v, slot_ptr.cast::<c_char>())
                 } else {
                     let slot = sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
                     format_value(pm, v, slot)? as u32

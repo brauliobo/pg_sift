@@ -17,13 +17,13 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{Pg, TableRow, TableRows};
 use sift_pg_base::zero::FromZeros;
 unsafe fn run_key_units_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     units: &[KeyCheckUnit],
     next: &AtomicU32,
 ) -> Result<KeyCheckCounts, SiftError> {
     unsafe {
         let mut spec_ptr = ptr::null();
-        sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel, &mut spec_ptr, ptr::null_mut()))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel.as_ptr(), &mut spec_ptr, ptr::null_mut()))?;
         let part_cx = create_mcxt(c"sift f2 check part")?;
         let (mut counts, nunits) = (KeyCheckCounts::default(), units.len() as u32);
         loop {
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
                 },
                 &*next_atomic.cast::<AtomicU32>(),
             );
-            let c = run_key_units_impl(rel, sl, next)?;
+            let c = run_key_units_impl(&*rel, sl, next)?;
             *counts_out.cast::<KeyCheckCounts>() = c;
             Ok(())
         };
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
     }
 }
 unsafe fn check_key_batch(
-    rel: *mut HostRel,
+    rel: &HostRel,
     units: &[KeyCheckUnit],
     parallel: bool,
     max_workers: c_int,
@@ -92,7 +92,7 @@ unsafe fn check_key_batch(
             if parallel && units.len() > 1 && max_workers > 0 {
                 let nworkers = max_workers.min((units.len() - 1) as i32);
                 sift_pg_base::host_result!(sift_f2s3_chk_par_run_try(
-                    rel,
+                    rel.as_ptr(),
                     units.as_ptr().cast(),
                     units.len() as u32,
                     size_of::<KeyCheckUnit>(),
@@ -115,12 +115,12 @@ unsafe fn check_key_batch(
         res
     }
 }
-unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
+unsafe fn check_keys_impl(rel: &HostRel) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
         let mut max_workers: c_int = 0;
         let (mut parallel, mut lim_units) = (false, 0u32);
-        sift_f2s3_chk_par_env(rel, &mut max_workers, &mut parallel, &mut lim_units);
+        sift_f2s3_chk_par_env(rel.as_ptr(), &mut max_workers, &mut parallel, &mut lim_units);
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4);
         let mem_lim = budget / (2 * size_of::<KeyCheckUnit>());
         let limit = (lim_units as usize).min(mem_lim).max(1);
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_check_keys(rel: *mut HostRel) -> *mut c_char {
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
-                *out = check_keys_impl(rel)?;
+                *out = check_keys_impl(&*rel)?;
                 Ok(())
             })
         })
@@ -284,17 +284,23 @@ unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
         }
     }
 }
-unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
+unsafe fn check_heap_impl(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let (mut heap, mut snap, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0i64);
         let mut moves = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_heap_open_try(
+            index.as_ptr(),
+            &mut heap,
+            &mut snap,
+            &mut cap,
+            &mut moves
+        ))?;
         let _close = HeapCloseGuard { heap: heap.cast(), snap, moves: moves.cast() };
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
         let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
         let scan_index = |tracker: &mut HeapTidTracker| -> Result<(), SiftError> {
             let noted = ptr::from_mut(tracker).cast();
-            sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, noted))?;
+            sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index.as_ptr(), snap, noted))?;
             expect_stored_once(tracker)
         };
         scan_index(&mut tracker)?;
@@ -302,7 +308,7 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         sift_f2s3_chk_test_bump(1, 1);
         sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(
             heap.cast(),
-            index,
+            index.as_ptr(),
             snap,
             (&raw mut tracker).cast(),
             moves
@@ -315,7 +321,7 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
     }
 }
 pub unsafe extern "C" fn sift_f2_check_heap(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(index))) };
+    unsafe { pg_rs_call(index, |eb| run_ffi(eb, || check_heap_impl(&*index))) };
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_22_heap: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

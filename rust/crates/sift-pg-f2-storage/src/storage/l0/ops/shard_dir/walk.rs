@@ -1,8 +1,6 @@
 use core::array;
 use core::iter::Take;
 
-use core::ptr;
-
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
@@ -37,9 +35,8 @@ pub(crate) struct SlabPage {
 impl SlabPage {
     pub(crate) fn read(rel: &HostRel, part_id: u32, blk: u32) -> Result<Self, SiftError> {
         let page = ReadPage::read(rel, blk)?;
-        let host_rel = ptr::from_ref(rel).cast_mut();
         // SAFETY: the relation is open and the page locked.
-        unsafe { sift_r3_pf_page_expect_try(host_rel, page.as_ptr().cast(), blk, SIFT_PT_L0_SLAB, 0, part_id) }?;
+        unsafe { sift_r3_pf_page_expect_try(rel, page.as_ptr().cast(), blk, SIFT_PT_L0_SLAB, 0, part_id) }?;
         Ok(Self { blk, header: L0SlabPageHeader::of(&page), part_id, page })
     }
 

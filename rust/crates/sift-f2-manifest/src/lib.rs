@@ -21,8 +21,6 @@ pub mod io;
 pub mod journal;
 pub mod manifest_col_vac_sparse_records;
 pub mod manifest_common_abi_types;
-pub mod manifest_fsm_ops_abi_types;
-pub mod manifest_fsm_slab_sweep_wire_types;
 pub mod manifest_fsm_tree_records;
 pub mod manifest_mf_io_abi_types;
 pub mod manifest_prog_vm_rt_records;
@@ -49,7 +47,6 @@ pub use bounds::{
     BoundBytes, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
     SIFT_KEY_ORDER_MAX, bound_contains, bound_overlaps,
 };
-pub use check::check_manifest_directory;
 pub use col_delta::{
     ColDeltaPatch, ColDeltaValue, SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr,
     SiftColDeltaPageData, cd_att_bit, cd_tid_bit, read_col_delta_chain,

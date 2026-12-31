@@ -11,10 +11,9 @@ use crate::key_marks::enc::{
 };
 use crate::le;
 
-/// Zero-copy reader over a validated `SEC_KEY_MARKS` v1 or v2 section (`SiftKeyMarks`).
+/// What the header of a `SEC_KEY_MARKS` section says, checked against the section.
 #[derive(Copy, Clone, Debug)]
-pub struct KeyMarks<'a> {
-    base: &'a [u8],
+pub struct KeyMarksShape {
     ngranules: u32,
     nkey: u8,
     key_bytes: u8,
@@ -25,13 +24,20 @@ pub struct KeyMarks<'a> {
     sub_time_col: u16,
     total_sub: u32,
     sub_stride: u32,
+}
+
+/// Zero-copy reader over a validated `SEC_KEY_MARKS` v1 or v2 section (`SiftKeyMarks`).
+#[derive(Copy, Clone, Debug)]
+pub struct KeyMarks<'a> {
+    shape: KeyMarksShape,
+    base: &'a [u8],
     sub_off_bytes: &'a [u8],
     sub_base: &'a [u8],
 }
 
-impl<'a> KeyMarks<'a> {
-    /// Opens and validates the structure of `SEC_KEY_MARKS` (`sift_key_marks_open`).
-    pub fn open(blob: &'a [u8], spec: &SiftKeySpec, expected_ngranules: u32) -> Result<Self, SiftError> {
+impl KeyMarksShape {
+    /// Validates the structure of a section.
+    pub fn of(blob: &[u8], spec: &SiftKeySpec, expected_ngranules: u32) -> Result<Self, SiftError> {
         let hdr = SiftKeyMarksHdr::decode(blob)?;
         if hdr.magic != SIFT_KEY_MARKS_MAGIC
             || (hdr.version != SIFT_KEY_MARKS_VERSION && hdr.version != SIFT_KEY_MARKS_VERSION_V2)
@@ -67,7 +73,6 @@ impl<'a> KeyMarks<'a> {
                     .with_detail(format!("len={len_u64}, expected {base_len}")));
             }
             return Ok(Self {
-                base: &blob[SiftKeyMarksHdr::WIRE_SIZE..base_len as usize],
                 ngranules: hdr.ngranules,
                 nkey: hdr.nkey_cols,
                 key_bytes: hdr.key_bytes,
@@ -78,8 +83,6 @@ impl<'a> KeyMarks<'a> {
                 sub_time_col: 0,
                 total_sub: 0,
                 sub_stride: 0,
-                sub_off_bytes: &[],
-                sub_base: &[],
             });
         }
 
@@ -120,7 +123,6 @@ impl<'a> KeyMarks<'a> {
         }
 
         Ok(Self {
-            base: &blob[SiftKeyMarksHdr::WIRE_SIZE..base_len as usize],
             ngranules: hdr.ngranules,
             nkey: hdr.nkey_cols,
             key_bytes: hdr.key_bytes,
@@ -131,14 +133,31 @@ impl<'a> KeyMarks<'a> {
             sub_time_col: sh.time_col,
             total_sub: sh.total_sub,
             sub_stride: stride,
-            sub_off_bytes: sub_off_slice,
-            sub_base: &blob[min_v2 as usize..],
         })
+    }
+
+    /// The reader over the section that this is the shape of.
+    pub fn over(self, blob: &[u8]) -> KeyMarks<'_> {
+        let base_len = key_marks_base_size(self.ngranules, self.key_bytes, self.has_hi) as usize;
+        let (sub_off_bytes, sub_base): (&[u8], &[u8]) = if self.has_sub {
+            let off_bytes = key_marks_sub_off_bytes(self.ngranules) as usize;
+            blob[base_len + SiftKeySubMarksHdr::WIRE_SIZE..].split_at(off_bytes)
+        } else {
+            (&[], &[])
+        };
+        KeyMarks { shape: self, base: &blob[SiftKeyMarksHdr::WIRE_SIZE..base_len], sub_off_bytes, sub_base }
+    }
+}
+
+impl<'a> KeyMarks<'a> {
+    /// Opens and validates the structure of `SEC_KEY_MARKS` (`sift_key_marks_open`).
+    pub fn open(blob: &'a [u8], spec: &SiftKeySpec, expected_ngranules: u32) -> Result<Self, SiftError> {
+        Ok(KeyMarksShape::of(blob, spec, expected_ngranules)?.over(blob))
     }
 
     /// Checks monotonicity of granule marks and v2 sub-granule marks (`sift_key_marks_check`).
     pub fn check(&self) -> Result<(), SiftError> {
-        for g in 0..self.ngranules {
+        for g in 0..self.shape.ngranules {
             let lo = self.lo(g);
             let hi = self.hi(g);
             if let Some(hi_bytes) = hi
@@ -147,14 +166,14 @@ impl<'a> KeyMarks<'a> {
                 return Err(SiftError::corrupt_index("a granule's first key is above its last")
                     .with_detail(format!("granule {g}")));
             }
-            if g + 1 < self.ngranules {
+            if g + 1 < self.shape.ngranules {
                 let top = hi.unwrap_or(lo);
                 if top > self.lo(g + 1) {
                     return Err(SiftError::corrupt_index("a granule's last key is above the next one's first")
                         .with_detail(format!("granule {g}")));
                 }
             }
-            if self.has_sub {
+            if self.shape.has_sub {
                 let nf = self.sub_count(g);
                 for f in 0..nf {
                     let slo = self.sub_lo(g, f);
@@ -199,63 +218,63 @@ impl<'a> KeyMarks<'a> {
 
     #[inline]
     pub const fn ngranules(&self) -> u32 {
-        self.ngranules
+        self.shape.ngranules
     }
 
     #[inline]
     pub const fn nkey(&self) -> u8 {
-        self.nkey
+        self.shape.nkey
     }
 
     #[inline]
     pub const fn key_bytes(&self) -> u8 {
-        self.key_bytes
+        self.shape.key_bytes
     }
 
     #[inline]
     pub const fn has_hi(&self) -> bool {
-        self.has_hi
+        self.shape.has_hi
     }
 
     #[inline]
     pub const fn is_exact(&self) -> bool {
-        self.exact
+        self.shape.exact
     }
 
     #[inline]
     pub const fn has_sub(&self) -> bool {
-        self.has_sub
+        self.shape.has_sub
     }
 
     #[inline]
     pub const fn sub_frame_rows(&self) -> u16 {
-        self.sub_frame_rows
+        self.shape.sub_frame_rows
     }
 
     #[inline]
     pub const fn sub_time_col(&self) -> u16 {
-        self.sub_time_col
+        self.shape.sub_time_col
     }
 
     #[inline]
     pub const fn total_sub(&self) -> u32 {
-        self.total_sub
+        self.shape.total_sub
     }
 
     #[inline]
-    pub(crate) fn lo(&self, g: u32) -> &'a [u8] {
-        let kb = usize::from(self.key_bytes);
-        let stride = kb * if self.has_hi { 2 } else { 1 };
+    pub fn lo(&self, g: u32) -> &'a [u8] {
+        let kb = usize::from(self.shape.key_bytes);
+        let stride = kb * if self.shape.has_hi { 2 } else { 1 };
         let start = (g as usize) * stride;
         &self.base[start..start + kb]
     }
 
     #[inline]
-    pub(crate) fn hi(&self, g: u32) -> Option<&'a [u8]> {
-        if !self.has_hi {
+    pub fn hi(&self, g: u32) -> Option<&'a [u8]> {
+        if !self.shape.has_hi {
             return None;
         }
-        let kb = usize::from(self.key_bytes);
+        let kb = usize::from(self.shape.key_bytes);
         let start = (g as usize) * kb * 2 + kb;
         Some(&self.base[start..start + kb])
     }
@@ -267,7 +286,7 @@ impl<'a> KeyMarks<'a> {
 
     #[inline]
     pub fn sub_count(&self, g: u32) -> u32 {
-        if !self.has_sub || g >= self.ngranules {
+        if !self.shape.has_sub || g >= self.shape.ngranules {
             return 0;
         }
         self.sub_off(g + 1) - self.sub_off(g)
@@ -275,16 +294,24 @@ impl<'a> KeyMarks<'a> {
 
     #[inline]
     pub fn sub_lo(&self, g: u32, f: u32) -> &'a [u8] {
-        let kb = usize::from(self.key_bytes);
-        let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize);
+        let kb = usize::from(self.shape.key_bytes);
+        let start = ((self.sub_off(g) + f) as usize) * (self.shape.sub_stride as usize);
         &self.sub_base[start..start + kb]
     }
 
     #[inline]
     pub fn sub_hi(&self, g: u32, f: u32) -> &'a [u8] {
-        let kb = usize::from(self.key_bytes);
-        let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb;
+        let kb = usize::from(self.shape.key_bytes);
+        let start = ((self.sub_off(g) + f) as usize) * (self.shape.sub_stride as usize) + kb;
         &self.sub_base[start..start + kb]
+    }
+
+    /// The first and last time of a frame. None when the marks keep no time column.
+    #[inline]
+    pub fn sub_time_bounds(&self, g: u32, f: u32) -> Option<(i64, i64)> {
+        let start = ((self.sub_off(g) + f) as usize) * (self.shape.sub_stride as usize);
+        let times = start + 2 * usize::from(self.shape.key_bytes);
+        (self.shape.sub_time_col > 0).then(|| (le::i64_at(self.sub_base, times), le::i64_at(self.sub_base, times + 8)))
     }
 }
 

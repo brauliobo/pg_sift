@@ -2,35 +2,18 @@ use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
 use crate::f2::storage::compact::plan::sift_part_has_time;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::{ListCursor, Listing};
-use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::page::sift_tier_refs_find;
 use crate::f2::storage::tier::store::Store;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
 use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
 pub use sift_f2_tier::tier_sweep_wire_types::{CTierSweepGate, CTierSweepTally};
-use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, parse_object_key};
-use sift_pg_base::guard::opt_cstr;
+use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, object_key, parse_object_key};
 fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     let parsed = parse_object_key(scope_id, key)?;
-    let mut canon: [c_char; 160] = [0; 160];
-    let n = unsafe {
-        sift_tier_object_key_ver(
-            canon.as_mut_ptr(),
-            canon.len(),
-            scope_id,
-            parsed.rel_number,
-            parsed.part_id,
-            parsed.part_gen,
-            parsed.is_v2,
-        )
-    };
-    if n <= 0 {
-        return None;
-    }
-    let cs = unsafe { opt_cstr(canon.as_ptr()) }?;
-    if cs != key {
+    if object_key(scope_id, parsed.rel_number, parsed.part_id, parsed.part_gen, parsed.is_v2) != key {
         return None;
     }
     Some((parsed.rel_number, parsed.part_id, parsed.part_gen, parsed.is_v2))

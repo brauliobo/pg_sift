@@ -2,7 +2,7 @@ use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_dv_extents(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const CPartDesc,
     out: *mut *mut CExtent,
     out_n: *mut c_int,
@@ -11,12 +11,12 @@ pub unsafe fn sift_r3_dv_extents(
     unsafe { *out_n = n };
     Ok(())
 }
-pub unsafe fn sift_r3_dv_release(rel: *mut sift_abi::HostRel, d: *const CPartDesc) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_dv_release(rel: &sift_abi::HostRel, d: *const CPartDesc) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut exts = ptr::null_mut();
         let n = dv_extents_impl(rel, d, &mut exts)?;
         if n > 0 {
-            let res = sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n.max(0) as usize), n);
+            let res = sift_r3_dv_fsm_release_try(rel.as_ptr(), opt_slice(exts, n.max(0) as usize), n);
             scope_free(exts);
             res?;
         }
@@ -24,7 +24,7 @@ pub unsafe fn sift_r3_dv_release(rel: *mut sift_abi::HostRel, d: *const CPartDes
     }
 }
 pub unsafe fn sift_r3_dv_extents_push(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const CPartDesc,
     v: *mut *mut CExtent,
     n: *mut c_int,
@@ -40,20 +40,9 @@ pub unsafe fn sift_r3_dv_extents_push(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_settle_part(
-    rel: *mut sift_abi::HostRel,
-    part_id: u32,
-    d: *mut CPartDesc,
-    horizon: u64,
-    release: *mut *mut CExtent,
-    nrelease: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(rel, part_id, d, horizon, release, nrelease)
-    }
-}
+pub use crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl;
 pub unsafe fn sift_r3_dv_read_stream(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,
@@ -77,7 +66,7 @@ pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran, out: &mut *mut u64) -> Result<()
 }
 pub fn sift_r3_dv_walk_begin(
     w: &mut CDvWalk,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), sift_host::SiftError> {
@@ -95,7 +84,7 @@ pub unsafe fn sift_r3_dv_walk_next(
     }
 }
 pub unsafe fn sift_r3_dv_read_masks(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
     dir: *const CGranuleDesc,
     ngranules: u32,
@@ -144,7 +133,7 @@ pub unsafe fn sift_r3_dv_read_masks(
     }
 }
 pub unsafe fn sift_r3_dv_image_read(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     unaborted: &mut bool,

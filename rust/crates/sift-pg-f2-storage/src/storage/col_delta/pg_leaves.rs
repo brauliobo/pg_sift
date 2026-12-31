@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
-            crate::f2::manifest::mf::rt_tail::sift_part_tail_read_captured(rel, e.cast(), ver, tv);
+            crate::f2::manifest::mf::rt_tail::sift_part_tail_read_captured(&*rel, e.cast(), ver, tv);
         })
     }
 }
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                 let reader = sift_col_delta_disk_reader(&mut disk);
                 let mut local_tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !crate::f2::manifest::mf::rt_tail::sift_part_tail_read_chain(
-                    rel,
+                    &*rel,
                     e.cast(),
                     ver,
                     part_gen,
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             *ok_out =
-                crate::f2::storage::root::scan::locate_ops::sift_f2_locate_ordinal(index, store, e, d, g, row, loc);
+                crate::f2::storage::root::scan::locate_ops::sift_f2_locate_ordinal(&*index, store, e, d, g, row, loc);
         })
     }
 }
@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
 /// # Safety
 /// `spec` must be the spec of the parts of `index`.
 pub(crate) unsafe fn visit_slab_tids(
-    index: *mut HostRel,
+    index: &HostRel,
     blk: u32,
     page: &[u8; SIFT_RS_BLCKSZ],
     spec: *const CSiftPartSpec,
@@ -544,7 +544,7 @@ pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
             let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
             let found = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_read_in(
                 visit.cast(),
-                index,
+                &*index,
                 store,
                 tid,
                 xc,

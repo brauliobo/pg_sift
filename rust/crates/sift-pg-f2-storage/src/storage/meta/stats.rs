@@ -79,8 +79,7 @@ pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
         + nc * (core::mem::size_of::<SiftPartColStat>() as u64)
         + if with_nulls { nc * 8 } else { 0 }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_stats_open(
+pub unsafe fn sift_col_stats_open(
     blob: *const c_void,
     len: u64,
     ncols: u16,

@@ -23,23 +23,27 @@ use sift_host::SiftError;
 sift_pg_base::pg_backend_local! {
     static MAP_SPEC_MEMO: RefCell<MapSpecMemo> = const { RefCell::new(MapSpecMemo::new()) };
 }
-unsafe fn tuple_map_hash(
-    heap: *mut HostRel,
-    tup: *mut c_void,
-    spec: &JournalMapSpec,
-) -> Result<(i64, bool), SiftError> {
+unsafe fn tuple_map_hash(heap: &HostRel, tup: *mut c_void, spec: &JournalMapSpec) -> Result<(i64, bool), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(18, 1);
-        sift_f2s3_jrnl_tuple_map_hash_try(heap, ptr::null_mut(), tup, ptr::null(), ptr::null(), spec, ptr::null_mut())
+        sift_f2s3_jrnl_tuple_map_hash_try(
+            heap.as_ptr(),
+            ptr::null_mut(),
+            tup,
+            ptr::null(),
+            ptr::null(),
+            spec,
+            ptr::null_mut(),
+        )
     }
 }
-unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
+unsafe fn map_specs(heap: &HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(17, 1);
         let mut gen_val = 0u64;
         sift_pg_base::host_result!(sift_jrnl_memo_begin(true, &mut gen_val))?;
         let mut meta = CJrnlRelMeta::default();
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut meta))?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), ptr::null_mut(), false, &mut meta))?;
         let heap_oid = meta.relid;
         if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
             return Ok(set);
@@ -72,7 +76,7 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
     }
 }
 unsafe fn capture_maps(
-    heap: *mut HostRel,
+    heap: &HostRel,
     index_oid: u32,
     old: *mut c_void,
     repl: *mut c_void,
@@ -130,7 +134,7 @@ unsafe fn capture_maps(
 pub(crate) unsafe fn journal_ended_inner(
     index_oid: u32,
     att: i16,
-    heap: *mut HostRel,
+    heap: &HostRel,
     old: *mut c_void,
     replacement: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -139,7 +143,7 @@ pub(crate) unsafe fn journal_ended_inner(
         if !replacement.is_null() {
             sift_f2s3_jrnl_visit(2, 1);
             sift_pg_base::host_result!(sift_f2s3_jrnl_changed_attrs_try(
-                heap,
+                heap.as_ptr(),
                 old.cast(),
                 replacement.cast(),
                 &mut attrs
@@ -153,7 +157,7 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut new_k = 0i64;
         let mut tid = 0u64;
         sift_pg_base::host_result!(sift_f2s3_jrnl_ended_keys_try(
-            heap,
+            heap.as_ptr(),
             old.cast(),
             replacement.cast(),
             att,
@@ -224,7 +228,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 sift_f2s3_jrnl_visit(20, 1);
-                if !journal_on_impl(index)? {
+                if !journal_on_impl(&*index)? {
                     return Ok(());
                 }
                 let mut meta = CJrnlRelMeta::default();
@@ -246,7 +250,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     &mut k,
                     &mut tid,
                 );
-                let set = map_specs(heap, index_oid)?;
+                let set = map_specs(&*heap, index_oid)?;
                 let mut tag = 0u32;
                 let mut spec64 = 0u64;
                 let mut map_complete = false;
@@ -274,7 +278,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         if !covered {
                             if !fetched {
                                 fetch_ok = sift_f2s3_jrnl_heap_fetch_map_try(
-                                    heap,
+                                    &*heap,
                                     heap_tid.cast(),
                                     set.specs.as_ptr(),
                                     set.n as c_int,
@@ -358,8 +362,8 @@ pub unsafe extern "C" fn sift_f2_journal_added(
     }
 }
 pub unsafe fn sift_f2_journal_dirty(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: *const CConnStamp,
     snap: *mut sift_abi::HostSnap,
     attrs: u64,
@@ -369,9 +373,9 @@ pub unsafe fn sift_f2_journal_dirty(
 ) -> c_int {
     unsafe {
         *out = CJournalDirty::default();
-        pg_rs_call_out(index, SIFT_CONN_OK, |why_out, eb| {
+        pg_rs_call_out(index.as_ptr(), SIFT_CONN_OK, |why_out, eb| {
             run_ffi(eb, || {
-                if unaffected_impl(heap, index, &*stamp, snap.cast(), attrs)? {
+                if unaffected_impl(heap.as_ptr(), index.as_ptr(), &*stamp, snap.cast(), attrs)? {
                     (*out).ok = true;
                     (*out).unchanged = true;
                     (*out).map_exact = true;
@@ -379,7 +383,7 @@ pub unsafe fn sift_f2_journal_dirty(
                     return Ok(());
                 }
                 let mut col = DirtyCollector::new(spec_sig, spec64);
-                let why = walk_edits_rust(heap, index, &*stamp, snap.cast(), |edit| {
+                let why = walk_edits_rust(heap.as_ptr(), index.as_ptr(), &*stamp, snap.cast(), |edit| {
                     sift_f2s3_jrnl_visit(21, 1);
                     col.push_edit(edit);
                     Ok(())

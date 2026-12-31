@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
         let cut_raw = sift_f2_store_cut(store.cast());
         let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
         let mut hctx = MaintHostCtx {
-            rel,
+            rel: &*rel,
             store,
             claim: ptr::null(),
             flush_entries: entries,
@@ -38,18 +38,18 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(rel: *mut HostRel, entries: 
             cx: ptr::null_mut(),
             plan: ptr::null_mut(),
             caller: ptr::null_mut(),
-            keep_dead: sift_f2v_keeps_dead(rel),
+            keep_dead: sift_f2v_keeps_dead(&*rel),
             backpressure: false,
             vac_read_active: false,
         };
         sift_f2_maint_note_parts(rel, entries, n, false);
-        let l0_thr = l0_threshold(rel);
+        let l0_thr = l0_threshold(&*rel);
         let settle_min = if sift_derived_base_has_derived(rel.cast()) { 1u32 } else { 2u32 };
         let waits = pg_result_out(rel, false, |out| {
             *out = run_note_flushes_host(&mut hctx, opt_slice(entries, n.max(0) as usize), l0_thr, settle_min)?;
             Ok(())
         });
-        if waits && sift_f2_l0_crowded(rel) {
+        if waits && sift_f2_l0_crowded(&*rel) {
             let _ = sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0, ptr::null());
         }
     }
@@ -59,9 +59,9 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
         run_pg_call(rel, || {
             let mut meta: CSiftColMeta = FromZeros::new_zeroed();
             let mp = &raw mut meta;
-            pg_try_void(move || sift_f2v_meta_read(rel, mp))?;
-            let index = sift_f2v_rel_is_index(rel);
-            if (index && !sift_f2v_rel_indisvalid(rel))
+            pg_try_void(move || sift_f2v_meta_read(&*rel, mp))?;
+            let index = sift_f2v_rel_is_index(&*rel);
+            if (index && !sift_f2v_rel_indisvalid(&*rel))
                 || (meta.manifest_version <= 1 && meta.total_rows == 0 && meta.total_dead == 0)
             {
                 return Ok(());
@@ -69,18 +69,18 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
             {
                 let _vac = VacReadGuard::begin(rel)?;
                 pg_try_void(move || {
-                    let mr = sift_f2v_maint_read_all(rel);
+                    let mr = sift_f2v_maint_read_all(&*rel);
                     let horizon = sift_standby_safe_horizon(rel, false);
                     for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                         if sift_l0_slab_due(rel, e, horizon).state != SIFT_SLAB_ABSENT {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr());
                         }
-                        if sift_pend_del_worker_ready(rel, e, true) {
+                        if sift_pend_del_worker_ready(rel, ptr::from_ref(e).cast(), true) {
                             let _ = sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e.part_id, e.key_lo.as_ptr());
                         }
-                        let _ = sift_f2_vac_request_compact(rel, e, false);
+                        let _ = sift_f2_vac_request_compact(&*rel, e, false);
                     }
-                    let _ = sift_f2_maint_queue_rewrites(rel, &mr, sift_fsm_quarantine_backpressure(rel));
+                    let _ = sift_f2_maint_queue_rewrites(&*rel, &mr, sift_fsm_quarantine_backpressure(&*rel));
                     pg_free(mr.entries);
                 })?;
             }
@@ -111,10 +111,10 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
             let cut_raw = sift_f2_store_cut(store.cast());
             let cut: CSiftCompactCut = ptr::read((&raw const cut_raw).cast());
-            let keep_dead = sift_f2v_keeps_dead(rel);
-            let l0_thr = pg_try(move || l0_threshold(rel))?;
+            let keep_dead = sift_f2v_keeps_dead(&*rel);
+            let l0_thr = pg_try(move || l0_threshold(&*rel))?;
             let mut hctx = MaintHostCtx {
-                rel,
+                rel: &*rel,
                 store,
                 claim,
                 flush_entries: ptr::null(),
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                 started_bytes: sift_maint_step_bytes(),
                 cursor: cur_from_c(&cl.cursor),
                 is_index: index,
-                indisvalid: if index { sift_f2v_rel_indisvalid(rel) } else { true },
+                indisvalid: if index { sift_f2v_rel_indisvalid(&*rel) } else { true },
                 keep_dead,
                 vacuum_truncate: store_ref.opts.vacuum_truncate,
                 worker_paced: sift_worker_paced(),

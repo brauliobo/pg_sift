@@ -220,7 +220,7 @@ sift_pg_base::pg_try_status_fns! {
         *out = sift_pg_base::pg::server::index_open(oid, sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK);
     };
     pub(super) f2r_extend_logged(rel: *mut HostRel, blocks: u32) => {
-        crate::manifest::rt::io_meta::sift_blk_extend_logged(rel, blocks);
+        crate::manifest::rt::io_meta::sift_blk_extend_logged(&*rel, blocks);
     };
 }
 sift_pg_base::pg_plain_fns! {

@@ -137,7 +137,7 @@ leaf!(sift_pdl_pg_prepare_build(p0: *const c_void, p1: *mut HostRel, p2: *mut Ho
 leaf!(sift_pdl_pg_prepare_concurrent_scan(p0: *const c_void, p1: *mut HostRel, p2: *mut c_void) -> ());
 pg_try_fn!(sift_pdl_pg_progress_build(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_char) -> () => crate::host::sift_progress_build(p0, p1, p2));
 pg_try_fn!(sift_pdl_pg_progress_build_end() -> () => crate::host::sift_progress_build_end());
-pg_try_fn!(sift_pdl_pg_f2_progress_parts(p0: *mut HostRel, u0: u64, u1: u64) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_parts(p0, u0, u1 as c_int));
+pg_try_fn!(sift_pdl_pg_f2_progress_parts(p0: *mut HostRel, u0: u64, u1: u64) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_parts(&*p0, u0, u1 as c_int));
 pg_try_fn!(sift_pdl_pg_f2_progress_heap(p0: *mut HostRel) -> () => sift_pg_f2_storage::manifest::prog_vm_rt::sift_f2_progress_heap(p0));
 leaf!(sift_pdl_pg_f2_progress_phase(u0: u64) -> ());
 leaf!(sift_pdl_pg_col_meta_init(p0: *mut HostRel, u0: u64, u1: u64, u2: u64) -> ());

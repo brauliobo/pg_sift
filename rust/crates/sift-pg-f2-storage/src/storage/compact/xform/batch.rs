@@ -1,7 +1,6 @@
 use crate::f2::consts::{SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::{
-    CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, pg_free,
-    sift_f2d_part_section, sift_f2d_rel_locator,
+    INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS, pg_free, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent, CSiftTransformEventView,
@@ -30,14 +29,14 @@ use sift_f2_compact::xform_wire::{
     CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
 use self::read_sec_raw_try as read_sec_try;
-fn rel_loc_key(rel: *mut HostRel) -> [u32; 3] {
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
+fn rel_loc_key(rel: &HostRel) -> [u32; 3] {
+    let loc = rel.locator();
     [loc.spc_oid, loc.db_oid, loc.rel_number]
 }
 fn ev_cache_get_pg(loc: [u32; 3], gen_val: u64, header_blk: u32) -> Result<(*mut u8, u64), SiftError> {
@@ -112,7 +111,7 @@ fn parse_corr_into_view(raw: *mut u8, len: u64, out: &mut CSiftTransformEventVie
     }
 }
 fn read_event_section_kept(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     name: &str,
@@ -120,7 +119,7 @@ fn read_event_section_kept(
 ) -> Result<(*mut u8, u64), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = read_sec_try(rel, part, tag);
+        let res = read_sec_try(rel.as_ptr(), part, tag);
         drop(_mcxt);
         let (raw, len) = res?;
         if raw.is_null() {
@@ -129,8 +128,8 @@ fn read_event_section_kept(
         Ok((raw.cast(), len))
     }
 }
-pub(crate) unsafe fn sift_rs_xform_read_event_full(
-    rel: *mut HostRel,
+pub(crate) fn sift_rs_xform_read_event_full(
+    rel: &HostRel,
     de: &CSiftTransformDirEntry,
     load_corrs: bool,
 ) -> Result<Option<CSiftTransformEventView>, SiftError> {
@@ -166,8 +165,8 @@ pub(crate) unsafe fn sift_rs_xform_read_event_full(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
-    rel: *mut HostRel,
+pub(crate) fn sift_rs_xform_read_cached_part_ev(
+    rel: &HostRel,
     part_gen: u64,
     header_blk: u32,
 ) -> Result<Option<CSiftTransformEventView>, SiftError> {
@@ -181,7 +180,7 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     parse_event(raw, len).map(Some)
 }
 pub(crate) unsafe fn sift_rs_xform_read_part_ev(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
 ) -> Result<Option<CSiftTransformEventView>, SiftError> {
     unsafe {
@@ -195,7 +194,7 @@ pub(crate) unsafe fn sift_rs_xform_read_part_ev(
         if !raw.is_null() {
             return parse_event(raw, len).map(Some);
         }
-        let (raw, len) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
+        let (raw, len) = read_sec_try(rel.as_ptr(), part, SEC_TRANSFORM_EVENT)?;
         if raw.is_null() {
             return Ok(None);
         }
@@ -244,7 +243,7 @@ pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
     }
 }
 pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     out: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
@@ -257,7 +256,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
             *ok_out = false;
             ((*part).hdr().ngranules, (*part).hdr().nrows)
         };
-        let (blob, blen) = read_sec_try(rel, part, SEC_COMPACT_LINEAGE)?;
+        let (blob, blen) = read_sec_try(rel.as_ptr(), part, SEC_COMPACT_LINEAGE)?;
         if !blob.is_null() {
             let bslice = opt_slice(blob.cast::<u8>(), blen as usize);
             match validate_lineage_blob(bslice) {
@@ -288,7 +287,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                     if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
                         && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
                     {
-                        let (gptr, glen) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
+                        let (gptr, glen) = read_sec_try(rel.as_ptr(), part, SEC_GRANULE_SOURCE_GENS)?;
                         if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
                             let c_srcs = opt_slice(view.sources, view.hdr.nsources as usize);
                             let ggens = {
@@ -344,17 +343,17 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                 }
             }
         }
-        let (mut gptr, mut glen) = read_sec_try(rel, part, SEC_JOIN_SOURCE_GENS)?;
+        let (mut gptr, mut glen) = read_sec_try(rel.as_ptr(), part, SEC_JOIN_SOURCE_GENS)?;
         let joined = !gptr.is_null();
         let mut gran_concat = joined;
         if !joined {
-            let (p, l) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
+            let (p, l) = read_sec_try(rel.as_ptr(), part, SEC_GRANULE_SOURCE_GENS)?;
             gptr = p;
             glen = l;
             gran_concat = !gptr.is_null();
         }
         if gptr.is_null() {
-            let (p, l) = read_sec_try(rel, part, SEC_COMPACT_SOURCE_GENS)?;
+            let (p, l) = read_sec_try(rel.as_ptr(), part, SEC_COMPACT_SOURCE_GENS)?;
             gptr = p;
             glen = l;
         }

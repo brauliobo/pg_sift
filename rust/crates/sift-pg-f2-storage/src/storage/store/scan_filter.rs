@@ -84,7 +84,7 @@ unsafe extern "C" fn store_gf_load_cols(ctx: *mut c_void, _g: u32, cols: *const 
                 chunks.push(pcol + 1);
             }
         }
-        pg_gbuf_ensure_chunks(rel, gf.gb, &chunks).unwrap_or(0)
+        pg_gbuf_ensure_chunks(&*rel, gf.gb, &chunks).unwrap_or(0)
     }
 }
 unsafe extern "C" fn store_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool, bytes: *mut u64) -> bool {
@@ -120,7 +120,7 @@ unsafe extern "C" fn store_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool,
             if want.is_empty() {
                 return false;
             }
-            let Ok(nbytes) = pg_gbuf_ensure_chunks(o.rel, gf.gb, &want) else {
+            let Ok(nbytes) = pg_gbuf_ensure_chunks(&*o.rel, gf.gb, &want) else {
                 return false;
             };
             bytes.write(nbytes);
@@ -246,7 +246,7 @@ impl StorePartHost {
             let pp = r.phys_preds.add(pred);
             ((*(*(*self.p).s).o).rel, (*(*self.p).pin).part, pp, (*pp).col)
         };
-        Ok((ppred, pg_part_dict_load(rel, part, pcol, kind)?))
+        Ok((ppred, pg_part_dict_load(unsafe { &*rel }, part, pcol, kind)?))
     }
 }
 impl PartFilter for StorePartHost {
@@ -361,7 +361,7 @@ impl PartFilter for StorePartHost {
             let s = &mut *(*self.p).s;
             let o = &*s.o;
             crate::storage::store::filter::seed_filter(
-                o.rel,
+                &*o.rel,
                 (*(*self.p).pin).part,
                 (*self.p).d.cast_mut().cast(),
                 o.preds.cast_mut().cast(),
@@ -398,7 +398,7 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
             r.cf_ok = pg_alloc0(pcx, np)?.cast();
             r.sq = pg_alloc0(pcx, np * size_of::<usize>())?.cast();
             r.leaves = pg_alloc(pcx, np * size_of::<SiftPruneLeaf>())?.cast();
-            let (exc_p, nexc_v) = pg_pin_exc(o.rel, (*p).pin)?;
+            let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, (*p).pin)?;
             let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
             let part_att_bloom = if (*p).has_col_delta {
                 let mut pred_bloom = 0u64;
@@ -451,14 +451,14 @@ struct StoreDynHost<'a> {
 }
 impl DynGranule for StoreDynHost<'_> {
     fn natts(&mut self) -> Result<i16, SiftError> {
-        let ri_natts = unsafe { super::types::sift_store_natts(self.rel) };
+        let ri_natts = unsafe { super::types::sift_store_natts(&*self.rel) };
         Ok(ri_natts as i16)
     }
     fn att_shape(&mut self, attno: i16) -> Result<AttShape, SiftError> {
-        let ri_natts = unsafe { super::types::sift_store_natts(self.rel) };
+        let ri_natts = unsafe { super::types::sift_store_natts(&*self.rel) };
         let natts = ri_natts.max(0) as usize;
         let mut f = vec![super::types::CStoreAttField::default(); natts.max(1)];
-        unsafe { super::types::sift_store_attributes(self.rel, f.as_mut_ptr().cast()) };
+        unsafe { super::types::sift_store_attributes(&*self.rel, f.as_mut_ptr().cast()) };
         let a = &f[(attno - 1) as usize];
         Ok(if a.attisdropped {
             AttShape::Dropped
@@ -472,7 +472,7 @@ impl DynGranule for StoreDynHost<'_> {
         if self.patches.is_null() {
             return Ok(false);
         }
-        let ri_kind = unsafe { super::types::sift_store_kind(self.rel) };
+        let ri_kind = unsafe { super::types::sift_store_kind(&*self.rel) };
         let bloom = if ri_kind != PG_RELKIND_INDEX || self.schema.is_null() {
             cd_att_bit(attno)
         } else {
@@ -515,7 +515,7 @@ impl DynGranule for StoreDynHost<'_> {
 }
 
 pub(crate) fn dyn_prune_granule_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     dyn_preds: *const CSiftDynPred,
@@ -553,7 +553,7 @@ pub(crate) fn dyn_prune_granule_impl(
             unambig_str: d.unambig_str,
         })
         .collect();
-    let mut host = StoreDynHost { rel, schema, dp: dpo_dynamic, preds: pslice, patches, g };
+    let mut host = StoreDynHost { rel: rel.as_ptr(), schema, dp: dpo_dynamic, preds: pslice, patches, g };
     prune_dyn_granule(
         &mut host,
         &quals,
@@ -575,7 +575,7 @@ impl GranuleFacts for StorePruneHost {
     fn patch_bloom(&mut self) -> Result<Option<u64>, SiftError> {
         let (s, pin, rel) = unsafe { (&*(*self.p).s, (*self.p).pin, (*(*(*self.p).s).o).rel) };
         self.patches = pg_col_delta_granule(s.delta, unsafe { (*self.p).e }, pin, self.g)?;
-        let (exc_p, nexc_v) = pg_pin_exc(rel, pin)?;
+        let (exc_p, nexc_v) = pg_pin_exc(unsafe { &*rel }, pin)?;
         self.exc = exc_p;
         self.nexc = nexc_v;
         Ok((!self.patches.is_null()).then(|| unsafe { (*self.patches).attnum_bloom }))
@@ -590,7 +590,7 @@ impl GranuleFacts for StorePruneHost {
                 let s = &*(*self.p).s;
                 (s, &*s.o, (*self.p).pin, (*(*(*self.p).r).phys_preds.add(pred)).col)
             };
-            let zbase = pg_pin_zones(o.rel, pin, pcol)?;
+            let zbase = pg_pin_zones(&*o.rel, pin, pcol)?;
             if zbase.is_null() {
                 return Ok(ZoneAnswer::NoZones);
             }
@@ -627,10 +627,10 @@ impl GranuleFacts for StorePruneHost {
             let r = &*(*self.p).r;
             (&*(*(*self.p).s).o, (*self.p).pin, r, (*r.phys_preds.add(pred)).col)
         };
-        let zbase = pg_pin_zones(o.rel, pin, pcol)?;
+        let zbase = pg_pin_zones(unsafe { &*o.rel }, pin, pcol)?;
         let no_nulls = !zbase.is_null() && unsafe { (*zbase.add(self.g as usize)).nnull == 0 };
         let (sp_status, sp_bloom) = crate::storage::store::filter::probe_skip(
-            o.rel,
+            unsafe { &*o.rel },
             unsafe { (*pin).part },
             r.skip.cast(),
             unsafe { *r.sq.add(pred).cast() },
@@ -648,7 +648,7 @@ impl GranuleFacts for StorePruneHost {
     fn dyn_prune(&mut self) -> Result<StorePrune, SiftError> {
         let (s, o, pin) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, (*self.p).pin) };
         dyn_prune_granule_impl(
-            o.rel,
+            unsafe { &*o.rel },
             unsafe { (*s.store).schema },
             pin,
             o.dyn_preds,

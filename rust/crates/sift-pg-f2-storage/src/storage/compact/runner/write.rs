@@ -85,19 +85,19 @@ impl WriteHost for PgCompact<'_> {
                 let s = &*j;
                 let mut joined: CSiftPartDesc = FromZeros::new_zeroed();
                 if !sift_compact_join_parts_at_level(
-                    s.rel,
+                    &*s.rel,
                     s.part_id,
-                    at_ptr,
+                    at_ptr.cast(),
                     s.ngens,
                     s.spec,
-                    s.cut,
+                    s.cut.cast(),
                     s.bounds_hold,
                     horizon,
                     s.keep_level,
                     s.rel_ext,
                     s.nrel,
-                    s.res,
-                    &mut joined,
+                    s.res.cast(),
+                    (&raw mut joined).cast(),
                 ) {
                     return false;
                 }
@@ -193,7 +193,7 @@ impl WriteHost for PgCompact<'_> {
             let par = pg_try(move || {
                 let s = &*j;
                 sift_compact_par_run(
-                    s.rel,
+                    &*s.rel,
                     s.part_id,
                     d_ptr,
                     g_ptr,
@@ -245,7 +245,7 @@ impl WriteHost for PgCompact<'_> {
             let (dm, mut mspec, cx, merge, granule_cx) = pg_try(move || {
                 let keep_str = if !fold.is_null() { sift_f2c_fold_leaves(fold) } else { ptr::null() };
                 let dm = sift_dict_merge_plan_from(
-                    rel,
+                    &*rel,
                     part_id,
                     at_ptr.cast(),
                     opened_ptr,

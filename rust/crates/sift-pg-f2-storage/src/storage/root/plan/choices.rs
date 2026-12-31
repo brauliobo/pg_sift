@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(rel, is_index)?;
+                let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
                 let mut t = Tally::default();
                 if is_index {
                     t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
@@ -142,11 +142,11 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 let mut gcx = ptr::null_mut();
                 sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
                 let tally_res = (|| -> Result<(), SiftError> {
-                    let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+                    let mr = mf_read_range(&*rel, ptr::null(), ptr::null())?;
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
                     let entries = opt_slice(mr.entries, nmr);
                     for ent in entries {
-                        let has_l0 = match choices_l0_has(rel, ptr::from_ref(ent).cast()) {
+                        let has_l0 = match choices_l0_has(&*rel, ptr::from_ref(ent).cast()) {
                             Ok(v) => v,
                             Err(err) => {
                                 pg_free(mr.entries);
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                         if has_l0 {
                             t.slab_partitions += 1;
                         }
-                        let (pd_ptr, np) = mf_read_parts(rel, ent)?;
+                        let (pd_ptr, np) = mf_read_parts(&*rel, ent)?;
                         let npu = usize::try_from(np).unwrap_or(0);
                         for p in 0..npu {
                             let d = &*pd_ptr.cast::<CSiftPartDesc>().add(p);
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                                     let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                                    let gr = choices_read_gran(rel, part, g, &mut gd, &mut v);
+                                    let gr = choices_read_gran(&*rel, part, g, &mut gd, &mut v);
                                     if gr.is_ok() {
                                         let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);
                                         let limit = nch.min(t.cols.len());

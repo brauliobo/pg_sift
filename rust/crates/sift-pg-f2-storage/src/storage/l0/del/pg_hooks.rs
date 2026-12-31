@@ -44,11 +44,8 @@ pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
     }
 }
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */
-pub fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
-    unsafe { DeleteMetadata::run(1, 0, rel).mode != 0 }
-}
-pub unsafe fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
-    unsafe { DeleteMetadata::run_oid(1, 1, xid).mode != 0 }
+pub fn sift_r3_del_rel_index_invalid(rel: &HostRel) -> bool {
+    unsafe { DeleteMetadata::run(1, 0, rel.as_ptr()).mode != 0 }
 }
 pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     let mut r = DeleteMetadata { kind: 2, value: fxid, ..Default::default() };
@@ -56,7 +53,7 @@ pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     r.mode != 0
 }
 pub unsafe fn del_manifest_find_entry(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
@@ -77,13 +74,13 @@ pub unsafe fn sift_r3_del_manifest_find_entry_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *found_out = del_manifest_find_entry(rel, part_id, key_lo, out)?;
+            *found_out = del_manifest_find_entry(&*rel, part_id, key_lo, out)?;
             Ok(())
         })
     }
 }
 pub unsafe fn sift_r3_del_manifest_find_key_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
 ) -> Result<(), SiftError> {
@@ -95,24 +92,25 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
     }
 }
 pub unsafe fn sift_r3_del_part_tail_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CPartitionEntryBuf,
     tv: *mut CPartTailViewBuf,
 ) -> Result<(), SiftError> {
     unsafe { mf_part_tail_read_res(rel, (*e).0.as_ptr(), (*tv).0.as_mut_ptr()) }
 }
 pub unsafe fn sift_r3_del_pd_read_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     part_id: u32,
     out_page: *mut u8,
 ) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { snapshot: out_page.cast(), oid: blk, block: part_id, ..WriteDeletes::new(1, 0, rel) };
+    let mut r =
+        WriteDeletes { snapshot: out_page.cast(), oid: blk, block: part_id, ..WriteDeletes::new(1, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
 pub use crate::host::sift_maint_here_available as sift_r3_del_maint_here_available;
 pub unsafe fn sift_r3_del_maint_request_fold_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     wake: bool,
@@ -121,25 +119,22 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     let mut r = WriteDeletes {
         result_code: i32::from(wake),
         snapshot: crate::host::input_ptr(key_lo),
-        ..WriteDeletes::new(10, 0, rel)
+        ..WriteDeletes::new(10, 0, rel.as_ptr())
     };
     r.value = part_id;
     unsafe { r.pending_result() }?;
     *out = r.mode != 0;
     Ok(())
 }
-pub unsafe fn sift_r3_del_maint_note_parts_try(
-    rel: *mut HostRel,
-    e: *const CPartitionEntryBuf,
-) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { snapshot: crate::host::input_ptr(e), ..WriteDeletes::new(11, 0, rel) };
+pub unsafe fn sift_r3_del_maint_note_parts_try(rel: &HostRel, e: *const CPartitionEntryBuf) -> Result<(), SiftError> {
+    let mut r = WriteDeletes { snapshot: crate::host::input_ptr(e), ..WriteDeletes::new(11, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
 pub unsafe fn sift_r3_del_note_flushes_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CPartitionEntryBuf,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = WriteDeletes { snapshot: crate::host::input_ptr(e), ..WriteDeletes::new(12, 0, rel) };
+    let mut r = WriteDeletes { snapshot: crate::host::input_ptr(e), ..WriteDeletes::new(12, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
 pub unsafe fn sift_r3_del_grace_visit() {
@@ -147,14 +142,14 @@ pub unsafe fn sift_r3_del_grace_visit() {
 }
 
 pub unsafe fn sift_r3_del_pd_append_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
     n: c_int,
     waiting: u16,
 ) -> Result<c_int, SiftError> {
-    unsafe { pend_del_append_inner(rel, part_id, key_lo, recs, n, waiting) }
+    unsafe { pend_del_append_inner(rel.as_ptr(), part_id, key_lo, recs, n, waiting) }
 }
 pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = WriteDeletes::op(16, 2);
@@ -166,15 +161,15 @@ pub unsafe fn sift_r3_pend_count_read() {
 pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     unsafe { DeleteMetadata::run_oid(1, 3, xid).mode != 0 }
 }
-pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { oid: INVALID_BLOCK_NUMBER, value: fxid, ..WriteDeletes::new(7, 0, rel) };
+pub fn sift_r3_pend_wal_conflict_try(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
+    let mut r = WriteDeletes { oid: INVALID_BLOCK_NUMBER, value: fxid, ..WriteDeletes::new(7, 0, rel.as_ptr()) };
     unsafe { r.delete_result() }
 }
-pub unsafe fn sift_r3_pend_clear_prev_try(rel: *mut HostRel, part_id: u32, blk: u32) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { oid: blk, block: part_id, ..WriteDeletes::new(3, 0, rel) };
+pub fn sift_r3_pend_clear_prev_try(rel: &HostRel, part_id: u32, blk: u32) -> Result<(), SiftError> {
+    let mut r = WriteDeletes { oid: blk, block: part_id, ..WriteDeletes::new(3, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
-pub unsafe fn sift_r3_pend_release_until_quiet(rel: *mut HostRel, part_id: u64, head: u32, stop: u32) {
+pub fn sift_r3_pend_release_until_quiet(rel: &HostRel, part_id: u64, head: u32, stop: u32) {
     unsafe {
         let mut blks: Vec<u32> = Vec::new();
         let mut blk = head;
@@ -200,7 +195,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(rel: *mut HostRel, part_id: u64, 
                 kind: 5,
                 mode: if orphan { 0 } else { blks.len() as i32 },
                 result_code: i32::from(orphan),
-                relation: rel.cast(),
+                relation: rel.as_ptr().cast(),
                 state: crate::host::input_ptr(blks.as_ptr()),
                 ..Default::default()
             };
@@ -235,10 +230,10 @@ pub(crate) unsafe fn sift_r3_del_mem_end(mem: *mut u8) {
     }
 }
 pub(crate) use crate::host::sift_maint_step_active as sift_r3_del_maint_step_active;
-pub(crate) unsafe fn sift_r3_del_guard_new_try(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn sift_r3_del_guard_new_try(rel: &HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
         let g = scope_alloc(size_of::<CSiftUncommittedGuard>(), true)?.cast::<CSiftUncommittedGuard>();
-        sift_uncommitted_guard_init(g, rel);
+        sift_uncommitted_guard_init(g, rel.as_ptr());
         Ok(g.cast())
     }
 }
@@ -252,18 +247,18 @@ pub(crate) unsafe fn sift_r3_del_guard_finish(guard: *mut c_void, committed: boo
     }
 }
 pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
     entry_out: *mut CSiftPartitionEntry,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
+    unsafe { sift_r3_l0_lock_range(rel.as_ptr(), part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
 }
 
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     entry_out: *mut CSiftPartitionEntry,
@@ -297,7 +292,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     }
 }
 pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: &CSiftPartitionEntry,
     tv: *const CPartTailViewBuf,
     ver: u64,
@@ -307,16 +302,16 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
 pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
     unsafe { sift_cd_remap_free(rm) };
 }
-pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
-    rel: *mut HostRel,
+pub(crate) fn sift_r3_del_rel_is_index_appends(
+    rel: &HostRel,
     part_id: u64,
     is_idx_out: &mut bool,
     appends_out: &mut u64,
 ) {
-    let is_idx = unsafe { DeleteMetadata::run(1, 6, rel).mode != 0 };
+    let is_idx = unsafe { DeleteMetadata::run(1, 6, rel.as_ptr()).mode != 0 };
     *is_idx_out = is_idx;
     if is_idx {
-        let mut ar = DeleteMetadata { kind: 4, relation: rel.cast(), value: part_id, ..Default::default() };
+        let mut ar = DeleteMetadata { kind: 4, relation: rel.as_ptr().cast(), value: part_id, ..Default::default() };
         unsafe { ar.inspect(4) };
         *appends_out = ar.value;
     } else {
@@ -328,15 +323,15 @@ pub(crate) fn sift_r3_del_gate_try(which: c_int) -> Result<(), sift_host::SiftEr
     unsafe { r.delete_result() }
 }
 pub(crate) unsafe fn sift_r3_del_derived_req_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     is_compressed: bool,
     marks: c_int,
 ) -> Result<(), SiftError> {
-    let mut r = WriteDeletes { result_code: marks, ..WriteDeletes::new(15, i32::from(is_compressed), rel) };
+    let mut r = WriteDeletes { result_code: marks, ..WriteDeletes::new(15, i32::from(is_compressed), rel.as_ptr()) };
     unsafe { r.delete_result() }
 }
 pub(crate) unsafe fn sift_r3_del_pend_settle_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     settled: u32,
     recs: *const CPendDelRec,
@@ -344,7 +339,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
 ) -> Result<u32, SiftError> {
     unsafe {
         write_chain_pages_inner(
-            rel,
+            rel.as_ptr(),
             part_id,
             ptr::null(),
             ptr::null(),
@@ -361,7 +356,7 @@ pub(crate) unsafe fn sift_r3_del_pend_settle_try(
 }
 
 pub(crate) unsafe fn sift_r3_del_pend_chain_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     below: u32,
     recs: *const CPendDelRec,
@@ -371,7 +366,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
     let mut pages: c_int = 0;
     unsafe {
         write_chain_pages_inner(
-            rel,
+            rel.as_ptr(),
             part_id,
             ptr::null(),
             ptr::null(),
@@ -388,7 +383,7 @@ pub(crate) unsafe fn sift_r3_del_pend_chain_try(
 }
 
 pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     settled: u32,
@@ -411,7 +406,7 @@ pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
     }
 }
 pub(crate) unsafe fn sift_r3_del_commit_edit_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CSiftPartitionEntry,
     tv: *const CPartTailViewBuf,
     ed: *const CDelCommitEdit,

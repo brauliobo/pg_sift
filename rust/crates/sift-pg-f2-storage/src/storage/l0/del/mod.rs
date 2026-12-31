@@ -25,7 +25,6 @@ pub use crate::storage::l0::del::pg::{
     sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
     sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try, sift_r3_del_part_tail_read_try,
     sift_r3_del_pd_append_try, sift_r3_del_pd_read_page_try, sift_r3_del_rel_index_invalid,
-    sift_r3_del_xid_in_progress,
 };
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
@@ -202,7 +201,7 @@ pub unsafe fn sift_pend_del_read_live(rel: *mut HostRel, part_id: u64, head: u32
 pub unsafe fn sift_pend_del_stamp(rel: *mut HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |st| {
-            crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st)
+            crate::storage::l0::del::pend::sift_r3_pend_del_stamp(&*rel, part_id, head, scope, st)
         })
     }
 }
@@ -234,7 +233,7 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     head: u32,
     out: &mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
+    unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(&*rel, part_id, head, 1, out) }
 }
 pub(crate) use crate::storage::l0::del::delete::sift_r3_del_bulk_range as sift_r3_del_bulk_try;
 pub(crate) use crate::storage::l0::del::slab_flush::next_forced_blocker_impl as sift_r3_del_next_forced_blocker_try;

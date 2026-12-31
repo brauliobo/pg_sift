@@ -2,7 +2,7 @@ use super::*;
 use sift_pg_base::colz;
 
 pub(crate) fn wide_write_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: &mut CPartIn,
     secs: *mut CSecInput,
     dir: *mut CSecDirEntry,
@@ -235,7 +235,7 @@ pub(crate) fn wide_write_impl(
             if pin.inline_extent_cap >= 0 {
                 ninline = ninline.min(pin.inline_extent_cap as u32);
             }
-            let admitted = part_admit_impl(rel, pin, npages, ninline)?;
+            let admitted = part_admit_impl(rel.as_ptr(), pin, npages, ninline)?;
             if !admitted {
                 return Ok(false);
             }
@@ -256,7 +256,7 @@ pub(crate) fn wide_write_impl(
             *ninline_out = ninline;
             if (ninline as i32) < *next_out {
                 sift_r3_pf_extlist_write_try(
-                    rel,
+                    rel.as_ptr(),
                     pin.part_gen,
                     pin.part_id,
                     (*ext_out).add(ninline as usize),

@@ -519,7 +519,7 @@ pub unsafe fn sp_freeze_required_try(
     o: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let guard = crate::types::StructReadGuard::begin(rel)?;
+        let guard = crate::types::StructReadGuard::begin(&*rel)?;
         let rd = guard.as_ref();
         let fr = rd.meta != 0;
         if !fr {
@@ -637,12 +637,8 @@ pub unsafe fn sp_next_partition_try(
     }
     let e = c.entries[c.next[0] as usize];
     c.next[0] += 1;
-    part_tail_read_captured_inner(
-        rel,
-        unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
-        rt.version,
-        unsafe { &mut *ptr::from_mut(&mut c.tail) },
-    )?;
+    let entry = ptr::from_ref(&e).cast::<SiftPartitionEntry>();
+    unsafe { part_tail_read_captured_inner(&*rel, &*entry, rt.version, &mut *ptr::from_mut(&mut c.tail)) }?;
     unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
     c.open = true;
     *o = true;

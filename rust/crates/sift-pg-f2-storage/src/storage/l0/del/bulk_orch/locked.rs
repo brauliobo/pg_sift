@@ -25,7 +25,7 @@ pub(super) unsafe fn del_bulk_locked(
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         if !key_hi.is_null() {
             let mut ok = false;
-            sift_r3_del_l0_lock_range_try(rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
+            sift_r3_del_l0_lock_range_try(&*rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
             if !ok {
                 guard.disarm();
                 return Ok(-1);
@@ -46,7 +46,7 @@ pub(super) unsafe fn del_bulk_locked(
             active: true,
         };
         let mut tv = CPartTailViewBuf([0; 264]);
-        sift_r3_del_part_tail_read_try(rel, (&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
+        sift_r3_del_part_tail_read_try(&*rel, (&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             let mut ready = false;
             sift_r3_pend_del_chain_ready_at(
@@ -99,7 +99,7 @@ pub(super) unsafe fn del_bulk_locked(
         let nsettle = if fold { comb.nkeep } else { 0 };
         let check_np = if fold && nsettled_pages == 0 { npend_pages } else { 0 };
         let (nin_recs, npin, pend_base) =
-            compute_pend_settleable(rel, part_id, pend_pages, check_np, nsettle, settled)?;
+            compute_pend_settleable(&*rel, part_id, pend_pages, check_np, nsettle, settled)?;
         pend_rb.pend_base = pend_base;
         let mut done = vec![false; comb.n.max(1) as usize];
         let (mut resolved, mut slab_busy) = (0, false);
@@ -120,7 +120,7 @@ pub(super) unsafe fn del_bulk_locked(
             if slab_busy {
                 if let Some(fl) = flush_out {
                     sift_r3_del_pend_release_trimmed_try(
-                        rel,
+                        &*rel,
                         part_id,
                         key_lo,
                         pend_rb.settled,
@@ -136,13 +136,13 @@ pub(super) unsafe fn del_bulk_locked(
             }
             if absorbed >= 0 {
                 resolved += absorbed;
-                sift_r3_del_manifest_find_key_try(rel, key_lo, (&raw mut entry).cast::<CPartitionEntryBuf>())?;
-                sift_r3_del_part_tail_read_try(rel, (&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
+                sift_r3_del_manifest_find_key_try(&*rel, key_lo, (&raw mut entry).cast::<CPartitionEntryBuf>())?;
+                sift_r3_del_part_tail_read_try(&*rel, (&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
             }
         }
-        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
+        let rm_ptr = sift_r3_del_cdi_remap_load_try(&*rel, &entry, &tv, 0)?;
         let rm_guard = RemapGuard(rm_ptr);
-        let (parts, nparts) = mf_read_parts(rel, &entry)?;
+        let (parts, nparts) = mf_read_parts(&*rel, &entry)?;
         let mut updated: Vec<CPartDesc> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         append_pend_release_extents(
@@ -174,10 +174,10 @@ pub(super) unsafe fn del_bulk_locked(
             let mut push_ext = false;
             let app = try_prepare_dv_delta(d, &hit, pcx.cx)?;
             if !app.is_null() {
-                sift_rs_del_apply_dv_delta(rel, d, app, updated.as_mut_ptr(), &mut nupdated)?;
+                sift_rs_del_apply_dv_delta(&*rel, d, app, updated.as_mut_ptr(), &mut nupdated)?;
             } else if hit.nm > 0 {
                 write_merged_dv(
-                    rel,
+                    &*rel,
                     part_id as u32,
                     d,
                     hit.dead_rows,
@@ -195,12 +195,12 @@ pub(super) unsafe fn del_bulk_locked(
                 push_ext = true;
             }
             if hit.nm > 0 {
-                sift_r3_del_derived_req_try(rel, pd_level(d) > 0, hit.nm)?;
+                sift_r3_del_derived_req_try(&*rel, pd_level(d) > 0, hit.nm)?;
             }
             resolved += hit.nm;
             pcx.restore();
             if push_ext {
-                sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
+                sift_r3_dv_extents_push(&*rel, d, &mut rel_ext, &mut nrel)?;
             }
             sift_r3_del_mem_used(mem);
             pg_mcxt_reset(pcx.cx);
@@ -211,7 +211,7 @@ pub(super) unsafe fn del_bulk_locked(
         sift_r3_del_gate_try(0)?;
         let (waiting, nwaiting) = collect_unresolved_waiting(comb.recs, comb.n, &done, comb.running, wait, budgeted)?;
         build_stage_and_commit(
-            rel,
+            &*rel,
             part_id,
             key_lo,
             &entry,
@@ -233,9 +233,9 @@ pub(super) unsafe fn del_bulk_locked(
             &mut guard,
             &mut pend_rb,
         )?;
-        append_pd_recs(rel, part_id, key_lo, comb.keep.add(nsettle as usize), comb.nkeep - nsettle, 0)?;
+        append_pd_recs(&*rel, part_id, key_lo, comb.keep.add(nsettle as usize), comb.nkeep - nsettle, 0)?;
         if !fold {
-            append_pd_recs(rel, part_id, key_lo, waiting, nwaiting, wait)?;
+            append_pd_recs(&*rel, part_id, key_lo, waiting, nwaiting, wait)?;
         }
         sift_r3_del_mem_used(mem);
         sift_pg_base::guard::free_opt(parts);

@@ -9,7 +9,7 @@ use crate::f2::storage::compact::runner::adopt_api::{
 use crate::f2::storage::compact::runner::part_io::{sift_compact_preagg_slack, sift_compact_release_outputs};
 use crate::f2::storage::compact::runner::pg_try::{
     CSiftCompactIn, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, sift_f2c_compact_visit,
-    sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
+    sift_f2c_page_lock, sift_maint_par_commit_lock,
 };
 use crate::f2::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -28,7 +28,7 @@ use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{Deletes, OnlineHost, OnlinePlan};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_pg_base::pg::{LockMode, PartLock, xact};
 use sift_pg_core::sys::common::CFullTransactionId;
 impl PgCompact<'_> {
     fn collect_dead_rows(&mut self, input: usize, settled: &SettledRows, unsettled: bool) -> Result<(), SiftError> {
@@ -42,7 +42,7 @@ impl PgCompact<'_> {
                 let rt = if !run.job.fold.is_null() { sift_f2c_fold_row_tids_fn() } else { None };
                 if unsettled {
                     sift_compact_collect_unsettled_dead(
-                        run.job.rel,
+                        &*run.job.rel,
                         run.job.part_id,
                         &ins.d,
                         ins.ngranules,
@@ -56,7 +56,7 @@ impl PgCompact<'_> {
                     );
                 } else {
                     sift_compact_collect_settled_dead(
-                        run.job.rel,
+                        &*run.job.rel,
                         run.job.part_id,
                         &ins.d,
                         ins.ngranules,
@@ -82,7 +82,7 @@ impl OnlineHost for PgCompact<'_> {
                 let rel = s.rel;
                 let part_id = s.part_id;
                 run.need_bridge |= sift_f2s_bridge_needed(rel);
-                run.need_lineage = run.need_bridge || sift_transform_needed(rel);
+                run.need_lineage = run.need_bridge || sift_transform_needed(&*rel);
                 sift_f2c_edit_init_online(
                     run.edit.as_mut_ptr().cast(),
                     part_id,
@@ -93,9 +93,9 @@ impl OnlineHost for PgCompact<'_> {
                 );
                 run.rel_ext = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast();
                 sift_xid_horizon_init(&mut run.hc, CFullTransactionId { value: run.horizon });
-                sift_fsm_meta_pool_drain(rel);
+                sift_fsm_meta_pool_drain(&*rel);
                 sift_col_meta_maybe_upgrade_24(rel);
-                if !sift_manifest_find_entry(rel, part_id, run.key_lo, &mut run.entry) {
+                if !sift_manifest_find_entry(&*rel, part_id, run.key_lo, (&raw mut run.entry).cast()) {
                     return 2u8;
                 }
                 s.bounds_hold = (run.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
@@ -103,7 +103,7 @@ impl OnlineHost for PgCompact<'_> {
                 let mut nparts: c_int = 0;
                 let parts = sift_manifest_read_parts(rel, &run.entry, &mut nparts);
                 s.ins = sift_compact_read_inputs(
-                    rel,
+                    &*rel,
                     part_id,
                     parts.cast(),
                     nparts,
@@ -120,7 +120,7 @@ impl OnlineHost for PgCompact<'_> {
                 run.draft.inline_ok = run.need_lineage
                     && !any_unsettled
                     && sift_transform_inline_ok(
-                        rel,
+                        &*rel,
                         run.need_bridge,
                         (&raw const (*s.ins).d).cast(),
                         size_of::<CSiftCompactIn>(),
@@ -184,7 +184,7 @@ impl OnlineHost for PgCompact<'_> {
                 let del: *mut CSiftCompactDeletes =
                     if is_unsettled { &raw mut run.unsettled } else { &raw mut run.delta };
                 let ok =
-                    (*del).n == 0 || sift_compact_adopt_deletes(run.job.rel, run.job.part_id, del, run.out, run.nout);
+                    (*del).n == 0 || sift_compact_adopt_deletes(&*run.job.rel, run.job.part_id, del, run.out, run.nout);
                 if is_unsettled && !(*del).recs.is_null() {
                     pg_free((*del).recs);
                 }
@@ -202,7 +202,7 @@ impl OnlineHost for PgCompact<'_> {
                 if sift_f2c_test_compact_delete_pending() {
                     let run = &mut *run_ptr;
                     crate::f2::storage::compact::runner::adopt_api::sift_compact_test_delete_meanwhile(
-                        run.job.rel,
+                        &*run.job.rel,
                         run.job.part_id,
                         run.key_lo,
                         &(*run.job.ins).d,
@@ -224,7 +224,7 @@ impl OnlineHost for PgCompact<'_> {
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
-                run.split_locked = sift_f2c_page_lock(run.job.rel, SIFT_F2_SPLIT_LOCK_BLKNO, true);
+                run.split_locked = sift_f2c_page_lock(&*run.job.rel, SIFT_F2_SPLIT_LOCK_BLKNO, true);
                 run.split_locked
             })
         }
@@ -235,7 +235,7 @@ impl OnlineHost for PgCompact<'_> {
             pg_try(move || {
                 let run = &mut *run_ptr;
                 let bg = sift_maint_step_active();
-                run.lineage_locked = sift_f2c_page_lock(run.job.rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg);
+                run.lineage_locked = sift_f2c_page_lock(&*run.job.rel, SIFT_F2_LINEAGE_LOCK_BLKNO, bg);
                 run.lineage_locked
             })
         }
@@ -259,11 +259,11 @@ impl OnlineHost for PgCompact<'_> {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 if run.lineage_locked {
-                    sift_transform_dep_hint_begin(run.job.rel);
+                    sift_transform_dep_hint_begin(&*run.job.rel);
                     run.dep_hint = true;
                 }
                 if run.split_locked || run.lineage_locked {
-                    run.commit_holdoff = sift_f2c_holdoff_count();
+                    run.commit_holdoff = xact::interrupt_holdoff_count();
                     run.commit_locked = sift_maint_par_commit_lock();
                 }
             })
@@ -274,7 +274,12 @@ impl OnlineHost for PgCompact<'_> {
         unsafe {
             pg_try(move || {
                 let run = &mut *run_ptr;
-                run.parts = if sift_manifest_find_entry(run.job.rel, run.job.part_id, run.key_lo, &mut run.entry) {
+                run.parts = if sift_manifest_find_entry(
+                    &*run.job.rel,
+                    run.job.part_id,
+                    run.key_lo,
+                    (&raw mut run.entry).cast(),
+                ) {
                     sift_manifest_read_parts(run.job.rel, &run.entry, &mut run.nparts)
                 } else {
                     ptr::null_mut()
@@ -305,7 +310,7 @@ impl OnlineHost for PgCompact<'_> {
                 if (*now_d).dv_gen != ins.d.dv_gen
                     || (*now_d).dv_blk != ins.d.dv_blk
                     || ((*now_d).dv_blk != INVALID_BLOCK_NUMBER
-                        && sift_dv_stream_len(s.rel, (*now_d).dv_blk) != ins.dead.stream_len)
+                        && sift_dv_stream_len(&*s.rel, (*now_d).dv_blk) != ins.dead.stream_len)
                 {
                     let caller = sift_f2d_current_mcxt();
                     let vcx = sift_mem_allocset_create(caller, c"sift compact vector".as_ptr());
@@ -313,7 +318,7 @@ impl OnlineHost for PgCompact<'_> {
                     let now = sift_dv_read(s.rel, now_d.cast(), s.part_id as u32, ins.grows);
                     drop(_mcxt);
                     sift_compact_collect_meanwhile(
-                        s.rel,
+                        &*s.rel,
                         s.part_id as u32,
                         &ins.d,
                         ins.dead.committed.cast(),
@@ -336,7 +341,7 @@ impl OnlineHost for PgCompact<'_> {
                 (*run.job.res).promoted = run.nout > 0;
                 for ins in opt_slice(run.job.ins, run.job.ngens.max(0) as usize) {
                     (*run.job.res).promoted = (*run.job.res).promoted && (*run.out).level > ins.d.level;
-                    sift_dv_extents_push(run.job.rel, (&raw const ins.d).cast(), &mut run.rel_ext, &mut run.nrel);
+                    sift_dv_extents_push(&*run.job.rel, (&raw const ins.d).cast(), &mut run.rel_ext, &mut run.nrel);
                 }
             })
         }
@@ -405,14 +410,14 @@ impl OnlineHost for PgCompact<'_> {
                             (&raw const (*s.ins).d).cast(),
                             size_of::<CSiftCompactIn>(),
                             s.ngens,
-                            run.out,
+                            run.out.cast(),
                             run.nout,
                         );
                     }
                 }
                 let _ = sift_manifest_commit(s.rel, run.edit.as_mut_ptr().cast());
                 let xform_ptr = run.lineage.as_mut_ptr().add(8).cast();
-                sift_transform_commit(s.rel, xform_ptr);
+                sift_transform_commit(&*s.rel, xform_ptr);
                 crate::storage::compact::runner::f2cv_op::sift_f2c_gate_fold(!s.fold.is_null());
             })
         }
@@ -426,7 +431,7 @@ impl OnlineHost for PgCompact<'_> {
                 run.nout = 0;
                 sift_f2s_lineage_abort(run.job.rel, run.lineage.as_mut_ptr().cast());
                 if !run.job.fold.is_null() {
-                    sift_f2c_fold_finish(run.job.fold, false, sift_f2c_holdoff_count());
+                    sift_f2c_fold_finish(run.job.fold, false, xact::interrupt_holdoff_count());
                 }
                 sift_compact_release_outputs(run.job.rel, run.job.part_id, run.out.cast(), nout);
             })

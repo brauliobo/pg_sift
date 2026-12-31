@@ -71,17 +71,17 @@ pub(crate) unsafe fn stream_emit_page_impl(
                 *w.extents() = p;
                 *w.ext_cap() = new_cap;
             }
-            sift_r3_bs_fsm_alloc_bulk_extent_try(*w.rel(), want, w.cur_ext(), w.bulk_run())?;
+            sift_r3_bs_fsm_alloc_bulk_extent_try(&*(*w.rel()), want, w.cur_ext(), w.bulk_run())?;
             *w.cur_ext_blk() = 0;
             let idx = *w.nextents() as usize;
             *(*w.extents()).add(idx) = *w.cur_ext();
             *w.nextents() += 1;
             if (*w.bulk_run()).is_null() {
                 if !*w.fallback_open() {
-                    sift_r3_bs_bulk_begin_try(w.fallback_w(), *w.rel())?;
+                    sift_r3_bs_bulk_begin_try(w.fallback_w(), &*(*w.rel()))?;
                     *w.fallback_open() = true;
                 }
-                sift_r3_bs_bulk_extend_try(*w.rel(), w.cur_ext(), 1)?;
+                sift_r3_bs_bulk_extend_try(&*(*w.rel()), w.cur_ext(), 1)?;
             }
         }
         let blk = (*w.cur_ext()).start + *w.cur_ext_blk();

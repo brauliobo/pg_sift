@@ -2,6 +2,7 @@ use super::*;
 use sift_abi::handles::SiftL0HotTable;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
+use sift_pg_base::pg::lwlock::{LwLock, Tranche};
 pub unsafe fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
     let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
     (unsafe { (*sl).flags } & SIFT_L0_SLAB_SHARD_DIR) != 0
@@ -11,7 +12,9 @@ pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     unsafe { (*shm).dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::SeqCst) };
 }
 pub unsafe extern "C" fn sift_l0_hot_init(t: *mut SiftL0HotTable, tranche: c_int) {
-    sift_r3_l0s_shm_lock_init(t.cast(), tranche);
+    if let Some(lock) = unsafe { LwLock::from_ptr(t.cast()) } {
+        lock.init(Tranche::from_id(tranche));
+    }
     let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
     for e in unsafe { sift_pg_base::guard::opt_slice(shms, SIFT_L0_HOT_SLOTS) } {
         e.write_epoch.store(0, Ordering::Relaxed);
@@ -59,7 +62,7 @@ pub unsafe fn sift_l0_hot_claim(t: *mut c_void, l: &CRelFileLocator, part_id: u6
         let mut found: *mut CL0ShardShm = ptr::null_mut();
         let mut cold: *mut CL0ShardShm = ptr::null_mut();
         let mut idle: *mut CL0ShardShm = ptr::null_mut();
-        sift_r3_l0s_shm_lock(t);
+        let _held = LwLock::from_ptr(t).map(LwLock::lock);
         for i in 0..SIFT_L0_HOT_PROBES {
             let e = shms.add((h + i) % SIFT_L0_HOT_SLOTS);
             let cl = (*e).claimed.load(Ordering::Relaxed);
@@ -92,7 +95,6 @@ pub unsafe fn sift_l0_hot_claim(t: *mut c_void, l: &CRelFileLocator, part_id: u6
         if !found.is_null() {
             (*found).active.fetch_add(1, Ordering::SeqCst);
         }
-        sift_r3_l0s_shm_unlock(t);
         found
     }
 }

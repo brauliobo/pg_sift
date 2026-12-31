@@ -13,8 +13,6 @@ use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use sift_pg_f2_storage::storage::meta::key_marks::SiftKeyMarksC;
-use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_view;
 
@@ -29,42 +27,6 @@ pub unsafe fn sift_f2as_pg_stat_add(kind: c_int, n: u64) {
     let mut r = expr::F2AsScanStat { statistic: kind, amount: n };
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2as_scan_stat(&mut r, &mut eb) };
-}
-pub unsafe fn sift_f2as_pg_stride_sub_count(km: &SiftKeyMarksC, g: u32) -> u32 {
-    if !km.has_sub || g >= km.ngranules {
-        return 0;
-    }
-    let gi = g as usize;
-    let offs = unsafe { sift_pg_base::guard::opt_slice(km.sub_off, gi + 2) };
-    offs[gi + 1] - offs[gi]
-}
-pub unsafe fn sift_f2as_pg_stride_sub_overlaps(
-    plan: *const sift_pg_sys::pg::Plan,
-    km: &SiftKeyMarksC,
-    g: u32,
-    i: u32,
-    kb: u8,
-) -> bool {
-    unsafe {
-        let gi = g as usize;
-        let off = sift_pg_base::guard::opt_slice(km.sub_off, gi + 1)[gi];
-        let lo = km.sub_base.add((off + i) as usize * km.sub_stride as usize);
-        let hi = lo.add(usize::from(km.key_bytes));
-        sift_key_plan_overlaps(plan.cast(), lo, hi, kb)
-    }
-}
-pub unsafe fn sift_f2as_pg_stride_sub_time(km: &SiftKeyMarksC, g: u32, i: u32, tmin: &mut i64, tmax: &mut i64) -> bool {
-    if !km.has_sub || km.sub_time_col == 0 {
-        return false;
-    }
-    unsafe {
-        let gi = g as usize;
-        let off = sift_pg_base::guard::opt_slice(km.sub_off, gi + 1)[gi];
-        let p = km.sub_base.add((off + i) as usize * km.sub_stride as usize).add(usize::from(km.key_bytes) * 2);
-        *tmin = ptr::read_unaligned(p.cast::<i64>());
-        *tmax = ptr::read_unaligned(p.add(8).cast::<i64>());
-        true
-    }
 }
 pub unsafe fn sift_f2as_pg_stride_read_tstride(
     rel: *mut HostRel,
@@ -438,7 +400,7 @@ pub(crate) unsafe fn begin_index_morsel(
                 err,
             );
             if status == SiftStatus::Ok && !staged.is_null() {
-                sift_f2_scan_morsel_set_view(sr.scan, staged);
+                sift_f2_scan_morsel_set_view(&*sr.scan, staged);
             }
         }
         drop(_old_mcxt);

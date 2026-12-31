@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let base_rel = (*cbase).rel;
         let mut lin = CSiftCompactLineageView::default();
         if !crate::host::sift_compact_lineage_read_desc(
-            base_rel,
+            &*base_rel,
             core::ptr::from_ref(desc).cast(),
             src_ref.part_id,
             previous.cast(),
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             if !lin.event_folded_gs.is_null() {
                 lin.event_folded_gs
             } else {
-                sift_granule_state_read(base_rel, part.cast())
+                sift_granule_state_read(&*base_rel, part.cast())
             }
         } else {
             ptr::null_mut()
@@ -329,7 +329,7 @@ pub unsafe fn sift_preagg_global_merge(
                     }
                     let sec = sift_part_section(parts[i].cast(), sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16);
                     if !sec.is_null() && ((*sec).flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
-                        charge += sift_part_decoded_size(index, parts[i].cast(), &*sec);
+                        charge += sift_part_decoded_size(&*index, parts[i].cast(), &*sec);
                         if charge > limit {
                             ok = false;
                             break;

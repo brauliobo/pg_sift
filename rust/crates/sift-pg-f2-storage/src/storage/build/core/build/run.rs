@@ -129,7 +129,7 @@ pub(super) fn flush_stage_work(b: CBuildPtr) -> Result<(), SiftError> {
         sift_r3_f2_stage_flush_work((*b.stage()).cast(), rb, *b_ended(b), *b_nended(b))?;
         *b_nended(b) = 0;
         build_rowbuf_reset_impl(&mut *rb);
-        sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
+        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
         if alloc_bytes > (*rb).mem_bytes as usize {
             sift_r3_p1_mem_release_os(alloc_bytes - (*rb).mem_bytes as usize);
         }
@@ -167,7 +167,7 @@ pub(super) fn build_target_parts(
     if max_parts < 2 {
         return 1;
     }
-    let grows = unsafe { sift_r3_bs_granule_rows() } as f64;
+    let grows = sift_r3_bs_granule_rows() as f64;
     let mut target = (est_comp_bytes / part_target).ceil().max(2.0).min(max_parts as f64) as c_int;
     if nparticipants > 1 && tuples >= (nparticipants as f64) * grows {
         let cap_t = (tuples / grows).min(max_parts as f64) as c_int;
@@ -245,7 +245,7 @@ pub(super) unsafe fn build_ranges(
             };
             let freed = (*sample.rb).mem_bytes as usize;
             sift_r3_bs_rowbuf_free(sample.rb);
-            sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
+            sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
             sift_r3_p1_mem_release_os(freed);
             if mem_bpr == 0.0 {
                 return Ok(());
@@ -325,7 +325,7 @@ pub(super) unsafe fn serial_end(b_raw: *mut u8, outer: u32, unwind: bool) {
                 sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
             }
             let _ = sift_r3_f2_build_abort_ranged(b_raw.cast());
-            let _ = sift_r3_f2_build_drop(b_raw.cast(), unwind);
+            let _ = sift_r3_f2_build_drop(&*b_raw.cast::<sift_abi::HostF2Build>(), unwind);
         }
         sift_r3_bld_set_col_building(outer);
     }
@@ -341,8 +341,8 @@ pub unsafe extern "C" fn sift_r3_build_cb(
     unsafe {
         crate::guard::run_ffi(err, || {
             let b = CBuildPtr(bs.cast());
-            if !(*b_unique(b)).is_null() && tuple_is_alive {
-                crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(*b_unique(b), values.cast(), isnull)?;
+            if let Some(unique) = (*b_unique(b)).as_mut().filter(|_| tuple_is_alive) {
+                unique.add(values.cast(), isnull)?;
             }
             let mut del = CPendDelRec { tid: 0, xmax: 0, cmax: 0 };
             let mut xmin = FROZEN_TRANSACTION_ID;

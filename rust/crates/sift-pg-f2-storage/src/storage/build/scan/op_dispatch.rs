@@ -45,17 +45,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }
-#[inline]
-pub(super) unsafe fn sift_part_read_nonnull_rows(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    gdesc: *const CGranuleDesc,
-    col: c_int,
-    out: *mut u16,
-    cap: u16,
-) -> u16 {
-    unsafe { crate::host::sift_part_read_nonnull_rows(rel.cast(), part.cast(), gdesc.cast(), col, out, cap) }
-}
+pub(crate) use crate::host::sift_part_read_nonnull_rows;
 #[inline]
 pub unsafe fn sift_part_dict_load(
     rel: *mut sift_abi::HostRel,
@@ -65,16 +55,8 @@ pub unsafe fn sift_part_dict_load(
 ) -> *const CSiftPartDict {
     (unsafe { crate::host::sift_part_dict_load(rel.cast(), part, col, kind) }).cast()
 }
+pub(crate) use crate::host::sift_lazy_granule_load;
 pub(crate) use crate::host::{sift_dict_pred_prepare, sift_fsst_pred_prepare};
-#[inline]
-pub(super) unsafe fn sift_lazy_granule_load(
-    rel: *mut sift_abi::HostRel,
-    lg: *mut sift_abi::handles::SiftLazyGranule,
-    chunks: *const c_int,
-    n: c_int,
-) -> u64 {
-    unsafe { crate::host::sift_lazy_granule_load(rel.cast(), lg.cast(), chunks, n) }
-}
 #[inline]
 pub(super) unsafe fn sift_lazy_granule_open_desc(
     rel: *mut sift_abi::HostRel,
@@ -137,49 +119,10 @@ pub(super) unsafe fn sift_f2_prefetch_window(
         )
     };
 }
-#[inline]
-pub(super) unsafe fn sift_f2_call_part_sink(
-    s: *mut sift_abi::HostF2Scan,
-    d: *const c_void,
-    clean: bool,
-    tids_unneeded: *mut bool,
-) -> bool {
-    unsafe { crate::host::sift_f2_call_part_sink(s, d.cast(), clean, tids_unneeded) }
-}
-#[inline]
-pub(super) unsafe fn sift_f2_scan_point(
-    rel: *mut sift_abi::HostRel,
-    s: *const sift_abi::HostF2Scan,
-    schema: *const c_void,
-    pin: *mut c_void,
-    patched: bool,
-    cands: *mut c_void,
-) -> *mut c_void {
-    unsafe { crate::host::sift_f2_scan_point(rel, s, schema.cast(), pin.cast(), patched, cands) }
-}
-#[inline]
-pub(super) unsafe fn sift_f2_part_dicts_answer(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    e: *const c_void,
-    has_col_delta: bool,
-    pin: *mut c_void,
-    px: *const sift_abi::HostPendingIndex,
-) -> bool {
-    unsafe { crate::host::sift_f2_part_dicts_answer(rel, s, e.cast(), has_col_delta, pin.cast(), px) }
-}
-#[inline]
-pub(super) unsafe fn sift_f2_zones_answer(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
-    pin: *mut c_void,
-    e: *const c_void,
-    has_col_delta: bool,
-    d: *const c_void,
-    px: *const sift_abi::HostPendingIndex,
-) -> bool {
-    unsafe { crate::host::sift_f2_zones_answer(rel, s, pin.cast(), e.cast(), has_col_delta, d.cast(), px) }
-}
+pub(crate) use crate::host::sift_f2_call_part_sink;
+pub(crate) use crate::host::sift_f2_part_dicts_answer;
+pub(crate) use crate::host::sift_f2_scan_point;
+pub(crate) use crate::host::sift_f2_zones_answer;
 #[inline]
 pub(super) unsafe fn sift_f2_scan_pinned_frontier(
     rel: *mut sift_abi::HostRel,
@@ -285,14 +228,14 @@ pub(super) unsafe fn sift_part_read_tstride(
 ) -> *mut c_void {
     unsafe { crate::host::sift_part_read_tstride(rel.cast(), part.cast(), g, n).cast() }
 }
-pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
+pub(crate) unsafe fn scan_pg_gran_stat(s: &sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe {
         if field == 11 || field == 12 {
-            let mut a = CScanOp { s, u0: add, ..Default::default() };
+            let mut a = CScanOp { s: s.as_ptr(), u0: add, ..Default::default() };
             super::types::sift_scan_pg_misc_cb_c(if field == 11 { 14 } else { 15 }, &mut a);
             return;
         }
-        let info = CScanPgInfo::load(s);
+        let info = CScanPgInfo::load(s.as_ptr());
         if info.grans.is_null() {
             return;
         }
@@ -404,14 +347,14 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
     }
 }
 pub(super) fn scan_read_tstride(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     nrows: c_int,
 ) -> Result<(*mut crate::f2::storage::build::proj_scan::CTimeStride, c_int), SiftError> {
     let mut n: c_int = 0;
     let np = &raw mut n;
-    let strides = unsafe { pg_try(move || sift_part_read_tstride(rel, part, g, np))? };
+    let strides = unsafe { pg_try(move || sift_part_read_tstride(rel.as_ptr(), part, g, np))? };
     let want = (nrows + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
     if n != want {
         crate::f2::storage::tier::policy::pg_ereport(
@@ -425,7 +368,7 @@ pub(super) fn scan_read_tstride(
 }
 
 pub(super) fn scan_read_l0_slab_page(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u32,
     blk: u32,
     out_buf: &mut [u8],
@@ -436,7 +379,7 @@ pub(super) fn scan_read_l0_slab_page(
         let page = pin.read()?;
         let pgp = page.as_ptr();
         pg_try(move || {
-            crate::f2::manifest::rt::io_meta::sift_page_expect(rel, pgp, blk, SIFT_PT_L0_SLAB_U32, 0, part_id);
+            crate::f2::manifest::rt::io_meta::sift_page_expect(rel.as_ptr(), pgp, blk, SIFT_PT_L0_SLAB_U32, 0, part_id);
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(crate::host::input_ptr(pgp));
             let sl = data.cast::<L0SlabPageHeader>();
             let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC
@@ -454,7 +397,7 @@ pub(super) fn scan_read_l0_slab_page(
 }
 
 pub(super) fn scan_prefetch_pages(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     pages: &[u64],
 ) -> Result<(), SiftError> {
@@ -518,11 +461,11 @@ pub(super) fn scan_prefetch_pages(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_sparse_preload_zones(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const crate::f2::storage::abi::base::CSecDirEntry,
     schema: *const sift_pg_table::types::CSiftColSchema,
-    s: *mut sift_abi::HostF2Scan,
+    s: &sift_abi::HostF2Scan,
     gids: *const u32,
     ng: u32,
     pred_z: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
@@ -530,9 +473,9 @@ pub(super) fn scan_sparse_preload_zones(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let info = CScanPgInfo::load(s);
+            let info = CScanPgInfo::load(s.as_ptr());
             crate::host::sift_f2_sparse_preload_zones(
-                rel,
+                rel.as_ptr(),
                 part.cast(),
                 zs.cast(),
                 schema.cast(),
@@ -547,16 +490,16 @@ pub(super) fn scan_sparse_preload_zones(
     }
 }
 pub(super) fn scan_prune_preload_zones(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &sift_abi::HostRel,
+    s: &sift_abi::HostF2Scan,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const crate::f2::storage::abi::base::CSecDirEntry,
 ) -> Result<*mut *const crate::f2::storage::l0::zone_verdict::SiftZone, SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let info = CScanPgInfo::load(s);
+            let info = CScanPgInfo::load(s.as_ptr());
             crate::host::sift_f2_prune_preload_zones(
-                rel,
+                rel.as_ptr(),
                 info.zones.cast(),
                 info.nzones,
                 part.cast(),
@@ -569,8 +512,8 @@ pub(super) fn scan_prune_preload_zones(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_zones_filter_batch(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &sift_abi::HostRel,
+    s: &sift_abi::HostF2Scan,
     schema: *const sift_pg_table::types::CSiftColSchema,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const crate::f2::storage::abi::base::CSecDirEntry,
@@ -602,8 +545,8 @@ pub(super) fn scan_zones_filter_batch(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_zones_exclude_part(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &sift_abi::HostRel,
+    s: &sift_abi::HostF2Scan,
     schema: *const sift_pg_table::types::CSiftColSchema,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const crate::f2::storage::abi::base::CSecDirEntry,
@@ -631,14 +574,14 @@ pub(super) fn scan_zones_exclude_part(
     }
 }
 pub(super) fn scan_read_part_dv(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
     unsafe {
         pg_try(move || {
-            let all_dir = sift_part_granule_dir(rel, part);
+            let all_dir = sift_part_granule_dir(rel.as_ptr(), part);
             let ng = crate::f2::storage::abi::PartViewRef::from_ptr(part).map_or(0, |pv| pv.ngranules() as usize);
             let mut dv = ptr::null_mut();
             if let Ok(rows_p) = crate::f2::storage::common::pg_alloc_in(
@@ -650,7 +593,7 @@ pub(super) fn scan_read_part_dv(
                 for gg in 0..ng {
                     *rp.add(gg) = (*all_dir.add(gg)).nrows;
                 }
-                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), part_id, rp);
+                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel.as_ptr(), desc.cast(), part_id, rp);
                 crate::c::sift_host_free(rp);
             }
             crate::c::sift_host_free(all_dir);
@@ -659,12 +602,12 @@ pub(super) fn scan_read_part_dv(
     }
 }
 pub(super) fn scan_call_gran_sink(
-    s: *mut sift_abi::HostF2Scan,
+    s: &sift_abi::HostF2Scan,
     offer: *const crate::host::CSiftF2GranOffer,
 ) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
-            let info = CScanPgInfo::load(s);
+            let info = CScanPgInfo::load(s.as_ptr());
             let _mcxt = (!info.caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(info.caller_cx));
             let f: unsafe extern "C" fn(*mut c_void, *const crate::host::CSiftF2GranOffer) -> bool =
                 *(&raw const info.gran_sink).cast();

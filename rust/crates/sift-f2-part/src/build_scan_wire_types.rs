@@ -14,14 +14,4 @@ pub struct CConjunctInit {
     pub io_bytes_row: f64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUniqHit {
-    pub _head: u32,
-    pub tid: [u8; 6],
-    pub _pad: [u8; 2],
-}
-
 const _: () = assert!(size_of::<CConjunctInit>() == 32);
-
-const _: () = assert!(size_of::<CSiftUniqHit>() == 12);

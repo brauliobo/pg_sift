@@ -68,8 +68,8 @@ impl Drop for ScratchCxGuard {
         }
     }
 }
-pub(crate) unsafe fn dv_settle_part_impl(
-    rel: *mut HostRel,
+pub unsafe fn dv_settle_part_impl(
+    rel: &HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     horizon: u64,
@@ -80,7 +80,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
         let mut store = ptr::null_mut();
         sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut())?;
         let mut pin = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_pin_open(rel, store, d, part_id, true, &mut pin))?;
+        sift_pg_base::host_result!(sift_r3_pin_open(rel.as_ptr(), store, d, part_id, true, &mut pin))?;
         let _pin_guard = PinReleaseGuard(pin);
         let mut scratch = ScratchCxGuard::enter(c"sift dv settle")?;
         let mut dv = ptr::null();
@@ -105,7 +105,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     }
 }
 pub(crate) unsafe fn sift_r3_dv_set_meta_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     h_ptr: *const CDvHeaderData,
     d: *mut CPartDesc,
@@ -160,10 +160,16 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
             {
                 let _scratch = ScratchCxGuard::enter(c"sift dv meta")?;
                 let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id, &mut part))?;
+                sift_pg_base::host_result!(sift_r3_part_open_desc(rel.as_ptr(), d, part_id, &mut part))?;
                 let mut zlen = 0u64;
                 let mut zones_ptr = core::ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_part_read_section(rel, part, SEC_ZONES, &mut zlen, &mut zones_ptr))?;
+                sift_pg_base::host_result!(sift_r3_part_read_section(
+                    rel.as_ptr(),
+                    part,
+                    SEC_ZONES,
+                    &mut zlen,
+                    &mut zones_ptr
+                ))?;
                 let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
                 let need_zlen = u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
                 if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {

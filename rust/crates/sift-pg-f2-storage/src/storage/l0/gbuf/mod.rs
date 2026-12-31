@@ -59,7 +59,7 @@ pub unsafe fn sift_r3_gb_cache_create_cx_in(
 }
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
@@ -71,13 +71,19 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::read::sift_r3_part_read_bytes(rel, (&raw const pcopy), off, len, dst)
+            crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
+                rel.as_ptr(),
+                (&raw const pcopy),
+                off,
+                len,
+                dst,
+            )
         })
     }
 }
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     nr: c_int,
@@ -90,7 +96,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
         pcopy.read_page = core::ptr::null_mut();
         pcopy.read_page_mask = 0;
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
-            rel,
+            rel.as_ptr(),
             (&raw const pcopy),
             ranges,
             nr,

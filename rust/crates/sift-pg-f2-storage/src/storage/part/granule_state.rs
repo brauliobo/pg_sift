@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
     }
 }
 pub unsafe fn sift_rs_granule_state_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_granule_state_read(
         f2d_phase_visit(21);
         let mut raw = ptr::null_mut();
         let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2d_part_read_sec_try(rel, part, SEC_GRANULE_STATE, output, &mut raw, eb)
+            sift_f2d_part_read_sec_try(rel.as_ptr(), part, SEC_GRANULE_STATE, output, &mut raw, eb)
         })?;
         if raw.is_null() {
             return Ok(());
@@ -259,6 +259,6 @@ pub unsafe fn sift_rs_granule_state_read(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_state_ensure_compat(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_ensure_gstate_compat_try(rel) }
+pub fn sift_rs_granule_state_ensure_compat(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    sift_f2d_ensure_gstate_compat_try(rel)
 }

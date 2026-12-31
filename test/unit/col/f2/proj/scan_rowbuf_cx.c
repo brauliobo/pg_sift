@@ -27,7 +27,7 @@ struct SiftProjRead
 	SiftPart   *part;
 	SiftGranuleDesc *dir;
 	struct SiftDv *dv;
-	SiftKeyMarks marks;
+	uint64		marks[5];
 };
 
 #define FEW_ROWS	3

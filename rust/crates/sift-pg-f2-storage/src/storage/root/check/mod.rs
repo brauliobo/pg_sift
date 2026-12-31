@@ -13,7 +13,7 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, 
 use crate::f2::storage::common::{corrupt_err, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::compact::hybrid::ops::CSiftZone;
 use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
-use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
 use crate::f2::storage::part::base::wide::sift_r3_wide_check;
 use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
@@ -116,17 +116,13 @@ pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftErr
     unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(name.as_ptr(), &mut cx)) }?;
     Ok(McxtDeleteGuard(cx.cast()))
 }
-unsafe fn read_section_try(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    tag: u16,
-) -> Result<(*mut c_void, u64), SiftError> {
+unsafe fn read_section_try(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<(*mut c_void, u64), SiftError> {
     let (mut out, mut len) = (ptr::null_mut(), 0u64);
-    unsafe { sift_pg_base::host_result!(sift_r3_part_read_section(rel, part, tag, &mut len, &mut out)) }?;
+    unsafe { sift_pg_base::host_result!(sift_r3_part_read_section(rel.as_ptr(), part, tag, &mut len, &mut out)) }?;
     Ok((out, len))
 }
 unsafe fn section_of_size(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     tag: u16,
     size: u64,
@@ -161,7 +157,7 @@ fn cstr_to_string(p: *const c_char) -> String {
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 unsafe fn build_part_spec(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     sort_cols: &mut [u16; SIFT_KEY_ORDER_MAX],
@@ -233,7 +229,7 @@ unsafe fn build_part_spec(
     }
 }
 unsafe fn check_sketches(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: &CSiftPartSpec,
     part: &CSiftPart,
     d: &CSiftPartDesc,
@@ -260,7 +256,7 @@ unsafe fn check_sketches(
         Ok(())
     }
 }
-unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), SiftError> {
+unsafe fn check_dyn_jsonb(rel: &HostRel, part: &CSiftPart) -> Result<(), SiftError> {
     unsafe {
         let (buf, len) = read_section_try(rel, part, SEC_DYN_JSONB)?;
         let mut dst: CDynStats = FromZeros::new_zeroed();
@@ -294,7 +290,7 @@ unsafe fn check_sections(
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (dir, dict_n) = sift_f2s3_chk_part_aux_try(rel, part, true)?;
+        let (dir, dict_n) = sift_f2s3_chk_part_aux_try(&*rel, part, true)?;
         let mut km = CKeySpec::default();
         let has_km = sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km);
         let ap = CSiftAuxPart {
@@ -313,7 +309,7 @@ unsafe fn check_sections(
             if !sift_aux_checked(tag) {
                 continue;
             }
-            let (sec, len) = read_section_try(rel, part, tag)?;
+            let (sec, len) = read_section_try(&*rel, part, tag)?;
             let err = sift_aux_check(&ap, tag, sec, len);
             pg_free(sec);
             if !err.is_null() {
@@ -330,28 +326,29 @@ unsafe fn check_sections(
             }
         }
         if has_sec(SEC_SKIP_INDEX) {
-            sift_rs_skip_check(rel, core::ptr::from_ref(part))?;
+            sift_rs_skip_check(&*rel, core::ptr::from_ref(part))?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             let (mut dv_len, mut dv_out) = (0u32, ptr::null_mut());
-            (|| sift_r3_dv_read_stream(rel, core::ptr::from_ref(d).cast(), granule_rows, &mut dv_len, &mut dv_out))()?;
+            (|| sift_r3_dv_read_stream(&*rel, core::ptr::from_ref(d).cast(), granule_rows, &mut dv_len, &mut dv_out))(
+            )?;
         }
         if has_sec(SEC_TID_HASH) {
-            sift_rs_tid_hash_check(rel, core::ptr::from_ref(part), part.hdr().nrows)?;
+            sift_rs_tid_hash_check(&*rel, core::ptr::from_ref(part), part.hdr().nrows)?;
         }
         if has_sec(SEC_ROW_PACK) {
-            sift_f2s3_chk_row_pack_try(rel, part, part.hdr().nrows)?;
+            sift_f2s3_chk_row_pack_try(&*rel, part, part.hdr().nrows)?;
         }
         if has_sec(SEC_DYN_JSONB) {
-            check_dyn_jsonb(rel, part)?;
+            check_dyn_jsonb(&*rel, part)?;
         }
-        sift_r3_wide_check(rel, core::ptr::from_ref(part))?;
+        sift_r3_wide_check(&*rel, core::ptr::from_ref(part))?;
         let _ = part_id;
         Ok(())
     }
 }
 pub(crate) unsafe fn check_part_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     current: &CSiftPartSpec,
     e: &CSiftPartitionEntry,
     d: &CSiftPartDesc,
@@ -359,7 +356,7 @@ pub(crate) unsafe fn check_part_impl(
     rows: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let part_ptr = sift_f2s3_chk_part_open_try(rel, d, e.part_id as u32)?;
+        let part_ptr = sift_f2s3_chk_part_open_try(rel.as_ptr(), d, e.part_id as u32)?;
         let part = &mut *part_ptr;
         part.read_uncached = true;
         let mut sort_cols = [0u16; SIFT_KEY_ORDER_MAX];
@@ -368,7 +365,7 @@ pub(crate) unsafe fn check_part_impl(
         let col_cx = create_mcxt(c"sift f2 check column")?;
         let mut read_wide = None;
         if !crate::f2::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived(rel) {
-            sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide))?;
+            sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel.as_ptr(), ptr::null_mut(), &mut read_wide))?;
         }
         let ng = part.hdr().ngranules;
         let nc = u64::from(part.hdr().ncols);
@@ -377,13 +374,12 @@ pub(crate) unsafe fn check_part_impl(
         let tid_ends =
             section_of_size(rel, part, SEC_TID_OFFSETS, u64::from(ng) * size_of::<u32>() as u64)?.cast::<u32>();
         let mut km_spec = CKeySpec::default();
-        let mut marks: SiftKeyMarksC = FromZeros::new_zeroed();
-        let mut has_marks = false;
+        let mut marks: HeldKeyMarks = FromZeros::new_zeroed();
         if !sift_part_section(part_ptr, SEC_KEY_MARKS).is_null()
             && sift_f2_part_key_spec((&raw const spec), &mut km_spec)
         {
             let (blob, blen) = read_section_try(rel, part, SEC_KEY_MARKS)?;
-            has_marks = sift_key_marks_open(blob.cast(), blen, (&raw const km_spec).cast(), ng, &mut marks).is_null();
+            marks = HeldKeyMarks::open(blob.cast(), blen, &*(&raw const km_spec).cast(), ng).unwrap_or(marks);
         }
         let mut exc = ptr::null();
         let mut nexc = 0u32;
@@ -397,13 +393,12 @@ pub(crate) unsafe fn check_part_impl(
             }
         }
         let mut cc = ChunkCheckState {
-            rel,
+            rel: rel.as_ptr(),
             part_gen: part.hdr().part_gen,
             kinds: spec.kinds,
             ngranules: ng,
             zones,
             tid_ends,
-            has_marks,
             marks,
             km_spec,
             sort_cols: spec.sort_cols,
@@ -491,12 +486,12 @@ pub(crate) unsafe fn check_part_impl(
         }
         check_sketches(rel, &spec, part, d)?;
         sift_rs_f2_check_section_sums(rel, part_ptr)?;
-        check_sections(rel, &spec, d, part, e.part_id as u32, granule_rows)?;
+        check_sections(rel.as_ptr(), &spec, d, part, e.part_id as u32, granule_rows)?;
         Ok(())
     }
 }
 pub unsafe fn sift_f2_check_part(
-    rel: *mut HostRel,
+    rel: &HostRel,
     current: *const CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
@@ -504,6 +499,8 @@ pub unsafe fn sift_f2_check_part(
     rows: *mut u64,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| run_ffi(eb, || check_part_impl(rel, &*current, &*e, &*d, &mut *granules, &mut *rows)));
+        pg_rs_call(rel.as_ptr(), |eb| {
+            run_ffi(eb, || check_part_impl(rel, &*current, &*e, &*d, &mut *granules, &mut *rows))
+        });
     }
 }

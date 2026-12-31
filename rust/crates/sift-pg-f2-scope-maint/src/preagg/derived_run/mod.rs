@@ -500,7 +500,7 @@ pub(crate) fn sift_host_derived_trim_part_scratch() {
 pub(crate) use crate::host::sift_progress_subphase as sift_host_derived_progress_subphase;
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_part_done(index: *mut sift_abi::HostRel, nrows: u64) {
-    unsafe { sift_f2_progress_part_done(index, nrows) }
+    unsafe { sift_f2_progress_part_done(&*index, nrows) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
             let tmp = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift retain lineage".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
             let part = sift_part_open_desc(base_rel, &source.part, source.part_id);
-            sift_compact_lineage_source_gens(base_rel, part, retain.cast());
+            sift_compact_lineage_source_gens(&*base_rel, part, retain.cast());
             drop(_mcxt);
             MemoryContextDelete(tmp.cast());
         }

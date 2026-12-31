@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_r3_pf_page_seal(page: *mut c_char) {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     bw: *mut c_void,
     part_gen: u64,
     part_id: u32,
@@ -191,7 +191,7 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_pf_bulk_n, sift_r3_pf_bulk_open_try, sift_r3_pf_bulk_page_try, sift_r3_pf_bulk_run_write_try,
     sift_r3_pf_call_fill_try, sift_r3_pf_desc_set_exact_mask, sift_r3_pf_fsm_alloc_meta_try, sift_r3_pf_holdoff_count,
     sift_r3_pf_manifest_new_gen_try, sift_r3_pf_meta_minor_try, sift_r3_pf_page_expect_try, sift_r3_pf_part_alloc_try,
-    sift_r3_pf_part_write_cost_try, sift_r3_pf_point_hit_try, sift_r3_pf_preagg_cell_counts_try, sift_r3_pf_relname,
+    sift_r3_pf_part_write_cost_try, sift_r3_pf_point_hit_try, sift_r3_pf_preagg_cell_counts_try,
     sift_r3_pf_temp_file_limit, sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
     sift_r3_pf_write_moved_hdr_page_try,
 };

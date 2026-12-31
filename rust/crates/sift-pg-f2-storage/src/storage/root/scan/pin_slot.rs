@@ -19,7 +19,7 @@ pub unsafe fn sift_pin_win_tid(w: *mut c_void, jobno: u32, row: u32) -> u64 {
                     }
                     let job = &wr.jobs[jobno as usize];
                     let pt = &wr.parts[job.part as usize];
-                    sift_f2s3_pin_win_read_tids_try(wr.rel, pt.c_part, job.granule, wr.tids.as_mut_ptr())?;
+                    sift_f2s3_pin_win_read_tids_try(&*wr.rel, pt.c_part, job.granule, wr.tids.as_mut_ptr())?;
                     wr.tid_job = jobno;
                     Ok(())
                 })

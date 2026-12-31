@@ -10,7 +10,6 @@ use crate::crt::host::pg_syms::{
     TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, XidInMVCCSnapshot,
     autovacuum_work_mem, error_context_stack, get_database_name, get_rel_name, get_rel_relkind, getrusage,
     pg_global_prng_state, pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
-    smgrGetPendingDeletes,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{memory_transactions, pg};
@@ -19,8 +18,9 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
-use sift_pg_base::guard;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::xact;
 use sift_pg_sys::pg::{ConditionVariableCancelSleep, IndexGetRelation, ProcDiePending, QueryCancelPending};
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal =
     CWorkerSlotsLocal { claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS] };
@@ -480,22 +480,13 @@ pub(crate) fn ops_can_track() -> u64 {
         )
     }
 }
-pub(crate) unsafe fn ops_in_pend_del(p0: *const CRelFileLocator) -> u64 {
+pub(crate) unsafe fn ops_in_pend_del(file: *const CRelFileLocator) -> u64 {
+    // SAFETY: the caller passes a file, and no Rust frame above it holds anything.
     unsafe {
-        let target = &*p0;
-        let mut files = ptr::null_mut();
-        let n = smgrGetPendingDeletes(false, &mut files);
-        let mut found = false;
-        if n > 0 && !files.is_null() {
-            for f in guard::opt_slice(files, n as usize) {
-                if f.spc_oid == target.spc_oid && f.db_oid == target.db_oid && f.rel_number == target.rel_number {
-                    found = true;
-                    break;
-                }
-            }
-            crate::crt::host::pg_syms::pfree(files.cast());
-        }
-        u64::from(found)
+        pg_global::result_out(0, |found| {
+            *found = u64::from(xact::files_to_delete(false)?.contains(&*file));
+            Ok(())
+        })
     }
 }
 pub(crate) unsafe fn maint_ctx_push(p0: *mut u8, i0: i64) -> u64 {

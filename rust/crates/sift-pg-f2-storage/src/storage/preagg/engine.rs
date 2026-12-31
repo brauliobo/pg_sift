@@ -36,7 +36,7 @@ const _: () = assert!(size_of::<CPreaggEngine>() == 48);
 pub type KeyEqualFn = unsafe extern "C" fn(key: *const c_void, group: u64) -> bool;
 pub type GroupInitFn = unsafe extern "C" fn(key: *const c_void, group: u64);
 pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: *const CPreaggPart,
     cube: core::ffi::c_int,
     g: u32,

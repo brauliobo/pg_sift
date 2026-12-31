@@ -3,7 +3,6 @@ pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER
 use crate::f2::storage::common::host_palloc_slice;
 use core::ffi::c_char;
 use core::ptr;
-use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
 use sift_f2_tier::{TierError, TierStatus};
 pub use sift_f2_wire::tier_core_wire_types::{
@@ -56,13 +55,6 @@ pub fn write_tier_err(err: &mut SiftTierErrC, code: i32, msg: &str) -> i32 {
         *dst = byte as c_char;
     }
     code
-}
-pub unsafe fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len: usize) -> u32 {
-    if len == 0 || data.is_null() {
-        return crc;
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len) };
-    crc32c_extend(crc, bytes)
 }
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
 pub fn sift_tier_plan_ranges(input: &[SiftTierRawRangeC], nin: i32, out: &mut *mut SiftTierPlanRangeC) -> i32 {

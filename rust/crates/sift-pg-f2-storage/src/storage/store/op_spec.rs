@@ -32,7 +32,7 @@ unsafe extern "C" fn jpath_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
         unsafe { ptr.cast::<u8>().write_bytes(0, sz) };
     }
 }
-pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {
+pub(super) fn jpath_shm(rel: &sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
         if super::types::sift_store_recovery() || super::types::sift_store_local(rel) {
             return Ok(ptr::null_mut());

@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                     );
                 }
                 crate::storage::compact::runner::part_io::sift_compact_parts_joinable(
-                    rel,
+                    &*rel,
                     src.cast_const(),
                     at.as_ptr().cast(),
                     cnt as c_int,
@@ -188,7 +188,7 @@ pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
     part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
 pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u16 {
-    unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast()).flags }
+    unsafe { crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(&*rel, e.cast()).flags }
 }
 pub(crate) unsafe fn sift_f2c_edit_init_online(
     edit: *mut CSiftManifestEdit,
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
         ..Default::default()
     };
     unsafe {
-        let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit_directory(rel, &mut ed);
+        let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit_directory(&*rel, &mut ed);
     }
     applied
 }

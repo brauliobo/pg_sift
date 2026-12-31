@@ -11,6 +11,7 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostScopeBuildStats, SiftStatus};
+use sift_pg_base::pg::xact;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2aRemapRunC {
@@ -165,7 +166,7 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
         if rb.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "rdep builder palloc failed"));
         }
-        crate::host::sift_rdep_builder_init(rb, crate::host::sift_r3_current_mcxt(), max_bytes);
+        crate::host::sift_rdep_builder_init(rb, xact::current_context(), max_bytes);
         *handle_out = rb.cast();
     }
     Ok(())

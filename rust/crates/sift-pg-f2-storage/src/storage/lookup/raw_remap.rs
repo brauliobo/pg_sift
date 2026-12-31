@@ -1,26 +1,17 @@
-use crate::f2::storage::abi::OFF_DLPART_PREAGG;
-use crate::f2::storage::common::sift_f2c_current_mem_ctx;
-use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
-use crate::host::sift_derived_str_hash;
-use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-unsafe fn sift_derived_cache_prefetch_fks(
-    cache: *mut HostLookupCache,
-    fks: *mut i64,
-    nfks: c_int,
-    cx: *mut sift_abi::HostMemCtx,
-) {
-    unsafe { crate::host::sift_derived_cache_prefetch_fks(cache.cast(), fks, nfks, cx) }
-}
 use crate::c::sift_host_free;
+use crate::f2::storage::abi::OFF_DLPART_PREAGG;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::common::part_buf_free;
+use crate::f2::storage::common::sift_f2c_current_mem_ctx;
+use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
 use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
 use crate::f2::storage::preagg::types::SiftPreaggGroupHdr;
 use crate::f2::storage::preagg::v2_stage::CPreaggBuild;
 use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 use crate::host::sift_derived_cache_entity;
+use crate::host::sift_derived_cache_prefetch_fks;
+use crate::host::sift_derived_str_hash;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
 use core::ffi::{c_char, c_int, c_void};
@@ -28,6 +19,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostLookupCache, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::pg::frame::global as pg_global;
 use std::collections::HashMap;
 const OFF_DLHDR_N_OUT: usize = 110;
 const OFF_DLHDR_LK_KEY_ATTNUM: usize = 126;
@@ -87,19 +79,19 @@ pub type RawNoteRefFn = unsafe fn(
     o1: *const c_char,
     o1_len: u32,
 );
-use crate::host::{host_try_unit, sift_preagg_cell_merge, sift_preagg_gran_read};
+use crate::host::{pg_try_eb, sift_preagg_cell_merge, sift_preagg_gran_read};
 const _: () = assert!(size_of::<CDerivedLookupEntry>() == 80);
 #[inline]
 unsafe fn sift_r3_raw_gran_read_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: *const CPreaggPart,
     cube: c_int,
     g: u32,
     out: *mut CPreaggGran,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_unit(err, || {
-            sift_preagg_gran_read(rel, pp, cube, g, out);
+        pg_try_eb(err, || {
+            sift_preagg_gran_read(rel.as_ptr(), pp, cube, g, out);
         })
     })
 }
@@ -110,8 +102,8 @@ unsafe fn sift_r3_raw_prefetch_fks_try(
     nfks: c_int,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_unit(err, || {
-            sift_derived_cache_prefetch_fks(cache, fks, nfks, sift_f2c_current_mem_ctx());
+        pg_try_eb(err, || {
+            sift_derived_cache_prefetch_fks(cache.cast(), fks, nfks, sift_f2c_current_mem_ctx());
         })
     })
 }
@@ -126,7 +118,7 @@ unsafe fn sift_r3_raw_cache_entity_try(
     unsafe {
         *attr_out = ptr::null();
         *ok_out = false;
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             *ok_out = sift_derived_cache_entity(cache, fk, attr_out);
         })
     }
@@ -143,7 +135,7 @@ unsafe fn sift_r3_raw_cache_probe_try(
         *invalid_out = false;
         *out0 = ptr::null();
         *out1 = ptr::null();
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             let mut scratch = CDerivedLookupEntry::default();
             let entry = sift_derived_cache_probe(cache, lkey, &mut scratch);
             if !entry.is_null() {
@@ -169,7 +161,7 @@ unsafe fn sift_r3_raw_intern_try(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             *ok_out = cb(arg, oi, p, len, hash, code_out);
         })
     }
@@ -193,7 +185,7 @@ unsafe fn sift_r3_raw_note_ref_try(
     o1_len: u32,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             cb(arg, slot, fk, attr, attr_len, k0, k0_len, k1, k1_len, o0, o0_len, o1, o1_len);
         })
     })
@@ -357,7 +349,7 @@ unsafe fn lookup_raw_remap_inner(
                     ptr::null_mut(),
                     0,
                 );
-                sift_r3_raw_gran_read_try(src_source.cast(), spa, k as c_int, g, &mut gran)?;
+                sift_r3_raw_gran_read_try(&*src_source.cast::<sift_abi::HostRel>(), spa, k as c_int, g, &mut gran)?;
                 let nbytes = (gran.ncells as usize) * csize;
                 if nbytes > 0 && !gran.cells.is_null() {
                     let cs = sift_pg_base::guard::opt_slice(gran.cells.cast::<u8>(), nbytes);

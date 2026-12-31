@@ -51,7 +51,7 @@ pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     if snap_type != SNAPSHOT_MVCC {
         return 0;
     }
-    let next = unsafe { sift_f2d_read_next_fxid() };
+    let next = sift_f2d_read_next_fxid();
     sift_f2d_xid_fxid_at(next, xmin)
 }
 pub unsafe extern "C" fn sift_vis_part_inserts_settled(d: *const CPartDesc, snap_xmin: u64) -> bool {
@@ -131,7 +131,7 @@ pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
         && older(dr.max_xid, horizon)
 }
 pub unsafe fn sift_rs_part_inserts_visible(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     snap: *const HostSnap,
     out_vis: *mut bool,
@@ -155,7 +155,13 @@ pub unsafe fn sift_rs_part_inserts_visible(
                 continue;
             }
             let mut vers = ptr::null_mut();
-            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(rel, part, dir_ptr, g, &mut vers)?;
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
+                rel.as_ptr(),
+                part,
+                dir_ptr,
+                g,
+                &mut vers,
+            )?;
             let mut vis = true;
             for &rv in sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) {
                 if !sift_vis_inserted_cached(xc.as_mut_ptr().cast(), rv.xmin, rv.cmin) {
@@ -174,7 +180,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
     }
 }
 pub unsafe fn sift_rs_part_try_seal(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     d: *mut CPartDesc,
     hc: *mut c_void,
@@ -194,7 +200,7 @@ pub unsafe fn sift_rs_part_try_seal(
                 for g in 0..ng {
                     let mut vers = ptr::null_mut();
                     crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                        rel,
+                        rel.as_ptr(),
                         part_ptr.cast(),
                         dir_ptr,
                         g,
@@ -230,13 +236,13 @@ pub unsafe fn sift_rs_part_try_seal(
     }
 }
 unsafe fn open_part_and_gdir(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     part_id: u32,
 ) -> Result<(*mut sift_pg_col::host::types::CSiftPart, *mut CGranuleDesc, u32), sift_host::SiftError> {
     unsafe {
         let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
+            sift_f2d_part_open_desc_try(rel.as_ptr(), d, part_id, output, eb)
         })?;
         let dir_ptr = sift_f2d_part_granule_dir_try(rel, part_ptr)?;
         let ng = crate::f2::storage::granule::part::part_ngranules(part_ptr);
@@ -245,7 +251,7 @@ unsafe fn open_part_and_gdir(
 }
 
 pub unsafe fn sift_rs_part_count_visible(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d_in: *const CPartDesc,
     part_id: u32,
     pend: *const CPendDelRec,
@@ -284,7 +290,7 @@ pub unsafe fn sift_rs_part_count_visible(
         if !px.is_null() {
             let mut tlen = 0u64;
             sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
-                rel,
+                rel.as_ptr(),
                 part_ptr.cast(),
                 SEC_TID_INDEX,
                 &mut tlen,
@@ -325,7 +331,7 @@ pub unsafe fn sift_rs_part_count_visible(
             let mut vers = ptr::null_mut();
             if !granule_inserts_settled(&d, gd, sx) {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_read_vers(
-                    rel,
+                    rel.as_ptr(),
                     part_ptr.cast(),
                     dir_ptr,
                     g,
@@ -335,7 +341,7 @@ pub unsafe fn sift_rs_part_count_visible(
             let mut tids = ptr::null_mut();
             if hit {
                 let tst = sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
-                    rel,
+                    rel.as_ptr(),
                     part_ptr.cast(),
                     dir_ptr,
                     g,

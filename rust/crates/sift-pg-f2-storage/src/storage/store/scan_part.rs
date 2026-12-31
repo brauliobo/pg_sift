@@ -25,7 +25,7 @@ use crate::f2::storage::part::vis::{
 use crate::host::sift_f2_tid_range_excludes;
 use crate::storage::store::pg::{
     pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule, pg_pin_ensure_read_page, pg_pin_exc,
-    pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, pg_snap_is_mvcc,
+    pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, sift_store_mvcc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -92,14 +92,14 @@ unsafe extern "C" fn index_granule_vis(p_ptr: *mut CSiftStorePart) {
         let pr = &mut *p.r;
         let gb = &*pr.gb;
         run_store(o.rel, (), || {
-            let dead = pg_pin_dv_granule(o.rel, gb.pin, gb.granule_id)?;
+            let dead = pg_pin_dv_granule(&*o.rel, gb.pin, gb.granule_id)?;
             pr.any_dead = !dead.is_null() && sift_dv_mask64(dead.cast(), o.snap, pr.dead.as_mut_ptr()) > 0;
             pr.pend_hit = if p.px.is_null() {
                 false
             } else if gran_remaps_tids(p, gb.granule_id)? {
                 true
             } else {
-                let tids = pg_pin_tidx(o.rel, gb.pin)?;
+                let tids = pg_pin_tidx(&*o.rel, gb.pin)?;
                 let entry = tids.add(gb.granule_id as usize * SIFT_TID_INDEX_ENTRY_BYTES);
                 sift_pdel_idx_may_hit_granule(p.px, entry)
             };
@@ -222,7 +222,7 @@ pub(crate) fn part_open_pin(p: *mut CSiftStorePart) -> Result<(), SiftError> {
                 (*p).cx,
             )
         };
-        let pin = pg_pin_open_and_attach(p, rel, store, d, part_id)?;
+        let pin = pg_pin_open_and_attach(p, &*rel, store, d, part_id)?;
         store_scan_init_phys(p)?;
         if table_mode && store_part_dicts_answer(p)? {
             (*p).started = true;
@@ -235,7 +235,7 @@ pub(crate) fn part_open_pin(p: *mut CSiftStorePart) -> Result<(), SiftError> {
             let s = &mut *(*p).s;
             let pr = &mut *(*p).r;
             super::op_dispatch_scan::granule_spans(
-                rel,
+                &*rel,
                 (*pin).part,
                 (&raw const s.f).cast_mut().cast(),
                 s.ks.as_mut_ptr().cast(),
@@ -276,19 +276,19 @@ pub(crate) fn store_granule_answered_impl(p_ptr: *mut CSiftStorePart, g: u32) ->
             if remapped {
                 return Ok(false);
             }
-            let tidx_p = pg_pin_tidx(rel, pin)?;
+            let tidx_p = pg_pin_tidx(&*rel, pin)?;
             let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
             if sift_pdel_idx_may_hit_granule(s.staged_px, te) {
                 return Ok(false);
             }
         }
-        let (exc, nexc) = pg_pin_exc(rel, pin)?;
+        let (exc, nexc) = pg_pin_exc(&*rel, pin)?;
         let phys_ptr = (*p.r).phys;
         let store = &*s.store;
         for k in 0..npreds.max(0) as usize {
             let pr = o.preds.add(k);
             let col = (*pr).col;
-            let (leaf, zones) = pg_pin_zones_for_phys(rel, pin, phys_ptr, col)?;
+            let (leaf, zones) = pg_pin_zones_for_phys(&*rel, pin, phys_ptr, col)?;
             let zptr = if zones.is_null() { ptr::null() } else { zones.add(g as usize) };
             let exc_blk = if leaf < 0 {
                 true
@@ -296,17 +296,17 @@ pub(crate) fn store_granule_answered_impl(p_ptr: *mut CSiftStorePart, g: u32) ->
                 let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr(store.schema)
                     .and_then(|sv| sv.col_ptr(col as usize))
                     .unwrap_or(ptr::null());
-                pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?
+                pg_exc_blocks_pred(&*rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?
             };
             s.offer_zones.add(k).write(zptr.cast());
             s.offer_exceptions.add(k).write(exc_blk);
         }
-        let dv_p = pg_pin_dv_granule(rel, pin, g)?;
+        let dv_p = pg_pin_dv_granule(&*rel, pin, g)?;
         let pend_hit = if !p.px.is_null() {
             if remapped {
                 true
             } else {
-                let tidx_p = pg_pin_tidx(rel, pin)?;
+                let tidx_p = pg_pin_tidx(&*rel, pin)?;
                 let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
                 sift_pdel_idx_may_hit_granule(p.px, te)
             }
@@ -314,7 +314,7 @@ pub(crate) fn store_granule_answered_impl(p_ptr: *mut CSiftStorePart, g: u32) ->
             false
         };
         let settled = !s.tvis.serializable
-            && pg_snap_is_mvcc(o.snap)
+            && sift_store_mvcc(o.snap)
             && sift_vis_granule_inserts_settled(p.d.cast(), pin_gdir(pin, g), sift_vis_snap_xmin(o.snap));
         let offer = CSiftF2GranOffer {
             rel,
@@ -427,7 +427,7 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         let wanted = if o.bridge.is_null() || remapped {
             true
         } else {
-            let tidx_p = pg_pin_tidx(o.rel, pin)?;
+            let tidx_p = pg_pin_tidx(&*o.rel, pin)?;
             let (tmin, tmax, bloom) = {
                 let te = tidx_p.cast::<u64>().add(g as usize * 3);
                 (*te, *te.add(1), *te.add(2))
@@ -459,7 +459,7 @@ unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: 
             let p = part_new(s, host.cast(), desc, ptr::null())?;
             part_read_begin(p)?;
             let (rel, store, part_id) = ((*(*s).o).rel, (*s).store, (*pin).part_id);
-            let _ = pg_pin_open_and_attach(p, rel, store, desc, part_id)?;
+            let _ = pg_pin_open_and_attach(p, &*rel, store, desc, part_id)?;
             store_scan_init_phys(p)?;
             let _ = store_filter_part_init(p)?;
             {
@@ -491,12 +491,12 @@ fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         if o.pinwin.is_null() || s.replaying {
             return Ok(false);
         }
-        let mut eligible = o.bridge.is_null() && !s.tvis.serializable && pg_snap_is_mvcc(s.tvis.snap);
+        let mut eligible = o.bridge.is_null() && !s.tvis.serializable && sift_store_mvcc(s.tvis.snap);
         if eligible && has_cd {
             eligible = !s.delta.is_null() && pg_col_delta_granule(s.delta, p.e, pin, g)?.is_null();
         }
         if eligible && (!px.is_null() || !s.staged_px.is_null()) {
-            let tidx_p = pg_pin_tidx(rel, pin)?;
+            let tidx_p = pg_pin_tidx(&*rel, pin)?;
             let te = tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES);
             if (!px.is_null() && sift_pdel_idx_may_hit_granule(px, te))
                 || (!s.staged_px.is_null() && sift_pdel_idx_may_hit_granule(s.staged_px, te))
@@ -512,7 +512,7 @@ fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         }
         super::op_dispatch_scan::take_pin(
             o.pinwin,
-            rel,
+            &*rel,
             (*s.store).schema.cast(),
             p.e.cast_mut().cast(),
             pin.cast(),
@@ -533,11 +533,11 @@ fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         if leaf < 0 {
             return Ok(false);
         }
-        let zbase = pg_pin_zones(o.rel, pin, leaf)?;
+        let zbase = pg_pin_zones(&*o.rel, pin, leaf)?;
         if zbase.is_null() {
             return Ok(false);
         }
-        let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
+        let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, pin)?;
         let has_exc = sift_f2_exc_has(exc_p.cast(), nexc_v, g, leaf);
         let z = zbase.add(g as usize);
         if !sift_f2_bound_excludes(o.bound.cast(), z, has_exc) {
@@ -595,7 +595,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
         if mask.is_null() && part_handed_over(&mut *(p), g)? {
             return Ok(false);
         }
-        let gbo_buffer = super::op_dispatch_scan::open_buffer(o.rel, s.store, pin.cast(), pr.gcx, u64::from(g))?;
+        let gbo_buffer = super::op_dispatch_scan::open_buffer(&*o.rel, s.store, pin.cast(), pr.gcx, u64::from(g))?;
         let gb = gbo_buffer.cast::<CSiftF2GranuleBuf>();
         pr.gb = gb;
         (*gb).ext_holds += 1;

@@ -56,6 +56,8 @@ mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;
 #[cfg(feature = "host-pg")]
+pub mod lwlock;
+#[cfg(feature = "host-pg")]
 pub mod mcxt;
 pub mod mem;
 #[cfg(feature = "host-pg")]
@@ -67,7 +69,7 @@ pub mod pages;
 #[cfg(feature = "host-pg")]
 pub mod planner;
 #[cfg(feature = "host-pg")]
-mod rel;
+pub mod rel;
 #[cfg(feature = "host-pg")]
 mod rel_kind;
 #[cfg(feature = "host-pg")]

@@ -39,20 +39,20 @@ impl Drop for VacReadGuard {
     }
 }
 pub unsafe fn mf_read_parts(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
 ) -> Result<(*mut CPartDesc, c_int), SiftError> {
     let (mut out, mut np) = (ptr::null_mut(), 0);
-    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel, e, &mut out, &mut np)) }?;
+    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel.as_ptr(), e, &mut out, &mut np)) }?;
     Ok((out, np))
 }
-pub unsafe fn mf_read_range(rel: *mut HostRel, lo: *const u8, hi: *const u8) -> Result<CSiftManifestRead, SiftError> {
+pub unsafe fn mf_read_range(rel: &HostRel, lo: *const u8, hi: *const u8) -> Result<CSiftManifestRead, SiftError> {
     sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |out, eb| unsafe {
-        sift_f2_pg_mf_read_range_try(rel, lo, hi, out, eb)
+        sift_f2_pg_mf_read_range_try(rel.as_ptr(), lo, hi, out, eb)
     })
 }
 pub unsafe fn mf_find_entry(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
@@ -65,9 +65,7 @@ pub unsafe fn mf_find_entry(
 pub fn vac_delay_point() -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }
 }
-pub fn pace_pay() -> Result<(), SiftError> {
-    unsafe { crate::storage::l0::ops::pg::l0::pace_pay() }
-}
-pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(0, |ver, eb| unsafe { sift_f2_pg_meta_manifest_version_try(rel, ver, eb) })
+pub(crate) use crate::storage::l0::ops::pg::l0::pace_pay;
+pub fn meta_manifest_version(rel: &HostRel) -> Result<u64, SiftError> {
+    sift_pg_base::guard::host_out(0, |ver, eb| unsafe { sift_f2_pg_meta_manifest_version_try(rel.as_ptr(), ver, eb) })
 }

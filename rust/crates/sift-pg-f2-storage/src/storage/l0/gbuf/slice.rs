@@ -55,7 +55,7 @@ fn read_slice_batch(
                     if maint {
                         let one = CByteRange { off: gran_base + r.off as u64 + have as u64, len: rem, dst_off: 0 };
                         sift_r3_gb_part_read_ranges_no_page_try(
-                            rel,
+                            &*rel,
                             part,
                             &one,
                             1,
@@ -65,7 +65,7 @@ fn read_slice_batch(
                         )
                     } else {
                         sift_r3_gb_part_read_bytes_no_page_try(
-                            rel,
+                            &*rel,
                             part,
                             gran_base + r.off as u64 + have as u64,
                             rem as u64,
@@ -106,7 +106,7 @@ fn read_slice_batch(
             let mode = if maint { SIFT_IOS_MAINT_SEQ } else { SIFT_IOS_SELECTIVE };
             call_host(|eb| {
                 sift_r3_gb_part_read_ranges_no_page_try(
-                    rel,
+                    &*rel,
                     part,
                     ranges.as_ptr(),
                     ranges.len() as i32,
@@ -261,7 +261,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         let prefix = if remote.is_null() && wide.is_null() { slice_prefix_len(base, hdrlen, data_len) } else { hdrlen };
         let hdr_buf = alloc_in(gb.cx.cast(), prefix as usize, false)?;
         call_host(|eb| {
-            sift_r3_gb_part_read_bytes_no_page_try(rel, part.cast(), base, prefix as u64, hdr_buf.cast(), eb)
+            sift_r3_gb_part_read_bytes_no_page_try(&*rel, part.cast(), base, prefix as u64, hdr_buf.cast(), eb)
         })?;
         let chunk_slices = alloc_in(gb.cx.cast(), (nchunks as usize) * core::mem::size_of::<*mut c_char>(), true)?
             .cast::<*mut c_char>();

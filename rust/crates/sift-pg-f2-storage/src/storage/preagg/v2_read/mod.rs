@@ -15,7 +15,7 @@ const PREAGG_SPAN_BYTES: u64 = 2 * 8192;
 const SIFT_SEC_BLOCK_SIZE: u64 = 65536;
 const SIZEOF_SOA_GRAN: usize = 432;
 pub(crate) fn ensure_granule_dir_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pp: &CPreaggPart,
     cd: &SiftPreaggCubeDesc,
     r: &mut CPreaggRead,

@@ -370,9 +370,9 @@ pub unsafe fn cc_read_pd_head_try(
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let ent = &*entry.cast::<SiftPartitionEntry>();
         if ver != 0 {
-            part_tail_read_captured_inner(rel, ent, ver, &mut *ptr::from_mut(&mut tv))?;
+            part_tail_read_captured_inner(&*rel, ent, ver, &mut *ptr::from_mut(&mut tv))?;
         } else {
-            part_tail_read_inner(rel, ent, &mut *ptr::from_mut(&mut tv))?;
+            part_tail_read_inner(&*rel, ent, &mut *ptr::from_mut(&mut tv))?;
         }
         *out = tv.pd_head;
         Ok(())

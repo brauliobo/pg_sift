@@ -194,7 +194,7 @@ fn preagg_cubes_need_col(
 }
 
 pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
     spec: *const CSiftPartSpec,

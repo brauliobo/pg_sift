@@ -288,7 +288,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_full(
             on_page: legacy_read_page,
             arg: (&raw mut read_ctx).cast(),
         };
-        crate::host::sift_f2_chain_read(index, m.derived_link_blk, (&raw const spec).cast());
+        crate::host::sift_f2_chain_read(&*index, m.derived_link_blk, (&raw const spec).cast());
         if stream {
             sift_spool_rewind(l.input.cast());
         }
@@ -523,7 +523,7 @@ unsafe fn ledger_write_body(
             let sort = *diff;
             *diff = ptr::null_mut();
             sift_host_derived_ledger_crash_and_phase(1, true);
-            sift_fsm_meta_pool_drain(index);
+            sift_fsm_meta_pool_drain(&*index);
             sift_rs_derived_retire_records(index, sort, previous, horizon, blocks, nblocks);
             sift_host_derived_ledger_crash_and_phase(2, true);
         }
@@ -544,7 +544,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
         } else {
             ptr::null_mut()
         };
-        let old_track = sift_f2_track_metadata(track);
+        let old_track = sift_f2_track_metadata(track.as_ref());
         sift_uncommitted_guard_init(guard.cast(), index);
         let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>());
         run_with_try_with(
@@ -554,7 +554,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
             },
             |(publish, diff)| {
                 sift_manifest_publish_unlock(*publish);
-                let _ = sift_f2_track_metadata(old_track.cast());
+                let _ = sift_f2_track_metadata(old_track.as_ref());
                 let guard_cx = *guard.byte_add(GUARD_CX_OFF).cast::<*mut c_void>();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard_cx.cast());
                 if !diff.is_null() {
@@ -565,7 +565,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
                 sift_uncommitted_guard_finish(guard.cast(), !armed);
             },
         );
-        let _ = sift_f2_track_metadata(old_track.cast());
+        let _ = sift_f2_track_metadata(old_track.as_ref());
         sift_host_free(guard);
     }
 }

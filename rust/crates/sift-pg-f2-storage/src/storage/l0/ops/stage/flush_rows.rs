@@ -23,6 +23,7 @@ use super::flush::{renew_part, sift_r3_sf_layout_uncommitted};
 use super::runs::{DelRun, sort_dels};
 use super::{free_parts, part_of, rows_of, sift_r3_stg_bulk_budget};
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec, sift_f2d_mcxt_create};
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -46,7 +47,7 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageDel, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
     sift_r3_l0_mem_release_os,
 };
-use crate::f2::storage::l0::rows::{note_orphans, release_wide, spill_wide, write_l0_part};
+use crate::f2::storage::l0::rows::{release_wide, spill_wide, write_l0_part};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
@@ -553,7 +554,7 @@ unsafe fn write_or_reroute(
         if write_parts(rel, st, at_end, flushed)? {
             return Ok(());
         }
-        let name = crate::f2::manifest::mf::state::rel_name_str(rel);
+        let name = crate::f2::manifest::mf::state::rel_name_str(&*rel);
         Err(corrupt_err(format!(
             "sift index \"{name}\": partition ownership changed while splits and merges were locked out"
         )))
@@ -568,7 +569,7 @@ unsafe fn note_flushes(rel: *mut HostRel, flushed: &[PartRange]) -> Result<(), S
         let mut entries = Vec::with_capacity(flushed.len());
         for part in flushed {
             let mut entry = CSiftPartitionEntry::new_zeroed();
-            if del_manifest_find_entry(rel, part.part_id, part.key_lo.as_ptr(), (&raw mut entry).cast())? {
+            if del_manifest_find_entry(&*rel, part.part_id, part.key_lo.as_ptr(), (&raw mut entry).cast())? {
                 entries.push(entry);
             }
         }

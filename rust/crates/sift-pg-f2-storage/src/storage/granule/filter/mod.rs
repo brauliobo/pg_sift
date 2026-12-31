@@ -364,13 +364,17 @@ pub(crate) fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColP
             return Ok(true);
         }
         if p.op == (SIFT_COL_CMP_IIN as i32) || p.op == (SIFT_COL_CMP_IEQ as i32) {
-            if (def.store as i32) != (SIFT_COLS_STR as i32) || sift_f2_undecided(def, p) {
+            if (def.store as i32) != (SIFT_COLS_STR as i32)
+                || sift_f2_undecided(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
+            {
                 return Ok(false);
             }
             cp.str_flag = true;
             return Ok(true);
         }
-        if p.op == (SIFT_COL_CMP_JSON_TYPE as i32) || p.op >= (SIFT_COL_CMP_IPREFIX as i32) || sift_f2_undecided(def, p)
+        if p.op == (SIFT_COL_CMP_JSON_TYPE as i32)
+            || p.op >= (SIFT_COL_CMP_IPREFIX as i32)
+            || sift_f2_undecided(ptr::from_ref(def).cast(), ptr::from_ref(p).cast())
         {
             return Ok(false);
         }

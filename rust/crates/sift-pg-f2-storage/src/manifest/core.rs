@@ -1,19 +1,13 @@
 use super::{page_mut, require_rel};
 use crate::c::CAbiHost;
-use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
+use crate::f2::manifest::edit::{Lock, PgBuf};
 use sift_abi::HostRel;
 use sift_f2_manifest::bounds::{BoundBytes, SIFT_BOUND_BYTES, bound_contains, bound_overlaps};
 use sift_f2_manifest::check::check_manifest_directory_with_meta;
 use sift_f2_manifest::meta::MetaPage;
-use sift_f2_manifest::partdir::build_initial_partdir_root;
 use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
 use sift_host::BlockNo;
-pub unsafe fn sift_partdir_build_root(page: *mut u8, tail_backed: bool) {
-    if let Ok(buf) = unsafe { page_mut(page, "sift_partdir_build_root") } {
-        let _ = build_initial_partdir_root(buf, tail_backed);
-    }
-}
 pub unsafe fn sift_manifest_contains(lo: *const u8, hi: *const u8, key: *const u8) -> bool {
     if lo.is_null() || hi.is_null() || key.is_null() {
         return false;
@@ -34,14 +28,14 @@ pub unsafe extern "C" fn sift_manifest_overlaps(lo: *const u8, hi: *const u8, ql
     }
 }
 pub unsafe fn sift_rs_manifest_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     out_nparts: &mut u64,
     out_owner_visits: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
-        let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-        let meta = MetaPage::decode(buf0.bytes(), None, false)?;
+        let rel_h = require_rel(rel.as_ptr(), "sift_rs_manifest_check")?;
+        let buf0 = PgBuf::lock_meta(rel, Lock::Share)?;
+        let meta = MetaPage::decode(buf0.page(), None, false)?;
         let report = check_manifest_directory_with_meta(&CAbiHost, rel_h, &meta, false)?;
         drop(buf0);
         *out_nparts = report.total_parts;

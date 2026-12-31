@@ -54,7 +54,7 @@ unsafe extern "C" fn morsel_drop_cb(arg: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<MorselCxRs>()) };
 }
 pub(super) unsafe fn par_morsel_begin_rs(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -86,7 +86,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
         let mut part_out = ptr::null_mut();
         if let Err(e) = crate::guard::call_host(|eb| {
             f2e_morsel_init(
-                scan.cast(),
+                scan.as_ptr().cast(),
                 sink.cast_mut(),
                 arg,
                 leaves,
@@ -115,12 +115,12 @@ pub(super) unsafe fn par_morsel_begin_rs(
         Ok(())
     }
 }
-unsafe fn get_morsel(scan: *mut sift_abi::HostIndexScan) -> *mut MorselCxRs {
+unsafe fn get_morsel(scan: &sift_abi::HostIndexScan) -> *mut MorselCxRs {
     let mut morsel = ptr::null_mut();
-    unsafe { f2e_morsel_get(scan.cast(), &mut morsel) };
+    unsafe { f2e_morsel_get(scan.as_ptr().cast(), &mut morsel) };
     morsel.cast()
 }
-pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut sift_abi::HostIndexScan, view: *const u64) {
+pub(super) unsafe fn par_morsel_set_view_rs(scan: &sift_abi::HostIndexScan, view: *const u64) {
     unsafe {
         let m = get_morsel(scan);
         if !m.is_null() {
@@ -129,7 +129,7 @@ pub(super) unsafe fn par_morsel_set_view_rs(scan: *mut sift_abi::HostIndexScan, 
     }
 }
 pub(super) unsafe fn par_morsel_set_cdview_rs(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     read_fn: *const c_void,
     arg: *mut c_void,
 ) {
@@ -141,7 +141,7 @@ pub(super) unsafe fn par_morsel_set_cdview_rs(
         }
     }
 }
-pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: *mut sift_abi::HostIndexScan, tids_unneeded: bool) {
+pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
     unsafe {
         let m = get_morsel(scan);
         if !m.is_null() {
@@ -150,7 +150,7 @@ pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: *mut sift_abi::HostIn
     }
 }
 pub(super) unsafe fn par_morsel_run_rs(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     r_raw: *const CSiftParPartRef,
     first: u32,
     n: u32,
@@ -170,14 +170,14 @@ pub(super) unsafe fn par_morsel_run_rs(
             sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
             m.px = ptr::null_mut();
             crate::guard::call_host(|eb| {
-                f2e_morsel_pending(scan, r.part_id, r.pd_head, m.staged_px.cast_mut(), &mut m.px, eb)
+                f2e_morsel_pending(scan.as_ptr(), r.part_id, r.pd_head, m.staged_px.cast_mut(), &mut m.px, eb)
             })?;
             m.px_part_id = r.part_id;
             m.have_px = true;
         }
         if (r.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
             return sift_pg_base::host_result!(f2e_morsel_slab(
-                scan,
+                scan.as_ptr(),
                 crate::host::input_ptr(&raw const e),
                 m.px,
                 r.l0_head
@@ -212,7 +212,7 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.part_id = r.part_id;
             let opened_out = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_morsel_open(
-                    scan,
+                    scan.as_ptr(),
                     (&raw mut m.desc).cast(),
                     m.pin_slot.as_mut_ptr().cast(),
                     m.part_cx,
@@ -229,7 +229,17 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.open = opened_out;
         }
         crate::guard::call_host(|eb| {
-            f2e_morsel_span(scan, m.pin.cast(), m.cx_buf.cast(), m.px, r.g_base + first, n, m.open, m.tids_unneeded, eb)
+            f2e_morsel_span(
+                scan.as_ptr(),
+                m.pin.cast(),
+                m.cx_buf.cast(),
+                m.px,
+                r.g_base + first,
+                n,
+                m.open,
+                m.tids_unneeded,
+                eb,
+            )
         })
     }
 }

@@ -15,7 +15,7 @@ use crate::f2::storage::granule::core::{
 };
 use crate::f2::storage::granule::part::write_abi::{CPartColIdentity, CPartIn, CSecInput};
 use crate::f2::storage::part::base::format_abi::CDynProbe;
-use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, stor_rel_att, stor_rel_info, stor_store_info};
+use crate::f2::storage::root::stor::{PartitionTier, StorageMetadata, stor_store_info};
 use crate::f2::storage::store::store_open_impl;
 use crate::host::sift_rs_tbl_f2_schema_identities;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -28,6 +28,7 @@ use sift_abi::col::{
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
 const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
 /* ---- Dyn JSONB builder / probe / granule processor (in Rust!) ---- */
@@ -89,8 +90,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = CDynProbe::default();
-        let ri = stor_rel_info(rel, ptr::null_mut());
-        let is_index = ri.result_code == RELKIND_INDEX;
+        let open = &*rel;
+        let kind = i32::from(open.kind());
+        let is_index = kind == RELKIND_INDEX;
         let mut chk = StorageMetadata::new(9, 0, rel);
         chk.inspect();
         let mut idx_chk = StorageMetadata::new(5, 5, rel);
@@ -99,7 +101,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             if idx_chk.mode == 0 {
                 return Ok(());
             }
-        } else if ri.result_code != RELKIND_RELATION || chk.detail == 0 {
+        } else if kind != RELKIND_RELATION || chk.detail == 0 {
             return Ok(());
         }
         let store = store_open_impl(rel)?;
@@ -112,7 +114,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         o.is_index = is_index;
         o.store = store.cast();
         o.has_wide_blob_reader = s0.width != 0;
-        let td_natts = stor_rel_att(rel, -1).mode;
+        let td_natts = open.column_count() as i32;
         let store_natts = s0.result_code;
         let store_ncols = s0.mode;
         let pin_ncols = i32::from((*pin).ncols);
@@ -125,11 +127,10 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             }
             let schema = &*schema_ptr;
             for a in 1..=td_natts.min(store_natts) {
-                let ai = stor_rel_att(rel, a - 1);
-                if ai.detail != 0 || ai.oid != JSONBOID {
+                let Some(col) = open.column(a as usize - 1).filter(|c| !c.dropped && c.type_id == JSONBOID) else {
                     continue;
-                }
-                let attname = sift_pg_base::cstr::cstr_bytes(ai.name.cast());
+                };
+                let attname = col.name();
                 let mut gcol = -1i32;
                 for (c, d) in
                     { sift_pg_base::guard::opt_slice(schema.cols_ptr(), ncols.max(0) as usize) }.iter().enumerate()
@@ -186,9 +187,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             let att_first = s0.metadata.cast::<i32>();
             let mut jsonb_att = 0i32;
             for a in 1..=td_natts.min(store_natts) {
-                let ai = stor_rel_att(rel, a - 1);
-                if ai.detail == 0 && ai.oid == JSONBOID && (path_first.is_null() || { *path_first.add(a as usize) } < 0)
-                {
+                let is_jsonb = open.column(a as usize - 1).is_some_and(|c| !c.dropped && c.type_id == JSONBOID);
+                if is_jsonb && (path_first.is_null() || { *path_first.add(a as usize) } < 0) {
                     jsonb_att = a;
                     break;
                 }

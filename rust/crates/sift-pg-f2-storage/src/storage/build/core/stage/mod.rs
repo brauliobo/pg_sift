@@ -9,11 +9,10 @@ use crate::f2::storage::build::core::stage_abi::{
     STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, sift_r3_st_buffile_close_slot, sift_r3_st_buffile_create_fileset_try,
     sift_r3_st_buffile_delete_fileset_try, sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
     sift_r3_st_dsa_alloc_no_oom_try, sift_r3_st_dsa_alloc0_try, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_of_row,
-    sift_r3_st_index_nkeys, sift_r3_st_mem_maint_kb, sift_r3_st_p1_free, sift_r3_st_phase_visit,
-    sift_r3_st_progress_build_mem, sift_r3_st_rel_cut, sift_r3_st_rowbuf_at_cap, sift_r3_st_rowbuf_sort_perm_try,
-    sift_r3_st_shared_codecs_free, sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill,
-    sift_r3_st_stats_first_claim, sift_r3_st_stats_set_cur, sift_r3_st_temp_file_limit,
-    sift_r3_st_unique_order_matches_try, sift_r3_stage_append_slice_perm, sift_r3_stage_buffile_tell,
+    sift_r3_st_mem_maint_kb, sift_r3_st_p1_free, sift_r3_st_phase_visit, sift_r3_st_progress_build_mem,
+    sift_r3_st_rel_cut, sift_r3_st_rowbuf_at_cap, sift_r3_st_rowbuf_sort_perm_try, sift_r3_st_shared_codecs_free,
+    sift_r3_st_stats_add, sift_r3_st_stats_add_pool, sift_r3_st_stats_add_spill, sift_r3_st_stats_first_claim,
+    sift_r3_st_stats_set_cur, sift_r3_st_temp_file_limit, sift_r3_stage_append_slice_perm, sift_r3_stage_buffile_tell,
     sift_r3_stage_del_hash_build, sift_r3_stage_progress_spill, sift_stage_del_hash_find, sift_stage_find_split_perm,
     spec_int_keys, stage_cut_epoch_kind, stage_rowbuf_used, stage_set_cut_epoch_kind,
 };
@@ -128,11 +127,11 @@ unsafe fn write_to_spill(st: &mut CF2Stage, mut s: CStageSlice, data: *const u8)
         s.dp = INVALID_DSA_POINTER;
         s.local_ptr = ptr::null_mut();
         s.in_spill = true;
-        (s.fileno, s.offset) = sift_r3_stage_buffile_tell(f)?;
+        (s.fileno, s.offset) = sift_r3_stage_buffile_tell(&*f)?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
             sift_pg_base::c::buffile_write(f, data, len)?;
-            (head.disk.fileno, head.disk.offset) = sift_r3_stage_buffile_tell(f)?;
+            (head.disk.fileno, head.disk.offset) = sift_r3_stage_buffile_tell(&*f)?;
             sift_pg_base::c::buffile_write(f, (&raw const prev).cast(), core::mem::size_of::<CStagePosition>())?;
             sift_pg_base::c::buffile_write(f, (&raw const s).cast(), core::mem::size_of::<CStageSlice>())?;
             Ok(())

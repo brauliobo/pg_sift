@@ -507,7 +507,7 @@ pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
         if *w.nextents() > 0 || *w.extlist_blk() != INVALID_BLOCK_NUMBER || *w.hdr_blk() != INVALID_BLOCK_NUMBER {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
             sift_r3_pf_abandon_quiet(
-                *w.rel(),
+                &*(*w.rel()),
                 *w.part_gen(),
                 *w.part_id(),
                 sift_pg_base::guard::opt_slice(*w.extents(), (*w.nextents()).max(0) as usize),

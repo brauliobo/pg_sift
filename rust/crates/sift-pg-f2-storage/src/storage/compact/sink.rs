@@ -353,7 +353,7 @@ impl CompactJobState {
             if (*c).part.is_null() {
                 pg_try_void(move || {
                     let mut cx_raw: *mut HostMemCtx = ptr::null_mut();
-                    (*c).part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw);
+                    (*c).part = sift_compact_open_input(&*rel, d.cast(), part_id, &mut cx_raw);
                     (*c).cx = cx_raw;
                 })?;
             }
@@ -461,7 +461,7 @@ impl CompactJobState {
                 if elig {
                     if draft.is_null() {
                         r.compact_lineage = sift_compact_lineage_build_full(
-                            rel,
+                            &*rel,
                             mspec_ptr,
                             at_ptr,
                             src_ng_ptr,
@@ -477,7 +477,7 @@ impl CompactJobState {
                         r.transform_event = sift_transform_capture_inline_full(
                             draft,
                             cx,
-                            rel,
+                            &*rel,
                             mspec_ptr,
                             at_ptr,
                             src_ng_ptr,
@@ -493,7 +493,7 @@ impl CompactJobState {
                     }
                     if !draft.is_null() || !r.compact_lineage.is_null() {
                         r.granule_state = sift_compact_granule_state_build(
-                            rel,
+                            &*rel,
                             at_ptr,
                             src_ng_ptr,
                             ptr::null(),
@@ -508,7 +508,7 @@ impl CompactJobState {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     sift_transform_draft_capture_full(
                         draft,
-                        rel,
+                        &*rel,
                         mspec_ptr,
                         at_ptr,
                         src_ng_ptr,

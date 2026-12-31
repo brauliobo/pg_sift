@@ -457,7 +457,7 @@ pub struct StructReadGuard {
     pub inner: Box<crate::types::CSiftStructRead>,
 }
 impl crate::types::StructReadGuard {
-    pub fn begin(rel: *mut HostRel) -> Result<Self, sift_host::SiftError> {
+    pub fn begin(rel: &HostRel) -> Result<Self, sift_host::SiftError> {
         let mut inner = Box::new(crate::types::CSiftStructRead {
             rel: core::ptr::null_mut(),
             meta: sift_abi::pg::INVALID_BUFFER,
@@ -467,7 +467,7 @@ impl crate::types::StructReadGuard {
         crate::host::struct_read_push_inner(rel, &mut inner, false)?;
         Ok(Self { inner })
     }
-    pub fn lock(rel: *mut HostRel) -> Result<Self, sift_host::SiftError> {
+    pub fn lock(rel: &HostRel) -> Result<Self, sift_host::SiftError> {
         let mut inner = Box::new(crate::types::CSiftStructRead {
             rel: core::ptr::null_mut(),
             meta: sift_abi::pg::INVALID_BUFFER,

@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
 ) -> u64 {
     unsafe {
         let mut meta = sift_col_meta_read(index);
-        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(index));
+        let space: CF2Free = pod_cast(crate::host::sift_f2_inspect_free(&*index));
         meta.high_water = hw;
         *reusable_out = space.reusable_blocks;
         *has_pending_out = space.quarantine_blocks != 0 || space.struct_pending_blocks != 0;
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
         sift_pg_base::guard::write_opt(meta_out, meta);
         *hw_out = hw;
         *nblocks_out = nblocks;
-        *coarse_out = pod_cast(crate::host::sift_fsm_tail_coarse(index, hw, nblocks));
+        *coarse_out = pod_cast(crate::host::sift_fsm_tail_coarse(&*index, hw, nblocks));
     }
 }
 pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
                 sift_tail_blocks_from(opt_slice((*p).extents_ptr().cast(), (*p).hdr().total_extents as usize), cut);
             let (pto, pnto) = take_tail_room(&mut room, pwant);
             let mv: CPartMove =
-                pod_cast(crate::host::sift_part_move_tail_guarded(index, p.cast(), cut, pto.cast(), pnto, guard));
+                pod_cast(crate::host::sift_part_move_tail_guarded(&*index, p.cast(), cut, pto.cast(), pnto, guard));
             moves_s[i] = mv;
             let next = &*next;
             for j in 0..(next.n as usize) {
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
         for mv in opt_slice(moves, np) {
-            crate::host::sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
+            crate::host::sift_fsm_release(&*index, mv.freed.cast(), mv.nfreed, hz);
         }
     }
 }
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_host_derived_tail_shrink(
     lock_skipped_out: &mut bool,
 ) -> u64 {
     unsafe {
-        let s: CTailShrinkResult = pod_cast(crate::host::sift_fsm_tail_shrink(index, aggressive));
+        let s: CTailShrinkResult = pod_cast(crate::host::sift_fsm_tail_shrink(&*index, aggressive));
         *standby_skipped_out = s.standby_skipped;
         *lock_skipped_out = s.lock_skipped;
         s.blocks_truncated
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
         e.part_id = u64::from(sift_derived_part_id(index));
         let (mut granules, mut part_rows) = (0u64, 0u64);
         crate::host::sift_f2_check_part(
-            index,
+            &*index,
             proj_layout.cast(),
             (&raw const e).cast(),
             (&raw const *desc).cast(),

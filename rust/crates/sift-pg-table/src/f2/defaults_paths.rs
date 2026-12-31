@@ -6,7 +6,7 @@ use crate::common::{
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
+use sift_pg_base::c::{limit_of, sift_host_free};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
 }
 pub unsafe fn sift_rs_tbl_f2_check_ncols(rel: *mut HostRel, ncols: c_int) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let max_cols = sift_host_limit_get(c"tbl_f2_columns".as_ptr(), i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
+        let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
         let limit = if max_cols > 0 { max_cols } else { SIFT_TBL_F2_MAX_COLS_DEFAULT };
         if ncols > limit {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
@@ -192,7 +192,7 @@ fn validate_paths_spec(rel: *mut HostRel, paths: *const c_char) -> Result<(), si
     unsafe {
         let mut total: c_int = 0;
         (pth_validate_spec_try(rel, paths, &mut total))?;
-        let max_cols = sift_host_limit_get(c"tbl_f2_columns".as_ptr(), i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
+        let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
         if total > max_cols {
             let rname = cstr_str(sift_r3_host_rel_name(rel));
             return Err(raise_pg_err(

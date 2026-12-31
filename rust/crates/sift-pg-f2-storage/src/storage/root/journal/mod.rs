@@ -6,12 +6,13 @@ pub mod prims;
 use self::identity::resolve_identity;
 use self::prims::{
     CJrnlColRelCache, CJrnlRelMeta, CJrnlXactInfo, SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from,
-    kj_hdr_key_att, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_hear_check_try, sift_f2s3_jrnl_lock_page_try,
-    sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_store_page_try, sift_f2s3_jrnl_test_add,
-    sift_f2s3_jrnl_unlock_buf, sift_f2s3_jrnl_visit, sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try,
-    sift_jrnl_index_close, sift_jrnl_index_open, sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint,
-    sift_jrnl_set_full_mask, xid_is_normal, xid_precedes,
+    kj_hdr_key_att, lock_journal_page, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_hear_check_try,
+    sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit,
+    sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try, sift_jrnl_index_close, sift_jrnl_index_open,
+    sift_jrnl_memo_begin, sift_jrnl_memo_valid, sift_jrnl_reset_hint, sift_jrnl_set_full_mask, store_slot_page,
+    xid_is_normal, xid_precedes,
 };
+use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -22,7 +23,7 @@ use sift_f2_wire::key_journal::held::{Held, resolve_changes};
 use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
 use sift_f2_wire::key_journal::write::{Append, Trimmer, Writer};
 use sift_f2_wire::key_journal::{Pages, Xids};
-use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
+use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
 const KJ_HOLD_MAX: usize = 65_536;
 const TRACK_MEMO_SLOTS: usize = 8;
@@ -58,45 +59,27 @@ sift_pg_base::pg_backend_local! {
         }; TRACK_MEMO_SLOTS], 0)) };
 }
 pub(crate) struct PgJournal<'a> {
-    index: *mut HostRel,
+    index: &'a HostRel,
     hdr: &'a SiftKeyJrnlHeader,
-    buf: c_int,
-    page: *const u8,
+    held: Option<PgBuf>,
 }
 impl<'a> PgJournal<'a> {
-    pub(crate) fn new(index: *mut HostRel, hdr: &'a SiftKeyJrnlHeader) -> Self {
-        Self { index, hdr, buf: 0, page: ptr::null() }
-    }
-}
-impl Drop for PgJournal<'_> {
-    fn drop(&mut self) {
-        if self.buf != 0 {
-            let b = self.buf;
-            self.buf = 0;
-            self.page = ptr::null();
-            unsafe { sift_f2s3_jrnl_unlock_buf(b) };
-        }
+    pub(crate) fn new(index: &'a HostRel, hdr: &'a SiftKeyJrnlHeader) -> Self {
+        Self { index, hdr, held: None }
     }
 }
 impl Pages for PgJournal<'_> {
     type Error = SiftError;
     fn lock(&mut self, slot: usize, exclusive: bool) -> Result<(), SiftError> {
-        let blk = self.hdr.slot_blk[slot];
-        let (buf, page) = unsafe { sift_f2s3_jrnl_lock_page_try(self.index, blk, exclusive)? };
-        self.buf = buf;
-        self.page = page;
+        let lock = if exclusive { Lock::Exclusive } else { Lock::Share };
+        self.held = Some(lock_journal_page(self.index, self.hdr.slot_blk[slot], lock)?);
         Ok(())
     }
     fn page(&self) -> &[u8] {
-        unsafe { sift_pg_base::guard::opt_slice(self.page, SIFT_PAGE_PAYLOAD) }
+        self.held.as_ref().map_or(&[], |held| &held.page()[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD])
     }
     fn release(&mut self) {
-        if self.buf != 0 {
-            let b = self.buf;
-            self.buf = 0;
-            self.page = ptr::null();
-            unsafe { sift_f2s3_jrnl_unlock_buf(b) };
-        }
+        self.held = None;
     }
 }
 impl Xids for PgJournal<'_> {
@@ -113,8 +96,9 @@ impl Xids for PgJournal<'_> {
     }
 }
 impl PgJournal<'_> {
-    fn store_buf(&self, buf: c_int, payload: &[u8]) -> Result<(), SiftError> {
-        unsafe { sift_f2s3_jrnl_store_page_try(self.index, buf, payload.as_ptr(), payload.len()) }
+    fn store_held(&mut self, payload: &[u8]) -> Result<(), SiftError> {
+        let held = self.held.take().ok_or_else(|| SiftError::invariant("No page of the key journal is locked."))?;
+        store_slot_page(self.index, held, payload)
     }
 }
 impl Writer for PgJournal<'_> {
@@ -127,15 +111,13 @@ impl Writer for PgJournal<'_> {
         unsafe {
             sift_f2s3_jrnl_visit(1, 1);
             sift_f2s3_jrnl_visit(8, compared);
-            let buf = self.buf;
-            self.buf = 0;
-            self.page = ptr::null();
-            if let Some(bytes) = payload {
-                self.store_buf(buf, bytes)?;
-            } else if buf != 0 {
-                sift_f2s3_jrnl_unlock_buf(buf);
+        }
+        match payload {
+            Some(bytes) => self.store_held(bytes),
+            None => {
+                self.release();
+                Ok(())
             }
-            Ok(())
         }
     }
 }
@@ -144,10 +126,7 @@ impl Trimmer for PgJournal<'_> {
         unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::TransactionIdDidCommit(xid)) }
     }
     fn store(&mut self, payload: &[u8]) -> Result<(), SiftError> {
-        let buf = self.buf;
-        self.buf = 0;
-        self.page = ptr::null();
-        self.store_buf(buf, payload)
+        self.store_held(payload)
     }
 }
 #[inline]
@@ -234,7 +213,7 @@ pub(crate) unsafe fn triggers_match(
     let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
     Ok(trackable && ok[0] && ok[1] && witness[0] == h.witness[0] && witness[1] == h.witness[1])
 }
-pub(crate) fn journal_trim_xid(index: *mut HostRel, h: &SiftKeyJrnlHeader) -> Result<u32, SiftError> {
+pub(crate) fn journal_trim_xid(index: &HostRel, h: &SiftKeyJrnlHeader) -> Result<u32, SiftError> {
     if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
         return Ok(h.trim);
     }
@@ -250,7 +229,7 @@ pub(crate) unsafe fn append_run(
 ) -> Result<(), SiftError> {
     unsafe {
         if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
-            sift_f2s3_jrnl_raise_trim_try(index, 0)?;
+            sift_f2s3_jrnl_raise_trim_try(&*index, 0)?;
         }
         let (mut has, mut rc) = (false, CJrnlColRelCache::default());
         sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc))?;
@@ -260,7 +239,7 @@ pub(crate) unsafe fn append_run(
         } else {
             rc.full_mask
         };
-        let mut j = PgJournal::new(index, h);
+        let mut j = PgJournal::new(&*index, h);
         let mut app = Append { lineage: h.lineage, version: h.version, full_mask: &mut full_mask, flushed, probes: 0 };
         let res = app.run(&mut j, start_slot, run);
         let probes = app.probes;

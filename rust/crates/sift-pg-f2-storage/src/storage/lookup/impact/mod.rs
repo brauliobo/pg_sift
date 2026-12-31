@@ -1,12 +1,3 @@
-use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
-#[inline]
-pub unsafe fn sift_derived_list_stamps_current(
-    verdict: *mut c_void,
-    lookup: *const SiftDerivedListPart,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe { crate::host::sift_derived_list_stamps_current(verdict.cast(), lookup, snap) }
-}
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
@@ -19,6 +10,8 @@ use crate::f2::storage::lookup::route::{
     CDerivedListBuildView, SiftLookupRouteView, lookup_route_affected, lookup_route_close, lookup_route_open,
     lookup_route_payload_clean,
 };
+pub use crate::host::sift_derived_list_stamps_current;
+use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
 use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
@@ -95,7 +88,7 @@ pub unsafe fn sift_part_open_desc(
     desc: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
-    unsafe { part_open_desc(rel, desc, part_id) }
+    unsafe { part_open_desc(&*rel, desc, part_id) }
 }
 #[inline]
 pub(super) unsafe fn mark_bit(bits: *mut u64, g: u32) {
@@ -214,7 +207,7 @@ unsafe fn hdr_of_part_mut(dlp: *mut SiftDerivedListPart) -> *mut CDerivedListHdr
     unsafe { (&raw mut (*dlp).hdr).cast::<CDerivedListHdr>() }
 }
 unsafe fn verify_first_payload_identity(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
     budget: &mut SiftPlanBudget,
@@ -229,8 +222,8 @@ unsafe fn verify_first_payload_identity(
             }
             let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift lookup cert check".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let part = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
-            let dlp = sift_derived_list_open_plan(index, part);
+            let part = sift_part_open_desc(index.as_ptr(), &r.part, SIFT_DERIVED_PART_ID);
+            let dlp = sift_derived_list_open_plan(index.as_ptr(), part);
             let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
             let ok = if !dlp.is_null() {
                 let dh = &*hdr_of_part(dlp);
@@ -277,19 +270,19 @@ pub unsafe fn sift_lookup_plan_ctx_init(
             return;
         }
         if !lr.lookup_certified {
-            lctx.route = lookup_route_open(index, ledger, view, cx);
+            lctx.route = lookup_route_open(&*index, ledger, view, cx);
             return;
         }
         let synth =
             make_stamp_part(&vr.header, index.cast(), vr.where_str, &lr.certified_lookup[0], &lr.certified_lookup[1]);
         if !verdict.is_null()
-            && sift_derived_list_stamps_current(verdict, &synth, vr.snapshot)
-            && verify_first_payload_identity(index, ledger, view, budget)
+            && sift_derived_list_stamps_current(verdict.cast(), &synth, vr.snapshot)
+            && verify_first_payload_identity(&*index, ledger, view, budget)
         {
             lctx.cert_all_clean = true;
             return;
         }
-        lctx.route = lookup_route_open(index, ledger, view, cx);
+        lctx.route = lookup_route_open(&*index, ledger, view, cx);
         if !spec.is_null() {
             let mut fk: c_int = -1;
             let dirty_ptr = sift_host_lookup_spec_dirty_view(spec.cast(), view, hdr_of_part(&synth), &mut fk, cx);
@@ -369,7 +362,7 @@ mod range;
 use range::plan_payload_range;
 
 unsafe fn route_range_pruned(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     lctx_opt: Option<&CLookupPlanCtx>,
     ledger: &SiftDerivedLedger,
     rec: &SiftDerivedRecord,
@@ -391,9 +384,14 @@ unsafe fn route_range_pruned(
         }
         if (rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
             let view = &*view_ptr;
-            let synth =
-                make_stamp_part(&view.header, index.cast(), view.where_str, &rec.lookup_stamp[0], &rec.lookup_stamp[1]);
-            if !verdict.is_null() && sift_derived_list_stamps_current(verdict, &synth, view.snapshot) {
+            let synth = make_stamp_part(
+                &view.header,
+                index.as_ptr().cast(),
+                view.where_str,
+                &rec.lookup_stamp[0],
+                &rec.lookup_stamp[1],
+            );
+            if !verdict.is_null() && sift_derived_list_stamps_current(verdict.cast(), &synth, view.snapshot) {
                 *stamps_matched = true;
                 return true;
             }
@@ -416,7 +414,7 @@ unsafe fn route_range_pruned(
     false
 }
 pub unsafe fn sift_lookup_route_record_pruned(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     lctx: *mut CLookupPlanCtx,
     ledger: *const SiftDerivedLedger,
     rec: *const SiftDerivedRecord,
@@ -545,7 +543,7 @@ pub unsafe fn sift_lookup_plan_part(
                 continue;
             }
             let mut stamps_matched = false;
-            if route_range_pruned(index, lctx_ref, lr, rec_ref, &range, spec, view, verdict, &mut stamps_matched) {
+            if route_range_pruned(&*index, lctx_ref, lr, rec_ref, &range, spec, view, verdict, &mut stamps_matched) {
                 if !stamps_matched {
                     all_stamps_current = false;
                     #[cfg(feature = "testing")]
@@ -655,7 +653,7 @@ pub unsafe fn sift_lookup_plan_part(
                     im.kinds |= SIFT_LOOKUP_IMPACT_FULL;
                     mark_range(dirty_bits, covered, span);
                     bail = stop_on_first_dirty;
-                } else if !verdict.is_null() && sift_derived_list_stamps_current(verdict, dlp, vr.snapshot) {
+                } else if !verdict.is_null() && sift_derived_list_stamps_current(verdict.cast(), dlp, vr.snapshot) {
                 } else {
                     let cache = sift_host_lookup_spec_cache(spec.cast(), view);
                     all_stamps_current = false;

@@ -1,19 +1,18 @@
-use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::uniq::{
-    CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64, SIFT_UNIQ_HITS,
-    SIFT_UNIQ_INLINE_MAX, SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS, SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE,
-    SIFT_UNIQ_SHM_STRIPES, sift_fmix64, sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_dsm_try,
-    sift_r3_uniq_dsm_why, sift_r3_uniq_gate_abort, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
-    sift_r3_uniq_lwlock_rel, sift_r3_uniq_register_shm_cbs_try, sift_r3_uniq_step_unlink,
-    sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, sift_r3_uniq_varlena_inline,
-    sift_r3_uniq_xid_runs,
+    CItemPointerData, CRelFileLocator, CUniqHit, CUniqKey, SIFT_FIB64, SIFT_UNIQ_HITS, SIFT_UNIQ_INLINE_MAX,
+    SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS, SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE, SIFT_UNIQ_SHM_STRIPES,
+    sift_fmix64, sift_r3_uniq_gate_abort, sift_r3_uniq_step_unlink, sift_r3_uniq_test_dsm_fail_owned,
 };
-use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
+use crate::host::segment::{SharedState, attach, shortage};
+use core::cell::{Cell, RefCell};
+use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
 use core::ptr;
-use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::lwlock::{LwLock, LwLockGuard, Tranche};
+use sift_pg_base::pg::{guard, xact};
+use sift_pg_sys::pg;
 const SLOTS_PER_STRIPE: usize = SIFT_UNIQ_SHM_SLOTS / SIFT_UNIQ_SHM_STRIPES;
 const BUCKETS_PER_STRIPE: usize = SIFT_UNIQ_SHM_BUCKETS / SIFT_UNIQ_SHM_STRIPES;
 const STRIPE_BITS: u32 = 8;
@@ -22,20 +21,42 @@ const SIFT_UNIQ_FREE: u16 = 0;
 const SIFT_UNIQ_ACTIVE: u16 = 1;
 #[repr(C, align(64))]
 struct Stripe {
-    lock: [u8; 16], // LWLock
-    free_head: u32,
-    used: u32,
-    swept_at: u64,
-    _pad: [u8; 32],
+    lock: LwLock,
+    free_head: Cell<u32>,
+    used: Cell<u32>,
+    swept_at: Cell<u64>,
 }
 #[repr(C, align(64))]
-struct UniqShm {
-    tranche: c_int,
-    _pad: [u8; 60],
+struct Entry {
+    locator: Cell<CRelFileLocator>,
+    key_hash: Cell<u32>,
+    key_fp64: Cell<u64>,
+    xid: Cell<u32>,
+    prev_slot: Cell<u32>,
+    heap_tid: Cell<u64>,
+    inline_key: Cell<[u8; SIFT_UNIQ_INLINE_MAX]>,
+    inline_len: Cell<u16>,
+    state: Cell<u16>,
+    next_slot: Cell<u32>,
+}
+const _: () = assert!(size_of::<Stripe>() == 64 && size_of::<Entry>() == 64);
+/// Keys that running transactions have added to unique indexes. The lock of a stripe orders its buckets, the entries in them and its free
+/// list; the lock of `spare`, taken after it, orders the free list of the spare slots. Links are slot numbers from 1 on, 0 ends a list.
+#[repr(C, align(64))]
+struct Registry {
     stripe: [Stripe; SIFT_UNIQ_SHM_STRIPES],
     spare: Stripe,
-    bucket: [u32; SIFT_UNIQ_SHM_BUCKETS],
-    slot: [CShmUniqEntry; SIFT_UNIQ_SHM_SLOTS + SIFT_UNIQ_SHM_SPARE],
+    bucket: [Cell<u32>; SIFT_UNIQ_SHM_BUCKETS],
+    slot: [Entry; SIFT_UNIQ_SHM_SLOTS + SIFT_UNIQ_SHM_SPARE],
+}
+// SAFETY: only cells and locks, all of integers, which accept any bytes.
+unsafe impl SharedState for Registry {
+    const NAME: &'static CStr = c"sift_f2_uniq_registry";
+    const LOCKS: &'static CStr = c"SiftUniqReg";
+    const ZEROED: usize = offset_of!(Registry, slot);
+    fn init(&self, tranche: Tranche) {
+        self.stripe.iter().chain([&self.spare]).for_each(|s| s.lock.init(tranche));
+    }
 }
 #[derive(Copy, Clone)]
 struct Owned {
@@ -45,441 +66,315 @@ struct Owned {
     subid: u32,
     locator: CRelFileLocator,
 }
-static SHM_PTR: AtomicPtr<UniqShm> = AtomicPtr::new(ptr::null_mut());
 sift_pg_base::pg_backend_local! {
+    static REGISTRY: Cell<Option<&'static Registry>> = const { Cell::new(None) };
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
     static OWNED: RefCell<Vec<Owned>> = const { RefCell::new(Vec::new()) };
 }
 #[inline]
-fn base_of(raw: *mut u8) -> *mut UniqShm {
-    let addr = raw as usize;
-    ((addr + 63) & !63) as *mut UniqShm
+fn stripe_of(hash: u32) -> usize {
+    (hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1)
 }
 #[inline]
 fn bucket_of(hash: u32) -> usize {
-    let stripe = (hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
     let sub = ((hash >> STRIPE_BITS) as usize) & (BUCKETS_PER_STRIPE - 1);
-    (stripe * BUCKETS_PER_STRIPE) | sub
+    (stripe_of(hash) * BUCKETS_PER_STRIPE) | sub
 }
-unsafe extern "C" fn uniq_init(raw: *mut c_void) {
-    let u = base_of(raw.cast());
-    let zero_len = core::mem::offset_of!(UniqShm, slot);
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), zero_len).fill(0);
-        let tr = sift_r3_uniq_tranche_new(c"SiftUniqReg".as_ptr());
-        (*u).tranche = tr;
-        for i in 0..SIFT_UNIQ_SHM_STRIPES {
-            sift_r3_uniq_lwlock_init((*u).stripe[i].lock.as_mut_ptr().cast(), tr);
+fn registry() -> Result<&'static Registry, SiftError> {
+    if REGISTRY.get().is_none() {
+        REGISTRY.set(attach()?);
+    }
+    REGISTRY.get().ok_or_else(|| {
+        SiftError::oom(
+            format!("could not map the registry of the keys of UNIQUE sift_col indexes: {}", shortage()),
+            "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
+        )
+    })
+}
+impl Entry {
+    fn is(&self, k: &CUniqKey) -> bool {
+        let same = self.key_hash.get() == k.hash && self.key_fp64.get() == k.fp64 && self.inline_len.get() == k.len;
+        if !same || self.locator.get() != k.locator {
+            return false;
         }
-        sift_r3_uniq_lwlock_init((*u).spare.lock.as_mut_ptr().cast(), tr);
+        k.len == SIFT_UNIQ_LEN_EXTERNAL || self.inline_key.get()[..k.len as usize] == k.bytes[..k.len as usize]
+    }
+    fn active(&self) -> bool {
+        self.state.get() == SIFT_UNIQ_ACTIVE
     }
 }
-fn registry() -> Result<*mut UniqShm, SiftError> {
-    unsafe {
-        let mut p = SHM_PTR.load(Ordering::Relaxed);
-        if p.is_null() {
-            let raw = sift_r3_uniq_dsm_try(
-                c"sift_f2_uniq_registry".as_ptr(),
-                core::mem::size_of::<UniqShm>() + 64,
-                uniq_init,
-            );
-            if raw.is_null() {
-                let why = {
-                    let s = sift_r3_uniq_dsm_why();
-                    if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() }
-                };
-                return Err(SiftError::oom(
-                    format!("could not map the registry of the keys of UNIQUE sift_col indexes: {why}"),
-                    "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
-                ));
+impl Stripe {
+    fn push_free(&self, u: &Registry, i: u32) {
+        u.slot[i as usize].next_slot.set(self.free_head.replace(i + 1));
+    }
+    /// A slot number from 1 on, or 0 when the `count` slots after `first` are taken.
+    fn take_free(&self, u: &Registry, first: usize, count: usize) -> u32 {
+        let (head, used) = (self.free_head.get(), self.used.get());
+        if head != 0 {
+            self.free_head.set(u.slot[head as usize - 1].next_slot.get());
+            return head;
+        }
+        if used as usize >= count {
+            return 0;
+        }
+        self.used.set(used + 1);
+        first as u32 + used + 1
+    }
+}
+impl Registry {
+    fn chain(&self, bucket: usize) -> impl Iterator<Item = (u32, &Entry)> {
+        let mut link = self.bucket[bucket].get();
+        core::iter::from_fn(move || {
+            let i = link.checked_sub(1)?;
+            let e = &self.slot[i as usize];
+            link = e.next_slot.get();
+            Some((i, e))
+        })
+    }
+    fn entry_free(&self, i: u32) {
+        sift_r3_uniq_step_unlink();
+        let e = &self.slot[i as usize];
+        let (hash, prev, next) = (e.key_hash.get(), e.prev_slot.get(), e.next_slot.get());
+        if prev != 0 {
+            self.slot[prev as usize - 1].next_slot.set(next);
+        } else {
+            self.bucket[bucket_of(hash)].set(next);
+        }
+        if next != 0 {
+            self.slot[next as usize - 1].prev_slot.set(prev);
+        }
+        e.state.set(SIFT_UNIQ_FREE);
+        if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
+            self.stripe[stripe_of(hash)].push_free(self, i);
+        } else {
+            let _held = self.spare.lock.lock();
+            self.spare.push_free(self, i);
+        }
+    }
+    fn take_own(&self, st_idx: usize) -> u32 {
+        self.stripe[st_idx].take_free(self, st_idx * SLOTS_PER_STRIPE, SLOTS_PER_STRIPE)
+    }
+    fn take_spare(&self) -> u32 {
+        let _held = self.spare.lock.lock();
+        self.spare.take_free(self, SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE)
+    }
+    fn sweep_ended(&self, st_idx: usize) -> Result<(), SiftError> {
+        let at = xact::completion_count();
+        let stripe = &self.stripe[st_idx];
+        let buckets = st_idx * BUCKETS_PER_STRIPE..(st_idx + 1) * BUCKETS_PER_STRIPE;
+        let mut xids: Vec<u32> = Vec::new();
+        let held = stripe.lock.share();
+        for b in buckets.clone() {
+            xids.extend(self.chain(b).filter(|(_, e)| e.active()).map(|(_, e)| e.xid.get()));
+        }
+        drop(held);
+        xids.sort_unstable();
+        xids.dedup();
+        let mut ended = Vec::with_capacity(xids.len());
+        for xid in xids {
+            if !xact::xid_runs(xid)? {
+                ended.push(xid);
             }
-            p = base_of(raw.cast());
-            sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqReg".as_ptr());
-            SHM_PTR.store(p, Ordering::Relaxed);
         }
-        Ok(p)
+        let _held = stripe.lock.lock();
+        stripe.swept_at.set(at);
+        for b in buckets {
+            for (i, e) in self.chain(b) {
+                if e.active() && ended.binary_search(&e.xid.get()).is_ok() {
+                    self.entry_free(i);
+                }
+            }
+        }
+        Ok(())
     }
-}
-#[inline]
-fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
-    if e.key_hash != k.hash || e.key_fp64 != k.fp64 || e.inline_len != k.len || e.locator != k.locator {
-        return false;
-    }
-    k.len == SIFT_UNIQ_LEN_EXTERNAL || e.inline_key[..k.len as usize] == k.bytes[..k.len as usize]
-}
-fn entry_free(u: &mut UniqShm, i: u32) {
-    sift_r3_uniq_step_unlink();
-    let e_hash = u.slot[i as usize].key_hash;
-    let prev = u.slot[i as usize].prev_slot;
-    let next = u.slot[i as usize].next_slot;
-    if prev != 0 {
-        u.slot[prev as usize - 1].next_slot = next;
-    } else {
-        u.bucket[bucket_of(e_hash)] = next;
-    }
-    if next != 0 {
-        u.slot[next as usize - 1].prev_slot = prev;
-    }
-    u.slot[i as usize].state = SIFT_UNIQ_FREE;
-    if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
-        let st_idx = (e_hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-        u.slot[i as usize].next_slot = u.stripe[st_idx].free_head;
-        u.stripe[st_idx].free_head = i + 1;
-    } else {
-        sift_r3_uniq_lwlock_acq(u.spare.lock.as_mut_ptr().cast(), true);
-        u.slot[i as usize].next_slot = u.spare.free_head;
-        u.spare.free_head = i + 1;
-        sift_r3_uniq_lwlock_rel(u.spare.lock.as_mut_ptr().cast());
+    /// The locked stripe with a slot number from 1 on, or 0 when no slot is free.
+    fn reserve_slot(&self, st_idx: usize) -> Result<(LwLockGuard<'_>, u32), SiftError> {
+        let stripe = &self.stripe[st_idx];
+        let held = stripe.lock.lock();
+        let i = self.take_own(st_idx);
+        if i != 0 {
+            return Ok((held, i));
+        }
+        let (ended, swept) = (xact::completion_count(), stripe.swept_at.get());
+        if ended.wrapping_sub(swept) < SWEEP_EVERY {
+            let spare = self.take_spare();
+            if spare != 0 {
+                return Ok((held, spare));
+            }
+        }
+        if ended == swept {
+            return Ok((held, 0));
+        }
+        drop(held);
+        self.sweep_ended(st_idx)?;
+        let held = stripe.lock.lock();
+        let i = self.take_own(st_idx);
+        Ok((held, if i != 0 { i } else { self.take_spare() }))
     }
 }
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
-    unsafe {
-        let shm_ptr = SHM_PTR.load(Ordering::Relaxed);
-        let mut to_drop = OWNED.with(|cell| {
-            let mut owned = cell.borrow_mut();
-            if first >= owned.len() {
-                return Vec::new();
+    let mut to_drop = OWNED.with(|cell| {
+        let mut owned = cell.borrow_mut();
+        if first >= owned.len() {
+            return Vec::new();
+        }
+        let mut kept = first;
+        for n in first..owned.len() {
+            if !pick(&owned[n]) {
+                owned.swap(kept, n);
+                kept += 1;
             }
-            let mut kept = first;
-            for n in first..owned.len() {
-                if !pick(&owned[n]) {
-                    owned.swap(kept, n);
-                    kept += 1;
-                }
-            }
-            owned.split_off(kept)
-        });
-        if !to_drop.is_empty() && !shm_ptr.is_null() {
-            if to_drop.len() > 4 {
-                sift_host::sort::sort_by_key(&mut to_drop, |o| o.stripe);
-            }
-            let u = &mut *shm_ptr;
-            for grp in to_drop.chunk_by(|a, b| a.stripe == b.stripe) {
-                let st_idx = grp[0].stripe as usize;
-                let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-                sift_r3_uniq_lwlock_acq(lock_ptr, true);
-                for item in grp {
-                    let sl = item.slot;
-                    if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE && u.slot[sl as usize].xid == item.xid {
-                        entry_free(u, sl);
-                    }
-                }
-                sift_r3_uniq_lwlock_rel(lock_ptr);
+        }
+        owned.split_off(kept)
+    });
+    let Some(u) = REGISTRY.get() else { return };
+    if to_drop.len() > 4 {
+        sift_host::sort::sort_by_key(&mut to_drop, |o| o.stripe);
+    }
+    for grp in to_drop.chunk_by(|a, b| a.stripe == b.stripe) {
+        let _held = u.stripe[grp[0].stripe as usize].lock.lock();
+        for item in grp {
+            let e = &u.slot[item.slot as usize];
+            if e.active() && e.xid.get() == item.xid {
+                u.entry_free(item.slot);
             }
         }
     }
 }
-fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {
-    let s = &mut u.stripe[st_idx];
-    if s.free_head != 0 {
-        let i = s.free_head;
-        s.free_head = u.slot[i as usize - 1].next_slot;
-        return i;
+impl CUniqKey {
+    pub fn new(locator: CRelFileLocator, hash: u32) -> Self {
+        Self { locator, hash, fp64: SIFT_FIB64, ..Default::default() }
     }
-    if (s.used as usize) < SLOTS_PER_STRIPE {
-        let i = (st_idx * SLOTS_PER_STRIPE) as u32 + s.used + 1;
-        s.used += 1;
-        i
-    } else {
-        0
-    }
-}
-fn take_spare(u: &mut UniqShm) -> u32 {
-    let lock_ptr = u.spare.lock.as_mut_ptr().cast();
-    sift_r3_uniq_lwlock_acq(lock_ptr, true);
-    let i = if u.spare.free_head != 0 {
-        let v = u.spare.free_head;
-        u.spare.free_head = u.slot[v as usize - 1].next_slot;
-        v
-    } else if (u.spare.used as usize) < SIFT_UNIQ_SHM_SPARE {
-        let v = (SIFT_UNIQ_SHM_SLOTS as u32) + u.spare.used + 1;
-        u.spare.used += 1;
-        v
-    } else {
-        0
-    };
-    sift_r3_uniq_lwlock_rel(lock_ptr);
-    i
-}
-fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
-    let at = sift_r3_uniq_completions();
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    let bbase = st_idx * BUCKETS_PER_STRIPE;
-    let mut xids: Vec<u32> = Vec::new();
-    sift_r3_uniq_lwlock_acq(lock_ptr, false);
-    for b in 0..BUCKETS_PER_STRIPE {
-        let mut link = u.bucket[bbase + b];
-        while link != 0 {
-            let e = &u.slot[link as usize - 1];
-            if e.state == SIFT_UNIQ_ACTIVE {
-                xids.push(e.xid);
+    /// Adds a column: its hash, and its bytes when they decide alone whether two values are equal.
+    pub fn add(&mut self, hash: u64, bytes: Option<&[u8]>) {
+        let mixed = hash.wrapping_add(SIFT_FIB64).wrapping_add(self.fp64 << 6).wrapping_add(self.fp64 >> 2);
+        self.fp64 = sift_fmix64(self.fp64 ^ mixed);
+        let at = usize::from(self.len);
+        match bytes.and_then(|from| Some((from, self.bytes.get_mut(at..at + from.len())?))) {
+            Some((from, to)) => {
+                to.copy_from_slice(from);
+                self.len += from.len() as u16;
             }
-            link = e.next_slot;
+            None => self.len = SIFT_UNIQ_LEN_EXTERNAL,
         }
-    }
-    sift_r3_uniq_lwlock_rel(lock_ptr);
-    xids.sort_unstable();
-    xids.dedup();
-    xids.retain(|&x| !sift_r3_uniq_xid_runs(x));
-    sift_r3_uniq_lwlock_acq(lock_ptr, true);
-    u.stripe[st_idx].swept_at = at;
-    if !xids.is_empty() {
-        for b in 0..BUCKETS_PER_STRIPE {
-            let mut link = u.bucket[bbase + b];
-            while link != 0 {
-                let next = u.slot[link as usize - 1].next_slot;
-                let st = u.slot[link as usize - 1].state;
-                let x = u.slot[link as usize - 1].xid;
-                if st == SIFT_UNIQ_ACTIVE && xids.binary_search(&x).is_ok() {
-                    entry_free(u, link - 1);
-                }
-                link = next;
-            }
-        }
-    }
-    sift_r3_uniq_lwlock_rel(lock_ptr);
-}
-fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
-    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-    sift_r3_uniq_lwlock_acq(lock_ptr, true);
-    let i = take_free(u, st_idx);
-    if i != 0 {
-        return i;
-    }
-    let comp = sift_r3_uniq_completions();
-    let swept = u.stripe[st_idx].swept_at;
-    if comp.wrapping_sub(swept) < SWEEP_EVERY {
-        let sp = take_spare(u);
-        if sp != 0 {
-            return sp;
-        }
-    }
-    if comp == swept {
-        return 0;
-    }
-    sift_r3_uniq_lwlock_rel(lock_ptr);
-    sweep_ended(u, st_idx);
-    sift_r3_uniq_lwlock_acq(lock_ptr, true);
-    let i = take_free(u, st_idx);
-    if i != 0 { i } else { take_spare(u) }
-}
-pub unsafe fn sift_uniq_key_begin(k: *mut CUniqKey, locator: &CRelFileLocator, hash: u32, ncols: c_int) {
-    unsafe {
-        *k = CUniqKey {
-            locator: *locator,
-            hash,
-            fp64: SIFT_FIB64,
-            len: 0,
-            bytes: [0; SIFT_UNIQ_INLINE_MAX],
-            _pad0: 0,
-            ncols,
-            added: 0,
-            _pad1: 0,
-        };
     }
 }
-pub unsafe fn sift_uniq_key_add(
-    k: &mut CUniqKey,
-    value: usize,
-    isnull: bool,
-    typlen: i16,
-    typbyval: bool,
-    hash64: u64,
-) {
-    unsafe {
-        k.fp64 =
-            sift_fmix64(k.fp64 ^ hash64.wrapping_add(SIFT_FIB64).wrapping_add(k.fp64 << 6).wrapping_add(k.fp64 >> 2));
-        k.added += 1;
-        if k.len == SIFT_UNIQ_LEN_EXTERNAL || isnull || typlen == 0 || (typlen < 0 && k.ncols > 1) {
-            k.len = SIFT_UNIQ_LEN_EXTERNAL;
-            return;
-        }
-        let mut p = ptr::null();
-        let mut len: c_int = i32::from(typlen);
-        if typlen < 0 {
-            if !sift_r3_uniq_varlena_inline(value, &mut p, &mut len) {
-                k.len = SIFT_UNIQ_LEN_EXTERNAL;
-                return;
-            }
-        } else if !typbyval {
-            p = value as *const u8;
-        }
-        if (k.len as usize) + (len as usize) > SIFT_UNIQ_INLINE_MAX {
-            k.len = SIFT_UNIQ_LEN_EXTERNAL;
-            return;
-        }
-        if !p.is_null() {
-            sift_pg_base::guard::copy_opt(p, k.bytes.as_mut_ptr().add(k.len as usize), len.max(0) as usize);
-        } else {
-            let v = value as u64;
-            for b in 0..len as usize {
-                k.bytes[k.len as usize + b] = (v >> (8 * b)) as u8;
-            }
-        }
-        k.len += len as u16;
-    }
+pub fn sift_uniq_shm_release(locator: &CRelFileLocator) {
+    owned_release_where(0, |o| o.locator == *locator);
 }
-pub unsafe fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
-    let loc = unsafe { *locator };
-    owned_release_where(0, |o| o.locator == loc);
-}
-pub unsafe extern "C" fn sift_r3_uniq_shm_on_exit() {
-    owned_release_where(0, |_| true);
-}
-pub unsafe extern "C" fn sift_r3_uniq_shm_on_xact_end() {
+fn end_transaction() {
     owned_release_where(0, |_| true);
     OWNED.with(|c| c.borrow_mut().clear());
 }
-pub unsafe extern "C" fn sift_r3_uniq_shm_on_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
+fn end_subtransaction(is_abort: bool, own: u32, parent: u32) {
+    let first = OWNED.with(|c| c.borrow().iter().rposition(|o| o.subid != own).map_or(0, |at| at + 1));
     if is_abort {
         sift_r3_uniq_gate_abort();
-        let first = OWNED.with(|c| {
-            let o = c.borrow();
-            let mut n = o.len();
-            while n > 0 && o[n - 1].subid == my_subid {
-                n -= 1;
-            }
-            n
-        });
         owned_release_where(first, |_| true);
     } else {
-        OWNED.with(|c| {
-            let mut o = c.borrow_mut();
-            let mut n = o.len();
-            while n > 0 && o[n - 1].subid == my_subid {
-                n -= 1;
-            }
-            for e in &mut o[n..] {
-                e.subid = parent_subid;
-            }
-        });
+        OWNED.with(|c| c.borrow_mut()[first..].iter_mut().for_each(|o| o.subid = parent));
     }
 }
-pub(crate) fn uniq_shm_probe_impl(k: &CUniqKey, hits_out: &mut CUniqHits) -> Result<(), SiftError> {
-    unsafe {
-        let u = &mut *registry()?;
-        let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-        let bidx = bucket_of(k.hash);
-        let mut cand: Vec<(u32, u32)> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
-        let mut seen: Vec<CUniqHit> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
-        sift_r3_uniq_lwlock_acq(lock_ptr, false);
-        let mut link = u.bucket[bidx];
-        while link != 0 {
-            let e = &u.slot[link as usize - 1];
-            if entry_is(e, k) {
-                cand.push((link - 1, e.xid));
-                seen.push(CUniqHit {
-                    xid: e.xid,
-                    tid: CItemPointerData::from_u64(e.heap_tid),
-                    external: e.inline_len == SIFT_UNIQ_LEN_EXTERNAL,
-                    _pad: 0,
-                });
-            }
-            link = e.next_slot;
-        }
-        sift_r3_uniq_lwlock_rel(lock_ptr);
-        let n = cand.len();
-        let hit_buf = scope_alloc(n.max(1) * core::mem::size_of::<CUniqHit>(), false)?.cast::<CUniqHit>();
-        let mut ended = vec![false; n];
-        let (mut any_ended, mut nhits) = (false, 0usize);
-        for c in 0..n {
-            if !sift_r3_uniq_xid_runs(cand[c].1) {
-                ended[c] = true;
-                any_ended = true;
-            } else {
-                *hit_buf.add(nhits) = seen[c];
-                nhits += 1;
-            }
-        }
-        if any_ended {
-            sift_r3_uniq_lwlock_acq(lock_ptr, true);
-            for c in 0..n {
-                if ended[c] {
-                    let sl = cand[c].0;
-                    let e = &u.slot[sl as usize];
-                    if e.state == SIFT_UNIQ_ACTIVE && e.xid == cand[c].1 && entry_is(e, k) {
-                        entry_free(u, sl);
-                    }
-                }
-            }
-            sift_r3_uniq_lwlock_rel(lock_ptr);
-        }
-        hits_out.n = nhits as i32;
-        hits_out.hit = hit_buf;
-        Ok(())
+/// # Safety
+/// Called by PostgreSQL before the backend exits.
+unsafe extern "C" fn on_exit(_code: c_int, _arg: usize) {
+    owned_release_where(0, |_| true);
+}
+/// # Safety
+/// Called by PostgreSQL with an event of a transaction.
+unsafe extern "C" fn on_xact(event: c_int, _arg: *mut c_void) {
+    if [pg::XactEvent::XACT_EVENT_COMMIT, pg::XactEvent::XACT_EVENT_PREPARE, pg::XactEvent::XACT_EVENT_ABORT]
+        .iter()
+        .any(|ends| ends.0 as c_int == event)
+    {
+        end_transaction();
     }
 }
-pub(crate) fn uniq_shm_reserve_impl(k: &CUniqKey, xid: u32, tid: CItemPointerData) -> Result<bool, SiftError> {
-    unsafe {
-        let u = &mut *registry()?;
-        sift_r3_uniq_register_shm_cbs_try()?;
-        if sift_r3_uniq_test_dsm_fail_owned() {
-            return Err(SiftError::oom(
-                "could not list the unique key entries of the transaction (test)",
-                String::new(),
-            ));
-        }
-        OWNED.with(|c| c.borrow_mut().reserve(1));
-        let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-        let bidx = bucket_of(k.hash);
-        let i1 = reserve_slot(u, st_idx);
-        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-        if i1 == 0 {
-            sift_r3_uniq_lwlock_rel(lock_ptr);
-            return Ok(false);
-        }
-        let i = i1 - 1;
-        let head = u.bucket[bidx];
-        u.slot[i as usize] = CShmUniqEntry {
-            locator: k.locator,
-            key_hash: k.hash,
-            key_fp64: k.fp64,
-            xid,
-            prev_slot: 0,
-            heap_tid: tid.to_u64(),
-            inline_key: k.bytes,
-            inline_len: k.len,
-            state: SIFT_UNIQ_ACTIVE,
-            next_slot: head,
-        };
-        if head != 0 {
-            u.slot[head as usize - 1].prev_slot = i + 1;
-        }
-        u.bucket[bidx] = i + 1;
-        let subid = sift_r3_uniq_cur_subxid();
-        OWNED.with(|c| {
-            c.borrow_mut().push(Owned { slot: i, stripe: st_idx as u32, xid, subid, locator: k.locator });
-        });
-        sift_r3_uniq_lwlock_rel(lock_ptr);
-        Ok(true)
+/// # Safety
+/// Called by PostgreSQL with an event of a subtransaction.
+unsafe extern "C" fn on_subxact(event: c_int, own: u32, parent: u32, _arg: *mut c_void) {
+    let is_abort = event == pg::SubXactEvent::SUBXACT_EVENT_ABORT_SUB.0 as c_int;
+    if is_abort || event == pg::SubXactEvent::SUBXACT_EVENT_COMMIT_SUB.0 as c_int {
+        end_subtransaction(is_abort, own, parent);
     }
 }
-pub fn sift_r3_uniq_shm_probe(k: &CUniqKey, hits: &mut CUniqHits) -> Result<(), SiftError> {
-    uniq_shm_probe_impl(k, hits)
-}
-pub unsafe fn sift_r3_uniq_shm_reserve(
-    k: &CUniqKey,
-    xid: u32,
-    tid: *const CItemPointerData,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ok = uniq_shm_reserve_impl(k, xid, *tid)?;
-        *out = ok;
-        Ok(())
+/// Releases the entries of this backend when their transactions end.
+fn watch_transactions() -> Result<(), SiftError> {
+    guard(|| crate::host::sift_xact_touch())?;
+    if !WATCHED.get() {
+        // SAFETY: the callbacks are static and need no argument.
+        guard(|| unsafe { crate::host::sift_shm_register_before_exit(on_exit, 0) })?;
+        guard(|| crate::host::sift_xact_callback(Some(on_xact), ptr::null_mut()))?;
+        guard(|| crate::host::sift_subxact_callback(Some(on_subxact), ptr::null_mut()))?;
+        WATCHED.set(true);
     }
+    Ok(())
+}
+/// The entries of this key whose transactions still run. Entries of ended ones go.
+pub(crate) fn uniq_shm_probe(k: &CUniqKey) -> Result<Vec<CUniqHit>, SiftError> {
+    let u = registry()?;
+    let stripe = &u.stripe[stripe_of(k.hash)];
+    let mut found: Vec<(u32, CUniqHit)> = Vec::with_capacity((2 * SIFT_UNIQ_HITS) as usize);
+    let held = stripe.lock.share();
+    for (i, e) in u.chain(bucket_of(k.hash)).filter(|(_, e)| e.is(k)) {
+        let tid = CItemPointerData::from_u64(e.heap_tid.get());
+        let external = e.inline_len.get() == SIFT_UNIQ_LEN_EXTERNAL;
+        found.push((i, CUniqHit { xid: e.xid.get(), tid, external, _pad: 0 }));
+    }
+    drop(held);
+    let mut hits = Vec::with_capacity(found.len());
+    let mut ended = Vec::new();
+    for (i, hit) in found {
+        if xact::xid_runs(hit.xid)? {
+            hits.push(hit);
+        } else {
+            ended.push((i, hit.xid));
+        }
+    }
+    if !ended.is_empty() {
+        let _held = stripe.lock.lock();
+        for (i, xid) in ended {
+            let e = &u.slot[i as usize];
+            if e.active() && e.xid.get() == xid && e.is(k) {
+                u.entry_free(i);
+            }
+        }
+    }
+    Ok(hits)
+}
+pub(crate) fn uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: CItemPointerData) -> Result<bool, SiftError> {
+    let u = registry()?;
+    watch_transactions()?;
+    if sift_r3_uniq_test_dsm_fail_owned() {
+        return Err(SiftError::oom("could not list the unique key entries of the transaction (test)", String::new()));
+    }
+    OWNED.with(|c| c.borrow_mut().reserve(1));
+    let st_idx = stripe_of(k.hash);
+    let (_held, link) = u.reserve_slot(st_idx)?;
+    let Some(slot) = link.checked_sub(1) else { return Ok(false) };
+    let head = u.bucket[bucket_of(k.hash)].replace(link);
+    let e = &u.slot[slot as usize];
+    e.locator.set(k.locator);
+    e.key_hash.set(k.hash);
+    e.key_fp64.set(k.fp64);
+    e.xid.set(xid);
+    e.prev_slot.set(0);
+    e.heap_tid.set(tid.to_u64());
+    e.inline_key.set(k.bytes);
+    e.inline_len.set(k.len);
+    e.state.set(SIFT_UNIQ_ACTIVE);
+    e.next_slot.set(head);
+    if head != 0 {
+        u.slot[head as usize - 1].prev_slot.set(link);
+    }
+    let subid = xact::current_subxact();
+    OWNED.with(|c| c.borrow_mut().push(Owned { slot, stripe: st_idx as u32, xid, subid, locator: k.locator }));
+    Ok(true)
 }
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(out: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let u = &*registry()?;
-            let mut n = 0i64;
-            for e in &u.slot {
-                if e.state == SIFT_UNIQ_ACTIVE {
-                    n += 1;
-                }
-            }
-            *out = n;
+            *out = registry()?.slot.iter().filter(|e| e.active()).count() as i64;
             Ok(())
         })
     }
@@ -487,8 +382,7 @@ pub unsafe extern "C" fn sift_r3_uniq_shm_test_active(out: *mut i64, err: *mut S
 pub unsafe extern "C" fn sift_r3_uniq_shm_test_sweep(stripe: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let u = &mut *registry()?;
-            sweep_ended(u, stripe as usize);
+            registry()?.sweep_ended(stripe as usize)?;
             Ok(())
         })
     }

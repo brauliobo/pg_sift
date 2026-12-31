@@ -1,8 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
-use sift_f2_part::lookup::dict::{
-    BtreePrefixScore, btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask, score_lookup_btree,
-};
+use sift_f2_part::lookup::dict::{btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask};
 #[derive(Debug)]
 pub struct SiftRsLookupCollectPrefetchFksArgs {
     pub fks: *const i64,
@@ -48,19 +46,6 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
 pub unsafe fn sift_rs_lookup_btree_last_key(keys: *const i8, n: c_int) -> c_int {
     let len = usize::try_from(n).unwrap_or(0);
     btree_last_distinct_key(unsafe { opt_slice(keys, len) })
-}
-pub fn sift_rs_lookup_btree_score(
-    mask: u32,
-    want: u32,
-    is_unique: bool,
-    is_partial: bool,
-    nconst: c_int,
-    nind: c_int,
-    out: &mut BtreePrefixScore,
-) -> bool {
-    let res = score_lookup_btree(mask, want, is_unique, is_partial, nconst, nind);
-    *out = res;
-    res.ok
 }
 pub fn sift_rs_lookup_hdr_attrs_mask(lk_attr: i16, key0: i16, key1: i16, n_out: u16, out0: i16, out1: i16) -> u64 {
     lookup_hdr_attrs_mask(lk_attr, key0, key1, n_out, out0, out1)

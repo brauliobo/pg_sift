@@ -50,10 +50,10 @@ use crate::storage::compact::runner::vac::pg_leaves::{
     sift_f2v_drop_commit_manifest, sift_f2v_drop_read_anchor, sift_f2v_drop_reclaim_granule,
     sift_f2v_drop_store_has_reclaim,
 };
-unsafe fn exception_granules(rel: *mut sift_abi::HostRel, part: *const CSiftPart, n: &mut c_int) -> *mut u32 {
+unsafe fn exception_granules(rel: &sift_abi::HostRel, part: *const CSiftPart, n: &mut c_int) -> *mut u32 {
     unsafe {
         let mut len = 0u64;
-        let ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut len).cast::<CVariantExcSummary>();
+        let ex = sift_part_read_section(rel.as_ptr(), part, SEC_VARIANT_EXC, &mut len).cast::<CVariantExcSummary>();
         let ne = if ex.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
         let g = pg_alloc(ptr::null_mut(), (ne.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
         for i in 0..ne.max(0) as usize {
@@ -74,11 +74,11 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 ) {
     unsafe {
         let mut ng: c_int = 0;
-        let g = exception_granules(rel, (*pin).part, &mut ng);
+        let g = exception_granules(&*rel, (*pin).part, &mut ng);
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
             let gb = sift_f2_gbuf_load(rel, store, pin.cast(), *g.add(k));
-            sift_f2v_drop_reclaim_granule(rel, store, gb.cast(), v);
+            sift_f2v_drop_reclaim_granule(&*rel, store, gb.cast(), v);
             sift_f2_gbuf_unref(gb.cast());
         }
         pg_free(g);
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 }
 
 pub unsafe fn sift_drop_wide_extents(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     part_id: u32,
     parts: *const CSiftPartDesc,
@@ -111,8 +111,8 @@ pub unsafe fn sift_drop_wide_extents(
                 if d.is_null() || ((*d).ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                     continue;
                 }
-                let pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, d, part_id).cast()).cast();
-                sift_part_wide_extents(rel, store, pin, &mut v);
+                let pin = sift_f2_pin_hold(sift_f2_pin_open(rel.as_ptr(), store, d, part_id).cast()).cast();
+                sift_part_wide_extents(rel.as_ptr(), store, pin, &mut v);
                 sift_f2_pin_unhold(pin.cast());
             }
         }
@@ -121,27 +121,27 @@ pub unsafe fn sift_drop_wide_extents(
     }
 }
 pub unsafe fn sift_drop_clear_vm(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     parts: *const CSiftPartDesc,
     np: c_int,
     gens: *const u64,
     ngens: c_int,
 ) {
     unsafe {
-        if !sift_tbl_is_table(rel) {
+        if !sift_tbl_is_table(rel.as_ptr()) {
             return;
         }
         let ranges = pg_alloc(ptr::null_mut(), (ngens.max(1) as usize) * 8, false);
         let nranges = sift_drop_vm_ranges(parts.cast(), np, gens, ngens, ranges.cast());
-        crate::host::sift_tbl_vm_clear_ranges(rel, ranges.cast(), nranges);
+        crate::host::sift_tbl_vm_clear_ranges(rel.as_ptr(), ranges.cast(), nranges);
         if nranges > 0 && sift_f2v_drop_vm_note_eligible(rel) {
-            crate::host::sift_tbl_vm_note_orphans(rel);
+            crate::host::sift_tbl_vm_note_orphans(rel.as_ptr());
         }
         pg_free(ranges);
     }
 }
 unsafe fn commit_partition(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     slot: c_int,
     cutoff: i64,
@@ -155,7 +155,7 @@ unsafe fn commit_partition(
             sift_f2v_drop_read_anchor(rel, e, anchor.as_mut_ptr());
         }
         let mut np: c_int = 0;
-        let parts = sift_manifest_read_parts(rel, e, &mut np);
+        let parts = sift_manifest_read_parts(rel.as_ptr(), e, &mut np);
         for i in 0..np.max(0) as usize {
             if sift_ttl_classify(parts.add(i).cast(), slot, cutoff) == SIFT_TTL_EXPIRED {
                 let _ = sift_dv_refresh_desc(rel, parts.add(i).cast());
@@ -202,7 +202,7 @@ unsafe fn commit_partition(
             if (*plan).ndrop > 0 {
                 sift_drop_clear_vm(rel, parts, np, (*plan).drop_gens, (*plan).ndrop);
                 let newest = sift_drop_newest_xid(parts.cast(), np, (*plan).drop_gens, (*plan).ndrop);
-                let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, newest);
+                let _ = sift_wal_snapshot_conflict(rel.as_ptr(), INVALID_BLOCK_NUMBER, newest);
             }
             sift_f2v_drop_commit_manifest(
                 rel,
@@ -226,7 +226,7 @@ unsafe fn commit_partition(
     }
 }
 pub unsafe fn sift_f2_drop_parts_before_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     slot: c_int,
     cutoff: i64,
@@ -234,20 +234,21 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
 ) -> Result<SiftDropResult, SiftError> {
     unsafe {
         let mut res: SiftDropResult = FromZeros::new_zeroed();
-        if sift_stage_has_pending(rel) {
-            sift_stage_flush(rel);
+        if sift_stage_has_pending(rel.as_ptr()) {
+            sift_stage_flush(rel.as_ptr());
         }
-        let all = sift_manifest_read_range(rel, ptr::null(), ptr::null());
+        let all = sift_manifest_read_range(rel.as_ptr(), ptr::null(), ptr::null());
         let old_cx = sift_f2d_current_mcxt();
         let part_cx = sift_mem_allocset_create(old_cx, c"sift drop partition".as_ptr());
         for i in 0..all.n.max(0) as usize {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
             let listed = all.entries.add(i);
-            let skippable = sift_drop_partition_skippable(listed.cast(), part_has_col_delta(rel, listed), slot, cutoff);
+            let skippable =
+                sift_drop_partition_skippable(listed.cast(), part_has_col_delta(rel.as_ptr(), listed), slot, cutoff);
             let mut flagged = false;
             if skippable {
                 let mut np: c_int = 0;
-                let ps = sift_manifest_read_parts(rel, listed, &mut np);
+                let ps = sift_manifest_read_parts(rel.as_ptr(), listed, &mut np);
                 for j in 0..np.max(0) as usize {
                     flagged |= ((*ps.add(j)).ext_flags & SIFT_PART_EXT_EXPIRED) != 0;
                 }
@@ -257,7 +258,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 let settled = PartLock::Compact.of(&*rel, (*listed).part_id).try_hold(LockMode::EXCLUSIVE)?;
                 if settled.is_none() {
                     let mut np: c_int = 0;
-                    let ps = sift_manifest_read_parts(rel, listed, &mut np);
+                    let ps = sift_manifest_read_parts(rel.as_ptr(), listed, &mut np);
                     let mut exp = 0;
                     for j in 0..np.max(0) as usize {
                         if sift_ttl_classify(ps.add(j).cast(), slot, cutoff) == SIFT_TTL_EXPIRED {
@@ -269,7 +270,12 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 } else {
                     let _change = PartLock::Change.of(&*rel, (*listed).part_id).hold(LockMode::EXCLUSIVE)?;
                     let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-                    if sift_manifest_find_entry(rel, (*listed).part_id, (*listed).key_lo.as_ptr(), &mut entry) {
+                    if sift_manifest_find_entry(
+                        rel,
+                        (*listed).part_id,
+                        (*listed).key_lo.as_ptr(),
+                        (&raw mut entry).cast(),
+                    ) {
                         commit_partition(rel, store, slot, cutoff, horizon, &mut res, &entry);
                     }
                 }
@@ -284,7 +290,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
             return Ok(res);
         }
         if (*store).nscopes > 0 {
-            let _ = sift_f2_scope_refresh(rel);
+            let _ = sift_f2_scope_refresh(rel.as_ptr());
         }
         let _ = sift_fsm_reclaim(rel);
         sift_f2v_drop_finish_stats(rel, store);

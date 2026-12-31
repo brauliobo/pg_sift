@@ -1,17 +1,15 @@
+pub use crate::f2::manifest::batch::{sift_manifest_batch_end, sift_manifest_batch_publish};
 pub use crate::f2::manifest::common::CSiftFsmStats;
 pub use crate::f2::manifest::fsm::entry::{sift_fsm_quarantine_peek, sift_fsm_reusable_blocks, sift_fsm_stats_fast};
 pub use crate::f2::manifest::fsm::rt_reclaim::sift_fsm_reclaim_maintenance;
 pub use crate::f2::manifest::fsm::rt_release::{sift_fsm_meta_pool_drain, sift_fsm_reclaim};
-pub use crate::f2::manifest::fsm::rt_release::{
-    sift_fsm_quarantine_backpressure, sift_fsm_quarantine_backpressure_for,
-};
+pub use crate::f2::manifest::fsm::rt_release::{sift_fsm_quarantine_backpressure, under_backpressure};
+pub use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 pub use crate::f2::manifest::fsm::rt_sweep::sift_fsm_sweep_due;
 pub use crate::f2::manifest::fsm_quarantine::CSiftFsmQuarantinePeek;
-pub use crate::f2::manifest::mf::rt_owners::{
-    sift_manifest_batch_end, sift_manifest_batch_publish, sift_manifest_require_owners,
-};
+pub use crate::f2::manifest::mf::rt_owners::sift_manifest_require_owners;
 pub use crate::f2::manifest::mf::rt_read::sift_manifest_pack_due;
-use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftManifestRead, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -25,14 +23,10 @@ pub use crate::f2::storage::root::rel::meta::{sift_col_meta_maybe_upgrade_24, si
 pub use crate::f2::storage::root::rel::rel::sift_f2_rel;
 pub use crate::f2::storage::root::tail::rehome::sift_f2_tail_rehome_settled;
 use core::ffi::{c_int, c_void};
-use sift_abi::handles::{SiftF2KllCols, SiftManifestBatch, SiftManifestEdit, SiftPartIn, SiftSecInput};
-#[inline]
-pub unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
-    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
-}
+use sift_abi::handles::{SiftManifestBatch, SiftPartIn, SiftSecInput};
 #[inline]
 pub unsafe fn sift_fsm_tail_shrink(rel: *mut sift_abi::HostRel, force: bool) -> CSiftTailShrinkResult {
-    let r = unsafe { crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(rel, force) };
+    let r = unsafe { crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink(&*rel, force) };
     CSiftTailShrinkResult {
         pages_freed: r.pages_freed,
         lock_skipped: r.lock_skipped,
@@ -40,24 +34,13 @@ pub unsafe fn sift_fsm_tail_shrink(rel: *mut sift_abi::HostRel, force: bool) -> 
         _pad: [0; 6],
     }
 }
+pub use crate::f2::manifest::mf::rt_read::sift_manifest_find_entry;
 #[inline]
-pub unsafe fn sift_manifest_find_entry(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    out: *mut CSiftPartitionEntry,
-) -> bool {
-    unsafe { crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel, part_id, key_lo, out.cast()) }
-}
-#[inline]
-pub fn sift_manifest_read_leaf_from(rel: *mut sift_abi::HostRel, key: *const u8) -> CSiftManifestRead {
+pub fn sift_manifest_read_leaf_from(rel: &sift_abi::HostRel, key: *const u8) -> CSiftManifestRead {
     let r = crate::f2::manifest::mf::rt_read::sift_manifest_read_leaf_from(rel, key);
     CSiftManifestRead { entries: r.entries, n: r.n, pages: r.pages, version: r.version, path_hi: r.path_hi, _pad0: 0 }
 }
-#[inline]
-pub unsafe fn sift_manifest_commit(rel: *mut sift_abi::HostRel, edit: *mut SiftManifestEdit) -> u64 {
-    unsafe { crate::f2::manifest::mf::rt_write::sift_manifest_commit(rel, edit.cast()) }
-}
+pub use crate::f2::manifest::mf::rt_write::sift_manifest_commit;
 #[inline]
 pub unsafe fn sift_manifest_batch_begin(
     rel: *mut sift_abi::HostRel,
@@ -65,11 +48,11 @@ pub unsafe fn sift_manifest_batch_begin(
     version: u64,
     key_sig: u32,
 ) -> *mut SiftManifestBatch {
-    unsafe { crate::f2::manifest::mf::rt_owners::sift_manifest_batch_begin(rel, entry.cast(), version, key_sig).cast() }
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_begin(rel, entry.cast(), version, key_sig).cast() }
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_put(list: *mut SiftManifestBatch, d: *const CSiftPartDesc) {
-    unsafe { crate::f2::manifest::mf::rt_owners::sift_manifest_batch_put(list.cast(), d.cast()) };
+    unsafe { crate::f2::manifest::batch::sift_manifest_batch_put(list.cast(), d.cast()) };
 }
 #[inline]
 pub unsafe fn sift_manifest_batch_expect(list: *mut SiftManifestBatch, d: *const CSiftPartDesc, stream_len: u32) {
@@ -98,14 +81,7 @@ pub use crate::f2::storage::store::sift_f2_store_open;
 pub unsafe fn sift_f2_unnamed_path_ids(s: *const CSiftF2Store) -> *const c_void {
     unsafe { crate::f2::storage::store::sift_f2_unnamed_path_ids(s).cast() }
 }
-#[inline]
-pub unsafe fn sift_part_open_desc(
-    rel: *mut sift_abi::HostRel,
-    d: *const CSiftPartDesc,
-    part_id: u32,
-) -> *mut crate::f2::storage::abi::structs::CSiftPart {
-    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
-}
+pub(crate) use crate::f2::storage::part::base::api::sift_part_open_desc;
 #[inline]
 pub unsafe fn sift_f2_pin_open(
     rel: *mut sift_abi::HostRel,
@@ -125,14 +101,7 @@ pub unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, inp: *const SiftPartI
         core::ptr::read(core::ptr::from_ref(&d).cast::<CSiftPartDesc>())
     }
 }
-#[inline]
-pub unsafe fn sift_f2_kll_begin(
-    cx: *mut sift_abi::HostMemCtx,
-    kll_spec: *const SiftF2KllCols,
-    part_gen: u64,
-) -> *mut crate::host::CSiftF2KllBuild {
-    unsafe { crate::host::sift_f2_kll_begin(cx, kll_spec.cast(), part_gen) }
-}
+pub(crate) use crate::host::sift_f2_kll_begin;
 #[inline]
 pub unsafe fn sift_f2_kll_add_granule(
     kll: *mut crate::host::CSiftF2KllBuild,
@@ -150,18 +119,7 @@ pub unsafe fn sift_f2_kll_add_section(
 ) {
     unsafe { crate::host::sift_f2_kll_add_section(kll, secs.cast(), nsec) };
 }
-#[inline]
-pub unsafe fn sift_del_bulk(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    recs: *const c_void,
-    n: c_int,
-    fold_pending: bool,
-    spec: *const CSiftPartSpec,
-) -> c_int {
-    unsafe { crate::f2::storage::l0::del::sift_del_bulk(rel, part_id, key_lo, recs.cast(), n, fold_pending, spec) }
-}
+pub use crate::f2::storage::l0::del::sift_del_bulk;
 #[inline]
 pub unsafe fn sift_l0_slab_due(
     rel: *mut sift_abi::HostRel,
@@ -175,18 +133,11 @@ pub unsafe fn sift_l0_slab_due(
         wait_xid: r.wait_xid,
     }
 }
-#[inline]
-pub unsafe fn sift_pend_del_worker_ready(
-    rel: *mut sift_abi::HostRel,
-    e: *const CSiftPartitionEntry,
-    rescan: bool,
-) -> bool {
-    unsafe { crate::f2::storage::l0::del::sift_pend_del_worker_ready(rel, e.cast(), rescan) }
-}
 pub use crate::f2::storage::compact::dict::sift_dict_merge_spec;
+pub use crate::f2::storage::l0::del::sift_pend_del_worker_ready;
 #[inline]
 pub unsafe fn sift_compact_join_outputs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     out: *mut CSiftPartDesc,
     slots: *const c_int,
@@ -212,37 +163,4 @@ pub unsafe fn sift_compact_join_outputs(
         )
     };
 }
-#[inline]
-pub unsafe fn sift_compact_join_parts_at_level(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    at: *const *const CSiftPartDesc,
-    n: c_int,
-    spec: *const CSiftPartSpec,
-    cut: *const crate::f2::storage::abi::structs::CSiftCompactCut,
-    bounds_hold: bool,
-    horizon: u64,
-    keep_level: bool,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-    res: *mut crate::f2::storage::compact::exec::CSiftCompactResult,
-    out: *mut CSiftPartDesc,
-) -> bool {
-    unsafe {
-        crate::f2::storage::compact::runner::part_io::sift_compact_join_parts_at_level(
-            rel,
-            part_id,
-            at.cast(),
-            n,
-            spec,
-            cut.cast(),
-            bounds_hold,
-            horizon,
-            keep_level,
-            rel_ext,
-            nrel,
-            res.cast(),
-            out.cast(),
-        )
-    }
-}
+pub(crate) use crate::f2::storage::compact::runner::part_io::sift_compact_join_parts_at_level;

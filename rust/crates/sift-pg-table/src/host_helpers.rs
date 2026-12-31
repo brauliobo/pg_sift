@@ -3,7 +3,7 @@ use core::ptr;
 use sift_abi::bytes::u64_at;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_limit_get, sift_host_realloc};
+use sift_pg_base::c::{limit_of, sift_host_alloc, sift_host_free, sift_host_realloc};
 use sift_pg_base::string_info;
 #[inline]
 pub unsafe fn host_alloc(cx: *mut HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut u8 {
@@ -48,7 +48,7 @@ pub unsafe fn si_pad(si: *mut c_void, start: i32, align: usize) -> Result<(), Si
 pub use sift_pg_base::string_info::{len as si_len, reset as si_reset};
 #[inline]
 pub fn host_limit(name: &CStr, default_val: i64) -> i64 {
-    unsafe { sift_host_limit_get(name.as_ptr(), default_val) }
+    limit_of(name, default_val)
 }
 #[inline]
 pub unsafe fn write_err(err: *mut SiftErrBuf, st: SiftStatus, msg: &str, detail: &str, hint: &str) {

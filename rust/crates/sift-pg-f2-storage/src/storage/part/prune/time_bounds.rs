@@ -1,4 +1,7 @@
 use super::*;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
+use crate::f2::storage::meta::key_plan_probe::{sift_key_marks_list_spans, sift_key_marks_spans};
+use crate::f2::storage::part::marks::sift_rs_part_key_marks;
 use sift_abi::handles::{SiftF2Rel, SiftF2Store, SiftPartitionEntry};
 #[derive(Copy, Clone)]
 enum ZoneProbe {
@@ -33,7 +36,7 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
 }
 
 unsafe fn first_true(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const CSecDirEntry,
     ng: u32,
@@ -48,7 +51,7 @@ unsafe fn first_true(
         let off = ((col as u64) * u64::from(ng) + (mid as u64)) * zsz;
         unsafe {
             sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel,
+                rel.as_ptr(),
                 part,
                 zs,
                 off,
@@ -111,14 +114,12 @@ pub unsafe fn sift_rs_f2_granule_spans(
             let zs = sift_f2d_part_section(part, SEC_ZONES);
             let in_key = part_gen >= ksr.trusted_gen;
             let km = if in_key && plan_state == SIFT_KEY_PLAN_RANGES {
-                let mut kmp = ptr::null();
-                crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, part.cast_mut(), f.cast(), &mut kmp)?;
-                kmp
+                sift_rs_part_key_marks(&*rel, part, f.cast())?.and_then(HeldKeyMarks::get)
             } else {
-                ptr::null()
+                None
             };
             let max_spans = ng / 2 + ng % 2;
-            let cap = if !km.is_null() {
+            let cap = if km.is_some() {
                 crate::f2::storage::meta::key_plan_probe::sift_key_span_capacity(plan.cast(), ng)
             } else if ksr.n_in_vals > 0 {
                 max_spans
@@ -139,9 +140,9 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 *n_out = 0;
                 return Ok(());
             }
-            if !km.is_null() {
-                let n = sift_f2d_key_marks_spans(km, plan.cast(), spans, !plan_lead.is_null());
-                *n_out = n;
+            if let Some(km) = km {
+                let list = if plan_lead.is_null() { sift_key_marks_spans } else { sift_key_marks_list_spans };
+                *n_out = list(&km, plan.cast(), spans);
                 return Ok(());
             }
             let fr = &*f;
@@ -197,15 +198,15 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 let mut g0 = 0u32;
                 let mut g1 = ng;
                 if kr.null_only && (lead_flags & SIFT_KEY_NULLS_FIRST) != 0 {
-                    g1 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNoNulls)?;
+                    g1 = first_true(&*rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNoNulls)?;
                 } else if kr.null_only {
-                    g0 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNulls)?;
+                    g0 = first_true(&*rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::HoldsNulls)?;
                 } else if kr.has_lo || kr.has_hi {
                     if kr.has_lo {
-                        g0 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::ReachesRange)?;
+                        g0 = first_true(&*rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::ReachesRange)?;
                     }
                     if kr.has_hi {
-                        g1 = first_true(rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::PassesRange)?;
+                        g1 = first_true(&*rel, part, zs, ng, lead_col, kr, lead_flags, ZoneProbe::PassesRange)?;
                     }
                 }
                 if g0 >= g1 {

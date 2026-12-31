@@ -9,6 +9,8 @@ use sift_f2_agg::scope::merge_lookup::{
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 pub use sift_f2_scope_store::scope_common_consts::*;
+#[cfg(feature = "testing")]
+use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 pub type Datum = usize;
 pub type Oid = u32;
@@ -261,11 +263,11 @@ pub use crate::f2::consts::{
 pub use sift_pg_f2_storage::host::SIFT_SCOPE_MEAS_CAP;
 #[cfg(feature = "testing")]
 pub fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: usize) {
-    use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note, sift_r3_current_mcxt};
+    use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note};
     use sift_pg_base::abi::engine::CMemTracker;
     unsafe {
         let mut tracker = CMemTracker::default();
-        sift_mem_init_sub(&mut tracker, name.as_ptr(), sift_r3_current_mcxt(), false, budget);
+        sift_mem_init_sub(&mut tracker, name.as_ptr(), xact::current_context(), false, budget);
         sift_memtrack_note((&raw mut tracker).cast(), held);
         sift_mem_end(&mut tracker);
     }

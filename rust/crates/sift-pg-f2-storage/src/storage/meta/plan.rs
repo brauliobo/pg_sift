@@ -1,5 +1,5 @@
 use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
-use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator};
+use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -7,6 +7,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::pg::RelFields as _;
 const META_PLAN_CACHE_SLOTS: usize = 64;
 const META_SIZE: usize = 432;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
@@ -358,7 +359,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SiftColMetaPageData::default(), |out| {
             sift_rs_col_meta_read_tail_inline(
-                rel,
+                &*rel,
                 inline_entries.cast(),
                 n,
                 tail_buf,
@@ -378,7 +379,7 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
     unsafe { sift_col_meta_read_tail_inline(rel, ptr::null_mut(), ptr::null_mut(), tail_buf, tail_cap, tail_len_out) }
 }
 pub unsafe fn sift_rs_col_meta_read_tail_inline(
-    rel: *mut HostRel,
+    rel: &HostRel,
     inline_entries: *mut *mut c_void,
     n: *mut c_int,
     tail_buf: *mut u8,
@@ -391,8 +392,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
         sift_pg_base::guard::write_opt(n, 0);
         sift_pg_base::guard::write_opt(tail_len_out, 0);
         if !sift_f2d_struct_read_active() {
-            let mut loc = CRelFileLocator::default();
-            sift_f2d_rel_locator(rel, &mut loc);
+            let loc = rel.locator();
             let hit = META_PLAN.with(|cell| {
                 let cache = cell.borrow();
                 if cache.depth <= 0 {

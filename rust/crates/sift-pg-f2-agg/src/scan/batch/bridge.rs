@@ -381,7 +381,7 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         let mut poss = false;
         let res = pg_try(|eb| {
             sift_rs_f2_key_set(
-                c.index,
+                &*c.index,
                 c.f.cast(),
                 preds.as_ptr().cast(),
                 n as i32,

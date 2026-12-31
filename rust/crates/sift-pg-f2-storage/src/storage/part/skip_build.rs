@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{
     CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
-    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps,
-    sift_f2d_dict_code, sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
+    SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_dict_code, sift_f2d_aux_skip_budget,
+    sift_f2d_aux_skip_caps, sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::granule::maxalign64;
 use crate::f2::storage::abi::structs::CSiftRows;
@@ -126,7 +126,7 @@ unsafe fn str_granule(
                         *c.dcode.add(r) as usize
                     } else {
                         let s = str_at(c, r);
-                        sift_f2d_dict_code(dict, s.as_ptr().cast::<c_char>(), s.len() as u32) as usize
+                        sift_dict_code(dict.cast(), s.as_ptr().cast::<c_char>(), s.len() as u32) as usize
                     })
                 });
                 let si = b.stream_of(col, SkipKind::DictBitset, nwords);

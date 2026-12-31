@@ -454,7 +454,7 @@ pub unsafe fn sift_merge_lookup_check_slot(p: *mut CMergeLookupPlan, r: *const S
             let mut stamps_matched = false;
             if r.part.ngranules > 0
                 && sift_lookup_route_record_pruned(
-                    p.index,
+                    &*p.index,
                     &raw mut p.lctx,
                     p.previous,
                     r,
@@ -488,7 +488,8 @@ pub unsafe fn sift_merge_lookup_check_slot(p: *mut CMergeLookupPlan, r: *const S
                     }
                     p.view_ok = sift_derived_list_matches_view(p.dlp, view);
                     if p.view_ok {
-                        p.stamps_current = sift_derived_list_stamps_current(prev.verdict, p.dlp, view_ref.snapshot);
+                        p.stamps_current =
+                            sift_derived_list_stamps_current(prev.verdict.cast(), p.dlp, view_ref.snapshot);
                     }
                 }
             }

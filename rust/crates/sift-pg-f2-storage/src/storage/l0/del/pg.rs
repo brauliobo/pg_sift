@@ -4,7 +4,7 @@ use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta, sift_uncommitted_guard_abort_quiet,
     sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
-use crate::f2::manifest::fsm::rt_release::release_unpublished_inner;
+use crate::f2::manifest::fsm::rt_release::{alloc_meta_page_top, release_unpublished, single_blocks};
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, part_tail_commit_heads_inner};
 use crate::f2::manifest::mf::rt_read::lock_part_inner;
@@ -87,16 +87,15 @@ unsafe fn pd_room(page: *const u8, recs: *const CPendDelRec, n: c_int, waiting: 
 pub(crate) unsafe fn meta_new_inner(rel: *mut sift_abi::HostRel, guard: *mut c_void) -> Result<CMetaNew, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
     if !guard.is_null() {
-        unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut blk) }?;
+        unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), &*rel, &mut blk) }?;
     } else {
-        blk = crate::f2::manifest::fsm::rt_release::alloc_meta_page_top_inner(rel)?;
+        blk = alloc_meta_page_top(unsafe { &*rel })?;
     }
-    let gen_id = new_gen_inner(rel, 1)?;
+    let gen_id = new_gen_inner(unsafe { &*rel }, 1)?;
     Ok(CMetaNew { blk, _pad: 0, gen_id })
 }
 pub(crate) fn meta_new_release_inner(rel: *mut sift_abi::HostRel, blk: u32) -> Result<(), SiftError> {
-    let mut n: c_int = 1;
-    release_unpublished_inner(rel, true, &blk, ptr::null_mut(), &mut n)
+    release_unpublished(unsafe { &*rel }, &mut single_blocks(&[blk]))
 }
 fn lock_pd_page_buf(
     rel: *mut sift_abi::HostRel,
@@ -442,7 +441,7 @@ pub(super) unsafe fn write_chain_pages_inner(
             if commit {
                 let mut st = CChainStamp::default();
                 if cur != INVALID_BLOCK_NUMBER {
-                    { sift_r3_pend_del_stamp(rel, part_id, cur, SIFT_PD_CHAIN_ALL, &mut st) }?;
+                    { sift_r3_pend_del_stamp(&*rel, part_id, cur, SIFT_PD_CHAIN_ALL, &mut st) }?;
                 }
                 let edit = CSiftManifestEdit {
                     part_id,
@@ -455,7 +454,7 @@ pub(super) unsafe fn write_chain_pages_inner(
                     ..CSiftManifestEdit::default()
                 };
 
-                part_tail_commit_heads_inner(rel, entry.cast(), tv.cast(), &edit)?;
+                part_tail_commit_heads_inner(&*rel, entry.cast(), tv.cast(), &edit)?;
             }
             Ok(())
         })();
@@ -519,10 +518,10 @@ pub(super) unsafe fn pend_del_append_inner(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let key = &*key_lo.cast::<[u8; 40]>();
-        let (entry_wire, _lock) = lock_part_inner(rel, &mut part_id, key)?;
+        let (entry_wire, _lock) = lock_part_inner(&*rel, &mut part_id, key)?;
         let entry_buf: CPartitionEntryBuf = ptr::read((&raw const entry_wire).cast());
         let mut tv_buf = CPartTailViewBuf([0u8; 264]);
-        mf_part_tail_read_res(rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())?;
+        mf_part_tail_read_res(&*rel, entry_buf.0.as_ptr(), tv_buf.0.as_mut_ptr())?;
         let mut head = tv_buf.pd_head();
         let mut pages: c_int = 0;
         while n > 0 {

@@ -12,11 +12,10 @@ use crate::manifest::mf::rt_parts::{bump_counter_inner, new_gen_inner, peek_head
 use crate::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::manifest::mf::rt_write::{find_entry_idx, find_leaf, read_leaves, run_change_inner};
 use crate::manifest::ops::{
-    sift_mf_fold_entry, sift_mf_refresh_hot_active, sift_rs_mf_format_delta_page, sift_rs_mf_merge_bounds,
-    sift_rs_mf_split_entry,
+    sift_mf_fold_entry, sift_rs_mf_format_delta_page, sift_rs_mf_merge_bounds, sift_rs_mf_split_entry,
 };
 use crate::manifest::owners_batch::sift_rs_mf_split_empty;
-use crate::manifest::pg_io::{pg_call_res, sift_f2_pg_rel_is_index, sift_f2_pg_rel_name};
+use crate::manifest::pg_io::{pg_call_res, sift_f2_pg_rel_is_index};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -28,8 +27,9 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 fn write_partlist_inner(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     generation: u64,
     parts: &[SiftPartDesc],
@@ -71,7 +71,7 @@ fn write_partlist_inner(
 }
 
 fn write_delta_inner(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     generation: u64,
     prev_blk: u32,
@@ -107,9 +107,9 @@ fn write_delta_inner(
     Ok(blk)
 }
 pub(crate) fn build_scopes_inner(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &mut MfTree,
-    ch: &mut MfChange,
+    ch: &mut MfChange<'_>,
     e: &CSiftManifestEdit,
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
@@ -118,7 +118,7 @@ pub(crate) fn build_scopes_inner(
         let (mut cur, mut ncur, mut old_blks) = (ptr::null_mut(), 0i32, ptr::null_mut());
         let mut nold_blks = 0i32;
         sift_rs_scopedir_read(
-            rel,
+            rel.as_ptr(),
             &t.meta,
             &mut cur,
             &mut ncur,
@@ -203,11 +203,11 @@ pub(crate) fn build_scopes_inner(
         write_res
     }
 }
-fn note_key_edit(rel: *mut sift_abi::HostRel, ch: &mut MfChange, e: &CSiftManifestEdit) -> Result<(), SiftError> {
+fn note_key_edit(rel: &sift_abi::HostRel, ch: &mut MfChange<'_>, e: &CSiftManifestEdit) -> Result<(), SiftError> {
     if e.nadd == 0 {
         return Ok(());
     }
-    if e.key_sig == 0 && !unsafe { sift_f2_pg_rel_is_index(rel) } {
+    if e.key_sig == 0 && !sift_f2_pg_rel_is_index(rel) {
         return Err(SiftError::invariant(format!(
             "sift_table \"{}\": an edit adds parts in no key",
             rel_name_str(rel)
@@ -217,9 +217,9 @@ fn note_key_edit(rel: *mut sift_abi::HostRel, ch: &mut MfChange, e: &CSiftManife
     Ok(())
 }
 fn apply_tail_edit(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &MfTree,
-    ch: &mut MfChange,
+    ch: &mut MfChange<'_>,
     created: &mut MfCreated,
     ent: &mut SiftPartitionEntry,
     e: &CSiftManifestEdit,
@@ -293,9 +293,9 @@ fn apply_tail_edit(
     Ok(())
 }
 pub(crate) fn apply_edit_inner(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     t: &mut MfTree,
-    ch: &mut MfChange,
+    ch: &mut MfChange<'_>,
     created: &mut MfCreated,
     e: &CSiftManifestEdit,
 ) -> Result<(), SiftError> {
@@ -456,13 +456,13 @@ pub(crate) fn apply_edit_inner(
                 ch.struct_release.push(*e.struct_release.add(i));
             }
         }
-        sift_mf_refresh_hot_active(&mut ent);
+        ent.refresh_hot_active();
         ch.ents[idx] = ent;
         ch.account(&before, &ent);
         Ok(())
     }
 }
-fn entry_unsettled(rel: *mut sift_abi::HostRel, e: &SiftPartitionEntry) -> Result<bool, SiftError> {
+fn entry_unsettled(rel: &sift_abi::HostRel, e: &SiftPartitionEntry) -> Result<bool, SiftError> {
     if is_tail_backed(e) {
         let mut v = CSiftPartTailView::none(true);
         part_tail_read_inner(rel, e, &mut v)?;
@@ -473,33 +473,33 @@ fn entry_unsettled(rel: *mut sift_abi::HostRel, e: &SiftPartitionEntry) -> Resul
         || (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 }
 pub unsafe fn sift_manifest_split(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     split_key: *const u8,
 ) -> u64 {
     unsafe {
-        pg_call_res(rel, || {
+        pg_call_res(rel.as_ptr(), || {
             let new_id = bump_counter_inner(rel, true, 1)?;
             let klo = *key_lo.cast::<BoundBytes>();
             let _ = run_change_inner(rel, &[part_id, new_id], None, false, |rel, t, ch, _cr| {
-                let lf = find_leaf(t, klo.as_ptr());
+                let lf = find_leaf(t, &klo);
                 read_leaves(t, lf, 1, ch)?;
                 let idx = find_entry_idx(ch, part_id, &klo)?;
-                if entry_unsettled(rel.cast(), &ch.ents[idx])? {
+                if entry_unsettled(rel, &ch.ents[idx])? {
                     return Err(SiftError::prereq(
                         format!(
                             "sift index \"{}\": partition {part_id} still holds a slab, pending deletes or a column delta chain",
-                            rel_name_str(rel.cast())
+                            rel_name_str(rel)
                         ),
                         "Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.",
                     ));
                 }
-                let parts = read_parts_vec(rel.cast(), &ch.ents[idx], None, None, Some(&mut t.state.pages_read), None)?
+                let parts = read_parts_vec(rel, &ch.ents[idx], None, None, Some(&mut t.state.pages_read), None)?
                     .unwrap_or_default();
                 let mut neu = SiftPartitionEntry::default();
                 let mut retired_tail = INVALID_BLOCK_NUMBER;
-                let rname = sift_f2_pg_rel_name(rel.cast());
+                let rname = &rel.name();
                 (sift_rs_mf_split_entry(
                     rname,
                     &mut ch.ents[idx],
@@ -522,11 +522,7 @@ pub unsafe fn sift_manifest_split(
         })
     }
 }
-pub(crate) fn split_empty_inner(
-    rel: *mut sift_abi::HostRel,
-    keys: *const BoundBytes,
-    n: c_int,
-) -> Result<u64, SiftError> {
+pub(crate) fn split_empty_inner(rel: &sift_abi::HostRel, keys: *const BoundBytes, n: c_int) -> Result<u64, SiftError> {
     let first_id = bump_counter_inner(rel, true, n as u64)?;
     let _ = run_change_inner(rel, &[], None, false, |_rel, t, ch, _cr| {
         read_leaves(t, 0, 1, ch)?;
@@ -548,25 +544,26 @@ pub unsafe extern "C" fn sift_manifest_merge(
     drop_lo: *const u8,
 ) {
     unsafe {
-        pg_call_res(rel, || {
+        let rel = &*rel;
+        pg_call_res(rel.as_ptr(), || {
             let (klo, dlo) = (*keep_lo.cast::<BoundBytes>(), *drop_lo.cast::<BoundBytes>());
             let _ = run_change_inner(rel, &[keep_id, drop_id], None, false, |rel, t, ch, cr| {
-                let lk = find_leaf(t, klo.as_ptr());
-                let ld = find_leaf(t, dlo.as_ptr());
+                let lk = find_leaf(t, &klo);
+                let ld = find_leaf(t, &dlo);
                 if lk.abs_diff(ld) > 1 {
                     return Err(SiftError::invalid(format!(
                         "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
-                        rel_name_str(rel.cast())
+                        rel_name_str(rel)
                     )));
                 }
                 read_leaves(t, lk.min(ld), if lk == ld { 1 } else { 2 }, ch)?;
                 let ki = find_entry_idx(ch, keep_id, &klo)?;
                 let di = find_entry_idx(ch, drop_id, &dlo)?;
-                if entry_unsettled(rel.cast(), &ch.ents[ki])? || entry_unsettled(rel.cast(), &ch.ents[di])? {
+                if entry_unsettled(rel, &ch.ents[ki])? || entry_unsettled(rel, &ch.ents[di])? {
                     return Err(SiftError::prereq(
                         format!(
                             "sift index \"{}\": partitions {keep_id} and {drop_id} still hold a slab, pending deletes or a column delta chain",
-                            rel_name_str(rel.cast())
+                            rel_name_str(rel)
                         ),
                         "Flush their slabs, fold their deletes and their column deltas first: only partitions made of parts merge.",
                     ));
@@ -574,10 +571,10 @@ pub unsafe extern "C" fn sift_manifest_merge(
                 if di != ki + 1 && di + 1 != ki {
                     return Err(SiftError::invalid(format!(
                         "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
-                        rel_name_str(rel.cast())
+                        rel_name_str(rel)
                     )));
                 }
-                let rname = sift_f2_pg_rel_name(rel.cast());
+                let rname = &rel.name();
                 let drop_ent = ch.ents[di];
                 (sift_rs_mf_merge_bounds(rname, &mut ch.ents[ki], &drop_ent, di == ki + 1))?;
                 for idx in [ki, di] {
@@ -587,13 +584,13 @@ pub unsafe extern "C" fn sift_manifest_merge(
                         ch.note_tail_bump(ch.ents[idx].part_id);
                         encode_tail(&mut ch.ents[idx], INVALID_BLOCK_NUMBER);
                         ch.ents[idx].flags &= !SIFT_PARTENTRY_HAS_COL_DELTA;
-                        sift_mf_refresh_hot_active(&mut ch.ents[idx]);
+                        ch.ents[idx].refresh_hot_active();
                     }
                 }
                 if ch.ents[di].nparts != 0 {
                     let (fi, si) = if ki < di { (ki, di) } else { (di, ki) };
                     let mut parts = read_parts_vec(
-                        rel.cast(),
+                        rel,
                         &ch.ents[fi],
                         None,
                         Some(&mut ch.old),
@@ -602,7 +599,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
                     )?
                     .unwrap_or_default();
                     let ps = read_parts_vec(
-                        rel.cast(),
+                        rel,
                         &ch.ents[si],
                         None,
                         Some(&mut ch.old),
@@ -619,15 +616,9 @@ pub unsafe extern "C" fn sift_manifest_merge(
                         opt_slice(parts.as_ptr(), (parts.len() as i32).max(0) as usize),
                         parts.len() as i32,
                     );
-                    ch.ents[ki].manifest_gen = new_gen_inner(rel.cast(), 1)?;
-                    ch.ents[ki].manifest_blk = write_partlist_inner(
-                        rel.cast(),
-                        ch.ents[ki].part_id,
-                        ch.ents[ki].manifest_gen,
-                        &parts,
-                        cr,
-                        None,
-                    )?;
+                    ch.ents[ki].manifest_gen = new_gen_inner(rel, 1)?;
+                    ch.ents[ki].manifest_blk =
+                        write_partlist_inner(rel, ch.ents[ki].part_id, ch.ents[ki].manifest_gen, &parts, cr, None)?;
                     let after_k = ch.ents[ki];
                     ch.account(&before_k, &after_k);
                 }

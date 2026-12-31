@@ -31,7 +31,7 @@ pub struct CRsSourceState {
 }
 
 pub unsafe fn sift_rs_mf_source_next(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     max_steps: u64,
     state: &mut CRsSourceState,

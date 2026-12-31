@@ -82,29 +82,6 @@ crate::impl_wire_codec!(
     ]
 );
 
-impl DerivedBranchEntryV2 {
-    #[inline]
-    pub const fn from_base(base: DerivedBranchEntry, content_hash: u64) -> Self {
-        Self {
-            max_src_gen: base.max_src_gen,
-            max_subkey: base.max_subkey,
-            child_blk: base.child_blk,
-            subtree_records: base.subtree_records,
-            content_hash,
-        }
-    }
-
-    #[inline]
-    pub const fn to_base(self) -> DerivedBranchEntry {
-        DerivedBranchEntry {
-            max_src_gen: self.max_src_gen,
-            max_subkey: self.max_subkey,
-            child_blk: self.child_blk,
-            subtree_records: self.subtree_records,
-        }
-    }
-}
-
 /// Deterministic, platform-independent 64-bit content hasher over raw 384-byte records
 /// in a V4 directory leaf (`V4_FLAG_LEAF_HASH`).
 #[derive(Copy, Clone, Debug)]

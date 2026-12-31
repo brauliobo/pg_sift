@@ -152,7 +152,7 @@ pub(super) fn part_promos(rows: &CRows, dicts: *mut *mut CR3DictEnc) -> Result<(
     }
 }
 pub(super) fn write_rows_impl(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
     level: u16,
@@ -167,7 +167,7 @@ pub(super) fn write_rows_impl(
         if n < 1 {
             return Err(invalid_err("sift: a part holds at least one row"));
         }
-        let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
+        let w = part_rows_writer_open_impl(rel.as_ptr(), part_id, part_gen, level, tier)?;
         let writer = &mut *w;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(writer.cx.cast());
         let res = (|| -> Result<(), SiftError> {
@@ -211,13 +211,13 @@ pub(super) fn write_rows_impl(
             }
             if summarize && memory.is_null() {
                 let mut dl = ptr::null_mut();
-                sift_pg_base::host_result!(sift_r3_gpw_derived_begin_try(rel, input.ncols, rows, &mut dl))?;
+                sift_pg_base::host_result!(sift_r3_gpw_derived_begin_try(rel.as_ptr(), input.ncols, rows, &mut dl))?;
                 writer.dl = dl;
             }
             if summarize && input.preagg {
                 let mut pa = ptr::null_mut();
                 sift_pg_base::host_result!(sift_r3_gpw_preagg_begin_for_rows_try(
-                    rel,
+                    rel.as_ptr(),
                     rows,
                     writer.dicts.cast(),
                     writer.gstart,
@@ -387,7 +387,7 @@ pub struct SiftR3PartWriteRowsArgs {
 pub unsafe fn sift_r3_part_write_rows(
     SiftR3PartWriteRowsArgs { rel, part_id, part_gen, level, tier, rows, memory, out }: SiftR3PartWriteRowsArgs,
 ) -> Result<(), sift_host::SiftError> {
-    let d = write_rows_impl(rel, part_id, part_gen, level, tier, unsafe { &*rows.cast() }, memory.cast())?;
+    let d = write_rows_impl(unsafe { &*rel }, part_id, part_gen, level, tier, unsafe { &*rows.cast() }, memory.cast())?;
     unsafe { *out = d };
     Ok(())
 }

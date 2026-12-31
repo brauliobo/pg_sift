@@ -133,7 +133,7 @@ pub(super) fn dv_row_seen(
     })
 }
 pub(crate) fn read_stream_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     desc: *const CPartDesc,
     len_out: &mut u32,
 ) -> Result<*mut c_char, SiftError> {
@@ -268,7 +268,7 @@ pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Res
 }
 pub(crate) fn dv_walk_begin_impl(
     w: &mut CDvWalk,
-    rel: *mut HostRel,
+    rel: &HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
 ) -> Result<(), SiftError> {
@@ -277,7 +277,7 @@ pub(crate) fn dv_walk_begin_impl(
             (*desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF), *desc_u64_mut(desc.cast_mut(), DESC_DV_GEN_OFF));
         let tail = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         *w = CDvWalk {
-            rel,
+            rel: rel.as_ptr(),
             desc,
             granule_rows,
             bytes: ptr::null(),
@@ -366,11 +366,7 @@ pub(crate) fn dv_walk_next_impl(w: &mut CDvWalk, g: &mut CDvGran) -> Result<bool
         Ok(true)
     }
 }
-pub(crate) fn dv_extents_impl(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
-    out: *mut *mut CExtent,
-) -> Result<c_int, SiftError> {
+pub(crate) fn dv_extents_impl(rel: &HostRel, d: *const CPartDesc, out: *mut *mut CExtent) -> Result<c_int, SiftError> {
     unsafe {
         let (dv_blk, dv_nblocks, dv_gen) = (
             *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
@@ -409,7 +405,7 @@ pub(crate) fn dv_extents_impl(
     }
 }
 pub(crate) fn dv_read_stream_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
     stream_len: *mut u32,

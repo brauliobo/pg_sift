@@ -1,4 +1,3 @@
-use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::col_delta::chain::{
     sift_rs_col_delta_batch_add, sift_rs_col_delta_batch_split, sift_rs_col_delta_chain_append,
     sift_rs_col_delta_chain_read_pruned, sift_rs_col_delta_judge,
@@ -26,12 +25,11 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaBatch, CSiftColDeltaPatch, CSiftColDeltaStage, CSiftStageColDelta,
 };
 use crate::f2::manifest::core_ext_vis::{
-    CSiftVisF2Guard, sift_rs_extlist_write_guarded, sift_rs_vis_f2_current, sift_rs_vis_f2_desc,
-    sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_manifest_now, sift_rs_vis_f2_part,
+    CSiftVisF2Guard, sift_rs_vis_f2_current, sift_rs_vis_f2_desc, sift_rs_vis_f2_granule_filter,
+    sift_rs_vis_f2_manifest_now, sift_rs_vis_f2_part,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
@@ -263,32 +261,6 @@ pub unsafe fn sift_cdi_patch_granule(
         sift_cdi_patch_granule_att(gm, ncols, parent, ptr::null(), views, tids, n, cx, load_leaves, load_ctx);
     }
 }
-pub(crate) unsafe fn sift_extlist_write_guarded(
-    rel: *mut HostRel,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CSiftExtent,
-    n: c_int,
-    guard: *mut sift_abi::HostBuildGuard,
-) -> u32 {
-    let mut head = INVALID_BLOCK_NUMBER;
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_extlist_write_guarded(rel, part_gen, part_id, ext, n, guard, &mut head)
-        })
-    };
-    head
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_extlist_write(
-    rel: *mut HostRel,
-    part_gen: u64,
-    part_id: u32,
-    ext: *const CSiftExtent,
-    n: c_int,
-) -> u32 {
-    unsafe { sift_extlist_write_guarded(rel, part_gen, part_id, ext, n, ptr::null_mut()) }
-}
 pub unsafe extern "C" fn sift_vis_f2_part(
     g: *mut CSiftVisF2Guard,
     e: *const SiftPartitionEntry,
@@ -301,7 +273,7 @@ pub unsafe extern "C" fn sift_vis_f2_part(
 }
 pub unsafe extern "C" fn sift_vis_f2_manifest_now(index: *mut HostRel) -> u64 {
     let mut v = 0u64;
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_vis_f2_manifest_now(index, &mut v)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_vis_f2_manifest_now(&*index, &mut v)) };
     v
 }
 pub unsafe extern "C" fn sift_vis_f2_desc(g: *mut CSiftVisF2Guard, d: *const SiftPartDesc) {

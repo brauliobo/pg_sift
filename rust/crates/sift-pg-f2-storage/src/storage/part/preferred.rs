@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
-    sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
+    sift_f2d_top_xact_mcxt,
 };
 use crate::f2::storage::common::oom_err;
 use core::cell::RefCell;
@@ -8,6 +8,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 struct PreferredState {
     ptr: *mut CExtent,
     n: c_int,
@@ -36,15 +37,14 @@ fn rel_matches(rel: *mut HostRel, st: &PreferredState) -> bool {
     if st.n <= 0 || rel.is_null() {
         return false;
     }
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
+    let loc = unsafe { (*rel).locator() };
     loc == st.locator
 }
-pub fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
-    PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
+pub fn sift_part_preferred_of(rel: &HostRel) -> bool {
+    PREFERRED.with(|cell| rel_matches(rel.as_ptr(), &cell.borrow()))
 }
 pub unsafe fn sift_rs_part_prefer_extents(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ext: *const CExtent,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -63,8 +63,7 @@ pub unsafe fn sift_rs_part_prefer_extents(
         if count > 0 && !ext.is_null() {
             sift_pg_base::guard::copy_opt(ext, copy, count);
         }
-        let mut loc = CRelFileLocator::default();
-        sift_f2d_rel_locator(rel, &mut loc);
+        let loc = rel.locator();
         PREFERRED.with(|cell| {
             let mut st = cell.borrow_mut();
             st.ptr = copy;
@@ -87,10 +86,10 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
         }
     });
 }
-pub unsafe fn sift_rs_part_release_preferred(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_part_release_preferred(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     let held = PREFERRED.with(|cell| {
         let mut st = cell.borrow_mut();
-        if rel_matches(rel, &st) {
+        if rel_matches(rel.as_ptr(), &st) {
             let (p, n) = (st.ptr, st.n);
             st.ptr = ptr::null_mut();
             st.n = 0;
@@ -100,11 +99,11 @@ pub unsafe fn sift_rs_part_release_preferred(rel: *mut HostRel) -> Result<(), si
         }
     });
     if let Some((ptr_ext, n)) = held {
-        unsafe { sift_f2d_fsm_release_try(rel, opt_slice(ptr_ext, n.max(0) as usize), n) }?;
+        unsafe { sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(ptr_ext, n.max(0) as usize), n) }?;
     }
     Ok(())
 }
-pub unsafe fn sift_part_take_preferred(rel: *mut HostRel, want: &mut u64, chunk: u64, out: *mut CExtent) -> c_int {
+pub unsafe fn sift_part_take_preferred(rel: &HostRel, want: &mut u64, chunk: u64, out: *mut CExtent) -> c_int {
     unsafe {
         if out.is_null() {
             return 0;
@@ -112,7 +111,7 @@ pub unsafe fn sift_part_take_preferred(rel: *mut HostRel, want: &mut u64, chunk:
         PREFERRED.with(|cell| {
             let mut st = cell.borrow_mut();
             let (mut taken, mut rem) = (0usize, *want);
-            while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
+            while rem > 0 && rel_matches(rel.as_ptr(), &st) && !st.ptr.is_null() {
                 let head = &mut *st.ptr;
                 let take = u64::from(head.nblocks).min(rem).min(chunk);
                 *out.add(taken) = CExtent { start: head.start, nblocks: take as u32 };
@@ -133,7 +132,7 @@ pub unsafe fn sift_part_take_preferred(rel: *mut HostRel, want: &mut u64, chunk:
         })
     }
 }
-pub unsafe fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
+pub unsafe fn sift_part_take_preferred_page(rel: &HostRel, blk: *mut u32) -> bool {
     unsafe {
         if blk.is_null() {
             return false;

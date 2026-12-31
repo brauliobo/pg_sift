@@ -78,20 +78,20 @@ unsafe fn range_free(out: &mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_use_ranges(bs: *mut HostF2Build, ranges: *const CBuildRange, n: c_int) {
+pub unsafe fn sift_r3_f2_build_use_ranges(bs: &HostF2Build, ranges: *const CBuildRange, n: c_int) {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         scope_free((*b.splits()).cast_mut());
         *b.splits() = ranges;
         *b.ranges() = n;
     }
 }
-pub unsafe fn sift_r3_f2_build_use_range_out(bs: *mut HostF2Build, out: *mut CBuildRangeOut) {
-    unsafe { *CBuildPtr(bs.cast()).range_out() = out };
+pub unsafe fn sift_r3_f2_build_use_range_out(bs: &HostF2Build, out: *mut CBuildRangeOut) {
+    unsafe { *CBuildPtr(bs.as_ptr().cast()).range_out() = out };
 }
-pub unsafe fn sift_r3_f2_build_refresh_budget(bs: *mut HostF2Build, nparticipants: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_f2_build_refresh_budget(bs: &HostF2Build, nparticipants: c_int) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let sort = sift_r3_bs_needs_unique_sort_try(bs)?;
         *b.nparticipants() = nparticipants;
         *b.budget() = crate::f2::storage::build::core::build::exports::sift_r3_f2_build_budget(
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
         pg_global::result(|| {
             sift_r3_f2_build_stage_begin(
-                bs,
+                &*bs,
                 parallel,
                 direct_spill,
                 est_stage_bytes,
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
 }
 
 pub unsafe fn sift_r3_f2_build_stage_begin(
-    bs: *mut HostF2Build,
+    bs: &HostF2Build,
     parallel: bool,
     direct_spill: bool,
     est_stage_bytes: usize,
@@ -151,7 +151,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
         let res = (|| {
             if !parallel {
@@ -182,9 +182,9 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
         res
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_p1_summary(bs: *const HostF2Build) -> *mut c_void {
+pub fn sift_r3_f2_build_stage_p1_summary(bs: &HostF2Build) -> *mut c_void {
     unsafe {
-        let st = *CBuildPtr(crate::host::input_ptr(bs)).stage();
+        let st = *CBuildPtr(crate::host::input_ptr(bs.as_ptr())).stage();
         if st.is_null() {
             ptr::null_mut()
         } else {
@@ -192,23 +192,23 @@ pub unsafe fn sift_r3_f2_build_stage_p1_summary(bs: *const HostF2Build) -> *mut 
         }
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: *mut HostF2Build, sc: *mut c_void) {
+pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: &HostF2Build, sc: *mut c_void) {
     unsafe {
-        let st = *CBuildPtr(bs.cast()).stage();
+        let st = *CBuildPtr(bs.as_ptr().cast()).stage();
         if !st.is_null() {
             crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_set_shared_codecs(st.cast(), sc);
         }
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_plan_claims(bs: *const HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_stage_plan_claims(bs: &HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let st = *CBuildPtr(crate::host::input_ptr(bs)).stage();
+        let st = *CBuildPtr(crate::host::input_ptr(bs.as_ptr())).stage();
         crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(st.cast(), claims.cast())
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_merge(bs: *mut HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_build_stage_merge(bs: &HostF2Build, claims: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let st = *b.stage();
         if st.is_null() {
             return Ok(());
@@ -216,11 +216,11 @@ pub unsafe fn sift_r3_f2_build_stage_merge(bs: *mut HostF2Build, claims: *mut c_
         if !claims.is_null() {
             crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_parallel(
                 st.cast(),
-                bs,
+                bs.as_ptr(),
                 claims.cast(),
             )?;
         } else {
-            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(st.cast(), bs)?;
+            crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(st.cast(), bs.as_ptr())?;
         }
         let fuse = *b.fuse();
         if !fuse.is_null() {
@@ -229,33 +229,33 @@ pub unsafe fn sift_r3_f2_build_stage_merge(bs: *mut HostF2Build, claims: *mut c_
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut HostF2Build) -> Result<(), SiftError> {
+pub fn sift_r3_f2_build_stage_end(bs: &HostF2Build) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let st = *b.stage();
         *b.stage() = ptr::null_mut();
         crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), false);
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_index(bs: *const HostF2Build) -> *mut c_void {
-    unsafe { CBuildPtr(crate::host::input_ptr(bs)).index() }
+pub fn sift_r3_f2_build_index(bs: &HostF2Build) -> *mut c_void {
+    unsafe { CBuildPtr(crate::host::input_ptr(bs.as_ptr())).index() }
 }
-pub unsafe fn sift_r3_f2_build_rel(bs: *const HostF2Build) -> *const c_void {
-    unsafe { CBuildPtr(crate::host::input_ptr(bs)).f().cast() }
+pub fn sift_r3_f2_build_rel(bs: &HostF2Build) -> *const c_void {
+    unsafe { CBuildPtr(crate::host::input_ptr(bs.as_ptr())).f().cast() }
 }
-pub unsafe fn sift_r3_f2_build_part_id(bs: *const HostF2Build, range: c_int) -> u64 {
-    unsafe { (*(*CBuildPtr(crate::host::input_ptr(bs)).splits()).add(range as usize)).id }
+pub unsafe fn sift_r3_f2_build_part_id(bs: &HostF2Build, range: c_int) -> u64 {
+    unsafe { (*(*CBuildPtr(crate::host::input_ptr(bs.as_ptr())).splits()).add(range as usize)).id }
 }
 pub unsafe fn sift_r3_f2_build_record_part(
-    bs: *mut HostF2Build,
+    bs: &HostF2Build,
     range: c_int,
     desc: &CPartDesc,
     ended: *const CPendDelRec,
     nended: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let out = (*b.range_out()).add(range as usize);
         let dsa = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_dsa((*b.stage()).cast());
         let fuse = *b.fuse();
@@ -292,26 +292,31 @@ pub unsafe fn sift_r3_f2_build_record_part(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_fuse_begin(bs: *mut HostF2Build) -> Result<(), SiftError> {
+pub fn sift_r3_f2_build_fuse_begin(bs: &HostF2Build) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         if !(*b.fuse()).is_null() {
             return Ok(());
         }
-        if sift_r3_bs_fuse_can_begin_try(b.index().cast())? {
+        if sift_r3_bs_fuse_can_begin_try(&*b.index().cast::<sift_abi::HostRel>())? {
             let npart = (*b.nparticipants()).max(1);
-            *b.fuse() = sift_r3_bs_fuse_begin_try(b.heap().cast(), b.index().cast(), *b.ranges(), npart)?;
+            *b.fuse() = sift_r3_bs_fuse_begin_try(
+                &*b.heap().cast::<sift_abi::HostRel>(),
+                &*b.index().cast::<sift_abi::HostRel>(),
+                *b.ranges(),
+                npart,
+            )?;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_r3_f2_build_fuse_decide(
-    bs: *mut HostF2Build,
+    bs: &HostF2Build,
     sc: *const c_void,
     nparticipants: c_int,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let fz = *b.fuse();
         if !fz.is_null() && !sift_r3_bs_fuse_decide_try(fz, sc, nparticipants)? {
             sift_r3_bs_fuse_end_try(fz, false)?;
@@ -321,20 +326,26 @@ pub unsafe fn sift_r3_f2_build_fuse_decide(
     }
 }
 pub unsafe fn sift_r3_f2_build_fuse_attach(
-    bs: *mut HostF2Build,
+    bs: &HostF2Build,
     at: *mut c_void,
     fs: *mut c_void,
     who: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
-        *b.fuse() = sift_r3_bs_fuse_attach_try(b.heap().cast(), b.index().cast(), at, fs, who)?;
+        let b = CBuildPtr(bs.as_ptr().cast());
+        *b.fuse() = sift_r3_bs_fuse_attach_try(
+            &*b.heap().cast::<sift_abi::HostRel>(),
+            &*b.index().cast::<sift_abi::HostRel>(),
+            at,
+            fs,
+            who,
+        )?;
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_fuse_end(bs: *mut HostF2Build, leader: bool, concurrent: bool) -> Result<(), SiftError> {
+pub fn sift_r3_f2_build_fuse_end(bs: &HostF2Build, leader: bool, concurrent: bool) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let fz = *b.fuse();
         if fz.is_null() {
             return Ok(());
@@ -348,9 +359,9 @@ pub unsafe fn sift_r3_f2_build_fuse_end(bs: *mut HostF2Build, leader: bool, conc
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_drop(bs: *mut HostF2Build, unwind: bool) -> Result<(), SiftError> {
+pub fn sift_r3_f2_build_drop(bs: &HostF2Build, unwind: bool) -> Result<(), SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let fz = *b.fuse();
         let st = *b.stage();
         *b.fuse() = ptr::null_mut();
@@ -385,9 +396,9 @@ pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut HostF2Build) -> Result<(), 
         Ok(())
     }
 }
-pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<bool, SiftError> {
+pub unsafe fn sift_r3_f2_build_commit_ranged(bs: &HostF2Build) -> Result<bool, SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         if (*b.stage()).is_null() {
             return Ok(false);
         }
@@ -409,7 +420,8 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
             nedits += 1;
         }
         if nedits > 0 {
-            if let Err(e) = sift_r3_bs_manifest_commit_many_try(b.index().cast(), edits, nedits) {
+            if let Err(e) = sift_r3_bs_manifest_commit_many_try(&*b.index().cast::<sift_abi::HostRel>(), edits, nedits)
+            {
                 scope_free(edits);
                 return Err(e);
             }
@@ -439,7 +451,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
             }
             range_free(out, dsa)?;
         }
-        sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
+        sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
         Ok(nedits > 0)
     }
 }

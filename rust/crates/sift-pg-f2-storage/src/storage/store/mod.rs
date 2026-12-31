@@ -33,6 +33,7 @@ use sift_f2_part::store::state::{
     StoreAttField, StoreXactLookup, StoreXactSlot, StoreXactTable, compute_att_sig, compute_idx_sig,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 #[derive(Default)]
 struct StoreFastState {
     cache_registered: bool,
@@ -62,7 +63,7 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-fn store_att_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+fn store_att_sig(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
     unsafe {
         let info_natts = types::sift_store_natts(rel);
         let natts = info_natts.max(0) as usize;
@@ -85,17 +86,17 @@ fn store_att_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         Ok(compute_att_sig(&fields))
     }
 }
-fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+fn store_idx_sig(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
     unsafe {
         let (info_kind, info_primary, info_replica) = {
             let (mut pk, mut repl) = (0, 0);
-            types::sift_store_index_keys(rel, &mut pk, &mut repl);
+            types::sift_store_index_keys(rel.as_ptr(), &mut pk, &mut repl);
             (types::sift_store_kind(rel), pk, repl)
         };
         if info_kind == PG_RELKIND_INDEX {
             return Ok(0);
         }
-        let (op_oids, op_count) = op_dispatch::indexes(rel)?;
+        let (op_oids, op_count) = op_dispatch::indexes(rel.as_ptr())?;
         let oids_ptr = op_oids.cast::<u32>();
         let n = op_count.max(0) as usize;
         let sig = compute_idx_sig(false, crate::guard::opt_slice(oids_ptr, n), info_primary, info_replica);
@@ -104,7 +105,7 @@ fn store_idx_sig(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     }
 }
 fn verify_stale(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     need_att: bool,
     need_idx: bool,
     att_sig: u64,
@@ -117,10 +118,10 @@ fn verify_stale(
     let stale = (need_att && store_att_sig(rel)? != att_sig) || (need_idx && store_idx_sig(rel)? != idx_sig);
     Ok((ag, ig, stale))
 }
-unsafe fn rel_hash_and_is_index(rel: *mut sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
-    unsafe { (sift_f2_rel_hash(rel), (*s.host).host_kind == SIFT_F2_HOST_INDEX) }
+unsafe fn rel_hash_and_is_index(rel: &sift_abi::HostRel, s: &CSiftF2Store) -> (u32, bool) {
+    unsafe { (sift_f2_rel_hash(rel.as_ptr()), (*s.host).host_kind == SIFT_F2_HOST_INDEX) }
 }
-fn store_xact_find(rel: *mut sift_abi::HostRel, relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
+fn store_xact_find(rel: &sift_abi::HostRel, relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let mut start = 0usize;
     while 8 > start {
         let (ag, ig) = STORE_FAST.with(|f| {
@@ -155,7 +156,7 @@ fn ensure_registered_hook(
     Ok(())
 }
 fn store_xact_keep(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     relid: u32,
     s: *mut CSiftF2Store,
     ag: u64,
@@ -184,7 +185,7 @@ fn store_xact_keep(
 pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store, SiftError> {
     unsafe {
         let mut loc = CRelFileLocator::default();
-        let info_oid = types::sift_store_locator(rel, (&raw mut loc).cast());
+        let info_oid = types::sift_store_locator(&*rel, (&raw mut loc).cast());
         let relid = info_oid;
         let fast_hit = STORE_FAST.with(|f| {
             let b = f.borrow();
@@ -221,7 +222,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             StoreCacheProbe::Miss => {}
             StoreCacheProbe::Hit(_) => hit = true,
             StoreCacheProbe::NeedsVerify { need_att, need_idx, att_sig, idx_sig } => {
-                let (ag2, ig2, stale) = verify_stale(rel, need_att, need_idx, att_sig, idx_sig)?;
+                let (ag2, ig2, stale) = verify_stale(&*rel, need_att, need_idx, att_sig, idx_sig)?;
                 let (still_present, dropped) = STORE_CACHE.with(|c| {
                     let mut tbl = c.borrow_mut();
                     if stale { (false, tbl.remove(relid)) } else { (tbl.update_gens(relid, ag2, ig2), None) }
@@ -245,22 +246,22 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             });
             return Ok(h as *mut CSiftF2Store);
         }
-        let xs = store_xact_find(rel, relid)?;
+        let xs = store_xact_find(&*rel, relid)?;
         if !xs.is_null() {
             return Ok(xs);
         }
         let (ag, ig, asig, isig, s) = loop {
-            let i1_generation = types::sift_store_invalidations();
+            let i1_generation = xact::invalidation_count();
             let seen = i1_generation;
             let (ag, ig) = STORE_FAST.with(|f| {
                 let b = f.borrow();
                 (b.att_gen, b.idx_gen)
             });
-            let asig = store_att_sig(rel)?;
-            let isig = store_idx_sig(rel)?;
+            let asig = store_att_sig(&*rel)?;
+            let isig = store_idx_sig(&*rel)?;
             let bld_store = op_dispatch::build(rel)?;
             let s = bld_store.cast::<CSiftF2Store>();
-            let i2_generation = types::sift_store_invalidations();
+            let i2_generation = xact::invalidation_count();
             if seen == i2_generation {
                 break (ag, ig, asig, isig, s);
             }
@@ -273,11 +274,11 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         let has_room = if limit == 0 || sz > limit { false } else { op_dispatch::cache_room(sz)? };
         if !has_room {
             op_dispatch::adopt_in_xact(cx.cast())?;
-            return store_xact_keep(rel, relid, s, ag, ig, asig, isig);
+            return store_xact_keep(&*rel, relid, s, ag, ig, asig, isig);
         }
         op_dispatch::adopt_cache(cx.cast())?;
         let tick = sift_cache_tick();
-        let (relhash, is_index) = rel_hash_and_is_index(rel, &*(s));
+        let (relhash, is_index) = rel_hash_and_is_index(&*rel, &*(s));
         STORE_CACHE.with(|c| {
             c.borrow_mut().insert(StoreCacheSlot {
                 relid,
@@ -298,7 +299,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             if let Some(d) = dropped {
                 drop_slot_ctx(d.ctx, d.tick);
             }
-            return store_xact_keep(rel, relid, s, ag, ig, asig, isig);
+            return store_xact_keep(&*rel, relid, s, ag, ig, asig, isig);
         }
         STORE_FAST.with(|f| {
             let mut b = f.borrow_mut();
@@ -348,7 +349,7 @@ fn pack_cell_raw(
 ) -> Result<(), SiftError> {
     op_dispatch::pack(row_cx.cast(), c.cast(), k.kind, k.scale, k.len, d, spill)
 }
-fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
+fn packers_build(rel: &sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
     unsafe {
         let (cx, natts, headerless, att_first, relid) = {
             let st = &*store;
@@ -362,7 +363,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
             if leaf < 0 {
                 continue;
             }
-            let pi = attr_pack_info(rel, ptr::null_mut(), a - 1)?;
+            let pi = attr_pack_info(rel.as_ptr(), ptr::null_mut(), a - 1)?;
             let pk = CSiftF2Packer {
                 kind: pack_kind_of(headerless, &pi),
                 scale: pi.scale,
@@ -524,7 +525,7 @@ pub unsafe fn sift_f2_store_pack_row(
                 });
             }
             if (*store).packers.is_null() {
-                packers_build(rel, store)?;
+                packers_build(&*rel, store)?;
             }
             let (ncols, packers_ptr, npackers, has_paths, has_groups, relid) = {
                 let st = &*store;

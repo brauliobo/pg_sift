@@ -1,11 +1,8 @@
+#[cfg(feature = "testing")]
+pub(crate) use crate::host::sift_test_lookup_reverse_cubes;
 use crate::host::{sift_derived_str_hash, sift_host_lookup_seg_corrupt};
 use sift_abi::handles::SiftPreaggDecl;
 use sift_pg_base::pg::frame::global as pg_global;
-#[cfg(feature = "testing")]
-#[inline]
-pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut CPreaggBuild, ng: u32) {
-    unsafe { crate::host::sift_test_lookup_reverse_cubes(pa.cast(), ng) }
-}
 #[inline]
 pub unsafe fn sift_derived_cache_probe(
     c: *mut sift_abi::HostLookupCache,
@@ -43,10 +40,6 @@ unsafe fn sift_host_lookup_begin_for_index(
         .cast()
     }
 }
-#[inline]
-unsafe fn sift_host_lookup_unavailable_cache(source: *const c_void) -> ! {
-    unsafe { crate::host::sift_host_lookup_unavailable_cache(source.cast()) }
-}
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
 use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
@@ -70,6 +63,7 @@ use crate::f2::storage::preagg::v2_join::{SiftRsPreaggV2CopyGranuleArgs, sift_rs
 use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, sift_preagg_v2_stage_granules};
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 use crate::host::sift_host_lookup_begin_open;
+use crate::host::sift_host_lookup_unavailable_cache;
 use crate::host::{
     SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftPreaggPlan, SiftRows,
     sift_derived_list_granule_dependent, sift_gran_deps_finish, sift_lookup_granule_current_rdep, sift_lookup_spec_sig,
@@ -267,7 +261,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
         if cache.is_null() {
             drop(_mcxt_old);
             MemoryContextDelete(cx.cast());
-            sift_host_lookup_unavailable_cache(source);
+            sift_host_lookup_unavailable_cache(source.cast());
         }
         let b_ptr = init_build_struct(cx.cast(), cache, owns_cache, schema.cast(), ncols);
         let b = &mut *b_ptr;

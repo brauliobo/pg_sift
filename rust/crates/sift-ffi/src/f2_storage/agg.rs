@@ -231,6 +231,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
         )
     },
     sift_f2_pending_granule: crate::f2::agg::scan::fetch_part::sift_f2_pending_granule,
+    sift_f2_scan_lead_range: crate::f2::agg::proj::ordered_tuples::sift_f2_scan_lead_range,
+    sift_f2_scan_set_plan: crate::f2::agg::scan::fetch_part::sift_f2_scan_set_plan,
     sift_f2_scan_set_bridge: crate::f2::agg::scan::fetch_part::sift_f2_scan_set_bridge,
     sift_f2_scan_skip_parts: crate::f2::agg::scan::fetch_part::sift_f2_scan_skip_parts,
     sift_f2_scan_used_cols: crate::f2::agg::scan::fetch_part::sift_f2_scan_used_cols,
@@ -275,8 +277,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_zones_exclude_part: |rel, s, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc| unsafe {
         crate::f2::agg::scan::zones::sift_f2_zones_exclude_part(
             crate::f2::agg::scan::zones::SiftF2ZonesExcludePartArgs {
-                rel,
-                s,
+                rel: rel.as_ptr(),
+                s: s.as_ptr(),
                 schema,
                 part,
                 zs,
@@ -291,8 +293,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_zones_filter_batch: |rel, s, schema, part, zs, zone_by_leaf, gids, gds, ng, exc, nexc| unsafe {
         crate::f2::agg::scan::zones::sift_f2_zones_filter_batch(
             crate::f2::agg::scan::zones::SiftF2ZonesFilterBatchArgs {
-                rel,
-                s,
+                rel: rel.as_ptr(),
+                s: s.as_ptr(),
                 schema,
                 part,
                 zs,

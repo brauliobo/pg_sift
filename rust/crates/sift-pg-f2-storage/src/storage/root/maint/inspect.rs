@@ -135,7 +135,7 @@ unsafe extern "C" fn add_chunk_ref_cb(col: c_int, cref: *const c_void, arg: *mut
     }
 }
 unsafe fn granule_bytes_fast(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     ncols: c_int,
     sec_len: u64,
@@ -157,12 +157,7 @@ unsafe fn granule_bytes_fast(
         Ok(sec_len)
     }
 }
-unsafe fn scope_bytes(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    mut stored: u64,
-    c: &mut Census,
-) -> Result<(), SiftError> {
+unsafe fn scope_bytes(rel: &HostRel, part: *const CSiftPart, mut stored: u64, c: &mut Census) -> Result<(), SiftError> {
     unsafe {
         let sl = insp_scope_lens(rel, part)?;
         if !sl.has_cow {
@@ -200,9 +195,9 @@ unsafe fn stream_bytes(rel: *mut HostRel, part: *const CSiftPart, c: &mut Census
             let mut got = s.len;
             if s.tag == SEC_GRANULES {
                 if c.exact {
-                    got = sift_f2s3_insp_gran_exact_try(rel, part, &mut c.leaf, &mut c.bytes)?;
+                    got = sift_f2s3_insp_gran_exact_try(&*rel, part, &mut c.leaf, &mut c.bytes)?;
                 } else {
-                    got = granule_bytes_fast(rel, part, ncols, s.len, c)?;
+                    got = granule_bytes_fast(&*rel, part, ncols, s.len, c)?;
                 }
             } else if s.tag == SEC_SCOPE_HDR || s.tag == SEC_SCOPE_ROOT {
                 let mut inline_chunks = 0u64;
@@ -226,7 +221,7 @@ unsafe fn stream_bytes(rel: *mut HostRel, part: *const CSiftPart, c: &mut Census
                     }
                     sift_pg_base::guard::free_opt(exts);
                 }
-                scope_bytes(rel, part, got + inline_chunks, c)?;
+                scope_bytes(&*rel, part, got + inline_chunks, c)?;
                 c.inline_bytes += inline_chunks;
             } else {
                 c.bytes[section_category(s.tag) as usize] += s.len;
@@ -276,23 +271,23 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
             return Ok((0, 0));
         }
         let rel = info.rel;
-        let (guarded, fm) = insp_begin_census(rel, info.is_derived)?;
+        let (guarded, fm) = insp_begin_census(&*rel, info.is_derived)?;
         let mut all_ents = ptr::null_mut();
         let mut nents: c_int = 0;
         let res = (|| -> Result<u64, SiftError> {
             let live_pages = if info.is_derived {
                 let mut dctx = DerivedCensusCtx { c, pages: 0, err: None };
-                insp_derived_parts(rel, census_derived_cb, (&raw mut dctx).cast())?;
+                insp_derived_parts(&*rel, census_derived_cb, (&raw mut dctx).cast())?;
                 if let Some(e) = dctx.err {
                     return Err(e);
                 }
                 dctx.pages
             } else {
-                let mr = crate::f2::storage::root::pg_prims::mf_read_range(rel, ptr::null(), ptr::null())?;
+                let mr = crate::f2::storage::root::pg_prims::mf_read_range(&*rel, ptr::null(), ptr::null())?;
                 all_ents = mr.entries;
                 nents = mr.n;
                 let mut lp = 0u64;
-                super::walk_entry_parts(rel, all_ents, nents, c"sift size census part", |e, d| {
+                super::walk_entry_parts(&*rel, all_ents, nents, c"sift size census part", |e, d| {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                     if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
                         let part = sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32)?;
@@ -307,11 +302,11 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 let sr = (|| -> Result<(), SiftError> {
                     let mut nscopes: c_int = 0;
                     let mut scopes = ptr::null_mut();
-                    sift_f2s3_tail_mf_scopes_try(rel, fm.high_water, &mut nscopes, &mut scopes)?;
+                    sift_f2s3_tail_mf_scopes_try(&*rel, fm.high_water, &mut nscopes, &mut scopes)?;
                     for i in 0..usize::try_from(nscopes).unwrap_or(0) {
                         let sc = &*scopes.add(i);
                         if (sc.flags & SIFT_SCOPEREF_HELD) != 0 && sc.header_blk != INVALID_BLOCK_NUMBER {
-                            let part = insp_part_open_raw(rel, sc.header_blk, sc.meta_gen)?;
+                            let part = insp_part_open_raw(&*rel, sc.header_blk, sc.meta_gen)?;
                             lp += stream_bytes(rel, part, c)?;
                         }
                     }
@@ -323,14 +318,14 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 lp
             };
             if c.exact {
-                let data_pages = sift_f2s3_insp_pages_exact_try(rel, fm.nblocks, &mut c.bytes)?;
+                let data_pages = sift_f2s3_insp_pages_exact_try(&*rel, fm.nblocks, &mut c.bytes)?;
                 c.bytes[Category::FsmFree as usize] += data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {
                 let mut delta_pages = 0u64;
                 let nu = usize::try_from(nents).unwrap_or(0);
                 for e in sift_pg_base::guard::opt_slice(all_ents, nu) {
                     if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                        delta_pages += insp_cd_npages(rel, e)?;
+                        delta_pages += insp_cd_npages(&*rel, e)?;
                     }
                 }
                 let used = live_pages + fm.free_blocks + delta_pages;
@@ -341,7 +336,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
             }
             Ok(u64::from(fm.nblocks) * (BLCKSZ as u64))
         })();
-        insp_end_census(rel, guarded);
+        insp_end_census(&*rel, guarded);
         sift_pg_base::guard::free_opt(all_ents);
         let total = res?;
         c.bytes[Category::ManifestMeta as usize] =
@@ -376,7 +371,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
         with_insp_rel(relid, false, |info| {
             let mut c = Census::new(0, exact);
             let (total, rows) = size_census(info, &mut c)?;
-            sift_f2s3_insp_emit_breakdown_try(fcinfo, c.bytes.as_ptr(), total, rows)?;
+            sift_f2s3_insp_emit_breakdown_try(&*fcinfo, c.bytes.as_ptr(), total, rows)?;
             Ok(0usize)
         })
     }
@@ -392,7 +387,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
             let mut c = Census::new(nleaf, exact);
             let _ = size_census(info, &mut c)?;
             let leaf_ptr = if c.leaf.is_empty() { ptr::null() } else { c.leaf.as_ptr() };
-            sift_f2s3_insp_emit_sections_try(fcinfo, info.rel, leaf_ptr, nleaf as i32, c.bytes.as_ptr())?;
+            sift_f2s3_insp_emit_sections_try(&*fcinfo, info.rel, leaf_ptr, nleaf as i32, c.bytes.as_ptr())?;
             Ok(0usize)
         })
     }
@@ -405,7 +400,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
     unsafe {
         with_insp_rel(relid, false, |info| {
             let mut d = 0usize;
-            sift_f2s3_insp_shrink_detail_try(fcinfo, info.rel, info.is_empty, &mut d, isnull_out)?;
+            sift_f2s3_insp_shrink_detail_try(&*fcinfo, info.rel, info.is_empty, &mut d, isnull_out)?;
             Ok(d)
         })
     }
@@ -413,15 +408,15 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
 pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
         with_insp_rel(relid, true, |info| {
-            sift_f2s3_insp_granules_run_try(fcinfo, info.rel, info.is_proj, info.is_derived, info.major)?;
+            sift_f2s3_insp_granules_run_try(&*fcinfo, info.rel, info.is_proj, info.is_derived, info.major)?;
             Ok(0usize)
         })
     }
 }
-pub unsafe fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
+pub unsafe fn sift_f2_index_stats(index: &HostRel, st: *mut CSiftIndexStats) {
     unsafe {
         let cx = sift_f2s3_tail_mcxt_current();
-        let v: *const CSiftPlanSnapshot = sift_plan_cache_get(index, cx);
+        let v: *const CSiftPlanSnapshot = sift_plan_cache_get(index.as_ptr(), cx);
         let (vr, sr) = (&*v, &mut *st);
         let np = usize::try_from(vr.npartitions).unwrap_or(0);
         for pl in sift_pg_base::guard::opt_slice(vr.partlists, np) {

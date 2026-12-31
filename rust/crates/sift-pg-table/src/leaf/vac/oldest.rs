@@ -39,8 +39,7 @@ pub struct Oldest<'a> {
 
 impl<'a> Oldest<'a> {
     pub fn below(table: VacuumTable<'a>, limit: u64) -> Self {
-        // SAFETY: reads a counter in shared memory.
-        Self { table, next: unsafe { sift_f2d_read_next_fxid() }, xid: limit, certain: true }
+        Self { table, next: sift_f2d_read_next_fxid(), xid: limit, certain: true }
     }
 
     fn note(&mut self, found: Option<u64>) {
@@ -180,8 +179,7 @@ unsafe extern "C" fn note_slab_page(oldest: *mut c_void, _: u32, page: *const c_
 /// `relfrozenxid` of a table as a full transaction id, or 0 for a relation that has none.
 pub fn frozen_xid(rel: VacuumRel<'_>) -> u64 {
     let xid = rel.stats().frozen_xid;
-    // SAFETY: reads a counter in shared memory.
-    if xid_is_normal(xid) { cutoff(unsafe { sift_f2d_read_next_fxid() }, xid) } else { 0 }
+    if xid_is_normal(xid) { cutoff(sift_f2d_read_next_fxid(), xid) } else { 0 }
 }
 
 /// Reports a partition that still needs a transaction older than the `relfrozenxid` of its table.

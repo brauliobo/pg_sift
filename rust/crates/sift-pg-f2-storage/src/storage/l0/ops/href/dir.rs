@@ -80,7 +80,7 @@ pub unsafe fn sift_r3_l0_href_append(
         };
         let first = head == INVALID_BLOCK_NUMBER;
         let tail = sift_r3_l0h_append_chain_try(
-            rel,
+            &*rel,
             entry.as_ptr().cast(),
             tv.as_mut_ptr().cast(),
             key_lo,
@@ -91,7 +91,7 @@ pub unsafe fn sift_r3_l0_href_append(
             stored,
         )?;
         let mut watchdog = false;
-        let rc = sift_r3_l0h_seal_if_full_try(rel, part_id, tail, &mut watchdog, &mut eb);
+        let rc = sift_r3_l0h_seal_if_full_try(&*rel, part_id, tail, &mut watchdog, &mut eb);
         drop(lock);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         if first || watchdog {

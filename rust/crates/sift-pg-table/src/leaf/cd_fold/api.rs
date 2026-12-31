@@ -104,7 +104,7 @@ pub unsafe fn cd_gc_replace_segment(
     let _ = sift_col_delta_disk_abort;
 }
 pub unsafe fn cd_manifest_read_cd(rel: *mut sift_abi::HostRel, e: *const c_void, out: *mut CSiftColDeltaAnchor) {
-    let raw = unsafe { sift_manifest_read_col_delta(rel, e.cast()) };
+    let raw = unsafe { sift_manifest_read_col_delta(&*rel, e.cast()) };
     unsafe { *out = core::ptr::read(ptr::from_ref(&raw).cast()) };
 }
 pub unsafe fn cd_fold_due(
@@ -147,7 +147,7 @@ pub unsafe fn cd_test_classify_bytes(
     page_ctx: *mut c_void,
 ) -> i64 {
     unsafe {
-        let parts = read_parts_vec(rel, &*e, None, None, None, None).ok().flatten().unwrap_or_default();
+        let parts = read_parts_vec(&*rel, &*e, None, None, None, None).ok().flatten().unwrap_or_default();
         let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
         let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
         sift_xid_horizon_init(&mut hc, CFullTransactionId { value: hz_u64 });

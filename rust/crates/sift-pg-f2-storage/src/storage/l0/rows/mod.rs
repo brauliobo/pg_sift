@@ -12,4 +12,4 @@ pub use cluster::cluster;
 pub use granule::SlabGranules;
 pub use lend::{LentRows, lend, show_rows};
 pub(crate) use part::write_l0_part;
-pub(crate) use wide::{has_wide, has_wide_of, host_of, note_orphans, release_wide, slab_wide_extents, spill_wide};
+pub(crate) use wide::{has_wide, has_wide_of, host_of, release_wide, slab_wide_extents, spill_wide};

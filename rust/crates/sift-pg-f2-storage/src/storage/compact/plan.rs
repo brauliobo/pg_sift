@@ -22,6 +22,7 @@ use sift_f2_compact::plan::{
 use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_manifest::SiftPartDesc as ManifestPartDesc;
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 /// C-ABI mirror of `SiftCompactGroup` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,7 +67,6 @@ pub struct CCompactChain {
     pub part_id: u64,
 }
 const _: () = assert!(size_of::<CCompactChain>() == 64);
-use crate::f2::storage::compact::runner::f2cv_op::sift_r3_temp_file_limit;
 use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[inline]
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
         let mbefore: Option<Vec<ManifestPartDesc>> = before.map(|bs| bs.iter().map(to_manifest_desc).collect());
         let cut_val = cut.as_ref().map(to_compact_cut);
         let chain_ref = chain.as_ref();
-        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, sift_r3_temp_file_limit() < 0);
+        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);
         let chain_val = chain_ref.map(|ch| to_compact_chain(ch, dead_pct, allow_reorder));
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
         f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
         let cut_val = cut.as_ref().map(to_compact_cut);
-        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, sift_r3_temp_file_limit() < 0);
+        let (dead_pct, allow_reorder) = (sift_dead_rewrite_pct.max(0) as u64, xact::temp_file_limit() < 0);
         let mut hooks = PgPlanHooks {
             c_parts: parts_s,
             ranges: ptr::null_mut(),

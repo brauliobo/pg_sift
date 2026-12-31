@@ -265,7 +265,7 @@ pub(crate) fn read_pd_chain_page(
             return Err(corrupt_err("the pending deletes chain loops".to_string()));
         }
         sift_pg_base::pg::check_interrupts()?;
-        sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf.0.as_mut_ptr())?;
+        sift_r3_del_pd_read_page_try(&*rel, blk, part_id, page_buf.0.as_mut_ptr())?;
         Ok(*page_buf.0.as_ptr().add(24).cast::<CPendDelPageData>())
     }
 }
@@ -302,11 +302,11 @@ pub(crate) fn trim_settled_impl(
         sift_pg_base::guard::copy_opt(blocks.as_ptr().add(keep), rel_buf, nrel);
         *released = rel_buf;
         *nreleased = nrel as i32;
-        sift_r3_pend_wal_conflict_try(rel, removed)?;
+        sift_r3_pend_wal_conflict_try(&*rel, removed)?;
         if keep == 0 {
             return Ok(INVALID_BLOCK_NUMBER);
         }
-        sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1])?;
+        sift_r3_pend_clear_prev_try(&*rel, part_id, blocks[keep - 1])?;
         Ok(head)
     }
 }

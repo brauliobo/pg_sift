@@ -51,7 +51,7 @@ pub(super) unsafe fn loc_slab_check_rs(
             if !*l0_known_inout || in_rec || *appends_inout != ap {
                 let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(true);
                 crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner(
-                    rel,
+                    &*rel,
                     &*entry.cast(),
                     snap_ver,
                     &mut tv,
@@ -248,7 +248,7 @@ pub(super) unsafe fn loc_point_rs(
         };
         let visitor = GranuleVisitor::Point(&loc_arg);
         let mut outer = LocOuterGuard { rel, pins: pins.cast(), loc, guarded, done: false };
-        let sr = StructReadGuard::begin(rel)?;
+        let sr = StructReadGuard::begin(&*rel)?;
         let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             f2e_loc_plan(rel, pins.cast(), false, output, eb)
         })?;
@@ -256,7 +256,7 @@ pub(super) unsafe fn loc_point_rs(
         let mut cv = (*v).manifest_version;
         let mut found = false;
         let (index, _owned) = if range.is_null() || !packed.is_null() {
-            acquire_tid_index(rel, &*v, pins.cast())?
+            acquire_tid_index(&*rel, &*v, pins.cast())?
         } else {
             (ptr::null_mut(), None)
         };
@@ -266,7 +266,7 @@ pub(super) unsafe fn loc_point_rs(
             f2e_loc_packed(packed, cv, &mut hit_out, &mut arg_out);
             let mut taken = false;
             sift_f2s3_loc_indexed_probe_rs(
-                rel,
+                &*rel,
                 store,
                 v,
                 &mut *index,
@@ -333,7 +333,7 @@ pub(super) unsafe fn loc_point_rs(
                             }
                             #[cfg(feature = "testing")]
                             loc_arg.parts.set(loc_arg.parts.get() + 1);
-                            let pin_ptr = sift_f2s3_loc_pin_open_try(rel, store, d, (*entry).part_id as u32)?;
+                            let pin_ptr = sift_f2s3_loc_pin_open_try(&*rel, store, d, (*entry).part_id as u32)?;
                             let pg = LocPinGuard(pin_ptr);
                             let ng = (*(*pg.0).part).hdr().ngranules;
                             let mut hit = false;
@@ -341,7 +341,7 @@ pub(super) unsafe fn loc_point_rs(
                                 let visit_gran = |g: u32| -> Result<bool, sift_host::SiftError> {
                                     let mut stop = false;
                                     sift_f2s3_loc_visit_gran_try(
-                                        rel,
+                                        &*rel,
                                         store,
                                         pg.0,
                                         entry,
@@ -374,7 +374,7 @@ pub(super) unsafe fn loc_point_rs(
                                     let mut n = gids.len() as c_int;
                                     if n > 4 && is_index {
                                         sift_f2s3_loc_filter_key_marks_try(
-                                            rel,
+                                            &*rel,
                                             pg.0,
                                             range,
                                             gids.as_mut_ptr(),
@@ -410,7 +410,7 @@ pub(super) unsafe fn loc_point_rs(
                     }
                 } else {
                     sift_f2s3_loc_indexed_probe_rs(
-                        rel,
+                        &*rel,
                         store,
                         v,
                         &mut *index,
@@ -449,16 +449,16 @@ pub(super) unsafe fn loc_point_rs(
                 } else if found && remap.is_null() {
                     check.is_null()
                         || crate::f2::manifest::mf::rt_read::entry_current_inner(
-                            rel,
+                            &*rel,
                             (&raw const (*loc).entry).cast(),
                             cv,
                             &mut cv,
                         )?
                 } else {
-                    crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?.manifest_version == cv
+                    crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?.manifest_version == cv
                 };
                 if !ok && published && found && !range.is_null() && !(*loc).gb.is_null() {
-                    let (_, now) = find_key_ver_inner(rel, Some(&(*loc).entry.key_lo), true)?;
+                    let (_, now) = find_key_ver_inner(&*rel, Some(&(*loc).entry.key_lo), true)?;
                     ok = now.part_id == (*loc).entry.part_id
                         && now.key_lo == (*loc).entry.key_lo
                         && now.manifest_gen == (*loc).entry.manifest_gen;

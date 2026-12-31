@@ -4,18 +4,22 @@ use crate::manifest::core_f2::{Cf2Combine, GetCurrentTimestamp};
 #[cfg(feature = "testing")]
 use crate::manifest::core_f2::{IsInParallelMode, sift_cf2_rt_proc_info};
 use crate::manifest::core_f2::{
-    RecoveryInProgress, cf2_rel_flags, sift_cache_commit, sift_cache_room, sift_cf2_rt_spin_acquire,
-    sift_cf2_rt_spin_init, sift_cf2_rt_spin_release, sift_cf2_rt_swept_cache_register, sift_comb_queue_init,
-    sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
+    RecoveryInProgress, sift_cache_commit, sift_cache_room, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
+    sift_cf2_rt_spin_release, sift_cf2_rt_swept_cache_register, sift_comb_queue_init, sift_mc_init,
+    sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
 };
 use crate::manifest::mf::io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
+use crate::manifest::pg_io::pg_call_res;
 use core::cell::{Cell, RefCell};
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_fsm::sweep::OrphanHints;
+use sift_host::SiftError;
 use sift_pg_base::pg::externs::{sift_pg_tranche_new, sift_pg_tranche_register};
+use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 const PG_CACHE_LINE: usize = 128;
@@ -34,8 +38,14 @@ fn align_cl(p: *mut u8) -> *mut u8 {
     p.wrapping_add(aligned - addr)
 }
 #[inline]
-fn dsm_try(name: *const c_char, size: usize, init: unsafe extern "C" fn(*mut c_void, *mut c_void)) -> *mut c_void {
-    unsafe { sift_dsm_try_warm(name, size, init, false) }
+/// Attaches the named shared memory, or makes it with `init`. Null without room for it.
+fn dsm_try(
+    name: &CStr,
+    size: usize,
+    init: unsafe extern "C" fn(*mut c_void, *mut c_void),
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: the name outlives the call.
+    Ok(guard(|| unsafe { sift_dsm_try_warm(name.as_ptr(), size, init, false) })?)
 }
 /* ---- Commit Combiner DSM (`McTable`) ---- */
 static MC_TABLE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
@@ -79,36 +89,32 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
         sift_mc_init(base.add(MC_MC_OFF).cast(), tranche);
     }
 }
-fn mc_get(create: bool) -> *mut u8 {
-    unsafe {
-        let cur = MC_TABLE.load(Ordering::Relaxed);
-        if !cur.is_null() {
-            return cur;
-        }
-        if create && MC_TRIED.load(Ordering::Relaxed) {
-            return ptr::null_mut();
-        }
-        /* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc_2 */
-        let raw = if create {
-            MC_TRIED.store(true, Ordering::Relaxed);
-            dsm_try(MC_NAME.as_ptr(), MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)
-        } else {
-            sift_dsm_find(MC_NAME.as_ptr(), ptr::null_mut())
-        };
-        if raw.is_null() {
-            return ptr::null_mut();
-        }
-        let base = align_cl(raw.cast::<u8>());
-        {
-            let tranche = *base.cast::<core::ffi::c_int>();
-            sift_pg_tranche_register(tranche, MC_NAME.as_ptr());
-        }
-        MC_TABLE.store(base, Ordering::Relaxed);
-        base
+/// Remembers the table that starts in the shared memory at `raw`.
+fn mc_open(raw: *mut c_void) -> *mut u8 {
+    if raw.is_null() {
+        return ptr::null_mut();
     }
+    let base = align_cl(raw.cast::<u8>());
+    // SAFETY: `mc_init_cb` wrote the lock tranche at the start of the table.
+    unsafe { sift_pg_tranche_register(*base.cast::<core::ffi::c_int>(), MC_NAME.as_ptr()) };
+    MC_TABLE.store(base, Ordering::Relaxed);
+    base
+}
+fn mc_find() -> *mut u8 {
+    let base = MC_TABLE.load(Ordering::Relaxed);
+    // SAFETY: the name is a constant, and the size is not asked for.
+    if base.is_null() { mc_open(unsafe { sift_dsm_find(MC_NAME.as_ptr(), ptr::null_mut()) }) } else { base }
+}
+fn mc_get() -> Result<*mut u8, SiftError> {
+    let base = MC_TABLE.load(Ordering::Relaxed);
+    if !base.is_null() || MC_TRIED.swap(true, Ordering::Relaxed) {
+        return Ok(base);
+    }
+    /* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc_2 */
+    Ok(mc_open(dsm_try(MC_NAME, MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)?))
 }
 fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
-    let base = mc_get(false);
+    let base = mc_find();
     if base.is_null() {
         return;
     }
@@ -197,8 +203,8 @@ unsafe extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n
         }
     }
 }
-pub(crate) fn combine_available() -> bool {
-    !mc_get(true).is_null()
+pub(crate) fn combine_available() -> Result<bool, SiftError> {
+    Ok(!mc_get()?.is_null())
 }
 pub(crate) unsafe fn combine_submit_try(
     rel: *mut HostRel,
@@ -210,8 +216,11 @@ pub(crate) unsafe fn combine_submit_try(
 ) -> SiftStatus {
     unsafe {
         *out_ver = 0;
-        let base = mc_get(true);
-        let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
+        let base = match mc_get() {
+            Ok(base) => base,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
+        let loc = (*rel).locator();
         let mut qpin = [0u64; 2];
         let mut pinned = false;
         MC_QDIR_LOC.with(|cell| {
@@ -309,17 +318,19 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
         return;
     }
     RECYCLED_TRIED.store(true, Ordering::Relaxed);
-    let p = dsm_try(c"sift_standby_recycled".as_ptr(), core::mem::size_of::<RecycledShm>(), recycled_init_cb)
-        .cast::<RecycledShm>();
+    let p = pg_call_res(ptr::null_mut(), || {
+        dsm_try(c"sift_standby_recycled", core::mem::size_of::<RecycledShm>(), recycled_init_cb)
+    })
+    .cast::<RecycledShm>();
     RECYCLED_SHM.store(p, Ordering::Relaxed);
 }
-pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: u64) -> bool {
+pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> bool {
     let r = RECYCLED_SHM.load(Ordering::Relaxed);
     if r.is_null() {
         return false;
     }
     unsafe {
-        let loc = *cf2_rel_flags(rel).p1.cast::<CRelFileLocator>();
+        let loc = (*rel).locator();
         sift_cf2_rt_spin_acquire(r.cast());
         let rr = &mut *r;
         let mut seen = false;
@@ -343,42 +354,29 @@ pub(crate) unsafe fn recycled_failed_before(rel: *mut HostRel, blk: u32, stamp: 
     }
 }
 /* ---- OrphanHints DSM (1 kB fixed) ---- */
-const ORPHAN_HINTS: usize = 126;
-#[repr(C)]
-struct OrphanHints {
-    slot: [AtomicU64; ORPHAN_HINTS],
-    overflow: AtomicU64,
-    life: u64,
-}
 const _: () = assert!(core::mem::size_of::<OrphanHints>() == 1024);
 static HINTS_PTR: AtomicPtr<OrphanHints> = AtomicPtr::new(ptr::null_mut());
 static HINTS_TRIED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn orphan_hints_init_cb(raw: *mut c_void, _area: *mut c_void) {
-    unsafe {
-        let h = &mut *raw.cast::<OrphanHints>();
-        for s in &h.slot {
-            s.store(0, Ordering::Relaxed);
-        }
-        h.overflow.store(0, Ordering::Relaxed);
-        h.life = u64::from(((GetCurrentTimestamp() / 1000) as u32) | 1);
-    }
+    // SAFETY: the segment is new, and has the size that `orphan_hints` asked for.
+    unsafe { raw.cast::<OrphanHints>().write(OrphanHints::new((GetCurrentTimestamp() / 1000) as u32)) };
 }
-pub(crate) fn orphan_hints_get() -> *mut c_void {
-    let cur = HINTS_PTR.load(Ordering::Relaxed);
-    if cur.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !sift_shm_is_exiting() {
+/// The relations that may have lost blocks. `None` without shared memory for them.
+pub(crate) fn orphan_hints() -> Result<Option<&'static OrphanHints>, SiftError> {
+    let mut hints = HINTS_PTR.load(Ordering::Relaxed);
+    if hints.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !sift_shm_is_exiting() {
         HINTS_TRIED.store(true, Ordering::Relaxed);
-        /* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_2 (1 kB fixed) */
-        let p = dsm_try(c"sift_orphan_hint_2".as_ptr(), core::mem::size_of::<OrphanHints>(), orphan_hints_init_cb)
+        /* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_3 (1 kB fixed) */
+        hints = dsm_try(c"sift_orphan_hint_3", core::mem::size_of::<OrphanHints>(), orphan_hints_init_cb)?
             .cast::<OrphanHints>();
-        HINTS_PTR.store(p, Ordering::Relaxed);
-        return p.cast();
+        HINTS_PTR.store(hints, Ordering::Relaxed);
     }
-    cur.cast()
+    // SAFETY: the segment stays attached until the backend exits, and its changing fields are atomics.
+    Ok(unsafe { hints.as_ref() })
 }
-#[cfg(feature = "testing")]
-pub(crate) fn orphan_hints_life() -> u32 {
-    let p = orphan_hints_get().cast::<OrphanHints>();
-    if p.is_null() { 0 } else { unsafe { (*p).life as u32 } }
+/// Names the time since the server started or the hints last overflowed. 0 without them.
+pub(crate) fn orphan_hints_life() -> Result<u32, SiftError> {
+    Ok(orphan_hints()?.map_or(0, OrphanHints::shm_life))
 }
 pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
@@ -399,23 +397,34 @@ pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
     unsafe { crate::host::sift_cache_delete_context(cx) };
     true
 }
-pub(crate) unsafe fn swept_clean_op(key: &CRelFileLocator, op: core::ffi::c_int) -> bool {
+pub(crate) fn swept_clean_forget(key: &CRelFileLocator) {
+    let table = SWEPT_CLEAN.get().0;
+    if table.initialized() {
+        // SAFETY: the table maps locators and lives in the context beside it.
+        unsafe { table.remove(key) };
+    }
+}
+/// A relation that this backend swept, and the life of the hints when the sweep began.
+#[repr(C)]
+struct SweptClean {
+    file: CRelFileLocator,
+    life: u32,
+}
+/// Whether this backend swept the relation in this life of the hints, and left nothing lost.
+pub(crate) fn swept_clean_known(key: &CRelFileLocator, life: u32) -> bool {
+    let table = SWEPT_CLEAN.get().0;
+    // SAFETY: as in `swept_clean_forget`.
+    let swept = table.initialized().then(|| unsafe { table.find(key).cast::<SweptClean>().as_ref() }).flatten();
+    let found = swept.is_some_and(|swept| swept.life == life);
+    if found {
+        SWEPT_TICK.set(crate::host::sift_cache_tick());
+    }
+    found
+}
+/// Remembers a clean relation. Returns false without room in the caches.
+pub(crate) fn swept_clean_remember(key: &CRelFileLocator, life: u32) -> bool {
+    // SAFETY: the caller holds no pointer into this cache, which the calls may evict.
     unsafe {
-        if op == 0 {
-            let table = SWEPT_CLEAN.get().0;
-            if table.initialized() {
-                table.remove(key);
-            }
-            return true;
-        }
-        if op == 1 {
-            let table = SWEPT_CLEAN.get().0;
-            let found = table.initialized() && !table.find(key).is_null();
-            if found {
-                SWEPT_TICK.set(crate::host::sift_cache_tick());
-            }
-            return found;
-        }
         if !sift_cache_room(8192) {
             return false;
         }
@@ -423,17 +432,17 @@ pub(crate) unsafe fn swept_clean_op(key: &CRelFileLocator, op: core::ffi::c_int)
         if !table.initialized() {
             sift_cf2_rt_swept_cache_register();
             let cx = crate::host::sift_cache_create_context(c"sift cache clean orphan sweeps".as_ptr());
-            table = PgHash::create::<CRelFileLocator, CRelFileLocator>(cx, c"sift clean orphan sweeps");
+            table = PgHash::create::<CRelFileLocator, SweptClean>(cx, c"sift clean orphan sweeps");
             SWEPT_CLEAN.set((table, cx));
         }
-        table.enter(key);
+        table.enter(key).cast::<SweptClean>().write(SweptClean { file: *key, life });
         SWEPT_TICK.set(crate::host::sift_cache_tick());
         if !sift_cache_commit() {
             sift_rs_swept_clean_evict();
             return false;
         }
-        true
     }
+    true
 }
 /* ---- WideIoShm DSM counters (SIFT_TESTING) ---- */
 #[cfg(feature = "testing")]
@@ -474,7 +483,8 @@ pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {
         } else if base.is_null() && !WIDE_SHM_TRIED.load(Ordering::Relaxed) {
             /* MEM[MEM-SHM-27]: DSM wide stream I/O test counters */
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
-            base = dsm_try(c"sift_wide_io_stats_2".as_ptr(), bytes, wide_shm_init_cb).cast::<WideIoShmSlot>();
+            base = pg_call_res(ptr::null_mut(), || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb))
+                .cast::<WideIoShmSlot>();
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
             if !base.is_null() {
                 WIDE_SHM.store(base, Ordering::Relaxed);

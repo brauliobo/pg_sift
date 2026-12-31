@@ -355,7 +355,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let mut dv_out = ptr::null_mut();
                         let mut slen = 0u32;
                         sift_r3_dv_read_stream(
-                            rel.raw(),
+                            &*rel.raw(),
                             (&raw const *d).cast::<CPartDesc>(),
                             rows.as_ptr(),
                             &mut slen,

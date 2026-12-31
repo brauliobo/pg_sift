@@ -25,7 +25,7 @@ pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     want_rows: bool,
 ) -> Result<(u32, u32, u64), SiftError> {
@@ -42,7 +42,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     }
 }
 pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     action: c_int,
@@ -51,7 +51,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         if action == 0 {
             let mut ok = false;
             crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                rel,
+                rel.as_ptr(),
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
                 spec,
@@ -62,7 +62,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
         } else if action == 1 {
             let mut n = 0;
             crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                rel,
+                rel.as_ptr(),
                 (*e).part_id,
                 (*e).key_lo.as_ptr(),
                 core::ptr::null(),
@@ -86,7 +86,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     }
 }
 pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     stats: *mut crate::storage::root::dml::write_host::CIndexBulkDeleteResult,
     e: *const CSiftPartitionEntry,
@@ -96,7 +96,7 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     unsafe {
         let mut r = 0;
         crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-            rel,
+            rel.as_ptr(),
             (*e).part_id,
             (*e).key_lo.as_ptr(),
             core::ptr::null(),
@@ -115,8 +115,8 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
 }
 
 pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
-    rel: *mut HostRel,
-    heap: *mut HostRel,
+    rel: &HostRel,
+    heap: &HostRel,
     stats: *mut sift_abi::handles::SiftAggScanStats,
     callback: *const c_void,
     callback_state: *mut c_void,
@@ -125,8 +125,8 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
 ) -> Result<(), SiftError> {
     unsafe {
         crate::storage::root::dml::write_host::wr_probe_index_parts_rs(
-            rel,
-            heap,
+            rel.as_ptr(),
+            heap.as_ptr(),
             stats.cast(),
             callback,
             callback_state,

@@ -15,7 +15,7 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::vis::sift_vis_part_class;
 use crate::storage::store::pg::{
-    pg_decode_payloads, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc, pg_pin_zones, pg_snap_is_mvcc,
+    pg_decode_payloads, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc, pg_pin_zones, sift_store_mvcc,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -49,7 +49,7 @@ fn exc_payload(p: *mut CSiftStorePart, phys: c_int, r: c_int) -> Result<(*const 
 }
 fn read_wide_blob_raw(
     st: *const CSiftF2Store,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     attno: i16,
     ref_p: *const c_char,
     ref_len: u32,
@@ -57,7 +57,7 @@ fn read_wide_blob_raw(
 ) -> Result<(*const c_char, u32), SiftError> {
     let (op_data, op_bytes) = crate::storage::store::filter::wide(
         st.cast_mut(),
-        rel,
+        rel.as_ptr(),
         ref_p.cast_mut().cast(),
         gcx,
         c_int::from(attno),
@@ -238,7 +238,7 @@ fn sparse_decoded_view(
                     let r = usize::from(row);
                     if *v.tag.add(r) == SIFT_COLTAG_WIDE_BLOB {
                         let (ref_p, ref_len) = exc_payload(p, phys, r as i32)?;
-                        let (val_p, val_len) = read_wide_blob_raw(s.store, o.rel, attno, ref_p, ref_len, gcx)?;
+                        let (val_p, val_len) = read_wide_blob_raw(s.store, &*o.rel, attno, ref_p, ref_len, gcx)?;
                         v.s.cast_mut().add(r).write(val_p);
                         v.slen.cast_mut().add(r).write(val_len);
                         v.isnull.cast_mut().add(r).write(false);
@@ -314,7 +314,7 @@ fn decoded_view(
                     && (mask.is_null() || { ((*mask.add(r >> 6) >> (r & 63)) & 1) != 0 });
                 if wide {
                     let (ref_p, ref_len) = exc_payload(p, phys, r as i32)?;
-                    let (val_p, val_len) = read_wide_blob_raw(s.store, o.rel, attno, ref_p, ref_len, gcx)?;
+                    let (val_p, val_len) = read_wide_blob_raw(s.store, &*o.rel, attno, ref_p, ref_len, gcx)?;
                     ss.add(r).write(val_p);
                     lens.add(r).write(val_len);
                     nulls.add(r).write(false);
@@ -442,7 +442,7 @@ unsafe fn load_group_leaves_cb(ctx: *mut c_void, leaves: *const c_int, nleaves: 
                 }
             }
             if !chunks.is_empty() {
-                let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &chunks)?;
+                let _ = pg_gbuf_ensure_chunks(&*o.rel, r.gb, &chunks)?;
             }
             for &leaf in ls {
                 let phys = resolve_phys_leaf(map, ncols, leaf);
@@ -564,7 +564,7 @@ pub(crate) unsafe fn store_deferred_load_elems(ctx: *mut c_void, leaf: c_int, el
             return Ok(());
         }
         let chunk = phys + 1;
-        let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
+        let _ = pg_gbuf_ensure_chunks(unsafe { &*o.rel }, r.gb, &[chunk])?;
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.gcx) };
         let cdef = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
             .and_then(|sv| sv.col_ptr(leaf as usize))
@@ -603,12 +603,12 @@ pub(crate) unsafe fn store_deferred_leaf_zone(
             if phys < 0 || (phys as u32) >= u32::from((*(*pin).part).hdr().ncols) {
                 return Ok(false);
             }
-            let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
+            let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, pin)?;
             let g = (*r.gb).granule_id;
             if nexc_v > 0 && sift_f2_exc_has(exc_p.cast(), nexc_v, g, phys) {
                 return Ok(false);
             }
-            let zbase = pg_pin_zones(o.rel, pin, phys)?;
+            let zbase = pg_pin_zones(&*o.rel, pin, phys)?;
             if zbase.is_null() {
                 return Ok(false);
             }
@@ -634,7 +634,7 @@ pub(crate) fn store_ensure_want_chunks(
         let mut chunks = vec![0i32; nc * 2 + 1];
         let n = plan_ensure_want_chunks_into(w, &loaded, pc, pars, need_tids, SIFT_COL_TID_IDX, &mut chunks);
         if n > 0 {
-            let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &chunks[..n])?;
+            let _ = pg_gbuf_ensure_chunks(&*o.rel, r.gb, &chunks[..n])?;
         }
         Ok(())
     }
@@ -719,7 +719,7 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
         {
             return Ok(false);
         }
-        let is_mvcc = pg_snap_is_mvcc(o.snap);
+        let is_mvcc = sift_store_mvcc(o.snap);
         let d = (*p).d;
         if s.tvis.serializable
             || !is_mvcc
@@ -746,7 +746,7 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
                 return Ok(false);
             }
         }
-        let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
+        let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, pin)?;
         let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
         let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nl.max(1)];
         for (j, &leaf) in sift_pg_base::guard::opt_slice(o.leaves, nl).iter().enumerate() {
@@ -757,7 +757,7 @@ pub(crate) fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<bool, Si
             if exc.iter().any(|e| i32::from(e.col) == phys) {
                 continue;
             }
-            let pd_p = pg_part_dict_load(o.rel, (*pin).part, phys, c_int::from(SIFT_DICT_KIND_STR))?;
+            let pd_p = pg_part_dict_load(&*o.rel, (*pin).part, phys, c_int::from(SIFT_DICT_KIND_STR))?;
             if !pd_p.is_null() {
                 let pd = &*pd_p.cast::<CSiftPartDict>();
                 dicts[j].n = pd.n;

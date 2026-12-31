@@ -252,21 +252,21 @@ unsafe fn remap_store(
     }
 }
 fn point_lookup_raw(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     tv: *const CSiftPartTailView,
     ver: u64,
     target: &mut CSiftColDeltaTarget,
     ops: &CCdOps,
 ) -> Result<(), SiftError> {
-    unsafe { sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut()) }
+    unsafe { sift_cd_pg_col_delta_point_try(rel.as_ptr(), part_id, tv, ver, target, ops, ptr::null_mut()) }
 }
-fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
+fn rel_loc_and_hash(rel: &HostRel) -> (CRelFileLocator, u32) {
     let mut loc = CRelFileLocator::default();
     let mut relhash = 0u32;
     unsafe {
         sift_cd_pg_rel_info(
-            rel,
+            rel.as_ptr(),
             &mut loc,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -279,12 +279,12 @@ fn rel_loc_and_hash(rel: *mut HostRel) -> (CRelFileLocator, u32) {
     (loc, relhash)
 }
 fn read_tail_captured(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CSiftPartitionEntry,
     ver: u64,
     out: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
-    unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out) }
+    unsafe { sift_cd_pg_part_tail_read_captured_try(rel.as_ptr(), entry, ver, out) }
 }
 fn store_empty_remap(
     loc: &CRelFileLocator,
@@ -320,7 +320,7 @@ fn store_built_remap(
     }
 }
 unsafe fn indexed_point_lookup(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
     ver: u64,
@@ -355,7 +355,7 @@ struct RemapBuild {
     tid_bloom: u64,
 }
 unsafe fn cd_remap_build(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
     ver: u64,
@@ -411,7 +411,7 @@ unsafe fn cd_remap_build(
     }
 }
 pub(crate) unsafe fn remap_lookup_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftPartitionEntry,
     ver: u64,
     tid: u64,
@@ -477,7 +477,7 @@ pub(crate) unsafe fn remap_lookup_impl(
 }
 
 pub(crate) unsafe fn remap_is_current_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CSiftPartitionEntry,
     part_gen: u64,
     granule_id: u32,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn remap_is_current_impl(
             let mut target = CSiftColDeltaTarget { part_gen, granule_id, row_ordinal: row, tid: 0 };
             let mut ops: CCdOps = FromZeros::new_zeroed();
             sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb);
-            sift_cd_pg_col_delta_point_try(rel, e.part_id, &tv, 0, &mut target, &ops, ptr::null_mut())?;
+            sift_cd_pg_col_delta_point_try(rel.as_ptr(), e.part_id, &tv, 0, &mut target, &ops, ptr::null_mut())?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if current && !tail_out.is_null() {
                 *tail_out = tv;
@@ -533,7 +533,7 @@ pub(crate) unsafe fn remap_is_current_impl(
 }
 
 pub(crate) unsafe fn sift_cdi_remap_is_current(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CSiftPartitionEntry,
     part_gen: u64,
     granule_id: u32,
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_cdi_remap_is_current(
     tail_out: *mut CSiftPartTailView,
     rebuilt: &mut bool,
 ) -> bool {
-    run_pg_out(rel, false, || unsafe {
+    run_pg_out(rel.as_ptr(), false, || unsafe {
         remap_is_current_impl(rel, entry, part_gen, granule_id, row, raw_tid, tail_out, rebuilt)
     })
 }

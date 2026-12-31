@@ -1,288 +1,251 @@
-use super::CSiftExtent;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::manifest::fsm::rt_release::alloc_meta_page_top_inner;
-use crate::manifest::mf::io::{sift_mf_pg_take_preferred_page_try, write_image_inner};
+//! The new part list of one partition, written page by page before it takes the place of the stored one.
+
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
+
+use sift_abi::HostRel;
 use sift_abi::handles::SiftManifestBatch;
 use sift_f2_manifest::batch::ManifestBatchState;
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry};
+use sift_f2_manifest::partdir::leaf_search;
+use sift_f2_manifest::partlist_stream::collect_partlist_blocks_with;
+use sift_f2_manifest::wire::{
+    SIFT_PARTLIST_CAP, SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
+};
+use sift_f2_wire::page::{BLCKSZ, SiftPageType};
 use sift_host::{BlockNo, SiftError};
-#[allow(missing_debug_implementations)]
-pub struct ManifestBatchHandle {
+
+use super::CSiftExtent;
+use crate::guard::opt_slice;
+use crate::manifest::fsm::rt_release::{release_unpublished_quiet, single_blocks};
+use crate::manifest::mf::io::{
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_PARTENTRY_HAS_COL_DELTA, is_tail_backed, read_image_inner,
+    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_phase_visit, sift_mf_pg_rs_own_try,
+    sift_mf_pg_rs_owned_drop, sift_owner_stats, take_meta_page, write_image_inner,
+};
+use crate::manifest::mf::rt_parts::{new_gen_inner, read_col_delta_inner};
+use crate::manifest::mf::rt_write::{build_scopes_inner, find_leaf, read_leaves, run_change_inner};
+use crate::manifest::pg_io::{pg_call_res, rel_nblocks, sift_f2_pg_log};
+
+#[derive(Debug)]
+pub struct ManifestBatch<'rel> {
+    rel: &'rel HostRel,
     state: ManifestBatchState,
-    rel: *mut sift_abi::HostRel,
-    pending: u32,
-    committed: bool,
-    owned: *mut c_void,
+    committed: Cell<bool>,
 }
-impl ManifestBatchHandle {
-    fn alloc_blk(&mut self) -> Result<u32, SiftError> {
-        let blk = match unsafe { sift_mf_pg_take_preferred_page_try(self.rel) }? {
-            Some(blk) => blk,
-            None => alloc_meta_page_top_inner(self.rel)?,
-        };
-        self.pending = blk;
+
+impl<'rel> ManifestBatch<'rel> {
+    pub fn begin(
+        rel: &'rel HostRel,
+        before: &SiftPartitionEntry,
+        version: u64,
+        key_sig: u32,
+    ) -> Result<Self, SiftError> {
+        let anchor =
+            if is_tail_backed(before) { SiftColDeltaAnchor::none() } else { read_col_delta_inner(rel, before)? };
+        sift_mf_pg_phase_visit(8);
+        let state = ManifestBatchState::begin(*before, version, key_sig, new_gen_inner(rel, 1)?, anchor);
+        Ok(Self { rel, state, committed: Cell::new(false) })
+    }
+
+    fn alloc_page(&mut self) -> Result<u32, SiftError> {
+        let blk = take_meta_page(self.rel)?;
         self.state.created.push(blk);
-        self.pending = BlockNo::INVALID.as_u32();
         Ok(blk)
     }
+
     fn flush_page(&mut self, last: bool) -> Result<(), SiftError> {
-        let need_first = self.state.current == BlockNo::INVALID.as_u32();
-        let first_blk = if need_first { Some(self.alloc_blk()?) } else { None };
-        let next = if !last { self.alloc_blk()? } else { BlockNo::INVALID.as_u32() };
-        let (write_blk, img) = self.state.format_flush_page(first_blk, next)?;
-        write_image_inner(self.rel, write_blk, &img)
+        let is_first = self.state.current == BlockNo::INVALID.as_u32();
+        let first = if is_first { Some(self.alloc_page()?) } else { None };
+        let next = if last { BlockNo::INVALID.as_u32() } else { self.alloc_page()? };
+        let (blk, image) = self.state.format_flush_page(first, next)?;
+        write_image_inner(self.rel, blk, &image)
     }
-}
-pub unsafe fn sift_rs_mf_batch_new(
-    rel: *mut sift_abi::HostRel,
-    before: *const SiftPartitionEntry,
-    version: u64,
-    key_sig: u32,
-    new_gen: u64,
-    anchor: *const SiftColDeltaAnchor,
-) -> *mut c_void {
-    unsafe {
-        let (Some(b), Some(a)) = (before.as_ref(), anchor.as_ref()) else {
-            return ptr::null_mut();
-        };
-        Box::into_raw(Box::new(ManifestBatchHandle {
-            state: ManifestBatchState::begin(*b, version, key_sig, new_gen, *a),
-            rel,
-            pending: BlockNo::INVALID.as_u32(),
-            committed: false,
-            owned: ptr::null_mut(),
-        }))
-        .cast()
-    }
-}
-pub unsafe fn sift_rs_mf_batch_set_owner(ptr: *mut ManifestBatchHandle, owned: *mut c_void) {
-    if let Some(h) = unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() } {
-        h.owned = owned;
-    }
-}
-pub unsafe extern "C" fn sift_rs_mf_batch_free(ptr: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<ManifestBatchHandle>()) };
-}
-pub unsafe fn sift_rs_mf_batch_put(
-    ptr: *mut ManifestBatchHandle,
-    part: *const SiftPartDesc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (Some(h), Some(p)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), part.as_ref()) else {
-            return Err(SiftError::invalid("sift_rs_mf_batch_put: null pointer"));
-        };
-        if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
-            h.flush_page(false)?;
+
+    pub fn put(&mut self, part: &SiftPartDesc) -> Result<(), SiftError> {
+        if self.state.page_buf.len() >= SIFT_PARTLIST_CAP {
+            self.flush_page(false)?;
         }
-        h.state.push_part(*p)
+        self.state.push_part(*part)
     }
-}
-pub unsafe fn sift_rs_mf_batch_flush_final(
-    ptr: *mut ManifestBatchHandle,
-    out_flushed: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (Some(h), Some(fd)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), out_flushed.as_mut()) else {
-            return Err(SiftError::invalid("sift_rs_mf_batch_flush_final: null pointer"));
-        };
-        if !h.state.page_buf.is_empty() {
-            h.flush_page(true)?;
-            *fd = true;
-        } else {
-            *fd = false;
+
+    fn retire(&mut self, extents: impl IntoIterator<Item = CSiftExtent>) {
+        self.state.retired.extend(extents.into_iter().map(|e| (e.start, e.nblocks)));
+    }
+
+    /// Puts the list in its place. Returns false when the partition changed meanwhile.
+    pub fn publish(&mut self) -> Result<bool, SiftError> {
+        let (rel, before) = (self.rel, self.state.before);
+        if !self.state.page_buf.is_empty() {
+            self.flush_page(true)?;
+        } else if (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+            return Ok(false);
         }
+        sift_mf_pg_phase_visit(10);
+        let mut read = |blk: BlockNo, kind: SiftPageType, magic: u32, g: u64, part: u32, page: &mut [u8; BLCKSZ]| {
+            read_image_inner(rel, blk.as_u32(), kind as u16, magic, g, part, page)
+        };
+        let (blocks, descriptors) = collect_partlist_blocks_with(&before, rel_nblocks(rel)? as usize, &mut read)?;
+        // SAFETY: only this process uses its counters.
+        unsafe {
+            sift_owner_stats.list_pages += blocks.len() as u64;
+            sift_owner_stats.descriptors += descriptors;
+        }
+        self.retire(blocks.iter().map(|blk| CSiftExtent { start: blk.as_u32(), nblocks: 1 }));
+        sift_mf_pg_gate_try(0)?;
+        let this = &*self;
+        run_change_inner(rel, &[before.part_id], Some(&before.key_lo), false, |rel, t, ch, created| {
+            this.apply(rel, t, ch, created)
+        })?;
+        let text = format!(
+            "sift vacuum publication: retired={} written={} vectors={} committed={}",
+            blocks.len(),
+            self.state.created.len(),
+            self.state.vectors.len(),
+            i32::from(self.committed.get())
+        );
+        if let Ok(text) = std::ffi::CString::new(text) {
+            sift_f2_pg_log(0, &text);
+        }
+        Ok(self.committed.get())
+    }
+
+    fn apply<'c>(
+        &'c self,
+        rel: &HostRel,
+        t: &mut MfTree,
+        ch: &mut MfChange<'c>,
+        created: &mut MfCreated,
+    ) -> Result<(), SiftError> {
+        let state = &self.state;
+        read_leaves(t, find_leaf(t, &state.before.key_lo), 1, ch)?;
+        let idx = leaf_search(&ch.ents, &state.before.key_lo);
+        sift_mf_pg_phase_visit(9);
+        ch.conflict = !ch.ents.get(idx).is_some_and(|now| state.entry_still_current(now, t.meta.manifest_version));
+        for &(blk, len) in &state.vectors {
+            if ch.conflict {
+                break;
+            }
+            ch.conflict = sift_mf_pg_dv_stream_len_try(rel, blk)? != len;
+        }
+        if ch.conflict {
+            return Ok(());
+        }
+        let mut after = state.after;
+        after.refresh_hot_active();
+        ch.ents[idx] = after;
+        ch.committed = Some(&self.committed);
+        ch.batch = Some(state);
+        if let Some(scope) = &state.scope_ref {
+            let edit = CSiftManifestEdit { update_scopes: scope, nupdate_scopes: 1, ..CSiftManifestEdit::default() };
+            build_scopes_inner(rel, t, ch, &edit, created)?;
+        }
+        ch.note_key_sig(state.key_sig);
+        ch.note_list(state.least);
+        ch.account(&state.before, &after);
         Ok(())
     }
-}
-pub fn batch_committed(batch: Option<&ManifestBatchHandle>) -> bool {
-    batch.is_some_and(|h| unsafe { ptr::read_volatile(&h.committed) })
-}
-pub unsafe fn sift_rs_mf_batch_state(
-    ptr: *mut ManifestBatchHandle,
-    out_rel: *mut *mut sift_abi::HostRel,
-    out_pending: *mut u32,
-    out_committed: *mut *mut bool,
-    out_owned: *mut *mut c_void,
-    out_created_len: *mut usize,
-) -> *const u32 {
-    unsafe {
-        let Some(h) = ptr.cast::<ManifestBatchHandle>().as_ref() else {
-            return ptr::null();
-        };
-        if let Some(d) = out_rel.as_mut() {
-            *d = h.rel;
-        }
-        if let Some(d) = out_pending.as_mut() {
-            *d = h.pending;
-        }
-        if let Some(d) = out_committed.as_mut() {
-            *d = &raw mut (*ptr).committed;
-        }
-        if let Some(d) = out_owned.as_mut() {
-            *d = h.owned;
-        }
-        if let Some(d) = out_created_len.as_mut() {
-            *d = h.state.created.len();
-        }
-        h.state.created.as_ptr()
-    }
-}
-pub unsafe fn sift_manifest_batch_expect(batch: *mut SiftManifestBatch, input: *const SiftPartDesc, dv_len: u32) {
-    unsafe {
-        if let (Some(h), Some(inp)) = (batch.cast::<ManifestBatchHandle>().as_mut(), input.as_ref()) {
-            h.state.expect_input(inp, dv_len);
-        }
-    }
-}
-pub(crate) unsafe fn sift_manifest_batch_packed_rewind(batch: *mut ManifestBatchHandle) -> u64 {
-    match unsafe { batch.cast::<ManifestBatchHandle>().as_mut() } {
-        Some(h) => {
-            h.state.packed_pos = 0;
-            h.state.packed.len() as u64
-        }
-        None => 0,
-    }
-}
-pub(crate) unsafe fn sift_manifest_batch_packed_next(
-    batch: *mut c_void,
-    block: *mut u32,
-    slot: *mut u16,
-    generation: *mut u64,
-) -> bool {
-    unsafe {
-        let (Some(h), Some(bd), Some(sd), Some(gd)) =
-            (batch.cast::<ManifestBatchHandle>().as_mut(), block.as_mut(), slot.as_mut(), generation.as_mut())
-        else {
-            return false;
-        };
-        let Some(&(part_gen, blk, sl)) = h.state.packed.get(h.state.packed_pos) else {
-            return false;
-        };
-        h.state.packed_pos += 1;
-        *bd = blk;
-        *sd = sl;
-        *gd = part_gen;
-        true
-    }
-}
-pub unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
-    if n <= 0 {
-        return;
-    }
-    unsafe {
-        if let Some(h) = batch.cast::<ManifestBatchHandle>().as_mut() {
-            for e in opt_slice(ext, n.max(0) as usize) {
-                h.state.retired.push((e.start, e.nblocks));
-            }
-        }
-    }
-}
-pub(crate) unsafe fn sift_manifest_batch_rewind(batch: *mut ManifestBatchHandle) -> u64 {
-    match unsafe { batch.cast::<ManifestBatchHandle>().as_mut() } {
-        Some(h) => {
-            h.state.retire_pos = 0;
-            h.state.retired.len() as u64
-        }
-        None => 0,
-    }
-}
-pub(crate) unsafe fn sift_manifest_batch_next(batch: *mut c_void, out: *mut CSiftExtent, capacity: i32) -> i32 {
-    if capacity <= 0 {
-        return 0;
-    }
-    let (h, dst) = unsafe {
-        let Some(h) = batch.cast::<ManifestBatchHandle>().as_mut() else {
-            return 0;
-        };
-        (h, opt_slice_mut(out, capacity.max(0) as usize))
-    };
-    let rem = h.state.retired.len().saturating_sub(h.state.retire_pos);
-    let take = rem.min(dst.len());
-    for (slot, &(start, nblocks)) in dst.iter_mut().zip(&h.state.retired[h.state.retire_pos..h.state.retire_pos + take])
-    {
-        *slot = CSiftExtent { start, nblocks };
-    }
-    h.state.retire_pos += take;
-    take as i32
-}
-pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
-    batch: *mut ManifestBatchHandle,
-    ref_ptr: *const SiftManifestScopeRef,
-) {
-    unsafe {
-        if let (Some(h), Some(r)) = (batch.cast::<ManifestBatchHandle>().as_mut(), ref_ptr.as_ref()) {
-            h.state.scope_ref = Some(*r);
+
+    /// Gives the pages back when the list did not take its place.
+    pub fn give_back(&self) {
+        sift_mf_pg_phase_visit(11);
+        if !self.committed.get() {
+            release_unpublished_quiet(self.rel, &mut single_blocks(&self.state.created));
         }
     }
 }
 
-pub unsafe fn sift_rs_mf_batch_meta(
-    ptr: *const ManifestBatchHandle,
-    out_before: *mut SiftPartitionEntry,
-    out_after: *mut SiftPartitionEntry,
-    out_key_sig: *mut u32,
-    out_least: *mut u64,
-    out_has_scope: *mut bool,
-    out_scope: *mut SiftManifestScopeRef,
-    out_nvectors: *mut usize,
-) {
-    unsafe {
-        let Some(h) = ptr.cast::<ManifestBatchHandle>().as_ref() else {
-            return;
-        };
-        let b = &h.state;
-        if let Some(d) = out_before.as_mut() {
-            *d = b.before;
-        }
-        if let Some(d) = out_after.as_mut() {
-            *d = b.after;
-        }
-        if let Some(d) = out_key_sig.as_mut() {
-            *d = b.key_sig;
-        }
-        if let Some(d) = out_least.as_mut() {
-            *d = b.least;
-        }
-        if let Some(d) = out_has_scope.as_mut() {
-            *d = b.scope_ref.is_some();
-        }
-        if let (Some(d), Some(sr)) = (out_scope.as_mut(), b.scope_ref) {
-            *d = sr;
-        }
-        if let Some(d) = out_nvectors.as_mut() {
-            *d = b.vectors.len();
-        }
-    }
+/// A batch that a memory context owns, so that an error of the server frees it.
+#[derive(Debug)]
+pub struct ManifestBatchHandle {
+    batch: ManifestBatch<'static>,
+    owned: *mut c_void,
 }
-pub unsafe fn sift_rs_mf_batch_entry_current(
-    ptr: *const ManifestBatchHandle,
-    now: *const SiftPartitionEntry,
+
+unsafe extern "C" fn drop_handle(handle: *mut c_void) {
+    // SAFETY: the context calls it once, with the box that `sift_manifest_batch_begin` gave it.
+    unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<ManifestBatchHandle>()) };
+}
+
+/// # Safety
+/// `batch` comes from [`sift_manifest_batch_begin`], has not ended, and nothing else uses it meanwhile.
+unsafe fn batch_of<'a>(batch: *mut SiftManifestBatch) -> &'a mut ManifestBatch<'static> {
+    // SAFETY: the caller promises it.
+    unsafe { &mut (*batch.cast::<ManifestBatchHandle>()).batch }
+}
+
+pub fn batch_committed(handle: Option<&ManifestBatchHandle>) -> bool {
+    handle.is_some_and(|handle| handle.batch.committed.get())
+}
+
+/// # Safety
+/// `rel` stays open until the batch ends, and `before` points to an entry.
+pub unsafe extern "C" fn sift_manifest_batch_begin(
+    rel: *mut HostRel,
+    before: *const SiftPartitionEntry,
     version: u64,
-) -> bool {
-    match unsafe { (ptr.cast::<ManifestBatchHandle>().as_ref(), now.as_ref()) } {
-        (Some(h), Some(n)) => h.state.entry_still_current(n, version),
-        _ => false,
-    }
+    key_sig: u32,
+) -> *mut c_void {
+    pg_call_res(rel, || {
+        // SAFETY: the caller promises it.
+        let batch = unsafe { ManifestBatch::begin(&*rel, &*before, version, key_sig) }?;
+        let handle: *mut c_void = Box::into_raw(Box::new(ManifestBatchHandle { batch, owned: ptr::null_mut() })).cast();
+        // SAFETY: the box is ours until the context has it, and stays where it is after that.
+        unsafe {
+            sift_mf_pg_rs_own_try(handle, drop_handle, &mut (*handle.cast::<ManifestBatchHandle>()).owned)
+                .inspect_err(|_| drop_handle(handle))?;
+        }
+        Ok(handle)
+    })
 }
-pub unsafe fn sift_rs_mf_batch_vector_at(
-    ptr: *const ManifestBatchHandle,
-    idx: usize,
-    out_blk: *mut u32,
-    out_len: *mut u32,
-) -> bool {
+
+/// # Safety
+/// As for [`batch_of`]; `input` points to a part.
+pub unsafe fn sift_manifest_batch_expect(batch: *mut SiftManifestBatch, input: *const SiftPartDesc, dv_len: u32) {
+    // SAFETY: the caller promises it.
+    unsafe { batch_of(batch).state.expect_input(&*input, dv_len) };
+}
+
+/// # Safety
+/// As for [`batch_of`]; `ext` points to `n` runs.
+pub unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
+    // SAFETY: the caller promises it.
+    unsafe { batch_of(batch).retire(opt_slice(ext, n.max(0) as usize).iter().copied()) };
+}
+
+/// # Safety
+/// As for [`batch_of`]; `scope` points to a reference.
+pub(crate) unsafe fn sift_manifest_batch_set_scope_ref(
+    batch: *mut SiftManifestBatch,
+    scope: *const SiftManifestScopeRef,
+) {
+    // SAFETY: the caller promises it.
+    unsafe { batch_of(batch).state.scope_ref = Some(*scope) };
+}
+
+/// # Safety
+/// As for [`batch_of`]; `part` points to a part.
+pub unsafe fn sift_manifest_batch_put(batch: *mut SiftManifestBatch, part: *const SiftPartDesc) {
+    // SAFETY: the caller promises it.
+    let (batch, part) = unsafe { (batch_of(batch), &*part) };
+    pg_call_res(ptr::from_ref(batch.rel).cast_mut(), || batch.put(part));
+}
+
+/// # Safety
+/// As for [`batch_of`].
+pub unsafe fn sift_manifest_batch_publish(batch: *mut SiftManifestBatch) -> bool {
+    // SAFETY: the caller promises it.
+    let batch = unsafe { batch_of(batch) };
+    pg_call_res(ptr::from_ref(batch.rel).cast_mut(), || batch.publish())
+}
+
+/// # Safety
+/// As for [`batch_of`]; the batch is gone after this.
+pub unsafe extern "C" fn sift_manifest_batch_end(batch: *mut SiftManifestBatch) {
+    // SAFETY: the caller promises it.
     unsafe {
-        let (Some(h), Some(bd), Some(ld)) =
-            (ptr.cast::<ManifestBatchHandle>().as_ref(), out_blk.as_mut(), out_len.as_mut())
-        else {
-            return false;
-        };
-        let Some(&(blk, len)) = h.state.vectors.get(idx) else {
-            return false;
-        };
-        *bd = blk;
-        *ld = len;
-        true
+        let handle = &*batch.cast::<ManifestBatchHandle>();
+        handle.batch.give_back();
+        sift_mf_pg_rs_owned_drop(handle.owned);
     }
 }

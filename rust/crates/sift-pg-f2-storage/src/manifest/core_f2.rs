@@ -4,6 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::{UnlockReleaseBuffer, pgstat_progress_update_param};
 pub type PlanPartMatch =
@@ -54,7 +55,6 @@ sift_pg_base::pg_leaf!(Cf2QualifiedName, sift_cf2_pg_qualified_name, call(err: *
 sift_pg_base::pg_leaf!(Cf2ScopeCount, sift_cf2_pg_scope_count, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut sift_abi::HostRel);
 sift_pg_base::pg_leaf!(PeekPhase, sift_peek_pg_phase, read() -> (), in n0: u32, in n1: u32);
 sift_pg_base::pg_leaf!(PeekPage, sift_peek_pg_page, read() -> (), out p0: *mut u8, in i0: i64);
-sift_pg_base::pg_leaf!(PeekRelation, sift_peek_pg_relation, read() -> (), in p0: *mut sift_abi::HostRel, out p1: *mut sift_abi::ffi::CRelFileLocator, out p2: *mut c_void, out n0: u32, out n1: u32, out i0: i64, out n2: u32);
 sift_pg_base::pg_leaf!(PeekEnvironment, sift_peek_pg_environment, read() -> (), out n0: u32, out i0: i64, out i1: i64, out n1: u32);
 sift_pg_base::pg_leaf!(PeekRuntime, sift_peek_pg_runtime, read() -> (), in n0: u32, in i0: i64, in p0: *mut sift_abi::handles::SiftLruHold);
 sift_pg_base::pg_leaf!(PeekLimit, sift_peek_pg_limit, read() -> (), out i1: i64, in i0: i64, in i2: i64);
@@ -114,6 +114,9 @@ unsafe extern "C" {
     pub fn smgr_bulk_finish(bulkstate: *mut sift_pg_sys::pg::BulkWriteState);
 }
 pub use crate::abi::externs::MemoryContextDelete;
+pub(crate) use crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline;
+pub use crate::host::sift_index_ident;
+pub use crate::host::sift_shm_is_exiting;
 pub use crate::host::{
     sift_cache_adopt_in, sift_cache_commit, sift_cache_room, sift_part_appends, sift_struct_epoch_advance,
     sift_struct_epoch_attach, sift_struct_epoch_enter, sift_struct_epoch_floor, sift_struct_epoch_leave,
@@ -126,16 +129,6 @@ pub use crate::pg::externs::{
     sift_rs_owned_drop, sift_xid_unassignable,
 };
 pub use crate::pg::pages::lock_buffer as LockBuffer;
-#[inline]
-pub unsafe fn sift_col_meta_set_inline(
-    page: *mut u8,
-    ents: *const sift_f2_manifest::wire::SiftPartitionEntry,
-    n: c_int,
-) {
-    unsafe { crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline(page, ents.cast(), n) }
-}
-pub use crate::host::sift_index_ident;
-pub use crate::host::sift_shm_is_exiting;
 pub use sift_pg_core::sys::runtime::spool::sift_spool_len;
 #[inline]
 pub unsafe extern "C" fn sift_spool_close(s: *mut sift_abi::handles::SiftSpool) {
@@ -194,13 +187,13 @@ pub(crate) fn is_parallel_worker() -> bool {
     (cf2_env_flags().n0 & 64) != 0
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_maint_lock_release(rel: *mut HostRel) {
-    unsafe { UnlockPage(rel, 0xFFFF_F800, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw()) };
+pub(crate) fn sift_f2_maint_lock_release(rel: &HostRel) {
+    unsafe { UnlockPage(rel.as_ptr(), 0xFFFF_F800, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {
+pub(crate) fn sift_build_heap_total(heap: &HostRel) -> bool {
     unsafe {
-        let tuples = cf2_rel_flags(heap).i0;
+        let tuples = heap.row_estimate() as i64;
         if tuples <= 0 {
             return false;
         }
@@ -224,12 +217,6 @@ pub(crate) unsafe fn sift_pdel_idx_may_hit_granule(
         let (i_min, i_max, i_bloom) = (*i, *i.add(1), *i.add(2));
         i_max >= p_min && i_min <= p_max && (i_bloom & p_bloom) != 0
     }
-}
-#[inline]
-pub(crate) unsafe fn cf2_rel_flags(rel: *mut HostRel) -> PeekRelation {
-    let mut a = pg_leaf!(PeekRelation; p0: rel);
-    unsafe { a.read() };
-    a
 }
 #[inline]
 pub(crate) fn cf2_env_flags() -> PeekEnvironment {

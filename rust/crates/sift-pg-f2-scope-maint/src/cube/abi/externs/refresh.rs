@@ -1,7 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, xact};
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::hash_bytes_extended;
 
@@ -229,7 +229,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     unsafe {
         let spec = &*vspec;
         let mut cx = ptr::null_mut();
-        sift_f2a_allocset_create(crate::host::sift_r3_current_mcxt(), c"scope summary build".as_ptr(), &mut cx)?;
+        sift_f2a_allocset_create(xact::current_context(), c"scope summary build".as_ptr(), &mut cx)?;
         let out_cx = crate::host::pg_mcxt_parent(cx);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let b = palloc(core::mem::size_of::<RustScopeBuild>(), true).cast::<RustScopeBuild>();

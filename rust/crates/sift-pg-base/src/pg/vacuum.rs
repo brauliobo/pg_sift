@@ -121,6 +121,11 @@ impl<'a> VacuumRel<'a> {
         })
     }
 
+    pub const fn handle(self) -> &'a HostRel {
+        // SAFETY: the table is open for `'a`.
+        unsafe { &*self.as_raw() }
+    }
+
     pub const fn as_raw(self) -> *mut HostRel {
         self.rel.cast()
     }

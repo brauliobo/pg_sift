@@ -2,9 +2,9 @@ use crate::f2::consts::SIFT_PREAGG_MAGIC;
 use crate::f2::storage::abi::base::{
     CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST,
     SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_PREAGG_CELL_COUNTS,
-    SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress,
-    sift_f2d_colz_decompress, sift_f2d_format_version, sift_f2d_mcxt_create, sift_f2d_meta_read_f2,
-    sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try, sift_f2d_rel_nblocks,
+    SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available,
+    sift_f2d_colz_bound, sift_f2d_format_version, sift_f2d_mcxt_create, sift_f2d_meta_read_f2,
+    sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err, unsupported_err};
@@ -104,7 +104,7 @@ const fn alloc_size_valid(sz: u64) -> bool {
 }
 use crate::f2::storage::common::check_interrupts;
 unsafe fn read_sec_raw(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     off: u64,
@@ -126,7 +126,13 @@ unsafe fn read_sec_raw(
             sift_pg_base::guard::copy_opt(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }
-        sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast())?;
+        sift_f2d_part_read_bytes_try(
+            rel.map_or(ptr::null_mut(), HostRel::as_ptr),
+            part,
+            sec.off + off,
+            len,
+            dst.cast(),
+        )?;
         Ok(())
     }
 }
@@ -175,14 +181,8 @@ unsafe fn compress_section_blocked(
             } else {
                 sec.data.cast::<u8>().add(raw_off as usize)
             };
-            let clen = sift_f2d_colz_compress(
-                c_int::from(alg),
-                0,
-                src_ptr,
-                raw_len as usize,
-                comp_buf.as_mut_ptr(),
-                comp_bound,
-            );
+            let clen =
+                sift_colz_compress(c_int::from(alg), 0, src_ptr, raw_len as usize, comp_buf.as_mut_ptr(), comp_bound);
             let (store_len, store_alg) = if clen > 0 && clen < (raw_len as usize) {
                 sift_pg_base::guard::copy_opt(comp_buf.as_ptr(), out.add(pos as usize), clen);
                 (clen as u32, alg as u16)
@@ -269,7 +269,7 @@ fn compress_sections_impl(
             if data.is_null() {
                 return Err(oom_err());
             }
-            let clen = sift_f2d_colz_compress(
+            let clen = sift_colz_compress(
                 c_int::from(alg),
                 0,
                 sec.data.cast::<u8>(),
@@ -291,7 +291,7 @@ fn compress_sections_impl(
     }
 }
 unsafe fn decode_one_block(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     dir: &CSecBlockDir,
@@ -323,7 +323,7 @@ unsafe fn decode_one_block(
             if crc32c(comp) != bd.crc32c {
                 return Err(corrupt_err(format!("Section 0x{:04x} block {blk} checksum mismatch.", sec.tag)));
             }
-            if !sift_f2d_colz_decompress(c_int::from(bd.alg), comp.as_ptr(), comp.len(), dst, bd.raw_len as usize) {
+            if !sift_colz_decompress(c_int::from(bd.alg), comp.as_ptr(), comp.len(), dst, bd.raw_len as usize) {
                 return Err(corrupt_err(format!("Section 0x{:04x} block {blk} could not be decompressed.", sec.tag)));
             }
         }
@@ -337,7 +337,7 @@ fn cache_find(dir: &CSecBlockDir, blk: u32) -> Option<usize> {
     (0..SIFT_SEC_BLK_CACHE_SLOTS).find(|&s| dir.cached_blk[s] == blk && !dir.cached_data[s].is_null())
 }
 unsafe fn cache_get(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     dir: &mut CSecBlockDir,
@@ -440,7 +440,7 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
     }
 }
 pub(super) unsafe fn decode_small_compressed_section(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sr: &CSecDirEntry,
     dst: &mut Vec<u8>,
@@ -453,7 +453,7 @@ pub(super) unsafe fn decode_small_compressed_section(
     let stored_len = sr.len as usize;
     let mut scratch = BlockScratchGuard::take(stored_len);
     let comp = scratch.slice_mut(stored_len);
-    unsafe { read_sec_raw(rel, part, sr, 0, sr.len, comp.as_mut_ptr())? };
+    unsafe { read_sec_raw(Some(rel), part, sr, 0, sr.len, comp.as_mut_ptr())? };
     if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && crc32c(comp) != sr.crc32c {
         return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
     }
@@ -465,7 +465,7 @@ pub(super) unsafe fn decode_small_compressed_section(
     let raw_len = hdr.raw_len as usize;
     dst.resize(raw_len, 0);
     if !unsafe {
-        sift_f2d_colz_decompress(
+        sift_colz_decompress(
             c_int::from(hdr.alg),
             comp.as_ptr().add(ch_sz),
             stored_len - ch_sz,

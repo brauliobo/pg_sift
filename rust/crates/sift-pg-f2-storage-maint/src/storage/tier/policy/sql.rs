@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
         run_pg_out(ptr::null_mut(), 0, || {
             let g = open_test_target(relid)?;
             let mut n = 0i32;
-            let refs_p = tier_refs_impl(g.rel, &mut n)?;
+            let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
             if n <= 0 {
                 return Err(SiftError::invariant("sift: expected at least one remote part"));
             }
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
         run_pg_out(ptr::null_mut(), 0, || {
             let g = open_test_target(relid)?;
             let mut n = 0i32;
-            let refs_p = tier_refs_impl(g.rel, &mut n)?;
+            let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
             if n != 1 {
                 return Err(SiftError::invariant("sift: expected one remote part"));
             }

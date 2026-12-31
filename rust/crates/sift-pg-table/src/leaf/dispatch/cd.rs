@@ -12,7 +12,7 @@ pub fn cd_env_io() -> Result<CSiftF2PgIo, SiftError> {
         pg_call(231, &mut io)?;
         io.u0 = sift_r3_host_guc_work_mem() as u64;
         io.b = sift_pg_base::pg::xact::current_subxact();
-        io.i1 = crate::c::sift_host_limit_get(c"col_delta_max_pages".as_ptr(), 16);
+        io.i1 = crate::c::limit_of(c"col_delta_max_pages", 16);
     }
     Ok(io)
 }
@@ -130,7 +130,7 @@ pub unsafe fn cd_xlog_start_reg(
 ) -> Result<*mut u8, SiftError> {
     unsafe {
         sift_f2_pg_xlog_start_try(rel, x)?;
-        let buf = if is_new { blk_new_inner(rel, blk_or_buf)? } else { blk_or_buf as i32 };
+        let buf = if is_new { blk_new_inner(&*rel, blk_or_buf)? } else { blk_or_buf as i32 };
         let flags = if is_new { GENERIC_XLOG_FULL_IMAGE } else { 0 };
         let mut pg = ptr::null_mut();
         sift_f2_pg_xlog_register_try(x, buf, flags, &mut pg)?;
@@ -174,7 +174,7 @@ pub unsafe fn cd_page_inspect(pg: *const u8) -> CdPageInfo {
 }
 
 #[inline]
-pub unsafe fn cd_blk_new(rel: *mut HostRel, flags: u32) -> Result<i32, SiftError> {
+pub fn cd_blk_new(rel: &HostRel, flags: u32) -> Result<i32, SiftError> {
     blk_new_inner(rel, flags)
 }
 

@@ -13,7 +13,7 @@
 #ifdef SIFT_TESTING
 SiftPlanCacheStats sift_plan_cache_stats;
 bool			   sift_test_legacy_part_tail = false;
-#define sift_f2r_sql_rs ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[172])
+#define sift_f2r_sql_rs ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[171])
 static Datum f2r_test_sql(int32 id, FunctionCallInfo fcinfo) {
 	Datum out = 0;
 	bool  isnull = false;
@@ -38,8 +38,8 @@ extern uint64			   sift_f2s3_cache_oldest_rs(void *ctx);
 extern bool				   sift_f2s3_cache_evict_one_rs(void *ctx);
 extern void				   sift_f2s3_cache_evict_all_rs(void *ctx);
 extern Size				   sift_f2s3_cache_bytes_rs(void *ctx);
-#define sift_f2s3_meta_validate_rs ((SiftStatus (*)(const uint8 *page_data, bool is_derived, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[187])
-#define sift_f2s3_meta_seal_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[186])
+#define sift_f2s3_meta_validate_rs ((SiftStatus (*)(const uint8 *page_data, bool is_derived, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[186])
+#define sift_f2s3_meta_seal_xact_cb_rs ((void (*)(int event)) sift_vtbl_f2_storage_host_pg[185])
 static SiftCacheCounts	   f2s3_plan_counts;
 static const SiftCacheKind f2s3_plan_kind = {
 	"col_f2_part_cache",		  sift_f2s3_cache_oldest_rs, sift_f2s3_cache_evict_one_rs,

@@ -1,8 +1,6 @@
 pub mod iter;
 pub mod map;
-use super::{
-    SiftPageOpaque, internal_err, page_used, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc, try_realloc,
-};
+use super::{SiftPageOpaque, internal_err, page_used, sift_r3_pfree, tid_block_bit, try_alloc, try_realloc};
 use crate::f2::manifest::col_delta_batch::{
     sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next, sift_col_delta_recs_patch,
 };
@@ -20,6 +18,7 @@ use sift_abi::HostMemCtx;
 use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, visit_records};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 pub(crate) use sift_pg_table::types::SIFT_COL_DELTA_MAP_LAYERS;
 const COLLECT_STR_CHUNK: usize = 65_536;
 pub use crate::abi::sift_types::CSiftStrCell;
@@ -70,7 +69,7 @@ pub(super) fn page_part_gen_bloom(page: &[u8; BLCKSZ]) -> u64 {
 }
 fn alloc_collector_in_current_cx() -> Result<*mut CSiftColDeltaCollector, SiftError> {
     unsafe {
-        let cx = sift_r3_current_mcxt();
+        let cx = xact::current_context();
         Ok(try_alloc(cx, size_of::<CSiftColDeltaCollector>(), true, false)?.cast())
     }
 }
@@ -107,7 +106,8 @@ unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, s: *const u8, len: usiz
     unsafe {
         if c.strs.is_null() || (*c.strs).left < len {
             let cap = COLLECT_STR_CHUNK.max(len);
-            let k: *mut StrChunk = try_alloc(sift_r3_current_mcxt(), size_of::<StrChunk>() + cap, false, false)?.cast();
+            let k: *mut StrChunk =
+                try_alloc(xact::current_context(), size_of::<StrChunk>() + cap, false, false)?.cast();
             *k = StrChunk { next: c.strs, left: cap, at: k.add(1).cast() };
             c.strs = k;
         }
@@ -135,7 +135,7 @@ unsafe fn collect_patch(
             let cap = (c.cap * 2).max(64);
             let bytes = (cap as usize) * size_of::<Collected>();
             c.v = if c.v.is_null() {
-                try_alloc(sift_r3_current_mcxt(), bytes, false, true)?.cast()
+                try_alloc(xact::current_context(), bytes, false, true)?.cast()
             } else {
                 try_realloc(c.v.cast(), bytes, true)?.cast()
             };

@@ -16,6 +16,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::{PartAt, PartHeader, read_extlist};
 use sift_f2_wire::tags::SiftSecDirEntry;
 use sift_host::{SiftError, SiftErrorKind};
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CSiftPart;
 pub(crate) unsafe fn bulk_finish_with_point(
@@ -39,13 +40,7 @@ use crate::f2::storage::granule::part::write_abi::{
 };
 #[inline]
 fn relname_str(rel: *mut HostRel) -> String {
-    unsafe {
-        if rel.is_null() {
-            return String::new();
-        }
-        let p = sift_r3_pf_relname(rel);
-        if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
-    }
+    unsafe { rel.as_ref() }.map_or_else(String::new, |rel| rel.name())
 }
 fn fits_header_page(secs: &[CSecInput]) -> bool {
     let mut bytes = core::mem::size_of::<CPartHeaderData>() as u64
@@ -171,7 +166,7 @@ fn write_stream_impl(
         let npages = payload_pages(stream_bytes);
         let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
         let holdoff = sift_r3_pf_holdoff_count();
-        let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext, next, pre_extended, pin.bulk_tail)?;
+        let (bw, run) = sift_r3_pf_bulk_open_try(&*rel, ext, next, pre_extended, pin.bulk_tail)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
@@ -300,7 +295,7 @@ pub(crate) fn part_write_header_page_impl(
         );
         sift_r3_pf_page_set_used(page, fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes);
         sift_r3_pf_page_seal(page);
-        sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
+        sift_r3_pf_write_hdr_xlog_try(&*rel, hdr_blk, page)?;
     }
     Ok(())
 }
@@ -329,13 +324,13 @@ pub(crate) fn part_admit_impl(
         if pin.admission.is_null() {
             return Ok(true);
         }
-        let cost = sift_r3_pf_part_write_cost_try(rel, pages, ninline);
+        let cost = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline);
         let mut ok = false;
-        sift_r3_pf_admission_accept_try(rel, pin.admission, cost, &mut ok)?;
+        sift_r3_pf_admission_accept_try(&*rel, pin.admission, cost, &mut ok)?;
         if !ok {
             return Ok(false);
         }
-        pin.part_gen = sift_r3_pf_manifest_new_gen_try(rel)?;
+        pin.part_gen = sift_r3_pf_manifest_new_gen_try(&*rel)?;
         Ok(true)
     }
 }
@@ -372,7 +367,7 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
     }?])?;
     if remote.is_null() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.
-        unsafe { sift_r3_wide_open(rel, part, (&raw mut (*part).wide).cast())? };
+        unsafe { sift_r3_wide_open(&*rel, part, (&raw mut (*part).wide).cast())? };
     }
     Ok(part)
 }
@@ -380,7 +375,7 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
 unsafe fn open_part(rel: *mut HostRel, at: PartAt) -> Result<*mut CSiftPart, SiftError> {
     // SAFETY: the caller keeps the relation open.
     unsafe {
-        let header = PartHeader::open(&f2_pages(rel), at).map_err(|found| name_index(rel, found))?;
+        let header = PartHeader::open(&f2_pages(&*rel), at).map_err(|found| name_index(rel, found))?;
         keep_part(rel, &header, ptr::null_mut())
     }
 }

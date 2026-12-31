@@ -33,15 +33,9 @@
 #include "postgres/ffi.h"
 #include "table/f2/ffi.h"
 extern const struct {
-	Buffer (*sift_fsm_share_root)(Relation rel);
-	FsmCtx (*sift_fsm_ctx_open)(Relation rel);
-	void (*sift_fsm_ctx_close)(FsmCtx *c);
 	int (*sift_fsm_alloc_below)(Relation rel, uint64 npages, BlockNumber max_blk, bool one_run, SiftExtent *out, int max);
 	int (*sift_fsm_alloc_stream)(Relation rel, uint64 nblocks, SiftExtent *out, int max);
 } sift_fn_tbl_20_fsm_rt_core;
-#define sift_fsm_share_root (sift_fn_tbl_20_fsm_rt_core.sift_fsm_share_root)
-#define sift_fsm_ctx_open (sift_fn_tbl_20_fsm_rt_core.sift_fsm_ctx_open)
-#define sift_fsm_ctx_close (sift_fn_tbl_20_fsm_rt_core.sift_fsm_ctx_close)
 #define sift_fsm_alloc_below (sift_fn_tbl_20_fsm_rt_core.sift_fsm_alloc_below)
 #define sift_fsm_alloc_stream (sift_fn_tbl_20_fsm_rt_core.sift_fsm_alloc_stream)
 
@@ -85,11 +79,6 @@ f2t_subxact_cb(void *arg)
 {
 	F2tSubtransaction *c = arg;
 	SIFT_RS_CALL(NULL, sift_rs_f2_test_subxact((int32) c->kind, (Relation) c->relation, (int32) c->mode, c->check, &_sift_eb));
-}
-static void
-f2t_reclaim_batch_cb(FsmCtx *c, void *arg pg_attribute_unused())
-{
-	sift_fsm_reclaim_batch(c);
 }
 #define F2T_D(fn, id) \
 PG_FUNCTION_INFO_V1(fn); \
@@ -400,28 +389,6 @@ SiftStatus sift_f2t_release_unpublished(F2tReleaseUnpublished *c, SiftErrBuf *er
 		sift_fsm_release_unpublished(rel, ((SiftUncommittedGuard *) c->guard)->ext, &((SiftUncommittedGuard *) c->guard)->next);
 	else
 		SIFT_POINT("sift-test-fsm-release-retry");
-	);
-}
-SiftStatus sift_f2t_reclaim_batch(F2tReclaimBatch *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		uint32		holdoff = InterruptHoldoffCount;
-		FsmCtx		fc = {.rel = rel};
-		sift_fsm_ctx_horizon(&fc);
-		fc.buf0 = sift_fsm_ctx_open(rel).buf0;
-		sift_fsm_ctx_try(&fc, f2t_reclaim_batch_cb, NULL, holdoff);
-		sift_fsm_ctx_close(&fc);
-	);
-}
-SiftStatus sift_f2t_share_root(F2tShareRoot *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		Relation rel = c->relation;
-		Buffer		root = sift_fsm_share_root(rel);
-		c->buffer = root;
-		c->holdoff = InterruptHoldoffCount;
-		c->head = FSMM(BufferGetPage(root))->quarantine_head;
 	);
 }
 SiftStatus sift_f2t_maintenance(F2tMaintenance *c, SiftErrBuf *err)

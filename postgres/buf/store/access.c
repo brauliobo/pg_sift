@@ -46,9 +46,9 @@ typedef struct ScopeCowDeadAcc {
 	bool		done;
 	uint64		dead_bytes, total_bytes;
 } ScopeCowDeadAcc;
-#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[290])
-#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[292])
-#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[288])
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[285])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[287])
+#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[283])
 static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) { return sift_rs_ios_next_block_cb(priv, pb); }
 static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), const SiftPartDesc *part, void *arg) {
 	ScopeCowDeadAcc *acc = arg;
@@ -499,41 +499,6 @@ static void cf2_phase_visit(uint32 group, uint32 id)
 }
 SIFT_PG_ACCESSOR(sift_peek_pg_phase, (uint32 arg_n0, uint32 arg_n1)) { cf2_phase_visit(arg_n0, arg_n1); }
 SIFT_PG_ACCESSOR(sift_peek_pg_page, (void **arg_p0, int64 arg_i0)) { (*arg_p0) = BufferGetPage((Buffer) arg_i0); }
-SIFT_PG_ACCESSOR(sift_peek_pg_relation, (void *arg_p0, void **arg_p1, void **arg_p2, uint32 *arg_n0, uint32 *arg_n1, int64 *arg_i0, uint32 *arg_n2)) {
-	Relation	rel = arg_p0;
-	bool		has_rel = rel != NULL && rel->rd_rel != NULL;
-	(*arg_p1) = rel != NULL ? &rel->rd_locator : NULL;
-	(*arg_p2) = has_rel ? (void *) RelationGetRelationName(rel) : (void *) "";
-	(*arg_n0) =
-		!has_rel
-			? 0U
-			: ((rel->rd_rel->relkind == RELKIND_INDEX ? 1U : 0U) | (RelationNeedsWAL(rel) ? 2U : 0U) |
-			   ((rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) ? 4U : 0U) |
-			   ((rel->rd_createSubid != InvalidSubTransactionId ||
-				 rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId)
-					? 8U
-					: 0U) |
-			   ((!RecoveryInProgress() && rel->rd_createSubid == InvalidSubTransactionId &&
-				 rel->rd_firstRelfilelocatorSubid == InvalidSubTransactionId &&
-				 (rel->rd_rel->relkind != RELKIND_INDEX || (rel->rd_index != NULL && rel->rd_index->indisready)))
-					? 16U
-					: 0U) |
-			   ((rel->rd_createSubid != InvalidSubTransactionId ||
-				 (rel->rd_index != NULL && !rel->rd_index->indisready))
-					? 32U
-					: 0U) |
-			   (RelationUsesLocalBuffers(rel) ? 64U : 0U) |
-			   ((sift_maint_file_is_new(rel) ||
-				 (rel->rd_rel->relkind == RELKIND_INDEX && rel->rd_index != NULL && !sift_index_ready(rel)))
-					? 128U
-					: 0U) |
-			   (rel->rd_rel->relispartition ? 256U : 0U) |
-			   ((rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) ? 512U : 0U) |
-			   (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1024U : 0U));
-	(*arg_n1) = rel != NULL ? RelationGetRelid(rel) : InvalidOid;
-	(*arg_i0) = has_rel ? (int64) rel->rd_rel->reltuples : 0;
-	(*arg_n2) = (rel != NULL && rel->rd_index != NULL) ? rel->rd_index->indrelid : (*arg_n1);
-}
 SIFT_PG_ACCESSOR(sift_peek_pg_environment, (uint32 *arg_n0, int64 *arg_i0, int64 *arg_i1, uint32 *arg_n1)) {
 	(*arg_n0) = ((!AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL) ? 1U : 0U) | (((MyProc->statusFlags & PROC_IN_VACUUM) != 0) ? 2U : 0U)
 		| (message_level_is_interesting(NOTICE) ? 4U : 0U) | (sift_async_maintenance ? 8U : 0U) | (SIFT_COL_DELTA_ENABLED() ? 16U : 0U)
@@ -544,12 +509,6 @@ SIFT_PG_ACCESSOR(sift_peek_pg_environment, (uint32 *arg_n0, int64 *arg_i0, int64
 }
 SIFT_PG_ACCESSOR(sift_peek_pg_runtime, (uint32 arg_n0, int64 arg_i0, void *arg_p0)) {
 	switch (arg_n0) {
-		case 0:
-			HOLD_INTERRUPTS();
-			break;
-		case 1:
-			RESUME_INTERRUPTS();
-			break;
 		case 2:
 			SIFT_NOTE_BLOCK0_X((int) arg_i0);
 			break;

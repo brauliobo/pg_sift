@@ -83,13 +83,13 @@ fn compress(raw: &[u8], scratch: &mut BudgetVec<u8>) -> Result<Option<BudgetVec<
     pays.then(|| scratch.beside(len, scratch[..len].iter().copied())).transpose()
 }
 
-struct Pages {
-    rel: *mut HostRel,
+struct Pages<'r> {
+    rel: &'r HostRel,
     writer: [u64; 32],
     run: *mut core::ffi::c_void,
 }
 
-impl Pages {
+impl Pages<'_> {
     fn put(&mut self, block: u32, page_gen: u64, part: &[u8]) -> Result<(), SiftError> {
         // SAFETY: the writer and the run are open, and a page they give has room for the header and `part`.
         unsafe {
@@ -114,7 +114,7 @@ impl Pages {
         let count = extents.len() as i32;
         // SAFETY: the extents are allocated, and `writer` was begun for `rel`.
         unsafe {
-            self.run = sift_bulk_run_begin(self.rel, extents.as_ptr(), count)?;
+            self.run = sift_bulk_run_begin(self.rel.as_ptr(), extents.as_ptr(), count)?;
             if self.run.is_null() {
                 sift_bulk_extend(self.rel, extents.as_ptr(), count)?;
             }
@@ -141,18 +141,19 @@ impl Pages {
     }
 }
 
-fn write_pages(rel: *mut HostRel, rows: &Rows, values: &mut [WideValue]) -> Result<(), SiftError> {
+fn write_pages(rel: &HostRel, rows: &Rows, values: &mut [WideValue]) -> Result<(), SiftError> {
     let npages: u64 = values.iter().map(|value| value.pages(rows)).sum();
     if npages == 0 {
         return Ok(());
     }
     let mut extents = vec![CSiftExtent::default(); (npages / 1024) as usize + 32];
     // SAFETY: `extents` has room for as many as the call may return.
-    let count = guard(|| unsafe { sift_fsm_alloc_stream(rel, npages, extents.as_mut_ptr(), extents.len() as i32) })?;
+    let count =
+        guard(|| unsafe { sift_fsm_alloc_stream(rel.as_ptr(), npages, extents.as_mut_ptr(), extents.len() as i32) })?;
     extents.truncate(count.max(0) as usize);
     let mut pages = Pages { rel, writer: [0; 32], run: ptr::null_mut() };
     // SAFETY: `writer` is as large as a bulk writer.
-    unsafe { sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel) };
+    unsafe { sift_bulk_begin(pages.writer.as_mut_ptr().cast(), rel.as_ptr()) };
     pages.write(rows, values, &extents).inspect_err(|_| {
         // SAFETY: the writer and the run, if there is one, are still open.
         unsafe {
@@ -160,7 +161,7 @@ fn write_pages(rel: *mut HostRel, rows: &Rows, values: &mut [WideValue]) -> Resu
             if !pages.run.is_null() {
                 sift_bulk_run_abort(pages.run.cast());
             }
-            sift_fsm_release_quiet(rel, extents.as_ptr(), count, 0);
+            sift_fsm_release_quiet(Some(rel), extents.as_ptr(), count, 0);
         }
     })
 }
@@ -169,7 +170,7 @@ fn write_pages(rel: *mut HostRel, rows: &Rows, values: &mut [WideValue]) -> Resu
 ///
 /// # Safety
 /// `rel` is an open relation of the table access method.
-pub unsafe fn spill_wide_values(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftError> {
+pub unsafe fn spill_wide_values(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
     let is_wide = |tag: &u8| *tag == SIFT_COLTAG_WIDE_RAW;
     let count_in = |&col: &usize| rows.column(col).tags().iter().filter(|tag| is_wide(tag)).count();
     let count: usize = rows.layout().top().iter().map(count_in).sum();

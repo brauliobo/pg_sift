@@ -1,15 +1,19 @@
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK, SIFT_PART_EXT_REMOTE,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, partentry_disk_tail_blk,
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_move_meta_below_try,
-    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
-    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
-    sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
+    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
+    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try,
+    sift_f2s3_tail_visit,
 };
-use crate::f2::manifest::fsm::check::{query_slab_dir, sift_rs_fsm_meta_move_short_below};
+use crate::f2::manifest::fsm::check::{query_slab_dir, sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from};
+use crate::f2::manifest::fsm::rehome_coalesce::move_meta_below;
+use crate::f2::manifest::fsm::rt_release::reclaim_rel;
 use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_COMPACT_PART;
+use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
 use crate::f2::storage::part::base::read::sift_r3_part_blocks;
 use crate::f2::storage::part::base::sift_r3_part_open;
@@ -19,9 +23,9 @@ use crate::guard::opt_slice;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::SIFT_PARTLIST_CAP;
 use sift_f2_wire::tail_pass::admit::{self, List as AdmitList, Window as AdmitWindow};
 use sift_f2_wire::tail_pass::collect::{
@@ -30,11 +34,11 @@ use sift_f2_wire::tail_pass::collect::{
 use sift_f2_wire::tail_plan::{Extent, Span};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Result<u32, SiftError> {
+pub(super) fn slab_run_start(rel: &HostRel, high_water: u32) -> Result<u32, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(1);
     }
-    query_slab_dir(rel, "slab_run_start", |dir, root| dir.slab_run_start(root, high_water))
+    query_slab_dir(rel, |dir, root| dir.slab_run_start(root, high_water))
 }
 #[inline]
 fn range_contains(ranges: &[(u32, u32)], blk: u32) -> bool {
@@ -127,20 +131,20 @@ pub(super) unsafe fn part_blocks_try(part: *const CSiftPart) -> Result<(*mut Ext
     unsafe { sift_r3_part_blocks(part, &mut n, &mut ext) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
-unsafe fn dv_extents_try(rel: *mut HostRel, d: *const CSiftPartDesc) -> Result<(*mut Extent, usize), SiftError> {
+unsafe fn dv_extents_try(rel: &HostRel, d: *const CSiftPartDesc) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
     unsafe { sift_r3_dv_extents(rel, d.cast(), &mut ext, &mut n) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
-pub(super) unsafe fn part_open_try(
-    rel: *mut HostRel,
+pub(super) fn part_open_try(
+    rel: &HostRel,
     header_blk: u32,
     part_gen: u64,
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
     let mut out = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out)) }?;
+    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel.as_ptr(), header_blk, part_gen, part_id, &mut out)) }?;
     Ok(out)
 }
 #[inline]
@@ -173,7 +177,7 @@ unsafe fn add_part(
             }
             let mut m = movable_part(t, p);
             if !resuming && d.dv_blk != INVALID_BLOCK_NUMBER {
-                let (dvp, ndv) = dv_extents_try(rel, d)?;
+                let (dvp, ndv) = dv_extents_try(&*rel, d)?;
                 let dv_sl = opt_slice(dvp, ndv);
                 exts.extend_from_slice(dv_sl);
                 m.dv_hi = m.dv_hi.max(dv_extents_hi(t.slab_lo, t.high_water, dv_sl));
@@ -201,13 +205,6 @@ unsafe fn add_part(
     }
 }
 use super::collect_scopes::add_scopes;
-unsafe fn fsm_action_u64(rel: *mut HostRel, action: c_int, a: u64) -> Result<u64, SiftError> {
-    let mut out = 0u64;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2s3_tail_fsm_action_try(rel, action, a, 0, &mut out, ptr::null_mut(), &mut eb) };
-    crate::f2::storage::common::check_eb(st, &eb)?;
-    Ok(out)
-}
 fn list_shape(list: &CTailList) -> AdmitList {
     let head = if !list.parts.is_null() && list.nparts > 0 { Some(unsafe { &*list.parts }) } else { None };
     AdmitList {
@@ -221,7 +218,7 @@ fn list_shape(list: &CTailList) -> AdmitList {
     }
 }
 pub(super) unsafe fn tail_collect(
-    rel: *mut HostRel,
+    rel: &HostRel,
     high_water: u32,
     nscopes: c_int,
     slab_lo: u32,
@@ -254,7 +251,7 @@ pub(super) unsafe fn tail_collect(
             let ranges = if resuming {
                 Vec::new()
             } else {
-                query_slab_dir(rel, "tail_collect", |dir, root| dir.slab_ranges(root))?
+                query_slab_dir(rel, |dir, root| dir.slab_ranges(root))?
             };
             let limit = if resuming {
                 let r = &mut *resume;
@@ -265,7 +262,7 @@ pub(super) unsafe fn tail_collect(
             };
             t.lists = alloc_in(cx, limit.max(1) * size_of::<CTailList>(), true)?.cast();
             if !resuming && slab_lo < high_water {
-                t.slab_pins = fsm_action_u64(rel, 6, u64::from(slab_lo))? > 0;
+                t.slab_pins = sift_rs_fsm_meta_short_below(rel, slab_lo, false)? > 0;
             }
             let mut left = SIFT_TAIL_LIST_PAGES;
             let mut holders = limit as i32;
@@ -342,10 +339,7 @@ pub(super) unsafe fn tail_collect(
                                 full = true;
                                 break;
                             }
-                            use crate::f2::storage::compact::runner::vac::{
-                                maint_api::SIFT_MK_COMPACT_PART, req_plan_api::sift_f2_maint_request,
-                            };
-                            sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e.part_id, e.key_lo.as_ptr());
+                            maint_request(rel, SIFT_MK_COMPACT_PART, Some((e.part_id, &e.key_lo)))?;
                             if resuming {
                                 (*resume).incomplete = true;
                                 full = true;
@@ -385,7 +379,7 @@ pub(super) unsafe fn tail_collect(
                         let entry_ptr = &raw const (*t.lists.add(list_idx)).entry;
                         for p in 0..list_nparts {
                             let desc = &*list_parts.add(p as usize);
-                            if !add_part(rel, &mut t, &ranges, entry_ptr, desc)? {
+                            if !add_part(rel.as_ptr(), &mut t, &ranges, entry_ptr, desc)? {
                                 if resuming {
                                     (*resume).offset = start + p;
                                 }
@@ -436,8 +430,8 @@ pub(super) unsafe fn tail_collect(
         Ok(t)
     }
 }
-pub(super) unsafe fn tail_relist(
-    rel: *mut HostRel,
+pub(super) fn tail_relist(
+    rel: &HostRel,
     e: &CSiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -449,12 +443,7 @@ pub(super) unsafe fn tail_relist(
         Ok(committed)
     }
 }
-pub(super) unsafe fn tail_rehome_manifest(
-    rel: *mut HostRel,
-    lo: u32,
-    t: &CTail,
-    key_sig: u32,
-) -> Result<bool, SiftError> {
+pub(super) unsafe fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key_sig: u32) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut relist_reserved = false;
@@ -473,16 +462,14 @@ pub(super) unsafe fn tail_rehome_manifest(
             if any_rehomed {
                 let list_pages = if act == 1 { e.nparts.div_ceil(SIFT_PARTLIST_CAP as u32).max(1) } else { 0 };
                 let need = list_pages.saturating_add(SIFT_FSM_REHOME_SLACK * 2);
-                if sift_rs_fsm_meta_move_short_below(rel, lo, need, true)? > 0 {
-                    let _ = fsm_action_u64(rel, 3, 0)?;
+                if sift_rs_fsm_meta_short_below(rel, lo, need, true)? > 0 {
+                    reclaim_rel(rel, true, true)?;
                 }
             }
             if act == 1 {
                 if !relist_reserved {
-                    let used = fsm_action_u64(rel, 7, u64::from(lo))?;
-                    let mut moved = false;
-                    let pages = (used as u32).saturating_add(SIFT_FSM_REHOME_SLACK);
-                    sift_f2s3_tail_fsm_move_meta_below_try(rel, lo, pages, &mut moved)?;
+                    let used = sift_rs_fsm_meta_used_from(rel, lo)?;
+                    move_meta_below(rel, lo, used.saturating_add(SIFT_FSM_REHOME_SLACK))?;
                     relist_reserved = true;
                 }
                 let ver = meta_manifest_version(rel)?;
@@ -495,22 +482,15 @@ pub(super) unsafe fn tail_rehome_manifest(
             any_rehomed = true;
         }
         if any_rehomed {
-            let _ = fsm_action_u64(rel, 3, 0)?;
+            reclaim_rel(rel, true, true)?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {
             let mut has_sdir = false;
-            sift_pg_base::host_result!(sift_f2s3_tail_mf_scopedir_from_try(rel, lo, &mut has_sdir))?;
+            sift_pg_base::host_result!(sift_f2s3_tail_mf_scopedir_from_try(rel.as_ptr(), lo, &mut has_sdir))?;
             if has_sdir {
                 let e = &lists[0].entry;
                 sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), false, true)?;
-                sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
-                    rel,
-                    3,
-                    0,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut()
-                ))?;
+                reclaim_rel(rel, true, true)?;
             }
         }
         Ok(true)

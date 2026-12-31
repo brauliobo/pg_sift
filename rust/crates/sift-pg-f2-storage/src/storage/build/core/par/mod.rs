@@ -6,10 +6,9 @@ use crate::f2::storage::build::core::build::{
     CBuildGens, CBuildHand, CIndexBuildResult, SIFT_F2_PHASE_WRITE, sift_r3_bld_f2_progress_phase,
     sift_r3_bld_gate_scan_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_new_gen_try,
     sift_r3_bld_progress_build_phase, sift_r3_bld_stage_check_unique_try, sift_r3_bld_stats_on_error,
-    sift_r3_bld_stats_set, sift_r3_bld_unique_begin_try, sift_r3_bld_unique_end_try, sift_r3_f2_build_begin,
-    sift_r3_f2_build_budget, sift_r3_f2_build_commit_hands, sift_r3_f2_build_end, sift_r3_f2_build_note_tiny,
-    sift_r3_f2_build_parts_written, sift_r3_f2_build_rows, sift_r3_f2_build_scan, sift_r3_f2_build_share,
-    sift_r3_f2_build_tiny,
+    sift_r3_bld_stats_set, sift_r3_f2_build_begin, sift_r3_f2_build_budget, sift_r3_f2_build_commit_hands,
+    sift_r3_f2_build_end, sift_r3_f2_build_note_tiny, sift_r3_f2_build_parts_written, sift_r3_f2_build_rows,
+    sift_r3_f2_build_scan, sift_r3_f2_build_share, sift_r3_f2_build_tiny,
 };
 use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop, sift_r3_f2_build_fuse_attach,
@@ -35,6 +34,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostF2Build, HostRel, HostSnap, PgDsaArea};
 use sift_host::SiftError;
+use sift_pg_base::pg::lwlock::{LwLock, Tranche};
 const SIFT_F2_BUILD_GENS_PER_PARTICIPANT: u64 = 4;
 const DSA_MIN_SEGMENT_SIZE: usize = 262_144;
 const DSA_DEFAULT_INIT_SEGMENT_SIZE: usize = 1_048_576;
@@ -151,10 +151,6 @@ pub unsafe fn sift_r3_par_barrier_leave(member: *mut CParMember) {
     unsafe { crate::host::sift_par_barrier_leave(member) };
 }
 #[inline]
-pub unsafe fn sift_r3_par_lwlock_init(lock: *mut u8, tranche: c_int) {
-    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock.cast(), tranche);
-}
-#[inline]
 pub unsafe fn sift_r3_par_stop(ldr: *mut CParLeader) {
     unsafe { sift_par_stop(ldr.cast()) };
 }
@@ -204,7 +200,7 @@ fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, parts_writt
 }
 unsafe fn leader_publish_codecs(
     sh: &mut CF2BuildShared,
-    leader: *mut HostF2Build,
+    leader: &HostF2Build,
     slots: *mut CStageWorkerSlot,
     dsa: *mut PgDsaArea,
     pcxt: *mut sift_pg_sys::pg::ParallelContext,
@@ -269,7 +265,7 @@ unsafe fn leader_publish_codecs(
         Ok(fz)
     }
 }
-unsafe fn worker_take_codecs(sh: &CF2BuildShared, bs: *mut HostF2Build, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
+unsafe fn worker_take_codecs(sh: &CF2BuildShared, bs: &HostF2Build, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
     unsafe {
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
@@ -293,19 +289,19 @@ unsafe fn worker_take_codecs(sh: &CF2BuildShared, bs: *mut HostF2Build, dsa: *mu
 }
 unsafe fn compute_layout(
     staged: bool,
-    leader: *const HostF2Build,
+    leader: &HostF2Build,
     snapshot: *mut HostSnap,
     nworkers: c_int,
 ) -> Result<ParLayout, SiftError> {
     unsafe {
-        let b = CBuildPtr(crate::host::input_ptr(leader));
+        let b = CBuildPtr(crate::host::input_ptr(leader.as_ptr()));
         let nranges = if staged { *b.ranges() as usize } else { 0 };
         let slot_sz =
             if staged { core::mem::size_of::<CStageWorkerSlot>() } else { core::mem::size_of::<CBuildHand>() };
         let parts_size = slot_sz * ((nworkers + 1) as usize);
         let usort = sift_r3_bs_needs_unique_sort_try(leader)?;
         let sort_bytes = if usort { sift_r3_par_tuplesort_est(nworkers + 1) } else { 0 };
-        let pscan_est = sift_r3_par_scan_est_try(b.heap().cast(), snapshot)?;
+        let pscan_est = sift_r3_par_scan_est_try(&*b.heap().cast::<sift_abi::HostRel>(), snapshot)?;
         let scan_end = bufferalign(bufferalign(core::mem::size_of::<CF2BuildShared>()) + pscan_est);
         let range_offset = maxalign(scan_end + sort_bytes);
         let range_parts_offset = maxalign(range_offset + nranges * core::mem::size_of::<CBuildRange>());
@@ -329,8 +325,8 @@ unsafe fn compute_layout(
 unsafe fn init_shared(
     ldr: &CParLeader,
     lay: &ParLayout,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     concurrent: bool,
     leader: *mut HostF2Build,
     nworkers: c_int,
@@ -373,7 +369,7 @@ unsafe fn init_shared(
             let total_pool_cap = (pool_cap * (sh.nparticipants as usize)).min(maint_cap);
             let est_comp = *b.field::<f64>(8256);
             let init_seg = pool_cap.clamp(DSA_MIN_SEGMENT_SIZE, DSA_DEFAULT_INIT_SEGMENT_SIZE);
-            let first_gen = sift_r3_bld_manifest_new_gen_try(index, *b.ranges())?;
+            let first_gen = sift_r3_bld_manifest_new_gen_try(index.as_ptr(), *b.ranges())?;
             sh.direct_spill = stage_direct_spill_impl(est_comp, total_pool_cap);
             sh.est_stage_bytes = est_comp as usize;
             sh.gens.first = first_gen;
@@ -406,9 +402,11 @@ unsafe fn init_shared(
             )?;
         } else {
             let ngen = (SIFT_F2_BUILD_GENS_PER_PARTICIPANT as i32) * sh.nparticipants;
-            let first_gen = sift_r3_bld_manifest_new_gen_try(index, ngen)?;
+            let first_gen = sift_r3_bld_manifest_new_gen_try(index.as_ptr(), ngen)?;
             sh.commit_tranche = sift_r3_par_commit_tranche_try()?;
-            sift_r3_par_lwlock_init(sh.commit_lock.as_mut_ptr(), sh.commit_tranche);
+            if let Some(lock) = LwLock::from_ptr(sh.commit_lock.as_mut_ptr().cast()) {
+                lock.init(Tranche::from_id(sh.commit_tranche));
+            }
             sh.gens.next.store(first_gen, Ordering::Relaxed);
             sh.gens.end = first_gen + (ngen as u64);
         }

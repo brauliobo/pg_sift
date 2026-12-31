@@ -1,7 +1,7 @@
 use super::*;
 pub unsafe fn sift_rs_skip_query(
     r: *const CSkipReader,
-    def: *const c_void,
+    def: *const sift_pg_base::abi::sift_types::SiftColDef,
     p: *const CColPred,
     dict: *const CDictPredCache,
     ps: *mut sift_pg_sys::pg::PlanState,
@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_skip_query(
                 }
             }
         } else if store == (SIFT_COLS_STR as i32) {
-            let undecided = sift_f2d_undecided(def, p.cast());
+            let undecided = sift_f2_undecided(def, p.cast());
             if !dict.is_null()
                 && (pr.op <= (SIFT_COL_CMP_NOTIN as i32)
                     || pr.op == (SIFT_COL_CMP_IPREFIX as i32)
@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_skip_query(
 }
 
 pub unsafe fn sift_rs_skip_probe_kind(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     r: *mut CSkipReader,
     q: *const CSkipQuery,
@@ -169,7 +169,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     return Err(oom_err());
                 }
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                    rel,
+                    rel.as_ptr(),
                     part,
                     &rr.sec,
                     u64::from(d.meta_off),
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     rr.buf_cap = len;
                 }
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                    rel,
+                    rel.as_ptr(),
                     part,
                     &rr.sec,
                     from,
@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                         end = next;
                     }
                     crate::f2::storage::part::base::read::part_read_section_bytes_impl(
-                        rel,
+                        rel.as_ptr(),
                         part,
                         &rr.sec,
                         from,

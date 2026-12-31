@@ -131,8 +131,8 @@ unsafe fn rehome_tail_meta_slabs(index: *mut sift_abi::HostRel) -> bool {
             &mut nblocks,
             &mut coarse,
         );
-        let hw = sift_fsm_effective_high_water(index, raw_hw, nblocks);
-        let top = sift_fsm_slab_rehome_start(index, raw_hw);
+        let hw = sift_fsm_effective_high_water(&*index, raw_hw, nblocks);
+        let top = sift_fsm_slab_rehome_start(&*index, raw_hw);
         if top == INVALID_BLOCK_NUMBER
             || hw == 0
             || hw > nblocks
@@ -141,7 +141,7 @@ unsafe fn rehome_tail_meta_slabs(index: *mut sift_abi::HostRel) -> bool {
         {
             return false;
         }
-        let cut = sift_fsm_rehome_cut(index, top, hw);
+        let cut = sift_fsm_rehome_cut(&*index, top, hw);
         if cut >= hw {
             return false;
         }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn derived_reclaim_after(
         let (mut standby_skipped, mut lock_skipped) = (false, false);
         let _ = sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped);
         if standby_skipped {
-            sift_fsm_reclaim_maintenance(index);
+            sift_fsm_reclaim_maintenance(&*index);
         }
         let mut has_relocate = false;
         if lock_skipped || standby_skipped || sift_host_derived_step_budget_spent() {

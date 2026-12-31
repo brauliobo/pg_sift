@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
                 };
                 sift_pg_base::guard::copy_opt(data, (&raw mut src).cast::<u8>(), size_of::<SiftDerivedSourcePart>());
                 let at = least_loaded(schedule);
-                let _ = crate::host::sift_dv_refresh_desc(mw.rel, (&raw mut src.part).cast());
+                let _ = crate::host::sift_dv_refresh_desc(&*mw.rel, (&raw mut src.part).cast());
                 derived_epoch_add(&mut (*schedule.build).ledger, src.part_id, &src.part);
                 opt_slice_mut(schedule.loads, n)[at] += u64::from(src.part.ngranules.max(1));
                 assign_claim(schedule, &src, at, 0, src.part.ngranules);

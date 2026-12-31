@@ -76,7 +76,7 @@ pub(super) unsafe fn check_part_lineage(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let mut lin = CSiftCompactLineageView::default();
         let mut has = crate::host::sift_compact_lineage_read_desc(
-            base_rel.cast(),
+            &*base_rel.cast::<sift_abi::HostRel>(),
             (&raw const s.part).cast(),
             s.part_id,
             previous.cast(),

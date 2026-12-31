@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                 let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
                 })?;
-                let entries = crate::leaf::partitions(rel, None, None)?;
+                let entries = crate::leaf::partitions(&*rel, None, None)?;
                 let mut bytes = 0i64;
                 let run = (|| -> Result<(), sift_host::SiftError> {
                     for e in &entries {

@@ -111,50 +111,29 @@ fn encode_hdr(h: &SiftRemotePartHeaderC) -> [u8; RemotePartHeader::WIRE_SIZE] {
     h.encode(&mut buf);
     buf
 }
-pub unsafe fn sift_tier_object_key_ver(
-    out: *mut c_char,
-    cap: usize,
-    scope_id: u64,
-    rel_number: u32,
-    part_id: u32,
-    part_gen: u64,
-    v2: bool,
-) -> i32 {
-    if out.is_null() || cap == 0 {
-        return -1;
-    }
-    let key = object_key(scope_id, rel_number, part_id, part_gen, v2);
-    let bytes = key.as_bytes();
-    if bytes.is_empty() || bytes.len() >= cap {
-        return -1;
-    }
-    unsafe {
-        sift_pg_base::guard::copy_opt(bytes.as_ptr().cast::<c_char>(), out, bytes.len());
-        *out.add(bytes.len()) = 0;
-    }
-    bytes.len() as i32
-}
+/// Writes the name of the object of a part with a zero byte after it. Returns its length, or -1 when it does not fit.
+///
+/// # Safety
+/// `out` is null or has room for `cap` bytes, and `ref_p` is null or valid.
 pub unsafe extern "C" fn sift_tier_ref_key(
     out: *mut c_char,
     cap: usize,
     scope_id: u64,
     ref_p: *const SiftTierPartRefC,
 ) -> i32 {
-    unsafe {
-        if ref_p.is_null() {
-            return -1;
-        }
-        let r = &*ref_p;
-        sift_tier_object_key_ver(
-            out,
-            cap,
-            scope_id,
-            r.rel_number,
-            r.part_id,
-            r.part_gen,
-            (r.flags & SIFT_TIER_OBJ_V2) != 0,
-        )
+    // SAFETY: the caller upholds the contract.
+    let Some(part) = (unsafe { ref_p.as_ref() }) else { return -1 };
+    let is_v2 = part.flags & SIFT_TIER_OBJ_V2 != 0;
+    let key = object_key(scope_id, part.rel_number, part.part_id, part.part_gen, is_v2);
+    if out.is_null() || key.len() >= cap {
+        return -1;
     }
+    // SAFETY: `out` has room for the name and the zero byte.
+    unsafe {
+        out.cast::<u8>().copy_from_nonoverlapping(key.as_ptr(), key.len());
+        *out.add(key.len()) = 0;
+    }
+    key.len() as i32
 }
 fn stream_crc_feed(o: &mut SiftTierObjC, ranges: &mut [SiftRemoteRangeC], off: u64, buf: &[u8]) {
     o.range_cursor += feed_ranges(&mut ranges[o.range_cursor as usize..], off, buf) as u32;

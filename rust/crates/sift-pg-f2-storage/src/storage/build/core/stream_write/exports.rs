@@ -24,10 +24,8 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             && (need_flush
                 || rb.n >= grows
                 || *w.gbuf_str_bytes() + row_str
-                    > crate::c::sift_host_limit_get(
-                        c"granule_bytes_max".as_ptr(),
-                        (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
-                    ) as u64)
+                    > crate::c::limit_of(c"granule_bytes_max", (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64)
+                        as u64)
         {
             stream_flush_granule_impl(w)?;
         }
@@ -224,7 +222,14 @@ pub unsafe fn sift_r3_part_stream_begin(
         }
         let int_card = if !shared.is_null() { shared_int_card(shared) } else { ptr::null() };
         let mut drv = ptr::null_mut();
-        sift_r3_bs_derived_begin_try(*w.rel(), (*f).ncols, (*spec).preagg_decl, b.derived_ptr(), int_card, &mut drv)?;
+        sift_r3_bs_derived_begin_try(
+            &*(*w.rel()),
+            (*f).ncols,
+            (*spec).preagg_decl,
+            b.derived_ptr(),
+            int_card,
+            &mut drv,
+        )?;
         *w.derived() = drv;
         *w.want_preagg() = (*spec).preagg;
         if *w.want_preagg() {

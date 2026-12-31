@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_part_write_joined(
             sift_pg_base::host_result!(crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
                 rel, p, &mut pdir
             ))?;
-            crate::f2::storage::granule::put::sift_rs_range_zone_join(&mut range_zones, rel, p, goff)?;
+            crate::f2::storage::granule::put::sift_rs_range_zone_join(&mut range_zones, &*rel, p, goff)?;
             first.add(i).write(goff);
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
             let start = goff as usize;
@@ -220,12 +220,12 @@ pub unsafe fn sift_r3_part_write_joined(
             false,
         );
         let (mut alen, mut asec) = (0u64, ptr::null_mut());
-        crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(rel, src, n, ng, &mut alen, &mut asec)?;
+        crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join(&*rel, src, n, ng, &mut alen, &mut asec)?;
         super::super::write_stream::add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, SEC_AGG_TOTALS, asec.cast(), alen);
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
             crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join(
-                rel,
+                &*rel,
                 src,
                 n,
                 dir,
@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_part_write_joined(
         );
         let before = nsec;
         crate::f2::storage::part::marks::sift_rs_f2_marks_join(
-            rel,
+            &*rel,
             src,
             n,
             secs.as_mut_ptr().cast(),

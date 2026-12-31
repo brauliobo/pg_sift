@@ -344,7 +344,7 @@ unsafe fn derived_list_open_impl(
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, pa_off, pa_len, n_out, &mut pa_out)
+            sift_rs_preagg_part_open_embedded(&*rel, part, SEC_DERIVED_LIST, pa_off, pa_len, n_out, &mut pa_out)
         });
         (*dlp).preagg = pa_out.cast();
         drop(old);
@@ -489,7 +489,8 @@ pub unsafe fn sift_derived_list_raw_cube(dlp: *const SiftDerivedListPart) -> *mu
             return ptr::null_mut();
         }
         if !mdlp.raw_cube_loaded {
-            mdlp.raw_cube = sift_lookup_raw_open(mdlp.source.cast(), mdlp.part, mdlp.cx.cast()).cast();
+            mdlp.raw_cube =
+                sift_lookup_raw_open(&*mdlp.source.cast::<sift_abi::HostRel>(), mdlp.part, mdlp.cx.cast()).cast();
             mdlp.raw_cube_loaded = true;
         }
         mdlp.raw_cube.cast()

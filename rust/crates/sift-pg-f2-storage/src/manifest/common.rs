@@ -4,7 +4,8 @@ pub use sift_f2_manifest::manifest_common_abi_types::{
     CSiftFsmPageHdr, CSiftFsmSlabTableHdr, CSiftTailCoarse, SIFT_BLK_SCOPE, SIFT_CDENT_FLAG_TAG_BYTE,
     SIFT_FSM_PAGE_HDR_SIZE,
 };
-use sift_host::{Host, RelHandle, SiftError};
+use sift_host::Host as _;
+use sift_host::{RelHandle, SiftError};
 pub use sift_pg_table::types::CSiftFsmStats;
 pub use sift_pg_table::types::CSiftPartTailView;
 pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {
@@ -19,18 +20,8 @@ pub(crate) unsafe fn req_ref<'a, T>(p: *const T, fn_name: &str) -> Result<&'a T,
 pub(crate) unsafe fn req_mut<'a, T>(p: *mut T, fn_name: &str) -> Result<&'a mut T, SiftError> {
     unsafe { p.as_mut() }.ok_or_else(|| SiftError::invalid(format!("{fn_name}: null output pointer")))
 }
-pub(crate) unsafe fn opt_page_mut<'a>(
-    page: *mut u8,
-    label: &str,
-) -> Result<Option<&'a mut [u8; SIFT_RS_BLCKSZ]>, SiftError> {
-    if page.is_null() { Ok(None) } else { Ok(Some(unsafe { page_mut(page, label) }?)) }
-}
-pub(crate) unsafe fn page_ref_and_out<'a, T>(
-    page: *const u8,
-    out: *mut T,
-    fn_name: &str,
-) -> Result<(&'a [u8; SIFT_RS_BLCKSZ], &'a mut T), SiftError> {
-    unsafe { Ok((page_ref(page, fn_name)?, req_mut(out, fn_name)?)) }
+pub(crate) const fn rel_handle(rel: &HostRel) -> RelHandle {
+    RelHandle::from_raw(rel.as_ptr())
 }
 pub(crate) fn require_rel(rel: *mut HostRel, fn_name: &str) -> Result<RelHandle, SiftError> {
     if rel.is_null() {
@@ -120,7 +111,6 @@ pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
     err_from_buf(st, eb)
 }
 pub use crate::guard::err_from_buf;
-pub use crate::manifest::fm::sift_r3_current_mcxt;
 pub(crate) use crate::manifest::fm::{
     sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_palloc_try,
     sift_r3_pfree, sift_r3_repalloc_try, sift_r3_top_xact_mcxt,

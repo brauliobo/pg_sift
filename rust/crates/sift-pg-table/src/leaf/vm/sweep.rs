@@ -24,7 +24,7 @@ pub unsafe fn vm_cd_newest_try(
             *out_ok = true;
             return Ok(());
         }
-        let a_raw = read_col_delta_inner(rel, &*e.cast::<SiftPartitionEntry>())?;
+        let a_raw = read_col_delta_inner(&*rel, &*e.cast::<SiftPartitionEntry>())?;
         let a: CSiftColDeltaAnchor = core::ptr::read((&raw const a_raw).cast());
         if !anchor_sane(&a) {
             *out_ok = false;
@@ -40,11 +40,11 @@ pub unsafe fn vm_cd_newest_try(
         let mut page = vec![0u8; BLCKSZ];
         let (mut blk, mut ok) = (a.delta_head_blkno, true);
         if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let _guard = StructReadGuard::begin(rel)?;
+            let _guard = StructReadGuard::begin(&*rel)?;
             if (ent.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                 let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
                 let ok_tv = part_tail_read_chain_inner(
-                    rel,
+                    &*rel,
                     &*e.cast::<SiftPartitionEntry>(),
                     0,
                     0,
@@ -224,8 +224,8 @@ pub unsafe fn vm_io_try(
                     )?;
                     if found {
                         let cur_ref = &*(&raw const cur).cast::<SiftPartitionEntry>();
-                        part_tail_read_inner(c.rel, cur_ref, &mut *ptr::from_mut(&mut tv))?;
-                        let v = read_parts_vec(c.rel, cur_ref, None, None, None, None)?.unwrap_or_default();
+                        part_tail_read_inner(&*c.rel, cur_ref, &mut *ptr::from_mut(&mut tv))?;
+                        let v = read_parts_vec(&*c.rel, cur_ref, None, None, None, None)?.unwrap_or_default();
                         parts = v.into_iter().map(|p| core::ptr::read(ptr::from_ref(&p).cast())).collect();
                     }
                     Ok(())

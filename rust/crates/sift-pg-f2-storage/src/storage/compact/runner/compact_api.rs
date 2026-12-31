@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_rel_locator};
+use crate::f2::storage::abi::base::{CExtent, pg_alloc, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -14,8 +14,8 @@ use crate::host::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::storage::compact::runner::batch_api::sift_compact_batch_record_xform;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CSiftCompactIn, CSiftCompactSlice, SIFT_F2_LINEAGE_LOCK_BLKNO,
-    SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_holdoff_count,
-    sift_f2c_interrupts_hold, sift_f2c_page_unlock, sift_maint_par_commit_unlock,
+    SIFT_F2_SPLIT_LOCK_BLKNO, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_page_unlock,
+    sift_maint_par_commit_unlock,
 };
 use crate::storage::compact::runner::xform_lineage_api::sift_transform_inline_ok;
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
@@ -26,7 +26,7 @@ use sift_abi::HostRel;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_pg_base::pg::{LockMode, PartLock, RelFields as _, xact};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
@@ -59,9 +59,7 @@ unsafe fn sift_derived_list_prepare(
     }
 }
 use crate::f2::storage::compact::runner::batch_api::sift_derived_list_view_end;
-use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_compact_note, sift_f2c_rel_is_table, sift_transform_has_preagg,
-};
+use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_compact_note, sift_transform_has_preagg};
 use crate::storage::compact::runner::rust_deps::{
     sift_fsm_note_orphans, sift_manifest_batch_expect, sift_manifest_batch_put, sift_manifest_batch_retire,
 };
@@ -217,10 +215,16 @@ pub unsafe fn sift_compact_batch_write(
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
                 let nb = sift_f2s_bridge_needed(rel);
                 let nx = nb || sift_transform_has_preagg(rel);
-                let ins = sift_compact_read_inputs(rel, id, ptr::null(), 0, ptr::null(), n, hc_ptr.cast(), source)
+                let ins = sift_compact_read_inputs(&*rel, id, ptr::null(), 0, ptr::null(), n, hc_ptr.cast(), source)
                     .cast::<CSiftCompactIn>();
                 let iok = nx
-                    && sift_transform_inline_ok(rel, nb, (&raw const (*ins).d).cast(), size_of::<CSiftCompactIn>(), n);
+                    && sift_transform_inline_ok(
+                        &*rel,
+                        nb,
+                        (&raw const (*ins).d).cast(),
+                        size_of::<CSiftCompactIn>(),
+                        n,
+                    );
                 let mut r_sum = 0u64;
                 for i in 0..n.max(0) as usize {
                     let d = &(*ins.add(i)).d;
@@ -285,7 +289,7 @@ pub unsafe fn sift_compact_batch_write(
                         sift_manifest_batch_put((*b).list.cast(), &ci.d);
                     } else {
                         sift_manifest_batch_expect((*b).list.cast(), &ci.d, ci.dead.stream_len);
-                        sift_dv_extents_push(rel, (&raw const ci.d).cast(), ext_ptr, next_ptr);
+                        sift_dv_extents_push(&*rel, (&raw const ci.d).cast(), ext_ptr, next_ptr);
                     }
                 }
                 if done {
@@ -317,10 +321,10 @@ impl Drop for OnlineLocksGuard {
                 PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             }
             if run.lineage_locked {
-                sift_f2c_page_unlock(rel, SIFT_F2_LINEAGE_LOCK_BLKNO);
+                sift_f2c_page_unlock(&*rel, SIFT_F2_LINEAGE_LOCK_BLKNO);
             }
             if run.split_locked {
-                sift_f2c_page_unlock(rel, SIFT_F2_SPLIT_LOCK_BLKNO);
+                sift_f2c_page_unlock(&*rel, SIFT_F2_SPLIT_LOCK_BLKNO);
             }
             PartLock::Compact.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
             self.mcxt.take();
@@ -346,7 +350,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
     unsafe {
         run_pg_call_out(rel, false, || {
             let old = sift_f2d_current_mcxt();
-            let holdoff = sift_f2c_holdoff_count();
+            let holdoff = xact::interrupt_holdoff_count();
             let mut mem: CMemTracker = FromZeros::new_zeroed();
             let mem_ptr = &raw mut mem;
             let root = pg_try(move || {
@@ -443,10 +447,10 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     let fold = (*run_ptr).job.fold;
                     pg_try_void(move || {
                         if !fold.is_null() {
-                            sift_f2c_fold_finish(fold, true, sift_f2c_holdoff_count());
+                            sift_f2c_fold_finish(fold, true, xact::interrupt_holdoff_count());
                         }
                         let _ = sift_mem_used(mem_ptr);
-                        sift_col_plan_synopsis_refresh(rel, sift_f2c_rel_is_table(rel), true);
+                        sift_col_plan_synopsis_refresh(rel, (*rel).kind() != b'i', true);
                         sift_derived_request_for_base(rel.cast());
                     })?;
                 }
@@ -459,18 +463,16 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 }
                 Err(err) => {
                     _outer_mem.mcxt.take();
-                    sift_f2c_interrupts_hold(true);
+                    let _held = xact::hold_interrupts();
                     if !(*run_ptr).job.fold.is_null() {
                         sift_f2c_fold_finish((*run_ptr).job.fold, (*run_ptr).committed, holdoff + 1);
                     }
                     if !(*run_ptr).committed {
                         sift_f2s_lineage_abort(rel, (*run_ptr).lineage.as_mut_ptr().cast());
-                        sift_compact_release_outputs_quiet(rel, part_id, (*run_ptr).out.cast(), (*run_ptr).nout);
-                        let mut loc = CRelFileLocator::default();
-                        sift_f2d_rel_locator(rel, &mut loc);
+                        sift_compact_release_outputs_quiet(&*rel, part_id, (*run_ptr).out.cast(), (*run_ptr).nout);
+                        let loc = (*rel).locator();
                         sift_fsm_note_orphans(&loc);
                     }
-                    sift_f2c_interrupts_hold(false);
                     Err(err)
                 }
             }

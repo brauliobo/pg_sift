@@ -1,7 +1,8 @@
 use super::*;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 pub unsafe fn sift_rs_f2_pull_prune_open(
     pr: *mut CSiftF2PullPrune,
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     cd: *const c_void,
     st_ptr: *mut CSiftF2PullStats,
@@ -38,7 +39,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.dm_use = false;
         if npred > 0 || nzt > 0 {
             let mut dm = ptr::null();
-            sift_f2d_pin_daymask_try(index, pin, &mut dm)?;
+            sift_f2d_pin_daymask_try(index.as_ptr(), pin, &mut dm)?;
             let dm_p = dm.cast::<CSiftDaymask>();
             prr.daymask = dm_p;
             if !dm_p.is_null() && npred > 0 {
@@ -54,13 +55,12 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 prr.dm_hi = dm_hi;
             }
         }
-        let mut km_ptr = ptr::null::<crate::f2::storage::meta::key_marks::SiftKeyMarksC>();
-        if npred > 0 || nzt > 0 {
+        let marks = if npred > 0 || nzt > 0 {
             let f = sift_f2d_f2_rel(index);
-            let mut km_void = ptr::null();
-            crate::f2::storage::part::marks::sift_rs_part_key_marks(index, part, f.cast(), &mut km_void)?;
-            km_ptr = km_void.cast();
-        }
+            crate::f2::storage::part::marks::sift_rs_part_key_marks(index, part, f.cast())?.and_then(HeldKeyMarks::get)
+        } else {
+            None
+        };
         let zones = pg_alloc(ptr::null_mut(), (nleaf.max(1) as usize) * core::mem::size_of::<*mut CZone>(), true)
             .cast::<*mut CZone>();
         let zbl = if nzt > 0 {
@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let mut nexc: c_int = 0;
         let mut exc = ptr::null();
         if nleaf + nzt > 0 {
-            sift_f2d_pin_exc_try(index, pin, &mut nexc, &mut exc)?;
+            sift_f2d_pin_exc_try(index.as_ptr(), pin, &mut nexc, &mut exc)?;
         }
         let schema_void = sift_f2d_col_rel_schema(index);
         let sch = &*schema_void;
@@ -97,9 +97,9 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 pruned_leaf[dm_col] = true;
             }
         }
-        if let Some(marks) = km_ptr.as_ref().filter(|m| m.has_sub) {
-            if marks.sub_time_col > 0 {
-                let tcol = usize::from(marks.sub_time_col - 1);
+        if let Some(marks) = marks.filter(|marks| marks.has_sub()) {
+            if marks.sub_time_col() > 0 {
+                let tcol = usize::from(marks.sub_time_col() - 1);
                 if tcol < pruned_leaf.len() {
                     pruned_leaf[tcol] = true;
                 }
@@ -115,17 +115,25 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let mut npatch: c_int = 0;
         let mut patch = ptr::null();
-        sift_f2d_cdi_exceptions_try(cd, ptr::null(), 0, pruned_leaf.as_ptr(), sc_ncols, &mut npatch, &mut patch)?;
-        sift_f2d_cdi_exceptions_try(cd, exc, nexc, pruned_leaf.as_ptr(), sc_ncols, &mut nexc, &mut exc)?;
+        sift_rs_cdi_exceptions(cd.cast(), ptr::null(), 0, pruned_leaf.as_ptr(), sc_ncols, &mut npatch, &mut patch)?;
+        sift_rs_cdi_exceptions(
+            cd.cast(),
+            exc.cast(),
+            nexc,
+            pruned_leaf.as_ptr(),
+            sc_ncols,
+            &mut nexc,
+            (&raw mut exc).cast(),
+        )?;
         prr.exc = exc;
         prr.nexc = nexc;
-        prr.patch = patch;
+        prr.patch = patch.cast();
         prr.npatch = npatch;
         let zone_slots = sift_pg_base::guard::opt_slice_mut(zones, nleaf as usize);
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
             let mut zp = ptr::null_mut();
-            sift_f2d_pin_zones_try(index, pin.cast(), leaf, &mut zp)?;
+            sift_f2d_pin_zones_try(index.as_ptr(), pin.cast(), leaf, &mut zp)?;
             *slot = zp;
             if !zbl.is_null() && leaf >= 0 && (leaf as u32) < part_ncols && by_leaf[leaf as usize].is_null() {
                 by_leaf[leaf as usize] = zp;
@@ -137,7 +145,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && by_leaf[leaf].is_null() {
                     let mut zp = ptr::null_mut();
-                    sift_f2d_pin_zones_try(index, pin.cast(), leaf as c_int, &mut zp)?;
+                    sift_f2d_pin_zones_try(index.as_ptr(), pin.cast(), leaf as c_int, &mut zp)?;
                     by_leaf[leaf] = zp;
                 }
             }
@@ -159,7 +167,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let spans_ptr = ptr::from_mut(&mut prr.spans);
             sift_pg_base::guard::call_host(|err| {
                 sift_rs_f2_granule_spans(SiftRsF2GranuleSpansArgs {
-                    rel: index,
+                    rel: index.as_ptr(),
                     part,
                     f: f.cast(),
                     ks: keys_ptr,
@@ -216,7 +224,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 return Ok(());
             }
             let mut skip = ptr::null_mut();
-            sift_f2d_skip_open_try(index, part, &mut skip)?;
+            sift_f2d_skip_open_try(index.as_ptr(), part, &mut skip)?;
             prr.skip = skip;
             if !skip.is_null() {
                 let sq = pg_alloc(ptr::null_mut(), (npred as usize) * core::mem::size_of::<usize>(), true)
@@ -263,7 +271,7 @@ pub(super) fn zones_rule_out(
     nrows: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let cols = (*sift_f2d_col_rel_schema(pr.index)).cols_ptr();
+        let cols = (*sift_f2d_col_rel_schema(&*pr.index)).cols_ptr();
         let npred = pr.npred;
         let pred = pr.pred;
         let elem = pr.elem;
@@ -358,9 +366,9 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 zskip = true;
             }
             if !zskip && nzt > 0 {
-                let schema = sift_f2d_col_rel_schema(index);
+                let schema = sift_f2d_col_rel_schema(&*index);
                 sift_f2d_prune_exclude_part_try(
-                    index,
+                    &*index,
                     zt.cast(),
                     nzt,
                     schema,

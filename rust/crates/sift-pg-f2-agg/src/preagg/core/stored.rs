@@ -186,7 +186,12 @@ unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: *const SiftPartDe
                 return Ok(false);
             }
             let mut vis = false;
-            sift_rs_part_inserts_visible(par.base.cast(), part.cast_const(), vet_snap, &mut vis)?;
+            sift_rs_part_inserts_visible(
+                &*par.base.cast::<sift_abi::HostRel>(),
+                part.cast_const(),
+                vet_snap,
+                &mut vis,
+            )?;
             Ok(vis)
         })();
         drop(old_mcxt);
@@ -482,7 +487,7 @@ pub(crate) unsafe fn try_stored_inner(pa: *mut CSiftAggPreagg, o: *const CSiftF2
         let gran_vis = preagg_granule_visible_inner(par, o)?;
         let mut live_ins_vis = false;
         if !gran_vis && par_view.stored().live && par_view.has_heard_xmin() {
-            sift_rs_part_inserts_visible(offer_view.rel(), offer_view.part(), offer_view.snap(), &mut live_ins_vis)?;
+            sift_rs_part_inserts_visible(&*offer_view.rel(), offer_view.part(), offer_view.snap(), &mut live_ins_vis)?;
         }
         let pre_why = stored_try_precheck_reason(
             or.vis == 2,

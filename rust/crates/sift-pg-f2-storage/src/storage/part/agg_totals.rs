@@ -397,7 +397,7 @@ pub unsafe fn sift_agg_totals_find(
     }
 }
 pub unsafe fn sift_rs_part_agg_totals_join(
-    rel: *mut HostRel,
+    rel: &HostRel,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     total_ng: u32,
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
         for (i, &p) in parts.iter().enumerate() {
             let mut sec_ptr = ptr::null_mut();
             let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
+                sift_f2d_part_read_sec_try(rel.as_ptr(), p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb)
             })?;
             let ng = crate::f2::storage::granule::part::part_ngranules(p);
             let mut h = ptr::null();

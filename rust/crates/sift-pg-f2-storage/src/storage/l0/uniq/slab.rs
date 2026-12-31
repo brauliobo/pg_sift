@@ -1,630 +1,355 @@
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::common::scope_free;
+//! The keys that the slab of a partition holds, in a filter that follows the slab.
+
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
+use crate::f2::storage::l0::uniq::bloom::{self, Block};
+use crate::f2::storage::l0::uniq::cache::{CachedFilter, FilterKind, has_room};
+use crate::f2::storage::l0::uniq::plan::Plan;
+use crate::f2::storage::l0::uniq::row::KeyRows;
+use crate::f2::storage::l0::uniq::slab_io::{SlabHead, SlabSeen, added_rows, page_refs};
 use crate::f2::storage::l0::uniq::{
-    CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn, INVALID_BLOCK_NUMBER,
-    SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT,
-    pe_key_hi, pe_key_lo, pe_l0_slab_blk_mut, pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut,
-    plan_tails, plan_tails_mut, sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
-    sift_r3_uniq_first_reaching, sift_r3_uniq_fold_tids_try, sift_r3_uniq_manifest_overlaps, sift_r3_uniq_phase_visit,
-    sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
-    sift_r3_uniq_rel_locator, sift_r3_uniq_slab_lru_enter_try, sift_r3_uniq_slab_lru_find,
-    sift_r3_uniq_slab_lru_forget, sift_r3_uniq_walk_init, sift_r3_uniq_walk_on_try, tv_l0_head, tv_l0_head_mut,
+    CF2KeyRange, CItemPointerData, INVALID_BLOCK_NUMBER, SIFT_L0_SHARD_ABS_MAX, sift_fmix64, sift_r3_uniq_phase_visit,
 };
-use core::ffi::c_void;
-use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
+use core::ffi::CStr;
 use sift_host::SiftError;
-const SLAB_SLOTS: u32 = 16384;
-const SLAB_SLOTS_MIN: u32 = 256;
-const SLAB_BLOOM_WORDS: usize = 8;
-const SLAB_BLOOM_PROBES: usize = 6;
-const SLAB_BLOOM_BLOCKS_MAX: u32 = 2048;
-const SLAB_BLOOM_BLOCKS_MIN: u32 = 256;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct SlabTail {
-    blk: u32,
-    page_gen: u64,
-    stamp: CChainStamp,
-    nrefs: u32,
-    page_used: u32,
-    last: CL0HeapRef,
-    stamped: bool,
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgSlice, RelFields as _};
+
+const SLOTS: usize = 16384;
+const SLOTS_MIN: usize = 256;
+const PROBES: usize = 6;
+const BLOCKS_MAX: usize = 2048;
+const BLOCKS_MIN: usize = 256;
+const KEYS_PER_BLOCK: usize = 128;
+
+/// Zero is no key.
+enum Keys<'c> {
+    Table(PgSlice<'c, u64>),
+    Bloom(PgSlice<'c, Block>),
+    /// More keys than the filter can tell apart.
+    Full,
 }
-#[repr(C)]
-struct SlabFilter {
-    cx: *mut HostMemCtx, // MUST be at offset 0 for C filter_drop!
-    part_id: u64,
-    stamped: bool,
-    is_dir: bool,
-    dir_gen: u64,
-    tail: u32,
-    shard: [SlabTail; SIFT_L0_SHARD_ABS_MAX],
-    draining_blk: u32,
-    draining_sealed: bool,
-    draining_shard: [SlabTail; SIFT_L0_SHARD_ABS_MAX],
-    count: u32,
-    full: bool,
-    nslots: u32,
-    tab: *mut u64,
-    bloom: *mut u64,
-    bblocks: u32,
-}
-#[inline]
-fn tab_insert(tab: *mut u64, nslots: u32, fp: u64) {
-    let mask = (nslots - 1) as usize;
-    let mut i = (fp as usize) & mask;
-    unsafe {
-        while *tab.add(i) != 0 && *tab.add(i) != fp {
-            i = (i + 1) & mask;
-        }
-        *tab.add(i) = fp;
+
+/// The slot of the key, or the free one where it belongs. A table is never full.
+fn slot(table: &[u64], key: u64) -> usize {
+    let mask = table.len() - 1;
+    let mut at = key as usize & mask;
+    while table[at] != 0 && table[at] != key {
+        at = (at + 1) & mask;
     }
+    at
 }
-#[inline]
-fn bloom_put_fp(bloom: *mut u64, bblocks: u32, fp: u64) {
-    let h1 = sift_fmix64(fp);
-    let h2 = sift_fmix64(h1);
-    let block = unsafe { bloom.add(((h1 as usize) & (bblocks as usize - 1)) * SLAB_BLOOM_WORDS) };
-    for j in 0..SLAB_BLOOM_PROBES {
-        let b = ((h2 >> (9 * j)) & 511) as usize;
-        unsafe { *block.add(b >> 6) |= 1u64 << (b & 63) };
+
+fn place(key: u64, blocks: usize) -> (usize, u64) {
+    let hash = sift_fmix64(key);
+    (hash as usize & (blocks - 1), sift_fmix64(hash))
+}
+
+fn put_bloom(blocks: &mut [Block], key: u64) {
+    let (at, bits) = place(key, blocks.len());
+    bloom::put(&mut blocks[at], bits, PROBES);
+}
+
+impl<'c> Keys<'c> {
+    fn new(memory: McxtRef<'c>) -> Result<Self, SiftError> {
+        Ok(Self::Table(memory.zeroed_slice(SLOTS_MIN)?))
     }
-}
-#[inline]
-fn bloom_has_fp(f: &SlabFilter, fp: u64) -> bool {
-    unsafe {
-        let h1 = sift_fmix64(fp);
-        let h2 = sift_fmix64(h1);
-        let block = f.bloom.add(((h1 as usize) & (f.bblocks as usize - 1)) * SLAB_BLOOM_WORDS);
-        for j in 0..SLAB_BLOOM_PROBES {
-            let b = ((h2 >> (9 * j)) & 511) as usize;
-            if ((*block.add(b >> 6)) & (1u64 << (b & 63))) == 0 {
-                return false;
+
+    fn can_hold(&self, key: u64) -> bool {
+        match self {
+            Self::Table(table) => table[slot(table, key)] == key,
+            Self::Bloom(blocks) => {
+                let (at, bits) = place(key, blocks.len());
+                bloom::has(&blocks[at], bits, PROBES)
             }
+            Self::Full => true,
         }
-        true
     }
-}
-fn tab_to_bloom(f: &mut SlabFilter) {
-    unsafe {
-        let cur_bytes = (f.nslots as usize) * 8;
-        let mut bblocks = SLAB_BLOOM_BLOCKS_MAX;
-        while bblocks >= SLAB_BLOOM_BLOCKS_MIN {
-            let bytes = (bblocks as usize) * SLAB_BLOOM_WORDS * 8;
-            if bytes <= cur_bytes || sift_r3_uniq_cache_room(bytes - cur_bytes) {
-                break;
-            }
-            bblocks >>= 1;
+
+    /// The keys of a table in one of twice its size.
+    fn grown(table: &[u64], memory: McxtRef<'c>) -> Result<Self, SiftError> {
+        let slots = 2 * table.len();
+        if !has_room(slots * size_of::<u64>()) {
+            return Self::condensed(table, memory);
         }
-        if bblocks < SLAB_BLOOM_BLOCKS_MIN {
-            f.full = true;
-            return;
+        let mut grown = memory.zeroed_slice(slots)?;
+        for &key in table.iter().filter(|&&key| key != 0) {
+            let at = slot(&grown, key);
+            grown[at] = key;
         }
-        let Ok(bloom) = sift_f2d_alloc_huge(f.cx, (bblocks as usize) * SLAB_BLOOM_WORDS * 8, true) else {
-            f.full = true;
-            return;
+        Ok(Self::Table(grown))
+    }
+
+    /// The keys of a table in the largest Bloom filter that the cache has room for.
+    fn condensed(table: &[u64], memory: McxtRef<'c>) -> Result<Self, SiftError> {
+        let sizes = core::iter::successors(Some(BLOCKS_MAX), |blocks| Some(blocks / 2));
+        let fits = |blocks: &usize| {
+            let more = (blocks * size_of::<Block>()).saturating_sub(size_of_val(table));
+            more == 0 || has_room(more)
         };
-        let bloom = bloom.cast::<u64>();
-        rehash_tab(f, |v| bloom_put_fp(bloom, bblocks, v));
-        f.tab = ptr::null_mut();
-        f.nslots = 0;
-        f.bloom = bloom;
-        f.bblocks = bblocks;
-    }
-}
-fn rehash_tab(f: &mut SlabFilter, mut put: impl FnMut(u64)) {
-    for &v in unsafe { sift_pg_base::guard::opt_slice(f.tab, f.nslots as usize) } {
-        if v != 0 {
-            put(v);
-        }
-    }
-    unsafe { scope_free(f.tab) };
-}
-fn tab_grow(f: &mut SlabFilter) {
-    unsafe {
-        let nslots = f.nslots * 2;
-        if !sift_r3_uniq_cache_room((nslots as usize) * 8) {
-            tab_to_bloom(f);
-            return;
-        }
-        let Ok(tab) = sift_f2d_alloc_huge(f.cx, (nslots as usize) * 8, true) else {
-            tab_to_bloom(f);
-            return;
-        };
-        let tab = tab.cast::<u64>();
-        rehash_tab(f, |v| tab_insert(tab, nslots, v));
-        f.tab = tab;
-        f.nslots = nslots;
-    }
-}
-fn tab_put(f: &mut SlabFilter, fp: u64) {
-    if !f.bloom.is_null() {
-        bloom_put_fp(f.bloom, f.bblocks, fp);
-        f.count += 1;
-        if f.count >= f.bblocks * 128 {
-            f.full = true;
-        }
-        return;
-    }
-    let mask = (f.nslots - 1) as usize;
-    let mut i = (fp as usize) & mask;
-    unsafe {
-        while *f.tab.add(i) != 0 && *f.tab.add(i) != fp {
-            i = (i + 1) & mask;
-        }
-        if *f.tab.add(i) != 0 {
-            return;
-        }
-        *f.tab.add(i) = fp;
-    }
-    f.count += 1;
-    if f.count >= SLAB_SLOTS / 2 {
-        tab_to_bloom(f);
-    } else if f.count * 2 >= f.nslots {
-        tab_grow(f);
-    }
-}
-fn tab_has(f: &SlabFilter, fp: u64) -> bool {
-    if !f.bloom.is_null() {
-        return bloom_has_fp(f, fp);
-    }
-    let mask = (f.nslots - 1) as usize;
-    let mut i = (fp as usize) & mask;
-    unsafe {
-        while *f.tab.add(i) != 0 {
-            if *f.tab.add(i) == fp {
-                return true;
-            }
-            i = (i + 1) & mask;
-        }
-    }
-    false
-}
-fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
-    unsafe {
-        if !f.bloom.is_null() {
-            scope_free(f.bloom);
-            f.bloom = ptr::null_mut();
-            f.bblocks = 0;
-        }
-        if f.tab.is_null() || f.nslots > SLAB_SLOTS_MIN {
-            if !f.tab.is_null() {
-                scope_free(f.tab);
-            }
-            let tab = sift_f2d_alloc_huge(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true)?.cast::<u64>();
-            f.tab = tab;
-            f.nslots = SLAB_SLOTS_MIN;
-        } else {
-            sift_pg_base::guard::opt_slice_mut(f.tab.cast::<u8>(), (f.nslots as usize) * 8).fill(0);
-        }
-        f.count = 0;
-        f.shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-        f.draining_blk = INVALID_BLOCK_NUMBER;
-        f.draining_sealed = false;
-        f.draining_shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-        f.is_dir = false;
-        f.dir_gen = 0;
-        f.full = false;
-        Ok(())
-    }
-}
-fn filter_restart(f: &mut SlabFilter) -> Result<(), SiftError> {
-    let was_dir = f.is_dir;
-    let dg = f.dir_gen;
-    filter_reset(f)?;
-    f.is_dir = was_dir;
-    f.dir_gen = dg;
-    Ok(())
-}
-fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, SiftError> {
-    unsafe {
-        let loc = sift_r3_uniq_rel_locator(index);
-        let existing = sift_r3_uniq_slab_lru_find(&loc, part_id);
-        if !existing.is_null() {
-            return Ok(existing.cast());
-        }
-        if !sift_r3_uniq_cache_room(8192) {
-            return Ok(ptr::null_mut());
-        }
-        let (cx, f) = super::parts::uniq_cache_alloc_ctx::<SlabFilter>(c"sift cache unique slab hashes")?;
-        let tab: *mut u64 =
-            crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx.cast(), SLAB_SLOTS_MIN as usize, true)?;
-        (*f).cx = cx.cast();
-        (*f).nslots = SLAB_SLOTS_MIN;
-        (*f).tab = tab;
-        (*f).part_id = part_id;
-        (*f).draining_blk = INVALID_BLOCK_NUMBER;
-        sift_r3_uniq_slab_lru_enter_try(&loc, part_id, f.cast())?;
-        Ok(f)
-    }
-}
-unsafe fn tab_put_fn(arg: *mut c_void, fp: u64) -> bool {
-    let f = unsafe { &mut *arg.cast::<SlabFilter>() };
-    tab_put(f, fp);
-    !f.full
-}
-fn filter_fold(
-    f: *mut SlabFilter,
-    heap: *mut HostRel,
-    tids: *const CItemPointerData,
-    n: u32,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        if (*f).full || n == 0 {
-            return Ok(());
-        }
-        let _ = sift_r3_uniq_fold_tids_try(heap, tids, n, key_fp, arg, tab_put_fn, f.cast())?;
-        Ok(())
+        let Some(count) = sizes.take_while(|&blocks| blocks >= BLOCKS_MIN).find(fits) else { return Ok(Self::Full) };
+        let mut blocks = memory.zeroed_slice(count)?;
+        table.iter().filter(|&&key| key != 0).for_each(|&key| put_bloom(&mut blocks, key));
+        Ok(Self::Bloom(blocks))
     }
 }
 
-fn refresh_refs(
-    f: &mut SlabFilter,
-    s_idx: (bool, usize),
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tail: u32,
-    stamp: CChainStamp,
-    reset_on_miss: bool,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_uniq_phase_visit(0);
-        let mut refs = vec![CL0HeapRef::default(); SIFT_L0_HEAPREF_CAP];
-        let mut tids = vec![CItemPointerData::default(); SIFT_L0_HEAPREF_CAP];
-        let mut tail_rows = 0u32;
-        let mut tail_gen = 0u64;
-        let mut tail_last = CL0HeapRef::default();
-        let mut matched = false;
-        let mut walk = [0u64; 8];
-        sift_r3_uniq_walk_init(walk.as_mut_ptr().cast(), index, c"the reference chain of an L0 slab".as_ptr());
-        let s_snap = if s_idx.0 { f.draining_shard[s_idx.1] } else { f.shard[s_idx.1] };
-        let mut blk = tail;
-        while sift_r3_uniq_walk_on_try(walk.as_mut_ptr().cast(), blk)? {
-            let mut pgen = 0u64;
-            let mut prows = 0u32;
-            let mut prev = INVALID_BLOCK_NUMBER;
-            sift_r3_uniq_read_href_page_try(
-                index,
-                f.part_id,
-                blk,
-                &mut pgen,
-                &mut prows,
-                &mut prev,
-                refs.as_mut_ptr(),
-            )?;
-            if blk == tail {
-                tail_gen = pgen;
-                tail_rows = prows;
-                if prows > 0 {
-                    tail_last = refs[prows as usize - 1];
+/// One chain of pages of the slab.
+#[derive(Clone, Copy)]
+enum Chain {
+    Active(usize),
+    Draining(usize),
+}
+
+type Chains = [Option<SlabSeen>; SIFT_L0_SHARD_ABS_MAX];
+
+pub(super) struct SlabFilter<'c> {
+    keys: Keys<'c>,
+    count: usize,
+    /// The page at the head of the slab, once the filter follows one.
+    head: Option<u32>,
+    is_dir: bool,
+    active: Chains,
+    draining: Chains,
+    drains: u32,
+    /// Nobody adds rows to the draining directory any more, and the filter has all of them.
+    drained: bool,
+}
+
+pub(super) struct SlabKeys;
+
+impl FilterKind for SlabKeys {
+    type In<'c> = SlabFilter<'c>;
+    const PARTS: bool = false;
+    const NAME: &'static CStr = c"sift cache unique slab hashes";
+
+    fn new<'c>(memory: McxtRef<'c>) -> Result<SlabFilter<'c>, SiftError> {
+        SlabFilter::new(memory)
+    }
+}
+
+/// The slab of one partition and what the filter needs to read its keys.
+struct Slab<'a, 'c> {
+    rows: &'a KeyRows<'a>,
+    part_id: u64,
+    memory: McxtRef<'c>,
+}
+
+impl<'c> SlabFilter<'c> {
+    fn new(memory: McxtRef<'c>) -> Result<Self, SiftError> {
+        Ok(Self {
+            keys: Keys::new(memory)?,
+            count: 0,
+            head: None,
+            is_dir: false,
+            active: [None; SIFT_L0_SHARD_ABS_MAX],
+            draining: [None; SIFT_L0_SHARD_ABS_MAX],
+            drains: INVALID_BLOCK_NUMBER,
+            drained: false,
+        })
+    }
+
+    const fn is_full(&self) -> bool {
+        matches!(self.keys, Keys::Full)
+    }
+
+    /// Forgets all keys. The filter still follows the same slab.
+    fn clear(&mut self, memory: McxtRef<'c>) -> Result<(), SiftError> {
+        *self = Self { head: self.head, is_dir: self.is_dir, ..Self::new(memory)? };
+        Ok(())
+    }
+
+    fn put(&mut self, memory: McxtRef<'c>, key: u64) -> Result<(), SiftError> {
+        match &mut self.keys {
+            Keys::Full => {}
+            Keys::Bloom(blocks) => {
+                put_bloom(blocks, key);
+                self.count += 1;
+                if self.count >= blocks.len() * KEYS_PER_BLOCK {
+                    self.keys = Keys::Full;
                 }
             }
-            let mut from = 0u32;
-            if s_snap.stamped
-                && blk == s_snap.blk
-                && pgen == s_snap.page_gen
-                && prows >= s_snap.nrefs
-                && (s_snap.nrefs == 0 || refs[s_snap.nrefs as usize - 1] == s_snap.last)
-            {
-                from = s_snap.nrefs;
-                matched = true;
+            Keys::Table(table) => {
+                let at = slot(table, key);
+                if table[at] == key {
+                    return Ok(());
+                }
+                table[at] = key;
+                self.count += 1;
+                if self.count >= SLOTS / 2 {
+                    self.keys = Keys::condensed(table, memory)?;
+                } else if self.count * 2 >= table.len() {
+                    self.keys = Keys::grown(table, memory)?;
+                }
             }
-            for i in from..prows {
-                tids[(i - from) as usize] = refs[i as usize].ctid;
+        }
+        Ok(())
+    }
+
+    fn fold(&mut self, slab: &Slab<'_, 'c>, tids: impl IntoIterator<Item = CItemPointerData>) -> Result<(), SiftError> {
+        if self.is_full() {
+            return Ok(());
+        }
+        slab.rows.fold(tids, &mut |key| {
+            self.put(slab.memory, key)?;
+            Ok(!self.is_full())
+        })?;
+        Ok(())
+    }
+
+    const fn seen(&mut self, chain: Chain) -> &mut Option<SlabSeen> {
+        match chain {
+            Chain::Active(at) => &mut self.active[at],
+            Chain::Draining(at) => &mut self.draining[at],
+        }
+    }
+
+    /// Adds the references that a chain got since the filter saw it.
+    fn follow_refs(
+        &mut self,
+        slab: &Slab<'_, 'c>,
+        chain: Chain,
+        head: &SlabHead,
+        clear_on_miss: bool,
+    ) -> Result<(), SiftError> {
+        sift_r3_uniq_phase_visit(0);
+        let before = *self.seen(chain);
+        let mut newest = SlabSeen::nothing(head);
+        let mut matched = false;
+        for page in SlabWalk::new(slab.rows.index, slab.part_id as u32, head.blk) {
+            let page = page?;
+            let (blk, (generation, refs)) = (page.blk, page_refs(&page, slab.part_id)?);
+            drop(page);
+            if blk == head.blk {
+                newest = newest.with_refs(generation, &refs);
             }
-            if !f.full {
-                filter_fold(f, heap, tids.as_ptr(), prows - from, key_fp, arg)?;
-            }
-            if matched || (f.full && !reset_on_miss) {
+            let known = before.and_then(|seen| seen.refs_on(blk, generation, &refs));
+            matched = known.is_some();
+            self.fold(slab, refs[known.unwrap_or(0)..].iter().map(|row| row.ctid))?;
+            if matched || (self.is_full() && !clear_on_miss) {
                 break;
             }
-            blk = prev;
         }
-        if !matched && reset_on_miss && s_snap.stamped {
-            filter_restart(f)?;
-            return refresh_refs(f, s_idx, index, heap, tail, stamp, false, key_fp, arg);
+        if !matched && clear_on_miss && before.is_some() {
+            self.clear(slab.memory)?;
+            return self.follow_refs(slab, chain, head, false);
         }
-        let s = shard_tail_mut(f, s_idx);
-        s.blk = tail;
-        s.page_gen = tail_gen;
-        s.nrefs = tail_rows;
-        s.last = tail_last;
-        s.stamp = stamp;
-        s.stamped = true;
+        *self.seen(chain) = Some(newest);
+        Ok(())
+    }
+
+    /// Adds the rows that a chain got since the filter saw it.
+    fn follow(&mut self, slab: &Slab<'_, 'c>, chain: Chain, tail: u32, clear_on_miss: bool) -> Result<(), SiftError> {
+        if self.is_full() && !clear_on_miss {
+            return Ok(());
+        }
+        let head = SlabHead::of_chain(slab.rows.index, slab.part_id, tail)?;
+        let before = *self.seen(chain);
+        if before.is_some_and(|seen| seen.is_at(&head)) {
+            return Ok(());
+        }
+        if head.refs {
+            return self.follow_refs(slab, chain, &head, clear_on_miss);
+        }
+        let Some(added) = added_rows(slab.rows.index, slab.part_id, &head, before)? else { return Ok(()) };
+        if !added.continues && clear_on_miss && before.is_some() {
+            self.clear(slab.memory)?;
+        }
+        self.fold(slab, added.tids.into_iter().map(CItemPointerData::from_u64))?;
+        *self.seen(chain) = Some(added.seen);
+        Ok(())
+    }
+
+    fn forget_draining(&mut self) {
+        (self.draining, self.drained) = ([None; SIFT_L0_SHARD_ABS_MAX], false);
+    }
+
+    fn follow_draining(&mut self, slab: &Slab<'_, 'c>, blk: u32) -> Result<(), SiftError> {
+        if self.drains != blk {
+            self.forget_draining();
+            self.drains = blk;
+        }
+        if self.drained || self.is_full() {
+            return Ok(());
+        }
+        let head = SlabHead::read(slab.rows.index, slab.part_id, blk)?;
+        match &head.dir {
+            None => self.follow(slab, Chain::Draining(0), blk, false)?,
+            Some(dir) => {
+                for (at, &tail) in dir.slab_tail[..usize::from(dir.nshards)].iter().enumerate() {
+                    self.follow(slab, Chain::Draining(at), tail, false)?;
+                }
+            }
+        }
+        self.drained = head.sealed && !self.is_full();
+        Ok(())
+    }
+
+    /// Brings the filter up to date with the slab at `blk`. The first chain can clear it, so what drains comes last.
+    fn refresh(&mut self, slab: &Slab<'_, 'c>, blk: u32) -> Result<(), SiftError> {
+        let Some(dir) = SlabHead::read(slab.rows.index, slab.part_id, blk)?.dir else {
+            if self.head.is_some() && self.is_dir {
+                self.clear(slab.memory)?;
+            }
+            (self.head, self.is_dir) = (Some(blk), false);
+            return self.follow(slab, Chain::Active(0), blk, true);
+        };
+        let mut promoted = false;
+        match self.head {
+            Some(_) if !self.is_dir => promoted = true,
+            Some(head) if head != blk => {
+                if dir.draining_slab_blk == head {
+                    let active = core::mem::replace(&mut self.active, [None; SIFT_L0_SHARD_ABS_MAX]);
+                    (self.draining, self.drains, self.drained) = (active, head, false);
+                } else if dir.draining_slab_blk == INVALID_BLOCK_NUMBER && self.drains != INVALID_BLOCK_NUMBER {
+                    self.forget_draining();
+                    self.drains = INVALID_BLOCK_NUMBER;
+                    let rows: u64 = dir.slab_rows[..usize::from(dir.nshards)].iter().map(|&rows| u64::from(rows)).sum();
+                    if self.count as u64 > 2 * rows + 8192 {
+                        self.clear(slab.memory)?;
+                    }
+                } else {
+                    self.clear(slab.memory)?;
+                }
+            }
+            _ => {}
+        }
+        (self.head, self.is_dir) = (Some(blk), true);
+        for (at, &tail) in dir.slab_tail[..usize::from(dir.nshards)].iter().enumerate() {
+            if self.is_full() {
+                break;
+            }
+            self.follow(slab, Chain::Active(at), tail, at == 0 && promoted)?;
+        }
+        if dir.draining_slab_blk != INVALID_BLOCK_NUMBER {
+            self.follow_draining(slab, dir.draining_slab_blk)?;
+        }
         Ok(())
     }
 }
-#[inline]
-fn shard_tail_mut(f: &mut SlabFilter, s_idx: (bool, usize)) -> &mut SlabTail {
-    if s_idx.0 { &mut f.draining_shard[s_idx.1] } else { &mut f.shard[s_idx.1] }
-}
-fn read_dir_chain_stamp(
-    index: *mut HostRel,
-    part_id: u64,
-    blk: u32,
-    href: &mut bool,
-    dir: &mut CL0ShardDirData,
-    sealed: *mut bool,
-    stamp: &mut CChainStamp,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_uniq_chain_stamp_try(index, part_id, blk, href, ptr::null_mut(), dir, true, sealed, stamp) }
-}
 
-fn refresh_shard(
-    f: &mut SlabFilter,
-    s_idx: (bool, usize),
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tail: u32,
-    reset_on_miss: bool,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut href = false;
-        let mut rev = false;
-        let mut stamp = CChainStamp::default();
-        sift_r3_uniq_chain_stamp_try(
-            index,
-            f.part_id,
-            tail,
-            &mut href,
-            &mut rev,
-            ptr::null_mut(),
-            false,
-            ptr::null_mut(),
-            &mut stamp,
-        )?;
-        let s_snap = if s_idx.0 { f.draining_shard[s_idx.1] } else { f.shard[s_idx.1] };
-        if s_snap.stamped && s_snap.blk == tail && (href || rev) && s_snap.stamp == stamp {
-            return Ok(());
+/// The plan without the slabs that cannot hold the key.
+pub(super) fn without_slabs<'a>(
+    rows: &KeyRows<'_>,
+    plan: Plan<'a>,
+    range: &CF2KeyRange,
+    key: u64,
+    memory: McxtRef<'a>,
+) -> Result<Plan<'a>, SiftError> {
+    let plan = if plan.has_slabs() { plan } else { Plan::current(rows.index, None, memory)? };
+    let mut without = Vec::new();
+    let reach = plan.reach(range).partitions;
+    for (at, blk) in plan.slabs().enumerate().take(reach.end).skip(reach.start) {
+        if blk == INVALID_BLOCK_NUMBER {
+            continue;
         }
-        if f.full && !reset_on_miss {
-            return Ok(());
-        }
-        if href {
-            refresh_refs(f, s_idx, index, heap, tail, stamp, reset_on_miss, key_fp, arg)
-        } else {
-            let mut out_blk = s_snap.blk;
-            let mut out_pgen = s_snap.page_gen;
-            let mut out_nrefs = s_snap.nrefs;
-            let mut out_pused = s_snap.page_used;
-            let mut out_stamp = stamp;
-            let mut matched = false;
-            let mut skip = false;
-            let mut tids = ptr::null_mut();
-            let mut ntids = 0u32;
-            sift_r3_uniq_refresh_batches_try(
-                index,
-                heap,
-                f.part_id,
-                tail,
-                rev,
-                s_snap.stamped,
-                s_snap.blk,
-                s_snap.page_gen,
-                s_snap.nrefs,
-                s_snap.page_used,
-                s_snap.stamp,
-                &mut out_blk,
-                &mut out_pgen,
-                &mut out_nrefs,
-                &mut out_pused,
-                &mut out_stamp,
-                &mut matched,
-                &mut skip,
-                &mut tids,
-                &mut ntids,
-            )?;
-            if skip {
-                return Ok(());
-            }
-            if !matched && reset_on_miss && f.stamped {
-                filter_restart(f)?;
-            }
-            if ntids > 0 && !tids.is_null() {
-                let fold_res = filter_fold(f, heap, tids, ntids, key_fp, arg);
-                scope_free(tids);
-                fold_res?;
-            }
-            let s = shard_tail_mut(f, s_idx);
-            s.blk = out_blk;
-            s.page_gen = out_pgen;
-            s.nrefs = out_nrefs;
-            s.page_used = out_pused;
-            s.stamp = out_stamp;
-            s.stamped = true;
-            Ok(())
+        let part_id = plan.partitions()[at].part_id;
+        let Some(mut filter) = CachedFilter::<SlabKeys>::find_or_make(rows.index.locator(), part_id)? else { continue };
+        let can_hold = filter.with(|memory, filter| {
+            filter.refresh(&Slab { rows, part_id, memory }, blk)?;
+            Ok::<_, SiftError>(filter.keys.can_hold(key))
+        })?;
+        if !can_hold {
+            without.push(at);
         }
     }
-}
-fn refresh_draining(
-    f: &mut SlabFilter,
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    draining_blk: u32,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    if f.draining_blk != draining_blk {
-        f.draining_blk = draining_blk;
-        f.draining_sealed = false;
-        f.draining_shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-    }
-    if f.draining_sealed || f.full {
-        return Ok(());
-    }
-    let mut href = false;
-    let mut sealed = false;
-    let mut ddir = CL0ShardDirData::default();
-    let mut stamp = CChainStamp::default();
-    read_dir_chain_stamp(index, f.part_id, draining_blk, &mut href, &mut ddir, &mut sealed, &mut stamp)?;
-    if ddir.nshards == 0 {
-        refresh_shard(f, (true, 0), index, heap, draining_blk, false, key_fp, arg)?;
-    } else {
-        for i in 0..ddir.nshards as usize {
-            if f.full {
-                break;
-            }
-            refresh_shard(f, (true, i), index, heap, ddir.slab_tail[i], false, key_fp, arg)?;
-        }
-    }
-    if sealed {
-        f.draining_sealed = true;
-    }
-    Ok(())
-}
-fn filter_refresh(
-    f: &mut SlabFilter,
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    tail: u32,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    let mut href = false;
-    let mut dir = CL0ShardDirData::default();
-    let mut stamp = CChainStamp::default();
-    read_dir_chain_stamp(index, f.part_id, tail, &mut href, &mut dir, ptr::null_mut(), &mut stamp)?;
-    if dir.nshards == 0 {
-        if f.stamped && f.is_dir {
-            filter_reset(f)?;
-        }
-        f.tail = tail;
-        f.is_dir = false;
-        f.stamped = true;
-        return refresh_shard(f, (false, 0), index, heap, tail, true, key_fp, arg);
-    }
-    let mut check_promoted_miss = false;
-    if !f.stamped {
-        f.tail = tail;
-        f.is_dir = true;
-        f.dir_gen = dir.dir_gen;
-        f.stamped = true;
-    } else if !f.is_dir {
-        f.tail = tail;
-        f.is_dir = true;
-        f.dir_gen = dir.dir_gen;
-        check_promoted_miss = true;
-    } else if f.tail != tail {
-        if dir.draining_slab_blk == f.tail {
-            f.draining_shard = f.shard;
-            f.draining_blk = dir.draining_slab_blk;
-            f.draining_sealed = false;
-            f.shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-        } else if dir.draining_slab_blk == INVALID_BLOCK_NUMBER && f.draining_blk != INVALID_BLOCK_NUMBER {
-            let mut active_rows = 0u64;
-            f.draining_blk = INVALID_BLOCK_NUMBER;
-            f.draining_sealed = false;
-            f.draining_shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
-            for i in 0..dir.nshards as usize {
-                active_rows += u64::from(dir.slab_rows[i]);
-            }
-            if (f.count as u64) > 2 * active_rows + 8192 {
-                filter_reset(f)?;
-                f.is_dir = true;
-            }
-        } else {
-            filter_reset(f)?;
-            f.is_dir = true;
-        }
-        f.tail = tail;
-        f.dir_gen = dir.dir_gen;
-        f.stamped = true;
-    }
-    for i in 0..dir.nshards as usize {
-        if f.full {
-            break;
-        }
-        refresh_shard(f, (false, i), index, heap, dir.slab_tail[i], i == 0 && check_promoted_miss, key_fp, arg)?;
-    }
-    if dir.draining_slab_blk != INVALID_BLOCK_NUMBER {
-        refresh_draining(f, index, heap, dir.draining_slab_blk, key_fp, arg)?;
-    }
-    Ok(())
-}
-pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
-    unsafe { sift_r3_uniq_slab_lru_forget(locator) };
-}
-
-pub unsafe fn sift_r3_uniq_slab_prune(
-    index: *mut HostRel,
-    heap: *mut HostRel,
-    mut plan: *const sift_pg_sys::pg::Plan,
-    lo: *const u8,
-    hi: *const u8,
-    fp64: u64,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-    cx: *mut HostMemCtx,
-    out: &mut *const c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        if plan_tails(plan.cast()).is_null() {
-            plan = sift_r3_uniq_plan_hydrated_get_try(index, cx)?.cast();
-        }
-        let npart = plan_npartitions(plan.cast());
-        let first = sift_r3_uniq_first_reaching(plan, lo);
-        let mut pruned: *mut c_void = ptr::null_mut();
-        for i in first..npart {
-            let pe = plan_partitions(plan.cast()).add((i as usize) * SIZEOF_PARTITION_ENTRY);
-            if !sift_r3_uniq_manifest_overlaps(pe_key_lo(pe), pe_key_hi(pe), ptr::null(), hi) {
-                break;
-            }
-            let l0_head = tv_l0_head(plan_tails(plan.cast()).add((i as usize) * SIZEOF_PART_TAIL_VIEW));
-            if l0_head == INVALID_BLOCK_NUMBER {
-                continue;
-            }
-            let f_ptr = filter_get(index, pe_part_id(pe))?;
-            if f_ptr.is_null() {
-                continue;
-            }
-            let f = &mut *f_ptr;
-            filter_refresh(f, index, heap, l0_head, key_fp, arg)?;
-            if f.full || tab_has(f, fp64) {
-                continue;
-            }
-            if pruned.is_null() {
-                let (p, parts, tails) = (
-                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(cx, SIZEOF_PLAN_SNAPSHOT, false)?
-                        .cast::<u8>(),
-                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                        cx,
-                        (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
-                        false,
-                    )?,
-                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                        cx,
-                        (npart.max(1) as usize) * SIZEOF_PART_TAIL_VIEW,
-                        false,
-                    )?,
-                );
-                sift_pg_base::guard::copy_opt(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
-                sift_pg_base::guard::copy_opt(
-                    plan_partitions(plan.cast()),
-                    parts,
-                    (npart.max(0) as usize) * SIZEOF_PARTITION_ENTRY,
-                );
-                sift_pg_base::guard::copy_opt(
-                    plan_tails(plan.cast()),
-                    tails,
-                    (npart.max(0) as usize) * SIZEOF_PART_TAIL_VIEW,
-                );
-                *plan_partitions_mut(p.cast()) = parts;
-                *plan_tails_mut(p.cast()) = tails;
-                pruned = p.cast();
-            }
-            let pe_m = (*plan_partitions_mut(pruned)).add((i as usize) * SIZEOF_PARTITION_ENTRY);
-            let tv_m = (*plan_tails_mut(pruned)).add((i as usize) * SIZEOF_PART_TAIL_VIEW);
-            *pe_l0_slab_blk_mut(pe_m) = INVALID_BLOCK_NUMBER;
-            *tv_l0_head_mut(tv_m) = INVALID_BLOCK_NUMBER;
-        }
-        *out = if !pruned.is_null() { pruned.cast_const() } else { plan.cast() };
-        Ok(())
-    }
+    if without.is_empty() { Ok(plan) } else { plan.without_slabs(&without, memory) }
 }

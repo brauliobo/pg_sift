@@ -217,7 +217,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     let mut split_ok = false;
                     pg_result(base_rel.cast(), || {
                         split_ok = sift_rs_derived_split_dirty_part(
-                            base_rel.cast(),
+                            &*base_rel.cast::<sift_abi::HostRel>(),
                             ptr::from_ref(pp).cast(),
                             i,
                             previous.cast(),

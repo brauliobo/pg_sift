@@ -2,7 +2,8 @@ use crate::f2::manifest::fsm::release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta, sift_rs_uncommitted_guard_track_extents,
     sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
-use crate::f2::manifest::fsm::shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
+use crate::f2::manifest::fsm::rt_reclaim::reclaim_one_batch;
+use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
 use crate::f2::storage::abi::base::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
 use crate::f2::storage::abi::granule::{CStrCell, CZone, SIFT_ENC_MASK};
@@ -156,7 +157,7 @@ pub fn sql_f2_release_uncommitted(fcinfo: *mut sift_abi::HostCallInfo) -> Result
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut blk = INVALID_BLOCK_NUMBER;
         let res = (0..arg_i32(fcinfo, 1)?)
-            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk));
+            .try_for_each(|_| sift_rs_uncommitted_guard_alloc_meta(&mut *guard, &*rel.raw(), &mut blk));
         sift_uncommitted_guard_abort_quiet(&mut *guard);
         res?;
         Ok(SqlRet::Void)
@@ -176,7 +177,7 @@ pub fn sql_f2_reclaim(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
 }
 pub fn sql_f2_reclaim_batch(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    requests::ReclaimBatch { relation: (rel.raw()).cast() }.run()?;
+    unsafe { reclaim_one_batch(&*rel.raw()) }?;
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_sweep(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -208,8 +209,7 @@ pub fn sql_f2_bulk_extent(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_f2_tail_shrink(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut r = CSiftTailShrinkResult::default();
-    unsafe { sift_rs_fsm_tail_shrink(rel.raw(), false, &mut r) }?;
+    let r = tail_shrink(unsafe { &*rel.raw() }, false)?;
     let m = col_meta_read(rel.raw())?;
     let nblocks = rel_info(rel.raw(), false)?.nblocks;
     let v = [
@@ -266,7 +266,7 @@ pub fn sql_f2_meta_inline(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_f2_fsm(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let st = fsm_check_rs(rel.raw())?;
+    let st = fsm_check_rs(unsafe { &*rel.raw() })?;
     let mut s = String::new();
     for c in 0..F2T_FSM_NCLASSES {
         s.push_str(&format!("c{c}={} ", st.class_extents[c]));

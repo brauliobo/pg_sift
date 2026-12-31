@@ -26,7 +26,7 @@ impl Partitions {
         let mut list = SpoolPool::new(maintenance_memory(1) as usize).spool()?;
         let mut parts = 0;
         guard(|| {
-            visit_partitions(rel.as_raw(), None, None, &mut |entry| {
+            visit_partitions(rel.handle(), None, None, &mut |entry| {
                 parts += entry.nparts as i32;
                 Ok(list.push(&Partition(*entry))?)
             })

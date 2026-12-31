@@ -2,18 +2,18 @@ use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_point_dir_open(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *mut HostMemCtx,
 ) -> *mut CPointDir {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
             sift_rs_point_dir_open(p_0, p_1, p_2, out)
         })
     }
 }
 pub unsafe fn sift_rs_point_dir_open(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut CPointDir,
@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_point_dir_open(
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
         sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel,
+            rel.as_ptr(),
             part,
             se,
             0,
@@ -104,7 +104,7 @@ fn leaf_pred(
         }
         for p in preds {
             let p_void = ptr::from_ref(p).cast();
-            let und = sift_f2d_undecided(d.cast(), p_void);
+            let und = sift_f2_undecided(d.cast(), p_void);
             if p.col == (leaf as c_int)
                 && (p.op == (SIFT_COL_CMP_EQ as i32) || p.op == (SIFT_COL_CMP_IN as i32))
                 && p.nvals <= (SIFT_POINT_MAX_VALUES as c_int)
@@ -154,7 +154,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
     }
 }
 pub unsafe fn sift_point_dir_cands(
-    p_0: *mut sift_abi::HostRel,
+    p_0: &sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CPointDir,
     p_3: *const sift_abi::handles::SiftColSchema,
@@ -164,12 +164,14 @@ pub unsafe fn sift_point_dir_cands(
     p_7: *mut CPointCands,
 ) -> bool {
     unsafe {
-        pg_result_out(p_0, false, |out| sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out))
+        pg_result_out(p_0.as_ptr(), false, |out| {
+            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3.cast(), p_4, p_5, p_6, p_7, out)
+        })
     }
 }
 
 pub unsafe fn sift_rs_point_dir_cands(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     pd: *const CPointDir,
     schema: *const CSiftColSchema,
@@ -265,7 +267,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         for b in buckets {
             let mut range = [0u32; 2];
             sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel,
+                rel.as_ptr(),
                 part,
                 &pdr.sec,
                 u64::from(col.off_buckets) + u64::from(b) * 4,
@@ -283,7 +285,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                 let old_len = refs_vec.len();
                 refs_vec.resize(old_len + cnt, 0);
                 sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                    rel,
+                    rel.as_ptr(),
                     part,
                     &pdr.sec,
                     u64::from(col.off_entries) + u64::from(range[0]) * 4,

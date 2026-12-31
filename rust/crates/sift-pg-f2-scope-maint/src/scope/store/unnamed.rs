@@ -30,7 +30,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_xact_end(is_abort: bool) {
         });
         if is_abort {
             for e in old {
-                unsafe { sift_f2b_hook_unnamed_note_orphans(&raw const e.loc) };
+                unsafe { sift_f2b_hook_unnamed_note_orphans(&*&raw const e.loc) };
             }
         }
     });
@@ -69,7 +69,7 @@ pub extern "C" fn sift_rs_f2b_unnamed_subxact_end(
             orphans
         });
         for loc in orphans {
-            unsafe { sift_f2b_hook_unnamed_note_orphans(&raw const loc) };
+            unsafe { sift_f2b_hook_unnamed_note_orphans(&*&raw const loc) };
         }
     });
 }

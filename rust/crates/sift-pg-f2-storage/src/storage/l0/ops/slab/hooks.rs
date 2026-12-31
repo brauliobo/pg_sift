@@ -7,11 +7,11 @@ use sift_host::SiftError;
 
 use super::{CPartAdmission, CPartDesc, slab_write_part};
 use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet;
 use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
 use crate::f2::storage::l0::ops::sift_r3_l0_hot_flush_post_try;
-use crate::f2::storage::l0::rows::note_orphans;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 
 /// Puts a part with the rows of a slab in its place, and gives its `pages` back. A flush that `started` from this count
@@ -65,7 +65,7 @@ pub(crate) unsafe fn slab_publish(
         })?;
         if has_part {
             crate::host::sift_col_plan_synopsis_refresh(host_rel, is_table, true);
-            let _ = sift_r3_l0_hot_flush_post_try(host_rel, part_id, true, part.level);
+            let _ = sift_r3_l0_hot_flush_post_try(rel, part_id, true, part.level);
         }
         Ok(true)
     }

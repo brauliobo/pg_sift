@@ -22,11 +22,8 @@ pub(crate) unsafe fn stage_merge_fanin_impl(
             bytes += cursor_bytes(sp, s) as u64;
         }
         let cursor = ((bytes / (k.max(1) as u64)) as usize).max(24 * 1024);
-        let floor = if any_spilled {
-            16usize
-        } else {
-            sift_host_limit_get(c"stage_fanin_cap".as_ptr(), SIFT_STAGE_FANIN_CAP as i64) as usize
-        };
+        let floor =
+            if any_spilled { 16usize } else { limit_of(c"stage_fanin_cap", SIFT_STAGE_FANIN_CAP as i64) as usize };
         (st.budget / cursor).max(floor).min(k as usize) as i32
     }
 }
@@ -78,7 +75,7 @@ pub(crate) unsafe fn stage_reduce_impl(
                     reduce_into(st, merge_cx, slices.add(i), 1, is_group_parent, rd, rslot as i32, slices.add(i))?;
                 }
             }
-            (rd.end_fileno[rslot], rd.end_offset[rslot]) = sift_r3_stage_buffile_tell(rd.files[rslot])?;
+            (rd.end_fileno[rslot], rd.end_offset[rslot]) = sift_r3_stage_buffile_tell(&*rd.files[rslot])?;
             pass += 1;
         }
         Ok(k)
@@ -189,7 +186,7 @@ pub(super) unsafe fn read_runs(
                     &mut batch[k as usize],
                 )?;
                 (stream.rd.end_fileno[slot], stream.rd.end_offset[slot]) =
-                    sift_r3_stage_buffile_tell(stream.rd.files[slot])?;
+                    sift_r3_stage_buffile_tell(&*stream.rd.files[slot])?;
             }
             k += 1;
             n -= take;
@@ -215,7 +212,7 @@ pub(super) unsafe fn epoch_runs(
         let target = SIFT_STREAM_STAGE_BYTES.min(st.budget / 4);
         let reserved = target + st.budget / 4;
         let epoch = stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE;
-        let cap = sift_host_limit_get(c"stage_fanin_cap".as_ptr(), SIFT_STAGE_FANIN_CAP as i64) as i32;
+        let cap = limit_of(c"stage_fanin_cap", SIFT_STAGE_FANIN_CAP as i64) as i32;
         let mut total_cursor = 0u64;
         let mut n: c_int = 0;
         let full_spec = &*f2rel_spec(st.f);

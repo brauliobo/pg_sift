@@ -100,7 +100,7 @@ pub unsafe fn am_set_new_filelocator_try(
     }
     unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
     unsafe { sift_r3_stage_discard(rel) }?;
-    unsafe { sift_fsm_cache_discard_rel(rel) };
+    unsafe { sift_fsm_cache_discard_rel(&*rel) };
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
         manifest_invalidate(&sloc)?;
@@ -183,7 +183,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         sift_host::sort::sort_by(&mut r.dead[..], &mut |a, b| a.key.cmp(&b.key));
         let mut hi = r.dead[r.dead.len() - 1].key;
         sift_rs_f2_bound_key_inc(hi.as_mut_ptr());
-        let mr = crate::leaf::partitions(rel, Some(&r.dead[0].key), Some(&hi))?;
+        let mr = crate::leaf::partitions(&*rel, Some(&r.dead[0].key), Some(&hi))?;
         let mut recs: Vec<CPendDelRec> = Vec::with_capacity(r.dead.len());
         let mut m = 0usize;
         let mut rest = r.dead.as_slice();

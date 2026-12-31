@@ -10,8 +10,8 @@ use crate::wire::SiftFsmSlab;
 /// Maximum share (%) of index blocks orphans may occupy without explanation + double-walk confirmation.
 pub(crate) const SIFT_FSM_SWEEP_MAX_PCT: u64 = 50;
 
-/// Number of tagged atomic slots in `OrphanHints` (`126 * 8 + 8 + 8 == 1024 B`).
-pub(crate) const ORPHAN_HINTS_SLOTS: usize = 126;
+/// Number of tagged atomic slots in `OrphanHints` (`127 * 8 + 8 == 1024 B`).
+pub(crate) const ORPHAN_HINTS_SLOTS: usize = 127;
 const ORPHAN_HINT_PROBES: usize = 16;
 const ORPHAN_TAG_MASK: u64 = !0xFFFFu64;
 const ORPHAN_CNT_MASK: u64 = 0xFFFFu64;
@@ -47,15 +47,12 @@ impl RelLocator {
 
 /// Snapshot of a hint lookup before sweeping so `clear` only clears unmodified counts.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct OrphanHintSnapshot {
-    pub slot_seen: u64,
-    pub overflow_seen: u64,
-}
+pub struct OrphanHintSnapshot(u64);
 
 impl OrphanHintSnapshot {
     #[inline]
     pub const fn is_pending(self) -> bool {
-        self.slot_seen != 0 || self.overflow_seen != 0
+        self.0 != 0
     }
 }
 
@@ -64,23 +61,26 @@ impl OrphanHintSnapshot {
 #[derive(Debug)]
 pub struct OrphanHints {
     slots: [AtomicU64; ORPHAN_HINTS_SLOTS],
-    overflow: AtomicU64,
-    life: u64,
+    life: AtomicU64,
 }
 
 impl OrphanHints {
     /// Creates a fresh hint table with non-zero shared-memory `life` epoch (`life | 1`).
     pub fn new(life_seed: u32) -> Self {
-        Self {
-            slots: core::array::from_fn(|_| AtomicU64::new(0)),
-            overflow: AtomicU64::new(0),
-            life: u64::from(life_seed | 1),
-        }
+        Self { slots: core::array::from_fn(|_| AtomicU64::new(0)), life: AtomicU64::new(u64::from(life_seed | 1)) }
     }
 
+    /// A relation whose last sweep began in another life is due for one. Odd, so never zero.
     #[inline]
-    pub const fn shm_life(&self) -> u32 {
-        self.life as u32
+    pub fn shm_life(&self) -> u32 {
+        self.life.load(Ordering::Acquire) as u32
+    }
+
+    /// Makes every relation due for one sweep, so that the slots need not name any. In this order a hint that comes
+    /// between the two steps stays, and a sweep that did not see an emptied slot began in the old life.
+    fn start_new_life(&self) {
+        self.slots.iter().for_each(|slot| slot.store(0, Ordering::Release));
+        self.life.fetch_add(2, Ordering::AcqRel);
     }
 
     fn try_note_orphans(&self, tag: u64, idx0: usize, claim_empty: bool) -> bool {
@@ -108,21 +108,19 @@ impl OrphanHints {
     pub fn note_orphans(&self, loc: RelLocator) {
         let (tag, idx0) = loc.tag_and_slot();
         if !self.try_note_orphans(tag, idx0, false) && !self.try_note_orphans(tag, idx0, true) {
-            self.overflow.fetch_add(1, Ordering::AcqRel);
+            self.start_new_life();
         }
     }
 
     pub fn read(&self, loc: RelLocator) -> OrphanHintSnapshot {
         let (tag, idx0) = loc.tag_and_slot();
-        let mut slot_seen = 0u64;
         for k in 0..ORPHAN_HINT_PROBES {
             let cur = self.slots[(idx0 + k) % ORPHAN_HINTS_SLOTS].load(Ordering::Acquire);
             if (cur & ORPHAN_TAG_MASK) == tag {
-                slot_seen = cur;
-                break;
+                return OrphanHintSnapshot(cur);
             }
         }
-        OrphanHintSnapshot { slot_seen, overflow_seen: self.overflow.load(Ordering::Acquire) }
+        OrphanHintSnapshot(0)
     }
 
     pub fn pending(&self, loc: RelLocator) -> bool {
@@ -131,16 +129,13 @@ impl OrphanHints {
 
     /// Clears the hint only if no concurrent writer incremented it during the sweep.
     pub fn clear(&self, loc: RelLocator, snap: OrphanHintSnapshot) {
-        if snap.overflow_seen != 0 {
-            let _ = self.overflow.compare_exchange(snap.overflow_seen, 0, Ordering::AcqRel, Ordering::Acquire);
-        }
-        if snap.slot_seen != 0 {
+        if snap.is_pending() {
             let (tag, idx0) = loc.tag_and_slot();
             for k in 0..ORPHAN_HINT_PROBES {
                 let slot = &self.slots[(idx0 + k) % ORPHAN_HINTS_SLOTS];
                 let cur = slot.load(Ordering::Acquire);
                 if (cur & ORPHAN_TAG_MASK) == tag {
-                    let _ = slot.compare_exchange(snap.slot_seen, 0, Ordering::AcqRel, Ordering::Acquire);
+                    let _ = slot.compare_exchange(snap.0, 0, Ordering::AcqRel, Ordering::Acquire);
                     break;
                 }
             }

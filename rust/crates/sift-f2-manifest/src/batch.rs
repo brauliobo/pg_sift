@@ -201,10 +201,8 @@ pub struct ManifestBatchState {
     pub current: u32,
     pub created: Vec<u32>,
     pub retired: Vec<(u32, u32)>,
-    pub retire_pos: usize,
     pub vectors: Vec<(u32, u32)>,
     pub packed: Vec<(u64, u32, u16)>,
-    pub packed_pos: usize,
     pub scope_ref: Option<SiftManifestScopeRef>,
     pub page_buf: Vec<SiftPartDesc>,
 }
@@ -231,10 +229,8 @@ impl ManifestBatchState {
             current: INVALID_BLK,
             created: Vec::new(),
             retired: Vec::new(),
-            retire_pos: 0,
             vectors: Vec::new(),
             packed: Vec::new(),
-            packed_pos: 0,
             scope_ref: None,
             page_buf: Vec::with_capacity(SIFT_PARTLIST_CAP),
         }

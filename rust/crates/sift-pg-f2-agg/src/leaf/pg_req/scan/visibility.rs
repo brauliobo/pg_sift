@@ -25,7 +25,7 @@ sift_pg_base::pg_status! {
 }
 
 pg_try_status_fns! {
-    pub(crate) sift_pg_f2scan_part_inserts_visible(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::HostSnap, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::trampolines::sift_part_inserts_visible(p_0, p_1.cast(), p_2);
+    pub(crate) sift_pg_f2scan_part_inserts_visible(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::HostSnap, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::trampolines::sift_part_inserts_visible(&*p_0, p_1.cast(), p_2);
     pub(crate) sift_pg_f2scan_l0_slab_stamp(p_0: *mut sift_abi::HostRel, u32_0: u32, u64_0: u64, u64_1: *mut u64, u64_2: *mut u64) => {
         let cs = sift_pg_f2_storage::storage::l0::ops::slab::sift_l0_slab_stamp(p_0, u64_0, u32_0);
         *u64_1 = cs.count as u64;
@@ -36,9 +36,9 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_col_delta_part_att_bloom(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPartitionEntry, p_2: *mut sift_abi::handles::SiftPartTailView, p_3: *mut sift_pg_base::abi::CSiftPartDesc, p_4: *mut sift_abi::handles::SiftTblVis, _b_0: bool, u64_0: u64, u64_1: *mut u64) => *u64_1 = sift_pg_table::cd::api_io::sift_col_delta_part_att_bloom(p_0, p_1, p_2, p_3.cast(), p_4, u64_0, *u64_1);
     pub(crate) sift_pg_f2scan_col_delta_scan_set_view(p_0: *mut sift_abi::handles::SiftColDeltaScan, p_1: *mut sift_abi::handles::SiftPlanSnapshot) => { let _ = sift_pg_table::cd::scan::sift_col_delta_scan_set_view(p_0.cast(), p_1.cast()); };
     pub(crate) sift_pg_f2scan_dv_read(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc, p_2: *mut u16, p_3: *mut *mut sift_abi::handles::SiftDv, u32_0: u32) => *p_3 = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_read(p_0, p_1.cast(), u32_0, p_2).cast();
-    pub(crate) sift_pg_f2scan_dv_conflict_out(p_0: *mut sift_abi::handles::SiftDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap) => sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_conflict_out(p_0.cast(), p_1, p_2);
+    pub(crate) sift_pg_f2scan_dv_conflict_out(p_0: *mut sift_abi::handles::SiftDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap) => sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_conflict_out(p_0.cast(), &*p_1, p_2);
     pub(crate) sift_pg_f2scan_dv_visible_rows(p_0: *mut sift_abi::handles::SiftDvGran, p_1: *mut sift_abi::HostSnap, p_2: *mut u16, u32_0: *mut u32, u32_1: u32) => *u32_0 = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_visible_rows(p_0.cast(), p_1, p_2, u32_1 as u16) as u32;
-    pub(crate) sift_pg_f2scan_dv_refresh_desc(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc) => { let _ = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_refresh_desc(p_0, p_1.cast()); };
+    pub(crate) sift_pg_f2scan_dv_refresh_desc(p_0: *mut sift_abi::HostRel, p_1: *mut sift_pg_base::abi::CSiftPartDesc) => { let _ = sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_refresh_desc(&*p_0, p_1.cast()); };
     pub(crate) sift_pg_f2scan_granule_point_strs(p_0: *mut sift_abi::handles::SiftGranuleView, p_1: *mut sift_pg_base::abi::CSiftStrCell, u32_0: u32, i32_2: i32) => {
         let row = u32_0 as u16;
         sift_pg_col::gran::chunk_api::sift_granule_point_strs(p_0.cast(), i32_2, &raw const row, 1, p_1);
@@ -49,13 +49,13 @@ pg_try_status_fns! {
     };
     pub(crate) sift_pg_f2scan_f2_rowbuf_view(p_0: *mut sift_abi::HostRowBuf, p_1: *mut *mut sift_abi::handles::ColView, i32_1: i32) => ptr::write((*p_1).cast(), sift_pg_f2_storage::storage::root::view::sift_f2_rowbuf_view(p_0.cast(), i32_1));
     pub(crate) sift_pg_f2scan_rowbuf_cell(p_0: *mut sift_abi::HostRowBuf, p_1: *mut *mut sift_pg_base::abi::CSiftCell, i32_1: i32, i32_2: i32) => ptr::write((*p_1).cast(), sift_pg_f2_storage::storage::l0::rowbuf::buf_granule::sift_rowbuf_cell(p_0.cast(), i32_1, i32_2));
-    pub(crate) sift_pg_f2scan_point_dir_cands(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::handles::SiftPointDir, p_3: *mut sift_abi::handles::SiftColSchema, p_4: *mut sift_abi::handles::SiftColPred, p_5: *mut sift_abi::handles::SiftPointCands, b_0: *mut bool, i32_1: i32) => *b_0 = sift_pg_f2_storage::storage::part::point_dir::candidates::sift_point_dir_cands(p_0, p_1.cast(), p_2.cast(), p_3.cast(), p_4.cast(), i32_1, mcxt_current(), p_5.cast());
-    pub(crate) sift_pg_f2scan_tier_host_pf_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftTierRemote, p_2: *mut *mut sift_abi::handles::SiftTierPrefetch) => *p_2 = sift_pg_f2_storage::storage::tier::build_anchor::sift_tier_host_pf_open(p_0, p_1).cast();
+    pub(crate) sift_pg_f2scan_point_dir_cands(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::handles::SiftPointDir, p_3: *mut sift_abi::handles::SiftColSchema, p_4: *mut sift_abi::handles::SiftColPred, p_5: *mut sift_abi::handles::SiftPointCands, b_0: *mut bool, i32_1: i32) => *b_0 = sift_pg_f2_storage::storage::part::point_dir::candidates::sift_point_dir_cands(&*p_0, p_1.cast(), p_2.cast(), p_3.cast(), p_4.cast(), i32_1, mcxt_current(), p_5.cast());
+    pub(crate) sift_pg_f2scan_tier_host_pf_open(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftTierRemote, p_2: *mut *mut sift_abi::handles::SiftTierPrefetch) => *p_2 = sift_pg_f2_storage::storage::tier::build_anchor::sift_tier_host_pf_open(&*p_0, p_1).cast();
     pub(crate) sift_pg_f2scan_f2_granule_spans(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPart, p_2: *mut sift_abi::handles::SiftF2Rel, p_3: *mut sift_abi::handles::SiftF2KeySet, p_4: *mut sift_abi::handles::SiftKeyPlan, p_5: *mut sift_pg_base::abi::CSiftF2Spans, p_6: *mut c_void, i32_1: *mut i32) => {
         let cx = if p_6.is_null() { mcxt_current() } else { p_6.cast() };
         *i32_1 = sift_pg_f2_storage::storage::part::prune::time_bounds::sift_f2_granule_spans(p_0, p_1.cast(), p_2.cast(), p_3.cast(), p_4.cast(), p_5.cast(), cx);
     };
-    pub(crate) sift_pg_f2scan_f2_stream_parts(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut c_void, p_5: *mut c_void, u64_0: u64, u64_1: *mut u64) => *u64_1 = sift_pg_f2_storage::storage::root::scan::par::sift_f2_stream_parts(p_0, p_1, u64_0 as usize, p_2, p_3, p_4, p_5) as u64;
+    pub(crate) sift_pg_f2scan_f2_stream_parts(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut c_void, p_5: *mut c_void, u64_0: u64, u64_1: *mut u64) => *u64_1 = sift_pg_f2_storage::storage::root::scan::par::sift_f2_stream_parts(&*p_0, p_1, u64_0 as usize, p_2, p_3, p_4, p_5) as u64;
     pub(crate) sift_pg_f2scan_f2_stream_ref(p_0: *mut sift_abi::handles::SiftPlanStream, p_1: *mut sift_abi::handles::SiftParPartRef) => sift_pg_f2_storage::storage::root::scan::par::sift_f2_stream_ref(p_0.cast(), p_1.cast());
     pub(crate) sift_pg_f2scan_f2_scan_morsel_begin(p_0: *mut sift_abi::HostIndexScan, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut i32, p_4: *mut sift_abi::handles::SiftPendDelIndex, i32_1: i32) => sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_begin(p_0, p_1, p_2, p_3, i32_1, p_4.cast());
     pub(crate) sift_pg_f2scan_f2_par_plan_build(p_0: *mut sift_abi::HostIndexScan, p_1: *mut sift_abi::handles::SiftParPlan) => sift_pg_f2_storage::storage::root::scan::par::sift_f2_par_plan_build(p_0, p_1.cast());

@@ -305,7 +305,7 @@ pub unsafe fn cdxl_check_try(rel: *mut HostRel, entry: *const c_void) -> Result<
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-            part_tail_read_inner(rel, &*entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
+            part_tail_read_inner(&*rel, &*entry.cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
             if flagged != tv.has_col_delta {
                 return Err(cd_corrupt_err(
                     rel,
@@ -316,7 +316,7 @@ pub unsafe fn cdxl_check_try(rel: *mut HostRel, entry: *const c_void) -> Result<
                 sift_col_delta_chain_free(ptr::from_mut(&mut chain));
             }
         } else {
-            let raw_a = sift_manifest_read_col_delta(rel, entry.cast());
+            let raw_a = sift_manifest_read_col_delta(&*rel, entry.cast());
             let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
             if flagged != cd_anchor_has_chain(&a) {
                 return Err(cd_corrupt_err(
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_col_delta_horizon_status(ctx: *mut CXidHorizonCach
     let next_u64 = hc.next.value;
     let next_xid = next_u64 as u32;
     let after = sift_abi::xid::xid_follows(xid, next_xid);
-    let base = if after { unsafe { sift_f2d_read_next_fxid() } } else { next_u64 };
+    let base = if after { sift_f2d_read_next_fxid() } else { next_u64 };
     let val = crate::leaf::lock::xid_fxid_at(base, xid);
     unsafe {
         *fxid = val;
@@ -394,7 +394,7 @@ pub unsafe fn sift_col_delta_safe_cddir_entries(
         if part_change_held(rel, pid) {
             return sift_cddir_chain_entries(a, &r, e, db, nd);
         }
-        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
+        let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
             return c"could not begin structural read".as_ptr();
         };
         sift_cddir_chain_entries(a, &r, e, db, nd)
@@ -415,7 +415,7 @@ pub unsafe fn sift_col_delta_safe_cddir_open(
     *nd = 0;
     *ho = false;
     *ao = cd_anchor_none();
-    let Ok(g) = crate::types::StructReadGuard::begin(rel) else {
+    let Ok(g) = crate::types::StructReadGuard::begin(unsafe { &*rel }) else {
         return ptr::null();
     };
     let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
@@ -445,12 +445,12 @@ pub unsafe fn sift_col_delta_watch_read_safe(
         if (anc.flags & SIFT_CDLA_INDEXED_DIR) == 0 || part_change_held(rel, pid) {
             return sift_col_delta_watch_read(rel, e.cast(), (a, ptr::null()), (0, w), pr, cb, r);
         }
-        let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
+        let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
             return false;
         };
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
         let pg = sift_pg_base::view::opt_ref(pr).map_or(0, |p| p.part_gen);
-        if !sift_part_tail_read_chain(rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
+        if !sift_part_tail_read_chain(&*rel, e.cast(), 0, pg, ptr::from_mut(&mut tv)) {
             return false;
         }
         let t_anc: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&tv.col_delta).cast());
@@ -498,7 +498,7 @@ pub unsafe fn sift_col_delta_load_chain_view(
                 sift_cddir_read_entries(tv.cd_entries.cast(), tv.ncd_entries, r, pr, c)
             }
         } else if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !part_change_held(rel, (&*e).part_id) {
-            let Ok(_g) = crate::types::StructReadGuard::begin(rel) else {
+            let Ok(_g) = crate::types::StructReadGuard::begin(&*rel) else {
                 return true;
             };
             sift_col_delta_chain_read_pruned(ptr::from_ref(&anc).cast(), r.cast(), pr.cast(), c)
@@ -508,7 +508,7 @@ pub unsafe fn sift_col_delta_load_chain_view(
         if !why.is_null() {
             *wo = why;
             let stamp = cd_anchor_stamp(&anc);
-            *ro = sift_standby_recycled(rel, anc.delta_head_blkno, stamp, smv);
+            *ro = sift_standby_recycled(&*rel, anc.delta_head_blkno, stamp, smv);
         }
         true
     }

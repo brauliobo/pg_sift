@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::storage::l0::uniq::build::KeySort;
 const EMPTY_MEMBER: CParMember =
     CParMember { b: ptr::null_mut(), pcxt: ptr::null_mut(), joined: false, next: ptr::null_mut() };
 pub(super) unsafe fn check_unique(
@@ -13,16 +14,15 @@ pub(super) unsafe fn check_unique(
         let b = CBuildPtr(leader.cast());
         sort.is_worker = false;
         sort.n_participants = nparticipants;
-        let mut u = ptr::null_mut();
-        sift_r3_bld_unique_begin_try(b.heap().cast(), b.index().cast(), 1, core::ptr::from_mut(sort).cast(), &mut u)?;
-        sift_r3_bld_unique_end_try(u, false)
+        let sorted = KeySort::new(&*b.heap().cast(), &*b.index().cast(), 1, ptr::from_mut(sort).cast())?;
+        sorted.map_or(Ok(()), |unique| unique.finish(false))
     }
 }
 
 pub(super) unsafe fn leader_end(
     ldr: *mut CParLeader,
     phase: &mut CParMember,
-    leader: *mut sift_abi::HostF2Build,
+    leader: &sift_abi::HostF2Build,
     live: bool,
     entered: bool,
     ranged: bool,
@@ -36,7 +36,7 @@ pub(super) unsafe fn leader_end(
             if unwind {
                 sift_r3_bld_stats_on_error();
             }
-            let _ = sift_r3_f2_build_abort_ranged(leader);
+            let _ = sift_r3_f2_build_abort_ranged(leader.as_ptr());
             if ranged {
                 sift_r3_f2_build_use_range_out(leader, ptr::null_mut());
             }
@@ -54,7 +54,7 @@ pub(super) unsafe fn leader_end(
     }
 }
 pub unsafe fn sift_r3_f2_build_workers(
-    heap: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -71,7 +71,7 @@ pub unsafe fn sift_r3_f2_build_par(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
-    leader: *mut sift_abi::HostF2Build,
+    leader: &sift_abi::HostF2Build,
     res: *mut CIndexBuildResult,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -82,7 +82,7 @@ pub unsafe fn sift_r3_f2_build_par(
         if nworkers < 1 {
             return Ok(false);
         }
-        let b = CBuildPtr(leader.cast());
+        let b = CBuildPtr(leader.as_ptr().cast());
         let staged = *b.ranges() > 1 || is_uniq;
         if staged {
             sift_r3_f2_build_fuse_begin(leader)?;
@@ -112,12 +112,12 @@ pub unsafe fn sift_r3_f2_build_par(
             entered = setup_ok;
             let mut sh_ptr: *mut CF2BuildShared = ptr::null_mut();
             if live {
-                sh_ptr = init_shared(&*ldr, &lay, heap, index, is_conc, leader, nworkers, &mut sort)?;
+                sh_ptr = init_shared(&*ldr, &lay, &*heap, &*index, is_conc, leader.as_ptr(), nworkers, &mut sort)?;
                 sift_r3_par_barrier_join(&mut phase, (*sh_ptr).phase.as_mut_ptr(), (*ldr).pcxt.cast());
                 live = false;
                 entered = false;
                 let mut launched = false;
-                sift_r3_par_launch_try(ldr, index, nworkers, &mut phase, &mut launched)?;
+                sift_r3_par_launch_try(ldr, &*index, nworkers, &mut phase, &mut launched)?;
                 live = launched;
                 entered = launched;
             }
@@ -131,7 +131,7 @@ pub unsafe fn sift_r3_f2_build_par(
                 let nlaunched = sift_r3_par_pcxt_nworkers((*ldr).pcxt);
                 let np = nlaunched + 1;
                 if ranged {
-                    sift_r3_f2_build_share(leader, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
+                    sift_r3_f2_build_share(leader.as_ptr(), ptr::null_mut(), &mut sh.gens, ptr::null_mut());
                     sift_r3_f2_build_use_range_out(leader, range_out_of(sh_ptr));
                     sift_r3_f2_build_stage_begin(
                         leader,
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_f2_build_par(
                     )?;
                 } else {
                     let hand = (*ldr).parts.cast::<CBuildHand>().add((sift_r3_par_worker_number() + 1) as usize);
-                    sift_r3_f2_build_share(leader, hand, &mut sh.gens, sh.commit_lock.as_mut_ptr().cast());
+                    sift_r3_f2_build_share(leader.as_ptr(), hand, &mut sh.gens, sh.commit_lock.as_mut_ptr().cast());
                 }
                 sift_r3_par_barrier_await_try(&mut phase, np)?;
                 if !ranged {
@@ -156,15 +156,15 @@ pub unsafe fn sift_r3_f2_build_par(
                 }
                 sift_r3_par_set_col_workers(nlaunched);
                 let mut pscan = ptr::null_mut();
-                sift_r3_par_beginscan_parallel_try(heap, scan_of(sh_ptr), &mut pscan)?;
+                sift_r3_par_beginscan_parallel_try(&*heap, scan_of(sh_ptr), &mut pscan)?;
                 let sort_arg = if !sort.sharedsort.is_null() { (&raw mut sort).cast() } else { ptr::null_mut() };
-                let reltuples = sift_r3_f2_build_scan(leader, info, pscan.cast(), true, sort_arg)?;
+                let reltuples = sift_r3_f2_build_scan(leader.as_ptr(), info, pscan.cast(), true, sort_arg)?;
                 if ranged {
                     sift_r3_par_barrier_lead_try(&mut phase)?;
                     if stage_check_unique_step(sh, leader)? {
                         sift_r3_par_barrier_lead_try(&mut phase)?;
                     }
-                    check_unique(leader, &mut sort, np)?;
+                    check_unique(leader.as_ptr(), &mut sort, np)?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     sift_r3_bld_progress_build_phase(c"spill_merge".as_ptr(), sh.range_count);
                     let fz = leader_publish_codecs(sh, leader, (*ldr).parts.cast(), dsa, (*ldr).pcxt)?;
@@ -186,7 +186,7 @@ pub unsafe fn sift_r3_f2_build_par(
                 }
                 sift_r3_par_wait_try(ldr)?;
                 if !ranged {
-                    check_unique(leader, &mut sort, np)?;
+                    check_unique(leader.as_ptr(), &mut sort, np)?;
                 }
                 sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                 sift_r3_bld_progress_build_phase(c"write".as_ptr(), 1);
@@ -202,16 +202,16 @@ pub unsafe fn sift_r3_f2_build_par(
                         sift_r3_bs_dsa_free_try(dsa, sh.shared_codecs_dp)?;
                         sh.shared_codecs_dp = INVALID_DSA_POINTER;
                     }
-                    sift_r3_f2_build_note_tiny(leader, sh.tiny);
+                    sift_r3_f2_build_note_tiny(leader.as_ptr(), sh.tiny);
                 } else {
-                    sift_r3_f2_build_commit_hands(leader, (*ldr).parts.cast(), np)?;
+                    sift_r3_f2_build_commit_hands(leader.as_ptr(), (*ldr).parts.cast(), np)?;
                 }
                 sift_r3_st_progress_build_unit();
                 (*res).heap_tuples = reltuples + sh.reltuples;
                 (*res).index_tuples = sh.indexed as f64;
                 sift_r3_par_merge_worker_batches(sh.worker_entity_batches);
                 let total_pw =
-                    (sh.parts_written.load(Ordering::Relaxed) as i32) + sift_r3_f2_build_parts_written(leader);
+                    (sh.parts_written.load(Ordering::Relaxed) as i32) + sift_r3_f2_build_parts_written(leader.as_ptr());
                 sift_r3_bld_stats_set(sh.stage_stats.as_ptr().cast(), sh.range_count, total_pw, np - 1);
             }
             Ok(())
@@ -224,18 +224,18 @@ pub unsafe fn sift_r3_f2_build_par(
         Ok(live)
     }
 }
-unsafe fn stage_check_unique_step(sh: &mut CF2BuildShared, bs: *mut sift_abi::HostF2Build) -> Result<bool, SiftError> {
+unsafe fn stage_check_unique_step(sh: &mut CF2BuildShared, bs: &sift_abi::HostF2Build) -> Result<bool, SiftError> {
     unsafe {
-        let b = CBuildPtr(bs.cast());
+        let b = CBuildPtr(bs.as_ptr().cast());
         let mut uchecked = false;
         sift_r3_bld_stage_check_unique_try(*b.stage(), bs, (&raw mut sh.unique_next).cast(), &mut uchecked)?;
         Ok(uchecked)
     }
 }
-unsafe fn stage_merge_and_note_tiny(sh: &mut CF2BuildShared, bs: *mut sift_abi::HostF2Build) -> Result<(), SiftError> {
+unsafe fn stage_merge_and_note_tiny(sh: &mut CF2BuildShared, bs: &sift_abi::HostF2Build) -> Result<(), SiftError> {
     unsafe {
         sift_r3_f2_build_stage_merge(bs, (&raw mut sh.claims).cast())?;
-        if sift_r3_f2_build_tiny(bs) {
+        if sift_r3_f2_build_tiny(bs.as_ptr()) {
             sift_r3_par_spin_acquire(&mut sh.mutex);
             sh.tiny = true;
             sift_r3_par_spin_release(&mut sh.mutex);
@@ -245,7 +245,7 @@ unsafe fn stage_merge_and_note_tiny(sh: &mut CF2BuildShared, bs: *mut sift_abi::
 }
 pub(super) unsafe fn worker_stage_ready(
     sh: &mut CF2BuildShared,
-    bs: *mut sift_abi::HostF2Build,
+    bs: &sift_abi::HostF2Build,
     phase: &mut CParMember,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -271,7 +271,7 @@ pub(super) unsafe fn worker_end(
         sift_r3_par_cv_cancel_sleep();
         sift_r3_par_barrier_leave(phase);
         sift_r3_par_worker_clear_abort();
-        let _ = sift_r3_f2_build_drop(bs, unwind);
+        let _ = sift_r3_f2_build_drop(&*bs, unwind);
         if !dsa.is_null() {
             sift_r3_par_dsa_detach(dsa);
         }
@@ -293,9 +293,9 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
         let sh = &mut *sh_ptr;
         let ranged = sh.staged;
         let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
-        sift_r3_par_worker_enter_globals(w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
+        sift_r3_par_worker_enter_globals(&*w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
         let bs = sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants)?;
-        sift_r3_par_worker_register_abort(bs);
+        sift_r3_par_worker_register_abort(&*bs);
         if w.restored {
             let drv = CBuildPtr(bs.cast()).derived_ptr().cast::<u8>().cast_mut();
             *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
@@ -311,14 +311,14 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
         let body = (|| -> Result<(), SiftError> {
             if ranged {
                 let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
-                sift_r3_f2_build_use_ranges(bs, splits, sh.range_count);
-                sift_r3_f2_build_use_range_out(bs, range_out_of(sh_ptr));
+                sift_r3_f2_build_use_ranges(&*bs, splits, sh.range_count);
+                sift_r3_f2_build_use_range_out(&*bs, range_out_of(sh_ptr));
                 sift_r3_f2_build_share(bs, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
                 sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg)?;
                 sift_r3_par_tranche_register(sh.dsa_tranche, true);
                 sift_r3_par_dsa_attach_in_place_try(sh_ptr.byte_add(sh.dsa_offset).cast(), seg, &mut dsa)?;
                 sift_r3_f2_build_stage_begin(
-                    bs,
+                    &*bs,
                     true,
                     sh.direct_spill,
                     sh.est_stage_bytes,
@@ -345,13 +345,13 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
             }
             sift_r3_bld_gate_scan_try()?;
             let mut pscan = ptr::null_mut();
-            sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan)?;
+            sift_r3_par_beginscan_parallel_try(&*w.heap, scan_of(sh_ptr), &mut pscan)?;
             let sort_arg = if !sort.sharedsort.is_null() { (&raw mut sort).cast() } else { ptr::null_mut() };
             let reltuples = sift_r3_f2_build_scan(bs, w.info, pscan.cast(), false, sort_arg)?;
-            if ranged && worker_stage_ready(sh, bs, &mut phase)? {
+            if ranged && worker_stage_ready(sh, &*bs, &mut phase)? {
                 sift_r3_par_barrier_finish(&mut phase);
-                worker_take_codecs(sh, bs, dsa)?;
-                stage_merge_and_note_tiny(sh, bs)?;
+                worker_take_codecs(sh, &*bs, dsa)?;
+                stage_merge_and_note_tiny(sh, &*bs)?;
                 if sh.fuse_dp != INVALID_DSA_POINTER {
                     sift_r3_par_fuse_par_worker_try(
                         sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),

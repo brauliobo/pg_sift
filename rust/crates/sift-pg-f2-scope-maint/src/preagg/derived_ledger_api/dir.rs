@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_bsort_finish(sort: *mut sift_abi::handles::SiftBlockSo
 }
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const CSiftExtent, n: c_int, horizon: u64) {
-    unsafe { crate::host::sift_fsm_release(rel, ext.cast(), n, horizon) }
+    unsafe { crate::host::sift_fsm_release(&*rel, ext.cast(), n, horizon) }
 }
 pub(crate) use super::epochs::{
     derived_dir_touched_pages, derived_epochs_current, derived_ledger_write_cost, sift_derived_ledger_first,
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
             for _ in 0..out.written {
                 let mut p: PendingPart = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_spool_read(out.pending.cast(), (&raw mut p).cast(), size_of::<PendingPart>());
-                sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
+                sift_fsm_release_part_quiet(guard_rel.as_ref(), p.block, p.pgen, 1);
                 MemoryContextReset(cleanup.cast());
             }
             drop(_mcxt);

@@ -42,24 +42,24 @@ pub(crate) fn pg_close_index(rel: *mut sift_abi::HostRel) {
             unsafe { pg_try(move || sift_pg_base::pg::externs::index_close(rel, sift_pg_base::abi::consts::NO_LOCK)) };
     }
 }
-pub(crate) fn pg_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { crate::storage::store::types::sift_store_mvcc(snap) }
-}
+pub(crate) use crate::storage::store::types::sift_store_mvcc;
 pub(crate) fn pg_part_open_desc(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)) }
+    unsafe { pg_try(move || crate::f2::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), d.cast(), part_id)) }
 }
 pub(crate) fn pg_pin_open(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut CSiftF2PartPin, SiftError> {
     unsafe {
-        pg_try(move || crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(rel, store, d.cast(), part_id).cast())
+        pg_try(move || {
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(rel.as_ptr(), store, d.cast(), part_id).cast()
+        })
     }
 }
 pub(crate) fn pg_pin_release(pin: *mut CSiftF2PartPin) {
@@ -69,7 +69,7 @@ pub(crate) fn pg_pin_release(pin: *mut CSiftF2PartPin) {
 }
 pub(crate) fn pg_pin_open_and_attach(
     p: *mut CSiftStorePart,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
@@ -90,39 +90,41 @@ pub(crate) fn pg_pin_ensure_read_page(pin: *mut CSiftF2PartPin) -> Result<(), Si
     Ok(())
 }
 pub(crate) fn pg_pin_exc(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
 ) -> Result<(*const SiftVariantExcSummary, c_int), SiftError> {
-    let (op_exc, op_count) = crate::storage::store::op_dispatch::pin_exc(rel, pin.cast())?;
+    let (op_exc, op_count) = crate::storage::store::op_dispatch::pin_exc(rel.as_ptr(), pin.cast())?;
     Ok((op_exc.cast(), op_count))
 }
 pub(crate) fn pg_pin_zones(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     col: c_int,
 ) -> Result<*const SiftZone, SiftError> {
-    let op_zones = crate::storage::store::op_dispatch::pin_zones(rel, pin.cast(), col)?;
+    let op_zones = crate::storage::store::op_dispatch::pin_zones(rel.as_ptr(), pin.cast(), col)?;
     Ok(op_zones.cast())
 }
-pub(crate) fn pg_pin_tidx(rel: *mut sift_abi::HostRel, pin: *mut CSiftF2PartPin) -> Result<*const u8, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(rel, pin.cast()).cast()) }
+pub(crate) fn pg_pin_tidx(rel: &sift_abi::HostRel, pin: *mut CSiftF2PartPin) -> Result<*const u8, SiftError> {
+    unsafe { pg_try(move || crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(rel.as_ptr(), pin.cast()).cast()) }
 }
 pub(crate) fn pg_pin_dv_granule(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     g: u32,
 ) -> Result<*const c_void, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(rel, pin.cast(), g).cast()) }
+    unsafe {
+        pg_try(move || crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(rel.as_ptr(), pin.cast(), g).cast())
+    }
 }
 pub(crate) fn pg_gbuf_ensure_chunks(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     gb: *mut CSiftF2GranuleBuf,
     chunks: &[c_int],
 ) -> Result<u64, SiftError> {
     unsafe {
         pg_try(move || {
             crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_ensure_chunks(
-                rel,
+                rel.as_ptr(),
                 gb.cast(),
                 chunks.as_ptr(),
                 chunks.len() as i32,
@@ -148,7 +150,7 @@ pub(crate) fn pg_col_delta_granule(
 }
 
 pub(crate) fn pg_exc_blocks_pred(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     cdef: *const c_void,
     pred: *const CColPred,
@@ -170,12 +172,12 @@ pub(crate) fn pg_exc_blocks_pred(
     )
 }
 pub(crate) fn pg_part_dict_load(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     col: c_int,
     kind: c_int,
 ) -> Result<*const c_void, SiftError> {
-    let op_dict = crate::storage::store::filter::load_dict(rel, part.cast_mut(), col, kind)?;
+    let op_dict = crate::storage::store::filter::load_dict(rel.as_ptr(), part.cast_mut(), col, kind)?;
     Ok(op_dict.cast_const())
 }
 pub(crate) fn pg_dyn_subcol_zone(dp: *const c_void, subcol: i32, g: u32) -> Result<*const CSiftDynZone, SiftError> {
@@ -218,9 +220,9 @@ pub(crate) fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
         let _ = crate::storage::store::op_dispatch_meta::unregister(snap);
     }
 }
-pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();
-    let (st, r) = unsafe { crate::host::f2_rel_fields(rel, false, &mut eb) };
+    let (st, r) = unsafe { crate::host::f2_rel_fields(rel.as_ptr(), false, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     unsafe { crate::host::sift_errctx_push(buf.as_mut_ptr().cast(), r.oid) };
     Ok(())
@@ -231,7 +233,7 @@ pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {
     }
 }
 pub(crate) fn pg_pin_zones_for_phys(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     phys: *const i16,
     col: c_int,

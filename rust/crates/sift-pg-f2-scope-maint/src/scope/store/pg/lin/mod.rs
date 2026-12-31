@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
         *ext_out = ptr::null_mut();
         *n_out = 0;
         crate::scope::store::pg::pg_try_copy(|| {
-            handled = crate::host::sift_transform_part_blocks(rel, part, keep, ext_out, n_out)
+            handled = crate::host::sift_transform_part_blocks(&*rel, part, keep, ext_out, n_out)
         })
     }?;
     Ok(handled)
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(rel, log))
+        crate::scope::store::pg::pg_try_copy(|| *ok_out = crate::host::sift_transform_to_scope_log(&*rel, log))
     }
 }
 #[inline]
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
             });
             if d.populated {
                 let prep = &mut *pr;
-                prep.xform = crate::host::sift_transform_prepare_batch(rel, &d, 1);
+                prep.xform = crate::host::sift_transform_prepare_batch(&*rel, &d, 1);
                 prep.active = prep.xform.active;
                 crate::host::sift_transform_draft_free(&mut d);
             }
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
         crate::scope::store::pg::pg_try_copy(|| {
             (*dr).part_id = pid;
             crate::host::sift_transform_draft_add_folds(dr, fb);
-            np = crate::host::sift_transform_collect_inline_inputs(rel, in_p.cast(), st_sz, no, &mut prom);
+            np = crate::host::sift_transform_collect_inline_inputs(&*rel, in_p.cast(), st_sz, no, &mut prom);
         })?;
         let prep = &mut *pr;
         if np > 0 {
@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             sift_pg_base::guard::copy_opt(prom, b, np_u);
             sift_pg_base::guard::copy_opt(dr, b.add(np_u), 1);
             let res = crate::scope::store::pg::pg_try_copy(|| {
-                prep.xform = crate::host::sift_transform_prepare_batch(rel, b, np + 1);
+                prep.xform = crate::host::sift_transform_prepare_batch(&*rel, b, np + 1);
                 for i in 0..np_u {
                     crate::host::sift_transform_draft_free(prom.add(i));
                 }
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             return res;
         }
         crate::scope::store::pg::pg_try_copy(|| {
-            prep.xform = crate::host::sift_transform_prepare_batch(rel, dr, 1);
+            prep.xform = crate::host::sift_transform_prepare_batch(&*rel, dr, 1);
             prep.active = prep.xform.active;
         })
     }
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let prep = &mut *pr;
-            crate::host::sift_transform_abort(rel, &mut prep.xform);
+            crate::host::sift_transform_abort(&*rel, &mut prep.xform);
             prep.active = false;
         })
     }
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
         crate::scope::store::pg::pg_try_copy(|| {
             if transform_root_present(rel) {
                 *has_root_out = true;
-                res = crate::host::sift_transform_has_folded(rel, ret, nret, donly, rows);
+                res = crate::host::sift_transform_has_folded(&*rel, ret, nret, donly, rows);
             }
         })
     }?;
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
         let (mut found, mut ev) = (false, <TransformEventView as sift_pg_base::zero::FromZeros>::new_zeroed());
         (*found_out, *srcs_out, *nsrc_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {
-            found = crate::host::sift_transform_read_part_event(rel, pt, (&raw mut ev).cast());
+            found = crate::host::sift_transform_read_part_event(&*rel, pt, (&raw mut ev).cast());
         });
         if st != SiftStatus::Ok || !found {
             return st;
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
                 })?;
             }
             crate::scope::store::pg::pg_try_copy(|| {
-                crate::host::sift_transform_prune(rel, named.as_mut_ptr().cast(), mver, mack);
+                crate::host::sift_transform_prune(&*rel, named.as_mut_ptr().cast(), mver, mack);
             })
         })();
         let _ = sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_u64set_free(named.as_mut_ptr().cast(), err));
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_transform_root_cache_repoint(rel, cur, upd);
+            crate::host::sift_transform_root_cache_repoint(&*rel, cur, upd);
         })
     }
 }

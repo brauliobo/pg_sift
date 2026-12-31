@@ -1,7 +1,7 @@
 use super::{
-    CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
-    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read, sift_f2s3_cache_scope_map_sizeof,
-    sift_f2s3_cache_scope_map_write, sift_plan_card_replace, sift_plan_snapshot_account,
+    CPlanCardPart, CSiftPlanSnapshot, f2r_scope_map_size, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
+    sift_f2s3_cache_preagg_set_cov, sift_f2s3_cache_scope_map_read, sift_f2s3_cache_scope_map_write,
+    sift_plan_card_replace, sift_plan_snapshot_account,
 };
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
         if i < 0 {
             return false;
         }
-        let elem_sz = sift_f2s3_cache_scope_map_sizeof();
+        let elem_sz = f2r_scope_map_size();
         let m = s.scope_maps.byte_add((i as usize) * elem_sz);
         sift_f2s3_cache_scope_map_read(
             m,
@@ -127,7 +127,7 @@ pub unsafe fn sift_plan_scope_map_put(
         if n <= 0 {
             return;
         }
-        let elem_sz = sift_f2s3_cache_scope_map_sizeof();
+        let elem_sz = f2r_scope_map_size();
         if sr.scope_maps.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {

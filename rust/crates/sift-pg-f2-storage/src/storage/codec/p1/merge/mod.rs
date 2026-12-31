@@ -1,6 +1,6 @@
 mod codec_build;
 pub use self::codec_build::sift_r3_p1_build_shared_codecs;
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
 use crate::f2::storage::abi::granule_gp::{

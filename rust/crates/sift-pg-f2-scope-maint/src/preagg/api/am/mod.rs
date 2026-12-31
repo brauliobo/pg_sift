@@ -194,7 +194,7 @@ unsafe fn read_list_hdr(
         if sec.is_null() {
             sift_host_derived_corrupt(index, c"A lookup preaggregate part has no list header.".as_ptr());
         }
-        sift_part_read_section_prefix(index, part, sec, size_of::<CDerivedListHdr>() as u64, hdr.cast());
+        sift_part_read_section_prefix(&*index, part, sec, size_of::<CDerivedListHdr>() as u64, hdr.cast());
         let mut where_str: *mut c_char = ptr::null_mut();
         let hdr = &*hdr;
         if hdr.where_str_len > 0 {
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
             &mut lookup,
         );
         if !ledger_ref.verdict.is_null() {
-            current = sift_derived_list_stamps_current(ledger_ref.verdict, &lookup, snap);
+            current = sift_derived_list_stamps_current(ledger_ref.verdict.cast(), &lookup, snap);
         } else {
             if !sift_host_preagg_is_parallel_worker() {
                 sift_f2_journal_flush();

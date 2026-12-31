@@ -1,18 +1,18 @@
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::{sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta};
-use crate::f2::manifest::fsm::rt::alloc_stream_into_inner;
-use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top_inner;
+use crate::f2::manifest::fsm::rt::alloc_stream;
+use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::rt::io_meta::f2_pages;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
 use crate::f2::storage::granule::part::write_abi::{CPartAdmission, CSecInput};
 use crate::f2::storage::part::base::read::sift_part_page_block;
 use crate::f2::storage::part::base::{CBlockReq, CCopySlice, part_header_blk, part_part_gen, part_part_id};
 use crate::f2::storage::part::preferred::{sift_part_preferred_of, sift_part_take_preferred};
-use crate::f2::storage::root::stor::hooks::sift_f2d_rel_locator;
-use crate::f2::storage::root::stor::{PartitionTier, StorageAccess, StoreLayout, sql_err, stor_globals, stor_rel_info};
+use crate::f2::storage::root::stor::{PartitionTier, StorageAccess, StoreLayout, sql_err};
 use crate::host::sift_rs_r3_meta_resolve_minor;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -21,8 +21,7 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_part::read_extlist;
 use sift_host::SiftError;
-const TEMP_RELATION_KIND: i32 = b't' as i32;
-use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
+use sift_pg_base::pg::{RelFields as _, xact};
 use sift_pg_col::host::types::CSiftPartReadPage;
 #[inline]
 unsafe fn part_rp_slot(part: *const sift_pg_col::host::types::CSiftPart, block: u32) -> *mut CSiftPartReadPage {
@@ -57,7 +56,7 @@ unsafe fn rp_store(part: *const sift_pg_col::host::types::CSiftPart, block: u32,
     }
 }
 unsafe fn read_page_cached_into(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     block: u32,
     buf: &mut [u8; SIFT_PAGE_PAYLOAD],
@@ -72,7 +71,7 @@ unsafe fn read_page_cached_into(
             oid: block,
             block: part_part_id(part),
             value: part_part_gen(part),
-            ..PartitionTier::new(8, 0, rel)
+            ..PartitionTier::new(8, 0, rel.as_ptr())
         };
         r.partition_result()?;
         rp_store(part, block, buf.as_ptr());
@@ -83,7 +82,7 @@ pub fn sift_f2d_phase_visit(which: c_int) {
     unsafe { StoreLayout::run(7, which) };
 }
 pub unsafe fn sift_r3_part_read_page_cached_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     blk: u32,
     in_page: u64,
@@ -98,7 +97,7 @@ pub unsafe fn sift_r3_part_read_page_cached_try(
     }
 }
 pub unsafe fn sift_r3_part_read_streamed_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     mut off: u64,
     mut len: u64,
@@ -133,7 +132,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
             data: ios.as_mut_ptr().cast(),
             value: off / pay,
             size: (off + len - 1) / pay + 1,
-            ..PartitionTier::new(9, 0, rel)
+            ..PartitionTier::new(9, 0, rel.as_ptr())
         };
         br.partition_result()?;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
@@ -166,7 +165,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
     }
 }
 pub unsafe fn sift_r3_part_read_single_req_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     req: *const CBlockReq,
     slices: *const CCopySlice,
@@ -188,7 +187,7 @@ pub unsafe fn sift_r3_part_read_single_req_try(
     }
 }
 pub unsafe fn sift_r3_part_ios_exec_slices_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     reqs: *const CBlockReq,
     nreqs: u32,
     slices: *const CCopySlice,
@@ -197,7 +196,7 @@ pub unsafe fn sift_r3_part_ios_exec_slices_try(
     part_id: u32,
     mode: c_int,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier { partition: crate::host::input_ptr(reqs), ..PartitionTier::new(10, mode, rel) };
+    let mut r = PartitionTier { partition: crate::host::input_ptr(reqs), ..PartitionTier::new(10, mode, rel.as_ptr()) };
     r.oid = nreqs;
     r.block = part_id;
     r.value = part_gen;
@@ -218,7 +217,7 @@ pub unsafe fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError>
 }
 
 pub unsafe fn sift_r3_wide_read_block_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     stream_id: u32,
     bidx: u32,
@@ -230,10 +229,9 @@ pub unsafe fn sift_r3_wide_read_block_try(
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ri = stor_rel_info(rel, ptr::null_mut());
         let hblk = part_header_blk(part);
         let pgen = part_part_gen(part);
-        let cacheable = ri.mode != TEMP_RELATION_KIND && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
+        let cacheable = rel.persistence() != b't' && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
         let mut r = PartitionTier {
             result_code: i32::from(cache_put),
             oid: hblk,
@@ -246,7 +244,7 @@ pub unsafe fn sift_r3_wide_read_block_try(
             partition: dst.cast(),
             data: crate::host::input_ptr(loader as *const ()),
             source: ctx.cast(),
-            ..PartitionTier::new(11, i32::from(cacheable), rel)
+            ..PartitionTier::new(11, i32::from(cacheable), rel.as_ptr())
         };
         r.partition_result()
     }
@@ -261,8 +259,8 @@ pub unsafe fn sift_r3_raise_disk_full_try(msg: *const c_char) -> Result<(), Sift
         Err(sql_err(b"53100", s, "", ""))
     }
 }
-pub unsafe fn sift_r3_retry_tries() -> c_int {
-    stor_globals().result_code
+pub fn sift_r3_retry_tries() -> c_int {
+    sift_pg_base::c::limit_of(c"retry_tries", 64) as c_int
 }
 /* ---- Part write & Dyn JSONB hooks (f2_storage_pg_part_write.c) ---- */
 pub unsafe fn sift_r3_pf_desc_set_exact_mask(d: *mut CPartDesc, exc_data: *const c_void, exc_len: u64, has_exc: bool) {
@@ -275,13 +273,10 @@ pub unsafe fn sift_r3_pf_desc_set_exact_mask(d: *mut CPartDesc, exc_data: *const
     unsafe { r.inspect() };
 }
 pub fn sift_r3_pf_temp_file_limit() -> c_int {
-    stor_globals().mode
+    xact::temp_file_limit()
 }
-pub unsafe fn sift_r3_pf_relname(rel: *mut HostRel) -> *const c_char {
-    unsafe { stor_rel_info(rel, ptr::null_mut()).name.cast() }
-}
-pub unsafe fn sift_r3_pf_holdoff_count() -> u32 {
-    stor_globals().part_id
+pub fn sift_r3_pf_holdoff_count() -> u32 {
+    xact::interrupt_holdoff_count()
 }
 pub unsafe fn sift_r3_pf_point_hit_try(name: *const c_char) -> Result<(), SiftError> {
     let mut r = PartitionTier::new(0, 0, name);
@@ -303,42 +298,42 @@ pub unsafe fn sift_r3_pf_call_fill_try(
     };
     unsafe { r.read_result() }
 }
-pub unsafe fn sift_r3_pf_write_hdr_xlog_try(
-    rel: *mut HostRel,
-    hdr_blk: u32,
-    page: *const c_char,
-) -> Result<(), SiftError> {
-    let mut r = StorageAccess { oid: hdr_blk, context: crate::host::input_ptr(page), ..StorageAccess::new(6, 1, rel) };
+pub unsafe fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: *const c_char) -> Result<(), SiftError> {
+    let mut r =
+        StorageAccess { oid: hdr_blk, context: crate::host::input_ptr(page), ..StorageAccess::new(6, 1, rel.as_ptr()) };
     unsafe { r.access_result() }
 }
 pub unsafe fn sift_r3_pf_meta_minor_try(rel: *mut HostRel) -> Result<u16, SiftError> {
     sift_pg_base::guard::host_out(0u16, |out, err| unsafe { sift_rs_r3_meta_resolve_minor(rel, out, err) })
 }
-pub unsafe fn sift_r3_pf_part_write_cost_try(rel: *mut HostRel, pages: u64, ninline: u32) -> u64 {
+pub fn sift_r3_pf_part_write_cost_try(rel: &HostRel, pages: u64, ninline: u32) -> u64 {
     let listed = pages.saturating_sub(u64::from(ninline));
     let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
-    unsafe { sift_maint_page_write_cost(rel, total) }
+    unsafe { sift_maint_page_write_cost(rel.as_ptr(), total) }
 }
 pub unsafe fn sift_r3_pf_admission_accept_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     adm: *const CPartAdmission,
     bytes: u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut r =
-            PartitionTier { partition: crate::host::input_ptr(adm), value: bytes, ..PartitionTier::new(2, 0, rel) };
+        let mut r = PartitionTier {
+            partition: crate::host::input_ptr(adm),
+            value: bytes,
+            ..PartitionTier::new(2, 0, rel.as_ptr())
+        };
         r.read_result()?;
         *out = r.mode != 0;
         Ok(())
     }
 }
-pub unsafe fn sift_r3_pf_manifest_new_gen_try(rel: *mut HostRel) -> Result<u64, SiftError> {
+pub fn sift_r3_pf_manifest_new_gen_try(rel: &HostRel) -> Result<u64, SiftError> {
     new_gen_inner(rel, 1)
 }
 
 pub unsafe fn sift_r3_pf_part_alloc_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     bulk_tail: bool,
     npages: u64,
     chunk: u64,
@@ -360,7 +355,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
         }
         let mut elig = false;
         if remaining > 0 && next == 0 && bulk_tail {
-            let mut er = PartitionTier::new(4, 0, rel);
+            let mut er = PartitionTier::new(4, 0, rel.as_ptr());
             er.read_result()?;
             elig = er.mode != 0;
         }
@@ -369,7 +364,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
             let want = remaining.min(chunk) as u32;
             let mut tr = PartitionTier {
                 kind: 5,
-                relation: rel.cast(),
+                relation: rel.as_ptr().cast(),
                 partition: ext.add(next as usize).cast(),
                 oid: want,
                 ..Default::default()
@@ -384,7 +379,8 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
             }
         }
         if remaining > 0 {
-            alloc_stream_into_inner(rel, remaining, chunk as u32, ext, (npages + 1) as c_int, next_out)?;
+            let ext = sift_pg_base::guard::opt_slice_mut(ext, npages as usize + 1);
+            alloc_stream(rel, remaining, chunk as u32, ext, &mut *next_out)?;
         }
         Ok(())
     }
@@ -398,7 +394,7 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     guard: *mut sift_abi::HostBuildGuard,
 ) -> Result<u32, SiftError> {
     if !guard.is_null() {
@@ -406,13 +402,13 @@ pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
         unsafe { sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut out)? };
         return Ok(out);
     }
-    alloc_meta_page_top_inner(rel)
+    alloc_meta_page_top(rel)
 }
 
 /// Gives back the blocks of a part that no manifest names. What it cannot read or release is left to the sweep of
 /// orphaned blocks.
 pub unsafe fn sift_r3_pf_abandon_quiet(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_gen: u64,
     part_id: u32,
     ext: &[CExtent],
@@ -435,20 +431,15 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         let single = pages.into_iter().chain(header).map(|start| CExtent { start, nblocks: 1 });
         let back: Vec<CExtent> = ext.iter().copied().chain(single).collect();
         // SAFETY: the relation is open and the vector outlives the call.
-        unsafe { sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0) };
+        unsafe { sift_fsm_release_quiet(Some(rel), back.as_ptr(), back.len() as c_int, 0) };
     }
     if note_orphans || !complete {
-        let mut loc = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-        // SAFETY: the relation is open and the locator is written in place.
-        unsafe {
-            sift_f2d_rel_locator(rel, &mut loc);
-            sift_fsm_note_orphans(&raw const loc);
-        }
+        sift_fsm_note_orphans(&rel.locator());
     }
 }
 
 pub unsafe fn sift_r3_pf_bulk_open_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     ext: *const CExtent,
     next: c_int,
     pre_ext: bool,
@@ -458,7 +449,7 @@ pub unsafe fn sift_r3_pf_bulk_open_try(
         result_code: i32::from(pre_ext),
         count: i32::from(bulk_tail),
         partition: crate::host::input_ptr(ext),
-        ..PartitionTier::new(6, next, rel)
+        ..PartitionTier::new(6, next, rel.as_ptr())
     };
     unsafe { r.read_result()? };
     Ok((r.data.cast(), r.source))
@@ -496,14 +487,14 @@ pub unsafe fn sift_r3_pf_bulk_abort(bw: *mut c_void, run: *mut c_void, holdoff: 
     }
 }
 pub unsafe fn sift_r3_pf_page_expect_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     page: *const c_char,
     blk: u32,
     ptype: u16,
     part_gen: u64,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier { partition: crate::host::input_ptr(page), ..PartitionTier::new(10, 0, rel) };
+    let mut r = PartitionTier { partition: crate::host::input_ptr(page), ..PartitionTier::new(10, 0, rel.as_ptr()) };
     r.oid = blk;
     r.block = u32::from(ptype);
     r.part_id = part_id;
@@ -511,30 +502,35 @@ pub unsafe fn sift_r3_pf_page_expect_try(
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pf_tier_host_open_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
 ) -> Result<(*mut c_char, u32, *mut c_void, u32), SiftError> {
     unsafe {
-        let mut r = PartitionTier { kind: 3, relation: rel.cast(), value: (*d).part_gen, ..Default::default() };
+        let mut r =
+            PartitionTier { kind: 3, relation: rel.as_ptr().cast(), value: (*d).part_gen, ..Default::default() };
         r.tier_result()?;
         Ok((r.partition.cast(), r.oid, r.data.cast(), r.block))
     }
 }
 pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     page: *const c_char,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess { context: crate::host::input_ptr(page), oid: blk, ..StorageAccess::new(7, 1, rel) };
+    let mut r =
+        StorageAccess { context: crate::host::input_ptr(page), oid: blk, ..StorageAccess::new(7, 1, rel.as_ptr()) };
     unsafe { r.access_result() }
 }
 pub unsafe fn sift_r3_pf_buffile_write_try(
-    bf: *mut sift_abi::HostBufFile,
+    bf: &sift_abi::HostBufFile,
     src: *const u8,
     len: usize,
 ) -> Result<(c_int, i64), SiftError> {
-    let mut r =
-        PartitionTier { partition: crate::host::input_ptr(src), value: len as u64, ..PartitionTier::new(11, 0, bf) };
+    let mut r = PartitionTier {
+        partition: crate::host::input_ptr(src),
+        value: len as u64,
+        ..PartitionTier::new(11, 0, bf.as_ptr())
+    };
     unsafe { r.read_result()? };
     Ok((r.mode, r.position))
 }

@@ -23,7 +23,6 @@ use crate::f2::storage::l0::rows::slab_batches;
 use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_seal,
 };
-use crate::f2::storage::root::stor::stor_rel_info;
 use crate::host::input_ptr;
 pub use crate::storage::l0::ops::pg::href::*;
 pub use crate::storage::l0::ops::pg::href_append::*;
@@ -41,7 +40,7 @@ use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_pg_base::pg::{LockMode, PartLock, RelFields as _};
 use sift_pg_base::zero::FromZeros;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
@@ -65,7 +64,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
 ) -> SiftStatus {
     unsafe {
         *committed_out = false;
-        *is_table_out = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
+        *is_table_out = i32::from((*rel).kind()) != RELKIND_INDEX;
 
         let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
@@ -78,7 +77,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
         edit.committed = committed_out;
         edit.release = release;
         edit.nrelease = nrelease;
-        let res = manifest_commit_inner(rel, &edit).map(|_| ());
+        let res = manifest_commit_inner(&*rel, &edit).map(|_| ());
         unit_to_status(res, err)
     }
 }
@@ -298,7 +297,7 @@ pub(crate) unsafe fn slab_commit_batches(
                 bounds,
             )?;
         }
-        let (guard, x, holdoff) = slab_guard_setup(rel)?;
+        let (guard, x, holdoff) = slab_guard_setup(&*rel)?;
         let (mut published, mut placed) = (false, 0);
         let run = (|| {
             for batch in batches {
@@ -313,7 +312,7 @@ pub(crate) unsafe fn slab_commit_batches(
                 edit.new_l0_pages = chain.pages as u32;
                 edit.new_l0_rows = u64::from(chain.rows);
                 edit_set_l0_bounds(&mut edit, !is_first, Some(tail), bounds);
-                part_tail_commit_heads_inner(rel, entry, tail, &edit)?;
+                part_tail_commit_heads_inner(&*rel, entry, tail, &edit)?;
             }
             Ok(())
         })();
@@ -348,22 +347,22 @@ pub(crate) unsafe fn slab_append_deleting(
         }
         let lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
         let mut tail = CSiftPartTailView::new_zeroed();
-        part_tail_read_inner(rel, &entry, &mut tail)?;
+        part_tail_read_inner(&*rel, &entry, &mut tail)?;
         let chain = chain_to_append(&*rel, part_id as u32, tail.l0_head)?;
         let (max_pages, _) = slab_limits();
         let has_room = !chain.live && !chain.sealed && (chain.pages + 1) as u32 <= max_pages;
         let (recs, count) = (dels.as_ptr().cast(), dels.len() as c_int);
-        if !slab_pdel_can_place(rel, &entry, &tail, recs, count)? || !has_room {
+        if !slab_pdel_can_place(&*rel, &entry, &tail, recs, count)? || !has_room {
             return Ok(SIFT_L0_NO_ROOM);
         }
-        slab_widen_bounds_if_head(rel, &entry, &tail, bounds)?;
-        let (guard, x, holdoff) = slab_guard_setup(rel)?;
+        slab_widen_bounds_if_head(&*rel, &entry, &tail, bounds)?;
+        let (guard, x, holdoff) = slab_guard_setup(&*rel)?;
         let (mut published, mut fused) = (false, false);
         let mut edit = init_slab_edit(part_id, key_lo, &mut published);
         let run = (|| {
-            let (slab_page, dels_page) = slab_alloc_and_begin(rel, guard, &tail, c"l0_slab_append", x)?;
+            let (slab_page, dels_page) = slab_alloc_and_begin(&*rel, guard, &tail, c"l0_slab_append", x)?;
             if tail.pd_head != INVALID_BLOCK_NUMBER {
-                slab_pdel_place(rel, &entry, &tail, recs, count, 0, x)?;
+                slab_pdel_place(&*rel, &entry, &tail, recs, count, 0, x)?;
             }
             let batch_at = batch.as_ptr().cast();
             if tail.l0_head == INVALID_BLOCK_NUMBER {
@@ -395,7 +394,7 @@ pub(crate) unsafe fn slab_append_deleting(
             }
             if tail.pd_head == INVALID_BLOCK_NUMBER {
                 edit.set_pend_del = true;
-                edit.new_pend_del_blk = slab_pdel_first(rel, x, dels_page, part_id, recs, count)?;
+                edit.new_pend_del_blk = slab_pdel_first(&*rel, x, dels_page, part_id, recs, count)?;
                 edit.new_pend_del_pages = 1;
                 edit.new_pend_del_recs = dels.len() as u64;
             }
@@ -404,7 +403,7 @@ pub(crate) unsafe fn slab_append_deleting(
                 *stored = rows.len();
             }
             if edit.set_l0_slab || edit.set_pend_del {
-                part_tail_commit_heads_inner(rel, &entry, &tail, &edit)?;
+                part_tail_commit_heads_inner(&*rel, &entry, &tail, &edit)?;
             }
             Ok::<_, SiftError>(())
         })();

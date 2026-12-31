@@ -4,7 +4,7 @@ use sift_pg_base::zero::FromZeros;
 mod skip;
 use crate::storage::build::stream::skip::{skip_stream_ensure_gcap, stream_skip_add_impl};
 pub mod point;
-use crate::c::{sift_host_limit_get, sift_host_realloc};
+use crate::c::{limit_of, sift_host_realloc};
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 pub use crate::f2::storage::abi::consts::{SIFT_KEY_COLS_MAX, SIFT_SKIP_NKINDS};
 use crate::f2::storage::abi::granule::{

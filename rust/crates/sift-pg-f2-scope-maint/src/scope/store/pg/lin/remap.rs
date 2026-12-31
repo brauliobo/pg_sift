@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
         *nblocks_out = 0;
         {
             crate::scope::store::pg::pg_try_copy(|| {
-                *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out)
+                *ndv_out = crate::host::sift_dv_extents(&*rel, desc.cast(), dvext_out)
             })
         }?;
         let d = &*desc.cast::<CSiftPartDesc>();

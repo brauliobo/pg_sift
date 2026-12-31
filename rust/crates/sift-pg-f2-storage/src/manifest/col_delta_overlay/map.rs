@@ -1,5 +1,5 @@
 pub(super) use super::super::col_delta_idx::patch_next;
-use super::super::{err_from_buf, page_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
+use super::super::{err_from_buf, page_used, sift_r3_pfree, try_alloc, try_realloc};
 use super::*;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
+use sift_pg_base::pg::xact;
 fn latest_only(v: &mut [Collected]) -> usize {
     let n = v.len();
     if n == 0 {
@@ -48,7 +49,7 @@ unsafe fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
         if total == 0 {
             return Ok(());
         }
-        m.strpool = try_alloc(sift_r3_current_mcxt(), total, false, true)?;
+        m.strpool = try_alloc(xact::current_context(), total, false, true)?;
         let dst_pool = sift_pg_base::guard::opt_slice_mut(m.strpool.cast::<MaybeUninit<u8>>(), total);
         let mut at = 0usize;
         for p in patches {
@@ -232,7 +233,7 @@ unsafe fn map_of(
 ) -> Result<*mut CSiftColDeltaPartMap, SiftError> {
     unsafe {
         let m_ptr = {
-            let cx = sift_r3_current_mcxt();
+            let cx = xact::current_context();
             let m_ptr: *mut CSiftColDeltaPartMap =
                 try_alloc(cx, size_of::<CSiftColDeltaPartMap>(), true, false)?.cast();
             let m = &mut *m_ptr;
@@ -322,7 +323,7 @@ unsafe fn lay_over(m: &mut CSiftColDeltaPartMap, under: *mut CSiftColDeltaPartMa
         let u_ref = &*under;
         let total_cap = (m.ndirty_granules + u_ref.ndirty_granules).max(1) as usize;
         let cap_bytes = total_cap * size_of::<CSiftColDeltaGranMap>();
-        let g: *mut CSiftColDeltaGranMap = try_alloc(sift_r3_current_mcxt(), cap_bytes, false, false)?.cast();
+        let g: *mut CSiftColDeltaGranMap = try_alloc(xact::current_context(), cap_bytes, false, false)?.cast();
         let (m_grans, u_grans, out_grans) = (
             if m.ndirty_granules == 0 {
                 &[]

@@ -79,8 +79,7 @@ pub(crate) fn sift_rs_journal_read_header(
     *out_present = true;
     Ok(())
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pack_assign_bins(lens: *const u16, n: i32, out_bins: *mut i32) -> i32 {
+pub unsafe fn sift_rs_pack_assign_bins(lens: *const u16, n: i32, out_bins: *mut i32) -> i32 {
     if n <= 0 || lens.is_null() || out_bins.is_null() {
         return 0;
     }

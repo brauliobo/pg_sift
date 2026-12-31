@@ -1,7 +1,7 @@
 pub(crate) mod api;
 mod lf;
 mod locked;
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -79,16 +79,24 @@ pub(super) unsafe fn build_remapped_set(rm: *const CSiftCdRemapMap) -> HashSet<u
     }
 }
 pub(super) unsafe fn route_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
     out_entry: &mut CSiftPartitionEntry,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, core::ptr::from_mut(out_entry).cast()) }
+    unsafe {
+        sift_r3_l0_manifest_route_check_try(
+            rel.as_ptr(),
+            part_id,
+            key_lo,
+            key_hi,
+            core::ptr::from_mut(out_entry).cast(),
+        )
+    }
 }
 pub(super) unsafe fn del_entry_tail(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     e: &mut CSiftPartitionEntry,
@@ -104,7 +112,7 @@ pub(super) unsafe fn del_entry_tail(
     }
 }
 unsafe fn locate_part_if_candidate(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CPartDesc,
     part_id: u64,
     cs: &CandSet<'_>,
@@ -128,7 +136,7 @@ unsafe fn locate_part_if_candidate(
 }
 
 pub(super) unsafe fn write_merged_dv(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     d: *const CPartDesc,
     img: *const CDvImage,
@@ -144,7 +152,7 @@ pub(super) unsafe fn write_merged_dv(
 ) -> Result<(), SiftError> {
     unsafe {
         if *dv_gen_cur == *gen_end {
-            let g0 = sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int)?;
+            let g0 = sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), nwant as c_int)?;
             *dv_gen_cur = g0;
             *gen_end = g0 + nwant;
         }
@@ -160,7 +168,7 @@ pub(super) unsafe fn write_merged_dv(
     }
 }
 pub(super) unsafe fn compute_pend_settleable(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     pend_pages: *const u32,
     check_np: c_int,
@@ -226,7 +234,7 @@ pub(super) unsafe fn append_pend_release_extents(
 }
 
 unsafe fn stage_fold_pend(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     tv: &CPartTailViewBuf,
     ed: &mut CDelCommitEdit,
@@ -273,7 +281,7 @@ unsafe fn stage_fold_pend(
     }
 }
 unsafe fn commit_edit_and_disarm(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CPartTailViewBuf,
     ed: &CDelCommitEdit,
@@ -292,7 +300,7 @@ unsafe fn commit_edit_and_disarm(
     Ok(())
 }
 pub(super) unsafe fn append_pd_recs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     recs: *const CPendDelRec,
@@ -306,7 +314,7 @@ pub(super) unsafe fn append_pd_recs(
 }
 
 unsafe fn build_stage_and_commit(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     entry: &CSiftPartitionEntry,
@@ -405,8 +413,16 @@ where
                 break;
             }
             let d = args.parts.add(p);
-            let Some(hit) =
-                locate_part_if_candidate(args.rel, d, args.part_id, &cs, args.done, args.remapped, args.rm_ptr, &pcx)?
+            let Some(hit) = locate_part_if_candidate(
+                &*args.rel,
+                d,
+                args.part_id,
+                &cs,
+                args.done,
+                args.remapped,
+                args.rm_ptr,
+                &pcx,
+            )?
             else {
                 continue;
             };
@@ -418,7 +434,7 @@ where
 }
 
 pub(crate) unsafe fn del_bulk_range_orch(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
@@ -428,8 +444,8 @@ pub(crate) unsafe fn del_bulk_range_orch(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let nested = PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE);
-        let max_retries = sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES) as c_int;
+        let nested = PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);
+        let max_retries = limit_of(c"del_lockfree_retries", SIFT_DEL_LOCKFREE_RETRIES) as c_int;
         if n_in == 0 {
             let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
@@ -468,7 +484,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 let ok = {
                     let _acx = CxScopeGuard::enter(c"sift del bulk attempt".as_ptr())?;
                     crate::storage::l0::del::bulk_orch::lf::lf_attempt(
-                        rel,
+                        rel.as_ptr(),
                         part_id,
                         key_lo,
                         key_hi,
@@ -497,7 +513,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             resolved = {
                 let _lcx = CxScopeGuard::enter(c"sift del bulk locked".as_ptr())?;
                 crate::storage::l0::del::bulk_orch::locked::del_bulk_locked(
-                    rel,
+                    rel.as_ptr(),
                     part_id,
                     key_lo,
                     key_hi,
@@ -513,7 +529,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 break;
             }
             let mut flushed_ign = false;
-            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, flush, &mut flushed_ign)?;
+            sift_r3_l0_slab_flush_at(rel.as_ptr(), part_id, key_lo, spec, flush, &mut flushed_ign)?;
         }
         Ok(resolved)
     }

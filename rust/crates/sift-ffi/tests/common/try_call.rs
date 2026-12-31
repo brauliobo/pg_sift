@@ -12,3 +12,14 @@ unsafe extern "C" fn sift_pg_try_call(
     unsafe { thunk(arg) };
     SiftStatus::Ok
 }
+
+/// The tests raise no PostgreSQL error, so no caught error reaches the two functions below.
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_pg_mcxt_delete(_cx: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+    std::process::abort()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_rethrow(_caught: *const c_void) -> ! {
+    std::process::abort()
+}

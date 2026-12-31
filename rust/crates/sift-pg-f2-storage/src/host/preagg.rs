@@ -244,6 +244,7 @@ rs_unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) ->
 rs_unsafe fn sift_derived_base_has_derived(base: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_derived_request_for_base(base: *mut sift_abi::HostRel);
 c_unsafe fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
+rs_safe fn sift_am_is_derived(am: u32) -> bool;
 rs_unsafe fn sift_derived_has_preagg(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> !;
 rs_unsafe fn sift_host_derived_seg_corrupt(index: *mut sift_abi::HostRel, gen_v: u64, msg: *const c_char) -> !;

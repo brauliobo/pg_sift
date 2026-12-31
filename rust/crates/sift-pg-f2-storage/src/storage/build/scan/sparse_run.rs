@@ -39,7 +39,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
 use sift_vec::rows::rows_end;
 unsafe fn slab_href_wanted(
-    rel: *mut HostRel,
+    rel: &HostRel,
     info: &CScanPgInfo,
     e: &CSiftPartitionEntry,
     l0_head: u32,
@@ -58,7 +58,7 @@ unsafe fn slab_href_wanted(
     }
 }
 unsafe fn slab_batch_chain_wanted(
-    rel: *mut HostRel,
+    rel: &HostRel,
     info: &CScanPgInfo,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
@@ -101,14 +101,14 @@ unsafe fn slab_batch_chain_wanted(
     }
 }
 pub(crate) unsafe fn slab_wanted_impl(
-    rel: *mut HostRel,
-    s: *const sift_abi::HostF2Scan,
+    rel: &HostRel,
+    s: &sift_abi::HostF2Scan,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> Result<bool, SiftError> {
     unsafe {
         let l0_head = if tv.is_null() { INVALID_BLK } else { (*tv).l0_head };
-        let info = CScanPgInfo::load(s);
+        let info = CScanPgInfo::load(s.as_ptr());
         let key_sig = rel_key_sig(rel);
         if !sift_f2_l0_bounds_wanted(tv.cast(), info.keys_ptr.cast(), info.time_ptr.cast(), key_sig) {
             return Ok(false);
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_f2_slab_wanted(
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> bool {
-    run_pg_out(rel, false, || unsafe { slab_wanted_impl(rel, s, e, tv) })
+    run_pg_out(rel, false, || unsafe { slab_wanted_impl(&*rel, &*s, e, tv) })
 }
 pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
     ctx: *mut c_void,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 loaded,
             );
             if !chunks.is_empty() {
-                super::filters::load_framed(d.s, d.rel, d.lg, &chunks, rows_ptr, nrows)?;
+                super::filters::load_framed(&*d.s, &*d.rel, d.lg, &chunks, rows_ptr, nrows)?;
             }
             let info = CScanPgInfo::load(d.s);
             let mut any_decoded = false;
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     )?;
                     if !info.grans.is_null() {
                         let bdec = sift_f2_colview_decoded_bytes(d.views.add(lu), d.n, rows_ptr, nrows);
-                        sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec);
+                        sift_scan_pg_gran_stat(&*d.s, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;
                     decoded_bloom |= crate::manifest::col_delta::cd_att_bit((leaf + 1) as i16);
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *c
                 }
             }
             if !chunks.is_empty() {
-                super::op_dispatch_ops::scan_lazy_granule_load(g.rel, g.lg, &chunks)?;
+                super::op_dispatch_ops::scan_lazy_granule_load(&*g.rel, g.lg, &chunks)?;
             }
             for &leaf in ls {
                 if leaf >= 0 && leaf < nc && ((*g.views.add(leaf as usize)).isnull).is_null() {
@@ -285,8 +285,8 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *c
 }
 
 pub(crate) unsafe fn load_decode_payload(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &HostRel,
+    s: &sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
@@ -332,7 +332,7 @@ pub(crate) unsafe fn load_decode_payload(
                 }
                 hit = gran_remaps(gm.cast()) && !px.is_null();
             } else {
-                let mut gl = F2GroupLoadCtx { rel, schema, lg, v, views, n };
+                let mut gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v, views, n };
                 super::op_dispatch_ops::scan_cdi_patch_granule(
                     schema,
                     gcx,
@@ -351,8 +351,8 @@ pub(crate) unsafe fn load_decode_payload(
     }
 }
 pub(crate) unsafe fn emit_deferred_batch(
-    rel: *mut HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &HostRel,
+    s: &sift_abi::HostF2Scan,
     part: *const CSiftPart,
     pp: *const CPartPreds,
     schema: *const CSiftColSchema,
@@ -369,8 +369,8 @@ pub(crate) unsafe fn emit_deferred_batch(
     outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut dctx = F2DeferredLoadCtx {
-        rel,
-        s,
+        rel: rel.as_ptr(),
+        s: s.as_ptr(),
         part,
         pp,
         schema,
@@ -388,7 +388,7 @@ pub(crate) unsafe fn emit_deferred_batch(
     super::op_dispatch_ops::scan_emit_batch(s, views, tids, sink_live, sink_maybe, &raw mut dctx, n, has_cdi)
 }
 pub(crate) unsafe fn emit_rows_mask(
-    s: *mut sift_abi::HostF2Scan,
+    s: &sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     views: *const CColView,
     tids: &[u64],

@@ -54,6 +54,7 @@ opaque!(
     LockInstanceData,
     MemoryContextData,
     OnConflictExpr,
+    PGLZ_Strategy,
     PGPROC,
     ParallelIndexScanDescData,
     ParallelWorkerInfo,
@@ -1551,6 +1552,24 @@ pub struct RelFileLocatorBackend {
 #[derive(Debug, Copy, Clone)]
 pub struct FullTransactionId {
     pub value: uint64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TransamVariablesData {
+    pub nextOid: Oid,
+    pub oidCount: uint32,
+    pub nextXid: FullTransactionId,
+    pub oldestXid: TransactionId,
+    pub xidVacLimit: TransactionId,
+    pub xidWarnLimit: TransactionId,
+    pub xidStopLimit: TransactionId,
+    pub xidWrapLimit: TransactionId,
+    pub oldestXidDB: Oid,
+    pub oldestCommitTsXid: TransactionId,
+    pub newestCommitTsXid: TransactionId,
+    pub latestCompletedXid: FullTransactionId,
+    pub xactCompletionCount: uint64,
+    pub oldestClogXid: TransactionId,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -5795,7 +5814,9 @@ pub struct BulkWriteState {
 pub type BulkWriteBuffer = *mut PGIOAlignedBlock;
 pub type pg_on_exit_callback =
     ::core::option::Option<unsafe extern "C-unwind" fn(code: ::core::ffi::c_int, arg: Datum)>;
-impl XLTW_Oper {}
+impl XLTW_Oper {
+    pub const XLTW_InsertIndex: XLTW_Oper = XLTW_Oper(5);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct XLTW_Oper(pub ::core::ffi::c_uint);
@@ -6313,6 +6334,7 @@ unsafe extern "C-unwind" {
     pub fn PageInit(page: Page, pageSize: Size, specialSize: Size);
     pub fn PageGetFreeSpace(page: Page) -> Size;
     pub static mut MyProcNumber: ProcNumber;
+    pub static mut TransamVariables: *mut TransamVariablesData;
     pub fn TransactionIdDidCommit(transactionId: TransactionId) -> bool;
     pub fn TransactionIdDidAbort(transactionId: TransactionId) -> bool;
     pub fn TransactionIdPrecedes(id1: TransactionId, id2: TransactionId) -> bool;
@@ -6963,6 +6985,13 @@ unsafe extern "C-unwind" {
     pub fn vacuum_xid_failsafe_check(cutoffs: *const VacuumCutoffs) -> bool;
     pub fn vacuum_delay_point();
     pub fn VacuumUpdateCosts();
+    pub static PGLZ_strategy_always: *const PGLZ_Strategy;
+    pub fn pglz_compress(
+        source: *const ::core::ffi::c_char,
+        slen: int32,
+        dest: *mut ::core::ffi::c_char,
+        strategy: *const PGLZ_Strategy,
+    ) -> int32;
     pub static mut pg_global_prng_state: pg_prng_state;
     pub fn pg_prng_seed(state: *mut pg_prng_state, seed: uint64);
     pub fn pg_prng_uint64(state: *mut pg_prng_state) -> uint64;
@@ -8155,8 +8184,11 @@ pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
+pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;
+pub const TYPECACHE_HASH_EXTENDED_PROC_FINFO: i32 = 32768;
 pub const TYPECACHE_HASH_PROC: i32 = 16;
+pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;
 pub const TYPECACHE_RANGE_INFO: i32 = 2048;
 pub const TYPTYPE_RANGE: ::core::ffi::c_char = 114;
@@ -8176,6 +8208,7 @@ pub const VARHDRSZ: i32 = 4;
 pub const VISIBILITYMAP_ALL_FROZEN: i32 = 2;
 pub const VISIBILITYMAP_ALL_VISIBLE: i32 = 1;
 pub const VISIBILITYMAP_VALID_BITS: i32 = 3;
+pub const WAL_LEVEL_REPLICA: i32 = 1;
 pub const WARNING: i32 = 19;
 pub const WJB_BEGIN_ARRAY: i32 = 4;
 pub const WJB_BEGIN_OBJECT: i32 = 6;
@@ -8185,6 +8218,7 @@ pub const WJB_END_ARRAY: i32 = 5;
 pub const WJB_END_OBJECT: i32 = 7;
 pub const WJB_KEY: i32 = 1;
 pub const WJB_VALUE: i32 = 2;
+pub const XACT_SERIALIZABLE: i32 = 3;
 pub const XIDOID: Oid = 28;
 pub const XLR_INFO_MASK: i32 = 15;
 layout!(varlena, 4, 1, [vl_len_ 0, vl_dat 4]);
@@ -8223,6 +8257,7 @@ layout!(PageHeaderData, 24, 4, [pd_lsn 0, pd_checksum 8, pd_flags 10, pd_lower 1
 layout!(RelFileLocator, 12, 4, [spcOid 0, dbOid 4, relNumber 8]);
 layout!(RelFileLocatorBackend, 16, 4, [locator 0, backend 12]);
 layout!(FullTransactionId, 8, 8, [value 0]);
+layout!(TransamVariablesData, 72, 8, [nextOid 0, oidCount 4, nextXid 8, oldestXid 16, xidVacLimit 20, xidWarnLimit 24, xidStopLimit 28, xidWrapLimit 32, oldestXidDB 36, oldestCommitTsXid 40, newestCommitTsXid 44, latestCompletedXid 48, xactCompletionCount 56, oldestClogXid 64]);
 layout!(ResourceOwnerDesc, 32, 8, [name 0, release_phase 8, release_priority 12, ReleaseResource 16, DebugPrint 24]);
 layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
 layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);

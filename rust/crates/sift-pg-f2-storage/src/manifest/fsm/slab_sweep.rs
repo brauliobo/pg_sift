@@ -1,25 +1,22 @@
+//! What this backend remembers of the allocators it used.
+
 use crate::c::CAbiHost;
-use crate::guard::opt_slice;
-use crate::manifest::fsm::ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
-use crate::manifest::fsm::tree::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
-use crate::manifest::pg_io::CFsmCtx;
-use crate::manifest::{opt_page_mut, page_mut, page_ref, req_ref, require_rel};
+use crate::manifest::fsm::rt::{FsmCtx, read_list_page, read_root};
+use crate::manifest::fsm::tree::rehome_list_page;
+use crate::manifest::{edit::Lock, rel_handle};
 use core::cell::RefCell;
-use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::slab::SlabDirectory;
 use sift_f2_fsm::slab_ops::{
     MetaPoolDryTable, OnlineReclaimNegativeCache, SlabAddress, SlabMemoCache, SparseCursorCache, SparseRehomeHost,
-    advance_struct_head_page, apply_empty_victim_on_pages, apply_host_move_on_pages, apply_suffix_victim_on_pages,
-    eval_meta_batch_take, expand_pool_window, find_slab_owner_in_addrs, patch_plan_prev_after_unlink,
-    rehome_sparse_lists, slab_set_in_page, sparse_list_head_from_root, stamp_detached_release_page,
-    validate_host_move_target,
+    find_slab_owner_in_addrs, rehome_sparse_lists, sparse_list_head_from_root,
 };
-use sift_f2_fsm::slab_reclaim::{EmptySlabVictim, HostMovePlan, SuffixTrimVictim, plan_sparse_repack_floor};
+use sift_f2_fsm::slab_reclaim::plan_sparse_repack_floor;
 use sift_f2_fsm::sweep::{AllocTouchTracker, RelLocator};
-use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
+use sift_pg_base::pg::RelFields as _;
+
 sift_pg_base::pg_backend_local! {
     static SPARSE_CURSORS: RefCell<SparseCursorCache> = const { RefCell::new(SparseCursorCache::new()) };
     static DRY_POOLS: RefCell<MetaPoolDryTable> = const { RefCell::new(MetaPoolDryTable::new()) };
@@ -27,192 +24,67 @@ sift_pg_base::pg_backend_local! {
     static SLAB_MEMOS: RefCell<SlabMemoCache> = const { RefCell::new(SlabMemoCache::new()) };
     static ONLINE_RECLAIM_NEG: RefCell<OnlineReclaimNegativeCache> = const { RefCell::new(OnlineReclaimNegativeCache::new()) };
 }
-pub use sift_f2_manifest::manifest_fsm_slab_sweep_wire_types::{CRsEmptyDropOut, CRsSuffixTrimOut};
-/// C-ABI relation locator mirror (`RelFileLocator`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRsRelLocator {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-}
-impl From<CRsRelLocator> for RelLocator {
-    fn from(r: CRsRelLocator) -> Self {
-        Self::new(r.spc_oid, r.db_oid, r.rel_number)
-    }
-}
-impl From<RelLocator> for CRsRelLocator {
-    fn from(r: RelLocator) -> Self {
-        Self { spc_oid: r.spc_oid, db_oid: r.db_oid, rel_number: r.rel_number }
-    }
-}
-pub unsafe fn sift_rs_fsm_apply_empty_victim(
-    root_page: *mut u8,
-    owner_page: *mut u8,
-    prev_page: *mut u8,
-    victim: &CRsEmptyVictim,
-    hw: u32,
-    truncating: bool,
-) -> Result<CRsEmptyDropOut, sift_host::SiftError> {
-    unsafe {
-        let root_buf = page_mut(root_page, "sift_rs_fsm_apply_empty_victim")?;
-        let owner_buf = opt_page_mut(owner_page, "owner_page")?;
-        let prev_buf = opt_page_mut(prev_page, "prev_page")?;
-        let ev = EmptySlabVictim {
-            start: BlockNo::new(victim.start),
-            nblocks: victim.nblocks,
-            owner_blk: BlockNo::new(victim.owner_blk),
-            prev_blk: BlockNo::new(victim.prev_blk),
-            lone_host: victim.lone_host,
-            nslabs_after: victim.nslabs_after,
-        };
-        let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
-        Ok(CRsEmptyDropOut {
-            accepted: res.accepted,
-            at_end: res.at_end,
-            clear_chain_flag: res.clear_chain_flag,
-            _pad: 0,
-            new_hw: res.new_hw,
-            nblocks: res.nblocks,
-        })
-    }
-}
-pub unsafe fn sift_rs_fsm_apply_suffix_victim(
-    root_page: *mut u8,
-    owner_page: *mut u8,
-    victim: &CRsSuffixVictim,
-    hw: u32,
-) -> Result<CRsSuffixTrimOut, sift_host::SiftError> {
-    unsafe {
-        let (root_buf, owner_buf) =
-            (page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?, opt_page_mut(owner_page, "owner_page")?);
-        let sv = SuffixTrimVictim {
-            start: BlockNo::new(victim.start),
-            old_nblocks: victim.old_nblocks,
-            keep: victim.keep,
-            owner_blk: BlockNo::new(victim.owner_blk),
-            nslabs: victim.nslabs,
-        };
-        let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
-        Ok(CRsSuffixTrimOut {
-            accepted: res.accepted,
-            at_end: res.at_end,
-            _pad: [0; 2],
-            new_hw: res.new_hw,
-            trim_start: res.trim_start,
-            trim_nblocks: res.trim_nblocks,
-        })
-    }
-}
-pub unsafe fn sift_rs_fsm_validate_host_move(
-    owner_page: *const u8,
-    plan: &CRsHostMovePlan,
-) -> Result<Option<(u32, u32)>, sift_host::SiftError> {
-    let obuf = unsafe { page_ref(owner_page, "sift_rs_fsm_validate_host_move")? };
-    let hp = HostMovePlan::from(plan);
-    Ok(validate_host_move_target(obuf, &hp)?.map(|(at, nb)| (at as u32, nb.as_u32())))
+
+pub(crate) fn locator(rel: &HostRel) -> RelLocator {
+    let at = rel.locator();
+    RelLocator::new(at.spc_oid, at.db_oid, at.rel_number)
 }
 
-pub unsafe fn sift_rs_fsm_apply_host_move(
-    root_page: *mut u8,
-    owner_page: *const u8,
-    prev_page: *mut u8,
-    new_page: *mut u8,
-    plan: &CRsHostMovePlan,
-    target_idx: u32,
-    new_blk: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let obuf = page_ref(owner_page, "sift_rs_fsm_apply_host_move")?;
-        let hp = HostMovePlan::from(plan);
-        let rbuf = page_mut(root_page, "root_page")?;
-        let pbuf = opt_page_mut(prev_page, "prev_page")?;
-        let nbuf = page_mut(new_page, "new_page")?;
-        apply_host_move_on_pages(rbuf, obuf, pbuf, nbuf, &hp, target_idx as usize, BlockNo::new(new_blk))
+struct PgSparseHost<'c, 'r> {
+    ctx: RefCell<&'c mut FsmCtx<'r>>,
+    rel: &'r HostRel,
+    high_water: u32,
+    /// The floor that a plan already found.
+    floor: Option<Option<BlockNo>>,
+}
+
+const fn block_or_invalid(blk: Option<BlockNo>) -> u32 {
+    match blk {
+        Some(blk) => blk.as_u32(),
+        None => BlockNo::INVALID.as_u32(),
     }
 }
-pub(crate) fn sift_rs_fsm_patch_plan_prev(plan: &mut [CRsEmptyVictim], from_idx: u32) {
-    let idx = from_idx as usize;
-    if idx >= plan.len() {
-        return;
-    }
-    let mut vec: Vec<EmptySlabVictim> = plan
-        .iter()
-        .map(|v| EmptySlabVictim {
-            start: BlockNo::new(v.start),
-            nblocks: v.nblocks,
-            owner_blk: BlockNo::new(v.owner_blk),
-            prev_blk: BlockNo::new(v.prev_blk),
-            lone_host: v.lone_host,
-            nslabs_after: v.nslabs_after,
-        })
-        .collect();
-    patch_plan_prev_after_unlink(&mut vec, idx);
-    for (dst, src) in plan.iter_mut().zip(vec.iter()) {
-        dst.prev_blk = src.prev_blk.as_u32();
-    }
-}
-struct PgSparseHost {
-    ctx: *mut c_void,
-    rel: *mut HostRel,
-    hw: u32,
-    prefetched_floor: Option<Option<BlockNo>>,
-}
-impl SparseRehomeHost for PgSparseHost {
+
+impl SparseRehomeHost for PgSparseHost<'_, '_> {
     fn root_lsn(&self) -> Result<u64, SiftError> {
-        let mut buf = [0u8; BLCKSZ];
-        root_snapshot_copy(self.rel, &mut buf)?;
-        Ok(FsmRootPage::decode(&buf)?.page_lsn)
+        Ok(read_root(self.rel, Lock::Share)?.page().lsn())
     }
     fn sparse_repack_floor(&self) -> Result<(u32, bool), SiftError> {
-        if let Some(floor) = self.prefetched_floor {
-            return Ok((floor.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32), false));
+        if let Some(floor) = self.floor {
+            return Ok((block_or_invalid(floor), false));
         }
-        let rel_h = require_rel(self.rel, "sparse_repack_floor")?;
-        let mut buf = [0u8; BLCKSZ];
-        root_snapshot_copy(self.rel, &mut buf)?;
-        let root = FsmRootPage::decode(&buf)?;
+        let root = FsmRootPage::decode(read_root(self.rel, Lock::Share)?.page())?;
         if root.chain == 0 && root.slabs.len() <= 2 {
-            return Ok((BlockNo::INVALID.as_u32(), false));
+            return Ok((block_or_invalid(None), false));
         }
-        let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, (self.hw as usize).max(16))?;
-        let floor = plan_sparse_repack_floor(&dir, &root).map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
-        Ok((floor, true))
+        let max_pages = (self.high_water as usize).max(16);
+        let dir = SlabDirectory::load(&CAbiHost, rel_handle(self.rel), &root, max_pages)?;
+        Ok((block_or_invalid(plan_sparse_repack_floor(&dir, &root)), true))
     }
     fn list_head(&self, cls: i32) -> Result<u32, SiftError> {
-        let mut buf = [0u8; BLCKSZ];
-        root_snapshot_copy(self.rel, &mut buf)?;
-        sparse_list_head_from_root(&buf, cls)
+        sparse_list_head_from_root(read_root(self.rel, Lock::Share)?.page(), cls)
     }
     fn list_next(&self, cls: i32, blk: u32) -> Result<u32, SiftError> {
-        let mut buf = [0u8; BLCKSZ];
-        read_list_page_copy(self.rel, blk, cls, &mut buf)?;
-        let lp = sift_f2_fsm::pages::FsmListPage::decode(&buf, cls as u16)?;
-        Ok(lp.next_blk)
+        Ok(read_list_page(self.rel, blk, cls as u16, Lock::Share)?.page().list().next_blk)
     }
     fn rehome_list_page(&self, cls: i32, prev: u32, blk: u32) -> Result<u32, SiftError> {
-        unsafe { rehome_list_page(&mut *self.ctx.cast::<CFsmCtx>(), cls, prev, blk) }
+        rehome_list_page(&mut self.ctx.borrow_mut(), cls as u16, prev, blk)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists_with_floor(
-    ctx: *mut c_void,
-    rel: *mut HostRel,
-    loc: *const CRsRelLocator,
-    hw: u32,
+/// Moves list pages out of sparse slabs. Returns the moved pages, whether it read the slabs, and whether it is parked.
+pub(crate) fn rehome_sparse(
+    c: &mut FsmCtx<'_>,
     max_pages: u32,
     scan_max: u32,
-    prefetched_floor: Option<Option<BlockNo>>,
+    floor: Option<Option<BlockNo>>,
 ) -> Result<(u32, bool, bool), SiftError> {
-    let l = unsafe { req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")? };
-    let rel_loc: RelLocator = (*l).into();
-    let host = PgSparseHost { ctx, rel, hw, prefetched_floor };
+    let (rel, high_water) = (c.rel, c.high_water()?);
+    let (loc, host) = (locator(rel), PgSparseHost { ctx: RefCell::new(c), rel, high_water, floor });
     SPARSE_CURSORS.with(|cell| {
         let mut cursors = cell.borrow_mut();
-        let (m, s) = rehome_sparse_lists(&mut cursors, rel_loc, &host, max_pages, scan_max)?;
-        let p = cursors.get_mut(rel_loc).parked;
-        Ok((m, s, p))
+        let (moved, scanned) = rehome_sparse_lists(&mut cursors, loc, &host, max_pages, scan_max)?;
+        Ok((moved, scanned, cursors.get_mut(loc).parked))
     })
 }
 
@@ -220,156 +92,67 @@ pub(crate) fn with_online_reclaim_neg<R>(f: impl FnOnce(&OnlineReclaimNegativeCa
     ONLINE_RECLAIM_NEG.with(|cell| f(&cell.borrow()))
 }
 
-pub(crate) unsafe fn sift_rs_fsm_online_reclaim_neg_record(loc: *const CRsRelLocator, root_lsn: u64, hw: u32) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().record_clean((*l).into(), root_lsn, hw));
-    }
-}
-pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
-    root_page: *const u8,
-    pool_lost: bool,
-    names_all_extents: bool,
-    pool_span: u32,
-) -> Result<i32, sift_host::SiftError> {
-    let buf = unsafe { page_ref(root_page, "sift_rs_fsm_eval_meta_batch_take") }?;
-    eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)
-}
-pub fn sift_rs_fsm_expand_pool_window(lo: u32, mask: u32, pool_span: u32) -> Vec<u32> {
-    expand_pool_window(lo, mask, pool_span)
-}
-pub unsafe fn sift_rs_fsm_slab_set_in_page(
-    root_page: *mut u8,
-    owner_chain_page: *mut u8,
-    owner_blk: u32,
-    blk: u32,
-    free: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rbuf = page_mut(root_page, "sift_rs_fsm_slab_set_in_page")?;
-        let cbuf =
-            if owner_chain_page.is_null() { None } else { Some(page_mut(owner_chain_page, "owner_chain_page")?) };
-        slab_set_in_page(rbuf, cbuf, BlockNo::new(owner_blk), BlockNo::new(blk), free)
-    }
-}
-pub unsafe fn sift_rs_fsm_meta_pool_forget(loc: *const CRsRelLocator) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        DRY_POOLS.with(|cell| cell.borrow_mut().forget((*l).into()));
-    }
-}
-pub unsafe fn sift_rs_fsm_meta_pool_should_refill(loc: *const CRsRelLocator, retry_every: u32) -> bool {
-    match unsafe { loc.as_ref() } {
-        Some(l) => DRY_POOLS.with(|cell| cell.borrow_mut().should_try_refill((*l).into(), retry_every)),
-        None => false,
-    }
-}
-pub unsafe fn sift_rs_fsm_meta_pool_set_dry(loc: *const CRsRelLocator, dry: bool) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        DRY_POOLS.with(|cell| cell.borrow_mut().set_dry((*l).into(), dry));
-    }
-}
-pub unsafe fn sift_rs_fsm_alloc_touch_track(loc: *const CRsRelLocator, subid: u32) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        ALLOC_TOUCHED.with(|cell| cell.borrow_mut().track((*l).into(), subid));
-    }
-}
-pub unsafe fn sift_rs_fsm_alloc_touch_drain(clear_only: bool, on_loc: Option<unsafe fn(*const CRsRelLocator)>) {
-    if clear_only {
-        ALLOC_TOUCHED.with(|cell| cell.borrow_mut().clear());
-        return;
-    }
-    let locs = ALLOC_TOUCHED.with(|cell| cell.borrow_mut().drain_all());
-    if let Some(cb) = on_loc {
-        for loc in locs {
-            let c_loc = CRsRelLocator::from(loc);
-            unsafe { cb(&c_loc) };
-        }
-    }
-}
-pub unsafe fn sift_rs_fsm_alloc_touch_subxact(
-    is_abort: bool,
-    subid: u32,
-    parent_subid: u32,
-    on_abort: Option<unsafe fn(*const CRsRelLocator)>,
-) {
-    if is_abort {
-        let locs = ALLOC_TOUCHED.with(|cell| cell.borrow_mut().abort_subxact(subid));
-        if let Some(cb) = on_abort {
-            for loc in locs {
-                let c_loc = CRsRelLocator::from(loc);
-                unsafe { cb(&c_loc) };
-            }
-        }
-    } else {
-        ALLOC_TOUCHED.with(|cell| cell.borrow_mut().commit_subxact(subid, parent_subid));
-    }
-}
-pub(crate) unsafe fn sift_fsm_chain_memo_forget(loc: *const CRsRelLocator) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        let rel_loc: RelLocator = (*l).into();
-        SLAB_MEMOS.with(|cell| cell.borrow_mut().forget(rel_loc));
-        ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().forget(rel_loc));
-    }
-}
-pub unsafe fn sift_rs_fsm_chain_memo_find(loc: *const CRsRelLocator, head: u32, stamp: u64, blk: u32) -> Option<u32> {
-    let l = unsafe { loc.as_ref()? };
-    SLAB_MEMOS.with(|cell| {
-        let borrow = cell.borrow();
-        let (addrs, _) = borrow.lookup((*l).into(), head, stamp)?;
-        Some(find_slab_owner_in_addrs(addrs, blk).unwrap_or(BlockNo::INVALID.as_u32()))
-    })
-}
-pub unsafe fn sift_rs_fsm_chain_memo_put(
-    loc: *const CRsRelLocator,
-    head: u32,
-    stamp: u64,
-    starts: &[u32],
-    ends: *const u32,
-    owners: *const u32,
-    n: u32,
-) {
-    let (l, s, e, o) = unsafe {
-        let Some(l) = loc.as_ref() else {
-            return;
-        };
-        (l, starts, opt_slice(ends, n as usize), opt_slice(owners, n as usize))
-    };
-    let len = s.len().min(e.len()).min(o.len());
-    let mut addrs = Vec::with_capacity(len);
-    for i in 0..len {
-        addrs.push(SlabAddress { start: s[i], end: e[i], owner: o[i] });
-    }
-    SLAB_MEMOS.with(|cell| cell.borrow_mut().put((*l).into(), head, stamp, addrs));
-}
-pub unsafe fn sift_rs_fsm_chain_memo_with_free(loc: *const CRsRelLocator, head: u32, stamp: u64) -> u32 {
-    let Some(l) = (unsafe { loc.as_ref() }) else {
-        return 0;
-    };
-    SLAB_MEMOS.with(|cell| cell.borrow().lookup((*l).into(), head, stamp).map_or(0, |(_, wf)| wf))
-}
-pub unsafe fn sift_rs_fsm_chain_memo_set_free(loc: *const CRsRelLocator, head: u32, stamp: u64, blk: u32) {
-    if let Some(l) = unsafe { loc.as_ref() } {
-        SLAB_MEMOS.with(|cell| cell.borrow_mut().set_with_free((*l).into(), head, stamp, blk));
-    }
+pub(crate) fn online_reclaim_found_nothing(loc: RelLocator, root_lsn: u64, high_water: u32) {
+    ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().record_clean(loc, root_lsn, high_water));
 }
 
-pub unsafe fn sift_rs_fsm_stamp_detached_page(
-    page: *mut u8,
-    blk: u32,
-    cls: u16,
-    left: i32,
-    batch_tail: u32,
-    fence: u64,
-    is_queue: bool,
-    new_queue_next: u32,
-) -> Result<(u32, u32), sift_host::SiftError> {
-    let buf = unsafe { page_mut(page, "sift_rs_fsm_stamp_detached_page")? };
-    stamp_detached_release_page(buf, blk, cls, left, batch_tail, fence, is_queue, new_queue_next)
+pub(crate) fn meta_pool_forget(loc: RelLocator) {
+    DRY_POOLS.with(|cell| cell.borrow_mut().forget(loc));
 }
-pub unsafe fn sift_rs_fsm_advance_struct_head(
-    page: *mut u8,
-    drained: u32,
-    allow_head: bool,
-) -> Result<(), sift_host::SiftError> {
-    let buf = unsafe { page_mut(page, "sift_rs_fsm_advance_struct_head") }?;
-    advance_struct_head_page(buf, drained, allow_head)
+
+pub(crate) fn meta_pool_should_refill(loc: RelLocator, retry_every: u32) -> bool {
+    DRY_POOLS.with(|cell| cell.borrow_mut().should_try_refill(loc, retry_every))
+}
+
+pub(crate) fn meta_pool_set_dry(loc: RelLocator, dry: bool) {
+    DRY_POOLS.with(|cell| cell.borrow_mut().set_dry(loc, dry));
+}
+
+pub(crate) fn alloc_touch_track(loc: RelLocator, subid: u32) {
+    ALLOC_TOUCHED.with(|cell| cell.borrow_mut().track(loc, subid));
+}
+
+pub(crate) fn alloc_touch_clear() {
+    ALLOC_TOUCHED.with(|cell| cell.borrow_mut().clear());
+}
+
+/// Empties the tracker, and returns the relations it held.
+pub(crate) fn alloc_touch_drain() -> Vec<RelLocator> {
+    ALLOC_TOUCHED.with(|cell| cell.borrow_mut().drain_all())
+}
+
+/// The relations that an aborted subtransaction allocated from.
+pub(crate) fn alloc_touch_abort(subid: u32) -> Vec<RelLocator> {
+    ALLOC_TOUCHED.with(|cell| cell.borrow_mut().abort_subxact(subid))
+}
+
+pub(crate) fn alloc_touch_commit(subid: u32, parent_subid: u32) {
+    ALLOC_TOUCHED.with(|cell| cell.borrow_mut().commit_subxact(subid, parent_subid));
+}
+
+pub(crate) fn chain_memo_forget(loc: RelLocator) {
+    SLAB_MEMOS.with(|cell| cell.borrow_mut().forget(loc));
+    ONLINE_RECLAIM_NEG.with(|cell| cell.borrow_mut().forget(loc));
+}
+
+/// The chain page that lists the slab with the block. The outer `None` means that the chain is not known.
+pub(crate) fn chain_memo_find(loc: RelLocator, head: u32, stamp: u64, blk: u32) -> Option<Option<u32>> {
+    SLAB_MEMOS.with(|cell| {
+        let memos = cell.borrow();
+        let (slabs, _) = memos.lookup(loc, head, stamp)?;
+        Some(find_slab_owner_in_addrs(slabs, blk))
+    })
+}
+
+pub(crate) fn chain_memo_put(loc: RelLocator, head: u32, stamp: u64, slabs: Vec<SlabAddress>) {
+    SLAB_MEMOS.with(|cell| cell.borrow_mut().put(loc, head, stamp, slabs));
+}
+
+/// The chain page that last had a free page, or zero.
+pub(crate) fn chain_memo_with_free(loc: RelLocator, head: u32, stamp: u64) -> u32 {
+    SLAB_MEMOS.with(|cell| cell.borrow().lookup(loc, head, stamp).map_or(0, |(_, with_free)| with_free))
+}
+
+pub(crate) fn chain_memo_set_free(loc: RelLocator, head: u32, stamp: u64, blk: u32) {
+    SLAB_MEMOS.with(|cell| cell.borrow_mut().set_with_free(loc, head, stamp, blk));
 }

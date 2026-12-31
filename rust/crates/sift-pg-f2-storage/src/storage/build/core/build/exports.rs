@@ -48,7 +48,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();
         *b_rb(b) = bs_rowbuf_new(spec)?;
         *b_runcx(b) = bs_allocset_create(b.cx(), c"sift f2 build run".as_ptr())?.cast();
-        sift_r3_f2_build_refresh_budget(bs_raw.cast(), nparticipants)?;
+        sift_r3_f2_build_refresh_budget(&*bs_raw.cast::<sift_abi::HostF2Build>(), nparticipants)?;
         Ok(bs_raw.cast())
     }
 }
@@ -73,24 +73,26 @@ pub unsafe fn sift_r3_f2_build_scan(
                 (&raw mut scan).cast()
             ))?;
         }
-        let needs_usort = crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(bs)?;
-        if !sort.is_null() || needs_usort {
-            let mut u = ptr::null_mut();
-            sift_r3_bld_unique_begin_try(b.heap().cast(), b.index().cast(), *b.nparticipants(), sort, &mut u)?;
-            *b_unique(b) = u;
-        }
-        let reltuples = sift_r3_bld_table_index_scan_try(b.heap().cast(), b.index().cast(), info, progress, bs, scan)?;
-        if !(*b_unique(b)).is_null() {
-            sift_r3_bld_unique_end_try(*b_unique(b), !sort.is_null())?;
-        }
+        let needs_usort = crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(&*bs)?;
+        let mut unique = if !sort.is_null() || needs_usort {
+            KeySort::new(&*b.heap().cast(), &*b.index().cast(), *b.nparticipants(), sort)?
+        } else {
+            None
+        };
+        *b_unique(b) = unique.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
+        let scanned = sift_r3_bld_table_index_scan_try(b.heap().cast(), b.index().cast(), info, progress, bs, scan);
         *b_unique(b) = ptr::null_mut();
+        let reltuples = scanned?;
+        if let Some(unique) = unique {
+            unique.finish(!sort.is_null())?;
+        }
         sift_r3_bld_f2_progress_rows_flush(b_tick(b));
         if !(*b.stage()).is_null() {
             flush_stage_work(b)?;
             let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
             *b_rb(b) = ptr::null_mut();
-            sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
+            sift_r3_bs_shred_reset_keys_try(&*b.index().cast::<sift_abi::HostRel>())?;
             sift_r3_p1_mem_release_os(rb_freed);
             sift_r3_f2_stage_scan_done((*b.stage()).cast())?;
             return Ok(reltuples);
@@ -168,7 +170,7 @@ pub unsafe fn sift_r3_f2_build_end(bs: *mut sift_abi::HostF2Build) -> Result<(),
         let b = CBuildPtr(bs.cast());
         let mut freed = *b.budget() as usize;
         sift_r3_bld_derived_view_end(b.derived_ptr().cast_mut());
-        sift_r3_f2_build_stage_end(bs)?;
+        sift_r3_f2_build_stage_end(&*bs)?;
         if !(*b_rb(b)).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
@@ -226,14 +228,14 @@ pub unsafe fn sift_r3_f2_ambuild(
             }
             build_ranges(b, info, &plan)?;
             sift_r3_bld_ambuild_after_ranges_try(index, sample_cx, heap)?;
-            let ran_par = sift_r3_bld_par_run_try(heap, index, info, bs_raw, res_ptr)?;
+            let ran_par = sift_r3_bld_par_run_try(heap, index, info, &*bs_raw, res_ptr)?;
             if !ran_par {
-                sift_r3_f2_build_refresh_budget(bs_raw, 1)?;
+                sift_r3_f2_build_refresh_budget(&*bs_raw, 1)?;
                 if *b.ranges() > 1 || is_uniq {
                     let direct_spill =
                         stage_direct_spill_impl(*b_est_comp_bytes(b), stage_pool_cap_impl(*b.budget() as usize));
                     sift_r3_f2_build_stage_begin(
-                        bs_raw,
+                        &*bs_raw,
                         false,
                         direct_spill,
                         *b_est_comp_bytes(b) as usize,
@@ -249,9 +251,9 @@ pub unsafe fn sift_r3_f2_ambuild(
                 sift_r3_bld_gate_scan_try()?;
                 (*res_ptr).heap_tuples = sift_r3_f2_build_scan(bs_raw, info, ptr::null_mut(), true, ptr::null_mut())?;
                 if !(*b.stage()).is_null() {
-                    let p1 = sift_r3_f2_build_stage_p1_summary(bs_raw);
+                    let p1 = sift_r3_f2_build_stage_p1_summary(&*bs_raw);
                     let mut uok = false;
-                    sift_r3_bld_stage_check_unique_try(*b.stage(), bs_raw, ptr::null_mut(), &mut uok)?;
+                    sift_r3_bld_stage_check_unique_try(*b.stage(), &*bs_raw, ptr::null_mut(), &mut uok)?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     let mut sc = ptr::null_mut();
                     let p1_arr = [p1.cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>().cast_const()];
@@ -264,15 +266,15 @@ pub unsafe fn sift_r3_f2_ambuild(
                         1,
                         &mut sc,
                     )?;
-                    sift_r3_f2_build_stage_set_shared_codecs(bs_raw, sc.cast());
-                    sift_r3_f2_build_fuse_begin(bs_raw)?;
-                    let _fz = sift_r3_f2_build_fuse_decide(bs_raw, sc.cast(), 1)?;
+                    sift_r3_f2_build_stage_set_shared_codecs(&*bs_raw, sc.cast());
+                    sift_r3_f2_build_fuse_begin(&*bs_raw)?;
+                    let _fz = sift_r3_f2_build_fuse_decide(&*bs_raw, sc.cast(), 1)?;
                     sift_r3_bld_progress_build_phase(c"spill_merge".as_ptr(), *b.ranges());
-                    sift_r3_f2_build_stage_merge(bs_raw, ptr::null_mut())?;
+                    sift_r3_f2_build_stage_merge(&*bs_raw, ptr::null_mut())?;
                     sift_r3_bld_progress_build_phase(c"write".as_ptr(), 1);
-                    let _any = sift_r3_f2_build_commit_ranged(bs_raw)?;
+                    let _any = sift_r3_f2_build_commit_ranged(&*bs_raw)?;
                     crate::f2::storage::build::core::stage_abi::sift_r3_st_progress_build_unit();
-                    sift_r3_f2_build_fuse_end(bs_raw, true, is_conc)?;
+                    sift_r3_f2_build_fuse_end(&*bs_raw, true, is_conc)?;
                 }
                 sift_r3_bld_stats_set(b_stage_stats(b).cast(), *b.ranges(), *b.parts_written(), 0);
             }

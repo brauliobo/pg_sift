@@ -142,7 +142,7 @@ fn merge_column(m: &mut CDictMerge, c: usize, inputs: &[OwnedDict]) -> Result<()
 }
 
 pub unsafe fn sift_dict_merge_plan_from(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u32,
     p_2: *const *const c_void,
     p_3: *const *mut sift_pg_col::host::types::CSiftPart,
@@ -153,14 +153,14 @@ pub unsafe fn sift_dict_merge_plan_from(
     p_8: usize,
 ) -> *mut CDictMerge {
     unsafe {
-        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+        pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| {
             sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5.cast(), p_6, p_7, p_8, out)
         })
     }
 }
 
 pub unsafe fn sift_rs_dict_merge_plan_from(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u32,
     at: *const *const c_void,
     opened: *const *mut sift_pg_col::host::types::CSiftPart,
@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                 let part = if !opened_k.is_null() {
                     opened_k
                 } else {
-                    sift_f2d_compact_open_input_try(rel, (*at.add(k)).cast(), part_id, &mut icx)?
+                    sift_f2d_compact_open_input_try(rel.as_ptr(), (*at.add(k)).cast(), part_id, &mut icx)?
                 };
                 let mut held = 0usize;
                 let mut load_err: Option<sift_host::SiftError> = None;

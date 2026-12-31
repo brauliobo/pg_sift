@@ -45,7 +45,7 @@ fn hyb_class_helper(
 
 pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     hx_opaque: *const c_void,
-    rel: *mut HostRel,
+    rel: &HostRel,
     in_parts: &[CSiftHybridIn],
     ngens: c_int,
     dom: c_int,
@@ -93,6 +93,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
             let dirs = opt_slice(hin.dir, hin.ngranules as usize);
             let (gran_i, _, _) = hyb_class_helper(hx_opaque, 5, p as i32, 0, 0, ptr::null_mut(), ptr::null_mut())?;
             let gran_rows_cap = gran_i as u16;
+            let marks = hin.marks.get();
             for (g_idx, gd) in dirs.iter().enumerate() {
                 let g = g_idx as u32;
                 let row_dead = if hin.dead.all.is_null() { false } else { !(*hin.dead.all.add(g_idx)).is_null() };
@@ -114,7 +115,7 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                 };
                 let (ep, ep_ok, _) = hyb_class_helper(hx_opaque, 3, p as i32, g, 0, ptr::null_mut(), ptr::null_mut())?;
                 let mut rew = hin.force_rewrite
-                    || !hin.km_ok
+                    || marks.is_none()
                     || !cubes_ok
                     || !xpass
                     || row_dead
@@ -129,16 +130,9 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
                 }
                 let mut lo = [0u8; 40];
                 let mut hi = [0u8; 40];
-                let kbu = usize::from(kb).min(40);
-                if hin.km_ok {
-                    let ng_in = hin.km.ngranules as usize;
-                    let stride = kbu * if hin.km.has_hi { 2 } else { 1 };
-                    let km_bytes = opt_slice(hin.km.base, ng_in.saturating_mul(stride));
-                    let off = g_idx * stride;
-                    lo[..kbu].copy_from_slice(&km_bytes[off..off + kbu]);
-                    if hin.km.has_hi {
-                        hi[..kbu].copy_from_slice(&km_bytes[off + kbu..off + 2 * kbu]);
-                    }
+                if let Some((marks, high)) = marks.and_then(|marks| Some((marks, marks.hi(g)?))) {
+                    lo[..high.len()].copy_from_slice(marks.lo(g));
+                    hi[..high.len()].copy_from_slice(high);
                 } else {
                     hyb_class_helper(hx_opaque, 4, p as i32, g, 0, lo.as_mut_ptr(), hi.as_mut_ptr())?;
                 }

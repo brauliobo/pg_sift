@@ -15,7 +15,7 @@ struct BlocksLockGuard {
 }
 impl Drop for BlocksLockGuard {
     fn drop(&mut self) {
-        unsafe { sift_f2s3_chk_blocks_unlock(self.rel, self.held) };
+        unsafe { sift_f2s3_chk_blocks_unlock(&*self.rel, self.held) };
     }
 }
 struct WalkCollect {
@@ -78,7 +78,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
             );
         }
         let mut wc = WalkCollect { high_water, seq: 0, claims: Vec::new(), oob: None };
-        let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+        let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(&*rel)?;
         let mut walk = crate::f2::manifest::rt::walk::CSiftF2BlockWalk::new(
             rel,
             meta,

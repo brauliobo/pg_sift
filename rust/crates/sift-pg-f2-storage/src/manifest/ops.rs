@@ -1,12 +1,12 @@
 use super::{in_slice, page_mut, page_ref};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::manifest::edit::{merge_partition_bounds, split_partition_entry};
 use sift_f2_manifest::part_tail::validate_part_tail_payload;
-use sift_f2_manifest::partdir::{dedup_sorted_leaves, int_search, leaf_search, validate_partdir_page_buf};
+use sift_f2_manifest::partdir::{leaf_search, validate_partdir_page_buf};
 use sift_f2_manifest::partlist::{decode_partlist_anchor_from_page, fold_entry, format_partlist_delta_page};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::{BlockNo, SiftError};
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn sift_rs_mf_partlist_anchor(
@@ -70,11 +70,6 @@ pub(crate) unsafe fn sift_mf_fold_entry(e: *mut SiftPartitionEntry, parts: &[Sif
         fold_entry(entry, slice);
     }
 }
-pub(crate) unsafe fn sift_mf_refresh_hot_active(e: *mut SiftPartitionEntry) {
-    if let Some(entry) = unsafe { e.as_mut() } {
-        entry.refresh_hot_active();
-    }
-}
 pub(crate) unsafe fn sift_rs_part_tail_validate_payload(page: *const u8) -> *const c_char {
     let Ok(buf) = (unsafe { page_ref(page, "sift_rs_part_tail_validate_payload") }) else {
         return c"a partition tail page has an unexpected payload length".as_ptr();
@@ -116,25 +111,7 @@ pub unsafe fn sift_rs_mf_leaf_search(entries: *const SiftPartitionEntry, n: i32,
     let (slice, k) = unsafe { (opt_slice(entries, n.max(0) as usize), &*key.cast::<BoundBytes>()) };
     leaf_search(slice, k) as i32
 }
-pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *const u8) -> i32 {
-    if keys.is_null() || key.is_null() || n <= 1 {
-        return 0;
-    }
-    let (slice, k) = unsafe { (opt_slice(keys, n.max(0) as usize), &*key.cast::<BoundBytes>()) };
-    int_search(slice, k) as i32
-}
-pub fn sift_rs_mf_dedup_leaves(leaves: &mut [i32], n: u32) -> i32 {
-    if leaves.is_empty() || n == 0 {
-        return 0;
-    }
-    let slice = leaves;
-    dedup_sorted_leaves(slice) as i32
-}
-fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
-    if rel_name.is_null() {
-        return err;
-    }
-    let name = unsafe { CStr::from_ptr(rel_name) }.to_string_lossy();
+fn prefix_rel_err(name: &str, err: SiftError) -> SiftError {
     let msg = format!("sift index \"{name}\": {err}");
     let kind = match err.kind() {
         sift_host::SiftErrorKind::InvalidParam { .. } => sift_host::SiftErrorKind::InvalidParam { msg },
@@ -145,7 +122,7 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
 }
 
 pub unsafe fn sift_rs_mf_split_entry(
-    rel_name: *const c_char,
+    rel_name: &str,
     ent: *mut SiftPartitionEntry,
     split_key: *const u8,
     new_id: u64,
@@ -172,7 +149,7 @@ pub unsafe fn sift_rs_mf_split_entry(
     }
 }
 pub unsafe fn sift_rs_mf_merge_bounds(
-    rel_name: *const c_char,
+    rel_name: &str,
     keep: *mut SiftPartitionEntry,
     drop_ent: *const SiftPartitionEntry,
     drop_is_right: bool,

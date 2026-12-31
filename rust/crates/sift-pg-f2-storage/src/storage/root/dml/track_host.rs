@@ -212,8 +212,10 @@ unsafe fn stage_for_target(
     let mut staged = false;
     if is_update {
         let queued = unsafe { take_update(t.stage, Some(next_tid_u64))? };
-        let kept = queued
-            .map_or_else(|| unsafe { sift_f2s3_trk_unchanged_take_rs(idx.cast(), next_ip) }, |(_, by)| by.unchanged);
+        let kept = queued.map_or_else(
+            || unsafe { sift_f2s3_trk_unchanged_take_rs(&*idx.cast::<sift_abi::HostRel>(), next_ip) },
+            |(_, by)| by.unchanged,
+        );
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
         let mut has_range = false;
         if held {
@@ -339,9 +341,9 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                     leaf::f2r_open_track(entry_index, output, eb)
                 })?;
                 let idx = oc;
-                let m = read_meta_inner(idx.cast())?;
+                let m = read_meta_inner(&*idx.cast::<sift_abi::HostRel>())?;
                 if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
-                    meta_edit_inner(idx.cast(), MetaEdit::Clear)?;
+                    meta_edit_inner(&*idx.cast::<sift_abi::HostRel>(), MetaEdit::Clear)?;
                 }
                 leaf::f2r_mute_track(idx.cast(), entry);
             }
@@ -423,7 +425,7 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                     if cr.is_null() {
                         continue;
                     }
-                    let copy = cc.copy && meta_copies_trigger_inner(cr.cast(), tgoid)?;
+                    let copy = cc.copy && meta_copies_trigger_inner(&*cr.cast::<sift_abi::HostRel>(), tgoid)?;
                     if copy && !cc.skip {
                         let mut ct = TrackTargetRs::default();
                         setup_target(ctx.cx, cr.cast(), tg_rel.cast(), &mut ct)?;
@@ -449,14 +451,20 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: *mut sift_abi::HostCallInfo) -> Re
                 journal_ended_inner(
                     ctx.own.index,
                     ctx.own.journal_att,
-                    tg_rel.cast(),
+                    &*tg_rel.cast::<sift_abi::HostRel>(),
                     trig_tup.cast(),
                     new_tup.cast(),
                 )?;
             }
             for cp in &ctx.copies {
                 if cp.journal_att != 0 {
-                    journal_ended_inner(cp.index, cp.journal_att, tg_rel.cast(), trig_tup.cast(), new_tup.cast())?;
+                    journal_ended_inner(
+                        cp.index,
+                        cp.journal_att,
+                        &*tg_rel.cast::<sift_abi::HostRel>(),
+                        trig_tup.cast(),
+                        new_tup.cast(),
+                    )?;
                 }
             }
             let tc = sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
@@ -495,7 +503,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     })?;
                     let idx = c.idx;
                     let init_hash = c.hash;
-                    let m = read_meta_inner(idx.cast())?;
+                    let m = read_meta_inner(&*idx.cast::<sift_abi::HostRel>())?;
                     leaf::f2r_index_close(idx.cast(), true);
                     *out = usize::from(init_hash == m.schema_hash);
                 }
@@ -522,7 +530,8 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let heap = c.heap;
                     let allow_rearm = c.allow_rearm;
                     let ts = c.ts;
-                    let sr = super::track_prims::trk_seal_step(idx.cast(), allow_rearm, true, ts);
+                    let sr =
+                        super::track_prims::trk_seal_step(&*idx.cast::<sift_abi::HostRel>(), allow_rearm, true, ts);
                     leaf::f2r_index_close(idx.cast(), true);
                     if !heap.is_null() {
                         leaf::f2r_close_heap(heap);
@@ -545,9 +554,16 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let idx = c.idx;
                     let heap = c.heap;
                     let snap = c.snap;
-                    let m = read_meta_inner(idx.cast());
+                    let m = read_meta_inner(&*idx.cast::<sift_abi::HostRel>());
                     let heard = m.as_ref().ok().and_then(|_| {
-                        super::track::track_readiness_ver(idx.cast(), heap, snap, ptr::null_mut(), ptr::null_mut()).ok()
+                        super::track::track_readiness_ver(
+                            &*idx.cast::<sift_abi::HostRel>(),
+                            &*heap,
+                            snap,
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                        )
+                        .ok()
                     });
                     leaf::f2r_index_close(idx.cast(), true);
                     leaf::f2r_close_heap(heap);

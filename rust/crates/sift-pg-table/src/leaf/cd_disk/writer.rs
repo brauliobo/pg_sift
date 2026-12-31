@@ -36,7 +36,7 @@ fn disk_release_blks_quiet(rel: *mut sift_abi::HostRel, blks: &[u32]) {
         return;
     }
     let ext: Vec<CSiftExtent> = blks.iter().map(|&b| CSiftExtent { start: b, nblocks: 1 }).collect();
-    unsafe { sift_fsm_release_quiet(rel, ext.as_ptr(), ext.len() as i32, 0) };
+    unsafe { sift_fsm_release_quiet(rel.as_ref(), ext.as_ptr(), ext.len() as i32, 0) };
 }
 pub unsafe fn cd_disk_release_and_free(d_p: *mut DiskChainRs, is_abort: bool) {
     let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
@@ -201,7 +201,7 @@ fn lock_tail_buf_rs(rel: *mut sift_abi::HostRel, tb: u32, pid: u32) -> Result<i3
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         (sift_f2_pg_blk_read_try(rel, tb, BUFFER_LOCK_EXCLUSIVE, &mut buf, &mut page))?;
-        let w = sift_part_tail_page_check(rel, page.cast(), tb, pid, 0);
+        let w = sift_part_tail_page_check(&*rel, page.cast(), tb, pid, 0);
         if !w.is_null() {
             sift_f2_pg_buf_unlock_release(buf);
             let ws = core::ffi::CStr::from_ptr(w).to_string_lossy();
@@ -244,7 +244,7 @@ pub(super) unsafe fn dd_op_rs(ctx: *mut c_void, op: c_int, a_p: *mut CDiskOpArg,
             }
             let mut loc = CRelFileLocator::default();
             sift_f2_pg_rel_info(d.rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            sift_fsm_note_orphans(ptr::from_ref(&loc));
+            sift_fsm_note_orphans(&loc);
             return SiftStatus::Ok;
         }
         {
@@ -307,11 +307,11 @@ pub(super) unsafe fn dd_op_rs(ctx: *mut c_void, op: c_int, a_p: *mut CDiskOpArg,
                         cd_xlog_done(xlog.as_mut_ptr().cast())?;
                         x.hbuf = 0;
                     }
-                    6 => a.blk = sift_fsm_alloc_meta_page(d.rel),
+                    6 => a.blk = sift_fsm_alloc_meta_page(&*d.rel),
                     7 => a.u64_a = sift_manifest_new_gen(d.rel, a.u32_a),
                     8 => x.tbuf = lock_tail_buf_rs(d.rel, d.tail_blk, x.pid)?,
                     10 => {
-                        let obuf = cd_blk_new(d.rel, a.blk)?;
+                        let obuf = cd_blk_new(&*d.rel, a.blk)?;
                         sift_cddir_xlog_append(
                             d.rel.cast(),
                             (obuf, x.tbuf),

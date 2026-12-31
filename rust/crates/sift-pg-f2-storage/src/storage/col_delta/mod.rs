@@ -192,14 +192,14 @@ pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     }
     a
 }
-pub(crate) fn cd_corrupt(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool) -> SiftError {
+pub(crate) fn cd_corrupt(rel: &HostRel, msg: *const c_char, part_id: u64, has_part: bool) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_corrupt_try(rel, msg, part_id, has_part, &mut eb) };
+    let st = unsafe { sift_cd_pg_corrupt_try(rel.as_ptr(), msg, part_id, has_part, &mut eb) };
     err_from_buf(st, &eb)
 }
-pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> SiftError {
+pub(crate) fn cd_serial_err(rel: &HostRel, recycled: bool, part_id: u64) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
+    let st = unsafe { sift_cd_pg_serial_err_try(rel.as_ptr(), recycled, part_id, &mut eb) };
     err_from_buf(st, &eb)
 }
 #[unsafe(no_mangle)]

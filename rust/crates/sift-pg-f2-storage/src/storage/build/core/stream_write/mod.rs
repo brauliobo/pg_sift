@@ -11,7 +11,7 @@ pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
     plan: *const sift_pg_sys::pg::Plan,
 ) -> Result<(), SiftError> {
-    unsafe { *w.pa() = sift_r3_bs_preagg_begin_try(*w.rel(), plan.cast(), *w.pa_cap())? };
+    unsafe { *w.pa() = sift_r3_bs_preagg_begin_try(&*(*w.rel()), plan.cast(), *w.pa_cap())? };
     Ok(())
 }
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};

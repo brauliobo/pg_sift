@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_host_derived_is_preagg_global(index: *mut sift_abi::Ho
     unsafe { sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL }
 }
 #[inline]
-pub(crate) fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> bool {
+pub(crate) fn sift_host_derived_backpressure(index: &sift_abi::HostRel) -> bool {
     if sift_fsm_quarantine_backpressure_min(index, 1) {
         crate::host::sift_maint_skip(SKIP_STORAGE_PRESSURE as _);
         return true;
@@ -200,7 +200,7 @@ pub(crate) fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> b
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut sift_abi::HostRel, ver: u64) -> u64 {
-    unsafe { sift_transform_max_seq_at_version(base_rel, ver) }
+    unsafe { sift_transform_max_seq_at_version(&*base_rel, ver) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_host_derived_new_gen(index: *mut sift_abi::HostRel) ->
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_tail_shrink_standby(index: *mut sift_abi::HostRel) -> bool {
-    unsafe { pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(index, false)).standby_skipped }
+    unsafe { pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(&*index, false)).standby_skipped }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_request_tail_shrink(index: *mut sift_abi::HostRel) {
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_host_derived_request_tail_shrink(index: *mut sift_abi:
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_meta_note_ok(index: *mut sift_abi::HostRel, start_ts: i64) {
-    unsafe { sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start_ts, false) }
+    unsafe { sift_col_meta_note_ok(&*index, SIFT_JOB_ROLLUP, start_ts, false) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_bytes() -> u64 {

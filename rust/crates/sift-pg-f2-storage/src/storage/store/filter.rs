@@ -26,11 +26,8 @@ unsafe fn sift_dyn_subcol_zone(p: *const SiftDynPart, subcol: c_int, g: u32) -> 
 use crate::f2::storage::build::scan::op_dispatch::{
     sift_dict_pred_prepare, sift_fsst_pred_prepare, sift_part_dict_load,
 };
+use crate::host::sift_granule_exc_payload;
 use crate::host::{sift_cfilt_compile, sift_granule_filter_compressed_live_ex};
-#[inline]
-unsafe fn sift_granule_exc_payload(v: *const SiftGranuleView, col: c_int, i: c_int, len: *mut u32) -> *const c_char {
-    unsafe { crate::host::sift_granule_exc_payload(v.cast(), col, i, len) }
-}
 use crate::host::{sift_granule_str_codes, sift_granule_tags};
 pub(super) fn active_filters(
     filter: *mut SiftLazyFilter,
@@ -112,7 +109,7 @@ pub(super) fn skip_query(
     }
 }
 pub(super) fn probe_skip(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     skip: *mut CSkipReader,
     query: *mut sift_pg_sys::pg::Query,
@@ -138,7 +135,7 @@ pub(super) fn probe_skip(
 }
 pub(super) fn point_dir(rel: *mut sift_abi::HostRel, pin: *mut CSiftF2PartPin) -> Result<*mut CPointDir, SiftError> {
     unsafe {
-        pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, pin.cast()).cast_mut().cast())
+        pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_point(&*rel, pin.cast()).cast_mut().cast())
     }
 }
 
@@ -155,7 +152,7 @@ pub(super) fn point_candidates(
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::point_dir::candidates::sift_point_dir_cands(
-                rel,
+                &*rel,
                 part,
                 dir.cast(),
                 schema.cast(),
@@ -212,7 +209,7 @@ pub(super) fn verify_rows(
     }
 }
 pub(super) fn seed_filter(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     desc: *mut sift_abi::PgTupleDesc,
     preds: *mut c_void,
@@ -225,7 +222,7 @@ pub(super) fn seed_filter(
         })
     }
 }
-pub(super) fn pin_dynamic(rel: *mut sift_abi::HostRel, pin: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn pin_dynamic(rel: &sift_abi::HostRel, pin: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_dyn(rel, pin).cast_mut()) }
 }
 pub(super) fn dynamic_stats(
@@ -286,7 +283,7 @@ pub(super) fn zone_admits(
 }
 
 pub(super) fn blocks_pred(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     pin: *mut CSiftF2PartPin,
     part: *mut sift_pg_col::host::types::CSiftPart,
     def: *const CColDef,
@@ -300,7 +297,7 @@ pub(super) fn blocks_pred(
         pg_try(move || {
             crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
                 crate::f2::storage::part::pin_scan::SiftF2ExcBlocksPredArgs {
-                    rel,
+                    rel: rel.as_ptr(),
                     pin: pin.cast(),
                     part,
                     def,
@@ -342,7 +339,7 @@ pub(super) fn exc_payload(
     unsafe {
         pg_try(move || {
             let mut len: u32 = 0;
-            let payload = sift_granule_exc_payload(view, phys, row, &mut len).cast_mut();
+            let payload = sift_granule_exc_payload(view.cast(), phys, row, &mut len).cast_mut();
             let length: u64 = u64::from(len);
             (payload, length)
         })

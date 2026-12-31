@@ -106,13 +106,13 @@ unsafe fn sift_cc_blob_ints(body: *const c_char, body_len: u32, nnonnull: u32, f
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints};
 use crate::storage::compact::runner::pg_leaves::sift_f2c_hyb_cdict_register;
 pub(crate) unsafe fn hyb_adopt_codecs_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     dom_part: *const CSiftPart,
     dp: *mut CSiftHybridDictPlan,
     nc: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ds = pg_try(move || sift_part_codec_dicts(rel, dom_part))?;
+        let ds = pg_try(move || sift_part_codec_dicts(rel.as_ptr(), dom_part))?;
         if ds.is_null() {
             return Ok(());
         }
@@ -142,7 +142,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 }
                 let buf = pg_alloc(ptr::null_mut(), (e.len as usize).max(1), false);
                 *dpr.fsst_raw.add(cu) = buf.cast();
-                sift_part_read_section_bytes(rel, dom_part, sec, e.off, e.len, buf.cast());
+                sift_part_read_section_bytes(rel.as_ptr(), dom_part, sec, e.off, e.len, buf.cast());
                 *dpr.fsst_rawlen.add(cu) = e.len as u32;
                 *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD as u8;
                 if di.kind == SIFT_DICT_KIND_FSST as u8 && !di.fsst.is_null() {
@@ -282,7 +282,7 @@ pub unsafe fn sift_hybrid_build_dict_plan(
         }
         pg_rs_call_out(h.rel, false, |ok, eb| {
             sift_rs_hyb_build_dict_plan_full(
-                h.rel,
+                &*h.rel,
                 h.in_parts,
                 h.ngens,
                 h.spec,

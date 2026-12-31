@@ -12,7 +12,7 @@ use crate::lock::esc::{
 };
 use crate::lock::tier1::sift_rowlock_release_tier1;
 use core::ffi::c_int;
-use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_base::c::limit_of;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 fn take_page(
@@ -209,15 +209,14 @@ pub unsafe fn esc_before_row_lock_impl(
 fn rel_row_cap() -> u32 {
     let bytes = sift_cache_limit_bytes() as u64;
     let rows = bytes / 24 / (SIFT_TOUCHED_ROW_BYTES + 16);
-    let lim = unsafe { sift_host_limit_get(c"rowlock_rel_rows".as_ptr(), i64::from(SIFT_ROWLOCK_REL_ROW_CAP)) } as u64;
+    let lim = limit_of(c"rowlock_rel_rows", i64::from(SIFT_ROWLOCK_REL_ROW_CAP)) as u64;
     lim.min((rows / SIFT_TOUCHED_CHUNK_ROWS).max(1) * SIFT_TOUCHED_CHUNK_ROWS) as u32
 }
 const SIFT_ROWLOCK_ESCALATE_AT: u32 = 32768;
 const SIFT_ROWLOCK_SPILL_CAP: u32 = 524_288;
 use crate::common::LOCK_TUPLE_EXCLUSIVE;
 fn esc_eff_caps_local(base_rel_cap: u32, mode: c_int) -> (u32, u32) {
-    let lim =
-        unsafe { sift_host_limit_get(c"rowlock_escalate_at".as_ptr(), i64::from(SIFT_ROWLOCK_ESCALATE_AT)) } as u32;
+    let lim = limit_of(c"rowlock_escalate_at", i64::from(SIFT_ROWLOCK_ESCALATE_AT)) as u32;
     let (cache_kb, temp_lim) = (sift_r3_esc_backend_cache_kb(), sift_r3_esc_temp_file_limit());
     if lim < SIFT_ROWLOCK_ESCALATE_AT || cache_kb < 4096 || temp_lim >= 0 {
         (lim, base_rel_cap)
@@ -231,8 +230,7 @@ fn esc_allow_rel_whole_local(nparts: u32, stripe_full: bool, pglm: bool) -> bool
     if stripe_full || pglm {
         return true;
     }
-    let lim =
-        unsafe { sift_host_limit_get(c"rowlock_escalate_at".as_ptr(), i64::from(SIFT_ROWLOCK_ESCALATE_AT)) } as u32;
+    let lim = limit_of(c"rowlock_escalate_at", i64::from(SIFT_ROWLOCK_ESCALATE_AT)) as u32;
     lim < SIFT_ROWLOCK_ESCALATE_AT && nparts <= 1
 }
 pub fn sift_esc_should_escalate(locator: RelFileLocator, part_id: u64, mode: c_int, stripe_full: bool) -> bool {
@@ -320,8 +318,7 @@ pub unsafe fn esc_promote_impl(
         let mut loc = RelFileLocator::default();
         let (mut dbid, mut relid) = (0u32, 0u32);
         sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
-        let part_rel_lim =
-            sift_host_limit_get(c"rowlock_part_rel".as_ptr(), i64::from(SIFT_ROWLOCK_PART_TO_REL_AT)) as u32;
+        let part_rel_lim = limit_of(c"rowlock_part_rel", i64::from(SIFT_ROWLOCK_PART_TO_REL_AT)) as u32;
         let (ri, pi, whole, t_idx, esc_mode, must, split_pinned) = ESC.with(|cell| {
             let mut st = cell.borrow_mut();
             let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);

@@ -1,4 +1,6 @@
+use crate::f2::storage::l0::uniq::build::order_is_unique;
 use crate::storage::build::core::stage::*;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 
 pub unsafe fn sift_r3_f2_stage_begin(
@@ -35,9 +37,9 @@ pub unsafe fn sift_r3_f2_stage_begin(
             if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE {
                 st.epoch_rows = epoch_window_rows(spec, budget);
             }
-            let nkeys = sift_r3_st_index_nkeys(index);
-            let umatches = sift_r3_st_unique_order_matches_try(index, f)?;
-            if umatches {
+            let index = &*index;
+            if order_is_unique(index, &*f.cast())? {
+                let nkeys = index.index().map_or(0, |shape| shape.keys as c_int);
                 st.key_spec.ncols = nkeys;
                 st.key_spec.kinds = st.key_kinds.as_ptr();
                 st.key_spec.nsort = nkeys;
@@ -276,7 +278,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), Si
         for b in 0..st.nbuckets as usize {
             let bf = *st.spill_buckets.add(b);
             if !bf.is_null() {
-                sift_r3_st_buffile_export_close_try(bf)?;
+                sift_r3_st_buffile_export_close_try(&*bf)?;
                 *st.spill_buckets.add(b) = ptr::null_mut();
                 (*st.slots.add(st.worker_id as usize)).spilled = true;
             }
@@ -354,7 +356,6 @@ pub unsafe extern "C" fn sift_stage_spill_bucket_name(
 pub unsafe extern "C" fn sift_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
     unsafe { sift_r3_f2_stage_claim_order(&*st, order, rem) };
 }
-pub use crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_cmp_tail as sift_f2_stage_cursor_cmp_tail;
 pub unsafe extern "C" fn sift_f2_stage_own_fds(budget: usize, k: c_int) -> c_int {
     crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_own_fds(budget, k)
 }

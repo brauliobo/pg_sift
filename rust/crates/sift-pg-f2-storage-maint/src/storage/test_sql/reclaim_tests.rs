@@ -96,7 +96,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
             pg_free(mr.entries);
@@ -152,7 +152,7 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let rel = open_idx_share_nolock(fcinfo)?;
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
-        let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
+        let mr = { mf_read_range(&*rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
             pg_free(mr.entries);
@@ -186,7 +186,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let mut unaborted = false;
         let mut image = ptr::null_mut();
         sift_r3_dv_image_read(
-            rel.raw(),
+            &*rel.raw(),
             (&raw const d).cast::<CPartDesc>(),
             rows.as_ptr(),
             &mut unaborted,
@@ -254,7 +254,7 @@ pub fn sql_f2_visible(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let (mut st_vis, mut count) = (CVisStats::default(), 0u64);
     unsafe {
         sift_rs_part_count_visible(
-            rel.raw(),
+            &*rel.raw(),
             (&raw const d).cast::<CPartDesc>(),
             entry.part_id as u32,
             pend,

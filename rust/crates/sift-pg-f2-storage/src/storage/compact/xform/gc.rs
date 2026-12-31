@@ -33,7 +33,7 @@ use sift_host::SiftError;
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
 #[inline]
 unsafe fn sift_part_move_tail(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     cut: u32,
     to: *const CExtent,
@@ -75,7 +75,7 @@ unsafe fn parse_raw_or_free(raw: *mut u8, len: u64, rv: &mut CSiftTransformRootV
     Ok(true)
 }
 unsafe fn read_part_root_view_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     rv: &mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
@@ -87,7 +87,7 @@ unsafe fn read_part_root_view_try(
         if rcache_lookup_part_try(rel, hblk, pgen, rv)? {
             return Ok(true);
         }
-        let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
+        let (raw, len) = read_sec_raw_try(rel.as_ptr(), part, SEC_TRANSFORM_EVENT)?;
         note_root_read();
         if raw.is_null() {
             return Ok(false);
@@ -107,7 +107,7 @@ fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
     }
 }
 fn part_blocks_inner(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
 ) -> Result<Option<Vec<CExtent>>, SiftError> {
@@ -138,7 +138,7 @@ fn part_blocks_inner(
     }
 }
 pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
     out_ext: &mut *mut CExtent,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
     }
 }
 pub(crate) unsafe fn sift_rs_xform_verify_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     root_part: *const CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         if { sift_f2d_part_section(root_part, SEC_TRANSFORM_EVENT) }.is_null() {
             return Ok(());
         }
-        let (raw, len) = read_sec_raw_try(rel, root_part, SEC_TRANSFORM_EVENT)?;
+        let (raw, len) = read_sec_raw_try(rel.as_ptr(), root_part, SEC_TRANSFORM_EVENT)?;
         if raw.is_null() {
             return Ok(());
         }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
     }
 }
 pub(crate) unsafe fn sift_rs_xform_prune_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     named: *const CSiftU64SetPrefix,
     min_preagg_version: u64,
     min_corr_ack_seq: u64,
@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                     let re_p = if rel_ext.is_empty() { ptr::null_mut() } else { rel_ext.as_mut_ptr() };
                     let nrel = rel_ext.len() as c_int;
                     pg_try_void(move || {
-                        sift_f2s_commit_lineage_cas(rel, nr_p, or_p, re_p, nrel);
+                        sift_f2s_commit_lineage_cas(rel.as_ptr(), nr_p, or_p, re_p, nrel);
                     })
                 })();
                 if let Err(e) = cas_res {
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
 }
 
 pub(crate) unsafe fn sift_rs_xform_move_event_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     slot: u32,
     gen_val: u64,
     header: u32,
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let mut new_raw: *mut u8 = ptr::null_mut();
         let mut new_raw_len = 0u64;
         {
-            let _vac = VacReadGuard::begin(rel)?;
+            let _vac = VacReadGuard::begin(rel.as_ptr())?;
             let mut meta_buf = [0u8; 512];
             let _ = read_meta_dir_try(rel, &mut meta_buf)?;
             if let Some(oref) = find_lineage_ref_try(rel, meta_buf.as_ptr())? {
@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         }
         if !moved {
             if nto > 0 {
-                sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize), nto)?;
+                sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(to, nto.max(0) as usize), nto)?;
             }
             return Ok(());
         }
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let nr_p = &raw const new_ref;
         let or_p = &raw const old_ref;
         let nrel_i = n_rel as c_int;
-        let commit_res = pg_try(move || sift_f2c_manifest_commit_scope(rel, nr_p, or_p, rel_ext, nrel_i));
+        let commit_res = pg_try(move || sift_f2c_manifest_commit_scope(rel.as_ptr(), nr_p, or_p, rel_ext, nrel_i));
         if !rel_ext.is_null() {
             pg_free(rel_ext);
         }
@@ -399,11 +399,11 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         };
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
-                let _ = sift_f2d_fsm_release_try(rel, opt_slice(mv.made, mv.nmade.max(0) as usize), mv.nmade);
+                let _ = sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(mv.made, mv.nmade.max(0) as usize), mv.nmade);
             }
             if !new_root_ext.is_empty() {
                 let _ = sift_f2d_fsm_release_try(
-                    rel,
+                    rel.as_ptr(),
                     opt_slice(new_root_ext.as_ptr(), (new_root_ext.len() as c_int).max(0) as usize),
                     new_root_ext.len() as c_int,
                 );

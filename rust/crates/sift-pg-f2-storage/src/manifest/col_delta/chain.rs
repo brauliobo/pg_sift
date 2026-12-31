@@ -4,7 +4,7 @@ use crate::manifest::INVALID_BLOCK_NUMBER;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
     SiftPageOpaque, err_from_buf, internal_err, page_init, page_kind, page_layout_ok, page_seal, page_set_used,
-    page_sum_ok, page_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
+    page_sum_ok, page_used, sift_r3_pfree, try_alloc, try_realloc,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -14,6 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_pg_base::pg::xact;
 pub unsafe fn sift_rs_col_delta_batch_add(
     b: *mut CSiftColDeltaBatch,
     next: u64,
@@ -26,7 +27,7 @@ pub unsafe fn sift_rs_col_delta_batch_add(
         if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
             batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
             batch.bytes = if batch.bytes.is_null() {
-                try_alloc(sift_r3_current_mcxt(), batch.cap as usize, false, false)?
+                try_alloc(xact::current_context(), batch.cap as usize, false, false)?
             } else {
                 try_realloc(batch.bytes.cast(), batch.cap as usize, false)?
             };
@@ -48,7 +49,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         if prefix.nbytes == 0 {
             return Ok(());
         }
-        let copy = try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)?;
+        let copy = try_alloc(xact::current_context(), prefix.nbytes as usize, false, false)?;
         sift_pg_base::guard::copy_opt(prefix.bytes, copy, prefix.nbytes as usize);
         prefix.bytes = copy;
         prefix.cap = prefix.nbytes;
@@ -418,7 +419,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
             w
         } else {
             let n = usize::from(anc.npages);
-            let cx = sift_r3_current_mcxt();
+            let cx = xact::current_context();
             chain.arena = try_alloc(cx, n * BLCKSZ, false, false)?;
             chain.blks = try_alloc(cx, n * size_of::<u32>(), false, false)?.cast();
             let mut blk = anc.delta_head_blkno;

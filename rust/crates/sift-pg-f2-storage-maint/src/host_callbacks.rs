@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<385> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<380> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -170,8 +170,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<385> = sift_pg_ba
     crate::storage::root::dml::track::sift_f2_track_seal as *const (),
     crate::storage::root::dml::track::sift_f2_track_state as *const (),
     crate::storage::root::dml::track::sift_f2_track_swap_witness as *const (),
-    crate::storage::l0::uniq::api::sift_f2_unique_insert as *const (),
-    crate::storage::l0::uniq::api::sift_f2_unique_order_matches as *const (),
+    crate::storage::l0::uniq::insert::sift_f2_unique_insert as *const (),
     crate::storage::l0::zone_verdict::sift_f2_zone_verdict as *const (),
     crate::storage::root::dml::track_host::sift_f2r_sql_rs as *const (),
     crate::storage::root::plan::cluster::sift_f2s3_col_clustering_sql_rs as *const (),
@@ -191,7 +190,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<385> = sift_pg_ba
     crate::storage::root::rel::meta::sift_f2s3_meta_validate_rs as *const (),
     crate::storage::root::rel::ops::sift_f2s3_relops_subxact_cb_rs as *const (),
     crate::storage::root::rel::ops::sift_f2s3_relops_xact_cb_rs as *const (),
-    crate::manifest::fsm::rt_lists::sift_fsm_ctx_try as *const (),
     crate::manifest::fsm::shrink::sift_fsm_tail_policy as *const (),
     crate::storage::granule::fsst::sift_fsst_chunk_close as *const (),
     crate::storage::granule::dec::exports::sift_granule_chunk_len_a as *const (),
@@ -275,9 +273,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<385> = sift_pg_ba
     crate::storage::root::stor::gbuf::sift_r3_pin_hold_gone_cb as *const (),
     crate::storage::l0::ops::stage::stage_exports::sift_r3_stage_subxact_cb as *const (),
     crate::storage::l0::ops::stage::stage_exports::sift_r3_stage_xact_cb as *const (),
-    crate::storage::l0::uniq::shm::sift_r3_uniq_shm_on_exit as *const (),
-    crate::storage::l0::uniq::shm::sift_r3_uniq_shm_on_subxact as *const (),
-    crate::storage::l0::uniq::shm::sift_r3_uniq_shm_on_xact_end as *const (),
     crate::storage::l0::uniq::shm::sift_r3_uniq_shm_test_active as *const (),
     crate::storage::l0::uniq::shm::sift_r3_uniq_shm_test_sweep as *const (),
     crate::storage::l0::rowbuf::buf_granule::sift_rowbuf_cell as *const (),

@@ -43,6 +43,7 @@ typedef struct FilterEntry
 	FilterKey	key;
 	void	   *filter;
 	SiftCacheLruNode node;
+	bool		in_use;
 } FilterEntry;
 
 static inline void
@@ -58,15 +59,12 @@ sift_uniq_filter_forget(SiftCacheLru *cache, const RelFileLocator *locator)
 		FilterEntry *e = dlist_container(FilterEntry, node.lru, iter.cur);
 		SIFT_WALK_STEP(walk);
 
-		if (RelFileLocatorEquals(e->key.locator, *locator))
+		if (!e->in_use && RelFileLocatorEquals(e->key.locator, *locator))
 			sift_cache_lru_remove(cache, e);
 	}
 }
 
 extern bool sift_vm_rmgr_active(void);
-#define sift_r3_uniq_shm_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[274])
-#define sift_r3_uniq_shm_on_xact_end ((void (*)(void)) sift_vtbl_f2_storage_host_pg[276])
-#define sift_r3_uniq_shm_on_subxact ((void (*)(bool is_abort, SubTransactionId mySubid, SubTransactionId parentSubid)) sift_vtbl_f2_storage_host_pg[275])
 #define DU_C(T, x) ((const T *) (x))
 #define DU_M(T, x) ((T *) (x))
 #define PD(p) ((SiftPendDelPageData *) SiftPageGetData(p))
@@ -92,7 +90,8 @@ extern void sift_pg_f2_du_fast_sift(uint32 op, DeleteMetadata *r);
 extern SiftStatus sift_pg_f2_du_op_vis(WriteDeletes *r, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2_du_op_del1(WriteDeletes *r, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2_du_op_del2(WriteDeletes *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_du_op_uniq(uint32 op, UniqueIndex *r, SiftErrBuf *err);
+extern SiftCacheLru *sift_uniq_filters(bool parts);
+extern void sift_uniq_filters_drop(bool parts, const RelFileLocator *locator);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_dv_v2_neg_hits;
 extern uint64 sift_test_dv_full_loads;
@@ -292,27 +291,14 @@ static SiftCacheLru du_parts_filters = {.name = "sift cache unique parts filters
 										.hold_in_xact = true,
 										.kind = &du_parts_kind};
 
-static void
-du_uniq_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) {
-	sift_r3_uniq_shm_on_exit();
+SiftCacheLru *
+sift_uniq_filters(bool parts) {
+	return parts ? &du_parts_filters : &du_slab_filters;
 }
 
-static void
-du_uniq_xact_cb(XactEvent ev, void *arg pg_attribute_unused()) {
-	if (ev == XACT_EVENT_COMMIT || ev == XACT_EVENT_PREPARE || ev == XACT_EVENT_ABORT)
-		sift_r3_uniq_shm_on_xact_end();
-}
-
-static void
-du_uniq_subxact_cb(SubXactEvent ev, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused()) {
-	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
-		sift_r3_uniq_shm_on_subxact(ev == SUBXACT_EVENT_ABORT_SUB, mySubid, parentSubid);
-}
-
-static bool
-du_part_matches(const SiftPartitionEntry *entry, void *arg) {
-	const SiftF2KeyRange *r = arg;
-	return sift_manifest_overlaps(entry->key_lo, entry->key_hi, r->has_lo ? r->lo : NULL, r->has_hi ? r->hi : NULL);
+void
+sift_uniq_filters_drop(bool parts, const RelFileLocator *locator) {
+	sift_uniq_filter_forget(sift_uniq_filters(parts), locator);
 }
 
 static void
@@ -397,33 +383,6 @@ du_link_forward_page(Relation rel, uint32 part_id, BlockNumber old, BlockNumber 
 	pfree(x);
 }
 
-static void
-du_key_violation(Relation index, Relation heap, const Datum *values, const bool *isnull, bool building) {
-	char	   *key = NULL;
-	if (pg_class_aclcheck(RelationGetRelid(heap), GetUserId(), ACL_SELECT) == ACLCHECK_OK &&
-		check_enable_rls(RelationGetRelid(heap), InvalidOid, true) != RLS_ENABLED) {
-		TupleDesc	desc = RelationGetDescr(index);
-		StringInfoData names;
-		StringInfoData vals;
-		initStringInfo(&names);
-		initStringInfo(&vals);
-		for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(index); i++) {
-			Form_pg_attribute att = TupleDescAttr(desc, i);
-			Oid			out;
-			bool		varlena;
-			getTypeOutputInfo(att->atttypid, &out, &varlena);
-			appendStringInfo(&names, "%s%s", i > 0 ? ", " : "", NameStr(att->attname));
-			appendStringInfo(&vals, "%s%s", i > 0 ? ", " : "", isnull[i] ? "null" : OidOutputFunctionCall(out, values[i]));
-		}
-		key = psprintf("(%s)=(%s)", names.data, vals.data);
-	}
-	ereport(ERROR, (errcode(ERRCODE_UNIQUE_VIOLATION),
-					building ? errmsg("could not create unique index \"%s\"", RelationGetRelationName(index)) :
-					errmsg("duplicate key value violates unique constraint \"%s\"", RelationGetRelationName(index)),
-					key ? errdetail(building ? "Key %s is duplicated." : "Key %s already exists.", key) : 0,
-					errtableconstraint(heap, RelationGetRelationName(index))));
-}
-
 void
 sift_pg_f2_du_fast_pg(uint32 op, DeleteMetadata *r) {
 	int32		k = r->kind;
@@ -453,68 +412,6 @@ sift_pg_f2_du_fast_pg(uint32 op, DeleteMetadata *r) {
 			UnlockReleaseBuffer((Buffer) r->mode);
 		else if (k == 2)
 			*r = (DeleteMetadata) {.relation = BufferGetPage((Buffer) r->mode), .oid = BufferGetBlockNumber((Buffer) r->mode)};
-		else if (k == 6)
-			r->relation = r->mode != 0 ? (void *) &du_parts_filters : (void *) &du_slab_filters;
-		else
-			((FilterEntry *) r->relation)->filter = r->state;
-	}
-	else if (op == 5) {
-		Relation	idx = (Relation) r->relation;
-		int32		n = IndexRelationGetNumberOfKeyAttributes(idx);
-		Form_pg_attribute att = k >= 0 && k < n ? TupleDescAttr(RelationGetDescr(idx), k) : NULL;
-		*r = (DeleteMetadata){
-			.relation = idx,
-			.state = att ? (void *) NameStr(att->attname) : NULL,
-			.oid = att ? att->atttypid : 0,
-			.block = att ? idx->rd_indcollation[k] : 0,
-			.kind = k,
-			.mode = n,
-			.result_code = idx->rd_index->indnullsnotdistinct,
-			.count = idx->rd_index->indisunique,
-			.detail = att ? att->attlen : 0,
-			.ordinal = att ? att->attbyval : 0,
-			.width = att ? att->atttypmod : 0,
-			.status = att ? idx->rd_index->indkey.values[k] : 0
-		};
-	}
-	else if (op == 6) {
-		IndexScanDesc s = (IndexScanDesc) r->relation;
-		*r = k < 0 ? (DeleteMetadata){
-			.relation = s,
-			.state = s->indexRelation,
-			.context = s->heapRelation,
-			.descriptor = s->xs_snapshot,
-			.kind = k,
-			.mode = s->xs_snapshot ? (int32) s->xs_snapshot->snapshot_type : -1,
-			.result_code = s->xs_want_itup,
-			.count = s->numberOfKeys
-		}
-				   : (DeleteMetadata){
-						 .value = (uint64) s->keyData[k].sk_argument,
-						 .kind = k, .mode = s->keyData[k].sk_attno, .result_code = s->keyData[k].sk_strategy, .count = s->keyData[k].sk_flags};
-	}
-	else if (op == 7) {
-		TupleTableSlot *sl = DU_M(TupleTableSlot, r->relation);
-		if (r->descriptor != NULL)
-			*DU_M(ItemPointerData, r->descriptor) = sl->tts_tid;
-		*r = (DeleteMetadata) {.relation = sl, .state = sl->tts_values, .context = sl->tts_isnull, .descriptor = r->descriptor, .kind = TupIsNull(sl)};
-	}
-	else if (op == 8) {
-		if (k == 0)
-			InitDirtySnapshot(*DU_M(SnapshotData, r->relation));
-		else if (k == 1)
-			*r = (DeleteMetadata) {.oid = DU_C(SnapshotData, r->relation)->xmin, .block = DU_C(SnapshotData, r->relation)->xmax, .part_id = DU_C(SnapshotData, r->relation)->speculativeToken};
-		else if (k == 2)
-			*r = (DeleteMetadata) {
-				.relation = r->relation,
-				.state = DU_M(IndexInfo, r->relation)->ii_AmCache,
-				.context = DU_M(IndexInfo, r->relation)->ii_Context,
-				.kind = k,
-				.mode = DU_M(IndexInfo, r->relation)->ii_Expressions != NIL,
-				.result_code = DU_M(IndexInfo, r->relation)->ii_Concurrent
-			};
-		else if (k == 3)
-			DU_M(IndexInfo, r->relation)->ii_AmCache = r->state;
 	}
 }
 
@@ -545,8 +442,6 @@ sift_pg_f2_du_fast_sift(uint32 op, DeleteMetadata *r) {
 			if (r->result_code != 0)
 				sift_fsm_note_orphans(&((Relation) r->relation)->rd_locator);
 		}
-		else if (k == 7)
-			sift_uniq_filter_forget(r->mode != 0 ? &du_parts_filters : &du_slab_filters, DU_C(RelFileLocator, r->relation));
 	}
 }
 
@@ -646,190 +541,6 @@ du_op_del(uint32 op, WriteDeletes *r) {
 	}
 }
 
-static pg_attribute_always_inline void
-du_op_uniq(uint32 op, UniqueIndex *r) {
-	int32		k = r->kind;
-	Relation	rel = (Relation) r->index;
-	if (op == 10) {
-		if (k == 0) {
-			static bool registered = false;
-			sift_xact_touch();
-			if (!registered) {
-				sift_shm_register_before_exit(du_uniq_exit_cb, 0);
-				sift_xact_callback(du_uniq_xact_cb, NULL);
-				sift_subxact_callback(du_uniq_subxact_cb, NULL);
-				registered = true;
-			}
-		}
-		else if (k == 1)
-			*DU_M(SiftF2KeyRange, r->key) = sift_f2_scan_lead_range(rel, (ScanKey) r->heap, r->mode);
-		else if (k == 2)
-			r->value = (uint64) sift_col_values_datum(DU_C(SiftColDef, r->index), r->oid, (int16) r->mode, r->result_code != 0, DU_C(SiftColValue, r->heap), CurrentMemoryContext);
-		else if (k == 3 || k == 4 || k == 5)
-			r->heap = k == 3 ? (void *) (ActiveSnapshotSet() ? GetActiveSnapshot() : NULL) : k == 4 ? (void *) sift_col_rel(rel)->schema : (void *) sift_plan_hydrated_get_matching(rel, (MemoryContext) r->heap, du_part_matches, r->key);
-		else if (k == 6)
-			r->heap = (void *) sift_plan_hydrated_get(rel, (MemoryContext) r->heap);
-		else if (k == 7)
-			r->heap = (void *) &sift_f2_rel(rel)->spec;
-		else if (k == 8) {
-			SiftCacheLru *lru = r->mode != 0 ? &du_parts_filters : &du_slab_filters;
-			FilterKey	key = {.part_id = r->value, .locator = *DU_C(RelFileLocator, r->index)};
-			FilterEntry *e = sift_cache_lru_enter(lru, &key);
-			e->filter = r->heap;
-			r->key = e;
-			r->size = e->node.used;
-		}
-		else if (k == 9) {
-			SiftCacheLru *lru = r->mode != 0 ? &du_parts_filters : &du_slab_filters;
-			FilterKey	key = {.part_id = r->value, .locator = *DU_C(RelFileLocator, r->index)};
-			FilterEntry *e = sift_cache_lru_find(lru, &key);
-			if (e != NULL)
-				sift_cache_lru_touch(lru, e);
-			*r = (UniqueIndex) {.index = NULL, .heap = e ? e->filter : NULL, .key = e, .value = 0, .size = e ? e->node.used : 0};
-		}
-	}
-	else if (op == 11) {
-		if (k == 0) {
-			int			n = r->mode;
-			FmgrInfo   *fm = palloc0(mul_size(mul_size((Size) n, 3), sizeof(FmgrInfo)));
-			TupleDesc	desc = RelationGetDescr(rel);
-			for (int i = 0; i < n; i++) {
-				Form_pg_attribute att = TupleDescAttr(desc, i);
-				Oid			base = getBaseType(att->atttypid);
-				TypeCacheEntry *tc = lookup_type_cache(base, TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO | TYPECACHE_HASH_EXTENDED_PROC_FINFO | TYPECACHE_LT_OPR);
-				DU_M(Oid, r->heap)[i] = base == VARCHAROID ? TEXTOID : base;
-				DU_M(Oid, r->key)[i] = tc->lt_opr;
-				DU_M(Oid, r->slot)[i] = tc->eq_opr_finfo.fn_oid;
-				DU_M(int16, r->context)[i] = base == NUMERICOID ? 0 : att->attlen;
-				fmgr_info_copy(&fm[i], &tc->eq_opr_finfo, CurrentMemoryContext);
-				fmgr_info_copy(&fm[n + i], &tc->hash_proc_finfo, CurrentMemoryContext);
-				fmgr_info_copy(&fm[2 * n + i], &tc->hash_extended_proc_finfo, CurrentMemoryContext);
-			}
-			r->values = fm;
-		}
-		else if (k == 1)
-			r->offset = (uint64) FunctionCall2Coll(&DU_M(FmgrInfo, r->index)[r->mode], r->oid, (Datum) r->value, (Datum) r->size);
-		else if (k == 2)
-			r->part_id = hash_combine(r->part_id, DatumGetUInt32(FunctionCall1Coll(&DU_M(FmgrInfo, r->index)[r->mode], r->oid, (Datum) r->value)));
-		else if (k == 3)
-			r->block = getBaseType(r->oid);
-		else if (k == 4)
-			du_key_violation(rel, (Relation) r->heap, DU_C(Datum, r->key), DU_C(bool, r->slot), r->mode != 0);
-		else if (k == 5)
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a UNIQUE sift_col index cannot have the key column \"%s\" of type %s", DU_C(char, r->index), format_type_be(r->oid)), errhint("The key of a unique index is made of smallint, integer, bigint, boolean, date, timestamp, timestamptz, numeric, uuid, text and varchar (deterministic collation) columns; put other columns in INCLUDE.")));
-	}
-	else if (op == 12) {
-		if (k == 0)
-			r->heap = r->mode == 0	? (void *) CreateExecutorState()
-					  : r->mode == 2 ? (void *) BuildIndexInfo(rel)
-					  : r->mode == 4
-						  ? (void *) sift_mem_allocset_create((MemoryContext) r->index, DU_C(char, r->heap))
-						  : MemoryContextAllocZero((MemoryContext) r->index, (Size) r->value);
-		else if (k == 1)
-			FreeExecutorState(DU_M(EState, r->index));
-		else if (k == 2)
-			ResetExprContext(GetPerTupleExprContext(DU_M(EState, r->index)));
-		else if (k == 3) {
-			IndexInfo  *info = DU_M(IndexInfo, r->heap);
-			TupleTableSlot *slot = DU_M(TupleTableSlot, r->key);
-			if (info->ii_Expressions == NIL) {
-				for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(rel); i++)
-					DU_M(Datum, r->context)[i] = slot_getattr(slot, rel->rd_index->indkey.values[i], &DU_M(bool, r->values)[i]);
-			}
-			else {
-				GetPerTupleExprContext(DU_M(EState, r->slot))->ecxt_scantuple = slot;
-				FormIndexDatum(info, slot, DU_M(EState, r->slot), DU_M(Datum, r->context), DU_M(bool, r->values));
-			}
-		}
-		else if (k == 4)
-			sift_f2_stage_row(rel, DU_M(Datum, r->heap), DU_M(bool, r->key), (ItemPointer) r->slot, sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true)));
-		else if (k == 5 && r->block != 0)
-			SpeculativeInsertionWait(r->oid, r->block);
-		else if (k == 5)
-			XactLockTableWait(r->oid, rel, (ItemPointer) r->heap, XLTW_InsertIndex);
-	}
-	else if (op == 13) {
-		if (k == 0)
-			*r = (UniqueIndex) {.index = rel, .heap = sift_table_index_fetch_begin(rel), .key = table_slot_create(rel, NULL)};
-		else if (k == 1) {
-			bool		again = r->result_code != 0;
-			bool		dead = false;
-			r->mode = table_index_fetch_tuple(DU_M(IndexFetchTableData, r->index), (ItemPointer) r->heap, r->key ? (Snapshot) r->key : SnapshotAny, DU_M(TupleTableSlot, r->slot), &again, &dead);
-			r->result_code = again;
-		}
-		else if (k == 2) {
-			if (r->index != NULL)
-				table_index_fetch_end(DU_M(IndexFetchTableData, r->index));
-			if (r->heap != NULL)
-				ExecDropSingleTupleTableSlot(DU_M(TupleTableSlot, r->heap));
-		}
-		else if (k == 3)
-			r->mode = table_index_fetch_tuple_check(rel, (ItemPointer) r->heap, SnapshotSelf, NULL);
-		else if (k == 4)
-			ScanKeyEntryInitialize(&((ScanKey) r->index)[r->result_code - 1], r->mode, (AttrNumber) r->result_code, BTEqualStrategyNumber, r->oid, r->block, r->part_id, (Datum) r->value);
-		else if (k == 5) {
-			IndexScanDesc scan = sift_index_beginscan(rel, (Relation) r->heap, (Snapshot) r->key, r->mode);
-			index_rescan(scan, (ScanKey) r->slot, r->mode, NULL, 0);
-			sift_f2_scan_set_plan(scan, DU_C(SiftPlanSnapshot, r->context));
-			r->values = scan;
-		}
-		else if (k == 6)
-			r->mode = index_getnext_slot((IndexScanDesc) r->index, ForwardScanDirection, DU_M(TupleTableSlot, r->heap));
-		else if (k == 7)
-			index_endscan((IndexScanDesc) r->index);
-		else if (k == 8 || k == 10 || k == 11)
-			r->key =
-				k == 8 ? (void *) sift_f2_pin_hold(sift_f2_scan_pin(rel, DU_C(SiftPartDesc, r->heap), r->oid))
-				: k == 10 ? (void *) sift_part_read_tids(rel, DU_M(SiftPart, r->heap),
-														 DU_C(SiftGranuleDesc, r->key), r->oid)
-						  : sift_part_read_section(rel, DU_M(SiftPart, r->heap), SEC_UNIQUE_FILTER, &r->value);
-		else if (k == 9)
-			sift_f2_pin_unhold(DU_M(SiftF2PartPin, r->index));
-	}
-	else if (op == 14) {
-		if (k == 0) {
-			int			n = r->mode;
-			TupleDesc	desc = CreateTemplateTupleDesc(n);
-			AttrNumber	cols[INDEX_MAX_KEYS];
-			bool		nulls_first[INDEX_MAX_KEYS] = {false};
-			for (int i = 0; i < n; i++) {
-				Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), i);
-				cols[i] = i + 1;
-				TupleDescInitEntry(desc, i + 1, "k", att->atttypid, att->atttypmod, 0);
-				TupleDescInitEntryCollation(desc, i + 1, DU_C(Oid, r->key)[i]);
-			}
-			sift_tupdesc_finalize(desc);
-			r->slot = desc;
-			r->context = tuplesort_begin_heap(desc, n, cols, DU_M(Oid, r->heap), DU_M(Oid, r->key), nulls_first, r->result_code, (SortCoordinate) r->values, TUPLESORT_NONE);
-			r->nulls = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-		}
-		else if (k == 1) {
-			TupleTableSlot *put = DU_M(TupleTableSlot, r->heap);
-			ExecClearTuple(put);
-			if (r->mode > 0) {
-				memcpy(put->tts_values, r->key, (Size) r->mode * sizeof(Datum));
-				memcpy(put->tts_isnull, r->slot, (Size) r->mode * sizeof(bool));
-			}
-			ExecStoreVirtualTuple(put);
-			tuplesort_puttupleslot(DU_M(Tuplesortstate, r->index), put);
-		}
-		else if (k == 2)
-			tuplesort_performsort(DU_M(Tuplesortstate, r->index));
-		else if (k == 3)
-			r->heap = MakeSingleTupleTableSlot((TupleDesc) r->index, &TTSOpsMinimalTuple);
-		else if (k == 4) {
-			TupleTableSlot *cur = DU_M(TupleTableSlot, r->heap);
-			r->mode = tuplesort_gettupleslot(DU_M(Tuplesortstate, r->index), true, true, cur, NULL);
-			if (r->mode)
-				slot_getallattrs(cur);
-		}
-		else if (k == 5) {
-			ExecDropSingleTupleTableSlot(DU_M(TupleTableSlot, r->heap));
-			tuplesort_end(DU_M(Tuplesortstate, r->index));
-		}
-	}
-}
-
 SiftStatus
 sift_pg_f2_du_op_vis(WriteDeletes *r, SiftErrBuf *err) {
 	SiftStatus	st;
@@ -857,4 +568,3 @@ SiftStatus fn params { \
 }
 DU_OP_WRAP(sift_pg_f2_du_op_del1, (WriteDeletes *r, SiftErrBuf *err), du_op_del(1, r))
 DU_OP_WRAP(sift_pg_f2_du_op_del2, (WriteDeletes *r, SiftErrBuf *err), du_op_del(2, r))
-DU_OP_WRAP(sift_pg_f2_du_op_uniq, (uint32 op, UniqueIndex *r, SiftErrBuf *err), du_op_uniq(op, r))

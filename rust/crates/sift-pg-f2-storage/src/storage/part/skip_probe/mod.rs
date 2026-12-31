@@ -1,11 +1,11 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
-    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
+    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free, sift_f2_undecided,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try,
-    sift_f2d_part_section, sift_f2d_pred_i64_set_try, sift_f2d_undecided,
+    sift_f2d_part_section, sift_f2d_pred_i64_set_try,
 };
 use crate::f2::storage::common::{corrupt_err, oom_err};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
@@ -303,7 +303,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
     }
 }
 pub unsafe fn sift_rs_skip_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_reader: *mut *mut CSkipReader,
 ) -> Result<(), sift_host::SiftError> {
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_skip_open(
         rr.cx = sift_f2d_current_mcxt();
         rr.sec = sr;
         sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel,
+            rel.as_ptr(),
             part,
             sec,
             0,
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_skip_open(
             return Err(oom_err());
         }
         sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-            rel,
+            rel.as_ptr(),
             part,
             sec,
             hdr_sz,
@@ -376,7 +376,7 @@ pub unsafe fn sift_rs_skip_open(
     }
 }
 pub unsafe fn sift_rs_skip_check(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -396,7 +396,7 @@ pub unsafe fn sift_rs_skip_check(
                 let (flags_off, mut last_off) = (u64::from(d.meta_off) + off_bytes, 0u32);
                 if ng == 0 {
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel,
+                        rel.as_ptr(),
                         part,
                         &rr.sec,
                         u64::from(d.meta_off),
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_skip_check(
                     let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
                     sift_pg_base::pg::error::check_interrupts()?;
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel,
+                        rel.as_ptr(),
                         part,
                         &rr.sec,
                         u64::from(d.meta_off) + at * 4,
@@ -421,7 +421,7 @@ pub unsafe fn sift_rs_skip_check(
                         off_buf.as_mut_ptr().cast()
                     ))?;
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                        rel,
+                        rel.as_ptr(),
                         part,
                         &rr.sec,
                         flags_off + at,

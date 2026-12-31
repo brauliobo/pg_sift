@@ -325,7 +325,7 @@ pub(super) fn read_granule_ranges(
     if nr > 0 {
         unsafe {
             host_result!(sift_r3_gp_part_read_ranges_try(
-                rel,
+                &*rel,
                 part,
                 ranges.as_ptr(),
                 nr as i32,
@@ -365,7 +365,7 @@ pub(crate) fn part_tid_ends_impl(
             return Err(corrupt_err("The part has no _tid offset for each of its granules.".to_string()));
         }
         let mut kept = ptr::null_mut();
-        sift_r3_gp_part_read_sec_kept_try(rel, part, sec, 0, sec_len(sec), a.cx, &mut kept)?;
+        sift_r3_gp_part_read_sec_kept_try(&*rel, part, sec, 0, sec_len(sec), a.cx, &mut kept)?;
         a.tid_end = kept.cast();
         Ok(a.tid_end)
     }

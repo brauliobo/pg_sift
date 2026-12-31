@@ -265,7 +265,7 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub(crate) fn total_slabs(&self) -> usize {
+    pub fn total_slabs(&self) -> usize {
         self.index.len()
     }
 
@@ -300,7 +300,7 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub(crate) fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
+    pub fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
         let r = self.index[k];
         if r.page_idx == 0 { &root.slabs[r.slab_idx] } else { &self.chain_pages[r.page_idx - 1].slabs[r.slab_idx] }
     }
@@ -498,46 +498,6 @@ pub fn table_first_free(slabs: &[SiftFsmSlab], chain: u32, is_chain: bool, parti
         return None;
     }
     slabs.iter().enumerate().position(|(k, s)| slab_is_partial(s, k == 0))
-}
-
-/// Updates a slab-availability bitmap and cached lowest set bit (`bitmap_set_lowest`).
-pub fn bitmap_set_lowest(bits: &mut [u64], lowest: &mut i32, k: usize, on: bool) {
-    let word_idx = k >> 6;
-    if word_idx >= bits.len() {
-        return;
-    }
-    let mask = 1u64 << (k & 63);
-    if on {
-        bits[word_idx] |= mask;
-        if *lowest < 0 || (k as i32) < *lowest {
-            *lowest = k as i32;
-        }
-        return;
-    }
-    bits[word_idx] &= !mask;
-    if *lowest == k as i32 {
-        *lowest = -1;
-        for (w, &val) in bits.iter().enumerate().skip(word_idx) {
-            if val != 0 {
-                *lowest = (w * 64 + val.trailing_zeros() as usize) as i32;
-                break;
-            }
-        }
-    }
-}
-
-/// Chooses the slab index to allocate a metadata block from (`sift_fsm_dir_take`).
-#[inline]
-pub const fn slab_dir_choose_take(n: usize, lowest_free: i32, lowest_partial: i32, move_active: bool) -> Option<usize> {
-    let pick = if move_active
-        || lowest_partial < 0
-        || (n > 1 && lowest_partial == (n as i32) - 1 && lowest_free < lowest_partial)
-    {
-        lowest_free
-    } else {
-        lowest_partial
-    };
-    if pick < 0 { None } else { Some(pick as usize) }
 }
 
 /// Checked bitmap flip: sets `blk` free when `free == true`, or allocates it when `free == false`.

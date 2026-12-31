@@ -3,7 +3,7 @@ use super::types::{PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTR
 use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
@@ -24,19 +24,7 @@ use crate::host::{
 unsafe fn sift_col_delta_view_tail(view: *const c_void, entry: *const c_void) -> *const c_void {
     unsafe { crate::host::sift_col_delta_view_tail(view.cast(), entry.cast()).cast() }
 }
-#[inline]
-unsafe fn sift_col_delta_patch_widened(
-    gb: *const c_void,
-    attnum: i16,
-    scale: u8,
-    isnull: *mut bool,
-    s: *mut *const c_char,
-    slen: *mut u32,
-) {
-    unsafe {
-        crate::host::sift_col_delta_patch_widened(gb.cast(), attnum, scale, isnull, s, slen);
-    }
-}
+use crate::host::sift_col_delta_patch_widened;
 #[inline]
 pub unsafe fn list_free(list: *mut sift_abi::PgList) {
     unsafe { crate::f2::storage::compact::runner::f2cv_vac_op::list_free(list) };
@@ -115,14 +103,14 @@ pub(super) fn staged_index(tids: *mut c_void, count: c_int) -> Result<*mut sift_
     unsafe { pg_try(move || crate::f2::storage::root::entry::sift_f2_staged_index(tids.cast(), count)) }
 }
 pub(super) fn begin_visibility(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
     vis: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::host::sift_tbl_f2_predicate_scan(rel, snap);
-            crate::host::sift_tbl_f2_vis_begin(vis.cast(), rel, snap);
+            crate::host::sift_tbl_f2_predicate_scan(rel.as_ptr(), snap);
+            crate::host::sift_tbl_f2_vis_begin(vis.cast(), rel.as_ptr(), snap);
         })
     }
 }
@@ -155,7 +143,7 @@ pub(super) fn router_wants(router: *mut c_void, generation: u64, granule: u64) -
 
 pub(super) fn take_pin(
     window: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     schema: *mut sift_abi::handles::SiftColSchema,
     entry: *mut c_void,
     pin: *mut c_void,
@@ -168,7 +156,7 @@ pub(super) fn take_pin(
         pg_try(move || {
             crate::f2::storage::root::scan::pin_win::sift_pin_win_take_table(
                 window.cast(),
-                rel,
+                rel.as_ptr(),
                 schema.cast(),
                 entry,
                 pin.cast(),
@@ -198,14 +186,15 @@ pub(super) fn pin_predicates(
     }
 }
 pub(super) fn open_buffer(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     pin: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
     granule: u64,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pg_try(move || sift_f2_gbuf_open_sliced(rel, store, pin.cast(), granule as u32, cx)).map(|ptr| ptr.cast())
+        pg_try(move || sift_f2_gbuf_open_sliced(rel.as_ptr(), store, pin.cast(), granule as u32, cx))
+            .map(|ptr| ptr.cast())
     }
 }
 pub(super) fn unref_buffer(buffer: *mut c_void) -> Result<(), SiftError> {
@@ -223,11 +212,11 @@ pub(super) fn decode_buffer(buffer: *mut c_void, phys: c_int, kind: c_int) -> Re
     }
 }
 pub(super) fn begin_delta(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     vis: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_col_delta_scan_begin(rel.cast(), vis, cx, false).cast()) }
+    unsafe { pg_try(move || crate::host::sift_col_delta_scan_begin(rel.as_ptr().cast(), vis, cx, false).cast()) }
 }
 pub(super) fn delta_granule(
     delta: *mut c_void,
@@ -256,7 +245,7 @@ pub(super) fn patch_widened(
     unsafe {
         pg_try(move || {
             sift_col_delta_patch_widened(
-                buffer,
+                buffer.cast(),
                 attno as i16,
                 scale as u8,
                 nulls.cast(),
@@ -299,7 +288,7 @@ pub(super) fn has_delta(rel: *mut sift_abi::HostRel, entry: *mut c_void) -> Resu
     unsafe { pg_try(move || part_has_col_delta(rel, entry.cast())) }
 }
 pub(super) fn matching_view(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
     callback: *mut c_void,
     arg: *mut c_void,
@@ -483,14 +472,14 @@ pub(super) fn lookup_index(
     }
 }
 pub(super) fn stage_dead(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut c_void, c_int), SiftError> {
     unsafe {
         pg_try(move || {
             let mut count: c_int = 0;
-            super::types::sift_store_count_scan(rel);
-            let dead = crate::f2::storage::l0::ops::stage::api::sift_stage_dead(rel, snap, &mut count).cast();
+            super::types::sift_store_count_scan(rel.as_ptr());
+            let dead = crate::f2::storage::l0::ops::stage::api::sift_stage_dead(rel.as_ptr(), snap, &mut count).cast();
             (dead, count)
         })
     }
@@ -561,7 +550,7 @@ pub(super) fn prefetch_offered(
     }
 }
 pub(super) fn granule_spans(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     format: *mut c_void,
     keys: *mut c_void,
@@ -572,7 +561,7 @@ pub(super) fn granule_spans(
     unsafe {
         pg_try(move || {
             crate::f2::storage::part::prune::sift_f2_granule_spans(
-                rel,
+                rel.as_ptr(),
                 part,
                 format.cast(),
                 keys.cast(),
@@ -587,7 +576,7 @@ pub(super) fn append(
     list: *mut sift_abi::PgList,
     item: *mut sift_abi::HostPendingIndex,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_append(list, item)) }
+    unsafe { pg_try(move || super::types::lappend(list, item.cast())) }
 }
 pub(super) fn sort(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     unsafe { pg_try(move || super::types::sift_store_sort(list)) }

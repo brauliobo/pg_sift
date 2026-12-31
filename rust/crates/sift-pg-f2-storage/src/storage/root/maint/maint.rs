@@ -29,7 +29,7 @@ unsafe extern "C" {
     fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
 }
 unsafe fn read_granule_hdr_buf(
-    index: *mut HostRel,
+    index: &HostRel,
     part: *const CSiftPart,
 ) -> Result<Option<(Vec<u8>, u32, u32, u32, u64)>, SiftError> {
     unsafe {
@@ -59,13 +59,13 @@ unsafe fn read_granule_hdr_buf(
     }
 }
 pub unsafe fn sift_f2_part_chunk_refs(
-    index: *mut HostRel,
+    index: &HostRel,
     part: *const CSiftPart,
     cb: unsafe extern "C" fn(c_int, *const c_void, *mut c_void),
     arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_rs_call(index.as_ptr(), |eb| {
             run_ffi(eb, || {
                 let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? else {
                     return Ok(());
@@ -89,11 +89,11 @@ pub unsafe fn sift_f2_part_chunk_refs(
         });
     }
 }
-unsafe fn check_rel_steps(ck: *mut c_void, rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe { host_result!(f2e_check_relation(ck, rel)) }
+unsafe fn check_rel_steps(ck: *mut c_void, rel: &sift_abi::HostRel) -> Result<(), SiftError> {
+    unsafe { host_result!(f2e_check_relation(ck, rel.as_ptr())) }
 }
 pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut SiftCheck, rel: *mut HostRel) {
-    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck.cast(), rel))) };
+    unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck.cast(), &*rel))) };
 }
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
@@ -102,30 +102,30 @@ pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallin
                 let mut errctx = [0u64; 64];
                 let index = maint_check_open(indexoid, errctx.as_mut_ptr().cast())?;
                 let res = (|| -> Result<(), SiftError> {
-                    check_rel_steps(ck, index)?;
+                    check_rel_steps(ck, &*index)?;
                     host_result!(f2e_check_journal(ck, index))?;
                     if heapallindexed {
                         host_result!(f2e_check_heap(ck, index))?;
                     }
                     Ok(())
                 })();
-                maint_check_close(index, errctx.as_mut_ptr().cast());
+                maint_check_close(&*index, errctx.as_mut_ptr().cast());
                 res
             })
         });
     }
 }
-unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
+unsafe fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     unsafe {
         let (index, ncols) = maint_leaves_begin(fcinfo)?;
         let nc = usize::try_from(ncols).unwrap_or(0);
         let mut lc = vec![LeafCensusC::default(); nc.max(1)];
-        let mr = mf_read_range(index, ptr::null(), ptr::null())?;
-        let walk_res = super::walk_entry_parts(index, mr.entries, mr.n, c"sift leaves part", |e, d| {
+        let mr = mf_read_range(&*index, ptr::null(), ptr::null())?;
+        let walk_res = super::walk_entry_parts(&*index, mr.entries, mr.n, c"sift leaves part", |e, d| {
             let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-            let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, &mut lc[..nc])?;
+            let has_cs = sift_f2s3_maint_leaves_part_stats_try(&*index, part, &mut lc[..nc])?;
             if !has_cs {
-                if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
+                if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(&*index, part)? {
                     if let Err(bad_g) =
                         census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, &mut lc[..nc])
                     {
@@ -141,10 +141,10 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         Ok(0)
     }
 }
-pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
     unsafe {
         if fn_id == SIFT_SQL_SECTIONS {
-            return sift_f2_sections(fcinfo);
+            return sift_f2_sections(fcinfo.as_ptr());
         }
         pg_global::call_out(0usize, |out, eb| {
             run_ffi(eb, || {

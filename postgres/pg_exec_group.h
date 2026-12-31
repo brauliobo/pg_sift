@@ -570,31 +570,6 @@ typedef struct WriteDeletes
 	int32 reserved_indices[5];
 } WriteDeletes;
 
-typedef struct UniqueIndex
-{
-	uint64 value;
-	uint64 size;
-	uint64 offset;
-	uint64 reserved_values[3];
-	int64 reserved_positions[2];
-	void * index;
-	void * heap;
-	void * key;
-	void * slot;
-	void * context;
-	void * values;
-	void * nulls;
-	void * reserved_pointers[1];
-	uint32 oid;
-	uint32 block;
-	uint32 part_id;
-	uint32 reserved_ids[5];
-	int32 kind;
-	int32 mode;
-	int32 result_code;
-	int32 reserved_indices[5];
-} UniqueIndex;
-
 typedef struct StorageMetadata
 {
 	uint64 value;

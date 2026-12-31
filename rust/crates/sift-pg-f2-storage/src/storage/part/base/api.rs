@@ -62,14 +62,14 @@ pub unsafe fn sift_part_view_section(
 }
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_read_section_prefix`.
 pub unsafe fn sift_part_read_section_prefix(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len: u64,
     dst: *mut u8,
 ) {
     unsafe {
-        pg_result(rel, || sift_r3_part_read_section_prefix(rel, part, sec, len, dst));
+        pg_result(rel.as_ptr(), || sift_r3_part_read_section_prefix(rel.as_ptr(), part, sec, len, dst));
     }
 }
 #[unsafe(no_mangle)]
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_wide_read_bytes(
     dst: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_wide_read_bytes(rel, part, off, len, dst.cast()));
+        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_wide_read_bytes(&*rel, part, off, len, dst.cast()));
     }
 }
 #[unsafe(no_mangle)]
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_part_in_memory(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |p| {
-            super::sift_r3_part_in_memory(rel, &*input, d, p)
+            super::sift_r3_part_in_memory(rel.as_ref(), &*input, d, p)
         })
     }
 }
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_part_open_desc(
     unsafe { pg_rs_call_out(rel, ptr::null_mut(), |p, eb| super::sift_r3_part_open_desc(rel, d, part_id, p, eb)) }
 }
 pub unsafe fn sift_part_move_tail_guarded(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: *const CExtent,
@@ -141,13 +141,13 @@ pub unsafe fn sift_part_move_tail_guarded(
     guard: *mut sift_abi::HostBuildGuard,
 ) -> super::format_abi::CPartMove {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, FromZeros::new_zeroed(), |mv| {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |mv| {
             super::sift_r3_part_move_tail_guarded(rel, part, cut, to, nto, guard, mv)
         })
     }
 }
 pub unsafe fn sift_part_move_tail(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: *const CExtent,

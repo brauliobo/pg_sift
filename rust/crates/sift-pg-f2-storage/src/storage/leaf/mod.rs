@@ -88,12 +88,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 #[inline]
-pub unsafe fn pg_slot_getattr(
-    slot: *mut sift_abi::HostSlot,
-    att: i32,
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, u64, bool) {
-    let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.cast()).with_status(err) };
+pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: *mut SiftErrBuf) -> (SiftStatus, u64, bool) {
+    let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
     (status, result.value0, result.flag0)
 }
 #[inline]

@@ -69,7 +69,7 @@ fn kind_of(g: &CDvGran) -> u16 {
     if g.ndead == i32::from(g.granule_rows) {
         return SIFT_DV_ALL_DEAD;
     }
-    let max_arr = unsafe { crate::c::sift_host_limit_get(c"dv_array_max".as_ptr(), 512) } as u32;
+    let max_arr = crate::c::limit_of(c"dv_array_max", 512) as u32;
     if (g.ndead as u32) > max_arr { SIFT_DV_BITMAP } else { SIFT_DV_ARRAY16 }
 }
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
@@ -374,7 +374,7 @@ pub(crate) fn dv_write_streams_body_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         if n > 0 {
-            sift_r3_dv_meta_upgrade_v2(rel)?;
+            sift_r3_dv_meta_upgrade_v2(&*rel)?;
         }
         let mut q = [CDvQPage { blk: 0, _pad0: 0, bytes: ptr::null(), n: 0, _pad1: 0, gen_id: 0, part_id: 0, _pad2: 0 };
             MAX_GENERIC_XLOG_PAGES];
@@ -383,7 +383,7 @@ pub(crate) fn dv_write_streams_body_impl(
             if *nq > 0 {
                 let count = *nq as i32;
                 *nq = 0;
-                sift_r3_dv_write_fn_try(write_fn, rel, q.as_ptr(), count)?;
+                sift_r3_dv_write_fn_try(write_fn, &*rel, q.as_ptr(), count)?;
             }
             Ok(())
         };
@@ -401,7 +401,7 @@ pub(crate) fn dv_write_streams_body_impl(
                 let dir_blk =
                     sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_dv_fsm_alloc_meta(rel, output, eb))?;
                 crate::f2::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_blocks(g.cast(), &dir_blk, 1)?;
-                let next = sift_r3_dv_fsm_alloc_stream(rel, npages, exts.as_mut_ptr(), SIFT_DV_MAX_EXTENTS as i32)?;
+                let next = sift_r3_dv_fsm_alloc_stream(&*rel, npages, exts.as_mut_ptr(), SIFT_DV_MAX_EXTENTS as i32)?;
                 sift_r3_dv_guard_track_extents(g, exts.as_ptr(), next)?;
                 flush_q(&q, &mut nq)?;
                 let mut hdir = *h;
@@ -451,7 +451,7 @@ pub(crate) fn dv_write_streams_body_impl(
                     host_result!(sift_r3_dv_fsm_alloc_meta(rel, &mut start))?;
                     CExtent { start, nblocks: 1 }
                 } else {
-                    sift_r3_dv_fsm_alloc(rel, capacity)?
+                    sift_r3_dv_fsm_alloc(&*rel, capacity)?
                 };
                 sift_r3_dv_guard_track_extents(g, &ext, 1)?;
                 for p in 0..capacity {
@@ -474,7 +474,7 @@ pub(crate) fn dv_write_streams_body_impl(
                 | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 { SIFT_PART_FLAG_DV_SETTLED as u16 } else { 0 };
             let sfl = desc_u32_mut(desc, DESC_SEC_FLAGS_OFF);
             *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32) | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
-            sift_r3_dv_set_meta_try(rel, part_id, h, desc)?;
+            sift_r3_dv_set_meta_try(&*rel, part_id, h, desc)?;
             if fail {
                 use crate::f2::storage::root::stor::sift_r3_raise_disk_full_try;
                 sift_r3_raise_disk_full_try(

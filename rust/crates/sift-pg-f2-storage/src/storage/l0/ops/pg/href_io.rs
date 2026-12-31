@@ -1,15 +1,15 @@
-use crate::f2::manifest::fsm::rt_release::release_inner;
+use crate::f2::manifest::fsm::rt_release::release;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows};
 pub use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
-use crate::f2::storage::root::stor::stor_globals;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::xact;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
 #[repr(C)]
@@ -127,7 +127,7 @@ unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_
                 exts.push(sift_abi::ffi::CSiftExtent { start, nblocks: 1 });
             }
             let fxid = sift_r3_l0h_next_fxid();
-            release_inner(h.rel, &exts, fxid)
+            release(&*h.rel, &exts, fxid)
         });
     }
 }
@@ -229,14 +229,14 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
             part_id: u32::from(ptype),
             ..StageRows::new(1, 2, h.rel)
         };
-        let ho = stor_globals().part_id;
+        let ho = xact::interrupt_holdoff_count();
 
         crate::f2::storage::common::pg_rs_call(h.rel, |eb| br.flush(eb));
         let buf = br.detail;
         let pg = br.rows.cast::<c_char>();
-        if let Err(e) =
-            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(h.rel, pg, blk, ptype, 0, h.part_id)
-        {
+        if let Err(e) = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+            &*h.rel, pg, blk, ptype, 0, h.part_id,
+        ) {
             let mut z = [0u8; 80];
             let mut cr = BuildRuntime {
                 kind: 2,

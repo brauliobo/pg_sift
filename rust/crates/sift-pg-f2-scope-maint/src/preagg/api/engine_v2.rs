@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_exceeds_budget(rel, pp, cube, g, spec.cast(), &mut ex))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_exceeds_budget(&*rel, pp, cube, g, spec.cast(), &mut ex))
         });
     }
     ex
@@ -128,7 +128,9 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     let mut pp = ptr::null_mut();
     unsafe {
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_part_open_embedded(rel, part, tag, off, len, nvirtual, &mut pp))
+            crate::guard::run_ffi(eb, || {
+                sift_rs_preagg_part_open_embedded(&*rel, part, tag, off, len, nvirtual, &mut pp)
+            })
         });
     }
     pp
@@ -164,7 +166,7 @@ pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_nulls_read(rel, &*pp, cube, g, out, &mut ok))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_nulls_read(&*rel, &*pp, cube, g, out, &mut ok))
         });
     }
     ok
@@ -181,7 +183,7 @@ unsafe fn gran_read_impl(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_read(rel, &*pp, cube, g, borrow, spec, out))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_read(&*rel, &*pp, cube, g, borrow, spec, out))
         });
     }
 }
@@ -233,7 +235,7 @@ pub unsafe extern "C" fn sift_preagg_gran_wire_len(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_wire_len(rel, &*pp, cube, g, &mut len))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_gran_wire_len(&*rel, &*pp, cube, g, &mut len))
         });
     }
     len
@@ -247,7 +249,7 @@ pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_cube_skipped_grans(rel, &*pp, cube, &mut cnt))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_cube_skipped_grans(&*rel, &*pp, cube, &mut cnt))
         });
     }
     cnt
@@ -262,7 +264,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            crate::guard::run_ffi(eb, || sift_rs_preagg_dist_span_read(rel, &*pp, off, len, &mut p))
+            crate::guard::run_ffi(eb, || sift_rs_preagg_dist_span_read(&*rel, &*pp, off, len, &mut p))
         });
     }
     p
@@ -304,7 +306,7 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
     unsafe {
         pg_result(rel, || {
             sift_rs_preagg_gran_dist_batch_read(
-                rel,
+                &*rel,
                 gran,
                 opt_slice(refs, n.max(0) as usize),
                 n,
@@ -416,7 +418,7 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     let mut sec = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_preagg_v2_join(rel, src.cast(), n, dir.cast(), decl.cast(), len, &mut sec)
+            sift_rs_preagg_v2_join(&*rel, src.cast(), n, dir.cast(), decl.cast(), len, &mut sec)
         });
     }
     sec

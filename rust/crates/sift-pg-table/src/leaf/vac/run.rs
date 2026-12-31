@@ -176,8 +176,7 @@ impl<'a> Vacuum<'a> {
         // SAFETY: PostgreSQL calls VACUUM in a context that outlives the command.
         let home = unsafe { McxtRef::from_raw(ptr::null_mut()) };
         let goal = rel.goal(options)?;
-        // SAFETY: reads a counter in shared memory.
-        let next = unsafe { sift_f2d_read_next_fxid() };
+        let next = sift_f2d_read_next_fxid();
         let raw = cutoff(next, goal.oldest_xmin);
         // SAFETY: the table is open.
         let safe =
@@ -197,7 +196,7 @@ impl<'a> Vacuum<'a> {
         let held = VacuumHeld::begin(rel.id())?;
         let mut progress = VacuumProgress::begin(rel, maintenance_memory(1));
         // SAFETY: the table is open.
-        let trace = goal.verbose.then(|| guard(|| unsafe { sift_f2_table_trace_begin(rel.as_raw()) })).transpose()?;
+        let trace = goal.verbose.then(|| guard(|| sift_f2_table_trace_begin(rel.handle()))).transpose()?;
         let trace = trace.transpose()?;
         let indexes = if skip_indexes { VacuumIndexes::none(rel, home) } else { VacuumIndexes::open(rel, home)? };
         let reading = Some(VacuumReadHold::begin(rel)?);
@@ -334,8 +333,7 @@ impl<'a> VacuumRun<'a> {
     fn collect_dead(&mut self, part_id: u64, part: &SiftPartDesc) -> Result<(), PgError> {
         let pin = PinnedPart::open(self.table, part_id, part)?;
         let oldest = self.limits.horizon as u32;
-        // SAFETY: reads a counter in shared memory.
-        let mut horizon = HorizonCache::new(xid_fxid_at(unsafe { sift_f2d_read_next_fxid() }, oldest))?;
+        let mut horizon = HorizonCache::new(xid_fxid_at(sift_f2d_read_next_fxid(), oldest))?;
         let (mut rows, mut ids) = (vec![0; SIFT_GRANULE_ROWS], Box::new([0; SIFT_GRANULE_ROWS]));
         let granules = pin.granules();
         for at in 0..granules {
@@ -411,7 +409,7 @@ impl<'a> VacuumRun<'a> {
             return Ok(false);
         }
         // SAFETY: the table is open and locked for this backend alone.
-        guard(|| unsafe { sift_fsm_reclaim_exclusive(rel.as_raw(), keep_empty) })?;
+        guard(|| unsafe { sift_fsm_reclaim_exclusive(rel.handle(), keep_empty) })?;
         rel.unlock_exclusive()?;
         Ok(true)
     }
@@ -513,14 +511,14 @@ impl<'a> VacuumRun<'a> {
 
     /// Gives pages back, and tells what the VACUUM did.
     fn finish_file(&mut self) -> Result<(), PgError> {
-        let rel = self.raw();
+        let (rel, table) = (self.raw(), self.table.rel.handle());
         // SAFETY: the table is open.
         unsafe {
             guard(|| sift_f2s_bridge_prune(rel))?;
             self.progress.phase(VacuumPhase::Truncate);
-            let quarantined = guard(|| sift_fsm_stats_fast(rel))?.quarantine_blocks > 0;
+            let quarantined = guard(|| sift_fsm_stats_fast(table))?.quarantine_blocks > 0;
             if !(self.truncate && quarantined && self.reclaim(false)?) {
-                guard(|| sift_fsm_reclaim(rel))?;
+                guard(|| sift_fsm_reclaim(table))?;
             }
             if self.truncate && !step_spent() {
                 self.shrink()?;
@@ -533,7 +531,7 @@ impl<'a> VacuumRun<'a> {
             if let Some(trace) = &self.trace {
                 let live = meta.total_rows.saturating_sub(meta.total_dead);
                 let rounds = self.dead.rounds() as u32;
-                guard(|| sift_f2_say_table_vacuum(trace, rel, removed, rounds, live, meta.total_dead))??;
+                guard(|| sift_f2_say_table_vacuum(trace, table, removed, rounds, live, meta.total_dead))??;
             }
         }
         self.progress.end();
@@ -550,7 +548,7 @@ impl<'a> VacuumRun<'a> {
         // SAFETY: the table is open.
         guard(|| unsafe {
             sift_f2_tail_relocate_ex(rel, store, horizon, i64::MIN, false, keep_dead, skip_from, ptr::null_mut());
-            sift_fsm_tail_shrink(rel, false);
+            sift_fsm_tail_shrink(self.table.rel.handle(), false);
         })
     }
 }

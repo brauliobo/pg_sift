@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
 pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            let m = read_meta_inner(rel)?;
+            let m = read_meta_inner(&*rel)?;
             *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
             Ok(())
         })
@@ -169,7 +169,7 @@ pub(crate) fn upgrade_minor_inner(
             "Pass only capability bits supported by this pg_sift release.",
         ));
     }
-    sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags)?;
+    sift_f2s3_meta_upgrade_apply_try(unsafe { &*rel }, target_minor, add_compat_flags)?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(rel: *mut HostRel, target_minor: u16, add_compat_flags: u64) {
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
             run_ffi(eb, || {
                 let info = meta_maybe_24_info(rel)?;
                 if info.eligible && info.minor >= SIFT_F2_FMT_2_1 && info.minor < SIFT_F2_FMT_2_4 {
-                    sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
+                    sift_f2s3_meta_upgrade_apply_try(&*rel, SIFT_F2_FMT_2_4, 0)?;
                 }
                 Ok(())
             })
@@ -233,8 +233,8 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         meta_reg_seal_xact(true);
     }
 }
-pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reindex: bool) {
-    let oid = unsafe { sift_f2s3_meta_rel_id(index) };
+pub unsafe fn sift_f2_track_defer_seal(index: &HostRel, witness: u32, reindex: bool) {
+    let oid = unsafe { sift_f2s3_meta_rel_id(index.as_ptr()) };
     let need_reg = PENDING_SEALS.with(|c| {
         let mut st = c.borrow_mut();
         st.0.push(PendingTrackSeal { index: oid, witness, reindex });

@@ -375,7 +375,7 @@ unsafe fn add_base_parts_leaf(
     dirty: *mut SiftDerivedDirty,
 ) {
     unsafe {
-        crate::host::sift_plan_ensure_inputs(base, (&raw mut *plan).cast(), sift_f2c_current_mem_ctx().cast(), 0);
+        crate::host::sift_plan_ensure_inputs(&*base, (&raw mut *plan).cast(), sift_f2c_current_mem_ctx().cast(), 0);
         let pl = &*(*plan);
         let partlists_s = sift_pg_base::guard::opt_slice(pl.partlists, (pl.npartitions) as usize);
         for i in 0..pl.npartitions {
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
 ) {
     unsafe {
         if !info.is_null() {
-            sift_f2_progress_parts(index, total_rows, n);
+            sift_f2_progress_parts(&*index, total_rows, n);
         } else {
             sift_progress_build_phase(c"scan".as_ptr(), cand_rows);
         }
@@ -575,7 +575,7 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_build_parts_raw(index: *mut sift_abi::HostRel, total_rows: u64) {
-    unsafe { sift_f2_progress_parts(index, total_rows, 0) }
+    unsafe { sift_f2_progress_parts(&*index, total_rows, 0) }
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_phase_finish(_index: *mut c_void, info: *const sift_abi::PgIndexInfo) {
@@ -609,7 +609,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
             for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
                 if part.level > 0 {
                     let p_ptr = core::ptr::from_ref(part);
-                    crate::host::sift_dv_refresh_desc(base_rel.cast(), p_ptr as *mut _);
+                    crate::host::sift_dv_refresh_desc(&*base_rel.cast::<sift_abi::HostRel>(), p_ptr as *mut _);
                     derived_epoch_add(&mut *ledger, pid, p_ptr.cast());
                 }
             }

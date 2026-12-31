@@ -3,7 +3,7 @@ use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{PgFreePtr, invalid_err};
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
-use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
+use crate::f2::storage::l0::delvec::dv_exports::{dv_settle_part_impl, sift_dv_settle_due};
 use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
 use crate::f2::storage::root::pg_prims::{
     VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts, mf_read_range, pace_pay,
@@ -112,7 +112,7 @@ impl Drop for RustSealHost<'_> {
 impl VacSealHost for RustSealHost<'_> {
     fn try_seal_part(&mut self, part_idx: usize) -> Result<bool, SiftError> {
         let mut out = false;
-        unsafe { sift_rs_part_try_seal(self.rel, self.part_id, &mut self.work[part_idx], self.hc, &mut out) }?;
+        unsafe { sift_rs_part_try_seal(&*self.rel, self.part_id, &mut self.work[part_idx], self.hc, &mut out) }?;
         Ok(out)
     }
     fn dv_refresh_and_settle_due(&mut self, part_idx: usize) -> Result<bool, SiftError> {
@@ -127,8 +127,8 @@ impl VacSealHost for RustSealHost<'_> {
     }
     fn dv_settle_part(&mut self, part_idx: usize) -> Result<(), SiftError> {
         unsafe {
-            sift_r3_dv_settle_part(
-                self.rel,
+            dv_settle_part_impl(
+                &*self.rel,
                 self.part_id,
                 &mut self.work[part_idx],
                 self.dv_horizon,
@@ -157,7 +157,7 @@ fn summarize_parts(parts: &[CPartDesc]) -> Vec<SealPartSummary> {
 }
 
 fn settle_or_seal_parts_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cand: &CSiftPartitionEntry,
     all: bool,
     gens: &[u64],
@@ -170,7 +170,7 @@ fn settle_or_seal_parts_impl(
         if !all && gens.is_empty() {
             return Ok(());
         }
-        let _lock = PartLock::Change.of(&*rel, cand.part_id).hold(LockMode::EXCLUSIVE)?;
+        let _lock = PartLock::Change.of(rel, cand.part_id).hold(LockMode::EXCLUSIVE)?;
         let Some(e) = mf_find_entry(rel, cand.part_id, cand.key_lo.as_ptr())? else {
             return Ok(());
         };
@@ -179,7 +179,7 @@ fn settle_or_seal_parts_impl(
         let parts = opt_slice(parts_ptr, np.max(0) as usize);
         let sums = summarize_parts(parts);
         let mut host = RustSealHost {
-            rel,
+            rel: rel.as_ptr(),
             part_id: e.part_id as u32,
             dv_horizon,
             hc: seal_hc,
@@ -193,7 +193,7 @@ fn settle_or_seal_parts_impl(
         let nupd = apply_settle_or_seal_parts(&mut host, &sums, all, gens, settle_dv, !seal_hc.is_null(), prechecked)?;
         if nupd > 0 {
             sift_pg_base::host_result!(sift_f2_pg_mf_commit_update_try(
-                rel,
+                rel.as_ptr(),
                 e.part_id,
                 e.key_lo.as_ptr(),
                 host.update.as_ptr(),
@@ -207,7 +207,7 @@ fn settle_or_seal_parts_impl(
     }
 }
 fn seal_one_partition(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: &CSiftPartitionEntry,
     horizon: u64,
     hc: *mut c_void,
@@ -219,7 +219,7 @@ fn seal_one_partition(
         let parts = opt_slice(parts_ptr, np.max(0) as usize);
         let sums = summarize_parts(parts);
         let mut host = RustSealHost {
-            rel,
+            rel: rel.as_ptr(),
             part_id: entry.part_id as u32,
             dv_horizon: horizon,
             hc,
@@ -242,7 +242,7 @@ fn seal_one_partition(
 }
 
 fn settle_or_seal_parts_entry(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cand: &CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
@@ -257,13 +257,13 @@ fn settle_or_seal_parts_entry(
     settle_or_seal_parts_impl(rel, c, all, gs, settle_dv, dv_horizon, seal_hc, &pre_pairs)
 }
 fn seal_parts_entry(
-    rel: *mut HostRel,
+    rel: &HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _vguard = VacReadGuard::begin(rel)?;
+        let _vguard = VacReadGuard::begin(rel.as_ptr())?;
         let mut hc_buf = [0u64; 66];
         sift_xid_horizon_init(
             hc_buf.as_mut_ptr().cast(),
@@ -324,7 +324,7 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
     unsafe {
         pg_result(rel, || {
             settle_or_seal_parts_entry(
-                rel,
+                &*rel,
                 &*cand,
                 all,
                 gens,
@@ -338,14 +338,14 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
     }
 }
 pub unsafe fn sift_f2_vac_seal_parts(
-    rel: *mut HostRel,
+    rel: &HostRel,
     horizon: u64,
     target: *const CSiftPartitionEntry,
     settled_version: *mut u64,
 ) {
     unsafe {
         sift_pg_base::guard::write_opt(settled_version, 0);
-        pg_result(rel, || seal_parts_entry(rel, horizon, target, settled_version));
+        pg_result(rel.as_ptr(), || seal_parts_entry(rel, horizon, target, settled_version));
     }
 }
 /* ---- 3. vacuum/plan.c ---- */

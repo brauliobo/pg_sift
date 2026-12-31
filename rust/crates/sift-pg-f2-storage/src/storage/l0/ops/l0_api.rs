@@ -21,15 +21,15 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoD
     }
 }
 pub unsafe fn sift_l0_slab_flush_at(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
-            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, expect_head, ok)
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |ok| {
+            sift_r3_l0_slab_flush_at(rel.as_ptr(), part_id, key_lo, spec, expect_head, ok)
         })
     }
 }
@@ -39,7 +39,7 @@ pub unsafe fn sift_l0_slab_flush(
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
+    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {

@@ -39,7 +39,7 @@ unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadH
         let ctx = &*arg.cast::<WrApplyCtx>();
         sift_pg_base::pg::frame::global::result(|| {
             sift_f2s3_write_apply_probe_hits_rs(
-                ctx.rel,
+                &*ctx.rel,
                 ctx.spec,
                 ctx.stats.cast(),
                 &ctx.slots,
@@ -101,7 +101,7 @@ impl WrDeadBuf {
                 self.folded = true;
             } else {
                 sift_f2s3_wr_apply_del_bulk_try(
-                    self.rel,
+                    &*self.rel,
                     self.spec,
                     self.stats.cast(),
                     self.entry,
@@ -226,7 +226,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         let dirty_vm =
             if !cb.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const()) };
         let mr = read_range_guarded(
-            rel,
+            &*rel,
             ptr::null(),
             ptr::null(),
             false,
@@ -243,7 +243,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
             host_result!(f2e_vac_remap(rel, e.cast(), mr.version, &mut rm))?;
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
+            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(&*rel, &*e.cast(), &mut tv)?;
             let l0_head = tv.l0_head;
             let pd_head = tv.pd_head;
             let mut part_slot = 0u16;
@@ -291,12 +291,12 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 (*stats).num_index_tuples += n as f64;
             }
             let mut np: c_int = 0;
-            let parts = read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
+            let parts = read_parts_bounded_inner(&*rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
             for p_idx in 0..(np.max(0) as usize) {
                 let d = parts.add(p_idx).cast::<CSiftPartDesc>();
                 let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
                 let live = wr_offer_part_rs(
-                    rel,
+                    &*rel,
                     e,
                     d,
                     cb,
@@ -350,7 +350,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
 }
 
 unsafe fn wr_offer_part_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     cb: *const c_void,
@@ -394,7 +394,7 @@ unsafe fn wr_offer_part_rs(
                 let (mut part_out, mut dir_out) = (ptr::null_mut(), ptr::null_mut());
                 let masks_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_vac_sparse(
-                        rel,
+                        rel.as_ptr(),
                         crate::host::input_ptr(e),
                         crate::host::input_ptr(d),
                         rm,
@@ -430,11 +430,11 @@ unsafe fn wr_offer_part_rs(
         }
         if part.is_null() {
             let p_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_open_desc(rel, d.cast(), (*e).part_id as u32, output, eb)
+                sift_r3_part_open_desc(rel.as_ptr(), d.cast(), (*e).part_id as u32, output, eb)
             })?;
             part = p_raw;
             let dir_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_part_granule_dir(rel, part, output, eb)
+                sift_r3_part_granule_dir(rel.as_ptr(), part, output, eb)
             })?;
             dir = dir_raw;
         }
@@ -452,7 +452,7 @@ unsafe fn wr_offer_part_rs(
         let mut used_out = false;
         let probes = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_vac_hash(
-                rel,
+                rel.as_ptr(),
                 part,
                 crate::host::input_ptr(d),
                 dir.cast(),
@@ -480,7 +480,7 @@ unsafe fn wr_offer_part_rs(
         let mut tix = ptr::null_mut();
         if !vm_all_dirty {
             sift_pg_base::guard::host_out(0u64, |output, eb| {
-                sift_r3_part_read_section(rel, part, SEC_TID_INDEX, output, &mut tix, eb)
+                sift_r3_part_read_section(rel.as_ptr(), part, SEC_TID_INDEX, output, &mut tix, eb)
             })?;
         }
         let ng = (*part).hdr().ngranules as usize;

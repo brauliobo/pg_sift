@@ -1,4 +1,4 @@
-use crate::c::{sift_host_free, sift_host_limit_get};
+use crate::c::{limit_of, sift_host_free};
 use crate::f2::consts::{SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS};
 use crate::f2::storage::abi::consts::{
     SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_RETAINED, SIFT_DERIVED_UNSETTLED_DV, SIFT_PROJ_MAX_COLS,
@@ -14,7 +14,7 @@ use crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::root::stor::proj_scan::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_PROJ_LAYOUT_MAX};
 use crate::f2::storage::root::stor::{
-    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_rel_att, stor_rel_info,
+    ColumnProjection, PartitionTier, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_rel_att,
     stor_store_info,
 };
 use crate::guard::call_host;
@@ -33,6 +33,7 @@ use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::{BOOLOID, INVALID_BLOCK_NUMBER, JSONBOID, NUMERICOID};
 use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MAX};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const INDOPTION_DESC: u16 = 0x0001;
 const INDOPTION_NULLS_FIRST: u16 = 0x0002;
@@ -54,29 +55,33 @@ pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
         res != 0
     }
 }
+fn proj_stores_all_columns(index: &HostRel) -> bool {
+    let mut r = StorageMetadata::new(3, 0, index.as_ptr());
+    unsafe { r.inspect() };
+    r.status != 0
+}
 unsafe fn derived_proj_spec_inner(
-    index: *mut HostRel,
+    index: &HostRel,
     base_ptr: *const CDerivedBase,
     cols_ptr: *const CSiftProjColumns,
     spec_ptr: *mut CSiftProjSpec,
     creating: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let ri = stor_rel_info(index, ptr::null_mut());
-        let nkeys = ri.detail;
-        let td_natts = stor_rel_att(index, -1).mode;
+        let nkeys = index.index().map_or(0, |i| i.keys as i32);
+        let td_natts = index.column_count() as i32;
         let (base, cols, spec) = (&*base_ptr, &*cols_ptr, &mut *spec_ptr);
         *spec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.nkeys = nkeys;
-        spec.all_columns = ri.status != 0;
-        let mut expr_r = ColumnProjection::new(6, 1, index);
+        spec.all_columns = proj_stores_all_columns(index);
+        let mut expr_r = ColumnProjection::new(6, 1, index.as_ptr());
         expr_r.project_result()?;
         let has_exprs = expr_r.result_code != 0;
-        let mut pred_r = ColumnProjection::new(6, 2, index);
+        let mut pred_r = ColumnProjection::new(6, 2, index.as_ptr());
         pred_r.project_result()?;
         let pred_ok = pred_r.result_code != 0;
-        let max_order = sift_host_limit_get(c"key_order_cols".as_ptr(), SIFT_KEY_ORDER_MAX as i64);
-        let max_cols = sift_host_limit_get(c"proj_cols".as_ptr(), SIFT_PROJ_MAX_COLS as i64);
+        let max_order = limit_of(c"key_order_cols", SIFT_KEY_ORDER_MAX as i64);
+        let max_cols = limit_of(c"proj_cols", SIFT_PROJ_MAX_COLS as i64);
         let mut reason: Option<String> = if has_exprs {
             Some("Sort keys must be columns.".to_owned())
         } else if i64::from(nkeys) > max_order {
@@ -88,27 +93,24 @@ unsafe fn derived_proj_spec_inner(
         } else {
             None
         };
-        let indkey = ri.descriptor.cast::<i16>();
-        let indcoll = ri.snapshot.cast::<u32>();
-        let indopt = ri.owner.cast::<u16>();
         for i in 0..td_natts as usize {
             if reason.is_some() {
                 break;
             }
-            let att = *indkey.add(i);
+            let att = index.index_attno(i).unwrap_or(0);
             let leaf = if att > 0 { *base.leaf.add(att as usize) } else { -1 };
             if leaf < 0 || !{ (*cols.col.add(leaf as usize)).usable } {
                 reason = Some("Key and included columns must have scalar columnar values.".to_owned());
             } else if (i as i32) >= nkeys {
                 spec.include[spec.ninclude as usize] = leaf;
                 spec.ninclude += 1;
-            } else {
-                let typid = stor_rel_att(index, i as i32).oid;
-                let (coll, col_kind) = (*indcoll.add(i), (*cols.col.add(leaf as usize)).kind);
+            } else if let (Some(col), Some(key)) = (index.column(i), index.index_key(i)) {
+                let typid = col.type_id;
+                let (coll, col_kind) = (key.collation, (*cols.col.add(leaf as usize)).kind);
                 if !{ sift_derived_proj_orderable(typid, coll) } || (typid == NUMERICOID && col_kind != SIFT_CELL_INT) {
                     reason = Some("A sort key needs a supported type and bytewise collation.".to_owned());
                 } else {
-                    let opt = *indopt.add(i);
+                    let opt = key.options as u16;
                     spec.key[i] = CSiftProjKey {
                         leaf,
                         desc: (opt & INDOPTION_DESC) != 0,
@@ -172,7 +174,7 @@ pub unsafe extern "C" fn sift_derived_proj_spec(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             let (v, st) =
-                res_to_status(derived_proj_spec_inner(index, base.cast(), cols.cast(), spec.cast(), creating), eb);
+                res_to_status(derived_proj_spec_inner(&*index, base.cast(), cols.cast(), spec.cast(), creating), eb);
             if let Some(ok) = v {
                 *out = ok;
             }
@@ -193,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
     }
 }
 pub unsafe extern "C" fn sift_rs_proj_prepare(
-    heap: *mut HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
     base_ptr: *const CDerivedBase,
     creating: bool,
@@ -226,16 +228,11 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         }
         let s0 = stor_store_info(base.store.cast(), 0);
         let leaf_attno = s0.parent.cast::<i16>();
-        let indkey = if base.rel == heap {
-            ptr::null()
-        } else {
-            stor_rel_info(base.rel, ptr::null_mut()).descriptor.cast::<i16>()
-        };
         let mut bloom: u64 = 0;
         for i in 0..(*p).layout.nlay as usize {
             let mut att = i32::from(*leaf_attno.add((*p).layout.lay[i].leaf as usize));
-            if !indkey.is_null() && att > 0 {
-                att = i32::from(*indkey.add((att - 1) as usize));
+            if att > 0 {
+                att = (*base.rel).index_attno(att as usize - 1).map_or(att, i32::from);
             }
             if att > 0 {
                 let mut br = StoreLayout { kind: 8, mode: 10, result_code: att, ..Default::default() };
@@ -322,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
     spec_si: *mut sift_pg_sys::pg::StringInfoData,
 ) {
     unsafe {
-        let inc = stor_rel_info(index, ptr::null_mut()).status;
+        let inc = i32::from(proj_stores_all_columns(&*index));
         let s = format!(" {inc}");
         let mut r = StorageAccess {
             result_code: 1,
@@ -336,7 +333,7 @@ pub unsafe fn sift_proj_host_store_ncols(store: *const sift_pg_table::types::CSi
     unsafe { stor_store_info(store, 0).mode }
 }
 pub unsafe fn sift_proj_host_fill_col(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     l: c_int,
     out: *mut SiftProjColumnC,
@@ -344,11 +341,11 @@ pub unsafe fn sift_proj_host_fill_col(
     unsafe {
         let s0 = stor_store_info(store, 0);
         let s1 = stor_store_info(store, 1);
-        let td_natts = stor_rel_att(rel, -1).mode;
+        let td_natts = rel.column_count() as i32;
         let lu = l as usize;
         let attno = i32::from(s0.parent.cast::<i16>().add(lu).read_unaligned());
         let own = attno >= 1 && attno <= td_natts;
-        let ai = { stor_rel_att(rel, if own { attno - 1 } else { 0 }) };
+        let ai = { stor_rel_att(rel.as_ptr(), if own { attno - 1 } else { 0 }) };
         let key_leaf = s1.host.cast::<bool>();
         let parent = s1.schema.cast::<i16>();
         let keyed = !key_leaf.is_null() && { *key_leaf.add(lu) };
@@ -448,7 +445,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
             call_host(|eb| sift_r3_part_open_desc(base.rel, (&raw const src.part).cast(), src.part_id, &mut part, eb))?;
             let mut lin = <CSiftCompactLineageView as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut lin_ok = false;
-            if sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) {
+            if sift_compact_lineage_read_for_ledger(&*base.rel, part, prev_ptr, (&raw mut lin)) {
                 let pbs = &*opaque.cast::<ProjBuildSpec>();
                 let _ = {
                     sift_pg_base::guard::run_ffi(ptr::null_mut(), || {

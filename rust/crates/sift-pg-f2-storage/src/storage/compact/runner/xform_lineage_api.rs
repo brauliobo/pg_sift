@@ -74,7 +74,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
         let all_settled_ok = (*res).aborted_dropped == 0 && h.single_out;
         pg_result_out(h.rel, ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
-                h.rel,
+                &*h.rel,
                 h.spec,
                 ptr::null(),
                 ptr::null(),
@@ -97,7 +97,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
 }
 
 pub unsafe fn sift_compact_lineage_build_full(
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -112,11 +112,11 @@ pub unsafe fn sift_compact_lineage_build_full(
     unsafe {
         sift_xform_pg_visit(2);
         *len_out = 0;
-        if ngens <= 0 || !sift_transform_has_preagg(rel) {
+        if ngens <= 0 || !sift_transform_has_preagg(rel.as_ptr()) {
             return ptr::null_mut();
         }
         sift_xform_pg_visit(1);
-        pg_result_out(rel, ptr::null_mut::<u8>(), |out| {
+        pg_result_out(rel.as_ptr(), ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
                 rel,
                 spec,
@@ -139,7 +139,7 @@ pub unsafe fn sift_compact_lineage_build_full(
         .cast()
     }
 }
-pub unsafe fn sift_transform_folded_bloom_cut(rel: *mut HostRel, fold: *mut c_void, delta_cut: &mut u64) -> u64 {
+pub unsafe fn sift_transform_folded_bloom_cut(rel: &HostRel, fold: *mut c_void, delta_cut: &mut u64) -> u64 {
     unsafe {
         sift_xform_pg_visit(27);
         *delta_cut = 0;
@@ -154,7 +154,7 @@ pub unsafe fn sift_transform_folded_bloom_cut(rel: *mut HostRel, fold: *mut c_vo
         let mut bloom = 0u64;
         if let Some(fl) = v.folded_leaves {
             let leaves = fl(fold);
-            let store = sift_f2_store_open(rel);
+            let store = sift_f2_store_open(rel.as_ptr());
             if !leaves.is_null() && !store.is_null() {
                 for c in 0..(*store).ncols {
                     if *leaves.add(c as usize) {
@@ -167,7 +167,7 @@ pub unsafe fn sift_transform_folded_bloom_cut(rel: *mut HostRel, fold: *mut c_vo
     }
 }
 pub unsafe fn sift_compact_granule_state_build(
-    rel: *mut HostRel,
+    rel: &HostRel,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
     in_parts: *const crate::f2::storage::compact::hybrid::emit::CSiftHybridIn,
@@ -183,11 +183,11 @@ pub unsafe fn sift_compact_granule_state_build(
             || fold.is_null()
             || vt.is_null()
             || (*vt).folded_granule_state.is_none()
-            || !sift_transform_has_preagg(rel)
+            || !sift_transform_has_preagg(rel.as_ptr())
         {
             return ptr::null_mut();
         }
-        pg_result_out(rel, ptr::null_mut(), |sec| {
+        pg_result_out(rel.as_ptr(), ptr::null_mut(), |sec| {
             sift_rs_granule_state_build_full(rel, at, src_ngranules, in_parts, ngens, fold, sec, len_out)
         })
     }
@@ -196,11 +196,11 @@ pub unsafe fn sift_compact_granule_state_build_hybrid(hx: *const CSiftHybridCtx,
     unsafe {
         sift_xform_pg_visit(4);
         let h = &*hx;
-        sift_compact_granule_state_build(h.rel, ptr::null(), ptr::null(), h.in_parts, h.ngens, h.fold, len_out)
+        sift_compact_granule_state_build(&*h.rel, ptr::null(), ptr::null(), h.in_parts, h.ngens, h.fold, len_out)
     }
 }
 pub unsafe fn sift_compact_lineage_read_desc(
-    rel: *mut HostRel,
+    rel: &HostRel,
     desc: *const CSiftPartDesc,
     part_id: u32,
     previous: *const c_void,
@@ -208,18 +208,18 @@ pub unsafe fn sift_compact_lineage_read_desc(
 ) -> bool {
     unsafe {
         *out = FromZeros::new_zeroed();
-        if sift_transform_resolve_preagg_desc(rel.cast(), desc, previous, out) {
+        if sift_transform_resolve_preagg_desc(rel, desc, previous, out) {
             if lineage_gmap_is_concat_c(out) {
                 (*out).hdr.flags |= u32::from(SIFT_CLNG_GRANULE_CONCAT);
             }
             return true;
         }
-        let part = sift_part_open_desc(rel, desc, part_id);
+        let part = sift_part_open_desc(rel.as_ptr(), desc.cast(), part_id);
         sift_compact_lineage_read_for_ledger(rel, part, previous, out)
     }
 }
 pub unsafe fn sift_compact_lineage_read_for_ledger(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
@@ -227,19 +227,19 @@ pub unsafe fn sift_compact_lineage_read_for_ledger(
     unsafe {
         sift_xform_pg_visit(5);
         *out = FromZeros::new_zeroed();
-        if sift_transform_resolve_preagg(rel.cast(), part, previous, out) {
+        if sift_transform_resolve_preagg(rel, part, previous, out) {
             if lineage_gmap_is_concat_c(out) {
                 (*out).hdr.flags |= u32::from(SIFT_CLNG_GRANULE_CONCAT);
             }
             return true;
         }
-        pg_result_out(rel, false, |ok| sift_rs_lineage_read_part_sections(rel, part, out, ok))
+        pg_result_out(rel.as_ptr(), false, |ok| sift_rs_lineage_read_part_sections(rel, part, out, ok))
     }
 }
-pub unsafe fn sift_compact_lineage_source_gens(rel: *mut HostRel, part: *const CSiftPart, gens: *mut c_void) {
+pub unsafe fn sift_compact_lineage_source_gens(rel: &HostRel, part: *const CSiftPart, gens: *mut c_void) {
     unsafe {
         sift_xform_pg_visit(6);
-        if sift_transform_source_gens(rel.cast(), part, gens) {
+        if sift_transform_source_gens(rel, part, gens) {
             return;
         }
         let mut view: CSiftCompactLineageView = FromZeros::new_zeroed();
@@ -248,7 +248,7 @@ pub unsafe fn sift_compact_lineage_source_gens(rel: *mut HostRel, part: *const C
         }
         for i in 0..view.hdr.nsources as usize {
             let src_gen = (*view.sources.add(i)).src_gen;
-            pg_rs_call(rel, |eb| sift_f2_pg_u64set_add_try(gens.cast(), src_gen, eb));
+            pg_rs_call(rel.as_ptr(), |eb| sift_f2_pg_u64set_add_try(gens.cast(), src_gen, eb));
         }
     }
 }
@@ -269,7 +269,7 @@ pub unsafe fn sift_compact_lineage_dict_map(
 
 unsafe fn capture_draft_core(
     d: *mut CSiftTransformDraft,
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     descs: *const *const CSiftPartDesc,
@@ -299,7 +299,7 @@ unsafe fn capture_draft_core(
         } else {
             (ptr::null(), ptr::null())
         };
-        pg_result(rel, || {
+        pg_result(rel.as_ptr(), || {
             sift_rs_xform_capture_draft_direct(
                 d,
                 rel,
@@ -341,7 +341,7 @@ pub unsafe fn sift_transform_draft_capture_hybrid(
         let (h, r) = (&*hx, res);
         capture_draft_core(
             d,
-            h.rel,
+            &*h.rel,
             h.part_id,
             h.spec,
             ptr::null(),
@@ -363,7 +363,7 @@ pub unsafe fn sift_transform_draft_capture_hybrid(
 
 pub unsafe fn sift_transform_draft_capture_full(
     d: *mut CSiftTransformDraft,
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -402,7 +402,7 @@ pub unsafe fn sift_transform_draft_capture_full(
 pub unsafe fn sift_transform_capture_inline_full(
     d: *mut CSiftTransformDraft,
     cx: *mut HostMemCtx,
-    rel: *mut HostRel,
+    rel: &HostRel,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -529,7 +529,7 @@ pub unsafe fn sift_transform_draft_clone(src: &CSiftTransformDraft) -> CSiftTran
     }
 }
 pub unsafe fn sift_transform_inline_ok(
-    rel: *mut HostRel,
+    rel: &HostRel,
     need_bridge: bool,
     inputs: *const c_char,
     stride: usize,
@@ -537,18 +537,19 @@ pub unsafe fn sift_transform_inline_ok(
 ) -> bool {
     unsafe {
         sift_xform_pg_visit(14);
-        if need_bridge || !sift_transform_has_preagg(rel) {
+        if need_bridge || !sift_transform_has_preagg(rel.as_ptr()) {
             return false;
         }
         let mut compat = 0u64;
-        if sift_xform_pg_meta_compat_has_lineage(rel, &mut compat) || (compat & SIFT_F24_LOGICAL_LINEAGE) != 0 {
+        if sift_xform_pg_meta_compat_has_lineage(rel.as_ptr(), &mut compat) || (compat & SIFT_F24_LOGICAL_LINEAGE) != 0
+        {
             return false;
         }
         for i in 0..nold.max(0) as usize {
             let d = &*inputs.add(i * stride).cast::<CSiftPartDesc>();
             if d.header_blk != INVALID_BLOCK_NUMBER {
-                let p = pg_rs_call_out(rel, ptr::null_mut(), |po, eb| {
-                    sift_r3_part_open(rel, d.header_blk, d.part_gen, 0, po, eb)
+                let p = pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |po, eb| {
+                    sift_r3_part_open(rel.as_ptr(), d.header_blk, d.part_gen, 0, po, eb)
                 });
                 if !sift_f2d_part_section(p, SEC_TRANSFORM_EVENT).is_null() {
                     return false;
@@ -559,7 +560,7 @@ pub unsafe fn sift_transform_inline_ok(
     }
 }
 pub unsafe fn sift_transform_collect_inline_inputs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     inputs: *const c_char,
     stride: usize,
     nold: c_int,
@@ -568,9 +569,9 @@ pub unsafe fn sift_transform_collect_inline_inputs(
     unsafe {
         sift_xform_pg_visit(15);
         let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
-        let has_root = sift_transform_read_root(rel, &mut rv);
+        let has_root = sift_transform_read_root(rel.as_ptr(), &mut rv);
         let (out_idx, nout_idx) = if has_root { (rv.out_idx, rv.dir_hdr.nout_idx) } else { (ptr::null(), 0) };
-        let n = pg_result_out(rel, 0, |n_out| {
+        let n = pg_result_out(rel.as_ptr(), 0, |n_out| {
             sift_rs_xform_collect_inline_inputs(
                 rel,
                 inputs,

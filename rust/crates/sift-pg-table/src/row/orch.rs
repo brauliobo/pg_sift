@@ -20,7 +20,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::c::{sift_host_free, sift_host_limit_get};
+use sift_pg_base::c::{limit_of, sift_host_free};
 use sift_table_f2::row::{SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER};
 #[derive(Copy, Clone, Debug)]
 pub struct CRowOp {
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(scan: *mut sift_abi::P
             let mut fio = CRowOp { p0: rel, ..Default::default() };
             row_op(7, &mut fio)?;
             let mut cur = item_ptr_bound_pack(*tid);
-            let max_tries = sift_host_limit_get(c"chain_tries".as_ptr(), 1_048_576).max(1) as u64;
+            let max_tries = limit_of(c"chain_tries", 1_048_576).max(1) as u64;
             for _ in 0..max_tries {
                 let mut rs = crate::row::state::SiftRowStateC::default();
                 let mut sio = CRowOp { p0: rel, p1: (&raw mut rs).cast(), u64_0: cur, ..Default::default() };

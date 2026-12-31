@@ -218,7 +218,7 @@ pub unsafe fn sift_pin_win_zone_range(w: *const c_void, min: *mut i64, max: *mut
 
 unsafe fn list_granule(
     w: &mut PinWin,
-    rel: *mut HostRel,
+    rel: &HostRel,
     schema: *const sift_abi::handles::SiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                     }
                     if !list_granule(
                         wr,
-                        rel,
+                        &*rel,
                         schema.cast(),
                         pin,
                         pp.cast(),
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                     wr.parts.last().map_or((false, ptr::null()), |p| (p.host == host && p.pin == pin, p.pp_cf));
                 sift_f2s3_pin_win_take_table_try(
                     wr.cx,
-                    rel,
+                    &*rel,
                     schema.cast(),
                     host,
                     pin,
@@ -450,7 +450,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                 if !ok
                     || !list_granule(
                         wr,
-                        rel,
+                        &*rel,
                         schema.cast(),
                         pin,
                         pp_buf.as_ptr().cast(),
@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin, item: u32, jobno: u32
                 let dec_ptr = if job.decided.is_empty() { ptr::null() } else { job.decided.as_ptr() };
                 sift_f2s3_pin_win_feed_try(
                     wr.cx,
-                    wr.rel,
+                    &*wr.rel,
                     wr.snap,
                     pt.c_part,
                     job.granule,

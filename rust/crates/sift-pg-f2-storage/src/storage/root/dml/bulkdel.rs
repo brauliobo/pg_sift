@@ -1,3 +1,5 @@
+use crate::f2::storage::compact::runner::vac::maint_api::{SIFT_MK_SLAB_FLUSH, SIFT_MK_TRACK_SEAL};
+use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::root::dml::track_prims::trk_swap_witness;
 use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
 use crate::f2::storage::root::journal::prims::{
@@ -111,8 +113,11 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 )
             })?;
             let cs = hearing;
-            let (sw_ok, w0, w1) =
-                if origin != 0 { trk_swap_witness(heaprel.cast(), irel.cast())? } else { (false, 0, 0) };
+            let (sw_ok, w0, w1) = if origin != 0 {
+                trk_swap_witness(&*heaprel.cast::<sift_abi::HostRel>(), &*irel.cast::<sift_abi::HostRel>())?
+            } else {
+                (false, 0, 0)
+            };
             if origin != 0 && sw_ok && w0 == w1 {
                 witness = w0;
                 seal = cs;
@@ -140,43 +145,43 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             vr?;
             guard.scope_replaced = replaced;
             if def {
-                crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
-                    irel.cast(),
-                    crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_SLAB_FLUSH,
-                    0,
-                    ptr::null(),
-                );
+                maint_request(&*irel.cast(), SIFT_MK_SLAB_FLUSH, None)?;
             }
             if track_on {
                 if !seal {
-                    crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
-                        irel.cast(),
-                        crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL,
-                        0,
-                        ptr::null(),
-                    );
+                    maint_request(&*irel.cast(), SIFT_MK_TRACK_SEAL, None)?;
                 }
                 if seal {
-                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(irel.cast(), witness, origin != 0);
+                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
+                        &*irel.cast::<sift_abi::HostRel>(),
+                        witness,
+                        origin != 0,
+                    );
                 }
                 if origin != 0 && own_trig != 0 {
                     sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel.cast())?;
                 }
-                let jrnl_on = crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;
+                let jrnl_on =
+                    crate::f2::storage::root::journal::identity::peek_bound_att(&*irel.cast::<sift_abi::HostRel>())?
+                        != 0;
                 if jrnl_on && !seal && origin != 0 {
-                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(irel.cast(), 0, true);
+                    crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
+                        &*irel.cast::<sift_abi::HostRel>(),
+                        0,
+                        true,
+                    );
                 }
                 if seal && origin != 0 {
                     let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
                         sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
                     })?;
-                    meta_edit_inner(irel.cast(), MetaEdit::Probed { witness, xid: xc.top_xid })?;
+                    meta_edit_inner(&*irel.cast::<sift_abi::HostRel>(), MetaEdit::Probed { witness, xid: xc.top_xid })?;
                 }
                 if jrnl_on {
                     let xc = sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
                         sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
                     })?;
-                    sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid)?;
+                    sift_f2s3_jrnl_raise_trim_try(&*irel.cast::<sift_abi::HostRel>(), xc.next_xid)?;
                 }
             }
         }

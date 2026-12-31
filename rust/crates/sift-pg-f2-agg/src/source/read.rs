@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
         if tv.is_null() {
             let mut out = CF2TimeWin::default();
-            sift_rs_f2_time_window_clean(ctx.index, e.cast(), w, &mut out)?;
+            sift_rs_f2_time_window_clean(&*ctx.index, e.cast(), w, &mut out)?;
             Ok(out)
         } else {
             let tvr = &*tv;

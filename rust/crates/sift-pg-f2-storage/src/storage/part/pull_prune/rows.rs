@@ -14,7 +14,7 @@ unsafe fn prune_rows_zone(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let index = pr.index;
-        let schema = &*sift_f2d_col_rel_schema(index);
+        let schema = &*sift_f2d_col_rel_schema(&*index);
         let sc_ncols = schema.ncols_raw();
         let sc_cols = schema.cols_ptr();
         let z_preds = z.preds;
@@ -78,7 +78,7 @@ unsafe fn prune_rows_zone(
             {
                 let col = (&*c0.pred).col;
                 let ch = col + 1;
-                if subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)? {
+                if subgran::load_chunk_for_cfilt(&*index, lg, ch, rows, nrows, chunk_refs)? {
                     let store = i32::from((&*c0.def).store);
                     if let Some(has_any) = subgran::eval_two_range_cfilt(
                         v.cast(),
@@ -105,7 +105,7 @@ unsafe fn prune_rows_zone(
         for kid_preds in &compiled_kids {
             for cp in kid_preds {
                 let ch = (&*cp.pred).col + 1;
-                let _ = subgran::load_chunk_for_cfilt(index, lg, ch, rows, nrows, chunk_refs)?;
+                let _ = subgran::load_chunk_for_cfilt(&*index, lg, ch, rows, nrows, chunk_refs)?;
             }
         }
         let mut kmask = [0u64; SIFT_CFILT_WORDS + 2];
@@ -114,7 +114,7 @@ unsafe fn prune_rows_zone(
             sift_pg_base::guard::copy_opt(rows, kmask.as_mut_ptr(), nw);
             for cp in kid_preds {
                 let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_f2d_granule_filter_live_try(
+                    sift_r3_granule_filter_compressed_live(
                         v.cast(),
                         ptr::from_ref(cp).cast(),
                         kmask.as_ptr(),
@@ -194,11 +194,11 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         for (idx, _) in ord {
             let cp = &fused_preds[idx];
             let ch = (&*cp.pred).col + 1;
-            if !subgran::load_chunk_for_cfilt(index, lgr, ch, rows, nrows, chunk_refs)? {
+            if !subgran::load_chunk_for_cfilt(&*index, lgr, ch, rows, nrows, chunk_refs)? {
                 continue;
             }
             let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_f2d_granule_filter_live_try(
+                sift_r3_granule_filter_compressed_live(
                     v.cast(),
                     ptr::from_ref(cp).cast(),
                     rows,
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
                 return Ok(());
             }
             let p = prr.pred.add(k as usize);
-            let (pr_ref, cols) = (&*p, (*sift_f2d_col_rel_schema(prr.index)).cols_ptr());
+            let (pr_ref, cols) = (&*p, (*sift_f2d_col_rel_schema(&*prr.index)).cols_ptr());
             let nrows = u32::from((*prr.dir.add(g as usize)).nrows);
             let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE)).cast();
             let exc = pr_has_exc(prr, g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));

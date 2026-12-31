@@ -122,10 +122,9 @@ fn cdf_append_locked(
     out: &mut CSiftColDeltaAnchor,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let raw_a = sift_manifest_read_col_delta(rel, ptr::from_ref(e).cast());
+        let raw_a = sift_manifest_read_col_delta(&*rel, ptr::from_ref(e).cast());
         let mut a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
-        let mut maxp =
-            crate::c::sift_host_limit_get(c"col_delta_max_pages".as_ptr(), i64::from(SIFT_COL_DELTA_MAX_PAGES)) as u32;
+        let mut maxp = crate::c::limit_of(c"col_delta_max_pages", i64::from(SIFT_COL_DELTA_MAX_PAGES)) as u32;
         let rfl = crate::leaf::rel_flags(rel);
         if (rfl & (1 << 4)) != 0 {
             let pc = index_max_pages(e.total_bytes, maxp);
@@ -340,8 +339,9 @@ fn cdf_run_stable(
         if locked.manifest_gen == e.manifest_gen {
             return Ok(true);
         }
-        let parts = read_parts_vec(rel, &*ptr::from_ref(locked).cast::<SiftPartitionEntry>(), None, None, None, None)?
-            .unwrap_or_default();
+        let parts =
+            read_parts_vec(&*rel, &*ptr::from_ref(locked).cast::<SiftPartitionEntry>(), None, None, None, None)?
+                .unwrap_or_default();
         let live = sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int);
         *preads += 1;
         let ok = sift_rs_cdf_run_gens_in(cd_p, ord, lo, hi, live, parts.len() as c_int);
@@ -406,7 +406,7 @@ pub unsafe fn cdf_flush_part_try(
             } else {
                 *pr += 1;
                 let parts_opt = {
-                    let _g = StructReadGuard::begin(rel)?;
+                    let _g = StructReadGuard::begin(&*rel)?;
                     sift_r3_del_manifest_find_entry_try(
                         rel,
                         pid,
@@ -415,7 +415,7 @@ pub unsafe fn cdf_flush_part_try(
                         &mut found,
                     )?;
                     if found {
-                        read_parts_vec(rel, &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(), None, None, None, None)?
+                        read_parts_vec(&*rel, &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(), None, None, None, None)?
                     } else {
                         None
                     }
@@ -443,7 +443,7 @@ pub unsafe fn cdf_flush_part_try(
                     if b.nentries > 0 {
                         stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
                         if stable {
-                            let raw_a = sift_manifest_read_col_delta(rel, ptr::from_ref(&locked).cast());
+                            let raw_a = sift_manifest_read_col_delta(&*rel, ptr::from_ref(&locked).cast());
                             let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&raw_a).cast());
                             let mut dc = DiskChainRs::new(rel, &locked, ptr::null_mut());
                             sift_rs_col_delta_disk_append_in_place(

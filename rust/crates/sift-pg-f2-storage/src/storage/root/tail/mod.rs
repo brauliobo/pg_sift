@@ -10,11 +10,15 @@ use self::collect::{slab_run_start, tail_collect};
 use self::move_ops::{tail_move_below, tail_move_pieces};
 use self::prims::{
     CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM, SIFT_TAIL_MAX_PIECES,
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_alloc_below_try, sift_f2s3_tail_mcxt_bytes,
-    sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try,
-    sift_tail_cursor_get, sift_tail_cursor_set, sift_tail_refresh,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try,
+    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try, sift_tail_cursor_get, sift_tail_cursor_set,
+    sift_tail_refresh,
 };
 use self::rehome::run_rehome_impl;
+use crate::f2::manifest::fsm::check::{sift_rs_fsm_meta_used_from, sift_rs_fsm_slab_rehome_start};
+use crate::f2::manifest::fsm::rt::alloc_below;
+use crate::f2::manifest::fsm::rt_release::reclaim_rel;
+use crate::f2::manifest::fsm::shrink::tail_shrink;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2v_keeps_dead;
@@ -34,8 +38,8 @@ use sift_f2_wire::tail_pass::relocate::{Cursor, Holders, Host, Item, PiecesMove,
 use sift_f2_wire::tail_plan;
 use sift_f2_wire::tail_plan::{Part, Pick, Span};
 use sift_host::SiftError;
-struct RelocateHost {
-    rel: *mut HostRel,
+struct RelocateHost<'r> {
+    rel: &'r HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
     outer_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
@@ -44,8 +48,8 @@ struct RelocateHost {
     move_cx: *mut sift_abi::HostMemCtx,
     tail: CTail,
 }
-impl RelocateHost {
-    unsafe fn new(rel: *mut HostRel, store: *const sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
+impl<'r> RelocateHost<'r> {
+    fn new(rel: &'r HostRel, store: *const sift_pg_table::types::CSiftF2Store, horizon: u64) -> Self {
         Self {
             rel,
             store,
@@ -60,11 +64,8 @@ impl RelocateHost {
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
         unsafe { sift_f2s3_tail_rel_snap_try(self.rel, self.store, false) }
     }
-    fn fsm_u64(&self, action: c_int, a: u64, b: u64) -> Result<u64, SiftError> {
-        unsafe { prims::tail_fsm_u64(self.rel, action, a, b) }
-    }
 }
-impl<'t> Host<'t> for RelocateHost {
+impl<'t> Host<'t> for RelocateHost<'_> {
     type Error = SiftError;
     fn step_active(&mut self) -> Result<bool, SiftError> {
         Ok(self.snap()?.step_active)
@@ -110,18 +111,16 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(self.snap()?.reusable)
     }
     fn slab_rehome_start(&mut self, high_water: u32) -> Result<u32, SiftError> {
-        Ok(self.fsm_u64(8, u64::from(high_water), 0)? as u32)
+        sift_rs_fsm_slab_rehome_start(self.rel, high_water)
     }
     fn meta_used_from(&mut self, block: u32) -> Result<u32, SiftError> {
-        Ok(self.fsm_u64(7, u64::from(block), 0)? as u32)
+        sift_rs_fsm_meta_used_from(self.rel, block)
     }
     fn tail_shrink(&mut self, relocated: bool) -> Result<(), SiftError> {
-        let _ = self.fsm_u64(1, u64::from(relocated), 0)?;
-        Ok(())
+        tail_shrink(self.rel, relocated).map(|_| ())
     }
     fn reclaim(&mut self) -> Result<(), SiftError> {
-        let _ = self.fsm_u64(2, 0, 0)?;
-        Ok(())
+        reclaim_rel(self.rel, false, false).map(|_| ())
     }
     fn rehome(&mut self) -> Result<(bool, bool), SiftError> {
         unsafe { run_rehome_impl(self.rel, sift_f2_spec_key_sig(&raw const (*self.store).spec)) }
@@ -154,14 +153,14 @@ impl<'t> Host<'t> for RelocateHost {
             sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx))
         }?;
         self.run_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.move_cx) });
-        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(self.rel)) }?;
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(self.rel.as_ptr())) }?;
         Ok(())
     }
     fn close_run(&mut self) -> Result<(), SiftError> {
         self.run_mcxt.take();
         unsafe {
             pg_mcxt_delete(self.move_cx);
-            sift_horizon_vacuum_read_end(self.rel);
+            sift_horizon_vacuum_read_end(self.rel.as_ptr());
         }
         self.move_cx = ptr::null_mut();
         Ok(())
@@ -215,7 +214,7 @@ impl<'t> Host<'t> for RelocateHost {
     fn refresh_scopes(&mut self) -> Result<(), SiftError> {
         let s = self.snap()?;
         if s.scoped && !s.standby_blocks_tail {
-            unsafe { sift_pg_base::host_result!(sift_tail_refresh(self.rel)) }?;
+            unsafe { sift_pg_base::host_result!(sift_tail_refresh(self.rel.as_ptr())) }?;
         }
         Ok(())
     }
@@ -252,7 +251,7 @@ pub unsafe fn sift_f2_tail_relocate_ex(
         }
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                let mut host = RelocateHost::new(rel, store, horizon);
+                let mut host = RelocateHost::new(&*rel, store, horizon);
                 let step = host.step_active()?;
                 let mut cursor = Cursor::default();
                 if step {
@@ -286,14 +285,14 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
             horizon,
             _hot_cut: hot_cut,
             skip_scope: false,
-            keep_dead: sift_f2v_keeps_dead(rel),
+            keep_dead: sift_f2v_keeps_dead(&*rel),
             skip_gen_from: 0,
             lock_skipped: ptr::null_mut(),
         });
     }
 }
 pub unsafe fn sift_tail_write_below_cut(
-    rel: *mut HostRel,
+    rel: &HostRel,
     want_blocks: u64,
     cut: u32,
     guard: *mut c_void,
@@ -301,24 +300,20 @@ pub unsafe fn sift_tail_write_below_cut(
     arg: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
             run_ffi(eb, || {
                 let max = want_blocks.min(SIFT_TAIL_MAX_PIECES) as usize;
                 let mut ext: Vec<CExtent> = if max > 0 { vec![FromZeros::new_zeroed(); max] } else { Vec::new() };
-                let mut n: c_int = 0;
-                if max > 0 {
-                    sift_f2s3_tail_fsm_alloc_below_try(
-                        rel,
-                        want_blocks,
-                        cut,
-                        false,
-                        ext.as_mut_ptr(),
-                        max as i32,
-                        &mut n,
-                    )?;
-                }
+                let n = if max > 0 { alloc_below(rel, want_blocks, cut, false, &mut ext)? as c_int } else { 0 };
                 let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
-                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(rel, ext_ptr, n, guard, write_fn, arg))?;
+                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(
+                    rel.as_ptr(),
+                    ext_ptr,
+                    n,
+                    guard,
+                    write_fn,
+                    arg
+                ))?;
                 *out = n > 0;
                 Ok(())
             })
@@ -329,7 +324,7 @@ pub unsafe extern "C" fn sift_tail_slab_run_start(rel: *mut HostRel, high_water:
     unsafe {
         pg_rs_call_out(rel, high_water, |out, eb| {
             run_ffi(eb, || {
-                *out = slab_run_start(rel, high_water)?;
+                *out = slab_run_start(&*rel, high_water)?;
                 Ok(())
             })
         })
@@ -348,8 +343,8 @@ pub unsafe extern "C" fn sift_tail_collect(
                 let mut k = [0u8; SIFT_BOUND_BYTES];
                 sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
                 let hw = sift_f2s3_tail_meta_hw(meta.cast());
-                let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
-                let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
+                let snap = sift_f2s3_tail_rel_snap_try(&*rel, ptr::null(), false)?;
+                let t = tail_collect(&*rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
                 sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;
                 Ok(())

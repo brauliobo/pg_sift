@@ -1,4 +1,4 @@
-use crate::c::{sift_host_alloc, sift_host_limit_get};
+use crate::c::{limit_of, sift_host_alloc};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -178,12 +178,11 @@ pub unsafe fn sift_rs_shred_spec_parse(
             };
             let def = SpecLimits::default();
             let limits = SpecLimits {
-                max_spec_bytes: sift_host_limit_get(c"shred_spec_bytes".as_ptr(), def.max_spec_bytes as i64).max(1)
-                    as usize,
-                max_cols: sift_host_limit_get(c"shred_leaves".as_ptr(), def.max_cols as i64).max(1) as usize,
-                max_groups: sift_host_limit_get(c"shred_groups".as_ptr(), def.max_groups as i64).max(1) as usize,
-                max_steps: sift_host_limit_get(c"shred_steps".as_ptr(), def.max_steps as i64).max(1) as usize,
-                max_text_len: sift_host_limit_get(c"shred_text".as_ptr(), i64::from(def.max_text_len)).max(1) as u32,
+                max_spec_bytes: limit_of(c"shred_spec_bytes", def.max_spec_bytes as i64).max(1) as usize,
+                max_cols: limit_of(c"shred_leaves", def.max_cols as i64).max(1) as usize,
+                max_groups: limit_of(c"shred_groups", def.max_groups as i64).max(1) as usize,
+                max_steps: limit_of(c"shred_steps", def.max_steps as i64).max(1) as usize,
+                max_text_len: limit_of(c"shred_text", i64::from(def.max_text_len)).max(1) as u32,
             };
             let parsed = match parse_spec_with_limits(s, one_level, limits) {
                 #[cfg(feature = "host-pg")]

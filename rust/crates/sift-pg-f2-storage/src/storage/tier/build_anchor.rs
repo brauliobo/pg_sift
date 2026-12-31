@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_loser_tree_advance(
 /* ---- 2. build/stage_validate.c ---- */
 pub unsafe fn sift_rs_f2_stage_check_unique(
     st_ptr: *mut c_void,
-    bs: *mut sift_abi::HostF2Build,
+    bs: &sift_abi::HostF2Build,
     next: *mut c_void,
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -191,9 +191,9 @@ fn tier_is_damage(st: c_int) -> bool {
     st == SIFT_TIER_E_NOT_FOUND || st == SIFT_TIER_E_MISMATCH || st == SIFT_TIER_E_CORRUPT
 }
 pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut HostRel) {
-    unsafe { pg_result(p_0, || sift_rs_tier_check_remote(p_0)) };
+    unsafe { pg_result(p_0, || sift_rs_tier_check_remote(&*p_0)) };
 }
-pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut nents: c_int = 0;
         let mut ents = ptr::null_mut();
@@ -242,10 +242,10 @@ pub unsafe extern "C" fn sift_tier_host_open(
     p_3: *mut u32,
     p_4: *mut *mut sift_abi::handles::SiftTierRemote,
 ) {
-    unsafe { pg_result(p_0, || sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4.cast())) };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_open(&*p_0, p_1, p_2, p_3, p_4.cast())) };
 }
 pub unsafe fn sift_rs_tier_host_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: *const CSiftPartDesc,
     image: *mut *mut c_char,
     image_len: *mut u32,
@@ -258,21 +258,21 @@ pub unsafe fn sift_rs_tier_host_open(
     }
 }
 pub unsafe extern "C" fn sift_tier_host_prime(p_0: *mut HostRel, p_1: *const *const CSiftPartDesc, p_2: c_int) {
-    unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1.cast(), p_2)) };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_prime(&*p_0, p_1.cast(), p_2)) };
 }
 pub unsafe fn sift_rs_tier_host_prime(
-    rel: *mut HostRel,
+    rel: &HostRel,
     parts: *const *const c_void,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
     Ok(())
 }
-pub unsafe fn sift_tier_host_pf_open(p_0: *mut HostRel, p_1: *mut sift_abi::handles::SiftTierRemote) -> *mut c_void {
-    unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)) }
+pub unsafe fn sift_tier_host_pf_open(p_0: &HostRel, p_1: *mut sift_abi::handles::SiftTierRemote) -> *mut c_void {
+    unsafe { pg_result_out(p_0.as_ptr(), core::ptr::null_mut(), |out| sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)) }
 }
 pub unsafe fn sift_rs_tier_host_pf_open(
-    rel: *mut HostRel,
+    rel: &HostRel,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -294,11 +294,11 @@ pub unsafe extern "C" fn sift_tier_host_read(
     p_4: *mut c_void,
 ) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(p_0, p_1.cast(), p_2, p_3, p_4.cast()))
+        sift_pg_base::pg::frame::pg_result(p_0, || sift_rs_tier_host_read(&*p_0, p_1.cast(), p_2, p_3, p_4.cast()))
     };
 }
 pub(crate) unsafe fn sift_rs_tier_host_read(
-    rel: *mut HostRel,
+    rel: &HostRel,
     remote: *mut c_void,
     off: u64,
     len: u64,
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst) }
 }
 pub unsafe fn sift_rs_tier_host_read_ranges(
-    rel: *mut HostRel,
+    rel: &HostRel,
     remote: *mut c_void,
     ranges: *const c_void,
     n: c_int,
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
 }
 
 pub unsafe fn sift_tier_release_extents(
-    p_0: *mut HostRel,
+    p_0: &HostRel,
     p_1: u64,
     p_2: *const c_void,
     p_3: c_int,
@@ -331,12 +331,14 @@ pub unsafe fn sift_tier_release_extents(
     p_7: &mut *mut CExtent,
 ) -> c_int {
     unsafe {
-        pg_result_out(p_0, 0, |out| sift_rs_tier_release_extents(p_0, p_1, p_2.cast(), p_3, p_4, p_5, p_6, p_7, out))
+        pg_result_out(p_0.as_ptr(), 0, |out| {
+            sift_rs_tier_release_extents(p_0, p_1, p_2.cast(), p_3, p_4, p_5, p_6, p_7, out)
+        })
     }
 }
 
 pub unsafe fn sift_rs_tier_release_extents(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     parts: *const CSiftPartDesc,
     nparts: c_int,

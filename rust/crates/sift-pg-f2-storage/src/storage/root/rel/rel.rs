@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+                let mr = mf_read_range(&*rel, ptr::null(), ptr::null())?;
                 let res = (|| -> Result<bool, SiftError> {
                     if rel_holds_check(rel, ptr::null())? {
                         return Ok(true);

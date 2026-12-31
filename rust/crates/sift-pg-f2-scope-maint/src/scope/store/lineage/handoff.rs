@@ -73,8 +73,8 @@ pub struct CLineageHandoffOut {
     pub v3_part_dir_data: *mut u8,
 }
 pub type LhMapHoldsFn = unsafe fn(
-    ev: *const CSiftLineageEvent,
-    gm: *const CSiftLineageGranMap,
+    ev: &CSiftLineageEvent,
+    gm: &CSiftLineageGranMap,
     absorbed: *const c_void,
     read_bloom: u64,
     ok_out: *mut bool,
@@ -107,30 +107,20 @@ unsafe fn build_event_inputs(
     map_holds_cb: LhMapHoldsFn,
 ) -> Result<Vec<HandoffEventInput>, SiftError> {
     unsafe {
-        let evs = opt_slice(log.events, log.nevents as usize);
+        let evs = log.events();
         let mut out = Vec::with_capacity(evs.len());
         for ev in evs {
-            let old_parts = opt_slice(ev.old_parts, usize::from(ev.hdr.nold));
-            let old_gens: Vec<u64> = old_parts.iter().map(|p| p.part_gen).collect();
-            let new_parts = opt_slice(ev.new_parts, usize::from(ev.hdr.nnew));
-            let (new_gen, new_ngranules) = new_parts.first().map_or((0, 0), |p| (p.part_gen, p.ngranules));
-            let (gran_maps, maps_hold) = if ev.gran_map.is_null() {
+            let old_gens: Vec<u64> = ev.old_parts().iter().map(|p| p.part_gen).collect();
+            let (new_gen, new_ngranules) = ev.new_parts().first().map_or((0, 0), |p| (p.part_gen, p.ngranules));
+            let (gran_maps, maps_hold) = if ev.gran_map().is_empty() {
                 (Vec::new(), false)
             } else {
-                let raw_gms = opt_slice(ev.gran_map, usize::from(ev.hdr.nmap));
                 let mut holds = true;
-                let mut gms = Vec::with_capacity(raw_gms.len());
-                for (idx, g) in raw_gms.iter().enumerate() {
+                let mut gms = Vec::with_capacity(ev.gran_map().len());
+                for g in ev.gran_map() {
                     if holds {
                         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                            map_holds_cb(
-                                ev as *const CSiftLineageEvent,
-                                ev.gran_map.add(idx),
-                                absorbed,
-                                read_bloom,
-                                output,
-                                eb,
-                            )
+                            map_holds_cb(ev, g, absorbed, read_bloom, output, eb)
                         })?;
                         if !ok {
                             holds = false;
@@ -145,14 +135,12 @@ unsafe fn build_event_inputs(
                 }
                 (gms, holds)
             };
-            let has_folded_bloom = ev.has_folded_bloom;
-            let folded_att_bloom = ev.folded_att_bloom;
             out.push(HandoffEventInput {
-                part_id: ev.hdr.part_id,
-                flags: ev.hdr.flags,
-                has_folded_bloom,
-                folded_att_bloom,
-                nnew: ev.hdr.nnew,
+                part_id: ev.header().part_id,
+                flags: ev.header().flags,
+                has_folded_bloom: ev.folded_columns().is_some(),
+                folded_att_bloom: ev.folded_columns().unwrap_or(0),
+                nnew: ev.header().nnew,
                 new_gen,
                 new_ngranules,
                 old_gens,

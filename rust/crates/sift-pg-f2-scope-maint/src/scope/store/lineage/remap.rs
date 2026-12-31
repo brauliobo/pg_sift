@@ -1,7 +1,7 @@
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::host_palloc;
+use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use std::collections::HashSet;
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
-use crate::f2::consts::SIFT_LINEAGE_GMAP_EXCISED;
 pub use crate::shared::CSiftLineageGranMap;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -107,18 +106,8 @@ const _: () = assert!(size_of::<CSiftHandoffExtra>() == 32);
 const _: () = assert!(size_of::<CSiftHandoffRemap>() == 88);
 use crate::scope::store::dims::lin_rt::{
     sift_f2b_hook_gen_map_find, sift_f2b_hook_lineage_aff_read_runs, sift_f2b_hook_lineage_aff_set_off,
-    sift_f2b_hook_lineage_ev_info, sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init,
-    sift_f2b_hook_u64set_has,
+    sift_f2b_hook_lineage_map_holds, sift_f2b_hook_lineage_plan_init, sift_f2b_hook_u64set_has,
 };
-pub(crate) unsafe fn sift_f2s_lineage_map_holds(
-    ev: *const c_void,
-    gm: &CSiftLineageGranMap,
-    absorbed: *const c_void,
-    read_bloom: u64,
-) -> bool {
-    let _ = (SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED);
-    unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), gm, absorbed.cast(), read_bloom) }
-}
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {
         x.gm.old_gen < old_gen || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
@@ -187,21 +176,16 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let mut ev_off = vec![0usize; ne];
         let mut ev_cnt = vec![0usize; ne];
         let mut by_old: Vec<EvGm> = Vec::new();
-        for e in 0..nevents {
-            let mut ev_ptr = ptr::null();
-            let (mut flags, mut nmap) = (0u32, 0u32);
-            let mut part_id = 0u64;
-            let mut gmap = ptr::null();
-            sift_f2b_hook_lineage_ev_info(log.cast(), e, &mut ev_ptr, &mut flags, &mut part_id, &mut nmap, &mut gmap);
+        for (e, event) in (0..nevents).zip((*log.cast::<CSiftLineageLog>()).events()) {
+            let (flags, part_id, gm_slice) = (event.header().flags, event.header().part_id, event.gran_map());
             let is_full_pure = (flags & (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP))
                 == (SIFT_LINEAGE_F_PURE | SIFT_LINEAGE_F_GRANULE_MAP);
             let is_partial_pure = (flags & SIFT_LINEAGE_F_PARTIAL_MAP) != 0;
             let mut aidx = naff;
             let has_aff = sift_f2b_hook_gen_map_find(part_to_aff, part_id + 1, &mut aidx);
-            if !(is_full_pure || is_partial_pure) || nmap == 0 || gmap.is_null() || !has_aff {
+            if !(is_full_pure || is_partial_pure) || gm_slice.is_empty() || !has_aff {
                 continue;
             }
-            let gm_slice = sift_pg_base::guard::opt_slice(gmap, nmap as usize);
             let ev_valid = gm_slice.iter().all(|gm| {
                 gm.ngranules > 0
                     && gm.old_gen != 0
@@ -214,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
             }
             let off = by_old.len();
             for gm in gm_slice {
-                if sift_f2b_hook_lineage_map_holds(ev_ptr.cast(), &*gm, absorbed_ptr.cast(), read_bloom) {
+                if sift_f2b_hook_lineage_map_holds(event, gm, absorbed_ptr.cast(), read_bloom) {
                     by_old.push(EvGm { ev_idx: e, gm: *gm });
                 }
             }

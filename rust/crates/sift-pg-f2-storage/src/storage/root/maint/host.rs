@@ -1,12 +1,13 @@
 use crate::f2::consts::{SIFT_PACKED_MAX_SLOTS, SIFT_PART_PACK_SLOT_SHIFT};
 use crate::f2::manifest::common::CSiftExtent;
+use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::mf::io::split_lock;
 use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_owner_stats};
 use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
-use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
 use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::part::packed::{PackItem, pack_write};
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
 use core::ffi::{c_int, c_void};
@@ -19,7 +20,6 @@ use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{LockMode, PartLock};
-use sift_pg_base::zero::FromZeros;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
 /// Blocks that a pack wrote. They are freed again unless the pack is committed.
 struct PackOutput {
@@ -34,7 +34,7 @@ impl Drop for PackOutput {
     }
 }
 pub(super) unsafe fn pack_commit_batch_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cands: &[PackCand],
     groups: &[PackGroupC],
 ) -> Result<c_int, SiftError> {
@@ -42,35 +42,26 @@ pub(super) unsafe fn pack_commit_batch_rs(
         let nu = cands.len();
         let ngu = groups.len();
         let fp = cands.iter().any(|cand| cand.from != INVALID_BLOCK_NUMBER);
-        let mut items: Vec<crate::f2::storage::abi::base::CPackItem> = Vec::with_capacity(nu);
-        for cand in cands {
-            let mut it: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
-            crate::f2::storage::part::packed::sift_rs_pack_item(
-                rel,
-                (&raw const cand.d).cast(),
-                cand.part_id as u32,
-                &mut it,
-            )?;
-            items.push(it);
-        }
+        let read = |cand: &PackCand| PackItem::read(rel, &*(&raw const cand.d).cast(), cand.part_id as u32);
+        let items = cands.iter().map(read).collect::<Result<Vec<_>, _>>()?;
         crate::f2::manifest::mf::rt_owners::require_owners_inner(rel)?;
         let mut output = PackOutput { guard: ptr::null_mut(), committed: false };
-        host_result!(f2e_pack_begin(rel, &mut output.guard))?;
+        host_result!(f2e_pack_begin(rel.as_ptr(), &mut output.guard))?;
         let _split = if fp {
-            let Some(held) = split_lock(&*rel).try_hold(LockMode::EXCLUSIVE)? else { return Ok(0) };
+            let Some(held) = split_lock(rel).try_hold(LockMode::EXCLUSIVE)? else { return Ok(0) };
             Some(held)
         } else {
             None
         };
         let settled = groups
             .iter()
-            .map(|group| PartLock::Compact.of(&*rel, group.part_id).try_hold(LockMode::EXCLUSIVE))
+            .map(|group| PartLock::Compact.of(rel, group.part_id).try_hold(LockMode::EXCLUSIVE))
             .collect::<Result<Vec<_>, _>>()?;
         let changing = groups
             .iter()
             .zip(&settled)
             .map(|(group, held)| {
-                held.as_ref().map(|_| PartLock::Change.of(&*rel, group.part_id).hold(LockMode::EXCLUSIVE)).transpose()
+                held.as_ref().map(|_| PartLock::Change.of(rel, group.part_id).hold(LockMode::EXCLUSIVE)).transpose()
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut ents = [SiftPartitionEntry::default(); SIFT_PACKED_MAX_SLOTS];
@@ -134,13 +125,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 let end = i + (i..nu).take_while(|&k| cands[k].bin == bin).count();
                 let live = tgts[i..end].iter().any(Option::is_some);
                 if live {
-                    let mut blk = 0u32;
-                    crate::f2::storage::part::packed::sift_rs_pack_write(
-                        rel,
-                        items.as_ptr().add(i),
-                        (end - i) as i32,
-                        &mut blk,
-                    )?;
+                    let blk = pack_write(rel, &items[i..end])?;
                     host_result!(f2e_pack_track(output.guard, blk))?;
                     for k in i..end {
                         if let Some(ui) = tgts[k] {
@@ -172,7 +157,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as i32)?;
             output.committed = true;
             host_result!(f2e_pack_publish(
-                rel,
+                rel.as_ptr(),
                 nupd as u64,
                 (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret)
             ))?;
@@ -180,13 +165,13 @@ pub(super) unsafe fn pack_commit_batch_rs(
         Ok(nupd as i32)
     }
 }
-pub(super) unsafe fn insp_pages_exact_rs(rel: *mut HostRel, nblocks: u32, bytes: &mut [u64]) -> Result<u64, SiftError> {
+pub(super) fn insp_pages_exact_rs(rel: &HostRel, nblocks: u32, bytes: &mut [u64]) -> Result<u64, SiftError> {
     unsafe {
         let mut dp = 0u64;
         for b in 0..nblocks {
             sift_pg_base::host_result!(crate::c::sift_host_check_interrupts())?;
-            let pb = PgBuf::read(rel, b, BUFFER_LOCK_SHARE)?;
-            let page = &*pb.page.cast::<[u8; BLCKSZ]>();
+            let pb = PgBuf::read(rel, b, Lock::Share)?;
+            let page = pb.page();
             let is_new = page[14] == 0 && page[15] == 0;
             if is_new {
                 bytes[17] += BLCKSZ as u64;
@@ -212,7 +197,7 @@ pub(super) unsafe fn insp_pages_exact_rs(rel: *mut HostRel, nblocks: u32, bytes:
     }
 }
 pub(super) unsafe fn load_col_stats(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
     let mut cs =
@@ -224,13 +209,13 @@ pub(super) unsafe fn load_col_stats(
     Ok(has.then_some(cs))
 }
 pub(super) unsafe fn maint_leaves_part_stats_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     lc: &mut [sift_f2_part::rel_view::LeafCensusC],
 ) -> Result<bool, SiftError> {
     unsafe {
         let nc = lc.len();
-        let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel, part)?;
+        let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel.as_ptr(), part)?;
         if let Some(ds) = ds.as_ref() {
             for e in sift_pg_base::guard::opt_slice(ds.dir, ds.n.max(0) as usize) {
                 let col = usize::from(e.col);
@@ -257,7 +242,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
     }
 }
 pub(super) unsafe fn insp_gran_exact_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     leaf: &mut [u64],
     bytes: &mut [u64],
@@ -270,7 +255,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
         for g in 0..(*part).hdr().ngranules {
             sift_pg_base::pg::check_interrupts()?;
             let mut gd = CGranuleDesc::default();
-            let mut v: CGranuleView = FromZeros::new_zeroed();
+            let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::f2::storage::root::check::prims::read_open_granule_inner(
                 rel,
                 part,

@@ -633,7 +633,7 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
     ptr::null()
 }
 pub unsafe fn sift_lookup_raw_open(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut CLookupRawCubePart {
@@ -648,7 +648,7 @@ pub unsafe fn sift_lookup_raw_open(
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut len: u64 = 0;
-        let data = sift_part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
+        let data = sift_part_read_section(rel.as_ptr(), part, SEC_LOOKUP_RAW_CUBE, &mut len);
         let rcp_ptr = host_alloc_bytes(size_of::<CLookupRawCubePart>(), true).cast::<CLookupRawCubePart>();
         let rcp = &mut *rcp_ptr;
         let err = sift_rs_lookup_raw_decode_api(
@@ -666,7 +666,7 @@ pub unsafe fn sift_lookup_raw_open(
         let pa_off = u64::from(rcp.hdr.preagg_off);
         let pa_len = u64::from(rcp.hdr.preagg_len);
         let n_raw = c_int::from(rcp.hdr.n_raw);
-        sift_pg_base::pg::frame::pg_result(rel, || {
+        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
             sift_rs_preagg_part_open_embedded(rel, part, SEC_LOOKUP_RAW_CUBE, pa_off, pa_len, n_raw, &mut preagg_out)
         });
         rcp.preagg = preagg_out;

@@ -1,20 +1,21 @@
 use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::fsm::core::sift_rs_fsm_release_guard_check_batch;
-use crate::f2::manifest::fsm::rt_release::{
-    alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet, sift_fsm_release_unpublished_quiet,
-};
-use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::fsm::core::release_guard_check_batch;
+use crate::f2::manifest::fsm::rt_release::{alloc_meta_page_top, release_unpublished_quiet, single_blocks};
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
 use crate::f2::manifest::fsm::tree::{check_unheld, release_quiet};
-use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
-use crate::manifest::{INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
+use crate::f2::manifest::page::Page;
+use crate::manifest::fm::{release_part_quiet, sift_r3_fsm_testing_assert_enabled};
+use crate::manifest::{INVALID_BLOCK_NUMBER, sift_r3_pfree, try_alloc, try_realloc};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::ReleaseCheck;
-use sift_host::{BlockNo, ExtentRange, SiftError};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::xact;
+use sift_pg_base::pg::xact::hold_interrupts;
 const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
 const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
 const SIFT_PART_DESC_SIZE: usize = 312;
@@ -46,46 +47,40 @@ pub struct CSiftUncommittedGuard {
     pub may_orphan: bool,
 }
 sift_pg_base::from_zeros!(CSiftUncommittedGuard);
-use crate::manifest::fm::{
-    sift_r3_fsm_release_part_quiet, sift_r3_fsm_testing_assert_enabled, sift_r3_hold_interrupts,
-    sift_r3_resume_interrupts,
-};
-pub unsafe fn sift_rs_fsm_release_guard(
-    rel: *mut HostRel,
-    root: *const u8,
-    ext: *const CSiftExtent,
-    n: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_fsm_release_guard_check_batch(ext, n)?;
-        if sift_r3_fsm_testing_assert_enabled() && n > 0 {
-            let blocks = opt_slice(ext, n as usize).iter().map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks));
-            check_unheld(rel, root, &ReleaseCheck::new(blocks.collect::<Result<_, _>>()?)?)?;
-        }
-        Ok(())
+
+/// Refuses extents that overlap each other. With assertions on, also those that the space map already holds.
+pub(crate) fn release_guard(rel: &HostRel, root: &Page, extents: &[CSiftExtent]) -> Result<(), SiftError> {
+    let releasing = release_guard_check_batch(extents)?;
+    if releasing.is_empty() || !sift_r3_fsm_testing_assert_enabled() {
+        return Ok(());
+    }
+    check_unheld(rel, root, &ReleaseCheck::new(releasing)?)
+}
+/// # Safety
+/// `ext` points to `n` extents, or is null.
+pub unsafe fn sift_fsm_release_quiet(rel: Option<&HostRel>, ext: *const CSiftExtent, n: c_int, safexid: u64) {
+    // SAFETY: as the caller promises.
+    if let (Some(rel), extents @ [_, ..]) = (rel, unsafe { opt_slice(ext, n.max(0) as usize) }) {
+        release_quiet(rel, extents, safexid);
     }
 }
-pub unsafe fn sift_fsm_release_quiet(rel: *mut HostRel, ext: *const CSiftExtent, n: c_int, safexid: u64) {
-    if rel.is_null() || n <= 0 {
-        return;
+pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(rel: Option<&HostRel>, blocks: *const u32, n: c_int) {
+    // SAFETY: C passes a count and as many blocks, or a null pointer.
+    if let (Some(rel), blocks) = (rel, unsafe { opt_slice(blocks, n.max(0) as usize) }) {
+        release_unpublished_quiet(rel, &mut single_blocks(blocks));
     }
-    unsafe { release_quiet(rel, ext, n, safexid, sift_r3_hold_interrupts, sift_r3_resume_interrupts) };
 }
-pub unsafe extern "C" fn sift_fsm_release_blocks_quiet(rel: *mut HostRel, blocks: *const u32, mut n: c_int) {
-    unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, blocks, &mut n) };
-}
-pub unsafe fn sift_fsm_release_part_quiet(rel: *mut HostRel, header_blk: u32, part_gen: u64, part_id: u32) {
-    if rel.is_null() || header_blk == INVALID_BLOCK_NUMBER {
-        return;
+pub fn sift_fsm_release_part_quiet(rel: Option<&HostRel>, header_blk: u32, part_gen: u64, part_id: u32) {
+    if let Some(rel) = rel.filter(|_| header_blk != INVALID_BLOCK_NUMBER) {
+        release_part_quiet(rel, header_blk, part_gen, part_id);
     }
-    unsafe { sift_r3_fsm_release_part_quiet(rel, header_blk, part_gen, part_id) };
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_init(g: *mut CSiftUncommittedGuard, rel: *mut HostRel) {
     unsafe {
         *g = sift_pg_base::zero::FromZeros::new_zeroed();
         let guard = &mut *g;
         guard.rel = rel;
-        guard.cx = sift_r3_current_mcxt();
+        guard.cx = xact::current_context();
         guard.ext = guard.ext_inline.as_mut_ptr();
         guard.cap_ext = SIFT_UNCOMMITTED_EXT_INLINE as i32;
         guard.parts = guard.part_inline.as_mut_ptr();
@@ -129,14 +124,14 @@ fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftErro
 }
 pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
-    rel: *mut HostRel,
+    rel: &HostRel,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !g.is_null() {
             reserve_extents(&mut *g, 1)?;
         }
-        let blk = alloc_meta_page_top_inner(rel)?;
+        let blk = alloc_meta_page_top(rel)?;
         if !g.is_null() {
             let guard = &mut *g;
             *guard.ext.add(guard.next as usize) = CSiftExtent { start: blk, nblocks: 1 };
@@ -187,7 +182,7 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
             if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
                 return Ok(());
             }
-            sift_pg_base::guard::opt_slice(blks, n.max(0) as usize)
+            opt_slice(blks, n.max(0) as usize)
         };
         for &blk in blk_slice {
             if blk != INVALID_BLOCK_NUMBER {
@@ -294,18 +289,15 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
             return;
         }
         guard.armed = false;
-        if guard.may_orphan && !guard.rel.is_null() {
-            sift_fsm_note_orphans(sift_f2_pg_rel_locator(guard.rel));
-        }
-        if guard.next > 0 {
-            sift_fsm_release_unpublished_quiet(guard.rel, guard.ext, &mut guard.next);
-        }
-        if guard.nparts > 0 {
-            let parts = sift_pg_base::guard::opt_slice(guard.parts, guard.nparts.max(0) as usize);
-            for p in parts {
+        if let Some(rel) = guard.rel.as_ref() {
+            if guard.may_orphan {
+                note_orphans(rel);
+            }
+            release_unpublished_quiet(rel, &mut opt_slice(guard.ext, guard.next.max(0) as usize).to_vec());
+            for p in opt_slice(guard.parts, guard.nparts.max(0) as usize) {
                 let header_blk = desc_u32(&p.desc, SIFT_PART_DESC_HEADER_BLK_OFF);
                 let part_gen = desc_u64(&p.desc, SIFT_PART_DESC_PART_GEN_OFF);
-                sift_fsm_release_part_quiet(guard.rel, header_blk, part_gen, p.part_id);
+                sift_fsm_release_part_quiet(Some(rel), header_blk, part_gen, p.part_id);
             }
         }
         sift_uncommitted_guard_disarm(g);
@@ -313,12 +305,11 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_finish(g: *mut CSiftUncommittedGuard, committed: bool) {
     unsafe {
-        sift_r3_hold_interrupts();
+        let _held = hold_interrupts();
         if committed {
             sift_uncommitted_guard_disarm(g);
         } else {
             sift_uncommitted_guard_abort_quiet(g);
         }
-        sift_r3_resume_interrupts();
     }
 }

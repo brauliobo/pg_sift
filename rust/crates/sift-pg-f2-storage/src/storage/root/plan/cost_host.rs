@@ -165,7 +165,7 @@ pub(super) unsafe fn cost_gather_rust(
         let irel = c0.irel;
         *rel_out = irel.cast();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
-        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel.cast());
+        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(&*irel.cast::<sift_abi::HostRel>());
         let (index_ncols, nkey, lead_col) = (c0.ncols, c0.nkeys, c0.lead_col);
         let (n_clauses, n_rest, index_only) = (c0.nclauses, c0.nrest, c0.index_only);
         let (has_pathkeys, has_sortopfamily) = (c0.has_pathkeys, c0.has_sortopfamily);
@@ -177,7 +177,7 @@ pub(super) unsafe fn cost_gather_rust(
         let (cpu_index_tuple_cost, seq_page_cost) = (c0.cpu_index_tuple_cost, c0.seq_page_cost);
         let (index_pages, f_time, sel, f_mark) = (c0.index_pages, c0.f_time, c0.sel, c0.f_mark);
         let rel_tuples = c0.rel_tuples.max(1.0);
-        let loc = core::ptr::read(crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel.cast()));
+        let loc = sift_pg_base::pg::RelFields::locator(&*irel.cast::<sift_abi::HostRel>());
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
             host_result!(leaf::f2r_correlation(root.cast(), path, &mut cc))?;

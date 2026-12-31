@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         if record.is_null() || ((*record).link.flags & SIFT_DERIVED_BATCH_CD) == 0 {
             return ptr::null_mut();
         }
-        let gs = sift_granule_state_read(index, part);
+        let gs = sift_granule_state_read(&*index, part);
         if !gs.is_null() {
             return gs.cast();
         }
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
         }
         let applied_gs = if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
             let part = sift_part_open_desc(index, &rr.part, SIFT_DERIVED_PART_ID);
-            let gs = sift_granule_state_read(index, part);
+            let gs = sift_granule_state_read(&*index, part);
             if gs.is_null() {
                 return false;
             }

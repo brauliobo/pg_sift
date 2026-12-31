@@ -6,7 +6,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::staged::StagedRows;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, RelFields as _, guard, xact};
 use sift_pg_table::rows::rows_budget;
 use sift_pg_table::types::CTxnStage;
 
@@ -15,7 +15,7 @@ use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::consts::RELKIND_INDEX;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
-use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
+use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
 use crate::f2::storage::common::scope_alloc;
@@ -23,7 +23,7 @@ use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_stage_row_source_try;
 use crate::f2::storage::l0::ops::stage::{held_bytes, rows_of, sift_r3_stg_bulk_budget};
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
-use crate::f2::storage::root::stor::{stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create, stor_rel_info};
+use crate::f2::storage::root::stor::{stor_mcxt_alloc_zero, stor_mcxt_create};
 
 /* ---- `l0_ffi/stage.rs` hooks ---- */
 pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
@@ -50,8 +50,7 @@ pub unsafe fn sift_r3_stg_stage_rel_open_try(st: *mut CTxnStage) -> Result<*mut 
             r.flush_result()?;
             let rel = r.rows;
             if !rel.is_null() {
-                let mut rloc = CRelFileLocator::default();
-                stor_rel_info(rel.cast(), (&raw mut rloc).cast());
+                let rloc = (*rel.cast::<HostRel>()).locator();
                 if rloc != loc {
                     let mut cr = StageRows::new(2, 7, rel);
                     cr.flush_result()?;
@@ -112,7 +111,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         let mut transaction = StageRows::op(2, 4);
         transaction.flush_result()?;
         let route_stats = transaction.rows.cast::<u64>();
-        let cx = stor_mcxt_create(stor_globals().relation.cast(), c"sift stage".as_ptr(), 0)?;
+        let cx = stor_mcxt_create(xact::top_context(), c"sift stage".as_ptr(), 0)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = stor_mcxt_alloc_zero(cx, size_of::<CTxnStage>())?.cast::<CTxnStage>();
         let mut row_source = 0;
@@ -141,7 +140,8 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         let mut staged = McxtRef::from_raw(cx).own(StagedRows::new(rows_budget()?, held_bytes())?)?;
         (*st).rows = staged.get().map_or(ptr::null_mut(), |rows| ptr::from_mut(rows).cast());
         (*st).cx = cx;
-        (*st).relid = stor_rel_info(rel, (&raw mut (*st).locator).cast()).block;
+        (*st).relid = (*rel).oid();
+        (*st).locator = (*rel).locator();
         (*st).row_source = row_source;
         if !route_stats.is_null() {
             *route_stats.add(6) += 1; // sift_route_stats.stages
@@ -188,8 +188,8 @@ pub unsafe fn sift_r3_sf_register_layout_cbs_try() -> Result<(), SiftError> {
     let mut r = StageRows::op(2, 5);
     unsafe { r.flush_result() }
 }
-pub unsafe fn sift_r3_sf_is_serializable() -> bool {
-    stor_globals().count != 0
+pub fn sift_r3_sf_is_serializable() -> bool {
+    xact::is_serializable()
 }
 pub unsafe fn sift_r3_sf_conflict_in_page_try(rel: *mut HostRel, blk: u32) -> Result<(), SiftError> {
     let mut r = StageRows { oid: blk, ..StageRows::new(2, 0, rel) };
@@ -226,7 +226,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     committed: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let is_table = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
+        let is_table = i32::from((*rel).kind()) != RELKIND_INDEX;
         let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
@@ -234,7 +234,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
         edit.nadd = 1;
         edit.key_sig = key_sig;
         edit.committed = committed;
-        manifest_commit_inner(rel, &edit)?;
+        manifest_commit_inner(&*rel, &edit)?;
         Ok(is_table)
     }
 }

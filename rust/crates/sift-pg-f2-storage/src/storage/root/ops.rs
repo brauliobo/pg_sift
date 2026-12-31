@@ -83,7 +83,7 @@ unsafe extern "C" fn f2_flush_held() {
     }
 }
 unsafe extern "C" fn f2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { if fn_id == SIFT_SQL_CHOICES { sift_f2_index_choices(fcinfo) } else { sift_col_v2_sql(fn_id, fcinfo) } }
+    unsafe { if fn_id == SIFT_SQL_CHOICES { sift_f2_index_choices(fcinfo) } else { sift_col_v2_sql(fn_id, &*fcinfo) } }
 }
 #[unsafe(no_mangle)]
 pub static sift_col_v2_ops: CSiftColFormatOps = CSiftColFormatOps {

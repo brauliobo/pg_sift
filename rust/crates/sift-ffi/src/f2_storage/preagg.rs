@@ -115,6 +115,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     },
     sift_derived_request_for_base: crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base,
     sift_derived_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_base_oid,
+    sift_am_is_derived: crate::f2::preagg::pdl::derived_bind::is_derived_am,
     sift_derived_has_preagg: |a0| unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast()) },
     sift_host_derived_corrupt: crate::f2::preagg::pdl::lookup::sift_host_lookup_corrupt,
     sift_host_derived_seg_corrupt: crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt,

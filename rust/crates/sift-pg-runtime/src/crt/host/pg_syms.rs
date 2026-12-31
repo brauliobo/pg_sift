@@ -28,8 +28,8 @@ pub(crate) use crate::pg::externs::{
     maintenance_work_mem, max_worker_processes, on_proc_exit, pfree, pg_global_prng_state, pg_prng_uint64_range,
     pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event, pgstat_report_activity, pthread_atfork,
     pthread_sigmask, read_stream_end, relation_close, sift_library_build, sift_pg_tranche_new,
-    sift_pg_tranche_register, sigdelset, sigfillset, smgrGetPendingDeletes, standard_ExecutorFinish,
-    standard_ExecutorStart, table_close, work_mem,
+    sift_pg_tranche_register, sigdelset, sigfillset, standard_ExecutorFinish, standard_ExecutorStart, table_close,
+    work_mem,
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};

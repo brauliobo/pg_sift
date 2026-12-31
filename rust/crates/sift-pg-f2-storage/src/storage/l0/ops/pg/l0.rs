@@ -139,7 +139,7 @@ pub unsafe fn sift_r3_l0_part_tail_read_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let tv = &mut *tv_buf.cast::<CSiftPartTailView>();
-        part_tail_read_inner(rel, &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(), tv)?;
+        part_tail_read_inner(&*rel, &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(), tv)?;
         *l0_head_out = tv.l0_head;
         sift_pg_base::guard::copy_opt(
             (&raw const tv.l0_bounds).cast::<u8>(),
@@ -186,9 +186,9 @@ pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || pace_pay()) }
+    unsafe { crate::guard::run_ffi(err, pace_pay) }
 }
-pub(crate) unsafe fn pace_pay() -> Result<(), SiftError> {
+pub(crate) fn pace_pay() -> Result<(), SiftError> {
     let mut r = StageRows { kind: 2, mode: 1, ..Default::default() };
     unsafe { r.append_result() }
 }

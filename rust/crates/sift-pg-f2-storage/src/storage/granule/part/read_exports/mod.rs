@@ -266,7 +266,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                 let b = &mut batch[from];
                 b.rec = alloc_in(cx, gd_data_len(dir.add(g0 as usize)) as usize, false)?.cast();
                 let r = CByteRange { off: b.base, len: b.prefix_len, dst_off: 0 };
-                host_result!(sift_r3_gp_part_read_ranges_try(rel, part, &r, 1, b.rec.cast(), SIFT_IOS_SELECTIVE))?;
+                host_result!(sift_r3_gp_part_read_ranges_try(&*rel, part, &r, 1, b.rec.cast(), SIFT_IOS_SELECTIVE))?;
                 if !sift_part_granule_head_ok(b.part.cast(), b.rec, &b.gd) {
                     return Err(corrupt_err(format!("Granule {g0} of the part does not start with its header.")));
                 }
@@ -287,7 +287,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
                 }
                 let records = scope_alloc(total.max(1), false)?.cast::<c_char>();
                 host_result!(sift_r3_gp_part_read_ranges_try(
-                    rel,
+                    &*rel,
                     part,
                     prefixes.as_ptr(),
                     prefixes.len() as i32,

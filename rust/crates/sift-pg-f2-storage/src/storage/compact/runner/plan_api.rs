@@ -42,17 +42,8 @@ unsafe fn sift_derived_list_open(
 ) -> *mut CDerivedPart {
     (unsafe { crate::host::sift_derived_list_open(rel, part) }).cast()
 }
-#[inline]
-unsafe fn sift_derived_list_matches_view(
-    part: *const CDerivedPart,
-    view: *const sift_abi::handles::SiftDerivedListBuildView,
-) -> bool {
-    unsafe { crate::host::sift_derived_list_matches_view(part.cast(), view.cast()) }
-}
-#[inline]
-unsafe fn sift_derived_list_mvcc_ok(part: *const CDerivedPart, snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { crate::host::sift_derived_list_mvcc_ok(part.cast(), snap) }
-}
+use crate::host::sift_derived_list_matches_view;
+use crate::host::sift_derived_list_mvcc_ok;
 #[inline]
 unsafe fn sift_derived_list_close(part: *mut CDerivedPart) {
     unsafe { crate::host::sift_derived_list_close(part.cast()) };
@@ -191,7 +182,9 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
             return;
         }
         let view = &*h.derived.cast::<CDerivedView>();
-        if !sift_derived_list_matches_view(part, h.derived.cast()) || !sift_derived_list_mvcc_ok(part, view.snapshot) {
+        if !sift_derived_list_matches_view(part.cast(), h.derived.cast())
+            || !sift_derived_list_mvcc_ok(part.cast(), view.snapshot)
+        {
             sift_derived_list_close(part);
             return;
         }

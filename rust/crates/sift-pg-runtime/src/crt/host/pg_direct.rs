@@ -129,13 +129,13 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64) -> bool => bm25_pg::pg_class_aclcheck(u1 as u32, u0 as u32, u2) == 0;
     pub(crate) sift_crt_pg_pop_snapshot() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); };
     pub(crate) sift_crt_pg_push_snapshot() -> bool => if !server::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
-    pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(p0, p1.cast());
+    pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(&*p0, p1.cast());
     pub(crate) sift_crt_pg_col_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f1::maint::maintenance_exports::sift_col_stats(p0, p1);
     pub(crate) sift_crt_pg_removable(p0: *mut HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(p0, u0);
     pub(crate) sift_crt_pg_read_dir(p0: *mut HostRel) -> *mut u8 => sift_pg_f1::store::abi::sift_dir_read(p0).cast();
     pub(crate) sift_crt_pg_col_failure(p0: *mut HostRel, p1: *mut PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(p0, p1);
     pub(crate) sift_crt_pg_track_step(p0: *mut HostRel) -> c_int => sift_pg_f1::maint::maintenance_exports::sift_col_f1_track_step(p0);
-    pub(crate) sift_crt_pg_quarantine_info(p0: *mut HostRel, p1: *mut i32, p2: *mut c_char, u0: u64) -> bool => sift_pg_f2_storage::manifest::rt::inspect::sift_f2_quarantine_info(p0, p1, p2, u0 as usize);
+    pub(crate) sift_crt_pg_quarantine_info(p0: *mut HostRel, p1: *mut i32, p2: *mut c_char, u0: u64) -> bool => sift_pg_f2_storage::manifest::rt::inspect::sift_f2_quarantine_info(&*p0, p1, p2, u0 as usize);
     pub(crate) sift_crt_pg_request_worker(p0: *mut HostRel, u0: u64) -> () => { crate::maint::core_ops_req::sift_maint_request_worker(p0, if u0 != 0 { 2 } else { 0 }); };
     pub(crate) sift_crt_pg_spool_write(p0: *mut SiftSpool, p1: *const u8, u0: u64) -> () => sift_pg_core::sys::runtime::spool::sift_spool_write(p0.cast(), p1, u0 as usize);
     pub(crate) sift_crt_pg_init_catalog() -> () => { let _ = crate::crt::catalog_callbacks::sift_catalog(); };

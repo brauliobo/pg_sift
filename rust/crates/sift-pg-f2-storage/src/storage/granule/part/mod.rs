@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
 pub(crate) use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_r3_gp_part_read_bytes_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
@@ -199,11 +199,11 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     mode: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst.cast(), mode, err) }
+    unsafe { sift_r3_part_read_ranges(rel.as_ptr(), part, ranges, n, dst.cast(), mode, err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     off: u64,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
     cx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out) }
+    unsafe { sift_r3_part_read_section_kept(rel.as_ptr(), part, sec.cast(), off, len, cx, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(

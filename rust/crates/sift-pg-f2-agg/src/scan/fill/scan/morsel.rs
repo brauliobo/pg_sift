@@ -186,7 +186,10 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
             sr.all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
                 || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0 && part_visible(s, ptr::addr_of!(pref.desc).cast()));
             let tids_unneeded = sr.all_visible && sr.rows.is_null() && !sr.members && !(&*sr.spec).tid_range;
-            sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_tids_unneeded(sr.scan, tids_unneeded);
+            sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_tids_unneeded(
+                &*sr.scan,
+                tids_unneeded,
+            );
             let res = pg_try(|eb| {
                 leaf::preaggregate::f2_scan_morsel(
                     sr.scan.cast(),

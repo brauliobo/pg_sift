@@ -13,7 +13,7 @@ use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
-use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::policy::{CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op};
 use crate::f2::storage::tier::prefetch::RemoteRange;
 use crate::f2::storage::tier::store::Store;
@@ -98,7 +98,7 @@ pub(crate) struct TierManifestWalk {
 }
 impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
-        let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
+        let all = unsafe { mf_read_range(&*rel, ptr::null(), ptr::null())? };
         let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
         let cx = match sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| unsafe {
             sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), cx, eb)
@@ -146,7 +146,7 @@ fn entry_locked(
     e: &CSiftPartitionEntry,
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
-        let mr = mf_read_range(rel, e.key_lo.as_ptr(), ptr::null())?;
+        let mr = mf_read_range(&*rel, e.key_lo.as_ptr(), ptr::null())?;
         let found = if mr.n > 0 {
             let e0 = *mr.entries;
             (e0.part_id == e.part_id).then_some(e0)
@@ -166,7 +166,7 @@ fn time_dirty(rel: *mut sift_abi::HostRel, e: &CSiftPartitionEntry, slot: c_int)
 }
 fn ttl_commit(s: &Step, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -> Result<(), SiftError> {
     unsafe {
-        let (parts_raw, np) = mf_read_parts(s.rel, e)?;
+        let (parts_raw, np) = mf_read_parts(&*s.rel, e)?;
         let parts = {
             let ptr: *const CSiftPartDesc = parts_raw.cast();
             crate::guard::opt_slice(ptr, np.max(0) as usize)
@@ -281,7 +281,7 @@ pub(crate) fn ttl_cut(s: &Step, slot: c_int, cutoff: i64, listed: &CSiftPartitio
             if let Some(ref e) = eopt
                 && !time_dirty(s.rel, e, slot)?
             {
-                let (parts_raw, np) = mf_read_parts(s.rel, e)?;
+                let (parts_raw, np) = mf_read_parts(&*s.rel, e)?;
                 gens.resize(np.max(1) as usize, 0u64);
                 let ncut = sift_ttl_cut_gens(
                     opt_slice(parts_raw.cast(), np.max(0) as usize),
@@ -370,7 +370,7 @@ fn commit_tiered(
             return Ok(());
         };
         let _change = PartLock::Change.of(&*s.rel, listed.part_id).hold(LockMode::EXCLUSIVE)?;
-        let Some(e) = mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+        let Some(e) = mf_find_entry(&*s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
             return Ok(());
         };
         let mut cdop = CTierPgOp { rel: s.rel, e: &e, ..Default::default() };
@@ -378,7 +378,7 @@ fn commit_tiered(
         if cdop.b0 {
             return Ok(());
         }
-        let (parts_raw, np) = mf_read_parts(s.rel, &e)?;
+        let (parts_raw, np) = mf_read_parts(&*s.rel, &e)?;
         let parts = {
             let ptr: *const CSiftPartDesc = parts_raw.cast();
             crate::guard::opt_slice(ptr, np.max(0) as usize)
@@ -509,21 +509,12 @@ fn move_part(
         let mut ri = CTierPgOp { rel: s.rel, ..Default::default() };
         crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
         let rel_num = ri.u1 as u32;
-        let mut key: [c_char; 160] = [0; 160];
-        sift_tier_object_key_ver(
-            key.as_mut_ptr(),
-            key.len(),
-            t.pol.scope_id,
-            rel_num,
-            e.part_id as u32,
-            d.part_gen,
-            use_v2,
-        );
+        let key = sift_f2_tier::wire::object_key(t.pol.scope_id, rel_num, e.part_id as u32, d.part_gen, use_v2);
         let mut err = SiftTierErrC::default();
         let mut store = Store::open(t.be)?;
         let st = sift_rs_tier_upload_opts(
             &mut store,
-            sift_pg_base::guard::cstr_or_empty(key.as_ptr()),
+            &key,
             (&raw const src).cast(),
             t.pol.policy_id,
             current_ts(),
@@ -560,7 +551,7 @@ impl TierPartitions for TierOutRunner<'_> {
             self.uploaded.clear();
             self.refs.clear();
             self.parts.clear();
-            let Some(e) = mf_find_entry(self.s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
+            let Some(e) = mf_find_entry(&*self.s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
                 return Ok(None);
             };
             let mut cdop = CTierPgOp { rel: self.s.rel, e: &e, ..Default::default() };
@@ -568,7 +559,7 @@ impl TierPartitions for TierOutRunner<'_> {
             if cdop.b0 {
                 return Ok(None);
             }
-            let (parts_raw, np) = mf_read_parts(self.s.rel, &e)?;
+            let (parts_raw, np) = mf_read_parts(&*self.s.rel, &e)?;
             let cap = budget.min(np.max(0) as usize);
             if cap == 0 {
                 return Ok(None);

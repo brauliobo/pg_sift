@@ -3,16 +3,16 @@ use crate::f2::consts::{
     SEC_COL_STATS, SEC_DICTS, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_SKIP_INDEX,
     SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_ZONES,
 };
-use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section};
+use crate::f2::storage::abi::base::{CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc, CSiftRows};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::epoch::sift_epoch_of_granule;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid::splice::sift_hybrid_same_cubes;
 use crate::f2::storage::compact::runner::hybrid::api::CHybEpochItem;
 use crate::f2::storage::compact::runner::part_io::sift_compact_open_input;
-use crate::f2::storage::meta::key_marks::sift_key_marks_open;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read_section_bytes};
 use crate::f2::storage::part::marks::sift_f2_key_spec;
 use crate::f2::storage::root::entry::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
@@ -37,15 +37,7 @@ unsafe fn sift_part_dicts(rel: *mut HostRel, part: *const CSiftPart) -> *const C
 use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 pub use crate::f2::storage::compact::runner::hybrid::dict_api::sift_part_read_granule_into;
 pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
-#[inline]
-pub(crate) unsafe fn sift_part_read_vers(
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
-    g: u32,
-) -> *mut sift_abi::ffi::CSiftRowVer {
-    unsafe { crate::host::sift_part_read_vers(rel, part.cast(), dir.cast(), g) }
-}
+pub(crate) use crate::host::sift_part_read_vers;
 #[inline]
 unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut SiftPreaggPart {
     (unsafe { crate::host::sift_preagg_part_open(rel, part) }).cast()
@@ -54,12 +46,9 @@ unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *m
 unsafe fn sift_range_zone_read(rel: *mut HostRel, part: *const CSiftPart, n_out: *mut c_int) -> *mut SiftRangeZone {
     (unsafe { crate::host::sift_range_zone_read(rel, part.cast(), n_out) }).cast_mut()
 }
-#[inline]
-pub(crate) unsafe fn sift_rows_granule_len(rows: *const CSiftRows, from: c_int) -> c_int {
-    unsafe { crate::host::sift_rows_granule_len(rows.cast(), from) }
-}
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_hyb_copy_preagg_plan, sift_f2c_hyb_derived_preagg};
+pub(crate) use crate::host::sift_rows_granule_len;
 use crate::storage::compact::runner::pg_leaves::{sift_f2c_hyb_fold_granule, sift_f2c_hyb_set_io_seq};
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
 unsafe fn dict_range(ds: *const CSiftPartDicts, col: c_int, kind: u8) -> Option<(u64, u64)> {
@@ -72,15 +61,15 @@ unsafe fn dict_range(ds: *const CSiftPartDicts, col: c_int, kind: u8) -> Option<
     }
 }
 unsafe fn part_codec_entry_matches(
-    rel: *mut HostRel,
+    rel: &HostRel,
     a: *const CSiftPart,
     b: *const CSiftPart,
     col: c_int,
     kind: u8,
 ) -> bool {
     unsafe {
-        let da = sift_part_dicts(rel, a);
-        let db = sift_part_dicts(rel, b);
+        let da = sift_part_dicts(rel.as_ptr(), a);
+        let db = sift_part_dicts(rel.as_ptr(), b);
         let Some((off_b, len_b)) = dict_range(db, col, kind) else {
             return true;
         };
@@ -93,8 +82,8 @@ unsafe fn part_codec_entry_matches(
         let len = len_a as usize;
         let ba = pg_alloc(ptr::null_mut(), len.max(1), false);
         let bb = pg_alloc(ptr::null_mut(), len.max(1), false);
-        sift_part_read_section_bytes(rel, a, sift_f2d_part_section(a, SEC_DICTS), off_a, len_a, ba.cast());
-        sift_part_read_section_bytes(rel, b, sift_f2d_part_section(b, SEC_DICTS), off_b, len_b, bb.cast());
+        sift_part_read_section_bytes(rel.as_ptr(), a, sift_f2d_part_section(a, SEC_DICTS), off_a, len_a, ba.cast());
+        sift_part_read_section_bytes(rel.as_ptr(), b, sift_f2d_part_section(b, SEC_DICTS), off_b, len_b, bb.cast());
         let eq = sift_pg_base::guard::opt_slice(ba, len) == sift_pg_base::guard::opt_slice(bb, len);
         pg_free(ba);
         pg_free(bb);
@@ -144,8 +133,8 @@ pub(crate) unsafe fn hyb_class_helper_try(
                     let dd = sift_part_dicts(hx.rel, dom_part);
                     let dp = sift_part_dicts(hx.rel, inp_part);
                     let mut diff = 0u8;
-                    if !part_codec_entry_matches(hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_ZSTD as u8)
-                        || !part_codec_entry_matches(hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_FSST as u8)
+                    if !part_codec_entry_matches(&*hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_ZSTD as u8)
+                        || !part_codec_entry_matches(&*hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_FSST as u8)
                     {
                         diff |= 1;
                     }
@@ -208,11 +197,11 @@ fn check_tstride_bytes(sec: *const u8, len: u64, ngranules: u32) -> Option<&'sta
         None
     }
 }
-unsafe fn same_optional_section(rel: *mut HostRel, a: *const CSiftPart, b: *const CSiftPart, tag: u16) -> bool {
+unsafe fn same_optional_section(rel: &HostRel, a: *const CSiftPart, b: *const CSiftPart, tag: u16) -> bool {
     unsafe {
         let (mut la, mut lb) = (0u64, 0u64);
-        let pa = sift_part_read_section(rel, a, tag, &mut la);
-        let pb = sift_part_read_section(rel, b, tag, &mut lb);
+        let pa = sift_part_read_section(rel.as_ptr(), a, tag, &mut la);
+        let pb = sift_part_read_section(rel.as_ptr(), b, tag, &mut lb);
         let eq = pa.is_null() == pb.is_null()
             && la == lb
             && (pa.is_null()
@@ -227,16 +216,11 @@ unsafe fn same_optional_section(rel: *mut HostRel, a: *const CSiftPart, b: *cons
         eq
     }
 }
-unsafe fn input_section_try(
-    rel: *mut HostRel,
-    p: *const CSiftPart,
-    tag: u16,
-    need: u64,
-) -> Result<*mut c_void, SiftError> {
+unsafe fn input_section_try(rel: &HostRel, p: *const CSiftPart, tag: u16, need: u64) -> Result<*mut c_void, SiftError> {
     let (sec, len) = unsafe {
         pg_try(move || {
             let mut l = 0u64;
-            let s = sift_part_read_section(rel, p, tag, &mut l);
+            let s = sift_part_read_section(rel.as_ptr(), p, tag, &mut l);
             (s, l)
         })?
     };
@@ -297,7 +281,7 @@ pub(crate) unsafe fn init_inputs(
             } else {
                 let (p_out, cx_out) = pg_try(move || {
                     let mut cx_raw = ptr::null_mut();
-                    let p = sift_compact_open_input(rel, ati.cast(), pid, &mut cx_raw).cast::<CSiftPart>();
+                    let p = sift_compact_open_input(&*rel, ati.cast(), pid, &mut cx_raw).cast::<CSiftPart>();
                     (p, cx_raw)
                 })?;
                 inp.cx = cx_out.cast();
@@ -305,7 +289,7 @@ pub(crate) unsafe fn init_inputs(
             };
             inp.part = part;
             sift_f2c_hyb_set_io_seq(&mut *part);
-            let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part) == spec_ksig)?;
+            let ksig_ok = pg_try(move || sift_f2_part_key_sig(&*rel, part) == spec_ksig)?;
             let hdr = &(&*part).hdr();
             if (hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0 || c_int::from(hdr.ncols) != nc || !ksig_ok {
                 return Ok(false);
@@ -332,21 +316,16 @@ pub(crate) unsafe fn init_inputs(
                 let b = sift_part_read_section(rel, part, SEC_KEY_MARKS, &mut l);
                 (b, l)
             })?;
-            inp.km_blob = km_blob;
-            inp.km_len = km_len;
-            inp.km_ok = !km_blob.is_null()
-                && sift_key_marks_open(
-                    km_blob.cast(),
-                    km_len,
-                    (&raw const h.km_spec_ncols).cast(),
-                    ng,
-                    (&raw mut inp.km).cast(),
-                )
-                .is_null()
-                && inp.km.has_hi;
-            inp.tix = input_section_try(rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
-            inp.zones = input_section_try(rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
-            inp.tid_end = input_section_try(rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
+            let key = &*(&raw const h.km_spec_ncols).cast();
+            if !km_blob.is_null()
+                && let Ok(marks) = HeldKeyMarks::open(km_blob.cast(), km_len, key, ng)
+                && marks.get().is_some_and(|marks| marks.has_hi())
+            {
+                inp.marks = marks;
+            }
+            inp.tix = input_section_try(&*rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
+            inp.zones = input_section_try(&*rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
+            inp.tid_end = input_section_try(&*rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
             pg_try_void(move || {
                 sift_hybrid_lookup_open(hx, input);
                 let inp = &mut *input;
@@ -421,8 +400,8 @@ pub(crate) unsafe fn init_inputs(
             if i != dom_u {
                 let p = input.part;
                 let same = pg_try(move || {
-                    same_optional_section(rel, dom_part, p, SEC_SCHEMA)
-                        && same_optional_section(rel, dom_part, p, SEC_SCHEMA_DEFAULTS)
+                    same_optional_section(&*rel, dom_part, p, SEC_SCHEMA)
+                        && same_optional_section(&*rel, dom_part, p, SEC_SCHEMA_DEFAULTS)
                 })?;
                 if !same {
                     input.force_rewrite = true;

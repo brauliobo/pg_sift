@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
             let mut hits = ptr::null_mut();
             let mut nh = 0i32;
             crate::scope::store::pg::pg_try_copy(|| {
-                nh = crate::host::sift_tid_hash_find(rel, part, nrows, tid, (&raw mut hdr).cast(), &raw mut hits);
+                nh = crate::host::sift_tid_hash_find(&*rel, part, nrows, tid, (&raw mut hdr).cast(), &raw mut hits);
             })?;
             let hits_s = sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize);
             for h in 0..nh.max(0) as usize {

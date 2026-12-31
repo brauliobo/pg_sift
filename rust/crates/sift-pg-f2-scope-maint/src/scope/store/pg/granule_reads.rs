@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_pg_w4_path_granule_exact<E>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::host::sift_f2_path_granule_exact(rel, part.cast(), gdir.cast(), exc.cast())
+            *ok_out = crate::host::sift_f2_path_granule_exact(&*rel, part.cast(), gdir.cast(), exc.cast())
         })
     }
 }
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
 }
 /* ---- DV / Pending Deletes / L0 / KeyStore / KeyMap / CDict / Par ---- */
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_dv_read_stream(rel: *mut HostRel, d: *const CSiftPartDesc, part_id: u32, rows: *const u16, len_out: &mut u32, out: &mut *mut CScopeDv) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_dv_read_stream(rel, d.cast(), part_id, rows, len_out).cast() });
+    pub(crate) sift_pg_w5a_dv_read_stream(rel: *mut HostRel, d: *const CSiftPartDesc, part_id: u32, rows: *const u16, len_out: &mut u32, out: &mut *mut CScopeDv) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_dv_read_stream(&*rel, d.cast(), part_id, rows, len_out).cast() });
     pub(crate) sift_pg_w5a_dv_visible_rows(dg: *const CScopeDvGran, snap: *mut sift_abi::HostSnap, out: *mut u16, cap: u32, n_out: &mut u32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *n_out = u32::from(crate::host::sift_dv_visible_rows(dg.cast(), snap, out, cap as u16,)) });
 }
 #[inline]
@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let st = crate::host::sift_dv_stamp(rel, blk);
+            let st = crate::host::sift_dv_stamp(&*rel, blk);
             sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),
@@ -420,9 +420,9 @@ pub(crate) unsafe fn sift_pg_dv_refresh_dirty(
     unsafe {
         *dg_out = 0;
         crate::scope::store::pg::pg_try_copy(|| {
-            let _ = crate::host::sift_dv_refresh_desc(base, pd.cast());
+            let _ = crate::host::sift_dv_refresh_desc(&*base, pd.cast());
             if (*pd).dv_blk != crate::scope::store::INVALID_BLOCK_NUMBER {
-                *dg_out = crate::host::sift_dv_dirty_granules(base, pd.cast(), ptr::null_mut(), ng, ptr::null_mut());
+                *dg_out = crate::host::sift_dv_dirty_granules(&*base, pd.cast(), ptr::null_mut(), ng, ptr::null_mut());
             }
         })
     }
@@ -439,12 +439,12 @@ pub(crate) unsafe fn sift_pg_w6a_dv_stream_len(
                 *len_out = 0;
                 return SiftStatus::Ok;
             }
-            host_try_copy(err, || *len_out = crate::host::sift_dv_stream_len(rel, dv_blk))
+            host_try_copy(err, || *len_out = crate::host::sift_dv_stream_len(&*rel, dv_blk))
         })
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_pending_dead_head(rel: *mut HostRel, part_id: u64, head: u32, snap: *mut sift_abi::HostSnap, out: &mut *mut u64, n_out: &mut i32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_f2_pending_dead_head(rel, part_id, head, snap, n_out) });
+    pub(crate) sift_pg_w5a_pending_dead_head(rel: *mut HostRel, part_id: u64, head: u32, snap: *mut sift_abi::HostSnap, out: &mut *mut u64, n_out: &mut i32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_f2_pending_dead_head(&*rel, part_id, head, snap, n_out) });
     pub(crate) sift_pg_w5a_pdel_idx_chain(dead: *const u64, ndead: i32, out: &mut *const c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_pdel_idx_chain(dead, ndead, ptr::null_mut()).cast() });
     pub(crate) sift_pg_w5b_pdel_idx_build(tids: *const u64, n: i32, out: &mut *const c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_pdel_idx_build(tids, n).cast() });
 }

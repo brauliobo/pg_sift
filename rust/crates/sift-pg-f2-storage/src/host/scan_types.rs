@@ -97,19 +97,7 @@ pub struct CSiftPreaggQual {
     pub safe_hi: i64,
 }
 sift_pg_base::from_zeros!(CSiftPreaggQual);
-/// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2KeyRange {
-    pub lo: [u8; SIFT_BOUND_BYTES],
-    pub hi: [u8; SIFT_BOUND_BYTES],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub null_only: bool,
-    pub ilo: i64,
-    pub ihi: i64,
-}
-sift_pg_base::from_zeros!(CSiftF2KeyRange);
+pub use sift_pg_table::types::CF2KeyRange as CSiftF2KeyRange;
 /// C-ABI mirror of `SiftF2KeySet` prefix (`src/core/scan_types.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

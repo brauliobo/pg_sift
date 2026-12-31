@@ -32,8 +32,8 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2store_agg_input_bind(p_0: *mut SiftAggInput, p_1: *mut sift_abi::PgExecutorState);
 }
 sift_pg_base::pg_try_status_fns! {
-    pub(super) sift_pg_f2store_plan_cache_get_plan(p_0: *mut *mut sift_abi::HostRel) => *p_0 = crate::storage::root::cache::sift_plan_cache_get_plan(*p_0).cast::<sift_abi::HostRel>().cast_mut();
-    pub(super) sift_pg_f2store_plan_tail_stats(p_0: *mut sift_abi::HostRel, p_1: *mut *const sift_abi::handles::SiftPlanSnapshot, p_2: *mut sift_abi::HostMemCtx, b_0: *mut bool) => *b_0 = crate::manifest::mf::rt_tail::sift_plan_tail_stats(p_0, p_1.cast(), p_2).has_l0;
+    pub(super) sift_pg_f2store_plan_cache_get_plan(p_0: *mut *mut sift_abi::HostRel) => *p_0 = crate::storage::root::cache::sift_plan_cache_get_plan(&*(*p_0)).cast::<sift_abi::HostRel>().cast_mut();
+    pub(super) sift_pg_f2store_plan_tail_stats(p_0: *mut sift_abi::HostRel, p_1: *mut *const sift_abi::handles::SiftPlanSnapshot, p_2: *mut sift_abi::HostMemCtx, b_0: *mut bool) => *b_0 = crate::manifest::mf::rt_tail::sift_plan_tail_stats(&*p_0, p_1.cast(), p_2).has_l0;
     pub sift_pg_f2store_plan_card_built(p_0: *mut c_void, w_1: u32, b_0: *mut bool) => *b_0 = crate::storage::root::cache::views::sift_plan_card_built(p_0.cast(), w_1);
     pub sift_pg_f2store_plan_card_get(p_0: *mut *mut c_void) => { let p = *p_0; *p_0 = crate::storage::root::cache::views::sift_plan_card_get(p.cast()).cast::<c_void>().cast_mut(); };
     pub(super) sift_pg_f2store_plan_card_put(p_0: *mut SiftPlanSnapshot, p_1: *mut SiftCardStatsView, p_2: *mut sift_abi::HostMemCtx, p_3: *mut SiftPlanCardPart, w_1: u32, s_1: i32) => crate::storage::root::cache::views::sift_plan_card_put(p_0.cast(), p_1.cast(), p_2, w_1, p_3.cast(), s_1);

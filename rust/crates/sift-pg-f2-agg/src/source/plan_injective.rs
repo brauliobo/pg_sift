@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
         sift_f2as_pg_phase(2);
         let sr = &*s;
         if !sr.scan.is_null() {
-            sift_f2_scan_morsel_set_cdview(sr.scan, read_fn, arg);
+            sift_f2_scan_morsel_set_cdview(&*sr.scan, read_fn, arg);
         } else {
             sift_f2_store_morsel_set_cdview(sr.store_scan.cast(), read_fn.cast_mut(), arg);
         }

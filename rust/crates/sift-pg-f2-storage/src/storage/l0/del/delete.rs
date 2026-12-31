@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
 ) -> Result<(), SiftError> {
     let res = unsafe {
         crate::storage::l0::del::bulk_orch::del_bulk_range_orch(
-            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
+            &*rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
         )?
     };
     *out_resolved = res;
@@ -335,7 +335,7 @@ fn locate_via_tid_hash(
             ctx.cur_ord = ord_idx;
             ctx.cur_tid = o.recs[o.ord[ord_idx] as usize].tid;
             crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-                rel,
+                &*rel,
                 part,
                 dir,
                 nrows,

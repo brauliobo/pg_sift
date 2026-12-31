@@ -355,7 +355,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
     let mut hits = ptr::null_mut();
     let mut nhits: c_int = 0;
-    unsafe { sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits) }
+    unsafe { sift_rs_tid_hash_find(&*rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits) }
 }
 #[repr(C)]
 #[derive(Copy, Clone)]

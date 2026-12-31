@@ -400,12 +400,6 @@ impl<'a> PageReader<'a> {
         &self.page[SIFT_PAGE_DATA_OFFSET..usize::from(self.hdr.pd_lower)]
     }
 
-    /// Full payload area `[SIFT_PAGE_DATA_OFFSET .. pd_upper)`.
-    #[inline]
-    pub fn payload_capacity(&self) -> &'a [u8] {
-        &self.page[SIFT_PAGE_DATA_OFFSET..usize::from(self.hdr.pd_upper)]
-    }
-
     /// Verifies the standard Format 2 page CRC32C at `SIFT_PAGE_CRC_OFF` (`sift_page_sum_ok`).
     pub fn sum_ok(&self) -> bool {
         page_sum_ok(self.page)

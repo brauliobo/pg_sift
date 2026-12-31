@@ -10,9 +10,9 @@ use crate::f2::storage::abi::{
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV, SIZEOF_DERIVED_REC,
     SiftPartDesc, sift_part_granule_dir,
 };
-use crate::f2::storage::common::compact_lineage_read_for_ledger as sift_compact_lineage_read_for_ledger;
 use crate::f2::storage::common::dv_read as sift_dv_read;
 use crate::f2::storage::common::{part_open_desc, pg_alloc_cur};
+use crate::f2::storage::compact::runner::xform_lineage_api::sift_compact_lineage_read_for_ledger;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::host::{sift_derived_range_has_dirty, sift_format_write_ceiling};
 use core::ffi::{c_int, c_void};
@@ -50,7 +50,7 @@ pub struct CPreaggSplitOut {
 const _: () = assert!(size_of::<CPreaggSplitOut>() == 64);
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::host::{
-    SiftDerivedRecord, host_try_unit, record_payload_range, record_range_slice, sift_derived_granule_record,
+    SiftDerivedRecord, pg_try_eb, record_payload_range, record_range_slice, sift_derived_granule_record,
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
 #[inline]
@@ -59,7 +59,7 @@ unsafe fn sift_part_open_desc(
     desc: *const SiftPartDesc,
     pid: u32,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { part_open_desc(rel, desc, pid) }
+    unsafe { part_open_desc(&*rel, desc, pid) }
 }
 #[repr(C)]
 struct DerivedRangeIterC {
@@ -99,7 +99,7 @@ unsafe fn sift_r3_derived_gran_rec_try(
 ) -> SiftStatus {
     unsafe {
         *out_rec = ptr::null();
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             *out_rec = sift_derived_granule_record(previous.cast(), src_gen, g).cast();
         })
     }
@@ -113,14 +113,14 @@ unsafe fn sift_r3_derived_rec_try(
 ) -> SiftStatus {
     unsafe {
         *out_rec = ptr::null();
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             *out_rec = sift_derived_record(previous.cast(), src_gen).cast();
         })
     }
 }
 #[inline]
 unsafe fn sift_r3_derived_open_part_dir_try(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     out_part: *mut *const sift_pg_col::host::types::CSiftPart,
@@ -130,18 +130,18 @@ unsafe fn sift_r3_derived_open_part_dir_try(
     unsafe {
         *out_part = ptr::null();
         *out_dir = ptr::null();
-        host_try_unit(err, || {
-            let p = sift_part_open_desc(base_rel, desc, part_id);
+        pg_try_eb(err, || {
+            let p = sift_part_open_desc(base_rel.as_ptr(), desc, part_id);
             *out_part = p;
             if !p.is_null() {
-                *out_dir = sift_part_granule_dir(base_rel, p);
+                *out_dir = sift_part_granule_dir(base_rel.as_ptr(), p);
             }
         })
     }
 }
 #[inline]
 unsafe fn sift_r3_derived_read_lineage_try(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     previous: *const c_void,
     lin_out: *mut u8,
@@ -150,14 +150,14 @@ unsafe fn sift_r3_derived_read_lineage_try(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             *ok_out = sift_compact_lineage_read_for_ledger(base_rel, part, previous, lin_out.cast());
         })
     }
 }
 #[inline]
 unsafe fn sift_r3_derived_dv_read_try(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     desc: *const SiftPartDesc,
     part_id: u32,
     dir: *const CGranuleDesc,
@@ -165,13 +165,13 @@ unsafe fn sift_r3_derived_dv_read_try(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         *out_dv = ptr::null_mut();
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             let ng = (*desc).ngranules as usize;
             let grows = host_alloc_bytes(ng.max(1) * size_of::<u16>(), false).cast::<u16>();
             for g in 0..ng {
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
-            *out_dv = sift_dv_read(base_rel, desc, part_id, grows);
+            *out_dv = sift_dv_read(base_rel.as_ptr(), desc, part_id, grows);
             sift_host_free(grows);
         })
     })
@@ -193,7 +193,7 @@ unsafe fn sift_r3_derived_range_iter_init_try(
     src_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             let iter = it.cast::<DerivedRangeIterC>();
             *iter = sift_pg_base::zero::FromZeros::new_zeroed();
             (*iter).ledger = previous.cast();
@@ -206,7 +206,7 @@ unsafe fn sift_r3_derived_range_iter_init_try(
 unsafe fn sift_r3_derived_range_iter_next_try(it: *mut u8, ok_out: *mut bool) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
-        host_try_unit(err, || {
+        pg_try_eb(err, || {
             let iter = it.cast::<DerivedRangeIterC>();
             if (*iter).ledger.is_null()
                 || !sift_derived_next_record((*iter).ledger, (*iter).src_gen, &mut (*iter).pos, &mut (*iter).record)
@@ -354,7 +354,7 @@ fn split_lineage_dv_dirty(dirty_bits: *const u64, cur_dv: *const c_void, g: u32)
     }
 }
 fn split_lineage_part(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,
@@ -487,7 +487,7 @@ fn split_lineage_part(
 }
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_derived_split_dirty_part(
-    base_rel: *mut sift_abi::HostRel,
+    base_rel: &sift_abi::HostRel,
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,

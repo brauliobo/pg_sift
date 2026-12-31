@@ -1,210 +1,159 @@
-use super::*;
-use sift_f2_fsm::quarantine::{
-    FsmHorizons, QuarantinePeek, eval_shrink_block, eval_struct_head_block, eval_tail_blocker,
-    quarantine_lag as fsm_quarantine_lag, reclaim_blocker as fsm_reclaim_blocker,
+use super::{
+    CSiftFsmQuarantinePeek, Forest, PV_QUARANTINE_REFRESH, PV_QUEUE_SELECT, PV_QUEUE_SUMMARY, SHRINK_STILL_OPEN, Tree,
+    note_min, note_page, repair_path, write_tree,
 };
-use sift_f2_fsm::wire::SiftShrinkBlock;
-#[inline]
-pub(super) fn has_minimum(tree: &CFsmQueueTree, minimum: u64) -> bool {
-    tree.summary.quarantine_min_count != 0 && tree.summary.quarantine_min_safexid == minimum
-}
-pub unsafe fn sift_rs_fsm_queue_select(
-    rel: *mut sift_abi::HostRel,
-    head: u32,
-    minimum: u64,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2_pg_phase_visit(PV_QUEUE_SELECT);
-        let mut forest = CFsmQueueForest { trees: [CFsmQueueTree::default(); 32], n: 0 };
-        queue_load_inner(rel, head, &mut forest)?;
-        if forest.trees[0].dir.rank == u32::MAX {
-            *out_ok = false;
-            return Ok(());
-        }
-        let mut first = forest.trees[(forest.n - 1) as usize];
-        let mut i = forest.n;
-        while i > 0 {
-            i -= 1;
-            let mut tree = forest.trees[i as usize];
-            if !has_minimum(&tree, minimum) {
-                continue;
-            }
-            let (mut path, mut bit) = (0u32, 1u32);
-            first.dir.repair_tree = tree.blk;
-            while tree.dir.min_safexid != minimum || tree.local_count == 0 {
-                if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
-                    return Err(corrupt_err(format!("Invalid quarantine minimum at block {}.", tree.blk)));
-                }
-                let left = read_tree(rel, tree.next)?;
-                if has_minimum(&left, minimum) {
-                    tree = left;
-                } else {
-                    path |= bit;
-                    tree = read_tree(rel, tree.dir.right)?;
-                }
-                bit <<= 1;
-            }
-            if tree.blk != head {
-                first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
-                write_tree(rel, head, &first.dir, tree.blk)?;
-                if first.dir.repair_path != 0 {
-                    repair_path(rel, first)?;
-                }
-            }
-            *out_ok = true;
-            return Ok(());
-        }
-        Err(corrupt_err("The quarantine directory disagrees with its root."))
+use crate::f2::manifest::edit::Lock;
+use crate::f2::manifest::fsm::check::{sift_rs_fsm_effective_high_water, stats_fast, tail_blocks_and_slab};
+use crate::f2::manifest::fsm::rt::read_list_page;
+use crate::f2::manifest::fsm::tree::{peek_root, peek_struct_head, read_meta_hw};
+use crate::f2::manifest::page::Page;
+use crate::f2::manifest::pg_io::{
+    rel_nblocks, sift_f2_pg_horizon, sift_f2_pg_phase_visit, sift_f2_pg_standby_blocks_tail,
+    sift_f2_pg_standby_safe_horizon, sift_f2_pg_standby_streams,
+};
+use crate::f2::manifest::{INVALID_BLOCK_NUMBER, corrupt_err};
+use crate::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
+use core::ffi::{CStr, c_int};
+use sift_abi::HostRel;
+use sift_f2_fsm::quarantine::{
+    FsmHorizons, QuarantinePeek, eval_shrink_block, eval_struct_head_block, eval_tail_blocker, tail_enough,
+};
+use sift_f2_fsm::wire::{INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmRootV2, SiftShrinkBlock};
+use sift_host::SiftError;
+
+/// Brings the oldest release to the head of the queue. Returns false for a queue without directories.
+pub fn queue_select(rel: &HostRel, head: u32, minimum: u64) -> Result<bool, SiftError> {
+    sift_f2_pg_phase_visit(PV_QUEUE_SELECT);
+    let forest = Forest::load(rel, head)?.0;
+    let disagrees = || corrupt_err("The quarantine directory disagrees with its root.");
+    let (Some(oldest), Some(&(mut first))) = (forest.first(), forest.last()) else {
+        return Err(disagrees());
+    };
+    if oldest.is_plain() {
+        return Ok(false);
     }
-}
-pub(super) unsafe fn queue_summary(
-    rel: *mut sift_abi::HostRel,
-    head: u32,
-    valid_only: bool,
-) -> Result<SiftFsmRootV2, SiftError> {
-    unsafe {
-        sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY);
-        let mut summary = SiftFsmRootV2 { quarantine_min_safexid: 0, quarantine_min_count: 0, window_prev: [0; 3] };
-        let nblocks = rel_nblocks(rel)?;
-        let bound = u64::from(nblocks).max(16) + 1;
-        let (mut steps, mut blk) = (0u64, head);
-        let mut img = [0u8; BLCKSZ];
-        while blk != INVALID_BLOCK_NUMBER {
-            steps += 1;
-            if steps > bound {
-                return Err(corrupt_err("A chain of the allocator quarantine loops or runs past the file."));
-            }
-            read_list_page_copy(rel, blk, SIFT_FSM_CLASS_QUEUE, &mut img)?;
-            let p = img.as_ptr().add(SIFT_PAGE_DATA_OFFSET);
-            let h = read_hdr(p);
-            if !valid_only && (h.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
-                let tree = queue_tree(blk, p);
-                merge_min(&mut summary, &tree);
-                blk = tree.dir.after;
-            } else {
-                note_page(&mut summary, p, valid_only);
-                blk = h.next_blk;
-            }
+    let mut tree = *forest.iter().rev().find(|tree| tree.has_minimum(minimum)).ok_or_else(disagrees)?;
+    let (mut path, mut bit) = (0u32, 1u32);
+    first.dir.repair_tree = tree.blk;
+    while tree.dir.min_safexid != minimum || tree.local_count == 0 {
+        if !tree.is_inner() || bit == 1 << 31 {
+            return Err(corrupt_err(format!("Invalid quarantine minimum at block {}.", tree.blk)));
         }
-        Ok(summary)
+        let left = Tree::read(rel, tree.next)?;
+        if left.has_minimum(minimum) {
+            tree = left;
+        } else {
+            path |= bit;
+            tree = Tree::read(rel, tree.dir.right)?;
+        }
+        bit <<= 1;
     }
-}
-pub unsafe fn sift_rs_fsm_quarantine_refresh(
-    rel: *mut sift_abi::HostRel,
-    root: *mut u8,
-    queue: *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH);
-        let h = read_hdr(queue);
-        let mut dir = SiftQueueDirectory {
-            min_safexid: 0,
-            children_min: 0,
-            children_count: 0,
-            rank: 0,
-            right: 0,
-            after: 0,
-            repair_tree: 0,
-            repair_path: 0,
-        };
-        sift_pg_base::guard::copy_opt(
-            fsmq_ptr(queue, h.nentries).cast::<u8>(),
-            (&raw mut dir).cast::<u8>(),
-            size_of::<SiftQueueDirectory>(),
-        );
-        let mut summary = queue_summary(rel, dir.after, false)?;
-        note_min(&mut summary, dir.children_min, dir.children_count);
-        note_page(&mut summary, queue, false);
-        let v2_ptr: *mut SiftFsmRootV2 = root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF).cast();
-        (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
-        (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
-        Ok(())
+    if tree.blk != head {
+        first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
+        write_tree(rel, head, &first.dir, Some(tree.blk))?;
+        if first.dir.repair_path != 0 {
+            repair_path(rel, first)?;
+        }
     }
+    Ok(true)
 }
-pub(crate) fn quarantine_lag_inner(rel: *mut sift_abi::HostRel, held: u64, standby_lag: u64) -> Result<u64, SiftError> {
-    let nblocks = rel_nblocks(rel)?;
-    Ok(fsm_quarantine_lag(nblocks, held, standby_lag))
+
+fn queue_summary(rel: &HostRel, head: u32, valid_only: bool) -> Result<SiftFsmRootV2, SiftError> {
+    sift_f2_pg_phase_visit(PV_QUEUE_SUMMARY);
+    let mut summary = SiftFsmRootV2::default();
+    let mut left = u64::from(rel_nblocks(rel)?).max(16) + 1;
+    let mut blk = head;
+    while blk != INVALID_BLOCK_NUMBER {
+        if left == 0 {
+            return Err(corrupt_err("A chain of the allocator quarantine loops or runs past the file."));
+        }
+        left -= 1;
+        let buf = read_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE, Lock::Share)?;
+        if !valid_only && buf.page().has_directory() {
+            let tree = Tree::of(blk, buf.page())?;
+            tree.merge_into(&mut summary);
+            blk = tree.dir.after;
+        } else {
+            note_page(&mut summary, buf.page(), valid_only)?;
+            blk = buf.page().list().next_blk;
+        }
+    }
+    Ok(summary)
 }
-pub fn sift_rs_fsm_quarantine_lag(
-    rel: *mut sift_abi::HostRel,
-    held: u64,
-    standby_lag: u64,
-    out_lag: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let lag = quarantine_lag_inner(rel, held, standby_lag)?;
-    *out_lag = lag;
+
+/// Finds the oldest release again, after the head of the queue lost entries.
+pub fn quarantine_refresh(rel: &HostRel, root: &mut Page, queue: &Page) -> Result<(), SiftError> {
+    sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH);
+    let dir = queue.directory()?;
+    let mut summary = queue_summary(rel, dir.after, false)?;
+    note_min(&mut summary, dir.children_min, dir.children_count);
+    note_page(&mut summary, queue, false)?;
+    let v2 = root.v2_mut();
+    v2.quarantine_min_safexid = summary.quarantine_min_safexid;
+    v2.quarantine_min_count = summary.quarantine_min_count;
     Ok(())
 }
-pub(crate) unsafe fn quarantine_peek_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmQuarantinePeek, SiftError> {
-    unsafe {
-        let rp = peek_root(rel)?;
-        let mut p = CSiftFsmQuarantinePeek {
-            blocks: rp.qblocks,
-            min_safexid: rp.min_xid,
-            struct_pending_blocks: rp.struct_blocks,
-            ..CSiftFsmQuarantinePeek::default()
-        };
-        if p.blocks > 0 && p.min_safexid == INVALID_FULL_XID {
-            p.min_safexid = queue_summary(rel, rp.qhead, true)?.quarantine_min_safexid;
+
+pub fn quarantine_lag(rel: &HostRel, held: u64, standby_lag: u64) -> Result<u64, SiftError> {
+    Ok(sift_f2_fsm::quarantine::quarantine_lag(rel_nblocks(rel)?, held, standby_lag))
+}
+
+/// What keeps the released extents from being used again.
+pub fn quarantine_peek(rel: &HostRel) -> Result<CSiftFsmQuarantinePeek, SiftError> {
+    let root = peek_root(rel)?;
+    let mut p = CSiftFsmQuarantinePeek {
+        blocks: root.qblocks,
+        min_safexid: root.min_xid,
+        struct_pending_blocks: root.struct_blocks,
+        ..CSiftFsmQuarantinePeek::default()
+    };
+    if p.blocks > 0 && p.min_safexid == INVALID_FULL_XID {
+        p.min_safexid = queue_summary(rel, root.qhead, true)?.quarantine_min_safexid;
+    }
+    if p.struct_pending_blocks > 0 && root.struct_head != INVALID_BLOCK_NUMBER {
+        let head = peek_struct_head(rel, root.struct_head)?;
+        (p.struct_reader_blocked, p.struct_replay_blocked) = eval_struct_head_block(
+            head.floor,
+            head.first_epoch,
+            head.page_lsn,
+            head.pflags,
+            head.needs_wal_live,
+            head.replayed,
+            root.root_lsn,
+            root.has_fence,
+            root.fence_epoch,
+            root.fence_lsn,
+        );
+    }
+    if p.blocks == 0 {
+        return Ok(p);
+    }
+    let horizon = sift_f2_pg_horizon(rel)?;
+    p.horizon = horizon.oldest;
+    p.vacuum_reading = horizon.vacuum_reading;
+    p.feedback_horizon = sift_f2_pg_feedback_horizon();
+    p.standby_horizon = if sift_f2_pg_standby_streams() { sift_f2_pg_standby_safe_horizon(rel)? } else { 0 };
+    Ok(p)
+}
+
+impl From<&CSiftFsmQuarantinePeek> for QuarantinePeek {
+    fn from(p: &CSiftFsmQuarantinePeek) -> Self {
+        Self {
+            blocks: p.blocks,
+            min_safexid: p.min_safexid,
+            horizon: p.horizon,
+            standby_horizon: p.standby_horizon,
+            feedback_horizon: p.feedback_horizon,
+            struct_pending_blocks: p.struct_pending_blocks,
+            vacuum_reading: p.vacuum_reading,
+            struct_reader_blocked: p.struct_reader_blocked,
+            struct_replay_blocked: p.struct_replay_blocked,
         }
-        if p.struct_pending_blocks > 0 && rp.struct_head != INVALID_BLOCK_NUMBER {
-            let sh = peek_struct_head(rel, rp.struct_head)?;
-            let (reader_blocked, replay_blocked) = eval_struct_head_block(
-                sh.floor,
-                sh.first_epoch,
-                sh.page_lsn,
-                sh.pflags,
-                sh.needs_wal_live,
-                sh.replayed,
-                rp.root_lsn,
-                rp.has_fence,
-                rp.fence_epoch,
-                rp.fence_lsn,
-            );
-            p.struct_reader_blocked = reader_blocked;
-            p.struct_replay_blocked = replay_blocked;
-        }
-        if p.blocks == 0 {
-            return Ok(p);
-        }
-        let (horizon, vac, _) = sift_f2_pg_horizon_try(rel)?;
-        p.horizon = horizon;
-        p.vacuum_reading = vac;
-        p.feedback_horizon = sift_f2_pg_feedback_horizon();
-        p.standby_horizon = if sift_f2_pg_standby_streams() {
-            let mut sh = 0u64;
-            (sift_f2_pg_standby_safe_horizon_try(rel, &mut sh))?;
-            sh
-        } else {
-            0
-        };
-        Ok(p)
     }
 }
-pub unsafe fn sift_rs_fsm_quarantine_peek(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmQuarantinePeek, SiftError> {
-    unsafe { quarantine_peek_inner(rel) }
-}
-fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
-    QuarantinePeek {
-        blocks: p.blocks,
-        min_safexid: p.min_safexid,
-        horizon: p.horizon,
-        standby_horizon: p.standby_horizon,
-        feedback_horizon: p.feedback_horizon,
-        struct_pending_blocks: p.struct_pending_blocks,
-        vacuum_reading: p.vacuum_reading,
-        struct_reader_blocked: p.struct_reader_blocked,
-        struct_replay_blocked: p.struct_replay_blocked,
-    }
-}
-pub(super) fn reclaim_blocker_inner(
-    rel: *mut sift_abi::HostRel,
-    p: &CSiftFsmQuarantinePeek,
-) -> Result<&'static core::ffi::CStr, SiftError> {
-    let nblocks = rel_nblocks(rel)?;
-    let name = fsm_reclaim_blocker(nblocks, &to_fsm_peek(p));
-    Ok(match name {
+
+pub fn reclaim_blocker(rel: &HostRel, p: &CSiftFsmQuarantinePeek) -> Result<&'static CStr, SiftError> {
+    Ok(match sift_f2_fsm::quarantine::reclaim_blocker(rel_nblocks(rel)?, &p.into()) {
         "structural_reader" => c"structural_reader",
         "feedback_xmin" => c"feedback_xmin",
         "snapshot" => c"snapshot",
@@ -213,58 +162,37 @@ pub(super) fn reclaim_blocker_inner(
         _ => c"none",
     })
 }
-pub fn sift_rs_fsm_reclaim_blocker(
-    rel: *mut sift_abi::HostRel,
-    p: &CSiftFsmQuarantinePeek,
-) -> Result<*const c_char, SiftError> {
-    Ok(reclaim_blocker_inner(rel, p)?.as_ptr())
-}
-pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
-    unsafe {
-        let nblocks = rel_nblocks(rel)?;
-        if nblocks <= 2 {
-            return Ok(SHRINK_STILL_OPEN);
-        }
-        let hw = read_meta_hw(rel)?;
-        let hrel = rel;
-        let eff_hw = sift_rs_fsm_effective_high_water(hrel, hw, nblocks)?;
-        let mut stats = CSiftFsmStats::default();
-        sift_rs_fsm_stats_fast(hrel, &mut stats)?;
-        let reusable: u64 = stats.class_blocks.iter().sum();
-        if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
-            return Ok(SHRINK_STILL_OPEN);
-        }
-        let (mut end_slab, mut tail) = (false, 0u64);
-        sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail)?;
-        Ok(c_int::from(eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16))
+
+pub fn tail_blocker(rel: &HostRel) -> Result<c_int, SiftError> {
+    let nblocks = rel_nblocks(rel)?;
+    if nblocks <= 2 {
+        return Ok(SHRINK_STILL_OPEN);
     }
-}
-pub unsafe fn sift_rs_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
-    unsafe { tail_blocker_inner(rel) }
-}
-pub unsafe fn sift_rs_fsm_shrink_block(rel: *mut sift_abi::HostRel, shrink_blocked: u16) -> Result<c_int, SiftError> {
-    unsafe {
-        let p = quarantine_peek_inner(rel)?;
-        let nblocks = rel_nblocks(rel)?;
-        let standby_blocks = sift_f2_pg_standby_blocks_tail();
-        let recorded = match shrink_blocked {
-            1 => SiftShrinkBlock::Standby,
-            2 => SiftShrinkBlock::Lock,
-            3 => SiftShrinkBlock::Snapshot,
-            4 => SiftShrinkBlock::TailPinned,
-            5 => SiftShrinkBlock::MetaSlabPinned,
-            6 => SiftShrinkBlock::BelowThreshold,
-            _ => SiftShrinkBlock::Open,
-        };
-        let horizons = FsmHorizons {
-            standby_streams: standby_blocks,
-            standby_conflicts: standby_blocks,
-            ..FsmHorizons::default()
-        };
-        let mut res = eval_shrink_block(nblocks, &to_fsm_peek(&p), &horizons, recorded, SiftShrinkBlock::Open) as i32;
-        if res == SHRINK_STILL_OPEN {
-            res = tail_blocker_inner(rel)?;
-        }
-        Ok(res)
+    let hw = read_meta_hw(rel)?;
+    let used = sift_rs_fsm_effective_high_water(rel, hw, nblocks)?;
+    let reusable: u64 = stats_fast(rel)?.class_blocks.iter().sum();
+    if reusable == 0 || !tail_enough(reusable, used, false) {
+        return Ok(SHRINK_STILL_OPEN);
     }
+    let (tail, end_slab) = tail_blocks_and_slab(rel, hw, nblocks)?;
+    Ok(c_int::from(eval_tail_blocker(nblocks, used, reusable, tail, end_slab) as u16))
+}
+
+/// Why the last attempt to shorten the file stopped, from what the metapage noted.
+pub fn shrink_block(rel: &HostRel, noted: u16) -> Result<c_int, SiftError> {
+    let peek = quarantine_peek(rel)?;
+    let nblocks = rel_nblocks(rel)?;
+    let standby = sift_f2_pg_standby_blocks_tail();
+    let noted = match noted {
+        1 => SiftShrinkBlock::Standby,
+        2 => SiftShrinkBlock::Lock,
+        3 => SiftShrinkBlock::Snapshot,
+        4 => SiftShrinkBlock::TailPinned,
+        5 => SiftShrinkBlock::MetaSlabPinned,
+        6 => SiftShrinkBlock::BelowThreshold,
+        _ => SiftShrinkBlock::Open,
+    };
+    let horizons = FsmHorizons { standby_streams: standby, standby_conflicts: standby, ..FsmHorizons::default() };
+    let block = eval_shrink_block(nblocks, &(&peek).into(), &horizons, noted, SiftShrinkBlock::Open) as i32;
+    if block == SHRINK_STILL_OPEN { tail_blocker(rel) } else { Ok(block) }
 }

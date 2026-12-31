@@ -22,15 +22,16 @@ use sift_f2_compact::vac::orch::{CompactWalkHost, VacMaintCursor, VacPartInfo};
 use sift_f2_compact::visit::CompactVisit;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 
-struct PgMaintHost<'a> {
-    ctx: &'a mut MaintHostCtx,
+struct PgMaintHost<'a, 'r> {
+    ctx: &'a mut MaintHostCtx<'r>,
     last_raw: Vec<CSiftPartitionEntry>,
     fresh_raw: CSiftPartitionEntry,
 }
 
-impl PgMaintHost<'_> {
+impl PgMaintHost<'_, '_> {
     fn raw_for(&self, e: &VacPartInfo) -> CSiftPartitionEntry {
         if self.fresh_raw.part_id == e.part_id && self.fresh_raw.key_lo == e.key_lo {
             return self.fresh_raw;
@@ -56,7 +57,7 @@ impl PgMaintHost<'_> {
     }
 }
 
-impl CompactWalkHost for PgMaintHost<'_> {
+impl CompactWalkHost for PgMaintHost<'_, '_> {
     fn visit(&mut self, visit: CompactVisit) {
         compact_visit(visit);
     }
@@ -70,7 +71,7 @@ impl CompactWalkHost for PgMaintHost<'_> {
         let key_ptr = key_lo.as_ptr();
         let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
         let fp = &raw mut fresh;
-        let found = unsafe { pg_try(move || sift_manifest_find_entry(rel, part_id, key_ptr, fp))? };
+        let found = unsafe { pg_try(move || sift_manifest_find_entry(rel, part_id, key_ptr, fp.cast()))? };
         if found {
             self.fresh_raw = fresh;
             Ok(Some(entry_to_info(&fresh)))
@@ -84,8 +85,8 @@ impl CompactWalkHost for PgMaintHost<'_> {
         let (rel, horizon) = (self.ctx.rel, self.ctx.horizon);
         unsafe {
             pg_try(move || {
-                let min_l0 = if sift_derived_base_has_derived(rel.cast()) { 1u16 } else { 2u16 };
-                raw.l0_count >= min_l0 && sift_l0_slab_due(rel, &raw, horizon).state == SIFT_SLAB_ABSENT
+                let min_l0 = if sift_derived_base_has_derived(rel.as_ptr()) { 1u16 } else { 2u16 };
+                raw.l0_count >= min_l0 && sift_l0_slab_due(rel.as_ptr(), &raw, horizon).state == SIFT_SLAB_ABSENT
             })
         }
     }
@@ -99,23 +100,23 @@ impl CompactWalkHost for PgMaintHost<'_> {
     fn partition_dead_due(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || partition_dead_due(rel, &raw)) }
+        unsafe { pg_try(move || partition_dead_due(rel.as_ptr(), &raw)) }
     }
 
     fn single_dead_l0(&mut self, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || single_dead_l0(rel, &raw)) }
+        unsafe { pg_try(move || single_dead_l0(rel.as_ptr(), &raw)) }
     }
 
     fn l0_crowded(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_l0_crowded(rel)) }
+        pg_try(move || unsafe { sift_f2_l0_crowded(rel) })
     }
 
     fn pacer_defer_p2(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_pacer_defer(SIFT_TIER_P2 as u32, sift_f2v_rel_id(rel))) }
+        pg_try(move || sift_pacer_defer(SIFT_TIER_P2 as u32, rel.oid()))
     }
 
     fn maint_stage_scan(&mut self, idx: i32, total: i32) {
@@ -136,7 +137,7 @@ impl CompactWalkHost for PgMaintHost<'_> {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan);
                 let (mut cd_w, mut prog) = (0u64, false);
                 let step = sift_f2_vac_fold_high_cd(
-                    rel,
+                    rel.as_ptr(),
                     &(*store).spec,
                     &raw,
                     horizon,
@@ -177,7 +178,7 @@ impl CompactWalkHost for PgMaintHost<'_> {
                 }
                 let mut prog = false;
                 let step = sift_f2_vac_compact_partition(
-                    rel,
+                    rel.as_ptr(),
                     &(*store).spec,
                     &raw,
                     horizon,
@@ -208,11 +209,13 @@ impl CompactWalkHost for PgMaintHost<'_> {
     fn request_tier(&mut self, kind: i32, tier: i32, e: &VacPartInfo) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_maint_request_tier(rel, kind, tier, raw.part_id, raw.key_lo.as_ptr())) }
+        unsafe {
+            pg_try(move || sift_f2_maint_request_tier(rel.as_ptr(), kind, tier, raw.part_id, raw.key_lo.as_ptr()))
+        }
     }
 }
 
-impl MaintStepHost for PgMaintHost<'_> {
+impl MaintStepHost for PgMaintHost<'_, '_> {
     fn read_claim_entries(&mut self) -> Result<Vec<VacPartInfo>, SiftError> {
         self.read_entries(false, ptr::null())
     }
@@ -220,7 +223,7 @@ impl MaintStepHost for PgMaintHost<'_> {
     fn slab_due(&mut self, e: &VacPartInfo) -> Result<(i32, u32, u64), SiftError> {
         let raw = self.raw_for(e);
         let (rel, horizon) = (self.ctx.rel, self.ctx.horizon);
-        let sl = unsafe { pg_try(move || sift_l0_slab_due(rel, &raw, horizon))? };
+        let sl = unsafe { pg_try(move || sift_l0_slab_due(rel.as_ptr(), &raw, horizon))? };
         Ok((sl.state, sl.head, sl.wait_xid))
     }
 
@@ -235,7 +238,7 @@ impl MaintStepHost for PgMaintHost<'_> {
     fn pend_del_ready(&mut self, e: &VacPartInfo, is_p0: bool) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_pend_del_worker_ready(rel, &raw, is_p0)) }
+        unsafe { pg_try(move || sift_pend_del_worker_ready(rel.as_ptr(), (&raw const raw).cast(), is_p0)) }
     }
 
     fn del_bulk_fold(&mut self, e: &VacPartInfo) -> Result<(), SiftError> {
@@ -243,24 +246,26 @@ impl MaintStepHost for PgMaintHost<'_> {
         let (rel, store) = (self.ctx.rel, self.ctx.store);
         unsafe {
             pg_try_void(move || {
-                let _ = sift_del_bulk(rel, raw.part_id, raw.key_lo.as_ptr(), ptr::null(), 0, true, &(*store).spec);
+                let _ =
+                    sift_del_bulk(rel.as_ptr(), raw.part_id, raw.key_lo.as_ptr(), ptr::null(), 0, true, &(*store).spec);
             })
         }
     }
 
     fn step_spent(&mut self, budget: u64) -> Result<bool, SiftError> {
-        unsafe { pg_try(move || sift_maint_step_spent(budget)) }
+        pg_try(move || sift_maint_step_spent(budget))
     }
 
     fn step_bytes(&mut self) -> Result<u64, SiftError> {
-        unsafe { pg_try(sift_maint_step_bytes) }
+        pg_try(sift_maint_step_bytes)
     }
 
     fn step_active_budget_exceeded(&mut self, budget: u64) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
         unsafe {
             pg_try(move || {
-                sift_maint_step_active() && sift_maint_step_bytes() + sift_maint_page_write_cost(rel, 1) > budget
+                sift_maint_step_active()
+                    && sift_maint_step_bytes() + sift_maint_page_write_cost(rel.as_ptr(), 1) > budget
             })
         }
     }
@@ -276,25 +281,25 @@ impl MaintStepHost for PgMaintHost<'_> {
 
     fn quarantine_backpressure(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        let bp = unsafe { pg_try(move || sift_fsm_quarantine_backpressure(rel))? };
+        let bp = sift_pg_f2_storage::manifest::fsm::rt_release::under_backpressure(&*rel, 0)?;
         self.ctx.backpressure = bp;
         Ok(bp)
     }
 
     fn fsm_reclaim_maint(&mut self) -> Result<(), SiftError> {
         let rel = self.ctx.rel;
-        pg_try_void(move || sift_fsm_reclaim_maintenance(rel))
+        sift_pg_f2_storage::manifest::fsm::rt_reclaim::reclaim_maintenance(&*rel)
     }
 
     fn note_pend_del_parts(&mut self) -> Result<(), SiftError> {
         let (rel, claim) = (self.ctx.rel, self.ctx.claim);
         unsafe {
             pg_try_void(move || {
-                run_pg_call(rel, || {
-                    let _vac = VacReadGuard::begin(rel)?;
+                run_pg_call(rel.as_ptr(), || {
+                    let _vac = VacReadGuard::begin(rel.as_ptr())?;
                     pg_try_void(move || {
                         let rd = sift_f2v_maint_read_claim(rel, claim);
-                        sift_f2_maint_note_parts(rel, rd.entries, rd.n, true);
+                        sift_f2_maint_note_parts(rel.as_ptr(), rd.entries, rd.n, true);
                         pg_free(rd.entries);
                     })
                 });
@@ -307,7 +312,7 @@ impl MaintStepHost for PgMaintHost<'_> {
         unsafe {
             pg_try_void(move || {
                 if sift_maint_here_available() {
-                    let _ = sift_f2_request_tail_if_due(rel);
+                    let _ = sift_f2_request_tail_if_due(rel.as_ptr());
                 }
             })
         }
@@ -326,23 +331,23 @@ impl MaintStepHost for PgMaintHost<'_> {
         let rel = self.ctx.rel;
         unsafe {
             pg_try_void(move || {
-                let _ = sift_compact_pack_tails(rel);
+                let _ = sift_compact_pack_tails(rel.as_ptr());
             })
         }
     }
 
     fn scope_refresh(&mut self) -> Result<i32, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || sift_f2_scope_refresh(rel)) }
+        unsafe { pg_try(move || sift_f2_scope_refresh(rel.as_ptr())) }
     }
 
     fn has_pack_owners_compat(&mut self) -> Result<bool, SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try(move || (sift_f2v_meta_compat_flags(rel) & SIFT_COMPAT_PACK_OWNERS) != 0) }
+        pg_try(move || (unsafe { sift_f2v_meta_compat_flags(rel) } & SIFT_COMPAT_PACK_OWNERS) != 0)
     }
 
     fn standby_blocks_tail(&mut self) -> Result<bool, SiftError> {
-        unsafe { pg_try(sift_maint_standby_blocks_tail) }
+        pg_try(sift_maint_standby_blocks_tail)
     }
 
     fn shrink_tail(&mut self, cursor: &mut VacMaintCursor) -> Result<(bool, bool, bool), SiftError> {
@@ -350,7 +355,7 @@ impl MaintStepHost for PgMaintHost<'_> {
         let (rel, horizon, hot_cut) = (self.ctx.rel, self.ctx.horizon, self.ctx.cut.at);
         let (cc_out, standby, lock_skipped, more) = unsafe {
             pg_try(move || {
-                let sh = sift_f2_vac_shrink_tail(rel, horizon, hot_cut, &mut cc);
+                let sh = sift_f2_vac_shrink_tail(rel.as_ptr(), horizon, hot_cut, &mut cc);
                 let more = if sh.standby_skipped {
                     false
                 } else {
@@ -369,7 +374,7 @@ impl MaintStepHost for PgMaintHost<'_> {
 
     fn pacer_note_lock_yield(&mut self) -> Result<(), SiftError> {
         let rel = self.ctx.rel;
-        unsafe { pg_try_void(move || sift_pacer_note_lock_yield(sift_f2v_rel_id(rel))) }
+        pg_try_void(move || sift_pacer_note_lock_yield(rel.oid()))
     }
 
     fn set_cursor(&mut self, cursor: &VacMaintCursor) -> Result<(), SiftError> {
@@ -401,9 +406,9 @@ impl MaintStepHost for PgMaintHost<'_> {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 sift_f2_vac_seal_parts(rel, horizon, &raw, ptr::null_mut());
                 let due = !backpressure
-                    && sift_manifest_find_entry(rel, raw.part_id, raw.key_lo.as_ptr(), &mut fresh)
+                    && sift_manifest_find_entry(rel, raw.part_id, raw.key_lo.as_ptr(), (&raw mut fresh).cast())
                     && sift_compact_merge_due(rel, (&raw const fresh).cast());
-                sift_f2s_bridge_prune(rel);
+                sift_f2s_bridge_prune(rel.as_ptr());
                 due
             })
         }
@@ -414,30 +419,26 @@ impl MaintStepHost for PgMaintHost<'_> {
         unsafe {
             pg_try_void(move || {
                 if merge_due {
-                    let _ = sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0, ptr::null());
+                    let _ = sift_f2_maint_request(rel.as_ptr(), SIFT_MK_MERGE_PART, 0, ptr::null());
                 }
-                if sift_f2_scoped(rel) {
-                    let _ = sift_f2_scope_request_refresh(rel);
+                if sift_f2_scoped(rel.as_ptr()) {
+                    let _ = sift_f2_scope_request_refresh(rel.as_ptr());
                 }
                 if !backpressure {
-                    let _ = sift_f2_request_tail_if_due(rel);
+                    let _ = sift_f2_request_tail_if_due(rel.as_ptr());
                 }
             })
         }
     }
 
     fn check_struct_pending_reclaim(&mut self) -> Result<bool, SiftError> {
-        let rel = self.ctx.rel;
-        unsafe {
-            pg_try(move || {
-                if sift_fsm_stats_fast(rel).struct_pending_blocks == 0 {
-                    return false;
-                }
-                sift_fsm_reclaim_maintenance(rel);
-                let pk = sift_fsm_quarantine_peek(rel);
-                pk.struct_pending_blocks > 0 && !pk.struct_reader_blocked && !pk.struct_replay_blocked
-            })
+        let rel = &*self.ctx.rel;
+        if sift_pg_f2_storage::manifest::fsm::check::stats_fast(rel)?.struct_pending_blocks == 0 {
+            return Ok(false);
         }
+        sift_pg_f2_storage::manifest::fsm::rt_reclaim::reclaim_maintenance(rel)?;
+        let peek = sift_pg_f2_storage::manifest::fsm_quarantine::quarantine_peek(rel)?;
+        Ok(peek.struct_pending_blocks > 0 && !peek.struct_reader_blocked && !peek.struct_replay_blocked)
     }
 
     fn with_vac_read_guard<F, T>(&mut self, f: F) -> Result<T, SiftError>
@@ -445,19 +446,19 @@ impl MaintStepHost for PgMaintHost<'_> {
         F: FnOnce(&mut Self) -> Result<T, SiftError>,
     {
         let rel = self.ctx.rel;
-        unsafe { pg_try_void(move || sift_horizon_vacuum_read_begin(rel))? };
+        unsafe { pg_try_void(move || sift_horizon_vacuum_read_begin(rel.as_ptr()))? };
         self.ctx.vac_read_active = true;
         let res = f(self);
         if self.ctx.vac_read_active {
             self.ctx.vac_read_active = false;
-            let _ = unsafe { pg_try_void(move || sift_horizon_vacuum_read_end(rel)) };
+            let _ = unsafe { pg_try_void(move || sift_horizon_vacuum_read_end(rel.as_ptr())) };
         }
         res
     }
 }
 
 pub(crate) unsafe fn run_maint_step_host(
-    ctx: &mut MaintHostCtx,
+    ctx: &mut MaintHostCtx<'_>,
     in_ctx: &MaintStepCtx,
 ) -> Result<MaintStepOut, SiftError> {
     let mut host = PgMaintHost { ctx, last_raw: Vec::new(), fresh_raw: FromZeros::new_zeroed() };
@@ -465,7 +466,7 @@ pub(crate) unsafe fn run_maint_step_host(
 }
 
 pub(crate) unsafe fn run_note_flushes_host(
-    ctx: &mut MaintHostCtx,
+    ctx: &mut MaintHostCtx<'_>,
     entries: &[CSiftPartitionEntry],
     l0_threshold: u32,
     settle_min: u32,
@@ -481,7 +482,7 @@ pub(crate) unsafe fn run_note_flushes_host(
             let fe = entries[i];
             unsafe {
                 pg_try_void(move || {
-                    sift_f2_maint_request_settle(rel, fe.part_id, fe.key_lo.as_ptr());
+                    sift_f2_maint_request_settle(rel.as_ptr(), fe.part_id, fe.key_lo.as_ptr());
                 })
             }
         },
@@ -498,7 +499,7 @@ pub(crate) unsafe fn run_note_flushes_host(
                 pg_try(move || {
                     let mut k = SIFT_MK_COMPACT_PART;
                     if h == 0 {
-                        h = sift_standby_safe_horizon(rel, false);
+                        h = sift_standby_safe_horizon(rel.as_ptr(), false);
                     }
                     let due = partition_compact_due(rel, store, &fe, h, cut, keep_dead, &mut k);
                     (due, k, h)
@@ -519,7 +520,7 @@ pub(crate) unsafe fn run_note_flushes_host(
             let fe = entries[i];
             unsafe {
                 pg_try_void(move || {
-                    let _ = sift_f2_maint_request(rel, kind, fe.part_id, fe.key_lo.as_ptr());
+                    let _ = sift_f2_maint_request(rel.as_ptr(), kind, fe.part_id, fe.key_lo.as_ptr());
                 })
             }
         },

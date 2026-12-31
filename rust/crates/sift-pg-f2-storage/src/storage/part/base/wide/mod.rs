@@ -213,7 +213,7 @@ fn read_stream_span(
             let take = len.min(bs - boff as u64) as u32;
             let mut ctx = WideBlockLoadCtx { rel, part, loc, sd, block_idx: bidx, err: None };
             let res = sift_r3_wide_read_block_try(
-                rel,
+                &*rel,
                 part,
                 stream_id,
                 bidx,

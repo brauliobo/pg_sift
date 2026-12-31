@@ -1,6 +1,9 @@
 use crate::abi::SIFT_PAGE_DATA_OFFSET;
 use crate::f2::consts::SIFT_AM_COL;
 use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
+use crate::f2::manifest::fsm::core::sift_fsm_build_root;
+use crate::f2::manifest::page::Page;
+use crate::f2::manifest::pg_io::pg_call_res;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -13,6 +16,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::partdir::build_initial_partdir_root;
 use sift_f2_manifest::wire::{
     SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SIFT_META_INLINE_MAGIC,
     SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT,
@@ -25,7 +29,7 @@ use sift_f2_wire::caps::{
     SIFT_META_TAIL_SYNOPSIS_MASK, SIFT_ROCOMPAT_FSM_ROOT_V2, SIFT_ROCOMPAT_META_INLINE, SIFT_ROCOMPAT_PREAGG_EXTREMA,
     SiftMetaCommon,
 };
-use sift_f2_wire::page::SIFT_FSM_BLKNO;
+use sift_f2_wire::page::{PageWriter, SIFT_FSM_BLKNO, SiftPageType};
 use sift_host::SiftError;
 use sift_pg_sys::pg::SMgrRelationData;
 const SIFT_AM_TABLE: i32 = 3;
@@ -99,16 +103,14 @@ pub unsafe fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 
     c
 }
 pub unsafe fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
-    crate::f2::manifest::pg_io::pg_call_res(rel, || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
+    pg_call_res(rel, || unsafe { meta_edit_inner(&*rel, MetaEdit::Probed { witness, xid }) });
 }
 pub unsafe fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {
         leaf::f2r_error_note(err.cast(), msg.as_mut_ptr(), msg.len(), &mut c);
-        crate::f2::manifest::pg_io::pg_call_res(rel, || {
-            meta_edit_inner(rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg })
-        });
+        pg_call_res(rel, || meta_edit_inner(&*rel, MetaEdit::Failure { errcode: c.sqlstate, now_ts: c.ts, msg: &msg }));
     }
 }
 pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
@@ -142,7 +144,7 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) {
-    crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || unsafe { copy_inline_inner(page, inline_entries, n) });
+    pg_call_res(ptr::null_mut(), || unsafe { copy_inline_inner(page, inline_entries, n) });
 }
 pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionEntry, n: c_int) {
     unsafe {
@@ -213,7 +215,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
         }
     }
 }
-struct BuildPagesArg {
+pub(crate) struct BuildPagesArg {
     am: i32,
     compat_flags: u64,
     schema_hash: u32,
@@ -221,71 +223,80 @@ struct BuildPagesArg {
     minor: u16,
     tail_backed: bool,
 }
-unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
-    unsafe {
-        let a = &*arg.cast::<BuildPagesArg>();
-        crate::f2::storage::root::rel::meta_ops::meta_init_three_pages(p0, p1, p2, a.tail_backed);
-        let hw = SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS;
-        let m = page_meta(p0);
-        let mut compat = a.compat_flags
-            | SIFT_COMPAT_PARTITIONED
-            | SIFT_COMPAT_TIME_BOUNDS
-            | SIFT_COMPAT_FSM_STRUCT_Q
-            | SIFT_COMPAT_PART_L1_COUNT;
-        if a.tail_backed {
-            compat |= SIFT_COMPAT_PART_TAIL;
-            if a.minor >= SIFT_F2_FMT_2_3 {
-                compat |= SIFT_F23_PTAL_V2;
-            }
+/// The metapage, the root of the partition directory and the root of the space map of a new index.
+pub(super) fn build_pages([p0, p1, p2]: [&mut Page; 3], a: &BuildPagesArg) -> Result<(), SiftError> {
+    let _ = PageWriter::init(p0, SiftPageType::Meta, 0, 0);
+    build_initial_partdir_root(p1, a.tail_backed)?;
+    sift_fsm_build_root(p2, SIFT_FIRST_SLAB_BLKNO)?;
+    let hw = SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS;
+    let mut compat = a.compat_flags
+        | SIFT_COMPAT_PARTITIONED
+        | SIFT_COMPAT_TIME_BOUNDS
+        | SIFT_COMPAT_FSM_STRUCT_Q
+        | SIFT_COMPAT_PART_L1_COUNT;
+    if a.tail_backed {
+        compat |= SIFT_COMPAT_PART_TAIL;
+        if a.minor >= SIFT_F2_FMT_2_3 {
+            compat |= SIFT_F23_PTAL_V2;
         }
-        if a.am == SIFT_AM_SCOPE {
-            compat |= SIFT_F23_SCOPE_NATIVE;
-        }
-        if a.minor >= SIFT_F2_FMT_2_4 {
-            compat |= SIFT_F24_LOGICAL_LINEAGE;
-        }
-        let mut ro_compat = SIFT_ROCOMPAT_FSM_ROOT_V2;
-        if a.minor >= SIFT_F2_FMT_2_1 {
-            ro_compat |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
-        }
-        m.common = SiftMetaCommon {
-            magic: SIFT_MAGIC,
-            format_major: SIFT_FORMAT2_MAJOR,
-            format_minor: a.minor,
-            am_kind: a.am as u16,
-            struct_size: 0,
-            crc32c: 0,
-            compat_flags: compat,
-            ro_compat_flags: ro_compat,
-        };
-        if a.am == SIFT_AM_COL || a.am == SIFT_AM_TABLE {
-            m.common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
-            let oroot = p0.add(SIFT_PAGE_DATA_OFFSET + size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>();
-            *oroot = SiftOwnerRoot {
-                blk: INVALID_BLOCK_NUMBER,
-                layout: SIFT_OWNER_LAYOUT,
-                height: SIFT_OWNER_HEIGHT,
-                reserved: 0,
-                generation: 0,
-            };
-        }
-        m.schema_hash = a.schema_hash;
-        m.state_flags = a.state_flags | SIFT_META_FLAG_L0_COUNT;
-        m.next_gen = 1;
-        m.next_part_id = 2;
-        m.manifest_version = 1;
-        m.partdir_root_blk = SIFT_FIRST_SLAB_BLKNO;
-        m.fsm_meta_blk = SIFT_FSM_BLKNO;
-        m.high_water = hw;
-        m.meta_slab_end = hw;
-        m.npartitions = 1;
-        m.scope_dir_blk = INVALID_BLOCK_NUMBER;
-        m.derived_link_blk = INVALID_BLOCK_NUMBER;
-        m.tier_dir_blk = INVALID_BLOCK_NUMBER;
-        m.jrnl_blk = INVALID_BLOCK_NUMBER;
-        let p1_ent = p1.add(SIFT_PAGE_DATA_OFFSET + 24).cast::<CSiftPartitionEntry>();
-        sift_col_meta_set_inline(p0, p1_ent, 1);
     }
+    if a.am == SIFT_AM_SCOPE {
+        compat |= SIFT_F23_SCOPE_NATIVE;
+    }
+    if a.minor >= SIFT_F2_FMT_2_4 {
+        compat |= SIFT_F24_LOGICAL_LINEAGE;
+    }
+    let mut ro_compat = SIFT_ROCOMPAT_FSM_ROOT_V2;
+    if a.minor >= SIFT_F2_FMT_2_1 {
+        ro_compat |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
+    }
+    let m = p0.index_meta_mut();
+    m.common = SiftMetaCommon {
+        magic: SIFT_MAGIC,
+        format_major: SIFT_FORMAT2_MAJOR,
+        format_minor: a.minor,
+        am_kind: a.am as u16,
+        struct_size: 0,
+        crc32c: 0,
+        compat_flags: compat,
+        ro_compat_flags: ro_compat,
+    };
+    if a.am == SIFT_AM_COL || a.am == SIFT_AM_TABLE {
+        m.common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
+        *p0.owner_root_mut() = SiftOwnerRoot {
+            blk: INVALID_BLOCK_NUMBER,
+            layout: SIFT_OWNER_LAYOUT,
+            height: SIFT_OWNER_HEIGHT,
+            reserved: 0,
+            generation: 0,
+        };
+    }
+    let m = p0.index_meta_mut();
+    m.schema_hash = a.schema_hash;
+    m.state_flags = a.state_flags | SIFT_META_FLAG_L0_COUNT;
+    m.next_gen = 1;
+    m.next_part_id = 2;
+    m.manifest_version = 1;
+    m.partdir_root_blk = SIFT_FIRST_SLAB_BLKNO;
+    m.fsm_meta_blk = SIFT_FSM_BLKNO;
+    m.high_water = hw;
+    m.meta_slab_end = hw;
+    m.npartitions = 1;
+    m.scope_dir_blk = INVALID_BLOCK_NUMBER;
+    m.derived_link_blk = INVALID_BLOCK_NUMBER;
+    m.tier_dir_blk = INVALID_BLOCK_NUMBER;
+    m.jrnl_blk = INVALID_BLOCK_NUMBER;
+    // SAFETY: the root of the partition directory holds its one entry behind the header, and the pages are apart.
+    unsafe {
+        let entry = p1.as_ptr().add(SIFT_PAGE_DATA_OFFSET + 24).cast::<CSiftPartitionEntry>();
+        sift_col_meta_set_inline(p0.as_mut_ptr(), entry, 1);
+    }
+    Ok(())
+}
+unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
+    // SAFETY: PostgreSQL passes three pages of a new index and the argument of `f2r_write_pages`.
+    let (pages, arg) = unsafe { ([p0, p1, p2].map(|page| &mut *page.cast::<Page>()), &*arg.cast::<BuildPagesArg>()) };
+    pg_call_res(ptr::null_mut(), || build_pages(pages, arg));
 }
 fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: u32) -> BuildPagesArg {
     let mut c = leaf::RootNewFormat::default();
@@ -294,7 +305,7 @@ fn prepare_build_arg(am: i32, compat_flags: u64, schema_hash: u32, state_flags: 
     check_pg(st, &eb);
     let blcksz = c.block_size as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
-        crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
+        pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
             Err(SiftError::host_sqlstate(
                 sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
                 "sift: packed ownership requires 8 KiB database pages",
@@ -312,9 +323,7 @@ pub unsafe extern "C" fn sift_col_meta_init(
     state_flags: u32,
 ) {
     let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
-    crate::f2::manifest::pg_io::pg_call_res(rel, || {
-        crate::f2::storage::root::rel::meta_ops::meta_init_inner(rel, build_pages_cb, (&raw const a).cast())
-    });
+    pg_call_res(rel, || crate::f2::storage::root::rel::meta_ops::meta_init_inner(unsafe { &*rel }, &a));
 }
 pub unsafe extern "C" fn sift_col_meta_init_fork(
     rel: *mut HostRel,

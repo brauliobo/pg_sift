@@ -96,13 +96,13 @@ pub unsafe fn sift_host_derived_reclaim_pending(index: *mut sift_abi::HostRel) -
         {
             let reading = sift_pg_base::pg::entry::run(index, || Ok(sift_horizon_vacuum_reading(index)?));
             if !reading && !sift_maint_standby_streams() {
-                let _ = sift_fsm_reclaim_exclusive(index, true);
+                let _ = sift_fsm_reclaim_exclusive(&*index, true);
             }
             UnlockRelation(index, ACCESS_EXCLUSIVE_LOCK);
         } else {
-            sift_fsm_reclaim_maintenance(index);
+            sift_fsm_reclaim_maintenance(&*index);
         }
-        sift_fsm_reusable_blocks(index)
+        sift_fsm_reusable_blocks(&*index)
     }
 }
 pub unsafe fn sift_host_derived_try_move_tail_loop(
@@ -195,17 +195,17 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
     pinned: bool,
 ) -> bool {
     unsafe {
-        let used = sift_fsm_meta_used_from(index, cut);
-        let mut shortage = sift_fsm_meta_short_below(index, cut, true);
+        let used = sift_fsm_meta_used_from(&*index, cut);
+        let mut shortage = sift_fsm_meta_short_below(&*index, cut, true);
         let (mut adopted, mut moved) = (false, 0u32);
         if (shortage == 0 && used == 0) || pinned {
             return false;
         }
         while shortage > 0 {
-            let _ = sift_fsm_slab_room_below(index, cut);
-            let left = sift_fsm_meta_short_below(index, cut, true);
+            let _ = sift_fsm_slab_room_below(&*index, cut);
+            let left = sift_fsm_meta_short_below(&*index, cut, true);
             if left >= shortage {
-                if sift_fsm_meta_short_below(index, cut, false) > 0 {
+                if sift_fsm_meta_short_below(&*index, cut, false) > 0 {
                     return adopted;
                 }
                 break;
@@ -217,7 +217,7 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
             let prev_meta = sift_fsm_meta_move_set(index);
             run_with_try_with(
                 &mut moved,
-                |m| *m = sift_fsm_rehome_lists(index, cut),
+                |m| *m = sift_fsm_rehome_lists(&*index, cut),
                 |_| {
                     let _ = sift_fsm_meta_move_set(prev_meta.cast());
                 },
@@ -366,7 +366,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         if !info.is_null() {
             let rows = core::ptr::read_unaligned(input.byte_add(SCOPE_INPUT_ROWS_OFF).cast::<i64>());
             if rows > 0 {
-                sift_f2_progress_parts(index, rows as u64, 0);
+                sift_f2_progress_parts(&*index, rows as u64, 0);
             }
         }
     }
@@ -479,7 +479,7 @@ pub unsafe fn sift_host_derived_step_close(
         let shrink_blocked = if fresh_tail && m_after.shrink_blocked == 0 {
             0u16
         } else {
-            sift_fsm_shrink_block(o.index, m_after.shrink_blocked) as u16
+            sift_fsm_shrink_block(&*o.index, m_after.shrink_blocked) as u16
         };
         *blocks_after_out = blocks_after;
         let wal_now = sift_host_derived_wal_bytes();

@@ -384,7 +384,7 @@ pub unsafe fn ft_store_locked_step_try(
                 now.gb = hold_gbuf_try(now.gb)?;
                 unsafe { sift_f2_gbuf_unhold(loc.gb.cast()) };
                 *loc = now;
-            } else if entry_current_inner(rel, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
+            } else if entry_current_inner(unsafe { &*rel }, ptr::from_ref(&loc.entry).cast(), v, ptr::null_mut())? {
                 *so = 0;
             }
         }

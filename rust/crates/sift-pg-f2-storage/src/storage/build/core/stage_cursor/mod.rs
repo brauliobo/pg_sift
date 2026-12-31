@@ -130,15 +130,15 @@ unsafe fn cursor_read_spill(cur: &mut CStageSliceCursor, dst: *mut u8, mut n: us
                 cursor_seek(cur)?;
                 sift_pg_base::c::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
-                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(cur.spill_file)?;
+                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(&*cur.spill_file)?;
                 }
                 return Ok(());
             } else {
                 cursor_seek(cur)?;
                 let mut got = 0usize;
-                sift_r3_st_buffile_read_try(cur.spill_file, cur.io_buf.cast(), cur.io_cap as usize, &mut got)?;
+                sift_r3_st_buffile_read_try(&*cur.spill_file, cur.io_buf.cast(), cur.io_cap as usize, &mut got)?;
                 if !cur.owns_file {
-                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(cur.spill_file)?;
+                    (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(&*cur.spill_file)?;
                 }
                 if got == 0 {
                     return Err(corrupt_err("sift: staged build spill truncated"));

@@ -631,10 +631,11 @@ pub fn sift_lease_retired_drain(
 
 /// The free space map finds the pages again that a pool lost.
 fn note_lost(loc: Option<RelFileLocator>) {
-    if let Some(loc) = loc {
-        // SAFETY: the locator lives until the call returns.
-        unsafe {
-            sift_pg_f2_storage::manifest::legacy_fsm::fsm_rt_sweep::sift_fsm_note_orphans((&raw const loc).cast());
-        }
+    if let Some(at) = loc {
+        sift_pg_f2_storage::manifest::fsm::rt_sweep::sift_fsm_note_orphans(&crate::crt::CRelFileLocator {
+            spc_oid: at.spc_oid,
+            db_oid: at.db_oid,
+            rel_number: at.rel_number,
+        });
     }
 }

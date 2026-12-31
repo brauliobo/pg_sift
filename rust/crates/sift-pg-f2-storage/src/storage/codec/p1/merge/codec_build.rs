@@ -53,7 +53,7 @@ pub(super) fn build_str_codec(
             && colz::available(SIFT_CC_ALG_ZSTD)
             && m.total_str_bytes >= 32768
         {
-            let zlim = sift_host_limit_get(c"zstd_dict_bytes".as_ptr(), 16_384) as u64;
+            let zlim = limit_of(c"zstd_dict_bytes", 16_384) as u64;
             let dict_cap = zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(m.total_str_bytes / 16)) as usize;
             let dict = scope_alloc(dict_cap.max(1), false)?.cast::<u8>();
             let mut sbuf = Vec::new();

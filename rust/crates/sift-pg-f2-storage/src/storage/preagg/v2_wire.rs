@@ -90,7 +90,7 @@ use crate::f2::storage::part::base::read::sift_part_section;
 use sift_pg_base::pg::pg_try_call;
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     unsafe {
         pg_try_call(|| {
             let sec = sift_part_section(part, tag);
-            sift_part_read_section_bytes(rel, part, sec, off, len, out.cast());
+            sift_part_read_section_bytes(rel.as_ptr(), part, sec, off, len, out.cast());
         })
     }
 }
@@ -124,7 +124,7 @@ pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32
     hdr + (cd.cell_size() as u32 - 144)
 }
 pub(crate) fn preagg_read_raw(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec_tag: u16,
     sec_base: u64,
@@ -136,7 +136,7 @@ pub(crate) fn preagg_read_raw(
     Ok(())
 }
 pub(crate) fn preagg_read_bytes(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pp: &CPreaggPart,
     off: u64,
     len: u64,
@@ -412,7 +412,7 @@ pub(crate) fn check_granule_dir_impl(
 }
 /* ---- Validator SIFT_RS_CALL Entrypoints ---- */
 pub unsafe fn sift_rs_preagg_part_open_embedded(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sec = sift_f2d_part_section(part, tag);
-        let sec_total = pg_try_call(|| sift_part_section_length(rel, part, sec.cast()))?;
+        let sec_total = pg_try_call(|| sift_part_section_length(rel.as_ptr(), part, sec.cast()))?;
         let raw_pp = pg_alloc_cur(size_of::<CPreaggPart>(), true)?.cast::<CPreaggPart>();
         let pp = &mut *raw_pp;
         pp.part = part;

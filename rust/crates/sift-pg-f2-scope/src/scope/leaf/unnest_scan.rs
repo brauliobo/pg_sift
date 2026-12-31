@@ -60,7 +60,9 @@ pub(crate) unsafe fn u_pg_heap_open(
     } else {
         let vet_slot = ur.vet.slot;
         call_host_init((0u64, false), |out, err| {
-            let (st, dv, nl) = unsafe { crate::host::pg_slot_getattr(vet_slot.cast(), i32::from(ust.heap_att), err) };
+            let (st, dv, nl) = unsafe {
+                crate::host::pg_slot_getattr(&*vet_slot.cast::<sift_abi::HostSlot>(), i32::from(ust.heap_att), err)
+            };
             *out = (dv, nl);
             st
         })?

@@ -48,7 +48,6 @@ pub use sift_pg_f2_storage::manifest::prog_vm_rt::{
 pub use sift_pg_f2_storage::manifest::rt::bulk::{sift_f2_chain_read, sift_f2_chain_write};
 pub use sift_pg_f2_storage::manifest::rt::inspect::sift_f2_inspect_free;
 pub use sift_pg_f2_storage::manifest::rt::io_meta::{sift_f2_track_metadata, sift_xlog_done};
-pub use sift_pg_f2_storage::manifest::sift_r3_current_mcxt;
 pub use sift_pg_f2_storage::storage::abi::granule::maxalign64;
 pub use sift_pg_f2_storage::storage::build::delta_hooks::sift_f2d_f24_ext_write_allowed;
 pub use sift_pg_f2_storage::storage::build::metadata_hooks::sift_f2d_col_def_is_wide;
@@ -155,8 +154,8 @@ pub use sift_pg_f2_storage::storage::lookup::deps_writer::{
     sift_deps_writer_finish, sift_deps_writer_has_rdep,
 };
 pub use sift_pg_f2_storage::storage::lookup::dict::{
-    SiftRsLookupCollectPrefetchFksArgs, sift_rs_lookup_btree_last_key, sift_rs_lookup_btree_score,
-    sift_rs_lookup_collect_prefetch_fks, sift_rs_lookup_hdr_attrs_mask,
+    SiftRsLookupCollectPrefetchFksArgs, sift_rs_lookup_btree_last_key, sift_rs_lookup_collect_prefetch_fks,
+    sift_rs_lookup_hdr_attrs_mask,
 };
 pub use sift_pg_f2_storage::storage::lookup::impact::{
     SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_derived_list_stamps_current, sift_lookup_impact_label,

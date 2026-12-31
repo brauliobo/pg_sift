@@ -1,20 +1,15 @@
-//! C-ABI FFI exports for `core/f2/ffi.h`, replacing `src/core/f2/ux.c`.
-//!
-//! Pure formatting (no host callbacks or C `sift_fmt_*` calls) so `libsift_rs.a`
-//! stays self-contained across PostgreSQL, SQLite, and MariaDB hosts.
+//! The texts that a build, a `VACUUM` and maintenance print.
 
-use core::ffi::{CStr, c_char};
 use core::fmt::Write as _;
 #[cfg(feature = "host-pg")]
 use core::ptr;
+use std::ffi::CString;
 
 pub use sift_f2_part::meta_ux_wire_types::{SiftF2Census, SiftF2Choices, SiftF2Codecs};
 
-/// C-ABI mirror of `SiftF2IndexFacts` in `src/core/f2/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct SiftF2IndexFacts {
-    pub name: *const c_char,
+    pub name: CString,
     pub elapsed_us: i64,
     pub dead_rows: u64,
     pub block_size: u32,
@@ -26,11 +21,9 @@ pub struct SiftF2IndexFacts {
     pub free_blocks: u64,
 }
 
-/// C-ABI mirror of `SiftF2TableFacts` in `src/core/f2/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct SiftF2TableFacts {
-    pub name: *const c_char,
+    pub name: String,
     pub elapsed_us: i64,
     pub removed: u64,
     pub batches: u32,
@@ -44,21 +37,6 @@ pub struct SiftF2TableFacts {
 
 /// C-ABI mirror of `SiftUxOp` in `src/core/format_ux.h`.
 pub use sift_pg_core::sys::root::format_ux::SiftUxOp;
-
-unsafe fn write_cstr_buf(buf: *mut c_char, len: usize, text: &str) -> *const c_char {
-    if buf.is_null() || len == 0 {
-        return buf;
-    }
-    let bytes = text.as_bytes();
-    let copy_len = bytes.len().min(len - 1);
-    // SAFETY: `buf` has `len` writable bytes and `copy_len < len`.
-    unsafe {
-        let out = sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), len);
-        out[..copy_len].copy_from_slice(&bytes[..copy_len]);
-        out[copy_len] = 0;
-    }
-    buf
-}
 
 fn fmt_count(n: u64) -> String {
     let digits = n.to_string();
@@ -115,52 +93,19 @@ fn fmt_codecs(c: &SiftF2Codecs) -> String {
     out
 }
 
-/// # Safety
-/// `buf` must be writable for `len` bytes; `c` must point to a valid `SiftF2Census`.
-pub unsafe fn sift_f2_ux_build_extra(buf: *mut c_char, len: usize, c: *const SiftF2Census) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if c.is_null() {
-            return write_cstr_buf(buf, len, "");
-        }
-        let cr = &*c;
-        let mut out = format!("{} parts, {} granules", fmt_count(cr.parts), fmt_count(cr.granules));
-        let codecs = fmt_codecs(&cr.codecs);
-        if !codecs.is_empty() {
-            out.push_str(", codecs: ");
-            out.push_str(&codecs);
-        }
-        write_cstr_buf(buf, len, &out)
+pub fn sift_f2_ux_build_extra(census: &SiftF2Census) -> String {
+    let mut out = format!("{} parts, {} granules", fmt_count(census.parts), fmt_count(census.granules));
+    let codecs = fmt_codecs(&census.codecs);
+    if !codecs.is_empty() {
+        out.push_str(", codecs: ");
+        out.push_str(&codecs);
     }
+    out
 }
 
-/// # Safety
-/// `buf` must be writable for `len` bytes; `c` must point to a valid `SiftF2Choices`.
-pub unsafe fn sift_f2_ux_choices(buf: *mut c_char, len: usize, c: *const SiftF2Choices) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if c.is_null() {
-            return write_cstr_buf(buf, len, "");
-        }
-        let cr = &*c;
-        let mut out = String::new();
-        if cr.key_order {
-            out.push_str("key_order");
-        }
-        if cr.paths {
-            if !out.is_empty() {
-                out.push_str(", ");
-            }
-            out.push_str("paths");
-        }
-        if cr.scope {
-            if !out.is_empty() {
-                out.push_str(", ");
-            }
-            out.push_str("scope");
-        }
-        write_cstr_buf(buf, len, &out)
-    }
+pub fn sift_f2_ux_choices(choices: &SiftF2Choices) -> String {
+    let all = [(choices.key_order, "key_order"), (choices.paths, "paths"), (choices.scope, "scope")];
+    all.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<Vec<_>>().join(", ")
 }
 
 pub fn sift_f2_ux_chose(cr: &SiftF2Choices) -> bool {
@@ -172,10 +117,11 @@ pub fn sift_f2_ux_log_due(elapsed_us: i64, log_min_ms: i32) -> bool {
 }
 
 #[cfg(feature = "host-pg")]
-fn fill_index_op(v: &SiftF2IndexFacts) -> SiftUxOp {
+/// The strings of the result live as long as `v`.
+pub(crate) fn sift_f2_ux_index_op(v: &SiftF2IndexFacts) -> SiftUxOp {
     SiftUxOp {
         am: c"sift_col".as_ptr(),
-        name: v.name,
+        name: v.name.as_ptr(),
         noun: ptr::null(),
         extra: ptr::null(),
         format_before: ptr::null(),
@@ -196,58 +142,28 @@ fn fill_index_op(v: &SiftF2IndexFacts) -> SiftUxOp {
     }
 }
 
-/// # Safety
-/// `op` and `v` must point to valid `SiftUxOp` and `SiftF2IndexFacts`.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_f2_ux_vacuum_op(op: *mut SiftUxOp, vr: &SiftF2IndexFacts) {
-    if op.is_null() {
-        return;
-    }
-    let mut out = fill_index_op(vr);
-    if vr.before.parts == vr.after.parts {
-        out.parts_before = 0;
-    }
-    // SAFETY: `op` is valid writable storage.
-    unsafe { ptr::write(op, out) };
+pub(crate) fn sift_f2_ux_vacuum_op(v: &SiftF2IndexFacts) -> SiftUxOp {
+    let parts_before = if v.before.parts == v.after.parts { 0 } else { v.before.parts };
+    SiftUxOp { parts_before, ..sift_f2_ux_index_op(v) }
 }
 
-/// # Safety
-/// `op` and `v` must point to valid `SiftUxOp` and `SiftF2IndexFacts`.
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_f2_ux_maintain_op(op: *mut SiftUxOp, v: &SiftF2IndexFacts) {
-    if op.is_null() {
-        return;
+pub fn sift_f2_ux_table_vacuum_line(t: &SiftF2TableFacts) -> String {
+    let batch_word = if t.batches == 1 { "batch" } else { "batches" };
+    let mut out = format!(
+        "sift_table \"{}\": removed {} rows ({} {batch_word}), {} live, {} dead-not-removable; parts {}->{}, size {}",
+        t.name,
+        fmt_count(t.removed),
+        t.batches,
+        fmt_count(t.live),
+        fmt_count(t.dead_not_removable),
+        t.parts_before,
+        t.parts_after,
+        fmt_bytes(t.bytes_after),
+    );
+    if t.bytes_before > t.bytes_after {
+        let _ = write!(out, " (reclaimed {})", fmt_bytes(t.bytes_before - t.bytes_after));
     }
-    let out = fill_index_op(&*v);
-    // SAFETY: `op` is valid writable storage.
-    unsafe { ptr::write(op, out) };
-}
-
-/// # Safety
-/// `buf` must be writable for `len` bytes; `t` must be valid with a NUL-terminated `t.name`.
-pub unsafe fn sift_f2_ux_table_vacuum_line(buf: *mut c_char, len: usize, t: *const SiftF2TableFacts) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if t.is_null() {
-            return write_cstr_buf(buf, len, "");
-        }
-        let tr = &*t;
-        let name = if tr.name.is_null() { "" } else { CStr::from_ptr(tr.name).to_str().unwrap_or("") };
-        let batch_word = if tr.batches == 1 { "batch" } else { "batches" };
-        let mut out = format!(
-            "sift_table \"{name}\": removed {} rows ({} {batch_word}), {} live, {} dead-not-removable; parts {}->{}, size {}",
-            fmt_count(tr.removed),
-            tr.batches,
-            fmt_count(tr.live),
-            fmt_count(tr.dead_not_removable),
-            tr.parts_before,
-            tr.parts_after,
-            fmt_bytes(tr.bytes_after),
-        );
-        if tr.bytes_before > tr.bytes_after {
-            let _ = write!(out, " (reclaimed {})", fmt_bytes(tr.bytes_before - tr.bytes_after));
-        }
-        let _ = write!(out, " in {}", fmt_duration(tr.elapsed_us));
-        write_cstr_buf(buf, len, &out)
-    }
+    let _ = write!(out, " in {}", fmt_duration(t.elapsed_us));
+    out
 }

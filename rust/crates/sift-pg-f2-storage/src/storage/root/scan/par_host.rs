@@ -139,7 +139,7 @@ impl Drop for SourceCurGuard {
     }
 }
 unsafe fn stream_parts_inner<FM, FV>(
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut sift_abi::HostSnap,
     bytes: usize,
     min_bytes: usize,
@@ -184,10 +184,10 @@ where
             cd_view_off: 0,
             cdview_len: size_of::<u64>() as u32,
         };
-        if !in_rec && sift_stage_has_pending(rel) {
-            sift_r3_stage_flush(rel)?;
+        if !in_rec && sift_stage_has_pending(rel.as_ptr()) {
+            sift_r3_stage_flush(rel.as_ptr())?;
         }
-        sift_r3_stage_stream_dead(rel, snap, |ids| {
+        sift_r3_stage_stream_dead(rel.as_ptr(), snap, |ids| {
             let page = CSiftParPlan {
                 refs: ptr::null_mut(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
@@ -217,7 +217,7 @@ where
                 let mut data_out = ptr::null_mut();
                 let mut clen = 0;
                 host_result!(f2e_stream_delta(
-                    rel,
+                    rel.as_ptr(),
                     crate::host::input_ptr(&raw const tv),
                     e.part_id as u32,
                     ver,
@@ -287,7 +287,7 @@ pub(super) unsafe fn par_stream_parts_rs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let peak = stream_parts_inner(
-            rel,
+            &*rel,
             snap,
             bytes,
             min_bytes,
@@ -420,7 +420,7 @@ impl ParPlanAcc {
     }
     unsafe fn plan_unit(
         &mut self,
-        rel: *mut HostRel,
+        rel: &HostRel,
         e: &SiftPartitionEntry,
         tv: &CSiftPartTailView,
         ver: u64,
@@ -466,7 +466,7 @@ impl ParPlanAcc {
             let mut count_out = 0;
             let mut items_out = ptr::null_mut();
             host_result!(f2e_parallel_spans(
-                rel,
+                rel.as_ptr(),
                 self.scan_s.cast(),
                 self.f.cast_mut(),
                 crate::host::input_ptr(ptr::from_ref(desc)),
@@ -508,7 +508,7 @@ unsafe extern "C" fn collect_unit_cb(_s: *mut c_void, _rel: *mut c_void, u: *con
     }
 }
 pub(super) unsafe fn par_plan_build_rs(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     out_raw: *mut CSiftParPlan,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -524,7 +524,7 @@ pub(super) unsafe fn par_plan_build_rs(
             cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
-        let prepared = PreparedScan::prepare(scan.cast())?;
+        let prepared = PreparedScan::prepare(scan.as_ptr().cast())?;
         let PreparedScan { irel, snap, scan_s, possible, recovery, .. } = prepared;
         if !possible {
             return Ok(());
@@ -554,7 +554,7 @@ pub(super) unsafe fn par_plan_build_rs(
         wr?;
         let mut acc = prepared.accumulator(shared_si, units.len().max(16));
         for u in &units {
-            acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
+            acc.plan_unit(&*irel.cast::<sift_abi::HostRel>(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
         }
         let mut data_out = ptr::null_mut();
         let words =
@@ -573,14 +573,14 @@ pub(super) unsafe fn par_plan_build_rs(
     }
 }
 pub(super) unsafe fn par_plan_stream_rs(
-    scan: *mut sift_abi::HostIndexScan,
+    scan: &sift_abi::HostIndexScan,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
     peak_out: *mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let prepared = PreparedScan::prepare(scan.cast())?;
+        let prepared = PreparedScan::prepare(scan.as_ptr().cast())?;
         let PreparedScan { irel, snap, scan_s, possible, keys, time, survey, .. } = prepared;
         if !possible {
             *peak_out = 0;
@@ -589,7 +589,7 @@ pub(super) unsafe fn par_plan_stream_rs(
         let mut acc = prepared.accumulator(ptr::null_mut(), 0);
         let min_bytes = super::par::sift_f2_plan_window();
         let peak = stream_parts_inner(
-            irel.cast(),
+            &*irel.cast::<sift_abi::HostRel>(),
             snap,
             bytes,
             min_bytes,
@@ -627,7 +627,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                     return Ok(());
                 }
                 acc.stream = ptr::from_mut(stream);
-                acc.plan_unit(irel.cast(), e, tv, ver, d)
+                acc.plan_unit(&*irel.cast::<sift_abi::HostRel>(), e, tv, ver, d)
             },
         )?;
         *peak_out = peak;

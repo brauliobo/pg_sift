@@ -104,7 +104,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let mut recon_ok = true;
         for_each_part_rs(rel.raw(), |e, pd| {
             let raw_pin = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-                sift_rs_f2_scan_pin(rel.raw(), (&raw const *pd).cast::<CPartDesc>(), e.part_id as u32, out, eb)
+                sift_rs_f2_scan_pin(&*rel.raw(), (&raw const *pd).cast::<CPartDesc>(), e.part_id as u32, out, eb)
             })?;
             let mut hc = requests::HoldPin::default();
             hc.part = raw_pin.cast();
@@ -112,7 +112,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             let pin = hc.pin;
             let inner = (|| -> Result<(), SiftError> {
                 let mut dp = ptr::null();
-                { sift_rs_f2_pin_dyn(rel.raw(), pin.cast(), &mut dp) }?;
+                { sift_rs_f2_pin_dyn(&*rel.raw(), pin.cast(), &mut dp) }?;
                 if !dp.is_null() {
                     let dp = crate::f2::storage::root::api::handle_rs(dp.cast());
                     let st_dyn = sift_rs_dyn_part_stats(dp.cast());
@@ -414,7 +414,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     nblocks = bh.nblocks as i32;
                     blk_sz = bh.block_size as i32;
                 } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                    (sift_rs_part_decoded_size(rel.raw(), p, &*se, &mut raw_len))?;
+                    (sift_rs_part_decoded_size(&*rel.raw(), p, &*se, &mut raw_len))?;
                 }
                 let v = [
                     d_i64(pd.part_gen as i64),

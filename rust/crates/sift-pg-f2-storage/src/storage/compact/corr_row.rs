@@ -350,17 +350,17 @@ fn emit_row_from_snap(
     finish_corr_row(buf, hdr_flags, &vals, &strs, src_gen, granule, kind, flags);
 }
 pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
-    unsafe { pg_result(p_1.cast(), || sift_rs_corr_row_init(p_0, p_1.cast(), p_2)) };
+    unsafe { pg_result(p_1.cast(), || sift_rs_corr_row_init(p_0, &*p_1.cast::<sift_abi::HostRel>(), p_2)) };
 }
 pub unsafe fn sift_rs_corr_row_init(
     buf: *mut CCorrRowBuf,
-    rel: *mut HostRel,
+    rel: &HostRel,
     cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *buf = sift_pg_base::zero::FromZeros::new_zeroed();
         let use_cx = if !cx.is_null() { cx } else { sift_f2d_current_memctx() };
-        let enabled = sift_f2d_corr_row_enabled_try(rel)?;
+        let enabled = sift_f2d_corr_row_enabled_try(rel.as_ptr())?;
         (*buf).cx = use_cx;
         (*buf).enabled = enabled;
         Ok(())

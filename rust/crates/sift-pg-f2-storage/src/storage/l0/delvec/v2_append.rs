@@ -29,7 +29,7 @@ fn read_cov_pages(
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         for (page_no, chunk) in dst[..need_bytes].chunks_mut(SIFT_PAGE_PAYLOAD).enumerate() {
             let blk = (first_blk as u64 + page_no as u64) as u32;
-            let used = sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr())?;
+            let used = sift_r3_dv_read_page_try(&*rel, blk, dv_gen, page_buf.as_mut_ptr())?;
             let take = chunk.len();
             if (used as usize) < take {
                 return Err(corrupt_err(format!("Block {blk}: truncated v2 deletion vector coverage page.")));
@@ -57,7 +57,7 @@ fn dv_read_coverage_impl(
             return Ok(false);
         }
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut used = sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr())?;
+        let mut used = sift_r3_dv_read_page_try(&*rel, dv_blk, dv_gen, page_buf.as_mut_ptr())?;
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
         let hcopy = ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>());
@@ -77,7 +77,7 @@ fn dv_read_coverage_impl(
             }
             let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
             data_blk = first_ext.start;
-            used = sift_r3_dv_read_page_try(rel, data_blk, dv_gen, page_buf.as_mut_ptr())?;
+            used = sift_r3_dv_read_page_try(&*rel, data_blk, dv_gen, page_buf.as_mut_ptr())?;
         }
         let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
         let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
@@ -383,7 +383,7 @@ pub unsafe fn sift_r3_dv_write_delta(
     append: *const CDvAppend,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(rel, d, append)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(&*rel, d, append)) }
 }
 pub unsafe fn sift_dv_stream_untailed(p_0: *mut HostRel, p_1: u32, p_2: *mut u32) -> bool {
     unsafe {
@@ -399,5 +399,5 @@ pub unsafe fn sift_r3_dv_stream_untailed(
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_stream_untailed_try(rel, dv_blk, len_out, ok_out)) }
+    unsafe { crate::guard::run_ffi(err, || sift_r3_dv_stream_untailed_try(&*rel, dv_blk, len_out, ok_out)) }
 }

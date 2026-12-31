@@ -53,11 +53,11 @@ pg_try_fn!(sift_pdl_pg_get_func_name(u0: u64) -> *const c_char => sift_pg_sys::p
 leaf!(sift_pdl_pg_builtin_internal(u0: u64) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_attcollation(i2: i64, p0: *mut HostRel) -> u64 => u64::from(sift_pg_sys::pg_att_collation(sift_pg_sys::pg_tupdesc_full_attr(sift_pg_sys::pg_relation_desc(p0.cast()), (i2 - 1) as usize))));
 leaf!(sift_pdl_pg_try_prepare_where(p0: *mut c_void, p1: *mut c_void, p2: *const c_char) -> (out_p3: *mut c_void, out_u0: u64));
-pg_try_fn!(sift_pdl_pg_f2_journal_take(p0: *mut c_void, p1: *mut c_void, p2: *mut sift_abi::HostSnap, p3: *mut c_void, u0: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_take(p0.cast(), p1.cast(), p2, u0 != 0, p3.cast()) as u64);
+pg_try_fn!(sift_pdl_pg_f2_journal_take(p0: *mut c_void, p1: *mut c_void, p2: *mut sift_abi::HostSnap, p3: *mut c_void, u0: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_take(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), p2, u0 != 0, p3.cast()) as u64);
 pg_try_fn!(sift_pdl_pg_jrnl_unchanged(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_void, p3: *mut sift_abi::HostSnap) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_unchanged(p0, p1, p2.cast(), p3)));
 pg_try_fn!(sift_pdl_pg_f2_journal_unaffected(p0: *mut HostRel, p1: *mut HostRel, p2: *const c_void, p3: *mut sift_abi::HostSnap, u0: u64) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_unaffected(p0, p1, p2.cast(), p3, u0)));
 leaf!(sift_pdl_pg_f2_journal_key(p0: *mut HostRel, p1: *mut HostRel) -> (out_i2: i64, out_u0: u64));
-pg_try_fn!(sift_pdl_pg_f2_journal_dirty(p0: *mut c_void, p1: *mut c_void, p2: *const c_void, p3: *mut c_void, p4: *mut c_void, u0: u64, u1: u64, u2: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::lookup::sift_f2_journal_dirty(p0.cast(), p1.cast(), p2.cast(), p3.cast(), u0, u1 as u32, u2, p4.cast()) as u64);
+pg_try_fn!(sift_pdl_pg_f2_journal_dirty(p0: *mut c_void, p1: *mut c_void, p2: *const c_void, p3: *mut c_void, p4: *mut c_void, u0: u64, u1: u64, u2: u64) -> u64 => sift_pg_f2_storage::storage::root::journal::lookup::sift_f2_journal_dirty(&*p0.cast::<sift_abi::HostRel>(), &*p1.cast::<sift_abi::HostRel>(), p2.cast(), p3.cast(), u0, u1 as u32, u2, p4.cast()) as u64);
 leaf!(sift_pdl_pg_f2_journal_resolve(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64) -> ());
 pg_try_fn!(sift_pdl_pg_f2_journal_ready(p0: *mut HostRel, p1: *mut HostRel) -> u64 => u64::from(sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_ready(p0, p1)));
 leaf!(
@@ -69,7 +69,7 @@ leaf!(
         p3: *mut c_void,
     ) -> ()
 );
-pg_try_fn!(sift_pdl_pg_f2_journal_enable(i2: i64, p0: *mut HostRel, p1: *mut HostRel) -> () => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_enable(p0, p1, i2 as i16));
+pg_try_fn!(sift_pdl_pg_f2_journal_enable(i2: i64, p0: *mut HostRel, p1: *mut HostRel) -> () => sift_pg_f2_storage::storage::root::journal::ops::sift_f2_journal_enable(&*p0, &*p1, i2 as i16));
 pg_try_fn!(sift_pdl_pg_f2_track_install(p0: *mut HostRel, p1: *mut HostRel, u0: u64) -> () => sift_pg_f2_storage::storage::root::dml::track::sift_f2_track_install(p0, p1, u0 != 0));
 pg_try_fn!(sift_pdl_pg_col_drain_writers(u0: u64, u1: u64) -> () => sift_pg_col::am::tramps::sift_col_drain_writers(u0 as u32, u1 as c_int));
 pg_try_fn!(sift_pdl_pg_jrnl_on(p0: *mut HostRel) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_on( &*p0 )));

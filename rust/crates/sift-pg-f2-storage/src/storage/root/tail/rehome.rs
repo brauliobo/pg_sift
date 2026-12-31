@@ -1,13 +1,20 @@
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
-use crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below;
-use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::manifest::fm::AccessExclusive;
+use crate::f2::manifest::fsm::check::{
+    sift_rs_fsm_meta_short_below, sift_rs_fsm_meta_used_from, sift_rs_fsm_rehome_cut, sift_rs_fsm_rehome_ready,
+    sift_rs_fsm_slab_rehome_start,
+};
+use crate::f2::manifest::fsm::rehome_coalesce::{rehome_lists, sift_fsm_meta_move_set, slab_room_below};
+use crate::f2::manifest::fsm::rt_release::{meta_pool_drain, reclaim_rel};
+use crate::f2::manifest::fsm::shrink::{suffix_blocks, tail_lock, tail_shrink};
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::guard::run_ffi;
@@ -19,19 +26,20 @@ use crate::host::{
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
 use super::prims::{
-    CTail, CTailIoSnap, CTailLockRes, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY, PIECES_MOVED,
-    SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try,
-    sift_f2s3_tail_io_snap, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
+    CTail, CTailIoSnap, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY, PIECES_MOVED,
+    SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_io_snap,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw,
     sift_f2s3_tail_mf_rehome_owners_try, sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try,
-    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_unlock_rel, sift_f2s3_tail_visit,
+    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_visit,
 };
 
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
 
 use crate::f2::consts::SIFT_BLCKSZ;
 
-struct RehomeHost {
-    rel: *mut HostRel,
+struct RehomeHost<'r> {
+    rel: &'r HostRel,
+    lock: Option<AccessExclusive<'r>>,
     /// The key that the part lists it writes are in.
     key_sig: u32,
     locator: CRelFileLocator,
@@ -45,36 +53,30 @@ struct RehomeHost {
     io: CTailIoSnap,
 }
 
-impl RehomeHost {
-    unsafe fn new(rel: *mut HostRel, pass: *mut HostMemCtx, key_sig: u32) -> Self {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        {
-            Self {
-                rel,
-                key_sig,
-                locator: FromZeros::new_zeroed(),
-                pass,
-                window: ptr::null_mut(),
-                window_mcxt: None,
-                high_water: 0,
-                nscopes: 0,
-                tail: FromZeros::new_zeroed(),
-                resume: FromZeros::new_zeroed(),
-                io: CTailIoSnap::default(),
-            }
+impl<'r> RehomeHost<'r> {
+    fn new(rel: &'r HostRel, pass: *mut HostMemCtx, key_sig: u32) -> Self {
+        Self {
+            rel,
+            key_sig,
+            lock: None,
+            locator: FromZeros::new_zeroed(),
+            pass,
+            window: ptr::null_mut(),
+            window_mcxt: None,
+            high_water: 0,
+            nscopes: 0,
+            tail: FromZeros::new_zeroed(),
+            resume: FromZeros::new_zeroed(),
+            io: CTailIoSnap::default(),
         }
     }
 
     fn snap(&self, need_fsm_stats: bool) -> Result<CTailRelSnap, SiftError> {
         unsafe { sift_f2s3_tail_rel_snap_try(self.rel, ptr::null(), need_fsm_stats) }
     }
-
-    fn fsm_u64(&self, action: c_int, a: u64, b: u64) -> Result<u64, SiftError> {
-        unsafe { super::prims::tail_fsm_u64(self.rel, action, a, b) }
-    }
 }
 
-impl Host for RehomeHost {
+impl Host for RehomeHost<'_> {
     type Error = SiftError;
 
     fn standby_blocks_tail(&mut self) -> Result<bool, SiftError> {
@@ -87,7 +89,7 @@ impl Host for RehomeHost {
 
     fn vacuum_reading(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `self.rel` is a valid open `Relation`.
-        unsafe { sift_horizon_vacuum_reading(self.rel) }
+        unsafe { sift_horizon_vacuum_reading(self.rel.as_ptr()) }
     }
 
     fn scanned_here(&mut self) -> Result<bool, SiftError> {
@@ -146,30 +148,32 @@ impl Host for RehomeHost {
     }
 
     fn slab_rehome_start(&mut self, high_water: u32) -> Result<u32, SiftError> {
-        Ok(self.fsm_u64(8, u64::from(high_water), 0)? as u32)
+        sift_rs_fsm_slab_rehome_start(self.rel, high_water)
     }
 
     fn rehome_cut(&mut self, top: u32, high_water: u32) -> Result<u32, SiftError> {
         // SAFETY: testing phase counter (`rehome_begin_visits`).
         unsafe { sift_f2s3_tail_visit(6) };
         self.locator = self.snap(false)?.locator;
-        Ok(self.fsm_u64(9, u64::from(top), u64::from(high_water))? as u32)
+        // SAFETY: as above.
+        unsafe { sift_f2s3_tail_visit(8) };
+        sift_rs_fsm_rehome_cut(self.rel, top, high_water)
     }
 
     fn rehome_ready(&mut self, top: u32, cut: u32) -> Result<bool, SiftError> {
-        Ok(self.fsm_u64(10, u64::from(top), u64::from(cut))? != 0)
+        sift_rs_fsm_rehome_ready(self.rel, top, cut)
     }
 
     fn slab_room_below(&mut self, cut: u32) -> Result<bool, SiftError> {
-        Ok(self.fsm_u64(11, u64::from(cut), 0)? != 0)
+        slab_room_below(self.rel, cut)
     }
 
     fn meta_short_below(&mut self, cut: u32) -> Result<u32, SiftError> {
-        Ok(self.fsm_u64(6, u64::from(cut), 1)? as u32)
+        sift_rs_fsm_meta_short_below(self.rel, cut, true)
     }
 
     fn meta_used_from(&mut self, cut: u32) -> Result<u32, SiftError> {
-        Ok(self.fsm_u64(7, u64::from(cut), 0)? as u32)
+        sift_rs_fsm_meta_used_from(self.rel, cut)
     }
 
     fn reusable_blocks(&mut self) -> Result<u64, SiftError> {
@@ -192,34 +196,29 @@ impl Host for RehomeHost {
     }
 
     fn suffix_matured(&mut self, nblocks: u32) -> Result<u64, SiftError> {
-        self.fsm_u64(12, u64::from(nblocks), 0)
+        Ok(suffix_blocks(self.rel, nblocks)?.1)
     }
 
     fn drain_pool_and_reclaim(&mut self) -> Result<(), SiftError> {
-        let _ = self.fsm_u64(4, 0, 0)?;
-        Ok(())
+        meta_pool_drain(self.rel)?;
+        self.reclaim_exclusive()
     }
 
     fn reclaim_exclusive(&mut self) -> Result<(), SiftError> {
-        let _ = self.fsm_u64(3, 0, 0)?;
-        Ok(())
+        reclaim_rel(self.rel, true, true).map(|_| ())
     }
 
     fn meta_move(&mut self, on: bool) -> Result<(), SiftError> {
-        // SAFETY: sets/clears FSM meta-move target.
-        unsafe {
-            let _ = sift_fsm_meta_move_set(if on { self.rel } else { ptr::null_mut() });
-        }
+        sift_fsm_meta_move_set(if on { self.rel.as_ptr() } else { ptr::null_mut() });
         Ok(())
     }
 
     fn rehome_lists(&mut self, cut: u32) -> Result<u64, SiftError> {
-        self.fsm_u64(13, u64::from(cut), 0)
+        rehome_lists(self.rel, cut).map(u64::from)
     }
 
     fn tail_shrink(&mut self) -> Result<(), SiftError> {
-        let _ = self.fsm_u64(1, 0, 0)?;
-        Ok(())
+        tail_shrink(self.rel, false).map(|_| ())
     }
 
     fn rehome_owners(&mut self, cut: u32, cursor: &mut u64) -> Result<(bool, i32), SiftError> {
@@ -267,8 +266,8 @@ impl Host for RehomeHost {
                         if any_moved {
                             let need = (u32::try_from(part.nstream).unwrap_or(0) / 512)
                                 .saturating_add(2 + SIFT_FSM_REHOME_SLACK * 2);
-                            if sift_rs_fsm_meta_move_short_below(self.rel, cut, need, true)? > 0 {
-                                let _ = self.fsm_u64(3, 0, 0)?;
+                            if sift_rs_fsm_meta_short_below(self.rel, cut, need, true)? > 0 {
+                                reclaim_rel(self.rel, true, true)?;
                                 any_moved = false;
                             }
                         }
@@ -282,7 +281,7 @@ impl Host for RehomeHost {
                     pg_mcxt_reset(move_cx);
                 }
                 if any_moved {
-                    let _ = self.fsm_u64(3, 0, 0)?;
+                    reclaim_rel(self.rel, true, true)?;
                 }
                 Ok(())
             })();
@@ -291,38 +290,33 @@ impl Host for RehomeHost {
             pg_mcxt_delete(move_cx);
 
             hres?;
-            sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail)?;
+            sift_f2s3_tail_rehome_packed_try(self.rel.as_ptr(), cut, &self.tail)?;
             Ok(())
         }
     }
 
     fn open_window(&mut self) -> Result<Lock, SiftError> {
-        let mut lock = CTailLockRes::default();
-        // action 14 = `sift_fsm_tail_lock(rel, false)`.
-        unsafe {
-            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(self.rel, 14, 0, 0, ptr::null_mut(), &mut lock))
-        }?;
-        if !lock.lock_skipped && !lock.standby_skipped {
-            // SAFETY: switches into `self.window`.
-            self.window_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) });
+        match tail_lock(self.rel, false)? {
+            Ok(lock) => self.lock = Some(lock),
+            Err(busy) => {
+                return Ok(Lock { lock_skipped: busy.lock_skipped, standby_skipped: busy.standby_skipped });
+            }
         }
-        Ok(Lock { lock_skipped: lock.lock_skipped, standby_skipped: lock.standby_skipped })
+        // SAFETY: `mark_io` made this context, which lives as long as the pass.
+        self.window_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) });
+        Ok(Lock { lock_skipped: false, standby_skipped: false })
     }
 
     fn note_lock_yield(&mut self, lock_skipped: bool) -> Result<(), SiftError> {
         if lock_skipped && sift_worker_paced() {
-            let oid = unsafe { sift_pg_base::sys::pg_relation_id(self.rel.cast()) };
-            crate::host::sift_pacer_note_lock_yield(oid);
+            crate::host::sift_pacer_note_lock_yield(self.rel.oid());
         }
         Ok(())
     }
 
     fn close_window(&mut self) -> Result<(), SiftError> {
-        // SAFETY: clears meta_move, unlocks relation, switches back to `self.pass`.
-        unsafe {
-            let _ = sift_fsm_meta_move_set(ptr::null_mut());
-            sift_f2s3_tail_unlock_rel(self.rel);
-        }
+        sift_fsm_meta_move_set(ptr::null_mut());
+        self.lock = None;
         self.window_mcxt.take();
         Ok(())
     }
@@ -351,7 +345,7 @@ impl Host for RehomeHost {
     fn relist_checkpoint(&mut self, version: u64) -> Result<bool, SiftError> {
         let entry = self.resume.checkpoint;
         let _window_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) };
-        let res = unsafe { tail_relist(self.rel, &entry, version, self.key_sig) };
+        let res = tail_relist(self.rel, &entry, version, self.key_sig);
         drop(_window_mcxt);
         unsafe {
             pg_mcxt_reset(self.window);
@@ -377,7 +371,7 @@ impl Host for RehomeHost {
     }
 }
 
-pub(super) unsafe fn run_rehome_impl(rel: *mut HostRel, key_sig: u32) -> Result<(bool, bool), SiftError> {
+pub(super) unsafe fn run_rehome_impl(rel: &HostRel, key_sig: u32) -> Result<(bool, bool), SiftError> {
     unsafe {
         // SAFETY: testing phase counter (`rehome_run_visits`).
         {
@@ -400,7 +394,7 @@ pub unsafe fn sift_f2_reclaimable_blocks(rel: *mut HostRel, meta: *const c_void,
     unsafe {
         pg_rs_call_out(rel, 0u64, |out, eb| {
             run_ffi(eb, || {
-                let mut host = RehomeHost::new(rel, ptr::null_mut(), 0);
+                let mut host = RehomeHost::new(&*rel, ptr::null_mut(), 0);
                 let space = host.space()?;
                 let hw = sift_f2s3_tail_meta_hw(meta.cast());
                 *out = rehome::reclaimable(&mut host, &space, hw, top)?;
@@ -425,7 +419,7 @@ pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut HostRel) -> bool {
 
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                let mut host = RehomeHost::new(rel, ptr::null_mut(), 0);
+                let mut host = RehomeHost::new(&*rel, ptr::null_mut(), 0);
                 *out = rehome::settled(&mut host)?;
                 Ok(())
             })

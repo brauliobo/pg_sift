@@ -20,7 +20,7 @@ use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn add_scopes(
-    rel: *mut HostRel,
+    rel: &HostRel,
     t: &mut CTail,
     ranges: &[(u32, u32)],
     high_water: u32,
@@ -128,7 +128,7 @@ pub(super) unsafe fn add_scopes(
                     let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                     let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
                     sift_pg_base::host_result!(sift_f2s3_tail_scope_root_read_try(
-                        rel,
+                        rel.as_ptr(),
                         part,
                         root.cast(),
                         &mut chunks_ptr,
@@ -159,7 +159,11 @@ pub(super) unsafe fn add_scopes(
                         let at_limit = resuming && t.n == (*t.resume).limit;
                         let mut chunk = ptr::null_mut();
                         if !at_limit {
-                            sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk))?;
+                            sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(
+                                rel.as_ptr(),
+                                ce,
+                                &mut chunk
+                            ))?;
                         }
                         let extra = item.scope_root_blocks + 1 + u64::try_from(pr.nextlist_pages()).unwrap_or(0);
                         if !admit_holder(t, chunk, extra) {

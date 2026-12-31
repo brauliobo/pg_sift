@@ -1,19 +1,21 @@
 use super::{CSiftPartTailView, check_c_interrupts, page_ref};
 use crate::c::CAbiHost;
-use crate::manifest::fsm::tree::read_list_page_copy;
+use crate::f2::manifest::edit::Lock;
+use crate::f2::manifest::page::Page;
+use crate::manifest::fsm::rt::read_list_page;
 use crate::manifest::rt::walk::bw_emit_blk_inner;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_manifest::block_walk_ops::{
-    WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat, validate_store_open_meta,
-    walk_allocator_blocks, walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain, walk_partdir_all,
-    walk_partlist_chain_blks,
+    WalkChainSpec, check_page_expect, default_known_compat, validate_store_open_meta, walk_allocator_blocks,
+    walk_check_and_decode_tail, walk_journal_blocks, walk_linked_chain, walk_partdir_all, walk_partlist_chain_blks,
 };
 use sift_f2_manifest::inspect::{f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
-use sift_host::{Host, SiftError};
+use sift_host::Host as _;
+use sift_host::SiftError;
 fn cstr_of_walk_why(why: &'static str) -> *const c_char {
     match why {
         "a chain page is not what its link says, or the chain loops" => {
@@ -39,9 +41,9 @@ fn cstr_of_walk_why(why: &'static str) -> *const c_char {
         _ => c"a page is not what its reference says".as_ptr(),
     }
 }
-fn read_raw_page(rel: *mut HostRel, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
+fn read_raw_page(rel: &HostRel, blk: u32) -> Result<[u8; BLCKSZ], SiftError> {
     let mut buf = [0u8; BLCKSZ];
-    CAbiHost.read_page(sift_host::RelHandle::from_raw(rel), blk, &mut buf)?;
+    CAbiHost.read_page(sift_host::RelHandle::from_raw(rel.as_ptr()), blk, &mut buf)?;
     Ok(buf)
 }
 fn finish_walk_blks(
@@ -60,7 +62,7 @@ fn finish_walk_blks(
 }
 
 pub unsafe fn sift_rs_bw_walk_chain(
-    rel: *mut HostRel,
+    rel: &HostRel,
     emit_ctx: *mut c_void,
     kind: u32,
     head: u32,
@@ -86,7 +88,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
 }
 
 pub unsafe fn sift_rs_bw_walk_partdir(
-    rel: *mut HostRel,
+    rel: &HostRel,
     emit_ctx: *mut c_void,
     dir_kind: u32,
     root_blk: u32,
@@ -107,7 +109,7 @@ pub unsafe fn sift_rs_bw_walk_partdir(
 }
 
 pub unsafe fn sift_rs_bw_walk_partlist(
-    rel: *mut HostRel,
+    rel: &HostRel,
     emit_ctx: *mut c_void,
     list_kind: u32,
     manifest_blk: u32,
@@ -127,8 +129,8 @@ pub unsafe fn sift_rs_bw_walk_partlist(
     )?;
     Ok(finish_walk_blks(emit_ctx, list_kind, blks, res))
 }
-pub unsafe fn sift_rs_bw_read_tail(
-    rel: *mut HostRel,
+pub fn sift_rs_bw_read_tail(
+    rel: &HostRel,
     blk: u32,
     part_id: u32,
     nblocks: u32,
@@ -143,7 +145,7 @@ pub unsafe fn sift_rs_bw_read_tail(
     }
 }
 pub unsafe fn sift_rs_bw_walk_journal(
-    rel: *mut HostRel,
+    rel: &HostRel,
     emit_ctx: *mut c_void,
     jrnl_kind: u32,
     jrnl_blk: u32,
@@ -184,28 +186,16 @@ pub unsafe fn sift_rs_f2_validate_store_meta(
     am_kind: u16,
     min_size: usize,
     for_write: bool,
-    rel_name: *const c_char,
+    rel_name: impl Fn() -> String,
     is_table: bool,
     index_ident: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let (buf, rname, ident) = unsafe {
+    let (buf, ident) = unsafe {
         let buf = page_ref(page, "sift_rs_f2_validate_store_meta")?;
-        let rname = if rel_name.is_null() { "" } else { CStr::from_ptr(rel_name).to_str().unwrap_or("") };
         let ident = if index_ident.is_null() { "" } else { CStr::from_ptr(index_ident).to_str().unwrap_or("") };
-        (buf, rname, ident)
+        (buf, ident)
     };
-    validate_store_open_meta(buf, am_kind, min_size, default_known_compat(), for_write, rname, is_table, ident)
-}
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
-    rel_name: *const c_char,
-    compat_flags: u64,
-    ro_compat_flags: u64,
-    known_compat: u64,
-    for_write: bool,
-) -> Result<(), sift_host::SiftError> {
-    let rname = unsafe { if rel_name.is_null() { "" } else { CStr::from_ptr(rel_name).to_str().unwrap_or("") } };
-    validate_meta_compat(rname, compat_flags, ro_compat_flags, known_compat, for_write)
+    validate_store_open_meta(buf, am_kind, min_size, default_known_compat(), for_write, rel_name, is_table, ident)
 }
 /* ---- Progress and VM Xlog FFI (`progress.c`, `vm_xlog.c`) ---- */
 pub extern "C" fn sift_f2_ambuildphasename(phase: i64) -> *const c_char {
@@ -236,32 +226,25 @@ pub extern "C" fn sift_rs_vm_identify(info: u8) -> *const c_char {
     }
 }
 
-pub unsafe fn sift_rs_bw_walk_allocator(
-    rel: *mut HostRel,
-    root_page: *const u8,
+pub(crate) fn sift_rs_bw_walk_allocator(
+    rel: &HostRel,
+    root_page: &Page,
     nblocks: u32,
     walk_free: bool,
 ) -> Result<sift_f2_manifest::block_walk_ops::AllocatorWalkOutput, sift_host::SiftError> {
-    unsafe {
-        let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
-        walk_allocator_blocks(
-            rbuf,
-            nblocks,
-            walk_free,
-            |blk| read_raw_page(rel, blk),
-            |blk, cls| {
-                let mut buf = [0u8; BLCKSZ];
-                read_list_page_copy(rel, blk, core::ffi::c_int::from(cls), &mut buf)?;
-                Ok(buf)
-            },
-            || {
-                if CAbiHost.interrupt_pending() {
-                    CAbiHost.check_interrupts_slow()?;
-                }
-                Ok(())
-            },
-        )
-    }
+    walk_allocator_blocks(
+        root_page,
+        nblocks,
+        walk_free,
+        |blk| read_raw_page(rel, blk),
+        |blk, cls| Ok(**read_list_page(rel, blk, cls, Lock::Share)?.page()),
+        || {
+            if CAbiHost.interrupt_pending() {
+                CAbiHost.check_interrupts_slow()?;
+            }
+            Ok(())
+        },
+    )
 }
 pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {
     f2_codec_class(enc)

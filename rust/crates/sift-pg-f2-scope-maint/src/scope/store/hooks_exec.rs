@@ -1,8 +1,7 @@
 use super::ctree_flip::CF2bFlipSpan;
 use super::host_palloc;
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
-use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLogHdr};
-use super::state::alloc_copy_host;
+use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
 use crate::f2::cube::abi::SiftScopeL1NodeC;
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -10,6 +9,7 @@ use crate::scope::store::dims::p1::{
     CSiftDimCand, CSiftDimStrItem, CSiftScopeDimDesc, dim_cand_arr_flags, dim_cand_dict,
 };
 use crate::scope::store::dims::slot_ent::DimColMetaFfi;
+use crate::shared::CSiftLineagePartRef;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -343,35 +343,30 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
         crate::guard::run_ffi(err, _f)
     })
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
+fn gens(parts: &[CSiftLineagePartRef]) -> Vec<u64> {
+    parts.iter().map(|part| part.part_gen).collect()
+}
+fn old_gens(events: &[CSiftLineageEvent]) -> Vec<Vec<u64>> {
+    events.iter().map(|event| gens(event.old_parts())).collect()
+}
+fn new_gens(events: &[CSiftLineageEvent]) -> Vec<Vec<u64>> {
+    events.iter().map(|event| gens(event.new_parts())).collect()
+}
+fn slices(lists: &[Vec<u64>]) -> Vec<&[u64]> {
+    lists.iter().map(Vec::as_slice).collect()
+}
+/// Whether an event with one of the flags retired one of the parts, and how many rows such events folded.
+pub(crate) fn sift_rs_f2b_lineage_eval_folded(
     retired: &[u64],
-
     events: &[CSiftLineageEvent],
-
     flag_mask: u32,
     count_rows: bool,
-    rows_out: *mut u64,
-) -> bool {
-    unsafe {
-        let (ret_sl, ev_sl) = (retired, events);
-        let mut flags = Vec::with_capacity(ev_sl.len());
-        let mut old_vecs: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
-        let mut frows = Vec::with_capacity(ev_sl.len());
-        for ev in ev_sl {
-            flags.push(ev.hdr.flags);
-            frows.push(u64::from(ev.hdr.nfolded_del) + u64::from(ev.hdr.nfolded_upd));
-            let ops = opt_slice(ev.old_parts, usize::from(ev.hdr.nold));
-            old_vecs.push(ops.iter().map(|p| p.part_gen).collect());
-        }
-        let old_refs: Vec<&[u64]> = old_vecs.iter().map(Vec::as_slice).collect();
-        let (found, rows) = lineage_check_has_folded(ret_sl, &flags, &old_refs, &frows, flag_mask, count_rows);
-        if !rows_out.is_null() {
-            *rows_out += rows;
-        }
-        found
-    }
+) -> (bool, u64) {
+    let flags: Vec<u32> = events.iter().map(|event| event.header().flags).collect();
+    let folded: Vec<u64> = events.iter().map(|event| event.folded().len() as u64).collect();
+    lineage_check_has_folded(retired, &flags, &slices(&old_gens(events)), &folded, flag_mask, count_rows)
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
+pub(crate) fn sift_rs_f2b_lineage_eval_lossless(
     retired: &[u64],
     added: &[u64],
     xform_flags: &[u32],
@@ -382,107 +377,69 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
     legacy_events: &[CSiftLineageEvent],
     legacy_bad_mask: u32,
 ) -> bool {
-    unsafe {
-        let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) =
-            (retired, added, xform_flags, xform_src_offs, xform_src_lens, xform_srcs, legacy_events);
-        let mut xf_slices: Vec<&[u64]> = Vec::with_capacity(xf_fl.len());
-        for i in 0..xf_fl.len() {
-            let s = xf_off[i] as usize;
-            let e = (s + xf_len[i] as usize).min(xf_sr.len());
-            xf_slices.push(&xf_sr[s..e]);
-        }
-        let mut leg_fl = Vec::with_capacity(leg_sl.len());
-        let mut leg_old_v: Vec<Vec<u64>> = Vec::with_capacity(leg_sl.len());
-        let mut leg_new_v: Vec<Vec<u64>> = Vec::with_capacity(leg_sl.len());
-        for ev in leg_sl {
-            leg_fl.push(ev.hdr.flags);
-            let ops = opt_slice(ev.old_parts, usize::from(ev.hdr.nold));
-            let nps = opt_slice(ev.new_parts, usize::from(ev.hdr.nnew));
-            leg_old_v.push(ops.iter().map(|p| p.part_gen).collect());
-            leg_new_v.push(nps.iter().map(|p| p.part_gen).collect());
-        }
-        let leg_old_r: Vec<&[u64]> = leg_old_v.iter().map(Vec::as_slice).collect();
-        let leg_new_r: Vec<&[u64]> = leg_new_v.iter().map(Vec::as_slice).collect();
-        lineage_eval_retired_lossless(
-            ret_sl,
-            add_sl,
-            xf_fl,
-            &xf_slices,
-            xform_bad_mask,
-            &leg_fl,
-            &leg_old_r,
-            &leg_new_r,
-            legacy_bad_mask,
-        )
+    let sources = |(&at, &len): (&u32, &u32)| {
+        let start = at as usize;
+        &xform_srcs[start..(start + len as usize).min(xform_srcs.len())]
+    };
+    let xform_slices: Vec<&[u64]> = xform_src_offs.iter().zip(xform_src_lens).map(sources).collect();
+    let legacy_flags: Vec<u32> = legacy_events.iter().map(|event| event.header().flags).collect();
+    lineage_eval_retired_lossless(
+        retired,
+        added,
+        xform_flags,
+        &xform_slices,
+        xform_bad_mask,
+        &legacy_flags,
+        &slices(&old_gens(legacy_events)),
+        &slices(&new_gens(legacy_events)),
+        legacy_bad_mask,
+    )
+}
+fn encode_event(event: &CSiftLineageEvent, out: &mut Vec<u8>) {
+    let header = event.header();
+    for field in [header.seq, header.base_manifest_version, header.part_id] {
+        out.extend_from_slice(&field.to_le_bytes());
+    }
+    out.extend_from_slice(&header.flags.to_le_bytes());
+    let counts = [header.nold, header.nnew, header.nmap, header.nfolded_del, header.nfolded_upd, header.pad];
+    counts.iter().for_each(|count| out.extend_from_slice(&count.to_le_bytes()));
+    for part in event.old_parts().iter().chain(event.new_parts()) {
+        out.extend_from_slice(&part.part_gen.to_le_bytes());
+        out.extend_from_slice(&part.ngranules.to_le_bytes());
+        out.extend_from_slice(&part.pad.to_le_bytes());
+        out.extend_from_slice(&part.nrows.to_le_bytes());
+        out.extend_from_slice(&part.ndead.to_le_bytes());
+    }
+    for map in event.gran_map() {
+        out.extend_from_slice(&map.old_gen.to_le_bytes());
+        out.extend_from_slice(&map.old_granule.to_le_bytes());
+        out.extend_from_slice(&map.ngranules.to_le_bytes());
+        out.extend_from_slice(&map.new_gen.to_le_bytes());
+        out.extend_from_slice(&map.new_granule.to_le_bytes());
+        out.extend_from_slice(&map.flags.to_le_bytes());
+    }
+    for row in event.folded() {
+        out.extend_from_slice(&row.old_gen.to_le_bytes());
+        out.extend_from_slice(&row.tid.to_le_bytes());
+        out.extend_from_slice(&row.old_granule.to_le_bytes());
+        out.extend_from_slice(&row.old_row.to_le_bytes());
+        out.extend_from_slice(&row.flags.to_le_bytes());
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
-    named: &[u64],
-    hdr: &CSiftLineageLogHdr,
-    events: *const CSiftLineageEvent,
-    nev: u32,
-    buf_out: &mut *mut u8,
-    len_out: &mut u32,
-    kept_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let _f = || {
-            let (named_sl, log_hdr, ev_sl) = (named, *hdr, opt_slice(events, nev as usize));
-            let mut old_v: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
-            let mut new_v: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
-            for ev in ev_sl {
-                let ops = opt_slice(ev.old_parts, usize::from(ev.hdr.nold));
-                let nps = opt_slice(ev.new_parts, usize::from(ev.hdr.nnew));
-                old_v.push(ops.iter().map(|p| p.part_gen).collect());
-                new_v.push(nps.iter().map(|p| p.part_gen).collect());
-            }
-            let old_r: Vec<&[u64]> = old_v.iter().map(Vec::as_slice).collect();
-            let new_r: Vec<&[u64]> = new_v.iter().map(Vec::as_slice).collect();
-            let (keep, kept) = lineage_prune_keep_mask(named_sl, &old_r, &new_r);
-            *kept_out = kept as u32;
-            if kept == ev_sl.len() || kept == 0 {
-                *buf_out = ptr::null_mut();
-                *len_out = 0;
-                return Ok(());
-            }
-            let mut out = Vec::new();
-            out.extend_from_slice(&log_hdr.magic.to_le_bytes());
-            out.extend_from_slice(&log_hdr.version.to_le_bytes());
-            out.extend_from_slice(&(kept as u16).to_le_bytes());
-            out.extend_from_slice(&log_hdr.next_seq.to_le_bytes());
-            for (i, ev) in ev_sl.iter().enumerate() {
-                if !keep[i] {
-                    continue;
-                }
-                let h = &ev.hdr;
-                out.extend_from_slice(&h.seq.to_le_bytes());
-                out.extend_from_slice(&h.base_manifest_version.to_le_bytes());
-                out.extend_from_slice(&h.part_id.to_le_bytes());
-                out.extend_from_slice(&h.flags.to_le_bytes());
-                out.extend_from_slice(&h.nold.to_le_bytes());
-                out.extend_from_slice(&h.nnew.to_le_bytes());
-                out.extend_from_slice(&h.nmap.to_le_bytes());
-                out.extend_from_slice(&h.nfolded_del.to_le_bytes());
-                out.extend_from_slice(&h.nfolded_upd.to_le_bytes());
-                out.extend_from_slice(&h.pad.to_le_bytes());
-                for &(ptr_u8, nbytes) in &[
-                    (ev.old_parts.cast::<u8>(), usize::from(h.nold) * 32),
-                    (ev.new_parts.cast::<u8>(), usize::from(h.nnew) * 32),
-                    (ev.gran_map.cast::<u8>(), usize::from(h.nmap) * 32),
-                    (ev.folded.cast::<u8>(), (usize::from(h.nfolded_del) + usize::from(h.nfolded_upd)) * 24),
-                ] {
-                    if nbytes > 0 {
-                        out.extend_from_slice(opt_slice(ptr_u8, nbytes));
-                    }
-                }
-            }
-            let ptr_out = alloc_copy_host(&out)?;
-            *buf_out = ptr_out;
-            *len_out = out.len() as u32;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    })
+/// The log with only the events that name one of the parts, and how many they are. No bytes when that is all or none.
+pub(crate) fn sift_rs_f2b_lineage_prune_encode(named: &[u64], log: &CSiftLineageLog) -> (Vec<u8>, usize) {
+    let events = log.events();
+    let (keep, kept) = lineage_prune_keep_mask(named, &slices(&old_gens(events)), &slices(&new_gens(events)));
+    let mut out = Vec::new();
+    if kept == events.len() || kept == 0 {
+        return (out, kept);
+    }
+    out.extend_from_slice(&log.hdr.magic.to_le_bytes());
+    out.extend_from_slice(&log.hdr.version.to_le_bytes());
+    out.extend_from_slice(&(kept as u16).to_le_bytes());
+    out.extend_from_slice(&log.hdr.next_seq.to_le_bytes());
+    events.iter().zip(keep).filter(|(_, keep)| *keep).for_each(|(event, _)| encode_event(event, &mut out));
+    (out, kept)
 }
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_fill_plan(
     mlen: u64,

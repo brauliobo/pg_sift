@@ -111,8 +111,8 @@ pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
         }
     });
 }
-unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
-    let h = unsafe { relops_hook(index) }?;
+unsafe fn defer_schema_hash(index: &HostRel, hash: u32) -> Result<(), SiftError> {
+    let h = unsafe { relops_hook(index.as_ptr()) }?;
     PENDING_HASHES.with(|c| {
         c.borrow_mut().push(PendingHash { index: h.relid, hash, subid: h.subid, superseded_by: 0 });
     });
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
                     *out = false;
                     return Ok(());
                 }
-                defer_schema_hash(index, h.original)?;
+                defer_schema_hash(&*index, h.original)?;
                 *out = true;
                 Ok(())
             })
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
                     *out = false;
                     return Ok(());
                 }
-                defer_schema_hash(index, sh.hash)?;
+                defer_schema_hash(&*index, sh.hash)?;
                 sift_pg_base::host_result!(sift_f2s3_relops_inval_try(index))?;
                 *out = true;
                 Ok(())

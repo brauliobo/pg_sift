@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     key_lo: *const u8,
     entry_buf: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key_lo, entry_buf.cast()) }
+    unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(&*rel, key_lo, entry_buf.cast()) }
 }
 pub(crate) use crate::f2::storage::l0::ops::pg::l0::hot_write_shard;
 pub use crate::f2::storage::l0::ops::pg::l0::{

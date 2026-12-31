@@ -1,13 +1,12 @@
-use crate::f2::manifest::batch::sift_rs_mf_batch_put;
+use crate::f2::manifest::batch::ManifestBatch;
 use crate::f2::manifest::mf::io::{CSiftSourceCursor, CSiftSourcePage};
-use crate::f2::manifest::mf::rt_owners::{batch_begin_inner, batch_publish_inner, sift_manifest_batch_end};
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, sift_source_close, source_next_inner};
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::guard::run_ffi;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -49,26 +48,22 @@ impl Drop for SourceGuard {
         unsafe { sift_source_close(&mut self.cur) };
     }
 }
-struct RelistGuard {
-    rel: *mut HostRel,
-    batch: *mut c_void,
+struct RelistGuard<'a> {
+    rel: &'a HostRel,
+    batch: Option<ManifestBatch<'a>>,
     epoch: bool,
-    active: bool,
 }
-impl Drop for RelistGuard {
+impl Drop for RelistGuard<'_> {
     fn drop(&mut self) {
-        if self.active {
-            self.active = false;
-            if !self.batch.is_null() {
-                unsafe { sift_manifest_batch_end(self.batch.cast()) };
-            }
-            unsafe { sift_tail_relist_end(self.rel, self.epoch) };
+        if let Some(batch) = &self.batch {
+            batch.give_back();
         }
+        unsafe { sift_tail_relist_end(self.rel.as_ptr(), self.epoch) };
     }
 }
 
 pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     offset: c_int,
     max_parts: c_int,
@@ -122,7 +117,7 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
     }
 }
 pub unsafe fn sift_f2s3_tail_mf_relist_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     e: *const CSiftPartitionEntry,
     version: u64,
     key_sig: u32,
@@ -130,38 +125,37 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *committed_out = false;
-        let epoch = sift_pg_base::guard::host_out(false, |output, eb| sift_tail_relist_begin(rel, output, eb))?;
-        let mut guard = RelistGuard { rel, batch: ptr::null_mut(), epoch, active: true };
+        let epoch =
+            sift_pg_base::guard::host_out(false, |output, eb| sift_tail_relist_begin(rel.as_ptr(), output, eb))?;
+        let mut guard = RelistGuard { rel, batch: None, epoch };
         let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
         if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
-            guard.batch = batch_begin_inner(rel, &now, version, key_sig)?;
+            let batch = guard.batch.insert(ManifestBatch::begin(rel, &now, version, key_sig)?);
             let mut sguard = SourceGuard::begin(&now);
             let mut page: CSiftSourcePage = FromZeros::new_zeroed();
             while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
                 for i in 0..(page.n as usize) {
-                    let part = &page.parts[i];
-                    sift_rs_mf_batch_put(guard.batch.cast(), part)?;
+                    batch.put(&page.parts[i])?;
                 }
             }
             drop(sguard);
-            *committed_out = batch_publish_inner(guard.batch.cast())?;
+            *committed_out = batch.publish()?;
         }
         drop(guard);
         Ok(())
     }
 }
 pub unsafe fn tail_dv_copy_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     from: *const crate::f2::storage::abi::base::CExtent,
     to: *const crate::f2::storage::abi::base::CExtent,
     n: c_int,
     dv_gen: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    use crate::f2::manifest::edit::{Lock, PgBuf};
     use crate::f2::manifest::mf::io::SIFT_PART_ID_ANY;
-    use crate::f2::manifest::pg_io::{
-        BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_newlog_write_try, sift_f2_pg_page_expect_try,
-    };
+    use crate::f2::manifest::pg_io::{sift_f2_pg_newlog_write, sift_f2_pg_page_expect_try};
     use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
     const DV_HDR_BYTES: usize = 72;
     unsafe {
@@ -175,11 +169,17 @@ pub unsafe fn tail_dv_copy_rs(
                 for j in 0..nb {
                     blks[j] = te.start + j as u32;
                     let sblk = fe.start + j as u32;
-                    let pb = PgBuf::read(rel, sblk, BUFFER_LOCK_SHARE)?;
-                    let dst = imgs.as_mut_ptr().add(j * BLCKSZ);
-                    sift_pg_base::guard::copy_opt(pb.page, dst, BLCKSZ);
-                    drop(pb);
-                    sift_f2_pg_page_expect_try(rel, dst, sblk, SiftPageType::Delvec as u16, dv_gen, SIFT_PART_ID_ANY)?;
+                    let image = &mut imgs[j * BLCKSZ..][..BLCKSZ];
+                    image.copy_from_slice(&**PgBuf::read(rel, sblk, Lock::Share)?.page());
+                    let dst = image.as_mut_ptr();
+                    sift_f2_pg_page_expect_try(
+                        rel.as_ptr(),
+                        dst,
+                        sblk,
+                        SiftPageType::Delvec as u16,
+                        dv_gen,
+                        SIFT_PART_ID_ANY,
+                    )?;
                     if idx == 0 && n > 1 && j == 0 {
                         sift_pg_base::guard::copy_opt(
                             to.add(1).cast::<u8>(),
@@ -188,7 +188,7 @@ pub unsafe fn tail_dv_copy_rs(
                         );
                     }
                 }
-                sift_f2_pg_newlog_write_try(rel, blks.as_ptr(), imgs.as_ptr(), nb as i32)?;
+                sift_f2_pg_newlog_write(rel, &blks, &imgs)?;
             }
             Ok(())
         })

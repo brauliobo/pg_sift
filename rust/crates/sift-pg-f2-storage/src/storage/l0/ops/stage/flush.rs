@@ -27,9 +27,7 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
-use crate::f2::storage::l0::uniq::{
-    CRelFileLocator, sift_r3_uniq_cur_subxid, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx,
-};
+use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx};
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
 
 pub use crate::f2::storage::l0::ops::pg::stage::{
@@ -66,7 +64,7 @@ pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: *mut HostRel) -> Result
     unsafe {
         sift_r3_sf_register_layout_cbs_try()?;
         let loc = sift_r3_uniq_rel_locator(rel);
-        let sub = sift_r3_uniq_cur_subxid();
+        let sub = sift_pg_base::pg::xact::current_subxact();
         UNCOMMITTED_LAYOUTS.with(|c| {
             let mut v = c.borrow_mut();
             if !v.iter().any(|&(l, s)| l == loc && s == sub) {

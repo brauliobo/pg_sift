@@ -4,18 +4,21 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::l0::uniq::{sift_fmix64, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag};
-use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
+use crate::f2::storage::l0::uniq::bloom::{Block, blocks_for, put_tag, tag};
+use crate::f2::storage::l0::uniq::sift_fmix64;
+use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::stats::{
     SiftColStatsC, predicate_prior, sift_col_stats_bytes_per_row, sift_col_stats_get, sift_col_stats_granule,
     sift_col_stats_nulls, sift_col_stats_pass_prior,
 };
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::host::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_reset, sift_cost_class_ns};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps as _, McxtRef};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
 const SIFT_LF_EXT_REMOTE: u8 = 1 << 0;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_PROBES;
@@ -25,11 +28,6 @@ use crate::f2::consts::SIFT_UNIQ_BLOOM_BLOCK_BYTES;
 use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
 const SIFT_UNIQ_FILTER_MAX_ROWS: u64 = 1_048_576;
 use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
-#[repr(C)]
-struct W5KeyMarksCache {
-    blob: *mut c_void,
-    km: SiftKeyMarksC,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CUniqFilterHdr {
@@ -60,7 +58,7 @@ pub struct UniqFilterBuild {
     nkeys: u32,
     max_keys: u32,
     buf: *mut u8,
-    words: *mut u64,
+    blocks: *mut Block,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -81,46 +79,29 @@ sift_pg_base::from_zeros!(CColValueFull);
 const _: () = assert!(core::mem::size_of::<CColValueFull>() == 48);
 use crate::f2::storage::root::stor::{sift_f2d_uniq_filter_pg_hash_try, sift_f2d_uniq_filter_pg_init_try};
 /* ---- Marks hooks ---- */
-pub unsafe fn sift_f2d_part_key_marks_load_try(
+/// The key marks of a part, which live as long as the part.
+pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
-    spec: *const CKeySpec,
-    km_out: *mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
+    spec: &CKeySpec,
+) -> Result<Option<&'p HeldKeyMarks>, SiftError> {
     unsafe {
-        *km_out = ptr::null();
         let p = &mut *part;
-        if p.key_marks_read {
-            if !p.key_marks.is_null() {
-                *km_out = ptr::addr_of!((*p.key_marks.cast::<W5KeyMarksCache>()).km).cast();
+        if !p.key_marks_read {
+            p.key_marks_read = true;
+            if sift_f2d_part_section(part, SEC_KEY_MARKS).is_null() {
+                return Ok(None);
             }
-            return Ok(());
-        }
-        p.key_marks_read = true;
-        if sift_f2d_part_section(part, SEC_KEY_MARKS).is_null() {
-            return Ok(());
-        }
-        let part_cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast());
-        let (cache, len, blob) = {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
-            let cache = pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true).cast::<W5KeyMarksCache>();
+            let memory = McxtRef::from_raw(sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast()));
             let (mut len, mut blob) = (0u64, ptr::null_mut());
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob,))?;
-            (cache, len, blob)
-        };
-        if cache.is_null() {
-            return Err(sift_host::SiftError::oom("out of memory", ""));
+            memory.switch(|| {
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob,))
+            })?;
+            let marks = HeldKeyMarks::open(blob.cast(), len, &*ptr::from_ref(spec).cast(), p.hdr().ngranules)
+                .map_err(|error| SiftError::corrupt_index(format!("{}.", error.damage_text())))?;
+            p.key_marks = ptr::from_mut(memory.alloc(marks)?).cast();
         }
-        (*cache).blob = blob;
-        let emsg =
-            sift_key_marks_open(blob.cast(), len, spec.cast(), p.hdr().ngranules, ptr::addr_of_mut!((*cache).km));
-        if !emsg.is_null() {
-            let s = CStr::from_ptr(emsg).to_str().unwrap_or("corrupt key marks");
-            return Err(sift_host::SiftError::corrupt_index(format!("{s}.")));
-        }
-        p.key_marks = cache.cast();
-        *km_out = ptr::addr_of!((*cache).km).cast();
-        Ok(())
+        Ok(p.key_marks.cast::<HeldKeyMarks>().as_ref())
     }
 }
 #[inline]
@@ -160,7 +141,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
         let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = false;
 
-        crate::f2::storage::part::marks::sift_rs_part_col_stats(rel, part, ptr::addr_of_mut!(cs).cast(), &mut ok)?;
+        crate::f2::storage::part::marks::sift_rs_part_col_stats(&*rel, part, ptr::addr_of_mut!(cs).cast(), &mut ok)?;
 
         if !ok {
             return Ok(());
@@ -294,7 +275,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
         if !sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast())? {
             return Ok(());
         }
-        let nblocks = uniq_bloom_nblocks(est_rows as u32, SIFT_UNIQ_BLOOM_BPK);
+        let nblocks = blocks_for(est_rows as u32, SIFT_UNIQ_BLOOM_BPK) as u32;
         let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
             .min((nblocks as u64) * SIFT_UNIQ_BLOOM_BLOCK_BITS / (SIFT_UNIQ_BLOOM_BPK as u64) + 64)
             as u32;
@@ -309,7 +290,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
         } else {
             ptr::null_mut()
         };
-        let words = buf.add(core::mem::size_of::<CUniqFilterHdr>()).cast::<u64>();
+        let blocks = buf.add(core::mem::size_of::<CUniqFilterHdr>()).cast::<Block>();
         let boxed = Box::into_raw(Box::new(UniqFilterBuild {
             info,
             scratch,
@@ -318,7 +299,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
             nkeys: 0,
             max_keys,
             buf,
-            words,
+            blocks,
         }));
         *out_ptr = boxed.cast();
         Ok(())
@@ -387,7 +368,7 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
                     br.aborted = true;
                     break;
                 }
-                uniq_bloom_put(br.words, br.nblocks, uniq_bloom_tag(fp64));
+                put_tag(sift_pg_base::guard::opt_slice_mut(br.blocks, br.nblocks as usize), tag(fp64));
                 br.nkeys += 1;
             }
             if !br.scratch.is_null() && ((r + 1) % 256) == 0 {

@@ -179,7 +179,7 @@ impl F2VacStageHost for Stage<'_, '_> {
 
     fn stage_preflight(&mut self) -> Result<StageStart, PgError> {
         let (table, candidate) = (self.table, self.candidate);
-        let (version, entry) = guard(|| find_key_ver_inner(table.raw(), Some(&candidate.key_lo), false))??;
+        let (version, entry) = guard(|| find_key_ver_inner(table.rel.handle(), Some(&candidate.key_lo), false))??;
         if entry.part_id != candidate.part_id || entry.key_lo != candidate.key_lo || entry.nparts == 0 {
             return Ok(StageStart::NothingToDo);
         }

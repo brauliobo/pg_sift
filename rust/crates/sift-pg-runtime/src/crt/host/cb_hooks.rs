@@ -8,7 +8,7 @@ use super::pg_syms::{
     sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
     sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
     sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
-    sift_maint_table, smgrGetPendingDeletes,
+    sift_maint_table,
 };
 use super::worker_par;
 use super::{io_meta, pg};
@@ -23,12 +23,15 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_host::SiftError;
 use sift_host::sift_abi_types::CSiftCatalog;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::guard;
+use sift_pg_base::pg::{guard, xact};
+use sift_pg_f2_storage::manifest::fsm::rt_sweep;
 use sift_pg_sys::pg::{CommandCounterIncrement, IndexGetRelation, LogAccessExclusiveLock};
+use sift_shm::RelFileLocator;
 enum Oids {
     /// The indexes of a table.
     Indexes(u32),
@@ -135,44 +138,47 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         })
     };
 }
-pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
-    // SAFETY: PostgreSQL calls this function at the end of a transaction.
-    unsafe { pg_global::result(|| forget_files(ev)) };
-}
-fn forget_files(ev: c_int) -> Result<(), SiftError> {
-    unsafe {
-        if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
-            let mut files = ptr::null_mut();
-            let n = smgrGetPendingDeletes(true, &mut files);
-            if n == 0 {
-                return Ok(());
-            }
-            if sift_db_has_extension() && !files.is_null() {
-                for i in 0..(n as usize) {
-                    sift_shm_manifest_drop_rel(&*files.add(i).cast())?;
-                }
-            }
-            if !files.is_null() {
-                pfree(files.cast());
-            }
-            return Ok(());
-        }
-        if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT) {
-            return worker_par::sift_crt_ops_xact_files_end(false);
-        }
-        if ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PARALLEL_ABORT {
-            return Ok(());
-        }
-        let mut files = ptr::null_mut();
-        let n = smgrGetPendingDeletes(false, &mut files);
-        if n > 0 && !files.is_null() {
-            for i in 0..(n as usize) {
-                manifest_invalidate(&*files.add(i).cast())?;
-            }
-            pfree(files.cast());
-        }
-        worker_par::sift_crt_ops_xact_files_end(true)
+/// The files that the commit deletes, in a database that can have some of ours.
+fn files_of_commit() -> Result<Vec<CRelFileLocator>, SiftError> {
+    let mut files = xact::files_to_delete(true)?;
+    if !files.is_empty() && !guard(|| unsafe { sift_db_has_extension() })? {
+        files.clear();
     }
+    Ok(files)
+}
+fn locator(file: &CRelFileLocator) -> RelFileLocator {
+    RelFileLocator { spc_oid: file.spc_oid, db_oid: file.db_oid, rel_number: file.rel_number }
+}
+fn at_transaction_event(event: c_int) -> Result<(), SiftError> {
+    match event {
+        XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE => {
+            let files = files_of_commit()?;
+            for file in &files {
+                sift_shm_manifest_drop_rel(&locator(file))?;
+            }
+            if event == XACT_EVENT_PRE_COMMIT {
+                rt_sweep::files_to_delete(&files)?;
+            }
+        }
+        XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT => {
+            if event == XACT_EVENT_COMMIT {
+                rt_sweep::files_deleted();
+            }
+            worker_par::sift_crt_ops_xact_files_end(false)?;
+        }
+        XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT => {
+            for file in &xact::files_to_delete(false)? {
+                manifest_invalidate(&locator(file))?;
+            }
+            worker_par::sift_crt_ops_xact_files_end(true)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+pub(crate) unsafe extern "C" fn forget_del_files(event: c_int, _arg: *mut c_void) {
+    // SAFETY: PostgreSQL calls this, and no Rust frame is above it.
+    unsafe { pg_global::result(|| at_transaction_event(event)) };
 }
 pub(crate) unsafe extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {

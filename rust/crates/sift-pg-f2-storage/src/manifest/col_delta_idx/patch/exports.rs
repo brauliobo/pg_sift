@@ -1,5 +1,6 @@
 use super::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::xact;
 pub(super) unsafe fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parent: *const i16,
@@ -303,7 +304,7 @@ pub unsafe fn sift_rs_cdi_exceptions(
         }
         let nexc_u = nexc.max(0) as usize;
         let out: *mut CSiftVariantExcSummary =
-            try_alloc(sift_r3_current_mcxt(), (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(), false, false)?
+            try_alloc(xact::current_context(), (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(), false, false)?
                 .cast();
         let mut n = 0usize;
         let mut rem = sift_pg_base::guard::opt_slice(exc, nexc_u);

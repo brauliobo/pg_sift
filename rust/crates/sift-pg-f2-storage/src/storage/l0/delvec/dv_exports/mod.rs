@@ -1,7 +1,7 @@
 pub mod tail;
 pub use self::tail::{
-    sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge, sift_r3_dv_image_read,
-    sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release, sift_r3_dv_settle_part, sift_r3_dv_walk_begin,
+    dv_settle_part_impl, sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
+    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release, sift_r3_dv_walk_begin,
     sift_r3_dv_walk_next,
 };
 use super::*;
@@ -16,6 +16,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::xact;
 pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
     unsafe {
         let dv = &*dv;
@@ -199,14 +200,10 @@ pub unsafe fn sift_r3_dv_visible_rows(
         Ok(())
     }
 }
-pub unsafe fn sift_dv_conflict_out(p_0: *const CDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut HostSnap) {
-    unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
+pub unsafe fn sift_dv_conflict_out(p_0: *const CDvGran, p_1: &sift_abi::HostRel, p_2: *mut HostSnap) {
+    unsafe { pg_result(p_1.as_ptr().cast(), || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
 }
-pub unsafe fn sift_r3_dv_conflict_out(
-    g: *const CDvGran,
-    rel: *mut HostRel,
-    snap: *mut HostSnap,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_dv_conflict_out(g: *const CDvGran, rel: &HostRel, snap: *mut HostSnap) -> Result<(), SiftError> {
     unsafe {
         let g = &*g;
         if g.xmax.is_null() {
@@ -217,11 +214,7 @@ pub unsafe fn sift_r3_dv_conflict_out(
         let mut last = 0u32;
         for i in 0..g.ndead as usize {
             let xmax = (*g.xmax.add(i)).xmax;
-            if xmax == last
-                || !xid_is_normal(xmax)
-                || dv_row_seen(g, i, snap, &mut xc)?
-                || sift_r3_dv_xid_is_current(xmax)
-            {
+            if xmax == last || !xid_is_normal(xmax) || dv_row_seen(g, i, snap, &mut xc)? || xact::xid_is_current(xmax) {
                 continue;
             }
             sift_r3_dv_conflict_out_try(rel, xmax, snap)?;
@@ -281,7 +274,7 @@ pub unsafe fn sift_r3_dv_settle(
     }
 }
 pub unsafe fn sift_r3_dv_write(
-    rel: *mut HostRel,
+    rel: &HostRel,
     dv: *const CDv,
     part_id: u32,
     desc: *mut CPartDesc,

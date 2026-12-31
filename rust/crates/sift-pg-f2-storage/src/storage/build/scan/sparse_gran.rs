@@ -70,8 +70,8 @@ pub(crate) unsafe fn gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {
 }
 
 pub(crate) unsafe fn scan_run_granule_impl(
-    rel: *mut sift_abi::HostRel,
-    s: *mut sift_abi::HostF2Scan,
+    rel: &sift_abi::HostRel,
+    s: &sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
     pp: *const CPartPreds,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let mut active = [0u64; SIFT_CFILT_WORDS + 2];
         let mut sink_live = [0u64; SIFT_CFILT_WORDS + 2];
         let mut sink_maybe = [0u64; SIFT_CFILT_WORDS + 2];
-        let info = CScanPgInfo::load(s);
+        let info = CScanPgInfo::load(s.as_ptr());
         if ncand >= 0 && !info.cands.is_null() {
             let chunk = (*(*info.cands).pred).col + 1;
             let bytes = super::op_dispatch_ops::scan_lazy_granule_load(rel, lg, &[chunk])?;
@@ -162,7 +162,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             return Ok(());
         }
         if info.rowwin_hi != 0 {
-            live = sift_f2_scan_window(s, active.as_mut_ptr(), n);
+            live = sift_f2_scan_window(s.as_ptr(), active.as_mut_ptr(), n);
             if live == 0 {
                 return Ok(());
             }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             )
         };
         if few {
-            let hv = sift_f2_heap_verdict(s, decided) as c_int;
+            let hv = sift_f2_heap_verdict(s.as_ptr(), decided) as c_int;
             let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
@@ -281,7 +281,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let rows_ptr = if nrows > 0 { arows.as_ptr() } else { ptr::null() };
         super::op_dispatch_ops::scan_decode_views(s, schema, &v, Some(decided), n, rows_ptr, nrows, views)?;
         if !gm.is_null() {
-            let mut gl = F2GroupLoadCtx { rel, schema, lg, v: &v, views, n };
+            let mut gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v: &v, views, n };
             super::op_dispatch_ops::scan_cdi_patch_granule(
                 schema,
                 gcx,
@@ -298,7 +298,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let mut verdicts = [0u8; SIFT_GRANULE_ROWS];
         let nact = extract_mask_rows(&active[..nwords], None, &[], nu, |_| false, &mut act_rows, None);
         for i in 0..nact {
-            verdicts[i] = sift_f2_row_verdict(schema.cast(), s, views, decided, c_int::from(act_rows[i])) as u8;
+            verdicts[i] =
+                sift_f2_row_verdict(schema.cast(), s.as_ptr(), views, decided, c_int::from(act_rows[i])) as u8;
         }
         let mut res_active = [0u64; SIFT_CFILT_WORDS + 2];
         let (res_n, has_maybe) = apply_residual_verdicts(

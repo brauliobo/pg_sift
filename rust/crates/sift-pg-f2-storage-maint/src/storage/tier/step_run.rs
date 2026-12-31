@@ -40,14 +40,14 @@ fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
 fn delete_due(s: &Step) -> Result<(), SiftError> {
     unsafe {
         let mut n = 0i32;
-        let refs = tier_refs_impl(s.rel, &mut n)?;
+        let refs = tier_refs_impl(&*s.rel, &mut n)?;
         if n <= 0 {
             return Ok(());
         }
         let mut due = vec![0u64; n as usize];
         let nd = sift_ttl_due_deletes(opt_slice(refs, n.max(0) as usize), n, s.now, due.as_mut_ptr());
         if nd > 0 && !tier_readers_active(s.rel)? {
-            let all = mf_read_range(s.rel, ptr::null(), ptr::null())?;
+            let all = mf_read_range(&*s.rel, ptr::null(), ptr::null())?;
             if all.n > 0 {
                 let e0 = *all.entries;
                 let _lock = PartLock::Change.of(&*s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
@@ -91,7 +91,7 @@ impl SweepListing for SweepRunner<'_> {
         if rc != SIFT_TIER_OK {
             return Ok(None);
         }
-        self.refs = unsafe { tier_refs_impl(self.s.rel, &mut self.nrefs)? };
+        self.refs = unsafe { tier_refs_impl(&*self.s.rel, &mut self.nrefs)? };
         Ok(Some(self.page.keys.len()))
     }
     fn named(&mut self, key: usize) -> Result<bool, SiftError> {
@@ -114,7 +114,7 @@ impl SweepListing for SweepRunner<'_> {
         Ok(op.b0)
     }
     fn sweep(&mut self, key: usize) -> Result<bool, SiftError> {
-        self.refs = unsafe { tier_refs_impl(self.s.rel, &mut self.nrefs)? };
+        self.refs = unsafe { tier_refs_impl(&*self.s.rel, &mut self.nrefs)? };
         let mut gi = CTierPgOp::default();
         unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(3, &mut gi) };
         let gate = CTierSweepGate {

@@ -1,18 +1,20 @@
+use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
     Cf2Blocks, Cf2Fence, Cf2MetaPage, Cf2Point, Cf2ReuseLog, Cf2TryRelation, Cf2WalFinish, Cf2WalRegister, Cf2WalStart,
     PeekPage, PeekPhase, PeekReport, PeekRuntime,
 };
-use crate::manifest::core_f2_dsm_rt;
-use crate::manifest::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
-use core::ffi::{c_char, c_int, c_void};
+use crate::manifest::page::Page;
+use crate::manifest::pg_io::CSiftXlog;
+use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
@@ -31,7 +33,7 @@ pub unsafe fn sift_f2_pg_blk_read_try(
     unsafe {
         *out_buf = INVALID_BUFFER;
         sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
-        match crate::manifest::rt::io_meta::blk_read_inner(rel, blk, lockmode) {
+        match crate::manifest::rt::io_meta::blk_read_inner(&*rel, blk, lockmode) {
             Ok(b) => {
                 *out_buf = b;
                 if !out_page.is_null() {
@@ -44,10 +46,7 @@ pub unsafe fn sift_f2_pg_blk_read_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_blk_new_try(
-    rel: *mut HostRel,
-    blk: u32,
-) -> Result<(i32, *mut u8), sift_host::SiftError> {
+pub(crate) fn sift_f2_pg_blk_new_try(rel: &HostRel, blk: u32) -> Result<(i32, *mut u8), SiftError> {
     unsafe {
         let b = crate::manifest::rt::io_meta::blk_new_inner(rel, blk)?;
         Ok((b, sift_f2_pg_buf_page(b)))
@@ -108,7 +107,7 @@ pub unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
     unsafe { BufferGetBlockNumber(buf) }
 }
 #[inline]
-pub unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel, x: *mut CSiftXlog) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel, x: *mut CSiftXlog) -> Result<(), SiftError> {
     let mut a = Cf2WalStart { p1: x.cast(), p0: rel.cast() };
     unsafe { a.try_call() }
 }
@@ -118,7 +117,7 @@ pub unsafe fn sift_f2_pg_xlog_register_try(
     buf: i32,
     flags: c_int,
     out_page: *mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2WalRegister; p0: x, i1: i64::from(flags), i0: i64::from(buf));
     unsafe {
         sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
@@ -153,6 +152,10 @@ pub(crate) fn sift_f2_pg_xlog_release_except(x: &mut CSiftXlog, keep_buf: i32) {
         xr.n = 0;
     }
 }
+/// Checks the header of a page that belongs to no part.
+pub(crate) fn sift_f2_pg_page_expect(rel: &HostRel, page: &Page, blk: u32, ptype: u16) -> Result<(), SiftError> {
+    crate::manifest::rt::io_meta::page_expect_snap_inner(rel, page.as_ptr(), blk, ptype, 0, 0, 0)
+}
 #[inline]
 pub unsafe fn sift_f2_pg_page_expect_try(
     rel: *mut HostRel,
@@ -161,44 +164,32 @@ pub unsafe fn sift_f2_pg_page_expect_try(
     ptype: u16,
     generation: u64,
     part_id: u32,
-) -> Result<(), sift_host::SiftError> {
-    crate::manifest::rt::io_meta::page_expect_snap_inner(rel, page, blk, ptype, generation, part_id, 0)
+) -> Result<(), SiftError> {
+    crate::manifest::rt::io_meta::page_expect_snap_inner(unsafe { &*rel }, page, blk, ptype, generation, part_id, 0)
 }
-pub(crate) use crate::manifest::rt::io_meta::newlog_write_inner as sift_f2_pg_newlog_write_try;
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_nblocks_try(rel: *mut HostRel, out: &mut u32) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Blocks; p0: rel);
+pub fn rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
+    let mut a = pg_leaf!(Cf2Blocks; p0: rel.as_ptr());
+    // SAFETY: the request names an open relation.
     unsafe { a.try_call() }?;
-    *out = a.n0;
-    Ok(())
+    Ok(a.n0)
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_locator(rel: *mut HostRel) -> *const CRelFileLocator {
-    unsafe { cf2_rel_flags(rel).p1.cast() }
+pub(crate) fn sift_f2_pg_rel_is_index(rel: &HostRel) -> bool {
+    rel.is_index()
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_name(rel: *mut HostRel) -> *const c_char {
-    unsafe { cf2_rel_flags(rel).p2.cast() }
+pub fn sift_f2_pg_rel_needs_wal(rel: &HostRel) -> bool {
+    rel.needs_wal()
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_is_index(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n0 } & 1) != 0
+pub(crate) fn sift_f2_pg_rel_is_derived(rel: &HostRel) -> bool {
+    rel.is_index() && crate::host::sift_am_is_derived(rel.access_method())
 }
-#[inline]
-pub unsafe fn sift_f2_pg_rel_needs_wal(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n0 } & 2) != 0
+pub(crate) fn sift_f2_pg_rel_is_new_file(rel: &HostRel) -> bool {
+    let made = rel.made_here();
+    made.relation || made.current_file
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_is_derived(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n0 } & 4) != 0
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_is_new_file(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n0 } & 8) != 0
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_rel_can_sweep(rel: *mut HostRel) -> bool {
-    (unsafe { cf2_rel_flags(rel).n0 } & 16) != 0
+pub(crate) fn sift_f2_pg_rel_can_sweep(rel: &HostRel) -> bool {
+    let made = rel.made_here();
+    !(sift_f2_pg_recovery() || made.relation || made.first_file)
+        && (!rel.is_index() || rel.index().is_some_and(|index| index.ready))
 }
 #[inline]
 pub(crate) fn sift_f2_pg_recovery() -> bool {
@@ -211,10 +202,6 @@ pub(crate) fn sift_f2_pg_now_us() -> i64 {
 #[inline]
 pub(crate) fn sift_f2_pg_top_fxid() -> u64 {
     unsafe { GetTopFullTransactionIdIfAny() }
-}
-#[inline]
-pub(crate) fn sift_f2_pg_next_fxid() -> u64 {
-    unsafe { ReadNextFullTransactionId() }
 }
 #[inline]
 pub(crate) fn sift_f2_pg_f24_write_allowed() -> bool {
@@ -248,9 +235,10 @@ pub(crate) fn sift_f2_pg_note_block0_x(which: c_int) {
     let mut a = pg_leaf!(PeekRuntime; n0: 2, i0: i64::from(which));
     unsafe { a.read() };
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_point_try(name: *const c_char) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2Point { p0: name.cast_mut().cast() };
+/// Runs the test action that is set for this point.
+pub(crate) fn sift_f2_pg_point(name: &CStr) -> Result<(), SiftError> {
+    let mut a = Cf2Point { p0: name.as_ptr().cast_mut().cast() };
+    // SAFETY: the name outlives the call.
     unsafe { a.try_call() }
 }
 #[inline]
@@ -258,58 +246,44 @@ pub(crate) fn sift_f2_pg_phase_visit(which: c_int) {
     let mut a = PeekPhase { n1: which as u32, n0: 0 };
     unsafe { a.read() };
 }
-pub(crate) unsafe fn sift_f2_pg_horizon_try(rel: *mut HostRel) -> Result<(u64, bool, u64), sift_host::SiftError> {
-    unsafe {
-        let mut h = sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel).value)?;
+/// The transactions that readers can still see.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ReaderHorizon {
+    pub oldest: u64,
+    pub vacuum_reading: bool,
+    pub standby_lag: u64,
+}
+pub(crate) fn sift_f2_pg_horizon(rel: &HostRel) -> Result<ReaderHorizon, SiftError> {
+    // SAFETY: the relation is open.
+    let (mut oldest, own_fence) = unsafe {
+        let oldest = sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel.as_ptr()).value)?;
         crate::host::sift_f2s_bridge_attach();
-        let own = crate::host::sift_horizon_vacuum_reading_other(rel)?;
-        if let Some(fence @ 1..) = own {
-            h = h.min(fence);
-        }
-        let stby_lag = if sift_f2_pg_standby_streams() {
-            sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel, false))?
-        } else {
-            0
-        };
-        Ok((h, own.is_none(), stby_lag))
+        (oldest, crate::host::sift_horizon_vacuum_reading_other(rel.as_ptr())?)
+    };
+    if let Some(fence @ 1..) = own_fence {
+        oldest = oldest.min(fence);
     }
+    let standby_lag = if sift_f2_pg_standby_streams() { sift_f2_pg_standby_safe_horizon(rel)? } else { 0 };
+    Ok(ReaderHorizon { oldest, vacuum_reading: own_fence.is_none(), standby_lag })
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_standby_safe_horizon_try(
-    rel: *mut HostRel,
-    out_h: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    match unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel, false)) } {
-        Ok(v) => {
-            *out_h = v;
-            Ok(())
-        }
-        Err(e) => {
-            *out_h = 0;
-            Err(e)
-        }
-    }
+pub(crate) fn sift_f2_pg_standby_safe_horizon(rel: &HostRel) -> Result<u64, SiftError> {
+    // SAFETY: the relation is open.
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel.as_ptr(), false)) }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let _ = crate::host::sift_wal_snapshot_conflict(rel, sift_abi::pg::INVALID_BLOCK_NUMBER, fxid);
-        })
-    }
+pub(crate) fn sift_f2_pg_wal_conflict(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
+    let no_block = sift_abi::pg::INVALID_BLOCK_NUMBER;
+    let log = || unsafe { crate::host::sift_wal_snapshot_conflict(rel.as_ptr(), no_block, fxid) };
+    // SAFETY: the relation is open.
+    unsafe { sift_pg_base::pg::pg_try_call(log) }.map(|_| ())
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_struct_reuse_log_try(
-    rel: *mut HostRel,
-    ext: *const SiftFsmExtent,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2ReuseLog { p1: ext.cast_mut().cast(), p0: rel.cast(), n0: n };
+pub(crate) fn sift_f2_pg_struct_reuse_log(rel: &HostRel, reused: &[SiftFsmExtent]) -> Result<(), SiftError> {
+    let mut a = Cf2ReuseLog { p1: reused.as_ptr().cast_mut().cast(), p0: rel.as_ptr().cast(), n0: reused.len() as u32 };
+    // SAFETY: the relation is open, and the pointer and the count name one slice.
     unsafe { a.try_call() }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_struct_epoch_floor(rel: *mut HostRel) -> u64 {
-    unsafe { sift_struct_epoch_floor(rel) }
+pub(crate) fn sift_f2_pg_struct_epoch_floor(rel: &HostRel) -> u64 {
+    // SAFETY: the relation is open.
+    unsafe { sift_struct_epoch_floor(rel.as_ptr()) }
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
@@ -324,49 +298,28 @@ pub(crate) fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
     let mut a = pg_leaf!(PeekRuntime; n0: if kind == 1 { 3 } else { 4 });
     unsafe { a.read() };
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_meta_memo_inval(rel: *mut HostRel) {
-    unsafe { crate::host::sift_meta_memo_inval(rel) };
+pub(crate) fn sift_f2_pg_meta_memo_inval(rel: &HostRel) {
+    // SAFETY: the relation is open.
+    unsafe { crate::host::sift_meta_memo_inval(rel.as_ptr()) };
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_maint_request_try(
-    rel: *mut HostRel,
-    derived: bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2_pg_maint_request(rel: &HostRel, derived: bool) -> Result<(), SiftError> {
     let kind = if derived {
         sift_pg_base::abi::consts::SIFT_MK_DERIVED_REFRESH as i32
     } else {
         crate::f2::consts::SIFT_MK_TAIL_SHRINK
     };
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let _ = crate::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
-                rel,
-                kind,
-                0,
-                core::ptr::null(),
-            );
-        })
-    }
+    maint_request(rel, kind, None).map(|_| ())
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_bridge_fence_try(
-    rel: *mut HostRel,
-    start: u32,
-    nblocks: u32,
-    fxid: u64,
-    out_v: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2Fence; p0: rel, n1: nblocks, n0: start, u0: fxid);
+/// The fence of a free run that readers of an older structure can still reach.
+pub(crate) fn sift_f2_pg_bridge_fence(rel: &HostRel, start: u32, nblocks: u32, fxid: u64) -> Result<u64, SiftError> {
+    let mut a = pg_leaf!(Cf2Fence; p0: rel.as_ptr(), n1: nblocks, n0: start, u0: fxid);
+    // SAFETY: the relation is open.
     unsafe { a.try_call() }?;
-    *out_v = a.u1;
-    Ok(())
+    Ok(a.u1)
 }
-pub(crate) use core_f2_dsm_rt::orphan_hints_get as sift_f2_pg_orphan_hints_get;
-pub(crate) use core_f2_dsm_rt::swept_clean_op as sift_f2_pg_swept_clean_op;
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_log(level: c_int, msg: *const c_char) {
-    let mut a = pg_leaf!(PeekReport; n0: if level == 0 { 0 } else { 1 }, p0: msg.cast_mut());
+pub(crate) fn sift_f2_pg_log(level: c_int, msg: &CStr) {
+    let mut a = pg_leaf!(PeekReport; n0: if level == 0 { 0 } else { 1 }, p0: msg.as_ptr().cast_mut());
+    // SAFETY: the text outlives the call.
     unsafe { a.read() };
 }
 #[inline]
@@ -385,101 +338,53 @@ pub(crate) fn sift_f2_pg_in_xact() -> bool {
 pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
     unsafe { if IsTransactionState() { GetCurrentSubTransactionId() } else { 0 } }
 }
-pub(crate) use crate::host::sift_xact_touch as sift_f2_pg_xact_touch;
-pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(rel: *mut HostRel) -> Result<(bool, bool), sift_host::SiftError> {
-    unsafe {
-        let had = CheckRelationLockedByMe(rel, EXCLUSIVE_LOCK, true);
-        if !had {
-            let mut a = pg_leaf!(Cf2TryRelation; p0: rel);
+/// The locks of a sweep: the relation, and the page that a load locks.
+#[derive(Debug)]
+pub(crate) struct SweepLock<'r> {
+    rel: &'r HostRel,
+    took_relation: bool,
+    took_load: bool,
+}
+impl<'r> SweepLock<'r> {
+    /// Takes the locks without waiting. `None` means that somebody else works on the relation.
+    pub(crate) fn try_take(rel: &'r HostRel) -> Result<Option<Self>, SiftError> {
+        // SAFETY: the relation is open.
+        let had_relation = unsafe { CheckRelationLockedByMe(rel.as_ptr(), EXCLUSIVE_LOCK, true) };
+        if !had_relation {
+            let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());
             a.b1 = false;
-            a.try_call()?;
+            // SAFETY: the relation is open.
+            unsafe { a.try_call() }?;
             if !a.b0 {
-                return Ok((had, false));
+                return Ok(None);
             }
         }
-        let got_load = match sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::externs::ConditionalLockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK)
-        }) {
-            Ok(ok) => ok,
-            Err(e) => {
-                if !had {
-                    UnlockRelation(rel, EXCLUSIVE_LOCK);
-                }
-                return Err(e);
-            }
-        };
-        if !got_load {
-            if !had {
-                UnlockRelation(rel, EXCLUSIVE_LOCK);
-            }
-            return Ok((had, false));
+        let mut lock = Self { rel, took_relation: !had_relation, took_load: false };
+        lock.took_load = lock.try_page(SIFT_F2_LOAD_LOCK_BLKNO)?;
+        if !lock.took_load || !lock.try_page(SIFT_F2_VACUUM_READ_LOCK_BLKNO)? {
+            return Ok(None);
         }
-        match sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::externs::ConditionalLockPage(rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK)
-        }) {
-            Ok(true) => {
-                UnlockPage(rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
-                Ok((had, true))
-            }
-            Ok(false) => {
-                UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
-                if !had {
-                    UnlockRelation(rel, EXCLUSIVE_LOCK);
-                }
-                Ok((had, false))
-            }
-            Err(e) => {
-                UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
-                if !had {
-                    UnlockRelation(rel, EXCLUSIVE_LOCK);
-                }
-                Err(e)
-            }
-        }
+        lock.unlock_page(SIFT_F2_VACUUM_READ_LOCK_BLKNO);
+        Ok(Some(lock))
+    }
+    fn try_page(&self, blk: u32) -> Result<bool, SiftError> {
+        use sift_pg_base::pg::externs::ConditionalLockPage;
+        // SAFETY: the relation is open.
+        unsafe { sift_pg_base::pg::pg_try_call(|| ConditionalLockPage(self.rel.as_ptr(), blk, EXCLUSIVE_LOCK)) }
+    }
+    fn unlock_page(&self, blk: u32) {
+        // SAFETY: the relation is open, and this lock holds the page.
+        unsafe { UnlockPage(self.rel.as_ptr(), blk, EXCLUSIVE_LOCK) };
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_sweep_unlock(rel: *mut HostRel, had_rel: bool, got_load: bool) {
-    unsafe {
-        if got_load {
-            UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
+impl Drop for SweepLock<'_> {
+    fn drop(&mut self) {
+        if self.took_load {
+            self.unlock_page(SIFT_F2_LOAD_LOCK_BLKNO);
         }
-        if !had_rel {
-            UnlockRelation(rel, EXCLUSIVE_LOCK);
+        if self.took_relation {
+            // SAFETY: the relation is open, and this lock holds it.
+            unsafe { UnlockRelation(self.rel.as_ptr(), EXCLUSIVE_LOCK) };
         }
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
-    rel: *mut HostRel,
-    emit: SiftF2BlockEmitFn,
-    ctx: *mut c_void,
-    out_meta_bytes: *mut u8,
-    meta_cap: usize,
-    out_root: *mut u8,
-) -> Result<(bool, CSiftFsmSlabDir, *const c_char), sift_host::SiftError> {
-    unsafe {
-        let meta = sift_pg_base::pg::pg_try_call(|| crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel))?;
-        if meta_cap >= core::mem::size_of::<SiftColMetaPageData>() {
-            sift_pg_base::guard::copy_opt(
-                (&raw const meta).cast::<u8>(),
-                out_meta_bytes,
-                core::mem::size_of::<SiftColMetaPageData>(),
-            );
-        }
-        let mut w = crate::manifest::rt::walk::CSiftF2BlockWalk::new(rel, meta, emit, ctx);
-        w.walk_free = true;
-        w.keep_slabs = true;
-        let ok = crate::manifest::rt::walk::walk_blocks_inner(&mut w)?;
-        sift_pg_base::guard::copy_opt(w.root.as_ptr(), out_root, SIFT_RS_BLCKSZ);
-        Ok((ok, w.slabs, w.why))
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_run_cb_try(
-    fn_ptr: unsafe extern "C" fn(*mut CFsmCtx, *mut c_void),
-    c: *mut CFsmCtx,
-    arg: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| fn_ptr(c, arg)) }
 }

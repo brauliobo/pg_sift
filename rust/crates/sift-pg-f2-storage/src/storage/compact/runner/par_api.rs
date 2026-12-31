@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, CRelFileLocator, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free, sift_f2d_current_mcxt,
-    sift_f2d_mcxt_delete, sift_f2d_rel_locator,
+    CExtent, CGranuleDesc, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
 };
 use crate::f2::storage::abi::consts::{
     SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
@@ -27,6 +26,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
 use sift_f2_compact::xform_wire::compact_par_share_slices;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 const SIFT_L2_TARGET_PARTS: c_int = 2;
@@ -107,7 +107,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 use crate::storage::compact::runner::rust_deps::{
     sift_compact_join_outputs, sift_f2_store_open, sift_fsm_note_orphans,
 };
-unsafe fn share_directories(rel: *mut sift_abi::HostRel, sh: *mut CompactParShared) -> Result<(), SiftError> {
+unsafe fn share_directories(rel: &sift_abi::HostRel, sh: *mut CompactParShared) -> Result<(), SiftError> {
     unsafe {
         sift_f2c_compact_visit(40);
         let mut dst = directories_of(sh);
@@ -121,7 +121,7 @@ unsafe fn share_directories(rel: *mut sift_abi::HostRel, sh: *mut CompactParShar
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw = ptr::null_mut();
                 let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast::<CSiftPart>();
-                let dir = sift_part_granule_dir(rel, part);
+                let dir = sift_part_granule_dir(rel.as_ptr(), part);
                 (dir, cx_raw, (*part).hdr().ngranules)
             })?;
             if count != ng {
@@ -141,7 +141,7 @@ unsafe fn share_directories(rel: *mut sift_abi::HostRel, sh: *mut CompactParShar
         Ok(())
     }
 }
-unsafe fn run_share(rel: *mut sift_abi::HostRel, sh: *mut CompactParShared, slots: *mut c_void, s: u32) {
+unsafe fn run_share(rel: &sift_abi::HostRel, sh: *mut CompactParShared, slots: *mut c_void, s: u32) {
     unsafe {
         sift_f2c_compact_visit(42);
         let shared = &*sh;
@@ -169,9 +169,9 @@ unsafe fn run_share(rel: *mut sift_abi::HostRel, sh: *mut CompactParShared, slot
         }
         let mut nout: c_int = 0;
         let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
-        let store = sift_f2_store_open(rel);
+        let store = sift_f2_store_open(rel.as_ptr());
         let result = sift_compact_write_slice(
-            rel,
+            rel.as_ptr(),
             u64::from(shared.part_id),
             &(*store).spec,
             sub,
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_compact_par_run_shares(
             if s >= sh.nshares {
                 break;
             }
-            run_share(rel, sh, slots, s);
+            run_share(&*rel, sh, slots, s);
             crate::storage::compact::runner::f2cv_op::sift_f2c_gate_parallel();
         }
     }
@@ -247,7 +247,7 @@ unsafe fn collect_slot_outputs_try(
 }
 
 unsafe fn join_share_outputs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     out: *mut CSiftPartDesc,
     nout: *mut c_int,
@@ -257,7 +257,7 @@ unsafe fn join_share_outputs(
     res: *mut CSiftCompactResult,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &(*sift_f2_store_open(rel)).spec as *const CSiftPartSpec;
+        let sp = &(*sift_f2_store_open(rel.as_ptr())).spec as *const CSiftPartSpec;
         let by_ep = sift_epoch_cut_splits(cut.cast(), sp.cast());
         let n = (*nout).max(0) as usize;
         let parts = opt_slice(out, n);
@@ -292,7 +292,7 @@ unsafe fn join_share_outputs(
 }
 
 pub unsafe fn sift_compact_par_write(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     in_parts: *const CSiftPartDesc,
     granules: *const u32,
@@ -307,13 +307,13 @@ pub unsafe fn sift_compact_par_write(
     nout: *mut c_int,
 ) -> c_int {
     unsafe {
-        run_pg_call_out(rel, SIFT_COMPACT_PAR_OFF, || {
+        run_pg_call_out(rel.as_ptr(), SIFT_COMPACT_PAR_OFF, || {
             let nin_u = nin.max(0) as usize;
             let total: u64 = opt_slice(granules, nin_u).iter().map(|&g| u64::from(g)).sum();
             let (mut workers, mut max_maint, mut max_par, mut blocked, mut relid) = (0, 0, 0, false, 0u32);
-            sift_f2c_par_env(rel, &mut workers, &mut max_maint, &mut max_par, &mut blocked, &mut relid);
+            sift_f2c_par_env(rel.as_ptr(), &mut workers, &mut max_maint, &mut max_par, &mut blocked, &mut relid);
             blocked |= sift_worker_paced();
-            let store = pg_try(move || sift_f2_store_open(rel))?;
+            let store = pg_try(move || sift_f2_store_open(rel.as_ptr()))?;
             let sp = &(*store).spec as *const CSiftPartSpec;
             let cut_splits = sift_epoch_cut_splits(cut.cast(), sp.cast());
             let Some((n, nshares, cap)) = plan_par_compaction(
@@ -379,7 +379,7 @@ pub unsafe fn sift_compact_par_write(
             let run_res = (|| -> Result<(), SiftError> {
                 pg_try_void(move || {
                     sift_f2c_par_wait_attach((*ldr).pcxt.cast());
-                    sift_compact_par_run_shares(rel, sh.cast(), (*ldr).parts);
+                    sift_compact_par_run_shares(rel.as_ptr(), sh.cast(), (*ldr).parts);
                 })?;
                 sift_pg_base::host_result!(sift_f2c_par_dsm_fail(c"compact_par_share".as_ptr()))?;
                 pg_try_void(move || sift_par_wait(ldr.cast()))
@@ -394,12 +394,11 @@ pub unsafe fn sift_compact_par_write(
                 let (ab_out, ab_nout) =
                     collect_slot_outputs_try((*ldr).parts, cap, nshares).unwrap_or((ptr::null_mut(), 0));
                 let _ = pg_try_void(move || sift_par_end(ldr.cast()));
-                let mut loc = CRelFileLocator::default();
-                sift_f2d_rel_locator(rel, &mut loc);
+                let loc = rel.locator();
                 sift_fsm_note_orphans(&loc);
                 if !space && ab_nout > 0 {
                     let _ = pg_try_void(move || {
-                        sift_compact_release_outputs(rel, part_id, ab_out.cast(), ab_nout);
+                        sift_compact_release_outputs(rel.as_ptr(), part_id, ab_out.cast(), ab_nout);
                     });
                 }
                 return Err(err);
@@ -411,7 +410,7 @@ pub unsafe fn sift_compact_par_write(
             if (stopped & (1u32 << (SIFT_COMPACT_PAR_OFF as u32))) != 0 {
                 pg_try_void(move || {
                     sift_par_end(ldr.cast());
-                    sift_compact_release_outputs(rel, part_id, out_p.cast(), nout_v);
+                    sift_compact_release_outputs(rel.as_ptr(), part_id, out_p.cast(), nout_v);
                 })?;
                 pg_free(out_p);
                 *out = ptr::null_mut();
@@ -440,8 +439,7 @@ pub unsafe fn sift_compact_par_write(
                 Ok(())
             })();
             if let Err(err) = join_res {
-                let mut loc = CRelFileLocator::default();
-                sift_f2d_rel_locator(rel, &mut loc);
+                let loc = rel.locator();
                 sift_fsm_note_orphans(&loc);
                 return Err(err);
             }
@@ -451,7 +449,7 @@ pub unsafe fn sift_compact_par_write(
 }
 
 pub unsafe fn sift_compact_par_run(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     part_id: u64,
     descs: *const CSiftPartDesc,
     granules: *const u32,
@@ -482,7 +480,7 @@ pub unsafe fn sift_compact_par_run(
             nout,
         );
         if par == SIFT_COMPACT_PAR_UNSETTLED {
-            sift_compact_release_outputs(rel, part_id, (*out).cast(), *nout);
+            sift_compact_release_outputs(rel.as_ptr(), part_id, (*out).cast(), *nout);
             *out = ptr::null_mut();
             *nout = 0;
         }

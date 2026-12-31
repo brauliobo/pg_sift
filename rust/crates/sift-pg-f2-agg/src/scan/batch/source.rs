@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                             e,
                         );
                     })?;
-                    sift_rs_vis_f2_manifest_now(s.rel, ptr::addr_of_mut!((*v).manifest_ver))?;
+                    sift_rs_vis_f2_manifest_now(&*s.rel, ptr::addr_of_mut!((*v).manifest_ver))?;
                     s.vet = v;
                 }
                 let mut ts = leaf::custom_scan::TableSlotCreate::new(s.heap);

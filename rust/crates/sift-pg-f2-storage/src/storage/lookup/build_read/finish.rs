@@ -166,8 +166,7 @@ unsafe fn close_build(b_ptr: *mut SiftDerivedListBuild, lock: c_int) {
         MemoryContextDelete(cx);
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
+pub unsafe fn sift_derived_list_abort(b: *mut SiftDerivedListBuild) {
     unsafe { close_build(b, ACCESS_SHARE_LOCK) };
 }
 pub unsafe fn sift_derived_list_set_deps_out(
@@ -224,7 +223,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
             sift_preagg_v2_rank_leaves(&mut *b.pa, b.ncols, n_out as i32, rank.as_mut_ptr(), nrank.as_ptr());
             #[cfg(feature = "testing")]
             if sift_test_lookup_reverse_dims && b.explicit_plan {
-                sift_test_lookup_reverse_cubes(b.pa, ng);
+                sift_test_lookup_reverse_cubes(b.pa.cast(), ng);
             }
             let mut pa_ptr = ptr::null_mut();
             let mut pa_len: u64 = 0;

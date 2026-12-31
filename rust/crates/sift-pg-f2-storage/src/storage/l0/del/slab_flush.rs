@@ -66,7 +66,7 @@ fn build_settled_deletes(
 }
 
 pub(crate) unsafe fn del_slab_flush_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -94,7 +94,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         if nhit == 0 {
             return Ok(-1);
         }
-        let Some(lock_guard) = PartLock::Flush.of(&*rel, part_id).try_hold(LockMode::EXCLUSIVE)? else {
+        let Some(lock_guard) = PartLock::Flush.of(rel, part_id).try_hold(LockMode::EXCLUSIVE)? else {
             return Ok(SIFT_DEL_SLAB_BUSY);
         };
         let mut settled = vec![false; nu];
@@ -118,7 +118,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     }
 }
 pub(crate) unsafe fn l0_slab_due_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     entry: *const CPartitionEntryBuf,
     horizon: u64,
 ) -> Result<CSlabDue, SiftError> {
@@ -160,11 +160,11 @@ pub(crate) unsafe fn next_forced_blocker_impl(
         sift_pg_base::guard::copy_opt(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
         *blocked_slab = INVALID_BLOCK_NO;
         let res: Result<bool, sift_host::SiftError> = (|| {
-            sift_r3_del_part_tail_read_try(rel, &e, &mut tv)?;
+            sift_r3_del_part_tail_read_try(&*rel, &e, &mut tv)?;
             let mut foldable = false;
             if tv.pd_head() != INVALID_BLOCK_NO {
                 let mut stamp = CChainStamp::default();
-                sift_r3_pend_del_stamp(rel, pid, tv.pd_head(), SIFT_PD_CHAIN_UNSETTLED, &raw mut stamp)?;
+                sift_r3_pend_del_stamp(&*rel, pid, tv.pd_head(), SIFT_PD_CHAIN_UNSETTLED, &raw mut stamp)?;
                 if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
                     sift_r3_pend_del_foldable(rel, pid, e.key_lo(), 0, false, blocked_slab, &mut foldable)?;
                 }

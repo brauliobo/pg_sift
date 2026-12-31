@@ -66,7 +66,7 @@ pub(super) struct CScatteredInArg {
 }
 sift_pg_base::from_zeros!(CScatteredInArg);
 use super::prims::{
-    cost_count_parts, cost_def_fields, cost_finish_close, cost_native_order_cols, cost_pages_fetched, cost_visit,
+    cost_count_parts, cost_def_fields, cost_finish_close, cost_native_order_cols, cost_visit, f2r_pages_fetched,
 };
 #[inline]
 fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -79,7 +79,7 @@ fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
     }
 }
 unsafe fn cost_part_count(
-    rel: *mut HostRel,
+    rel: &HostRel,
     loc: CRelFileLocator,
     version: u64,
 ) -> Result<CostPartStats, sift_host::SiftError> {
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                 )?;
                 let cres = (|| -> Result<(), sift_host::SiftError> {
                     let rows = ((inp.total_rows as f64) - (inp.total_dead as f64)).max(1.0);
-                    let ps = cost_part_count(rel, inp.locator, inp.manifest_version)?;
+                    let ps = cost_part_count(&*rel, inp.locator, inp.manifest_version)?;
                     let total_granules = (rows / SIFT_COST_GRANULE_ROWS).ceil().max(1.0);
                     let (parts_surv, total_units) =
                         estimate_parts_surv(rows, inp.f_time, ps.nparts, ps.uncompacted, ps.tails, inp.has_epoch);
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     if loop_count > 1.0 {
                         let pages = (out.bytes_read / 8192.0).max(1.0);
                         let fetched =
-                            cost_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
+                            f2r_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
                         cp.io_reuse = cost_clamp(fetched / (pages * loop_count), 0.02, 1.0);
                         out = compute_am_cost(&cp);
                     }
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                         let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
                         let io_reuse = if loop_count > 1.0 {
                             let fetched =
-                                cost_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
+                                f2r_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
                             cost_clamp(fetched / (plan.read * loop_count), 0.02, 1.0)
                         } else {
                             1.0
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bo
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
-                let no = cost_native_order_cols(index, cols.as_mut_ptr())?;
+                let no = cost_native_order_cols(&*index, cols.as_mut_ptr())?;
                 let n = usize::try_from(no.nkeys).unwrap_or(0).min(cols.len());
                 *out = no.eligible && native_order_cols_match(&cols[..n]);
                 Ok(())

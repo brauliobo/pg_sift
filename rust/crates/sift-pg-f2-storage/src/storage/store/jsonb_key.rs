@@ -13,11 +13,11 @@ use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>()) }
 }
-fn jpath_shm_get(rel: *mut sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
+fn jpath_shm_get(rel: &sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {
     let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
     Ok(op_shm.cast())
 }
-pub(crate) fn jpath_shm_lookup(rel: *mut sift_abi::HostRel, key: &JpathKey) -> Result<Option<bool>, SiftError> {
+pub(crate) fn jpath_shm_lookup(rel: &sift_abi::HostRel, key: &JpathKey) -> Result<Option<bool>, SiftError> {
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -39,7 +39,7 @@ pub(crate) fn jpath_shm_lookup(rel: *mut sift_abi::HostRel, key: &JpathKey) -> R
         Ok(None)
     }
 }
-pub(crate) fn jpath_shm_store(rel: *mut sift_abi::HostRel, key: &JpathKey, covered: bool) -> Result<(), SiftError> {
+pub(crate) fn jpath_shm_store(rel: &sift_abi::HostRel, key: &JpathKey, covered: bool) -> Result<(), SiftError> {
     unsafe {
         let shm = jpath_shm_get(rel)?;
         if shm.is_null() {
@@ -80,7 +80,7 @@ pub(crate) fn jpath_shm_store(rel: *mut sift_abi::HostRel, key: &JpathKey, cover
     }
 }
 pub(crate) fn plan_unhydrated_tail_hash(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     plan: &CPlanSnapshot,
 ) -> Result<Option<(u64, bool)>, SiftError> {
     unsafe {
@@ -93,7 +93,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
             if tail_blk != PG_INVALID_BLOCK && in_recovery {
                 return Ok(None);
             }
-            let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel, e.part_id)?;
+            let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel.as_ptr(), e.part_id)?;
             let (appends, cd) = (ap_appends, ap_delta);
             if tail_blk != PG_INVALID_BLOCK || cd != 0 {
                 let w = [e.part_id, u64::from(tail_blk), appends, cd];
@@ -133,7 +133,7 @@ pub(crate) fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>
 }
 
 pub(crate) fn jpath_make_key(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     is_table: bool,
     store: *const CSiftF2Store,
     plan: &CPlanSnapshot,
@@ -206,7 +206,7 @@ pub(crate) fn jpath_make_key(
         let schema_hash = if !store.is_null() {
             (*(*store).schema).hash
         } else {
-            let sc_schema = super::op_dispatch::schema(rel)?;
+            let sc_schema = super::op_dispatch::schema(rel.as_ptr())?;
             (*sc_schema.cast::<CSiftColSchema>()).hash
         };
         out.locator = loc;

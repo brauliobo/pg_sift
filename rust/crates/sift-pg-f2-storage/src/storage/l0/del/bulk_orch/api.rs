@@ -111,7 +111,7 @@ pub(crate) struct UncommittedGuard {
 }
 impl UncommittedGuard {
     pub(super) unsafe fn new(rel: *mut HostRel) -> Result<Self, SiftError> {
-        Ok(Self { ptr: unsafe { sift_r3_del_guard_new_try(rel)? }, committed: false })
+        Ok(Self { ptr: unsafe { sift_r3_del_guard_new_try(&*rel)? }, committed: false })
     }
     pub(super) fn disarm(&mut self) {
         self.committed = true;
@@ -149,9 +149,9 @@ impl Drop for PendRollbackGuard {
     fn drop(&mut self) {
         if self.active {
             unsafe {
-                sift_r3_pend_release_until_quiet(self.rel, self.part_id, self.pend_head, self.pend_base);
+                sift_r3_pend_release_until_quiet(&*self.rel, self.part_id, self.pend_head, self.pend_base);
                 let _ = sift_r3_del_pend_release_trimmed_try(
-                    self.rel,
+                    &*self.rel,
                     self.part_id,
                     self.key_lo,
                     self.settled,

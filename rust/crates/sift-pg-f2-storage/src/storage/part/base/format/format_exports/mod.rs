@@ -145,7 +145,7 @@ pub unsafe fn sift_r3_part_write_cost(
     ninline: u32,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { *out = sift_r3_pf_part_write_cost_try(rel, pages, ninline) };
+    unsafe { *out = sift_r3_pf_part_write_cost_try(&*rel, pages, ninline) };
     Ok(())
 }
 pub unsafe fn sift_r3_part_admission_accept(
@@ -154,7 +154,7 @@ pub unsafe fn sift_r3_part_admission_accept(
     bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out) }?;
+    unsafe { sift_r3_pf_admission_accept_try(&*rel, adm, bytes, out) }?;
     Ok(())
 }
 pub unsafe fn sift_r3_part_write(
@@ -235,12 +235,19 @@ pub unsafe fn sift_r3_part_write(
         let mut hdr_blk = INVALID_BLOCK_NUMBER;
         let mut wmeta = CWideMeta::default();
         let chunk = if pin.max_extent_blocks > 0 { pin.max_extent_blocks as u64 } else { SIFT_FSM_MAX_EXTENT };
-        if sift_wide_should_write(rel.cast(), &pin, secs.as_ptr(), nsec, hdr_ver, inline_stream, stream_bytes)
-            && (fixed as u64
-                + core::mem::size_of::<CSecDirEntry>() as u64
-                + inline_bytes as u64
-                + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
-                <= (SIFT_PAGE_PAYLOAD as u64)
+        if sift_wide_should_write(
+            &*rel.cast::<sift_abi::HostRel>(),
+            &pin,
+            secs.as_ptr(),
+            nsec,
+            hdr_ver,
+            inline_stream,
+            stream_bytes,
+        ) && (fixed as u64
+            + core::mem::size_of::<CSecDirEntry>() as u64
+            + inline_bytes as u64
+            + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
+            <= (SIFT_PAGE_PAYLOAD as u64)
         {
             wide_mode = true;
             fmt21_flags |= SIFT_PART_F21_WIDE;
@@ -266,7 +273,7 @@ pub unsafe fn sift_r3_part_write(
         let write_res = (|| -> Result<(), SiftError> {
             if wide_mode {
                 admitted = wide_write_impl(
-                    rel,
+                    &*rel,
                     &mut pin,
                     secs.as_mut_ptr(),
                     dir.as_mut_ptr(),
@@ -284,11 +291,11 @@ pub unsafe fn sift_r3_part_write(
                 fixed = core::mem::size_of::<CPartHeaderData>() as u32
                     + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
                 if admitted {
-                    hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut())?;
+                    hdr_blk = sift_r3_pf_fsm_alloc_meta_try(&*rel, ptr::null_mut())?;
                 }
             } else {
                 sift_r3_pf_part_alloc_try(
-                    rel,
+                    &*rel,
                     pin.bulk_tail,
                     npages,
                     chunk,
@@ -309,7 +316,7 @@ pub unsafe fn sift_r3_part_write(
                         &mut extlist,
                     )?;
                 }
-                hdr_blk = sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut())?;
+                hdr_blk = sift_r3_pf_fsm_alloc_meta_try(&*rel, ptr::null_mut())?;
                 if npages > 0 {
                     write_stream_impl(
                         rel,
@@ -349,7 +356,7 @@ pub unsafe fn sift_r3_part_write(
         if let Err(e) = write_res {
             let written = sift_pg_base::guard::opt_slice(ext, next.max(0) as usize);
             sift_r3_pf_abandon_quiet(
-                rel,
+                &*rel,
                 pin.part_gen,
                 pin.part_id,
                 written.get(taken as usize..).unwrap_or_default(),

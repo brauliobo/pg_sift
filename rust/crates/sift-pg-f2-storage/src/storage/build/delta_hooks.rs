@@ -52,7 +52,7 @@ unsafe extern "C" {
 use crate::f2::storage::compact::runner::f2cv_op::sift_transform_has_preagg;
 
 pub unsafe fn sift_f2d_compact_join_outputs_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     out: *mut u8,
     slots: *const c_int,
@@ -108,7 +108,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                 }
             }
             if done {
-                sift_f2d_fsm_release_try(rel, opt_slice(given, ngiven.max(0) as usize), ngiven)?;
+                sift_f2d_fsm_release_try(rel.as_ptr(), opt_slice(given, ngiven.max(0) as usize), ngiven)?;
             }
             done
         };
@@ -157,7 +157,7 @@ fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
     }
 }
 unsafe fn w4b_mixed_time_nulls(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: &CSiftPartDesc,
     part: *const CSiftPart,
     spec: &CSiftPartSpec,
@@ -170,7 +170,7 @@ unsafe fn w4b_mixed_time_nulls(
             return Ok(false);
         }
         let (mut zlen, mut zptr) = (0u64, ptr::null_mut());
-        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_ZONES, &mut zlen, &mut zptr,))?;
+        sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel.as_ptr(), part, SEC_ZONES, &mut zlen, &mut zptr,))?;
         if zptr.is_null() {
             return Ok(true);
         }
@@ -189,7 +189,7 @@ unsafe fn w4b_mixed_time_nulls(
 }
 
 pub unsafe fn sift_f2d_compact_join_scratch_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part_id: u64,
     at_in: *const *const c_void,
     n: c_int,
@@ -259,7 +259,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let mut sd = *d;
             sd.flags = (sd.flags & !tier_mask) | side;
             sd.dv_blk = INVALID_BLOCK_NUMBER;
-            let part = open_maint_part(rel, d, part_id as u32)?;
+            let part = open_maint_part(rel.as_ptr(), d, part_id as u32)?;
             if split && cut.epoch_kind != 0 && w4b_mixed_time_nulls(rel, d, part, spec, cut)? {
                 return Ok(false);
             }
@@ -283,8 +283,9 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         if !joinable {
             return Ok(false);
         }
-        let p0_sig =
-            sift_pg_base::guard::host_out(0u32, |out, err| sift_rs_f2_part_key_sig(rel, src[0].cast(), out, err))?;
+        let p0_sig = sift_pg_base::guard::host_out(0u32, |out, err| {
+            sift_rs_f2_part_key_sig(rel.as_ptr(), src[0].cast(), out, err)
+        })?;
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
             || !sift_dv_join_sparse(opt_slice(nrows.as_ptr(), n.max(0) as usize), ndead.as_ptr(), sift_dead_rewrite_pct)
@@ -292,7 +293,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             return Ok(false);
         }
         let res = &mut *res_p.cast::<CCompactResult>();
-        res.new_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
+        res.new_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
         let mut kll = ptr::null_mut();
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
@@ -302,8 +303,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)?;
             for i in 0..n_us {
                 let mut ok = false;
-                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, &*rel, src[i].cast(), at[i].cast(), &mut ok)
-                {
+                if let Err(e) = crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i].cast(), at[i].cast(), &mut ok) {
                     crate::host::sift_f2_kll_free(kll);
                     return Err(e);
                 }
@@ -317,7 +317,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let mut writer_bytes = 0u64;
         let out_level = if keep_level { level } else { (level + 1).min(SIFT_MAX_PART_LEVEL) };
         crate::f2::storage::granule::part::sift_r3_part_write_joined(
-            rel,
+            rel.as_ptr(),
             part_id as u32,
             res.new_gen,
             out_level,
@@ -353,7 +353,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             }
             dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
         }
-        let dv_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel, 1)?;
+        let dv_gen = crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(rel.as_ptr(), 1)?;
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
             opt_slice(dvin.as_ptr(), n.max(0) as usize),
@@ -389,14 +389,21 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
 /* ---- Dict / Digest / CorrRow tiny hooks ---- */
 #[inline]
 pub unsafe fn sift_f2d_part_dict_load_str_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     phys_col: c_int,
     out_dict: &mut *const crate::f2::storage::compact::dict::CPartDict,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(rel, part, phys_col, 0, out_dict, err)
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
+            rel.as_ptr(),
+            part,
+            phys_col,
+            0,
+            out_dict,
+            err,
+        )
     }
 }
 #[inline]
