@@ -198,12 +198,9 @@ pub fn plan_job(vk: &mut SiftVk, job: &SiftVkJob, p: &mut Plan) -> bool {
             return false;
         }
     } else if job.mode == SIFT_VK_TOPN {
-        p.cand_cap = if job.max_cand != 0 { job.max_cand } else { 1 << 20 };
+        let room = (job_host_budget(vk, Some(job)) / 16).min(1 << 20) as u32;
+        p.cand_cap = if job.max_cand != 0 { job.max_cand.min(room) } else { room };
         p.out_bytes = u64::from(p.cand_cap) * 16;
-        if p.out_bytes > job_host_budget(vk, Some(job)) {
-            write_cstr(&mut vk.err, "the top-N candidates exceed the host memory budget");
-            return false;
-        }
         p.flags = (if job.sort_float { SIFT_VK_FL_SORT_FLOAT } else { 0 })
             | (if job.topn_nulls { SIFT_VK_FL_NULLS } else { 0 });
     }
