@@ -109,88 +109,52 @@ pub unsafe fn sift_hold_held_mode(e: *const RowLockEntry) -> c_int {
 }
 use crate::common::{LW_EXCLUSIVE, LW_SHARED, tbl_pg_val, tbl_pg_void};
 use crate::lock::esc::{sift_esc_find_conflicting_xid, sift_esc_prepared_ids};
+use crate::lock::held::{ExclusiveEntry, SharedEntry, drop_idle_at};
 use crate::lock::mxid::sift_rs_lock_2pc_mode;
 use crate::lock::ovf::{sift_rowlock_find, sift_rowlock_find_tagged, sift_rowlock_stripe_acquire, sift_rowlock_sweep};
-use crate::lock::spec::{
-    sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry, sift_rs_rowlock_staged_collect, sift_spec_aborted,
-    sift_spec_flushed, sift_spec_probe, sift_spec_succeeded,
-};
-use crate::lock::tier1::{
-    sift_tbl_rowlock_clear_overflow, sift_tbl_rowlock_drop_idle, sift_tbl_rowlock_find_locked, sift_tbl_rowlock_map,
-    sift_tbl_rowlock_unlock,
-};
+use crate::lock::spec::{row_lock_peek, sift_spec_probe, staged_tids_of};
+use crate::lock::tier1::{sift_tbl_rowlock_clear_overflow, sift_tbl_rowlock_map, sift_tbl_rowlock_unlock};
 use crate::lock::touched::{sift_touched_count, sift_touched_key, sift_touched_staged_count, sift_touched_trim};
 use sift_abi::xid::xid_is_normal;
 use sift_pg_base::abi::consts::{SIFT_ESC_PART_ALL, SIFT_SPEC_NONE};
 use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 use sift_table_f2::lock::{
     SIFT_ROWLOCK_PARTITIONS, SIFT_ROWLOCK_PREPARE_HELD, SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT,
+    rowlock_dirty_probe_entry, spec_aborted, spec_flushed, spec_succeeded,
 };
-pub unsafe fn sift_tbl_rowlock_spec_done(
-    rel: *mut HostRel,
-    tid: u64,
-    succeeded: bool,
-) -> Result<bool, sift_host::SiftError> {
-    let mut si: c_int = 0;
-    let mut tag = ptr::null_mut();
-    unsafe {
-        let e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, &mut tag)?;
-        if e.is_null() {
-            return Ok(false);
-        }
-        let need_flush = if succeeded {
-            sift_spec_succeeded(e)
-        } else {
-            let inserter = (*e).updater_fxid as u32;
-            sift_spec_aborted(e);
-            sift_tbl_rowlock_drop_idle(si, e, tag, inserter);
-            false
-        };
-        sift_tbl_rowlock_unlock(si);
-        Ok(need_flush)
+pub fn sift_tbl_rowlock_spec_done(rel: &HostRel, tid: u64, succeeded: bool) -> Result<bool, sift_host::SiftError> {
+    let Some(mut entry) = ExclusiveEntry::of_row(rel, tid)? else {
+        return Ok(false);
+    };
+    if succeeded {
+        return Ok(spec_succeeded(&mut entry));
     }
+    let inserter = entry.updater_fxid as u32;
+    spec_aborted(&mut entry);
+    entry.drop_idle(inserter);
+    Ok(false)
 }
-pub unsafe fn sift_tbl_rowlock_staged_flushed(rel: *mut HostRel, tid: u64) -> Result<(), sift_host::SiftError> {
-    let mut si: c_int = 0;
-    unsafe {
-        let e = sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())?;
-        if e.is_null() {
-            return Ok(());
-        }
-        sift_spec_flushed(e);
-        sift_tbl_rowlock_unlock(si);
+pub fn sift_tbl_rowlock_staged_flushed(rel: &HostRel, tid: u64) -> Result<(), sift_host::SiftError> {
+    if let Some(mut entry) = ExclusiveEntry::of_row(rel, tid)? {
+        spec_flushed(&mut entry);
     }
     Ok(())
 }
-pub unsafe fn sift_tbl_rowlock_peek(rel: *mut HostRel, tid: u64) -> Result<CSiftRowLockPeek, sift_host::SiftError> {
-    let mut si: c_int = 0;
-    unsafe {
-        let e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut())?;
-        let p = sift_rs_rowlock_peek_entry(e);
-        if !e.is_null() {
-            sift_tbl_rowlock_unlock(si);
-        }
-        Ok(p)
-    }
+pub fn sift_tbl_rowlock_peek(rel: &HostRel, tid: u64) -> Result<CSiftRowLockPeek, sift_host::SiftError> {
+    Ok(SharedEntry::of_row(rel, tid)?.map_or_else(CSiftRowLockPeek::default, |entry| row_lock_peek(&entry)))
 }
 pub unsafe fn sift_tbl_rowlock_dirty_probe(
-    rel: *mut HostRel,
+    rel: &HostRel,
     tid: u64,
     entry: *const c_void,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
-    let mut si: c_int = 0;
-    let (mut tok, mut updater) = (0u32, 0u32);
+    let (tok, mut updater) = SharedEntry::of_row(rel, tid)?.map_or((0, 0), |held| rowlock_dirty_probe_entry(&held));
     unsafe {
-        let e = sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut())?;
-        if !e.is_null() {
-            sift_rs_rowlock_dirty_probe_entry(e, &mut tok, &mut updater);
-            sift_tbl_rowlock_unlock(si);
-        }
         let mut part_id = SIFT_ESC_PART_ALL;
         lock_dirty_snap_apply(snap, tok, 0, entry.cast(), &mut part_id, false);
         if updater == 0 {
-            let loc = sift_r3_t1_rel_loc(rel);
+            let loc = sift_r3_t1_rel_loc(rel.as_ptr());
             updater = sift_esc_find_conflicting_xid(&loc, part_id, 0);
         }
         let apply = xid_is_normal(updater) && !TransactionIdIsCurrentTransactionId(updater);
@@ -208,8 +172,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
             tbl_pg_void(rel, || {
                 let loc = sift_r3_t1_rel_loc(rel);
                 let mut tids = vec![0u64; ntouched as usize];
-                let n =
-                    sift_rs_rowlock_staged_collect(&loc, opt_slice_mut(tids.as_mut_ptr(), ntouched as usize)) as usize;
+                let n = staged_tids_of(&loc, opt_slice_mut(tids.as_mut_ptr(), ntouched as usize)) as usize;
                 if n == 0 {
                     return Ok(());
                 }
@@ -239,8 +202,8 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
                             && TransactionIdIsCurrentTransactionId(entry.updater_fxid as u32)
                         {
                             let inserter = entry.updater_fxid as u32;
-                            sift_spec_flushed(e);
-                            sift_tbl_rowlock_drop_idle(si as i32, e, tag, inserter);
+                            spec_flushed(&mut *e);
+                            drop_idle_at(table, si as i32, e, tag, inserter);
                         }
                     }
                     sift_tbl_rowlock_unlock(si as i32);
@@ -294,7 +257,7 @@ fn probe_staged_key_rs(
             inserter = now;
             running = inserter != 0 && sift_fi_host_xid_in_progress(inserter as u32);
         };
-        let r = if !e.is_null() { sift_spec_probe(e, running, xmin, token) } else { SIFT_SPEC_NONE };
+        let r = if !e.is_null() { sift_spec_probe(&mut *e, running, xmin, token) } else { SIFT_SPEC_NONE };
         sift_tbl_rowlock_unlock(si);
         Ok(r)
     }

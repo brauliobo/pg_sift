@@ -178,7 +178,7 @@ unsafe extern "C" fn row_cb_sysattr(rel: *mut HostRel, tid: u64, loc: *const c_v
     unsafe {
         crate::common::tbl_pg_void(rel, || {
             let ctx = &mut *arg.cast::<SysAttrCtxRs>();
-            let peek = sift_tbl_rowlock_peek(rel, tid)?;
+            let peek = sift_tbl_rowlock_peek(&*rel, tid)?;
             ctx.locker = peek.locker;
             read_state_inner(rel, tid, &*loc.cast(), &mut ctx.state)?;
             ctx.writers = col_delta_writers_rs(rel, ctx.snap, loc.cast(), tid, peek.delta_xid, peek.delta_cid);
@@ -286,7 +286,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };
             } else {
                 unsafe {
-                    let peek = sift_tbl_rowlock_peek(io.p0.cast(), io.u64_0)?;
+                    let peek = sift_tbl_rowlock_peek(&*io.p0.cast(), io.u64_0)?;
                     ctx.locker = peek.locker;
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();

@@ -2,6 +2,7 @@ use crate::common::{
     CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, TM_BEING_MODIFIED, TM_DELETED, TM_OK,
     TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
 };
+use crate::lock::held::ExclusiveEntry;
 use crate::lock::ovf::{
     sift_rowlock_chunks_release, sift_rowlock_find, sift_rowlock_find_tagged, sift_rowlock_remove_tagged,
     sift_rowlock_stripe_acquire,
@@ -16,9 +17,8 @@ use crate::lock::tier1_settle::{
     sift_hold_asks, sift_hold_conflict, sift_hold_done, sift_hold_drop, sift_hold_held_mode, sift_hold_mode,
     sift_hold_set_mode, sift_mx_free, sift_mx_has, sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock,
     sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try, sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key,
-    sift_r3_t1_spin_backoff, sift_r3_t1_stripe_empty, sift_r3_t1_stripe_of, sift_r3_t1_top_fxid_at,
-    sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs,
-    sift_rowlock_stage_range, sift_spec_flushed, sift_spec_stage, sift_touched_add, sift_touched_add_by,
+    sift_r3_t1_spin_backoff, sift_r3_t1_stripe_of, sift_r3_t1_top_fxid_at, sift_rowlock_range_bounds,
+    sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs, sift_touched_add, sift_touched_add_by,
     sift_touched_at, sift_touched_forget, sift_touched_remove, sift_touched_staged_count, sift_touched_sub_of,
     sift_touched_trim, sift_xact_touch, slot_for_write, spill_settle_cb, stripe_unlock, tier1_if_exists, tier1_ready,
     unheld, updater_of,
@@ -31,7 +31,7 @@ use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,
-    SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN,
+    SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN, rowlock_stage_range, spec_flushed, spec_stage,
 };
 pub unsafe fn tbl_rowlock_acquire_impl(
     rel: *mut sift_abi::HostRel,
@@ -250,14 +250,12 @@ pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev
         stripe_unlock(rows, si);
     }
 }
-fn held_entry(k: &RowLockKey, si_out: &mut c_int) -> Result<*mut RowLockEntry, sift_host::SiftError> {
+fn held_entry(k: &RowLockKey) -> Result<Option<ExclusiveEntry>, sift_host::SiftError> {
     unsafe {
         let rows = tier1_ready()?;
         if rows.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let si = sift_r3_t1_stripe_of(k);
-        *si_out = si;
         let mut seen = CSiftMxMembers { mx: 0, members: ptr::null_mut(), running: ptr::null_mut(), n: 0 };
         struct MxGuard<'a>(&'a mut CSiftMxMembers);
         impl Drop for MxGuard<'_> {
@@ -268,27 +266,21 @@ fn held_entry(k: &RowLockKey, si_out: &mut c_int) -> Result<*mut RowLockEntry, s
         let g = MxGuard(&mut seen);
         loop {
             let mut unread = 0u32;
-            let e = {
-                sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-                let e = sift_rowlock_find(rows, si, k);
-                if let Some(entry) = sift_pg_base::view::opt_ref(e) {
-                    if ((entry.flags & SIFT_ROWLOCK_STAGED_INSERT) == 0
-                        || !TransactionIdIsCurrentTransactionId(entry.updater_fxid as u32))
-                        && (sift_hold_held_mode(e) >= 0
-                            || (sift_mx_has(g.0, entry.overflow_mxid) && sift_mx_held_mode(g.0) >= 0))
-                    {
-                        sift_spec_flushed(e);
-                        return Ok(e);
-                    }
-                    if entry.overflow_mxid != 0 && !sift_mx_has(g.0, entry.overflow_mxid) {
-                        unread = entry.overflow_mxid;
-                    }
+            if let Some(mut entry) = ExclusiveEntry::find(rows, k) {
+                if ((entry.flags & SIFT_ROWLOCK_STAGED_INSERT) == 0
+                    || !TransactionIdIsCurrentTransactionId(entry.updater_fxid as u32))
+                    && (sift_hold_held_mode(&*entry) >= 0
+                        || (sift_mx_has(g.0, entry.overflow_mxid) && sift_mx_held_mode(g.0) >= 0))
+                {
+                    spec_flushed(&mut entry);
+                    return Ok(Some(entry));
                 }
-                stripe_unlock(rows, si);
-                ptr::null_mut()
-            };
+                if entry.overflow_mxid != 0 && !sift_mx_has(g.0, entry.overflow_mxid) {
+                    unread = entry.overflow_mxid;
+                }
+            }
             if unread == 0 {
-                return Ok(e);
+                return Ok(None);
             }
             sift_pg_base::pg::check_interrupts()?;
             sift_r3_t1_mx_read_try(g.0, unread)?;
@@ -300,15 +292,9 @@ fn with_held_entry(
     tid: u64,
     f: impl FnOnce(&mut RowLockEntry),
 ) -> Result<(), sift_host::SiftError> {
-    let k = key_of(sift_r3_t1_rel_loc(rel), tid);
-    let mut si = 0;
-    let e = held_entry(&k, &mut si)?;
-    let Some(entry) = (unsafe { sift_pg_base::view::opt_mut(e) }) else {
-        return Ok(());
-    };
-    let rows = ROWS_TBL.get();
-    f(entry);
-    stripe_unlock(rows, si);
+    if let Some(mut entry) = held_entry(&key_of(sift_r3_t1_rel_loc(rel), tid))? {
+        f(&mut entry);
+    }
     Ok(())
 }
 pub unsafe fn tbl_rowlock_mark_updated_impl(
@@ -383,9 +369,9 @@ fn set_staged_impl(
             if e.is_null() && sift_touched_staged_count() < cap {
                 e = slot_for_write(rows, si, &k, &mut out, bounds != 0);
             }
-            if !e.is_null() && (bounds == 0 || sift_rowlock_stage_range(e, xid, bounds)) {
+            if !e.is_null() && (bounds == 0 || rowlock_stage_range(&mut *e, xid, bounds)) {
                 sift_xact_touch();
-                sift_spec_stage(e, xid, token);
+                spec_stage(&mut *e, xid, token);
                 let _ = sift_touched_add_by(&k, 0, xid as u32, sub);
                 placed = true;
             } else {
@@ -428,32 +414,6 @@ pub unsafe fn sift_tbl_rowlock_set_staged_range(
         })
     }
 }
-pub unsafe fn sift_tbl_rowlock_find_locked(
-    rel: *mut sift_abi::HostRel,
-    tid: u64,
-    mode: c_int,
-    si_out: &mut c_int,
-    tag_out: *mut *mut u8,
-) -> Result<*mut RowLockEntry, sift_host::SiftError> {
-    unsafe {
-        let k = key_of(sift_r3_t1_rel_loc(rel), tid);
-        let si = sift_r3_t1_stripe_of(&k);
-        *si_out = si;
-        let rows = tier1_ready()?;
-        if rows.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        if sift_r3_t1_stripe_empty(rows, si) {
-            return Ok(ptr::null_mut());
-        }
-        sift_rowlock_stripe_acquire(rows, si, mode);
-        let e = sift_rowlock_find_tagged(rows, si, &k, tag_out);
-        if e.is_null() {
-            stripe_unlock(rows, si);
-        }
-        Ok(e)
-    }
-}
 pub fn sift_tbl_rowlock_map() -> Result<*mut crate::leaf::lock::CSiftRowLockTable, sift_host::SiftError> {
     tier1_ready()
 }
@@ -461,21 +421,6 @@ pub fn sift_tbl_rowlock_unlock(si: c_int) {
     let rows = ROWS_TBL.get();
     if !rows.is_null() {
         stripe_unlock(rows, si);
-    }
-}
-pub unsafe fn sift_tbl_rowlock_drop_idle(si: c_int, e: *mut RowLockEntry, tag: *mut u8, xid: u32) {
-    unsafe {
-        let rows = ROWS_TBL.get();
-        if rows.is_null() || e.is_null() {
-            return;
-        }
-        let entry = &*e;
-        if !is_idle(entry) {
-            return;
-        }
-        let k = entry.key;
-        sift_rowlock_remove_tagged(rows, si, e, tag);
-        sift_touched_forget(&k, xid);
     }
 }
 pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut sift_abi::HostRel) {
@@ -535,7 +480,7 @@ pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
         return;
     }
     unsafe {
-        let si = sift_r3_t1_stripe_of(k);
+        let si = sift_r3_t1_stripe_of(&*k);
         let mut tag = ptr::null_mut();
         sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
         let e = sift_rowlock_find_tagged(rows, si, k, &mut tag);

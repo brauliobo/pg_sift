@@ -7,9 +7,8 @@ use sift_pg_base::zero::FromZeros;
 mod tier1;
 use crate::cd::epq::sift_epq_ack_scope_id;
 use crate::common::{
-    CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk, LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX, SIFT_PD_TID_MASK,
-    SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS, SIFT_SPEC_ACTIVE, TM_BEING_MODIFIED, TM_OK,
-    TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
+    CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk, LW_EXCLUSIVE, SIFT_ASK_MAX, SIFT_PD_TID_MASK, SIFT_ROWLOCK_BUCKETS,
+    SIFT_ROWLOCK_PARTITIONS, SIFT_SPEC_ACTIVE, TM_BEING_MODIFIED, TM_OK, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
 };
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::host::{
@@ -24,10 +23,11 @@ use crate::leaf::{
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
+use crate::lock::held::{ExclusiveEntry, SharedEntry};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
 use crate::lock::ovf_hash::CStripeView;
 use crate::lock::row::CItemPointer;
-use crate::lock::tier1::{sift_tbl_rowlock_find_locked, sift_tbl_rowlock_map, sift_tbl_rowlock_unlock};
+use crate::lock::tier1::sift_tbl_rowlock_map;
 use crate::lock::tier1_xact::{sift_tbl_rowlock_subxact_cb, sift_tbl_rowlock_xact_callback};
 use crate::row::orch::{
     row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner, sift_row_state_result,

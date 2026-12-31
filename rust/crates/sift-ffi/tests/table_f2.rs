@@ -64,9 +64,7 @@ use sift_pg_table::lock::mxid::{
     sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode, sift_rs_mx_status_of,
 };
 use sift_pg_table::lock::spec::{
-    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, sift_rowlock_range_bounds, sift_rowlock_stage_range,
-    sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry, sift_spec_aborted, sift_spec_end, sift_spec_flushed,
-    sift_spec_probe, sift_spec_stage, sift_spec_succeeded,
+    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, row_lock_peek, sift_rowlock_range_bounds, sift_spec_probe,
 };
 use sift_pg_table::lock::spill::{sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps};
 use sift_pg_table::lock::touched::{
@@ -75,7 +73,10 @@ use sift_pg_table::lock::touched::{
     sift_touched_sub_of,
 };
 use sift_shm::RelFileLocator;
-use sift_table_f2::lock::{RowLockEntry, RowLockKey};
+use sift_table_f2::lock::{
+    RowLockEntry, RowLockKey, rowlock_dirty_probe_entry, rowlock_stage_range, spec_aborted, spec_end, spec_flushed,
+    spec_stage, spec_succeeded,
+};
 
 /// # Safety
 /// Test stub allocator.
@@ -157,33 +158,27 @@ fn lock_spec_touched_spill_and_mxid() {
     let mut entry = RowLockEntry::for_key(key);
 
     // Speculative/staged insert lifecycle
-    // SAFETY: `&mut entry` is a valid aligned `RowLockEntry`.
-    unsafe {
-        sift_spec_stage(&mut entry, 100, 77);
-        let mut xmin = 0u32;
-        let mut tok = 0u32;
-        assert_eq!(sift_spec_probe(&mut entry, true, &mut xmin, &mut tok), SIFT_SPEC_ACTIVE);
-        assert_eq!((xmin, tok), (100, 77));
-        assert!(sift_spec_succeeded(&mut entry));
-        sift_spec_flushed(&mut entry);
-        assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_NONE);
-        sift_spec_stage(&mut entry, 100, 99);
-        assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_ENDED);
-        sift_spec_end(&mut entry, 100);
-        sift_spec_aborted(&mut entry);
+    spec_stage(&mut entry, 100, 77);
+    let mut xmin = 0u32;
+    let mut tok = 0u32;
+    assert_eq!(sift_spec_probe(&mut entry, true, &mut xmin, &mut tok), SIFT_SPEC_ACTIVE);
+    assert_eq!((xmin, tok), (100, 77));
+    assert!(spec_succeeded(&mut entry));
+    spec_flushed(&mut entry);
+    assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_NONE);
+    spec_stage(&mut entry, 100, 99);
+    assert_eq!(sift_spec_probe(&mut entry, false, &mut xmin, &mut tok), SIFT_SPEC_ENDED);
+    spec_end(&mut entry, 100);
+    spec_aborted(&mut entry);
 
-        let b1 = sift_rowlock_range_bounds(1, 5);
-        assert!(sift_rowlock_stage_range(&mut entry, 100, b1));
-        sift_spec_stage(&mut entry, 100, 0);
-        assert!(sift_rowlock_stage_range(&mut entry, 100, sift_rowlock_range_bounds(6, 10)));
-        assert_eq!(entry.updated_tid, sift_rowlock_range_bounds(1, 10));
-        let mut stok = 0u32;
-        let mut upd = 0u32;
-        sift_rs_rowlock_dirty_probe_entry(&entry, &mut stok, &mut upd);
-        assert_eq!((stok, upd), (0, 0));
-        let peek = sift_rs_rowlock_peek_entry(&entry);
-        assert_eq!((peek.locker, peek.delta_xid), (0, 0));
-    }
+    let b1 = sift_rowlock_range_bounds(1, 5);
+    assert!(rowlock_stage_range(&mut entry, 100, b1));
+    spec_stage(&mut entry, 100, 0);
+    assert!(rowlock_stage_range(&mut entry, 100, sift_rowlock_range_bounds(6, 10)));
+    assert_eq!(entry.updated_tid, sift_rowlock_range_bounds(1, 10));
+    assert_eq!(rowlock_dirty_probe_entry(&entry), (0, 0));
+    let peek = row_lock_peek(&entry);
+    assert_eq!((peek.locker, peek.delta_xid), (0, 0));
 
     // Touched-row table + subtransaction promotion
     sift_touched_reset();

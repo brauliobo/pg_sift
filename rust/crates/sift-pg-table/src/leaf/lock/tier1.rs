@@ -192,17 +192,13 @@ pub unsafe fn lrow_drop_overflow_try(
 ) -> Result<(), sift_host::SiftError> {
     let loc = t1_rel_loc(rel);
     let k = RowLockKey { locator: loc, pad: 0, tid: tid & SIFT_PD_TID_MASK };
-    let mut si = unsafe { t1_stripe_of(&k) };
+    let si = t1_stripe_of(&k);
     let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map()?, si) };
     let mut members: CSiftMxMembers = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_shm_host_lwlock_acq(grow.cast(), true) };
     let run = (|| -> Result<(), SiftError> {
-        let mut mx = 0u32;
-        let e = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut())? };
-        if let Some(entry) = unsafe { sift_pg_base::view::opt_ref(e) } {
-            mx = entry.overflow_mxid;
-            sift_tbl_rowlock_unlock(si);
-        }
+        let row = unsafe { &*rel };
+        let mx = SharedEntry::of_row(row, tid)?.map_or(0, |entry| entry.overflow_mxid);
         if mx != 0 {
             unsafe { mx_read_try(&mut members, mx) }?;
         }
@@ -212,12 +208,10 @@ pub unsafe fn lrow_drop_overflow_try(
             sift_mx_lowered_try(&members, cur, keep_mode, out, eb)
         })?;
         if lowered != mx {
-            let e2 = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())? };
-            if let Some(entry2) = unsafe { sift_pg_base::view::opt_mut(e2) } {
-                if entry2.overflow_mxid == mx {
-                    entry2.overflow_mxid = lowered;
-                }
-                sift_tbl_rowlock_unlock(si);
+            if let Some(mut entry) = ExclusiveEntry::of_row(row, tid)?
+                && entry.overflow_mxid == mx
+            {
+                entry.overflow_mxid = lowered;
             }
         }
         Ok(())
@@ -342,9 +336,9 @@ pub fn ovf_point_spare_taken() {
     unsafe { sift_f2_pg_point(c"sift-rowlock-spare-taken".as_ptr()) };
 }
 /* ---- Tier-1 settle helpers ---- */
-pub unsafe fn t1_stripe_of(k: *const RowLockKey) -> c_int {
-    (unsafe { sift_host_hash_bytes(k.cast::<u8>(), size_of::<RowLockKey>()) } % (SIFT_ROWLOCK_PARTITIONS as u32))
-        as c_int
+pub fn t1_stripe_of(k: &RowLockKey) -> c_int {
+    (unsafe { sift_host_hash_bytes(ptr::from_ref(k).cast::<u8>(), size_of::<RowLockKey>()) }
+        % (SIFT_ROWLOCK_PARTITIONS as u32)) as c_int
 }
 pub unsafe fn t1_stripe_empty(t: *mut CSiftRowLockTable, si: c_int) -> bool {
     let tbl = unsafe { &*t };

@@ -13,9 +13,7 @@ use crate::lock::ovf::{
     sift_rowlock_keep, sift_rowlock_remove_tagged, sift_rowlock_remove_tagged_deferred, sift_rowlock_reset,
     sift_rowlock_spare_take, sift_rowlock_stripe_acquire, sift_rowlock_stripe_at_cap, sift_rowlock_sweep,
 };
-pub use crate::lock::spec::{
-    sift_rowlock_range_bounds, sift_rowlock_stage_range, sift_spec_end, sift_spec_flushed, sift_spec_stage,
-};
+pub use crate::lock::spec::sift_rowlock_range_bounds;
 pub use crate::lock::spill::sift_rowlock_spill_has_runs;
 pub use crate::lock::touched::{
     sift_touched_at, sift_touched_count, sift_touched_forget, sift_touched_promote, sift_touched_remove,
@@ -28,6 +26,7 @@ use core::ptr;
 use sift_abi::xid::xid_precedes;
 pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 use sift_shm::RelFileLocator;
+use sift_table_f2::lock::spec_end;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,
     SIFT_ROWLOCK_LAST_LOCKER, SIFT_ROWLOCK_PREPARE_HELD, SIFT_ROWLOCK_PROTECT_ON_ESC, SIFT_ROWLOCK_UPDATE_CHAIN,
@@ -402,7 +401,7 @@ unsafe fn settle_locked(
         let settled = sift_pg_base::view::opt_ref(e)
             .is_none_or(|entry| !keep_staged || (entry.flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0);
         if settled && !e.is_null() {
-            sift_spec_end(e, t.xid);
+            spec_end(&mut *e, t.xid);
             let nholders = (&*e).nholders;
             for i in (0..c_int::from(nholders)).rev() {
                 if (&*e).holders[i as usize].xid == t.xid {

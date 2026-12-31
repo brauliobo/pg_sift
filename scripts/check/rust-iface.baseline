@@ -117,8 +117,8 @@ sift-pg-runtime out_param 123
 sift-pg-runtime raw_ptr 1810
 sift-pg-table extern_c 350
 sift-pg-table many_args 31
-sift-pg-table out_param 304
-sift-pg-table raw_ptr 2262
+sift-pg-table out_param 301
+sift-pg-table raw_ptr 2247
 sift-plan-ir many_args 38
 sift-plan-ir out_param 7
 sift-plan-ir raw_ptr 2

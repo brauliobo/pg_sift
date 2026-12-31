@@ -216,7 +216,7 @@ unsafe fn dirty_ins_res(
         if !row_ins_res(v, &*gb, r)? {
             return Ok(false);
         }
-        sift_tbl_rowlock_dirty_probe(vr.rel, tid, e.cast(), vr.snap.cast())?;
+        sift_tbl_rowlock_dirty_probe(&*vr.rel, tid, e.cast(), vr.snap.cast())?;
         Ok(true)
     }
 }
