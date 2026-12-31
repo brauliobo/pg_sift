@@ -94,3 +94,139 @@ fn workers_read_the_keys_of_their_own_granule() {
     assert_eq!((next.text(0), next.text(1)), (&b"m1"[..], &b"m2"[..]));
     assert_eq!((first.text(0), first.text(1)), (&b"k1"[..], &b"k2"[..]));
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextReset(_cx: *mut sift_abi::HostMemCtx) {}
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextDelete(_cx: *mut sift_abi::HostMemCtx) {}
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAlloc(_cx: *mut sift_abi::HostMemCtx, _size: usize) -> *mut core::ffi::c_void {
+    core::ptr::null_mut()
+}
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAllocZero(_cx: *mut sift_abi::HostMemCtx, _size: usize) -> *mut core::ffi::c_void {
+    core::ptr::null_mut()
+}
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAllocAligned(
+    _cx: *mut sift_abi::HostMemCtx,
+    _size: usize,
+    _align: usize,
+    _flags: i32,
+) -> *mut core::ffi::c_void {
+    core::ptr::null_mut()
+}
+#[unsafe(no_mangle)]
+static mut CurrentMemoryContext: *mut sift_abi::HostMemCtx = core::ptr::null_mut();
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_free(_ptr: *mut core::ffi::c_void) {}
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_realloc(_ptr: *mut core::ffi::c_void, _size: usize) -> *mut core::ffi::c_void {
+    core::ptr::null_mut()
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_f2agg_datum_get_size(_d: usize, _typbyval: bool, _typlen: i16) -> usize {
+    0
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_f2store_agg_pgexpr_derive(
+    _expr: *mut core::ffi::c_void,
+    _args: *const *const core::ffi::c_void,
+    _bs: *const core::ffi::c_void,
+    _out: *mut core::ffi::c_void,
+    _err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    sift_abi::SiftStatus::Ok
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_plan_agg_numeric_nan() -> usize {
+    0
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_try_call(
+    _thunk: unsafe extern "C" fn(*mut core::ffi::c_void),
+    _arg: *mut core::ffi::c_void,
+    _err: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    sift_abi::SiftStatus::Ok
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_attach_report(
+    _err: *mut sift_abi::SiftErrBuf,
+    _msg: *const core::ffi::c_char,
+    _detail: *const core::ffi::c_char,
+    _hint: *const core::ffi::c_char,
+) {
+}
+
+#[test]
+fn workers_leave_elements_to_the_scan_when_the_memory_has_no_room_for_their_keys() {
+    use core::ptr;
+    use sift_pg_agg_exec::shared::exec::CSiftAggBudget;
+    use sift_pg_base::abi::agg_types::{CSiftAggExt, CSiftAggSpec};
+    use sift_pg_base::abi::sift_types::SiftGranuleDict;
+    use sift_pg_base::zero::FromZeros;
+    use sift_pg_f2_scope::scope::unnest::dict_map::slot::dict_fill_slot_inner;
+    use sift_pg_f2_scope::scope::unnest::dict_map::{UnDictDim, UnDictDrv, UnDictMapState};
+    use sift_pg_f2_scope::scope::unnest::par::UnParSlotFull;
+    use sift_pg_f2_scope::scope::unnest::run::abi::CUnRun;
+    use sift_pg_f2_storage::host::{CSiftF2ElemStream, CSiftF2ExtBatch};
+
+    let (offsets, texts, codes) = ([0u32, 2, 4], *b"k1k2", [0u32, 1]);
+    let dict = SiftGranuleDict { n: 2, off: offsets.as_ptr(), bytes: texts.as_ptr().cast(), part: false, gcx_gen: 7 };
+    let mut stream: CSiftF2ElemStream = FromZeros::new_zeroed();
+    (stream.n_elems, stream.elem_hi) = (2, 2);
+    stream.child_type[0] = sift_abi::agg::SVEC_DICT32;
+    stream.child_dict[0] = &dict;
+    stream.child_data[0] = codes.as_ptr().cast();
+    let batch = CSiftF2ExtBatch {
+        n: 1,
+        col: ptr::null(),
+        masks: ptr::null(),
+        tid: ptr::null(),
+        live: ptr::null(),
+        elem: (&raw const stream).cast(),
+        visible: true,
+        part: ptr::null(),
+        granule: 0,
+    };
+    let mut map = UnDictMapState {
+        cx: ptr::null_mut(),
+        gcx: ptr::null_mut(),
+        dict_gen: 0,
+        batch_active: false,
+        dict: ptr::null(),
+        codes: ptr::null(),
+        valid0: ptr::null(),
+        dict_sv: ptr::null_mut(),
+        seen: ptr::null_mut(),
+        codes_out: [0; _],
+        todo: [0; _],
+        need_elem0_sv: false,
+        any_drv: true,
+        direct_sink: false,
+        fact_need: Vec::new(),
+        drv: [UnDictDrv::default(); _],
+        dim_mask: 0,
+        dims: core::array::from_fn(|_| UnDictDim::default()),
+        keep_gen: 0,
+        gcx_reserved: 0,
+        dict_keep: ptr::null_mut(),
+        batch_keep: ptr::null_mut(),
+        batch_keep_cap: 0,
+    };
+    (map.drv[0].active, map.drv[0].width) = (true, 8);
+    let mut budget: CSiftAggBudget = FromZeros::new_zeroed();
+    // SAFETY: zeros are an extension without a join.
+    let ext = unsafe { core::mem::MaybeUninit::<CSiftAggExt>::zeroed().assume_init() };
+    let mut spec: CSiftAggSpec = FromZeros::new_zeroed();
+    spec.nderive = 1;
+    let mut run: Box<CUnRun> = Box::new(FromZeros::new_zeroed());
+    (run.spec, run.x) = (&spec, &ext);
+    run.budget = (&raw mut budget).cast();
+    run.dict_map = (&raw mut map).cast();
+    let mut slot = Box::new(UnParSlotFull::default());
+    // SAFETY: the run has its statement and a budget of nothing, and the batch two elements with keys.
+    unsafe { dict_fill_slot_inner(&mut run, &batch, &mut slot, 0, 2) }.unwrap();
+    assert!(slot.serial_only && !slot.has_dict);
+}

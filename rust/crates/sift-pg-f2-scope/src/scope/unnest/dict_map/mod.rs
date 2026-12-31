@@ -2,9 +2,7 @@ pub mod codes;
 pub mod emit;
 pub mod slot;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::host::{
-    sift_f2rs_unnest_dict_map_needs, sift_f2rs_unnest_dict_use_budget, sift_gather_width, sift_rs_star_probe,
-};
+use crate::host::{sift_f2rs_unnest_dict_map_needs, sift_gather_width, sift_rs_star_probe};
 use crate::shared::CSiftAggBudget;
 use crate::shared::{CSiftAggExt, CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
@@ -451,16 +449,14 @@ pub(crate) unsafe fn use_dict_inner(
             d1k[ndims as usize] = dm.dims[d].dim_1key;
             ndims += 1;
         }
-        let need = sift_f2rs_unnest_dict_use_budget(
+        let need = sift_f2_agg::unnest::dict_pair::compute_dict_use_budget(
             dref.n,
             size_of::<CSiftStrView>() as u64,
             UN_VEC_PAD as u64,
             size_of::<CUnDictPairSlot>() as u64,
-            drv_w.as_ptr(),
-            ndrv,
-            dk_w.as_ptr(),
-            d1k.as_ptr(),
-            ndims,
+            &drv_w[..ndrv as usize],
+            &dk_w[..ndims as usize],
+            &d1k[..ndims as usize],
         );
         MemoryContextReset(dm.gcx);
         sift_agg_budget_release(u.budget, UN_AMEM_EXPR, dm.gcx_reserved);

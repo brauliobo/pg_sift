@@ -24,7 +24,11 @@ unsafe fn alloc_vbuf(
     }
     Ok(p.cast())
 }
-pub(crate) unsafe fn dict_fill_slot_inner(
+/// Gives `sl` what a worker needs for each key of the dictionary. A slot that does not get it is for the scan.
+///
+/// # Safety
+/// `u` is an open run, and `b` its current batch, whose elements have `first + nelems` keys.
+pub unsafe fn dict_fill_slot_inner(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     sl: &mut UnParSlotFull,
@@ -41,30 +45,30 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             sl.kexpr[d].active = false;
         }
         sl.ndrv = nderive as i32;
+        let mut ak = false;
+        if !u.dict_map.is_null() {
+            let dm = &*u.dict_map.cast::<UnDictMapState>();
+            let mut m = dm.dim_mask;
+            while m != 0 {
+                let d = m.trailing_zeros() as usize;
+                m &= m - 1;
+                ak |= !dm.dims[d].dim_kexpr.is_null();
+            }
+        }
+        let needs_serial = nderive > 0 || (ndims > 0 && ak);
         let stream = b
             .elem
             .cast::<CSiftF2ElemStream>()
             .as_ref()
             .filter(|es| !u.dict_map.is_null() && es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null());
         let Some(es) = stream else {
-            let mut ak = false;
-            if !u.dict_map.is_null() {
-                let dm = &*u.dict_map.cast::<UnDictMapState>();
-                let mut m = dm.dim_mask;
-                while m != 0 {
-                    let d = m.trailing_zeros() as usize;
-                    m &= m - 1;
-                    ak |= !dm.dims[d].dim_kexpr.is_null();
-                }
-            }
-            if nderive > 0 || (ndims > 0 && ak) {
-                sl.serial_only = true;
-            }
+            sl.serial_only = needs_serial;
             return Ok(());
         };
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let (dict, codes, valid) = (es.child_dict[0], es.child_data[0], es.child_valid[0]);
         if !use_dict_inner(u, dm, dict)? {
+            sl.serial_only = needs_serial;
             return Ok(());
         }
         dm.dict = dict;
