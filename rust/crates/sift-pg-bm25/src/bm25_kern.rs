@@ -114,7 +114,7 @@ pub struct SiftBm25Kernels {
     pub attr_mask:
         unsafe extern "C" fn(mask: *mut u64, row: *const u8, width: c_int, nslots: c_int, c: *const SiftAttrCodes),
 }
-#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 macro_rules! const_for {
     ($i:ident in 0..$n:expr => $body:block) => {
         let mut $i = 0usize;
