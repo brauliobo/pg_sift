@@ -1,8 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod run;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 pub use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
-use sift_agg_vexpr::dim_cache_keyed::{ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot};
+use sift_agg_vexpr::dim_cache_keyed::{ConnStamp, KEYED_INLINE_CAP, RelLoc, ScopeKey, ScopeSlot};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedScopeKey {
@@ -100,30 +100,6 @@ impl Default for CShmKeyedProbeVal {
     fn default() -> Self {
         Self { key_len: 0, row_len: 0, has_row: 0, pad: [0; 3], data: [0; KEYED_INLINE_CAP] }
     }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDkArgs {
-    pub k: *mut c_void,
-    pub ptr_a: *mut c_void,
-    pub ptr_b: *mut c_void,
-    pub bytes_a: *const u8,
-    pub bytes_b: *const u8,
-    pub u64_a: u64,
-    pub u64_b: u64,
-    pub u64_c: u64,
-    pub u32_a: u32,
-    pub u32_b: u32,
-    pub flag_a: bool,
-    pub flag_b: bool,
-    pub flag_c: bool,
-    pub skey: CShmKeyedScopeKey,
-    pub stamp: CSiftConnStamp,
-    pub pkey: CShmKeyedProbeKey,
-    pub pval: CShmKeyedProbeVal,
-}
-pub unsafe fn keyed_local_drop(p: *mut sift_abi::PgNode) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<KeyedLocalCache>()) };
 }
 fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
     RelLoc { spc_oid: v.spc_oid, db_oid: v.db_oid, rel_number: v.rel_number }

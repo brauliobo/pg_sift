@@ -228,14 +228,16 @@ pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
         pin.ent = ptr::null_mut();
     }
 }
-pub fn dimcache_ent_pin(e: *mut DimEnt, mcx: *mut HostMemCtx) -> Result<*mut DimPin, SiftError> {
+pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<*mut DimPin, SiftError> {
+    let e_ptr: *mut DimEnt = e;
+    // SAFETY: `mcx` is a live PostgreSQL memory context and `e` stays alive until unpinned.
     unsafe {
-        let pin = pg_alloc_cx(mcx, size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
+        let pin = pg_alloc_cx(mcx.as_ptr(), size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
         let tick = sift_cache_tick();
-        (*e).pins = dimcache_pin_inner(e.cast(), tick);
-        (*e).used = tick;
-        (*pin).ent = e;
-        pg_mcxt_register(mcx, dimcache_pin_release_cb, pin.cast())?;
+        e.pins = dimcache_pin_inner(e_ptr.cast(), tick);
+        e.used = tick;
+        (*pin).ent = e_ptr;
+        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, pin.cast())?;
         Ok(pin)
     }
 }

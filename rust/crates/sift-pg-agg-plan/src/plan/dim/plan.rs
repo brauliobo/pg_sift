@@ -292,16 +292,20 @@ pub unsafe fn sift_dimcache_find(
             let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
             return Ok(false);
         }
-        let found = &*found_ptr;
-        let dim_bytes = (*found.dim).bytes;
-        if dimcache_expr_changed(found, t) || dim_bytes > budget || !dimcache_same_storage(found, t)? {
-            let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
-            return Ok(false);
+        {
+            let found = &*found_ptr;
+            let dim_bytes = (*found.dim).bytes;
+            if dimcache_expr_changed(found, t) || dim_bytes > budget || !dimcache_same_storage(found, t)? {
+                let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
+                return Ok(false);
+            }
         }
-        let pin = dimcache_ent_pin(found_ptr, t.mcx)?;
+        let mcx = PgRef::from_raw(t.mcx).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let pin = dimcache_ent_pin(&mut *found_ptr, mcx)?;
+        let found = &*found_ptr;
         let ok =
             if !t.stamps.is_empty() { multi_readable(t, &found.stamps)? } else { dimcache_readable(t, &found.stamp)? };
-        if !ok || (*found_ptr).dead || dimcache_expr_changed(found, t) {
+        if !ok || found.dead || dimcache_expr_changed(found, t) {
             dimcache_pin_release_cb(pin.cast());
             let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
             return Ok(false);
@@ -356,9 +360,10 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
         res
     }
 }
-pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, SiftError> {
+pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, SiftError> {
+    let e_ptr: *mut DimEnt = e;
+    // SAFETY: `e.cx` and `CACHE_CX` are live PG memory contexts; retired entries are backend-local.
     unsafe {
-        let e = &mut *e_ptr;
         if dimcache_expr_changed(e, t) {
             return Ok(false);
         }
@@ -394,6 +399,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, 
     }
 }
 pub unsafe fn sift_dimcache_keep(t_ptr: *mut SiftDimTry, dim: *const CSiftStarDim) -> Result<bool, SiftError> {
+    // SAFETY: caller guarantees `t_ptr` and `dim` are valid pointers for this dimension cache build.
     unsafe {
         let t = &mut *t_ptr;
         if !t.stamped {
@@ -408,10 +414,11 @@ pub unsafe fn sift_dimcache_keep(t_ptr: *mut SiftDimTry, dim: *const CSiftStarDi
             pg_alloc_cx(t.rcx, size_of::<CSiftStarDim>(), align_of::<CSiftStarDim>(), false)?.cast::<CSiftStarDim>();
         *dst = *dim;
         (*e).dim = dst;
-        if !dimcache_ent_publish(t, e)? {
+        if !dimcache_ent_publish(t, &mut *e)? {
             return Ok(false);
         }
-        let _ = dimcache_ent_pin(e, t.mcx)?;
+        let mcx = PgRef::from_raw(t.mcx).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let _ = dimcache_ent_pin(&mut *e, mcx)?;
         Ok(true)
     }
 }

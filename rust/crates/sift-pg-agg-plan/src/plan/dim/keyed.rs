@@ -8,7 +8,7 @@ use crate::plan::dim::cache::{
     DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
     dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
 };
-use crate::plan::dim::keyed_driver::{CDkArgs, CShmKeyedProbeVal, CShmKeyedScope, keyed_local_drop};
+use crate::plan::dim::keyed_driver::{CShmKeyedProbeKey, CShmKeyedProbeVal, CShmKeyedScope, CShmKeyedScopeKey};
 use crate::plan::dim::plan::{dimcache_ent_find, dimcache_ent_new, dimcache_ent_publish, dimcache_read_cx_res};
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use crate::plan::host::client::slot_has_row;
@@ -18,14 +18,17 @@ use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
-    KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
+    ConnStamp, KEYED_SCOPE_WAYS, KeyedLocalCache, ScopeKey, ScopeSlot, ScopeUpsertPlan, apply_scope_install,
+    find_scope, plan_scope_upsert,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
+
 pub struct RsKeyedDim {
     pub t: SiftDimTry,
     pub loop_ps: *mut sift_abi::PgNode,
@@ -33,7 +36,7 @@ pub struct RsKeyedDim {
     pub inner: *mut sift_abi::PgNode,
     pub ent: *mut DimEnt,
     pub pin: *mut DimPin,
-    pub local_cache: *mut sift_abi::PgNode,
+    pub local_cache: Option<Box<KeyedLocalCache>>,
     pub scratch: *mut sift_abi::HostMemCtx,
     pub key_slot: *mut sift_abi::PgNode,
     pub hit_slot: *mut sift_abi::PgNode,
@@ -42,7 +45,7 @@ pub struct RsKeyedDim {
     pub shm_type_epoch: u64,
     pub shm_stamp: CSiftConnStamp,
     pub shm_active: bool,
-    pub dirty: bool,
+    pub dirty: core::cell::Cell<bool>,
     pub _owned: *mut OwnedSlot,
 }
 impl core::fmt::Debug for RsKeyedDim {
@@ -50,13 +53,54 @@ impl core::fmt::Debug for RsKeyedDim {
         f.debug_struct("RsKeyedDim").field("shm_active", &self.shm_active).finish()
     }
 }
+
+#[derive(Copy, Clone, Debug)]
+pub enum ShmUpsertResult {
+    Raced(u64, CSiftConnStamp),
+    Installed(u64, CSiftConnStamp),
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct PublishGuards {
+    pub shm_expr: u64,
+    pub shm_type: u64,
+    pub local_expr: u64,
+    pub local_type: u64,
+    pub readable: bool,
+    pub admit_denied: bool,
+}
+
+struct ScopeLockGuard<'a> {
+    ways: &'a mut [CShmKeyedScope],
+}
+
+impl ScopeLockGuard<'_> {
+    fn lock(set: u32, exclusive: bool) -> Result<Self, SiftError> {
+        let ways_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            // SAFETY: `sift_keyed_scope_lock` acquires the shared/exclusive scope lock and returns the ways array.
+            unsafe { sift_keyed_scope_lock(set, exclusive, output, eb) }
+        })?;
+        // SAFETY: `ways_ptr` is either null or points to `KEYED_SCOPE_WAYS` entries held under the scope lock.
+        let ways = unsafe { opt_slice_mut(ways_ptr, KEYED_SCOPE_WAYS) };
+        Ok(Self { ways })
+    }
+}
+
+impl Drop for ScopeLockGuard<'_> {
+    fn drop(&mut self) {
+        // SAFETY: matches the lock acquired in `ScopeLockGuard::lock`.
+        unsafe { sift_keyed_scope_unlock() };
+    }
+}
+
 unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
+    // SAFETY: registered via `pg_mcxt_register` with live `RsKeyedDim` pointer.
     unsafe {
         if arg.is_null() {
             return;
         }
         let k = &*arg.cast::<RsKeyedDim>();
-        if k.dirty && !k.pin.is_null() && !k.ent.is_null() {
+        if k.dirty.get() && !k.pin.is_null() && !k.ent.is_null() {
             (*k.ent).dead = true;
         }
     }
@@ -65,9 +109,11 @@ unsafe extern "C" fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: 
     if !created || val.is_null() || arg.is_null() {
         return;
     }
+    // SAFETY: `arg` and `val` are valid `CShmKeyedProbeVal` slots provided by `sift_shm_dhash_insert_capped`.
     unsafe { keyed_probe_read_cb(arg, val) };
 }
 unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
+    // SAFETY: `src` and `dst` point to valid `CShmKeyedProbeVal` storage with inline payload bytes.
     unsafe {
         let probe = src.cast::<CShmKeyedProbeVal>();
         let n = core::mem::offset_of!(CShmKeyedProbeVal, data)
@@ -169,330 +215,296 @@ unsafe extern "C" {
 }
 pub fn shm_epochs() -> Option<(u64, u64)> {
     let (mut expr, mut typ) = (0, 0);
+    // SAFETY: `sift_keyed_epochs` writes two `u64` out-parameters.
     unsafe { sift_keyed_epochs(&mut expr, &mut typ) }.then_some((expr, typ))
 }
-pub fn keyed_shm_find(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        {
-            let ways_ptr = shm_lock(a.u32_a, false)?;
-            let ways_c = opt_slice(ways_ptr, KEYED_SCOPE_WAYS);
-            if ways_c.len() < KEYED_SCOPE_WAYS {
-                sift_keyed_scope_unlock();
-                a.flag_b = false;
-                return Ok(());
-            }
-            let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
-            let skey: ScopeKey = a.skey.into();
-            let found = find_scope(&ways, &skey, a.u64_a, a.u64_b, a.flag_a);
-            sift_keyed_scope_unlock();
-            if let Some((generation, stamp)) = found {
-                a.u64_c = generation;
-                a.stamp = CSiftConnStamp { lineage: stamp.lineage, xmin: stamp.xmin, reserved: stamp.reserved };
-                a.flag_b = true;
-            } else {
-                a.flag_b = false;
-            }
-        }
-        Ok(())
+pub fn keyed_shm_find(
+    set: u32,
+    skey_c: &CShmKeyedScopeKey,
+    cur_expr: u64,
+    cur_type: u64,
+    type_sensitive: bool,
+) -> Result<Option<(u64, CSiftConnStamp)>, SiftError> {
+    let guard = ScopeLockGuard::lock(set, false)?;
+    if guard.ways.len() < KEYED_SCOPE_WAYS {
+        return Ok(None);
     }
+    let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| guard.ways[i].into());
+    let skey: ScopeKey = (*skey_c).into();
+    Ok(find_scope(&ways, &skey, cur_expr, cur_type, type_sensitive).map(|(generation, stamp)| {
+        (generation, CSiftConnStamp { lineage: stamp.lineage, xmin: stamp.xmin, reserved: stamp.reserved })
+    }))
 }
-pub fn keyed_extract_key(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_extract_key<'a>(k: &'a RsKeyedDim, outer: PgRef<'_, sift_abi::PgNode>) -> Result<&'a [u8], SiftError> {
+    let (mut ptr, mut len) = (ptr::null(), 0u32);
+    // SAFETY: `k` holds live PG executor handles and `outer` is a live outer tuple slot.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
         host_result!(sift_keyed_build(
             k.loop_ps.cast(),
-            a.ptr_a,
+            outer.as_ptr().cast(),
             k.key_slot.cast(),
             k.scratch,
-            &mut a.bytes_a,
-            &mut a.u32_a
+            &mut ptr,
+            &mut len
         ))?;
-        Ok(())
+        Ok(opt_slice(ptr, len as usize))
     }
 }
-pub fn keyed_store_hit(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_store_hit<'a>(k: &'a RsKeyedDim, rbytes: &[u8]) -> Result<Option<PgRef<'a, sift_abi::PgNode>>, SiftError> {
+    // SAFETY: `k.scratch` and `k.hit_slot` are live PG handles and `rbytes` is a valid serialized row.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        sift_pg_base::host_result!(sift_keyed_restore(k.scratch, a.bytes_a, a.u32_a, k.hit_slot.cast()))?;
-        a.ptr_a = k.hit_slot.cast();
-        Ok(())
+        host_result!(sift_keyed_restore(k.scratch, rbytes.as_ptr(), rbytes.len() as u32, k.hit_slot.cast()))?;
+        Ok(PgRef::from_raw(k.hit_slot))
     }
 }
-pub fn keyed_run_inner(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_run_inner<'a>(
+    k: &'a RsKeyedDim,
+) -> Result<(Option<PgRef<'a, sift_abi::PgNode>>, Option<&'a [u8]>, bool), SiftError> {
+    let mut slot: *mut c_void = ptr::null_mut();
+    // SAFETY: `k` holds live PG executor handles for rescanning and flattening the inner tuple.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        sift_pg_base::host_result!(sift_keyed_rescan(
-            k.loop_ps.cast(),
-            k.inner.cast(),
-            k.key_slot.cast(),
-            &mut a.ptr_a
-        ))?;
-        a.flag_b = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
-        if slot_has_row(a.ptr_a.cast()) && !a.flag_b {
-            sift_pg_base::host_result!(sift_keyed_flatten(a.ptr_a, k.scratch, &mut a.bytes_a, &mut a.u32_a))?;
-        }
-        Ok(())
+        host_result!(sift_keyed_rescan(k.loop_ps.cast(), k.inner.cast(), k.key_slot.cast(), &mut slot))?;
+        let skip_keep = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
+        let row = if slot_has_row(slot.cast()) && !skip_keep {
+            let (mut ptr, mut len) = (ptr::null(), 0u32);
+            host_result!(sift_keyed_flatten(slot, k.scratch, &mut ptr, &mut len))?;
+            (!ptr.is_null()).then(|| opt_slice(ptr, len as usize))
+        } else {
+            None
+        };
+        Ok((PgRef::from_raw(slot.cast()), row, skip_keep))
     }
 }
-pub fn keyed_publish_guards(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            let epochs = shm_epochs();
-            a.flag_a = epochs.is_some();
-            if let Some((se, st)) = epochs {
-                a.u64_a = se;
-                a.u64_b = st;
-                a.u64_c = expr_epoch();
-                a.pkey.generation = type_epoch();
-                a.flag_b = dimcache_readable(&k.t, &k.shm_stamp)?;
-                a.flag_c = (sift_shm_mem_pressure(0) as u32) == SIFT_ADMIT_DENY;
+pub fn keyed_publish_guards(k: &RsKeyedDim) -> Result<Option<PublishGuards>, SiftError> {
+    let Some((shm_expr, shm_type)) = shm_epochs() else {
+        return Ok(None);
+    };
+    let readable = dimcache_readable(&k.t, &k.shm_stamp)?;
+    let admit_denied = (sift_shm_mem_pressure(0) as u32) == SIFT_ADMIT_DENY;
+    Ok(Some(PublishGuards {
+        shm_expr,
+        shm_type,
+        local_expr: expr_epoch(),
+        local_type: type_epoch(),
+        readable,
+        admit_denied,
+    }))
+}
+pub fn keyed_close_fallback(k: &mut RsKeyedDim) -> Result<(), SiftError> {
+    if k.dirty.get() && !k.ent.is_null() {
+        // SAFETY: `k.ent` is pinned or newly created for this keyed read.
+        let ent = unsafe { &mut *k.ent };
+        if !ent.dead {
+            if dimcache_expr_changed(ent, &k.t) || !dimcache_readable(&k.t, &ent.stamp)? {
+                ent.dead = true;
+            } else if k.pin.is_null() {
+                let _ = dimcache_ent_publish(&k.t, ent)?;
             }
         }
-        Ok(())
     }
+    k.dirty.set(false);
+    Ok(())
 }
-pub fn keyed_close_fallback(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_hash_key(bytes: &[u8]) -> (u64, u64) {
+    (hash_bytes_seeded(bytes, 0), hash_bytes_seeded(bytes, SIFT_FIB64))
+}
+pub fn keyed_next_start(k: &RsKeyedDim) -> Result<(), SiftError> {
+    // SAFETY: `k.loop_ps` and `k.wrappers` are live PG PlanState pointers.
+    unsafe { host_result!(sift_keyed_start(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len())) }
+}
+pub fn keyed_next_outer<'a>(
+    k: &'a RsKeyedDim,
+) -> Result<Option<(PgRef<'a, sift_abi::PgNode>, Option<PgRef<'a, sift_abi::PgNode>>)>, SiftError> {
+    let (mut outer, mut empty) = (ptr::null_mut(), ptr::null_mut());
+    // SAFETY: `k.loop_ps` and `k.hit_slot` are live PG executor pointers.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            if k.dirty && !k.ent.is_null() {
-                let ent = &mut *k.ent;
-                if !ent.dead {
-                    if dimcache_expr_changed(ent, &k.t) || !dimcache_readable(&k.t, &ent.stamp)? {
-                        ent.dead = true;
-                    } else if k.pin.is_null() {
-                        let _ = dimcache_ent_publish(&k.t, k.ent)?;
-                    }
-                }
-            }
-            k.dirty = false;
+        host_result!(sift_keyed_outer(k.loop_ps.cast(), k.hit_slot.cast(), &mut outer, &mut empty))?;
+        if !slot_has_row(outer.cast()) {
+            return Ok(None);
         }
-        Ok(())
+        Ok(PgRef::from_raw(outer.cast()).map(|o| (o, PgRef::from_raw(empty.cast()))))
     }
 }
-pub fn keyed_hash_key(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_next_finish(
+    k: &RsKeyedDim,
+    inner_slot: Option<PgRef<'_, sift_abi::PgNode>>,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut slot: *mut c_void = inner_slot.map_or(ptr::null_mut(), |s| s.as_ptr().cast());
+    // SAFETY: `k.loop_ps`, `k.wrappers`, and `inner_slot` are live PG executor pointers.
     unsafe {
-        a.u64_a = hash_bytes_seeded(opt_slice(a.bytes_a, a.u32_a as usize), 0);
-        a.u64_b = hash_bytes_seeded(opt_slice(a.bytes_a, a.u32_a as usize), SIFT_FIB64);
-        Ok(())
-    }
+        host_result!(sift_keyed_project(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len(), &mut slot))
+    }?;
+    Ok(slot.cast())
 }
-pub fn keyed_setup_shm_local(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a.cast())?;
-        Ok(())
-    }
+pub fn keyed_readable(k: &RsKeyedDim, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
+    dimcache_readable(&k.t, stamp)
 }
-pub fn keyed_next_start(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_fallback_open(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+    // SAFETY: `k.t.mcx` and `DimEnt` cache entries are managed in backend-local cache memory contexts.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        sift_pg_base::host_result!(sift_keyed_start(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len()))?;
-        Ok(())
-    }
-}
-pub fn keyed_next_outer(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        sift_pg_base::host_result!(sift_keyed_outer(k.loop_ps.cast(), k.hit_slot.cast(), &mut a.ptr_a, &mut a.ptr_b))?;
-        a.flag_a = slot_has_row(a.ptr_a.cast());
-        Ok(())
-    }
-}
-pub fn keyed_next_finish(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        host_result!(sift_keyed_project(k.loop_ps.cast(), k.wrappers.as_ptr().cast(), k.wrappers.len(), &mut a.ptr_a))?;
-        Ok(())
-    }
-}
-pub fn keyed_readable(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        a.flag_b = dimcache_readable(&k.t, &a.stamp)?;
-        Ok(())
-    }
-}
-pub fn keyed_fallback_open(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            let mut e = dimcache_ent_find(&k.t);
-            if !e.is_null() && (*e).pins != 0 {
-                return Ok(());
-            }
-            if !e.is_null() {
-                k.pin = dimcache_ent_pin(e, k.t.mcx)?;
-                let ent = &mut *e;
-                if dimcache_expr_changed(ent, &k.t)
-                    || !dimcache_same_storage(ent, &k.t)?
-                    || !dimcache_readable(&k.t, &ent.stamp)?
-                {
-                    ent.dead = true;
-                    dimcache_pin_release_cb(k.pin.cast());
-                    k.pin = ptr::null_mut();
-                    e = ptr::null_mut();
-                }
-            }
-            if !e.is_null() && !sift_cache_room(0) {
-                return Ok(());
-            }
-            if e.is_null() {
-                if !dimcache_journal_stamp(&mut k.t)? || !dimcache_readable(&k.t, &k.t.stamp)? {
-                    return Ok(());
-                }
-                let rcx = dimcache_read_cx_res(&mut k.t)?;
-                e = dimcache_ent_new(&k.t)?;
-                host_result!(sift_keyed_table(rcx.cast(), (&raw mut (*e).probes).cast()))?;
-            }
-            k.ent = e;
-            pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;
-            a.flag_a = true;
+        let mut e = dimcache_ent_find(&k.t);
+        if !e.is_null() && (*e).pins != 0 {
+            return Ok(false);
         }
-        Ok(())
-    }
-}
-pub fn keyed_stamp(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        a.flag_b = dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?;
-        Ok(())
-    }
-}
-pub fn keyed_shm_upsert(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            let ways_ptr = shm_lock(a.u32_a, true)?;
-            let ways_c = sift_pg_base::guard::opt_slice_mut(ways_ptr, KEYED_SCOPE_WAYS);
-            if ways_c.len() < KEYED_SCOPE_WAYS {
-                sift_keyed_scope_unlock();
-                return Ok(());
+        let mcx = PgRef::from_raw(k.t.mcx).ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
+        if !e.is_null() {
+            let ent = &mut *e;
+            k.pin = dimcache_ent_pin(ent, mcx)?;
+            if dimcache_expr_changed(ent, &k.t)
+                || !dimcache_same_storage(ent, &k.t)?
+                || !dimcache_readable(&k.t, &ent.stamp)?
+            {
+                ent.dead = true;
+                dimcache_pin_release_cb(k.pin.cast());
+                k.pin = ptr::null_mut();
+                e = ptr::null_mut();
             }
-            let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
-            let skey: ScopeKey = a.skey.into();
-            let plan = plan_scope_upsert(&ways, &skey, a.u64_a, a.u64_b, a.flag_a, a.u64_c);
-            match plan {
-                sift_agg_vexpr::dim_cache_keyed::ScopeUpsertPlan::CheckRaced { raced_gen, raced_stamp } => {
-                    a.flag_b = true;
-                    a.u64_c = raced_gen;
-                    a.stamp = CSiftConnStamp {
-                        lineage: raced_stamp.lineage,
-                        xmin: raced_stamp.xmin,
-                        reserved: raced_stamp.reserved,
-                    };
-                }
-                sift_agg_vexpr::dim_cache_keyed::ScopeUpsertPlan::Install { way, replace_key } => {
-                    a.flag_b = false;
-                    let (mut new_gen, mut tick) = (0, 0);
-                    sift_keyed_generation(&mut new_gen, &mut tick);
-                    a.u64_c = new_gen;
-                    a.stamp = k.t.stamp;
-                    let mut slot: ScopeSlot = ways_c[way].into();
-                    apply_scope_install(sift_agg_vexpr::dim_cache_keyed::ApplyScopeInstallArgs {
-                        slot: &mut slot,
-                        skey,
-                        replace_key,
-                        new_gen,
-                        cur_expr: a.u64_a,
-                        cur_type: a.u64_b,
-                        stamp: sift_agg_vexpr::dim_cache_keyed::ConnStamp {
-                            lineage: k.t.stamp.lineage,
-                            xmin: k.t.stamp.xmin,
-                            reserved: k.t.stamp.reserved,
-                        },
-                        tick,
-                    });
-                    ways_c[way] = slot.into();
-                }
-            }
-            sift_keyed_scope_unlock();
         }
-        Ok(())
+        if !e.is_null() && !sift_cache_room(0) {
+            return Ok(false);
+        }
+        if e.is_null() {
+            if !dimcache_journal_stamp(&mut k.t)? || !dimcache_readable(&k.t, &k.t.stamp)? {
+                return Ok(false);
+            }
+            let rcx = dimcache_read_cx_res(&mut k.t)?;
+            e = dimcache_ent_new(&k.t)?;
+            host_result!(sift_keyed_table(rcx.cast(), (&raw mut (*e).probes).cast()))?;
+        }
+        k.ent = e;
+        pg_mcxt_register(k.t.mcx, probe_abort_cb, core::ptr::from_mut(k).cast())?;
+        Ok(true)
     }
 }
-pub fn keyed_shm_lookup(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        a.flag_b = sift_shm_dhash_visit(
+pub fn keyed_stamp(k: &mut RsKeyedDim) -> Result<bool, SiftError> {
+    Ok(dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?)
+}
+pub fn keyed_shm_upsert(
+    k: &RsKeyedDim,
+    set: u32,
+    skey_c: &CShmKeyedScopeKey,
+    cur_expr: u64,
+    cur_type: u64,
+    type_sensitive: bool,
+    stale_gen: u64,
+) -> Result<Option<ShmUpsertResult>, SiftError> {
+    let guard = ScopeLockGuard::lock(set, true)?;
+    if guard.ways.len() < KEYED_SCOPE_WAYS {
+        return Ok(None);
+    }
+    let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| guard.ways[i].into());
+    let skey: ScopeKey = (*skey_c).into();
+    match plan_scope_upsert(&ways, &skey, cur_expr, cur_type, type_sensitive, stale_gen) {
+        ScopeUpsertPlan::CheckRaced { raced_gen, raced_stamp } => Ok(Some(ShmUpsertResult::Raced(
+            raced_gen,
+            CSiftConnStamp { lineage: raced_stamp.lineage, xmin: raced_stamp.xmin, reserved: raced_stamp.reserved },
+        ))),
+        ScopeUpsertPlan::Install { way, replace_key } => {
+            let (mut new_gen, mut tick) = (0, 0);
+            // SAFETY: `sift_keyed_generation` writes two `u64` out-parameters.
+            unsafe { sift_keyed_generation(&mut new_gen, &mut tick) };
+            let mut slot: ScopeSlot = guard.ways[way].into();
+            apply_scope_install(sift_agg_vexpr::dim_cache_keyed::ApplyScopeInstallArgs {
+                slot: &mut slot,
+                skey,
+                replace_key,
+                new_gen,
+                cur_expr,
+                cur_type,
+                stamp: ConnStamp { lineage: k.t.stamp.lineage, xmin: k.t.stamp.xmin, reserved: k.t.stamp.reserved },
+                tick,
+            });
+            guard.ways[way] = slot.into();
+            Ok(Some(ShmUpsertResult::Installed(new_gen, k.t.stamp)))
+        }
+    }
+}
+pub fn keyed_shm_lookup(pkey: &CShmKeyedProbeKey, phash: u64) -> Option<CShmKeyedProbeVal> {
+    let mut pval = CShmKeyedProbeVal::default();
+    // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
+    let found = unsafe {
+        sift_shm_dhash_visit(
             sift_keyed_probes(),
-            (&raw const a.pkey).cast(),
-            a.u64_a,
+            (pkey as *const CShmKeyedProbeKey).cast(),
+            phash,
             Some(keyed_probe_read_cb),
-            (&raw mut a.pval).cast(),
-        );
-        Ok(())
-    }
+            (&raw mut pval).cast(),
+        )
+    };
+    found.then_some(pval)
 }
-pub fn keyed_shm_insert(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_shm_insert(pkey: &CShmKeyedProbeKey, phash: u64, pval: &CShmKeyedProbeVal) {
+    // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     unsafe {
-        {
-            let _ = sift_shm_dhash_insert_capped(
-                sift_keyed_probes().cast(),
-                (&raw const a.pkey).cast(),
-                a.u64_a,
-                KEYED_PROBE_SHARD_CAP,
-                Some(keyed_probe_store_cb),
-                (&raw mut a.pval).cast(),
-            );
-        }
-        Ok(())
+        let _ = sift_shm_dhash_insert_capped(
+            sift_keyed_probes().cast(),
+            (pkey as *const CShmKeyedProbeKey).cast(),
+            phash,
+            KEYED_PROBE_SHARD_CAP,
+            Some(keyed_probe_store_cb),
+            (pval as *const CShmKeyedProbeVal).cast_mut().cast(),
+        );
     }
 }
 pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
+    // SAFETY: `sift_keyed_size` and `sift_dsm_note_mapped_bytes` read/report shared memory usage.
     unsafe {
-        {
-            let bytes = sift_pg_base::guard::host_out(0, |output, eb| sift_keyed_size(output, eb))?;
-            note_mapped_bytes(c"sift_keyed_dim_1", bytes);
-        }
-        Ok(())
+        let bytes = sift_pg_base::guard::host_out(0, |output, eb| sift_keyed_size(output, eb))?;
+        note_mapped_bytes(c"sift_keyed_dim_1", bytes);
+    }
+    Ok(())
+}
+pub fn keyed_local_probe_find<'a>(
+    k: &'a RsKeyedDim,
+    kbytes: &[u8],
+) -> Result<Option<Option<PgRef<'a, sift_abi::PgNode>>>, SiftError> {
+    let (mut found, mut result) = (false, ptr::null_mut());
+    // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes` is the extracted key.
+    unsafe {
+        let probes = (*k.ent).probes;
+        host_result!(sift_keyed_find(probes.cast(), kbytes.as_ptr(), k.hit_slot.cast(), &mut found, &mut result))?;
+        Ok(found.then(|| PgRef::from_raw(result.cast())))
     }
 }
-pub fn keyed_local_probe_find(a: &mut CDkArgs) -> Result<(), SiftError> {
+pub fn keyed_local_probe_keep(k: &RsKeyedDim, kbytes: &[u8], rbytes: Option<&[u8]>) -> Result<(), SiftError> {
+    let (rptr, rlen) = match rbytes {
+        Some(b) => (b.as_ptr(), b.len() as u32),
+        None => (ptr::null(), 0),
+    };
+    // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes`/`rbytes` are valid slices.
     unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            let probes = (*k.ent).probes;
-            host_result!(sift_keyed_find(probes.cast(), a.bytes_a, k.hit_slot.cast(), &mut a.flag_b, &mut a.ptr_a))?;
-        }
-        Ok(())
-    }
-}
-pub fn keyed_local_probe_keep(a: &mut CDkArgs) -> Result<(), SiftError> {
-    unsafe {
-        let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            let e = &mut *k.ent;
-            let before = sift_cache_cx_bytes(e.cx);
-            let limit = sift_cache_limit_bytes();
-            if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
-                k.dirty = true;
-                host_result!(sift_keyed_insert(e.probes.cast(), e.cx.cast(), a.bytes_a, a.u32_a, a.bytes_b, a.u32_b))?;
-                let after = sift_cache_cx_bytes(e.cx);
-                if before != after {
-                    if !k.pin.is_null() {
-                        sift_cache_resync_context(e.cx);
-                        e.dead = !sift_cache_commit();
-                    } else {
-                        e.dead = after > limit;
-                    }
+        let e = &mut *k.ent;
+        let before = sift_cache_cx_bytes(e.cx);
+        let limit = sift_cache_limit_bytes();
+        if (kbytes.len() + rlen as usize) <= limit && before <= limit {
+            k.dirty.set(true);
+            host_result!(sift_keyed_insert(
+                e.probes.cast(),
+                e.cx.cast(),
+                kbytes.as_ptr(),
+                kbytes.len() as u32,
+                rptr,
+                rlen
+            ))?;
+            let after = sift_cache_cx_bytes(e.cx);
+            if before != after {
+                if !k.pin.is_null() {
+                    sift_cache_resync_context(e.cx);
+                    e.dead = !sift_cache_commit();
+                } else {
+                    e.dead = after > limit;
                 }
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
-unsafe extern "C" fn keyed_local_drop_cb(p: *mut c_void) {
-    unsafe { keyed_local_drop(p.cast()) };
-}
 pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    if slot.is_null() {
-        return Ok(());
+    if !slot.is_null() {
+        crate::plan::host::pg::drop_slot(slot.cast())?;
     }
-    unsafe {
-        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| sift_pg_agg_exec::abi::pg_sys::ExecDropSingleTupleTableSlot(slot))
-    }
+    Ok(())
 }
 pub fn nestloop_params(loop_ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
@@ -500,16 +512,14 @@ pub fn nestloop_params(loop_ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::
     Ok(p1.secondary)
 }
 pub fn shm_bump_expr() {
+    // SAFETY: increments backend-visible shared expression epoch.
     unsafe { sift_keyed_bump_expr() }
 }
 pub fn shm_bump_type() {
+    // SAFETY: increments backend-visible shared type epoch.
     unsafe { sift_keyed_bump_type() }
 }
 pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
+    // SAFETY: attaches (or creates) the shared keyed dimension cache segment.
     sift_pg_base::guard::host_out(false, |output, eb| unsafe { sift_keyed_attach(create, output, eb) })
-}
-fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_keyed_scope_lock(set, exclusive, output, eb)
-    })
 }
