@@ -49,12 +49,12 @@ impl<'a> IndexState<'a> {
 
     pub(super) fn of_searched(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, PgError> {
         // SAFETY: the relations stay open while they are borrowed.
-        unsafe { Self::open(relations.index(), cx) }
+        unsafe { Self::open(relations.index().as_ptr(), cx) }
     }
 
     pub(super) fn of_values(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, PgError> {
         // SAFETY: the relations stay open while they are borrowed.
-        unsafe { Self::open(relations.values(), cx) }
+        unsafe { Self::open(relations.values().as_ptr(), cx) }
     }
 
     pub(super) const fn get(&self) -> &CSiftIndexState {
@@ -95,7 +95,7 @@ impl Drop for IndexState<'_> {
 impl ValueAnalyzer {
     pub(super) fn of_values(relations: &Relations) -> Result<Self, SiftError> {
         // SAFETY: the relations are open.
-        let config = unsafe { index_analyzer_config(relations.values()) }?;
+        let config = unsafe { index_analyzer_config(relations.values().as_ptr()) }?;
         RsAnalyzer::open(config).map(Self)
     }
 
@@ -145,11 +145,9 @@ impl SearchPlan<'_> {
         emit: &mut dyn FnMut(u32, &PageRows) -> Result<bool, SiftError>,
     ) -> Result<i64, SiftError> {
         let (index, table) = (relations.index(), relations.table());
-        // SAFETY: the relations stay open, and the function that asks has an active snapshot.
-        let mut rows = unsafe {
-            let directory = ReadDirectory { index, version: sift_plan_dir_version(self.plan) };
-            VisibleRows::open(table, Some(index), Some(directory), cx)
-        }?;
+        // SAFETY: this value keeps the plan.
+        let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
+        let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
         let visibility = rows.visibility().cast();
         let mut pages = MatchPages { readable: ReadableRows::open(relations, cx)?, emit };
         let mut start = Some(first);

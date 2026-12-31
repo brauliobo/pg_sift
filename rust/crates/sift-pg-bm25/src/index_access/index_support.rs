@@ -11,10 +11,10 @@ use crate::index_access::sqlstate::INTERNAL_ERROR;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ChangeVarNodes, OutputFunctionCall, RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors,
-    fmgr_info_cxt, get_rel_relkind, index_close, index_open, lappend, list_copy, make_func_expr, make_opclause,
-    memory_context_alloc_zero, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
-    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender,
-    sift_spool_arena_init, table_open, table_slot_create, try_index_open, tuplestore_putvalues,
+    fmgr_info_cxt, get_rel_relkind, lappend, list_copy, make_func_expr, make_opclause, memory_context_alloc_zero,
+    pg_detoast_datum_packed, pull_vars_of_level, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive,
+    shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_open, table_slot_create,
+    tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan::ast::node_inspect;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -22,8 +22,8 @@ use core::ptr;
 use sift_abi::handles::DsmSegment;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr, list_len};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
@@ -42,6 +42,10 @@ pub(crate) unsafe fn type_outfn_setup_rs(
 }
 pub(crate) unsafe fn outfn_call_rs(finfo: *mut c_void, val: u64, out_cstr: &mut *mut c_char) -> Result<(), SiftError> {
     guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
+}
+/// Tells if one of the indexes answers queries of `analyzer`.
+fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {
+    guarded_call(|| indexes.iter().any(|&index| crate::index_access::funcs::sift_index_serves(index, analyzer)))
 }
 pub(crate) unsafe fn match_selectivity_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -63,33 +67,25 @@ pub(crate) unsafe fn match_selectivity_rs(
     let mut sel = crate::index_access::funcs::DEFAULT_MATCH_SEL;
     if n > 0 {
         oids[..n].sort_unstable();
-        guarded_call(|| unsafe {
-            let an = named_oid.unwrap_or_else(|| {
-                let mut dflt = false;
-                for &oid in &oids[..n] {
-                    dflt |= crate::index_access::funcs::sift_index_serves(oid, 0);
-                }
-                if !dflt { oids[0] } else { 0 }
-            });
-            for &oid in &oids[..n] {
-                if !crate::index_access::funcs::sift_index_serves(oid, an) {
-                    continue;
-                }
-                let idx = index_open(oid, ACCESS_SHARE_LOCK);
-                let info = unwrap_or_raise(index_info(&*idx));
-                if info.relkind != RELKIND_HAS_STORAGE_I {
-                    index_close(idx, ACCESS_SHARE_LOCK);
-                    continue;
-                }
-                let mut qt = stats.query;
-                let mut est = crate::eval_api::CSiftEstimate::default();
-                sift_estimate_cached(idx, &mut qt, 1, &mut est);
-                index_close(idx, ACCESS_SHARE_LOCK);
-                let denom = if rel_tuples > 0.0 { rel_tuples } else { est.ndocs }.max(1.0);
-                sel = est.docs / denom;
-                break;
+        let analyzer = match named_oid {
+            Some(analyzer) => analyzer,
+            None if serves_any(&oids[..n], 0)? => 0,
+            None => oids[0],
+        };
+        for &oid in &oids[..n] {
+            if !serves_any(&[oid], analyzer)? {
+                continue;
             }
-        })?;
+            let index = OpenRel::index(oid, LockMode::ACCESS_SHARE)?;
+            if index.kind() != RELKIND_HAS_STORAGE_I as u8 {
+                continue;
+            }
+            let (mut query, mut estimate) = (stats.query, crate::eval_api::CSiftEstimate::default());
+            // SAFETY: the index is open, and the query is the one of the caller.
+            guarded_call(|| unsafe { sift_estimate_cached(index.as_ptr(), &mut query, 1, &mut estimate) })?;
+            sel = estimate.docs / if rel_tuples > 0.0 { rel_tuples } else { estimate.ndocs }.max(1.0);
+            break;
+        }
     }
     Ok(sel.clamp(0.0, 1.0))
 }
@@ -295,52 +291,49 @@ pub(crate) unsafe fn keyed_indexes_rs(
     cap: c_int,
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::KeyedRelation::run_checked(|r| {
-                r.root = root.cast();
-                r.expression = expr.cast();
-            });
-            if !a.valid {
-                *n_out = 0;
-                return;
-            }
-            let (relid, tbl_oid) = (a.relid as c_int, a.oid as u32);
-            let h = relation_open(tbl_oid, ACCESS_SHARE_LOCK);
-            let mut n = 0usize;
-            let cap_u = cap.max(0) as usize;
-            for oid in unwrap_or_raise(indexes_of(&*h)) {
-                let idx = try_index_open(oid, ACCESS_SHARE_LOCK);
-                if idx.is_null() {
-                    continue;
-                }
-                let info = unwrap_or_raise(index_info(&*idx));
-                if info.is_sift_am && info.is_valid && !info.has_pred {
-                    let mut ks = [0i32; 32];
-                    let ki = requests::IndexKeys::run_checked(|r| {
-                        r.index = idx.cast();
-                        r.keys = ks.as_mut_ptr().cast();
-                    });
-                    let ex = ki.descriptor;
-                    ChangeVarNodes(ex.cast(), 1, relid, 0);
-                    if crate::planner_maintenance::exports_plan::sift_key_is_whole(
-                        info.nkeyatts,
-                        ks.as_ptr(),
-                        ex.cast(),
-                        relid as u32,
-                        expr,
-                    ) && n < cap_u
-                    {
-                        *oids_out.add(n) = oid;
-                        n += 1;
-                    }
-                }
-                index_close(idx, ACCESS_SHARE_LOCK);
-            }
-            relation_close(h, ACCESS_SHARE_LOCK);
-            *n_out = n as c_int;
+    *n_out = 0;
+    // SAFETY: the caller passes nodes of the query that is planned.
+    let relation = guarded_call(|| unsafe {
+        requests::KeyedRelation::run_checked(|r| {
+            r.root = root.cast();
+            r.expression = expr.cast();
         })
+    })?;
+    if !relation.valid {
+        return Ok(());
     }
+    let table = OpenRel::any(relation.oid as u32, LockMode::ACCESS_SHARE)?;
+    let mut count = 0;
+    for oid in indexes_of(&table)? {
+        let Some(index) = OpenRel::existing(oid, LockMode::ACCESS_SHARE)? else { continue };
+        let info = index_info(&index)?;
+        if !info.is_sift_am || !info.is_valid || info.has_pred {
+            continue;
+        }
+        // SAFETY: the index is open, and has at most as many keys as there is room for.
+        let is_key = guarded_call(|| unsafe {
+            let mut keys = [0i32; 32];
+            let expressions = requests::IndexKeys::run_checked(|r| {
+                r.index = index.as_ptr().cast();
+                r.keys = keys.as_mut_ptr().cast();
+            });
+            ChangeVarNodes(expressions.descriptor.cast(), 1, relation.relid as c_int, 0);
+            crate::planner_maintenance::exports_plan::sift_key_is_whole(
+                info.nkeyatts,
+                keys.as_ptr(),
+                expressions.descriptor.cast(),
+                relation.relid as u32,
+                expr,
+            )
+        })?;
+        if is_key && count < cap.max(0) as usize {
+            // SAFETY: the caller has room for `cap` ids.
+            unsafe { *oids_out.add(count) = oid };
+            count += 1;
+        }
+    }
+    *n_out = count as c_int;
+    Ok(())
 }
 unsafe fn conjunct_matches_rs(n: *mut PgNode, varno: i64, match_fn: u64, match_idx_fn: u64) -> bool {
     if n.is_null() {

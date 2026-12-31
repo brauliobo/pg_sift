@@ -5,7 +5,7 @@ pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub(crate) use crate::pg::externs::{
     BufferGetBlockNumber, ConditionalLockPage, FreeExecutorState, GetCurrentSubTransactionId, MemoryContextDelete,
     bms_is_member, bms_is_subset, clamp_row_est, construct_array, get_element_type, get_op_opfamily_strategy,
-    get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree, relation_close, table_close,
+    get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree, table_close,
 };
 pub(crate) use crate::pg::server::{
     ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
@@ -13,8 +13,8 @@ pub(crate) use crate::pg::server::{
     MakeSingleTupleTableSlot, TupleDescInitEntry, add_path, bms_add_member, contain_subplans,
     contain_volatile_functions, copyObjectImpl, equal, estimate_num_groups, exprCollation, exprType, fmgr_info,
     get_commutator, get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int,
-    list_concat, list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, relation_open,
-    shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
+    list_concat, list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, shm_mq_attach,
+    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open, table_slot_create,
 };
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;

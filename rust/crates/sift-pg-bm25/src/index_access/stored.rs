@@ -3,10 +3,8 @@ use crate::index_access::check_interrupts;
 use core::ffi::c_void;
 use sift_bm25::toast::{Compression, decode};
 use sift_host::SiftError;
-use sift_pg_base::pg::{PgError, guard};
-use sift_pg_base::sys::pg::{
-    self, Oid, Relation, ToastCompressionId, varatt_external, varatt_indirect, vartag_external,
-};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, guard};
+use sift_pg_base::sys::pg::{self, Oid, ToastCompressionId, varatt_external, varatt_indirect, vartag_external};
 
 const FETCH_BYTES: usize = 8192;
 const HEADER: usize = size_of::<u32>();
@@ -147,7 +145,7 @@ impl Packing {
 
 /// Reads an external value a block at a time.
 struct Chunks {
-    table: Relation,
+    table: OpenRel,
     external: External,
     fetched: usize,
     chunk: Vec<u32>,
@@ -157,8 +155,7 @@ struct Chunks {
 
 impl Chunks {
     fn open(external: External) -> Result<Self, PgError> {
-        // SAFETY: opening a table by its id is possible for every id, and raises for one that has none.
-        let table = guard(|| unsafe { pg::table_open(external.table, pg::AccessShareLock) })?;
+        let table = OpenRel::table(external.table, LockMode::ACCESS_SHARE)?;
         Ok(Self { table, external, fetched: 0, chunk: vec![0; 1 + FETCH_BYTES / HEADER], at: 0, end: 0 })
     }
 
@@ -176,8 +173,8 @@ impl Chunks {
         let External { id, size, .. } = self.external;
         // SAFETY: the table is open, and the chunk has room for a header and a block.
         guard(|| unsafe {
-            let chunk = self.chunk.as_mut_ptr().cast();
-            pg::table_relation_fetch_toast_slice(self.table, id, size as i32, self.fetched as i32, count as i32, chunk);
+            let (table, chunk) = (self.table.as_ptr().cast(), self.chunk.as_mut_ptr().cast());
+            pg::table_relation_fetch_toast_slice(table, id, size as i32, self.fetched as i32, count as i32, chunk);
         })?;
         self.fetched += count;
         (self.at, self.end) = (0, count);
@@ -197,12 +194,5 @@ impl Chunks {
             bytes = tail;
         }
         Ok(true)
-    }
-}
-
-impl Drop for Chunks {
-    fn drop(&mut self) {
-        // SAFETY: this value opened the table with this lock.
-        unsafe { pg::table_close(self.table, pg::AccessShareLock) };
     }
 }

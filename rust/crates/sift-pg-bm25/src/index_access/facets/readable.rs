@@ -75,10 +75,11 @@ impl RlsHost for ReadableBatch<'_, '_> {
 
 impl<'a> ReadableRows<'a> {
     /// `None` when no policy limits what the user reads.
-    pub(super) fn open(relations: &Relations, cx: McxtRef<'a>) -> Result<Option<Self>, PgError> {
-        let table: pg::Relation = relations.table().cast();
+    pub(super) fn open(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Option<Self>, PgError> {
+        let table = relations.table();
         // SAFETY: the table is open.
         let name = guard(|| unsafe {
+            let table = table.as_ptr().cast::<pg::RelationData>();
             let policies = pg::check_enable_rls(pg::RelationGetRelid(table), pg::InvalidOid, false);
             (policies == pg::RLS_ENABLED as c_int).then(|| {
                 let schema = pg::get_namespace_name((*(*table).rd_rel).relnamespace);
@@ -91,8 +92,7 @@ impl<'a> ReadableRows<'a> {
         let condition = b" WHERE ctid OPERATOR(pg_catalog.=) ANY ($1)";
         let query = [b"SELECT ctid FROM ONLY ", name, condition].concat();
         let query = CString::new(query).map_err(|_| PgError::new(INTERNAL_ERROR, "a table name holds a zero byte"))?;
-        // SAFETY: the table is open for the search, which has an active snapshot.
-        let rows = unsafe { VisibleRows::open(table.cast(), None, None, cx) }?;
+        let rows = VisibleRows::open(table, None, None, cx)?;
         Ok(Some(Self { rows, query, pages: Vec::new(), queued: 0, passed: 0, stopped: false }))
     }
 

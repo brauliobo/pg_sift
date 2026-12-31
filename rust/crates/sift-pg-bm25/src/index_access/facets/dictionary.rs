@@ -9,7 +9,7 @@ use crate::dict::DictIter;
 use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::host::{pg_pfree, unwrap_or_raise};
 use crate::index_access::child_context;
-use crate::index_access::host::system::{bm25a_mcxt_mem_allocated, bm25a_rel_nblocks_try};
+use crate::index_access::host::system::bm25a_mcxt_mem_allocated;
 use crate::index_access::safe_requests::{count_visit, limit};
 use crate::index_access::visible_rows::VisibleRows;
 use crate::index_access::{check_interrupts, pack_tid};
@@ -25,7 +25,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_dicts};
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtRef, PgMemCtx, guard};
+use sift_pg_base::pg::{McxtRef, PgMemCtx, RelFields, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 
@@ -224,8 +224,7 @@ impl<'a> PostingCounter<'a> {
     /// Tells if it costs less to read the matches than the dictionaries.
     fn reads_rows(&self, values: &IndexState<'_>, first: u32, matches: i64) -> Result<bool, SiftError> {
         let (rows, relations) = (&self.rows, self.request.relations);
-        // SAFETY: the table is open.
-        let blocks = if rows.chunk_cut { unsafe { bm25a_rel_nblocks_try(relations.table()) }? } else { 0 };
+        let blocks = if rows.chunk_cut { relations.table().blocks()? } else { 0 };
         let start = rows.qsb.first().map_or(0, |entry| entry.sb);
         let (superblocks, end) = (rows.qsb.len() as i64, rows.cutoff_sb);
         let most = forward_dict_threshold(rows.chunk_cut, superblocks, start, end, first, blocks.into(), matches);
@@ -233,7 +232,7 @@ impl<'a> PostingCounter<'a> {
         for entry in values.segments().iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
             // SAFETY: the index is open, and the header is a copy that is freed here.
             unsafe {
-                let header = seg_read_header(relations.values(), entry)?;
+                let header = seg_read_header(relations.values().as_ptr(), entry)?;
                 terms += (*header).nterms;
                 pg_pfree(header);
             }
@@ -247,8 +246,7 @@ impl<'a> PostingCounter<'a> {
     fn count_rows(&mut self, values: &IndexState<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
         count_visit(VISIT_COUNT_FORWARD);
         let (relations, mut analyzer) = (self.request.relations, values.analyzer()?);
-        // SAFETY: the relations stay open, and the function that asks has an active snapshot.
-        let mut visible = unsafe { VisibleRows::open(relations.table(), Some(relations.values()), None, cx) }?;
+        let mut visible = VisibleRows::open(relations.table(), Some(relations.values()), None, cx)?;
         let sums = &mut self.sums;
         self.rows.walk_tids(|block, offset| {
             check_interrupts()?;

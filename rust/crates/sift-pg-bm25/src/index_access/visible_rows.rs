@@ -7,8 +7,9 @@ use crate::seg_abi::CItemPointerData;
 use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_abi::handles::Varlena;
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError, RelFields, guard};
 use sift_pg_base::sys::pg::{self, BlockIdData, ItemPointerData, TupleTableSlot};
 
 /// Reads the rows of a table that the active snapshot sees, and their documents in one of its indexes.
@@ -20,8 +21,8 @@ pub(crate) struct VisibleRows<'a> {
 
 /// The version of the directory of an index that a search read, which tells what its rows can skip.
 #[derive(Clone, Copy)]
-pub(crate) struct ReadDirectory {
-    pub index: *mut HostRel,
+pub(crate) struct ReadDirectory<'a> {
+    pub index: &'a HostRel,
     pub version: u32,
 }
 
@@ -36,25 +37,32 @@ pub(crate) fn item_key(tid: ItemPointerData) -> u64 {
 }
 
 impl<'a> VisibleRows<'a> {
-    /// # Safety
-    /// `table` and the indexes must be open for `'a`, the indexes on that table, with an active snapshot.
-    pub(crate) unsafe fn open(
-        table: *mut HostRel,
-        documents_of: Option<*mut HostRel>,
-        directory: Option<ReadDirectory>,
+    /// The indexes must be on `table`, and a snapshot must be active.
+    pub(crate) fn open(
+        table: &'a HostRel,
+        documents_of: Option<&'a HostRel>,
+        directory: Option<ReadDirectory<'a>>,
         cx: McxtRef<'a>,
     ) -> Result<Self, PgError> {
+        let indexes = [documents_of, directory.map(|read| read.index)];
+        if indexes.iter().flatten().any(|index| index.indexed_table() != Some(table.oid())) {
+            return Err(SiftError::invariant("sift: rows are read through an index of another table").into());
+        }
+        // SAFETY: reads the state of this backend.
+        if !unsafe { pg::ActiveSnapshotSet() } {
+            return Err(SiftError::invariant("sift: rows are read without a snapshot").into());
+        }
         let visibility: *mut CSiftVis = cx.zeroed::<CSiftVis>()?.leak();
-        let (index, version) = directory.map_or((core::ptr::null_mut(), 0), |read| (read.index, read.version));
-        // SAFETY: the caller holds the relations open, and the parts are made in `cx`.
+        let (index, version) = directory.map_or((core::ptr::null_mut(), 0), |read| (read.index.as_ptr(), read.version));
+        // SAFETY: the relations are open, a snapshot is active, and the parts are made in `cx`.
         let slot = cx.switch(|| {
             guard(|| unsafe {
-                sift_vis_begin(visibility, table, pg::GetActiveSnapshot().cast(), index, version);
-                pg::table_slot_create(table.cast(), core::ptr::null_mut())
+                sift_vis_begin(visibility, table.as_ptr(), pg::GetActiveSnapshot().cast(), index, version);
+                pg::table_slot_create(table.as_ptr().cast(), core::ptr::null_mut())
             })
         })?;
-        // SAFETY: as above.
-        let keys = documents_of.map(|index| unsafe { KeyValues::open(index, slot, cx) }).transpose()?;
+        // SAFETY: the index is open, and the slot is one of its table.
+        let keys = documents_of.map(|index| unsafe { KeyValues::open(index.as_ptr(), slot, cx) }).transpose()?;
         Ok(Self { visibility, slot, keys })
     }
 

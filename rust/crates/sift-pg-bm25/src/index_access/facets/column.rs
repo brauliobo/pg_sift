@@ -11,17 +11,18 @@ use crate::guard::opt_slice;
 use crate::index_access::block_sb;
 use crate::index_access::child_context;
 use crate::index_access::host::system::bm25a_format_version;
-use crate::index_access::safe_requests::{count_visit, limit};
+use crate::index_access::safe_requests::{count_visit, indexes_of, limit};
 use crate::index_access::visible_rows::VisibleRows;
 use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::pg::externs::sift_tbl_is_table;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard, list_oids};
-use sift_pg_base::sys::pg::{self, AttrNumber, Relation};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, guard};
+use sift_pg_base::sys::pg::{self, AttrNumber, RelationData};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
 use std::collections::HashMap;
@@ -32,8 +33,9 @@ const COUNTED_VALUE_BYTES: usize = 272;
 
 /// The stored column that holds the values of a keyword index.
 struct FacetColumn<'a> {
-    table: Relation,
-    index: Relation,
+    table: &'a HostRel,
+    /// The index that has the column, unless the table stores it.
+    index: Option<OpenRel>,
     store: FacetStore,
     context: PhantomData<McxtRef<'a>>,
 }
@@ -54,51 +56,44 @@ enum Value<'b> {
 impl<'a> FacetColumn<'a> {
     /// `None` when no store has the column.
     fn open(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Option<Self>, PgError> {
-        let (table, values): (Relation, Relation) = (relations.table().cast(), relations.values().cast());
-        // SAFETY: the relations stay open, each index is open while it is asked, and the context outlives the column.
-        let found = guard(|| unsafe {
-            let keys = (*values).rd_index;
+        let (table, values) = (relations.table(), relations.values());
+        // SAFETY: the relations are open.
+        let attribute = guard(|| unsafe {
+            let keys = (*values.as_ptr().cast::<RelationData>()).rd_index;
             let first = (&raw const (*keys).indkey.values).cast::<AttrNumber>();
             let attribute = if (*keys).indnkeyatts == 1 { *first } else { 0 };
             if attribute <= 0 {
                 return None;
             }
-            let type_id = (*pg::TupleDescAttr((*table).rd_att, attribute as usize - 1)).atttypid;
-            if !matches!(type_id, pg::TEXTOID | pg::VARCHAROID) {
-                return None;
-            }
-            if sift_tbl_is_table(relations.table()) {
-                let store = sift_facet_column_of_table(relations.table(), attribute, cx.as_ptr());
-                return store.map(|store| (ptr::null_mut(), store));
-            }
-            let indexes = pg::RelationGetIndexList(table);
-            list_oids(indexes.cast()).find_map(|id| {
-                let index = pg::index_open(id, pg::AccessShareLock);
-                let store = sift_facet_column_of_index(index.cast(), attribute);
-                if store.is_none() {
-                    pg::index_close(index, pg::AccessShareLock);
-                }
-                store.map(|store| (index, store))
-            })
+            let columns = (*table.as_ptr().cast::<RelationData>()).rd_att;
+            let type_id = (*pg::TupleDescAttr(columns, attribute as usize - 1)).atttypid;
+            matches!(type_id, pg::TEXTOID | pg::VARCHAROID).then_some(attribute)
         })?;
-        Ok(found.map(|(index, store)| Self { table, index, store, context: PhantomData }))
+        let Some(attribute) = attribute else {
+            return Ok(None);
+        };
+        let of = |index, store| Self { table, index, store, context: PhantomData };
+        // SAFETY: the table is open.
+        if guard(|| unsafe { sift_tbl_is_table(table.as_ptr()) })? {
+            // SAFETY: the table is open, and the context outlives the column.
+            let store = guard(|| unsafe { sift_facet_column_of_table(table.as_ptr(), attribute, cx.as_ptr()) })?;
+            return Ok(store.map(|store| of(None, store)));
+        }
+        for id in indexes_of(table)? {
+            let index = OpenRel::index(id, LockMode::ACCESS_SHARE)?;
+            // SAFETY: the index is open.
+            if let Some(store) = guard(|| unsafe { sift_facet_column_of_index(index.as_ptr(), attribute) })? {
+                return Ok(Some(of(Some(index), store)));
+            }
+        }
+        Ok(None)
     }
 
     fn scan(&self, matches: &Matches<'_>, visit: FacetVisit<'_>) -> Result<(), PgError> {
         // SAFETY: the column and the matches are open.
         guard(|| unsafe {
-            let (table, index) = (self.table.cast(), self.index.cast());
+            let (table, index) = (self.table.as_ptr(), self.index.as_deref().map_or(ptr::null_mut(), HostRel::as_ptr));
             sift_facet_scan_column(table, index, &self.store, matches.rows.as_ptr(), visit);
-        })
-    }
-
-    fn close(self) -> Result<(), PgError> {
-        let index = self.index;
-        // SAFETY: this value owns the index, when the column is in one.
-        guard(|| unsafe {
-            if !index.is_null() {
-                pg::index_close(index, pg::AccessShareLock);
-            }
         })
     }
 }
@@ -252,8 +247,7 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<bool, Sift
     let mut counter = ColumnCounter {
         sums: Sums::new(request, cx),
         analyzer: ValueAnalyzer::of_values(relations)?,
-        // SAFETY: the relations stay open, and the function that asks has an active snapshot.
-        table_rows: unsafe { VisibleRows::open(relations.table(), Some(relations.values()), None, cx) }?,
+        table_rows: VisibleRows::open(relations.table(), Some(relations.values()), None, cx)?,
         counts: HashMap::new(),
         memory,
     };
@@ -287,7 +281,6 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<bool, Sift
     counter.hand_on(false)?;
     let ColumnCounter { sums, table_rows, .. } = counter;
     table_rows.close()?;
-    column.close()?;
     sums.finish(total)?;
     stats::add(Stat::ColumnHits, 1);
     Ok(true)

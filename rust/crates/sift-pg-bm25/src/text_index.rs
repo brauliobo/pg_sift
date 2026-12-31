@@ -44,7 +44,6 @@ pub(crate) fn try_open(oid: u32, lock: LockMode) -> Result<Option<OpenRel>, PgEr
 }
 
 /// Opens the index that a user names by `oid`.
-#[cfg(feature = "testing")]
 pub(crate) fn open_named(oid: u32, lock: LockMode) -> Result<OpenRel, PgError> {
     // SAFETY: the function takes no pointers.
     OpenRel::index(guard(|| unsafe { crate::planner_maintenance::pg_syms::bm25a_rel_must_exist(oid) })?, lock)

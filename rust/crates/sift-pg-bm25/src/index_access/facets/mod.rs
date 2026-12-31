@@ -79,7 +79,8 @@ unsafe fn facets(call: *mut HostCallInfo) -> Result<(), SiftError> {
             cx.mcxt().switch(|| dictionary::count(&request, cx.mcxt()))?;
         }
     }
-    Ok(relations.close()?)
+    relations.close();
+    Ok(())
 }
 
 pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(call: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {

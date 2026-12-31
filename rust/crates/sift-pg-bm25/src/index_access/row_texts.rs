@@ -14,8 +14,8 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::pg::server::sift_vis_nblocks;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, PgSlice, guard};
-use sift_pg_base::sys::pg::{self, IndexFetchTableData, Relation, TupleTableSlot};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, PgSlice, RelFields, guard};
+use sift_pg_base::sys::pg::{self, IndexFetchTableData, TupleTableSlot};
 
 const SNAPSHOT_DOCS: u32 = 256;
 const WINDOW_SMALLEST: usize = 64;
@@ -24,9 +24,8 @@ const WINDOW_LARGEST: usize = 16384;
 pub(crate) const KNOB_NO_HEAP_POSITIONS: i32 = 1;
 
 /// What reads one row of the indexed table.
-#[derive(Clone, Copy)]
 struct Source {
-    table: Relation,
+    table: OpenRel,
     slot: *mut TupleTableSlot,
     fetch: *mut IndexFetchTableData,
 }
@@ -106,13 +105,10 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     let Some((_, table)) = row_analyzer(index)? else {
         return Ok(false);
     };
-    // SAFETY: the table is open for the question.
-    let stages = guard(|| unsafe {
-        let relation = pg::table_open(table, pg::AccessShareLock);
-        let (stages, _) = sift_tbl_read_rules(relation.cast());
-        pg::table_close(relation, pg::AccessShareLock);
-        stages
-    })?;
+    let relation = OpenRel::table(table, LockMode::ACCESS_SHARE)?;
+    // SAFETY: the table is open.
+    let (stages, _) = guard(|| unsafe { sift_tbl_read_rules(relation.as_ptr()) })?;
+    drop(relation);
     Ok(stages && other_writers(table, false)?)
 }
 
@@ -164,26 +160,27 @@ impl<'a> RowTexts<'a> {
         };
         #[cfg(feature = "testing")]
         crate::index_access::test_gate::Gate::RowTexts.wait()?;
-        // SAFETY: every part is made in `cx`.
-        let (source, blocks, stages, order) = cx.switch(|| {
+        let table = OpenRel::table(table, LockMode::ACCESS_SHARE)?;
+        // SAFETY: the table is open, and every part is made in `cx`.
+        let (slot, fetch, blocks, stages, order) = cx.switch(|| {
             guard(|| unsafe {
-                let table = pg::table_open(table, pg::AccessShareLock);
-                let slot = pg::table_slot_create(table, ptr::null_mut());
-                let source = Source { table, slot, fetch: pg::table_index_fetch_begin(table) };
-                let blocks = sift_vis_nblocks(source.table.cast());
-                let (stages, order) = sift_tbl_read_rules(source.table.cast());
-                (source, blocks, waits_for_writers && stages, order.filter(|_| windowed))
+                let relation = table.as_ptr();
+                let slot = pg::table_slot_create(relation.cast(), ptr::null_mut());
+                let fetch = pg::table_index_fetch_begin(relation.cast());
+                let blocks = sift_vis_nblocks(relation);
+                let (stages, order) = sift_tbl_read_rules(relation);
+                (slot, fetch, blocks, waits_for_writers && stages, order.filter(|_| windowed))
             })
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
-        let keys = unsafe { KeyValues::open(index.as_ptr(), source.slot, cx) }?;
+        let keys = unsafe { KeyValues::open(index.as_ptr(), slot, cx) }?;
         let mut analyzer = RsAnalyzer::open(config)?;
         analyzer.set_positions(true);
         let one_key = keys.keys().len() == 1;
         Ok(Some(Self {
             cx,
             rows: Rows {
-                source,
+                source: Source { table, slot, fetch },
                 keys,
                 blocks,
                 waits_for_writers: stages && !has_transaction_id(),
@@ -227,11 +224,9 @@ impl Rows<'_> {
         if !core::mem::take(&mut self.waits_for_writers) {
             return Ok(false);
         }
-        let table = self.source.table;
+        other_writers(self.source.table.oid(), true)?;
         // SAFETY: the table is open.
-        other_writers(unsafe { pg::RelationGetRelid(table) }, true)?;
-        // SAFETY: as above.
-        self.blocks = guard(|| unsafe { sift_vis_nblocks(table.cast()) })?;
+        self.blocks = guard(|| unsafe { sift_vis_nblocks(self.source.table.as_ptr()) })?;
         Ok(block < self.blocks && self.source.read(key, form.then_some(&mut self.keys))?)
     }
 
@@ -320,7 +315,6 @@ impl RowTexts<'_> {
                 pg::PopActiveSnapshot();
             }
             pg::ExecDropSingleTupleTableSlot(source.slot);
-            pg::table_close(source.table, pg::AccessShareLock);
         })
     }
 }
