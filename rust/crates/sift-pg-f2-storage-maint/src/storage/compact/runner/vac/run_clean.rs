@@ -12,7 +12,7 @@ use crate::f2::storage::part::prune::{sift_f2_hot_cut, sift_f2_rel_cut};
 use crate::f2::storage::root::pg_prims::{VacReadGuard, vac_delay_point};
 use crate::f2::storage::tier::vac::sift_rs_vac_fsm_reusable;
 use crate::host::sift_worker_paced;
-use crate::storage::compact::runner::pg_try::{part_pd_head, pg_try, pg_try_void, run_pg_call_out};
+use crate::storage::compact::runner::pg_try::{part_pd_head, pg_try, pg_try_void, run_pg_call, run_pg_call_out};
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
 use crate::storage::compact::runner::vac::run::{run_fold_high_cd_host, run_hand_off_host};
 use crate::storage::compact::runner::vac::run_api::*;
@@ -36,7 +36,7 @@ pub(crate) unsafe fn settle_due(rel: *mut HostRel, spec: *const CSiftPartSpec, h
                 break;
             }
             let slab = sift_l0_slab_due(rel, e, horizon);
-            let _ = vac_delay_point();
+            run_pg_call(rel, vac_delay_point);
             if !backpressure && slab.state == SIFT_SLAB_DUE {
                 let _ = sift_l0_slab_flush_at(rel, e.part_id, e.key_lo.as_ptr(), spec, slab.head);
             }

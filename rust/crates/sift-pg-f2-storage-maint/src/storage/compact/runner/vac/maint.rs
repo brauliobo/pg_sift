@@ -266,7 +266,7 @@ impl MaintStepHost for PgMaintHost<'_> {
     }
 
     fn vacuum_delay_and_pace(&mut self) -> Result<(), SiftError> {
-        let _ = vac_delay_point();
+        vac_delay_point()?;
         pg_try_void(sift_f2_pace_pay)
     }
 

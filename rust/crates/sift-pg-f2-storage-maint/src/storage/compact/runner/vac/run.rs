@@ -63,7 +63,7 @@ impl VacCompactPartHost for PgVcpHost<'_> {
         keep_level: bool,
         progress: &mut bool,
     ) -> Result<(bool, u64, i32), SiftError> {
-        let _ = vac_delay_point();
+        vac_delay_point()?;
         let vr = &*self.0;
         let (rel, spec, e, groups, keep_dead, scoped, horizon, cut, cx) =
             (vr.rel, vr.spec, vr.e, vr.groups, vr.keep_dead, vr.scoped, vr.horizon, vr.cut, vr.cx);
@@ -677,7 +677,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
         progress,
         || unsafe { pg_try(|| sift_pacer_should_yield(1, 0, sift_f2v_now_us())) },
         |i, prog| {
-            let _ = vac_delay_point();
+            vac_delay_point()?;
             let mut p = *prog;
             let (ok, bytes_out, p_out) = unsafe {
                 let gen_ptr: *const u64 = &opt_slice(fold_gens, ngens)[i];
