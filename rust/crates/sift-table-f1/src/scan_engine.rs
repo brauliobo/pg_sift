@@ -5,15 +5,10 @@
 //! ANALYZE block/tuple sampler, and index-delete/build chain state machines
 //! (`src/table/f1/{scan_pg,tbl_scan_pg_ext}.c`).
 
-use sift_abi::xid::xid_follows;
 pub const SIFT_TBL_MAX_OFF: u16 = 291;
 pub(crate) const SIFT_SB_PAGES: u32 = 256;
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-
-pub(crate) const BUILD_CHAIN_NONE: i32 = 0;
-pub(crate) const BUILD_CHAIN_SKIP: i32 = 1;
-pub(crate) const BUILD_CHAIN_ENTRY: i32 = 2;
 
 #[must_use]
 pub const fn key_from_tid(blk: u32, off: u16) -> u64 {
@@ -67,14 +62,6 @@ pub struct F1RowVerMeta {
     pub flags: u16,
     pub token: u32,
     pub tup_ptr: usize,
-}
-
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct F1IndexDelItem {
-    pub key: u64,
-    pub id: i32,
-    pub freespace: i32,
-    pub knowndeletable: bool,
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -695,47 +682,6 @@ impl F1ScanEngine {
     }
 }
 
-/// Pure `sift_tbl_index_delete_tuples` loop in safe Rust.
-pub fn run_index_delete_tuples<E>(
-    bottomup: bool,
-    bottomup_freespace: i32,
-    items: &mut [F1IndexDelItem],
-    mut check_item: impl FnMut(u64, bool) -> Result<(bool, u32), E>,
-) -> Result<(usize, u32), E> {
-    if !bottomup {
-        sift_host::sort::sort_unstable_by_key(&mut items[..], |d| d.key);
-    }
-    let mut horizon = 0u32;
-    let mut final_n = 0usize;
-    let mut freed = 0i32;
-    for (i, d) in items.iter_mut().enumerate() {
-        if bottomup && freed >= bottomup_freespace {
-            break;
-        }
-        let (deletable, xid) = check_item(d.key, bottomup)?;
-        if deletable {
-            d.knowndeletable = true;
-            if xid != 0 && (horizon == 0 || xid_follows(xid, horizon)) {
-                horizon = xid;
-            }
-            final_n = i + 1;
-            freed += d.freespace;
-        }
-    }
-    Ok((final_n, horizon))
-}
-
-/// Pure `sift_tbl_tuple_get_latest_tid` loop in safe Rust.
-pub fn run_get_latest_tid<E>(mut key: u64, mut step: impl FnMut(u64) -> Result<Option<u64>, E>) -> Result<u64, E> {
-    while let Some(succ) = step(key)? {
-        if succ == 0 {
-            break;
-        }
-        key = succ;
-    }
-    Ok(key)
-}
-
 /// Pure `fetch_visible` HOT-chain loop in safe Rust.
 pub fn run_fetch_visible<E>(
     start_key: u64,
@@ -757,36 +703,30 @@ pub fn run_fetch_visible<E>(
     }
 }
 
-/// Pure `build_chain` HOT-chain evaluation for `sift_tbl_index_build_range_scan`.
+/// What an index build makes of a chain of updates.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ChainEntry {
+    /// The last version to index, and its verdict: 0 when there is none.
+    pub key: u64,
+    pub verdict: i32,
+    /// More than one version is to be indexed.
+    pub broken: bool,
+}
+
+/// Judges the versions of a chain from its first one on.
 pub fn run_build_chain<E>(
     start_key: u64,
-    mut find_root_or_skip: impl FnMut(u64) -> Result<Result<Option<u64>, ()>, E>,
-    mut eval_member: impl FnMut(u64, bool) -> Result<(i32, Option<u64>), E>,
-) -> Result<(i32, u64, u64, i32, bool), E> {
-    let root = match find_root_or_skip(start_key)? {
-        Err(()) => return Ok((BUILD_CHAIN_SKIP, start_key, 0, 0, false)),
-        Ok(None) => return Ok((BUILD_CHAIN_NONE, start_key, 0, 0, false)),
-        Ok(Some(r)) => r,
-    };
-    let mut key = start_key;
-    let mut found = false;
-    let mut broken_hot = false;
-    let mut last = 0u64;
-    let mut verdict = 0i32;
+    mut eval_member: impl FnMut(u64) -> Result<(i32, Option<u64>), E>,
+) -> Result<ChainEntry, E> {
+    let (mut key, mut entry) = (start_key, ChainEntry::default());
     loop {
-        let (v, next_opt) = eval_member(key, key == start_key)?;
-        if v != 0 {
-            if found {
-                broken_hot = true;
-            }
-            found = true;
-            last = key;
-            verdict = v;
+        let (verdict, next) = eval_member(key)?;
+        if verdict != 0 {
+            entry = ChainEntry { key, verdict, broken: entry.verdict != 0 };
         }
-        match next_opt {
-            Some(n) => key = n,
-            None => break,
+        match next {
+            Some(next) => key = next,
+            None => return Ok(entry),
         }
     }
-    Ok((if found { BUILD_CHAIN_ENTRY } else { BUILD_CHAIN_SKIP }, root, last, verdict, broken_hot))
 }

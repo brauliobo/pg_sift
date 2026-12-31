@@ -1,9 +1,10 @@
 use crate::consts::{LOAD_SBS, SIFT_MERGE_FANIN};
 use crate::dml::leaf::LOAD_MAX_GROUPS;
-use crate::dml::mvcc::sift_tbl_xid_aborted;
 use crate::store::types::CSiftSegEntry;
+use crate::xact;
 use core::sync::atomic::{AtomicBool, AtomicI32};
 use sift_abi::pg::FIRST_NORMAL_XID;
+use sift_host::SiftError;
 const LOAD_MIN_UNITS: i32 = 2;
 const RING_SLOTS_MAX: i32 = 8;
 const PASS_READS: f64 = 38.0;
@@ -41,7 +42,6 @@ pub static sift_test_load_segment_kb: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_vacuum_batch_bytes: AtomicI32 = AtomicI32::new(0);
-use crate::dml::leaf::{t1_xid_did_commit as sift_t1_xid_did_commit, t1_xid_is_current as sift_t1_xid_is_current};
 pub(crate) fn freeze_pick_smallest(cand: &mut [CSiftSegEntry], sel: &mut [CSiftSegEntry]) -> i32 {
     if cand.len() < 2 {
         return 0;
@@ -91,43 +91,55 @@ pub(crate) fn freeze_pick_adjacent(all: &mut [CSiftSegEntry], small: u64, sel: &
 fn live_rows(live: &[u64], nrows: usize) -> impl Iterator<Item = usize> {
     (0..nrows).filter(|&i| (live[i / 64] >> (i % 64)) & 1 != 0)
 }
-fn memo_xid(mut verdict: impl FnMut(u32) -> bool, initial: bool) -> impl FnMut(u32) -> bool {
+/// The verdict on the transaction of the last row, for units whose rows come from few transactions.
+fn memo_xid(
+    verdict: impl Fn(u32) -> Result<bool, SiftError>,
+    initial: bool,
+) -> impl FnMut(u32) -> Result<bool, SiftError> {
     let (mut last, mut answer) = (0u32, initial);
     move |xid| {
         if xid != last {
-            (last, answer) = (xid, verdict(xid));
+            (answer, last) = (verdict(xid)?, xid);
         }
-        answer
+        Ok(answer)
     }
 }
-fn memo_aborted() -> impl FnMut(u32) -> bool {
-    memo_xid(|x| x >= FIRST_NORMAL_XID && sift_tbl_xid_aborted(x), false)
+fn memo_aborted() -> impl FnMut(u32) -> Result<bool, SiftError> {
+    memo_xid(|x| Ok(x >= FIRST_NORMAL_XID && xact::aborted(x)?), false)
 }
-pub(crate) fn unit_versions_final(xm: &[u32], live: &[u64], oldest: u32) -> bool {
-    let mut is_final = memo_xid(|x| sift_abi::xid::xid_precedes(x, oldest) && sift_t1_xid_did_commit(x), false);
-    live_rows(live, xm.len()).all(|i| xm[i] == 0 || is_final(xm[i]))
-}
-pub(crate) fn unit_has_aborted(xm: &[u32], live: &[u64]) -> bool {
-    let mut aborted = memo_aborted();
-    live_rows(live, xm.len()).any(|i| aborted(xm[i]))
-}
-/// Appends the key ranges of consecutive live rows whose inserting transaction aborted.
-pub(crate) fn unit_aborted_runs(xm: &[u32], live: &[u64], keys: &[u64], runs: &mut Vec<[u64; 2]>) {
-    let mut aborted = memo_aborted();
-    let mut open = false;
+pub(crate) fn unit_versions_final(xm: &[u32], live: &[u64], oldest: u32) -> Result<bool, SiftError> {
+    let mut is_final = memo_xid(|x| Ok(sift_abi::xid::xid_precedes(x, oldest) && xact::did_commit(x)?), false);
     for i in live_rows(live, xm.len()) {
-        let hit = aborted(xm[i]);
+        if xm[i] != 0 && !is_final(xm[i])? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+/// The key ranges of consecutive live rows whose inserting transaction aborted, by their places in the unit.
+pub(crate) fn unit_aborted_runs(xm: &[u32], live: &[u64]) -> Result<Vec<[usize; 2]>, SiftError> {
+    let (mut aborted, mut open, mut runs) = (memo_aborted(), false, Vec::<[usize; 2]>::new());
+    for i in live_rows(live, xm.len()) {
+        let hit = aborted(xm[i])?;
         match runs.last_mut() {
-            Some(run) if hit && open => run[1] = keys[i],
-            _ if hit => runs.push([keys[i]; 2]),
+            Some(run) if hit && open => run[1] = i,
+            _ if hit => runs.push([i; 2]),
             _ => {}
         }
         open = hit;
     }
+    Ok(runs)
 }
-pub(crate) fn unit_live_count(xm: Option<&[u32]>, live: &[u64], nrows: usize) -> u64 {
-    let mut counts = memo_xid(|x| x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x), true);
-    live_rows(live, nrows).filter(|&i| xm.is_none_or(|xm| counts(xm[i]))).count() as u64
+pub(crate) fn unit_live_count(xm: Option<&[u32]>, live: &[u64], nrows: usize) -> Result<u64, SiftError> {
+    let mut counts = memo_xid(|x| Ok(x < FIRST_NORMAL_XID || xact::is_own(x) || xact::did_commit(x)?), true);
+    let mut n = 0;
+    for i in live_rows(live, nrows) {
+        n += u64::from(match xm {
+            Some(xm) => counts(xm[i])?,
+            None => true,
+        });
+    }
+    Ok(n)
 }
 pub(crate) fn sift_rs_f1_vac_dead_over(next_vblock: u64, sb_pages: u64, tombs: u64, reads: u64) -> bool {
     if tombs == 0 {

@@ -2,15 +2,15 @@ use crate::bm25::caches_api::sift_merge_pick;
 use crate::consts::SIFT_MERGE_FANIN;
 use crate::dml::c_prims::{col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off};
 use crate::dml::core::{dir_pressure_rs, refresh_rs};
-use crate::dml::core_gscan::sift_rs_f1_xid_final;
+use crate::dml::core_gscan::{CF1XidFinal, sift_rs_f1_xid_final};
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
     CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_FORMAT_VERS, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY,
     SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
 };
 use crate::dml::maint_load::{
-    freeze_pick_adjacent, freeze_pick_smallest, sift_rs_f1_freeze_dead_better, unit_aborted_runs, unit_has_aborted,
-    unit_live_count, unit_versions_final,
+    freeze_pick_adjacent, freeze_pick_smallest, sift_rs_f1_freeze_dead_better, unit_aborted_runs, unit_live_count,
+    unit_versions_final,
 };
 use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec_rs, seg_is_unfrozen, tbl_col_format_rs};
 use crate::host::sift_maint_inputs;
@@ -27,13 +27,6 @@ const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 use crate::store::dir_edit::update_dir;
 use sift_abi::xid::xid_precedes;
 use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
-#[repr(C)]
-struct CXidFinal {
-    oldest: u32,
-    xid: u32,
-    final_ok: bool,
-    _pad: [u8; 3],
-}
 #[repr(C)]
 struct CMergePolicy {
     small: u64,
@@ -177,7 +170,7 @@ pub(crate) fn freeze_groups_rs(
                     let mut fin = xid_precedes(hi, oldest);
                     let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                     let sbdir: *const u8 = rd_at(seg, col_off::SEG_SBDIR);
-                    let mut m = CXidFinal { oldest, xid: 0, final_ok: false, _pad: [0; 3] };
+                    let mut m = CF1XidFinal { oldest, ..Default::default() };
                     for u in 0..nsb {
                         if !fin {
                             break;
@@ -195,11 +188,11 @@ pub(crate) fn freeze_groups_rs(
                             continue;
                         }
                         if !sum.frozen_rows && sum.xmin_lo == sum.xmin_hi {
-                            fin = sift_rs_f1_xid_final((&raw mut m).cast(), sum.xmin_lo, 0);
+                            fin = m.check(sum.xmin_lo)?;
                             continue;
                         }
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
-                        fin = unit_versions_final(&xm[..nrows as usize], &live, oldest);
+                        fin = unit_versions_final(&xm[..nrows as usize], &live, oldest)?;
                         crate::table::f2::leaf_fast::check_interrupts()?;
                     }
                     Ok(fin)
@@ -246,7 +239,6 @@ pub(crate) fn aborted_runs_rs(
             let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
             let mut live = vec![0u64; NWORDS_UNIT];
             let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS];
-            let mut tmp = Vec::new();
             let mut done = true;
             while done && (scan.seg as usize) < segs.len() {
                 let e = &segs[scan.seg as usize];
@@ -262,15 +254,14 @@ pub(crate) fn aborted_runs_rs(
                             if sum.any {
                                 let nrows: u32 = rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                                 unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
-                                if unit_has_aborted(&xm[..nrows as usize], &live) {
+                                let aborted = unit_aborted_runs(&xm[..nrows as usize], &live)?;
+                                if !aborted.is_empty() {
                                     crate::dml::stor_direct::cseg_unit_keys(
                                         seg,
                                         keys.as_mut_ptr().cast(),
                                         u64::from(u),
                                     )?;
-                                    tmp.clear();
-                                    unit_aborted_runs(&xm[..nrows as usize], &live, &keys, &mut tmp);
-                                    for &run in &tmp {
+                                    for run in aborted {
                                         if runs.n == runs.cap {
                                             let new_cap = (runs.cap * 2).max(64);
                                             let new_buf = pg_alloc_in(
@@ -289,7 +280,7 @@ pub(crate) fn aborted_runs_rs(
                                             runs.run = new_buf;
                                             runs.cap = new_cap;
                                         }
-                                        *runs.run.add(runs.n as usize) = run;
+                                        *runs.run.add(runs.n as usize) = run.map(|i| keys[i]);
                                         runs.n += 1;
                                     }
                                     let usb = crate::table::f2::pg::unit_sb(seg.cast(), u)?;
@@ -362,7 +353,7 @@ pub(crate) fn group_live_rows_rs(
                                 }
                                 let nrows: u32 = rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                                 total +=
-                                    unit_live_count(sum.any.then_some(xm.as_slice()), &live, nrows as usize) as f64;
+                                    unit_live_count(sum.any.then_some(xm.as_slice()), &live, nrows as usize)? as f64;
                                 crate::table::f2::leaf_fast::check_interrupts()?;
                             }
                             Ok(())
@@ -477,7 +468,7 @@ pub(crate) fn merge_rs(
             let mut spec = vec![0u8; 3512];
             pagg_spec_rs(rel, l_schema.cast(), spec.as_mut_ptr().cast())?;
             let policy = layout_policy_rs(rel, l.cast())?;
-            let mut fin = CXidFinal { oldest, xid: 0, final_ok: false, _pad: [0; 3] };
+            let mut fin = CF1XidFinal { oldest, ..Default::default() };
             let fmt = tbl_col_format_rs(any_v);
             crate::table::f2::pg::merge_segments(
                 rel,

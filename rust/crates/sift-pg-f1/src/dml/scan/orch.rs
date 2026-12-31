@@ -1,27 +1,29 @@
-use crate::dml::fetch::{sift_rs_f1_latest_tid, sift_rs_f1_scan_analyze_tup};
+use crate::dml::c_prims::{rd_at, scan_off};
+use crate::dml::leaf::key_tid;
+use crate::dml::open_table::F1Table;
 use crate::dml::scan::{
-    sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup, sift_rs_f1_scan_set_tidrange,
+    sift_rs_f1_scan_analyze_tup, sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup,
+    sift_rs_f1_scan_set_tidrange,
 };
 use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanHostOp {
     pub p0: *mut c_void,
     pub p1: *mut c_void,
     pub p2: *mut c_void,
-    pub u64_0: u64,
     pub i0: c_int,
     pub b0: bool,
     pub _pad: [u8; 3],
 }
 impl Default for CF1ScanHostOp {
     fn default() -> Self {
-        Self { p0: ptr::null_mut(), p1: ptr::null_mut(), p2: ptr::null_mut(), u64_0: 0, i0: 0, b0: false, _pad: [0; 3] }
+        Self { p0: ptr::null_mut(), p1: ptr::null_mut(), p2: ptr::null_mut(), i0: 0, b0: false, _pad: [0; 3] }
     }
 }
 use crate::dml::leaf::Q_F1_SCAN_FIELDS;
@@ -136,15 +138,14 @@ pub unsafe extern "C" fn sift_tbl_tuple_get_latest_tid(
     scan: *mut sift_abi::handles::SiftAggScan,
     tid: *mut CItemPointerData,
 ) {
+    // SAFETY: PostgreSQL passes a scan with its table and snapshot, and a row that may exist.
     unsafe {
-        let (rel, _rs) = scan_rel_rs(scan.cast());
-        tbl_pg_void(rel.cast(), || {
-            let mut io = CF1ScanHostOp { p0: scan.cast(), u64_0: item_ptr_bound_pack(*tid), ..Default::default() };
-            scan_host_op(6, &mut io)?;
-            let mut out = io.u64_0;
-            sift_rs_f1_latest_tid(io.p1, out, &mut out)?;
-            let mut set_io = CF1ScanHostOp { p0: tid.cast(), p1: io.p1, u64_0: out, ..Default::default() };
-            scan_host_op(7, &mut set_io)?;
+        let (rel, snap): (*mut HostRel, *mut HostSnap) =
+            (rd_at(scan, scan_off::BASE_RS_RD), rd_at(scan, scan_off::BASE_RS_SNAPSHOT));
+        tbl_pg_void(rel, || {
+            let mut table = F1Table::open(rel)?;
+            table.sync()?;
+            *tid = key_tid(table.latest_version(&*snap, item_ptr_bound_pack(*tid))?);
             Ok(())
         });
     }

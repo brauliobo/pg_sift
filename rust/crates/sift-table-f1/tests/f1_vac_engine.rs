@@ -19,14 +19,14 @@ impl Chain {
 }
 
 impl F1VacOracle for Chain {
-    fn xid_did_commit(&mut self, _xid: u32) -> bool {
-        true
+    fn xid_did_commit(&mut self, _xid: u32) -> Result<bool, SiftError> {
+        Ok(true)
     }
-    fn xid_aborted(&mut self, _xid: u32) -> bool {
-        false
+    fn xid_aborted(&mut self, _xid: u32) -> Result<bool, SiftError> {
+        Ok(false)
     }
-    fn xid_in_progress(&mut self, _xid: u32) -> bool {
-        false
+    fn xid_in_progress(&mut self, _xid: u32) -> Result<bool, SiftError> {
+        Ok(false)
     }
     fn xid_is_current(&mut self, _xid: u32) -> bool {
         false

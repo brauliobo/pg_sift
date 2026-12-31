@@ -27,9 +27,7 @@ pub(crate) use crate::store::eng::SIFT_SEG_XSTAMP;
 use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::dict::SiftCDictC;
 pub(crate) use crate::table::common::SNAPSHOT_MVCC;
-use crate::tomb::verdict::{
-    sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in, sift_rs_f1_tomb_deleted_offsets,
-};
+use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
 pub(crate) use crate::track::SIFT_TOMB_DELETE;
 use crate::track::sift_col_track_on;
 use crate::track::track::{sift_rs_col_track_ask, sift_rs_col_track_ok};
@@ -243,19 +241,6 @@ pub(crate) unsafe fn dir_read_segs_try(index: *mut HostRel, out: &mut *mut c_voi
     st
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn tomb_deleted_offsets_try(
-    index: *mut HostRel,
-    log: *mut sift_abi::HostF1Log,
-    snap: *mut sift_abi::HostSnap,
-    blk: u32,
-    max: c_int,
-    gone: *mut u64,
-    memo: *mut c_void,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f1_tomb_deleted_offsets(index, log.cast(), snap, blk, max as u32, gone, memo.cast(), out) }
-}
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_tids_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
@@ -348,31 +333,18 @@ unsafe fn hf_tomb_call(
 ) -> SiftStatus {
     unsafe {
         let src = &mut *src_p;
-        if write_mask {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f1_tomb_deleted_blocks(
-                    src.hflog.cast(),
-                    src.snap,
-                    first,
-                    nblocks,
-                    bits.cast_mut(),
-                    (&raw mut src.hfmemo).cast(),
-                    out,
-                )
-            })
-        } else {
-            crate::guard::run_ffi(err, || {
-                sift_rs_f1_tomb_deleted_in(
-                    src.hflog.cast(),
-                    src.snap,
-                    first,
-                    nblocks,
-                    bits,
-                    (&raw mut src.hfmemo).cast(),
-                    out,
-                )
-            })
-        }
+        crate::guard::run_ffi(err, || {
+            let (log, memo) =
+                (&mut *src.hflog.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
+            let (blocks, words) = ((first, nblocks), (nblocks as usize).div_ceil(64));
+            *out = if write_mask {
+                let mask = (!bits.is_null()).then(|| crate::guard::opt_slice_mut(bits.cast_mut(), words));
+                log.deleted_blocks(&*src.snap, blocks, mask, memo)?
+            } else {
+                log.deleted_in(&*src.snap, blocks, crate::guard::opt_slice(bits, words), memo)?
+            };
+            Ok(())
+        })
     }
 }
 pub(crate) unsafe fn hf_on_pg_try(

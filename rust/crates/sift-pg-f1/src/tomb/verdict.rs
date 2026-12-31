@@ -1,210 +1,118 @@
 use crate::common::invariant_err;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::tomb::runtime::{
-    CSiftTombLog, CSiftTombMemo, sift_f1lt_clog_committed_try, sift_f1lt_has_top_xid, sift_f1lt_ring_slot,
-    sift_f1lt_snap_info, sift_f1lt_snap_set_xmax, sift_f1lt_vis_removable_try, sift_f1lt_xid_did_commit_try,
-    sift_f1lt_xid_in_mvcc_snap, sift_f1lt_xid_in_progress_try, sift_f1lt_xid_is_current, spilled_range_inner,
-    tomb_corrupt,
-};
+use crate::guard::opt_slice;
+use crate::tomb::runtime::{CSiftTombLog, CSiftTombMemo, spilled_range_inner, tomb_corrupt};
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::as_tomb_slice;
+use crate::xact::{self, SnapshotType, XidStatus};
 use core::ffi::c_int;
-use sift_abi::HostRel;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
-use sift_abi::xid::xid_is_normal;
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_maint::tomb::{
-    SIFT_TOMB_MEMO, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC, SNAPSHOT_NON_VACUUMABLE, SNAPSHOT_SELF,
-    VERDICT_DELETES, VERDICT_KEEPS, XID_ABORTED, XID_COMMITTED, XID_OPEN, XID_UNKNOWN, classify_mvcc_verdict,
-    has_deleted_in, mark_deleted_blocks, mark_deleted_offsets,
+    SIFT_TOMB_MEMO, VERDICT_DELETES, VERDICT_KEEPS, XID_ABORTED, XID_COMMITTED, XID_OPEN, XID_UNKNOWN,
+    classify_mvcc_verdict, has_deleted_in, mark_deleted_blocks, mark_deleted_offsets,
 };
 use sift_maint::tomb_alg::tomb_range_span;
-unsafe fn eval_tomb_verdict(snap: *const sift_abi::HostSnap, e: &CSiftTomb) -> Result<c_int, SiftError> {
-    let (mut snap_ty, mut curcid) = (0, 0u32);
-    unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid) };
-    let is_cur = sift_f1lt_xid_is_current(e.xid);
-    if is_cur {
-        return Ok(classify_mvcc_verdict(true, e.cid, curcid, false, false, false));
+/// What an MVCC snapshot makes of a deletion, also when the commit log no longer holds its transaction.
+pub(crate) fn tomb_verdict(snap: &HostSnap, e: &CSiftTomb) -> Result<c_int, SiftError> {
+    let command = xact::command(snap);
+    if xact::is_own(e.xid) {
+        return Ok(classify_mvcc_verdict(true, e.cid, command, false, false, false));
     }
-    if sift_f1lt_xid_in_mvcc_snap(e.xid, snap) {
+    if xact::is_running_in(snap, e.xid)? {
         return Ok(VERDICT_KEEPS);
     }
-    let (mut known, mut committed) = (false, false);
-    sift_f1lt_clog_committed_try(e.xid, &mut known, &mut committed)?;
-    Ok(classify_mvcc_verdict(false, e.cid, curcid, false, committed, known))
+    let committed = xact::logged_commit(e.xid)?;
+    Ok(classify_mvcc_verdict(false, e.cid, command, false, committed == Some(true), committed.is_some()))
 }
-fn xid_did_commit(xid: u32) -> Result<bool, SiftError> {
-    sift_pg_base::guard::result_out(false, |output| unsafe { sift_f1lt_xid_did_commit_try(xid, output) })
-}
-unsafe fn eval_tomb_deletes(snap: *mut sift_abi::HostSnap, e: &CSiftTomb) -> Result<bool, SiftError> {
-    unsafe {
-        let (mut snap_ty, mut curcid) = (0, 0u32);
-        sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid);
-        let is_cur = sift_f1lt_xid_is_current(e.xid);
-        match snap_ty {
-            SNAPSHOT_ANY => Ok(false),
-            SNAPSHOT_MVCC => {
-                if is_cur {
-                    return Ok(e.cid < curcid);
-                }
-                if sift_f1lt_xid_in_mvcc_snap(e.xid, snap) {
-                    return Ok(false);
-                }
-                xid_did_commit(e.xid)
+/// Whether a deletion hides its row from a snapshot. A dirty snapshot also learns who is deleting it.
+pub(crate) fn tomb_deletes(snap: &HostSnap, e: &CSiftTomb) -> Result<bool, SiftError> {
+    match xact::kind(snap) {
+        SnapshotType::SNAPSHOT_ANY => Ok(false),
+        SnapshotType::SNAPSHOT_MVCC => Ok(match xact::status_for(snap, e.xid)? {
+            XidStatus::Own => e.cid < xact::command(snap),
+            status => status == XidStatus::Committed,
+        }),
+        SnapshotType::SNAPSHOT_SELF => Ok(xact::is_own(e.xid) || xact::did_commit(e.xid)?),
+        SnapshotType::SNAPSHOT_DIRTY => {
+            if xact::is_own(e.xid) || xact::did_commit(e.xid)? {
+                return Ok(true);
             }
-            SNAPSHOT_SELF => {
-                if is_cur {
-                    Ok(true)
-                } else {
-                    xid_did_commit(e.xid)
-                }
+            if xact::in_progress(e.xid)? {
+                xact::report_deleter(snap, e.xid);
             }
-            SNAPSHOT_DIRTY => {
-                if is_cur || xid_did_commit(e.xid)? {
-                    return Ok(true);
-                }
-                let in_prog =
-                    sift_pg_base::guard::result_out(false, |output| sift_f1lt_xid_in_progress_try(e.xid, output))?;
-                if in_prog {
-                    sift_f1lt_snap_set_xmax(snap, e.xid);
-                }
-                Ok(false)
-            }
-            SNAPSHOT_NON_VACUUMABLE => {
-                if !xid_did_commit(e.xid)? {
-                    return Ok(false);
-                }
-                if !xid_is_normal(e.xid) {
-                    return Ok(true);
-                }
-                sift_pg_base::guard::result_out(false, |output| sift_f1lt_vis_removable_try(snap, e.xid, output))
-            }
-            other => Err(invariant_err(format!("unsupported snapshot type {other}"))),
+            Ok(false)
         }
+        SnapshotType::SNAPSHOT_NON_VACUUMABLE => Ok(xact::did_commit(e.xid)? && xact::removable_for(snap, e.xid)?),
+        SnapshotType(other) => Err(invariant_err(format!("unsupported snapshot type {other}"))),
     }
 }
-struct VerdictRunState {
+/// The verdicts on a run of tombstones, most of which have the same few transactions.
+struct VerdictRun<'a> {
+    snap: &'a HostSnap,
+    memo: Option<&'a mut CSiftTombMemo>,
+    mvcc: bool,
     own: bool,
-    xid: u32,
-    verdict: c_int,
-    snap_ty: c_int,
-    err: Option<SiftError>,
+    last: (u32, c_int),
+    failed: Option<SiftError>,
 }
-impl VerdictRunState {
-    unsafe fn new(snap: *const sift_abi::HostSnap) -> Self {
-        let (mut snap_ty, mut _curcid) = (0, 0u32);
-        unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut _curcid) };
-        let own = sift_f1lt_has_top_xid();
-        Self { own, xid: INVALID_XID, verdict: VERDICT_KEEPS, snap_ty, err: None }
+impl<'a> VerdictRun<'a> {
+    fn new(snap: &'a HostSnap, memo: Option<&'a mut CSiftTombMemo>) -> Self {
+        let last = (INVALID_XID, VERDICT_KEEPS);
+        Self { snap, memo, mvcc: xact::is_mvcc(snap), own: xact::has_own(), last, failed: None }
     }
-    unsafe fn next(&mut self, snap: *mut sift_abi::HostSnap, e: &CSiftTomb, memo: *mut CSiftTombMemo) -> c_int {
-        unsafe {
-            if self.err.is_some() {
-                return VERDICT_KEEPS;
-            }
-            if e.xid == self.xid && self.xid != INVALID_XID {
-                return self.verdict;
-            }
-            if self.snap_ty != SNAPSHOT_MVCC {
-                return match eval_tomb_deletes(snap, e) {
-                    Ok(true) => VERDICT_DELETES,
-                    Ok(false) => VERDICT_KEEPS,
-                    Err(err) => {
-                        self.err = Some(err);
-                        VERDICT_KEEPS
-                    }
-                };
-            }
-            if memo.is_null() || (self.own && sift_f1lt_xid_is_current(e.xid)) {
-                return match eval_tomb_verdict(snap, e) {
-                    Ok(v) => v,
-                    Err(err) => {
-                        self.err = Some(err);
-                        VERDICT_KEEPS
-                    }
-                };
-            }
-            let m = &mut *memo;
-            for i in 0..SIFT_TOMB_MEMO {
-                if m.xid[i] == e.xid {
-                    self.xid = e.xid;
-                    self.verdict = c_int::from(m.verdict[i]);
-                    return self.verdict;
-                }
-            }
-            let r = match eval_tomb_verdict(snap, e) {
-                Ok(v) => v,
-                Err(err) => {
-                    self.err = Some(err);
-                    return VERDICT_KEEPS;
-                }
-            };
-            let slot = (sift_f1lt_ring_slot(&mut m.ring) as usize) % SIFT_TOMB_MEMO;
-            m.xid[slot] = e.xid;
-            m.verdict[slot] = r as u8;
-            self.xid = e.xid;
-            self.verdict = r;
-            r
+    /// The verdict; a failure keeps the row until `finish` returns it.
+    fn next(&mut self, e: &CSiftTomb) -> c_int {
+        if self.failed.is_some() {
+            return VERDICT_KEEPS;
         }
+        self.verdict(e).unwrap_or_else(|error| {
+            self.failed = Some(error);
+            VERDICT_KEEPS
+        })
+    }
+    fn verdict(&mut self, e: &CSiftTomb) -> Result<c_int, SiftError> {
+        if e.xid == self.last.0 && e.xid != INVALID_XID {
+            return Ok(self.last.1);
+        }
+        if !self.mvcc {
+            return Ok(if tomb_deletes(self.snap, e)? { VERDICT_DELETES } else { VERDICT_KEEPS });
+        }
+        let Some(memo) = self.memo.as_deref_mut().filter(|_| !(self.own && xact::is_own(e.xid))) else {
+            return tomb_verdict(self.snap, e);
+        };
+        let verdict = match memo.xid.iter().position(|&xid| xid == e.xid) {
+            Some(i) => c_int::from(memo.verdict[i]),
+            None => {
+                let verdict = tomb_verdict(self.snap, e)?;
+                let slot = memo.ring as usize % SIFT_TOMB_MEMO;
+                memo.ring = memo.ring.wrapping_add(1);
+                (memo.xid[slot], memo.verdict[slot]) = (e.xid, verdict as u8);
+                verdict
+            }
+        };
+        self.last = (e.xid, verdict);
+        Ok(verdict)
+    }
+    fn finish(self) -> Result<(), SiftError> {
+        self.failed.map_or(Ok(()), Err)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_xid_state(xid: u32, out: *mut c_int) -> Result<(), SiftError> {
-    unsafe {
-        let mut res = XID_ABORTED;
-        for p in 0..2 {
-            let (mut known, mut committed) = (false, false);
-            sift_f1lt_clog_committed_try(xid, &mut known, &mut committed)?;
-            if committed {
-                res = XID_COMMITTED;
-                break;
-            }
-            if !known {
-                res = XID_UNKNOWN;
-                break;
-            }
-            if p == 0 {
-                let in_prog =
-                    sift_pg_base::guard::result_out(false, |output| sift_f1lt_xid_in_progress_try(xid, output))?;
-                if in_prog {
-                    res = XID_OPEN;
-                    break;
-                }
-            }
-        }
-        if let Some(o) = out.as_mut() {
-            *o = res;
-        }
-        Ok(())
+pub(crate) fn xid_state(xid: u32) -> Result<c_int, SiftError> {
+    let logged = || -> Result<Option<c_int>, SiftError> {
+        Ok(match xact::logged_commit(xid)? {
+            Some(true) => Some(XID_COMMITTED),
+            None => Some(XID_UNKNOWN),
+            Some(false) => None,
+        })
+    };
+    if let Some(state) = logged()? {
+        return Ok(state);
     }
-}
-pub(crate) unsafe fn sift_rs_f1_tomb_verdict(
-    snap: *const sift_abi::HostSnap,
-    e: *const CSiftTomb,
-    out: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ent = e.as_ref().ok_or_else(|| invariant_err("null tomb"))?;
-        let v = eval_tomb_verdict(snap, ent)?;
-        if let Some(o) = out.as_mut() {
-            *o = v;
-        }
-        Ok(())
+    if xact::in_progress(xid)? {
+        return Ok(XID_OPEN);
     }
-}
-pub(crate) unsafe fn sift_rs_f1_tomb_deletes(
-    snap: *mut sift_abi::HostSnap,
-    e: *const CSiftTomb,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ent = e.as_ref().ok_or_else(|| invariant_err("null tomb"))?;
-        let del = eval_tomb_deletes(snap, ent)?;
-        if let Some(o) = out.as_mut() {
-            *o = del;
-        }
-        Ok(())
-    }
+    Ok(logged()?.unwrap_or(XID_ABORTED))
 }
 fn collect_range_slices(log: &mut CSiftTombLog, lo: u64, hi: u64) -> Result<[&[CSiftTomb]; 3], SiftError> {
     unsafe {
@@ -219,115 +127,76 @@ fn collect_range_slices(log: &mut CSiftTombLog, lo: u64, hi: u64) -> Result<[&[C
         Ok([&m_all[mf..mf + mc], &r_all[rf..rf + rc], s_sl])
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tomb_deleted_blocks(
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    first: u32,
-    nblocks: u32,
-    mask: *mut u64,
-    memo: *mut CSiftTombMemo,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    let lo = u64::from(first) << 16;
-    let hi = (u64::from(first) + u64::from(nblocks)).saturating_mul(65536).saturating_sub(1);
-    let slices = collect_range_slices(log, lo, hi)?;
-    let nwords = (nblocks as usize).div_ceil(64);
-    let mut run = unsafe { VerdictRunState::new(snap) };
-    let mut any = false;
-    for slice in slices {
-        let m_opt = if mask.is_null() { None } else { Some(unsafe { opt_slice_mut(mask, nwords) }) };
-        if mark_deleted_blocks(as_tomb_slice(slice), first, m_opt, |e| unsafe { run.next(snap, &e.0, memo) }) {
-            any = true;
-        }
-        if let Some(e) = run.err.take() {
-            return Err(e);
-        }
-        if any && mask.is_null() {
-            break;
-        }
-    }
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = any;
-    }
-    Ok(())
+fn block_keys(first: u32, nblocks: u32) -> (u64, u64) {
+    let end = u64::from(first) + u64::from(nblocks);
+    (u64::from(first) << 16, end.saturating_mul(65536).saturating_sub(1))
 }
-pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    first: u32,
-    nblocks: u32,
-    pages: *const u64,
-    memo: *mut CSiftTombMemo,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    let log = unsafe { t.cast_mut().as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-    let lo = u64::from(first) << 16;
-    let hi = (u64::from(first) + u64::from(nblocks)).saturating_mul(65536).saturating_sub(1);
-    let slices = collect_range_slices(log, lo, hi)?;
-    let nwords = (nblocks as usize).div_ceil(64);
-    let pages_sl = unsafe { opt_slice(pages, nwords) };
-    let mut run = unsafe { VerdictRunState::new(snap) };
-    let mut hit = false;
-    for slice in slices {
-        hit = has_deleted_in(as_tomb_slice(slice), first, pages_sl, |e| unsafe { run.next(snap, &e.0, memo) });
-        if let Some(e) = run.err.take() {
-            return Err(e);
-        }
-        if hit {
-            break;
-        }
-    }
-    if let Some(o) = unsafe { out.as_mut() } {
-        *o = hit;
-    }
-    Ok(())
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
-    rel: *mut HostRel,
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    block: u32,
-    budget: u32,
-    mask: *mut u64,
-    memo: *mut CSiftTombMemo,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
-        let lo = u64::from(block) << 16;
-        let hi = lo | 0xFFFF;
-        let slices = collect_range_slices(log, lo, hi)?;
-        let total = slices[0].len() + slices[1].len() + slices[2].len();
-        if total > (budget as usize) {
-            if let Some(o) = out.as_mut() {
-                *o = false;
+impl CSiftTombLog {
+    /// Whether some rows of the blocks are deleted for the snapshot; `mask` gets the blocks that have such rows.
+    pub(crate) fn deleted_blocks(
+        &mut self,
+        snap: &HostSnap,
+        (first, nblocks): (u32, u32),
+        mut mask: Option<&mut [u64]>,
+        memo: Option<&mut CSiftTombMemo>,
+    ) -> Result<bool, SiftError> {
+        let (lo, hi) = block_keys(first, nblocks);
+        let (mut run, mut any) = (VerdictRun::new(snap, memo), false);
+        for slice in collect_range_slices(self, lo, hi)? {
+            any |= mark_deleted_blocks(as_tomb_slice(slice), first, mask.as_deref_mut(), |e| run.next(&e.0));
+            if run.failed.is_some() || (any && mask.is_none()) {
+                break;
             }
-            return Ok(());
         }
-        let mask_sl = opt_slice_mut(mask, SIFT_OFFMASK_WORDS);
-        let mut run = VerdictRunState::new(snap);
-        let mut ok = true;
+        run.finish()?;
+        Ok(any)
+    }
+    /// Whether some rows of the blocks in `pages` are deleted for the snapshot.
+    pub(crate) fn deleted_in(
+        &mut self,
+        snap: &HostSnap,
+        (first, nblocks): (u32, u32),
+        pages: &[u64],
+        memo: Option<&mut CSiftTombMemo>,
+    ) -> Result<bool, SiftError> {
+        let (lo, hi) = block_keys(first, nblocks);
+        let mut run = VerdictRun::new(snap, memo);
+        let hit = collect_range_slices(self, lo, hi)?
+            .iter()
+            .any(|slice| has_deleted_in(as_tomb_slice(slice), first, pages, |e| run.next(&e.0)));
+        run.finish()?;
+        Ok(hit)
+    }
+    /// Marks the deleted rows of a block. `false` when it has more tombstones than `budget` or an unknown one.
+    pub(crate) fn deleted_offsets(
+        &mut self,
+        rel: &HostRel,
+        snap: &HostSnap,
+        block: u32,
+        budget: u32,
+        mask: &mut [u64],
+        memo: Option<&mut CSiftTombMemo>,
+    ) -> Result<bool, SiftError> {
+        let (lo, hi) = block_keys(block, 1);
+        let slices = collect_range_slices(self, lo, hi)?;
+        if slices.iter().map(|slice| slice.len()).sum::<usize>() > budget as usize {
+            return Ok(false);
+        }
+        let (mut run, mut known) = (VerdictRun::new(snap, memo), true);
         for slice in slices {
-            let step = mark_deleted_offsets(as_tomb_slice(slice), mask_sl, |e| run.next(snap, &e.0, memo));
-            if let Some(e) = run.err.take() {
-                return Err(e);
+            let marked = mark_deleted_offsets(as_tomb_slice(slice), mask, |e| run.next(&e.0));
+            if run.failed.is_some() {
+                break;
             }
-            match step {
-                Ok(true) => {}
-                Ok(false) => {
-                    ok = false;
-                    break;
-                }
-                Err((off, blk)) => {
-                    return Err(tomb_corrupt(rel, &format!("The log names the heap offset {off} of block {blk}.")));
-                }
+            known = marked.map_err(|(off, blk)| {
+                let detail = format!("The log names the heap offset {off} of block {blk}.");
+                tomb_corrupt(core::ptr::from_ref(rel).cast_mut(), &detail)
+            })?;
+            if !known {
+                break;
             }
         }
-        if let Some(o) = out.as_mut() {
-            *o = ok;
-        }
-        Ok(())
+        run.finish()?;
+        Ok(known)
     }
 }

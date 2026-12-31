@@ -1,23 +1,20 @@
 use crate::dml::c_prims::{ptr_at, rel_off};
-use crate::dml::leaf::{t1_xid_did_commit, t1_xid_in_progress, t1_xid_is_current};
-use crate::dml::mvcc::{CSiftTblDel, del_of, sift_tbl_xid_aborted};
+use crate::dml::mvcc::Deletion;
 use crate::table::common::tbl_pg_val;
 use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
 use crate::tomb::iter::{sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_tomb_walk_end};
-use crate::tomb::runtime::{sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_pred, sift_rs_f1_tomb_sync};
+use crate::tomb::runtime::sift_rs_f1_tomb_sync;
+use crate::xact;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::{CItemPointerData, CSiftTomb};
 use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_table_f1::vac_engine::{
     F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction, xid_precedes,
 };
-const _: () = assert!(size_of::<CSiftTblDel>() == 40);
 sift_pg_base::pg_backend_local! {
     static F1_MAINT_RT: RefCell<F1MaintRuntime> = RefCell::new(F1MaintRuntime::default());
 }
@@ -37,17 +34,12 @@ impl VacOracle {
     pub(crate) fn tomb_log(&self) -> *mut CSiftTombLog {
         self.tomb
     }
-    fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
-        let (mut pred, mut found) = (0, false);
-        // SAFETY: `new` requires a live state, so its log is live.
-        unsafe { sift_rs_f1_tomb_hot_pred(self.tomb, key, &mut pred, &mut found)? };
-        Ok(found.then_some(pred))
+    fn log(&mut self) -> &mut CSiftTombLog {
+        // SAFETY: `new` requires a live state, so its log is live, and a borrow ends before the next lookup.
+        unsafe { &mut *self.tomb }
     }
-    pub(crate) fn chain_root(&self, mut key: u64) -> Result<u64, SiftError> {
-        while let Some(pred) = self.hot_pred(key)? {
-            key = pred;
-        }
-        Ok(key)
+    pub(crate) fn chain_root(&mut self, key: u64) -> Result<u64, SiftError> {
+        self.log().hot_root(key)
     }
     pub(crate) fn walk(&self) -> Result<TombWalk, SiftError> {
         let mut walk = TombWalk(CSiftTombWalk::new_zeroed());
@@ -82,30 +74,24 @@ impl Drop for TombWalk {
     }
 }
 impl F1VacOracle for VacOracle {
-    fn xid_did_commit(&mut self, xid: u32) -> bool {
-        t1_xid_did_commit(xid)
+    fn xid_did_commit(&mut self, xid: u32) -> Result<bool, SiftError> {
+        xact::did_commit(xid)
     }
-    fn xid_aborted(&mut self, xid: u32) -> bool {
-        sift_tbl_xid_aborted(xid)
+    fn xid_aborted(&mut self, xid: u32) -> Result<bool, SiftError> {
+        xact::aborted(xid)
     }
-    fn xid_in_progress(&mut self, xid: u32) -> bool {
-        t1_xid_in_progress(xid)
+    fn xid_in_progress(&mut self, xid: u32) -> Result<bool, SiftError> {
+        xact::in_progress(xid)
     }
     fn xid_is_current(&mut self, xid: u32) -> bool {
-        t1_xid_is_current(xid)
+        xact::is_own(xid)
     }
     fn del_state(&mut self, key: u64) -> Result<F1DelLookup, SiftError> {
-        let (mut n, mut found) = (0, ptr::null());
-        // SAFETY: `new` requires a live state; the entries found stay valid until the next lookup.
-        let ents = unsafe {
-            sift_rs_f1_tomb_find(self.tomb, key, &mut n, &mut found)?;
-            opt_slice(found, n.max(0) as usize)
-        };
-        let del = del_of(ents);
-        Ok(F1DelLookup { state: del.state, xid: del.xid, hot: del.hot, succ: del.succ })
+        let del = Deletion::of(self.log().find(key)?)?;
+        Ok(F1DelLookup { state: del.state as i32, xid: del.xid, hot: del.hot, succ: del.succ })
     }
     fn hot_member(&mut self, key: u64) -> Result<bool, SiftError> {
-        Ok(self.hot_pred(key)?.is_some())
+        Ok(self.log().hot_pred(key)?.is_some())
     }
 }
 #[inline]

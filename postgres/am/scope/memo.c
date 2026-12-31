@@ -274,11 +274,7 @@ SIFT_PG_LEAF(sift_store_pg_transaction, (uint32 arg_n1, uint32 arg_n0, bool *arg
 			(*arg_b1) = (*arg_b0) && TransactionIdDidCommit(xid);
 			LWLockRelease(XactTruncationLock);
 		}
-	} else if (arg_n0 == 1)
-		(*arg_b0) = TransactionIdIsInProgress(xid);
-	else if (arg_n0 == 2)
-		(*arg_b0) = TransactionIdDidCommit(xid);
-	else if (arg_n0 == 3)
+	} else
 		(*arg_b0) = sift_vis_removable_xid(((Snapshot) arg_p0)->vistest, xid);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_store_pg_callback, (uint32 arg_n0, bool *arg_b0, void *arg_p0, void *arg_p1, void *arg_p2, uint32 arg_n1, void *arg_p3, void *arg_p4, SiftErrBuf *err)) {

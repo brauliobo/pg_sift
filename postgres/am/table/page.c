@@ -259,16 +259,6 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_cache, (uint32 arg_n0))
 {
 	sift_cache_register(arg_n0 == 0 ? &dc_cache_kind : &dm_cache_kind);
 }
-SIFT_PG_ACCESSOR(sift_inspect_pg_snapshot, (void *arg_p0, bool arg_b0, uint32 *arg_n0, int64 *arg_i0))
-{
-	Snapshot	s = (Snapshot) arg_p0;
-	if (arg_b0)
-		s->xmax = (TransactionId) (*arg_n0);
-	else {
-		(*arg_i0) = (int64) s->snapshot_type;
-		(*arg_n0) = s->curcid;
-	}
-}
 #ifdef SIFT_TESTING
 static const SiftResourceId journal_phases[] = {
 	[0] = sift_resource_id(col_journal_prune, journal_summary_visits, count),
@@ -346,8 +336,6 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 #endif
 	} else if (arg_n0 == 13)
 		(*arg_b0) = in_backoff((const SiftMetaPageData *) (*arg_p0));
-	else if (arg_n0 == 14)
-		(*arg_n1) = SIFT_RING_SLOT(*(SiftRing *) (*arg_p0), SIFT_TOMB_MEMO);
 	else if (arg_n0 == 15) {
 		SiftColSegment *seg = (SiftColSegment *) (*arg_p0);
 		(*arg_p1) = (void *) seg->schema;

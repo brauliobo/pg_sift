@@ -1,21 +1,18 @@
-use crate::tomb::tomb::CSiftTomb;
-use crate::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
+//! Which rows of Format 1 a snapshot sees.
+use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
+use crate::common::invariant_err;
+use crate::dml::open_table::F1Table;
+use crate::tomb::tomb::{CSiftTomb, SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
+use crate::tomb::verdict::tomb_deletes;
+use crate::xact::{self, SnapshotType, XidStatus};
 use core::cell::RefCell;
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
+use sift_abi::{HostRel, HostSnap};
+use sift_host::SiftError;
 use sift_table_f1::mvcc::{DelState, VerState, VerSum};
 use std::collections::HashMap;
 const SIFT_TBL_HOPS_MAX: usize = 65536;
 const SIFT_CHAIN_TRIES: usize = 1_048_576;
-use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
-use crate::abi::consts_shared::SNAPSHOT_MVCC;
-const SNAPSHOT_SELF: i32 = 1;
-use crate::abi::consts_shared::{SNAPSHOT_ANY, SNAPSHOT_DIRTY};
-const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
-const DIRTY_XID_ABORTED: i32 = 3;
-const DIRTY_XID_RUNNING: i32 = 5;
-use crate::table::leaf::SIFT_XSTAT_SELF;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblRowVer {
@@ -47,21 +44,131 @@ impl Default for CSiftTblRowVer {
         }
     }
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTblDel {
-    pub state: i32,
-    pub xid: u32,
-    pub cid: u32,
-    pub _pad0: u32,
-    pub succ: u64,
-    pub hot: bool,
-    pub _pad1: [u8; 3],
-    pub lockxid: u32,
-    pub self_locked: bool,
-    pub _pad2: [u8; 7],
+/// What the tombstones of a row say about its deletion.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Deletion {
+    pub(crate) state: DelState,
+    pub(crate) xid: u32,
+    pub(crate) cid: u32,
+    pub(crate) succ: u64,
+    /// The next version has no index entries of its own.
+    pub(crate) hot: bool,
+    pub(crate) lockxid: u32,
+    pub(crate) self_locked: bool,
 }
-const _: () = assert!(size_of::<CSiftTblDel>() == 40);
+impl Deletion {
+    pub(crate) fn of(ents: &[CSiftTomb]) -> Result<Self, SiftError> {
+        let none = DelState::None;
+        let mut del = Self { state: none, xid: 0, cid: 0, succ: 0, hot: false, lockxid: 0, self_locked: false };
+        for e in ents {
+            let status = xact::status(e.xid)?;
+            if e.kind == SIFT_TOMB_LOCK {
+                match status {
+                    XidStatus::Own => del.self_locked = true,
+                    XidStatus::Running => del.lockxid = e.xid,
+                    _ => {}
+                }
+                continue;
+            }
+            del.state = match status {
+                XidStatus::Aborted => continue,
+                XidStatus::Own => DelState::Self_,
+                XidStatus::Running => DelState::InProgress,
+                _ if e.kind == SIFT_TOMB_UPDATE => DelState::Updated,
+                _ => DelState::Deleted,
+            };
+            (del.xid, del.cid, del.succ) = (e.xid, e.cid, e.succ);
+            del.hot = is_hot(e);
+        }
+        Ok(del)
+    }
+    pub(crate) fn is_over(&self) -> bool {
+        matches!(self.state, DelState::Deleted | DelState::Updated)
+    }
+    /// Whether no transaction needs the row any more.
+    pub(crate) fn removable(&self, rel: &HostRel) -> Result<bool, SiftError> {
+        Ok(self.is_over() && xact::removable(rel, self.xid)?)
+    }
+    /// The next version, when the indexes do not name it.
+    pub(crate) fn hot_next(&self) -> Option<u64> {
+        self.hot.then_some(self.succ)
+    }
+}
+fn is_hot(e: &CSiftTomb) -> bool {
+    e.kind == SIFT_TOMB_UPDATE && (e.flags & SIFT_TOMB_HOT) != 0
+}
+/// What a snapshot makes of the insert of a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Insert {
+    Seen,
+    Hidden,
+    /// Hidden from everybody.
+    Dead,
+}
+impl Insert {
+    fn seen_if(seen: bool, otherwise: Self) -> Self {
+        if seen { Self::Seen } else { otherwise }
+    }
+}
+/// A dirty snapshot also learns who is inserting the row.
+pub(crate) fn insert_of(snap: &HostSnap, row: &CSiftTblRowVer) -> Result<Insert, SiftError> {
+    let kind = xact::kind(snap);
+    if kind == SnapshotType::SNAPSHOT_DIRTY {
+        xact::report(snap, 0, 0, 0);
+    }
+    if row.xmin == 0 {
+        return Ok(Insert::Seen);
+    }
+    if (row.flags & SIFT_TBL_REC_DEAD) != 0 {
+        return Ok(Insert::seen_if(kind == SnapshotType::SNAPSHOT_ANY, Insert::Dead));
+    }
+    Ok(match kind {
+        SnapshotType::SNAPSHOT_ANY => Insert::Seen,
+        SnapshotType::SNAPSHOT_MVCC => match xact::status_for(snap, row.xmin)? {
+            XidStatus::Committed => Insert::Seen,
+            XidStatus::Own => Insert::seen_if(row.cmin < xact::command(snap), Insert::Hidden),
+            XidStatus::Aborted => Insert::Dead,
+            XidStatus::NotSeen | XidStatus::Running => Insert::Hidden,
+        },
+        SnapshotType::SNAPSHOT_SELF => {
+            if xact::is_own(row.xmin) || xact::did_commit(row.xmin)? {
+                Insert::Seen
+            } else if xact::in_progress(row.xmin)? {
+                Insert::Hidden
+            } else {
+                Insert::Dead
+            }
+        }
+        SnapshotType::SNAPSHOT_DIRTY | SnapshotType::SNAPSHOT_NON_VACUUMABLE => {
+            let status = xact::status(row.xmin)?;
+            if status == XidStatus::Running && kind == SnapshotType::SNAPSHOT_DIRTY {
+                xact::report(snap, row.xmin, 0, if (row.flags & SIFT_TBL_REC_SPEC) != 0 { row.token } else { 0 });
+            }
+            Insert::seen_if(status != XidStatus::Aborted, Insert::Dead)
+        }
+        SnapshotType(other) => return Err(invariant_err(format!("sift_table: unsupported snapshot type {other}"))),
+    })
+}
+/// What a snapshot makes of all inserts of a unit.
+pub(crate) fn unit_inserts(rel: &HostRel, snap: Option<&HostSnap>, sum: &VerSum) -> Result<VerState, SiftError> {
+    if !sum.any {
+        return Ok(VerState::All);
+    }
+    let one_insert = !sum.frozen_rows && sum.xmin_lo == sum.xmin_hi;
+    let Some(snap) = snap.filter(|snap| one_insert && xact::is_mvcc(snap)) else {
+        return Ok(VerState::Rows);
+    };
+    Ok(match xact::status_for(snap, sum.xmin_lo)? {
+        XidStatus::Committed => VerState::All,
+        XidStatus::Own if sum.cmin_hi < xact::command(snap) => VerState::All,
+        XidStatus::Own => VerState::Rows,
+        XidStatus::Aborted => VerState::None,
+        XidStatus::NotSeen | XidStatus::Running => {
+            xact::conflict_out(rel, snap, sum.xmin_lo)?;
+            VerState::None
+        }
+    })
+}
 #[derive(Default)]
 struct HopEntry {
     relid: u32,
@@ -77,284 +184,83 @@ pub(crate) fn clear_chain_hops_for_st(st_key: usize) {
         cell.borrow_mut().remove(&st_key);
     });
 }
-use crate::dml::leaf::{
-    Q_F1_REL_FIELDS, t1_invariant_fail as sift_t1_invariant_fail, t1_rel_id_tomb_gen as sift_t1_rel_id_tomb_gen,
-    t1_serial_conflict_out as sift_t1_serial_conflict_out, t1_snap_info as sift_t1_snap_info,
-    t1_snap_set_dirty as sift_t1_snap_set_dirty, t1_xid_did_abort as sift_t1_xid_did_abort,
-    t1_xid_dirty_status as sift_t1_xid_dirty_status, t1_xid_in_progress as sift_t1_xid_in_progress,
-    t1_xid_is_current as sift_t1_xid_is_current, t1_xid_mvcc_status as sift_t1_xid_mvcc_status,
-    t1_xid_mvcc_visible as sift_t1_xid_mvcc_visible, t1_xid_removable as sift_t1_xid_removable,
-    t1_xid_self_visible as sift_t1_xid_self_visible,
-};
-use crate::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tomb_find};
-#[inline]
-unsafe fn sift_t1_tomb_find(st: *const sift_abi::HostTableState, key: u64, n_out: &mut i32) -> *const CSiftTomb {
-    let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st.cast(), ptr::null(), 4);
-    unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
+/// Runs `f` on the settled steps of the chains of a table, which hold for one state of its tombstones.
+fn with_hops<R>(st_key: usize, now: (u32, u32, u64), f: impl FnOnce(&mut HashMap<u64, u64>) -> R) -> R {
+    CHAIN_HOPS.with(|cell| {
+        let mut tables = cell.borrow_mut();
+        let entry = tables.entry(st_key).or_default();
+        if (entry.relid, entry.relnumber, entry.generation) != now {
+            entry.map.clear();
+            (entry.relid, entry.relnumber, entry.generation) = now;
+        }
+        f(&mut entry.map)
+    })
 }
-pub fn sift_tbl_xid_aborted(xid: u32) -> bool {
-    sift_t1_xid_dirty_status(xid) == DIRTY_XID_ABORTED
-}
-pub fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
-    if xid < FIRST_NORMAL_XID {
-        return true;
+impl F1Table<'_> {
+    /// What the tombstones say about the row.
+    pub(crate) fn deletion(&mut self, key: u64) -> Result<Deletion, SiftError> {
+        Deletion::of(self.log().find(key)?)
     }
-    sift_t1_xid_removable(rel, xid)
-}
-pub unsafe fn sift_tbl_del_state(st: *const sift_abi::HostTableState, key: u64, del_out: *mut CSiftTblDel) {
-    // SAFETY: the caller passes a live state and a writable `del_out`.
-    unsafe {
-        let mut n = 0i32;
-        let found = sift_t1_tomb_find(st, key, &mut n);
-        *del_out = del_of(crate::guard::opt_slice(found, n.max(0) as usize));
+    pub(crate) fn hot_next(&mut self, key: u64) -> Result<Option<u64>, SiftError> {
+        Ok(self.deletion(key)?.hot_next())
     }
-}
-/// What the tombstones of one row say about its deletion.
-pub(crate) fn del_of(ents: &[CSiftTomb]) -> CSiftTblDel {
-    let mut del = CSiftTblDel { state: DelState::None as i32, ..CSiftTblDel::default() };
-    for e in ents {
-        let status = sift_t1_xid_dirty_status(e.xid);
-        if e.kind == SIFT_TOMB_LOCK {
-            if status == SIFT_XSTAT_SELF {
-                del.self_locked = true;
-            } else if status == DIRTY_XID_RUNNING {
-                del.lockxid = e.xid;
-            }
-            continue;
-        }
-        if status == DIRTY_XID_ABORTED {
-            continue;
-        }
-        del.state = if status == SIFT_XSTAT_SELF {
-            DelState::Self_ as i32
-        } else if status == DIRTY_XID_RUNNING {
-            DelState::InProgress as i32
-        } else if e.kind == SIFT_TOMB_UPDATE {
-            DelState::Updated as i32
-        } else {
-            DelState::Deleted as i32
-        };
-        del.xid = e.xid;
-        del.cid = e.cid;
-        del.succ = e.succ;
-        del.hot = e.kind == SIFT_TOMB_UPDATE && (e.flags & SIFT_TOMB_HOT) != 0;
-    }
-    del
-}
-pub unsafe fn sift_tbl_hot_next(st: *const sift_abi::HostTableState, key: u64, succ_out: &mut u64) -> bool {
-    let mut del = CSiftTblDel::default();
-    unsafe { sift_tbl_del_state(st, key, &mut del) };
-    *succ_out = del.succ;
-    del.hot
-}
-pub unsafe fn sift_tbl_inserted_visible(
-    snapshot: *mut sift_abi::HostSnap,
-    rv: &CSiftTblRowVer,
-    dead_out: &mut bool,
-) -> bool {
-    unsafe {
-        *dead_out = false;
-        let (mut stype, mut curcid) = (0i32, 0u32);
-        sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-        if stype == SNAPSHOT_DIRTY {
-            sift_t1_snap_set_dirty(snapshot.cast(), 0, 0, 0);
-        }
-        if rv.xmin == 0 {
-            return true;
-        }
-        if (rv.flags & SIFT_TBL_REC_DEAD) != 0 {
-            *dead_out = true;
-            return stype == SNAPSHOT_ANY;
-        }
-        match stype {
-            SNAPSHOT_ANY => true,
-            SNAPSHOT_MVCC => {
-                let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
-                *dead_out = status == DIRTY_XID_ABORTED;
-                sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
-            }
-            SNAPSHOT_SELF => {
-                if sift_t1_xid_self_visible(rv.xmin) {
-                    return true;
-                }
-                *dead_out = !sift_t1_xid_in_progress(rv.xmin);
-                false
-            }
-            SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
-                let status = sift_t1_xid_dirty_status(rv.xmin);
-                if status == DIRTY_XID_RUNNING && stype == SNAPSHOT_DIRTY {
-                    let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 { rv.token } else { 0 };
-                    sift_t1_snap_set_dirty(snapshot.cast(), rv.xmin, 0, tok);
-                }
-                let aborted = status == DIRTY_XID_ABORTED;
-                *dead_out = aborted;
-                !aborted
-            }
-            _ => sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()),
-        }
-    }
-}
-/// What a snapshot makes of the inserts of a unit.
-///
-/// # Safety
-/// `rel` is open; `snapshot` is null or live.
-pub(crate) unsafe fn ver_state(rel: *mut sift_abi::HostRel, snapshot: *mut sift_abi::HostSnap, sum: &VerSum) -> i32 {
-    unsafe {
-        if !sum.any {
-            return VerState::All as i32;
-        }
-        if snapshot.is_null() || sum.frozen_rows || sum.xmin_lo != sum.xmin_hi {
-            return VerState::Rows as i32;
-        }
-        let (mut stype, mut curcid) = (0i32, 0u32);
-        sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-        if stype != SNAPSHOT_MVCC {
-            return VerState::Rows as i32;
-        }
-        if sift_t1_xid_is_current(sum.xmin_lo) {
-            return if sum.cmin_hi < curcid { VerState::All as i32 } else { VerState::Rows as i32 };
-        }
-        let rv = CSiftTblRowVer { xmin: sum.xmin_lo, ..Default::default() };
-        let mut dead = false;
-        if sift_tbl_inserted_visible(snapshot, &rv, &mut dead) {
-            return VerState::All as i32;
-        }
-        if !dead {
-            sift_t1_serial_conflict_out(rel, sum.xmin_lo, snapshot);
-        }
-        VerState::None as i32
-    }
-}
-unsafe fn ended_by(
-    rel: *mut sift_abi::HostRel,
-    st: *const sift_abi::HostTableState,
-    snapshot: *mut sift_abi::HostSnap,
-    key: u64,
-) -> Option<CSiftTomb> {
-    unsafe {
-        let mut n = 0i32;
-        let e_ptr = sift_t1_tomb_find(st, key, &mut n);
-        if e_ptr.is_null() || n <= 0 {
-            return None;
-        }
-        let (mut stype, mut curcid) = (0i32, 0u32);
-        sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-        let ents = crate::guard::opt_slice(e_ptr, n.max(0) as usize);
-        let mut end: Option<CSiftTomb> = None;
-        for e in ents {
-            if e.kind == SIFT_TOMB_LOCK {
-                continue;
-            }
-            if sift_t1_tomb_deletes(snapshot, e) {
+    /// The tombstone that ends the row for the snapshot.
+    fn ended_by(&mut self, snap: &HostSnap, key: u64) -> Result<Option<CSiftTomb>, SiftError> {
+        let (rel, mvcc, mut end) = (self.host(), xact::is_mvcc(snap), None);
+        for e in self.log().find(key)?.iter().filter(|e| e.kind != SIFT_TOMB_LOCK) {
+            if tomb_deletes(snap, e)? {
                 end = Some(*e);
-            } else if stype == SNAPSHOT_MVCC && e.xid != 0 && !sift_t1_xid_did_abort(e.xid) {
-                sift_t1_serial_conflict_out(rel, e.xid, snapshot);
+            } else if mvcc && e.xid != 0 && !xact::did_abort(e.xid)? {
+                xact::conflict_out(rel, snap, e.xid)?;
             }
         }
-        end
+        Ok(end)
     }
-}
-pub unsafe fn sift_tbl_visible(
-    rel: *mut sift_abi::HostRel,
-    st: *const sift_abi::HostTableState,
-    snapshot: *mut sift_abi::HostSnap,
-    rv_ptr: *const CSiftTblRowVer,
-) -> bool {
-    unsafe {
-        let (mut dead, rv) = (false, &*rv_ptr);
-        if !sift_tbl_inserted_visible(snapshot, &*rv_ptr, &mut dead) {
-            let (mut stype, mut curcid) = (0i32, 0u32);
-            sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-            if !dead && stype == SNAPSHOT_MVCC {
-                sift_t1_serial_conflict_out(rel, rv.xmin, snapshot);
-            }
-            return false;
+    pub(crate) fn sees(&mut self, snap: &HostSnap, row: &CSiftTblRowVer) -> Result<bool, SiftError> {
+        match insert_of(snap, row)? {
+            Insert::Seen => return Ok(self.ended_by(snap, row.key)?.is_none()),
+            Insert::Hidden if xact::is_mvcc(snap) => xact::conflict_out(self.host(), snap, row.xmin)?,
+            _ => {}
         }
-        ended_by(rel, st, snapshot, rv.key).is_none()
+        Ok(false)
     }
-}
-pub unsafe fn sift_tbl_deleted_by_self(
-    st: *const sift_abi::HostTableState,
-    snapshot: *mut sift_abi::HostSnap,
-    key: u64,
-) -> bool {
-    unsafe {
-        let mut n = 0i32;
-        let e_ptr = sift_t1_tomb_find(st, key, &mut n);
-        if e_ptr.is_null() || n <= 0 {
-            return false;
-        }
-        let ents = crate::guard::opt_slice(e_ptr, n.max(0) as usize);
-        for e in ents {
-            if e.kind != SIFT_TOMB_LOCK && sift_t1_xid_is_current(e.xid) && sift_t1_tomb_deletes(snapshot, e) {
-                return true;
+    pub(crate) fn deleted_by_self(&mut self, snap: &HostSnap, key: u64) -> Result<bool, SiftError> {
+        for e in self.log().find(key)?.iter().filter(|e| e.kind != SIFT_TOMB_LOCK) {
+            if xact::is_own(e.xid) && tomb_deletes(snap, e)? {
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
-}
-pub unsafe fn sift_tbl_chain_skip(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-    snapshot: *mut sift_abi::HostSnap,
-    mut key: u64,
-    dead: *mut bool,
-) -> u64 {
-    unsafe {
-        let (mut stype, mut curcid) = (0i32, 0u32);
-        sift_t1_snap_info(snapshot, &mut stype, &mut curcid);
-        let use_hops = stype == SNAPSHOT_MVCC || stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_SELF;
-        let (from, st_key) = (key, st as usize);
-        let (mut relid, mut relnumber, mut tomb_gen, mut had_hop) = (0u32, 0u32, 0u64, false);
-        let mut settled = from;
-        if use_hops {
-            sift_t1_rel_id_tomb_gen(st, &mut relid, &mut relnumber, &mut tomb_gen);
-            CHAIN_HOPS.with(|cell| {
-                let mut tbl = cell.borrow_mut();
-                let entry = tbl.entry(st_key).or_default();
-                if entry.relid != relid || entry.relnumber != relnumber || entry.generation != tomb_gen {
-                    entry.map.clear();
-                    entry.relid = relid;
-                    entry.relnumber = relnumber;
-                    entry.generation = tomb_gen;
-                }
-                if let Some(&to) = entry.map.get(&from) {
-                    settled = to;
-                    had_hop = true;
-                }
-            });
-        }
-        key = settled;
+    /// The version of a chain that the snapshot may see, and whether nobody needs the versions before it.
+    pub(crate) fn chain_skip(&mut self, snap: &HostSnap, from: u64) -> Result<(u64, bool), SiftError> {
+        let keeps_hops = matches!(
+            xact::kind(snap),
+            SnapshotType::SNAPSHOT_MVCC | SnapshotType::SNAPSHOT_DIRTY | SnapshotType::SNAPSHOT_SELF
+        );
+        let (st_key, now, rel) = (self.state().addr(), self.version(), self.host());
+        let hop = if keeps_hops { with_hops(st_key, now, |hops| hops.get(&from).copied()) } else { None };
+        let (mut settled, mut all_gone) = (hop.unwrap_or(from), true);
+        let mut key = settled;
         for _ in 0..SIFT_CHAIN_TRIES {
-            let Some(e) = ended_by(rel, st, snapshot, key) else {
+            let Some(e) = self.ended_by(snap, key)?.filter(is_hot) else {
                 break;
             };
-            if e.kind != SIFT_TOMB_UPDATE || (e.flags & SIFT_TOMB_HOT) == 0 {
-                break;
-            }
-            let gone = sift_tbl_xid_removable(rel, e.xid);
-            if !dead.is_null() {
-                *dead &= gone;
-            }
+            let gone = xact::removable(rel, e.xid)?;
+            all_gone &= gone;
             key = e.succ;
             if gone && settled == e.key {
                 settled = key;
             }
         }
-        if use_hops && settled != from {
-            CHAIN_HOPS.with(|cell| {
-                let mut tbl = cell.borrow_mut();
-                let entry = tbl.entry(st_key).or_default();
-                if entry.relid == relid
-                    && entry.relnumber == relnumber
-                    && entry.generation == tomb_gen
-                    && (had_hop || entry.map.len() < SIFT_TBL_HOPS_MAX)
-                {
-                    entry.map.insert(from, settled);
+        if keeps_hops && settled != from {
+            with_hops(st_key, now, |hops| {
+                if hop.is_some() || hops.len() < SIFT_TBL_HOPS_MAX {
+                    hops.insert(from, settled);
                 }
             });
         }
-        key
+        Ok((key, all_gone))
     }
 }
 pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
@@ -365,4 +271,3 @@ pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
         0.0
     }
 }
-const _: u32 = FROZEN_XID;

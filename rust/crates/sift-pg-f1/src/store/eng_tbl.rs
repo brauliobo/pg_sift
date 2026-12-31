@@ -4,7 +4,7 @@ use crate::store::eng::{
     SIFT_WRITE_SHARED, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN, STORE_MAINTENANCE_REQUESTS, XST_ABORTED,
     XST_COMMITTED, XST_NONE, XST_OPEN,
 };
-use crate::store::host::{InspectLimits, InspectRuntime, InspectSnapshot, StoreCatalog, StoreColumn, StoreLock};
+use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn, StoreLock};
 use core::ffi::c_void;
 use sift_abi::handles::{SiftCardStatsView, SiftKeyRange, SiftTblRel, SiftTidBridge};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -197,9 +197,8 @@ pub unsafe extern "C" fn sift_col_track_made(index: u32) {
     sift_rs_f1_track_made_push(index, unsafe { GetCurrentCommandId(false) });
 }
 pub unsafe extern "C" fn sift_col_track_made_before(index: u32, snap: *const sift_abi::HostSnap) -> bool {
-    let mut qa = pg_leaf!(InspectSnapshot; p0: snap.cast_mut());
-    unsafe { qa.read() };
-    sift_rs_f1_track_made_before(index, qa.n0)
+    // SAFETY: C passes a live snapshot.
+    sift_rs_f1_track_made_before(index, crate::xact::command(unsafe { &*snap }))
 }
 pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
     unsafe {

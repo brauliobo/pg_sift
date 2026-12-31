@@ -156,16 +156,16 @@ pub(crate) unsafe fn f1lt_srun_add_rs(
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_add(s.cast(), recs, n, err) }
 }
-pub(crate) unsafe fn f1lt_srun_range_rs(
+pub(crate) unsafe fn f1lt_srun_range_rs<T>(
     s: *const CTombSortRunSet,
     lo: u64,
     hi: u64,
-    out: *mut *mut c_void,
+    out: *mut *mut T,
     n: *mut u32,
     cap: *mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_r3_srun_range(s.cast(), lo, hi, out, n, cap, err) }
+    unsafe { sift_rs_r3_srun_range(s.cast(), lo, hi, out.cast(), n, cap, err) }
 }
 pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     c: *mut CTombSortRunCur,

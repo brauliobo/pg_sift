@@ -1,8 +1,8 @@
 pub(crate) use crate::bm25::pg_b::exports_plan::sift_maintenance_busy;
 pub(crate) use crate::host::{sift_maint_standby_info, sift_maint_unlock, sift_wt_abort};
 pub(crate) use crate::pg::externs::{
-    GetCurrentCommandId, GetTopFullTransactionIdIfAny, GetTopTransactionIdIfAny, IsInParallelMode, MemoryContextDelete,
-    MemoryContextReset, TransactionIdIsCurrentTransactionId, UnlockPage,
+    GetCurrentCommandId, GetTopFullTransactionIdIfAny, IsInParallelMode, MemoryContextDelete, MemoryContextReset,
+    UnlockPage,
 };
 pub use crate::pg::externs::{GetCurrentTimestamp, RecoveryInProgress, bms_free, hash_destroy};
 pub(crate) use crate::pg::pages::lock_buffer as LockBuffer;

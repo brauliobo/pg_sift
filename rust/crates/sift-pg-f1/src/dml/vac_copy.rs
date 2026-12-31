@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
     unsafe {
         tbl_pg_void(table_rel.cast(), || {
             let st = tbl_rel_impl(table_rel)?;
-            let oracle = VacOracle::new(st.cast());
+            let mut oracle = VacOracle::new(st.cast());
             let init = crate::table::f2::pg::prepare_executor(table_rel.cast(), index_info)?;
             let estate = init.estate;
             let econtext = init.context;

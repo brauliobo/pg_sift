@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use crate::mvcc::VerSum;
 use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
+use sift_host::SiftError;
 
 pub const SIFT_TBL_FETCH_SCANS: usize = 256;
 pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
@@ -292,15 +293,15 @@ impl F1FateMemo {
         xmin: u32,
         oldest: u32,
         vacuum: bool,
-        mut is_aborted: impl FnMut(u32) -> bool,
-    ) -> i32 {
+        is_aborted: impl Fn(u32) -> Result<bool, SiftError>,
+    ) -> Result<i32, SiftError> {
         if (flags & SIFT_TBL_REC_DEAD) != 0 || !self.valid || self.xmin != xmin {
-            let aborted = xid_is_normal(xmin) && is_aborted(xmin);
+            let aborted = xid_is_normal(xmin) && is_aborted(xmin)?;
             self.fate = promote_fate(flags, xmin, oldest, vacuum, aborted);
             self.xmin = xmin;
             self.valid = (flags & SIFT_TBL_REC_DEAD) == 0;
         }
-        self.fate
+        Ok(self.fate)
     }
 }
 
@@ -334,16 +335,16 @@ impl F1FateMemo {
         oldest: u32,
         vacuum: bool,
         pressure: bool,
-        is_aborted: impl FnMut(u32) -> bool,
-    ) -> PromoteCheckOutcome {
-        if self.eval(flags, xmin, oldest, vacuum, is_aborted) != 2 {
-            return PromoteCheckOutcome::Ok;
+        is_aborted: impl Fn(u32) -> Result<bool, SiftError>,
+    ) -> Result<PromoteCheckOutcome, SiftError> {
+        if self.eval(flags, xmin, oldest, vacuum, is_aborted)? != 2 {
+            return Ok(PromoteCheckOutcome::Ok);
         }
-        if !pressure || (flags & (SIFT_TBL_REC_DEAD | SIFT_TBL_REC_SPEC)) != 0 {
+        Ok(if !pressure || (flags & (SIFT_TBL_REC_DEAD | SIFT_TBL_REC_SPEC)) != 0 {
             PromoteCheckOutcome::MustWait
         } else {
             PromoteCheckOutcome::MarkUnfrozen
-        }
+        })
     }
 }
 

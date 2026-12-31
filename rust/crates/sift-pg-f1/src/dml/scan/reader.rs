@@ -1,16 +1,16 @@
 use crate::abi::consts::SIFT_TBL_REC_DEAD;
-use crate::dml::mvcc::{CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable};
-use sift_abi::HostRel;
+use crate::dml::fetch::BuildRules;
+use crate::dml::mvcc::{CSiftTblRowVer, Deletion};
+use crate::dml::open_table::F1Table;
+use crate::xact;
 use sift_abi::pg::FIRST_NORMAL_XID;
+use sift_host::SiftError;
 use sift_table_f1::mvcc::DelState;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
-use crate::dml::leaf::{
-    t1_xact_wait_try as sift_t1_xact_wait_try, t1_xid_did_commit as sift_t1_xid_did_commit,
-    t1_xid_in_progress as sift_t1_xid_in_progress, t1_xid_is_current as sift_t1_xid_is_current,
-};
+use crate::dml::leaf::t1_xact_wait_try as sift_t1_xact_wait_try;
 pub use crate::table::lock::row::CItemPointer;
 pub use sift_f1_store::dml_scan_reader_abi_types::{
     BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg,
@@ -107,88 +107,55 @@ pub(crate) fn sift_rs_f1_analyze_group_block(
     *end_out = end;
     *weight_out = weight;
 }
-pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
-    rel: *mut HostRel,
-    st: *const sift_abi::HostTableState,
-    first: &CSiftTblDel,
-    xid_out: &mut u32,
-) -> bool {
-    unsafe {
-        let (mut del, mut latest) = (*first, 0u32);
-        loop {
-            let gone = (del.state == DelState::Deleted as i32 || del.state == DelState::Updated as i32)
-                && sift_tbl_xid_removable(rel, del.xid);
-            if !gone {
-                *xid_out = latest;
-                return false;
-            }
-            if latest == 0 || sift_abi::xid::xid_follows(del.xid, latest) {
-                latest = del.xid;
-            }
-            if !del.hot {
-                *xid_out = latest;
-                return true;
-            }
-            let succ = del.succ;
-            sift_tbl_del_state(st, succ, &mut del);
+/// The last transaction that ended a version, when nobody needs any version of the chain.
+pub(crate) fn chain_dead(table: &mut F1Table<'_>, mut del: Deletion) -> Result<Option<u32>, SiftError> {
+    let mut latest = 0;
+    loop {
+        if !del.removable(table.host())? {
+            return Ok(None);
         }
+        if latest == 0 || sift_abi::xid::xid_follows(del.xid, latest) {
+            latest = del.xid;
+        }
+        let Some(succ) = del.hot_next() else {
+            return Ok(Some(latest));
+        };
+        del = table.deletion(succ)?;
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_build_verdict(
-    rel: *mut HostRel,
-    st: *const sift_abi::HostTableState,
-    rv: *const CSiftTblRowVer,
-    oldest: u32,
-    anyvisible: bool,
-    mvcc: bool,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        let r = &*rv;
-        let verdict = if mvcc {
-            if sift_tbl_visible(rel, st, snap, rv) { BUILD_LIVE } else { BUILD_SKIP }
-        } else {
-            let mut skip = false;
-            if r.xmin >= FIRST_NORMAL_XID {
-                if (r.flags & SIFT_TBL_REC_DEAD) != 0 {
-                    skip = true;
-                } else {
-                    let is_cur = sift_t1_xid_is_current(r.xmin);
-                    let committed = is_cur || sift_t1_xid_did_commit(r.xmin);
-                    if !committed {
-                        if sift_t1_xid_in_progress(r.xmin) {
-                            if anyvisible {
-                                return Ok(BUILD_LIVE);
-                            }
-                            sift_pg_base::guard::call_host(|eb| sift_t1_xact_wait_try(rel, r.xmin, eb))?;
-                            if !sift_t1_xid_did_commit(r.xmin) {
-                                skip = true;
-                            }
-                        } else {
-                            skip = true;
-                        }
-                    }
-                }
-            }
-            if skip {
-                BUILD_SKIP
-            } else {
-                let mut del = CSiftTblDel::default();
-                sift_tbl_del_state(st, r.key, &mut del);
-                if del.state == DelState::None as i32 || del.state == DelState::InProgress as i32 {
-                    BUILD_LIVE
-                } else if del.state == DelState::Self_ as i32 {
-                    BUILD_RECENTLY_DEAD
-                } else if sift_abi::xid::xid_precedes(del.xid, oldest) {
-                    BUILD_SKIP
-                } else {
-                    BUILD_RECENTLY_DEAD
-                }
-            }
-        };
-        Ok(verdict)
+/// What an index build makes of a row version.
+pub(crate) fn build_verdict(
+    table: &mut F1Table<'_>,
+    row: &CSiftTblRowVer,
+    rules: BuildRules<'_>,
+) -> Result<i32, SiftError> {
+    if let Some(snap) = rules.mvcc {
+        return Ok(if table.sees(snap, row)? { BUILD_LIVE } else { BUILD_SKIP });
     }
+    if row.xmin >= FIRST_NORMAL_XID {
+        if (row.flags & SIFT_TBL_REC_DEAD) != 0 {
+            return Ok(BUILD_SKIP);
+        }
+        if !xact::is_own(row.xmin) && !xact::did_commit(row.xmin)? {
+            if !xact::in_progress(row.xmin)? {
+                return Ok(BUILD_SKIP);
+            }
+            if rules.any_visible {
+                return Ok(BUILD_LIVE);
+            }
+            sift_pg_base::guard::call_host(|eb| sift_t1_xact_wait_try(table.rel(), row.xmin, eb))?;
+            if !xact::did_commit(row.xmin)? {
+                return Ok(BUILD_SKIP);
+            }
+        }
+    }
+    let del = table.deletion(row.key)?;
+    Ok(match del.state {
+        DelState::None | DelState::InProgress => BUILD_LIVE,
+        DelState::Self_ => BUILD_RECENTLY_DEAD,
+        DelState::Deleted | DelState::Updated if sift_abi::xid::xid_precedes(del.xid, rules.oldest) => BUILD_SKIP,
+        DelState::Deleted | DelState::Updated => BUILD_RECENTLY_DEAD,
+    })
 }
 pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock: u32) -> u32 {
     if n == 0 || tids.is_empty() {

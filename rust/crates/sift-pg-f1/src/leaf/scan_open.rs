@@ -25,7 +25,7 @@ use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC};
 use crate::tomb::iter::{sift_rs_f1_dv_next, sift_rs_f1_tomb_key_begin};
-use crate::tomb::verdict::sift_rs_f1_tomb_verdict;
+use crate::tomb::verdict::tomb_verdict;
 use crate::track::transaction_hooks::sift_r3_trk_xid_is_current;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -208,8 +208,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                                     flags: 0,
                                     seq: 0,
                                 };
-                                let mut v = 0i32;
-                                sift_rs_f1_tomb_verdict(src.snap, &head, &mut v)?;
+                                let v = tomb_verdict(&*src.snap, &head)?;
                                 if v == SIFT_TOMB_UNKNOWN {
                                     let q = pg::index_state(src.index.cast());
                                     let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());

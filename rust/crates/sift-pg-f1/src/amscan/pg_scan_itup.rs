@@ -29,8 +29,9 @@ use crate::scan::source::ops::{
 use crate::store::eng_tbl::sift_col_key_range;
 use crate::table::col::api::SiftColDef;
 use crate::table::col_am::preds::sift_col_preds_keep;
-use crate::tomb::entry::sift_tomb_find;
+use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::runtime::sift_tomb_empty;
+use crate::tomb::verdict::tomb_verdict;
 use crate::track::track::sift_rs_col_track_own;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -227,17 +228,12 @@ pub(crate) unsafe fn tomb_hides_pg_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let mut n: c_int = 0;
-            let ents = sift_tomb_find((*so).log.cast(), tid_to_key_d(&*tid), &mut n);
             let mut hides = false;
-            for e in sift_pg_base::guard::opt_slice(ents, n.max(0) as usize) {
-                if e.kind != SIFT_TOMB_LOCK {
-                    let rv = pg::tomb_verdict(snap, ptr::from_ref(e).cast())?;
-                    if rv == SIFT_TOMB_DELETES {
-                        let _ = pg::count_hidden();
-                        hides = true;
-                        break;
-                    }
+            for e in (*(*so).log.cast::<CSiftTombLog>()).find(tid_to_key_d(&*tid))? {
+                if e.kind != SIFT_TOMB_LOCK && tomb_verdict(&*snap, e)? == SIFT_TOMB_DELETES {
+                    let _ = pg::count_hidden();
+                    hides = true;
+                    break;
                 }
             }
             *out = hides;

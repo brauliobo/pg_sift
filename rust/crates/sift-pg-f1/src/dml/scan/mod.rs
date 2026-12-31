@@ -30,7 +30,6 @@ pub struct CSiftTblBlockRow {
     pub cmin: u32,
 }
 const _: () = assert!(size_of::<CSiftTblBlockRow>() == 24);
-pub use sift_pg_table::types::CF1IndexDelItem;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1ScanIo {
     pub a: u64,
@@ -126,11 +125,6 @@ pub(crate) enum F1ScanOp {
     AnalyzeGrpBlk = 32,
     AnalyzeLoadVb = 33,
     PageRecAnalyze = 34,
-    IndexDelCheck = 35,
-    LatestTidStep = 36,
-    FetchVisStep = 37,
-    BuildChainRoot = 38,
-    BuildChainEval = 39,
 }
 #[inline]
 fn rv_from_c(c: &CSiftTblRowVer) -> F1RowVerMeta {
@@ -568,6 +562,30 @@ pub(crate) unsafe fn sift_rs_f1_scan_sample_tup(
         let eng = &mut *rs.cast::<F1ScanEngine>();
         let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: scanstate };
         let found = eng.sample_next_tuple(&mut host)?;
+        *found_out = found;
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
+    rs: *mut F1ScanEngine,
+    scan: *mut sift_abi::HostIndexScan,
+) -> Result<(), SiftError> {
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost { scan: scan.cast(), slot: ptr::null_mut(), extra: ptr::null_mut() };
+    eng.analyze_next_block(&mut host)
+}
+pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
+    rs: *mut F1ScanEngine,
+    scan: *mut sift_abi::HostIndexScan,
+    slot: *mut sift_abi::HostSlot,
+    liverows: *mut f64,
+    deadrows: *mut f64,
+    found_out: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (eng, lv, dd) = (&mut *rs.cast::<F1ScanEngine>(), &mut *liverows, &mut *deadrows);
+        let mut host = PgF1ScanHost { scan: scan.cast(), slot, extra: ptr::null_mut() };
+        let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
         *found_out = found;
         Ok(())
     }

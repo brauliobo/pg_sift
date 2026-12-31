@@ -13,8 +13,8 @@ use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
     COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try, sift_cpg_rel_nblocks,
-    tomb_deleted_offsets_try,
 };
+use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::wbuf::pending::cwbuf_flush_impl;
@@ -410,10 +410,10 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
                 return Ok(br.ok);
             }
         }
-        let (index, hflog, snap, memo) = (sp.index, sp.hflog, sp.snap, ptr::addr_of_mut!(sp.hfmemo).cast());
-        let ok = sift_pg_base::guard::result_out(false, |output| {
-            tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
-        })?;
+        let (log, memo) =
+            (&mut *sp.hflog.cast::<CSiftTombLog>(), (&raw mut sp.hfmemo).cast::<CSiftTombMemo>().as_mut());
+        let mask = opt_slice_mut(gone, SIFT_OFFMASK_WORDS);
+        let ok = log.deleted_offsets(&*sp.index, &*sp.snap, blk, 4096, mask, memo)?;
         if !b.is_null() {
             let br = &mut *b;
             br.have |= HF_GONE;

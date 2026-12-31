@@ -6,9 +6,10 @@ use crate::dml::core::close_wbuf_rs;
 use crate::dml::core::{ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::{GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs};
-use crate::dml::leaf::{BLCKSZ, Q_F1_GUC_VAL, Q_F1_XID_OP, SIFT_TBL_OPT_BULK_GROUPS, key_tid, tid_key};
+use crate::dml::leaf::{BLCKSZ, Q_F1_GUC_VAL, SIFT_TBL_OPT_BULK_GROUPS, key_tid, tid_key};
 use crate::dml::load_exec::{load_finish_rs, load_row_rs, load_wanted_rs};
 use crate::dml::mvcc::CSiftTblRowVer;
+use crate::dml::open_table::F1Table;
 #[cfg(feature = "testing")]
 use crate::dml::seg_layout::bulk_refusal_rs;
 use crate::dml::seg_layout::{layout_check_rs, layout_ready_rs};
@@ -23,7 +24,6 @@ use crate::table::common::{
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
 use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
-use crate::tomb::entry::{sift_tomb_find, sift_tomb_sync};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -202,16 +202,10 @@ fn slot_getsysattr_impl(sl: *mut sift_abi::HostSlot, attnum: c_int, isnull: *mut
             ));
         }
         free_row_rs(&mut rv);
-        let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-        unsafe { sift_tomb_sync(rel.cast(), tomb_ptr.cast()) };
-        let mut nt: c_int = 0;
-        let tb = unsafe { sift_tomb_find(tomb_ptr.cast(), tid_key(ip), &mut nt) };
-        let (txid, tcid) = if !tb.is_null() && nt > 0 {
-            let last = unsafe { &*tb.add((nt - 1) as usize) };
-            (last.xid, last.cid)
-        } else {
-            (0, 0)
-        };
+        // SAFETY: the relation is open, with `st` as its state.
+        let mut table = unsafe { F1Table::with_state(rel.cast(), st.cast()) };
+        table.sync_tombs()?;
+        let (txid, tcid) = table.log().find(tid_key(ip))?.last().map_or((0, 0), |last| (last.xid, last.cid));
         let v = match attnum {
             MIN_XID_ATTNUM => {
                 if rv.xmin != 0 {
@@ -239,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_getsysattr(
 pub unsafe extern "C" fn sift_rs_f1_slot_is_curr(sl: *mut sift_abi::HostSlot) -> bool {
     let mut isnull = false;
     let xmin = unsafe { sift_rs_f1_slot_getsysattr(sl, MIN_XID_ATTNUM, &mut isnull) } as u32;
-    tbl_q(Q_F1_XID_OP, ptr::null(), ptr::null(), (i64::from(xmin) << 4) | 6) != 0
+    crate::xact::is_own(xmin)
 }
 fn slot_realize_impl(sl: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {

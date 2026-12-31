@@ -38,9 +38,9 @@ pub struct F1TombView {
 
 /// Oracle for PostgreSQL XID status & tombstone lookups used by VACUUM.
 pub trait F1VacOracle {
-    fn xid_did_commit(&mut self, xid: u32) -> bool;
-    fn xid_aborted(&mut self, xid: u32) -> bool;
-    fn xid_in_progress(&mut self, xid: u32) -> bool;
+    fn xid_did_commit(&mut self, xid: u32) -> Result<bool, SiftError>;
+    fn xid_aborted(&mut self, xid: u32) -> Result<bool, SiftError>;
+    fn xid_in_progress(&mut self, xid: u32) -> Result<bool, SiftError>;
     fn xid_is_current(&mut self, xid: u32) -> bool;
     fn del_state(&mut self, key: u64) -> Result<F1DelLookup, SiftError>;
     fn hot_member(&mut self, key: u64) -> Result<bool, SiftError>;
@@ -225,7 +225,7 @@ impl F1VacBatch {
     pub fn note_passed_entry<O: F1VacOracle>(&mut self, oracle: &mut O, e: &F1TombView) -> Result<(), SiftError> {
         if e.kind == SIFT_TOMB_UPDATE
             && (e.flags & SIFT_TOMB_HOT) != 0
-            && oracle.xid_did_commit(e.xid)
+            && oracle.xid_did_commit(e.xid)?
             && xid_precedes(e.xid, self.oldest)
             && !oracle.hot_member(e.key)?
         {
@@ -243,17 +243,17 @@ impl F1VacBatch {
         oracle: &mut O,
         e: &F1TombView,
     ) -> Result<TombKeepAction, SiftError> {
-        if oracle.xid_aborted(e.xid) {
+        if oracle.xid_aborted(e.xid)? {
             return Ok(TombKeepAction::Drop);
         }
         if e.kind == SIFT_TOMB_LOCK {
-            if oracle.xid_in_progress(e.xid) || oracle.xid_is_current(e.xid) {
+            if oracle.xid_in_progress(e.xid)? || oracle.xid_is_current(e.xid) {
                 self.note_xid(e.xid);
                 return Ok(TombKeepAction::KeepUnchanged);
             }
             return Ok(TombKeepAction::Drop);
         }
-        if oracle.xid_did_commit(e.xid) && xid_precedes(e.xid, self.oldest) {
+        if oracle.xid_did_commit(e.xid)? && xid_precedes(e.xid, self.oldest) {
             if e.kind != SIFT_TOMB_UPDATE || (e.flags & SIFT_TOMB_HOT) == 0 {
                 return Ok(TombKeepAction::Drop);
             }
@@ -285,7 +285,7 @@ impl F1VacBatch {
         }
         let key = (u64::from(vblock) << 16) | u64::from(off);
         let mut dead = false;
-        if xid_is_normal(rec_xmin) && oracle.xid_aborted(rec_xmin) {
+        if xid_is_normal(rec_xmin) && oracle.xid_aborted(rec_xmin)? {
             dead = true;
         } else {
             let del = oracle.del_state(key)?;
@@ -296,7 +296,7 @@ impl F1VacBatch {
                 }
             } else if del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED {
                 self.dead += 1.0;
-            } else if !xid_is_normal(rec_xmin) || !oracle.xid_in_progress(rec_xmin) {
+            } else if !xid_is_normal(rec_xmin) || !oracle.xid_in_progress(rec_xmin)? {
                 self.live += 1.0;
             }
         }
@@ -306,7 +306,7 @@ impl F1VacBatch {
         }
         if xid_is_normal(rec_xmin)
             && !oracle.xid_is_current(rec_xmin)
-            && !oracle.xid_in_progress(rec_xmin)
+            && !oracle.xid_in_progress(rec_xmin)?
             && xid_precedes(rec_xmin, self.oldest)
         {
             self.note_xid(FROZEN_XID);
@@ -330,7 +330,7 @@ impl F1VacBatch {
         if wbuf_spans.iter().any(|&(vbase, vcap)| vblock >= vbase && vblock < vbase.saturating_add(u64::from(vcap))) {
             return Ok(());
         }
-        if !oracle.xid_did_commit(e.xid) {
+        if !oracle.xid_did_commit(e.xid)? {
             return Ok(());
         }
         if !xid_precedes(e.xid, self.oldest) {
@@ -428,7 +428,7 @@ impl F1CopyCounter {
         xmin: u32,
     ) -> Result<bool, SiftError> {
         let xmin_norm = xid_is_normal(xmin);
-        let xmin_ab = xmin_norm && oracle.xid_aborted(xmin);
+        let xmin_ab = xmin_norm && oracle.xid_aborted(xmin)?;
         let mut del_state = SIFT_TBL_DEL_NONE;
         let mut del_prec = false;
         if (flags & SIFT_TBL_REC_DEAD) == 0 && !xmin_ab {

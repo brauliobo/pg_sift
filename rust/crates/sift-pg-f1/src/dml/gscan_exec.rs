@@ -1,12 +1,13 @@
 use crate::dml::c_prims::{
     CSiftColSelRaw, CSiftColUnitRaw, CSiftColVecRaw, CSiftColVisibility, CSiftTblScanState, box_in_mcxt, col_off,
-    dir_off, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off, sift_col_bit_test, wr_at,
+    dir_off, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, sift_col_bit_test, wr_at,
 };
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
 use crate::dml::leaf::{
     Q_F1_DIR_FIELDS, SIFT_COL_IDXPAD, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, tid_key,
 };
-use crate::dml::mvcc::{CSiftTblRowVer, ver_state};
+use crate::dml::mvcc::{CSiftTblRowVer, unit_inserts};
+use crate::dml::open_table::F1Table;
 use crate::dml::scan::CSiftTblBlockRow;
 use crate::dml::scan::exec::sift_tbl_filter_page_vers;
 use crate::dml::scan::reader::{CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_win_rows};
@@ -15,15 +16,15 @@ use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
 use crate::store::types::CSiftSegEntry;
-use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err};
+use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
-use crate::tomb::entry::sift_tomb_any;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostSnap;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_table_f1::mvcc::VerSum;
+use sift_table_f1::mvcc::{VerState, VerSum};
 use sift_table_f1::promote_gscan_engine::{F1GScanNav, F1GScanNavHost};
 use sift_table_f1::read_plan::find_exception;
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
@@ -96,11 +97,23 @@ pub(crate) struct GscanState {
 unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
     unsafe {
         let v = &*arg.cast::<VisArg>();
-        let tomb = ptr_at(v.ss.st.cast(), rel_off::TOMB);
-        let pl = !sift_tomb_any(tomb.cast(), u64::from(sb) * SB_KEYS, u64::from(sb + 1) * SB_KEYS - 1)
-            && (*v.ss.vers.cast::<SegmentVersions>()).superblock_state(v.ss.snapshot, sb) == SIFT_TBL_VER_ALL;
-        sift_pg_base::zero::fill_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
+        tbl_pg_void(v.rel, || {
+            let (table, versions) = (F1Table::with_state(v.rel, v.ss.st.cast()), &*v.ss.vers.cast::<SegmentVersions>());
+            let pl = sb_is_plain(table, versions, v.ss.snapshot.as_ref(), sb)?;
+            sift_pg_base::zero::fill_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
+            Ok(())
+        });
     }
+}
+/// Whether the snapshot sees every row of a superblock.
+pub(crate) fn sb_is_plain(
+    mut table: F1Table<'_>,
+    versions: &SegmentVersions,
+    snap: Option<&HostSnap>,
+    sb: u32,
+) -> Result<bool, SiftError> {
+    let lo = u64::from(sb) * SB_KEYS;
+    Ok(!table.log().any(lo, lo + SB_KEYS - 1)? && versions.superblock_state(snap, sb)? == VerState::All)
 }
 unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
     unsafe {
@@ -728,13 +741,13 @@ impl F1GScanNavHost for GscanState {
         self.xm.clear();
         self.cm.clear();
         self.usum = VerSum::default();
-        let mut state = SIFT_TBL_VER_ALL;
+        let mut state = VerState::All;
         if unsafe { sift_col_unit_ref((&raw const self.unit).cast(), &mut self.useg, &mut self.uu) } {
             self.usum = crate::dml::stor_direct::cseg_ver_sum(self.useg, self.uu)?;
             // SAFETY: the scan holds its table and its snapshot.
-            state = unsafe { ver_state(self.rel, self.snapshot, &self.usum) };
+            state = unsafe { unit_inserts(&*self.rel, self.snapshot.as_ref(), &self.usum) }?;
         }
-        self.hidden = state == SIFT_TBL_VER_NONE;
+        self.hidden = state == VerState::None;
         self.forget_columns();
         if self.hidden {
             self.tids.clear();
@@ -744,8 +757,9 @@ impl F1GScanNavHost for GscanState {
         }
         let n = self.select_unit()?;
         let lo = u64::from(self.unit.sb) * SB_KEYS;
-        let deleted = unsafe { sift_tomb_any(ptr_at(self.st.cast(), rel_off::TOMB).cast(), lo, lo + SB_KEYS - 1) };
-        self.plain = !deleted && state == SIFT_TBL_VER_ALL;
+        // SAFETY: the scan holds its table, and nothing else uses the state now.
+        let deleted = unsafe { F1Table::with_state(self.rel, self.st.cast()) }.log().any(lo, lo + SB_KEYS - 1)?;
+        self.plain = !deleted && state == VerState::All;
         Ok(n)
     }
     fn unit_gone_err(&mut self, ordinal: u32, sb: u32) -> SiftError {
@@ -765,5 +779,5 @@ impl F1GScanNavHost for GscanState {
     }
 }
 /* ---- Fetch-scan cache (sift_tbl_fetch_trim, group_locate, group_fetch) ---- */
-use crate::abi::consts::{SIFT_BUDGET_WORK_MEM, SIFT_TBL_VER_ALL, SIFT_TBL_VER_NONE};
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 pub(crate) use crate::dml::gscan_fetch::{fetch_trim_rs, group_fetch_rs, group_locate_rs, schema_of_rs};

@@ -1,19 +1,19 @@
 //! The insert versions of rows in segments that are not frozen yet.
-use crate::abi::consts::SIFT_TBL_VER_ALL;
 use crate::dml::c_prims::{mcxt_create_small, rd_at, rel_off};
 use crate::dml::gcache::with_gcache;
 use crate::dml::leaf::SIFT_SB_PAGES;
-use crate::dml::mvcc::ver_state;
+use crate::dml::mvcc::unit_inserts;
 use crate::dml::seg_layout::seg_is_unfrozen;
 use crate::dml::seg_maint::segs_of;
 use crate::dml::segment::OpenSegment;
 use crate::store::types::CSiftSegEntry;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
 use sift_table_f1::gcache_engine::F1VerGroup;
+use sift_table_f1::mvcc::VerState;
 use sift_table_f1::relcache::PageVersions;
 use std::rc::Rc;
 #[derive(Debug)]
@@ -81,15 +81,12 @@ impl SegmentVersions {
         self.groups.iter().enumerate().find_map(|(i, g)| Some((i, unit(g)? as u32)))
     }
     /// What the snapshot makes of all inserts of a superblock.
-    ///
-    /// # Safety
-    /// `snapshot` is null or a live snapshot.
-    pub(crate) unsafe fn superblock_state(&self, snapshot: *mut HostSnap, sb: u32) -> c_int {
-        match self.find(sb) {
-            // SAFETY: the relation is open; the caller passes the snapshot.
-            Some((g, u)) => unsafe { ver_state(self.rel, snapshot, &self.groups[g].units.sums[u as usize]) },
-            None => SIFT_TBL_VER_ALL,
-        }
+    pub(crate) fn superblock_state(&self, snap: Option<&HostSnap>, sb: u32) -> Result<VerState, SiftError> {
+        let Some((g, u)) = self.find(sb) else {
+            return Ok(VerState::All);
+        };
+        // SAFETY: the relation stays open as long as the context of this value.
+        unit_inserts(unsafe { &*self.rel }, snap, &self.groups[g].units.sums[u as usize])
     }
     fn segment(&mut self, group: usize) -> Result<&mut OpenSegment, SiftError> {
         if self.open.as_ref().is_none_or(|(g, _)| *g != group) {

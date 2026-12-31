@@ -84,7 +84,7 @@ fn claim(
         let del = t.deletion(row.key)?;
         report(failure, tid, del.xid, del.cid);
         let action = eval_tomb_claim(
-            TombDelState { state: del.state, xid: del.xid, cid: del.cid, succ: del.succ },
+            TombDelState { state: del.state as i32, xid: del.xid, cid: del.cid, succ: del.succ },
             TombClaimOpts {
                 lockxid: del.lockxid,
                 cid: policy.cid,
@@ -122,20 +122,16 @@ fn claim(
     }
 }
 /// Claims a row that the command also saw in its crosscheck snapshot.
-///
-/// # Safety
-/// `crosscheck` is null or a live snapshot.
-unsafe fn claim_for_change(
+fn claim_for_change(
     t: &mut F1Table<'_>,
     tid: CItemPointerData,
     policy: ClaimPolicy,
-    crosscheck: *mut HostSnap,
+    crosscheck: Option<&HostSnap>,
     failure: &mut TM_FailureData,
 ) -> Result<Claim, SiftError> {
     let mut claimed = claim(t, tid, policy, failure)?;
-    if let Claim::Held { row, .. } = &mut claimed {
-        // SAFETY: the caller passes a live snapshot.
-        if !unsafe { t.sees(crosscheck, row) } {
+    if let (Claim::Held { row, .. }, Some(crosscheck)) = (&mut claimed, crosscheck) {
+        if !t.sees(crosscheck, row)? {
             release(t, tid, row)?;
             return Ok(Claim::Refused(TM_UPDATED));
         }
@@ -317,7 +313,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
             let (mut t, tid) = (F1Table::open(rel)?, *tid);
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, tid, policy, crosscheck, &mut *failure)? {
+            match claim_for_change(&mut t, tid, policy, crosscheck.as_ref(), &mut *failure)? {
                 Claim::Refused(result) => Ok(result),
                 Claim::Held { mut row, .. } => {
                     delete(&mut t, tid, &mut row, cid, moved, published)?;
@@ -350,7 +346,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
             let mut t = F1Table::open(rel)?;
             let published = is_published(&t)?;
             let policy = ClaimPolicy { cid, wait, wait_policy: LOCK_WAIT_BLOCK, locking: false };
-            match claim_for_change(&mut t, old, policy, crosscheck, &mut *failure)? {
+            match claim_for_change(&mut t, old, policy, crosscheck.as_ref(), &mut *failure)? {
                 Claim::Refused(result) => Ok(result),
                 Claim::Held { mut row, .. } => {
                     if update(&mut t, old, &mut row, slot, cid, published)? {

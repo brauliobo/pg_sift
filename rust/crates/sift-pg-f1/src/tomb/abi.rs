@@ -1,14 +1,10 @@
 pub(crate) use crate::store::shims::{
-    sift_f1c_rel_name, sift_f1lt_clog_committed_try, sift_f1lt_dir_segs, sift_f1lt_has_top_xid, sift_f1lt_hotm_destroy,
-    sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_hotm_spill_try, sift_f1lt_read_tomb_hdr_try,
-    sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_rel_nblocks_try, sift_f1lt_ring_slot,
-    sift_f1lt_snap_info, sift_f1lt_snap_set_xmax, sift_f1lt_srun_active, sift_f1lt_srun_add_try,
-    sift_f1lt_srun_cur_chunk_try, sift_f1lt_srun_cur_init_try, sift_f1lt_srun_cur_next_try,
-    sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try, sift_f1lt_srun_range_try,
-    sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
-    sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
-    sift_f1lt_vis_removable_try, sift_f1lt_xid_did_commit_try, sift_f1lt_xid_in_mvcc_snap,
-    sift_f1lt_xid_in_progress_try, sift_f1lt_xid_is_current,
+    sift_f1c_rel_name, sift_f1lt_dir_segs, sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find,
+    sift_f1lt_hotm_spill_try, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
+    sift_f1lt_rel_nblocks_try, sift_f1lt_srun_active, sift_f1lt_srun_add_try, sift_f1lt_srun_cur_chunk_try,
+    sift_f1lt_srun_cur_init_try, sift_f1lt_srun_cur_next_try, sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try,
+    sift_f1lt_srun_range_try, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try,
+    sift_f1lt_sync_batch_end, sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::write::CSiftTombChan;

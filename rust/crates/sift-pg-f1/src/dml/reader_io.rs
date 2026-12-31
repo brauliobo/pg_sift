@@ -1,14 +1,16 @@
-use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL};
+use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS};
 use crate::abi::ws::{SiftSrcDictC, SiftSrcLeafBufC, SiftSrcVecC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
-    CSiftColVecRaw, col_off, dir_off, mcxt_create_default, mcxt_reset, ptr_at, rd_at, rel_off, sift_col_bit_test,
-    src_off, wr_at,
+    CSiftColVecRaw, col_off, dir_off, mcxt_create_default, mcxt_reset, rd_at, rel_off, sift_col_bit_test, src_off,
+    wr_at,
 };
 use crate::dml::core::{load_wbuf_rs, refresh_rs, st_wbufs};
 use crate::dml::core_orch::tbl_rel_impl;
+use crate::dml::gscan_exec::sb_is_plain;
 use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
+use crate::dml::open_table::F1Table;
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
 use crate::dml::scan::exec::filter_page_vers_rs;
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
@@ -20,7 +22,6 @@ use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
-use crate::tomb::entry::sift_tomb_any;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -43,14 +44,13 @@ struct CSiftSrcBuf {
 }
 pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mut u64) {
     let t = unsafe { &*arg.cast::<SiftF1TblRs>() };
-    let tomb_ptr = unsafe { ptr_at(t.st.cast(), rel_off::TOMB) };
-    let lo_key = u64::from(sb) * (u64::from(SIFT_SB_PAGES) << 16);
-    let hi_key = u64::from(sb + 1) * (u64::from(SIFT_SB_PAGES) << 16) - 1;
-    let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi)
-        && !unsafe { sift_tomb_any(tomb_ptr.cast(), lo_key, hi_key) }
-        && unsafe { (*t.vers.cast::<SegmentVersions>()).superblock_state(t.snapshot, sb) } == SIFT_TBL_VER_ALL;
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
+        tbl_pg_void(t.rel, || {
+            let (table, versions) = (F1Table::with_state(t.rel, t.st), &*t.vers.cast::<SegmentVersions>());
+            let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi) && sb_is_plain(table, versions, t.snapshot.as_ref(), sb)?;
+            sift_pg_base::guard::opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
+            Ok(())
+        });
     }
 }
 pub(crate) unsafe extern "C" fn rdr_vis_pg_cb(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {

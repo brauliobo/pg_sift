@@ -13,7 +13,6 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 use sift_host::SiftError;
@@ -55,9 +54,6 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *con
 }
 pub unsafe fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
     unsafe { t.as_ref() }.is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && log.spilled.nruns == 0)
-}
-pub unsafe fn sift_tomb_has_hot(t: *const CSiftTombLog) -> bool {
-    unsafe { t.as_ref() }.is_some_and(|log| !log.hotm.is_null() || log.hotspilled.nruns > 0)
 }
 pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32) {
     t.generation = generation;
@@ -261,10 +257,9 @@ pub(crate) fn spilled_range_inner(
     unsafe {
         t.nfound = 0;
         if t.spilled.nruns > 0 {
-            let found_p = host_out(t.found.cast(), |output, eb| {
+            t.found = host_out(t.found, |output, eb| {
                 sift_f1lt_srun_range_try(&t.spilled, lo, hi, output, &mut t.nfound, &mut t.capfound, eb)
             })?;
-            t.found = found_p.cast::<CSiftTomb>();
         }
         if t.nfound > 1 && !t.found.is_null() {
             tomb_radix_sort(as_tomb_slice_mut(opt_slice_mut(t.found, t.nfound as usize)));
@@ -430,136 +425,91 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tomb_find(
-    t: *const CSiftTombLog,
-    key: u64,
-    n_out: *mut c_int,
-    res_out: *mut *const CSiftTomb,
-) -> Result<(), SiftError> {
-    unsafe {
-        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
-        let (p, n) = tomb_find_inner(log, key)?;
-        {
-            if let Some(o) = n_out.as_mut() {
-                *o = n;
-            }
-            if let Some(o) = res_out.as_mut() {
-                *o = p;
-            }
-        }
-        Ok(())
+impl CSiftTombLog {
+    /// The tombstones of a row, oldest first.
+    pub(crate) fn find(&mut self, key: u64) -> Result<&[CSiftTomb], SiftError> {
+        let (found, n) = tomb_find_inner(self, key)?;
+        // SAFETY: the log holds this many entries there until it changes.
+        Ok(unsafe { opt_slice(found, n.max(0) as usize) })
     }
-}
-pub(crate) unsafe fn sift_rs_f1_tomb_any(
-    t: *const CSiftTombLog,
-    lo: u64,
-    hi: u64,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
-        let hit = tomb_run_in_range(as_tomb_slice(opt_slice(log.ents, log.nents as usize)), lo, hi)
-            || tomb_run_in_range(as_tomb_slice(opt_slice(log.recent, log.nrecent as usize)), lo, hi)
-            || {
-                let (sp, ns) = spilled_range_inner(log, lo, hi)?;
-                tomb_run_in_range(as_tomb_slice(opt_slice(sp, ns as usize)), lo, hi)
-            };
-        if let Some(o) = out.as_mut() {
-            *o = hit;
-        }
-        Ok(())
+    fn arrays(&self) -> [&[CSiftTomb]; 2] {
+        // SAFETY: the log owns both arrays with their counts.
+        unsafe { [opt_slice(self.ents, self.nents as usize), opt_slice(self.recent, self.nrecent as usize)] }
     }
-}
-pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
-    t: *const CSiftTombLog,
-    key: u64,
-    pred_out: *mut u64,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let log = t.as_ref().ok_or_else(|| invariant_err("null tomb log"))?;
-        let mut pred = 0u64;
-        if !log.hotm.is_null() && sift_f1lt_hotm_find(log.hotm, key, &mut pred) {
-            {
-                if let Some(p) = pred_out.as_mut() {
-                    *p = pred;
-                }
-                if let Some(o) = out.as_mut() {
-                    *o = true;
-                }
-            }
-            return Ok(());
+    /// Whether some row of the range has a tombstone.
+    pub(crate) fn any(&mut self, lo: u64, hi: u64) -> Result<bool, SiftError> {
+        if self.arrays().iter().any(|ents| tomb_run_in_range(as_tomb_slice(ents), lo, hi)) {
+            return Ok(true);
         }
-        if log.hotspilled.nruns == 0 {
-            if let Some(o) = out.as_mut() {
-                *o = false;
-            }
-            return Ok(());
-        }
-        let (older, n, _cap) = host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
-            sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb)
-        })?;
-        if n > 0 && !older.is_null() {
-            let links = {
-                let ptr: *const CHotLink = older.cast();
-                opt_slice(ptr, n as usize)
-            };
-            if let Some(p) = pred_out.as_mut() {
-                *p = links[links.len() - 1].pred;
-            }
-        }
-        pg_free(older);
-        if let Some(o) = out.as_mut() {
-            *o = n > 0;
-        }
-        Ok(())
+        let (spilled, n) = spilled_range_inner(self, lo, hi)?;
+        // SAFETY: the lookup left this many entries there.
+        Ok(tomb_run_in_range(as_tomb_slice(unsafe { opt_slice(spilled, n as usize) }), lo, hi))
     }
-}
-pub(crate) unsafe fn sift_rs_f1_tomb_hot_offsets(
-    rel: *mut HostRel,
-    t: *const CSiftTombLog,
-    block: u32,
-    pos: *mut u32,
-    mask: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
+    /// Whether some rows were replaced by a version that the indexes do not name.
+    pub(crate) fn has_hot(&self) -> bool {
+        !self.hotm.is_null() || self.hotspilled.nruns > 0
+    }
+    /// The row that `key` replaced without index entries of its own.
+    pub(crate) fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
+        let mut pred = 0;
+        // SAFETY: the log owns the table of links and the spilled runs.
+        unsafe {
+            if !self.hotm.is_null() && sift_f1lt_hotm_find(self.hotm, key, &mut pred) {
+                return Ok(Some(pred));
+            }
+            if self.hotspilled.nruns == 0 {
+                return Ok(None);
+            }
+            let (older, n, _cap) = host_out((ptr::null_mut::<CHotLink>(), 0u32, 0u32), |(older, n, cap), eb| {
+                sift_f1lt_srun_range_try(&self.hotspilled, key, key, older, n, cap, eb)
+            })?;
+            let last = opt_slice(older, n as usize).last().map(|link| link.pred);
+            pg_free(older);
+            Ok(last)
+        }
+    }
+    /// The first row of the chain that `key` belongs to.
+    pub(crate) fn hot_root(&self, mut key: u64) -> Result<u64, SiftError> {
+        while let Some(pred) = self.hot_pred(key)? {
+            key = pred;
+        }
+        Ok(key)
+    }
+    /// Marks the rows of a block that a version without index entries replaced. `pos` keeps the place in both
+    /// arrays for a caller that goes through the blocks in order.
+    pub(crate) fn hot_offsets(
+        &mut self,
+        rel: &HostRel,
+        block: u32,
+        mut pos: Option<&mut [u32; 2]>,
+        mask: &mut [u64],
+    ) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
-        if pos.is_null() {
+        if pos.is_none() {
             crate::tomb::tomb::sift_tomb_hot_probes.fetch_add(1, Ordering::Relaxed);
         }
-        let log = t.cast_mut().as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
-        let mask_sl = opt_slice_mut(mask, SIFT_OFFMASK_WORDS);
         let lo = u64::from(block) << 16;
         let hi = lo | 0xFFFF;
-        let (sp, ns) = spilled_range_inner(log, lo, hi)?;
-        let (sp_sl, m_sl, r_sl) = (
-            opt_slice(sp, ns as usize),
-            opt_slice(log.ents, log.nents as usize),
-            opt_slice(log.recent, log.nrecent as usize),
-        );
-        let mut scan_arr = |arr: &[CSiftTomb], pos_slot: Option<&mut u32>| -> Result<(), SiftError> {
-            if arr.is_empty() {
-                return Ok(());
-            }
-            let from = if let Some(p) = pos_slot {
-                let g = tomb_gallop(as_tomb_slice(arr), *p as usize, lo);
-                *p = g as u32;
-                g
-            } else {
-                find_tomb_run(as_tomb_slice(arr), lo).0
-            };
-            mark_hot_offsets(as_tomb_slice(arr), from, hi, mask_sl).map_err(|(off, blk)| {
-                tomb_corrupt(rel, &format!("The log names the heap offset {off} of block {blk}."))
+        let mut mark = |ents: &[CSiftTomb], from: usize| {
+            mark_hot_offsets(as_tomb_slice(ents), from, hi, mask).map_err(|(off, blk)| {
+                let detail = format!("The log names the heap offset {off} of block {blk}.");
+                tomb_corrupt(ptr::from_ref(rel).cast_mut(), &detail)
             })
         };
-        scan_arr(sp_sl, None)?;
-        if pos.is_null() {
-            scan_arr(m_sl, None)?;
-            scan_arr(r_sl, None)?;
-        } else {
-            let pos_sl = opt_slice_mut(pos, 2);
-            scan_arr(m_sl, Some(&mut pos_sl[0]))?;
-            scan_arr(r_sl, Some(&mut pos_sl[1]))?;
+        let (spilled, n) = spilled_range_inner(self, lo, hi)?;
+        // SAFETY: the lookup left this many entries there.
+        let spilled = unsafe { opt_slice(spilled, n as usize) };
+        mark(spilled, find_tomb_run(as_tomb_slice(spilled), lo).0)?;
+        for (i, ents) in self.arrays().into_iter().enumerate().filter(|(_, ents)| !ents.is_empty()) {
+            let from = match pos.as_deref_mut() {
+                Some(pos) => {
+                    let from = tomb_gallop(as_tomb_slice(ents), pos[i] as usize, lo);
+                    pos[i] = from as u32;
+                    from
+                }
+                None => find_tomb_run(as_tomb_slice(ents), lo).0,
+            };
+            mark(ents, from)?;
         }
         Ok(())
     }

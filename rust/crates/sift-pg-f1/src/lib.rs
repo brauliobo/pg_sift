@@ -63,3 +63,5 @@ pub mod tomb;
 pub mod track;
 #[cfg(feature = "host-pg")]
 pub mod wbuf;
+#[cfg(feature = "host-pg")]
+pub(crate) mod xact;

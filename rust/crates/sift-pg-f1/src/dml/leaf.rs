@@ -1,7 +1,7 @@
 pub(crate) use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA};
 pub(crate) use crate::consts::SIFT_COL_IDXPAD;
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
@@ -78,92 +78,6 @@ pub(crate) fn tid_key(tid: CItemPointerData) -> u64 {
 #[inline]
 pub(crate) fn key_tid(key: u64) -> CItemPointerData {
     CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16)
-}
-/* ---- Format 1 non-throwing query codes (`200..299`) ---- */
-#[inline]
-pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 0) as i32
-}
-#[inline]
-pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut sift_abi::HostSnap, locked_ok: bool) -> i32 {
-    crate::table::f2::leaf::tbl_q(
-        Q_F1_XID_OP,
-        snap.cast(),
-        ((usize::from(locked_ok)) as *const u8).cast(),
-        (i64::from(xid) << 4) | 1,
-    ) as i32
-}
-#[inline]
-pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut sift_abi::HostSnap) -> bool {
-    crate::table::f2::leaf::tbl_q(
-        Q_F1_XID_OP,
-        snap.cast(),
-        ((status as usize) as *const u8).cast(),
-        (i64::from(cmin) << 4) | 2,
-    ) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_self_visible(xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 3) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_in_progress(xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 4) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_did_abort(xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 5) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_is_current(xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 6) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, rel.cast(), core::ptr::null(), (i64::from(xid) << 4) | 7) != 0
-}
-#[inline]
-pub(crate) fn t1_xid_did_commit(xid: u32) -> bool {
-    crate::table::f2::leaf::tbl_q(Q_F1_XID_OP, core::ptr::null(), core::ptr::null(), (i64::from(xid) << 4) | 8) != 0
-}
-#[inline]
-pub(crate) unsafe fn t1_snap_info(snap: *mut sift_abi::HostSnap, stype_out: &mut i32, curcid_out: &mut u32) {
-    let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap.cast(), core::ptr::null(), 0);
-
-    *stype_out = (packed & 0xFFFF_FFFF) as i32;
-    *curcid_out = (packed >> 32) as u32;
-}
-#[inline]
-pub(crate) fn t1_snap_set_dirty(snap: *mut sift_abi::HostSnap, xmin: u32, xmax: u32, spec_token: u32) {
-    let _ = crate::table::f2::leaf::tbl_q(
-        Q_F1_SNAP_OP,
-        snap.cast(),
-        (core::ptr::without_provenance::<u8>((u64::from(xmin) | (u64::from(xmax) << 32)) as usize)).cast(),
-        (i64::from(spec_token) << 4) | 1,
-    );
-}
-#[inline]
-pub(crate) fn t1_serial_conflict_out(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut sift_abi::HostSnap) {
-    let _ = crate::table::f2::leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel.cast(), snap.cast(), i64::from(xid));
-}
-#[inline]
-pub(crate) unsafe fn t1_rel_id_tomb_gen(
-    st: *const sift_abi::HostTableState,
-    relid_out: &mut u32,
-    relnum_out: &mut u32,
-    tomb_gen_out: &mut u64,
-) {
-    let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 13);
-    let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 14);
-
-    *relid_out = (ids & 0xFFFF_FFFF) as u32;
-    *relnum_out = (ids >> 32) as u32;
-    *tomb_gen_out = tg;
-}
-#[inline]
-pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
-    let _ = crate::table::f2::leaf::tbl_q(Q_F1_INVARIANT_FAIL, msg.cast(), core::ptr::null(), 0);
-    sift_pg_base::guard::diverge_abort("t1_invariant_fail")
 }
 #[inline]
 pub(crate) fn t1_xact_wait_try(

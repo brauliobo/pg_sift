@@ -46,7 +46,7 @@ pub unsafe fn wr_at<T>(base: *mut impl Sized, off: usize, v: T) {
 
 #[cfg(feature = "host-pg")]
 pub use sift_table_f2::types_engine_wire_types::{
-    CF1IndexDelItem, CXT, HTUP_SELF, HTUP_TABLE_OID, META_NEXT_VB, NSEGS, OPTS, RELID, RELNUMBER, TOMB, VERSION,
+    CXT, HTUP_SELF, HTUP_TABLE_OID, META_NEXT_VB, NSEGS, OPTS, RELID, RELNUMBER, TOMB, VERSION,
 };
 
 #[cfg(feature = "host-pg")]

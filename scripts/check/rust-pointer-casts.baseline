@@ -248,7 +248,7 @@ rust/crates/sift-pg-f2-storage/src/storage/l0/uniq/pg_ops.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/leaf/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/root/maint/sql.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/store/scan_rows.rs	4
-rust/crates/sift-pg-table/src/f2/leaf_fast.rs	8
+rust/crates/sift-pg-table/src/f2/leaf_fast.rs	6
 rust/crates/sift-pg-table/src/f2/page_sample.rs	7
 rust/crates/sift-pg-table/src/leaf/am/ops.rs	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	1

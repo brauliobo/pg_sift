@@ -3,24 +3,21 @@ use crate::lane::lane::{
     sift_rs_f1_lane_seal_open,
 };
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
-use crate::tomb::abi::{CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombMemo, CSiftTombWalk};
+use crate::tomb::abi::{CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk};
 use crate::tomb::iter::{
     sift_rs_f1_tomb_each_begin, sift_rs_f1_tomb_each_next, sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next,
     sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_rs_f1_tomb_walk_next_rec,
 };
-use crate::tomb::runtime::{
-    sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_offsets, sift_rs_f1_tomb_hot_pred,
-    sift_rs_f1_tomb_sync, sift_rs_f1_tomb_sync_hdr,
-};
+use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_rs_f1_tomb_sync_hdr};
 use crate::tomb::tomb::CSiftTomb;
-use crate::tomb::verdict::{
-    sift_rs_f1_tomb_deleted_offsets, sift_rs_f1_tomb_deletes, sift_rs_f1_tomb_verdict, sift_rs_f1_xid_state,
-};
+use crate::tomb::verdict::xid_state;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
+use sift_pg_base::pg::pg_entry;
 /* ---- F1 Lane entrypoints ---- */
 pub unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(index, entry, false)) };
@@ -181,8 +178,15 @@ pub unsafe extern "C" fn sift_lane_extents(
     }
 }
 pub unsafe extern "C" fn sift_tomb_hot_pred(t: *const CSiftTombLog, key: u64, pred: *mut u64) -> bool {
-    // SAFETY: caller passes valid tomb log and pred out pointer.
-    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_tomb_hot_pred(t, key, pred, ok)) }
+    // SAFETY: C passes a live log and the place of the key.
+    unsafe {
+        pg_global::result_out(false, |found| {
+            if let Some(older) = (*t).hot_pred(key)? {
+                (*pred, *found) = (older, true);
+            }
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_tomb_key_next(w: *mut CSiftTombKeyWalk) -> *const CSiftTomb {
     // SAFETY: caller passes valid key walk state.
@@ -239,55 +243,9 @@ pub unsafe fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombL
     // SAFETY: caller passes valid relation and tomb log.
     unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir.cast(), true)) };
 }
-pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: &mut c_int) -> *const CSiftTomb {
-    // SAFETY: caller passes valid tomb log.
-    unsafe { pg_global::result_out(ptr::null(), |res| sift_rs_f1_tomb_find(t, key, n, res)) }
-}
-pub unsafe fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {
-    // SAFETY: caller passes valid tomb log.
-    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_tomb_any(t, lo, hi, ok)) }
-}
-pub unsafe fn sift_tomb_hot_offsets(
-    rel: *mut sift_abi::HostRel,
-    t: *const CSiftTombLog,
-    block: u32,
-    pos: *mut u32,
-    mask: *mut u64,
-) {
-    // SAFETY: caller passes valid relation, tomb log, and output pointers.
-    unsafe { pg_result(rel, || sift_rs_f1_tomb_hot_offsets(rel, t, block, pos, mask)) };
-}
-pub unsafe extern "C" fn sift_xid_state(xid: u32) -> u32 {
-    let mut out = 0;
-    // SAFETY: queries transaction state for `xid`.
-    unsafe { pg_global::result(|| sift_rs_f1_xid_state(xid, &mut out)) };
-    out as u32
-}
-pub unsafe fn sift_tomb_verdict(snap: *const sift_abi::HostSnap, e: *const CSiftTomb) -> u32 {
-    let mut out = 0;
-    // SAFETY: caller passes valid snapshot and tomb entry.
-    unsafe { pg_global::result(|| sift_rs_f1_tomb_verdict(snap, e, &mut out)) };
-    out as u32
-}
-pub unsafe fn sift_tomb_deletes(snap: *mut sift_abi::HostSnap, e: *const CSiftTomb) -> bool {
-    // SAFETY: caller passes valid snapshot and tomb entry.
-    unsafe { pg_global::result_out(false, |out| sift_rs_f1_tomb_deletes(snap, e, out)) }
-}
-pub unsafe fn sift_tomb_deleted_offsets(
-    rel: *mut sift_abi::HostRel,
-    t: *const CSiftTombLog,
-    snap: *mut sift_abi::HostSnap,
-    block: u32,
-    budget: u32,
-    mask: *mut u64,
-    memo: *mut CSiftTombMemo,
-) -> bool {
-    // SAFETY: caller passes valid relation, tomb log, snapshot, and memo.
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            sift_rs_f1_tomb_deleted_offsets(rel, t, snap, block, budget, mask, memo, out)
-        })
-    }
+#[pg_entry]
+pub fn sift_xid_state(xid: u32) -> Result<u32, SiftError> {
+    Ok(xid_state(xid)? as u32)
 }
 pub unsafe extern "C" fn sift_tomb_key_begin(
     w: *mut CSiftTombKeyWalk,

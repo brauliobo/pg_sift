@@ -1,9 +1,7 @@
 use crate::am::col_opts::sift_rs_key_order_parse;
 use crate::common::cstr_str;
-use crate::host::{
-    mcxt_delete, pg_mcxt_parent, sift_key_from_tid, sift_key_to_tid, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init,
-};
-use crate::types::{CF1IndexDelItem, rd_at, wr_at};
+use crate::host::{mcxt_delete, pg_mcxt_parent, sift_key_from_tid, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
+use crate::types::{rd_at, wr_at};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -404,48 +402,6 @@ pub fn delete_state(state: *mut c_void) -> Result<DeleteState, SiftError> {
         output.space = i64::from(rd_at::<c_int>(ds, pg_layout().del_space));
         output.bottomup = u64::from(rd_at::<bool>(ds, pg_layout().del_bottomup));
         Ok(output)
-    }
-}
-pub fn delete_items(state: *mut c_void, items: *mut CF1IndexDelItem) -> Result<(), SiftError> {
-    unsafe {
-        let ds = state;
-        let it = items;
-        let n = rd_at::<c_int>(ds, pg_layout().del_count).max(0) as usize;
-        let deltids: *const u8 = rd_at(ds, pg_layout().del_tids);
-        let status: *const u8 = rd_at(ds, pg_layout().del_status);
-        for i in 0..n {
-            let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
-            let id = rd_at::<u16>(d_p, pg_layout().del_id);
-            let st_p = status.add(usize::from(id) * pg_layout().size_tm_indexstatus);
-            it.add(i).write(CF1IndexDelItem {
-                key: sift_key_from_tid(d_p.add(pg_layout().del_tid).cast()),
-                id: i32::from(id),
-                freespace: i32::from(rd_at::<u16>(st_p, pg_layout().status_space)),
-                knowndeletable: rd_at::<bool>(st_p, pg_layout().status_known),
-                _pad: [0; 7],
-            });
-        }
-        Ok(())
-    }
-}
-pub fn apply_delete(count: i64, state: *mut c_void, items: *mut CF1IndexDelItem, len: u64) -> Result<(), SiftError> {
-    unsafe {
-        let ds = state;
-        let it = items;
-        let deltids: *mut u8 = rd_at(ds, pg_layout().del_tids);
-        let status: *mut u8 = rd_at(ds, pg_layout().del_status);
-        for (i, &item) in sift_pg_base::guard::opt_slice(it, len as usize).iter().enumerate() {
-            let d_p = deltids.add(i * pg_layout().size_tm_indexdelete);
-            sift_key_to_tid(item.key, d_p.add(pg_layout().del_tid).cast());
-            wr_at::<u16>(d_p, pg_layout().del_id, item.id as u16);
-            wr_at::<bool>(
-                status.add((item.id as usize) * pg_layout().size_tm_indexstatus),
-                pg_layout().status_known,
-                item.knowndeletable,
-            );
-        }
-        wr_at::<c_int>(ds, pg_layout().del_count, count as i32);
-        Ok(())
     }
 }
 pub fn drop_sort(sort: *mut c_void, slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {

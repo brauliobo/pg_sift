@@ -4,6 +4,7 @@
 //! & windowing, reader multi-part merge, freeze XID memo, and bulk-load registry
 //! (`src/table/f1/{core_pg,tbl_core_pg_ext,gscan_reader_pg,tbl_gscan_reader_pg_ext,seg_load_pg,tbl_seg_load_pg_ext}.c`).
 
+use sift_host::SiftError;
 use std::collections::HashMap;
 
 pub const SIFT_TBL_DEL_NONE: i32 = 0;
@@ -175,13 +176,13 @@ impl F1XidFinalMemo {
         &mut self,
         xid: u32,
         precedes: impl FnOnce(u32, u32) -> bool,
-        did_commit: impl FnOnce(u32) -> bool,
-    ) -> bool {
+        did_commit: impl FnOnce(u32) -> Result<bool, SiftError>,
+    ) -> Result<bool, SiftError> {
         if self.xid != xid || self.xid == 0 {
+            self.is_final = precedes(xid, self.oldest) && did_commit(xid)?;
             self.xid = xid;
-            self.is_final = precedes(xid, self.oldest) && did_commit(xid);
         }
-        self.is_final
+        Ok(self.is_final)
     }
 }
 

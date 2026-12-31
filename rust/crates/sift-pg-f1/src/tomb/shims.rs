@@ -1,4 +1,4 @@
-use crate::store::host::{InspectLimits, InspectRuntime, InspectSnapshot, StoreTomb, StoreTransaction};
+use crate::store::host::{InspectLimits, InspectRuntime, StoreTomb};
 use crate::store::shims::prelude::*;
 use sift_pg_base::pg_leaf;
 pub(crate) fn sift_f1lt_stats_add(stats: *mut sift_abi::handles::SiftAggScanStats, live: i64, removed: i64) {
@@ -112,81 +112,6 @@ pub(crate) fn sift_f1lt_sync_batch_assert_try(scope: *mut c_void) -> Result<(), 
 pub(crate) fn sift_f1lt_sync_batch_end(scope: *mut c_void) {
     let mut a = pg_leaf!(InspectRuntime; n0: 10, p0: scope);
     unsafe { a.read() };
-}
-pub(crate) fn sift_f1lt_clog_committed_try(
-    xid: u32,
-    known_out: &mut bool,
-    committed_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreTransaction; n0: 0, n1: xid);
-    let st = unsafe { a.try_call() };
-    if st.is_ok() {
-        *known_out = a.b0;
-        *committed_out = a.b1;
-    }
-    st
-}
-pub(crate) unsafe fn sift_f1lt_xid_in_progress_try(xid: u32, out: *mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut a = pg_leaf!(StoreTransaction; n0: 1, n1: xid);
-        let st = a.try_call();
-        if st.is_ok() {
-            *out = a.b0;
-        }
-        st
-    }
-}
-pub(crate) fn sift_f1lt_xid_is_current(xid: u32) -> bool {
-    unsafe { TransactionIdIsCurrentTransactionId(xid) }
-}
-pub(crate) fn sift_f1lt_has_top_xid() -> bool {
-    unsafe { GetTopTransactionIdIfAny() != 0 }
-}
-pub(crate) unsafe fn sift_f1lt_snap_info(
-    snap: *const sift_abi::HostSnap,
-    snap_type_out: &mut c_int,
-    curcid_out: &mut u32,
-) {
-    let mut a = pg_leaf!(InspectSnapshot; p0: snap.cast_mut());
-    unsafe { a.read() };
-    *snap_type_out = a.i0 as i32;
-    *curcid_out = a.n0;
-}
-pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const sift_abi::HostSnap) -> bool {
-    unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snap.cast_mut()) }
-}
-pub(crate) unsafe fn sift_f1lt_xid_did_commit_try(xid: u32, out: *mut bool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut a = pg_leaf!(StoreTransaction; n0: 2, n1: xid);
-        let st = a.try_call();
-        if st.is_ok() {
-            *out = a.b0;
-        }
-        st
-    }
-}
-pub(crate) fn sift_f1lt_snap_set_xmax(snap: *mut sift_abi::HostSnap, xid: u32) {
-    let mut a = pg_leaf!(InspectSnapshot; p0: snap, n0: xid, b0: true);
-    unsafe { a.read() };
-}
-pub(crate) unsafe fn sift_f1lt_vis_removable_try(
-    snap: *const sift_abi::HostSnap,
-    xid: u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut a = pg_leaf!(StoreTransaction; n0: 3, n1: xid, p0: snap.cast_mut());
-        let st = a.try_call();
-        if st.is_ok() {
-            *out = a.b0;
-        }
-        st
-    }
-}
-pub(crate) fn sift_f1lt_ring_slot(ring: *mut u32) -> u32 {
-    let mut a = pg_leaf!(InspectRuntime; n0: 14, p0: ring);
-    unsafe { a.read() };
-    a.n1
 }
 pub(crate) use crate::store::shims::prelude::f1lt_jdir_read_page_rs as sift_f1lt_jdir_read_page_try;
 pub(crate) fn sift_f1tw_lock_try(rel: *mut sift_abi::HostRel, excl: bool, err: &mut SiftErrBuf) -> SiftStatus {

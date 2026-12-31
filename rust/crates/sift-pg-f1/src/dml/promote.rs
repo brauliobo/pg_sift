@@ -6,7 +6,6 @@ use crate::dml::core::{dir_pressure_rs, load_wbuf_rs, refresh_rs};
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_WBUF_SEALED, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB, tid_key,
 };
-use crate::dml::mvcc::sift_tbl_xid_aborted;
 use crate::dml::seal::{RowSource, SealSpec, Sealer};
 use crate::dml::seg_maint::dir_segs;
 use crate::host::sift_mem_budget_bytes;
@@ -17,6 +16,7 @@ use crate::store::space_relocation::{SiftMaintSwitch, sift_maint_switch_segments
 use crate::store::types::CSiftSegEntry;
 use crate::store::upd_run::try_dir_update;
 use crate::table::f2::pg as host;
+use crate::xact;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostTableState};
@@ -87,7 +87,7 @@ impl SealedBuffer<'_> {
             }
             for rec in page_recs(&copy, self.seg.gen_id) {
                 let head = rec?.head;
-                match memo.check_pass1(head.flags, head.xmin, h.oldest, h.vacuum, h.pressure, sift_tbl_xid_aborted) {
+                match memo.check_pass1(head.flags, head.xmin, h.oldest, h.vacuum, h.pressure, xact::aborted)? {
                     PromoteCheckOutcome::Ok => {}
                     PromoteCheckOutcome::MarkUnfrozen => unfrozen = true,
                     PromoteCheckOutcome::MustWait => return Ok(None),
@@ -117,7 +117,7 @@ impl SealedBuffer<'_> {
             for rec in page_recs(&copy, self.seg.gen_id) {
                 let rec = rec?;
                 let head = rec.head;
-                let fate = memo.eval(head.flags, head.xmin, h.oldest, h.vacuum, sift_tbl_xid_aborted);
+                let fate = memo.eval(head.flags, head.xmin, h.oldest, h.vacuum, xact::aborted)?;
                 if fate == 1 {
                     continue;
                 }

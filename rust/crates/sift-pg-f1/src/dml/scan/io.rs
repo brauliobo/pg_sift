@@ -1,45 +1,35 @@
-use crate::abi::consts::SIFT_TOMB_UPDATE;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
-use crate::dml::c_prims::{dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at};
+use crate::dml::c_prims::{dir_off, mcxt_reset, ptr_at, rd_at, scan_off, wr_at};
 use crate::dml::core::{
-    fetch_lazy_rs, fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs, rec_row, rec_version, refresh_rs,
-    store_tuple_free_rs, wbuf_page_rs,
+    fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs, rec_row, rec_version, store_tuple_free_rs,
+    wbuf_page_rs,
 };
-use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::{GscanState, gscan_block_rs, gscan_plain_rs, gscan_range_rs};
-use crate::dml::leaf::{CSiftTblScanSeg, CSiftTblSeg, Q_F1_XID_OP, SIFT_TBL_MAX_OFF, key_tid};
-use crate::dml::mvcc::{
-    CSiftTblDel, CSiftTblRowVer, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_hot_next, sift_tbl_visible,
-};
+use crate::dml::leaf::{CSiftTblScanSeg, CSiftTblSeg, SIFT_TBL_MAX_OFF, key_tid};
+use crate::dml::mvcc::CSiftTblRowVer;
+use crate::dml::open_table::F1Table;
 use crate::dml::scan::CF1ScanIo;
-use crate::dml::scan::exec::{
-    F1BuildCtxRs, F1FetchCtxRs, ensure_scan_gscan_rs, fetch_version_rs, fetch_visible_rs, scan_copy, scan_store_rs,
-    seg_map_rs,
-};
+use crate::dml::scan::exec::{ensure_scan_gscan_rs, scan_copy, scan_store_rs, seg_map_rs};
 use crate::dml::scan::orch::CF1ScanHostOp;
 use crate::dml::scan::reader::{
-    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_build_verdict,
-    sift_rs_f1_fetch_chain_dead, sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
+    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_scan_find_vblock_seg,
+    sift_rs_f1_scan_resolve_ordinal,
 };
 use crate::dml::scan::sift_rs_f1_scan_in_range;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::pg::externs::XidInMVCCSnapshot;
 use crate::store::pages::f1_pages;
 use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
 use crate::table::f2::leaf::{Q_REL_OID, heap_freetuple, tbl_q};
-use crate::tomb::entry::{sift_tomb_find, sift_tomb_hot_offsets, sift_tomb_hot_pred, sift_tomb_sync};
-use crate::tomb::runtime::sift_tomb_has_hot;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::HostSnap;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_maint::tomb::{SNAPSHOT_DIRTY, SNAPSHOT_SELF};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f1::read_plan::{analyze_plan, analyze_thin_mask};
 use sift_table_f1::wbuf::{page_nrows, page_rec};
-const SIFT_TBL_DEL_NONE: c_int = 0;
 unsafe extern "C" {
     static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
@@ -81,24 +71,6 @@ pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(),
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
             io.p2 = push_errctx_box(rel);
         }
-        6 => {
-            let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
-            let snap: *mut sift_abi::HostSnap = unsafe { rd_at(io.p0, scan_off::BASE_RS_SNAPSHOT) };
-            let st = tbl_rel_impl(rel)?;
-            refresh_rs(rel, st.cast())?;
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            unsafe { sift_tomb_sync(rel, tomb_ptr.cast()) };
-            let fc =
-                Box::into_raw(Box::new(F1FetchCtxRs { rel, st: st.cast(), snap, slot: ptr::null_mut(), sync: false }));
-            io.p1 = fc.cast();
-        }
-        7 => unsafe {
-            *io.p0.cast::<CItemPointerData>() = key_tid(io.u64_0);
-            if !io.p1.is_null() {
-                let p = core::mem::replace(&mut io.p1, ptr::null_mut());
-                sift_pg_base::guard::drop_raw_box(p.cast::<F1FetchCtxRs>());
-            }
-        },
         _ => {}
     }
     Ok(())
@@ -190,9 +162,9 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
             }
         }
         9 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap = unsafe { scan_snapshot(ctx, io.b1, &raw const SnapshotSelfData) };
-            io.b0 = unsafe { sift_tbl_visible(rel, st, snap, (&raw const io.rv)) };
+            // SAFETY: the scan holds its table and its snapshot.
+            let snap = unsafe { &*scan_snapshot(ctx, io.b1, &raw const SnapshotSelfData) };
+            io.b0 = unsafe { scan_table(ctx) }.sees(snap, unsafe { &*(&raw const io.rv) })?;
         }
         10 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
@@ -227,16 +199,14 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
             }
         }
         14 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap: *mut sift_abi::HostSnap = unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) };
-            // SAFETY: the scan keeps `rel` open and owns the page copy.
-            let (pages, copy) = unsafe { (f1_pages(rel), scan_copy(ctx)) };
+            // SAFETY: the scan holds its table and its snapshot, and owns the page copy.
+            let (mut table, snap) = unsafe { (scan_table(ctx), &*scan_snapshot(ctx, false, ptr::null())) };
+            let (pages, copy) = unsafe { (f1_pages(table.rel()), scan_copy(ctx)) };
             let tid = CItemPointerData::new(io.u0, io.u1 as u16);
             if let Some(rec) = page_rec(copy, io.a, tid.ip_posid)? {
                 let rv = rec_version(tid, &rec.head);
-                let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-                let hot_skip = io.b1 && unsafe { sift_tomb_hot_pred(tomb_ptr.cast(), rv.key, &mut 0u64) };
-                if !hot_skip && unsafe { sift_tbl_visible(rel, st, snap, &rv) } {
+                let hot_skip = io.b1 && table.log().hot_pred(rv.key)?.is_some();
+                if !hot_skip && table.sees(snap, &rv)? {
                     io.p0 = rec_row(&pages, tid, &rec, io.a)?.tuple.cast();
                 }
             }
@@ -246,31 +216,26 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
             io.a = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
         }
         16 => {
-            let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
-            let st: *mut c_void = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_ST)) };
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            unsafe { sift_tomb_hot_offsets(rel, tomb_ptr.cast(), io.u0, ptr::null_mut(), io.mask.as_mut_ptr()) };
+            let mut table = unsafe { scan_table(ctx) };
+            let rel = table.host();
+            table.log().hot_offsets(rel, io.u0, None, &mut io.mask)?;
         }
-        17 => {
-            let st: *mut c_void = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_ST)) };
-            let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-            io.b0 = unsafe { sift_tomb_hot_pred(tomb_ptr.cast(), io.a, &mut 0u64) };
-        }
+        17 => io.b0 = unsafe { scan_table(ctx) }.log().hot_pred(io.a)?.is_some(),
         18 => {
-            let st: *mut sift_abi::HostTableState = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_ST)) };
-            io.b0 = unsafe { sift_tbl_hot_next(st, io.a, &mut io.b) };
+            let del = unsafe { scan_table(ctx) }.deletion(io.a)?;
+            (io.b0, io.b) = (del.hot, del.succ);
         }
         19 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap: *mut sift_abi::HostSnap = unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) };
-            io.b = unsafe { sift_tbl_chain_skip(rel, st, snap, io.a, ptr::null_mut()) };
+            // SAFETY: the scan holds its table and its snapshot.
+            let (mut table, snap) = unsafe { (scan_table(ctx), &*scan_snapshot(ctx, false, ptr::null())) };
+            io.b = table.chain_skip(snap, io.a)?.0;
         }
         20 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap: *mut sift_abi::HostSnap = unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) };
+            // SAFETY: as above.
+            let (mut table, snap) = unsafe { (scan_table(ctx), &*scan_snapshot(ctx, false, ptr::null())) };
             let mut rv = CSiftTblRowVer::default();
-            if fetch_row_rs(rel, st, key_tid(io.a), &mut rv)? {
-                if unsafe { sift_tbl_visible(rel, st, snap, &rv) } {
+            if fetch_row_rs(table.rel(), table.state(), key_tid(io.a), &mut rv)? {
+                if table.sees(snap, &rv)? {
                     io.p0 = rv.tuple.cast();
                 } else {
                     free_row_rs(&mut rv);
@@ -305,9 +270,10 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
             }
         }
         26 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap = unsafe { scan_snapshot(ctx, io.b1, &raw const SnapshotAnyData) };
-            io.b0 = fetch_visible_rs(rel, st, key_tid(io.a), snap, io.p0.cast(), ptr::null_mut(), false, true)?;
+            // SAFETY: the scan holds its table and its snapshot, and the caller its slot.
+            let snap = unsafe { &*scan_snapshot(ctx, io.b1, &raw const SnapshotAnyData) };
+            let (mut table, slot) = unsafe { (scan_table(ctx), &*io.p0.cast()) };
+            (io.b0, _) = table.fetch_visible(key_tid(io.a), snap, slot, true, false)?;
         }
         27 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
@@ -409,126 +375,19 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
             io.i0 = gscan_block_rs(g, vb, keep, io.p0.cast(), io.p1.cast(), io.p2.cast(), ptr::null_mut())?;
         }
         34 => {
-            let (rel, st) = unsafe { scan_relation(ctx) };
+            let mut table = unsafe { scan_table(ctx) };
             let cur: *const CSiftTblScanSeg = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_CUR)) };
-            // SAFETY: the scan keeps `rel` open, and owns the page copy and the segment it read it from.
-            let (pages, copy, generation) = unsafe { (f1_pages(rel), scan_copy(ctx), (*cur).generation) };
+            // SAFETY: the scan keeps its table open, and owns the page copy and the segment it read it from.
+            let (pages, copy, generation) = unsafe { (f1_pages(table.rel()), scan_copy(ctx), (*cur).generation) };
             let tid = CItemPointerData::new(io.u0, io.u1 as u16);
             if let Some(rec) = page_rec(copy, generation, tid.ip_posid)? {
                 io.b0 = true;
-                let snap_self = (&raw const SnapshotSelfData).cast_mut();
-                if unsafe { sift_tbl_visible(rel, st, snap_self.cast(), &rec_version(tid, &rec.head)) } {
+                // SAFETY: the snapshot is static.
+                let snap_self = unsafe { &*(&raw const SnapshotSelfData).cast::<HostSnap>() };
+                if table.sees(snap_self, &rec_version(tid, &rec.head))? {
                     io.p0 = rec_row(&pages, tid, &rec, generation)?.tuple.cast();
                 }
             }
-        }
-        35 => {
-            let fc = unsafe { &*ctx.cast::<F1FetchCtxRs>() };
-            let mut del = CSiftTblDel::default();
-            let mut xid = 0u32;
-            unsafe { sift_tbl_del_state(fc.st, io.a, &mut del) };
-            if unsafe { sift_rs_f1_fetch_chain_dead(fc.rel, fc.st, &del, &mut xid) } {
-                io.b0 = true;
-                io.u0 = xid;
-            } else if !io.b1 && del.state == SIFT_TBL_DEL_NONE {
-                let mut rv = CSiftTblRowVer::default();
-                if !fetch_lazy_rs(fc.rel, fc.st, key_tid(io.a), &mut rv)? {
-                    io.b0 = true;
-                } else {
-                    free_row_rs(&mut rv);
-                }
-            }
-        }
-        36 => {
-            let fc = unsafe { &*ctx.cast::<F1FetchCtxRs>() };
-            let mut rv = CSiftTblRowVer::default();
-            if fetch_lazy_rs(fc.rel, fc.st, key_tid(io.a), &mut rv)? {
-                free_row_rs(&mut rv);
-                let tomb_ptr = unsafe { ptr_at(fc.st.cast(), rel_off::TOMB) };
-                let mut n = 0;
-                let e = unsafe { sift_tomb_find(tomb_ptr.cast(), rv.key, &mut n) };
-                let mut succ = 0u64;
-                if !e.is_null() {
-                    for ent in unsafe { opt_slice(e, n.max(0) as usize) } {
-                        if ent.kind == SIFT_TOMB_UPDATE {
-                            let is_cur =
-                                tbl_q(Q_F1_XID_OP, ptr::null(), ptr::null(), (i64::from(ent.xid) << 4) | 6) != 0;
-                            let vis_commit = is_cur
-                                || (!unsafe { XidInMVCCSnapshot(ent.xid, fc.snap) }
-                                    && tbl_q(Q_F1_XID_OP, ptr::null(), ptr::null(), (i64::from(ent.xid) << 4) | 8)
-                                        != 0);
-                            if vis_commit {
-                                succ = ent.succ;
-                            }
-                        }
-                    }
-                }
-                io.b0 = succ != 0;
-                io.b = succ;
-            }
-        }
-        37 => {
-            let fc = unsafe { &*ctx.cast::<F1FetchCtxRs>() };
-            let stype: c_int = unsafe { rd_at(fc.snap, 0) };
-            if fc.sync && (stype == SNAPSHOT_DIRTY || stype == SNAPSHOT_SELF) {
-                refresh_rs(fc.rel, fc.st)?;
-                let tomb_ptr = unsafe { ptr_at(fc.st.cast(), rel_off::TOMB) };
-                unsafe { sift_tomb_sync(fc.rel, tomb_ptr.cast()) };
-            }
-            let mut key = io.a;
-            let mut skip_dead = true;
-            if io.b1 {
-                key = unsafe { sift_tbl_chain_skip(fc.rel, fc.st, fc.snap, key, &mut skip_dead) };
-            }
-            let (found, this_dead) = fetch_version_rs(fc.rel, fc.st, key_tid(key), fc.snap, fc.slot)?;
-            io.b0 = found;
-            io.b1 = skip_dead && this_dead;
-            let mut succ = 0u64;
-            io.b = if !found && unsafe { sift_tbl_hot_next(fc.st, key, &mut succ) } { succ } else { 0 };
-        }
-        38 => {
-            let bc = unsafe { &*ctx.cast::<F1BuildCtxRs>() };
-            let tomb_ptr = unsafe { ptr_at(bc.st.cast(), rel_off::TOMB) };
-            let mut root = io.a;
-            let mut next = 0u64;
-            if !unsafe { sift_tomb_has_hot(tomb_ptr.cast()) } {
-                io.i0 = 0;
-            } else if unsafe { sift_tomb_hot_pred(tomb_ptr.cast(), io.a, &mut root) } {
-                let mut prv = CSiftTblRowVer::default();
-                if fetch_lazy_rs(bc.rel, bc.st, key_tid(root), &mut prv)? {
-                    free_row_rs(&mut prv);
-                    io.i0 = 1;
-                } else {
-                    let mut pred = 0u64;
-                    while unsafe { sift_tomb_hot_pred(tomb_ptr.cast(), root, &mut pred) } {
-                        root = pred;
-                    }
-                    io.i0 = 2;
-                    io.b = root;
-                }
-            } else if !unsafe { sift_tbl_hot_next(bc.st, io.a, &mut next) } {
-                io.i0 = 0;
-            } else {
-                io.i0 = 2;
-                io.b = root;
-            }
-        }
-        39 => {
-            let bc = unsafe { &*ctx.cast::<F1BuildCtxRs>() };
-            let mut cur = unsafe { *bc.rv };
-            let have = if !io.b1 { fetch_lazy_rs(bc.rel, bc.st, key_tid(io.a), &mut cur)? } else { true };
-            if have {
-                let v = unsafe {
-                    sift_rs_f1_build_verdict(bc.rel, bc.st, &raw const cur, bc.oldest, bc.anyvisible, bc.mvcc, bc.snap)
-                }?;
-                if !io.b1 {
-                    free_row_rs(&mut cur);
-                }
-                io.i0 = v;
-            }
-            let mut next = 0u64;
-            io.b0 = unsafe { sift_tbl_hot_next(bc.st, io.a, &mut next) };
-            io.b = next;
         }
         _ => {}
     }
@@ -536,6 +395,12 @@ pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> R
 }
 unsafe fn scan_relation(ctx: *mut c_void) -> (*mut sift_abi::HostRel, *mut sift_abi::HostTableState) {
     unsafe { (rd_at(ctx, scan_off::BASE_RS_RD), rd_at(ctx, scan_off::scan(scan_off::SCAN_ST))) }
+}
+/// # Safety
+/// `ctx` is a scan, and nothing else uses its table while the value lives.
+unsafe fn scan_table<'a>(ctx: *mut c_void) -> F1Table<'a> {
+    // SAFETY: the scan holds its relation and its state.
+    unsafe { F1Table::with_state(rd_at(ctx, scan_off::BASE_RS_RD), rd_at(ctx, scan_off::scan(scan_off::SCAN_ST))) }
 }
 unsafe fn scan_snapshot(ctx: *mut c_void, use_override: bool, snapshot: *const c_void) -> *mut sift_abi::HostSnap {
     if use_override {

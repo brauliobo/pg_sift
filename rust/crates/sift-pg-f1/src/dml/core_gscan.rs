@@ -1,9 +1,12 @@
-use crate::dml::leaf::t1_xid_did_commit as sift_t1_xid_did_commit;
 use crate::guard::opt_slice_mut;
+use crate::xact;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::xid_precedes;
+use sift_host::SiftError;
+use sift_pg_base::pg::entry::{CallScope, FromPg};
+use sift_pg_base::pg::{PgError, pg_entry};
 use sift_table_f1::core_gscan_engine::{
     F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
@@ -42,16 +45,25 @@ pub struct CF1XidFinal {
     pub is_final: bool,
     pub _pad: [u8; 3],
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_xid_final(arg: *mut CF1XidFinal, xmin: u32, _cmin: u32) -> bool {
-    if arg.is_null() {
-        return false;
+impl CF1XidFinal {
+    /// Whether everybody sees the rows of a transaction.
+    pub(crate) fn check(&mut self, xmin: u32) -> Result<bool, SiftError> {
+        let mut memo = F1XidFinalMemo { oldest: self.oldest, xid: self.xid, is_final: self.is_final };
+        let is_final = memo.eval(xmin, xid_precedes, xact::did_commit)?;
+        (self.xid, self.is_final) = (memo.xid, is_final);
+        Ok(is_final)
     }
-    let raw = unsafe { &mut *arg };
-    let mut memo = F1XidFinalMemo { oldest: raw.oldest, xid: raw.xid, is_final: raw.is_final };
-    let res = memo.eval(xmin, xid_precedes, |x| sift_t1_xid_did_commit(x));
-    raw.xid = memo.xid;
-    raw.is_final = memo.is_final;
-    res
+}
+impl<'a> FromPg<'a> for &'a mut CF1XidFinal {
+    type Raw = *mut CF1XidFinal;
+    unsafe fn from_pg(raw: *mut CF1XidFinal, _: &'a CallScope) -> Result<Self, PgError> {
+        // SAFETY: the merge passes back the value it was started with.
+        Ok(unsafe { &mut *raw })
+    }
+}
+#[pg_entry]
+pub(crate) fn sift_rs_f1_xid_final(arg: &mut CF1XidFinal, xmin: u32, _cmin: u32) -> Result<bool, SiftError> {
+    arg.check(xmin)
 }
 pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> *mut c_void {
     (F1_LOADS.with(|r| r.borrow().find(relid).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()

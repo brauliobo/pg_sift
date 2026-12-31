@@ -13,7 +13,7 @@ use crate::root::rowkey::{
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_create_impl, col_log_impl};
 use crate::track::{INVALID_OID, SiftTombC, tid_to_key};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
@@ -118,16 +118,10 @@ pub(crate) struct DeadKeysReq {
     pub sub: u32,
     pub tombstone: bool,
 }
-unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> bool {
-    unsafe {
-        let mut n: c_int = 0;
-        let ptr = crate::tomb::entry::sift_tomb_find(log.cast(), key, &mut n);
-        let slice = {
-            let ptr: *const SiftTombC = ptr.cast();
-            crate::guard::opt_slice(ptr, n.max(0) as usize)
-        };
-        slice.iter().any(|e| xid_is_current(e.xid))
-    }
+unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> Result<bool, SiftError> {
+    // SAFETY: the caller passes a live log.
+    let log = unsafe { &mut *log.cast::<crate::tomb::abi::CSiftTombLog>() };
+    Ok(log.find(key)?.iter().any(|e| xid_is_current(e.xid)))
 }
 unsafe fn other_tracker_rs(
     index: *mut sift_abi::HostRel,
@@ -406,7 +400,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
 }
 unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
     unsafe {
-        if !own_tomb_entry(log, kk) {
+        if !own_tomb_entry(log, kk)? {
             let _r_da = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 5, p0: dead, u64s_0: kk, b0: true).try_run()?;
         }
         Ok(())
