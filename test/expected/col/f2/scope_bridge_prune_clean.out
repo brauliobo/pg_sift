@@ -70,18 +70,28 @@ WHERE relation = 'scope_a'::regclass AND check_name = 'derived_lag';
 ----------+----------+------------+--------
 (0 rows)
 
--- A second maintain with no new DML must write nothing.
-SELECT pg_current_wal_lsn() AS w1 \gset
-SELECT status FROM sift.maintain('scope_a');
- status 
---------
- done
-(1 row)
-
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'w1') = 0 AS second_maintain_wrote_nothing;
- second_maintain_wrote_nothing 
--------------------------------
- t
-(1 row)
-
+-- A second maintain with no new DML must return done and write nothing.
+-- Measure backend-local WAL via EXPLAIN (ANALYZE, WAL) instead of cluster-wide
+-- pg_current_wal_lsn() so background Standby/RUNNING_XACTS records from bgwriter
+-- cannot advance the LSN during the call.
+DO $$
+DECLARE
+    plan jsonb;
+    wal_records bigint;
+    wal_fpi bigint;
+    wal_bytes bigint;
+BEGIN
+    EXECUTE $q$EXPLAIN (ANALYZE, WAL, FORMAT JSON) SELECT status FROM sift.maintain('scope_a') WHERE status = 'done'$q$
+        INTO plan;
+    IF (plan->0->'Plan'->>'Actual Rows')::numeric <> 1 THEN
+        RAISE EXCEPTION 'expected second maintain to return done, got %', plan;
+    END IF;
+    wal_records := COALESCE((plan->0->'Plan'->>'WAL Records')::bigint, 0);
+    wal_fpi := COALESCE((plan->0->'Plan'->>'WAL FPI')::bigint, 0);
+    wal_bytes := COALESCE((plan->0->'Plan'->>'WAL Bytes')::bigint, 0);
+    IF wal_records <> 0 OR wal_fpi <> 0 OR wal_bytes <> 0 THEN
+        RAISE EXCEPTION 'expected 0 WAL on second maintain, got records=% fpi=% bytes=%',
+            wal_records, wal_fpi, wal_bytes;
+    END IF;
+END $$;
 DROP TABLE facts, mem1;

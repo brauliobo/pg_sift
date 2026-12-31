@@ -7,9 +7,11 @@
 # next request starts a worker that finishes what is due (no write buffer rows left in the sift_col index, no slab left of the Format 2 one, no sealed buffer left of the BM25 index).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
+# One maintenance worker at a time so terminating the gated worker leaves no sibling worker napping to re-claim the index before the lock check.
 node_init wk 1 "autovacuum = off
 sift.test_col_net = off
 sift.maintenance_naptime = 200
+sift.max_maint_workers = 1
 max_worker_processes = 8"
 node_start wk || bail "start failed"
 D=$(dir wk)
@@ -94,7 +96,9 @@ for kind in ${SIFT_WORKER_KINDS:-col col_f2 bm25}; do
 		if [[ $fault == terminate ]]; then
 			sql wk "SELECT pg_terminate_backend($pid)" >/dev/null
 			wait_for "[[ -z \$(sql wk \"SELECT 1 FROM pg_stat_activity WHERE pid = $pid\") ]]" 30
+			gate_pid=$(tap_tx_pgpid worker_gate)
 			tap_tx_release worker_gate
+			[[ -z $gate_pid ]] || wait_for "[[ -z \$(sql wk \"SELECT 1 FROM pg_stat_activity WHERE pid = $gate_pid\") ]]" 30
 		else
 			pg_ctl -D "$D/data" -m immediate -w stop >/dev/null 2>&1
 			tap_tx_release worker_gate
