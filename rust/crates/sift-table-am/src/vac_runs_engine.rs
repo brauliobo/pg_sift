@@ -35,6 +35,11 @@ impl Default for VacSortKey {
 }
 
 impl VacSortKey {
+    /// Whether the part goes with the larger part whose generation it carries.
+    const fn is_attached(&self) -> bool {
+        self.gen_id != self.part_gen
+    }
+
     #[must_use]
     pub fn cmp_order(&self, other: &Self, by_key: bool) -> core::cmp::Ordering {
         if by_key {
@@ -46,6 +51,7 @@ impl VacSortKey {
             self.xid
                 .cmp(&other.xid)
                 .then_with(|| self.gen_id.cmp(&other.gen_id))
+                .then_with(|| self.is_attached().cmp(&other.is_attached()))
                 .then_with(|| self.part_xid.cmp(&other.part_xid))
                 .then_with(|| self.part_gen.cmp(&other.part_gen))
         }
