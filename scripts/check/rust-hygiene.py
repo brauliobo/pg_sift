@@ -61,6 +61,7 @@ BOUNDARY_BASELINE = "scripts/check/rust-boundary.baseline"
 BOUNDARY_HEADER = "# per crate: safe functions that dereference a raw pointer parameter, extern C functions no production C names (only lower)\n"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
+PG_ENTRY_RE = re.compile(r"#\[pg_entry\b[^\]]*\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+(\w+)")
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm", "sift-mariadb"})
 PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm", "sift-mariadb"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
@@ -121,6 +122,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         self.c_functions = {}
+        self.pg_entries = set(PG_ENTRY_RE.findall(text))
         self.private_c_functions = {}
         self.unverified_exports = {}
         self.value_uses = set()
@@ -708,7 +710,7 @@ def check_hygiene(tree, paths, sources, update):
     callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
     def crate_family(name):
         return name.removesuffix("-maint").removesuffix("-cold")
-    c_functions = {(crate_family(src.path.split("/")[2]), fn) for src in sources for fn in src.c_functions}
+    c_functions = {(crate_family(src.path.split("/")[2]), fn) for src in sources for fn in {*src.c_functions, *src.pg_entries}}
     for src in sources:
         for (table, slot), function in src.callbacks.items():
             if (crate_family(src.path.split("/")[2]), function) not in c_functions:
@@ -888,10 +890,11 @@ def selftest():
         ok, err = run()
         assert not ok and "reconcile demo" in err and "remove unused callback demo" in err, err
         assert "requires an extern C function" in err, err
-        w(b, 'extern "C" fn demo() {}\n' + callback)
         w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[0])\n")
-        ok, err = run()
-        assert ok, err
+        for entry in ('extern "C" fn demo() {}\n', "#[pg_entry]\npub fn demo() -> Result<(), E> { Ok(()) }\n"):
+            w(b, entry + callback)
+            ok, err = run()
+            assert ok, err
         (tree / "postgres/callbacks/demo.h").unlink()
         w(b, "pub struct PgPtr(pub u64);")
         ok, err = run()
