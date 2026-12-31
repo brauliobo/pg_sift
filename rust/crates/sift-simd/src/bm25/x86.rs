@@ -1,7 +1,7 @@
 //! x86_64 AVX2 and AVX-512 BM25 kernels.
 
 use super::tf::{ESCAPE_BASE, EXPAND, TfRun, bits_of};
-use super::{Bmw128, bmw128_ub_scalar, nbits64, om_scan_from, tids_below_scalar, ub_accum_scalar};
+use super::{Bmw128, ExpandPdep, bmw128_ub_scalar, nbits64, om_scan_from, tids_below_scalar, ub_accum_scalar};
 use crate::blocks::map_chunks;
 use crate::vec_x86::{
     load64, load128, load256, load256f, load512, load512f, store128, store256, store256f, store512f, sum_chunks,
@@ -156,26 +156,29 @@ pub fn ub_accum_avx512(ub: &mut [f32], bounds: &[u8], w: f32) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub fn expand_pdep_avx2(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], mut pos: u32) -> u32 {
+pub fn expand_pdep_avx2(dst: &mut [u64], input: &ExpandPdep<'_>) -> u32 {
     use core::arch::x86_64::_pdep_u64;
+    let nw = dst.len().min(input.mask.len()).min(input.base.len());
+    let start = (input.pos >> 6) as usize;
+    let mut rb_iter = input.rankbits.get(start..).unwrap_or(&[]).iter();
+    let mut cur = rb_iter.next().copied().unwrap_or(0);
+    let mut sh = input.pos & 63;
     let mut left = 0u32;
-    for ((o, &m), &b) in dst.iter_mut().zip(mask).zip(base) {
+    for ((o, &m), &b) in dst[..nw].iter_mut().zip(&input.mask[..nw]).zip(&input.base[..nw]) {
         let n = b.count_ones();
-        let bits = if n == 0 {
-            0
+        let mut bits = cur >> sh;
+        let next_sh = sh + n;
+        if next_sh >= 64 {
+            let next = rb_iter.next().copied().unwrap_or(0);
+            bits |= (next << (63 - sh)) << 1;
+            cur = next;
+            sh = next_sh - 64;
         } else {
-            let wi = (pos >> 6) as usize;
-            let sh = pos & 63;
-            let mut x = rankbits.get(wi).copied().unwrap_or(0) >> sh;
-            if sh != 0 && sh + n > 64 {
-                x |= rankbits.get(wi + 1).copied().unwrap_or(0) << (64 - sh);
-            }
-            x
-        };
+            sh = next_sh;
+        }
         let v = m & _pdep_u64(bits, b);
         *o = v;
         left += v.count_ones();
-        pos = pos.wrapping_add(n);
     }
     left
 }

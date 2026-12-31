@@ -90,19 +90,23 @@ pub fn hll_merge_packed6_scalar(dst: &mut [u8], packed: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
 fn pack6_blocks<const IN: usize, const OUT: usize>(
-    dst: &mut [u8],
-    src: &[u8],
+    mut dst: &mut [u8],
+    mut src: &[u8],
     mut block: impl FnMut(&mut [u8; OUT], &[u8; IN]),
 ) {
-    let (src_blocks, _) = src.as_chunks::<IN>();
-    let (dst_blocks, _) = dst.as_chunks_mut::<OUT>();
-    let n = src_blocks.len().min(dst_blocks.len());
-    for (d, s) in dst_blocks[..n].iter_mut().zip(&src_blocks[..n]) {
+    while let Some((s, st)) = src.split_first_chunk::<IN>() {
+        if dst.len() < OUT {
+            break;
+        }
+        let Some((d, dt)) = core::mem::take(&mut dst).split_first_chunk_mut::<OUT>() else {
+            break;
+        };
         block(d, s);
+        dst = dt;
+        src = st;
     }
-    let done = n * IN;
-    if done < src.len() {
-        hll_pack_6bit_scalar(&mut dst[n * OUT..], &src[done..]);
+    if !src.is_empty() {
+        hll_pack_6bit_scalar(dst, src);
     }
 }
 

@@ -214,11 +214,7 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
     pos: u32,
     nwords: c_int,
 ) -> c_int {
-    unsafe {
-        call_expand(out, mask, base, rankbits, pos, nwords, |o, m, b, r, p| {
-            sift_simd::bm25::expand_pdep_avx2(o, m, b, r, p)
-        })
-    }
+    unsafe { call_expand(out, mask, base, rankbits, pos, nwords, |o, inp| sift_simd::bm25::expand_pdep_avx2(o, inp)) }
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]

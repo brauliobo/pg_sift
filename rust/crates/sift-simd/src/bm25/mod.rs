@@ -81,13 +81,24 @@ pub fn ub_accum_scalar(ub: &mut [f32], bounds: &[u8], w: f32) {
     }
 }
 
-/// Expands `rankbits` from bit `pos` into the set positions of `base`, masked by `mask`, returning total set bits.
-pub fn expand_pdep_scalar(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], mut pos: u32) -> u32 {
+/// Inputs to [`expand_pdep`] passed as one reference so the kernel stays in registers.
+#[derive(Copy, Clone, Debug)]
+pub struct ExpandPdep<'a> {
+    pub mask: &'a [u64],
+    pub base: &'a [u64],
+    pub rankbits: &'a [u64],
+    pub pos: u32,
+}
+
+/// Expands `input.rankbits` from bit `input.pos` into the set positions of `input.base`, masked by `input.mask`,
+/// returning total set bits.
+pub fn expand_pdep_scalar(dst: &mut [u64], input: &ExpandPdep<'_>) -> u32 {
+    let mut pos = input.pos;
     let mut left = 0u32;
-    for ((o, &m), &b) in dst.iter_mut().zip(mask).zip(base) {
+    for ((o, &m), &b) in dst.iter_mut().zip(input.mask).zip(input.base) {
         let mut bm = b;
         let cnt = popcount_u64(bm);
-        let mut src = if cnt == 0 { 0 } else { bits_from_slice(rankbits, pos) };
+        let mut src = if cnt == 0 { 0 } else { bits_from_slice(input.rankbits, pos) };
         pos = pos.wrapping_add(cnt);
         let mut r = 0u64;
         while bm != 0 {
@@ -158,9 +169,9 @@ pub fn ub_accum(ub: &mut [f32], bounds: &[u8], w: f32) {
     )
 }
 
-pub fn expand_pdep(dst: &mut [u64], mask: &[u64], base: &[u64], rankbits: &[u64], pos: u32) -> u32 {
+pub fn expand_pdep(dst: &mut [u64], input: &ExpandPdep<'_>) -> u32 {
     dispatch!(
-        expand_pdep_scalar(dst, mask, base, rankbits, pos),
+        expand_pdep_scalar(dst, input),
         x86 use_avx2_bmi2_fast => expand_pdep_avx2
     )
 }

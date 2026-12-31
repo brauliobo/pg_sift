@@ -312,7 +312,7 @@ pub(crate) unsafe fn call_expand(
     rankbits: *const u64,
     pos: u32,
     nwords: c_int,
-    f: impl FnOnce(&mut [u64], &[u64], &[u64], &[u64], u32) -> u32,
+    f: impl FnOnce(&mut [u64], &sift_simd::bm25::ExpandPdep<'_>) -> u32,
 ) -> c_int {
     let nw = nwords.max(0) as usize;
     if nw == 0 {
@@ -322,13 +322,13 @@ pub(crate) unsafe fn call_expand(
         let base_s = sift_pg_base::guard::opt_slice(base, nw);
         let total: u32 = base_s.iter().map(|b| b.count_ones()).sum();
         let rb_words = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
-        f(
-            sift_pg_base::guard::opt_slice_mut(dst, nw),
-            sift_pg_base::guard::opt_slice(mask, nw),
-            base_s,
-            sift_pg_base::guard::opt_slice(rankbits, rb_words),
+        let input = sift_simd::bm25::ExpandPdep {
+            mask: sift_pg_base::guard::opt_slice(mask, nw),
+            base: base_s,
+            rankbits: sift_pg_base::guard::opt_slice(rankbits, rb_words),
             pos,
-        ) as i32
+        };
+        f(sift_pg_base::guard::opt_slice_mut(dst, nw), &input) as i32
     }
 }
 #[inline(always)]

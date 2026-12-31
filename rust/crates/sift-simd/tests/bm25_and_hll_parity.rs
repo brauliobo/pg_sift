@@ -114,10 +114,20 @@ fn bm25_posting_and_scoring_parity() {
         }
 
         let (mut e_sc, mut e_v) = (vec![0u64; len], vec![0u64; len]);
-        let pos = (len as u32) % 64;
-        let r_sc = bm25::expand_pdep_scalar(&mut e_sc, ws2, ws, &words3, pos);
-        let r_v = bm25::expand_pdep(&mut e_v, ws2, ws, &words3, pos);
+        let inp = bm25::ExpandPdep { mask: ws2, base: ws, rankbits: &words3, pos: (len as u32) % 64 };
+        let r_sc = bm25::expand_pdep_scalar(&mut e_sc, &inp);
+        let r_v = bm25::expand_pdep(&mut e_v, &inp);
         assert_eq!((r_v, e_v), (r_sc, e_sc), "expand_pdep len={len}");
+    }
+    for pos in [0u32, 1, 63, 64, 129] {
+        for base in [&[0u64; 4][..], &[u64::MAX; 4], &[u64::MAX, 0, 1 << 63, u64::MAX]] {
+            for rb in [&[][..], &words3[..1], &words3[..5]] {
+                let (mut e_sc, mut e_v) = ([0u64; 4], [0u64; 4]);
+                let inp = bm25::ExpandPdep { mask: &words2[..4], base, rankbits: rb, pos };
+                assert_eq!(bm25::expand_pdep(&mut e_v, &inp), bm25::expand_pdep_scalar(&mut e_sc, &inp));
+                assert_eq!(e_v, e_sc, "expand_pdep edge pos={pos} rb_len={}", rb.len());
+            }
+        }
     }
 }
 
