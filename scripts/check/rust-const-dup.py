@@ -21,11 +21,14 @@ import importlib.util
 import operator
 import re
 import sys
+import tempfile
 from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "bench/steps")]
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
+
 SPEC = importlib.util.spec_from_file_location("rust_abi", Path(__file__).with_name("rust-abi.py"))
 abi = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(abi)
@@ -313,7 +316,6 @@ def selftest():
 
 
 def selftest_scan():
-    import tempfile
     rust = ('pub const A_FLAG: u32 = 1 << 3;\nconst KIND: u8 = b\'r\';\nconst STATE: u32 = pg_sqlstate(b"22023");\n'
             'fn f() {\n    const LOCAL: u64 = A_FLAG as u64 | 1;\n}\nconst HEX: &[u8] = b"0f";\nconst OPS: [u8; 2] = [1, 2];\n'
             "enum Kind {\n    A = 2,\n    B,\n}\n")
