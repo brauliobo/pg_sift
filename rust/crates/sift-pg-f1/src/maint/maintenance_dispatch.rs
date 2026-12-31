@@ -25,6 +25,7 @@ use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
@@ -97,25 +98,22 @@ pub(crate) unsafe fn adopt_prep(
 pub(crate) unsafe fn adopt_commit(
     index: *mut HostRel,
     snap: *mut c_void,
-    idx: &[c_int],
-    los: &[SiftBound],
-    np: usize,
+    parts: &[(usize, SiftBound)],
 ) -> Result<(), SiftError> {
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
-        let mut gens = vec![0u64; np.max(1)];
-        let mut neu = vec![SiftSegEntry::default(); np.max(1)];
-        let mut lo_buf = vec![[0u8; 40]; np.max(1)];
-        for k in 0..np {
-            let mut em = SiftBound::default();
-            sift_bound_clear(&mut em);
-            neu[k] = *segs.add(idx[k] as usize);
-            gens[k] = neu[k].seg_gen;
-            let src_b = if k == 0 { &raw const em } else { &raw const los[k] };
-            sift_bound_pack(src_b, lo_buf[k].as_mut_ptr());
+        let segs = opt_slice(segs, nsegs.max(0) as usize);
+        let mut neu: Vec<SiftSegEntry> = parts.iter().map(|&(at, _)| segs[at]).collect();
+        let mut gens: Vec<u64> = neu.iter().map(|e| e.seg_gen).collect();
+        let mut lo_buf = vec![[0u8; 40]; parts.len()];
+        let mut open_end = SiftBound::default();
+        sift_bound_clear(&mut open_end);
+        for (k, ((_, lo), packed)) in parts.iter().zip(&mut lo_buf).enumerate() {
+            sift_bound_pack(if k == 0 { &open_end } else { lo }, packed.as_mut_ptr());
         }
-        let mut a = Adopt { n: np as i32, gens: gens.as_mut_ptr(), neu: neu.as_mut_ptr(), lo: lo_buf.as_mut_ptr() };
+        let mut a =
+            Adopt { n: parts.len() as i32, gens: gens.as_mut_ptr(), neu: neu.as_mut_ptr(), lo: lo_buf.as_mut_ptr() };
         let mut ma = DirMutArg { kind: 0, data: (&raw mut a).cast() };
         host_result!(ma.apply(index))
     }

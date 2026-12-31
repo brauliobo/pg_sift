@@ -9,10 +9,7 @@ use crate::maint::merge::exec::merge_segments_simple;
 use crate::maint::merge::orch::{
     sift_rs_maint_force_min_ok, sift_rs_maint_pick_ov_runs, sift_rs_maint_switch_bounds, sift_rs_maint_use_partitions,
 };
-use crate::maint::orch::{
-    sift_rs_maint_clean_apart, sift_rs_maint_keep_overlays, sift_rs_maint_rewrite_due_tally,
-    sift_rs_maint_scope_chained, sift_rs_maint_wbuf_read_due,
-};
+use crate::maint::orch::{self, RewriteTally, ScopeChain, keep_overlays, rewrite_tally, wbuf_read_due};
 use crate::maint::pick::{sift_rs_maint_cheapest_window, sift_rs_maint_merge_settled, sift_rs_maint_segs_settle};
 use crate::maint::pick_orch::{
     OverlayEvC, RewriteViewC, RollStepC, sift_rs_maint_all_part, sift_rs_maint_mostly_dead, sift_rs_maint_overlay_set,
@@ -32,7 +29,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::range::SiftBound;
 const SIFT_MERGE_ENTRIES_FANIN: c_int = 32;
 pub(crate) const MERGE_GOAL_REWRITE: c_int = 3;
@@ -41,9 +38,7 @@ pub(crate) use crate::consts::SIFT_STEP_IDLE;
 const MERGE_PER_INPUT_BYTES: usize = 196_608;
 pub(crate) use crate::consts::ROLL_PIECES;
 use crate::maint::merge::dispatch as merge;
-use crate::maint::merge::hooks::{
-    sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb, sift_cpg_mrg_wbuf_decoded_cb,
-};
+use crate::maint::merge::hooks::{sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_same_tier_cb};
 pub(crate) struct MrgEnv {
     pub relid: u32,
     pub is_index: bool,
@@ -128,12 +123,10 @@ fn clean_apart(
         let c = merge::segment_context()?;
         let scx = c.cast::<HostMemCtx>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let mut apart = false;
-        let res = sift_rs_maint_clean_apart(index, scx, sel, n, vac_cap, sift_cpg_mrg_spans_cb, &mut apart);
+        let apart = orch::clean_apart(index, scx, opt_slice(sel, n.max(0) as usize), vac_cap);
         drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
-        res?;
-        Ok(apart)
+        apart
     }
 }
 fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
@@ -316,7 +309,7 @@ pub(crate) fn pick_merge_impl(
             let ov_segs = cc.segments.cast::<SiftSegEntry>();
             let ov_nsegs_p = cc.count.cast::<c_int>();
             if np == 0 {
-                sift_rs_maint_keep_overlays(ov_segs, ov_nsegs_p);
+                *ov_nsegs_p = keep_overlays(opt_slice_mut(ov_segs, (*ov_nsegs_p).max(0) as usize)) as c_int;
             } else {
                 let mut k: c_int = 0;
                 for &e in opt_slice(ents, nh.max(0) as usize) {
@@ -423,7 +416,7 @@ fn scope_pick_impl(
         let fam_nsegs = fc.count.cast::<c_int>();
         let leaf = fc.leaf as c_int;
         if !force {
-            sift_rs_maint_keep_overlays(fam_segs, fam_nsegs);
+            *fam_nsegs = keep_overlays(opt_slice_mut(fam_segs, (*fam_nsegs).max(0) as usize)) as c_int;
         }
         let mut n = merge::pick(index, fam, force, sel.cast(), false).inspect_err(|_| dir_free(fam.cast()))? as c_int;
         let wm_kb = (env.maint_mem / 1024) as c_int;
@@ -431,8 +424,8 @@ fn scope_pick_impl(
             let settled = sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n);
             let mut ap = settled;
             if !ap {
-                let (ch, bytes, rows, runs) = scope_chained_impl(index, sel, n, leaf)?;
-                if ch {
+                let ScopeChain { bytes, rows, runs, chained } = scope_chain(index, opt_slice(sel, n as usize), leaf)?;
+                if chained {
                     let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
                     let pb = if pkb > 0 { (pkb as u64) * 1024 } else { 0 };
                     ap = !runs || n <= sift_rs_maint_merge_parts(bytes, rows, pb, true);
@@ -450,30 +443,12 @@ fn scope_pick_impl(
         Ok(n)
     }
 }
-fn scope_chained_impl(
-    index: *mut HostRel,
-    sel: *const SiftSegEntry,
-    n: c_int,
-    leaf: c_int,
-) -> Result<(bool, u64, u64, bool), SiftError> {
+fn scope_chain(index: *mut HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
+    let scx = merge::segment_context()?.cast::<HostMemCtx>();
     unsafe {
-        let c = merge::segment_context()?;
-        let scx = c.cast::<HostMemCtx>();
-        let (mut bytes, mut rows, mut runs, mut ch) = (0u64, 0u64, false, false);
-        let res = sift_rs_maint_scope_chained(
-            index,
-            scx,
-            opt_slice(sel, n.max(0) as usize),
-            n,
-            leaf,
-            &mut bytes,
-            &mut rows,
-            &mut runs,
-            &mut ch,
-        );
+        let chain = orch::scope_chain(index, scx, sel, leaf);
         let _ = host_mcxt_delete(scx);
-        res?;
-        Ok((ch, bytes, rows, runs))
+        chain
     }
 }
 fn scope_merge_due_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftError> {
@@ -511,8 +486,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
             }
             let fc = merge::scope_family(index, i64::from(s), all, true)?;
             let leaf = fc.leaf as c_int;
-            let (ch, _, _, _) = scope_chained_impl(index, sel.as_mut_ptr(), n, leaf)?;
-            prog = !ch;
+            prog = !scope_chain(index, &sel[..n as usize], leaf)?.chained;
             #[cfg(feature = "testing")]
             {
                 let lim = crate::maint::SIFT_TEST_COL_SCOPE_MERGE_LIMIT.load(Ordering::Relaxed);
@@ -539,18 +513,9 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut
     unsafe {
         let env = read_env(index)?;
         let (snap, segs, nsegs, meta) = dir_read(index, false)?;
-        let mut due = false;
-        let res = sift_rs_maint_wbuf_read_due(
-            index,
-            meta,
-            opt_slice(segs, nsegs.max(0) as usize),
-            f64::from(env.unit_limit) / 4.0,
-            sift_cpg_mrg_wbuf_decoded_cb,
-            &mut due,
-        );
+        let due = wbuf_read_due(index, meta, opt_slice(segs, nsegs.max(0) as usize), f64::from(env.unit_limit) / 4.0);
         dir_free(snap.cast());
-        res?;
-        *out_due = due;
+        *out_due = due?;
         Ok(())
     }
 }
@@ -615,17 +580,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
             let merge::RewriteStatsResult { scans_paid, covered, shared, shared_listed } = ax;
             let ov_due = ov_ok
                 && sift_rs_maint_overlay_worth(scans_paid as f64, ev.forced, ev.n, ev.rows, ev.units, ev.sum, ev.cover);
-            let (mut rows, mut listed, mut dirty, mut over_listed, mut stale) = (0u64, 0u64, 0u64, 0u64, false);
-            sift_rs_maint_rewrite_due_tally(
-                &*v,
-                part,
-                env.key_cut,
-                &mut rows,
-                &mut listed,
-                &mut dirty,
-                &mut over_listed,
-                &mut stale,
-            )?;
+            let RewriteTally { rows, listed, dirty, over_listed, stale } = rewrite_tally(&*v, part && env.key_cut)?;
             let buf_due = buf_share_due(index, segs, nsegs, rows)?;
             let frag = f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed));
             let after_b = maint_after_build.load(Ordering::Relaxed);

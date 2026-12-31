@@ -1,7 +1,7 @@
 use crate::maint::dv_net_orch::sift_rs_maint_net_refresh_scan;
 use crate::maint::inspect_orch::sift_rs_maint_reap_overflow_scan;
 use crate::maint::maintenance_hooks::DvWalkState;
-use crate::maint::orch::sift_rs_maint_adopt_scan;
+use crate::maint::orch::adoptable_partitions;
 use crate::maint::sql_worker::{
     maint_sql_impl, promote_next_impl, track_step_impl, worker_main_impl, worker_step_impl,
 };
@@ -9,14 +9,13 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_am::range::SiftBound;
 use sift_f1_col::maint_pick::relocated_moves_from_recut;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 static ADOPT_TRIED_INDEX: AtomicU32 = AtomicU32::new(0);
 static ADOPT_TRIED_VER: AtomicU64 = AtomicU64::new(0);
 pub(crate) use super::maintenance_hooks::{
-    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_seg_bound_cb,
+    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
 };
 pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut bool) -> Result<(), SiftError> {
     unsafe {
@@ -28,23 +27,11 @@ pub unsafe fn sift_rs_col_adopt_partitions(index: *mut HostRel, out_ok: *mut boo
         let mut adopted = false;
         let res = (|| -> Result<(), SiftError> {
             if c.ready {
-                let mut idx: Vec<c_int> = vec![0; c.nsegs.max(1) as usize];
-                let mut los = vec![SiftBound::default(); c.nsegs.max(1) as usize];
-                let mut np: c_int = 0;
-                sift_rs_maint_adopt_scan(
-                    index,
-                    c.scx,
-                    c.segs,
-                    c.nsegs,
-                    sift_cpg_mnt_seg_bound_cb,
-                    idx.as_mut_ptr(),
-                    los.as_mut_ptr(),
-                    &mut np,
-                )?;
+                let parts = adoptable_partitions(index, c.scx, opt_slice(c.segs, c.nsegs.max(0) as usize))?;
                 ADOPT_TRIED_INDEX.store(c.oid, Ordering::Relaxed);
                 ADOPT_TRIED_VER.store(c.ver, Ordering::Relaxed);
-                if np >= 2 {
-                    crate::maint::maintenance_dispatch::adopt_commit(index, c.snap, &idx, &los, np as usize)?;
+                if parts.len() >= 2 {
+                    crate::maint::maintenance_dispatch::adopt_commit(index, c.snap, &parts)?;
                     adopted = true;
                 }
             }
