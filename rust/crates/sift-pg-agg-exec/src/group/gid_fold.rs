@@ -13,7 +13,6 @@ use sift_abi::acc::Acc;
 use sift_host::SiftError;
 
 use core::ptr;
-use sift_abi::float::f8_order;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::gid::{SMALL_N, map_slots, try_fast_f64_sum};
 use sift_pg_base::guard::opt_slice;
@@ -84,14 +83,15 @@ pub(super) unsafe fn gid_compute_minmax(
                 fmn.fill(f64::INFINITY);
                 fmx.fill(f64::NEG_INFINITY);
                 for &row in opt_slice(sel_use, usize::from(nv)) {
-                    let group = *gid_by_row.add(usize::from(row)) as usize;
-                    let x = f64::from_bits(*data.add(usize::from(row)));
+                    let row = usize::from(row);
+                    let group = *gid_by_row.add(row) as usize;
+                    let x = f64::from_bits(*data.add(row));
                     let (lo, hi) = (&mut *fmn.as_mut_ptr().add(group), &mut *fmx.as_mut_ptr().add(group));
-                    let first = *lo > *hi;
-                    if first || f8_order(x, *lo).is_le() {
+                    let (a, b) = (*lo, *hi);
+                    if !(a < x) && (!x.is_nan() || a.is_nan() || a > b) {
                         *lo = x;
                     }
-                    if first || f8_order(x, *hi).is_ge() {
+                    if !(x < b) && (x.is_nan() || !b.is_nan()) {
                         *hi = x;
                     }
                 }
