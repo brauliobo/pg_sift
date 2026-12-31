@@ -1,12 +1,12 @@
 use super::fold::{plain_batch_inner, vec_valid_at};
 use super::{CGrpArgs, SIFT_PACK_MAX_KEYS};
 use crate::hooks::{
-    group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
-    sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
+    GroupHashes, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
+    sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
 };
 use crate::hooks::{
-    group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
-    sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
+    group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
+    sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
 };
 use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 use crate::hooks::{sift_pack_batch, sift_pack_plan};
@@ -84,7 +84,7 @@ pub unsafe fn grouped_slots_inner(
     set: *mut CAggSet,
     n: u16,
     keyvec: *const *mut CSiftVec,
-) -> Result<*const u64, SiftError> {
+) -> Result<GroupHashes, SiftError> {
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
         let keys = sift_pg_base::guard::opt_slice(keyvec, (&*grp.spec).keys.len());
@@ -92,7 +92,7 @@ pub unsafe fn grouped_slots_inner(
         let k0 = &*k0_ptr;
         if st.wide && st.nk == 1 && k0.ty() == SVEC_DICT32 {
             code_slots_inner(g, set, k0, n)?;
-            return Ok(grp.hash.as_ptr());
+            return Ok(GroupHashes::Inline);
         }
         if st.packed {
             let mut kvs = [ptr::null_mut::<CSiftVec>(); SIFT_PACK_MAX_KEYS];
@@ -110,17 +110,16 @@ pub unsafe fn grouped_slots_inner(
             );
             let mut ua = CGrpArgs { g, set, u32_a: u32::from(n), ..CGrpArgs::default() };
             host_ht_upsert_batch(&mut ua)?;
-            return Ok(grp.hash.as_ptr());
+            return Ok(GroupHashes::Inline);
         }
         if st.wide && st.nk == 1 && k0.ty() == SVEC_STRVIEW {
             let mut ua = CGrpArgs { g, set, ptr_a: k0_ptr.cast(), u32_a: u32::from(n), ..CGrpArgs::default() };
             host_str_batch_upsert(&mut ua)?;
-            return Ok(grp.hash.as_ptr());
+            return Ok(GroupHashes::Inline);
         }
         if st.wide {
             let mut ua = CGrpArgs { g, set, ptr_a: keyvec as *mut _, u32_a: u32::from(n), ..CGrpArgs::default() };
-            host_wide_upsert(&mut ua)?;
-            return Ok(ua.ptr_b.cast::<u64>());
+            return host_wide_upsert(&mut ua);
         }
         for k in 0..(n as usize) {
             let r = grp.sel[k] as usize;
@@ -131,7 +130,7 @@ pub unsafe fn grouped_slots_inner(
         }
         let mut ua = CGrpArgs { g, set, u32_a: u32::from(n), ..CGrpArgs::default() };
         host_ht_upsert_batch(&mut ua)?;
-        Ok(grp.hash.as_ptr())
+        Ok(GroupHashes::Inline)
     }
 }
 unsafe fn grouped_slice_inner(
@@ -148,13 +147,12 @@ unsafe fn grouped_slice_inner(
             for slot in grp.slots.iter_mut().take(n as usize) {
                 *slot = ptr::null_mut();
             }
-            ptr::null()
+            None
         } else {
-            grouped_slots_inner(g, set, n, keyvec)?
+            Some(grouped_slots_inner(grp, st, n, keyvec)?)
         };
         if st.frozen {
-            let hashes = sift_pg_base::guard::opt_slice(hash, n as usize);
-            n = sift_rs_group_rows_split(grp, st, raw_keyvec.cast(), argvec.cast(), hashes, n)?;
+            n = sift_rs_group_rows_split(grp, st, raw_keyvec.cast(), argvec.cast(), hash, n)?;
         } else if set_locked(st) {
             n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
         }
@@ -207,8 +205,7 @@ unsafe fn grouped_batch_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let (grp, st, bsel) = (&mut *g, &mut *set, &*bs);
-        let row_cap =
-            if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(g.cast()) } else { VEC_LEN as u16 };
+        let row_cap = if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(grp) } else { VEC_LEN as u16 };
         let mut cmp_a = CGrpArgs {
             g,
             set,
@@ -233,13 +230,13 @@ unsafe fn grouped_batch_inner(
             cap = wide_slice_cap(grp.budget, grp.dist_budget, PG_MAX_ALLOC_SIZE as u64);
             let mut total = 0u64;
             for k in 0..(n as usize) {
-                let rb = wide_row_bytes_at(g, set, keyvec, argvec, grp.sel[k])?;
+                let rb = wide_row_bytes_at(grp, st, keyvec, argvec, grp.sel[k])?;
                 row_bytes[k] = rb;
                 total = total.saturating_add(rb);
                 if total > cap {
                     wide_over = true;
                     for (m, rb_slot) in row_bytes.iter_mut().enumerate().take(n as usize).skip(k + 1) {
-                        *rb_slot = wide_row_bytes_at(g, set, keyvec, argvec, grp.sel[m])?;
+                        *rb_slot = wide_row_bytes_at(grp, st, keyvec, argvec, grp.sel[m])?;
                     }
                     break;
                 }
@@ -261,7 +258,7 @@ unsafe fn grouped_batch_inner(
             let was_near = unfrozen && u64::from(st.ht.count()) + u64::from(row_cap) > u64::from(st.ht.grow_at());
             let chunk = if wide_over { plan_wide_chunk(&row_bytes[off..off + lim], cap) } else { lim };
             if grp.spilled && unfrozen && u64::from(st.ht.count()) + (chunk as u64) > u64::from(st.ht.grow_at()) {
-                sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
+                sift_rs_group_rows_if_over(grp, arena_cap)?;
             }
             grp.sel[..chunk].copy_from_slice(&saved[off..off + chunk]);
             grouped_slice_inner(g, set, chunk as u16, keyvec, raw_keyvec, argvec)?;
@@ -269,7 +266,7 @@ unsafe fn grouped_batch_inner(
             if rem > 0
                 && (wide_over || grp.tx.cap != arena_cap || set_needs_check(grp, st, ht_bytes, was_near, row_cap))
             {
-                sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
+                sift_rs_group_rows_if_over(grp, arena_cap)?;
             }
         }
         Ok(())
@@ -285,7 +282,7 @@ pub unsafe fn update_slice_inner(
     unsafe {
         let grp = &mut *g;
         let arena_cap = grp.tx.cap;
-        let chunk_cap = sift_rs_group_batch_chunk_cap(g.cast());
+        let chunk_cap = sift_rs_group_batch_chunk_cap(grp);
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(grp.cx);
         let res = (|| -> Result<(), SiftError> {
             let raw_keyvec = keyvec;
@@ -323,7 +320,7 @@ pub unsafe fn update_slice_inner(
                         && s + 1 < nsets
                         && (grp.tx.cap != tx_before || set_needs_check(grp, st, ht_bytes, was_near, chunk_cap))
                     {
-                        sift_rs_group_rows_if_over(g.cast(), arena_cap)?;
+                        sift_rs_group_rows_if_over(grp, arena_cap)?;
                     }
                 }
             }
@@ -332,7 +329,7 @@ pub unsafe fn update_slice_inner(
                 host_gen_reset_tmp(&mut ra)?;
             }
             grp.codes_in_flight = false;
-            sift_rs_group_rows_if_over(g.cast(), arena_cap)
+            sift_rs_group_rows_if_over(grp, arena_cap)
         })();
         drop(_old_cx_mcxt);
         res
@@ -365,7 +362,7 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
         } else {
             sift_agg_vexpr::group::SET_PRESIZE_MAX
         };
-        let room = sift_rs_group_presize_room(g.cast(), set.cast(), max_presize);
+        let room = sift_rs_group_presize_room(grp, st, max_presize);
         let target = presize_target(spec.groups_est, grp.nsets(), filtered, room, st.nk);
         if target > 0 {
             let mut pa = CGrpArgs { g, set, u32_a: target, ..CGrpArgs::default() };
@@ -377,12 +374,12 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
 fn set_locked(set: &CAggSet) -> bool {
     set.ht.lock_at() != 0 && !set.frozen && set.ht.count() >= set.ht.lock_at()
 }
-fn wide_row_bytes_at(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+unsafe fn wide_row_bytes_at(
+    g: &CSiftAggGroup,
+    set: &CAggSet,
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
     row: u16,
 ) -> Result<u64, SiftError> {
-    unsafe { sift_rs_group_wide_row_bytes(g.cast(), set.cast(), keyvec.cast(), argvec.cast(), row) }
+    unsafe { sift_rs_group_wide_row_bytes(g, set, keyvec.cast(), argvec.cast(), row) }
 }

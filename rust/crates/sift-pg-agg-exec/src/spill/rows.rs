@@ -6,12 +6,11 @@ use crate::leaf::spill_stream::{
     sift_r3_rw_spec_nvec,
 };
 use crate::pipe::stream_exec::CSiftAggFifo;
-use crate::spill::group_abi::{aggk_hash1, set_at, sift_agg_genkeys_is, sift_r3_sp_agg_class};
-use crate::spill::group_ops::{group_states_spill, native_group_spill_all};
+use crate::spill::group_abi::{aggk_hash1, sift_agg_genkeys_is, sift_r3_sp_agg_class, states_spill_impl};
+use crate::spill::group_ops::sift_rs_group_spill_all;
 use crate::spill::key_sort::SpillKeySort;
 use crate::spill::set::SpillPartitions;
 use crate::views::VecView;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostSlot;
 use sift_abi::agg::{SAGG_C_TEXT, SAGG_MAX, SAGG_MIN, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
@@ -133,26 +132,29 @@ impl SpilledRows {
     }
 }
 /// # Safety
-/// `g` is a live group, and nothing else borrows its spilled rows.
-pub(super) unsafe fn rows_of<'a>(g: *const CSiftAggGroup) -> Option<&'a mut SpilledRows> {
-    // SAFETY: only `rows_or_new` sets the pointer, to a value that lives as long as the group.
-    unsafe { (*g).rows.cast::<SpilledRows>().as_mut() }
+/// Nothing else borrows `g`'s spilled rows.
+unsafe fn rows_of(g: &CSiftAggGroup) -> Option<&SpilledRows> {
+    // SAFETY: only `ensure_rows` sets the pointer, to a value that lives as long as the group.
+    unsafe { g.rows.cast::<SpilledRows>().as_ref() }
 }
-unsafe fn rows_or_new<'a>(g: *mut CSiftAggGroup) -> Result<&'a mut SpilledRows, SiftError> {
+pub(super) unsafe fn rows_mut(g: &mut CSiftAggGroup) -> Option<&mut SpilledRows> {
+    unsafe { g.rows.cast::<SpilledRows>().as_mut() }
+}
+unsafe fn ensure_rows(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        if let Some(rows) = rows_of(g) {
-            return Ok(rows);
+        if !g.rows.is_null() {
+            return Ok(());
         }
-        let (nsets, spec) = ((*g).nsets(), &*(*g).spec);
+        let (nsets, spec) = (g.nsets(), &*g.spec);
         if nsets > i32::from(u16::MAX) {
             return Err(SiftError::invariant(format!("agg group rows: {nsets} grouping sets exceeds uint16")));
         }
-        let columns = spec.keys.len() + sift_r3_rw_spec_nvec((*g).spec.cast()).max(0) as usize;
-        let budget = Some((*g).budget).filter(|&budget| budget != u64::MAX);
-        let owned = McxtRef::from_raw((*g).cx).own(SpilledRows::new(columns, budget))?;
+        let columns = spec.keys.len() + sift_r3_rw_spec_nvec(g.spec.cast()).max(0) as usize;
+        let budget = Some(g.budget).filter(|&budget| budget != u64::MAX);
+        let owned = McxtRef::from_raw(g.cx).own(SpilledRows::new(columns, budget))?;
         let rows = owned.into_mut().ok_or_else(|| SiftError::invariant("new spilled rows are gone"))?;
-        (*g).rows = ptr::from_mut(rows).cast();
-        Ok(rows)
+        g.rows = ptr::from_mut(rows).cast();
+        Ok(())
     }
 }
 /// # Safety
@@ -206,7 +208,7 @@ unsafe fn put_stored(to: &mut RowWriter, cell: Cell<'_>, datum: usize) -> Result
         put
     }
 }
-pub unsafe fn sift_rs_group_rows_stats(g: *const CSiftAggGroup, puts: &mut u64, bytes: &mut u64) {
+pub unsafe fn sift_rs_group_rows_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u64) {
     let Some(rows) = (unsafe { rows_of(g) }) else { return };
     let (records, size) = rows.out.as_ref().map_or((0, 0), |out| (out.total_records(), out.total_bytes()));
     *puts += rows.puts + records;
@@ -235,20 +237,33 @@ unsafe fn rows_key_hash(g: &CSiftAggGroup, set: &CAggSet, keys: &[*const CSiftVe
         hash
     }
 }
+#[derive(Debug, Clone, Copy)]
+pub enum GroupHashes {
+    Inline,
+    Wide,
+}
 pub unsafe fn sift_rs_group_rows_split(
     g: &mut CSiftAggGroup,
-    set: &mut CAggSet,
-    keyvec: *const *const c_void,
-    argvec: *const *const c_void,
-    hashes: &[u64],
+    set: &CAggSet,
+    keyvec: *const *const CSiftVec,
+    argvec: *const *const CSiftVec,
+    source: Option<GroupHashes>,
     n: u16,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let rows = rows_of(g).ok_or_else(|| SiftError::invariant("a frozen group has no spilled rows"))?;
-        let (keyvec, argvec): (*const *const CSiftVec, *const *const CSiftVec) = (keyvec.cast(), argvec.cast());
+        let rows = g
+            .rows
+            .cast::<SpilledRows>()
+            .as_mut()
+            .ok_or_else(|| SiftError::invariant("a frozen group has no spilled rows"))?;
         let keys = opt_slice(keyvec, (&*g.spec).keys.len());
         let arguments = opt_slice(argvec, sift_r3_rw_spec_nvec(g.spec.cast()).max(0) as usize);
-        let set_index = (&raw const *set).offset_from(g.set_ptr(0)) as u16;
+        let hashes = match source {
+            Some(GroupHashes::Inline) => &g.hash[..usize::from(n)],
+            Some(GroupHashes::Wide) => opt_slice(g.wb.hash, usize::from(n)),
+            None => &[],
+        };
+        let set_index = ptr::from_ref(set).offset_from(g.set_ptr(0)) as u16;
         let mut kept = 0u16;
         for k in 0..usize::from(n) {
             let row = g.sel[k];
@@ -264,30 +279,26 @@ pub unsafe fn sift_rs_group_rows_split(
             let row = usize::from(row);
             let hash = match hashes.get(k) {
                 Some(&hash) if g.gkeys.is_null() => hash,
-                _ => rows_key_hash(g, &*set, keys, row),
+                _ => rows_key_hash(g, set, keys, row),
             };
             rows.put(set_index, keys.iter().chain(arguments), row, hash)?;
         }
         Ok(kept)
     }
 }
-pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
-    unsafe {
-        let g = &*g;
-        g.sets().iter().any(|s| s.nk > 0)
-    }
+pub fn group_can_freeze(g: &CSiftAggGroup) -> bool {
+    g.sets().iter().any(|s| s.nk > 0)
 }
-pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
+pub unsafe fn group_rows_cheaper(g: &CSiftAggGroup) -> bool {
     unsafe {
-        let g_r = &*g;
-        let mut slots = g_r.r#gen.is_null()
-            && g_r.gkeys.is_null()
-            && !(g_r.may_overflow && group_states_spill(g.cast()))
-            && g_r.ndist() == 0
-            && !g_r.spilled
-            && g_r.fold < 0
-            && (*set_at(g, 0)).tlht.is_null();
-        let (mut row_order, spec) = (false, &*g_r.spec);
+        let mut slots = g.r#gen.is_null()
+            && g.gkeys.is_null()
+            && !(g.may_overflow && states_spill_impl(g))
+            && g.ndist() == 0
+            && !g.spilled
+            && g.fold < 0
+            && g.sets()[0].tlht.is_null();
+        let (mut row_order, spec) = (false, &*g.spec);
         for call in &*spec.calls {
             if !slots {
                 break;
@@ -300,88 +311,84 @@ pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
         let rows_only = spec.ext.is_null()
             && sift_r3_rw_gpu_mode() == crate::consts::SIFT_GPU_OFF
             && (row_order || crate::host::sift_par_pool_threads() < 2);
-        slots && !g_r.merge_cells && rows_only && group_can_freeze(g)
+        slots && !g.merge_cells && rows_only && group_can_freeze(g)
     }
 }
-pub(crate) unsafe fn native_group_freeze(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
+pub(crate) unsafe fn native_group_freeze(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
-        let rows = rows_or_new(g)?;
-        for s in 0..(*g).nsets().max(0) as usize {
-            let set = (*g).set_ptr(s);
+        ensure_rows(g)?;
+        for s in 0..g.nsets().max(0) as usize {
+            let set = g.set_ptr(s);
             if (*set).nk > 0 {
                 crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
                 (*set).frozen = true;
                 (*set).ht.set_lock_at((*set).ht.count().max(1));
             }
         }
-        rows.frozen_text_cap = (*g).tx.cap;
-        (*g).frozen = true;
+        let cap = g.tx.cap;
+        rows_mut(g).ok_or_else(|| SiftError::invariant("frozen rows disappeared"))?.frozen_text_cap = cap;
+        g.frozen = true;
         Ok(())
     }
 }
-pub(super) unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
-    unsafe {
-        let g_r = &mut *g;
-        for set in g_r.sets_mut() {
-            set.frozen = false;
-            set.ht.set_lock_at(0);
-        }
-        g_r.frozen = false;
+pub(super) fn rows_unlock(g: &mut CSiftAggGroup) {
+    for set in g.sets_mut() {
+        set.frozen = false;
+        set.ht.set_lock_at(0);
     }
+    g.frozen = false;
 }
-pub(super) unsafe fn rows_spill_if_grown(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
+pub(super) unsafe fn rows_spill_if_grown(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        if (*g).own_recs && rows_of(g).is_some_and(|rows| (*g).tx.cap > rows.frozen_text_cap) {
+        if g.own_recs && rows_of(g).is_some_and(|rows| g.tx.cap > rows.frozen_text_cap) {
             rows_unlock(g);
-            native_group_spill_all(g)?;
+            sift_rs_group_spill_all(g)?;
         }
         Ok(())
     }
 }
-pub unsafe fn group_rows_sorting(g: *const CSiftAggGroup) -> bool {
+pub unsafe fn group_rows_sorting(g: &CSiftAggGroup) -> bool {
     unsafe { rows_of(g) }.is_some_and(|rows| rows.sorting)
 }
 /// Whether the groups are held back. The first call decides, and holds them.
 pub unsafe fn sift_rs_group_rows_hold(
-    g: *mut c_void,
+    g: &mut CSiftAggGroup,
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let Some(rows) = rows_of(g) else { return Ok(false) };
+        let may_raise = !g.r#gen.is_null() || g.may_overflow || g.merge_raises;
+        let Some(rows) = rows_mut(g) else { return Ok(false) };
         if let Some(held) = &rows.held {
             return Ok(held.is_some());
         }
-        let may_raise = !(*g).r#gen.is_null() || (*g).may_overflow || (*g).merge_raises;
         if !may_raise || !rows.has_more() {
             rows.held = Some(None);
             return Ok(false);
         }
         let mut fifo = CSiftAggFifo { row_cx: ptr::null_mut(), store: ptr::null_mut() };
-        let slot = sift_r3_rw_hold_groups(g.cast(), (*g).cx, (&raw mut fifo).cast(), values, isnull)?;
-        if let Some(rows) = rows_of(g) {
+        let slot = sift_r3_rw_hold_groups(g, g.cx, (&raw mut fifo).cast(), values, isnull)?;
+        if let Some(rows) = rows_mut(g) {
             rows.held = Some(Some(HeldGroups { fifo, slot: slot.cast() }));
         }
         Ok(true)
     }
 }
 pub unsafe fn sift_rs_group_rows_held_next(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     values: *mut usize,
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(held) = rows_of(g).and_then(|rows| rows.held.as_mut()?.as_mut()) else { return Ok(false) };
+        let Some(held) = rows_mut(g).and_then(|rows| rows.held.as_mut()?.as_mut()) else { return Ok(false) };
         sift_r3_rw_held_next((&raw mut held.fifo).cast(), held.slot.cast(), values, isnull)
     }
 }
-pub unsafe fn sift_rs_group_rows_free(g: *mut c_void) -> Result<(), SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
+pub unsafe fn sift_rs_group_rows_free(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        let Some(rows) = rows_of(g).map(core::mem::take) else { return Ok(()) };
-        (*g).rows = ptr::null_mut();
+        let Some(rows) = rows_mut(g).map(core::mem::take) else { return Ok(()) };
+        g.rows = ptr::null_mut();
         if let Some(sort) = rows.sort {
             sort.end()?;
         }

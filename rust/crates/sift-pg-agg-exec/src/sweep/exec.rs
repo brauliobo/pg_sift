@@ -70,9 +70,9 @@ fn par_ref_at(plan: &CSiftParPlan, r: u32) -> *const CSiftParPartHdr {
     unsafe { plan.refs.byte_add(r as usize * plan.ref_bytes).cast() }
 }
 unsafe fn rec_absorb_table(
-    into: *mut CSiftAggGroup,
+    into: &mut CSiftAggGroup,
     is: *mut CAggSet,
-    from: *const CSiftAggGroup,
+    from: &CSiftAggGroup,
     fs: *const CAggSet,
     ht: *const CSiftSaltedHT,
 ) -> Result<(), SiftError> {
@@ -81,23 +81,15 @@ unsafe fn rec_absorb_table(
     let mut nulls = 0u64;
     unsafe {
         let (ht_r, is_r) = (&*ht, &mut *is);
-        let aggs = &(&*(*into).spec).calls[..];
+        let aggs = &(&*into.spec).calls[..];
         let naggs = aggs.len();
         for s in ht_r.groups() {
-            group_slot_keys(
-                from.cast(),
-                fs.cast(),
-                ht.cast(),
-                s,
-                key.as_mut_ptr(),
-                str_in.as_mut_ptr().cast(),
-                &raw mut nulls,
-            );
+            group_slot_keys(from, fs.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr().cast(), &raw mut nulls);
             let acc_ptr = (*ht).state_ptr(s).cast::<Acc>();
             let acc = opt_slice(acc_ptr, naggs);
             let dst_ptr: *mut Acc = if !is_r.tlht.is_null() {
-                if (*(*into).set_ptr(0)).nk > 0 {
-                    crate::group::cells::native_group_table_only(into, (*into).set_ptr(0))?;
+                if (*into.set_ptr(0)).nk > 0 {
+                    crate::group::cells::native_group_table_only(into, into.set_ptr(0))?;
                 }
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
@@ -137,16 +129,16 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
     }
     Ok(())
 }
-unsafe fn agg_group_absorb_local(into: *mut CSiftAggGroup, from: *mut CSiftAggGroup) -> Result<bool, SiftError> {
+unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
-        let is_ptr = (*into).set_ptr(0);
-        let fs_ptr = (*from).set_ptr(0);
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*into).cx);
-        (*into).dist_done = true;
+        let is_ptr = into.set_ptr(0);
+        let fs_ptr = from.set_ptr(0);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(into.cx);
+        into.dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs_ptr).nk == 0 {
-                let naggs = (&*(*into).spec).calls.len();
-                let aggs = &(&*(*into).spec).calls[..naggs];
+                let naggs = (&*into.spec).calls.len();
+                let aggs = &(&*into.spec).calls[..naggs];
                 let dst = opt_slice_mut((*is_ptr).plain, naggs);
                 let src = opt_slice((*fs_ptr).plain, naggs);
                 for j in 0..naggs {
@@ -176,15 +168,15 @@ unsafe fn agg_group_absorb_local(into: *mut CSiftAggGroup, from: *mut CSiftAggGr
                     rec_absorb_table(into, is_ptr, from, fs_ptr, &raw const (*fs_ptr).ht)?;
                 }
             }
-            crate::spill::group_ops::native_group_spill_if_over(into)?;
+            crate::spill::group_ops::sift_rs_group_spill_if_over(into)?;
             Ok(())
         })();
         drop(_old_mcxt);
         res?;
-        Ok(!(*into).spilled)
+        Ok(!into.spilled)
     }
 }
-unsafe fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<*mut CSiftAggGroup, SiftError> {
+unsafe fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<(&mut CSiftAggGroup, &CSiftBatchSel), SiftError> {
     unsafe {
         let slot = w.band.add(b as usize);
         if (*slot).is_null() {
@@ -208,7 +200,7 @@ unsafe fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<*mut CSiftAgg
             let bgt = floor.max(avail / est_open.max(1) as u64);
             *slot = c_try(|| sift_agg_group_new_within(&raw const w.band_spec, bcx.cast(), w.desc.cast(), bgt))?;
         }
-        Ok(*slot)
+        Ok((&mut **slot, &w.sub))
     }
 }
 unsafe extern "C" fn sweep_route(
@@ -236,8 +228,8 @@ unsafe extern "C" fn sweep_route(
                 w.sub.all_active = false;
                 w.sub.has_sel = false;
                 sift_pg_base::guard::copy_opt(w.masks_buf.add(i * VEC_WORDS), w.sub.mask.as_mut_ptr(), VEC_WORDS);
-                let g = sweep_band_group(w, w.bands_buf[i])?;
-                c_try(|| sift_agg_group_update(g, &raw const w.sub, keyvec.cast(), argvec.cast()))?;
+                let (g, sub) = sweep_band_group(w, w.bands_buf[i])?;
+                c_try(|| sift_agg_group_update(g, sub, keyvec.cast(), argvec.cast()))?;
             }
             Ok(())
         });
@@ -483,7 +475,7 @@ pub unsafe fn sift_agg_dist_sweep(
                 if band.is_null() {
                     break;
                 }
-                let kept = agg_group_absorb_local(*g_io, band)?;
+                let kept = agg_group_absorb_local(&mut **g_io, &mut *band)?;
                 sift_agg_sweep_done(w, band);
                 if !kept {
                     done = false;

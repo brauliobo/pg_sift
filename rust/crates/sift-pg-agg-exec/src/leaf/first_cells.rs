@@ -216,11 +216,11 @@ pub unsafe fn sift_r3_first_store_tup(tup: *mut sift_pg_base::sys::pg::MinimalTu
 pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut u8) {
     unsafe { super::direct::sift_leaf_reset_row(pg_state.cast()) };
 }
-pub unsafe fn group_row_takes_c(g: *const CSiftAggGroup, a: *const CSiftAggCall, r: u16) -> bool {
-    unsafe { super::direct::sift_leaf_takes(g.cast(), a.cast(), r) }
+pub unsafe fn group_row_takes_c(g: &CSiftAggGroup, a: *const CSiftAggCall, r: u16) -> bool {
+    unsafe { super::direct::sift_leaf_takes(core::ptr::from_ref(g).cast(), a.cast(), r) }
 }
 pub unsafe fn group_filter_take_c(
-    g: *const CSiftAggGroup,
+    g: &CSiftAggGroup,
     a: *const CSiftAggCall,
     bs: *const CSiftBatchSel,
     taken_out: &mut u16,
@@ -228,7 +228,8 @@ pub unsafe fn group_filter_take_c(
     let (mut take, mut count) = (ptr::null(), 0);
     unsafe {
         let _ = super::direct::try_pg(|| {
-            take = crate::group::filter_derive::group_filter_take(g.cast(), a.cast(), bs, &mut count);
+            take =
+                crate::group::filter_derive::group_filter_take(core::ptr::from_ref(g).cast(), a.cast(), bs, &mut count);
         });
         *taken_out = count;
     }
@@ -241,24 +242,26 @@ pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {
     unsafe { super::direct::sift_leaf_bytes(set.cast()) }
 }
 pub unsafe fn sift_r3_group_set_needs_check(
-    g: *const CSiftAggGroup,
+    g: &CSiftAggGroup,
     set: *const CAggSet,
     ht_bytes: u64,
     was_near: bool,
     row_cap: u16,
 ) -> bool {
-    unsafe { super::direct::sift_leaf_needs_check(g.cast(), set.cast(), ht_bytes, was_near, row_cap) }
+    unsafe {
+        super::direct::sift_leaf_needs_check(core::ptr::from_ref(g).cast(), set.cast(), ht_bytes, was_near, row_cap)
+    }
 }
 pub unsafe fn sift_r3_fmasks_rows(fm: *const u8) -> *const u64 {
     unsafe { crate::filter::pivot::sift_fmasks_rows(fm.cast::<crate::filter::pivot::CSiftFilterMasks>().cast_mut()) }
 }
 pub(crate) unsafe fn sift_r3_cells_table_only_pg(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
-        if (*set).tlht.is_null() && (*set).ht.count() == 0 && !(*g).spilled {
+        if (*set).tlht.is_null() && (*set).ht.count() == 0 && !g.spilled {
             return crate::leaf::direct::try_pg(|| {
                 crate::host::group_presize_set(g, set);
             });
@@ -267,7 +270,7 @@ pub(crate) unsafe fn sift_r3_cells_table_only_pg(
     }
 }
 pub unsafe fn sift_r3_cells_enter_pg(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     bs: *const CSiftBatchSel,
     keyvec_io: *mut *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
@@ -280,7 +283,7 @@ pub unsafe fn sift_r3_cells_enter_pg(
     unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_cells_enter(
-                g.cast(),
+                core::ptr::from_mut(g).cast(),
                 bs.cast(),
                 &mut cells_enter_ptr2,
                 argvec.cast(),
@@ -295,18 +298,18 @@ pub unsafe fn sift_r3_cells_enter_pg(
     }
 }
 pub unsafe fn sift_r3_cells_leave_pg(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     mcxt: sift_pg_base::pg::PgMcxtGuard,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
+        let st = crate::common::status(sift_rs_group_spill_if_over(g), err);
         drop(mcxt);
         st
     }
 }
 pub unsafe fn sift_r3_cells_grouped_slots(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     chunk: u16,
     keyvec: *const *mut CSiftVec,
@@ -318,7 +321,7 @@ pub unsafe fn sift_r3_cells_grouped_slots(
     }
 }
 pub unsafe fn sift_r3_cells_merge_acc(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     a: *const CSiftAggCall,
     dst: *mut Acc,
     src: *const Acc,
@@ -326,7 +329,7 @@ pub unsafe fn sift_r3_cells_merge_acc(
     unsafe { crate::guard::call_host(|err| sift_rs_group_merge_acc(g, a, dst, src, err)) }
 }
 pub unsafe fn sift_r3_cells_fold_row(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *mut Acc,
     v: *const CSiftVec,

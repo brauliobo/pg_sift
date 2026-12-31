@@ -347,7 +347,7 @@ pub fn fold_error(e: FoldErr) -> sift_host::SiftError {
 }
 #[inline]
 pub unsafe fn group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
-    unsafe { crate::group::dist_tiered::group_dist_live_bytes(g.cast()) }
+    unsafe { crate::group::dist_tiered::group_dist_live_bytes(&*g) }
 }
 #[inline]
 pub unsafe fn group_dist_valued(g: *const CSiftAggGroup, slot: u32) -> bool {

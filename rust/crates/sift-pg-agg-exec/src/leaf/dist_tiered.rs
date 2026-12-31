@@ -83,15 +83,15 @@ pub unsafe fn sift_r3_dt_tiered_add_slow(
 }
 unsafe extern "C" fn drain_tiered_cb(arg: *mut c_void, val: u64) {
     unsafe {
-        let c = &mut *arg.cast::<DrainCtx>();
+        let c = &mut *arg.cast::<DrainCtx<'_>>();
         if c.st.is_ok() {
-            c.st = crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, c.slot, c.k, c.s, val as i64);
+            c.st = crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, c.slot, Some(&mut *c.k), c.s, val as i64);
         }
     }
 }
 unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
     unsafe {
-        let c = &*arg.cast::<DrainCtx>();
+        let c = &*arg.cast::<DrainCtx<'_>>();
         let ht = &(*c.set).ht;
         let st = if !c.by_gid.is_null() { (*ht).state_ptr(*c.by_gid.add(gid as usize)) } else { ht.state_ptr_at(gid) };
         let acc = st.add(c.off as usize).cast::<Acc>();
@@ -102,7 +102,7 @@ unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
 unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut mask: u64) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
-            let c = &*arg.cast::<DrainCtx>();
+            let c = &*arg.cast::<DrainCtx<'_>>();
             let st = if (*c.set).nk == 0 {
                 (*c.set).plain.cast::<u8>()
             } else if !c.by_gid.is_null() {
@@ -115,7 +115,7 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
                 let bit = mask.trailing_zeros() as usize;
                 mask &= mask - 1;
                 let agg_i = (*c.fg).aggs[bit] as usize;
-                let acc = st.add(*(*c.g).off.add(agg_i) as usize).cast::<Acc>();
+                let acc = st.add(*c.g.off.add(agg_i) as usize).cast::<Acc>();
                 let acc = &mut *acc;
                 acc.v0 = acc.v0.wrapping_add(1);
             }
@@ -123,7 +123,7 @@ unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut 
     })
 }
 unsafe fn ensure_fused_spill(
-    g: *mut CSiftAggGroup,
+    g: &CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     avail_override: Option<u64>,
@@ -137,9 +137,9 @@ unsafe fn ensure_fused_spill(
         let avail = match avail_override {
             Some(v) => v,
             None => {
-                let live = group_dist_live_bytes(g.cast());
-                let local = (*g).dist_budget.saturating_sub(live);
-                let eb = (*g).exec_budget;
+                let live = group_dist_live_bytes(g);
+                let local = g.dist_budget.saturating_sub(live);
+                let eb = g.exec_budget;
                 let room = if eb.is_null() || (*eb).total == u64::MAX {
                     u64::MAX
                 } else {
@@ -150,8 +150,8 @@ unsafe fn ensure_fused_spill(
                 if lim > 0 { av.min(lim as u64) } else { av }
             }
         };
-        let (cx, keys) = (McxtRef::from_raw((*g).cx), group_keys_of(&*g, set));
-        let wrap = FusedSpillWrap::create(cx, RsFusedSpill::new(cx, keys, avail, (*g).exec_budget)?)?;
+        let (cx, keys) = (McxtRef::from_raw(g.cx), group_keys_of(g, set));
+        let wrap = FusedSpillWrap::create(cx, RsFusedSpill::new(cx, keys, avail, g.exec_budget)?)?;
         *slot_p = wrap.cast();
         Ok(wrap.cast())
     }
@@ -167,35 +167,31 @@ unsafe fn fused_spill_put(
 }
 unsafe fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, mask: u64) {
     unsafe {
-        let c = &mut *arg.cast::<DrainCtx>();
+        let c = &mut *arg.cast::<DrainCtx<'_>>();
         if !c.st.is_ok() {
             return;
         }
         if (*c.set).nk == 0 {
             c.st = fused_spill_put(c.fs.cast(), ptr::null(), 0, val, mask);
         } else {
-            let st = group_dist_put_slot_prefix(c.g, c.set, c.k, *c.by_gid.add(gid as usize));
-            if !st.is_ok() {
-                c.st = st;
-                return;
-            }
-            c.st = fused_spill_put(c.fs.cast(), (*c.k).buf, (*c.k).len, val, mask);
+            c.st = group_dist_put_slot_prefix(c.g, c.set, Some(&mut *c.k), *c.by_gid.add(gid as usize))
+                .and_then(|key| fused_spill_put(c.fs.cast(), key.buf, key.len, val, mask));
         }
     }
 }
 unsafe fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
-            let c = &mut *arg.cast::<DrainCtx>();
+            let c = &mut *arg.cast::<DrainCtx<'_>>();
             if !c.st.is_ok() {
                 return;
             }
             let s = if !c.by_gid.is_null() { *c.by_gid.add(gid as usize) } else { ptr::null() };
-            if let Some(fp) = (*c.g).dist_fused_put {
-                let set_idx = c.set.offset_from((*c.g).set_ptr(0)) as u32;
-                let f_idx = c.fg.offset_from((*c.g).fused_groups().as_ptr()) as u32;
+            if let Some(fp) = c.g.dist_fused_put {
+                let set_idx = c.set.offset_from(c.g.set_ptr(0)) as u32;
+                let f_idx = c.fg.offset_from(c.g.fused_groups().as_ptr()) as u32;
                 c.st = super::direct::try_pg(|| {
-                    fp((*c.g).dist_arg, set_idx, f_idx, s, val, mask);
+                    fp(c.g.dist_arg, set_idx, f_idx, s, val, mask);
                 });
                 return;
             }
@@ -212,7 +208,8 @@ unsafe fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
                     }
                     c.st = crate::leaf::dist::try_call_dist_put(c.g, c.set, dslot, (*c.k).buf, (*c.k).len);
                 } else {
-                    c.st = crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, dslot, c.k, s, val as i64);
+                    c.st =
+                        crate::leaf::dist_rows::group_dist_add_pair(c.g, c.set, dslot, Some(&mut *c.k), s, val as i64);
                 }
                 if !c.st.is_ok() {
                     return;
@@ -222,14 +219,14 @@ unsafe fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
     })
 }
 pub unsafe fn sift_r3_dt_tiered_drain_slot(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { dt_tiered_drain_slot(g, set, slot) }
 }
 pub(crate) unsafe fn dt_tiered_drain_slot(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -237,8 +234,8 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         let ts =
             if !(*set).dstate.tiered.is_null() { *(*set).dstate.tiered.add(slot as usize) } else { ptr::null_mut() };
-        let j = (*g).daggs()[slot as usize] as usize;
-        sift_dkey_init(&raw mut k, (*g).cx);
+        let j = g.daggs()[slot as usize] as usize;
+        sift_dkey_init(&raw mut k, g.cx);
         let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set);
         if !(*set).dstate.tier.is_null() && *(*set).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
             let mut ctx = DrainCtx {
@@ -256,10 +253,10 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
             let ht = &(*set).ht;
             for at in ht.occupied() {
                 let s = ht.slot_ptr(at);
-                let acc = (*ht).state_ptr(s).add(*(*g).off.add(j) as usize).cast::<Acc>();
+                let acc = (*ht).state_ptr(s).add(*ctx.g.off.add(j) as usize).cast::<Acc>();
                 let tag = tiered_tag(acc);
                 if groups_in_pairs && tag == 0 {
-                    let st = crate::group::dist_ops::group_dist_note_group(g, set, s);
+                    let st = crate::group::dist_ops::group_dist_note_group(ctx.g, set, s);
                     if !st.is_ok() {
                         sift_dkey_free(&raw mut k);
                         return st;
@@ -291,7 +288,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         }
         sift_dkey_free(&raw mut k);
         if !ts.is_null() {
-            group_dist_note_peak(g.cast());
+            group_dist_note_peak(core::ptr::from_mut(g).cast());
             let _ = super::direct::try_pg(|| {
                 crate::pipe::pg_exec::sift_tiered_free(ts.cast());
             });
@@ -301,7 +298,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
     }
 }
 unsafe fn try_run_emit_with_by_gid(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     need_by_gid: bool,
     by_gid_io: *mut *mut *const CSiftAggSlot64,
@@ -342,14 +339,14 @@ unsafe fn try_run_emit_with_by_gid(
     }
 }
 pub(crate) unsafe fn dt_gflat_emit(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     k: i32,
     by_gid_io: &mut *mut *const CSiftAggSlot64,
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let agg_i = (*g).daggs()[k as usize] as usize;
+        let agg_i = g.daggs()[k as usize] as usize;
         try_run_emit_with_by_gid(
             g,
             set,
@@ -360,12 +357,12 @@ pub(crate) unsafe fn dt_gflat_emit(
             (tier3_emit_cb as *const ()).cast(),
             avail,
             ptr::null(),
-            *(*g).off.add(agg_i),
+            *g.off.add(agg_i),
         )
     }
 }
 pub(crate) unsafe fn dt_fused_finish_one(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     by_gid_io: &mut *mut *const CSiftAggSlot64,
@@ -381,13 +378,13 @@ pub(crate) unsafe fn dt_fused_finish_one(
             (*(*set).dstate.fused.add(f as usize)).cast(),
             (fused_finish_cb as *const ()).cast(),
             avail,
-            &raw const (*g).fused_groups()[f as usize],
+            &raw const g.fused_groups()[f as usize],
             0,
         )
     }
 }
 pub(crate) unsafe fn dt_fused_spill_finish(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     fs: *mut FusedSpillWrap,
@@ -395,7 +392,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rs = &mut (*fs).rs;
-        let fg = &raw const (*g).fused_groups()[f as usize];
+        let fg = &raw const g.fused_groups()[f as usize];
         let (mut nparts, mut part) = (0u32, 0u32);
         loop {
             crate::abi::pg_leaves::check_interrupts()?;
@@ -413,7 +410,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
     }
 }
 pub unsafe fn sift_r3_dt_row_to_dist(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     j: i32,
     argvec: *const *mut CSiftVec,
@@ -423,7 +420,7 @@ pub unsafe fn sift_r3_dt_row_to_dist(
     unsafe { sift_r3_dist_row_to_dist_pg(g, set, j, argvec, r, s) }
 }
 pub(crate) unsafe fn dt_fused_spill_of(
-    g: *mut CSiftAggGroup,
+    g: &CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     avail: u64,
@@ -438,7 +435,7 @@ pub(crate) unsafe fn dt_fused_spill_of(
     }
 }
 pub(crate) unsafe fn dt_fused_flush_to_dist(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
 ) -> Result<(), sift_host::SiftError> {
@@ -447,9 +444,9 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
         if fd.is_null() {
             return Ok(());
         }
-        group_dist_note_peak(g.cast());
+        group_dist_note_peak(core::ptr::from_mut(g).cast());
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
-        sift_dkey_init(&raw mut k, (*g).cx);
+        sift_dkey_init(&raw mut k, g.cx);
         let by_gid = if (*set).nk > 0 {
             match crate::group::dist_ops::group_dist_slots_by_gid(&(*set).ht) {
                 Ok(p) => p,
@@ -462,6 +459,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             ptr::null_mut()
         };
         *(*set).dstate.fused.add(f as usize) = ptr::null_mut();
+        let fg = &raw const g.fused_groups()[f as usize];
         let mut ctx = DrainCtx {
             g,
             set,
@@ -469,14 +467,14 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             k: &raw mut k,
             s: ptr::null(),
             by_gid,
-            fg: &raw const (*g).fused_groups()[f as usize],
+            fg,
             fs: ptr::null_mut(),
             off: 0,
             st: Ok(()),
         };
-        let flush_mode = (*g).dist_put.is_some();
+        let flush_mode = ctx.g.dist_put.is_some();
         if !flush_mode {
-            match crate::leaf::dist_tiered::ensure_fused_spill(g, set, f, None) {
+            match crate::leaf::dist_tiered::ensure_fused_spill(ctx.g, set, f, None) {
                 Ok(fs) => ctx.fs = fs,
                 Err(st) => {
                     if !by_gid.is_null() {
@@ -504,7 +502,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             sift_host_free(by_gid);
         }
         sift_dkey_free(&raw mut k);
-        group_dist_note_peak(g.cast());
+        group_dist_note_peak(core::ptr::from_mut(ctx.g).cast());
         if !st.is_ok() { st } else { ctx.st }
     }
 }
@@ -534,7 +532,7 @@ pub(crate) unsafe fn dt_fused_add_batch(
     )
 }
 pub unsafe fn sift_r3_dt_fused_emit_mask_to_dist(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     s: *const CSiftAggSlot64,
@@ -544,7 +542,7 @@ pub unsafe fn sift_r3_dt_fused_emit_mask_to_dist(
     unsafe { dt_fused_emit_mask_to_dist(g, set, f, s, val, mask) }
 }
 pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     f: i32,
     s: *const CSiftAggSlot64,
@@ -552,9 +550,7 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
     mut mask: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let g = &mut *g;
         let fg = &raw const g.fused_groups()[f as usize];
-        let k = &raw mut g.dkey;
         if let Some(fp) = g.dist_fused_put {
             let set_idx = set.offset_from(g.set_ptr(0)) as u32;
             return super::direct::try_pg(|| {
@@ -569,7 +565,7 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
             if (*set).nk == 0 {
                 return fused_spill_put(fs.cast(), ptr::null(), 0, val, mask);
             }
-            group_dist_put_slot_prefix(g, set, k, s)?;
+            let k = group_dist_put_slot_prefix(g, set, None, s)?;
             return fused_spill_put(fs.cast(), (*k).buf, (*k).len, val, mask);
         }
         while mask != 0 {
@@ -577,19 +573,18 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
             mask &= mask - 1;
             let dslot = (*fg).dslots[bit];
             if (*set).nk == 0 {
-                sift_dkey_reset(&mut *k);
-                let st = crate::distinct::key::integer(&mut *k, val as i64);
-                st?;
-                crate::leaf::dist::try_call_dist_put(g, set, dslot, (*k).buf, (*k).len)
+                sift_dkey_reset(&mut g.dkey);
+                crate::distinct::key::integer(&mut g.dkey, val as i64)?;
+                crate::leaf::dist::try_call_dist_put(g, set, dslot, g.dkey.buf, g.dkey.len)
             } else {
-                crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, k, s, val as i64)
+                crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, None, s, val as i64)
             }?;
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn dt_fused_spill_put_pfx(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     fs: *mut c_void,
     prefix: *const u8,
@@ -601,7 +596,7 @@ pub(crate) unsafe fn dt_fused_spill_put_pfx(
         if (*set).nk == 0 {
             return fused_spill_put(fs.cast(), ptr::null(), 0, val, mask);
         }
-        let k = &raw mut (*g).dkey;
+        let k = &raw mut g.dkey;
         sift_dkey_reset(&mut *k);
         crate::leaf::dist::try_bytes_put_raw(&mut *k, (&raw const plen).cast(), size_of::<u32>() as u32)?;
         crate::leaf::dist::try_bytes_put_raw(&mut *k, prefix, plen)?;

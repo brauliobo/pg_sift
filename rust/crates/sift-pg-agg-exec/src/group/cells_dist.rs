@@ -92,7 +92,7 @@ pub(super) unsafe fn cells_dist_plain(
             let f = if tiers { dfused[dslot[agg_u] as usize] } else { -1 };
             let mut taken = bs.n_active;
             let take =
-                if filters { group_filter_take_c(g, &spec_aggs[agg_u], bs, &mut taken) } else { bs.mask.as_ptr() };
+                if filters { group_filter_take_c(&*g, &spec_aggs[agg_u], bs, &mut taken) } else { bs.mask.as_ptr() };
             if taken != 0 {
                 dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
             }

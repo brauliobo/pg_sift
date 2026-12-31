@@ -21,7 +21,7 @@ fn set_bytes(set: &CAggSet) -> u64 {
 pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
     unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();
-        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(g_raw);
+        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(&*g_raw);
         for set in g.sets() {
             if set.nk > 0 {
                 bytes += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
@@ -53,7 +53,7 @@ pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut CSiftAggGroup) -> *mut CSif
 pub unsafe fn group_note_peak(g_raw: *mut c_void) {
     unsafe {
         let mut grp = group_bulk_bytes(g_raw);
-        let dist = group_dist_live_bytes(g_raw.cast());
+        let dist = group_dist_live_bytes(&*g_raw.cast());
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         for set in g.sets() {
             if set.nk > 0 {
@@ -74,7 +74,7 @@ pub unsafe fn group_note_peak(g_raw: *mut c_void) {
 }
 pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
     unsafe {
-        let cur = group_dist_live_bytes(g_raw.cast());
+        let cur = group_dist_live_bytes(&*g_raw.cast());
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         if cur > g.dist_peak_bytes {
             g.dist_peak_bytes = cur;
@@ -102,7 +102,7 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
         }
         *puts = p;
         *bytes = b;
-        group_rows_stats(g_raw, &mut *puts, &mut *bytes);
+        group_rows_stats(&*g_raw, &mut *puts, &mut *bytes);
     }
 }
 pub unsafe fn sift_agg_group_spill_parts(g_raw: *const CSiftAggGroup) -> u64 {

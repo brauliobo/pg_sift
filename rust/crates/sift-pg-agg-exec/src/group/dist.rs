@@ -82,7 +82,7 @@ pub unsafe fn dist_set_budget(g: *const CSiftAggGroup, set: *const CAggSet) -> u
     unsafe {
         let (g_ref, dist) = (&*g, (*set).dstate.dist);
         let self_b = if !dist.is_null() { sift_distinct_bytes(dist.cast()) } else { 0 };
-        let live = group_dist_live_bytes(g.cast());
+        let live = group_dist_live_bytes(&*g);
         let other = live.saturating_sub(self_b);
         let db = g_ref.dist_budget;
         let avail = db.saturating_sub(other);
@@ -163,7 +163,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
             (*set).plain.cast::<u8>()
         } else {
             let mut st_ptr = ptr::null_mut();
-            let st = crate::leaf::dist::dist_group_state(set, prefix, plen, &mut st_ptr);
+            let st = crate::leaf::dist::dist_group_state(&mut *g, set, prefix, plen, &mut st_ptr);
             st?;
             st_ptr
         };
@@ -176,7 +176,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
             mask &= mask - 1;
         }
         if nk > 0 {
-            return crate::leaf::dist::dist_spill_if_over(g);
+            return crate::leaf::dist::dist_spill_if_over(&mut *g);
         }
     }
     Ok(())
@@ -254,7 +254,7 @@ pub(crate) unsafe fn group_dist_dist_of(
         }
         let budget = dist_set_budget(g, set);
         let mut d = ptr::null_mut();
-        crate::leaf::dist::dist_create_for_set(g, set, budget, &mut d)?;
+        crate::leaf::dist::dist_create_for_set(&*g, set, budget, &mut d)?;
         set.dstate.dist = d;
         Ok(d.cast())
     }
@@ -282,7 +282,7 @@ pub unsafe fn flat_add(
             if done == n {
                 return Ok(());
             }
-            sift_r3_dist_flat_move(g, set, slot)?;
+            sift_r3_dist_flat_move(&mut *g, set, slot)?;
         }
         let d = group_dist_dist_of(g, set)?;
         for &v in &opt_slice(vals, n as usize)[done as usize..] {
@@ -465,7 +465,7 @@ pub unsafe fn sift_rs_group_dist_plain(
                     if !has_put && !row_key {
                         return sift_r3_dist_add_u64(d.cast(), slot, vec_int_at(v, r) as u64);
                     }
-                    sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16)
+                    sift_r3_dist_plain_row(&mut *g, set, j, slot, row_key, argvec, r as u16)
                 })
             })(),
             err,

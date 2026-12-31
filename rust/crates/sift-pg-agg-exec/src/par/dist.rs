@@ -94,7 +94,7 @@ unsafe extern "C" fn fused_sink(arg: *mut c_void, si: u32, fidx: u32, s: *const 
             } else {
                 let g = o.g;
                 let g = &mut *g;
-                group_dist_put_slot_prefix(g, set, &raw mut g.dkey, s)?;
+                group_dist_put_slot_prefix(g, set, None, s)?;
                 pl = g.dkey.len - 4;
                 pref_hash(set, g.dkey.buf.add(4), pl)
             };
@@ -363,7 +363,7 @@ unsafe fn flush_slot_impl(d: *mut CSiftAggParDist, sl: usize, b: &mut DistSlotBa
                     b.gid[i] = grp_gid(&mut *set_ptr, b.hash[i], b.prefix.as_ptr().add(off), b.plen[i])?;
                 }
                 done = c_try(|| sift_du64g_add_batch((*gfp).cast(), b.gid.as_ptr(), b.val.as_ptr(), n))?;
-                group_spill_if_over(g_ptr)?;
+                group_spill_if_over(&mut *g_ptr)?;
             }
             if done < n {
                 if nk == 0 {

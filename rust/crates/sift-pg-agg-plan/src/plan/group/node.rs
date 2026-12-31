@@ -1,7 +1,7 @@
 use super::genkeys::{
     RsAggGenKeys, genkeys_apply_res, genkeys_free_res, genkeys_new_res, genkeys_presize_res, genkeys_slice_res,
 };
-use crate::hooks::{agg_hash_bytes as aggk_hash_bytes, sift_approx_fold_vec_plain};
+use crate::hooks::{GroupHashes, agg_hash_bytes as aggk_hash_bytes, sift_approx_fold_vec_plain};
 use crate::plan::consts::{SIFT_AMEM_DIST_ID as SIFT_AMEM_DIST, SIFT_AMEM_GROUP_ID as SIFT_AMEM_GROUP};
 use crate::plan::group::driver::lifecycle::{
     group_finish_run, group_free_run, group_may_overflow_run, group_new_run, group_next_run,
@@ -174,7 +174,7 @@ pub fn host_code_grow(a: &mut CGrpArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
+pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<GroupHashes, SiftError> {
     unsafe {
         let g_ptr = a.g;
         let g = &*g_ptr;
@@ -182,7 +182,7 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
             crate::plan::node::direct::wide_batch_init(g_ptr.cast(), a.u32_a.max(64) as u16)?;
         }
         if crate::plan::node::direct::wide_dict_upsert(g_ptr.cast(), a.set.cast(), a.ptr_a.cast(), a.u32_a as u16)? {
-            a.ptr_b = (&mut *g_ptr).hash.as_mut_ptr().cast();
+            Ok(GroupHashes::Inline)
         } else {
             crate::plan::node::direct::wide_batch_build_upsert(
                 g_ptr.cast(),
@@ -190,9 +190,8 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
                 a.ptr_a.cast(),
                 a.u32_a as u16,
             )?;
-            a.ptr_b = (&*g_ptr).wb.hash.cast();
+            Ok(GroupHashes::Wide)
         }
-        Ok(())
     }
 }
 pub fn host_scan_sink(a: &mut CGrpArgs) -> Result<(), SiftError> {
@@ -430,7 +429,11 @@ pub unsafe fn group_grouped_slots(
     keyvec: *const *const CSiftVec,
 ) -> *const u64 {
     rs_out(|| unsafe {
-        crate::plan::group::driver::batch::grouped_slots_inner(g, set, n, keyvec.cast::<*mut CSiftVec>())
+        let source = crate::plan::group::driver::batch::grouped_slots_inner(g, set, n, keyvec.cast::<*mut CSiftVec>())?;
+        Ok(match source {
+            GroupHashes::Inline => (*g).hash.as_ptr(),
+            GroupHashes::Wide => (*g).wb.hash.cast_const(),
+        })
     })
 }
 pub unsafe fn group_merge_acc(g: *mut CSiftAggGroup, a: *const CSiftAggCall, d: *mut Acc, s: *const Acc) {

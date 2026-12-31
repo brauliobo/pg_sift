@@ -12,9 +12,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
+pub unsafe fn group_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g = &*g.cast::<CSiftAggGroup>();
         let chunk = batch_chunk_cap_impl(g) as u32;
         let mut bytes = g.tx.cap
             + (g.code_cap as u64) * (SIZEOF_CODE_SLOT + SIZEOF_CODE_EPOCH)
@@ -43,12 +42,11 @@ pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
         bytes
     }
 }
-pub unsafe fn sift_rs_group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g_r = &*g;
         let mut bytes = 0u64;
-        let ndist = g_r.ndist().max(0) as usize;
-        for set in g_r.sets() {
+        let ndist = g.ndist().max(0) as usize;
+        for set in g.sets() {
             if !set.dstate.dist.is_null() {
                 bytes += sift_distinct_bytes(set.dstate.dist.cast());
             }
@@ -64,20 +62,19 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
         bytes
     }
 }
-pub unsafe fn sift_rs_group_dist_bytes(g: *const CSiftAggGroup) -> u64 {
-    unsafe { (*g).dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g)) }
+pub unsafe fn sift_rs_group_dist_bytes(g: &CSiftAggGroup) -> u64 {
+    unsafe { g.dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g)) }
 }
 pub unsafe fn group_slot_keys(
-    g: *const CSiftAggGroup,
+    g: &CSiftAggGroup,
     set: *const CAggSet,
-    _ht: *const c_void,
     s: *const CSiftAggSlot64,
     key: *mut i64,
     str_in: *mut SiftAggStrIn,
     nulls: *mut u64,
 ) {
     unsafe {
-        let (set, g, s) = (&*set, &*g, &*s);
+        let (set, s) = (&*set, &*s);
         *nulls = 0;
         let nk = set.nk.max(0) as usize;
         let kidx = &set.kidx[..nk];
@@ -121,9 +118,9 @@ pub unsafe fn group_slot_keys(
         }
     }
 }
-pub(crate) unsafe fn prepare_inline_key(g: *mut CSiftAggGroup, set: *const CAggSet, key: *const i64, nulls: u64) {
+pub(crate) unsafe fn prepare_inline_key(g: &mut CSiftAggGroup, set: *const CAggSet, key: *const i64, nulls: u64) {
     unsafe {
-        let (g, set) = (&mut *g, &*set);
+        let set = &*set;
         let indices = &set.kidx[..set.nk as usize];
         if set.packed {
             let mut values = [0i64; SIFT_PACK_MAX_KEYS];
@@ -153,7 +150,7 @@ pub(crate) fn insert_wide(
     }
 }
 pub(crate) unsafe fn group_slot_of(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *const CAggSet,
     ht: *mut CSiftSaltedHT,
     key: *const i64,
@@ -165,7 +162,7 @@ pub(crate) unsafe fn group_slot_of(
         reserve(ht_r, 1)?;
         let indices = &set_r.kidx[..set_r.nk as usize];
         if set_r.wide && !set_r.packed {
-            let buf = &raw mut (*g).kbuf;
+            let buf = &raw mut g.kbuf;
             (*buf).len = 0;
             for (i, &k) in indices.iter().enumerate() {
                 if nulls & (1 << i) != 0 {
@@ -182,13 +179,12 @@ pub(crate) unsafe fn group_slot_of(
             return insert_wide(ht_r, &*buf, nulls);
         }
         prepare_inline_key(g, set, key, nulls);
-        let g_r = &mut *g;
-        upsert_batch(ht_r, g_r.hash.as_ptr(), g_r.ikey.as_ptr().cast(), 1, g_r.slots.as_mut_ptr())?;
-        Ok(g_r.slots[0])
+        upsert_batch(ht_r, g.hash.as_ptr(), g.ikey.as_ptr().cast(), 1, g.slots.as_mut_ptr())?;
+        Ok(g.slots[0])
     }
 }
 pub(crate) unsafe fn group_keys_put(
-    g: *mut CSiftAggGroup,
+    gkeys: *mut c_void,
     set: *const CAggSet,
     key: *const i64,
     str_in: *const crate::group::rec::CSiftAggStrIn,
@@ -198,7 +194,7 @@ pub(crate) unsafe fn group_keys_put(
     use crate::leaf::append_bytes;
     unsafe {
         let mut hash = aggk_hash1(nulls);
-        let (set, gkeys) = (&*set, (*g).gkeys);
+        let set = &*set;
         for (i, &k) in set.kidx[..set.nk as usize].iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
@@ -226,7 +222,7 @@ pub(crate) unsafe fn group_keys_put(
     }
 }
 pub(crate) unsafe fn group_keys_take(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     set: *mut CAggSet,
     ht: *mut CSiftSaltedHT,
     nulls: u64,
@@ -243,9 +239,9 @@ pub(crate) unsafe fn group_keys_take(
                 continue;
             }
             let idx = k as usize;
-            if is_generic(&*g, k) {
-                key[idx] = c_try(|| crate::host::sift_agg_genkeys_get((*g).gkeys, k, &mut at))?;
-            } else if sift_r3_sp_agg_class((&*(*g).spec).keys[idx].typid) == SAGG_C_TEXT as i32 {
+            if is_generic(g, k) {
+                key[idx] = c_try(|| crate::host::sift_agg_genkeys_get(g.gkeys, k, &mut at))?;
+            } else if sift_r3_sp_agg_class((&*g.spec).keys[idx].typid) == SAGG_C_TEXT as i32 {
                 let len = at.cast::<u32>().read_unaligned();
                 strings[idx] = SiftAggStrIn { p: at.add(4), len };
                 at = at.add(4 + len as usize);
@@ -325,12 +321,12 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 crate::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
                 let ext = (*ht).state(s).as_ptr();
                 let mut nulls = 0u64;
-                group_slot_keys(owner, set, ht.cast(), s, key.as_mut_ptr(), str_in.as_mut_ptr(), &mut nulls);
+                group_slot_keys(owner_r, set, s, key.as_mut_ptr(), str_in.as_mut_ptr(), &mut nulls);
                 out_r.len = 0;
                 sift_r3_sp_hbytes_room_zero(ptr::from_mut(out_r).cast(), OWN_HDR)?;
                 out_r.len = OWN_HDR;
                 sift_r3_sp_hbytes_put(ptr::from_mut(out_r).cast(), ext.cast(), stride as usize)?;
-                let hash = group_keys_put(owner, set, key.as_ptr(), str_in.as_ptr().cast(), nulls, out_r)?;
+                let hash = group_keys_put(owner_r.gkeys, set, key.as_ptr(), str_in.as_ptr().cast(), nulls, out_r)?;
                 for (j, call) in calls_s.iter().enumerate() {
                     if !is_text_slot(call) {
                         continue;
@@ -403,7 +399,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             }
             opt_slice_mut(ext_copy, stride as usize).copy_from_slice(opt_slice(rec.add(OWN_HDR), stride as usize));
             let mut at = rec.add(OWN_HDR + stride as usize).cast::<c_char>();
-            let slot = group_keys_take(owner, set, merge.ht, nulls, &mut at)?;
+            let slot = group_keys_take(&mut *owner, set, merge.ht, nulls, &mut at)?;
             let dst = (*merge.ht).state_ptr(slot);
             let first = at;
             for (j, call) in calls_s.iter().enumerate() {
@@ -437,29 +433,28 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 if !gen_agg.is_empty() && !gen_agg[j].is_null() {
                     at = sift_r3_sp_agg_gen_state_take(agen.cast(), j as i32, d_acc.cast(), s_acc.cast(), at)?;
                 } else if !is_text_slot(call) {
-                    sift_r3_sp_merge_acc(owner.cast(), ptr::from_ref(call).cast(), d_acc.cast(), s_acc.cast())?;
+                    sift_r3_sp_merge_acc(&mut *owner, ptr::from_ref(call).cast(), d_acc.cast(), s_acc.cast())?;
                 }
             }
-            sift_rs_group_mem_check(owner.cast(), false)
+            sift_rs_group_mem_check(&mut *owner, false)
         }
     })();
     unsafe { crate::common::status(res, err) }
 }
-pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let g_r = &mut *g;
-        if g_r.spilled {
+        if g.spilled {
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
                 msg: "a state whose tables went to the spill was recycled".into(),
             }));
         }
-        if g_r.fold_owed {
+        if g.fold_owed {
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
                 msg: "a state was recycled before its grouping sets were summed".into(),
             }));
         }
-        let naggs = (*g_r.spec).calls.count();
-        for set in g_r.sets_mut() {
+        let naggs = (*g.spec).calls.count();
+        for set in g.sets_mut() {
             crate::group::compact_emit::group_compact_free(ptr::from_mut(set).cast());
             if set.nk == 0 {
                 opt_slice_mut(set.plain.cast::<u8>(), (naggs.max(1) as usize) * SIZEOF_AGG_ACC).fill(0);
@@ -472,18 +467,16 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
             set.last_n = 0;
             set.gid_skip = 0;
         }
-        g_r.fold_off = false;
-        crate::group::dist_ops::group_dist_recycle(g);
-        crate::group::rec::group_bulk_free(g.cast());
+        g.fold_off = false;
+        let gp = ptr::from_mut(g);
+        crate::group::dist_ops::group_dist_recycle(gp);
+        crate::group::rec::group_bulk_free(gp.cast());
         Ok(())
     }
 }
-pub unsafe fn sift_rs_group_reset_state(g: *mut c_void, mode: c_int) -> Result<(), sift_host::SiftError> {
-    unsafe { native_group_reset_state(g.cast(), mode) }
-}
-pub(crate) unsafe fn native_group_reset_state(g: *mut CSiftAggGroup, mode: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn reset_state(g: &mut CSiftAggGroup, mode: c_int) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let codes_in_flight = (*g).codes_in_flight;
+        let codes_in_flight = g.codes_in_flight;
         if mode != AGG_RESET_SPILL && codes_in_flight {
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
                 msg: "the values of the groups were given back while a batch holds their codes".into(),
@@ -492,66 +485,56 @@ pub(crate) unsafe fn native_group_reset_state(g: *mut CSiftAggGroup, mode: c_int
         if mode == AGG_RESET_RECYCLE as i32 {
             recycle_sets(g)?;
         } else if mode == AGG_RESET_EXPORT as i32 {
-            let g_r = &mut *g;
-            let folded = g_r.fold >= 0 && !g_r.fold_off;
-            let avail = g_r.budget.saturating_sub(g_r.dist_budget);
-            let div = if folded { 1 } else { g_r.nsets().max(1) } as u64;
+            let folded = g.fold >= 0 && !g.fold_off;
+            let avail = g.budget.saturating_sub(g.dist_budget);
+            let div = if folded { 1 } else { g.nsets().max(1) } as u64;
             let room = avail / div / 2;
             let cap = prevpower2_32(
-                (SIFT_HT_MIN_SLOTS as u64)
-                    .max((room / (SIZEOF_SLOT64 + 1 + g_r.stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
+                (SIFT_HT_MIN_SLOTS as u64).max((room / (SIZEOF_SLOT64 + 1 + g.stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
                     as u32,
             );
-            let fold = g_r.fold;
-            for (s, set) in g_r.sets_mut().iter_mut().enumerate() {
+            let fold = g.fold;
+            for (s, set) in g.sets_mut().iter_mut().enumerate() {
                 if set.nk > 0 {
                     let target = if folded && s as i32 != fold { SIFT_HT_MIN_SLOTS } else { cap };
                     crate::hash::table::shrink_to(&mut set.ht, target)?;
                 }
             }
         }
-        if !(*g).gkeys.is_null() && !codes_in_flight {
-            sift_agg_genkeys_reset((*g).gkeys);
+        if !g.gkeys.is_null() && !codes_in_flight {
+            sift_agg_genkeys_reset(g.gkeys);
         }
-        if !(*g).r#gen.is_null() {
+        if !g.r#gen.is_null() {
             (if mode == AGG_RESET_RECYCLE as i32 {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_restart((*g).r#gen.cast())
+                crate::leaf::spill_stream::sift_r3_sp_agg_gen_restart(g.r#gen.cast())
             } else {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_release((*g).r#gen.cast())
+                crate::leaf::spill_stream::sift_r3_sp_agg_gen_release(g.r#gen.cast())
             })?;
         }
         if mode == AGG_RESET_SPILL {
             crate::leaf::spill_stream::sift_r3_sp_tx_reset(g)
         } else {
-            crate::leaf::spill_stream::sift_r3_sp_tarena_reset((&raw mut (*g).tx).cast())
+            crate::leaf::spill_stream::sift_r3_sp_tarena_reset((&raw mut g.tx).cast())
         }
     }
 }
-pub unsafe fn values_reset(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe { native_values_reset(g) }
-}
-pub(crate) unsafe fn native_values_reset(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn native_values_reset(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let g_r = &*g;
-        if g_r.sets().iter().any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0)) {
+        if g.sets().iter().any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count() > 0)) {
             return Ok(());
         }
-        native_group_reset_state(g, AGG_RESET_SPILL)
+        reset_state(g, AGG_RESET_SPILL)
     }
 }
 pub unsafe extern "C" fn sift_rs_group_own_begin(sh: *const c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let set = set_from_shape(sh);
-        let owner = (*set).owner;
-        let g = owner;
-        crate::common::status(values_reset(g), &mut *err)
+        crate::common::status(native_values_reset(&mut *(*set).owner), &mut *err)
     }
 }
 pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {
     unsafe {
         let set = set_from_shape(sh);
-        let owner = (*set).owner;
-        let g = owner;
-        values_held(g)
+        values_held(&*(*set).owner)
     }
 }

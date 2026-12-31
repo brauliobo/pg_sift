@@ -2,10 +2,9 @@ use crate::abi::vec::CSiftVec;
 use crate::group::abi::CSiftAggGroup;
 use crate::leaf::spill_stream::{sift_r3_rw_group_finish, sift_r3_rw_update_set};
 use crate::shared::exec_abi_vec::CSiftVecParts;
-use crate::spill::group::native_group_reset_state;
+use crate::spill::group::reset_state;
 use crate::spill::key_sort::SpillKeySort;
-use crate::spill::rows::{RowFile, rows_of, rows_unlock};
-use core::ffi::c_void;
+use crate::spill::rows::{RowFile, rows_mut, rows_unlock};
 use core::ptr;
 use sift_agg_exec::spilled_rows::{ColumnValues, RowBatch};
 use sift_host::SiftError;
@@ -34,7 +33,7 @@ fn vector(rows: u16, ColumnValues { kind, words, valid, nan }: ColumnValues<'_>)
     }
 }
 /// Gives the rows of the batch to the groups, as rows of the input.
-unsafe fn use_batch(g: *mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), SiftError> {
+unsafe fn use_batch(g: &mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), SiftError> {
     let (set, rows) = (i32::from(batch.set()), batch.rows());
     if rows == 0 {
         return Ok(());
@@ -48,20 +47,20 @@ unsafe fn use_batch(g: *mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), S
         vectors.iter_mut().map(|v| v.as_mut().map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast())).collect();
     // SAFETY: the vectors live until the end of this function. Nobody borrows the spilled rows, which this can add to.
     unsafe {
-        let (keys, arguments) = columns.split_at((&*(*g).spec).keys.len().min(columns.len()));
-        sift_r3_rw_update_set(g.cast(), set, rows as u16, keys.as_ptr(), arguments.as_ptr())?;
+        let (keys, arguments) = columns.split_at((&*g.spec).keys.len().min(columns.len()));
+        sift_r3_rw_update_set(g, set, rows as u16, keys.as_ptr(), arguments.as_ptr())?;
     }
     batch.clear();
     Ok(())
 }
-unsafe fn use_row(g: *mut CSiftAggGroup, batch: &mut RowBatch, row: &[u8]) -> Result<(), SiftError> {
+unsafe fn use_row(g: &mut CSiftAggGroup, batch: &mut RowBatch, row: &[u8]) -> Result<(), SiftError> {
     if !batch.push(row)? {
         unsafe { use_batch(g, batch)? };
         batch.push(row)?;
     }
     Ok(())
 }
-unsafe fn use_file(g: *mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFile) -> Result<(), SiftError> {
+unsafe fn use_file(g: &mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFile) -> Result<(), SiftError> {
     let rows = file.open()?;
     unsafe {
         while let Some((_, row)) = rows.next()? {
@@ -70,9 +69,9 @@ unsafe fn use_file(g: *mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFi
         use_batch(g, batch)
     }
 }
-unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
+unsafe fn sort_file(g: &CSiftAggGroup, file: &mut RowFile) -> Result<SpillKeySort, SiftError> {
     // SAFETY: the group ends the sort before its memory goes.
-    let mut sort = unsafe { SpillKeySort::begin((*g).cx, ((*g).budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
+    let mut sort = unsafe { SpillKeySort::begin(g.cx, (g.budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
     let rows = file.open()?;
     while let Some((hash, row)) = rows.next()? {
         sort.put(hash, row)?;
@@ -81,7 +80,7 @@ unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<Spill
     Ok(sort)
 }
 /// Uses the rows with the next hash.
-unsafe fn use_next_key(g: *mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut SpillKeySort) -> Result<(), SiftError> {
+unsafe fn use_next_key(g: &mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut SpillKeySort) -> Result<(), SiftError> {
     let mut key = None;
     while let Some((hash, row)) = sort.next()? {
         if *key.get_or_insert(hash) != hash {
@@ -94,25 +93,26 @@ unsafe fn use_next_key(g: *mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut S
     unsafe { use_batch(g, batch) }
 }
 /// Reads all rows that wait, for a group whose tables spill.
-pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void) -> Result<(), SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
+pub unsafe fn sift_rs_group_rows_drain(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        let Some(rows) = rows_of(g).filter(|_| (*g).spilled) else { return Ok(()) };
+        if !g.spilled {
+            return Ok(());
+        }
+        let Some(rows) = rows_mut(g) else { return Ok(()) };
         rows.seal()?;
         let mut batch = core::mem::take(&mut rows.batch);
-        while let Some(mut file) = rows_of(g).and_then(|rows| rows.next_file()) {
+        while let Some(mut file) = rows_mut(g).and_then(|rows| rows.next_file()) {
             use_file(g, &mut batch, &mut file)?;
-            rows_of(g).ok_or_else(gone)?.finish_file(file);
+            rows_mut(g).ok_or_else(gone)?.finish_file(file);
         }
-        rows_of(g).ok_or_else(gone)?.batch = batch;
+        rows_mut(g).ok_or_else(gone)?.batch = batch;
         Ok(())
     }
 }
 /// Fills the tables from the next file, or with the next key of a sorted file. False when no rows are left.
-pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
+pub unsafe fn sift_rs_group_rows_replay(g: &mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
-        let Some(rows) = rows_of(g) else { return Ok(false) };
+        let Some(rows) = rows_mut(g) else { return Ok(false) };
         rows.seal()?;
         if let Some(sort) = rows.sort.take_if(|sort| sort.is_done()) {
             rows.sorting = false;
@@ -121,10 +121,10 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, SiftErro
         if !rows.has_more() {
             return Ok(false);
         }
-        let _in = PgMcxtGuard::switch((*g).cx);
-        native_group_reset_state(g, crate::consts::AGG_RESET_RECYCLE as i32)?;
+        let _in = PgMcxtGuard::switch(g.cx);
+        reset_state(g, crate::consts::AGG_RESET_RECYCLE as i32)?;
         rows_unlock(g);
-        let rows = rows_of(g).ok_or_else(gone)?;
+        let rows = rows_mut(g).ok_or_else(gone)?;
         let (mut batch, mut sort) = (core::mem::take(&mut rows.batch), rows.sort.take());
         if sort.is_none() {
             let mut file = rows.next_file().ok_or_else(gone)?;
@@ -135,14 +135,14 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, SiftErro
             } else {
                 use_file(g, &mut batch, &mut file)?;
             }
-            rows_of(g).ok_or_else(gone)?.finish_file(file);
+            rows_mut(g).ok_or_else(gone)?.finish_file(file);
         }
         if let Some(sort) = &mut sort {
             use_next_key(g, &mut batch, sort)?;
         }
-        let rows = rows_of(g).ok_or_else(gone)?;
+        let rows = rows_mut(g).ok_or_else(gone)?;
         (rows.batch, rows.sort) = (batch, sort);
-        sift_r3_rw_group_finish(g.cast())?;
+        sift_r3_rw_group_finish(g)?;
         Ok(true)
     }
 }

@@ -75,7 +75,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 (*e_ptr).relief_arg = sa;
                 res?;
             }
-            group_sets_settle(g_ptr)?;
+            group_sets_settle(&mut *g_ptr)?;
             if sift_agg_group_may_overflow(g_ptr) {
                 (*(*e_ptr).hdr).overflow_risk.store(1, Ordering::Release);
             }
@@ -132,7 +132,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                     let dk = !(*g_ptr).gkeys.is_null();
                     let fixed = !dk && !(*set_ptr).wide && !has_tail && sink.room.is_some();
                     let has_cmp = !(*set_ptr).cmp.is_null();
-                    group_compact_flush(g_ptr, set_ptr)?;
+                    group_compact_flush(&mut *g_ptr, set_ptr)?;
                     for slot in (*set_ptr).ht.groups() {
                         let (slot_hash, slot_key) = (slot.hash64, slot.key);
                         let mut h = CSiftAggRecHdr {
@@ -166,17 +166,22 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             let mut st: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = FromZeros::new_zeroed();
                             let mut nl = 0u64;
                             group_slot_keys(
-                                g_ptr.cast(),
+                                &*g_ptr,
                                 set_ptr.cast(),
-                                (&raw const (*set_ptr).ht).cast(),
                                 slot,
                                 ky.as_mut_ptr(),
                                 st.as_mut_ptr().cast(),
                                 &raw mut nl,
                             );
                             c_try(|| sift_hbytes_reset(&mut (*l_ptr).keys))?;
-                            h.hash64 =
-                                group_keys_put(g_ptr, set_ptr, ky.as_ptr(), st.as_ptr(), nl, &raw mut (*l_ptr).keys)?;
+                            h.hash64 = group_keys_put(
+                                (*g_ptr).gkeys,
+                                set_ptr,
+                                ky.as_ptr(),
+                                st.as_ptr(),
+                                nl,
+                                &raw mut (*l_ptr).keys,
+                            )?;
                             h.flags = AGGREC_DATUM_KEYS;
                             h.key.u64s[0] = nl;
                             ((*l_ptr).keys.buf, (*l_ptr).keys.len)
@@ -292,7 +297,7 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
         }
         let mut found = false;
         let slot = if (h.flags & AGGREC_DATUM_KEYS) != 0 {
-            group_keys_take(g, set, &raw mut set.ht, h.key.u64s[0], &raw mut tail)?
+            group_keys_take(&mut *g, set, &raw mut set.ht, h.key.u64s[0], &raw mut tail)?
         } else if (h.flags & AGGREC_WIDE) != 0 {
             let kl = h.key.u64s[1] as u32;
             tail = tail.add(kl as usize);
@@ -311,12 +316,12 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
             let l = &mut *loc.cast::<CParLocal>();
             let g = l.g;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
-            group_sets_unfold(g)?;
+            group_sets_unfold(&mut *g)?;
             for set in (*g).sets_mut() {
-                group_compact_flush(g, set)?;
+                group_compact_flush(&mut *g, set)?;
             }
             if merge_rec(l, rec)? {
-                group_spill_if_over(g)?;
+                group_spill_if_over(&mut *g)?;
             }
             Ok(())
         });
@@ -377,9 +382,9 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
             let mut b = MBatch::new();
             let mut grps = false;
-            group_sets_unfold(g)?;
+            group_sets_unfold(&mut *g)?;
             for set in (*g).sets_mut() {
-                group_compact_flush(g, set)?;
+                group_compact_flush(&mut *g, set)?;
             }
             let mut rem = opt_slice(blk, len as usize);
             let special = AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT | AGGREC_DATUM_KEYS;
@@ -407,7 +412,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
             }
             b.flush(l)?;
             if grps {
-                group_spill_if_over(g)?;
+                group_spill_if_over(&mut *g)?;
             }
             Ok(())
         });

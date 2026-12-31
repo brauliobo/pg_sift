@@ -32,7 +32,7 @@ const SIFT_CELL_AGG_SKIP: u8 = 2;
 #[inline]
 unsafe fn group_batch_chunk_cap(g: *const CSiftAggGroup) -> u16 {
     // SAFETY: caller guarantees `g` is a valid `CSiftAggGroup`.
-    unsafe { crate::spill::group_ops::group_batch_chunk_cap(g.cast()) }
+    unsafe { crate::spill::group_ops::group_batch_chunk_cap(&*g) }
 }
 
 use crate::group::cells_dist::{cells_dist_grouped, cells_dist_plain};
@@ -74,7 +74,7 @@ pub(crate) unsafe fn native_group_table_only(
     unsafe {
         let set = &mut *set;
         set.ht.set_lock_at(0);
-        crate::leaf::first_cells::sift_r3_cells_table_only_pg(g, set)?;
+        crate::leaf::first_cells::sift_r3_cells_table_only_pg(&mut *g, set)?;
         set.cmp_off = true;
     }
     Ok(())
@@ -107,7 +107,7 @@ pub(super) unsafe fn dist_nan(
                     let r = (w << 6) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     if acc_nan_row(vref, r) {
-                        sift_r3_cells_fold_row(g, a, plain.add(agg as usize), v, r as u16)?;
+                        sift_r3_cells_fold_row(&mut *g, a, plain.add(agg as usize), v, r as u16)?;
                     }
                 }
             }
@@ -117,9 +117,9 @@ pub(super) unsafe fn dist_nan(
         let agg_off = *g_ref.off.add(agg as usize) as usize;
         for k in 0..(n as usize) {
             let r = g_ref.sel[k];
-            if acc_nan_row(vref, usize::from(r)) && group_row_takes_c(g, a, r) {
+            if acc_nan_row(vref, usize::from(r)) && group_row_takes_c(&*g, a, r) {
                 let acc = (*ht).state_ptr(g_ref.slots[k]).add(agg_off).cast::<Acc>();
-                sift_r3_cells_fold_row(g, a, acc, v, r)?;
+                sift_r3_cells_fold_row(&mut *g, a, acc, v, r)?;
             }
         }
     }
@@ -191,7 +191,7 @@ unsafe fn merge_rows_op(
             let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
             let src = acc_j.add(r * naggs);
             if (*dst).merge(op, nan, &*src).is_err() {
-                sift_r3_cells_merge_acc(g, a, dst, src)?;
+                sift_r3_cells_merge_acc(&mut *g, a, dst, src)?;
             }
         }
     }
@@ -277,7 +277,7 @@ unsafe fn cells_merge_chunk(
             }
             let has_filter = filters && mode == SIFT_CELL_AGG_FILTER;
             let mut taken = 0u16;
-            let take = if has_filter { group_filter_take_c(g, a, bs, &mut taken) } else { (*bs).mask.as_ptr() };
+            let take = if has_filter { group_filter_take_c(&*g, a, bs, &mut taken) } else { (*bs).mask.as_ptr() };
             let agg_off = offs[j] as usize;
             let acc_j = acc.add(j);
             let plain_dst = if plain_base.is_null() { ptr::null_mut() } else { plain_base.add(j) };
@@ -323,7 +323,7 @@ unsafe fn cells_merge_chunk(
                             continue;
                         }
                         let dst = if !plain_dst.is_null() { plain_dst } else { ext_ptrs[k].add(agg_off).cast::<Acc>() };
-                        sift_r3_cells_merge_acc(g, a, dst, acc_j.add(r * naggs))?;
+                        sift_r3_cells_merge_acc(&mut *g, a, dst, acc_j.add(r * naggs))?;
                     }
                 }
                 kind => {
@@ -396,12 +396,12 @@ unsafe fn cells_for_chunks(
             let ht = &(*set).ht;
             let was_near = ht.count() + u32::from(row_cap) > ht.grow_at();
             if (*g).spilled && ht.count() + u32::from(chunk) > ht.grow_at() {
-                crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
+                crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)?;
             }
             if row_cap < n {
                 sift_pg_base::guard::copy_opt(saved.as_ptr().add(usize::from(off)), sel, usize::from(chunk));
             }
-            (sift_r3_cells_grouped_slots(g, set, chunk, keyvec))?;
+            (sift_r3_cells_grouped_slots(&mut *g, set, chunk, keyvec))?;
             match kind {
                 ChunkKind::Merge { bs: mbs, acc, filters, agg_mode, dist_aggs, dist_argvec } => {
                     cells_merge_chunk(g, set, *mbs, *acc, *filters, *agg_mode, chunk)?;
@@ -413,8 +413,8 @@ unsafe fn cells_for_chunks(
                     cells_dist_grouped(g, set, aggs, *argvec, chunk)?;
                 }
             }
-            if off + chunk < n && sift_r3_group_set_needs_check(g, set, ht_b, was_near, row_cap) {
-                crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
+            if off + chunk < n && sift_r3_group_set_needs_check(&*g, set, ht_b, was_near, row_cap) {
+                crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)?;
             }
         }
     }
@@ -462,7 +462,7 @@ unsafe fn cells_update_inner(
         let eval_filters = !argvec.is_null() && eval_fclause_mask != 0;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
-        sift_r3_cells_enter_pg(g, bs, &mut keyvec, argvec, eval_fclause_mask, eval_filters, &mut old_cx)?;
+        sift_r3_cells_enter_pg(&mut *g, bs, &mut keyvec, argvec, eval_fclause_mask, eval_filters, &mut old_cx)?;
         if !dist_aggs.is_empty() {
             (*g).filters_active = false;
         }
@@ -514,15 +514,15 @@ unsafe fn cells_update_inner(
                 && s + 1 < nsets
                 && nk > 0
                 && ((!dist_aggs.is_empty() && only >= 0)
-                    || (only < 0 && sift_r3_group_set_needs_check(g, set, ht_b, was_near, chunk_cap)))
-                && let Err(e) = crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())
+                    || (only < 0 && sift_r3_group_set_needs_check(&*g, set, ht_b, was_near, chunk_cap)))
+                && let Err(e) = crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g)
             {
                 (*g).codes_in_flight = false;
                 return Err(e);
             }
         }
         (*g).codes_in_flight = false;
-        let res = crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast());
+        let res = crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g);
         drop(_mcxt);
         res
     }
@@ -668,7 +668,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         let st = crate::common::status(
-            sift_r3_cells_enter_pg(g, bs, &mut keyvec, argvec, eval_fclause_mask, filters, &mut old_cx),
+            sift_r3_cells_enter_pg(&mut *g, bs, &mut keyvec, argvec, eval_fclause_mask, filters, &mut old_cx),
             err,
         );
         if !st.is_ok() {
@@ -701,7 +701,7 @@ pub unsafe fn sift_rs_cells_dist_update(
                     break 'sets;
                 }
                 if nsets > 1 && s + 1 < nsets {
-                    let st = crate::common::status(crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast()), err);
+                    let st = crate::common::status(crate::spill::group_ops::sift_rs_group_spill_if_over(&mut *g), err);
                     if !st.is_ok() {
                         fail_st = st;
                         break 'sets;
@@ -711,7 +711,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         }
         (*g).codes_in_flight = false;
         let leave_st = if fail_st.is_ok() {
-            sift_r3_cells_leave_pg(g, _mcxt, err)
+            sift_r3_cells_leave_pg(&mut *g, _mcxt, err)
         } else {
             drop(_mcxt);
             fail_st

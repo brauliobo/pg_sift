@@ -381,7 +381,7 @@ pub unsafe fn sift_str_batch_upsert(
     unsafe { crate::common::pg_run_void(|| str_batch_upsert(ht, &*kv, sl, n, h, s)) };
 }
 pub unsafe fn group_sets_settle(g: *mut CSiftAggGroup) {
-    unsafe { crate::common::pg_run_void(|| group_sets_settle_rs(g)) };
+    unsafe { crate::common::pg_run_void(|| group_sets_settle_rs(&mut *g)) };
 }
 pub unsafe fn group_compact_batch(
     g: *mut CSiftAggGroup,
@@ -390,48 +390,48 @@ pub unsafe fn group_compact_batch(
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) -> bool {
-    crate::common::pg_run(false, || unsafe { sift_rs_group_compact_batch_run(g, s, bs, kv, av) })
+    crate::common::pg_run(false, || unsafe { sift_rs_group_compact_batch_run(&mut *g, s, bs, kv, av) })
 }
 pub unsafe fn group_gid_fold_slice(g: *mut CSiftAggGroup, s: *mut CAggSet, n: u16, av: *const *mut CSiftVec) {
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_gid_fold_slice_run(g, s, n, av), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_gid_fold_slice_run(&mut *g, s, n, av), eb));
     }
 }
 pub unsafe extern "C" fn group_compact_any(g: *const CSiftAggGroup, s: *const CAggSet, fn_cb: *mut c_void) -> bool {
     let mut found = false;
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_compact_any(g, s, fn_cb, &raw mut found), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_compact_any(&*g, s, fn_cb, &raw mut found), eb));
     }
     found
 }
 pub unsafe fn group_compact_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const Acc {
     let mut acc = ptr::null();
     unsafe {
-        pg_global::call(|eb| sift_rs_group_compact_next(g, s, v, n, &raw mut acc, eb));
+        pg_global::call(|eb| sift_rs_group_compact_next(&mut *g, s, v, n, &raw mut acc, eb));
     }
     acc
 }
 pub unsafe fn group_tlht_next(g: *mut CSiftAggGroup, s: *mut CAggSet, v: *mut u64, n: *mut bool) -> *const Acc {
     let mut acc = ptr::null();
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_tlht_next(g, s, v, n, &raw mut acc), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_tlht_next(&*g, s, v, n, &raw mut acc), eb));
     }
     acc
 }
 pub unsafe fn group_bulk_settle(g: *mut CSiftAggGroup) {
-    unsafe { pg_global::call(|eb| sift_rs_group_bulk_settle(g, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_group_bulk_settle(&mut *g, eb)) };
 }
 pub unsafe fn group_bulk_next(g: *mut CSiftAggGroup, v: *mut u64, n: *mut bool) -> bool {
     let mut got = false;
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_bulk_next(g, v, n, &raw mut got), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_bulk_next(&mut *g, v, n, &raw mut got), eb));
     }
     got
 }
 pub unsafe extern "C" fn group_bulk_any(g: *const CSiftAggGroup, fn_cb: *mut c_void) -> bool {
     let mut found = false;
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_bulk_any(g, fn_cb, &raw mut found), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_bulk_any(&*g, fn_cb, &raw mut found), eb));
     }
     found
 }
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_agg_group_fold_rec(
     a: *const CSiftAggAccIn,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_group_fold_rec(g, k, s, kn, a, eb));
+        pg_global::call(|eb| sift_rs_group_fold_rec(&mut *g, k, s, kn, a, eb));
     }
 }
 pub unsafe fn group_key_datums(
@@ -457,7 +457,7 @@ pub unsafe fn group_key_datums(
     want: u32,
 ) {
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_key_datums(g, s, ht, &*sl, v, n, want), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_key_datums(&*g, s, ht, &*sl, v, n, want), eb));
     }
 }
 pub unsafe extern "C" fn group_ht_any(
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn group_ht_any(
 ) -> bool {
     let mut found = false;
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_ht_any(g, m, ht, fn_cb, &raw mut found), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_ht_any(&*g, m, ht, fn_cb, &raw mut found), eb));
     }
     found
 }
@@ -481,13 +481,13 @@ pub unsafe fn group_agg_datum(
 ) -> u64 {
     let mut d = 0u64;
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_agg_datum(g, a, acc, m, &raw mut d, isn), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_agg_datum(&*g, a, acc, m, &raw mut d, isn), eb));
     }
     d
 }
 pub unsafe extern "C" fn group_raise_overflow(g: *const CSiftAggGroup, m: u32, acc: *const Acc) -> bool {
     unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_group_raise_overflow(g, m, acc), eb));
+        pg_global::call(|eb| crate::common::status(sift_rs_group_raise_overflow(&*g, m, acc), eb));
     }
     false
 }

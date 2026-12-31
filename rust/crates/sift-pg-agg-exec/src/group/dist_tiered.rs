@@ -53,7 +53,7 @@ fn fused_same_target(a: &CSiftAggCall, b: &CSiftAggCall) -> bool {
 pub unsafe fn avail_dist_budget(g: *const CSiftAggGroup, self_bytes: u64) -> u64 {
     unsafe {
         let g_ref = &*g;
-        let live = group_dist_live_bytes(g.cast());
+        let live = group_dist_live_bytes(&*g);
         let other = live.saturating_sub(self_bytes);
         let local = g_ref.dist_budget.saturating_sub(other);
         let eb = g_ref.exec_budget;
@@ -148,7 +148,7 @@ pub unsafe fn row_takes_value(
 ) -> bool {
     unsafe {
         let r = (*g).sel[k];
-        if !group_row_takes_c(g, a, r) {
+        if !group_row_takes_c(&*g, a, r) {
             return false;
         }
         if !vec_is_valid(v, usize::from(r)) {
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
         let cx = (*g).cx;
         for k in 0..nu {
             let r = (*g).sel[k];
-            if !group_row_takes_c(g, a, r) {
+            if !group_row_takes_c(&*g, a, r) {
                 continue;
             }
             let s = (*g).slots[k];
@@ -300,7 +300,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
                 &mut added,
             )?;
             if !added {
-                sift_r3_dt_tiered_drain_slot(g, set, slot)?;
+                sift_r3_dt_tiered_drain_slot(&mut *g, set, slot)?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;
                 return fallback_rows_to_dist(g, set, j, a, v, argvec, nu, k);
             }
@@ -327,7 +327,7 @@ unsafe fn fallback_rows_to_dist(
                 }
                 continue;
             }
-            sift_r3_dt_row_to_dist(g, set, j, argvec, (*g).sel[k], sl_k)?;
+            sift_r3_dt_row_to_dist(&mut *g, set, j, argvec, (*g).sel[k], sl_k)?;
         }
     }
     Ok(())
@@ -348,7 +348,7 @@ pub(crate) unsafe fn group_dist_flush_set(
         let has_put = (*g).dist_put.is_some();
         for k in 0..nd {
             if dfused[k] < 0 && call_fusable(&aggs[daggs[k] as usize]) {
-                crate::leaf::dist_tiered::dt_tiered_drain_slot(g, set, k as u32)?;
+                crate::leaf::dist_tiered::dt_tiered_drain_slot(&mut *g, set, k as u32)?;
             }
             if has_put && !(*set).dstate.tier.is_null() {
                 *(*set).dstate.tier.add(k) = DIST_TIER_IDLE;
@@ -357,7 +357,7 @@ pub(crate) unsafe fn group_dist_flush_set(
         let nf = (*g).nfused().max(0) as usize;
         for f in 0..nf {
             if !(*set).dstate.fused.is_null() && !(*(*set).dstate.fused.add(f)).is_null() {
-                crate::leaf::dist_tiered::dt_fused_flush_to_dist(g, set, f as i32)?;
+                crate::leaf::dist_tiered::dt_fused_flush_to_dist(&mut *g, set, f as i32)?;
             }
             if has_put && !(*set).dstate.fused_moved.is_null() {
                 *(*set).dstate.fused_moved.add(f) = false;
@@ -387,7 +387,7 @@ pub(crate) unsafe fn group_dist_gflat_emit(
         }
         let gf = *gflat.add(k as usize);
         let avail = avail_dist_budget(g, sift_du64g_bytes(gf));
-        crate::leaf::dist_tiered::dt_gflat_emit(g, set, k, by_gid_io, avail)?;
+        crate::leaf::dist_tiered::dt_gflat_emit(&mut *g, set, k, by_gid_io, avail)?;
         group_dist_note_peak(g.cast());
         sift_du64g_free(gf);
         *gflat.add(k as usize) = ptr::null_mut();
@@ -471,7 +471,9 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     break 'done;
                 }
                 let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast()));
-                if let Err(e) = crate::leaf::dist_tiered::dt_fused_finish_one(g, set, f as i32, &mut by_gid, avail) {
+                if let Err(e) =
+                    crate::leaf::dist_tiered::dt_fused_finish_one(&mut *g, set, f as i32, &mut by_gid, avail)
+                {
                     fail = Err(e);
                     break 'done;
                 }
@@ -489,7 +491,9 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     continue;
                 }
                 let avail = avail_dist_budget(g, 0);
-                if let Err(e) = crate::leaf::dist_tiered::dt_fused_spill_finish(g, set, f as i32, fs.cast(), avail) {
+                if let Err(e) =
+                    crate::leaf::dist_tiered::dt_fused_spill_finish(&mut *g, set, f as i32, fs.cast(), avail)
+                {
                     fail = Err(e);
                     break 'done;
                 }

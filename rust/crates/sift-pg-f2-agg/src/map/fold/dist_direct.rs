@@ -98,7 +98,7 @@ unsafe fn resolve_batch_slots(
         let mut keyvec = mr.keyvec.cast_const();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
-        let st = exec_status(sift_r3_cells_enter_pg(g, bs, &mut keyvec, ptr::null(), 0, false, &mut old_cx), err);
+        let st = exec_status(sift_r3_cells_enter_pg(&mut *g, bs, &mut keyvec, ptr::null(), 0, false, &mut old_cx), err);
         if !st.is_ok() {
             return false;
         }
@@ -122,11 +122,11 @@ unsafe fn resolve_batch_slots(
                 n_act += 1;
             }
         }
-        let row_cap = usize::from(group_batch_chunk_cap(g.cast())).max(1);
+        let row_cap = usize::from(group_batch_chunk_cap(&*g)).max(1);
         for chunk_rows in active_rows[..n_act].chunks(row_cap) {
             let chunk = chunk_rows.len();
             sift_pg_base::guard::copy_opt(chunk_rows.as_ptr(), (*g).sel.as_mut_ptr(), chunk);
-            let st = exec_status(sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec), err);
+            let st = exec_status(sift_r3_cells_grouped_slots(&mut *g, set0, chunk as u16, keyvec), err);
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
                 return false;
@@ -139,7 +139,7 @@ unsafe fn resolve_batch_slots(
             }
         }
         (*g).codes_in_flight = false;
-        let st = sift_r3_cells_leave_pg(g, _mcxt, err);
+        let st = sift_r3_cells_leave_pg(&mut *g, _mcxt, err);
         st.is_ok() && !(*g).spilled
     }
 }
@@ -767,7 +767,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
             }
         }
         if ok && !err_failed(err) {
-            let _ = sift_r3_cells_leave_pg(g, _mcxt, err);
+            let _ = sift_r3_cells_leave_pg(&mut *g, _mcxt, err);
         } else {
             drop(_mcxt);
         }
