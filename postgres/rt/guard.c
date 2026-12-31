@@ -54,17 +54,20 @@ SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err) {
 
 typedef struct StatusRaise
 {
+	Relation	rel;
 	SiftStatus	st;
 	SiftErrBuf	err;
 } StatusRaise;
 
 static void raise_status(void *arg) {
 	const StatusRaise *raise = arg;
-	SiftFfiFrame frame = {.rel = sift_ffi_top != NULL ? sift_ffi_top->rel : NULL};
+	SiftFfiFrame frame = {.rel = raise->rel};
 	sift_pg_raise_status(&frame, raise->st, &raise->err);
 }
 
-SiftStatus sift_status_report(SiftStatus st, SiftErrBuf *err) {
-	StatusRaise raise = {.st = st, .err = *err};
+SiftStatus sift_status_report(Relation rel, SiftStatus st, SiftErrBuf *err) {
+	StatusRaise raise = {.rel = rel, .st = st, .err = *err};
+	if (rel == NULL && sift_ffi_top != NULL)
+		raise.rel = sift_ffi_top->rel;
 	return sift_guard(raise_status, &raise, err);
 }

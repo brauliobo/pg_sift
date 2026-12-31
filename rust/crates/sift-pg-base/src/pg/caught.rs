@@ -1,13 +1,13 @@
-use core::ptr::NonNull;
+use core::ptr::{self, NonNull};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::{HostReport, SiftError, SiftErrorKind, SqlState};
 
 use super::{externs::sift_pg_raise_status, frame::CSiftFfiFrame, report::attach};
 use crate::{guard::err_from_buf, kept};
 
 unsafe extern "C-unwind" {
-    fn sift_status_report(status: SiftStatus, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_status_report(rel: *const HostRel, status: SiftStatus, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 /// An error on its way to PostgreSQL: one caught by [`guard`](super::guard()), or one made in Rust.
@@ -48,6 +48,44 @@ fn kept_panic(status: SiftStatus) -> PgError {
     err_from_buf(status, &buf).into()
 }
 
+/// The report that PostgreSQL makes of `error`, for `rel` or else for the relation of the running entry.
+fn report_of(error: &SiftError, rel: Option<&HostRel>) -> Option<HostReport> {
+    let mut buf = SiftErrBuf::zero();
+    error.write_text_to_buf(&mut buf);
+    // SAFETY: C raises the error of the buffer, catches it and leaves its report there.
+    let status = unsafe { sift_status_report(rel.map_or(ptr::null(), ptr::from_ref), error.status(), &raw mut buf) };
+    err_from_buf(status, &buf).into_report()
+}
+
+/// Names the damaged relation in an error where it is known.
+pub trait OnRelation {
+    /// Completes a report of damage with the name, the SQLSTATE and the hint for `rel`, on the thread of the backend.
+    ///
+    /// Other errors, and those that already have the report of PostgreSQL, stay: the innermost relation is the one named.
+    #[must_use = "the error still has to be returned"]
+    fn on_relation(self, rel: &HostRel) -> Self;
+}
+
+impl<T, E: From<SiftError> + Into<SiftError>> OnRelation for Result<T, E> {
+    #[inline]
+    fn on_relation(self, rel: &HostRel) -> Self {
+        self.map_err(|error| name_relation(error.into(), rel).into())
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn name_relation(error: SiftError, rel: &HostRel) -> SiftError {
+    let is_damage = matches!(error.kind(), SiftErrorKind::CorruptIndex { .. } | SiftErrorKind::CorruptData { .. });
+    if !is_damage || error.report().is_some() {
+        return error;
+    }
+    match report_of(&error, Some(rel)) {
+        Some(report) => error.with_report(report),
+        None => error,
+    }
+}
+
 impl PgError {
     pub fn new(state: SqlState, message: impl Into<String>) -> Self {
         SiftError::new(SiftErrorKind::HostSqlState {
@@ -79,13 +117,7 @@ impl PgError {
 
     /// Edits the error as PostgreSQL reports it.
     fn edit(self, change: impl FnOnce(&mut HostReport)) -> Self {
-        let report = self.report().cloned().or_else(|| {
-            let mut buf = SiftErrBuf::zero();
-            self.0.write_text_to_buf(&mut buf);
-            // SAFETY: C raises the error of the buffer, catches it and leaves its report there.
-            let status = unsafe { sift_status_report(self.0.status(), &raw mut buf) };
-            err_from_buf(status, &buf).into_report()
-        });
+        let report = self.report().cloned().or_else(|| report_of(&self.0, None));
         let Some(mut report) = report else { return self };
         change(&mut report);
         Self(self.0.with_report(report))

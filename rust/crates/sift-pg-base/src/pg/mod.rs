@@ -55,7 +55,7 @@ pub mod vec;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 #[cfg(feature = "host-pg")]
-pub use caught::PgError;
+pub use caught::{OnRelation, PgError};
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{

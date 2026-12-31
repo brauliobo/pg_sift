@@ -6,17 +6,17 @@ use core::{
     ptr,
     sync::atomic::{AtomicI64, Ordering},
 };
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys::pg::{InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHoldoffCount};
 use std::time::Instant;
 
 use super::{
-    McxtRef, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
+    McxtRef, OnRelation, Pg, PgError, PgMemCtx, PgOwned, PgVec, SqlCall, SqlState,
     entry::{CallScope, FromPg, IntoPg},
     externs,
     frame::pg_result_out,
-    guard, guard_with, pg_entry,
+    guard, guard_with, pg_entry, server,
 };
 use crate::kept;
 
@@ -333,6 +333,23 @@ fn panics(index: usize) -> i64 {
     [1, 2][black_box(index)]
 }
 
+const PG_CLASS: u32 = 1259;
+
+/// Opens the relation of `arg` and that of a caller further out, and fails with damage of the first.
+fn damaged(case: i32, calls: Calls) -> Result<i64, PgError> {
+    // SAFETY: the test passes the oid of a relation, which stays open until the error of this function ends the statement.
+    let open = |oid| -> Result<&HostRel, PgError> { guard(|| unsafe { &*server::relation_open(oid, 1) }) };
+    let (rel, outer) = (open(calls.arg as u32)?, open(PG_CLASS)?);
+    let error = match case {
+        33 => SiftError::corrupt_index("bad page"),
+        34 => SiftError::corrupt_data("bad value"),
+        35 => SiftError::limit("too many", "Use fewer."),
+        36 => calls.raise().err().map_or_else(|| SiftError::invalid("not raised"), SiftError::from),
+        _ => return Err(PgError::from(SiftError::corrupt_data("bad value"))).on_relation(rel),
+    };
+    Ok(Err(error).on_relation(rel).on_relation(outer)?)
+}
+
 #[pg_entry(sql)]
 pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
     let case = call.arg::<i32>(0).unwrap_or_default();
@@ -381,6 +398,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         30 => fails_after_a_handled_error(|| Err(SiftError::limit("too many", "Use fewer.")))?,
         31 => fails_after_a_handled_error(refused_entry)?,
         32 => raise_from_a_buffer(calls)?,
+        33..=37 => damaged(case, calls)?,
         29 => i64::from(guard_fails_after_a_raising_destructor()?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,

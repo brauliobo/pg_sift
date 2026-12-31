@@ -117,6 +117,36 @@ HINT:  hint 3
 QUERY:  select inner_query
 CONTEXT:  context of the raiser
 a line below
+-- Damage found below an entry without a relation: the innermost relation that is known is named. Other errors stay.
+CREATE TABLE damaged (id int);
+CREATE INDEX damaged_idx ON damaged USING sift (id);
+SELECT test_case, field, value
+FROM (VALUES (33, 'damaged_idx'::regclass), (34, 'damaged'), (35, 'damaged_idx'), (37, 'damaged')) c(test_case, rel),
+     fields_of(format('SELECT sift._test_guard(%s, arg => %s)', test_case, rel::oid::int4))
+WHERE value <> '' AND field <> 'context' ORDER BY test_case, field;
+ test_case |  field   |                            value                             
+-----------+----------+--------------------------------------------------------------
+        33 | detail   | bad page
+        33 | hint     | REINDEX INDEX public.damaged_idx rebuilds it from the table.
+        33 | message  | sift index "damaged_idx" is corrupted
+        33 | sqlstate | XX002
+        34 | message  | bad value
+        34 | sqlstate | XX001
+        35 | hint     | Use fewer.
+        35 | message  | too many
+        35 | sqlstate | 54000
+        37 | message  | bad value
+        37 | sqlstate | XX001
+(11 rows)
+
+SELECT (SELECT array_agg(f) FROM fields_of(format('SELECT sift._test_guard(36, arg => %s)', 'damaged_idx'::regclass::oid::int4)) f)
+    = (SELECT array_agg(f) FROM fields_of('SELECT sift._test_raise_full(0)') f) AS same_fields;
+ same_fields 
+-------------
+ t
+(1 row)
+
+DROP TABLE damaged;
 -- An error that was handled does not replace a later one.
 SELECT sift._test_guard(28);
 ERROR:  made in Rust

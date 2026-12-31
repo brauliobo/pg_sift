@@ -32,6 +32,16 @@ SELECT sift._test_guard(21);
 SELECT * FROM fields(18) WHERE field IN ('detail', 'hint', 'context', 'table');
 SELECT sift._test_guard(18);
 SELECT sift._test_guard(19);
+-- Damage found below an entry without a relation: the innermost relation that is known is named. Other errors stay.
+CREATE TABLE damaged (id int);
+CREATE INDEX damaged_idx ON damaged USING sift (id);
+SELECT test_case, field, value
+FROM (VALUES (33, 'damaged_idx'::regclass), (34, 'damaged'), (35, 'damaged_idx'), (37, 'damaged')) c(test_case, rel),
+     fields_of(format('SELECT sift._test_guard(%s, arg => %s)', test_case, rel::oid::int4))
+WHERE value <> '' AND field <> 'context' ORDER BY test_case, field;
+SELECT (SELECT array_agg(f) FROM fields_of(format('SELECT sift._test_guard(36, arg => %s)', 'damaged_idx'::regclass::oid::int4)) f)
+    = (SELECT array_agg(f) FROM fields_of('SELECT sift._test_raise_full(0)') f) AS same_fields;
+DROP TABLE damaged;
 -- An error that was handled does not replace a later one.
 SELECT sift._test_guard(28);
 SELECT sift._test_guard(30);
