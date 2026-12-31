@@ -49,7 +49,7 @@ pub(crate) fn key_sublink_impl(
         PgPtr::default()
     } else {
         let qp = read::query_rteperminfos(crate::pg::node_ptr(q)).cast::<c_void>();
-        PgPtr::new((list_make1(copy_node(throwing::permissions(qp.cast(), drte.node())?)?)?).cast())
+        PgPtr::new((list_make1(copy_node(throwing::permissions(qp.cast(), drte.node())?)?)?))
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
     let sl = crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?;

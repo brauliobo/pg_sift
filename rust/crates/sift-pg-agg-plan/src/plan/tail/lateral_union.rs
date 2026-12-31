@@ -280,7 +280,7 @@ fn lp_ext_dispatch(
             let from = PgPtr::new(vec_to_list(in_u64)?);
             let mut aggs = PgPtr::default();
             let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
-            let jt_q = PgPtr::new(read::from_quals(crate::pg::node_ptr(q0[2])).cast());
+            let jt_q = PgPtr::new(read::from_quals(crate::pg::node_ptr(q0[2])));
             let ug_tl = PgPtr::new(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q0[3]))?));
             let ug_h = PgPtr::new(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q1[2]))?));
             if !lp_walk(jt_q, b as u32, c as u32, 3, from, &mut aggs)?
@@ -404,8 +404,8 @@ fn lp_ext_dispatch(
                     let grouped = lp_mut(tree, 0, 2, &gm_from, &gm_to, none)?;
                     lp_mut(PgPtr::new(crate::pg::node_ptr(grouped)), 0, 3, &am_from, &am_to, none)
                 };
-                let ntl = crate::pg::node_ptr(remap(PgPtr::new(read::query_target_list(ap).cast()))?);
-                let nh = remap(PgPtr::new(read::query_having_qual(ap).cast()))?;
+                let ntl = crate::pg::node_ptr(remap(PgPtr::new(read::query_target_list(ap)))?);
+                let nh = remap(PgPtr::new(read::query_having_qual(ap)))?;
                 set::target_list(ap, ntl);
                 set::having(a, nh);
                 if c != 0 {
@@ -422,11 +422,11 @@ fn lp_ext_dispatch(
                     )?;
                     let sl = key_sublink_impl(
                         a,
-                        PgPtr::new(rt_fetch(lno, rt.cast())?.cast()),
+                        PgPtr::new(rt_fetch(lno, rt.cast())?),
                         lno,
                         PgPtr::new(lv),
                         PgPtr::new(crate::pg::node_ptr(lp_mut(
-                            PgPtr::new(list_first(kvs.cast())?.cast()),
+                            PgPtr::new(list_first(kvs.cast())?),
                             rti,
                             0,
                             &[],

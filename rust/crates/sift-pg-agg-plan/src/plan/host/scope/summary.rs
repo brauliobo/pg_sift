@@ -218,7 +218,7 @@ pub fn scope_fact_oid(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| (sift_scope_fact_oid(target.cast())) as u64) }
 }
 pub fn distinct_key_of_row(target: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    sift_agg_distinct_key_of_row(target.cast(), row.cast()).map(u64::from)
+    unsafe { sift_agg_distinct_key_of_row(PgRef::from_raw(target.cast()), PgRef::from_raw(row.cast())) }.map(u64::from)
 }
 pub fn deparse_planning(
     target: *mut sift_abi::PgNode,

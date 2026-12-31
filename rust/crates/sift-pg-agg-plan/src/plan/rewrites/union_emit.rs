@@ -256,7 +256,7 @@ pub fn emit_collapsed_body_impl(
                         (&raw mut base_p).cast(),
                     )?;
                     for i in 0..narms {
-                        col_buf[i] = PgPtr::new(sptrs[i].cast());
+                        col_buf[i] = PgPtr::new(sptrs[i]);
                     }
                     let sv = crate::pg::node_ptr(emit_values_col(
                         vals_r,

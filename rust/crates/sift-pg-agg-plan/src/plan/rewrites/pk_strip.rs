@@ -160,9 +160,9 @@ struct QueryLevel<'a> {
 }
 
 struct CteReadVisitor<'a> {
-    name: *mut sift_abi::PgNode,
+    name: Option<&'a core::ffi::CStr>,
     scope: &'a QueryLevel<'a>,
-    read: &'a mut *mut sift_abi::PgNode,
+    read: &'a mut dyn FnMut(i32) -> Result<(), SiftError>,
     all: &'a mut bool,
 }
 
@@ -170,22 +170,23 @@ impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
     fn visit(&mut self, p: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
         let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-        cte_read_visit(p, ast, self.name, self.scope, self.read, self.all)
+        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, self.name, self.scope, self.read, self.all)
     }
 
     #[inline(always)]
     fn visit_tagged(&mut self, p: *mut sift_abi::PgNode, ast: u8) -> Result<WalkCtrl, SiftError> {
-        cte_read_visit(p, ast, self.name, self.scope, self.read, self.all)
+        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, self.name, self.scope, self.read, self.all)
     }
 }
 
 fn cte_read_query(
-    n: *mut sift_abi::PgNode,
-    name: *mut sift_abi::PgNode,
+    n: Option<PgRef<'_, sys::Node>>,
+    name: Option<&core::ffi::CStr>,
     parent: Option<&QueryLevel<'_>>,
-    read: &mut *mut sift_abi::PgNode,
+    read: &mut dyn FnMut(i32) -> Result<(), SiftError>,
     all: &mut bool,
 ) -> Result<(), SiftError> {
+    let n = super::node_ptr(n);
     let scope = QueryLevel::new(unsafe { PgListRef::from_raw(read::query_rtable(n).cast()) }, parent);
     crate::plan::cte::tree_walk::deep_walk_with(
         n,
@@ -198,17 +199,18 @@ fn cte_read_query(
 }
 
 fn cte_read_visit(
-    n: *mut sift_abi::PgNode,
+    n: Option<PgRef<'_, sys::Node>>,
     ast: u8,
-    name: *mut sift_abi::PgNode,
+    name: Option<&core::ffi::CStr>,
     scope: &QueryLevel<'_>,
-    read: &mut *mut sift_abi::PgNode,
+    read: &mut dyn FnMut(i32) -> Result<(), SiftError>,
     all: &mut bool,
 ) -> Result<WalkCtrl, SiftError> {
     if *all {
         return Ok(WalkCtrl::Stop);
     }
     if ast == 6 {
+        let n = super::node_ptr(n);
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
@@ -235,10 +237,10 @@ fn cte_read_visit(
             }
         } else if rk == layout.rte_cte
             && read::rte_ctelevelsup(rte) == level.depth
-            && cstr_eq(read::rte_ctename(rte).cast(), name)
+            && name.is_some_and(|s| cstr_eq(read::rte_ctename(rte).cast(), s.as_ptr().cast_mut().cast()))
         {
             *all |= vatt <= 0;
-            *read = bms_add_member(*read, i32::from(vatt).max(0))?;
+            read(i32::from(vatt).max(0))?;
         }
         return Ok(WalkCtrl::Skip);
     }
@@ -252,18 +254,17 @@ fn cte_read_visit(
 fn cte_rte_walk(
     n: Option<PgRef<'_, sys::Node>>,
     depth: &mut u32,
-    pairs: &mut *mut sift_abi::PgNode,
+    pairs: &mut impl FnMut(PgRef<'_, sys::Node>, u32) -> Result<(), SiftError>,
 ) -> Result<bool, SiftError> {
-    let n = super::node_ptr(n);
-
-    if n.is_null() || throwing::is_const_list(n) {
+    let Some(node) = n else { return Ok(false) };
+    let n = node.as_ptr().cast();
+    if throwing::is_const_list(n) {
         return Ok(false);
     }
     let t = tag_of(n);
     if t == TAG_RTE {
         if read::rte_kind(n) == 6 {
-            *pairs = lappend(*pairs, u64_p(n))?;
-            *pairs = lappend(*pairs, u64::from(*depth))?;
+            pairs(node, *depth)?;
         }
         return Ok(false);
     }
@@ -508,7 +509,17 @@ fn pk_ext_dispatch(
             408 => {
                 let name = crate::pg::node_ptr(nodes::cte(b)[0]);
                 let (mut read, mut all) = (ptr::null_mut::<sift_abi::PgNode>(), false);
-                cte_read_query(a_p, name, None, &mut read, &mut all)?;
+                let name = (!name.is_null()).then(|| core::ffi::CStr::from_ptr(name.cast()));
+                cte_read_query(
+                    PgRef::from_raw(a_p.cast()),
+                    name,
+                    None,
+                    &mut |att| {
+                        read = bms_add_member(read, att)?;
+                        Ok(())
+                    },
+                    &mut all,
+                )?;
                 out[0] = u64::from(all);
                 out[1] = u64_p(read);
             }
@@ -524,7 +535,11 @@ fn pk_ext_dispatch(
             410 => {
                 let mut depth = b as u32;
                 let mut pairs = ptr::null_mut::<sift_abi::PgNode>();
-                let _ = cte_rte_walk(PgRef::from_raw(a_p.cast()), &mut depth, &mut pairs)?;
+                let _ = cte_rte_walk(PgRef::from_raw(a_p.cast()), &mut depth, &mut |node, depth| {
+                    pairs = lappend(pairs, node.as_ptr() as u64)?;
+                    pairs = lappend(pairs, u64::from(depth))?;
+                    Ok(())
+                })?;
                 out[0] = u64_p(pairs);
             }
             411 => {

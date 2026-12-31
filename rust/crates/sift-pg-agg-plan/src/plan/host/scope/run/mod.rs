@@ -450,7 +450,12 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let mut rtype: u32 = 0;
             let ok = if a.mode == 0 {
                 let input = unsafe { a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut() };
-                let derived = sift_agg_derive_of((&raw const rs).cast(), a.context.cast(), a.flags != 0, input)?;
+                let derived = sift_agg_derive_of(
+                    &rs,
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.context.cast()) },
+                    a.flags != 0,
+                    input,
+                )?;
                 rtype = derived.unwrap_or(0);
                 derived.is_some() && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
             } else {

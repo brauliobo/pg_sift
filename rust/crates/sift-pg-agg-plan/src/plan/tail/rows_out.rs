@@ -162,7 +162,7 @@ fn rows_out_ext(
             let w0 = nodes::window_function(a);
             if b == 0 {
                 let msg = b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                return topn_refused(PgPtr::new(msg.as_ptr().cast_mut().cast()), AGG_REFUSE_TOPN_SHAPE);
+                return topn_refused(PgPtr::new(msg.as_ptr().cast_mut()), AGG_REFUSE_TOPN_SHAPE);
             }
             let fnoid = w0[0] & 0xFFFF_FFFF;
             if ((w0[1] >> 32) & 1) == 0 {
@@ -175,7 +175,10 @@ fn rows_out_ext(
             if !unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ag.cast()) }
                 .map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))?
             {
-                return topn_refused(catalog::pg_try_cat_format_string(function_name(fnoid)?)?, AGG_REFUSE_AGGREGATE);
+                return topn_refused(
+                    PgPtr::new(catalog::pg_try_cat_format_string(function_name(fnoid)?.node())?),
+                    AGG_REFUSE_AGGREGATE,
+                );
             }
             let rel0 = nodes::relation(ap.rel.cast());
             let relid = nodes::rte(catalog::planner_rte(rel0[0] & 0xFFFF, ap.root.cast())?)[1];

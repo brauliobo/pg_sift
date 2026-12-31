@@ -675,9 +675,9 @@ pub fn upper_paths_impl(
         let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
         if inh {
             partition_paths_impl(
-                unsafe { PgRef::from_raw(root.cast()) },
-                unsafe { PgRef::from_raw(input_rel.cast()) },
-                unsafe { PgRef::from_raw(output_rel.cast()) },
+                Some(root_r),
+                Some(input_rel_r),
+                Some(output_rel_r),
                 unsafe { PgRef::from_raw(extra.cast()) },
                 unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
             )?;

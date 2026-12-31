@@ -345,15 +345,18 @@ pub fn date_trunc_bin_impl(
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
-pub fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> Result<bool, sift_host::SiftError> {
-    match unsafe { (PgRef::from_raw(a.cast()), PgRef::from_raw(rel.cast())) } {
+pub fn sift_agg_distinct_key_of_row(
+    a: Option<PgRef<'_, sys::Node>>,
+    rel: Option<PgRef<'_, sys::Node>>,
+) -> Result<bool, sift_host::SiftError> {
+    match (a, rel) {
         (Some(ar), Some(rr)) => distinct_key_of_row_impl(ar, rr),
         _ => Ok(false),
     }
 }
 pub fn sift_agg_derive_of(
-    rs: *const c_void,
-    e: *const c_void,
+    rs: &crate::plan::host::scope::run::SiftAggResolver,
+    e: Option<PgRef<'_, sys::Node>>,
     key: bool,
     d: Option<&mut CSiftAggDerive>,
 ) -> Result<Option<u32>, sift_host::SiftError> {
@@ -363,12 +366,8 @@ pub fn sift_agg_derive_of(
     });
     let mut rc = RwState { src_out: ptr::null_mut(), d_out };
     let mut out = [0u64; 2];
-    let derived = run_rw(
-        13,
-        Some(&mut rc),
-        &[(rs.cast_mut()) as usize as u64, (e.cast_mut()) as usize as u64, u64::from(key)],
-        &mut out,
-    )?;
+    let derived =
+        run_rw(13, Some(&mut rc), &[ptr::from_ref(rs) as u64, super::node_ptr(e) as u64, u64::from(key)], &mut out)?;
     Ok((!derived.is_null()).then_some(out[1] as u32))
 }
 pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {

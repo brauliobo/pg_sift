@@ -217,12 +217,7 @@ pub fn topk_paths_impl(
             && !par_aware
             && pavgs == 0
             && !hnum
-            && order_items_impl(
-                PgPtr::new(parse),
-                PgPtr::new(sort_clause),
-                PgPtr::new(list_nth(cpriv, 1)?.cast()),
-                &mut sp,
-            )?
+            && order_items_impl(PgPtr::new(parse), PgPtr::new(sort_clause), PgPtr::new(list_nth(cpriv, 1)?), &mut sp)?
         {
             sp.topk = k;
             sp.topk_count = rows_count_of_impl(PgPtr::new(parse))?.cast();
@@ -456,12 +451,7 @@ pub unsafe fn sift_agg_topk_items(
     unsafe {
         run_pg(false, || {
             let sc = read::query_sort_clause(q.cast_mut()).cast::<c_void>();
-            order_items_impl(
-                PgPtr::new(q.cast_mut()),
-                PgPtr::new(sc),
-                PgPtr::new(scan_tlist.cast_mut().cast()),
-                &mut *s,
-            )
+            order_items_impl(PgPtr::new(q.cast_mut()), PgPtr::new(sc), PgPtr::new(scan_tlist.cast_mut()), &mut *s)
         })
     }
 }

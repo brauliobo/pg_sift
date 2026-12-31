@@ -374,14 +374,15 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                     make_from_expr(fl.cast(), 0)?.cast()
                 };
                 let j = make_join_expr(Some(d.q), 1, unsafe { PgRef::from_raw(larg.cast()) }, make_rtr(rti)?)?;
-                let on = group_by_ties(
-                    unsafe { PgRef::from_raw(g.cast()) },
-                    unsafe { PgRef::from_raw(rte.cast()) },
-                    rti,
-                    unsafe { PgListRef::from_raw((eqs.node()).cast()) },
-                    unsafe { PgListRef::from_raw((rest.node()).cast()) },
-                    !lookup,
-                )?;
+                let (g_ref, rte_ref, eq_list, rest_list) = unsafe {
+                    (
+                        PgRef::from_raw(g.cast()),
+                        PgRef::from_raw(rte.cast()),
+                        PgListRef::from_raw(eqs.cast()),
+                        PgListRef::from_raw(rest.cast()),
+                    )
+                };
+                let on = group_by_ties(g_ref, rte_ref, rti, eq_list, rest_list, !lookup)?;
                 set::join_quals(j, make_ands_explicit(on)?);
                 set::from_list(q, list_make1(j)?);
                 let jrti = (nodes::join(j)[0] >> 32) as i32;
@@ -391,12 +392,10 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                 set::var_nulling(col, nulled);
                 d.changed = true;
                 let res = if lookup {
-                    let lr = lookup_col_mut(
-                        unsafe { PgRef::from_raw(e.cast()) },
-                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(vars.cast()) },
-                        rti,
-                        unsafe { PgSet::from_raw(nulled.cast()) },
-                    )?;
+                    let (expr, columns, nulling) = unsafe {
+                        (PgRef::from_raw(e.cast()), PgListRef::from_raw(vars.cast()), PgSet::from_raw(nulled.cast()))
+                    };
+                    let lr = lookup_col_mut(expr, columns, rti, nulling)?;
                     if tag_of(crate::pg::node_ptr(lr)) == TAG_VAR {
                         lr
                     } else {
@@ -710,14 +709,15 @@ impl FlatRewriteHost for PlIrHost {
         let orig_len = list_len(orig_tl.cast());
         let saved_tl = if ok && any_nn { list_copy(orig_tl.cast())? } else { ptr::null_mut() };
         let lrte = rt_fetch(lrti, read::query_rtable(qu).cast())?.cast::<c_void>();
-        let on = group_by_ties(
-            unsafe { PgRef::from_raw(gu.cast()) },
-            unsafe { PgRef::from_raw(lrte.cast()) },
-            lrti,
-            unsafe { PgListRef::from_raw((eqs.node()).cast()) },
-            unsafe { PgListRef::from_raw((rest.node()).cast()) },
-            true,
-        )?;
+        let (query_ref, rte_ref, eq_list, rest_list) = unsafe {
+            (
+                PgRef::from_raw(gu.cast()),
+                PgRef::from_raw(lrte.cast()),
+                PgListRef::from_raw(eqs.cast()),
+                PgListRef::from_raw(rest.cast()),
+            )
+        };
+        let on = group_by_ties(query_ref, rte_ref, lrti, eq_list, rest_list, true)?;
         set::join_quals(j.cast(), make_ands_explicit(on)?);
         if ok && any_nn {
             let te = list_nth((read::query_target_list(gu)).cast(), orig_len)?.cast::<c_void>();
@@ -726,15 +726,16 @@ impl FlatRewriteHost for PlIrHost {
             let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES;
             let kids = query_kids(qu.cast(), true, flags)?;
             let mut nkids = Vec::with_capacity(kids.len());
+            let (defaults, targets, key) = unsafe {
+                (
+                    PgListRef::from_raw(defs.cast()),
+                    PgListRef::from_raw(saved_tl.cast()),
+                    PgRef::from_raw(pres_key.cast()),
+                )
+            };
             for k in kids {
-                nkids.push(wrap_lateral_mut(
-                    unsafe { PgRef::from_raw(k.cast()) },
-                    lrti,
-                    unsafe { PgListRef::from_raw(defs.cast()) },
-                    unsafe { PgListRef::from_raw(saved_tl.cast()) },
-                    unsafe { PgRef::from_raw(pres_key.cast()) },
-                    &mut depth,
-                )?);
+                let child = unsafe { PgRef::from_raw(k.cast()) };
+                nkids.push(wrap_lateral_mut(child, lrti, defaults, targets, key, &mut depth)?);
             }
             let _ = query_replace_kids(qu.cast(), &nkids, flags)?;
         }
