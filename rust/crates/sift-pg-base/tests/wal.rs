@@ -35,18 +35,13 @@ unsafe extern "C-unwind" fn sift_guard(
     body: unsafe extern "C-unwind" fn(*mut c_void),
     arg: *mut c_void,
     _: *mut c_void,
-) -> bool {
+) -> SiftStatus {
     if FAIL.replace(false) {
-        return false;
+        return SiftStatus::ErrLimit;
     }
     // SAFETY: the guard passes a body with its own live argument.
     unsafe { body(arg) };
-    true
-}
-
-#[unsafe(no_mangle)]
-extern "C-unwind" fn sift_caught_to_status(_: *const c_void, _: *mut c_void) -> SiftStatus {
-    SiftStatus::ErrLimit
+    SiftStatus::Ok
 }
 
 #[repr(transparent)]
