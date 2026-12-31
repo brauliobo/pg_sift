@@ -77,12 +77,10 @@ pub struct CCteWalk {
     pub join_origins: *const sift_abi::PgNode,
     pub union_raising_rels: *mut sift_abi::PgNode,
 }
-impl CCteWalk {
-    fn with_memo(memo: *mut CScanMemo) -> Self {
-        let mut w: Self = FromZeros::new_zeroed();
-        w.memo = memo;
-        w
-    }
+#[derive(Default)]
+struct PlainPlan<'a> {
+    stmt: Option<PgRef<'a, sys::PlannedStmt>>,
+    context: Option<PgRef<'a, sift_abi::HostMemCtx>>,
 }
 /* ---- 1. Top-level CTE / Statement Planner ---- */
 pub fn cte_plan_query_op(
@@ -116,7 +114,7 @@ pub fn cte_prepare_variant(
     Ok((q, cx.cast()))
 }
 #[allow(clippy::too_many_arguments)]
-pub fn cte_plan_dim_alt(
+fn cte_plan_dim_alt(
     pctx: PgRef<'_, sift_abi::PgNode>,
     q: Option<PgRef<'_, sift_abi::PgNode>>,
     orig: PgRef<'_, sift_abi::PgNode>,
@@ -124,13 +122,14 @@ pub fn cte_plan_dim_alt(
     mark_dims: bool,
     cx: Option<PgRef<'_, sift_abi::PgNode>>,
     plain: Option<PgRef<'_, sift_abi::PgNode>>,
-    plain_out: Option<&mut *mut sift_abi::PgNode>,
-    plain_cx: Option<&mut *mut sift_abi::HostMemCtx>,
+    saved: Option<&mut PlainPlan<'_>>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut v = u64::from(mark_dims);
-    let po = plain_out.map_or(ptr::null_mut(), ptr::from_mut);
-    let pcx = plain_cx.map_or(ptr::null_mut(), ptr::from_mut);
-    planner::call_host(|e| unsafe {
+    let mut stmt = saved.as_ref().and_then(|p| p.stmt).map_or(ptr::null_mut(), PgRef::as_ptr);
+    let mut context = saved.as_ref().and_then(|p| p.context).map_or(ptr::null_mut(), PgRef::as_ptr);
+    let (po, pcx) =
+        if saved.is_some() { (&raw mut stmt, &raw mut context) } else { (ptr::null_mut(), ptr::null_mut()) };
+    let result = planner::call_host(|e| unsafe {
         planner::sift_pg_plan_cte_plan_dimension_alternative(
             pctx.as_ptr(),
             q.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
@@ -143,31 +142,35 @@ pub fn cte_plan_dim_alt(
             &raw mut v,
             e,
         )
-    })?;
+    });
+    if let Some(saved) = saved {
+        // The caller owns both outputs, including when a later planning step fails.
+        saved.stmt = unsafe { PgRef::from_raw(stmt) };
+        saved.context = unsafe { PgRef::from_raw(context) };
+    }
+    result?;
     Ok(crate::pg::node_ptr(v))
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn plan_kept_dimensions(
+fn plan_kept_dimensions(
     pctx: PgRef<'_, sift_abi::PgNode>,
     parse: PgRef<'_, sift_abi::PgNode>,
     dimensions: Option<PgRef<'_, sift_abi::PgNode>>,
     dw: &mut CCteWalk,
     dcx: Option<PgRef<'_, sift_abi::PgNode>>,
     caller: Option<PgRef<'_, sift_abi::PgNode>>,
-    plain_out: &mut *mut sift_abi::PgNode,
-    plain_cx: &mut *mut sift_abi::HostMemCtx,
+    saved: &mut PlainPlan<'_>,
     kept_done: &mut bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut qi = [0u64; 8];
     let _ = query_fields(parse.as_ptr(), qi.as_mut_ptr().cast());
     let agg_scope = (qi[1] & 65536) != 0;
-    let dim = cte_plan_dim_alt(pctx, dimensions, parse, dw, agg_scope, dcx, None, Some(plain_out), Some(plain_cx))?;
+    let dim = cte_plan_dim_alt(pctx, dimensions, parse, dw, agg_scope, dcx, None, Some(saved))?;
     if !dim.is_null() {
         return Ok(dim);
     }
-    let mut w = CCteWalk::with_memo(dw.memo);
-    w.join_origins = dw.join_origins;
+    let mut w = CCteWalk { memo: dw.memo, join_origins: dw.join_origins, ..FromZeros::new_zeroed() };
     let (kept_q, cx) = cte_prepare_variant(parse, caller, c"sift kept dimensions plan", true, false, &mut w)?;
     let kept = cte_plan_dim_alt(
         pctx,
@@ -177,8 +180,7 @@ pub fn plan_kept_dimensions(
         false,
         unsafe { PgRef::from_raw(cx) },
         None,
-        Some(plain_out),
-        Some(plain_cx),
+        Some(saved),
     )?;
     if kept.is_null() {
         *kept_done = !w.full_join_order_needed;
@@ -297,11 +299,10 @@ pub fn plan_statement_impl(
             disc_res?;
             return cte_plan_query_op(pctx, parse);
         }
-        let mut w = CCteWalk::with_memo(&mut memo);
-        let mut dw = CCteWalk::with_memo(&mut memo);
+        let mut w = CCteWalk { memo: &raw mut memo, ..FromZeros::new_zeroed() };
+        let mut dw = w;
         let mut probe_once = false;
-        let mut plain_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-        let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut saved = PlainPlan::default();
         let mut best: *mut sift_abi::PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
             planner::pg_try(|| crate::plan::tail::key_push::sift_agg_normalize_or_membership(parse.as_ptr().cast()))?;
@@ -386,8 +387,7 @@ pub fn plan_statement_impl(
                     &mut dw,
                     PgRef::from_raw(dcx),
                     PgRef::from_raw(caller.cast()),
-                    &mut plain,
-                    &mut plain_cx,
+                    &mut saved,
                     &mut kept_done,
                 )?;
                 if !best.is_null() {
@@ -404,8 +404,7 @@ pub fn plan_statement_impl(
                     agg_scope,
                     PgRef::from_raw(dcx),
                     None,
-                    Some(&mut plain),
-                    Some(&mut plain_cx),
+                    Some(&mut saved),
                 )?;
                 if !best.is_null() {
                     return Ok(());
@@ -431,12 +430,14 @@ pub fn plan_statement_impl(
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
                 lat = planner::copy_object(parse.as_ptr())?;
             }
+            let mut plain = saved.stmt.map_or(ptr::null_mut::<sift_abi::PgNode>(), |p| p.as_ptr().cast());
+            let mut plain_cx = saved.context.map_or(ptr::null_mut(), PgRef::as_ptr);
             if !dimensions.is_null() {
                 if !dw.full_join_order_needed {
                     postgres = ptr::null_mut();
                 }
                 let mut plain_u = u64::from(postgres.is_null());
-                planner::call_host(|e| {
+                let result = planner::call_host(|e| {
                     planner::sift_pg_plan_cte_plan_plain_in(
                         pctx.as_ptr(),
                         parse.as_ptr().cast(),
@@ -448,8 +449,12 @@ pub fn plan_statement_impl(
                         1,
                         e,
                     )
-                })?;
+                });
+                saved.context = PgRef::from_raw(plain_cx);
+
+                result?;
                 plain = crate::pg::node_ptr(plain_u);
+                saved.stmt = PgRef::from_raw(plain.cast());
                 best = cte_plan_dim_alt(
                     pctx,
                     PgRef::from_raw(dimensions),
@@ -458,7 +463,6 @@ pub fn plan_statement_impl(
                     agg_scope,
                     PgRef::from_raw(dcx),
                     PgRef::from_raw(plain),
-                    None,
                     None,
                 )?;
                 if best != plain {
@@ -499,7 +503,7 @@ pub fn plan_statement_impl(
                 }
                 if !alt.is_null() {
                     let mut best_u = u64_p(postgres);
-                    planner::call_host(|e| {
+                    let result = planner::call_host(|e| {
                         planner::sift_pg_plan_cte_plan_cte_alternative(
                             pctx.as_ptr(),
                             parse.as_ptr().cast(),
@@ -513,7 +517,10 @@ pub fn plan_statement_impl(
                             &raw mut best_u,
                             e,
                         )
-                    })?;
+                    });
+                    saved.context = PgRef::from_raw(plain_cx);
+                    saved.stmt = PgRef::from_raw(plain.cast());
+                    result?;
                     best = crate::pg::node_ptr(best_u);
                 }
             }
@@ -545,8 +552,10 @@ pub fn plan_statement_impl(
         if probe_once {
             sift_cte_probe_once_end(false);
         }
-        if !plain_cx.is_null() && best != plain {
-            pg_mcxt_delete(plain_cx);
+        if let Some(cx) = saved.context
+            && best != saved.stmt.map_or(ptr::null_mut(), |p| p.as_ptr().cast())
+        {
+            pg_mcxt_delete(cx.as_ptr());
         }
         planner::hash_destroy(memo.rels);
         run_res?;
