@@ -146,7 +146,8 @@ unsafe extern "C" fn star_fill_cb(
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(sl, sc, err, r.leaf.as_ptr(), r.nfact, col.as_mut_ptr(), &raw mut act, &raw mut na) {
+        let nf = r.nfact.max(0) as usize;
+        if !sift_agg_pin_slot_cols(sl, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf], &mut act, &mut na) {
             return false;
         }
         na == 0 || sift_par_star_batch(r.st, w, col.as_ptr(), act, sift_pin_slot_nrows(sl) as i32, err, out)
@@ -325,7 +326,13 @@ pub unsafe fn sift_agg_tseries_begin(
         pwt_pg_entry(|| {
             let t = &mut *palloc0(size_of::<TsRun>())?.cast::<TsRun>();
             t.spec = sp;
-            if !sift_rs_par_ts_shape(sp, first, t.sh.as_mut_ptr().cast(), t.leaf.as_mut_ptr(), &raw mut t.nleaves) {
+            if !sift_rs_par_ts_shape(
+                &*sp,
+                first,
+                &mut *t.sh.as_mut_ptr().cast::<crate::par::pin_workers::CSiftTsShapeFull>(),
+                &mut t.leaf,
+                &mut t.nleaves,
+            ) {
                 c_try(|| pfree(ptr::from_mut(t).cast()))?;
                 return Ok(ptr::null_mut());
             }

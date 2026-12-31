@@ -416,7 +416,7 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
         sift_agg_exec::par::exec::par_threads_take(
             sp_r.derived_preagg != 0,
             has_morsels,
-            sift_agg_pin_wanted(sp),
+            sift_agg_pin_wanted(&*sp),
             sift_agg_par_wanted(sp),
             unnest_threads_ok(sp),
             rd / f64::from(sift_f2_granule_rows()),

@@ -19,11 +19,11 @@ const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::{sift_pin_slot_job, sift_pin_win_slot};
 #[inline]
 unsafe fn load_granule_knulls(
-    sh: *const CParShape,
+    sh: &CParShape,
     win: *const c_void,
     lo: u32,
-    sc: *mut CSiftArena,
-    err: *mut CSiftErr,
+    sc: &mut CSiftArena,
+    err: &mut CSiftErr,
     want_knulls: bool,
     ld: &mut CParLoad,
     kn_out: &mut *mut u64,
@@ -48,7 +48,7 @@ unsafe fn load_granule_knulls(
     }
 }
 #[inline]
-unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: *mut CSiftStrRef) {
+unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: &mut [CSiftStrRef]) {
     unsafe {
         let nw = (ld.n as usize).div_ceil(64);
         let mut idx = 0usize;
@@ -57,7 +57,7 @@ unsafe fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: *mut CSiftStrRe
             while bits != 0 {
                 let r = w * 64 + (bits.trailing_zeros() as usize);
                 bits &= bits - 1;
-                *dst.add(idx) = if *cv.isnull.add(r) != 0 {
+                dst[idx] = if *cv.isnull.add(r) != 0 {
                     CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }
                 } else {
                     par_str_at(ld, cv, r)
@@ -72,30 +72,28 @@ unsafe fn fill_sum_pair_checked(
     shape: &CParShape,
     m: usize,
     ld: &CParLoad,
-    sc: *mut CSiftArena,
+    sc: &mut CSiftArena,
     why: *const c_char,
-    err: *mut CSiftErr,
+    err: &mut CSiftErr,
 ) -> Option<(*mut u64, *mut u64)> {
     let (mut sm, mut ct) = (ptr::null_mut(), ptr::null_mut());
     let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
     ok.then_some((sm, ct))
 }
 pub unsafe fn sift_rs_par_grp_fill(
-    sp: *const CSiftAggSpec,
-    sh: *const CParShape,
+    spec: &CSiftAggSpec,
+    shape: &CParShape,
     win: *const c_void,
     lo: u32,
-    sc: *mut CSiftArena,
-    out: *mut CSiftParGroupBatch,
-    rows_out: *mut u64,
-    err: *mut CSiftErr,
+    sc: &mut CSiftArena,
+    o: &mut CSiftParGroupBatch,
+    rows_out: &mut u64,
+    err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let (spec, shape) = (&*sp, &*sh);
-        let o = &mut *out;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(sh, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
+        let Some(nact) = load_granule_knulls(shape, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -257,21 +255,19 @@ pub unsafe fn sift_rs_par_grp_fill(
     }
 }
 pub unsafe fn sift_rs_par_dist_fill(
-    sp: *const CSiftAggSpec,
-    sh: *const CParShape,
+    spec: &CSiftAggSpec,
+    shape: &CParShape,
     win: *const c_void,
     lo: u32,
-    sc: *mut CSiftArena,
-    b: *mut CSiftParDistinctBatch,
-    rows_out: *mut u64,
-    err: *mut CSiftErr,
+    sc: &mut CSiftArena,
+    out: &mut CSiftParDistinctBatch,
+    rows_out: &mut u64,
+    err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let (spec, shape) = (&*sp, &*sh);
-        let out = &mut *b;
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(sh, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
+        let Some(nact) = load_granule_knulls(shape, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -335,7 +331,7 @@ pub unsafe fn sift_rs_par_dist_fill(
             if s.is_null() {
                 return false;
             }
-            pack_active_str_col(&ld, cv, s);
+            pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(s, nact as usize));
             out.mm[k] = s;
         }
         if !shape.ds.novalue {
@@ -345,7 +341,7 @@ pub unsafe fn sift_rs_par_dist_fill(
                 if s.is_null() {
                     return false;
                 }
-                pack_active_str_col(&ld, cv, s);
+                pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(s, nact as usize));
                 out.vstr = s;
             } else {
                 let v = par_rows_array(sc, nact, 8, err).cast::<u64>();
@@ -372,20 +368,19 @@ pub unsafe fn sift_rs_par_dist_fill(
     }
 }
 pub unsafe fn sift_rs_par_rows_fill(
-    sh: *const CParShape,
+    shape: &CParShape,
     win: *const c_void,
     lo: u32,
-    sc: *mut CSiftArena,
-    out: *mut CSiftParRowsBatch,
-    rows_out: *mut u64,
-    err: *mut CSiftErr,
+    sc: &mut CSiftArena,
+    out: &mut CSiftParRowsBatch,
+    rows_out: &mut u64,
+    err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let shape = &*sh;
         let sl = sift_pin_win_slot(win.cast(), lo);
         let nk = shape.rs.nkeys as usize;
         let mut ld: CParLoad = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !par_load(sh, sl.cast(), sc, err, &mut ld) {
+        if !par_load(shape, sl.cast(), sc, err, &mut ld) {
             return false;
         }
         if ld.nact == 0 {
@@ -419,7 +414,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         for j in 0..nk {
             let cv = &*ld.cv.add(shape.rkey_at[j] as usize);
             if shape.rs.is_str[j] {
-                pack_active_str_col(&ld, cv, str_ptrs[j]);
+                pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(str_ptrs[j], nact as usize));
             } else {
                 pack_rows_i64_key(
                     ld.n,

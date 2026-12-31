@@ -87,8 +87,8 @@ unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
     unsafe { crate::abi::handles::sift_par_words_halted(w.cast()) }
 }
 #[inline]
-pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    unsafe { (*a).alloc(n, align, false).cast() }
+pub fn arena_alloc(a: &mut CSiftArena, n: usize, align: usize) -> *mut u8 {
+    a.alloc(n, align, false).cast()
 }
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
 pub unsafe extern "C" fn sift_par_star_shape(sp: *const CSiftAggSpec, sh: *mut CSiftParWordShape) -> bool {
@@ -188,19 +188,15 @@ fn ts_add_leaf(leaves: &mut [c_int], nleaves: &mut c_int, lf: c_int) -> c_int {
     n as i32
 }
 pub unsafe fn sift_rs_par_ts_shape(
-    sp: *const CSiftAggSpec,
+    s: &CSiftAggSpec,
     first: *const c_int,
-    sh_out: *mut CSiftTsShapeFull,
-    leaves_out: *mut c_int,
-    nleaves_out: *mut c_int,
+    sh: &mut CSiftTsShapeFull,
+    leaves: &mut [c_int],
+    nl: &mut c_int,
 ) -> bool {
-    if sp.is_null() || sh_out.is_null() || leaves_out.is_null() || nleaves_out.is_null() {
-        return false;
-    }
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(sh_out.cast::<u8>(), size_of::<CSiftTsShapeFull>()).fill(0);
-        *nleaves_out = 0;
-        let s = &*sp;
+        *sh = FromZeros::new_zeroed();
+        *nl = 0;
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         if s.is_table
@@ -225,14 +221,11 @@ pub unsafe fn sift_rs_par_ts_shape(
         {
             return false;
         }
-        let sh = &mut *sh_out;
-        let leaves = crate::guard::opt_slice_mut(leaves_out, SIFT_TS_LEAVES_MAX);
-        let nl = &mut *nleaves_out;
         let keys = &*s.keys;
         sh.nk = s.keys.count();
         for (i, c) in keys.iter().enumerate() {
             let cl = agg_class_of_oid(c.typid);
-            if !ts_plain(c) || (cl != SAGG_C_I32 && cl != SAGG_C_I64) || sift_agg_key_generic(sp, c) {
+            if !ts_plain(c) || (cl != SAGG_C_I32 && cl != SAGG_C_I64) || sift_agg_key_generic(s, c) {
                 return false;
             }
             let lf = if first.is_null() { 0 } else { *first.add(c.attno as usize) };
@@ -296,43 +289,43 @@ pub unsafe fn sift_rs_par_ts_shape(
         true
     }
 }
-pub unsafe fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
+pub fn sift_agg_tseries_wanted(sp: &CSiftAggSpec) -> bool {
     let mut sh: CSiftTsShapeFull = FromZeros::new_zeroed();
     let mut leaves = [0; SIFT_TS_LEAVES_MAX];
     let mut nl: c_int = 0;
-    unsafe { sift_rs_par_ts_shape(sp, ptr::null(), &raw mut sh, leaves.as_mut_ptr(), &mut nl) }
+    unsafe { sift_rs_par_ts_shape(sp, ptr::null(), &mut sh, &mut leaves, &mut nl) }
 }
-pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
-    if sp.is_null() {
-        return false;
-    }
-    unsafe {
-        let s = &*sp;
-        s.jmembers.is_null()
-            && s.vqual.is_null()
-            && sift_agg_tseries_wanted(sp)
-            && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
-    }
+pub fn sift_agg_pin_wanted(s: &CSiftAggSpec) -> bool {
+    s.jmembers.is_null()
+        && s.vqual.is_null()
+        && sift_agg_tseries_wanted(s)
+        && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
 }
 pub unsafe fn sift_agg_pin_slot_cols(
     sl: *const c_void,
-    a: *mut CSiftArena,
-    err: *mut CSiftErr,
-    leaf: *const c_int,
-    nleaves: c_int,
-    col: *mut CSiftParCol,
-    active_out: *mut *mut u64,
-    nact_out: *mut u32,
+    a: &mut CSiftArena,
+    err: &mut CSiftErr,
+    leaves: &[c_int],
+    cols: &mut [CSiftParCol],
+    active_out: &mut *mut u64,
+    nact_out: &mut u32,
 ) -> bool {
     unsafe {
-        let memo = sift_pin_memo_new(a.cast());
+        let memo = sift_pin_memo_new(ptr::from_mut(a).cast());
         let n = sift_pin_slot_nrows(sl);
         let act = arena_alloc(a, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         *active_out = act;
         if memo.is_null() || act.is_null() {
             return par_arena_full(a, err);
         }
-        if !sift_pin_slot_filter_a(sl.cast(), a.cast(), err.cast(), memo.cast(), act, nact_out) {
+        if !sift_pin_slot_filter_a(
+            sl.cast(),
+            ptr::from_mut(a).cast(),
+            ptr::from_mut(err).cast(),
+            memo.cast(),
+            act,
+            nact_out,
+        ) {
             return false;
         }
         let nact = *nact_out;
@@ -350,14 +343,14 @@ pub unsafe fn sift_agg_pin_slot_cols(
             let _ = extract_active_u16(n, act_s, rows_s);
         }
         let nrows_arg = if rows.is_null() { 0 } else { nact as i32 };
-        for i in 0..(nleaves.max(0) as usize) {
+        for (&leaf_i, col_dst) in leaves.iter().zip(cols.iter_mut()) {
             let mut cv: CColView = FromZeros::new_zeroed();
             if !sift_pin_slot_view_a(
                 sl,
-                a.cast(),
-                err.cast(),
+                ptr::from_mut(a).cast(),
+                ptr::from_mut(err).cast(),
                 memo.cast(),
-                *leaf.add(i),
+                leaf_i,
                 false,
                 rows,
                 nrows_arg,
@@ -365,8 +358,7 @@ pub unsafe fn sift_agg_pin_slot_cols(
             ) {
                 return false;
             }
-            let cv_val = cv;
-            *col.add(i) = CSiftParCol { v: cv_val.i, isnull: cv_val.isnull.cast::<bool>() };
+            *col_dst = CSiftParCol { v: cv.i, isnull: cv.isnull.cast::<bool>() };
         }
         true
     }
@@ -384,7 +376,18 @@ pub unsafe fn sift_rs_par_ts_fill(
         let mut col =
             [CSiftParCol { v: ptr::null(), isnull: ptr::null() }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(sl, sc, err, leaves, nleaves, col.as_mut_ptr(), &mut act, &mut na) {
+        let nl = nleaves.max(0) as usize;
+        let sc_r = &mut *sc;
+        let err_r = &mut *err;
+        if !sift_agg_pin_slot_cols(
+            sl,
+            sc_r,
+            err_r,
+            crate::guard::opt_slice(leaves, nl),
+            &mut col[..nl],
+            &mut act,
+            &mut na,
+        ) {
             return false;
         }
         if na == 0 {
@@ -407,9 +410,9 @@ pub unsafe fn sift_rs_par_ts_fill(
                 continue;
             }
             let c = col[sh.key[j].at as usize];
-            let bs = arena_alloc(sc, size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN).cast::<CSiftBatchSel>();
-            let valid = arena_alloc(sc, VEC_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
-            let bins = arena_alloc(sc, (nrows.max(1) as usize) * 8 + SIFT_VEC_PAD, SIFT_ARENA_ALIGN).cast::<i64>();
+            let bs = arena_alloc(sc_r, size_of::<CSiftBatchSel>(), SIFT_ARENA_ALIGN).cast::<CSiftBatchSel>();
+            let valid = arena_alloc(sc_r, VEC_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
+            let bins = arena_alloc(sc_r, (nrows.max(1) as usize) * 8 + SIFT_VEC_PAD, SIFT_ARENA_ALIGN).cast::<i64>();
             if bs.is_null() || valid.is_null() || bins.is_null() {
                 sift_err_fill(
                     err.cast(),

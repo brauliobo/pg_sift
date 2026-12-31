@@ -560,14 +560,8 @@ fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
         }
     }
 }
-pub unsafe fn par_quals_apply(
-    sh: *const CParShape,
-    ld: *mut CParLoad,
-    sc: *mut CSiftArena,
-    err: *mut CSiftErr,
-) -> bool {
+pub unsafe fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSiftArena, err: &mut CSiftErr) -> bool {
     unsafe {
-        let (sh, ld, sc_r) = (&*sh, &mut *ld, &mut *sc);
         let mark = sc_r.used;
         let q_ptr: *const CParQual = sh.q.cast();
         let quals = opt_slice(q_ptr, sh.nq.max(0) as usize);

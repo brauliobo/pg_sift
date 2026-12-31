@@ -451,7 +451,7 @@ unsafe fn grp_shape(sp: &CSiftAggSpec, first: *const c_int, sh: &mut CParShape) 
     unsafe {
         pwt_pg_entry(|| {
             let mut has_ovf = false;
-            if !sift_rs_par_grp_shape_core(sp, first, sh, &raw mut has_ovf) {
+            if !sift_rs_par_grp_shape_core(sp, first, sh, &mut has_ovf) {
                 return Ok(false);
             }
             let aggs = &*sp.calls;
@@ -541,14 +541,14 @@ unsafe extern "C" fn grp_fill(
     unsafe {
         let p = arg.cast::<CSiftAggParScan>();
         sift_rs_par_grp_fill(
-            (*p).spec,
-            &raw const (*p).sh,
+            &*(*p).spec,
+            &(*p).sh,
             (*p).win,
             lo,
-            sc,
-            out,
-            CSiftAggParScan::worker_rows_ptr(p, worker as usize),
-            err,
+            &mut *sc,
+            &mut *out,
+            &mut *CSiftAggParScan::worker_rows_ptr(p, worker as usize),
+            &mut *err,
         )
     }
 }

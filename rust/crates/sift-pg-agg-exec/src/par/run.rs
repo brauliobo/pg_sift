@@ -121,9 +121,8 @@ unsafe fn plan_source(
         (source, valid)
     }
 }
-pub unsafe fn par_keys_of(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
+pub unsafe fn par_keys_of(spec: &CSiftAggSpec, first: *const c_int, sh: &mut CParShape) -> bool {
     unsafe {
-        let (spec, sh) = (&*sp, &mut *sh);
         sh.nk = spec.keys.count();
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if spec.keys.count() > max_keys {
@@ -134,7 +133,7 @@ pub unsafe fn par_keys_of(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut
             let cls = agg_class_of_oid(k.typid);
             let is_text = cls == SAGG_C_TEXT;
             sh.ktext[i] = is_text;
-            if !(is_text || cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_agg_key_generic(sp, k) {
+            if !(is_text || cls == SAGG_C_I32 || cls == SAGG_C_I64) || sift_agg_key_generic(spec, k) {
                 return false;
             }
             let (source, valid) = plan_source(sh, spec, first, k);
@@ -146,18 +145,13 @@ pub unsafe fn par_keys_of(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut
         true
     }
 }
-pub unsafe fn par_nonnull_flags(
-    l: &CParLoad,
-    cv: *const CColView,
-    sc: *mut CSiftArena,
-    err: *mut CSiftErr,
-) -> *mut u64 {
+pub unsafe fn par_nonnull_flags(l: &CParLoad, cv: &CColView, sc: &mut CSiftArena, err: &mut CSiftErr) -> *mut u64 {
     unsafe {
         let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
         if !fl.is_null() {
             let nw = (l.n as usize).div_ceil(64);
             let act = crate::guard::opt_slice(l.active, nw);
-            let nulls = (*cv).isnull.cast::<bool>();
+            let nulls = cv.isnull.cast::<bool>();
             let nul = crate::guard::opt_slice(nulls, l.n as usize);
             let dst = crate::guard::opt_slice_mut(fl, l.nact as usize);
             pack_nonnull_flags(l.n, act, nul, dst);
@@ -166,23 +160,28 @@ pub unsafe fn par_nonnull_flags(
     }
 }
 pub unsafe fn par_load(
-    sh: *const CParShape,
+    shape: &CParShape,
     sl: *const c_void,
-    sc: *mut CSiftArena,
-    err: *mut CSiftErr,
-    ld: *mut CParLoad,
+    sc: &mut CSiftArena,
+    err: &mut CSiftErr,
+    l: &mut CParLoad,
 ) -> bool {
     unsafe {
-        let shape = &*sh;
-        let l = &mut *ld;
-        let memo = sift_pin_memo_new(sc.cast());
+        let memo = sift_pin_memo_new(ptr::from_mut(sc).cast());
         l.n = sift_pin_slot_nrows(sl);
         l.table = shape.table;
         l.active = arena_alloc(sc, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
         if memo.is_null() || l.active.is_null() {
             return par_arena_full(sc, err);
         }
-        if !sift_pin_slot_filter_a(sl.cast(), sc.cast(), err.cast(), memo.cast(), l.active, &mut l.nact) {
+        if !sift_pin_slot_filter_a(
+            sl.cast(),
+            ptr::from_mut(sc).cast(),
+            ptr::from_mut(err).cast(),
+            memo.cast(),
+            l.active,
+            &mut l.nact,
+        ) {
             return false;
         }
         if l.nact == 0 {
@@ -207,8 +206,8 @@ pub unsafe fn par_load(
         for i in 0..(shape.nleaves.max(0) as usize) {
             if !sift_pin_slot_view_a(
                 sl,
-                sc.cast(),
-                err.cast(),
+                ptr::from_mut(sc).cast(),
+                ptr::from_mut(err).cast(),
                 memo,
                 *shape.leaf.add(i),
                 *shape.codes.add(i),
@@ -219,18 +218,18 @@ pub unsafe fn par_load(
                 return false;
             }
         }
-        par_quals_apply(sh, ld, sc, err)
+        par_quals_apply(shape, l, sc, err)
     }
 }
 pub unsafe fn par_fill_count_arg(
-    src: *const CParSrc,
-    ld: *const CParLoad,
-    sc: *mut CSiftArena,
-    out: *mut *const u64,
-    err: *mut CSiftErr,
+    src: &CParSrc,
+    ld: &CParLoad,
+    sc: &mut CSiftArena,
+    out: &mut *const u64,
+    err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let cnt = par_nonnull_flags(&*ld, (*ld).cv.add((*src).at as usize), sc, err);
+        let cnt = par_nonnull_flags(ld, &*ld.cv.add(src.at as usize), sc, err);
         if cnt.is_null() {
             return false;
         }
@@ -239,22 +238,22 @@ pub unsafe fn par_fill_count_arg(
     }
 }
 pub unsafe fn par_fill_sum_pair(
-    src: *const CParSrc,
-    ld: *const CParLoad,
-    sc: *mut CSiftArena,
+    src: &CParSrc,
+    ld: &CParLoad,
+    sc: &mut CSiftArena,
     sm_out: &mut *mut u64,
     ct_out: &mut *mut u64,
     err_msg: *const c_char,
-    err: *mut CSiftErr,
+    err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let nact = (*ld).nact;
+        let nact = ld.nact;
         let sm = par_rows_array(sc, nact, 8, err).cast::<u64>();
         let ct = par_rows_array(sc, nact, 8, err).cast::<u64>();
         if sm.is_null() || ct.is_null() {
             return false;
         }
-        if !par_fill_int_src(src.cast(), ld.cast(), 0, sm, ptr::null_mut(), 0, ct, ptr::null_mut()) {
+        if !par_fill_int_src(src, ld, 0, sm, ptr::null_mut(), 0, ct, ptr::null_mut()) {
             return par_serial(err, err_msg);
         }
         *sm_out = sm;
@@ -287,14 +286,13 @@ unsafe fn add_plain_sum_src(sh: &mut CParShape, first: *const c_int, arg: &CSift
     }
 }
 pub unsafe fn sift_rs_par_grp_shape_core(
-    sp: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     first: *const c_int,
-    sh: *mut CParShape,
-    has_ovf_out: *mut bool,
+    sh: &mut CParShape,
+    has_ovf_out: &mut bool,
 ) -> bool {
     unsafe {
-        let (spec, sh) = (&*sp, &mut *sh);
-        if !par_spec_base_ok(spec) || spec.calls.count() < 1 || spec.keys.count() < 1 || !par_keys_of(sp, first, sh) {
+        if !par_spec_base_ok(spec) || spec.calls.count() < 1 || spec.keys.count() < 1 || !par_keys_of(spec, first, sh) {
             return false;
         }
         let (mut has_int, mut has_ovf) = (false, false);
@@ -359,10 +357,9 @@ pub unsafe fn sift_rs_par_grp_shape_core(
     }
 }
 /* ---- 3. Distinct shape (`threads_pg_ext.c`) ---- */
-pub unsafe fn sift_rs_par_dist_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
+pub unsafe fn sift_rs_par_dist_shape(spec: &CSiftAggSpec, first: *const c_int, sh: &mut CParShape) -> bool {
     unsafe {
-        let (spec, sh) = (&*sp, &mut *sh);
-        if !par_spec_base_ok(spec) || spec.affine || !par_keys_of(sp, first, sh) {
+        if !par_spec_base_ok(spec) || spec.affine || !par_keys_of(spec, first, sh) {
             return false;
         }
         for i in 0..(sh.nk.max(0) as usize) {

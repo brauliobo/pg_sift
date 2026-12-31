@@ -9,8 +9,8 @@ use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
 use crate::host::{sift_rs_par_distinct_sizes, sift_rs_par_rows_sizes};
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::{
-    CSiftParDistinctBatch, CSiftParDistinctHooks, CSiftParDistinctRow, SIFT_KEY_HEAD,
-    sift_par_distinct_create, sift_par_distinct_ops,
+    CSiftParDistinctBatch, CSiftParDistinctHooks, CSiftParDistinctRow, SIFT_KEY_HEAD, sift_par_distinct_create,
+    sift_par_distinct_ops,
 };
 use crate::par::distinct_emit::{sift_par_distinct_each, sift_par_distinct_each_input};
 use crate::par::rows::{
@@ -147,17 +147,8 @@ unsafe fn dist_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = arg.cast::<CSiftAggParScan>();
-        sift_rs_par_dist_fill(
-            (*p).spec,
-            &raw const (*p).sh,
-            (*p).win,
-            lo,
-            sc,
-            b,
-            &raw mut (*p).w[worker as usize].rows,
-            err,
-        )
+        let p = &mut *arg.cast::<CSiftAggParScan>();
+        sift_rs_par_dist_fill(&*p.spec, &p.sh, p.win, lo, &mut *sc, &mut *b, &mut p.w[worker as usize].rows, &mut *err)
     }
 }
 unsafe fn dist_setup(p: &mut CSiftAggParScan) {
@@ -378,8 +369,8 @@ unsafe fn rows_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = arg.cast::<CSiftAggParScan>();
-        sift_rs_par_rows_fill(&raw const (*p).sh, (*p).win, lo, sc, out, &raw mut (*p).w[worker as usize].rows, err)
+        let p = &mut *arg.cast::<CSiftAggParScan>();
+        sift_rs_par_rows_fill(&p.sh, p.win, lo, &mut *sc, &mut *out, &mut p.w[worker as usize].rows, &mut *err)
     }
 }
 unsafe fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {
