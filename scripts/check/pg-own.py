@@ -25,7 +25,7 @@ LIBC = set("clock_gettime dlclose dlerror dlopen dlsym flock fma futimens getaux
            "pthread_main_np pthread_sigmask qsort sigdelset sigfillset attribute_info".split())
 NOISE = re.compile(r'//[^\n]*|/\*.*?\*/', re.S)
 BLOCK = re.compile(r'\bextern "C(?:-unwind)?" \{(.*?)\n\s*\}', re.S)
-LINKED = re.compile(r'(?:#\[link_name = "(\w+)"\]\s*)?(?:pub(?:\([^)]*\))? )?(?:safe |unsafe )?(?:fn|static(?: mut)?) (\w+)')
+LINKED = re.compile(r'(?:#\[link_name = "(\w+)"\]\s*)?(?:pub(?:\([^)]*\))? )?(?:safe |unsafe )?(?:fn|(?<!\x27)static(?: mut)?) (\w+)')
 TYPE = re.compile(r"#\[repr\(C[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))? )?(?:struct|union) (\w+)")
 CONST = re.compile(r"\bconst (\w+)\s*:")
 PREFIX = re.compile(r"(?:SIFT_PG_|PG_|SIFT_|HOST_)(?=\w)")
@@ -98,6 +98,7 @@ def selftest():
         'unsafe extern "C" {\n    pub fn palloc(n: usize) -> *mut u8;\n    pub fn sift_x();\n}': [("function", "palloc")],
         'unsafe extern "C-unwind" {\n    #[link_name = "pfree"]\n    fn release(p: *mut u8);\n    static mut work_mem: i32;\n}': [("function", "pfree"), ("function", "work_mem")],
         'pub extern "C" fn mine() {}': [],
+        'unsafe extern "C" {\n    safe fn sift_ops() -> &\'static RelationData;\n}': [],
         "#[repr(C)]\n#[derive(Debug)]\npub struct RelationData {\n    _p: [u8; 0],\n}": [("type", "RelationData")],
         "#[repr(C)]\nstruct CRelationHead {\n    rows: f64,\n}\n#[repr(C)]\nstruct PgReloptParseElt(u8);": [("type", "RelationData"), ("type", "relopt_parse_elt")],
         "#[repr(C)]\nstruct Relation {\n    _pad: [u8; 48],\n}": [],
