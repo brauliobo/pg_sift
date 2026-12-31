@@ -133,6 +133,11 @@ def p99_ratio(quiet: list, busy: list, floor_ms: float = 2.0) -> float:
     return round(p99(busy) / max(p99(quiet), floor_ms), 2)
 
 
+def p99_pair(quiet: list, busy: list, floor_ms: float = 2.0) -> dict:
+    """p99_ratio together with the quiet and busy p99 latencies in ms for the LOAD line"""
+    return {'p99_ratio': p99_ratio(quiet, busy, floor_ms), 'quiet_p99_ms': round(p99(quiet), 2), 'busy_p99_ms': round(p99(busy), 2)}
+
+
 def snap(a: str, b: str, pre: str = '', post: str = '') -> str:
     """A and B in one REPEATABLE READ snapshot (after PRE, before POST), the line of SEP between their answers"""
     return f'BEGIN ISOLATION LEVEL REPEATABLE READ; {pre}{a}; {SEP}; {b}; {post}COMMIT'
@@ -354,6 +359,7 @@ def oracle_heap(db, t: str) -> str:
 def selftest(expect):
     expect(p99([]) == 0.0 and p99(list(range(1, 101))) == 99 and p99([5]) == 5, 'p99')
     expect(p99_ratio([1.0] * 10, [5.0] * 10) == 2.5 and p99_ratio([4.0], [8.0]) == 2.0, 'p99_ratio floors the quiet p99 at 2 ms')
+    expect(p99_pair([1.25], [5.5]) == {'p99_ratio': 2.75, 'quiet_p99_ms': 1.25, 'busy_p99_ms': 5.5}, 'p99_pair')
     expect(LEAKS.search('TRAP: failed Assert') and LEAKS.search('server process (PID 1) was terminated by signal 9') and not LEAKS.search('LOG:  checkpoint'), 'leak rules')
     o = Observer(None)
     o.active, o.lock, o.lwlock, o.events = 10, 1, 3, {'SiftRowLock': 2, 'WALInsert': 1}

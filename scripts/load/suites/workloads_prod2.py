@@ -11,7 +11,7 @@ import time
 sys.dont_write_bytecode = True
 
 from cases import KILLED, PAR, LoadCase, local  # noqa: E402
-from collect import BM, N, SEP, add, base, checks, ctx_kb, engines, halves_differ, hygiene, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_ratio, snap, zipf  # noqa: E402
+from collect import BM, N, SEP, add, base, checks, ctx_kb, engines, halves_differ, hygiene, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_pair, snap, zipf  # noqa: E402
 from suites.common import Limits, fd_delta, fds, twin_do, twin_mismatch  # noqa: E402
 from suites.repl import CAP, CDC, SHAPE, catchup, conninfo, standby  # noqa: E402
 from suites.workloads_olap import WORKERS, cancels, tiered  # noqa: E402
@@ -302,7 +302,7 @@ def conc_bm25_query_storm_churn(ctx):
     busy = ctx.phase({'r': (ws[:6], storm), 'w': (ws[6:8], write), 'm': (ws[8:], maint)}, 1.8)
     ids = set().union(*(getattr(w, 'ids', set()) for w in ws[6:8]))
     mismatch = sum(w.ledger for w in ws[:6]) + sum(oracle(db, q, 'sift.enable_scan') for q in STORM)
-    return base(ctx, busy, 'r', **kept(db, 'q_doc', ids, 10 ** 6), oracle_mismatch=mismatch, p99_ratio=p99_ratio(quiet['r'].lat, busy['r'].lat), writes=busy['w'].ops)
+    return base(ctx, busy, 'r', **kept(db, 'q_doc', ids, 10 ** 6), oracle_mismatch=mismatch, **p99_pair(quiet['r'].lat, busy['r'].lat), writes=busy['w'].ops)
 
 
 STAR = ('SELECT a.region, b.cat, count(*), sum(f.v) FROM s_fact f JOIN s_d1 a USING (d1) JOIN s_d2 b USING (d2) WHERE a.region < 3 AND b.cat IN (1, 2) GROUP BY 1, 2 ORDER BY 1, 2',

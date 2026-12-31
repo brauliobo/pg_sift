@@ -10,7 +10,7 @@ import time
 sys.dont_write_bytecode = True
 
 from cases import MANIFEST, LoadCase  # noqa: E402
-from collect import AGG, BM, N, add, base, engines, kept, ledger_writes, nxt, oracle, p99_ratio, row3, tbl, zipf  # noqa: E402
+from collect import AGG, BM, N, add, base, engines, kept, ledger_writes, nxt, oracle, p99_pair, row3, tbl, zipf  # noqa: E402
 from suites.common import Limits, prepared_left  # noqa: E402
 
 SPACE = "SELECT coalesce(sum(pending_blocks), 0) FROM sift.space('{r}')"
@@ -48,7 +48,7 @@ def delta_hot_update_olap(ctx):
     total = int(db.val(f'SELECT sum(v) FROM h_tbl WHERE id <= {N}')) - s0
     db.run("VACUUM h_tbl; SELECT count(*) FROM sift.maintain('h_tbl')")
     return base(ctx, busy, 'w', **add(kept(db, 'h_tbl', ids, 10 ** 6), {'lost_rows': abs(total - sum(w.ledger for w in ws))}),
-                oracle_mismatch=oracle(db, AGG.format(t='h_tbl'), 'sift.enable_agg'), p99_ratio=p99_ratio(quiet['r'].lat, busy['r'].lat),
+                oracle_mismatch=oracle(db, AGG.format(t='h_tbl'), 'sift.enable_agg'), **p99_pair(quiet['r'].lat, busy['r'].lat),
                 pending_after=int(db.val(SPACE.format(r='h_tbl'))))
 
 

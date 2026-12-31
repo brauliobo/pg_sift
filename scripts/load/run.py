@@ -417,7 +417,7 @@ def judge(case: LoadCase, m: dict | None, bad: list, lim: Ceilings | None = None
 
 SHOWN = (('ops', 'ops', 'd'), ('lost_rows', 'lost', 'd'), ('dup_rows', 'dup', 'd'), ('oracle_mismatch', 'orc', 'd'), ('unexpected_errors', 'err', 'd'),
          ('verify_errors', 'chk', 'd'), ('false_quarantines', 'q', 'd'), ('health_errors', 'health', 'd'), ('lock_wait_pct', 'lock', '.1f'), ('lwlock_wait_pct', 'lw', '.1f'),
-         ('coarse_escalations', 'esc', 'd'), ('p99_ratio', 'rp99', '.2f'), ('p99_read_ratio', 'rrp99', '.2f'), ('scale_ratio', 'scale', '.2f'), ('ctx_kb_delta', 'ctx', 'd'),
+         ('coarse_escalations', 'esc', 'd'), ('p99_ratio', 'rp99', '.2f'), ('quiet_p99_ms', 'qp99', '.2f'), ('busy_p99_ms', 'bp99', '.2f'), ('p99_read_ratio', 'rrp99', '.2f'), ('scale_ratio', 'scale', '.2f'), ('ctx_kb_delta', 'ctx', 'd'),
          ('rss_mb_delta', 'rss', '.1f'), ('shm_used_after', 'shm', 'd'), ('shm_refusals', 'shmref', 'd'), ('tmp_files_left', 'tmp', 'd'), ('deadlocks', 'dl', 'd'),
          ('peak', 'peak', 'd'), ('l0_per_kop', 'l0k', '.1f'), ('pending_after', 'pend', 'd'), ('quarantine_missed', 'qmiss', 'd'), ('not_restarted', 'norestart', 'd'), ('meta_corrupt', 'meta', 'd'), ('unconverged', 'unconv', 'd'), ('maint_failures', 'mf', 'd'), ('drop_in_use', 'dropbusy', 'd'), ('rowlock_left', 'rowlk', 'd'), ('blocks_kept', 'blk', 'd'), ('traps_and_leaks', 'trap', 'd'),
          ('prepared_left', 'prep', 'd'), ('write_skew', 'skew', 'd'), ('unpriv_waits', 'uwait', 'd'), ('standby_mismatch', 'sbm', 'd'), ('promoted_errors', 'perr', 'd'),

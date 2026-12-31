@@ -203,6 +203,11 @@ class Harness(unittest.TestCase):
     def test_l7_no_latency_under_load_fails_the_ratio(self):
         self.assertTrue(math.isinf(collect.p99_ratio([1.0], [])))
         self.assertTrue(run.violations(Ceilings(p99_ratio=3.0), {'p99_ratio': collect.p99_ratio([1.0], [])}))
+        m = collect.p99_pair([1.25], [5.5])
+        case = LoadCase('conc_x', 'conc', lambda ctx: m, Ceilings(p99_ratio=3.0))
+        self.assertFalse(run.violations(case.limits, m))
+        out = run.line(case, ctx_of(), m, 'PASS', [], 1.0)
+        self.assertIn('rp99=2.75/3 qp99=1.25 bp99=5.50', out)
 
     def test_l7_every_suite_gets_the_crash_and_restart_hooks(self):
         out = subprocess.run(['bash', '-c', 'TAP_SCRIPTS=/s; . test/t/lib/load.bash; T=$(mktemp -d); trap "rm -rf $T" EXIT; mkdir $T/lw; dir() { echo $T/$1; }; port() { echo 1; }; crash() { :; }; real_node() { :; }; '

@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 
 from cases import KILLED, LoadCase
-from collect import AGG, BM, add, base, checks, ctx_kb, engines, halves_differ, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_ratio, row3, snap, zipf
+from collect import AGG, BM, add, base, checks, ctx_kb, engines, halves_differ, kept, mem_delta, multi_kept, nxt, oracle, oracles, p99_pair, row3, snap, zipf
 from suites.common import Limits
 from suites.repl import CAP, conninfo
 from suites.workloads_olap import cancels
@@ -245,7 +245,7 @@ def bp_low_mwm_vacuum_oltp_iso(ctx):
     db.run("VACUUM e_tbl, e_col, e_bm; SELECT count(*) FROM sift.maintain('e_tbl'); SELECT count(*) FROM sift.maintain('e_col_ix'); "
            "SELECT count(*) FROM sift.maintain('e_bm_ix'); VACUUM e_tbl, e_col, e_bm")
     m = add(multi_kept(db, 'e', ws[:4]), {'lost_rows': drift})
-    return base(ctx, busy, 'w', **m, oracle_mismatch=oracles(db), p99_ratio=p99_ratio(quiet['w'].lat, busy['w'].lat), pending_after=int(db.val(B_PENDING)),
+    return base(ctx, busy, 'w', **m, oracle_mismatch=oracles(db), **p99_pair(quiet['w'].lat, busy['w'].lat), pending_after=int(db.val(B_PENDING)),
                 maint=busy['m'].ops)
 
 

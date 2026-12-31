@@ -16,7 +16,7 @@ from typing import Callable
 sys.dont_write_bytecode = True
 
 from collect import (AGG, BM, IN_CASE, META, N, add, base, bm, checks, col, ctx_kb, engines, kept, ledger_writes, mem, mem_delta, multi_kept,  # noqa: E402
-                     nxt, oracle, oracle_heap, oracles, p99_ratio, row3, tbl, until, writers, zipf)
+                     nxt, oracle, oracle_heap, oracles, p99_pair, p99_ratio, row3, tbl, until, writers, zipf)
 
 CLASSES = ('conc', 'pool', 'tenant', 'mix', 'bp', 'fault')
 HARD = ('lost_rows', 'dup_rows', 'oracle_mismatch', 'verify_errors', 'false_quarantines', 'health_errors', 'unexpected_errors', 'tmp_files_left', 'traps_and_leaks')
@@ -88,7 +88,8 @@ class LoadCase:
 
 def conc_tbl_hotkey_zipf(ctx):
     ctx.db.run(tbl('acc') + '; UPDATE acc SET v = 0')
-    ws = ctx.sessions(10)
+    n = writers(ctx.cores)
+    ws = ctx.sessions(n + 2)
     stmts = ('UPDATE acc SET v = v + 1 WHERE id = {k} RETURNING 1',
              "INSERT INTO acc VALUES ({k}, 0, 1, '') ON CONFLICT (id) DO UPDATE SET v = acc.v + 1 RETURNING 1",
              'UPDATE acc SET v = v + 1 WHERE id = (SELECT id FROM acc WHERE id >= {k} ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING 1')
@@ -100,10 +101,11 @@ def conc_tbl_hotkey_zipf(ctx):
         k = zipf(w.seed * 104729 + i, N, 1.2)
         w.do(f'SELECT sum(v) FROM acc WHERE id BETWEEN {k} AND {k + 64}')
 
-    quiet = ctx.phase({'r': (ws[8:], read)}, 0.6)
-    busy = ctx.phase({'w': (ws[:8], write), 'r': (ws[8:], read)}, 1.5)
-    total, n, d = (int(x) for x in ctx.db.row('SELECT sum(v), count(*), count(DISTINCT id) FROM acc'))
-    return base(ctx, busy, 'w', lost_rows=abs(sum(w.ledger for w in ws) - total), dup_rows=n - d + abs(n - N), p99_ratio=p99_ratio(quiet['r'].lat, busy['r'].lat))
+    quiet = ctx.phase({'r': (ws[n:], read)}, 0.6)
+    busy = ctx.phase({'w': (ws[:n], write), 'r': (ws[n:], read)}, 1.5)
+    total, rows, d = (int(x) for x in ctx.db.row('SELECT sum(v), count(*), count(DISTINCT id) FROM acc'))
+    return base(ctx, busy, 'w', lost_rows=abs(sum(w.ledger for w in ws) - total), dup_rows=rows - d + abs(rows - N),
+                **p99_pair(quiet['r'].lat, busy['r'].lat), writers=n)
 
 
 def conc_col_slab_comb_scale(ctx):
@@ -371,7 +373,7 @@ def mix_oltp_par_olap(ctx):
     after = ctx.phase({'r': (ws[4:], olap)}, 0.6)
     ctx.obs = obs
     return base(ctx, busy, 'w', **add(multi_kept(ctx.db, 'e', ws[:4]), {'oracle_mismatch': sum(w.ledger for w in ws[4:]) + oracles(ctx.db)}),
-                p99_ratio=p99_ratio(quiet['r'].lat + after['r'].lat, busy['r'].lat))
+                **p99_pair(quiet['r'].lat + after['r'].lat, busy['r'].lat))
 
 
 def mix_pacer_autovac_iso(ctx):
@@ -395,7 +397,7 @@ def mix_pacer_autovac_iso(ctx):
     finally:
         db.run('ALTER SYSTEM RESET autovacuum; ALTER SYSTEM RESET autovacuum_naptime; SELECT pg_reload_conf()')
     return base(ctx, busy, 'w', **multi_kept(db, 'e', ws[:4]), oracle_mismatch=oracles(db), unconverged=unconv, pacer=f'{throttled}/{seen}',
-                p99_ratio=p99_ratio(quiet['w'].lat, busy['w'].lat), p99_read_ratio=p99_ratio(quiet['r'].lat, busy['r'].lat))
+                **p99_pair(quiet['w'].lat, busy['w'].lat), p99_read_ratio=p99_ratio(quiet['r'].lat, busy['r'].lat))
 
 
 def drain_cap(ctx) -> float:
