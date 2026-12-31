@@ -325,7 +325,7 @@ record!(RelPaths, paths: *mut PgList, partial: *mut PgList);
 leaf!(rel_paths(rel: *mut HostRelOptInfo) -> RelPaths);
 record!(RootInfo, baserels: *mut PgBitmapset, joins: *mut PgList, classes: *mut PgList, targets: *mut PgNode, having: *mut PgNode, pathkeys: *mut PgList, security: u64, limit: f64, fraction: f64);
 leaf!(root_info(root: *mut HostPlannerInfo) -> RootInfo);
-record!(RawIdxInfo, keys: *mut c_void, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
+record!(RawIdxInfo, keys: *const i32, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct IdxInfo {
     raw: RawIdxInfo,
@@ -354,7 +354,7 @@ pub(crate) fn idx_info(index: *mut HostIndexOptInfo) -> IdxInfo {
     let mut keys = [0i32; crate::consts::INDEX_MAX_KEYS];
     let ncols = (raw.columns.max(0) as usize).min(crate::consts::INDEX_MAX_KEYS);
     // SAFETY: PostgreSQL `IndexOptInfo.indexkeys` holds `raw.columns` attribute numbers.
-    let src = unsafe { sift_pg_base::guard::opt_slice(raw.keys.cast::<i32>(), ncols) };
+    let src = unsafe { sift_pg_base::guard::opt_slice(raw.keys, ncols) };
     keys[..src.len()].copy_from_slice(src);
     IdxInfo { raw, keys }
 }

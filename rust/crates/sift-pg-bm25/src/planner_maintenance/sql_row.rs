@@ -66,21 +66,22 @@ impl Value<'_> {
     }
 }
 
-fn put<const N: usize>(call: &HostCallInfo, row: [Value<'_>; N], result: *mut u64) -> Result<(), SiftError> {
+fn put<const N: usize>(call: &HostCallInfo, row: [Value<'_>; N], result: Option<&mut u64>) -> Result<(), SiftError> {
     const { assert!(N <= MAX_COLUMNS) };
     let (mut kinds, mut values) = ([0; N], [0; N]);
     for (at, value) in row.into_iter().enumerate() {
         (kinds[at], values[at]) = value.encode()?;
     }
     let nulls = row.map(|value| matches!(value, Value::Null));
+    let out = result.map_or(ptr::null_mut(), |r| ptr::from_mut(r));
     // SAFETY: the arrays have a value for each column, and texts and rows live as long as `row`.
-    unsafe { host_status!(bm25_pg_row, call, kinds.as_ptr(), values.as_ptr(), nulls.as_ptr(), N as i32, result) }
+    unsafe { host_status!(bm25_pg_row, call, kinds.as_ptr(), values.as_ptr(), nulls.as_ptr(), N as i32, out) }
 }
 
 /// The row that a function returns.
 pub(super) fn result<const N: usize>(call: &HostCallInfo, row: [Value<'_>; N]) -> Result<Option<u64>, SiftError> {
     let mut datum = 0;
-    put(call, row, &raw mut datum)?;
+    put(call, row, Some(&mut datum))?;
     Ok(Some(datum))
 }
 
@@ -98,6 +99,6 @@ impl<'a> ResultSet<'a> {
     }
 
     pub(super) fn put<const N: usize>(&self, row: [Value<'_>; N]) -> Result<(), SiftError> {
-        put(self.call, row, ptr::null_mut())
+        put(self.call, row, None)
     }
 }

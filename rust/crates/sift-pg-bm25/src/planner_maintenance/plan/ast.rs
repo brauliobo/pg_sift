@@ -4,7 +4,23 @@ use core::ptr;
 use pg::pg_try;
 pub(crate) use sift_bm25::plan_ast_consts::*;
 use sift_host::SiftError;
+pub(crate) use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+pub(crate) use sift_pg_base::pg::planner::live as plan_live;
 use sift_pg_base::sys::pg_layout;
+
+pub(crate) type PlanRoot<'a> = PgRef<'a, sift_pg_sys::pg::PlannerInfo>;
+pub(crate) type PlanRel<'a> = PgRef<'a, sift_pg_sys::pg::RelOptInfo>;
+pub(crate) type PlanIndex<'a> = PgRef<'a, sift_pg_sys::pg::IndexOptInfo>;
+pub(crate) type PlanNode<'a> = PgRef<'a, sift_pg_sys::pg::Node>;
+pub(crate) type PlanList<'a> = PgListRef<'a, sift_pg_sys::pg::Node>;
+pub(crate) type PlanStmt<'a> = PgRef<'a, sift_pg_sys::pg::PlannedStmt>;
+pub(crate) type PlanQuery<'a> = PgRef<'a, sift_pg_sys::pg::Query>;
+pub(crate) type PlanSet<'a> = PgSet<'a>;
+
+#[inline(always)]
+pub(crate) fn opt_node_ptr(n: Option<PlanNode<'_>>) -> *mut sift_abi::PgNode {
+    n.map_or(ptr::null_mut(), |p| p.as_ptr().cast())
+}
 /* ---- Normalized PG NodeTag discriminants ---- */
 /* ---- CustomScan / CustomPath private slot indices ---- */
 pub(crate) use crate::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
