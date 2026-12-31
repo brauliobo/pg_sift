@@ -52,8 +52,9 @@ fn grain_unit_from_const(args: PgListRef<'_, sys::Node>, is_field: bool) -> Resu
         Ok(ok.then_some((keep, stays)))
     }
 }
-fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<GrainChain>, SiftError> {
-    let n = strip_relabel_node(n);
+fn grain_chain_of(n: Option<PgRef<'_, sys::Node>>, relid: u32) -> Result<Option<GrainChain>, SiftError> {
+    let Some(n) = n else { return Ok(None) };
+    let n = strip_relabel_node(n.as_ptr().cast());
     if n.is_null() {
         return Ok(None);
     }
@@ -132,7 +133,7 @@ fn grain_chain_of(n: *const sift_abi::PgNode, relid: u32) -> Result<Option<Grain
             }
             _ => return Ok(None),
         }
-        let Some(inner) = grain_chain_of(arg, relid)? else {
+        let Some(inner) = grain_chain_of(unsafe { PgRef::from_raw(arg.cast()) }, relid)? else {
             return Ok(None);
         };
         let mut out = GrainChain { clock: 0, keep: 0, stays: 0 };
@@ -172,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     let mut stop = false;
     crate::plan::bridge::support::pg_call(|| {
         let c = unsafe { &mut *ctx.cast::<GrainWalkCtx>() };
-        if let Some(ch) = grain_chain_of(n.cast_const().cast(), c.relid)? {
+        if let Some(ch) = grain_chain_of(unsafe { PgRef::from_raw(n.cast()) }, c.relid)? {
             c.keep &= ch.keep;
             c.any = true;
             stop = c.keep == 0;
@@ -193,7 +194,9 @@ pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const c_void, relid: u32) 
     let _ = unsafe { sift_rs_plan_grain_walker_node(e.cast_mut(), (&raw mut c).cast()) };
     if c.any { c.keep } else { 0 }
 }
-fn const_text_eq(node: *const sift_abi::PgNode, expected: &str) -> Result<bool, SiftError> {
+fn const_text_eq(node: Option<PgRef<'_, sys::Node>>, expected: &str) -> Result<bool, SiftError> {
+    let Some(node) = node else { return Ok(false) };
+    let node = node.as_ptr().cast();
     if node_kind(node) != 2 {
         return Ok(false);
     }
@@ -242,7 +245,7 @@ pub fn date_trunc_source(
     let nargs = list_len(args.cast());
     let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
         && nargs == 3
-        && const_text_eq(list_nth(args.cast(), 2), "Etc/UTC")?
+        && const_text_eq(unsafe { PgRef::from_raw(list_nth(args.cast(), 2).cast()) }, "Etc/UTC")?
     {
         list_nth(args.cast(), 1)
     } else if fid == F_DATE_TRUNC_TEXT_TIMESTAMP && nargs == 2 {
@@ -257,7 +260,9 @@ pub fn date_trunc_source(
         let cargs = crate::pg::u64_const::<PgList>(cfi[4]);
         if cfid == F_TIMESTAMP_DATE {
             src = list_first(cargs.cast());
-        } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ && const_text_eq(list_first(cargs.cast()), "Etc/UTC")? {
+        } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
+            && const_text_eq(unsafe { PgRef::from_raw(list_first(cargs.cast()).cast()) }, "Etc/UTC")?
+        {
             src = list_nth(cargs.cast(), 1);
         }
     }
@@ -423,7 +428,8 @@ struct DistinctScopeWalk {
     found: bool,
     in_sublink: c_int,
 }
-fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+fn distinct_scope_ok(q: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
+    let q = q.as_ptr().cast();
     let mut qi = [ptr::null_mut::<PgList>(); 8];
     let _ = query_fields(q, qi.as_mut_ptr().cast());
     let fl = u64_p(qi[1]);
@@ -468,7 +474,10 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: 
                 ret = planner::expr_tree_walker_23_1(n.cast(), ctx.cast())?;
                 return Ok(());
             }
-            if w.in_sublink == 0 && distinct_scope_ok(n.cast_const().cast())? {
+            if w.in_sublink == 0
+                && let Some(query) = PgRef::from_raw(n.cast())
+                && distinct_scope_ok(query)?
+            {
                 w.found = true;
                 let mut qi = [ptr::null_mut::<sift_abi::PgNode>(); 8];
                 let _ = query_fields(n.cast_const().cast(), qi.as_mut_ptr().cast());

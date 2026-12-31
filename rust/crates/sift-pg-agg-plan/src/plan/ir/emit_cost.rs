@@ -276,29 +276,26 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
 pub(crate) unsafe fn star_dim_bytes(
     mode: u32,
     ktype: u32,
-    ptypes: *const u32,
-    npay: c_int,
+    ptypes: &[u32],
     rows: f64,
     width: f64,
     span: f64,
     budget: u64,
 ) -> f64 {
-    unsafe {
-        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
-        sh.mode = mode;
-        sh.nkeys = 1;
-        sh.npay = npay;
-        sh.budget = budget;
-        sh.lo_inc = true;
-        sh.hi_inc = true;
-        sh.kcls[0] = sift_star_cls_of_type(ktype);
-        for (c, &pt) in opt_slice(ptypes, npay.max(0) as usize).iter().enumerate() {
-            sh.pcls[c] = sift_star_cls_of_type(pt);
-            sh.pwidth[c] = sift_star_int_width(pt);
-        }
-        let strs = star_str_bytes(&sh, width);
-        sift_star_dense_est(&sh, rows, span, strs)
+    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
+    sh.mode = mode;
+    sh.nkeys = 1;
+    sh.npay = ptypes.len() as c_int;
+    sh.budget = budget;
+    sh.lo_inc = true;
+    sh.hi_inc = true;
+    sh.kcls[0] = sift_star_cls_of_type(ktype);
+    for (c, &pt) in ptypes.iter().enumerate() {
+        sh.pcls[c] = sift_star_cls_of_type(pt);
+        sh.pwidth[c] = sift_star_int_width(pt);
     }
+    let strs = star_str_bytes(&sh, width);
+    unsafe { sift_star_dense_est(&sh, rows, span, strs) }
 }
 fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> Result<(f64, f64, f64), SiftError> {
     let (ndims, span) = (ext.ndims, ext.dim[d as usize].span);
@@ -330,18 +327,14 @@ fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) 
     }
     Ok((1.0, passes, bytes))
 }
-pub unsafe fn sift_agg_star_reads(x: *const CSiftAggExt, d: c_int, rows: f64, width: f64, passes: *mut f64) -> f64 {
-    let Some(ext) = (unsafe { x.as_ref() }) else {
-        return 1.0;
-    };
-    let mut reads = 1.0f64;
+pub unsafe fn sift_agg_star_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> (f64, Option<f64>) {
+    let mut result = (1.0, None);
     pg_call(|| {
-        let (r, pa, _) = star_dim_bytes_and_reads(ext, d, rows, width)?;
-        reads = r;
-        unsafe { *passes = pa };
+        let (reads, passes, _) = star_dim_bytes_and_reads(ext, d, rows, width)?;
+        result = (reads, Some(passes));
         Ok(())
     });
-    reads
+    result
 }
 pub(crate) fn star_pass_cost_impl(
     ext: &CSiftAggExt,

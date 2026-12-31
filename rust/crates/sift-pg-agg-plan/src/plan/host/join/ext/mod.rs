@@ -404,18 +404,25 @@ pub fn star_dim_bytes(
     value4: u64,
     value5: u64,
 ) -> Result<u64, SiftError> {
-    Ok(Ok::<f64, SiftError>(unsafe {
+    let n = (value1 as i32).max(0) as usize;
+    if n > crate::plan::abi::star::SIFT_STAR_MAX_PAY {
+        return Err(SiftError::invalid("too many star payload types"));
+    }
+    let types = unsafe { crate::guard::opt_slice(value0.cast(), n) };
+    if types.len() != n {
+        return Err(SiftError::invalid("invalid star payload types"));
+    }
+    Ok(unsafe {
         crate::plan::ir::emit_cost::star_dim_bytes(
             a as u32,
             b as u32,
-            value0.cast(),
-            value1 as i32,
+            types,
             f64::from_bits(value2),
             value3 as i32 as f64,
             f64::from_bits(value4),
             value5,
         )
-    })?
+    }
     .to_bits())
 }
 pub fn rte_stored(a: *mut PgNode) -> Result<u64, SiftError> {
