@@ -667,13 +667,16 @@ pub fn upper_paths_impl(
                 sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast())
             })?;
         } else {
-            unnest_exists_paths_impl(
-                root.cast(),
-                input_rel.cast(),
-                output_rel.cast(),
-                extra.cast(),
-                group_exprs.cast(),
-            )?;
+            // SAFETY: caller provides live PG planner handles.
+            unsafe {
+                unnest_exists_paths_impl(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    extra.cast(),
+                    group_exprs.cast(),
+                )?;
+            }
             crate::plan::join::plan::lookup::lookup_paths_impl(
                 root.cast(),
                 input_rel.cast(),

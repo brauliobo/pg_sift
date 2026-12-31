@@ -101,7 +101,8 @@ fn merge_declared(rte: &mut CSiftAggElemRte, one: &CSiftAggElemRte, b: &mut Test
         .enumerate()
     {
         let s = node_inspect(name_node)?.cstr;
-        let at = unnest_rte_col_inner(rte, s, typ, false)?;
+        // SAFETY: `s` is a live PG string node's C string.
+        let at = unsafe { unnest_rte_col_inner(rte, s, typ, false)? };
         if at < 0 {
             return Ok(false);
         }
@@ -646,7 +647,7 @@ fn unnest_cand_hint_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> 
     }
 }
 
-pub(crate) fn unnest_exists_paths_impl(
+pub(crate) unsafe fn unnest_exists_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     out: *mut sift_abi::HostRelOptInfo,

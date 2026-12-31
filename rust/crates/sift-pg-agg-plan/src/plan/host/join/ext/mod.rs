@@ -503,7 +503,9 @@ pub fn json_cast_order_ok(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(unsafe { crate::plan::order::jsonb::json_cast_order_ok_impl(&*a.cast())? }))
 }
 pub fn two_dead_left_dim(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(i64::from(crate::plan::unnest::cells::two_dead::two_dead_left_dim_impl(a.cast())?) as u64)
+    // SAFETY: caller passes null or a live `CSiftAggExt`.
+    let ext = unsafe { a.cast::<sift_pg_agg_abi::agg::CSiftAggExt>().as_ref() };
+    Ok(i64::from(crate::plan::unnest::cells::two_dead::two_dead_left_dim_impl(ext)?) as u64)
 }
 pub fn jsonb_expr_typeof_checked(
     a: *mut PgNode,

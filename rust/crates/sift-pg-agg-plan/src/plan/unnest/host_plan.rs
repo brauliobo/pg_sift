@@ -137,7 +137,8 @@ where
         clr.arg0 = source;
         clr.i32s[0] = s_i.i32s[0];
         let _ = clr.execute();
-        let _ = mcxt_pfree(p.cast());
+        // SAFETY: `p` was allocated by `AllocatePlan` above and is not used after `step` ends.
+        let _ = unsafe { mcxt_pfree(p.cast()) };
         if !step? {
             return Ok(());
         }

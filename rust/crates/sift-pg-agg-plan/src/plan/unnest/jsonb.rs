@@ -85,7 +85,7 @@ fn field_key(
     *doc = unwrap_unnulled_phv(list_first(ni.ptrs[0].cast())?.cast())?.cast();
     Ok(text_datum_to_cstr(kn.u64s[0])?)
 }
-pub fn unnest_rte_col_inner(
+pub unsafe fn unnest_rte_col_inner(
     rte: &mut CSiftAggElemRte,
     name: *const c_char,
     typid: u32,

@@ -18,9 +18,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, requests,
 };
 use crate::plan::unnest::host::{
-    bms_is_member, bms_members, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod,
-    get_tle_by_resno, lappend, list_first, list_len, list_make2, list_nth, make_ands_explicit, make_bool_const,
-    make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
+    bms_is_member, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, get_tle_by_resno,
+    lappend, list_first, list_len, list_make2, list_nth, make_ands_explicit, make_bool_const, make_var,
+    mutator_recurse, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -43,19 +43,19 @@ struct TestResCtx {
 }
 fn semi_chained_key_rel(
     root: *mut sift_abi::HostPlannerInfo,
-    relids: *const sift_abi::PgBitmapset,
+    relids: sift_pg_base::pg::borrow::PgSet<'_>,
 ) -> Result<u32, SiftError> {
     let pinfo = crate::plan::unnest::host::planner_info(root.cast())?;
-    if bms_overlap(relids.cast(), pinfo.arg4.cast())? {
+    if bms_overlap(relids.as_ptr().cast(), pinfo.arg4.cast())? {
         return Ok(0);
     }
     let join_info = pinfo.arg5;
     let mut krelid = 0u32;
-    for r in bms_members(relids.cast()) {
+    for r in relids {
         let mut semi = false;
         for ji in crate::plan::unnest::host::list_ptrs(join_info.cast()) {
             let sj = node_inspect(ji)?;
-            if sj.i32s[0] == JOIN_SEMI && bms_is_member(r, sj.ptrs[0].cast())? {
+            if sj.i32s[0] == JOIN_SEMI && bms_is_member(r as i32, sj.ptrs[0].cast())? {
                 semi = true;
             }
         }
@@ -63,7 +63,7 @@ fn semi_chained_key_rel(
             if krelid != 0 {
                 return Ok(0);
             }
-            krelid = r as u32;
+            krelid = r;
         }
     }
     Ok(krelid)
@@ -157,7 +157,7 @@ unsafe fn test_dim_outer_ok(p: &CAggPlan, md: c_int) -> Result<bool, SiftError> 
                 (drel, drel_relid)
             }
         } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel(p.root, di.arg0.cast())?;
+            let kr = semi_chained_key_rel(p.root, sift_pg_base::pg::borrow::PgSet::from_raw(di.arg0.cast()))?;
             let br = if kr != 0 {
                 let mut r = requests::PlannerRelation::default();
                 r.arg0 = p.root.cast();

@@ -88,11 +88,6 @@ pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
 #[inline]
-pub(crate) fn bms_members<'a>(b: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    // SAFETY: Caller guarantees `b` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { sift_pg_base::pg::ast::bms_iter(b.cast()) }
-}
-#[inline]
 pub(crate) fn planner_info(root: *const sift_abi::PgNode) -> Result<requests::PlannerInfo, SiftError> {
     requests::PlannerInfo { arg0: root.cast_mut(), ..Default::default() }.execute()
 }
@@ -276,10 +271,11 @@ pub fn mcxt_repalloc(ptr: *mut sift_abi::PgNode, sz: usize) -> Result<*mut sift_
     r.u64s[0] = sz as u64;
     Ok(r.execute()?.arg0)
 }
-pub fn mcxt_pfree(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub unsafe fn mcxt_pfree(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if ptr.is_null() {
         return Ok(());
     }
+    // SAFETY: caller transfers ownership of a live palloc'd pointer.
     unsafe { crate::c::sift_host_free(ptr) };
     Ok(())
 }
@@ -396,7 +392,7 @@ pub fn pg_copy(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
     pg::ast_copy(n.cast_mut())
 }
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::expr_type(n.cast()) })
+    Ok(pg::expression_info(n.cast_mut())?.ty as u32)
 }
 pub fn expr_typmod(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     Ok(pg::expression_info(n.cast_mut())?.typmod as i32)
@@ -408,7 +404,7 @@ pub fn expr_input_collation(n: *const sift_abi::PgNode) -> Result<u32, SiftError
     Ok(pg::expression_info(n.cast_mut())?.input_collation as u32)
 }
 pub fn strip_relabel(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::strip_relabel(n.cast::<sift_pg_sys::Expr>().cast_mut()).cast() })
+    Ok(pg::ast_strip_relabel(n.cast_mut()))
 }
 pub fn strip_relabel_const(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     strip_relabel(n)
@@ -456,7 +452,7 @@ pub fn get_tle_by_resno(tlist: *const sift_abi::PgNode, resno: i32) -> Result<*m
     Ok(pg::ast_tle_by_resno(tlist.cast_mut(), resno.into()))
 }
 pub fn contain_volatile(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::contain_volatile(n.cast::<sift_pg_sys::Node>().cast_mut()) })
+    Ok(pg::ast_volatile(n.cast_mut())? != 0)
 }
 pub fn contain_subplans(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_subplans(n.cast_mut())? != 0)
@@ -503,7 +499,7 @@ pub fn list_insert_nth(
     pg::insert(l, pos.into(), x)
 }
 pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::ast::list_free(l.cast()) };
+    pg::free_list(l)?;
     Ok(())
 }
 pub fn bms_add_member(a: *mut sift_abi::PgNode, x: i32) -> Result<*mut sift_abi::PgNode, SiftError> {

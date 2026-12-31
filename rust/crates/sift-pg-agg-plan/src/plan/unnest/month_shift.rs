@@ -82,8 +82,12 @@ fn match_month_trunc(fi: &SiftUnPgNode, cols: &[CSiftAggCol]) -> Result<Option<M
     }
     let unit_str = text_datum_to_cstr(u.u64s[0])?;
     let mut munit = SIFT_MUNIT_MONTH;
-    let matched = unsafe { sift_rs_un_month_unit_by_name(unit_str, &mut munit) };
-    mcxt_pfree(unit_str.cast())?;
+    // SAFETY: `unit_str` is a live palloc'd C string from `text_datum_to_cstr`.
+    let matched = unsafe {
+        let ok = sift_rs_un_month_unit_by_name(unit_str, &mut munit);
+        mcxt_pfree(unit_str.cast())?;
+        ok
+    };
     if !matched {
         return Ok(None);
     }
@@ -307,9 +311,12 @@ fn extract_unit_month_inv(unit_node: *const sift_abi::PgNode) -> Result<bool, Si
         return Ok(false);
     }
     let s = text_datum_to_cstr(u.u64s[0])?;
-    let ok = unsafe { sift_rs_un_extract_unit_month_inv(s) };
-    mcxt_pfree(s.cast())?;
-    Ok(ok)
+    // SAFETY: `s` is a live palloc'd C string from `text_datum_to_cstr`.
+    unsafe {
+        let ok = sift_rs_un_extract_unit_month_inv(s);
+        mcxt_pfree(s.cast())?;
+        Ok(ok)
+    }
 }
 fn node_is_date_var(n: *const sift_abi::PgNode, date_attno: i32, allow_ts_cast: bool) -> Result<bool, SiftError> {
     let mut s = strip_relabel_const(n.cast())?;

@@ -155,8 +155,11 @@ unsafe fn fill_atom_spec(
             out.num_int_ok = true;
         }
     }
-    out.vcol = unnest_rte_col_inner(c.rte, key, typ, false)?;
-    out.kcol = unnest_rte_col_inner(c.rte, key, INT8OID, true)?;
+    // SAFETY: `key` is a valid C string from `fill_atom_spec`'s caller.
+    unsafe {
+        out.vcol = unnest_rte_col_inner(c.rte, key, typ, false)?;
+        out.kcol = unnest_rte_col_inner(c.rte, key, INT8OID, true)?;
+    }
     Ok(out.vcol >= 0 && out.kcol >= 0)
 }
 fn term_to_expr(t: &PathPredTerm, atoms: &[PathAtomSpec], lits: &[CLit]) -> Result<*mut sift_abi::PgNode, SiftError> {
