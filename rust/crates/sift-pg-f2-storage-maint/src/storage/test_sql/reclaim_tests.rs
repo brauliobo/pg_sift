@@ -111,7 +111,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let spec = slab_spec(rel.raw())?;
         let mut rows = new_rows(&spec)?;
         let snap = pg_xact_ctx(8)?.snap;
-        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap, &Pick::default(), &mut rows)?;
+        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap, &Pick::default(), Some(&mut rows))?;
         let (np, nrows) = (read.pages.len(), rows.len());
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }

@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
         let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift l0 slab flush".as_ptr())?;
         let (rel, spec) = (&*rel, &*spec);
         let mut rows = new_rows(spec)?;
-        let read = slab::read_slab(rel, part_id, head, spec, core::ptr::null_mut(), &Pick::default(), &mut rows)?;
+        let read = slab::read_slab(rel, part_id, head, spec, core::ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
         let started = started.as_ref().copied();
         slab::slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
     }

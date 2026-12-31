@@ -67,7 +67,7 @@ pub(super) unsafe fn slab_visible_rows(
     unsafe {
         let SlabReads { spec, snap, in_recovery } = slab_reads(store)?;
         let mut rows = new_rows(spec)?;
-        read_slab(rel, part_id, head, spec, snap, &Pick::default(), &mut rows)?;
+        read_slab(rel, part_id, head, spec, snap, &Pick::default(), Some(&mut rows))?;
         if in_recovery && !snap.is_null() {
             let mut cache = CXidCache::new_zeroed();
             sift_xid_cache_init(&mut cache, snap);
@@ -124,7 +124,7 @@ pub(super) unsafe fn slab_locate_rs(
     unsafe {
         let SlabReads { spec, snap, .. } = slab_reads(store)?;
         let (pick, mut rows) = (Pick { tid: Some(tid), cols: None }, new_rows(spec)?);
-        read_slab(&*rel, (*e).part_id, l0_head, spec, snap, &pick, &mut rows)?;
+        read_slab(&*rel, (*e).part_id, l0_head, spec, snap, &pick, Some(&mut rows))?;
         let row = rows.tids().iter().position(|&at| at == tid);
         *found_out = row.is_some();
         if let Some(row) = row {

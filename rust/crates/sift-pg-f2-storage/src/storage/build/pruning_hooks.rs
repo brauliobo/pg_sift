@@ -231,7 +231,7 @@ pub unsafe fn sift_f2d_check_l0_try(
                 spec,
                 snap,
                 &sift_f2_l0::rows::batch::Pick::default(),
-                &mut rows,
+                Some(&mut rows),
             )?;
         }
         if tv.pd_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {

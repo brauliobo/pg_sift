@@ -429,7 +429,7 @@ pub(super) fn slab_rows_within_budget(
             let budget = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
             (super::types::sift_store_snapshot(), budget)
         })?;
-        slab::read_slab(&*rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, &mut rows)?;
+        slab::read_slab(&*rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, Some(&mut rows))?;
         Ok((rows.mem_bytes() <= budget).then_some(rows))
     }
 }

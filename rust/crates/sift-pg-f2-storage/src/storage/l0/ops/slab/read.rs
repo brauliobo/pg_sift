@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostSnap};
+use sift_f2_l0::batch_wire::BatchHeader;
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_host::SiftError;
@@ -26,13 +27,14 @@ pub struct SlabRead {
     pub refs: bool,
     /// Rows that the slab refers to are no longer in the heap.
     pub gone: bool,
+    pub count: u64,
     pub pages: Vec<u32>,
 }
 
-/// Appends the rows of the slab at `head` that `pick` takes to `rows`.
+/// Appends the rows of the slab at `head` that `pick` takes to `rows`, or counts them when `rows` is `None`.
 ///
 /// # Safety
-/// `rel` must be open, `spec` that of its parts, `rows` made for it and `snap` a snapshot or null.
+/// `rel` must be open, `spec` that of its parts, `rows` (when present) made for it and `snap` a snapshot or null.
 pub unsafe fn read_slab(
     rel: &HostRel,
     part_id: u64,
@@ -40,10 +42,10 @@ pub unsafe fn read_slab(
     spec: &CSiftPartSpec,
     snap: *mut HostSnap,
     pick: &Pick<'_>,
-    rows: &mut Rows,
+    mut rows: Option<&mut Rows>,
 ) -> Result<SlabRead, SiftError> {
-    let mut granules = SlabGranules::new(rows.shared_layout());
-    let (before, mut pages) = (rows.len(), Vec::new());
+    let mut granules = rows.as_ref().map(|r| SlabGranules::new(r.shared_layout()));
+    let (before, mut count, mut pages) = (rows.as_ref().map_or(0, |r| r.len()), 0u64, Vec::new());
     for page in SlabWalk::new(rel, part_id as u32, head) {
         let page = page?;
         if page.holds_refs() {
@@ -54,13 +56,20 @@ pub unsafe fn read_slab(
         page.check()?;
         pages.push(page.blk);
         for batch in page.batches()? {
-            rows.append_batch(batch?, pick, &mut granules)?;
-            if pick.tid.is_some() && rows.len() > before {
-                return Ok(SlabRead { refs: false, gone: false, pages });
+            if let (Some(rows), Some(granules)) = (rows.as_deref_mut(), granules.as_mut()) {
+                rows.append_batch(batch?, pick, granules)?;
+                if pick.tid.is_some() && rows.len() > before {
+                    return Ok(SlabRead { refs: false, gone: false, count: (rows.len() - before) as u64, pages });
+                }
+            } else {
+                count += u64::from(BatchHeader::read(batch?)?.nrows);
             }
         }
     }
-    Ok(SlabRead { refs: false, gone: false, pages })
+    if let Some(rows) = rows {
+        count = (rows.len() - before) as u64;
+    }
+    Ok(SlabRead { refs: false, gone: false, count, pages })
 }
 
 unsafe fn read_refs(
@@ -70,7 +79,7 @@ unsafe fn read_refs(
     spec: &CSiftPartSpec,
     snap: *mut HostSnap,
     pick: &Pick<'_>,
-    rows: &mut Rows,
+    rows: Option<&mut Rows>,
 ) -> Result<SlabRead, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
@@ -83,8 +92,8 @@ unsafe fn read_refs(
         if let Some(tid) = pick.tid {
             refs.retain(|href| href.ctid.to_u64() == tid);
         }
-        let gone = href_rows(rel, spec, snap, ptr::null(), &mut refs, pick.cols, rows)?;
-        Ok(SlabRead { refs: true, gone, pages })
+        let (gone, count) = href_rows(rel, spec, snap, ptr::null(), &mut refs, pick.cols, rows)?;
+        Ok(SlabRead { refs: true, gone, count, pages })
     }
 }
 
@@ -105,7 +114,7 @@ pub unsafe fn show_slab(
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller promises it.
     unsafe {
-        let read = read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, &mut rows)?;
+        let read = read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, Some(&mut rows))?;
         if sorted {
             rows.sort()?;
         }
@@ -132,7 +141,7 @@ pub unsafe fn show_heap_rows(
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller promises it.
     unsafe {
-        href_rows(rel, spec, snap, ptr::null(), &mut refs, None, &mut rows)?;
+        href_rows(rel, spec, snap, ptr::null(), &mut refs, None, Some(&mut rows))?;
         show_rows(to, rows, spec)
     }
 }
@@ -146,7 +155,7 @@ pub unsafe fn slab_tids(rel: &HostRel, part_id: u64, head: u32, spec: &CSiftPart
         let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
         let pick = Pick { tid: None, cols: Some(&no_col) };
         // SAFETY: the caller promises it.
-        unsafe { read_slab(rel, part_id, head, spec, ptr::null_mut(), &pick, &mut rows)? };
+        unsafe { read_slab(rel, part_id, head, spec, ptr::null_mut(), &pick, Some(&mut rows))? };
         return Ok(rows.tids().to_vec());
     }
     let layout = Rc::new(layout_of(spec));

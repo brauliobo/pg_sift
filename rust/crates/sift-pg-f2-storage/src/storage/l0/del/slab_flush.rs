@@ -117,7 +117,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
         let (rel_ref, spec) = (&*rel, &*spec);
         let mut rows = new_rows(spec)?;
-        let gone = href_rows(rel_ref, spec, ptr::null_mut(), px_guard.0, &mut slab.refs, None, &mut rows)?;
+        let (gone, _) = href_rows(rel_ref, spec, ptr::null_mut(), px_guard.0, &mut slab.refs, None, Some(&mut rows))?;
         slab_publish(rel_ref, part_id, key_lo, spec, &mut rows, gone, &slab.pages, None)?;
         for i in 0..nu {
             done[i] |= settled[i];

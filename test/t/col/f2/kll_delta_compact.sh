@@ -89,9 +89,10 @@ SQL
 	out=$out$'\n'$(chain_state)$'\n'$(sketch_memory) || bail "slab measurement failed at $parts partitions"
 	mapfile -t stats <<<"$out"
 	IFS='|' read -r chain_peak chain_checks <<<"${stats[5]:-}"
-	check "the row count pass holds the slab rows of $parts partitions ($pend_peak then $chain_peak bytes)" \
+	check "the row count pass counts slab rows without holding them for $parts partitions ($pend_peak then $chain_peak bytes)" \
 		test "${stats[0]}|${stats[1]}|${stats[3]}|${stats[4]}" = "$parts|0|{1,$rows}|$parts|$parts|{1,$rows}" -a \
-		"${pend_checks:-0}" -ge "$parts" -a "${chain_checks:-0}" -ge "$parts" -a "${chain_peak:-0}" -ge "$((pend_peak + 8192))"
+		"${pend_checks:-0}" -ge "$parts" -a "${chain_checks:-0}" -ge "$parts" -a \
+		"${chain_peak:-0}" -gt 0 -a "${chain_peak:-0}" -le "$((pend_peak + 8192))"
 	chain_peaks+=("${chain_peak:-0}")
 	sql kll 'DROP TABLE peak' >/dev/null || bail "cleanup failed"
 done

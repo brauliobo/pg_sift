@@ -52,7 +52,7 @@ unsafe fn hot_flush_read_write_part(
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller has the relation open, and gives the spec of its parts.
     unsafe {
-        let read = read_slab(rel, part_id, anchor, spec, ptr::null_mut(), &Pick::default(), &mut rows)?;
+        let read = read_slab(rel, part_id, anchor, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
         if admission.is_some() {
             hot_gate(1)?;
         }

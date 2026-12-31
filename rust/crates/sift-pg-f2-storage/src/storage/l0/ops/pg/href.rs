@@ -98,7 +98,7 @@ unsafe fn open_cur_state(
             let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
             let natts = stor_rel_info(index, ptr::null_mut()).count;
             for col in 0..ncols {
-                if want_cols[col] {
+                if want_cols.get(col).copied().unwrap_or(false) {
                     let a = i32::from((*(*schema).cols.add(col)).attno);
                     if a >= 1 && a <= natts {
                         want_att[(a - 1) as usize] = true;
@@ -193,15 +193,15 @@ pub unsafe fn href_rows(
     deleted: *const CPendDelIndex,
     refs: &mut [CL0HeapRef],
     cols: Option<&[bool]>,
-    rows: &mut Rows,
-) -> Result<bool, SiftError> {
+    mut rows: Option<&mut Rows>,
+) -> Result<(bool, u64), SiftError> {
     let index = ptr::from_ref(index).cast_mut();
     // SAFETY: the caller promises it; the cursor stays open until the last row is projected.
     unsafe {
         let refs = visible_refs(snap, deleted, refs)?;
         let gone = snap.is_null() && !deleted.is_null();
         if refs.is_empty() {
-            return Ok(gone);
+            return Ok((gone, 0));
         }
         let active = BuildRuntime::run(2, 5);
         let pushed = active.result_code == 0 && (active.count == 0 || active.detail != 0);
@@ -218,19 +218,21 @@ pub unsafe fn href_rows(
             if fetch.count == 0 {
                 continue;
             }
-            let own = StorageMetadata::run_oid(5, 0, href.xmin).mode != 0;
-            let xmin = if fetch.detail != 0 { FROZEN_XID } else { href.xmin };
-            let head = RowHead { tid: href.ctid.to_u64(), xmin, cmin: if own { fetch.oid } else { 0 }, subxid: 0 };
-            heap.project(&href.ctid, false, |heap| {
-                rows.push(head, heap.key, &HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast()))
-            })?;
+            if let Some(rows) = rows.as_deref_mut() {
+                let own = StorageMetadata::run_oid(5, 0, href.xmin).mode != 0;
+                let xmin = if fetch.detail != 0 { FROZEN_XID } else { href.xmin };
+                let head = RowHead { tid: href.ctid.to_u64(), xmin, cmin: if own { fetch.oid } else { 0 }, subxid: 0 };
+                heap.project(&href.ctid, false, |heap| {
+                    rows.push(head, heap.key, &HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast()))
+                })?;
+            }
             found += 1;
         }
         drop(heap);
         if pushed {
             BuildRuntime::run(1, 13);
         }
-        Ok(gone || snap.is_null() && found < refs.len())
+        Ok((gone || snap.is_null() && found < refs.len(), found as u64))
     }
 }
 

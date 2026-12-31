@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             }
             let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
             let pick = Pick { tid: None, cols: Some(&no_col) };
-            read_slab(&*index, part_id, tail, spec, snap, &pick, &mut rows)?;
+            read_slab(&*index, part_id, tail, spec, snap, &pick, Some(&mut rows))?;
             let count = rows.len() as u32;
             let matched = s_stamped && s_blk == tail && count >= s_nrefs;
             write_opt(matched_out, matched);

@@ -633,7 +633,7 @@ pub(super) fn scan_slab_rows<'a>(
     // SAFETY: the scan has the relation, the entry and the snapshot open.
     unsafe {
         let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel, e))? } else { l0_head };
-        read_slab(&*rel, (*e).part_id, head, &f.spec, snap, &Pick { tid: None, cols }, &mut rows)?;
+        read_slab(&*rel, (*e).part_id, head, &f.spec, snap, &Pick { tid: None, cols }, Some(&mut rows))?;
     }
     lend(rows, &f.spec)
 }

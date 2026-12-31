@@ -35,7 +35,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
-use sift_pg_table::rows::new_rows;
 /* ---- SQL entrypoint replacing `approx_quantile` ---- */
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::HostCallInfo, scalar: bool) -> usize {
     let fn_name = if scalar { "sift.approx_percentile" } else { "sift.approx_quantiles" };
@@ -429,11 +428,8 @@ unsafe fn kll_parts_sketch(
                 let f = unsafe { sift_f2_rel(idx) };
                 // SAFETY: the relation and the snapshot stay until the walk is done.
                 chain += unsafe {
-                    let spec = &(*f).spec;
-                    let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
-                    let pick = Pick { tid: None, cols: Some(&no_col) };
-                    read_slab(&*idx, e.part_id, tv.l0_head, spec, snap.cast(), &pick, &mut rows)?;
-                    rows.len() as u64
+                    let pick = Pick { tid: None, cols: Some(&[]) };
+                    read_slab(&*idx, e.part_id, tv.l0_head, &(*f).spec, snap.cast(), &pick, None)?.count
                 };
             }
             if tv.pd_head != INVALID_BLOCK_NUMBER {
