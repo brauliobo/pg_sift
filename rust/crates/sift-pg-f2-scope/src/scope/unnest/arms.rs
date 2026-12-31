@@ -297,6 +297,8 @@ unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_ab
                 let offer_ptr = if (!ctx.shared_preds && ui.ps.npred > 0 && o.rows_pass) || ui.ps.npred != o.npreds {
                     ao.preds = ui.ps.pred.cast();
                     ao.npreds = ui.ps.npred;
+                    ao.psets = ptr::null_mut();
+                    ao.decided = ptr::null();
                     ao.zones = ptr::null();
                     ao.exceptions = ptr::null();
                     ao.rows_pass = false;
