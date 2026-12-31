@@ -7,7 +7,7 @@ use crate::plan::bridge::support::err_internal;
 use crate::plan::bridge::support::output_slots;
 use crate::plan::join::asof::{
     CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
-    SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_begin, sift_rs_asof_probe_step,
+    SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
 };
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
@@ -202,7 +202,8 @@ pub unsafe extern "C" fn sift_asof_probe(
     unsafe {
         let mut hit = CSiftAsofHit::default();
         crate::plan::bridge::support::pg_call(|| {
-            let act = sift_rs_asof_probe_begin(&mut *s, key, key_null, ts, ts_null, &mut hit);
+            let act;
+            (act, hit) = (&mut *s).begin_probe(key, key_null, ts, ts_null);
             if act == SIFT_ASOF_ACT_ERR_FACT_ORDER {
                 return Err(err_internal(
                     "asof join: the fact rows are not in the order of (k, ts); use sift_asof_match_arrays",

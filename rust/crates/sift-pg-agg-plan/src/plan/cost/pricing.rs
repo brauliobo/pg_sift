@@ -1,9 +1,9 @@
 use crate::plan::abi::ir::SiftRsPgCostParams;
 use sift_cost::{
-    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh, card_real_pred_bound,
-    card_rel_should_apply, card_shape_prune_factor, clause_share_exact, dim_size_exceeds_fact, group_spill_cost_exact,
-    in_test_ops_exact, key_pg_ndv, key_skew, key_top_excess, lookup_keys_guess, lookups_guess, parts_open_cost_exact,
-    preagg_scale_exact, tid_share_exact, two_shared_savings,
+    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh, card_rel_should_apply,
+    card_shape_prune_factor, clause_share_exact, dim_size_exceeds_fact, group_spill_cost_exact, in_test_ops_exact,
+    key_pg_ndv, key_skew, lookups_guess, parts_open_cost_exact, preagg_scale_exact, tid_share_exact,
+    two_shared_savings,
 };
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 #[inline]
@@ -100,19 +100,6 @@ pub unsafe fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f6
     let s = unsafe { crate::guard::opt_slice(own_costs, n as usize) };
     two_shared_savings(s)
 }
-pub fn sift_rs_f6_lookup_keys_guess(
-    has_stat: bool,
-    is_default: bool,
-    ndistinct: f64,
-    lookup_rows: f64,
-    lookup_counted: bool,
-    has_corr_cap: bool,
-    corr_cap: f64,
-) -> f64 {
-    let stat = if has_stat { Some(PgColStatIr { is_default, ndistinct, ..PgColStatIr::default() }) } else { None };
-    let cap = if has_corr_cap { Some(corr_cap) } else { None };
-    lookup_keys_guess(stat.as_ref(), lookup_rows, lookup_counted, cap)
-}
 pub fn sift_rs_f6_lookups_guess(atts: &[i16], per_dim: &[f64], n: u32, fact_rows: f64, input_rows: f64) -> f64 {
     if atts.is_empty() || per_dim.is_empty() || n == 0 {
         return 1.0;
@@ -134,57 +121,12 @@ pub unsafe fn sift_rs_f6_key_skew(ndistinct: f64, null_frac: f64, mcv_freqs: *co
     };
     key_skew(&stat)
 }
-pub unsafe fn sift_rs_f6_key_top_excess(
-    ndistinct: f64,
-    null_frac: f64,
-    mcv_freqs: *const f32,
-    n_mcv: u32,
-    keys: f64,
-    share: f64,
-) -> f64 {
-    if mcv_freqs.is_null() || n_mcv == 0 {
-        return 0.0;
-    }
-    let raw = unsafe { crate::guard::opt_slice(mcv_freqs, n_mcv as usize) };
-    let stat = PgColStatIr {
-        is_default: false,
-        ndistinct,
-        null_frac,
-        mcv_freqs: raw.iter().map(|&f| f64::from(f)).collect(),
-        ..PgColStatIr::default()
-    };
-    key_top_excess(&stat, keys, share)
-}
 pub fn sift_rs_f6_tid_share(tid_mins: &[u64], tid_maxs: &[u64], n: u32, lo: u64, hi: u64) -> f64 {
     if tid_mins.is_empty() || tid_maxs.is_empty() || n == 0 {
         return -1.0;
     }
     let (mins, maxs) = (tid_mins, tid_maxs);
     tid_share_exact(mins, maxs, lo, hi)
-}
-pub unsafe fn sift_rs_f6_card_real_pred_bound(
-    c: f64,
-    op_code: u8,
-    swapped: bool,
-    adj_op_out: *mut u8,
-    bound_out: *mut i64,
-    swapped_out: *mut bool,
-) -> bool {
-    unsafe {
-        let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
-            return false;
-        };
-        if let Some(o) = adj_op_out.as_mut() {
-            *o = adj_op;
-        }
-        if let Some(b) = bound_out.as_mut() {
-            *b = bound;
-        }
-        if let Some(f) = swapped_out.as_mut() {
-            *f = keep_flip;
-        }
-        true
-    }
 }
 pub fn sift_rs_f6_card_mstats_pg_fresh(
     rel_tuples: f64,

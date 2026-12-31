@@ -7,8 +7,8 @@ use crate::plan::bridge::support::{
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
-    sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric,
-    sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect, sift_rs_tb_trunc_unit,
+    sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
+    sift_rs_tb_trunc_unit,
 };
 use core::ffi::{c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
@@ -18,7 +18,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
-use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, MIN_TIMESTAMP, TimeInterval};
+use sift_plan_ir::agg2_time_bounds::{END_TIMESTAMP, ExtractYearPlan, MIN_TIMESTAMP, TimeInterval, extract_year_plan};
 pub const SIFT_TB_DATE_MIN: i64 = -2_451_545; // DATETIME_MIN_JULIAN (0) - POSTGRES_EPOCH_JDATE (2451545)
 pub const SIFT_TB_DATE_TS_MAX: i64 = 109_203_528 - 2_451_545 - 1; // TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1
 pub const SIFT_TB_MAX_DEPTH: usize = 6;
@@ -161,15 +161,14 @@ pub fn tb_extract_year_init(
         safe_hi: 0,
     };
     let inner = list_nth(args, 1);
-    let (mut has_lo, mut has_hi, mut ylo, mut yhi) = (false, false, 0i64, 0i64);
-    let plan = sift_rs_tb_extract_year_plan(arg_type, strat, y, has_frac, &mut has_lo, &mut ylo, &mut has_hi, &mut yhi);
-    if plan == 0 {
-        return Ok(None);
-    }
-    if plan == 1 {
-        ti.empty = true;
-        return Ok(Some((inner, ti)));
-    }
+    let (has_lo, ylo, has_hi, yhi) = match extract_year_plan(arg_type, strat, y, has_frac) {
+        None => return Ok(None),
+        Some(ExtractYearPlan::Empty) => {
+            ti.empty = true;
+            return Ok(Some((inner, ti)));
+        }
+        Some(ExtractYearPlan::Bounds { has_lo, ylo, has_hi, yhi }) => (has_lo, ylo, has_hi, yhi),
+    };
     ti.has_lo = has_lo;
     ti.has_hi = has_hi;
     if has_lo {

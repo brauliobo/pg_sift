@@ -1,7 +1,7 @@
 use core::ffi::{CStr, c_char, c_int};
 use sift_plan_ir::agg2_time_bounds::{
-    ExtractYearPlan, TimeInterval, extract_year_plan, init_op_interval, parse_year_f64, parse_year_numeric_str,
-    peel_cast_ts_to_date, peel_shift_date, peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step,
+    TimeInterval, init_op_interval, parse_year_f64, parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date,
+    peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step,
 };
 /// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -47,28 +47,6 @@ pub unsafe fn sift_rs_tb_parse_year_numeric(s: *const c_char, year_out: &mut i64
     *year_out = y;
     *has_frac_out = f;
     true
-}
-pub fn sift_rs_tb_extract_year_plan(
-    arg_type: u32,
-    strat: c_int,
-    y: i64,
-    has_frac: bool,
-    has_lo_out: &mut bool,
-    ylo_out: &mut i64,
-    has_hi_out: &mut bool,
-    yhi_out: &mut i64,
-) -> c_int {
-    match extract_year_plan(arg_type, strat, y, has_frac) {
-        None => 0,
-        Some(ExtractYearPlan::Empty) => 1,
-        Some(ExtractYearPlan::Bounds { has_lo, ylo, has_hi, yhi }) => {
-            *has_lo_out = has_lo;
-            *ylo_out = ylo;
-            *has_hi_out = has_hi;
-            *yhi_out = yhi;
-            2
-        }
-    }
 }
 pub unsafe fn sift_rs_tb_trunc_unit(
     unit: *const c_char,

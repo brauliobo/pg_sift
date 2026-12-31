@@ -77,21 +77,13 @@ impl CSiftAsofStream {
         self.prev_fact_ts = c.prev_fact_ts;
         self.st = c.st;
     }
-}
-pub fn sift_rs_asof_probe_begin(
-    s_ptr: &mut CSiftAsofStream,
-    key: i64,
-    key_null: bool,
-    ts: i64,
-    ts_null: bool,
-    hit_out: &mut CSiftAsofHit,
-) -> c_int {
-    let (s, out) = (s_ptr, &mut *hit_out);
-    let mut cur = s.cursor();
-    let (rc, hit) = asof_probe_begin(&mut cur, key, key_null, ts, ts_null);
-    s.apply_cursor(cur);
-    *out = hit;
-    rc
+    /// Starts the search for the row that goes with one fact row.
+    pub fn begin_probe(&mut self, key: i64, key_null: bool, ts: i64, ts_null: bool) -> (c_int, CSiftAsofHit) {
+        let mut cursor = self.cursor();
+        let begun = asof_probe_begin(&mut cursor, key, key_null, ts, ts_null);
+        self.apply_cursor(cursor);
+        begun
+    }
 }
 pub unsafe fn sift_rs_asof_probe_step(
     s_ptr: &mut CSiftAsofStream,

@@ -1,16 +1,18 @@
 #![cfg(feature = "host-pg")]
 
 use core::ffi::CStr;
+use sift_cost::{card_real_pred_bound, key_top_excess, lookup_keys_guess};
 use sift_pg_base::guard::opt_slice;
+use sift_plan_ir::PgColStatIr;
 
 use sift_pg_agg_plan::plan::abi::ir::SiftRsPgCostParams;
 use sift_pg_agg_plan::plan::cost::pricing::{
     SiftRsF6AggScanCostArgs, SiftRsF6GroupSpillCostArgs, sift_rs_f6_agg_scan_cost, sift_rs_f6_block_share,
-    sift_rs_f6_card_modulo_groups, sift_rs_f6_card_mstats_pg_fresh, sift_rs_f6_card_real_pred_bound,
-    sift_rs_f6_card_rel_should_apply, sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share,
-    sift_rs_f6_dim_size_exceeds_fact, sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops, sift_rs_f6_key_pg_ndv,
-    sift_rs_f6_key_skew, sift_rs_f6_key_top_excess, sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookups_guess,
-    sift_rs_f6_parts_open_cost, sift_rs_f6_preagg_scale, sift_rs_f6_tid_share, sift_rs_f6_two_shared_savings,
+    sift_rs_f6_card_modulo_groups, sift_rs_f6_card_mstats_pg_fresh, sift_rs_f6_card_rel_should_apply,
+    sift_rs_f6_card_shape_prune_factor, sift_rs_f6_clause_share, sift_rs_f6_dim_size_exceeds_fact,
+    sift_rs_f6_group_spill_cost, sift_rs_f6_in_test_ops, sift_rs_f6_key_pg_ndv, sift_rs_f6_key_skew,
+    sift_rs_f6_lookups_guess, sift_rs_f6_parts_open_cost, sift_rs_f6_preagg_scale, sift_rs_f6_tid_share,
+    sift_rs_f6_two_shared_savings,
 };
 use sift_pg_agg_plan::plan::cte::decisions::{sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason};
 use sift_pg_agg_plan::plan::hybrid::sel::{SiftGranuleSelC, SiftGranuleSelComposeArgs, sift_granule_sel_compose};
@@ -94,11 +96,12 @@ fn cost_and_cardinality_ffi_parity() {
     // SAFETY: `mcv` has 2 valid elements.
     let skew = unsafe { sift_rs_f6_key_skew(100.0, 0.0, mcv.as_ptr(), 2) };
     assert!(skew > 1.0);
-    // SAFETY: `mcv` has 2 valid elements.
-    let exc = unsafe { sift_rs_f6_key_top_excess(100.0, 0.0, mcv.as_ptr(), 2, 2.0, 0.02) };
-    assert!(exc > 0.5);
+    let stat = PgColStatIr { ndistinct: 100.0, mcv_freqs: vec![0.4, 0.2], ..PgColStatIr::default() };
+    assert!(key_top_excess(&stat, 2.0, 0.02) > 0.5);
+    assert!(key_top_excess(&PgColStatIr { mcv_freqs: Vec::new(), ..stat }, 2.0, 0.02).abs() < 1e-9);
 
-    let g = sift_rs_f6_lookup_keys_guess(true, false, 10_000.0, 10.0, false, false, 0.0);
+    let stat = PgColStatIr { ndistinct: 10_000.0, ..PgColStatIr::default() };
+    let g = lookup_keys_guess(Some(&stat), 10.0, false, None);
     assert!(g > 1.0);
     let atts = [1i16, 1i16, 2i16];
     let per_dim = [2.0, 5.0, 3.0];
@@ -121,12 +124,7 @@ fn cost_and_cardinality_ffi_parity() {
     assert!((sift_rs_f6_preagg_scale(0.5, 100.0, 1000.0) - 0.55).abs() < 1e-9);
     assert!(sift_rs_f6_dim_size_exceeds_fact(500.0, 50_000.0, 100.0, 10_000.0, true));
 
-    let mut adj = 0u8;
-    let mut bnd = 0i64;
-    let mut flp = true;
-    // SAFETY: stack out pointers are valid.
-    let ok = unsafe { sift_rs_f6_card_real_pred_bound(2.5, 1, false, &mut adj, &mut bnd, &mut flp) };
-    assert!(ok && adj == 2 && bnd == 2 && !flp);
+    assert_eq!(card_real_pred_bound(2.5, 1, false), Some((2, 2, false)));
     assert!(sift_rs_f6_card_rel_should_apply(0.9, false, 10_000.0, 1, 1000.0, 100.0));
     assert!(!sift_rs_f6_card_rel_should_apply(0.9, false, 10_000.0, 1, 1000.0, 1000.0));
     assert!((sift_rs_f6_card_shape_prune_factor(0.1, 0.05, 100.0) - 0.15).abs() < 1e-9);

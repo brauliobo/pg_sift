@@ -11,14 +11,16 @@ use crate::plan::consts::{
     TAG_OPEXPR, TAG_PARAM, TAG_VAR,
 };
 use crate::plan::cost::model::SiftCardStatsView;
-use crate::plan::cost::pricing::{sift_rs_f6_key_skew, sift_rs_f6_key_top_excess};
+use crate::plan::cost::pricing::sift_rs_f6_key_skew;
 use crate::plan::host::pg;
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
+use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_plan_ir::PgColStatIr;
 const F_SCALARLTSEL: u64 = 103;
 const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
@@ -159,7 +161,10 @@ pub(crate) fn key_skew_or_excess(
         };
         let res = match excess_args {
             Some((keys, share)) => {
-                sift_rs_f6_key_top_excess(nd, null_frac, freqs.as_ptr(), freqs.len() as u32, keys, share)
+                let mcv_freqs = freqs.iter().map(|&f| f64::from(f)).collect();
+                let stat =
+                    PgColStatIr { is_default: false, ndistinct: nd, null_frac, mcv_freqs, ..PgColStatIr::default() };
+                key_top_excess(&stat, keys, share)
             }
             None => sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32),
         };

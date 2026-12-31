@@ -12,7 +12,7 @@ use crate::plan::consts::{
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
-use crate::plan::cost::pricing::{sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookups_guess};
+use crate::plan::cost::pricing::sift_rs_f6_lookups_guess;
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
 use core::ffi::{CStr, c_char};
@@ -20,10 +20,12 @@ use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::group_spill_cost_exact;
+use sift_cost::lookup_keys_guess;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_plan_ir::PgColStatIr;
 use sift_plan_ir::PgCostParams;
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
 pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
@@ -372,16 +374,18 @@ pub fn lookup_keys_guess_rs(
     let lri = query::rel_info(lookup.cast());
     let lrows = lri.rows;
     let rows = lrows.max(1.0);
-    let (mut has_stat, mut isdefault, mut nd) = (false, true, 0.0);
+    let mut stat = None;
     if (is_corr && corr_cap > rows) || !counted {
         let ri = query::rel_info(rel.cast());
         let var = pg::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
         let stats = pg::variable_stats(root.cast(), var, 0, 0.0)?;
-        nd = stats.distinct_count;
-        isdefault = stats.default_estimate != 0;
-        has_stat = true;
+        stat = Some(PgColStatIr {
+            is_default: stats.default_estimate != 0,
+            ndistinct: stats.distinct_count,
+            ..PgColStatIr::default()
+        });
     }
-    Ok(sift_rs_f6_lookup_keys_guess(has_stat, isdefault, nd, lrows, counted, is_corr, corr_cap))
+    Ok(lookup_keys_guess(stat.as_ref(), lrows, counted, is_corr.then_some(corr_cap)))
 }
 pub fn lookups_guess_rs(
     root: *mut sift_abi::HostPlannerInfo,
