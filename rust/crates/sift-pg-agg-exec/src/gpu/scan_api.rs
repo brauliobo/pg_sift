@@ -55,6 +55,7 @@ pub struct CSiftAggTopNDevice {
     pub ncand: u32,
     pub skip: *const u64,
     pub nskip: c_int,
+    pub plan: *const sift_abi::handles::SiftPlanSnapshot,
 }
 
 /// C-ABI mirror of `SiftGpuUnit` (`src/agg/ext.h`).
@@ -96,7 +97,7 @@ pub unsafe fn pg_alloc_cx(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Resu
     unsafe { crate::common::pg_alloc_bytes(cx, bytes, 0, zero) }
 }
 #[inline]
-fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
+pub fn query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
     if attno <= 0 || q.sch.att_first.is_null() {
         return -1;
     }

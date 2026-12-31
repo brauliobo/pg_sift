@@ -491,7 +491,8 @@ unsafe fn topn_device(
         let mut rinfo = [0u64; 4];
         fast_relation(opaque(index), opaque(rinfo.as_mut_ptr()));
         let heap = c_try(|| table_open(rinfo[0] as u32, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
-        let mut dev = CSiftAggTopNDevice { cand: ptr::null(), ncand: 0, skip: ptr::null(), nskip: 0 };
+        let mut dev =
+            CSiftAggTopNDevice { cand: ptr::null(), ncand: 0, skip: ptr::null(), nskip: 0, plan: ptr::null() };
         let ordered = sift_agg_topn_leading_key_ordered(st.spec);
         let taken = c_try(|| {
             sift_agg_gpu_topn(

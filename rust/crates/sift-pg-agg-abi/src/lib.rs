@@ -125,11 +125,6 @@ const _: () = {
     );
     check_view!(core_sip_pg::SipBatch, partsort::CSiftAggBatch, [n, col, mask, tag]);
     check_view!(core_sip_pg::CSiftAggSource, partsort::CSiftAggSource, [next, skip, fetch, close]);
-    check_view!(
-        sift_pg_agg_exec::gpu::dict::PaddedDictView,
-        sift_pg_col::f2::gpu_plan::CSiftGpuDictView,
-        [n, off, bytes]
-    );
     check_view!(dist::GroupDictSrc, dict_seen::CSiftDictSrc, [n, off, bytes]);
     assert!(offset_of!(dist::GroupDictSrc, r#gen) == offset_of!(dict_seen::CSiftDictSrc, gen_id));
     check_view!(

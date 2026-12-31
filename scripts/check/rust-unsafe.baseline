@@ -3,12 +3,12 @@ TOTAL	45758	30836
 sift-ffi	323	48
 sift-mariadb	58	36
 sift-pg-agg-abi	10	18
-sift-pg-agg-exec	3629	3469
-sift-pg-agg-plan	4966	2153
+sift-pg-agg-exec	3626	3466
+sift-pg-agg-plan	4965	2152
 sift-pg-agg-plan-cold	153	127
 sift-pg-base	457	276
 sift-pg-bm25	2680	1832
-sift-pg-col	1321	925
+sift-pg-col	1320	924
 sift-pg-core	910	951
 sift-pg-f1	6591	3924
 sift-pg-f2-agg	3173	2465

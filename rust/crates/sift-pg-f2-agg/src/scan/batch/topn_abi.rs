@@ -30,7 +30,7 @@ const _: () = {
     assert!(offset_of!(CSiftTournStats, source_bytes) == 40);
     assert!(offset_of!(CSiftTournStats, secondary_rows_decoded) == 88);
     assert!(size_of::<CSiftGpuCand>() == 32);
-    assert!(size_of::<CSiftAggTopNDevice>() == 32);
+    assert!(size_of::<CSiftAggTopNDevice>() == 40);
     assert!(size_of::<CSiftAggTopNSpec>() == 320);
     assert!(offset_of!(CSiftAggTopNSpec, key) == 16);
     assert!(offset_of!(CSiftAggTopNSpec, order) == 192);

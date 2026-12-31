@@ -319,7 +319,11 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
     }
 }
 unsafe extern "C" fn top_device_cb(src: *mut c_void, dev: *const CSiftAggTopNDevice) {
-    unsafe { (&mut *src.cast::<TopSrc>()).dev = *dev };
+    unsafe {
+        let s = &mut *src.cast::<TopSrc>();
+        s.dev = *dev;
+        (*s.c).plan = s.dev.plan.cast();
+    }
 }
 unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
     unsafe {

@@ -2,7 +2,7 @@ use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc0, pwt_pg_entry};
 use crate::gpu::scan_api::CSiftGpuQueryFull;
 use crate::gpu::scan_api::CSiftGpuUnit as CSiftGpuUnitFull;
 use crate::gpu::scan_api::CSiftGpuUnits as CSiftGpuUnitsFull;
-use crate::gpu::scan_api::{CSiftGpuUnit, CSiftGpuUnits};
+use crate::gpu::scan_api::{CSiftGpuUnit, CSiftGpuUnits, query_slot};
 use crate::group::rec::CSiftAggStrIn;
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::f2::prefetch::CSiftGpuOps;
@@ -14,22 +14,10 @@ use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::handles::{SiftGpuPlan, SiftGpuQuery, SiftGpuUnit, SiftGpuUnits};
 use sift_gpu::SIFT_VK_MAXKEYS;
+pub use sift_pg_base::abi::agg_types::CSiftVkTopk;
 use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 use sift_pg_col::f2::gpu_plan::CSiftGpuDictView as DictView;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct PaddedDictView {
-    pub n: u32,
-    pub _pad: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-}
-pub use PaddedDictView as CSiftGpuDictView;
-pub use sift_pg_base::abi::agg_types::CSiftVkTopk;
-pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8, len: u32) -> i64 {
-    unsafe { dict_code_in(&*d.cast::<DictView>(), s, len) }
-}
-unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
+pub unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
     unsafe {
         let needle = if len > 0 { crate::guard::opt_slice(s, len as usize) } else { &[] };
         sift_host::sort::binary_search_usize(0, dv.n as usize, |mid| {
@@ -77,19 +65,6 @@ fn gpu_slot_is_text(q: &CSiftGpuQueryFull, slot: c_int) -> bool {
         *q.sch.leaf_kinds.add(leaf) == SIFT_CELL_STR && *q.sch.leaf_hints.add(leaf) == SIFT_CHINT_AUTO
     }
 }
-#[inline]
-fn gpu_query_slot(q: &CSiftGpuQueryFull, attno: c_int) -> c_int {
-    if attno <= 0 || q.sch.att_first.is_null() {
-        return -1;
-    }
-    let leaf = unsafe { *q.sch.att_first.add(attno as usize) };
-    for c in 0..(q.ncols as usize) {
-        if q.leaf[c] == leaf {
-            return c as i32;
-        }
-    }
-    -1
-}
 pub unsafe extern "C" fn sift_gpu_units(
     q_raw: *const SiftGpuQuery,
     p_raw: *const SiftGpuPlan,
@@ -113,7 +88,7 @@ pub unsafe extern "C" fn sift_gpu_units(
             if !q.spec.is_null() {
                 for i in 0..((*q.spec).nkeys as usize) {
                     let att = (*(*q.spec).key.add(i)).attno;
-                    if gpu_slot_is_text(q, gpu_query_slot(q, att)) {
+                    if gpu_slot_is_text(q, query_slot(q, att)) {
                         text_key = true;
                         break;
                     }

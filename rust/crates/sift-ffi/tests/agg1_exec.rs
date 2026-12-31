@@ -7,7 +7,7 @@ use core::ptr;
 use sift_agg_exec::numavg_exact_pg;
 use sift_pg_agg_exec::abi::vec::{CSiftI128, CSiftInterval16};
 use sift_pg_agg_exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
-use sift_pg_agg_exec::gpu::dict::{CSiftGpuDictView, CSiftVkTopk, sift_gpu_units_rank, sift_rs_gpu_dict_code_in};
+use sift_pg_agg_exec::gpu::dict::{CSiftVkTopk, dict_code_in, sift_gpu_units_rank};
 use sift_pg_agg_exec::group::cmp::CSiftPackSpec;
 use sift_pg_agg_exec::group::ext::sift_agg_ext_kind;
 use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan};
@@ -21,6 +21,7 @@ use sift_pg_agg_exec::win::datebin::{
     CSiftNumAvg, sift_datebin_init, sift_datebin_message, sift_datebin_one, sift_numavg_exact,
 };
 use sift_pg_agg_exec::win::tseries::CSiftDateBin;
+use sift_pg_col::f2::gpu_plan::CSiftGpuDictView;
 
 #[test]
 fn pack_plan_roundtrip_signed_and_null() {
@@ -107,12 +108,12 @@ fn ext_kind_spill_nparts_and_gpu_dict_search() {
 
     let bytes = b"alphabetagamma";
     let offs = [0u32, 5, 9, 14];
-    let dv = CSiftGpuDictView { n: 3, _pad: 0, off: offs.as_ptr(), bytes: bytes.as_ptr().cast() };
+    let dv = CSiftGpuDictView { n: 3, off: offs.as_ptr(), bytes: bytes.as_ptr().cast() };
     // SAFETY: valid dictionary view and query bytes.
-    let c_beta = unsafe { sift_rs_gpu_dict_code_in(&dv, b"beta".as_ptr(), 4) };
+    let c_beta = unsafe { dict_code_in(&dv, b"beta".as_ptr(), 4) };
     assert_eq!(c_beta, 1);
     // SAFETY: valid dictionary view and query bytes.
-    let c_delta = unsafe { sift_rs_gpu_dict_code_in(&dv, b"delta".as_ptr(), 5) };
+    let c_delta = unsafe { dict_code_in(&dv, b"delta".as_ptr(), 5) };
     assert_eq!(c_delta, -1);
 
     let mut tk = CSiftVkTopk { k: 10, ncomp: 2, comp: [0, 1, 0, 0, 0, 0, 0, 0], cover: 1 };

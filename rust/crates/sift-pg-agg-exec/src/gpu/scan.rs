@@ -11,7 +11,6 @@ use sift_gpu::scan_exec::{
 use sift_gpu::scan_plan::GpuTopnCand;
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftGpuRun` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuRun {

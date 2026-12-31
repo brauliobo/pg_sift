@@ -1,6 +1,5 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-agg-exec` (`#![forbid(unsafe_code)]`).
 
-/// C-ABI mirror of `SiftGpuCand` (`src/agg/ext.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftGpuCand {

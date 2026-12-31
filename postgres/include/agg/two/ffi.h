@@ -115,6 +115,7 @@ typedef struct SiftAggTopNDevice
 	uint32		ncand;
 	const uint64 *skip;
 	int			nskip;
+	const struct SiftPlanSnapshot *plan;	/* the list of parts the generations are of: the source reads the same one */
 } SiftAggTopNDevice;
 typedef struct SiftAggTopNSource
 {

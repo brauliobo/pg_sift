@@ -28,6 +28,8 @@ use sift_host::SiftError;
 use sift_pg_col::f2::gpu_plan::GpuPlanPriv;
 #[cfg(feature = "testing")]
 const SIFT_F2_GATE_DEVICE_READ: c_int = 147;
+#[cfg(feature = "testing")]
+const SIFT_F2_GATE_DEVICE_PLAN: c_int = 148;
 unsafe fn gpu_format(q: &mut CSiftGpuQueryFull, is_table: bool) -> Result<bool, SiftError> {
     let mut supported = false;
     crate::guard::call_host(|eb| unsafe {
@@ -49,6 +51,9 @@ unsafe fn granule_location(plan: *const CSiftGpuPlan, index: u32) -> Result<(u64
         crate::shared::externs::sift_gpu_pg_locate(plan.cast(), index.into(), &mut pid, &mut generation, &mut group, eb)
     })?;
     Ok((generation, group as u32))
+}
+unsafe fn part_list(plan: *const CSiftGpuPlan) -> *const sift_abi::handles::SiftPlanSnapshot {
+    unsafe { (*(*plan).priv_.cast::<GpuPlanPriv>()).view }
 }
 unsafe fn covered_gens(
     plan: *const CSiftGpuPlan,
@@ -88,11 +93,7 @@ unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(),
             return Err(e);
         }
         {
-            *filter = CSiftScanRowMask {
-                rows: sift_rs_gpu_cpu_rows_cb,
-                arg: handle.cast_const(),
-                plan: (*(*p).priv_.cast::<GpuPlanPriv>()).view,
-            };
+            *filter = CSiftScanRowMask { rows: sift_rs_gpu_cpu_rows_cb, arg: handle.cast_const(), plan: part_list(p) };
         }
         gpu.cpu_rows = filter.cast();
         Ok(())
@@ -338,6 +339,8 @@ unsafe fn agg_gpu_topn_inner(
         if sift_gpu_mode == SIFT_GPU_OFF || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid) {
             return Ok(false);
         }
+        #[cfg(feature = "testing")]
+        crate::abi::pg_leaves::c_try(|| sift_pg_base::pg::externs::sift_test_phase_wait(SIFT_F2_GATE_DEVICE_PLAN))?;
         let g_ptr = pg_alloc_cx(cx, size_of::<GpuQueryBox>(), true)?.cast::<GpuQueryBox>();
         let g = &mut *g_ptr;
         g.cx = cx;
@@ -375,7 +378,13 @@ unsafe fn agg_gpu_topn_inner(
         let plan = (*gr.run).plan.cast::<CSiftGpuPlan>();
         gr.skip = covered_gens(plan, cx, &mut gr.nskip)?;
 
-        *dev = CSiftAggTopNDevice { cand: cand.cast_const(), ncand, skip: gr.skip.cast_const(), nskip: gr.nskip };
+        *dev = CSiftAggTopNDevice {
+            cand: cand.cast_const(),
+            ncand,
+            skip: gr.skip.cast_const(),
+            nskip: gr.nskip,
+            plan: part_list(plan),
+        };
 
         Ok(true)
     }

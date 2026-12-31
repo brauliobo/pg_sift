@@ -690,39 +690,6 @@ typedef struct SiftGpuPlan
 	const SiftGpuOps *ops;		/* the format that made the plan */
 	struct SiftGpuPlanPriv *priv;
 } SiftGpuPlan;
-typedef struct SiftGpuRun
-{
-	bool		used;
-	char		why[160];		/* not used: why */
-	double		cpu_ms;			/* what the router estimated */
-	double		gpu_ms;
-	SiftVkMode	kernel;
-	bool		shared;			/* the worker of the server, else a device of the backend's own */
-	char		device[128];
-	double		pcie_gbps;
-	bool		rebar;
-	uint32		parts;			/* read by the device, of */
-	uint32		parts_all;		/* the parts of the manifest */
-	uint64		dead_rows;		/* the rows of the parts read that the snapshot sees deleted */
-	uint32		granules;
-	uint32		resident;
-	uint32		uploaded;
-	uint32		batches, partial_jobs;
-	uint64		bytes_up;
-	uint64		bytes_lz4;
-	SiftVkTimes times;
-	SiftGpuPlan *plan;
-	const uint64 **retry;		/* by plan granule, allocated only after a partial result */
-} SiftGpuRun;
-typedef struct SiftGpuCand
-{
-	int64		key;			/* the integer that orders the rows (a double: its order-preserving key) */
-	bool		isnull;
-	uint32		part_id;
-	uint64		part_gen;
-	uint32		granule;		/* in the part */
-	uint32		row;			/* in the granule */
-} SiftGpuCand;
 #define SIFT_GPU_EMIT_OPS		64
 #define SIFT_GPU_EMIT_POOL		16384
 typedef struct SiftGpuEmit
