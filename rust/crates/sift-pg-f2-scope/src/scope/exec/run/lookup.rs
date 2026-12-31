@@ -6,6 +6,7 @@ use crate::scope::exec::run::pg::{
     scope_dict_text, slot_col, type_ops,
 };
 use crate::scope::exec::run::time_member::read_member;
+use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ffi::c_void;
@@ -92,11 +93,15 @@ impl LookupHost {
 
     /// The names of the map keys that the scope reads, as texts.
     pub(crate) fn map_keys(&self) -> Result<Vec<Datum>, SiftError> {
-        let n = self.spec().nmap_active.max(0) as usize;
+        let spec = SpecView::new(self.spec());
+        let n = spec.nmap_active.max(0) as usize;
         // SAFETY: the list holds the map measures of the scope, whose third item is their key.
         unsafe {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.spec().map_meas.cast()).take(n);
+            let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+                spec.lists().map_measures.map_or(ptr::null(), |m| ptr::from_ref(m).cast()),
+            )
+            .take(n);
             let text = |entry: *mut c_void| {
                 let s = list_str(&*entry.cast::<sift_abi::PgList>(), 2);
                 cstring_to_text(s)
@@ -109,7 +114,7 @@ impl LookupHost {
     pub(crate) fn open(&self, k: usize) -> Result<Option<LookupSource>, SiftError> {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
-            let lk = &*self.spec().lookups.add(k);
+            let lk = &SpecView::new(self.spec()).lookup_joins()[k];
             let plan = list_nth(css_meta(&*self.css).ps_list.cast(), self.first_plan + k as i32)
                 .cast::<sift_pg_sys::pg::PlanState>();
             let nout = lk.nout.max(0) as usize;
@@ -144,7 +149,7 @@ impl LookupHost {
         // SAFETY: `source` was opened for relation `k`, so that its rows have the columns of the description.
         unsafe {
             let sp = self.spec();
-            let lk = &*sp.lookups.add(k);
+            let lk = &SpecView::new(sp).lookup_joins()[k];
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let Some(slot) = child_next(&mut *source.plan)? else {
                 return Ok(LookupRead::End);
@@ -193,7 +198,7 @@ impl LookupHost {
         // SAFETY: the scope describes as many groups as it counts; their types are looked up in the catalog.
         unsafe {
             let sp = &*self.spec;
-            for lg in sift_pg_base::guard::opt_slice(sp.lookup_groups, sp.nlookup_groups.max(0) as usize) {
+            for lg in SpecView::new(sp).lookup_groups() {
                 let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
                 if lg.is_key && ops.is_none() {
                     return Ok(false);

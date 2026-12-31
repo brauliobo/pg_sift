@@ -252,8 +252,8 @@ pub unsafe fn scope_input_layout(
             }
         }
         // SAFETY: `join_filter_refs` is a valid PG list on `CScopeSpec` when non-null.
-        if let Some(jfr) = unsafe { sp.join_filter_refs.cast::<sift_abi::PgList>().as_ref() } {
-            let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
+        if let Some(jfr) = unsafe { spec.lists() }.join_filters {
+            let njfr = unsafe { crate::scope::exec::run::pg::list_len(core::ptr::from_ref(jfr).cast()) };
             for r in 0..njfr {
                 // SAFETY: `r < njfr`.
                 let (jk, _) = unsafe { crate::scope::exec::run::pg::list_int_pair(jfr, r) };

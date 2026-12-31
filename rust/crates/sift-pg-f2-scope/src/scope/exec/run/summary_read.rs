@@ -169,16 +169,21 @@ pub(super) unsafe fn lc_emit_group(
     }
 }
 pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[u8]]) -> Vec<LcFilterDescC> {
-    let lc_filters = SpecView::new(sp).lc_filters();
+    let spec = SpecView::new(sp);
+    let lc_filters = spec.lc_filters();
+    let values = unsafe { spec.lists() }.filter_values;
     let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(lc_filters.len());
     for &lf in lc_filters {
         if lf.op == SLC_FLT_ROLLUP_ARM {
             continue;
         }
         let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
-            // SAFETY: `sp.lc_filter_vals` is a valid PG string list indexed by `lf.val_idx`.
-            let s_sl = unsafe { list_str(&*sp.lc_filter_vals.cast::<sift_abi::PgList>(), i32::from(lf.val_idx)) };
-            dict.iter().position(|&entry| entry == s_sl).map_or(-2, |idx| idx as i32)
+            values
+                .and_then(|list| {
+                    let value = unsafe { list_str(list, i32::from(lf.val_idx)) };
+                    dict.iter().position(|&entry| entry == value)
+                })
+                .map_or(-2, |idx| idx as i32)
         } else {
             -1
         };

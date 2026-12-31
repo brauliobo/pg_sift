@@ -1,5 +1,6 @@
 use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::exec::views::SpecView;
 use crate::shared::CSiftAggCall;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -75,8 +76,8 @@ pub fn scope_spec_ints(s: &CScopeSpec) -> Vec<i32> {
         summary_gen: s.summary_gen,
         offset: s.offset,
     };
-    let (cols, aggs_raw) =
-        unsafe { (opt_slice(s.col, s.ncols.max(0) as usize), opt_slice(s.agg, s.naggs.max(0) as usize)) };
+    let spec = SpecView::new(s);
+    let (cols, aggs_raw) = (spec.cols(), spec.aggs());
     let aggs: Vec<SpecAggWire> = aggs_raw
         .iter()
         .map(|a| SpecAggWire {
@@ -152,14 +153,8 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
 }
 /// The integers of `s` that only its extended forms carry.
 pub fn scope_spec_extra_ints(s: &CScopeSpec) -> Vec<i32> {
-    let (kr, td, lk, lg) = unsafe {
-        (
-            opt_slice(s.key_rel_groups, s.nkey_rel_groups.max(0) as usize),
-            opt_slice(s.topk_dims, s.ntopk_dims.max(0) as usize),
-            opt_slice(s.lookups, s.nlookups.max(0) as usize),
-            opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize),
-        )
-    };
+    let spec = SpecView::new(s);
+    let (kr, td, lk, lg) = (spec.key_rel_groups(), spec.topk_dims(), spec.lookup_joins(), spec.lookup_groups());
     let ns = if s.map_each { s.nmap_active.max(1) as usize } else { 0 };
     let mut extra = ScopeSpecExtra {
         key_rel_groups: kr.iter().copied().map(to_key_group_wire).collect(),

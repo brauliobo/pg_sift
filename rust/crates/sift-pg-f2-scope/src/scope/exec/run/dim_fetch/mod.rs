@@ -22,6 +22,7 @@ use crate::scope::exec::run::pg::{
     list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col,
     type_ops,
 };
+use crate::scope::exec::views::SpecView;
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
@@ -47,34 +48,31 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::Node;
 
 pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
-    unsafe {
-        if sp.nlookups > 0 {
-            return true;
-        }
-        if !sp.has_dim_usage {
-            return false;
-        }
-        if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
-            return true;
-        }
-        if opt_slice(sp.dim_groups, sp.ngroup_dims.max(0) as usize).iter().any(|g| g.join == -2) {
-            return true;
-        }
-        for a in opt_slice(sp.agg, sp.naggs.max(0) as usize) {
-            if a.kind == SAGG_MIN
-                || a.kind == SAGG_MAX
-                || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
-                || (1..=63).contains(&a.fclause)
-                || (a.kind != SAGG_COUNT_STAR
-                    && (a.arg.typid == NUMERICOID
-                        || a.restype == NUMERICOID
-                        || agg_class_of_oid(a.restype) == SAGG_C_F64))
-            {
-                return true;
-            }
-        }
-        false
+    let spec = SpecView::new(sp);
+    if sp.nlookups > 0 {
+        return true;
     }
+    if !sp.has_dim_usage {
+        return false;
+    }
+    if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
+        return true;
+    }
+    if spec.dim_groups().iter().any(|g| g.join == -2) {
+        return true;
+    }
+    for a in spec.aggs() {
+        if a.kind == SAGG_MIN
+            || a.kind == SAGG_MAX
+            || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
+            || (1..=63).contains(&a.fclause)
+            || (a.kind != SAGG_COUNT_STAR
+                && (a.arg.typid == NUMERICOID || a.restype == NUMERICOID || agg_class_of_oid(a.restype) == SAGG_C_F64))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 unsafe fn prepare_one_dim_join(
@@ -88,7 +86,7 @@ unsafe fn prepare_one_dim_join(
     unsafe {
         let is_ext = ext.is_some();
         let max_keys = if is_ext { SIFT_SCOPE_DIM_EXT_MAX_KEYS } else { SIFT_SCOPE_DIM_JOIN_MAX_KEYS };
-        let dj = &opt_slice(sp.dim_joins, sp.ndim_joins.max(0) as usize)[join_idx];
+        let dj = &SpecView::new(sp).dim_joins()[join_idx];
         let n_flt = if is_ext { dj.nfilters.max(0) as usize } else { 0 };
         let n_out = if is_ext { dj.nout.max(0) as usize } else { 0 };
         let mut out_len = vec![0i16; n_out];
@@ -253,8 +251,10 @@ pub unsafe fn dim_prepare_common(
                 return Ok(rc);
             }
         }
-        let sp_dim_groups = opt_slice(sp.dim_groups, ngd);
-        let sp_dim_joins = opt_slice(sp.dim_joins, ndj);
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let sp_dim_groups = spec.dim_groups();
+        let sp_dim_joins = spec.dim_joins();
         if let Some(ex) = ext.as_deref_mut() {
             let ex_groups = opt_slice_mut(ex.groups, ngd);
             for (g, dg) in ex_groups.iter_mut().zip(sp_dim_groups) {
@@ -266,9 +266,12 @@ pub unsafe fn dim_prepare_common(
             }
         }
         let dx_filters = opt_slice_mut(dx.filters, ndf);
-        for (fe, flt) in dx_filters.iter_mut().zip(opt_slice(sp.dim_filters, ndf)) {
+        for (fe, flt) in dx_filters.iter_mut().zip(spec.dim_filters()) {
             if flt.op == SDFLT_EQ_STR {
-                let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), flt.str_idx);
+                let bytes = list_str(
+                    lists.dimensions.ok_or_else(|| SiftError::invariant("missing dimension values"))?,
+                    flt.str_idx,
+                );
                 let code = scope_dict_find(sc.meta(), bytes)?;
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
@@ -305,24 +308,30 @@ pub unsafe fn dim_prepare_common(
             ex.fclause_missing = pg_alloc(na * size_of::<bool>(), true)?.cast();
             let fc_code = opt_slice_mut(ex.fclause_code, naggs);
             let fc_miss = opt_slice_mut(ex.fclause_missing, naggs);
-            for (j, a) in opt_slice(sp.agg, naggs).iter().enumerate() {
+            for (j, a) in spec.aggs().iter().enumerate() {
                 let fc = a.fclause;
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
-                    let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), idx);
+                    let bytes = list_str(
+                        lists.dimensions.ok_or_else(|| SiftError::invariant("missing dimension values"))?,
+                        idx,
+                    );
                     let code = scope_dict_find(sc.meta(), bytes)?;
                     fc_code[j] = if code >= 0 { code } else { -1 };
                     fc_miss[j] = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
-                    let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), idx);
+                    let bytes = list_str(
+                        lists.dimensions.ok_or_else(|| SiftError::invariant("missing dimension values"))?,
+                        idx,
+                    );
                     let v = core::str::from_utf8(bytes).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
                     fc_code[j] = v;
                 }
             }
             let mut flt_at = layout.expr_dim_flt_nulls.0;
-            if let Some(jfr) = sp.join_filter_refs.cast::<sift_abi::PgList>().as_ref() {
-                let njfr = list_len(sp.join_filter_refs.cast());
+            if let Some(jfr) = lists.join_filters {
+                let njfr = list_len(ptr::from_ref(jfr).cast());
                 for r in 0..njfr {
                     let (jk, sl) = list_int_pair(jfr, r);
                     let nulls = ex_joins[jk as usize].filter_nulls;
@@ -351,11 +360,12 @@ pub unsafe fn dim_prepare_common(
                     }
                     ex.derived = cached;
                 } else {
-                    let nds = list_len(sp.dim_strs.cast());
+                    let dims = lists.dimensions.map_or(ptr::null(), |v| ptr::from_ref(v).cast());
+                    let nds = list_len(dims);
                     let mut derived = vec![CSiftScopeDerivedDim::NONE; ngd.max(1)];
                     let mut ok = true;
                     for (dst, dg) in derived.iter_mut().zip(sp_dim_groups).filter(|(_, dg)| dg.join == -2) {
-                        let expr = PgRef::from_raw(list_nth(sp.dim_strs.cast(), dg.attr).cast::<Node>());
+                        let expr = PgRef::from_raw(list_nth(dims, dg.attr).cast::<Node>());
                         let made = match expr {
                             Some(expr) if dg.attr < nds => derived_dimension(&*css_p, expr)?,
                             _ => None,
@@ -385,7 +395,7 @@ pub unsafe fn collect_active_fks(
 ) -> Result<bool, SiftError> {
     unsafe {
         let ndj = sp.ndim_joins.max(0) as usize;
-        let sp_dim_joins = opt_slice(sp.dim_joins, ndj);
+        let sp_dim_joins = SpecView::new(sp).dim_joins();
         let ext_joins = opt_slice_mut(ext.joins, ndj);
         for (je, dj) in ext_joins.iter_mut().zip(sp_dim_joins) {
             let dim = dj.dim;

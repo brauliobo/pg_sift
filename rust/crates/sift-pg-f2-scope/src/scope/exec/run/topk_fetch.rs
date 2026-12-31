@@ -6,6 +6,7 @@ use crate::scope::exec::run::pg::{
     BtreeCursor, btree_eq_col, css_meta, datum_copy, eval_expr, init_expr, list_first_int, list_nth, pg_alloc,
     slot_col, tlist_varattno, type_ops,
 };
+use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::c_void;
@@ -100,9 +101,12 @@ pub unsafe fn topk_run(
         };
         let mut patched = sp.tie_col > 0 && is_patched(first_of(sp.tie_col));
         let nk = scan_spec.keys.len();
-        let nd = sp.ntopk_dims.max(0) as usize;
+        let spec = SpecView::new(&sp);
+        let topk_dims = spec.topk_dims();
+        let topk_exprs = spec.lists().topk_exprs;
+        let nd = topk_dims.len();
         let scan_keys = &scan_spec.keys[..nk];
-        let topk_dims = opt_slice(sp.topk_dims, nd);
+
         let mut leaves: Vec<i32> = Vec::with_capacity(nk + nd + 3);
         for kc in scan_keys {
             if kc.attno > 0 {
@@ -282,8 +286,9 @@ pub unsafe fn topk_run(
                 let Some((SCOPE_COL_TOPK_DIM, eidx)) = scope_col_decode(kc.attno) else {
                     continue;
                 };
-                let pair = list_nth(sp.topk_dim_exprs.cast(), eidx as i32);
-                let d_idx = list_first_int(&*sp.topk_dim_exprs.cast::<PgList>(), eidx as i32);
+                let exprs = topk_exprs.ok_or_else(|| SiftError::invariant("missing top-k expressions"))?;
+                let pair = list_nth(core::ptr::from_ref(exprs).cast(), eidx as i32);
+                let d_idx = list_first_int(exprs, eidx as i32);
                 if d_idx != d as i32 {
                     continue;
                 }

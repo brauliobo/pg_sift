@@ -634,52 +634,49 @@ pub(super) unsafe fn prepare_lc_dim_target<S: SlcRangeSource>(
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
 ) -> Option<LcDimTarget> {
-    unsafe {
-        if sp.ngroup_dims != 1 || sp.dim_groups.is_null() {
-            st.inexact = true;
-            st.fallback = c"list cube dim requires a single scope dimension".as_ptr();
-            return None;
-        }
-        if !reader.is_day_bucketed() || !reader.has_dim() {
-            st.inexact = true;
-            st.fallback = c"list cube dim section is unavailable".as_ptr();
-            return None;
-        }
-        let dg = *sp.dim_groups;
-        if dg.join != -1 && dg.join != -2 {
-            st.inexact = true;
-            st.fallback = c"list cube dim join is unsupported".as_ptr();
-            return None;
-        }
-        let Some(dim_desc) =
-            reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
-        else {
-            st.inexact = true;
-            st.fallback = c"list cube dim descriptor is missing".as_ptr();
-            return None;
-        };
-        if !dim_desc.is_complete() {
-            st.inexact = true;
-            st.fallback = c"list cube dim descriptor is incomplete".as_ptr();
-            return None;
-        }
-        if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
-            st.inexact = true;
-            st.fallback = c"list cube derived dim state not initialized".as_ptr();
-            return None;
-        }
-        let Ok(dim_dict_owned) = reader.read_dim_dict() else {
-            st.inexact = true;
-            return None;
-        };
-        Some(LcDimTarget {
-            dim_idx: dim_desc.dim_idx,
-            dim_kind: dim_desc.dim_kind,
-            out_type: dg.r#type,
-            is_derived: dg.join == -2,
-            dim_dict_owned,
-        })
+    let [dg] = SpecView::new(sp).dim_groups() else {
+        st.inexact = true;
+        st.fallback = c"list cube dim requires a single scope dimension".as_ptr();
+        return None;
+    };
+    if !reader.is_day_bucketed() || !reader.has_dim() {
+        st.inexact = true;
+        st.fallback = c"list cube dim section is unavailable".as_ptr();
+        return None;
     }
+
+    if dg.join != -1 && dg.join != -2 {
+        st.inexact = true;
+        st.fallback = c"list cube dim join is unsupported".as_ptr();
+        return None;
+    }
+    let Some(dim_desc) = reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
+    else {
+        st.inexact = true;
+        st.fallback = c"list cube dim descriptor is missing".as_ptr();
+        return None;
+    };
+    if !dim_desc.is_complete() {
+        st.inexact = true;
+        st.fallback = c"list cube dim descriptor is incomplete".as_ptr();
+        return None;
+    }
+    if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
+        st.inexact = true;
+        st.fallback = c"list cube derived dim state not initialized".as_ptr();
+        return None;
+    }
+    let Ok(dim_dict_owned) = reader.read_dim_dict() else {
+        st.inexact = true;
+        return None;
+    };
+    Some(LcDimTarget {
+        dim_idx: dim_desc.dim_idx,
+        dim_kind: dim_desc.dim_kind,
+        out_type: dg.r#type,
+        is_derived: dg.join == -2,
+        dim_dict_owned,
+    })
 }
 
 pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(

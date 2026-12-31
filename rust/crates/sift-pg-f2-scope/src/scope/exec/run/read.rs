@@ -10,7 +10,7 @@ use sift_abi::PgCustomScanState;
 use sift_host::SiftError;
 
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
-    unsafe { sp.map_slot_vals.cast::<sift_abi::PgList>().as_ref().is_some_and(|msv| const_lists_equal(msv, i, j)) }
+    unsafe { SpecView::new(sp).lists().map_slots.is_some_and(|msv| const_lists_equal(msv, i, j)) }
 }
 
 pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {

@@ -9,6 +9,7 @@ use crate::scope::exec::run::pg::{
     scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
+use crate::scope::exec::views::SpecView;
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::open::KeyCodes;
 use crate::scope::store::structs::ScopeHandle;
@@ -177,9 +178,7 @@ pub unsafe fn dim_sets_prepare(
 ) -> Result<(), SiftError> {
     let cm = unsafe { css_meta(css) };
     let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
-    for (f, flt) in
-        unsafe { sift_pg_base::guard::opt_slice(sp.dim_filters, sp.ndim_filters.max(0) as usize) }.iter().enumerate()
-    {
+    for (f, flt) in SpecView::new(sp).dim_filters().iter().enumerate() {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
             let expr = unsafe { list_nth(cm.expr_list.cast(), layout.expr_dim_sets.0 + idx) };

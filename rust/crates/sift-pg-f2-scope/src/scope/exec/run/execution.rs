@@ -7,6 +7,7 @@ use crate::scope::exec::run::dim_fetch::dim_input_datum;
 use crate::scope::exec::run::pg::{
     PV_MAP_DIM, PV_MERGE_SORT, datum_copy, eq2_coll, f2s_pg_phase_visit, hash1_coll, list_int_pair,
 };
+use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -34,10 +35,12 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
         return false;
     };
     unsafe {
-        let (jk, slot) = list_int_pair(&*sp.join_filter_refs.cast::<sift_abi::PgList>(), idx);
+        let spec = SpecView::new(sp);
+        let Some(refs) = spec.lists().join_filters else { return false };
+        let (jk, slot) = list_int_pair(refs, idx);
         let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
         if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
-            return (*sp.dim_joins.add(jk as usize)).left
+            return spec.dim_joins()[jk as usize].left
                 && !eje.filter_nulls.is_null()
                 && *eje.filter_nulls.add(slot as usize);
         }
@@ -97,9 +100,10 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
     s: i32,
 ) -> DimGroupMeta {
     unsafe {
-        let dg = &*sp.dim_groups.add(s as usize);
+        let spec = SpecView::new(sp);
+        let dg = &spec.dim_groups()[s as usize];
         let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
-        let left_join = dg.join >= 0 && (*sp.dim_joins.add(dg.join as usize)).left;
+        let left_join = dg.join >= 0 && spec.dim_joins()[dg.join as usize].left;
         let (null_val, null_isnull) = if let Some(ex) = ext {
             if !ex.groups.is_null() {
                 let g = &*ex.groups.add(s as usize);
@@ -121,7 +125,7 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
     gkey: i64,
 ) -> Result<(Datum, bool), SiftError> {
     unsafe {
-        let dg = &*(sp_p).dim_groups.add(s as usize);
+        let dg = &SpecView::new(sp_p).dim_groups()[s as usize];
         dim_input_datum(sc, dg.dim, dg.r#type, gkey)
     }
 }

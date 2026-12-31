@@ -6,6 +6,7 @@ use crate::scope::exec::run::pg::{
     list_const, list_nth, pg_mcxt_reset, push_row_raw, scan_col_typid, scube_copy, state_tail,
 };
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
+use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::ptr;
@@ -30,13 +31,11 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 }
 
 #[inline]
-unsafe fn period_col_val(sp: &CScopeSpec, period: i32, lidx: usize) -> (Datum, bool) {
-    if period < 0 {
-        (0, true)
-    } else {
-        let p_list = unsafe { &*list_nth(sp.period_labels.cast(), period).cast::<sift_abi::PgList>() };
-        unsafe { list_const(p_list, lidx as i32) }
-    }
+unsafe fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
+    let Some(list) = list.filter(|_| row >= 0) else { return (0, true) };
+    let inner = unsafe { list_nth(ptr::from_ref(list).cast(), row) };
+    let Some(values) = (unsafe { inner.cast::<sift_abi::PgList>().as_ref() }) else { return (0, true) };
+    unsafe { list_const(values, col) }
 }
 
 pub unsafe fn dim_push_row(
@@ -48,10 +47,12 @@ pub unsafe fn dim_push_row(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
-        let ncols = sp.ncols.max(0) as usize;
-        for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols).iter().enumerate() {
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let cols = spec.cols();
+        for (i, &ci) in cols.iter().enumerate() {
             if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
-                let (cv, cn) = period_col_val(sp, st.period, lidx);
+                let (cv, cn) = nested_const(lists.periods, st.period, lidx as i32);
                 n[i] = cn;
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
@@ -72,11 +73,12 @@ pub unsafe fn emit_zero_row(
     include_keys_col: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
+        let spec = SpecView::new(sp);
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
+        let mut v = vec![0usize; cols.len().max(1)];
+        let mut n = vec![false; cols.len().max(1)];
+        for (i, &c) in cols.iter().enumerate() {
             let is_cnt = c >= 0 && {
                 let k = sp_aggs[c as usize].kind;
                 k == SAGG_COUNT_STAR || k == SAGG_COUNT || k == SAGG_COUNT_DISTINCT
@@ -110,17 +112,18 @@ unsafe fn emit_dim_bucket_row(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        let sp_dgroups = opt_slice(sp.dim_groups, sp.ngroup_dims.max(0) as usize);
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
+        let sp_dgroups = spec.dim_groups();
         let nkr = sp.nkey_rel_groups.max(0) as usize;
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
+        let mut v = vec![0usize; cols.len().max(1)];
+        let mut n = vec![false; cols.len().max(1)];
+        for (i, &c) in cols.iter().enumerate() {
             if let Some(gr) = grp_rep {
                 if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
-                    let mlist = &*list_nth(sp.map_slot_vals.cast(), gr).cast::<sift_abi::PgList>();
-                    let (mv, mn) = list_const(mlist, mkidx as i32);
+                    let (mv, mn) = nested_const(lists.map_slots, gr, mkidx as i32);
                     n[i] = mn;
                     v[i] = mv;
                     continue;
@@ -222,12 +225,14 @@ pub unsafe fn emit_lookup_bucket(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
         let nkr = sp.nkey_rel_groups.max(0) as usize;
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
+        let mut v = vec![0usize; cols.len().max(1)];
+        let mut n = vec![false; cols.len().max(1)];
+        for (i, &c) in cols.iter().enumerate() {
             if c >= 0 {
                 let a = &sp_aggs[c as usize];
                 if a.kind == SAGG_COUNT_DISTINCT {
@@ -260,8 +265,7 @@ pub unsafe fn emit_lookup_bucket(
                         v[i] = dv[idx];
                     }
                     SCOPE_COL_MAP_KEY => {
-                        let mlist = &*list_nth(sp.map_slot_vals.cast(), grp_rep).cast::<sift_abi::PgList>();
-                        let (mv, mn) = list_const(mlist, idx as i32);
+                        let (mv, mn) = nested_const(lists.map_slots, grp_rep, idx as i32);
                         n[i] = mn;
                         v[i] = mv;
                     }
@@ -309,12 +313,13 @@ pub unsafe fn bin_band_emit_total_row(
     total_dist: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let spec = SpecView::new(sp);
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
         let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, -1);
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
+        let mut v = vec![0usize; cols.len().max(1)];
+        let mut n = vec![false; cols.len().max(1)];
+        for (i, &ci) in cols.iter().enumerate() {
             let dec = scope_col_decode(ci);
             if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
                 n[i] = true;
@@ -352,25 +357,26 @@ pub unsafe fn bin_band_emit_leaf(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut emitted = false;
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
         for b in 0..(sp.nbin_bands.max(0) as usize) {
             let bm = if map_slot_rep >= 0 { sp.bin_band_masks[b] & 31 } else { sp.bin_band_masks[b] };
             if bin_band_rows(&l.bin_n, l.nnull, bm) == 0 {
                 continue;
             }
-            let mut v = vec![0usize; ncols.max(1)];
-            let mut n = vec![false; ncols.max(1)];
-            for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
+            let mut v = vec![0usize; cols.len().max(1)];
+            let mut n = vec![false; cols.len().max(1)];
+            for (i, &ci) in cols.iter().enumerate() {
                 let dec = scope_col_decode(ci);
                 if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
-                    let (bv, bn) = list_const(&*sp.bin_band_vals.cast::<sift_abi::PgList>(), b as i32);
+                    let (bv, bn) = lists.bands.map_or((0, true), |bands| list_const(bands, b as i32));
                     n[i] = bn;
                     v[i] = bv;
                 } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
                     let mkidx = dec.map_or(0, |(_, idx)| idx as i32);
-                    let mlist = &*list_nth(sp.map_slot_vals.cast(), map_slot_rep).cast::<sift_abi::PgList>();
-                    let (mv, mn) = list_const(mlist, mkidx);
+                    let (mv, mn) = nested_const(lists.map_slots, map_slot_rep, mkidx);
                     n[i] = mn;
                     v[i] = mv;
                 } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
@@ -456,16 +462,17 @@ pub unsafe fn emit_map_each_group(
                 None,
             );
         }
-        let ncols = sp.ncols.max(0) as usize;
-        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let spec = SpecView::new(sp);
+        let lists = spec.lists();
+        let cols = spec.cols();
+        let sp_aggs = spec.aggs();
         let c_leaf = opt_slice(c.leaf, use_attno as usize + 1);
-        let mut v = vec![0usize; ncols.max(1)];
-        let mut n = vec![false; ncols.max(1)];
-        for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
+        let mut v = vec![0usize; cols.len().max(1)];
+        let mut n = vec![false; cols.len().max(1)];
+        for (i, &ci) in cols.iter().enumerate() {
             let dec = scope_col_decode(ci);
             if let Some((SCOPE_COL_MAP_KEY, mkidx)) = dec {
-                let mlist = &*list_nth(sp.map_slot_vals.cast(), grp_rep_g).cast::<sift_abi::PgList>();
-                let (mv, mn) = list_const(mlist, mkidx as i32);
+                let (mv, mn) = nested_const(lists.map_slots, grp_rep_g, mkidx as i32);
                 n[i] = mn;
                 v[i] = mv;
             } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
@@ -601,11 +608,13 @@ pub unsafe fn emit_row(
         let reset_row = sift_pg_base::pg::mcxt_current() != st.row_cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
-            let ncols = sp.ncols.max(0) as usize;
-            let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
-            let mut v = vec![0usize; ncols.max(1)];
-            let mut n = vec![false; ncols.max(1)];
-            for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
+            let spec = SpecView::new(sp);
+            let lists = spec.lists();
+            let cols = spec.cols();
+            let sp_aggs = spec.aggs();
+            let mut v = vec![0usize; cols.len().max(1)];
+            let mut n = vec![false; cols.len().max(1)];
+            for (i, &ci) in cols.iter().enumerate() {
                 let dec = scope_col_decode(ci);
                 let (mut dval, mut is_dist) = (0u64, false);
                 if ci >= 0 {
@@ -642,7 +651,7 @@ pub unsafe fn emit_row(
                         v[i] = sift_abi::datum::from_int(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
-                    let (cv, cn) = period_col_val(sp, st.period, lidx);
+                    let (cv, cn) = nested_const(lists.periods, st.period, lidx as i32);
                     n[i] = cn;
                     v[i] = cv;
                 } else if is_dist {

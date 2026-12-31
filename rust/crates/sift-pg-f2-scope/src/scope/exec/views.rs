@@ -4,6 +4,7 @@ use core::ffi::c_int;
 use core::ops::Deref;
 use core::ptr;
 
+use sift_abi::PgList;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_pg_agg_abi::acc::CSiftAggCall;
@@ -24,6 +25,18 @@ pub struct ExecScopeSpecView<'a> {
 }
 
 pub type SpecView<'a> = ExecScopeSpecView<'a>;
+
+/// PostgreSQL uses NIL for an absent list.
+pub(crate) struct SpecLists<'a> {
+    pub map_measures: Option<&'a PgList>,
+    pub map_slots: Option<&'a PgList>,
+    pub periods: Option<&'a PgList>,
+    pub bands: Option<&'a PgList>,
+    pub join_filters: Option<&'a PgList>,
+    pub dimensions: Option<&'a PgList>,
+    pub topk_exprs: Option<&'a PgList>,
+    pub filter_values: Option<&'a PgList>,
+}
 
 impl<'a> ExecScopeSpecView<'a> {
     #[inline]
@@ -82,6 +95,24 @@ impl<'a> ExecScopeSpecView<'a> {
     pub fn key_rel_groups(&self) -> &'a [CScopeKeyGroup] {
         // SAFETY: a spec has `nkey_rel_groups` groups.
         unsafe { sift_pg_base::guard::opt_slice(self.raw.key_rel_groups, self.raw.nkey_rel_groups.max(0) as usize) }
+    }
+
+    pub fn topk_dims(&self) -> &'a [super::run::abi::CScopeTopkDim] {
+        unsafe { sift_pg_base::guard::opt_slice(self.raw.topk_dims, self.raw.ntopk_dims.max(0) as usize) }
+    }
+
+    pub(crate) unsafe fn lists(&self) -> SpecLists<'a> {
+        let s = self.raw;
+        SpecLists {
+            map_measures: unsafe { s.map_meas.as_ref() },
+            map_slots: unsafe { s.map_slot_vals.as_ref() },
+            periods: unsafe { s.period_labels.as_ref() },
+            bands: unsafe { s.bin_band_vals.as_ref() },
+            join_filters: unsafe { s.join_filter_refs.as_ref() },
+            dimensions: unsafe { s.dim_strs.as_ref() },
+            topk_exprs: unsafe { s.topk_dim_exprs.as_ref() },
+            filter_values: unsafe { s.lc_filter_vals.as_ref() },
+        }
     }
 
     #[inline]
