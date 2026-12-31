@@ -112,7 +112,7 @@ pub unsafe fn mc_register_hooks() {
 pub fn mc_cache_commit() -> bool {
     unsafe { sift_cache_commit() }
 }
-pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut CSiftTblVis) -> bool {
+pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut CSiftTblVis) -> Result<bool, SiftError> {
     let v = unsafe { &*v_p };
     unsafe { crate::leaf::cd_snap_xid_in(v.snap.cast(), x) }
 }
@@ -123,14 +123,14 @@ pub unsafe fn mc_xid_settled_status(
     ip: &mut bool,
     xs: &mut c_int,
     ab: &mut bool,
-) {
+) -> Result<(), SiftError> {
     let v = unsafe { &mut *v_p };
     let fl = unsafe { sift_f2_pg_xid_flags(x) };
     let is_cur = (fl & 1) != 0;
     *cur = is_cur;
     if v.xc.is_mvcc {
         let st = unsafe { sift_xid_cache_status(ptr::from_mut(&mut v.xc), x) };
-        let did_abort = if st != SIFT_XSTAT_COMMITTED { crate::leaf::cd_xid_did_abort(x) } else { false };
+        let did_abort = if st != SIFT_XSTAT_COMMITTED { crate::leaf::cd_xid_did_abort(x)? } else { false };
         *ip = false;
         *xs = st;
         *ab = did_abort;
@@ -139,6 +139,7 @@ pub unsafe fn mc_xid_settled_status(
         *xs = 0;
         *ab = false;
     }
+    Ok(())
 }
 pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: &mut *mut c_void) -> bool {
     if !pm.is_null() {

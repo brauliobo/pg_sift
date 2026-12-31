@@ -27,9 +27,6 @@ unsafe fn sift_derived_request_for_base(rel: *mut HostRel) {
 }
 use crate::f2::storage::compact::runner::f2cv_op::{sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock};
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
-pub fn sift_f2v_check_interrupts() {
-    let _ = sift_pg_base::pg::check_interrupts();
-}
 pub fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
 }

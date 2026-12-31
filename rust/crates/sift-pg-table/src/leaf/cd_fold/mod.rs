@@ -36,9 +36,9 @@ use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
     sift_cdi_walk_group, sift_col_delta_collect_record, sift_col_delta_patches_of, sift_f2_fold_due,
-    sift_f2_pg_check_interrupts_try, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
-    sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_open, sift_part_read_section, sift_part_section,
-    sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
+    sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta,
+    sift_manifest_read_parts, sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try,
+    sift_r3_mcxt_current, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -379,10 +379,9 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     want: *const u64,
     nwant: c_int,
     pl: &mut CPlacement,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     let mut probe = [0u64; 8];
     let mut m = PlaceMatch { out: pl, cap: nwant, tid: 0, gen_id: d.part_gen, twice: false };
-    let mut eb = SiftErrBuf::default();
     // SAFETY: caller guarantees `want` is valid for `nwant.max(0)` elements when non-null.
     let want_slice = unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) };
     for &w in want_slice {
@@ -392,7 +391,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
         if w < d.tid_min || w > d.tid_max {
             continue;
         }
-        let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
+        sift_pg_base::pg::check_interrupts()?;
         m.tid = w;
         unsafe {
             sift_tid_hash_probe(
@@ -407,7 +406,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
             );
         }
     }
-    m.twice
+    Ok(m.twice)
 }
 #[derive(Debug)]
 pub struct CdFoPlaceLeafReq<'a0, 'a1, 'a2> {
@@ -423,7 +422,7 @@ pub struct CdFoPlaceLeafReq<'a0, 'a1, 'a2> {
 }
 pub unsafe fn cd_fo_place_leaf(
     CdFoPlaceLeafReq { rel, pid, out_p, nout, want, nwant, out_pl, out_npl, out_twice }: CdFoPlaceLeafReq<'_, '_, '_>,
-) {
+) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
     let v = unsafe {
         sift_host_alloc(
@@ -438,8 +437,8 @@ pub unsafe fn cd_fo_place_leaf(
     .cast::<CPlaced>();
     let mut pl = CPlacement { v, n: 0 };
     let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-    let _ = unsafe { sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx, &mut eb) };
-    let _ = unsafe { sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx, &mut eb) };
+    unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx)) }?;
+    unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx)) }?;
     let out = out_p;
     let wslice = if nwant > 0 { unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) } } else { &[] };
     let mut twice = false;
@@ -453,7 +452,7 @@ pub unsafe fn cd_fo_place_leaf(
         let dir = unsafe { sift_part_granule_dir(rel, pt) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
         if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null() && nwant <= (ngrans as c_int * 4).max(16) {
-            twice = unsafe { sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl) };
+            twice = unsafe { sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl) }?;
         } else {
             let mut len = 0u64;
             let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }.cast::<CSiftTidIndexEntry>();
@@ -463,7 +462,7 @@ pub unsafe fn cd_fo_place_leaf(
                 }
                 let te = unsafe { &*tix.add(g as usize) };
                 let at = wslice.partition_point(|&x| x < te.tid_min);
-                let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
+                sift_pg_base::pg::check_interrupts()?;
                 if at >= wslice.len() || wslice[at] > te.tid_max {
                     continue;
                 }
@@ -507,6 +506,7 @@ pub unsafe fn cd_fo_place_leaf(
         *out_npl = pl.n;
         *out_twice = twice;
     }
+    Ok(())
 }
 pub unsafe fn cd_fo_finish_disk(d_p: *mut DiskChainRs, _pub_ok: bool, ho: u32) {
     let d = unsafe { &mut *d_p };

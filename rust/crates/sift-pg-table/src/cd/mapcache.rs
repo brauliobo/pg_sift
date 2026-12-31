@@ -11,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(super) use sift_abi::pg::BLCKSZ;
 use sift_abi::xid::xid_precedes;
+use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 pub(super) use sift_table_f2::col_delta::map_writers::{MapWriters, advance_max_xid as advance_max};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -211,10 +212,10 @@ pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_h
 pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
 pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
 pub(super) use crate::leaf::cd_maint::{mc_xid_in_snap, mc_xid_settled_status};
-pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> bool {
+pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         if info.snap_type != SNAPSHOT_MVCC {
-            return true;
+            return Ok(true);
         }
         let xips = if !info.suboverflowed && !info.xip.is_null() && info.xcnt > 0 {
             sift_pg_base::guard::opt_slice(info.xip, info.xcnt as usize)
@@ -228,14 +229,14 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
         };
         if let Some(res) = s.writers.settled_for_mvcc(info.snap_xmin, info.snap_xmax, info.suboverflowed, xips, subxips)
         {
-            return res;
+            return Ok(res);
         }
         for &xid in &s.writers.recent {
-            if mc_xid_in_snap(xid, vis.cast()) {
-                return false;
+            if mc_xid_in_snap(xid, vis.cast())? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(super) fn slot_hit(
@@ -267,6 +268,7 @@ pub(super) struct SettledCtx<'a> {
     pub(super) last_is_cur: bool,
     pub(super) last_settled: bool,
     pub(super) own: bool,
+    pub(super) error: Option<SiftError>,
 }
 pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> bool {
     unsafe {
@@ -277,7 +279,13 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
         if xmin != s.last {
             s.last = xmin;
             let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);
-            mc_xid_settled_status(s.vis.cast(), xmin, &mut is_cur, &mut in_prog, &mut xstat, &mut aborted);
+            if let Err(error) =
+                mc_xid_settled_status(s.vis.cast(), xmin, &mut is_cur, &mut in_prog, &mut xstat, &mut aborted)
+            {
+                s.error.get_or_insert(error);
+                s.last_settled = false;
+                return false;
+            }
             s.last_is_cur = is_cur;
             s.last_settled = if s.snap_type != SNAPSHOT_MVCC {
                 is_cur || !in_prog

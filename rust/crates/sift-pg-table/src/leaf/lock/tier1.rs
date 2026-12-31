@@ -359,15 +359,16 @@ pub(crate) unsafe fn vm_oldest_xmin_fxid(rel: *mut sift_abi::HostRel) -> u64 {
 pub fn t1_oldest_needed() -> u64 {
     unsafe { vm_oldest_xmin_fxid(ptr::null_mut()) }
 }
-pub unsafe fn t1_spin_backoff(spins: *mut u32) {
+pub unsafe fn t1_spin_backoff(spins: *mut u32) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::pg::check_interrupts()?;
     unsafe {
         let n = *spins;
-        let _ = sift_pg_base::pg::check_interrupts();
         sift_shm_host_backoff_no_cfi(spins);
         if n >= 10 {
             std::thread::sleep(core::time::Duration::from_micros(10));
         }
     }
+    Ok(())
 }
 pub const fn t1_spec_range_key(lo: u64) -> u64 {
     lo | 0xFFFF

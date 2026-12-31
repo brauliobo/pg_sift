@@ -331,17 +331,17 @@ pub fn cd_note_phase(b: u32) {
 }
 
 #[inline]
-pub unsafe fn cd_snap_xid_in(snap: *mut u8, xid: u32) -> bool {
+pub unsafe fn cd_snap_xid_in(snap: *mut u8, xid: u32) -> Result<bool, SiftError> {
     let mut io = CSiftF2PgIo { a: 1, p1: snap.cast(), b: xid, ..Default::default() };
-    let _ = pg_call(220, &mut io);
-    io.b0
+    pg_call(220, &mut io)?;
+    Ok(io.b0)
 }
 
 #[inline]
-pub fn cd_xid_did_abort(xid: u32) -> bool {
+pub fn cd_xid_did_abort(xid: u32) -> Result<bool, SiftError> {
     let mut io = CSiftF2PgIo { a: 2, b: xid, ..Default::default() };
-    let _ = pg_call(220, &mut io);
-    io.b0
+    pg_call(220, &mut io)?;
+    Ok(io.b0)
 }
 
 #[inline]

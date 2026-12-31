@@ -608,16 +608,18 @@ pub unsafe fn fo_carry_plan(
                     )
                 });
                 let (mut pl, mut npl, mut twice) = (ptr::null_mut(), 0, false);
-                sift_pg_cd_fo_place_leaf(crate::leaf::cd_fold::CdFoPlaceLeafReq {
-                    rel: f.rel,
-                    pid,
-                    out_p: out.cast(),
-                    nout,
-                    want: want.as_ptr(),
-                    nwant,
-                    out_pl: &mut pl,
-                    out_npl: &mut npl,
-                    out_twice: &mut twice,
+                pg_result(f.rel, || {
+                    sift_pg_cd_fo_place_leaf(crate::leaf::cd_fold::CdFoPlaceLeafReq {
+                        rel: f.rel,
+                        pid,
+                        out_p: out.cast(),
+                        nout,
+                        want: want.as_ptr(),
+                        nwant,
+                        out_pl: &mut pl,
+                        out_npl: &mut npl,
+                        out_twice: &mut twice,
+                    })
                 });
                 let mut leaf_dup = false;
                 pg_result(f.rel, || {

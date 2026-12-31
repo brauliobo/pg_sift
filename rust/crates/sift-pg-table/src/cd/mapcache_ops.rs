@@ -82,6 +82,7 @@ fn advance_slot(
             last_is_cur: false,
             last_settled: false,
             own: false,
+            error: None,
         };
         let mut out_gens = ptr::null_mut();
         let mut out_ngens: c_int = 0;
@@ -129,6 +130,13 @@ fn advance_slot(
         } else {
             Vec::new()
         };
+        if let Some(error) = sctx.error {
+            for g in &gens_vec {
+                sift_col_delta_part_map_unref(g.map.cast());
+            }
+            sift_col_delta_part_map_unref(stmt_map.cast());
+            return Err(error);
+        }
         let mut ok = advanced;
         let mut unref_stmt: *mut c_void = ptr::null_mut();
         MC.with(|c| {
@@ -273,24 +281,24 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         };
         let fast_hit = MC.with(|c| {
             let mut st = c.borrow_mut();
-            let s = st.slots.get(&key)?;
+            let Some(s) = st.slots.get(&key) else { return Ok(None) };
             if (have_tail || key.mvcc)
                 && slot_hit(s, entry, &info, if have_tail { Some(&tail_info) } else { None })
                 && (want & s.skipped_bloom) == 0
-                && slot_settled_for(s, &info, vis)
+                && slot_settled_for(s, &info, vis)?
             {
                 let mut pm_ref = ptr::null_mut();
                 if !sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut pm_ref) {
-                    return Some(None);
+                    return Ok(Some(None));
                 }
                 if let Some(sm) = st.slots.get_mut(&key) {
                     sm.widen(want);
                 }
                 st.touch(&key);
-                return Some(Some(pm_ref));
+                return Ok(Some(Some(pm_ref)));
             }
-            None
-        });
+            Ok::<_, sift_host::SiftError>(None)
+        })?;
         if let Some(res) = fast_hit {
             match res {
                 Some(pm) => {
@@ -326,15 +334,15 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 st.drop_slot(&key);
             }
             if let Some(s) = st.slots.get_mut(&key) {
-                if !slot_settled_for(s, &info, vis) {
-                    return false;
+                if !slot_settled_for(s, &info, vis)? {
+                    return Ok(false);
                 }
                 s.widen(want);
             } else {
                 need_open = true;
             }
-            true
-        });
+            Ok::<_, sift_host::SiftError>(true)
+        })?;
         if !settled_ok {
             *hit_out = false;
             return Ok(());
@@ -354,18 +362,18 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         MC.with(|c| {
             let mut st = c.borrow_mut();
             let from_opt = st.slots.get(&other_key).cloned();
-            let Some(from) = from_opt else { return };
+            let Some(from) = from_opt else { return Ok(()) };
             let Some(s) = st.slots.get_mut(&key) else {
-                return;
+                return Ok(());
             };
             if (from.own && s.key.mvcc)
                 || ((s.built_bloom | want) & !from.built_bloom) != 0
                 || (want & from.skipped_bloom) != 0
                 || !watch_ahead(&from.watch, &s.watch)
                 || from.watch.npages > c_int::from(tail_info.anchor.npages)
-                || !slot_settled_for(&from, &info, vis)
+                || !slot_settled_for(&from, &info, vis)?
             {
-                return;
+                return Ok(());
             }
             s.clear_maps();
             if s.key.part_gen != 0 {
@@ -391,7 +399,8 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             s.cut = from.cut;
             s.appends = from.appends;
             s.counted = from.counted;
-        });
+            Ok::<_, sift_host::SiftError>(())
+        })?;
         let hit_now = MC.with(|c| {
             let st = c.borrow();
             st.slots.get(&key).is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))

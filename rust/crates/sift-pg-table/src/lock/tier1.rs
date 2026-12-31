@@ -206,7 +206,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                     sift_r3_t1_hold_do_try(guard.o, mode, sift_r3_t1_grow_lock(rows, si))?;
                 }
                 if spins > 0 {
-                    sift_r3_t1_spin_backoff(&mut spins);
+                    sift_r3_t1_spin_backoff(&mut spins)?;
                 } else {
                     sift_pg_base::pg::check_interrupts()?;
                     spins += 1;

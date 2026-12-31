@@ -41,7 +41,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 };
 use crate::host::{DeadRowRule, SettleLimits, VacuumTable, settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
-use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
+use crate::storage::compact::runner::vac::pg_leaves::sift_f2v_visit;
 pub unsafe extern "C" fn sift_vm_dirty_capture(
     ds: *mut sift_abi::handles::SiftVmDirtySet,
     heap: *mut HostRel,
@@ -158,8 +158,8 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     break;
                 }
                 let iu = i as usize;
+                check_interrupts()?;
                 if table {
-                    check_interrupts()?;
                     let w = &mut *window;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let table = VacuumTable::open(VacuumRel::new(rel))?;
@@ -173,7 +173,6 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     continue;
                 }
                 pg_try_void(move || {
-                    sift_f2v_check_interrupts();
                     let w = &mut *window;
                     let store_ref = &*store;
                     w.steps[iu] = sift_compact_foreground(

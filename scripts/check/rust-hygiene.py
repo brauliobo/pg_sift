@@ -98,7 +98,10 @@ REPR_C_RE = re.compile(r"^#\s*\[\s*repr\s*\(\s*C\b")
 NO_MANGLE_RE = re.compile(r"^#\s*\[\s*(?:unsafe\s*\(\s*)?no_mangle\s*\)?\s*\]$")
 EXPORT_NAME_RE = re.compile(r'^#\s*\[\s*(?:unsafe\s*\(\s*)?export_name\s*=\s*"([^"]+)"\s*\)?\s*\]$')
 ZERO_EXTENDED_RE = re.compile(r"\bas i(?:16|32)\)* as u(?:16|32)\)* as (?:u64|usize|Datum)\b")
-IGNORED_APPEND_RE = re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*si_(?:append|pad)\(|\bsi_(?:append|pad)\([^;]*\)\.(?:ok|is_ok|is_err)\(\);")
+IGNORED_RES = (
+    (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*si_(?:append|pad)\(|\bsi_(?:append|pad)\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the bytes are lost when the buffer is full or memory is short: return the error of the append to the caller"),
+    (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*\w*check_interrupts(?:_try)?\(|\bcheck_interrupts(?:_try)?\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the cancel is taken and lost, and the statement goes on: return the error of the interrupt check to the caller"),
+)
 BAD_FILENAME_RE = re.compile(
     r'(?:_[0-9]+|part[0-9]+|_(?:a|b|c|d|ext|extra|rest|aux|misc|util|utils|common|rs))\.rs$'
 )
@@ -117,7 +120,7 @@ class Source:
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
         self.indexed_slots = []
         self.zero_extended = [text.count("\n", 0, m.start()) + 1 for m in ZERO_EXTENDED_RE.finditer(text)]
-        self.ignored_appends = [text.count("\n", 0, m.start()) + 1 for m in IGNORED_APPEND_RE.finditer(text)]
+        self.ignored = [(text.count("\n", 0, m.start()) + 1, why) for pattern, why in IGNORED_RES for m in pattern.finditer(text)]
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
@@ -675,8 +678,8 @@ def check_hygiene(tree, paths, sources, update):
         for ln in src.zero_extended:
             print(f"{src.path}:{ln}: a negative int2 or int4 loses its sign in the word: build a Datum with sift_abi::datum, widen another word with u64::from", file=sys.stderr)
             ok = False
-        for ln in src.ignored_appends:
-            print(f"{src.path}:{ln}: the bytes are lost when the buffer is full or memory is short: return the error of the append to the caller", file=sys.stderr)
+        for ln, why in src.ignored:
+            print(f"{src.path}:{ln}: {why}", file=sys.stderr)
             ok = False
         for ln in src.cfg_test_lines:
             print(f"{src.path}:{ln}: inline #[cfg(test)] in src/; move tests to crate tests/", file=sys.stderr)
@@ -947,6 +950,9 @@ def selftest():
         w(b, "fn put(out: *mut Buf) { let _ = unsafe { si_append(out, b\"x\") }; }")
         ok, err = run()
         assert not ok and "the bytes are lost" in err, f"selftest ignored append: {err}"
+        w(b, "fn wait() { let _ = unsafe { host::sift_f2_pg_check_interrupts_try(&mut eb) }; }")
+        ok, err = run()
+        assert not ok and "the cancel is taken and lost" in err, f"selftest ignored cancel: {err}"
         w(b, short + "#[cfg(test)]\nmod tests {}\n")
         ok, err = run()
         assert not ok and "#[cfg(test)]" in err, f"selftest cfg(test): {err}"
