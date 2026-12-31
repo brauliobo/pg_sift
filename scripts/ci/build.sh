@@ -7,6 +7,7 @@
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
 #   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the tools host), sqlite (the crate of the SQLite extension), scalar (sqlite without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
 #                                            The host-pg flavors are built for the PostgreSQL 18 declarations, FLAVOR-pgN for those of major N
+#   scripts/ci/build.sh --rust-tests         the unit tests of the crates with unsafe code that need no PostgreSQL, linked with the crates that --rust sqlite compiled
 #   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...], rust_other=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
@@ -42,8 +43,8 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
 }
 
-rust_flavor() { # FLAVOR[-pgN]
-	local vars major=18
+rust_flavor() { # FLAVOR[-pgN] [GOAL]
+	local vars major=18 goal=${2:-rust-lib}
 	local -a extra=()
 	[[ $1 != *-pg[0-9]* ]] || major=${1##*-pg}
 	case ${1%-pg[0-9]*} in
@@ -67,16 +68,16 @@ rust_flavor() { # FLAVOR[-pgN]
 	esac
 	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
 	# shellcheck disable=SC2086  # the words of vars are assignments
-	env $vars SIFT_PG_MAJOR="$major" ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - <<-'EOF'
+	env $vars SIFT_PG_MAJOR="$major" ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - "$goal" <<-'EOF'
 		CC ?= cc
-		.DEFAULT_GOAL := rust-lib
-		.PHONY: rust-lib FORCE
+		.PHONY: rust-lib rust-tests FORCE
 		rust-lib:
 		include scripts/build/flags.mk
 		SIFT_RUST_HOST_FEATURE ?= host-pg
 		include scripts/build/rust.mk
 		rust-lib: $(SIFT_RS_LIB)
 		$(SIFT_RS_LIB): FORCE
+		rust-tests: ; CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=$(SIFT_CARGO_TARGET) RUSTFLAGS="$(SIFT_RUSTFLAGS) $(RUSTFLAGS)" $(CARGO) test --manifest-path $(SIFT_RUST_DIR)/Cargo.toml --locked --no-fail-fast --profile $(SIFT_CARGO_PROFILE) -p sift-sqlite -p sift-simd --features sift-host/host-embed
 		FORCE:
 	EOF
 }
@@ -171,6 +172,10 @@ if [[ ${1:-} == --stage ]]; then
 fi
 if [[ ${1:-} == --rust ]]; then
 	rust_flavor "${2:?flavor}"
+	exit 0
+fi
+if [[ ${1:-} == --rust-tests ]]; then
+	rust_flavor sqlite rust-tests
 	exit 0
 fi
 if [[ ${1:-} == --rust-matrix ]]; then

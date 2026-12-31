@@ -90,6 +90,11 @@ jobs:
           key: ${{ steps.cargo-key.outputs.key }}
           prefix: ${{ steps.cargo-key.outputs.prefix }}
 
+      # after the cache of rust/target, which keeps no test programs
+      - name: Unit tests of the SQLite and SIMD crates
+        if: ${{ matrix.flavor == 'sqlite' && steps.rust.outputs.cache-hit != 'true' }}
+        run: scripts/ci/build.sh --rust-tests
+
       - uses: ./.github/actions/cache-save
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
         with:
