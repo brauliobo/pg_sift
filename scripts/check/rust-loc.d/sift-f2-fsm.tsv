@@ -1,1 +1,2 @@
-6966
+6987
++21	bug fix: load slab directory once in slab_run_start and slab_ranges

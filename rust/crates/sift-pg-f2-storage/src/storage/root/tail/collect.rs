@@ -1,12 +1,12 @@
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK, SIFT_PART_EXT_REMOTE,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, partentry_disk_tail_blk,
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
-    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
-    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
-    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try,
-    sift_f2s3_tail_visit,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_move_meta_below_try,
+    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
+    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
+    sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
+use crate::f2::manifest::fsm::check::{sift_rs_fsm_slab_ranges, sift_rs_fsm_slab_run_start};
 use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
@@ -33,17 +33,28 @@ use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Result<u32, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(1);
-        let mut lo = high_water;
-        while lo > 0 && sift_f2s3_tail_fsm_is_meta_try(rel, lo - 1)? {
-            lo -= 1;
-        }
-        Ok(lo)
     }
+    sift_rs_fsm_slab_run_start(rel, high_water)
+}
+#[inline]
+fn range_contains(ranges: &[(u32, u32)], blk: u32) -> bool {
+    ranges
+        .binary_search_by(|&(start, end)| {
+            if blk < start {
+                core::cmp::Ordering::Greater
+            } else if blk >= end {
+                core::cmp::Ordering::Less
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
 }
 use crate::f2::storage::root::rel::rel::alloc_in;
 pub(super) unsafe fn tail_add(
     rel: *mut HostRel,
     t: &mut CTail,
+    ranges: Option<&[(u32, u32)]>,
     kind: u32,
     it: CTailItem,
     ext: *const Extent,
@@ -51,11 +62,17 @@ pub(super) unsafe fn tail_add(
     mut part: CTailPart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut is_meta = Vec::with_capacity(n);
         let exts = opt_slice(ext, n);
-        for e in exts {
-            is_meta.push(sift_f2s3_tail_fsm_is_meta_try(rel, e.start)?);
-        }
+        let owned;
+        let ranges = match ranges {
+            Some(r) => r,
+            None if n > 0 => {
+                owned = sift_rs_fsm_slab_ranges(rel)?;
+                &owned
+            }
+            None => &[],
+        };
+        let is_meta: Vec<bool> = exts.iter().map(|e| range_contains(ranges, e.start)).collect();
         let span = summarize_extents(kind, t.slab_lo, t.high_water, exts, &is_meta);
         if t.n == t.cap {
             let old_n = usize::try_from(t.n).unwrap_or(0);
@@ -156,6 +173,7 @@ pub(super) fn inline_extents_of(p: &CSiftPart) -> u32 {
 unsafe fn add_part(
     rel: *mut HostRel,
     t: &mut CTail,
+    ranges: &[(u32, u32)],
     e: *const CSiftPartitionEntry,
     d: &CSiftPartDesc,
 ) -> Result<bool, SiftError> {
@@ -199,7 +217,7 @@ unsafe fn add_part(
             generation: d.part_gen,
             ..CTailItem::default()
         };
-        tail_add(rel, t, TAIL_PART, item, exts.as_ptr(), exts.len(), m)?;
+        tail_add(rel, t, Some(ranges), TAIL_PART, item, exts.as_ptr(), exts.len(), m)?;
         pg_mcxt_reset(t.scan);
         Ok(true)
     }
@@ -255,6 +273,7 @@ pub(super) unsafe fn tail_collect(
         };
         let res = (|| -> Result<(), SiftError> {
             let resuming = !resume.is_null();
+            let ranges = if resuming { Vec::new() } else { sift_rs_fsm_slab_ranges(rel)? };
             let limit = if resuming {
                 let r = &mut *resume;
                 r.blocks = 0;
@@ -384,7 +403,7 @@ pub(super) unsafe fn tail_collect(
                         let entry_ptr = &raw const (*t.lists.add(list_idx)).entry;
                         for p in 0..list_nparts {
                             let desc = &*list_parts.add(p as usize);
-                            if !add_part(rel, &mut t, entry_ptr, desc)? {
+                            if !add_part(rel, &mut t, &ranges, entry_ptr, desc)? {
                                 if resuming {
                                     (*resume).offset = start + p;
                                 }

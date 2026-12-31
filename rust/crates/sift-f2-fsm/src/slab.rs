@@ -280,6 +280,31 @@ impl SlabDirectory {
         self.page_blks.len()
     }
 
+    /// Lowest block `lo <= end` such that `[lo, end)` is covered by metadata slabs.
+    pub fn slab_run_start(&self, root: &FsmRootPage, end: u32) -> u32 {
+        let mut lo = end;
+        while lo > 0
+            && let Some(k) = self.find(root, BlockNo::new(lo - 1))
+        {
+            let start = self.slab_at(root, k).start;
+            if start >= lo {
+                break;
+            }
+            lo = start;
+        }
+        lo
+    }
+
+    /// Sorted `(start, end)` block ranges of all metadata slabs.
+    pub fn slab_ranges(&self, root: &FsmRootPage) -> Vec<(u32, u32)> {
+        (0..self.index.len())
+            .map(|k| {
+                let s = self.slab_at(root, k);
+                (s.start, s.start.saturating_add(s.nblocks))
+            })
+            .collect()
+    }
+
     #[inline]
     pub(crate) fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
         let r = self.index[k];
