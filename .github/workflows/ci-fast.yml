@@ -100,7 +100,7 @@ jobs:
 
       - name: Check the PostgreSQL library and its tests
         if: ${{ !cancelled() }}
-        run: cargo check --manifest-path rust/Cargo.toml --workspace --all-targets --no-default-features --features sift-ffi/host-pg,sift-ffi/testing
+        run: cargo check --manifest-path rust/Cargo.toml --workspace --exclude sift-mariadb --all-targets --no-default-features --features sift-ffi/host-pg,sift-ffi/testing
 
       - name: Check the embedded library and its tests
         if: ${{ !cancelled() }}
