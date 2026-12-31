@@ -149,20 +149,9 @@ fn sum_leaves_rs(p: *const sift_abi::PgNode, kind: c_int, groups: f64) -> Result
         }
     }
     let cpu_op = f64::from_bits(relation_tuples_or_operator_cost(ptr::null()));
-    let (mut startup, mut total, mut rows) = (0.0, 0.0, 0.0);
-    let _ = unsafe {
-        sift_rs_price_partitioned_scan(crate::plan::cost::scope::SiftRsPricePartitionedScanArgs {
-            leaves: &leaves,
-            nleaves: n as u32,
-            all_alike: alike,
-            has_start_prune: start_prune,
-            start_prune_share: prune_share,
-            cpu_operator_cost: cpu_op,
-            startup_out: &mut startup,
-            total_out: &mut total,
-            rows_out: &mut rows,
-        })
-    };
+    let (startup, total, rows) =
+        sift_rs_price_partitioned_scan(&leaves, alike, start_prune.then_some(prune_share), cpu_op)
+            .unwrap_or((0.0, 0.0, 0.0));
     Ok((startup, total, rows))
 }
 /// Rows of the partitions and the price to read them.

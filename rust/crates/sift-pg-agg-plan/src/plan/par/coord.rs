@@ -124,9 +124,8 @@ pub struct SiftRsParUnitExcludedArgs {
     pub best_val: i64,
     pub bound_val: i64,
     pub zone_ordered: bool,
-    pub stop_out: *mut bool,
 }
-pub unsafe fn sift_rs_par_unit_excluded(
+pub fn sift_rs_par_unit_excluded(
     SiftRsParUnitExcludedArgs {
         active,
         known,
@@ -137,33 +136,28 @@ pub unsafe fn sift_rs_par_unit_excluded(
         best_val,
         bound_val,
         zone_ordered,
-        stop_out,
     }: SiftRsParUnitExcludedArgs,
-) -> bool {
-    unsafe {
-        *stop_out = false;
-        if !active || !known {
-            return false;
-        }
-        if worst_null {
-            if !nulls_first {
-                return false;
-            }
-        } else {
-            let keep = if ties {
-                if desc { best_val >= bound_val } else { best_val <= bound_val }
-            } else if desc {
-                best_val > bound_val
-            } else {
-                best_val < bound_val
-            };
-            if keep {
-                return false;
-            }
-        }
-        *stop_out = zone_ordered;
-        true
+) -> (bool, bool) {
+    if !active || !known {
+        return (false, false);
     }
+    if worst_null {
+        if !nulls_first {
+            return (false, false);
+        }
+    } else {
+        let keep = if ties {
+            if desc { best_val >= bound_val } else { best_val <= bound_val }
+        } else if desc {
+            best_val > bound_val
+        } else {
+            best_val < bound_val
+        };
+        if keep {
+            return (false, false);
+        }
+    }
+    (true, zone_ordered)
 }
 pub fn sift_rs_par_ht_growth(
     count: u32,

@@ -1,41 +1,15 @@
-use crate::plan::common::{c_slice, c_slice_mut};
+use crate::plan::common::c_slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_planner::join::exec::{jpar_buf_append, jpar_buf_cap, jpar_next_rec, jpar_worker_budget};
-#[derive(Debug)]
-pub struct SiftRsJparBufAppendArgs {
-    pub data_base: *mut u8,
-    pub buf_cap: u64,
-    pub buf_used: *mut u64,
-    pub rec_count: *mut u64,
-    pub key: *const u8,
-    pub klen: u32,
-    pub key_null: bool,
-    pub payload: *const u8,
-    pub plen: u32,
-}
-pub unsafe fn sift_rs_jpar_buf_append(
-    SiftRsJparBufAppendArgs {
-        data_base,
-        buf_cap,
-        buf_used,
-        rec_count,
-        key,
-        klen,
-        key_null,
-        payload,
-        plen,
-    }: SiftRsJparBufAppendArgs,
+pub fn sift_rs_jpar_buf_append(
+    buf: &mut [u8],
+    buf_used: &mut u64,
+    rec_count: &mut u64,
+    key: &[u8],
+    key_null: bool,
+    payload: &[u8],
 ) -> bool {
-    let (buf, used, count, ks, ps) = unsafe {
-        (
-            c_slice_mut(data_base, buf_cap as usize),
-            &mut *buf_used,
-            &mut *rec_count,
-            c_slice(key, klen as usize),
-            c_slice(payload, plen as usize),
-        )
-    };
-    jpar_buf_append(buf, used, count, ks, key_null, ps)
+    jpar_buf_append(buf, buf_used, rec_count, key, key_null, payload)
 }
 #[derive(Debug)]
 pub struct SiftRsJparNextRecArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {

@@ -62,6 +62,14 @@ pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mu
         vec.int_at(r as usize)
     }
 }
+#[derive(Copy, Clone, Debug)]
+pub struct ParWinBudget {
+    pub serial_row: u64,
+    pub max_part: u64,
+    pub row_bytes: u64,
+    pub budget: u64,
+    pub target: u32,
+}
 #[derive(Debug)]
 pub struct SiftRsParWinBudgetArgs {
     pub work_mem_kb: u64,
@@ -72,13 +80,8 @@ pub struct SiftRsParWinBudgetArgs {
     pub nargs: c_int,
     pub win_val_size: usize,
     pub serial_col_bytes: u64,
-    pub serial_row_out: *mut u64,
-    pub max_part_out: *mut u64,
-    pub row_bytes_out: *mut u64,
-    pub budget_out: *mut u64,
-    pub target_out: *mut u32,
 }
-pub unsafe fn sift_rs_par_win_budget(
+pub fn sift_rs_par_win_budget(
     SiftRsParWinBudgetArgs {
         work_mem_kb,
         max_alloc_size,
@@ -88,23 +91,12 @@ pub unsafe fn sift_rs_par_win_budget(
         nargs,
         win_val_size,
         serial_col_bytes,
-        serial_row_out,
-        max_part_out,
-        row_bytes_out,
-        budget_out,
-        target_out,
     }: SiftRsParWinBudgetArgs,
-) {
+) -> ParWinBudget {
     let serial_row = serial_col_bytes + size_of::<u64>() as u64 + size_of::<u32>() as u64 + 8 * n_ord as u64;
     let max_part = (work_mem_kb * 1024 / 4).min(max_alloc_size / 2);
     let row_bytes = 16 + 9 * (n_ord + nargs) as u64 + 8 + 1 + (1 + win_val_size as u64) * nfuncs as u64;
     let budget = work_mem_kb * 1024 / 2;
     let target = (budget / (u64::from(nslots) * row_bytes)).clamp(ITEM_ROWS_MIN, ITEM_ROWS_MAX) as u32;
-    unsafe {
-        *serial_row_out = serial_row;
-        *max_part_out = max_part;
-        *row_bytes_out = row_bytes;
-        *budget_out = budget;
-        *target_out = target;
-    }
+    ParWinBudget { serial_row, max_part, row_bytes, budget, target }
 }

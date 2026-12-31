@@ -234,9 +234,8 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
     cmp: Option<super::bsort::SiftBsRawCmp>,
     cmp_arg: *mut c_void,
 ) -> *mut CSiftBlockSort {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             super::bsort::sift_rs_bsort_begin_raw(super::bsort::SiftRsBsortBeginRawArgs {
                 parent: parent.cast(),
                 budget,
@@ -245,12 +244,10 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
                 parallel_safe,
                 cmp,
                 cmp_arg: cmp_arg.cast(),
-                out: &mut out,
-                err: eb,
+                out,
             })
-        });
+        })
     }
-    out
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_bsort_begin_tuple(

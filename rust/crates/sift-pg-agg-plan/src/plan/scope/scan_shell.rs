@@ -15,8 +15,8 @@ pub use crate::plan::consts::{
 };
 use crate::plan::join::grace::{CSiftGraceStats, sift_rs_gjoin_build};
 use crate::plan::join::par::{
-    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64,
-    sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
+    SiftRsJparNextRecArgs, sift_rs_jpar_atomic_max_u32, sift_rs_jpar_atomic_max_u64, sift_rs_jpar_buf_append,
+    sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
 };
 use crate::plan::star::row::{
     SiftRsStarNormPeriodArgs, sift_rs_star_cls_from_flags, sift_rs_star_norm_period, sift_rs_star_shape_build,
@@ -178,17 +178,14 @@ pub unsafe fn sift_jpar_buf_append(
     let mut info = [0u64; 10];
     let _ = join_dsm_fields(dsm.cast_const(), info.as_mut_ptr().cast());
     unsafe {
-        sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
-            data_base: dsm.cast::<u8>().add(info[9] as usize),
-            buf_cap: info[1],
-            buf_used: crate::pg::u64_ptr::<u64>(info[4]),
-            rec_count: crate::pg::u64_ptr::<u64>(info[5]),
-            key: key.cast(),
-            klen,
+        sift_rs_jpar_buf_append(
+            crate::plan::common::c_slice_mut(dsm.cast::<u8>().add(info[9] as usize), info[1] as usize),
+            &mut *crate::pg::u64_ptr::<u64>(info[4]),
+            &mut *crate::pg::u64_ptr::<u64>(info[5]),
+            crate::plan::common::c_slice(key.cast(), klen as usize),
             key_null,
-            payload: payload.cast(),
-            plen,
-        })
+            crate::plan::common::c_slice(payload.cast(), plen as usize),
+        )
     }
 }
 pub fn sift_jpar_publish(dsm: *mut sift_abi::PgNode, shared_ok: bool) {

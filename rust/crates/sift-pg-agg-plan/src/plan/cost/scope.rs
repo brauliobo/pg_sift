@@ -5,45 +5,19 @@ use sift_plan_ir::refusal_tracker::slug_to_c_enum;
 use sift_plan_ir::{PgCostParams, ScopeReadiness, pg_oid};
 pub use sift_scope_plan::cost_scope_abi_types::{SiftRsPartLeafPrice, SiftRsStarDimPassIn};
 use sift_scope_plan::readiness_refusal;
-#[derive(Debug)]
-pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
-    pub leaves: &'a0 [SiftRsPartLeafPrice],
-    pub nleaves: u32,
-    pub all_alike: bool,
-    pub has_start_prune: bool,
-    pub start_prune_share: f64,
-    pub cpu_operator_cost: f64,
-    pub startup_out: *mut f64,
-    pub total_out: *mut f64,
-    pub rows_out: &'a1 mut f64,
-}
-pub unsafe fn sift_rs_price_partitioned_scan(
-    SiftRsPricePartitionedScanArgs {
-        leaves,
-        nleaves,
-        all_alike,
-        has_start_prune,
-        start_prune_share,
-        cpu_operator_cost,
-        startup_out,
-        total_out,
-        rows_out,
-    }: SiftRsPricePartitionedScanArgs<'_, '_>,
-) -> bool {
-    unsafe {
-        if leaves.is_empty() || nleaves == 0 || startup_out.is_null() || total_out.is_null() {
-            return false;
-        }
-        let slice_in = leaves;
-        let rust_leaves: Vec<PartitionLeafPrice> = slice_in.iter().map(leaf_price).collect();
-        let params = PgCostParams { cpu_operator_cost, ..PgCostParams::default() };
-        let priced =
-            price_partitioned_scan(&rust_leaves, all_alike, has_start_prune.then_some(start_prune_share), &params);
-        *startup_out = priced.startup;
-        *total_out = priced.total;
-        *rows_out = priced.rows;
-        true
+pub fn sift_rs_price_partitioned_scan(
+    leaves: &[SiftRsPartLeafPrice],
+    all_alike: bool,
+    start_prune_share: Option<f64>,
+    cpu_operator_cost: f64,
+) -> Option<(f64, f64, f64)> {
+    if leaves.is_empty() {
+        return None;
     }
+    let rust_leaves: Vec<PartitionLeafPrice> = leaves.iter().map(leaf_price).collect();
+    let params = PgCostParams { cpu_operator_cost, ..PgCostParams::default() };
+    let priced = price_partitioned_scan(&rust_leaves, all_alike, start_prune_share, &params);
+    Some((priced.startup, priced.total, priced.rows))
 }
 pub unsafe fn sift_rs_star_str_bytes(
     kcls: *const u8,

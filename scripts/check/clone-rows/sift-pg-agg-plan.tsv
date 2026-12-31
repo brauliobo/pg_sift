@@ -171,6 +171,7 @@
 6	fn	call_path
 3	fn	call_transition
 4	fn	card_ensure_col
+5	fn	card_sample_kept_buf
 11	fn	case_conds_walk
 9	fn	case_expr
 8	fn	cast_slice_mut
@@ -307,7 +308,6 @@
 3	fn	index_metadata
 10	fn	index_scan_keys
 12	fn	index_shape
-5	fn	index_view
 13	fn	indexoptinfo_indexoid_fields
 10	fn	init_aux_scope_plan
 16	fn	init_scan
@@ -558,7 +558,6 @@
 5	fn	sift_gspill_flush
 6	fn	sift_gspill_put_ht
 7	fn	sift_keymap_release
-14	fn	sift_rs_ap_agg_price
 26	fn	sift_rs_ap_plan_plain_in
 15	fn	sift_rs_ap_star_fit
 21	fn	sift_rs_cte_discover_scans

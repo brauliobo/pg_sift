@@ -9,8 +9,8 @@ use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;
 use sift_pg_agg_plan::plan::join::par::{
-    SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
-    sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
+    SiftRsJparNextRecArgs, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap, sift_rs_jpar_next_rec,
+    sift_rs_jpar_worker_budget,
 };
 use sift_pg_agg_plan::plan::join::series::{CSiftSeriesCursor, sift_series_expand, sift_series_in};
 use sift_pg_agg_plan::plan::qual::time_bounds::{
@@ -226,20 +226,7 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     let (mut used, mut cnt) = (0u64, 0u64);
     let key = b"k1";
     let pay = b"payload";
-    // SAFETY: `dsm_buf` is 256 bytes.
-    assert!(unsafe {
-        sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
-            data_base: dsm_buf.as_mut_ptr(),
-            buf_cap: 256,
-            buf_used: &mut used,
-            rec_count: &mut cnt,
-            key: key.as_ptr(),
-            klen: key.len() as u32,
-            key_null: false,
-            payload: pay.as_ptr(),
-            plen: pay.len() as u32,
-        })
-    });
+    assert!(sift_rs_jpar_buf_append(&mut dsm_buf, &mut used, &mut cnt, key, false, pay));
     assert_eq!(cnt, 1);
     let mut off = 0u64;
     let (mut kp, mut pp) = (ptr::null(), ptr::null());

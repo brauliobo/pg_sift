@@ -41,8 +41,8 @@ pub(super) const AGG_HOST: AggHost = AggHost {
                 ix,
                 fact_att,
                 pairs_att,
-                ord,
-                keys,
+                ord: &mut *ord,
+                keys: &mut *keys,
                 summary,
             },
         )

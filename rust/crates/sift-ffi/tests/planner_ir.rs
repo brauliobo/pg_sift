@@ -2,14 +2,12 @@
 //! JSONB safety, calendar grain, and refusal FFI entrypoints in `sift-ffi`.
 
 use core::ffi::c_char;
-use sift_pg_base::guard::opt_slice;
 
 use sift_plan_ir::pg_oid;
 
 use sift_pg_agg_plan::plan::cost::scope::{
-    SiftRsPartLeafPrice, SiftRsPricePartitionedScanArgs, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
-    sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal, sift_rs_scope_repair_reason,
-    sift_rs_star_pass_cost, sift_rs_star_str_bytes,
+    SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan, sift_rs_scope_dim_set_elem_ok,
+    sift_rs_scope_readiness_refusal, sift_rs_scope_repair_reason, sift_rs_star_pass_cost, sift_rs_star_str_bytes,
 };
 use sift_pg_agg_plan::plan::cte::trial::{
     SiftRsRankSortEligibleArgs, sift_rs_cte_copy_cap, sift_rs_rank_sort_eligible,
@@ -124,18 +122,7 @@ fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
                 tuples: 1200.0,
             },
         ];
-        let (mut st_out, mut tot_out, mut r_out) = (0.0, 0.0, 0.0);
-        assert!(sift_rs_price_partitioned_scan(SiftRsPricePartitionedScanArgs {
-            leaves: opt_slice(leaves.as_ptr(), 2),
-            nleaves: 2,
-            all_alike: true,
-            has_start_prune: false,
-            start_prune_share: 1.0,
-            cpu_operator_cost: 0.0025,
-            startup_out: &mut st_out,
-            total_out: &mut tot_out,
-            rows_out: &mut r_out
-        }));
+        let (st_out, tot_out, r_out) = sift_rs_price_partitioned_scan(&leaves, true, None, 0.0025).unwrap();
         assert!((r_out - 2200.0).abs() < 1e-6);
         assert!(tot_out > st_out);
 

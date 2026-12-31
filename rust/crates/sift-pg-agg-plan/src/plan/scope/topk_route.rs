@@ -139,7 +139,7 @@ fn routed_scope(
     Ok(routed)
 }
 #[derive(Debug)]
-pub struct SiftAggScopeRouteKeyArgs {
+pub struct SiftAggScopeRouteKeyArgs<'a> {
     pub scope: *const sift_abi::handles::SiftScopeOps,
     pub root: *mut sift_abi::HostPlannerInfo,
     pub fact: *mut sift_abi::HostRelOptInfo,
@@ -147,8 +147,8 @@ pub struct SiftAggScopeRouteKeyArgs {
     pub ix: *mut sift_abi::HostIndexOptInfo,
     pub fact_att: i16,
     pub pairs_att: i16,
-    pub ord: *mut c_int,
-    pub keys: *mut *mut sift_pg_sys::pg::Expr,
+    pub ord: &'a mut c_int,
+    pub keys: &'a mut *mut sift_pg_sys::pg::Expr,
     pub summary: *mut u32,
 }
 pub unsafe fn sift_agg_scope_route_key(
@@ -163,7 +163,7 @@ pub unsafe fn sift_agg_scope_route_key(
         ord,
         keys,
         summary,
-    }: SiftAggScopeRouteKeyArgs,
+    }: SiftAggScopeRouteKeyArgs<'_>,
 ) -> bool {
     unsafe {
         scope_pg_call(false, || {

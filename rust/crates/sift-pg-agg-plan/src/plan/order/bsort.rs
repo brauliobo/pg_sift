@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
 #[derive(Debug)]
-pub struct SiftRsBsortBeginRawArgs {
+pub struct SiftRsBsortBeginRawArgs<'a> {
     pub parent: *mut sift_abi::PgNode,
     pub budget: u64,
     pub bound: i64,
@@ -242,34 +242,19 @@ pub struct SiftRsBsortBeginRawArgs {
     pub parallel_safe: bool,
     pub cmp: Option<SiftBsRawCmp>,
     pub cmp_arg: *mut sift_abi::PgNode,
-    pub out: *mut *mut CSiftBlockSort,
-    pub err: *mut SiftErrBuf,
+    pub out: &'a mut *mut CSiftBlockSort,
 }
 pub unsafe fn sift_rs_bsort_begin_raw(
-    SiftRsBsortBeginRawArgs {
-        parent,
-        budget,
-        bound,
-        random_access,
-        parallel_safe,
-        cmp,
-        cmp_arg,
-        out,
-        err,
-    }: SiftRsBsortBeginRawArgs,
-) -> SiftStatus {
+    SiftRsBsortBeginRawArgs { parent, budget, bound, random_access, parallel_safe, cmp, cmp_arg, out }: SiftRsBsortBeginRawArgs<'_>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        match bsort_alloc_common(parent, budget, bound, random_access, parallel_safe) {
-            Ok(s) => {
-                let sr = &mut *s;
-                sr.is_tuple = false;
-                sr.raw_cmp = cmp;
-                sr.raw_arg = cmp_arg.cast();
-                *out = s;
-                SiftStatus::Ok
-            }
-            Err(e) => write_error(err, &e),
-        }
+        let s = bsort_alloc_common(parent, budget, bound, random_access, parallel_safe)?;
+        let sr = &mut *s;
+        sr.is_tuple = false;
+        sr.raw_cmp = cmp;
+        sr.raw_arg = cmp_arg.cast();
+        *out = s;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_bsort_begin_tuple(

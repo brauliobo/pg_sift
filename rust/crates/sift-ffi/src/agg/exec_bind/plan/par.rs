@@ -14,7 +14,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     sift_rs_par_cmp_commute: crate::agg::plan::par::compute::sift_rs_par_cmp_commute,
     #[cfg(feature = "host-pg")]
     sift_rs_par_distinct_sizes: |kw_raw, kstr, vstr, nsum, nmm, groups_est, rows, nthreads, sz| unsafe {
-        crate::agg::plan::par::compute::sift_rs_par_distinct_sizes(
+        *sz = crate::agg::plan::par::compute::sift_rs_par_distinct_sizes(
             crate::agg::plan::par::compute::SiftRsParDistinctSizesArgs {
                 kw_raw,
                 kstr,
@@ -24,9 +24,8 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 groups_est,
                 rows,
                 nthreads,
-                sz,
             },
-        )
+        );
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_group_sizes: |nk,
@@ -40,7 +39,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                               rows,
                               nthreads,
                               sz| unsafe {
-        crate::agg::plan::par::compute::sift_rs_par_group_sizes(
+        *sz = crate::agg::plan::par::compute::sift_rs_par_group_sizes(
             crate::agg::plan::par::compute::SiftRsParGroupSizesArgs {
                 nk,
                 nsum,
@@ -52,9 +51,8 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 groups_est,
                 rows,
                 nthreads,
-                sz,
             },
-        )
+        );
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_rows_sizes: crate::agg::plan::par::compute::sift_rs_par_rows_sizes,
@@ -66,16 +64,19 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     },
     #[cfg(feature = "host-pg")]
     sift_rs_pin_arenas_fit: |has_strs, words, rows, out_rec, scratch_bytes, nthreads, state_out, sink_out| unsafe {
-        crate::agg::plan::par::compute::sift_rs_pin_arenas_fit(crate::agg::plan::par::compute::SiftRsPinArenasFitArgs {
+        let Some((state, sink)) = crate::agg::plan::par::compute::sift_rs_pin_arenas_fit(
             has_strs,
             words,
             rows,
             out_rec,
             scratch_bytes,
             nthreads,
-            state_out,
-            sink_out,
-        })
+        ) else {
+            return false;
+        };
+        *state_out = state;
+        *sink_out = sink;
+        true
     },
     #[cfg(feature = "host-pg")]
     sift_rs_pin_fit_threads: crate::agg::plan::par::compute::sift_rs_pin_fit_threads,
@@ -134,7 +135,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                                 bound_val,
                                 zone_ordered,
                                 stop_out| unsafe {
-        crate::agg::plan::par::coord::sift_rs_par_unit_excluded(
+        let (excluded, stop) = crate::agg::plan::par::coord::sift_rs_par_unit_excluded(
             crate::agg::plan::par::coord::SiftRsParUnitExcludedArgs {
                 active,
                 known,
@@ -145,9 +146,10 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 best_val,
                 bound_val,
                 zone_ordered,
-                stop_out,
             },
-        )
+        );
+        *stop_out = stop;
+        excluded
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_zone_bound_type: crate::agg::plan::par::coord::sift_rs_par_zone_bound_type,
@@ -253,21 +255,23 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                              row_bytes_out,
                              budget_out,
                              target_out| unsafe {
-        crate::agg::plan::par::window::sift_rs_par_win_budget(crate::agg::plan::par::window::SiftRsParWinBudgetArgs {
-            work_mem_kb,
-            max_alloc_size,
-            nslots,
-            n_ord,
-            nfuncs,
-            nargs,
-            win_val_size,
-            serial_col_bytes,
-            serial_row_out,
-            max_part_out,
-            row_bytes_out,
-            budget_out,
-            target_out,
-        })
+        let b = crate::agg::plan::par::window::sift_rs_par_win_budget(
+            crate::agg::plan::par::window::SiftRsParWinBudgetArgs {
+                work_mem_kb,
+                max_alloc_size,
+                nslots,
+                n_ord,
+                nfuncs,
+                nargs,
+                win_val_size,
+                serial_col_bytes,
+            },
+        );
+        *serial_row_out = b.serial_row;
+        *max_part_out = b.max_part;
+        *row_bytes_out = b.row_bytes;
+        *budget_out = b.budget;
+        *target_out = b.target;
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_win_cell_of: crate::agg::plan::par::window::sift_rs_par_win_cell_of,
