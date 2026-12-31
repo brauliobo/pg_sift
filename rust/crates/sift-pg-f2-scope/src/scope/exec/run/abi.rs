@@ -196,33 +196,49 @@ pub struct CScopeStateTail {
 pub struct DerivedDimCache(pub *mut CSiftScopeDerivedDim);
 
 impl CScopeStateTail {
-    /// Grows the pending-cube buffers (`pcubes`, `pkey`, `pmonth`) to `new_cap`.
-    ///
     /// # Safety
-    /// The existing pending buffers must either be null or host-allocated in the active PG memory context.
-    pub unsafe fn grow_pending(&mut self, new_cap: i32) -> Result<(), sift_host::SiftError> {
-        let cap = new_cap.max(1) as usize;
-        let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
-            if old.is_null() {
-                return unsafe { crate::scope::exec::run::pg::pg_alloc(bytes, false) };
-            }
-            crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
-                let p = unsafe { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };
-                if p.is_null() {
-                    sift_abi::SiftStatus::ErrHostPropagate
-                } else {
-                    *out = p.cast();
-                    sift_abi::SiftStatus::Ok
+    /// The scan owns the buffers and the source cube is separate from them.
+    pub(super) unsafe fn push_pending(
+        &mut self,
+        cube: &SiftScopeCubeAccC,
+        key: i64,
+        month: i32,
+    ) -> Result<(), sift_host::SiftError> {
+        let idx = self.npending as usize;
+        if idx >= SIFT_SCOPE_DIM_JOIN_MAX_KEYS {
+            self.inexact = true;
+            return Ok(());
+        }
+        if self.npending == self.cap_pending {
+            const { assert!(SIFT_SCOPE_DIM_JOIN_MAX_KEYS <= i32::MAX as usize / 2) };
+            let cap = if idx == 0 { 16 } else { idx * 2 };
+            let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
+                if old.is_null() {
+                    return unsafe { crate::scope::exec::run::pg::pg_alloc(bytes, false) };
                 }
-            })
-        };
-        let cubes = sift_pg_base::pg::mem::checked_array_bytes::<SiftScopeCubeAccC>(cap)?;
-        let keys = sift_pg_base::pg::mem::checked_array_bytes::<i64>(cap)?;
-        let months = sift_pg_base::pg::mem::checked_array_bytes::<i32>(cap)?;
-        self.pcubes = realloc_arr(self.pcubes.cast(), cubes)?.cast();
-        self.pkey = realloc_arr(self.pkey.cast(), keys)?.cast();
-        self.pmonth = realloc_arr(self.pmonth.cast(), months)?.cast();
-        self.cap_pending = new_cap;
+                crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+                    let p = unsafe { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };
+                    if p.is_null() {
+                        sift_abi::SiftStatus::ErrHostPropagate
+                    } else {
+                        *out = p.cast();
+                        sift_abi::SiftStatus::Ok
+                    }
+                })
+            };
+            let cubes = sift_pg_base::pg::mem::checked_array_bytes::<SiftScopeCubeAccC>(cap)?;
+            let keys = sift_pg_base::pg::mem::checked_array_bytes::<i64>(cap)?;
+            let months = sift_pg_base::pg::mem::checked_array_bytes::<i32>(cap)?;
+            self.pcubes = realloc_arr(self.pcubes.cast(), cubes)?.cast();
+            self.pkey = realloc_arr(self.pkey.cast(), keys)?.cast();
+            self.pmonth = realloc_arr(self.pmonth.cast(), months)?.cast();
+            self.cap_pending = cap as i32;
+        }
+        // The copy initializes its destination. Only the prefix before idx is readable.
+        unsafe { crate::f2::cube::cube::sift_scube_copy(self.pcubes.add(idx), cube) };
+        unsafe { self.pkey.add(idx).write(key) };
+        unsafe { self.pmonth.add(idx).write(month) };
+        self.npending += 1;
         Ok(())
     }
 }

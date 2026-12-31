@@ -274,8 +274,11 @@ unsafe fn read_one_source(
                 let r1 = read_summary(st_ref, sc, w, &os.keys);
                 st.buf_cubes = false;
                 let mut ok_ovf = r1?;
+                let n = st.npending.max(0) as usize;
+                let pending = sift_pg_base::guard::opt_slice_mut(st.pcubes, n);
+                let keys = crate::guard::opt_slice(st.pkey, n);
+                let months = crate::guard::opt_slice(st.pmonth, n);
                 if ok_ovf {
-                    let pending = crate::guard::opt_slice(st.pcubes, st.npending.max(0) as usize);
                     ok_ovf = collect_active_fks(sp, pending, &mut st.dim_ext)?
                         && dim_prepare_common(
                             st_ref,
@@ -288,16 +291,14 @@ unsafe fn read_one_source(
                             &mut st.derived,
                         )? == 1;
                 }
-                let np = st.npending.max(0) as usize;
-                let mut emit_res: Result<(), SiftError> = Ok(());
-                for i in 0..np {
-                    let pc = &*st.pcubes.add(i);
+                let mut emit_res = Ok(());
+                for ((cube, &key), &month) in pending.iter_mut().zip(keys).zip(months) {
                     if emit_res.is_ok() && ok_ovf && !st.inexact {
-                        let (pk, pm) = (*st.pkey.add(i), *st.pmonth.add(i));
-                        emit_res = add_row(st_ref, pc, pk, pm);
+                        emit_res = add_row(st_ref, cube, key, month);
                     }
-                    scube_free(&mut *st.pcubes.add(i));
+                    scube_free(cube);
                 }
+                st.npending = 0;
                 emit_res?;
                 ok_ovf && !st.inexact
             } else if sp.list_cube {

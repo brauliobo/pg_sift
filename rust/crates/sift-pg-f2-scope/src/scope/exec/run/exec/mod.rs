@@ -1,10 +1,8 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
-use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS};
+use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
-use crate::scope::exec::run::pg::{
-    list_const, list_nth, pg_mcxt_reset, push_row_raw, scan_col_typid, scube_copy, state_tail,
-};
+use crate::scope::exec::run::pg::{list_const, list_nth, pg_mcxt_reset, push_row_raw, scan_col_typid, state_tail};
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
@@ -20,7 +18,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 
 const SCOPE_COL_BIN_BAND: i32 = 6;
 
@@ -703,32 +701,7 @@ pub unsafe fn add_row(
             return Ok(());
         }
         if st.buf_cubes {
-            if (st.npending as usize) >= SIFT_SCOPE_DIM_JOIN_MAX_KEYS {
-                st.inexact = true;
-                return Ok(());
-            }
-            if st.npending == st.cap_pending {
-                // The buffers live as long as `cap_pending`, not as long as a period.
-                let _scan = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
-                let new_cap = if st.cap_pending == 0 {
-                    16
-                } else {
-                    st.cap_pending.checked_mul(2).ok_or_else(|| {
-                        SiftError::oom(
-                            "pending scope cube buffer capacity overflow",
-                            "Reduce scope join key cardinality.",
-                        )
-                    })?
-                };
-                st.grow_pending(new_cap)?;
-            }
-            let idx = st.npending as usize;
-            let cap = st.cap_pending as usize;
-            scube_copy(&mut opt_slice_mut(st.pcubes, cap)[idx], c);
-            opt_slice_mut(st.pkey, cap)[idx] = key;
-            opt_slice_mut(st.pmonth, cap)[idx] = month;
-            st.npending += 1;
-            return Ok(());
+            return st.push_pending(c, key, month);
         }
         if !st.kr_mt.is_null() {
             if c.row_count > 0 {
