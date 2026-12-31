@@ -1,7 +1,6 @@
 use sift_pg_f2_scope::host::{F2ScopeHost, register_host};
 static TABLE: F2ScopeHost = F2ScopeHost {
-    desc_part_gen: |a0| unsafe { crate::f2::agg::abi_readers::desc_part_gen(a0.cast()) },
-    mcxt_register_cb: |a0, a1, a2, a3| unsafe { sift_pg_runtime::crt::entry::mcxt_register_cb(a0, a1, a2, a3.cast()) },
+    desc_part_gen: crate::f2::agg::abi_readers::desc_part_gen,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,

@@ -21,17 +21,15 @@ impl Drop for UnwindGuard {
         UNWIND_DROPS.fetch_add(1, Ordering::Relaxed);
     }
 }
+fn selftest_roundtrip_safe(x: u64, slot: &mut u64) {
+    let pc = sift_simd::popcount_u64(x) as u64;
+    *slot = x.wrapping_mul(3).wrapping_add(pc);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_roundtrip(x: u64, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let f = || {
-            let slot = require_mut(out, "out")?;
-            let pc = sift_simd::popcount_u64(x) as u64;
-            *slot = x.wrapping_mul(3).wrapping_add(pc);
-            Ok(())
-        };
-        run_ffi(err, f)
-    }
+    // SAFETY: caller upholds `out` and `err` pointer contracts.
+    unsafe { run_ffi(err, || Ok(selftest_roundtrip_safe(x, require_mut(out, "out")?))) }
 }
 fn panic_with(text: &str) {
     let _guard = UnwindGuard;
@@ -186,18 +184,18 @@ pub unsafe extern "C" fn sift_rs_selftest_host_err(
         })
     }
 }
+fn selftest_handle_new_safe(tag: u64) -> *mut SelftestHandle {
+    let payload = vec![(tag & 0xFF) as u8; 4096];
+    let boxed = Box::new(SelftestHandle { _tag: tag, _payload: payload });
+    HANDLE_LIVE.fetch_add(1, Ordering::Relaxed);
+    Box::into_raw(boxed)
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_handle_new(tag: u64, err: *mut SiftErrBuf) -> *mut SelftestHandle {
     let mut ptr = core::ptr::null_mut();
-    let st = unsafe {
-        run_ffi(err, || {
-            let payload = vec![(tag & 0xFF) as u8; 4096];
-            let boxed = Box::new(SelftestHandle { _tag: tag, _payload: payload });
-            HANDLE_LIVE.fetch_add(1, Ordering::Relaxed);
-            ptr = Box::into_raw(boxed);
-            Ok(())
-        })
-    };
+    // SAFETY: caller upholds `err` pointer contract.
+    let st = unsafe { run_ffi(err, || Ok(ptr = selftest_handle_new_safe(tag))) };
     if st.is_ok() { ptr } else { core::ptr::null_mut() }
 }
 #[unsafe(no_mangle)]
@@ -212,16 +210,22 @@ pub unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut SelftestHandle) 
         HANDLE_DROPPED.fetch_add(1, Ordering::Relaxed);
     });
 }
+fn selftest_counts_snapshot() -> (u64, u64, u64) {
+    (HANDLE_LIVE.load(Ordering::Relaxed), HANDLE_DROPPED.load(Ordering::Relaxed), UNWIND_DROPS.load(Ordering::Relaxed))
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_counts(
     live_out: *mut u64,
     dropped_out: *mut u64,
     unwind_drops_out: *mut u64,
 ) {
+    let (live, dropped, unwind_drops) = selftest_counts_snapshot();
+    // SAFETY: caller upholds each optional output pointer contract.
     unsafe {
-        write_opt(live_out, HANDLE_LIVE.load(Ordering::Relaxed));
-        write_opt(dropped_out, HANDLE_DROPPED.load(Ordering::Relaxed));
-        write_opt(unwind_drops_out, UNWIND_DROPS.load(Ordering::Relaxed));
+        write_opt(live_out, live);
+        write_opt(dropped_out, dropped);
+        write_opt(unwind_drops_out, unwind_drops);
     }
 }
 #[unsafe(no_mangle)]

@@ -3,20 +3,12 @@ pub(super) static TABLE: SysBHost = SysBHost {
     sift_rs_shm_tid_lease_floor: crate::sys::shm::tid::sift_rs_shm_tid_lease_floor,
     sift_shm_dhash_attach: crate::sys::crt::host::shm::sift_shm_dhash_attach,
     sift_shm_dhash_ctrl_init: crate::sys::crt::host::shm::sift_shm_dhash_ctrl_init,
-    sift_shm_dhash_delete: |a0, a1, a2| unsafe { crate::sys::shm::dhash::sift_shm_dhash_delete(a0, a1.cast(), a2) },
+    sift_shm_dhash_delete: crate::sys::shm::dhash::sift_shm_dhash_delete,
     sift_shm_dhash_delete_if: crate::sys::shm::dhash::sift_shm_dhash_delete_if,
-    sift_shm_dhash_insert_capped: |a0, a1, a2, a3, a4, a5| unsafe {
-        crate::sys::shm::dhash::sift_shm_dhash_insert_capped(a0, a1.cast(), a2, a3, a4, a5)
-    },
-    sift_shm_dhash_lookup_copy: |a0, a1, a2, a3| unsafe {
-        crate::sys::shm::dhash::sift_shm_dhash_lookup_copy(a0, a1.cast(), a2, a3)
-    },
-    sift_shm_dhash_mutate: |a0, a1, a2, a3, a4, a5, a6| unsafe {
-        crate::sys::shm::dhash::sift_shm_dhash_mutate(a0, a1.cast(), a2, a3, a4, a5, a6)
-    },
-    sift_shm_dhash_visit: |a0, a1, a2, a3, a4| unsafe {
-        crate::sys::shm::dhash::sift_shm_dhash_visit(a0, a1.cast(), a2, a3, a4)
-    },
+    sift_shm_dhash_insert_capped: crate::sys::shm::dhash::sift_shm_dhash_insert_capped,
+    sift_shm_dhash_lookup_copy: crate::sys::shm::dhash::sift_shm_dhash_lookup_copy,
+    sift_shm_dhash_mutate: crate::sys::shm::dhash::sift_shm_dhash_mutate,
+    sift_shm_dhash_visit: crate::sys::shm::dhash::sift_shm_dhash_visit,
     sift_shm_host_lwlock_try: |a0| unsafe { crate::sys::crt::host::shm::sift_shm_host_lwlock_try(a0.cast()) },
     sift_shm_host_mcxt_delete: crate::sys::crt::host::shm::sift_shm_host_mcxt_delete,
     manifest_invalidate: crate::sys::shm::manifest_epoch::manifest_invalidate,

@@ -481,7 +481,7 @@ unsafe extern "C" {
 pub unsafe fn sift_col_delta_part_map_free(map: *mut SiftColDeltaPartMap) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_col_delta_part_map_free(map, eb)
+            crate::host::sift_rs_col_delta_part_map_free(map.cast(), eb)
         });
     }
 }
@@ -489,7 +489,7 @@ pub unsafe fn sift_col_delta_part_map_free(map: *mut SiftColDeltaPartMap) {
 pub unsafe fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_col_delta_part_map_unref(map, eb)
+            crate::host::sift_rs_col_delta_part_map_unref(map.cast(), eb)
         });
     }
 }

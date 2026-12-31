@@ -2,8 +2,9 @@ use crate::types::{CCacheKind, CEscModes, CPartEscEntry, SiftDsmInitFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::handles::SiftColShredAdapter;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_col::host::types::SiftColShredAdapter;
 host_table! {
 sys SysHost;
 rs_unsafe fn dsm_host_code_id() -> *const c_char;
@@ -23,13 +24,13 @@ c_safe fn sift_cache_scan_bytes() -> usize;
 c_safe fn sift_cache_tick() -> u64;
 c_safe fn sift_cache_used_in_xact(tick: u64) -> bool;
 rs_unsafe fn sift_col_shred_leaf(
-    a: *const c_void,
+    a: *const SiftColShredAdapter,
     attno: c_int,
     i: c_int,
     def: *mut sift_pg_base::abi::sift_types::SiftColDef,
 );
-rs_unsafe fn sift_col_shred_nleaves(a: *const c_void, attno: c_int) -> c_int;
-rs_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
+rs_unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int;
+c_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
 c_safe fn sift_dsm_why() -> *const c_char;
 rs_unsafe fn sift_esc_buckets(s: *const crate::leaf::lock::CSiftRowLockShmLayout) -> u32;
 rs_unsafe fn sift_esc_coarse_enter(
@@ -96,12 +97,12 @@ c_safe fn sift_maint_step_end();
 c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx);
-rs_unsafe fn sift_mem_end(t: *mut sift_abi::HostMemTracker);
+c_unsafe fn sift_mem_end(t: *mut CMemTracker);
 c_safe fn sift_mem_maint_kb() -> i32;
 c_safe fn sift_mem_release_os(freed_bytes: usize);
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 c_safe fn sift_mem_trim_os();
-rs_unsafe fn sift_mem_used(t: *mut sift_abi::HostMemTracker) -> usize;
+c_unsafe fn sift_mem_used(t: *mut CMemTracker) -> usize;
 rs_unsafe fn sift_names_option_names_column(
     option: *const c_char,
     text: *const c_char,

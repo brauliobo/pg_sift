@@ -1,7 +1,7 @@
 //! C-ABI FFI integration tests covering:
 //! - F1 tombstone DVEC (`sift_dv_*`)
 //! - F1 dirchain parts (`sift_rs_f1_dirchain_parts`)
-//! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`sift_rs_vm_words_mark`)
+//! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`vm_words_mark`)
 //! - F1 table `vers_rowver`
 
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
@@ -21,7 +21,8 @@ use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
-use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
+use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_vac_order_chunks};
+use sift_table_am::vm_plan::vm_words_mark;
 
 thread_local! {
     static MEMORY_IS_FULL: Cell<bool> = const { Cell::new(false) };
@@ -250,7 +251,6 @@ fn f2_vac_order_and_vm_words_mark() {
     assert!(!attached[2]);
 
     let mut vm_words = [0u64; 1021];
-    // SAFETY: `vm_words` has 1021 words.
-    unsafe { sift_rs_vm_words_mark(vm_words.as_mut_ptr(), 0, 1, 2) };
+    vm_words_mark(&mut vm_words, 0, 1, 2);
     assert_eq!(vm_words[0], (1u64 << 2) | (1u64 << 4));
 }

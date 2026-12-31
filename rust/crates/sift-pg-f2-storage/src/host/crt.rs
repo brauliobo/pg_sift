@@ -54,7 +54,7 @@ c_unsafe fn sift_wait(w: u32, ms: i64);
 c_unsafe fn sift_wal_snapshot_conflict(index: *mut sift_abi::HostRel, blk: u32, horizon: u64) -> bool;
 c_unsafe fn sift_horizon(index: *mut sift_abi::HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
 c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut sift_abi::HostRel);
-rs_unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int);
+rs_unsafe fn sift_mc_init(mc: *mut u8, tranche_id: c_int);
 c_unsafe fn sift_part_append_counter(
     loc: *const sift_abi::ffi::CRelFileLocator,
     part_id: u32,
@@ -70,7 +70,7 @@ c_unsafe fn sift_mem_allocset_create(parent: *mut sift_abi::HostMemCtx, name: *c
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 rs_unsafe fn sift_r3_host_maint_ring() -> *mut c_void;
 c_safe fn sift_shm_is_exiting() -> bool;
-rs_unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int);
+rs_unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int);
 rs_safe fn sift_tier_index() -> Result<Option<&'static crate::storage::tier::index::TierIndex>, sift_host::SiftError>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);

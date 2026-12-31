@@ -410,7 +410,7 @@ c_unsafe fn sift_store_init_meta(wt: *mut sift_abi::HostWriteTarget, opts: *cons
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sw_begin(wt: *mut sift_abi::HostWriteTarget, gen_id: u64) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter;
+rs_unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut u8) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
@@ -448,7 +448,7 @@ c_unsafe fn sift_subxact_must_rethrow(e: *const sift_abi::PgErrorData) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_subxact_rethrow(e: *mut sift_abi::PgErrorData);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void);
+rs_unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut u8);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_facet_recheck_verify(
     arg: *mut c_void,

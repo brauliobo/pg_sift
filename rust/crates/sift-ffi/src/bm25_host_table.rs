@@ -245,7 +245,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_sw_begin: sift_pg_runtime::crt::host::io_stream::sift_sw_begin,
     #[cfg(feature = "host-pg")]
-    sift_sw_begin_emit: |a0, a1| unsafe { sift_pg_runtime::crt::host::io_stream::sift_sw_begin_emit(a0, a1.cast()) },
+    sift_sw_begin_emit: sift_pg_runtime::crt::host::io_stream::sift_sw_begin_emit,
     #[cfg(feature = "host-pg")]
     sift_sw_begin_spool: |a0| unsafe { sift_pg_runtime::crt::host::io_stream::sift_sw_begin_spool(a0.cast()) },
     #[cfg(feature = "host-pg")]
@@ -283,9 +283,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_subxact_rethrow: sift_pg_runtime::crt::host::memory_transactions::sift_subxact_rethrow,
     #[cfg(feature = "host-pg")]
-    sift_analyzer_config_lookup_index: |a0, a1| unsafe {
-        sift_pg_runtime::crt::host::sql_inspect::sift_analyzer_config_lookup_index(a0, a1.cast())
-    },
+    sift_analyzer_config_lookup_index: sift_pg_runtime::crt::host::sql_inspect::sift_analyzer_config_lookup_index,
     #[cfg(feature = "host-pg")]
     sift_facet_recheck_verify: |a0, a1, a2, a3| unsafe {
         sift_pg_runtime::crt::host::sql_inspect::sift_facet_recheck_verify(a0.cast(), a1.cast(), a2, a3.cast())

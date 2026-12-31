@@ -23,9 +23,9 @@ rs_safe fn key_order_notice_rs(
 ) -> Result<(), sift_host::SiftError>;
 rs_safe fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError>;
 rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void;
+rs_unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void;
 rs_unsafe fn quar_host_view(
-    q_raw: *mut c_void,
+    q_raw: *mut sift_abi::PgNode,
     view_out: *mut quarantine::CQuarShmView,
 );
 rs_unsafe fn sift_col_wbuf_lookup_ok(

@@ -188,12 +188,12 @@ c_unsafe fn sift_rs_col_delta_page_summary(
     seen: *mut CSiftColDeltaBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-rs_unsafe fn sift_rs_col_delta_part_map_free(
-    m: *mut sift_abi::handles::SiftColDeltaPartMap,
+c_unsafe fn sift_rs_col_delta_part_map_free(
+    m: *mut crate::types::CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-rs_unsafe fn sift_rs_col_delta_part_map_unref(
-    map: *mut sift_abi::handles::SiftColDeltaPartMap,
+c_unsafe fn sift_rs_col_delta_part_map_unref(
+    map: *mut crate::types::CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_rs_col_delta_part_map_take(

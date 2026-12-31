@@ -26,46 +26,23 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_derived_predicate_ok: crate::f2::preagg::pdl::derived_run::sift_derived_predicate_ok,
     scope_spec_ints: crate::f2::scope::exec::spec_pack::scope_spec_ints,
     scope_spec_extra_ints: crate::f2::scope::exec::spec_pack::scope_spec_extra_ints,
-    sift_rs_scope_spec_unpack_extra_body: {
-        unsafe fn sift_rs_scope_spec_unpack_extra_body(
-            a0: *const i32,
-            a1: core::ffi::c_int,
-            a2: core::ffi::c_int,
-            a3: *mut core::ffi::c_void,
-            a4: *mut core::ffi::c_void,
-            a5: *mut core::ffi::c_void,
-            a6: *mut core::ffi::c_void,
-            a7: *mut core::ffi::c_void,
-            a8: *mut core::ffi::c_void,
-        ) {
-            unsafe {
-                crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_body(
-                    a0,
-                    a1,
-                    a2,
-                    a3.cast(),
-                    a4.cast(),
-                    a5.cast(),
-                    a6.cast(),
-                    a7.cast(),
-                    a8.cast(),
-                )
-            }
-        }
-        sift_rs_scope_spec_unpack_extra_body
+    sift_rs_scope_spec_unpack_extra_body: |a0, a1, a2, a3, a4, a5, a6, a7, a8| unsafe {
+        crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_body(
+            a0,
+            a1,
+            a2,
+            a3.cast(),
+            a4.cast(),
+            a5.cast(),
+            a6.cast(),
+            a7.cast(),
+            a8.cast(),
+        )
     },
     sift_rs_scope_spec_unpack_extra_counts: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_counts,
     sift_rs_scope_spec_unpack_prim_body: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_body,
-    sift_rs_scope_spec_unpack_prim_hdr: {
-        unsafe fn sift_rs_scope_spec_unpack_prim_hdr(
-            a0: *const i32,
-            a1: core::ffi::c_int,
-            a2: *mut core::ffi::c_void,
-            a3: *mut core::ffi::c_int,
-        ) -> *const core::ffi::c_char {
-            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_hdr(a0, a1, a2.cast(), a3) }
-        }
-        sift_rs_scope_spec_unpack_prim_hdr
+    sift_rs_scope_spec_unpack_prim_hdr: |a0, a1, a2, a3| unsafe {
+        crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_hdr(a0, a1, a2.cast(), a3)
     },
     caches_sift_cache_adopt_in: crate::f2::scope::store::caches::sift_cache_adopt_in,
     caches_sift_cache_commit: crate::f2::scope::store::caches::sift_cache_commit,

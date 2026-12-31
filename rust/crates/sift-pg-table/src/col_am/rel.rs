@@ -61,7 +61,7 @@ fn quarantine_state() -> (bool, bool, u64) {
             return (local_any, local_any, 0);
         }
         let mut v: CQuarShmView = FromZeros::new_zeroed();
-        sift_quar_host_view(q, &raw mut v);
+        sift_quar_host_view(q.cast(), &raw mut v);
         let (act, nsp, gen_num) = (
             (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed),
             (*v.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed),
