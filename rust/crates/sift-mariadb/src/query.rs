@@ -23,6 +23,8 @@ const TRIES: usize = 8;
 /// Terms a prefix or a pattern may stand for and still be read side by side, and the bytes for the documents of one with more.
 const MAX_EXPANSIONS: usize = 512;
 const WIDE_BUDGET: usize = 4 << 20;
+/// A level of nesting takes up to 6 KB of the 292 KB that MariaDB gives a connection for its stack.
+const LIMITS: QueryLimits = QueryLimits { max_depth: 32, ..QueryLimits::DEFAULT };
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Hit {
@@ -167,7 +169,7 @@ impl Query<'_> {
         body: impl Fn(&View<'_>, &mut Found<'_>, &mut Texts<'_, '_>) -> Result<T, SiftError>,
     ) -> Result<T, SiftError> {
         let (index, analyzer) = (self.index, self.index.recipe.analyzer());
-        let query = [read_query(self.text, &analyzer, &QueryLimits::default())?];
+        let query = [read_query(self.text, &analyzer, &LIMITS)?];
         self.run(|view, only, table| {
             let only = only.map(|docs| view.places(docs));
             let filter = only.as_ref().map(|only| only as &dyn Filter);
@@ -204,6 +206,7 @@ impl Query<'_> {
 
     /// The best `k` matches whose rows exist, best first.
     pub fn best(self, k: usize) -> Result<Vec<Hit>, SiftError> {
+        read_query(self.text, &self.index.recipe.analyzer(), &LIMITS)?;
         let (engine, recheck, query) = (Arc::clone(&self.index.engine), self.index.recheck, self.text);
         self.run(|view, only, table| {
             let mut search = bridge::Search {

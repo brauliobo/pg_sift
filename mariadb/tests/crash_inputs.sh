@@ -53,6 +53,16 @@ probe "sift_tokens with a NULL text" "SELECT sift_tokens('ci', NULL)" "$NULL"
 probe "sift_matches with a NULL query" "SELECT sift_matches('ci', NULL)" "$NULL"
 probe "control: sift_merge with a NULL mode" "SELECT sift_merge('ci', NULL)" '^\{"segments"'
 probe "control: an empty idset" "SELECT LENGTH(sift_idset(NULL))" "^16$"
+# a query nested in every way that takes stack: groups, negations, alternatives
+nested() { python3 -I -c 'import sys; n = int(sys.argv[1]); print("(alpha OR beta NOT " * n + sys.argv[2] + ")" * n)' "$1" "$2"; }
+GROUPS_60=$(printf '(%.0s' {1..60})gamma$(printf ')%.0s' {1..60})
+for depth in 32 33 100 1000 5000; do
+  for call in "sift_count('ci', 'Q')" "sift_matches('ci', 'Q')" "sift_topk('ci', 'Q', 5)"; do
+    [[ $depth = 32 ]] && answer='^[^E]' || answer="^ERROR .*nesting deeper than 32"
+    probe "${call%%(*} of a query nested $depth deep" "SELECT ${call/Q/$(nested $depth gamma)}" "$answer"
+  done
+done
+probe "a nested regular expression in nested groups" "SELECT sift_count('ci', '$(nested 32 "/$GROUPS_60/")')" '^[0-9]+$'
 FORGED="CAST(CONCAT('SIFTIDS1', UNHEX('0000000000000020')) AS BINARY)"
 probe "a filter whose count wraps its length" "SELECT sift_count('ci', 'beta', $FORGED)" "$ERR"
 probe "a filter that claims more keys than it holds" "SELECT sift_count('ci', 'beta', CAST(CONCAT('SIFTIDS1', UNHEX('0900000000000000')) AS BINARY))" "$ERR"

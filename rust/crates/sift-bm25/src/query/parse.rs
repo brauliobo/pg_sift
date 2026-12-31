@@ -21,18 +21,22 @@ pub struct QueryLimits {
     pub check_stack: fn() -> Result<(), SiftError>,
 }
 
+impl QueryLimits {
+    pub const DEFAULT: Self = Self {
+        query_bytes: SIFT_QUERY_MAX_BYTES,
+        query_any_bytes: SIFT_QUERY_ANY_MAX_BYTES,
+        max_leaves: SIFT_MAX_LEAVES,
+        max_depth: SIFT_MAX_DEPTH,
+        max_phrase: SIFT_MAX_PHRASE,
+        max_boost: SIFT_MAX_BOOST,
+        max_regex_bytes: SIFT_MAX_REGEX_BYTES,
+        check_stack: || Ok(()),
+    };
+}
+
 impl Default for QueryLimits {
     fn default() -> Self {
-        Self {
-            query_bytes: SIFT_QUERY_MAX_BYTES,
-            query_any_bytes: SIFT_QUERY_ANY_MAX_BYTES,
-            max_leaves: SIFT_MAX_LEAVES,
-            max_depth: SIFT_MAX_DEPTH,
-            max_phrase: SIFT_MAX_PHRASE,
-            max_boost: SIFT_MAX_BOOST,
-            max_regex_bytes: SIFT_MAX_REGEX_BYTES,
-            check_stack: || Ok(()),
-        }
+        Self::DEFAULT
     }
 }
 
