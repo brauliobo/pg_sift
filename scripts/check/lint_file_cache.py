@@ -241,6 +241,8 @@ def _selftest_compute(rel, raw):
 
 
 def selftest():
+    sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "bench/steps")]
+    import tmpfs  # noqa: F401
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="lint-file-cache-selftest-") as td:

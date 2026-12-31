@@ -23,3 +23,4 @@ scripts/build/rust-queue.sh	the locks and tickets of the build queue, a few byte
 scripts/build/rust.sh	libsift_rs.a of a rust/ tree, built once and copied by every worktree with the same tree
 scripts/check/clones.py	parsed clone hashes of unchanged Rust files, built once and read across lint runs
 scripts/build/pg-headers.sh	the server headers of the first release of each PostgreSQL major, built once and read by every worktree
+scripts/check/lint_file_cache.py	per-file lint results cache under the user's cache directory, written atomically and read across runs
