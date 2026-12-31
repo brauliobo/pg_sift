@@ -299,7 +299,6 @@ TESTING_REGRESS += col/f2/prune
 TESTING_REGRESS += col/f2/pull_prune
 TESTING_REGRESS += col/f2/pull_prune_skip_and_dict
 TESTING_REGRESS += col/f2/pull_prune_subgran_daymask_cfilt
-TESTING_REGRESS += col/f2/quarantine
 TESTING_REGRESS += col/f2/query_regress
 TESTING_REGRESS += col/f2/relcache_scan_delta
 TESTING_REGRESS += col/f2/relcache_uaf_closure

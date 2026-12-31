@@ -10,7 +10,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     core_ereport: crate::sys::crt::entry::core_ereport,
     core_ereport_err: crate::sys::crt::entry::core_ereport_err,
     core_limits: crate::sys::crt::entry::core_limits,
-    cache_create_context: crate::sys::crt::entry_pg_ops_ext::cache_create_context,
     sift_catalog: crate::sys::crt::entry_pg_ops_ext::sift_catalog,
     sift_errctx_scope: crate::sys::crt::errctx_extlock::sift_errctx_scope,
     sift_explain_begin: crate::sys::crt::explain_json::sift_explain_begin,
@@ -26,5 +25,4 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_mem_assert_within: crate::sys::crt::test::mem_leak::sift_mem_assert_within,
     core_tranche_new: crate::sys::crt::vis_dsm::core_tranche_new,
     core_tranche_register: crate::sys::crt::vis_dsm::core_tranche_register,
-    sift_tranche_shared: crate::sys::crt::vis_dsm::sift_tranche_shared,
 };

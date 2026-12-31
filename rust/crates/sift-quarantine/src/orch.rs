@@ -1,5 +1,4 @@
-//! Pure-Rust quarantine orchestration rules and persistence/reap planners
-//! (`src/core/quarantine/{quarantine.c, qset_host.c}`).
+//! What to do with a damaged index: when to mark it, to warn, and to forget it.
 
 use crate::types::QuarSkip;
 

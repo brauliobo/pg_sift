@@ -11,10 +11,6 @@ use sift_maint::sched::stamps::CTailCursor;
 use sift_maint::sched_abi_types::CMaintCleanStamp;
 use sift_pg_runtime::runtime::maint::policy::CStandbyHorizon;
 use sift_pg_runtime::runtime::pacer::{CPaceDecision, CPaceLoad};
-use sift_pg_runtime::runtime::qset::{
-    sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove, sift_rs_qset_inline_find,
-    sift_rs_qset_mirror_count, sift_rs_qset_mirror_gen, sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
-};
 use sift_pg_runtime::runtime::quarantine::{
     CQuarEntry, CQuarKey, CQuarShmView, sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
     sift_rs_quar_cache_refresh, sift_rs_quar_find, sift_rs_quar_guard_decision, sift_rs_quar_mark_persisted,
@@ -30,7 +26,6 @@ use sift_pg_runtime::runtime::shm_par::{
     sift_errlatch_peek, sift_errlatch_post,
 };
 use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
-use sift_shm::RelFileLocator;
 use sift_shm::morsel::{LocalMorselQueue, MorselHead, atomic_raise_u64};
 
 #[test]
@@ -125,7 +120,7 @@ fn shm_par_errlatch_bound_morsel_and_budget() {
 }
 
 #[test]
-fn quarantine_registry_spill_fsm_and_qset_cutover() {
+fn quarantine_registry_spill_and_fsm() {
     let mut index = vec![0u16; QUAR_HASH_SLOTS];
     let mut nused = 0u16;
     let mut active_count = 0u32;
@@ -209,25 +204,4 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
     assert!(sift_rs_quar_warn_due(777, 100_000_000));
     assert!(!sift_rs_quar_warn_due(777, 100_000_000 + 30_000_000));
     assert!(sift_rs_quar_warn_due(777, 100_000_000 + 61_000_000));
-
-    // Format-2 QuarSet hash table + mirror
-    let mut rel = [RelFileLocator::default(); 8];
-    let mut at = [0u32; 16];
-    let mut n = 0u32;
-    let l1 = RelFileLocator::new(1663, 5, 42);
-    let l2 = RelFileLocator::new(1663, 5, 43);
-    // SAFETY: valid test slices.
-    unsafe {
-        sift_rs_qset_hash_rebuild(opt_slice(rel.as_ptr(), 0), 0, at.as_mut_ptr(), 16);
-        assert!(sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
-        assert!(!sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
-        assert!(sift_rs_qset_hash_add(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l2));
-        assert_eq!(sift_rs_qset_inline_find(opt_slice(rel.as_ptr(), n as usize), n, &l2), 1);
-        sift_rs_qset_mirror_replace(9, opt_slice(rel.as_ptr(), n as usize));
-        assert_eq!(sift_rs_qset_mirror_gen(), 9);
-        assert_eq!(sift_rs_qset_mirror_count(), 2);
-        assert!(sift_rs_qset_mirror_has(&l1));
-        assert!(sift_rs_qset_hash_remove(rel.as_mut_ptr(), at.as_mut_ptr(), &mut n, 16, &l1));
-        assert_eq!(n, 1);
-    }
 }

@@ -572,27 +572,6 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 o.rows, o.nulls, o.ups, o.downs, o.first, o.last, o.broken
             ))
         }
-        36 => {
-            let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
-            let ts = sift_pdl_pg_text_to_cstring(args[1])?;
-            let op = unsafe { cstr_to_str(ts) };
-            let loc = [sift_pdl_tablespace(rel.cast()), sift_pdl_database(rel.cast()), sift_pdl_rel_number(rel.cast())];
-            let r: i64 = match op {
-                "add" => {
-                    sift_pdl_pg_qset_add(rel)?;
-                    0
-                }
-                "remove" => {
-                    unsafe { crate::host::sift_qset_remove(loc.as_ptr().cast()) };
-                    0
-                }
-                "has" => i64::from(unsafe { crate::host::sift_qset_has(loc.as_ptr().cast()) }),
-                "count" => i64::from(crate::host::sift_qset_count()),
-                _ => (crate::host::sift_qset_generation()) as i64,
-            };
-            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
-            Ok(r as u64)
-        }
         _ => Ok(0),
     }
 }

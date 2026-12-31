@@ -714,11 +714,11 @@ typedef struct SiftStarDim
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
 	struct SiftStarLazy *lazy;	/* on-demand B-tree point probing (agg/star/ffi.h); NULL for eager hash */
 } SiftStarDim;
-#define sift_star_dim_init ((void (*)(SiftStarDim *d, const SiftStarShape *shape)) sift_vtbl_agg_plan_host_pg[386])
-#define sift_star_dim_add ((bool (*)(SiftStarDim *d, const SiftStarRow *row)) sift_vtbl_agg_plan_host_pg[383])
-#define sift_star_dim_finish ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[384])
-#define sift_star_dim_free ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[385])
-#define sift_star_dim_view ((void (*)(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of)) sift_vtbl_agg_plan_host_pg[387])
+#define sift_star_dim_init ((void (*)(SiftStarDim *d, const SiftStarShape *shape)) sift_vtbl_agg_plan_host_pg[385])
+#define sift_star_dim_add ((bool (*)(SiftStarDim *d, const SiftStarRow *row)) sift_vtbl_agg_plan_host_pg[382])
+#define sift_star_dim_finish ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[383])
+#define sift_star_dim_free ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[384])
+#define sift_star_dim_view ((void (*)(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of)) sift_vtbl_agg_plan_host_pg[386])
 typedef struct SiftStarProbe
 {
 	const SiftVec *key[SIFT_STAR_MAX_KEYS];
@@ -764,5 +764,5 @@ typedef struct SiftStarPush
 	SiftStarRange *ranges;		/* palloc'd in the current context when nranges > 0 */
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
-#define sift_star_push ((SiftStarPush (*)(const SiftStarDim *d, int k)) sift_vtbl_agg_plan_host_pg[390])
+#define sift_star_push ((SiftStarPush (*)(const SiftStarDim *d, int k)) sift_vtbl_agg_plan_host_pg[389])
 #endif /* SIFT_AGG_ENGINE_H */

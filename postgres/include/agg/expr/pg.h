@@ -131,7 +131,7 @@ typedef struct SiftAggFoundFact
 extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 extern void sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 #ifdef SIFT_TESTING
-#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[414])
+#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[413])
 #endif
 extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
 extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
@@ -489,7 +489,7 @@ sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatc
 						errmsg(spec->aff_type == INT8OID ? "bigint out of range" : "integer out of range")));
 }
 #define SIFT_VN_MAX_FACTORS	3
-#define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[408])
+#define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[407])
 extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
 #define SIFT_AGG_PGX_RELID		1
 typedef struct SiftValCache SiftValCache;

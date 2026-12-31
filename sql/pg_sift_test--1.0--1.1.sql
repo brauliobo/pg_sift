@@ -112,7 +112,6 @@ CREATE FUNCTION sift._test_f2_part_bytes(index regclass, part_id int8, plo int8)
 CREATE FUNCTION sift._test_f2_part_digest(index regclass, part_id int8, plo int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_part_digest' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_order(index regclass, part_id int8, plo int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_order' LANGUAGE C;
 CREATE FUNCTION sift._test_f2_plan(index regclass, part_id int8, plo int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_plan' LANGUAGE C;
-CREATE FUNCTION sift._test_f2_qset(index regclass, op text) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_qset' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_enc(kind text, pattern text, nrows int4, nulls bool DEFAULT false, tags bool DEFAULT false, wrap text DEFAULT 'none', tier text DEFAULT 'cold') RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_enc' LANGUAGE C STRICT;
 -- A column with a value on nvalid of nrows rows as one granule: the validity the writer chose, the rows read without the values, the values and the vector read back
 CREATE FUNCTION sift._test_f2_sparse(nrows int4, nvalid int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_sparse' LANGUAGE C STRICT;

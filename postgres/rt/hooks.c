@@ -141,7 +141,6 @@ static const relopt_parse_elt sift_relopt_tab[] = {
 };
 static relopt_kind sift_relopt_kind;
 static void dir_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(2, ptr, 0); }
-static void qset_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(3, ptr, 0); }
 static void quar_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(4, ptr, 0); }
 static void release_users(dsm_segment *s pg_attribute_unused(), Datum u) { pg_atomic_fetch_sub_u32((pg_atomic_uint32 *) DatumGetPointer(u), 1); }
 static void flag_forget_cb(void *arg) { sift_rs_core_cb(5, arg, 0); }
@@ -432,19 +431,8 @@ SIFT_PG_LEAF(sift_entry_pg_visibility_gate, (SiftErrBuf *err)) {
 		pg_usleep(pg_prng_uint64_range(&pg_global_prng_state, 0, sift_test_vis_jitter_us));
 #endif
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_quarantine_set, (void **arg_p0, bool arg_b0, uint64 arg_u640, SiftErrBuf *err)) {
-	(*arg_p0) = arg_b0 ? sift_dsm_join("sift_quarantine_set_2", (Size) arg_u640, qset_init_cb) : sift_dsm_try("sift_quarantine_2", sizeof(QuarShm), quar_init_cb);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_quarantine_area, (void *arg_p0, void **arg_p1, bool arg_b0, int32 arg_i320, uint32 arg_u320, bool arg_b1, bool arg_b2, uint32 *arg_u321, SiftErrBuf *err)) {
-	MemoryContext old = MemoryContextSwitchTo(arg_p0);
-	dsa_area   *a = (*arg_p1) ? (*arg_p1) : arg_b0 ? dsa_create(arg_i320) : dsa_attach((dsa_handle) arg_u320);
-	if (arg_b1)
-		dsa_pin(a);
-	if (arg_b2)
-		dsa_pin_mapping(a);
-	(*arg_p1) = a;
-	(*arg_u321) = (uint32) dsa_get_handle(a);
-	MemoryContextSwitchTo(old);
+SIFT_PG_LEAF(sift_entry_pg_quarantine_set, (void **arg_p0, SiftErrBuf *err)) {
+	(*arg_p0) = sift_dsm_try("sift_quarantine_2", sizeof(QuarShm), quar_init_cb);
 } SIFT_PG_END
 SiftStatus sift_entry_pg_locator(void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
 			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2,

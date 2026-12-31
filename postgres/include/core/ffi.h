@@ -792,7 +792,6 @@ extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
 extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
 extern void sift_quarantine_net(Relation index, uint32 meta_flags);
 extern void sift_quarantine_main(Datum main_arg);
-#define sift_qset_add ((void (*)(const RelFileLocator *loc)) sift_vtbl_agg_plan_host_pg[340])
 #define QUAR_ENTRIES	1024
 #define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
 #define QUAR_LOCAL		8

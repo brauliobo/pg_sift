@@ -11,7 +11,4 @@ pub mod root_cache_slot;
 #[cfg(feature = "host-pg")]
 pub mod root_nan_fold;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
 pub mod shm_maint;
-#[cfg(feature = "host-pg")]
-pub mod shm_quar_qset;

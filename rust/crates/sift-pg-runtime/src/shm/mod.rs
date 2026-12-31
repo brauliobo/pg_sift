@@ -9,8 +9,6 @@ pub mod lease;
 #[cfg(feature = "host-pg")]
 pub mod manifest_epoch;
 #[cfg(feature = "host-pg")]
-pub mod quar_qset;
-#[cfg(feature = "host-pg")]
 pub mod retired;
 #[cfg(feature = "host-pg")]
 pub mod segments;

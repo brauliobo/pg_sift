@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<415> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<414> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -341,7 +341,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<415> = sift_pg_base
     crate::plan::ir::extract::sift_pg_path_less_disabled as *const (),
     crate::plan::ir::extract::sift_pg_path_more_disabled as *const (),
     crate::plan::join::batch_pipe::sift_pipe_batch_append_slot as *const (),
-    crate::plan::quarantine::pg_entry::sift_qset_add as *const (),
     crate::plan::maint::entry::sift_quarantine_cost as *const (),
     crate::plan::quarantine::pg::sift_quarantine_net as *const (),
     crate::plan::quarantine::orch::sift_quarantine_planned as *const (),

@@ -13,7 +13,7 @@ use crate::crt::host::shm::{
 };
 use crate::pg::externs::sift_shm_host_backoff_no_cfi;
 use crate::shm::lease::sift_lease_vblock_cursor;
-use crate::shm::quar_qset::INVALID_DSA_POINTER;
+use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::shm::segments::{TidArea, lease_table, mapped_lease_table, mapped_tid_table, tid_table};
 use core::cell::Cell;
 use core::ffi::c_int;

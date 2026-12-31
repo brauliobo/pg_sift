@@ -105,7 +105,6 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     },
     sift_mem_init: crate::sys::crt::host::runtime_ext::sift_mem_init,
     sift_shm_mem_pressure: crate::sys::crt::host::shm_budget::sift_shm_mem_pressure,
-    sift_shm_host_dsa_detach: crate::sys::crt::host::shm::sift_shm_host_dsa_detach,
     sift_api_check_desc: crate::sys::crt::host::sql::sift_api_check_desc,
     sift_argext_aggref_dir: crate::sys::crt::host::sql_inspect::sift_argext_aggref_dir,
     sift_json_build_object_calls: |a0| unsafe {

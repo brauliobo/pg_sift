@@ -12,7 +12,7 @@ use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::dhash::CDHashLocal;
 use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
-use crate::shm::quar_qset::INVALID_DSA_POINTER;
+use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::shm::retired::Overflow;
 use crate::shm::tid::{CHUNK_SLOTS, CShmTidLease, TidChunks, TidTable};
 use core::cell::{Cell, UnsafeCell};

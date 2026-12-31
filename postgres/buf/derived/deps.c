@@ -151,7 +151,6 @@ PDL_SQL_TRAMP(sift_test_f2_tstride, 32)
 PDL_SQL_TRAMP(sift_test_f2_part_bytes, 33)
 PDL_SQL_TRAMP(sift_test_f2_part_digest, 34)
 PDL_SQL_TRAMP(sift_test_f2_order, 35)
-PDL_SQL_TRAMP(sift_test_f2_qset, 36)
 #undef PDL_SQL_TRAMP
 static void pdl_retired_reset_cb(void *arg) {
 	(*(uint64 *) arg)--;
@@ -489,7 +488,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_f2t_require_nonnull(int64 i1, void *p0, void *p1,
 PG_LEAF(SiftStatus sift_pdl_pg_test_for_each_part(void *p0, void *p1, void *p2, SiftErrBuf *error), sift_test_for_each_part(p0, p1 ? (SiftDerivedPartFn) p1 : sift_rs_pdl_test_list_visit_desc, p2);)
 PG_LEAF(SiftStatus sift_pdl_pg_construct_array_builtin(int64 i1, void *p0, uint64 u0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = PointerGetDatum(construct_array_builtin(p0, (int) i1, (Oid) u0));)
 PG_LEAF(SiftStatus sift_pdl_pg_test_text(int64 i1, void *p0, uint64 *out_u0, SiftErrBuf *error), (*out_u0) = PointerGetDatum(i1 >= 0 ? cstring_to_text_with_len(p0, (int) i1) : cstring_to_text(p0));)
-PG_LEAF(SiftStatus sift_pdl_pg_text_to_cstring(uint64 u0, const char **out, SiftErrBuf *error), *out = text_to_cstring(DatumGetTextPP((Datum) u0));)
 PG_LEAF(SiftStatus sift_pdl_pg_palloc(void *p0, uint64 u0, uint64 *out_u1, SiftErrBuf *error), {
 	bytea *b = palloc(VARHDRSZ + (Size) u0);
 	SET_VARSIZE(b, VARHDRSZ + (Size) u0);
@@ -517,7 +515,6 @@ PG_LEAF(SiftStatus sift_pdl_pg_test_index(int64 i1, void *p0, void *p1, int64 *o
 			(*out_p2) = sift_compact_plan_cut(p1, (int) i1, (uint64) sift_mem_maint_kb() * 1024 / 4, &cut, &ng);
 			(*out_i2) = ng;
 		})
-PG_LEAF(SiftStatus sift_pdl_pg_qset_add(void *p0, SiftErrBuf *error), sift_qset_add(&((Relation) p0)->rd_locator);)
 PG_LEAF(SiftStatus sift_pdl_pg_f4_datum_wide(uint64 u0, uint64 u1, uint64 u2, uint64 *out_u3, SiftErrBuf *error), {
 	double da, db, dr;
 	memcpy(&da, &u0, 8);

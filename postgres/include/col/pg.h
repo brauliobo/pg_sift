@@ -570,7 +570,7 @@ extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *met
 extern void sift_scope_columns(Relation index, const char *key_name, int *kept, int *all);
 extern int64 *sift_scope_groups(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n);
 extern int64 *sift_scope_members(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
-#define sift_scope_word_type ((bool (*)(Oid typid)) sift_vtbl_agg_plan_host_pg[380])
+#define sift_scope_word_type ((bool (*)(Oid typid)) sift_vtbl_agg_plan_host_pg[379])
 extern int64 sift_scope_key_code(Oid typid, SiftKeyMap *km, Datum d);
 extern Datum sift_scope_key_datum(Oid typid, SiftKeyMap *km, int64 code);
 extern void sift_scope_key_eq_init(ScanKey sk, AttrNumber attno, Oid typid, Oid collation, Datum value);

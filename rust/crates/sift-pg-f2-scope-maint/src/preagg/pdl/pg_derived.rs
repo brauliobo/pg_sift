@@ -146,7 +146,6 @@ leaf!(sift_pdl_pg_construct_array_builtin(i1: i64, p0: *mut c_void, u0: u64) -> 
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_test_text(i1: i64, p0: *const c_char) -> (out_u0: u64));
 #[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_text_to_cstring(u0: u64) -> (out: *const c_char));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_palloc(p0: *mut c_void, u0: u64) -> (out_u1: u64));
 #[cfg(feature = "testing")]
@@ -158,7 +157,6 @@ leaf!(sift_pdl_pg_compact_test_delete_aborted(i1: i64, p0: *mut HostRel, p1: *mu
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_test_index(i1: i64, p0: *mut HostRel, p1: *mut c_void) -> (out_i2: i64, out_p2: *mut c_void));
 #[cfg(feature = "testing")]
-leaf!(sift_pdl_pg_qset_add(p0: *mut HostRel) -> ());
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_f4_datum_wide(u0: u64, u1: u64, u2: u64) -> (out_u3: u64));
 #[cfg(feature = "testing")]

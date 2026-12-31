@@ -29,7 +29,6 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_mem_commit(grant: *mut core::ffi::c_void, cx: *mut sift_abi::HostMemCtx, bytes: usize);
     [unsafe extern "C" ] unsafe fn sift_mem_init(t: *mut sift_pg_base::abi::engine::CMemTracker, name: *const core::ffi::c_char, parent_cx: *mut sift_abi::HostMemCtx, create_child: bool, cls: core::ffi::c_int, np: core::ffi::c_int, no: core::ffi::c_int);
     [extern "C" ] safe fn sift_shm_mem_pressure(extra: usize) -> core::ffi::c_int;
-    [unsafe ] unsafe fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea);
     [unsafe extern "C" ] unsafe fn sift_api_check_desc(desc: *mut sift_abi::PgTupleDesc, types: *const u32, nmin: core::ffi::c_int, ncols: core::ffi::c_int);
     [unsafe extern "C" ] unsafe fn sift_argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> core::ffi::c_int;
     [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut sift_pg_sys::pg::Query) -> bool;

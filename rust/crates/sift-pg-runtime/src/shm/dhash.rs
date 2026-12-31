@@ -6,7 +6,7 @@ use crate::pg::externs::{
     sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_acq,
     sift_shm_host_lwlock_rel,
 };
-use crate::shm::quar_qset::INVALID_DSA_POINTER;
+use crate::abi::consts::INVALID_DSA_POINTER;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;

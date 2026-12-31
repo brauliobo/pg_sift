@@ -1980,7 +1980,6 @@ col/f2/pull_prune	3.69
 col/f2/pull_prune_skip_and_dict	2.71
 col/f2/pull_prune_subgran_daymask_cfilt	3.28
 col/f2/pull_prune_zone_preload	3.70
-col/f2/quarantine	0.23
 col/f2/query_regress	1.49
 col/f2/relcache_scan_delta	0.13
 col/f2/relcache_uaf_closure	0.64

@@ -667,7 +667,7 @@ pub(super) fn define_reloptions() {
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);
     }
 }
-raw_enum!(CoreCallback { Initialize = 0, InitSharedDirectory = 2, InitQuarantineSet = 3, InitQuarantine = 4, ForgetFlag = 5, EndTransaction = 6, QuarantineRows = 10, MetaQuarantined = 11, QuarantineWorker = 12, TestRelationOptions = 13, TestQuarantineActive = 14 });
+raw_enum!(CoreCallback { Initialize = 0, InitSharedDirectory = 2, InitQuarantine = 4, ForgetFlag = 5, EndTransaction = 6, QuarantineRows = 10, MetaQuarantined = 11, QuarantineWorker = 12, TestRelationOptions = 13, TestQuarantineActive = 14 });
 /* ---- Unified C -> Rust callback multiplexer ---- */
 pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut u8, b: u64) -> u64 {
     unsafe {
@@ -682,10 +682,6 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
             }
             Some(CoreCallback::InitSharedDirectory) => {
                 crate::csys::shm_dsmreg::sift_rs_dsm_dir_init(a.cast());
-                0
-            }
-            Some(CoreCallback::InitQuarantineSet) => {
-                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::qset_init_rs(a.cast());
                 0
             }
             Some(CoreCallback::InitQuarantine) => {
