@@ -48,7 +48,7 @@ c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> boo
 rs_unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void);
 c_unsafe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
 c_unsafe fn sift_vacuum_owes(
-    info: *mut CIndexVacuumInfo,
+    info: *mut sift_pg_sys::pg::IndexVacuumInfo,
     space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool;

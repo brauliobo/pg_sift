@@ -28,13 +28,12 @@ use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
 use sift_pg_base::pg::{externs, mcxt};
-use sift_pg_base::sys;
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CBulkDelete {
     ops: *const c_void,
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     stats: *mut CIndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
@@ -44,11 +43,12 @@ struct CBulkDelete {
 #[derive(Copy, Clone)]
 struct CVacuumCleanup {
     ops: *const sift_abi::HostMaintOps,
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     stats: *mut CIndexBulkDeleteResult,
     skipped: bool,
 }
-pub use sift_pg_f2_storage::host::{CIndexBulkDeleteResult, CIndexVacuumInfo};
+pub use sift_pg_f2_storage::host::CIndexBulkDeleteResult;
+use sift_pg_sys::pg::IndexVacuumInfo;
 #[derive(Copy, Clone)]
 struct OwedItem {
     index: u32,
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         pg_call(|| {
             let bd = &mut *arg.cast::<CBulkDelete>();
             let (index, report_prog, removed) =
-                ((*bd.info).index, sys::pg_ivinfo_report_progress(bd.info.cast()), (*bd.stats).tuples_removed);
+                ((*bd.info).index.cast(), (*bd.info).report_progress, (*bd.stats).tuples_removed);
             let (cx, _mcxt) = vac_alloc_switch_ctx()?;
             let mut mt = Scratch256([0; 256]);
             let mut ctx = Scratch256([0; 256]);
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
 }
 pub unsafe extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     mut stats: *mut CIndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             pg_call(|| {
                 let st = &mut *arg.cast::<VacCleanupState>();
                 let vc = &mut *st.vc;
-                let (index, msg_level) = ((*vc.info).index, (*vc.info).message_level);
+                let (index, msg_level) = ((*vc.info).index.cast(), (*vc.info).message_level);
                 let mut mt = Scratch256([0; 256]);
                 let mut ctx = Scratch256([0; 256]);
                 pg::mem_init_sub((&raw mut mt).cast(), st.cx.cast())?;
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
     unsafe {
         pg_call(|| {
             let vc = arg.cast::<CVacuumCleanup>();
-            let index = (*(*vc).info).index;
+            let index: *mut HostRel = (*(*vc).info).index.cast();
             let relid = rel_id(index.cast());
             let (cx, _mcxt) = vac_alloc_switch_ctx()?;
             let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
 }
 pub unsafe extern "C" fn sift_mops_vacuumcleanup(
     ops: *const sift_abi::HostMaintOps,
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     mut stats: *mut CIndexBulkDeleteResult,
 ) -> *mut CIndexBulkDeleteResult {
     unsafe {
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     });
 }
 fn owe(
-    info: *const CIndexVacuumInfo,
+    info: *const IndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
@@ -417,14 +417,14 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSna
     out
 }
 pub unsafe extern "C" fn sift_vacuum_owes(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
     (unsafe { sift_xid_unassignable() }) && owe(info, space, arg)
 }
 pub unsafe extern "C" fn sift_vacuum_defer(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {

@@ -1,7 +1,7 @@
 use super::*;
 use core::ffi::c_void;
 use sift_abi::handles::IndexBuildResult;
-use sift_pg_f2_storage::host::CIndexVacuumInfo;
+use sift_pg_sys::pg::IndexVacuumInfo;
 pub(crate) unsafe fn sift_derived_async_build(index: *mut sift_abi::HostRel) -> bool {
     derived_async_build_rs(index.cast())
 }
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut sift_abi::HostRel, 
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     pg_call_val(|| {
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     mut stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     pg_call_val(|| {

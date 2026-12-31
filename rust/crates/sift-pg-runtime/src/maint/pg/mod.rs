@@ -1,6 +1,6 @@
 use crate::abi::consts::{ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use crate::maint::core::{CDirectoryHead, CMaintSwitch, CMetaPageHead};
-use crate::maint::vacuum::{CIndexVacuumInfo, sift_mops_reclaim_space, sift_vacuum_owes};
+use crate::maint::vacuum::{sift_mops_reclaim_space, sift_vacuum_owes};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftMetaPageData;
@@ -350,7 +350,7 @@ pg_try_res_fns! {
         let budget = crate::crt::memtrack::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         crate::crt::memtrack::sift_mem_init_sub(tracker.cast(), c"index_vacuum".as_ptr(), parent, false, budget);
     };
-    pub(super) vacuum_owes(ops: *const u8, info: *mut CIndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, ops.cast());
+    pub(super) vacuum_owes(ops: *const u8, info: *mut sift_pg_sys::pg::IndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, ops.cast());
     pub(super) maint_space_budget(index: *mut HostRel, elevel: i32, is_cut: bool) -> u64 => {
         if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index, elevel, 0)) }
         else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(index, elevel)) }

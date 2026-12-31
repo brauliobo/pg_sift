@@ -4,6 +4,7 @@ pub use crate::storage::compact::runner::vac::run_types::{
     SIFT_PHASE_RELOCATE, rewrite_output_budget, sift_f2_fold_due_raw, sift_f2_vac_output_budget,
 };
 use sift_abi::handles::SiftF2Trace;
+use sift_pg_sys::pg::IndexVacuumInfo;
 #[inline]
 pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const core::ffi::c_char {
     unsafe { (crate::host::sift_list_lookup_option(rel)).cast() }
@@ -70,9 +71,9 @@ pub(crate) use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
 pub(crate) const SIFT_PARTENTRY_HOT_ACTIVE: u16 = 1 << 4;
 pub(crate) const SIFT_PARTENTRY_HAS_HOT_PART: u16 = 1 << 10;
 pub(crate) const PG_INFO: c_int = 17;
+pub use crate::host::CIndexBulkDeleteResult;
 pub use crate::host::CSiftColDeltaAnchor;
 pub(crate) use crate::host::CSiftColDeltaGc;
-pub use crate::host::{CIndexBulkDeleteResult, CIndexVacuumInfo};
 pub(crate) use crate::storage::compact::runner::rust_deps::CSiftFsmStats;
 const _: () = assert!(size_of::<CSiftTailShrinkResult>() == 16);
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);
@@ -80,7 +81,6 @@ const _: () = assert!(size_of::<CSiftColDeltaGc>() == 16);
 const _: () = assert!(size_of::<CSiftSlabDue>() == 16);
 const _: () = assert!(size_of::<CSiftFsmStats>() == 192);
 const _: () = assert!(size_of::<CSiftColMeta>() == 432);
-const _: () = assert!(size_of::<CIndexVacuumInfo>() == 40);
 const _: () = assert!(size_of::<CIndexBulkDeleteResult>() == 40);
 pub(crate) struct RunHostCtx {
     pub rel: *mut HostRel,
@@ -96,7 +96,7 @@ pub(crate) struct RunHostCtx {
     pub keep_dead: bool,
     pub scoped: bool,
     pub l0_only: bool,
-    pub info: *mut CIndexVacuumInfo,
+    pub info: *mut IndexVacuumInfo,
     pub stats: *mut CIndexBulkDeleteResult,
     pub vmode: c_int,
     pub tr: *mut c_void,
@@ -438,14 +438,14 @@ pub unsafe fn sift_f2_vac_compact_partition(
     }
 }
 pub unsafe extern "C" fn sift_f2_vacuum_run_step(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     mut stats: *mut CIndexBulkDeleteResult,
     mode: c_int,
     step_out: *mut c_int,
 ) -> *mut CIndexBulkDeleteResult {
     unsafe {
         let info_ref = &*info;
-        let rel = info_ref.index;
+        let rel: *mut HostRel = info_ref.index.cast();
         run_pg_call_out(rel, stats, || {
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
     }
 }
 pub unsafe extern "C" fn sift_f2_vacuum_run(
-    info: *mut CIndexVacuumInfo,
+    info: *mut IndexVacuumInfo,
     stats: *mut CIndexBulkDeleteResult,
     mode: c_int,
 ) -> *mut CIndexBulkDeleteResult {
