@@ -223,16 +223,9 @@ pub unsafe fn sift_r3_val_setup_par_try(
     parts_sz: usize,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
-    let mut r = BuildIndex {
-        index: snap.cast(),
-        result_code: workers,
-        detail: 1,
-        value: shared_sz as u64,
-        size: parts_sz as u64,
-        ..BuildIndex::new(3, 1, ldr)
-    };
-    unsafe { r.parallel_result()? };
-    Ok(r.count != 0)
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        crate::host::sift_par_setup(ldr.cast(), c"sift_f2_validate_worker".as_ptr(), workers, shared_sz, parts_sz, snap)
+    })?)
 }
 pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c_int) -> Result<(), SiftError> {
     for w in 0..workers {
@@ -242,9 +235,7 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(parts: *mut c_void, workers: c
     Ok(())
 }
 pub unsafe fn sift_r3_val_launch_workers_try(ldr: *mut CParLeader) -> Result<c_int, SiftError> {
-    let mut r = BuildIndex::new(3, 5, ldr);
-    unsafe { r.parallel_result()? };
-    Ok(r.result_code)
+    Ok(sift_pg_base::pg::guard(|| unsafe { crate::host::sift_par_launch_workers(ldr.cast()) })?)
 }
 pub unsafe fn sift_r3_val_worker_mq_attach_try(
     parts: *mut c_void,

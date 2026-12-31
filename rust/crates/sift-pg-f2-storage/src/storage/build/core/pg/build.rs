@@ -422,10 +422,20 @@ pub unsafe fn sift_r3_bld_ambuildempty_try(index: *mut HostRel) -> Result<(), Si
 }
 pub use crate::f2::storage::tier::build_anchor::sift_rs_f2_stage_check_unique as sift_r3_bld_stage_check_unique_try;
 pub unsafe fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {
-    let mut r = BuildIndex::op(4, 0);
-    unsafe { r.build_result() }
+    test_gate(SIFT_F2_GATE_BUILD_SCAN)
 }
 pub unsafe fn sift_r3_bld_gate_write_try() -> Result<(), SiftError> {
-    let mut r = BuildIndex::op(4, 1);
-    unsafe { r.build_result() }
+    test_gate(SIFT_F2_GATE_BUILD_WRITE)
+}
+/// The steps of a build where a test can hold the process, with the numbers of `include/core/span.h`.
+const SIFT_F2_GATE_BUILD_SCAN: c_int = 2;
+const SIFT_F2_GATE_BUILD_WRITE: c_int = 3;
+#[cfg(feature = "testing")]
+fn test_gate(at: c_int) -> Result<(), SiftError> {
+    // SAFETY: waits on the backend thread until the test lets it go on.
+    Ok(sift_pg_base::pg::guard(|| unsafe { sift_pg_base::pg::externs::sift_test_phase_wait(at) })?)
+}
+#[cfg(not(feature = "testing"))]
+const fn test_gate(_: c_int) -> Result<(), SiftError> {
+    Ok(())
 }

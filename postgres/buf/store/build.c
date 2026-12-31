@@ -19,17 +19,6 @@ sift_f2_progress_row(SiftF2RowTicker *t)
 		sift_f2_progress_rows_flush(t);
 }
 
-static inline Size
-sift_alloc_grow(Size cap, Size need, const char *what)
-{
-	if (need > MaxAllocSize)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("%s needs %zu kB, more than one allocation holds (%zu kB)", what, (size_t) (need / 1024), (size_t) (MaxAllocSize / 1024)),
-						errhint("Use shorter or fewer key and value columns.")));
-	return Min(Max(need, cap > MaxAllocSize / 2 ? MaxAllocSize : cap * 2), MaxAllocSize);
-}
-
-
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc);
 void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc) { sift_rs_f2_build_worker(seg, toc); }
@@ -56,7 +45,6 @@ static SiftL0Table *bl_hot_table;
 
 /* ---- C callback trampolines ---- */
 static void bl_build_cb(Relation idx pg_attribute_unused(), ItemPointer tid, Datum *v, bool *nl, bool alive, void *arg) { SIFT_RS_CALL(NULL, sift_r3_build_cb(arg, tid, v, nl, alive, &_sift_eb)); }
-static void bl_cdict_free(void *arg) { if (arg) sift_colz_zstd_free_cdict(arg); }
 static void bl_hot_exit_cb(int c pg_attribute_unused(), Datum a pg_attribute_unused()) { sift_r3_l0_hot_release_held_on_exit(); }
 static void
 bl_table_init(SIFT_DSM_INIT_ARGS) {
@@ -323,6 +311,43 @@ bool sift_bl_stage_in_validation(void) {
 	return false;
 #endif
 }
+static void bl_workers_info(Relation heap, const IndexInfo *info, int *req_out, BlockNumber *blocks_out, double *tuples_out) {
+	BlockNumber pg = 0;
+	double av = 0;
+	*req_out = info->ii_ParallelWorkers;
+	*blocks_out = RelationGetNumberOfBlocks(heap);
+	if (*req_out >= 1 && *blocks_out > 0)
+		table_relation_estimate_size(heap, NULL, &pg, tuples_out, &av);
+}
+SiftStatus sift_bl_par_workers_info(Relation heap, const IndexInfo *info, int *req_out, BlockNumber *blocks_out, double *tuples_out, SiftErrBuf *err) { SIFT_REPORT(bl_workers_info(heap, info, req_out, blocks_out, tuples_out)); }
+SiftStatus sift_bl_par_scan_est(Relation heap, Snapshot snap, Size *out, SiftErrBuf *err) { SIFT_REPORT(*out = table_parallelscan_estimate(heap, snap)); }
+static void bl_init_scan(Relation heap, void *pscan, Snapshot snap) {
+	int nest = NewGUCNestLevel();
+	set_config_option("synchronize_seqscans", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
+	table_parallelscan_initialize(heap, (ParallelTableScanDesc) pscan, snap);
+	AtEOXact_GUC(false, nest);
+}
+SiftStatus sift_bl_par_init_scan(Relation heap, void *pscan, Snapshot snap, SiftErrBuf *err) { SIFT_REPORT(bl_init_scan(heap, pscan, snap)); }
+SiftStatus sift_bl_par_beginscan(Relation heap, void *pscan, void **out, SiftErrBuf *err) { SIFT_REPORT(*out = sift_table_beginscan_parallel(heap, (ParallelTableScanDesc) pscan)); }
+uint32 sift_bl_wait_event_par_build(void) { return WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN; }
+SiftStatus
+sift_bl_par_dsa_create_in_place(void *place, Size sz, int tranche, void *seg, Size init_seg, Size max_seg,
+								SiftErrBuf *err)
+{
+	SIFT_REPORT(dsa_detach(dsa_create_in_place_ext(place, sz, tranche, (dsm_segment *) seg, init_seg, max_seg)));
+}
+SiftStatus sift_bl_par_dsa_attach_in_place(void *place, void *seg, void **out, SiftErrBuf *err) { SIFT_REPORT(*out = dsa_attach_in_place(place, (dsm_segment *) seg)); }
+SiftStatus sift_bl_par_tuplesort_init(void *ss, int np, void *seg, SiftErrBuf *err) { SIFT_REPORT(tuplesort_initialize_shared((Sharedsort *) ss, np, (dsm_segment *) seg)); }
+SiftStatus sift_bl_par_tuplesort_attach(void *ss, void *seg, SiftErrBuf *err) { SIFT_REPORT(tuplesort_attach_shared((Sharedsort *) ss, (dsm_segment *) seg)); }
+void *sift_bl_shared_fileset_fs(void *sfs) { return &((SharedFileSet *) sfs)->fs; }
+void sift_bl_shred_reset_keys(Relation rel) { sift_col_shred_reset_keys(sift_col_rel(rel)->shred); }
+static void bl_export_close(BufFile *bf) {
+	BufFileExportFileSet(bf);
+	BufFileClose(bf);
+}
+SiftStatus sift_bl_buffile_export_close(void *bf, SiftErrBuf *err) { SIFT_REPORT(bl_export_close((BufFile *) bf)); }
+SiftStatus sift_bl_buffile_delete_fileset(void *sfs, const char *name, SiftErrBuf *err) { SIFT_REPORT(BufFileDeleteFileSet(&((SharedFileSet *) sfs)->fs, name, true)); }
+SiftStatus sift_bl_buffile_open_fileset(void *sfs, const char *name, void **out, SiftErrBuf *err) { SIFT_REPORT(*out = BufFileOpenFileSet(&((SharedFileSet *) sfs)->fs, name, O_RDONLY, false)); }
 
 /* ---- Fallible SIFT_HOST_TRY-guarded leaf dispatcher ---- */
 static pg_attribute_always_inline void
@@ -477,149 +502,6 @@ bl_op_build_par_val(uint32 op, BuildIndex *r) {
 			else
 				*r = (BuildIndex) {.oid = sift_col_rel(rel)->schema->hash, .kind = k, .mode = s, .result_code = sift_col_key_order_auto_pending(rel), .count = sift_col_track_on(rel), .detail = sift_col_rel(rel)->paths_pending};
 		}
-		else if (k == 4) {
-			if (s == 7) {
-				Page		pg = r->heap ? sift_bulk_run_page(BL_M(SiftBulkRun, r->heap)) : sift_bulk_page(BL_M(SiftPartBulkWriter, r->index), r->oid);
-				sift_page_init_part(pg, SIFT_PT_DATA, r->value, r->block);
-				if (r->part_id > 0)
-					memcpy(SiftPageGetData(pg), r->info, r->part_id);
-				if (r->part_id < SIFT_PAGE_PAYLOAD)
-					memset(SiftPageGetData(pg) + r->part_id, 0, SIFT_PAGE_PAYLOAD - r->part_id);
-				SiftPageSetUsed(pg, r->part_id);
-				if (r->heap)
-					sift_bulk_run_write(BL_M(SiftBulkRun, r->heap), r->oid, pg);
-			}
-			else
-				s == 0	 ? (void) (SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN), 0)
-				: s == 1 ? (void) (SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE), 0)
-				: s == 3 ? (void) (r->value =
-									   sift_alloc_grow((Size) r->value, (Size) r->size, "staged build output"))
-				: s == 4 ? sift_col_shred_reset_keys(sift_col_rel(rel)->shred)
-				: s == 5 ? sift_fsm_alloc_bulk_extent(rel, r->oid, BL_M(SiftExtent, r->index),
-													  (SiftBulkRun **) &r->info)
-				: s == 6 ? (void) (r->result_code = sift_col_meta_preagg_extrema(rel))
-				: s == 8 ? (void) (r->fetch = sift_derived_list_begin(rel, r->result_code, BL_C(SiftPreaggDecl, r->index),
-																	 BL_M(SiftDerivedListBuildView, r->info),
-																	 BL_C(uint8, r->state), NULL))
-				: s == 9 ? sift_derived_list_add(BL_M(SiftDerivedListBuild, r->heap), r->oid,
-												 BL_C(SiftColIn, r->index), r->result_code,
-												 (const SiftDictEnc *const *) r->info, r->value, NULL)
-				: s == 10 ? (void) (r->index = sift_derived_list_finish(BL_M(SiftDerivedListBuild, r->heap),
-																	   r->oid, NULL, &r->value))
-				: s == 11 ? sift_bulk_begin(BL_M(SiftPartBulkWriter, r->index), rel)
-				: s == 12 ? sift_bulk_extend(rel, BL_C(SiftExtent, r->index), r->result_code)
-				: s == 13 ? sift_bulk_end(BL_M(SiftPartBulkWriter, r->heap))
-						  : sift_bulk_run_end(BL_M(SiftBulkRun, r->heap));
-		}
-		else if (k == 5)
-			s == 0	 ? (void) (r->result_code =
-								   (rel->rd_index && !rel->rd_index->indisvalid && !sift_f2_scope_prebuildable(rel))
-									   ? 0
-									   : (sift_f2_scoped(rel) && !IsBinaryUpgrade))
-			: s == 1 ? (void) (r->info = sift_f2_scope_fuse_begin(rel, (Relation) r->index, r->result_code, r->count))
-			: s == 2 ? sift_f2_scope_fuse_part(BL_M(SiftF2ScopeFuse, r->heap), r->result_code, r->value,
-											   BL_C(SiftPartDesc, r->index))
-			: s == 3 ? sift_f2_scope_fuse_flush(BL_M(SiftF2ScopeFuse, r->heap))
-			: s == 4
-				? (void) (r->count = sift_f2_scope_fuse_decide(BL_M(SiftF2ScopeFuse, r->heap),
-																 BL_C(SiftBuildSharedCodecs, r->index), r->result_code))
-			: s == 5 ? (void) (r->slot = sift_f2_scope_fuse_attach(rel, (Relation) r->index, r->info,
-																   BL_M(FileSet, r->state), r->result_code))
-			: s == 6 ? (void) (r->oid =
-								   sift_f2_scope_fuse_finish(BL_M(SiftF2ScopeFuse, r->heap), (uint8) r->result_code))
-			: r->result_code ? sift_f2_scope_fuse_abort(BL_M(SiftF2ScopeFuse, r->heap))
-						 : sift_f2_scope_fuse_end(BL_M(SiftF2ScopeFuse, r->heap));
-		else if (k == 6) {
-			if (s <= 4)
-				s == 0	 ? (void) (r->value = (uint64) dsa_allocate((dsa_area *) r->heap, (Size) r->value))
-				: s == 1 ? (void) (r->value = (uint64) dsa_allocate0((dsa_area *) r->heap, (Size) r->value))
-				: s == 2 ? (void) (r->value = (uint64) dsa_allocate_extended((dsa_area *) r->heap,
-																			   (Size) r->value, DSA_ALLOC_NO_OOM))
-				: s == 3 ? dsa_free((dsa_area *) r->heap, (dsa_pointer) r->value)
-						 : (void) (r->index = dsa_get_address((dsa_area *) r->heap, (dsa_pointer) r->value));
-			else {
-				MemoryContextCallback *cb = MemoryContextAllocZero((MemoryContext) r->heap, sizeof(*cb));
-				void	   *cd = sift_colz_zstd_create_cdict(r->index, (size_t) r->value);
-				if (cd) {
-					*cb = (MemoryContextCallback) {.func = bl_cdict_free, .arg = cd};
-					MemoryContextRegisterResetCallback((MemoryContext) r->heap, cb);
-					r->info = cb;
-					r->state = cd;
-				}
-			}
-		}
-		return;
-	}
-	if (op == 2) {
-		if (k == 0) {
-			if (s == 0) {
-				BlockNumber pg = 0;
-				double		av = 0;
-				r->result_code = BL_C(IndexInfo, r->index)->ii_ParallelWorkers;
-				r->oid = RelationGetNumberOfBlocks(rel);
-				if (r->result_code >= 1 && r->oid > 0)
-					table_relation_estimate_size(rel, NULL, &pg, &r->rows_estimate, &av);
-			}
-			else if (s == 2) {
-				int			nest = NewGUCNestLevel();
-				set_config_option("synchronize_seqscans", "off", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-				table_parallelscan_initialize(rel, (ParallelTableScanDesc) r->index, (Snapshot) r->info);
-				AtEOXact_GUC(false, nest);
-			}
-			else
-				s == 1 ? (void) (r->value = table_parallelscan_estimate(rel, (Snapshot) r->index)) : (void) (r->info = sift_table_beginscan_parallel(rel, (ParallelTableScanDesc) r->index));
-		}
-		else if (k == 1) {
-			static int	dsa_tr, cmt_tr;
-			s == 0	 ? sift_par_barrier_await(BL_M(SiftParMember, r->heap), r->result_code,
-											  WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN)
-			: s == 1 ? sift_par_barrier_lead(BL_M(SiftParMember, r->heap), WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN)
-			: s == 2 ? (void) (r->result_code = sift_par_barrier_arrive(BL_M(SiftParMember, r->heap),
-																	WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN))
-			: s == 3 ? (void) (r->result_code = dsa_tr > 0 ? dsa_tr : (dsa_tr = sift_tranche_shared(BL_DSA_TR)))
-					 : (void) (r->result_code = cmt_tr > 0 ? cmt_tr : (cmt_tr = sift_tranche_shared(BL_CMT_TR)));
-		}
-		else if (k == 2)
-			s == 0	 ? SharedFileSetInit(BL_M(SharedFileSet, r->heap), (dsm_segment *) r->index)
-			: s == 1 ? SharedFileSetAttach(BL_M(SharedFileSet, r->heap), (dsm_segment *) r->index)
-			: s == 2
-				? dsa_detach(dsa_create_in_place_ext(r->heap, (Size) r->value, r->result_code,
-													 (dsm_segment *) r->index, (Size) r->size, (Size) r->offset))
-			: s == 3 ? (void) (r->info = dsa_attach_in_place(r->heap, (dsm_segment *) r->index))
-			: s == 4 ? tuplesort_initialize_shared(BL_M(Sharedsort, r->heap), r->result_code, (dsm_segment *) r->index)
-					 : tuplesort_attach_shared(BL_M(Sharedsort, r->heap), (dsm_segment *) r->index);
-		else if (k == 3)
-			s == 0 ? (void) (r->heap = sift_par_enter(r->result_code != 0))
-			: s == 1
-				? (void) (r->count =
-							  sift_par_setup(BL_M(SiftParLeader, r->heap),
-											 r->detail ? "sift_f2_validate_worker" : "sift_f2_build_worker",
-											 r->result_code, (Size) r->value, (Size) r->size, (Snapshot) r->index))
-			: s == 2
-				? (void) (r->count = sift_par_launch(BL_M(SiftParLeader, r->heap), "sift_col", (Relation) r->index,
-													   r->result_code, BL_M(SiftParMember, r->info)))
-			: s == 3 ? sift_par_wait(BL_M(SiftParLeader, r->heap))
-			: s == 4 ? sift_par_worker_begin(BL_M(SiftParWorker, r->heap), (shm_toc *) r->index)
-					 : (void) (r->result_code = sift_par_launch_workers(BL_M(SiftParLeader, r->heap)));
-		else if (k == 4)
-			s == 0 ? sift_f2_scope_fuse_share(BL_M(SiftF2ScopeFuse, r->heap), r->index,
-											  &BL_M(SharedFileSet, r->info)->fs, BL_M(ParallelContext, r->state))
-			: s == 1
-				? sift_f2_scope_fuse_par_leader(BL_M(SiftF2ScopeFuse, r->heap), BL_M(SharedFileSet, r->index),
-												(dsa_area *) r->info, BL_C(SiftF2BuildRange, r->state),
-												BL_C(SiftF2BuildRangeOut, r->slot), r->result_code, r->count != 0)
-			: s == 2 ? sift_f2_scope_fuse_par_worker(r->heap, BL_M(SharedFileSet, r->index), (dsa_area *) r->info)
-					 : sift_f2_scope_fuse_par_cleanup(r->heap, (dsa_area *) r->index);
-		else if (k == 5)
-			s == 3 ? (BufFileExportFileSet((BufFile *) r->heap), BufFileClose((BufFile *) r->heap))
-			: s == 0
-				? (void) (r->info = BufFileCreateFileSet(&BL_M(SharedFileSet, r->heap)->fs, BL_C(char, r->index)))
-			: s == 1 ? (void) (r->info = BufFileOpenFileSet(&BL_M(SharedFileSet, r->heap)->fs, BL_C(char, r->index),
-															O_RDONLY, false))
-			: s == 2 ? BufFileDeleteFileSet(&BL_M(SharedFileSet, r->heap)->fs, BL_C(char, r->index), true)
-			: s == 4 ? BufFileClose((BufFile *) r->heap)
-			: s == 5 ? (void) (r->size = BufFileRead((BufFile *) r->heap, r->index, (Size) r->value))
-					 : enlargeStringInfo(BL_M(StringInfoData, r->heap), r->result_code);
 		return;
 	}
 	if (k == 0) {
@@ -803,5 +685,4 @@ bl_op_build_par_val(uint32 op, BuildIndex *r) {
 }
 
 BL_OP_WRAP(sift_pg_f2_bl_op1, BuildIndex, bl_op_build_par_val(1, r))
-BL_OP_WRAP(sift_pg_f2_bl_op2, BuildIndex, bl_op_build_par_val(2, r))
 BL_OP_WRAP(sift_pg_f2_bl_op3, BuildIndex, bl_op_build_par_val(3, r))

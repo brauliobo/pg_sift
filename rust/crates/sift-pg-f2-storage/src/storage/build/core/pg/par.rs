@@ -2,10 +2,13 @@
 //! replacing `src/host_pg/f2_build_pg{,_stage,_validate}.c`.
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::bl::{
-    BuildIndex, bl_phase_visit, sift_bl_buffile_close_slot, sift_bl_dsa_min_size, sift_bl_max_safe_fds,
-    sift_bl_par_add_worker_batches, sift_bl_par_merge_worker_batches, sift_bl_par_set_col_workers,
-    sift_bl_set_col_building, sift_bl_spin_acquire, sift_bl_spin_init, sift_bl_spin_release,
-    sift_bl_stage_in_validation, sift_bl_stage_stats_add, sift_bl_stage_stats_set_cur, sift_bl_tuplesort_est,
+    bl_phase_visit, sift_bl_buffile_close_slot, sift_bl_buffile_delete_fileset, sift_bl_buffile_export_close,
+    sift_bl_buffile_open_fileset, sift_bl_dsa_min_size, sift_bl_max_safe_fds, sift_bl_par_add_worker_batches,
+    sift_bl_par_beginscan, sift_bl_par_dsa_attach_in_place, sift_bl_par_dsa_create_in_place, sift_bl_par_init_scan,
+    sift_bl_par_merge_worker_batches, sift_bl_par_scan_est, sift_bl_par_set_col_workers, sift_bl_par_tuplesort_attach,
+    sift_bl_par_tuplesort_init, sift_bl_par_workers_info, sift_bl_set_col_building, sift_bl_shared_fileset_fs,
+    sift_bl_spin_acquire, sift_bl_spin_init, sift_bl_spin_release, sift_bl_stage_in_validation,
+    sift_bl_stage_stats_add, sift_bl_stage_stats_set_cur, sift_bl_tuplesort_est, sift_bl_wait_event_par_build,
     sift_bl_worker_abort_set,
 };
 use crate::f2::storage::build::core::par::{CParLeader, CParMember, CParWorker};
@@ -13,12 +16,28 @@ use crate::f2::storage::build::core::stage_abi::CF2Stage;
 use crate::f2::storage::build::core::{CBuildRange, CBuildRangeOut};
 use crate::f2::storage::compact::runner::par_api::CSiftParCommon;
 use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicI32, Ordering as AtomicOrdering};
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostBufFile, HostRel, HostSnap, PgDsaArea};
 use sift_host::SiftError;
-use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::externs::sift_pg_tranche_register;
+use sift_pg_base::pg::{RelFields as _, guard};
+use sift_pg_sys::pg;
+
+static DSA_TRANCHE: AtomicI32 = AtomicI32::new(0);
+static CMT_TRANCHE: AtomicI32 = AtomicI32::new(0);
+
+fn cached_tranche(slot: &AtomicI32, name: &core::ffi::CStr) -> Result<c_int, SiftError> {
+    let cur = slot.load(AtomicOrdering::Relaxed);
+    if cur > 0 {
+        return Ok(cur);
+    }
+    let tr = guard(|| unsafe { crate::host::sift_tranche_shared(name.as_ptr()) })?;
+    slot.store(tr, AtomicOrdering::Relaxed);
+    Ok(tr)
+}
+
 /* ---- `build_ffi/par/mod.rs` hooks ---- */
 pub unsafe fn sift_r3_par_workers_info_try(
     heap: &HostRel,
@@ -27,10 +46,9 @@ pub unsafe fn sift_r3_par_workers_info_try(
     blocks_out: &mut u32,
     tuples_out: &mut f64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: info.cast(), ..BuildIndex::new(0, 0, heap.as_ptr()) };
-    unsafe { r.parallel_result() }?;
-    (*req_out, *blocks_out, *tuples_out) = (r.result_code, r.oid, r.rows_estimate);
-    Ok(())
+    crate::guard::call_host(|err| unsafe {
+        sift_bl_par_workers_info(heap.as_ptr(), info, req_out, blocks_out, tuples_out, err)
+    })
 }
 pub unsafe fn sift_r3_par_worker_number() -> c_int {
     unsafe { sift_pg_sys::pg::ParallelWorkerNumber }
@@ -65,9 +83,9 @@ pub unsafe fn sift_r3_par_tuplesort_est(np: c_int) -> Result<usize, SiftError> {
     Ok(size)
 }
 pub unsafe fn sift_r3_par_scan_est_try(heap: &HostRel, snap: *mut HostSnap) -> Result<usize, SiftError> {
-    let mut r = BuildIndex { index: snap.cast(), ..BuildIndex::new(0, 1, heap.as_ptr()) };
-    unsafe { r.parallel_result()? };
-    Ok(r.value as usize)
+    let mut size = 0;
+    crate::guard::call_host(|err| unsafe { sift_bl_par_scan_est(heap.as_ptr(), snap, &mut size, err) })?;
+    Ok(size)
 }
 pub unsafe fn sift_r3_par_dsa_min_size() -> usize {
     unsafe { sift_bl_dsa_min_size() }
@@ -89,39 +107,33 @@ pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
     unsafe { crate::host::sift_par_barrier_init(bar.cast()) };
 }
 pub unsafe fn sift_r3_par_barrier_await_try(member: &mut CParMember, np: c_int) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { result_code: np, ..BuildIndex::new(1, 0, core::ptr::from_mut(member)) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe {
+        crate::host::sift_par_barrier_await(core::ptr::from_mut(member).cast(), np, sift_bl_wait_event_par_build());
+    })?)
 }
 pub unsafe fn sift_r3_par_barrier_lead_try(member: &mut CParMember) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex::new(1, 1, core::ptr::from_mut(member));
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe {
+        crate::host::sift_par_barrier_lead(core::ptr::from_mut(member).cast(), sift_bl_wait_event_par_build());
+    })?)
 }
 pub unsafe fn sift_r3_par_barrier_arrive_try(member: *mut CParMember) -> Result<bool, SiftError> {
-    let mut r = BuildIndex::new(1, 2, member);
-    unsafe { r.parallel_result()? };
-    Ok(r.result_code != 0)
+    Ok(guard(|| unsafe { crate::host::sift_par_barrier_arrive(member.cast(), sift_bl_wait_event_par_build()) })?)
 }
 pub unsafe fn sift_r3_par_stage_dsa_tranche_try() -> Result<c_int, SiftError> {
-    let mut r = BuildIndex::op(1, 3);
-    unsafe { r.parallel_result()? };
-    Ok(r.result_code)
+    cached_tranche(&DSA_TRANCHE, c"sift_f2_build_dsa")
 }
 pub unsafe fn sift_r3_par_commit_tranche_try() -> Result<c_int, SiftError> {
-    let mut r = BuildIndex::op(1, 4);
-    unsafe { r.parallel_result()? };
-    Ok(r.result_code)
+    cached_tranche(&CMT_TRANCHE, c"sift_f2_build_commit")
 }
 pub unsafe fn sift_r3_par_tranche_register(id: c_int, is_dsa: bool) {
     let name = if is_dsa { c"sift_f2_build_dsa" } else { c"sift_f2_build_commit" };
     unsafe { sift_pg_tranche_register(id, name.as_ptr()) };
 }
 pub unsafe fn sift_r3_par_fileset_init_try(fs: *mut u8, seg: *mut c_void) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: seg.cast(), ..BuildIndex::new(2, 0, fs) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { pg::SharedFileSetInit(fs.cast(), seg.cast()) })?)
 }
 pub unsafe fn sift_r3_par_fileset_attach_try(fs: *mut u8, seg: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: seg.cast(), ..BuildIndex::new(2, 1, fs) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { pg::SharedFileSetAttach(fs.cast(), seg.cast()) })?)
 }
 pub unsafe fn sift_r3_par_dsa_create_in_place_try(
     place: *mut c_void,
@@ -131,25 +143,16 @@ pub unsafe fn sift_r3_par_dsa_create_in_place_try(
     init_seg: usize,
     max_seg: usize,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        result_code: tranche,
-        index: seg.cast(),
-        value: sz as u64,
-        size: init_seg as u64,
-        offset: max_seg as u64,
-        ..BuildIndex::new(2, 2, place)
-    };
-    unsafe { r.parallel_result() }
+    crate::guard::call_host(|err| unsafe {
+        sift_bl_par_dsa_create_in_place(place, sz, tranche, seg, init_seg, max_seg, err)
+    })
 }
 pub unsafe fn sift_r3_par_dsa_attach_in_place_try(
     place: *mut c_void,
     seg: *mut c_void,
     out: &mut *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: seg.cast(), ..BuildIndex::new(2, 3, place) };
-    unsafe { r.parallel_result() }?;
-    *out = r.info.cast();
-    Ok(())
+    crate::guard::call_host(|err| unsafe { sift_bl_par_dsa_attach_in_place(place, seg, out, err) })
 }
 pub unsafe fn sift_r3_par_dsa_detach(dsa: *mut PgDsaArea) {
     unsafe { sift_pg_sys::pg::dsa_detach(dsa.cast()) };
@@ -159,31 +162,23 @@ pub unsafe fn sift_r3_par_init_scan_try(
     pscan: *mut c_void,
     snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: pscan.cast(), info: snap.cast(), ..BuildIndex::new(0, 2, heap.as_ptr()) };
-    unsafe { r.parallel_result() }
+    crate::guard::call_host(|err| unsafe { sift_bl_par_init_scan(heap.as_ptr(), pscan, snap, err) })
 }
 pub unsafe fn sift_r3_par_tuplesort_init_try(ss: *mut c_void, np: c_int, seg: *mut c_void) -> Result<(), SiftError> {
-    let mut r = BuildIndex { result_code: np, index: seg.cast(), ..BuildIndex::new(2, 4, ss) };
-    unsafe { r.parallel_result() }
+    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_init(ss, np, seg, err) })
 }
 pub unsafe fn sift_r3_par_tuplesort_attach_try(ss: *mut c_void, seg: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: seg.cast(), ..BuildIndex::new(2, 5, ss) };
-    unsafe { r.parallel_result() }
+    crate::guard::call_host(|err| unsafe { sift_bl_par_tuplesort_attach(ss, seg, err) })
 }
 pub unsafe fn sift_r3_par_beginscan_parallel_try(
     heap: &HostRel,
     pscan: *mut c_void,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: pscan.cast(), ..BuildIndex::new(0, 3, heap.as_ptr()) };
-    unsafe { r.parallel_result() }?;
-    *out = r.info.cast();
-    Ok(())
+    crate::guard::call_host(|err| unsafe { sift_bl_par_beginscan(heap.as_ptr(), pscan, out, err) })
 }
 pub unsafe fn sift_r3_par_enter_try(concurrent: bool) -> Result<*mut CParLeader, SiftError> {
-    let mut r = BuildIndex { kind: 3, result_code: i32::from(concurrent), ..Default::default() };
-    unsafe { r.parallel_result()? };
-    Ok(r.heap.cast())
+    Ok(guard(|| unsafe { crate::host::sift_par_enter(concurrent) })?.cast())
 }
 pub unsafe fn sift_r3_par_setup_try(
     ldr: *mut CParLeader,
@@ -193,12 +188,9 @@ pub unsafe fn sift_r3_par_setup_try(
     snap: *mut HostSnap,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: snap.cast(), ..BuildIndex::new(3, 1, ldr) };
-    r.result_code = nworkers;
-    r.value = shared_sz as u64;
-    r.size = parts_sz as u64;
-    unsafe { r.parallel_result() }?;
-    *ok_out = r.count != 0;
+    *ok_out = guard(|| unsafe {
+        crate::host::sift_par_setup(ldr.cast(), c"sift_f2_build_worker".as_ptr(), nworkers, shared_sz, parts_sz, snap)
+    })?;
     Ok(())
 }
 pub unsafe fn sift_r3_par_launch_try(
@@ -208,15 +200,13 @@ pub unsafe fn sift_r3_par_launch_try(
     phase: *mut CParMember,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: index.as_ptr().cast(), ..BuildIndex::new(3, 2, ldr) };
-    r.result_code = nworkers;
-    r.info = phase.cast();
-    unsafe { r.parallel_result() }?;
-    *ok_out = r.count != 0;
+    *ok_out = guard(|| unsafe {
+        crate::host::sift_par_launch(ldr.cast(), c"sift_col".as_ptr(), index.as_ptr(), nworkers, phase.cast())
+    })?;
     Ok(())
 }
 pub unsafe fn sift_r3_par_wait_try(ldr: *mut CParLeader) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(3, 3, ldr).parallel_result() }
+    Ok(guard(|| unsafe { crate::host::sift_par_wait(ldr.cast()) })?)
 }
 pub unsafe fn sift_r3_par_fuse_share_try(
     fz: *mut c_void,
@@ -224,8 +214,9 @@ pub unsafe fn sift_r3_par_fuse_share_try(
     fs: *mut u8,
     pcxt: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: at.cast(), info: fs.cast(), state: pcxt.cast(), ..BuildIndex::new(4, 0, fz) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe {
+        crate::host::sift_f2_scope_fuse_share(fz.cast(), at, sift_bl_shared_fileset_fs(fs.cast()), pcxt.cast());
+    })?)
 }
 pub unsafe fn sift_r3_par_fuse_par_leader_try(
     fz: *mut c_void,
@@ -236,35 +227,33 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
     nranges: c_int,
     concurrent: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex {
-        result_code: nranges,
-        count: i32::from(concurrent),
-        index: fs.cast(),
-        info: dsa.cast(),
-        state: crate::host::input_ptr(splits),
-        slot: crate::host::input_ptr(rout),
-        ..BuildIndex::new(4, 1, fz)
-    };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe {
+        crate::host::sift_f2_scope_fuse_par_leader(
+            fz.cast(),
+            fs.cast(),
+            dsa,
+            splits.cast(),
+            rout.cast(),
+            nranges,
+            concurrent,
+        );
+    })?)
 }
 pub unsafe fn sift_r3_par_fuse_par_worker_try(
     at: *mut c_void,
     fs: *mut u8,
     dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: fs.cast(), info: dsa.cast(), ..BuildIndex::new(4, 2, at) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_par_worker(at, fs.cast(), dsa) })?)
 }
 pub unsafe fn sift_r3_par_fuse_par_cleanup_try(
     at: *mut c_void,
     dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: dsa.cast(), ..BuildIndex::new(4, 3, at) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_par_cleanup(at, dsa) })?)
 }
 pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
-    let mut r = BuildIndex { index: toc.cast(), ..BuildIndex::new(3, 4, w) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { crate::host::sift_par_worker_begin(w.cast(), toc) })?)
 }
 pub unsafe fn sift_r3_par_worker_enter_globals(
     index: &HostRel,
@@ -295,50 +284,40 @@ pub unsafe fn sift_r3_st_max_safe_fds() -> c_int {
     unsafe { sift_bl_max_safe_fds() }
 }
 pub unsafe fn sift_r3_st_dsa_alloc0_try(dsa: *mut PgDsaArea, bytes: usize) -> Result<u64, SiftError> {
-    let mut r = BuildIndex { value: bytes as u64, ..BuildIndex::new(6, 1, dsa) };
-    unsafe { r.build_result()? };
-    Ok(r.value)
+    Ok(guard(|| unsafe { pg::dsa_allocate_extended(dsa.cast(), bytes, pg::DSA_ALLOC_ZERO as c_int) })?)
 }
 pub unsafe fn sift_r3_st_dsa_alloc_no_oom_try(
     dsa: *mut PgDsaArea,
     bytes: usize,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { value: bytes as u64, ..BuildIndex::new(6, 2, dsa) };
-    unsafe { r.build_result() }?;
-    *out = r.value;
+    *out = guard(|| unsafe { pg::dsa_allocate_extended(dsa.cast(), bytes, pg::DSA_ALLOC_NO_OOM as c_int) })?;
     Ok(())
 }
 pub unsafe fn sift_r3_st_buffile_create_fileset_try(
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
 ) -> Result<*mut HostBufFile, SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(name), ..BuildIndex::new(5, 0, fs) };
-    unsafe { r.parallel_result()? };
-    Ok(r.info.cast())
+    Ok(guard(|| unsafe { pg::BufFileCreateFileSet(sift_bl_shared_fileset_fs(fs.cast()), name) })?.cast())
 }
 pub unsafe fn sift_r3_st_buffile_open_fileset_try(
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     out: &mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(name), ..BuildIndex::new(5, 1, fs) };
-    unsafe { r.parallel_result() }?;
-    *out = r.info.cast();
-    Ok(())
+    crate::guard::call_host(|err| unsafe { sift_bl_buffile_open_fileset(fs, name, out, err) })
 }
 pub unsafe fn sift_r3_st_buffile_delete_fileset_try(
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(name), ..BuildIndex::new(5, 2, fs) };
-    unsafe { r.parallel_result() }
+    crate::guard::call_host(|err| unsafe { sift_bl_buffile_delete_fileset(fs, name, err) })
 }
 pub unsafe fn sift_r3_st_buffile_export_close_try(bf: &HostBufFile) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(5, 3, bf.as_ptr()).parallel_result() }
+    crate::guard::call_host(|err| unsafe { sift_bl_buffile_export_close(bf.as_ptr(), err) })
 }
 pub unsafe fn sift_r3_st_buffile_close_try(bf: &HostBufFile) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(5, 4, bf.as_ptr()).parallel_result() }
+    Ok(guard(|| unsafe { pg::BufFileClose(bf.as_ptr().cast()) })?)
 }
 pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool) -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe { sift_bl_buffile_close_slot(slot, unwind, err) })
@@ -349,14 +328,11 @@ pub unsafe fn sift_r3_st_buffile_read_try(
     len: usize,
     got_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: dst.cast(), value: len as u64, ..BuildIndex::new(5, 5, bf.as_ptr()) };
-    unsafe { r.parallel_result() }?;
-    *got_out = r.size as usize;
+    *got_out = guard(|| unsafe { pg::BufFileRead(bf.as_ptr().cast(), dst.cast(), len) })?;
     Ok(())
 }
 pub unsafe fn sift_r3_st_sb_enlarge_try(si: *mut CStringInfoData, need: c_int) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { result_code: need, ..BuildIndex::new(5, 6, si) };
-    unsafe { r.parallel_result() }
+    Ok(guard(|| unsafe { pg::enlargeStringInfo(si.cast(), need) })?)
 }
 pub unsafe fn sift_r3_st_stats_set_cur(stats: *mut sift_abi::handles::SiftAggScanStats) {
     unsafe { sift_bl_stage_stats_set_cur(stats) };

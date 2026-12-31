@@ -1,15 +1,26 @@
 use crate::f2::manifest::mf::rt_write::commit_many_inner;
+use crate::f2::manifest::rt::bulk;
+use crate::f2::manifest::rt::io_meta::sift_page_init_part;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
-use crate::f2::storage::build::bl::{BuildIndex, sift_bl_stage_stats_add};
+use crate::f2::storage::build::bl::sift_bl_stage_stats_add;
+use crate::f2::storage::build::bl::{page_mut, sift_bl_shred_reset_keys};
+use crate::f2::storage::build::core::SIFT_PT_DATA;
 use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
 use crate::f2::storage::l0::uniq::build::order_is_unique;
+use crate::f2::storage::lookup::build_read::finish::{sift_derived_list_add, sift_derived_list_finish};
+use crate::f2::storage::lookup::build_read::sift_derived_list_begin;
+use crate::f2::storage::root::rel::meta::sift_col_meta_preagg_extrema;
 use crate::f2::storage::root::stor::PartitionTier;
 use crate::host::{SiftPreaggPlan, sift_preagg_v2_add_granule, sift_preagg_v2_begin};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_set_used};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::guard;
+use sift_pg_sys::pg;
 
 /* ---- `build_ffi/externs.rs` hooks ---- */
 pub fn sift_r3_bs_needs_unique_sort_try(bs: &sift_abi::HostF2Build) -> Result<bool, SiftError> {
@@ -19,31 +30,35 @@ pub fn sift_r3_bs_needs_unique_sort_try(bs: &sift_abi::HostF2Build) -> Result<bo
     Ok(index.index().is_some_and(|shape| shape.unique) && !order_is_unique(index, f)?)
 }
 pub unsafe fn sift_r3_bs_dsa_alloc_try(dsa: *mut PgDsaArea, bytes: usize) -> Result<u64, SiftError> {
-    let mut r = BuildIndex { value: bytes as u64, ..BuildIndex::new(6, 0, dsa) };
-    unsafe { r.build_result()? };
-    Ok(r.value)
+    Ok(guard(|| unsafe { pg::dsa_allocate_extended(dsa.cast(), bytes, 0) })?)
 }
 pub unsafe fn sift_r3_bs_dsa_free_try(dsa: *mut PgDsaArea, dp: u64) -> Result<(), SiftError> {
-    let mut r = BuildIndex { value: dp, ..BuildIndex::new(6, 3, dsa) };
-    unsafe { r.build_result() }
+    Ok(guard(|| unsafe { pg::dsa_free(dsa.cast(), dp) })?)
 }
 pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut PgDsaArea, dp: u64) -> *mut c_void {
-    let mut r = BuildIndex { value: dp, ..BuildIndex::new(6, 4, dsa) };
-    let mut eb = SiftErrBuf::zero();
-    if unsafe { r.build(&mut eb) } == SiftStatus::Ok { r.index.cast() } else { ptr::null_mut() }
+    guard(|| unsafe { pg::dsa_get_address(dsa.cast(), dp) }).unwrap_or(ptr::null_mut()).cast()
 }
 pub unsafe fn sift_r3_bs_alloc_grow_try(cap: usize, need: usize) -> Result<usize, SiftError> {
-    let mut r = BuildIndex { kind: 4, mode: 3, value: cap as u64, size: need as u64, ..Default::default() };
-    unsafe { r.build_result()? };
-    Ok(r.value as usize)
+    let max = sift_pg_sys::pg::MaxAllocSize as usize;
+    if need > max {
+        return Err(SiftError::limit(
+            format!("staged build output needs {} kB, more than one allocation holds ({} kB)", need / 1024, max / 1024),
+            "Use shorter or fewer key and value columns.",
+        ));
+    }
+    Ok(need.max(if cap > max / 2 { max } else { cap * 2 }).min(max))
 }
 pub unsafe fn sift_r3_bs_count_stream_part() -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe { sift_bl_stage_stats_add(9, 1, err) })
 }
 pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
-    let mut r = BuildIndex::new(5, 0, index.as_ptr());
-    unsafe { r.build_result()? };
-    Ok(r.result_code != 0)
+    let rel = index.as_ptr();
+    Ok(guard(|| unsafe {
+        let invalid = (*rel.cast::<pg::RelationData>()).rd_index.as_ref().is_some_and(|index| !index.indisvalid);
+        !(invalid && !crate::host::sift_f2_scope_prebuildable(rel))
+            && crate::host::sift_f2_scoped(rel)
+            && !pg::IsBinaryUpgrade
+    })?)
 }
 pub unsafe fn sift_r3_bs_fuse_begin_try(
     heap: &HostRel,
@@ -51,14 +66,8 @@ pub unsafe fn sift_r3_bs_fuse_begin_try(
     ranges: c_int,
     npart: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex {
-        index: index.as_ptr().cast(),
-        result_code: ranges,
-        count: npart,
-        ..BuildIndex::new(5, 1, heap.as_ptr())
-    };
-    unsafe { r.build_result()? };
-    Ok(r.info.cast())
+    let (heap, index) = (heap.as_ptr(), index.as_ptr());
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_begin(heap, index, ranges, npart) })?.cast())
 }
 pub unsafe fn sift_r3_bs_fuse_part_try(
     fuse: *mut c_void,
@@ -66,25 +75,17 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
     part_id: u64,
     desc: *const CPartDesc,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex {
-        index: crate::host::input_ptr(desc),
-        result_code: range,
-        value: part_id,
-        ..BuildIndex::new(5, 2, fuse)
-    };
-    unsafe { r.build_result() }
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_part(fuse.cast(), range, part_id, desc.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_flush_try(fuse: *mut c_void) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(5, 3, fuse).build_result() }
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_flush(fuse.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_decide_try(
     fuse: *mut c_void,
     sc: *const c_void,
     npart: c_int,
 ) -> Result<bool, SiftError> {
-    let mut r = BuildIndex { result_code: npart, index: crate::host::input_ptr(sc), ..BuildIndex::new(5, 4, fuse) };
-    unsafe { r.build_result()? };
-    Ok(r.count != 0)
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_decide(fuse.cast(), sc.cast(), npart) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_attach_try(
     heap: &HostRel,
@@ -93,24 +94,20 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     fs: *mut c_void,
     who: c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex {
-        index: index.as_ptr().cast(),
-        result_code: who,
-        info: at.cast(),
-        state: fs,
-        ..BuildIndex::new(5, 5, heap.as_ptr())
-    };
-    unsafe { r.build_result()? };
-    Ok(r.slot.cast())
+    let (heap, index) = (heap.as_ptr(), index.as_ptr());
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_attach(heap, index, at, fs.cast(), who) })?.cast())
 }
 pub unsafe fn sift_r3_bs_fuse_finish_try(fuse: *mut c_void, mode: c_int) -> Result<u32, SiftError> {
-    let mut r = BuildIndex { result_code: mode, ..BuildIndex::new(5, 6, fuse) };
-    unsafe { r.build_result()? };
-    Ok(r.oid)
+    Ok(guard(|| unsafe { crate::host::sift_f2_scope_fuse_finish(fuse.cast(), mode as u8) })?)
 }
 pub unsafe fn sift_r3_bs_fuse_end_try(fuse: *mut c_void, unwind: bool) -> Result<(), SiftError> {
-    let mut r = BuildIndex { result_code: i32::from(unwind), ..BuildIndex::new(5, 7, fuse) };
-    unsafe { r.build_result() }
+    Ok(guard(|| unsafe {
+        if unwind {
+            crate::host::sift_f2_scope_fuse_abort(fuse.cast());
+        } else {
+            crate::host::sift_f2_scope_fuse_end(fuse.cast());
+        }
+    })?)
 }
 pub unsafe fn sift_r3_bs_manifest_commit_many_try(
     index: &HostRel,
@@ -120,7 +117,7 @@ pub unsafe fn sift_r3_bs_manifest_commit_many_try(
     commit_many_inner(index, edits.cast(), nedits).map(|_| ())
 }
 pub unsafe fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(4, 4, index.as_ptr()).build_result() }
+    Ok(guard(|| unsafe { sift_bl_shred_reset_keys(index.as_ptr()) })?)
 }
 pub unsafe fn sift_r3_bs_preagg_begin_try(
     rel: &HostRel,
@@ -128,10 +125,9 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
     pa_cap: u32,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut r = BuildIndex::new(4, 6, rel.as_ptr());
-        r.build_result()?;
+        let extrema = guard(|| sift_col_meta_preagg_extrema(rel.as_ptr()))?;
         let mut p = *plan;
-        p.extrema_counts = r.result_code != 0;
+        p.extrema_counts = extrema;
         Ok(sift_preagg_v2_begin(&p, pa_cap, ptr::null_mut()).cast())
     }
 }
@@ -153,15 +149,9 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     int_card: *const c_void,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex {
-        index: crate::host::input_ptr(preagg_decl),
-        result_code: nc,
-        info: crate::host::input_ptr(view),
-        state: int_card.cast_mut(),
-        ..BuildIndex::new(4, 8, rel.as_ptr())
-    };
-    unsafe { r.build_result() }?;
-    *out = r.fetch;
+    let (rel, decl, view) = (rel.as_ptr(), preagg_decl.cast(), view.cast_mut().cast());
+    let built = guard(|| unsafe { sift_derived_list_begin(rel, nc, decl, view, int_card.cast(), ptr::null()) })?;
+    *out = built.cast();
     Ok(())
 }
 pub unsafe fn sift_r3_bs_derived_add_try(
@@ -172,15 +162,8 @@ pub unsafe fn sift_r3_bs_derived_add_try(
     dicts: *const *const c_void,
     enc_len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex {
-        index: crate::host::input_ptr(gcols),
-        result_code: cnt,
-        oid: g,
-        value: enc_len,
-        info: crate::host::input_ptr(dicts),
-        ..BuildIndex::new(4, 9, d)
-    };
-    unsafe { r.build_result() }
+    guard(|| unsafe { sift_derived_list_add(d.cast(), g, gcols.cast(), cnt, dicts.cast(), enc_len, ptr::null()) })?;
+    Ok(())
 }
 pub unsafe fn sift_r3_bs_derived_finish_try(
     d: *mut c_void,
@@ -189,15 +172,12 @@ pub unsafe fn sift_r3_bs_derived_finish_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = BuildIndex::new(4, 10, d);
-    r.oid = ng;
-    let st = unsafe { r.build(err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            (*len_out, *out.cast()) = (r.value, r.index);
-        }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *out = guard(|| sift_derived_list_finish(d.cast(), ng, ptr::null(), len_out))?;
+            Ok(())
+        })
     }
-    st
 }
 pub unsafe fn sift_r3_bs_fsm_alloc_bulk_extent_try(
     rel: &HostRel,
@@ -205,25 +185,22 @@ pub unsafe fn sift_r3_bs_fsm_alloc_bulk_extent_try(
     ext_out: *mut CExtent,
     run_out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex { index: ext_out.cast(), oid: want, ..BuildIndex::new(4, 5, rel.as_ptr()) };
-    unsafe { r.build_result() }?;
-    unsafe { *run_out = r.info.cast() };
-    Ok(())
+    let rel = rel.as_ptr();
+    Ok(guard(|| unsafe { bulk::sift_fsm_alloc_bulk_extent(rel, want, ext_out.cast(), run_out.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_bulk_run_end_try(run: *mut c_void) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(4, 14, run).build_result() }
+    Ok(guard(|| unsafe { bulk::sift_bulk_run_end(run.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_bulk_begin_try(bw: *mut c_void, rel: &HostRel) -> Result<(), SiftError> {
-    unsafe { BuildIndex { index: bw.cast(), ..BuildIndex::new(4, 11, rel.as_ptr()) }.build_result() }
+    let rel = rel.as_ptr();
+    Ok(guard(|| unsafe { bulk::sift_bulk_begin(bw.cast(), rel) })?)
 }
 pub unsafe fn sift_r3_bs_bulk_extend_try(rel: &HostRel, ext: *const CExtent, n: c_int) -> Result<(), SiftError> {
-    unsafe {
-        BuildIndex { result_code: n, index: crate::host::input_ptr(ext), ..BuildIndex::new(4, 12, rel.as_ptr()) }
-            .build_result()
-    }
+    let rel = rel.as_ptr();
+    Ok(guard(|| unsafe { bulk::sift_bulk_extend(rel, ext.cast(), n) })?)
 }
 pub unsafe fn sift_r3_bs_bulk_end_try(bw: *mut c_void) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(4, 13, bw).build_result() }
+    Ok(guard(|| unsafe { bulk::sift_bulk_end(bw.cast()) })?)
 }
 pub unsafe fn sift_r3_bs_bulk_abort(bw: *mut c_void) {
     unsafe {
@@ -241,16 +218,20 @@ pub unsafe fn sift_r3_bs_emit_page_io_try(
     payload: *const u8,
     used: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = BuildIndex {
-        index: bw.cast(),
-        info: crate::host::input_ptr(payload),
-        value: part_gen,
-        oid: blk,
-        block: part_id,
-        part_id: used,
-        ..BuildIndex::new(4, 7, run)
-    };
-    unsafe { r.build_result() }
+    Ok(guard(|| unsafe {
+        let buffer =
+            if run.is_null() { bulk::sift_bulk_page(bw.cast(), blk) } else { bulk::sift_bulk_run_page(run.cast()) };
+        sift_page_init_part(buffer, SIFT_PT_DATA.into(), part_gen, part_id);
+        let page = page_mut(buffer.cast());
+        let data = &mut page[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD];
+        let (head, tail) = data.split_at_mut((used as usize).min(data.len()));
+        head.copy_from_slice(sift_pg_base::guard::opt_slice(payload, head.len()));
+        tail.fill(0);
+        page_set_used(page, used as usize);
+        if !run.is_null() {
+            bulk::sift_bulk_run_write(run.cast(), blk, buffer);
+        }
+    })?)
 }
 /* ---- `p1_codecs_ffi` & `stage_slice_ffi` hooks ---- */
 pub unsafe fn sift_r3_p1_cdict_in(
@@ -258,9 +239,23 @@ pub unsafe fn sift_r3_p1_cdict_in(
     raw: *const u8,
     len: usize,
 ) -> Result<(*mut c_void, *mut sift_abi::handles::ZstdCDict), SiftError> {
-    let mut r = BuildIndex { index: crate::host::input_ptr(raw), value: len as u64, ..BuildIndex::new(6, 5, cx) };
-    unsafe { r.build_result()? };
-    Ok((r.info.cast(), r.state.cast()))
+    Ok(guard(|| unsafe {
+        let size = size_of::<pg::MemoryContextCallback>();
+        let callback = pg::MemoryContextAllocZero(cx.cast(), size).cast::<pg::MemoryContextCallback>();
+        let cdict = crate::host::sift_colz_zstd_create_cdict(raw.cast(), len);
+        if cdict.is_null() {
+            return (ptr::null_mut(), cdict.cast());
+        }
+        callback.write(pg::MemoryContextCallback { func: Some(free_cdict), arg: cdict.cast(), next: ptr::null_mut() });
+        pg::MemoryContextRegisterResetCallback(cx.cast(), callback);
+        (callback.cast(), cdict.cast())
+    })?)
+}
+unsafe extern "C-unwind" fn free_cdict(cdict: *mut c_void) {
+    if !cdict.is_null() {
+        // SAFETY: the callback holds the dictionary that it was registered with.
+        unsafe { crate::host::sift_colz_zstd_free_cdict(cdict.cast()) };
+    }
 }
 pub unsafe fn sift_r3_p1_cdict_disown(cb: *mut c_void, cdict: *mut sift_abi::handles::ZstdCDict) {
     unsafe {

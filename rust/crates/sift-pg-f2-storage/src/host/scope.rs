@@ -29,6 +29,56 @@ c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_f2s_lineage_has_consumers(base: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
+c_unsafe fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel) -> bool;
+c_unsafe fn sift_f2_scope_fuse_begin(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    nranges: i32,
+    max_participants: i32,
+) -> *mut CF2ScopeFuse;
+c_unsafe fn sift_f2_scope_fuse_part(
+    fz: *mut CF2ScopeFuse,
+    range: i32,
+    part_id: u64,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
+);
+c_unsafe fn sift_f2_scope_fuse_flush(fz: *mut CF2ScopeFuse);
+c_unsafe fn sift_f2_scope_fuse_decide(
+    fz: *mut CF2ScopeFuse,
+    codecs: *const crate::f2::storage::codec::p1::CBuildSharedCodecs,
+    nparticipants: i32,
+) -> bool;
+c_unsafe fn sift_f2_scope_fuse_attach(
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    at: *mut c_void,
+    fs: *mut sift_pg_sys::pg::FileSet,
+    who: i32,
+) -> *mut CF2ScopeFuse;
+c_unsafe fn sift_f2_scope_fuse_finish(fz: *mut CF2ScopeFuse, flags: u8) -> u32;
+c_unsafe fn sift_f2_scope_fuse_end(fz: *mut CF2ScopeFuse);
+c_unsafe fn sift_f2_scope_fuse_abort(fz: *mut CF2ScopeFuse);
+c_unsafe fn sift_f2_scope_fuse_share(
+    fz: *mut CF2ScopeFuse,
+    at: *mut c_void,
+    fs: *mut sift_pg_sys::pg::FileSet,
+    pcxt: *mut sift_pg_sys::pg::ParallelContext,
+);
+c_unsafe fn sift_f2_scope_fuse_par_leader(
+    fz: *mut sift_abi::handles::SiftF2ScopeFuse,
+    sfs: *mut sift_abi::PgSharedFileSet,
+    dsa: *mut sift_abi::PgDsaArea,
+    ranges: *const sift_abi::handles::SiftF2BuildRange,
+    range_out: *const sift_abi::handles::SiftF2BuildRangeOut,
+    nranges: i32,
+    concurrent: bool,
+);
+c_unsafe fn sift_f2_scope_fuse_par_worker(
+    fuse_shm: *mut c_void,
+    sfs: *mut sift_abi::PgSharedFileSet,
+    dsa: *mut sift_abi::PgDsaArea,
+);
+c_unsafe fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, dsa: *mut sift_abi::PgDsaArea);
 rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
 rs_unsafe fn sift_f2s_pair_edits(

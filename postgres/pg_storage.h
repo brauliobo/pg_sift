@@ -170,8 +170,6 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
 #include "col/f2/cube/int.h"
 #define BL_C(T, x) ((const T *) (x))
 #define BL_M(T, x) ((T *) (x))
-#define BL_DSA_TR "sift_f2_build_dsa"
-#define BL_CMT_TR "sift_f2_build_commit"
 #define BL_VQ_BYTES (16 * 1024)
 #define BL_RMGR_ID 142
 #define BL_XLOG_L0_APPEND 0x50
@@ -272,8 +270,21 @@ extern void sift_bl_par_set_col_workers(int n);
 extern void sift_bl_stage_stats_set_cur(struct SiftF2StageStats *stats);
 extern SiftStatus sift_bl_stage_stats_add(int32 field_id, uint64 count, SiftErrBuf *err);
 extern bool sift_bl_stage_in_validation(void);
+extern SiftStatus sift_bl_par_workers_info(Relation heap, const IndexInfo *info, int *req_out, BlockNumber *blocks_out, double *tuples_out, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_scan_est(Relation heap, Snapshot snap, Size *out, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_init_scan(Relation heap, void *pscan, Snapshot snap, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_beginscan(Relation heap, void *pscan, void **out, SiftErrBuf *err);
+extern uint32 sift_bl_wait_event_par_build(void);
+extern SiftStatus sift_bl_par_dsa_create_in_place(void *place, Size sz, int tranche, void *seg, Size init_seg, Size max_seg, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_dsa_attach_in_place(void *place, void *seg, void **out, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_tuplesort_init(void *ss, int np, void *seg, SiftErrBuf *err);
+extern SiftStatus sift_bl_par_tuplesort_attach(void *ss, void *seg, SiftErrBuf *err);
+extern void *sift_bl_shared_fileset_fs(void *sfs);
+extern void sift_bl_shred_reset_keys(Relation rel);
+extern SiftStatus sift_bl_buffile_export_close(void *bf, SiftErrBuf *err);
+extern SiftStatus sift_bl_buffile_delete_fileset(void *sfs, const char *name, SiftErrBuf *err);
+extern SiftStatus sift_bl_buffile_open_fileset(void *sfs, const char *name, void **out, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2_bl_op1(struct BuildIndex *r, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2_bl_op2(struct BuildIndex *r, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2_bl_op3(struct BuildIndex *r, SiftErrBuf *err);
 #define SIFT_REPORT(call) \
 	do { \
