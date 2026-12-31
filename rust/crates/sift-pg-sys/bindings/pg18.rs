@@ -7717,6 +7717,7 @@ unsafe extern "C-unwind" {
     pub fn BufFileTell(file: *mut BufFile, fileno: *mut ::core::ffi::c_int, offset: *mut off_t);
     pub fn BufFileSeekBlock(file: *mut BufFile, blknum: int64) -> ::core::ffi::c_int;
     pub fn BufFileCreateFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char) -> *mut BufFile;
+    pub fn BufFileExportFileSet(file: *mut BufFile);
     pub fn BufFileOpenFileSet(
         fileset: *mut FileSet,
         name: *const ::core::ffi::c_char,

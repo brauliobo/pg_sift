@@ -1,0 +1,44 @@
+-- A file that one process writes and another one reads.
+CREATE EXTENSION pg_sift_test;
+\set VERBOSITY sqlstate
+SELECT sift._test_shared_spill(0) AS files \gset
+-- Finish reports bytes that could not be written.
+SET temp_file_limit = 0;
+SELECT sift._test_shared_spill(5, :files);
+ERROR:  53400
+RESET temp_file_limit;
+SELECT sift._test_shared_spill(1, :files) = :files AS written;
+ written 
+---------
+ t
+(1 row)
+
+SET debug_parallel_query = on;
+SELECT sift._test_shared_spill(2, :files) AS sum_in_worker;
+ sum_in_worker 
+---------------
+       4498500
+(1 row)
+
+-- A finished file is read only, and closing it does not remove it.
+SELECT sift._test_shared_spill(3, :files);
+ERROR:  XX000
+SELECT sift._test_shared_spill(2, :files) AS sum_in_worker;
+ sum_in_worker 
+---------------
+       4498500
+(1 row)
+
+RESET debug_parallel_query;
+-- The set removes its files.
+SELECT sift._test_shared_spill(4, :files) = :files AS removed;
+ removed 
+---------
+ t
+(1 row)
+
+SET debug_parallel_query = on;
+SELECT sift._test_shared_spill(2, :files);
+ERROR:  58P01
+RESET debug_parallel_query;
+DROP EXTENSION pg_sift_test;

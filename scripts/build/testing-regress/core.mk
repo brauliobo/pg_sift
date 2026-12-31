@@ -33,6 +33,7 @@ TESTING_REGRESS += core/par/pool_limits
 TESTING_REGRESS += core/pg_bindings
 TESTING_REGRESS += core/pg_guard
 TESTING_REGRESS += core/reset_cleanup_error
+TESTING_REGRESS += core/shared_spill
 TESTING_REGRESS += core/resource_usage
 TESTING_REGRESS += core/ring_wrap
 TESTING_REGRESS += core/rust_ffi

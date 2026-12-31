@@ -1,29 +1,33 @@
 use core::cell::RefCell;
-use core::ffi::c_int;
+use core::ffi::{CStr, c_int};
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
+use core::ops::Deref;
+use core::ptr::NonNull;
 
 use sift_abi::HostMemCtx;
 use sift_abi::bytes::Record;
 use sift_abi::pg::SEEK_CUR;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    BLCKSZ, BufFile, BufFileClose, BufFileCreateTemp, BufFileRead, BufFileSeek, BufFileTell, BufFileWrite,
-    CurrentMemoryContext, CurrentResourceOwner, Datum, RELEASE_PRIO_FIRST, ResourceOwner, ResourceOwnerDesc,
-    ResourceOwnerEnlarge, ResourceOwnerForget, ResourceOwnerRemember, ResourceReleasePhase, TopTransactionContext,
-    TopTransactionResourceOwner,
+    BLCKSZ, BufFile, BufFileClose, BufFileCreateFileSet, BufFileCreateTemp, BufFileExportFileSet, BufFileOpenFileSet,
+    BufFileRead, BufFileSeek, BufFileTell, BufFileWrite, CurrentMemoryContext, CurrentResourceOwner, Datum, FileSet,
+    RELEASE_PRIO_FIRST, ResourceOwner, ResourceOwnerDesc, ResourceOwnerEnlarge, ResourceOwnerForget,
+    ResourceOwnerRemember, ResourceReleasePhase, TopTransactionContext, TopTransactionResourceOwner,
 };
 
 use super::{McxtOps, McxtRef, PgMemCtx, guard};
 
 const SEEK_SET: c_int = 0;
+const O_RDONLY: c_int = 0;
 /// What a file holds back of small writes, or has read ahead for small reads.
 const BUFFER: usize = 1024;
 const ONE_RECORD: usize = 64;
 
-/// A temporary file with one position for reads and writes. Dropping it removes the file.
+/// A temporary file with one position for reads and writes. Dropping it closes the file.
 ///
-/// PostgreSQL removes the file when its resource owner ends, also after an error. A value that is still
+/// PostgreSQL removes a closed file, unless it belongs to a file set, which removes its files itself. The
+/// resource owner closes the file when it ends, also after an error. A value that is still
 /// held then can be dropped or forgotten, and every other use is an error. Zero bytes are `None`.
 #[derive(Debug)]
 #[repr(transparent)]
@@ -36,6 +40,8 @@ struct Open {
     /// Holds what PostgreSQL allocates for the file. It ends with the file.
     memory: *mut HostMemCtx,
     unwritten: bool,
+    /// How much `buffer` may hold back of small writes: nothing when the file is only read.
+    room: usize,
     buffer: Vec<u8>,
     /// Whether `buffer` holds what comes next in the file, of which `used` bytes are read, or else what is still to be written.
     ahead: bool,
@@ -51,6 +57,51 @@ struct FileSlot {
 crate::pg_backend_local! {
     /// The files that no owner has ended yet. A handle is the place here and how often it was used.
     static FILES: RefCell<Vec<FileSlot>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Files with names that the processes of one parallel operation share. The set removes them when it ends.
+#[derive(Copy, Clone, Debug)]
+pub struct FileSetRef<'a>(NonNull<FileSet>, PhantomData<&'a FileSet>);
+
+impl FileSetRef<'_> {
+    /// # Safety
+    /// `set` was initialized, this process is attached to it, and nobody ends or moves it during the lifetime.
+    pub const unsafe fn from_raw(set: NonNull<FileSet>) -> Self {
+        Self(set, PhantomData)
+    }
+}
+
+/// A new file in a file set, which other processes can open after [`finish`](Self::finish).
+///
+/// Dropping it before that closes the file without a word about bytes that could not be written.
+#[derive(Debug)]
+#[must_use = "other processes can open the file only after finish"]
+pub struct SharedSpill<'a>(SpillFile, PhantomData<FileSetRef<'a>>);
+
+impl<'a> SharedSpill<'a> {
+    /// A new file for the query or the subtransaction that runs now. No file of the set has this name yet.
+    pub fn create_in(set: FileSetRef<'a>, name: &CStr) -> Result<Self, SiftError> {
+        // SAFETY: the set is valid for `'a`, in which PostgreSQL adds parts to the file.
+        let file = SpillFile::of_query(BUFFER, || unsafe { BufFileCreateFileSet(set.0.as_ptr(), name.as_ptr()) })?;
+        Ok(Self(file, PhantomData))
+    }
+
+    /// Writes everything out and closes the file. Now others can open it.
+    pub fn finish(self) -> Result<(), SiftError> {
+        self.settle()?;
+        let file = self.file()?;
+        // SAFETY: the file is open and new. Nobody writes to it after this.
+        guard(|| unsafe { BufFileExportFileSet(file) })?;
+        self.open(|open| open.unwritten = false)
+    }
+}
+
+impl Deref for SharedSpill<'_> {
+    type Target = SpillFile;
+
+    fn deref(&self) -> &SpillFile {
+        &self.0
+    }
 }
 
 /// A position in a file, which PostgreSQL splits into parts of 1 GB.
@@ -93,16 +144,29 @@ impl SpillFile {
     /// A file for the rest of the transaction. It survives a subtransaction that rolls back.
     pub fn for_transaction() -> Result<Self, SiftError> {
         // SAFETY: read on the backend thread, which alone changes it.
-        Self::owned_by(unsafe { TopTransactionResourceOwner })
+        let owner = unsafe { TopTransactionResourceOwner };
+        // SAFETY: `owned_by` runs this in a transaction.
+        Self::owned_by(owner, BUFFER, || unsafe { BufFileCreateTemp(false) })
     }
 
     /// A file for the query or the subtransaction that runs now.
     pub fn for_query() -> Result<Self, SiftError> {
-        // SAFETY: as above.
-        Self::owned_by(unsafe { CurrentResourceOwner })
+        // SAFETY: `of_query` runs this in a transaction.
+        Self::of_query(BUFFER, || unsafe { BufFileCreateTemp(false) })
     }
 
-    fn owned_by(owner: ResourceOwner) -> Result<Self, SiftError> {
+    /// Opens a [finished](SharedSpill::finish) file of a file set, only to read it.
+    pub fn open_in(set: FileSetRef<'_>, name: &CStr) -> Result<Self, SiftError> {
+        // SAFETY: the set is valid during the call. PostgreSQL uses it later only to write.
+        Self::of_query(0, || unsafe { BufFileOpenFileSet(set.0.as_ptr(), name.as_ptr(), O_RDONLY, false) })
+    }
+
+    fn of_query(room: usize, make: impl FnOnce() -> *mut BufFile) -> Result<Self, SiftError> {
+        // SAFETY: read on the backend thread, which alone changes it.
+        Self::owned_by(unsafe { CurrentResourceOwner }, room, make)
+    }
+
+    fn owned_by(owner: ResourceOwner, room: usize, make: impl FnOnce() -> *mut BufFile) -> Result<Self, SiftError> {
         if owner.is_null() {
             return Err(SiftError::invariant("a spill file needs a transaction"));
         }
@@ -115,14 +179,22 @@ impl SpillFile {
         let file = guard(|| unsafe {
             let outer = (CurrentResourceOwner, CurrentMemoryContext);
             (CurrentResourceOwner, CurrentMemoryContext) = (owner, cx.cast());
-            let file = BufFileCreateTemp(false);
+            let file = make();
             (CurrentResourceOwner, CurrentMemoryContext) = outer;
             ResourceOwnerEnlarge(owner);
             file
         })?;
         let memory = memory.into_raw();
-        let spill =
-            Self::enter(Open { file, owner, memory, unwritten: false, buffer: Vec::new(), ahead: false, used: 0 });
+        let spill = Self::enter(Open {
+            file,
+            owner,
+            memory,
+            unwritten: false,
+            room,
+            buffer: Vec::new(),
+            ahead: false,
+            used: 0,
+        });
         // SAFETY: the owner was enlarged for this, so it raises no error.
         unsafe { ResourceOwnerRemember(owner, spill.key(), &raw const SPILL_FILE.0) };
         Ok(spill)
@@ -169,7 +241,7 @@ impl SpillFile {
     #[inline]
     fn hold(&self, len: usize, add: impl FnOnce(&mut Vec<u8>)) -> Result<bool, SiftError> {
         self.open(|open| {
-            let fits = !open.ahead && open.buffer.len() + len <= BUFFER;
+            let fits = !open.ahead && open.buffer.len() + len <= open.room;
             if fits {
                 open.buffer.reserve_exact(BUFFER - open.buffer.len());
                 add(&mut open.buffer);
@@ -197,6 +269,9 @@ impl SpillFile {
     fn write_out(&self, file: *mut BufFile, bytes: &[u8]) -> Result<(), SiftError> {
         if bytes.is_empty() {
             return Ok(());
+        }
+        if self.open(|open| open.room)? == 0 {
+            return Err(SiftError::invariant("a spill file that was opened to be read cannot be written"));
         }
         self.open(|open| open.unwritten = true)?;
         // SAFETY: the file is open.
@@ -362,7 +437,7 @@ impl Drop for SpillFile {
         };
         if unwritten {
             // The file is of no use any more, so a failure to write its last bytes is not reported.
-            // The resource owner then removes it.
+            // The resource owner then closes it.
             drop(guard(close));
         } else {
             // Without buffered data PostgreSQL only logs what fails here. No guard: this also runs

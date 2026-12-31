@@ -10,15 +10,15 @@ use core::{
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc, SiftErrBuf, SiftStatus};
 use sift_host::{HostReport, SiftError};
 use sift_pg_sys::pg::{
-    self, ErrorContextCallback, InterruptHoldoffCount, Node, OidFunctionCall4Coll, QueryCancelHoldoffCount,
-    errcontext_msg,
+    self, ErrorContextCallback, FileSet, FileSetDeleteAll, FileSetInit, InterruptHoldoffCount, MyDatabaseTableSpace,
+    MyProcPid, Node, OidFunctionCall4Coll, QueryCancelHoldoffCount, errcontext_msg,
 };
 use std::time::Instant;
 
 use super::{
-    ColumnIndex, IndexRel, IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned,
-    PgVec, RegisteredSnap, RelFields, RelKind, SiftTable, SnapFields, SqlCall, SqlState, StartedScan, TableRel,
-    TextIndex,
+    ColumnIndex, FileSetRef, IndexRel, IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError,
+    PgMemCtx, PgOwned, PgVec, RegisteredSnap, RelFields, RelKind, SharedSpill, SiftTable, SnapFields, SpillFile,
+    SqlCall, SqlState, StartedScan, TableRel, TextIndex,
     borrow::PgRef,
     budget::backend_budget,
     build::{OwnedTupleSlot, PgListBuf, PgSetBuf, SlotKind},
@@ -726,4 +726,54 @@ pub fn sift_test_guard_instructions(call: SqlCall<'_>) -> Result<Option<i64>, Si
     Ok(super::step::instructions(|| one_call(kind, 1))
         .zip(super::step::instructions(|| one_call(0, 1)))
         .map(|(a, b)| a - b))
+}
+
+/// The file set that `make_shared_files` made, as another process finds it by its number.
+fn shared_files(key: i64) -> FileSet {
+    // SAFETY: reads a global of the backend.
+    let tablespace = unsafe { MyDatabaseTableSpace };
+    FileSet { creator_pid: key as i32, number: (key >> 32) as u32, ntablespaces: 1, tablespaces: [tablespace; 8] }
+}
+
+fn make_shared_files() -> Result<i64, SiftError> {
+    let mut set = shared_files(0);
+    // SAFETY: the set is a value of this function.
+    guard(|| unsafe { FileSetInit(&raw mut set) })?;
+    Ok(i64::from(set.number) << 32 | i64::from(set.creator_pid))
+}
+
+/// Works on a file `part` of a file set: 0 makes the set, 1 writes 3000 numbers, 2 returns their sum in another
+/// process, 3 writes to the finished file, 4 removes the files of the set, 5 writes one number.
+#[pg_entry(sql)]
+pub fn sift_test_shared_spill(call: SqlCall<'_>) -> Result<i64, SiftError> {
+    let key = call.arg::<i64>(1).unwrap_or_default();
+    let mut files = shared_files(key);
+    // SAFETY: the set lives as long as this function and has no other process to attach to.
+    let set = unsafe { FileSetRef::from_raw(ptr::NonNull::from(&mut files)) };
+    let step = call.arg::<i32>(0).unwrap_or_default();
+    match step {
+        0 => return make_shared_files(),
+        1 | 5 => {
+            let file = SharedSpill::create_in(set, c"part")?;
+            (0..if step == 1 { 3000 } else { 1 }).try_for_each(|number: i64| file.write(&number.to_ne_bytes()))?;
+            file.finish()?;
+        }
+        2 => {
+            // SAFETY: reads a global of the backend.
+            if unsafe { MyProcPid } == files.creator_pid {
+                return Err(SiftError::invalid("not in another process"));
+            }
+            let file = SpillFile::open_in(set, c"part")?;
+            let (mut sum, mut number) = (0, [0; 8]);
+            while file.read_unless_end(&mut number)? {
+                sum += i64::from_ne_bytes(number);
+            }
+            return Ok(sum);
+        }
+        3 => SpillFile::open_in(set, c"part")?.write(&[0])?,
+        // SAFETY: the set is valid, and no process has a file of it open.
+        4 => guard(|| unsafe { FileSetDeleteAll(&raw mut files) })?,
+        _ => return Err(SiftError::invalid("unknown case")),
+    }
+    Ok(key)
 }

@@ -154,7 +154,7 @@ pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields};
 #[cfg(feature = "host-pg")]
-pub use spill::{SpillFile, SpillPos};
+pub use spill::{FileSetRef, SharedSpill, SpillFile, SpillPos};
 #[cfg(feature = "host-pg")]
 pub use sql_call::{CallArgs, SqlCall};
 #[cfg(feature = "host-pg")]
