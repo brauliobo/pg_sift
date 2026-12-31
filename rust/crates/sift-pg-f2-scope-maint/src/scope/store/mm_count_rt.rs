@@ -5,18 +5,18 @@ use super::mm_rt::{
     sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
 };
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
-use crate::c::sift_host_free;
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_map_selected;
 use crate::scope::store::cfg::structs::{
     CBuildSharedCodecs, CF2Store, CGranuleView, CScopeMapMeasures, sift_pg_granule_ints, sift_pg_granule_read_open,
-    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_mm_sort_finish_all, sift_pg_part_dict_load,
-    sift_pg_preagg_part_open, sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
+    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_preagg_part_open,
+    sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
 };
 use crate::scope::store::delta::api::sift_f2s_map_accum_cells;
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
+use crate::scope::store::pg::pred::finish_map_sort;
 use crate::scope::store::types::CScopeCursor;
 use core::ffi::c_void;
 use core::ptr;
@@ -185,14 +185,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut im = ptr::null_mut();
-    let mut ic = ptr::null_mut();
-    let mut n = 0u32;
-    unsafe { sift_pg_mm_sort_finish_all(sort, &mut im, &mut ic, &mut n) }?;
     unsafe {
-        finalize_pick(im, ic, n, ptr::null(), 0, st_ptr, c_ptr.cast(), ms_ptr.cast());
-        sift_host_free(ic);
-        sift_host_free(im);
+        let (im, ic) = finish_map_sort(sort)?;
+        finalize_pick(im.as_ptr(), ic.as_ptr(), im.len() as u32, ptr::null(), 0, st_ptr, c_ptr.cast(), ms_ptr.cast());
     }
     Ok(())
 }

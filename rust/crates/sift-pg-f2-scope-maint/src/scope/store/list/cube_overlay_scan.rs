@@ -4,7 +4,6 @@ use crate::host::{
     sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_set_day_bucketed,
     sift_rs_slc_builder_set_group_bins,
 };
-use crate::scope::store::cfg::rt::{sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want};
 use crate::scope::store::cfg::structs::{
     CF2sGranView, CScopeCfgFull, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs,
     sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct, sift_pg_view_open_project,
@@ -115,8 +114,8 @@ unsafe fn open_granule_filtered(
             return Ok(None);
         }
         let ep = if excl_leaf >= 0 { mark_leaf(p, s_ptr, excl_leaf, &mut want)? } else { -1 };
-        if !p.predicate.is_null() {
-            sift_f2b_hook_cfg_predicate_want(p, s_ptr.cast(), want.as_mut_ptr())?;
+        if let Some(predicate) = p.predicate() {
+            predicate.mark_read(p, s_ptr, &mut want)?;
         }
         let (mut pp, mut sp, mut vp) = (-1i32, [-1i32; SIFT_SLC_MAX_STR], [-1i32; SIFT_SLC_MAX_VAL]);
         if let Some(ginfo) = grp {
@@ -185,17 +184,8 @@ unsafe fn open_granule_filtered(
             rows.excluded = ex_vec.as_mut_ptr();
         }
         sift_f2s_exclude_absorbed(p, s_ptr.cast(), g, ptr::null(), nr as u32, (&raw mut rows).cast());
-        if !p.predicate.is_null() {
-            let mut pass = true;
-            sift_f2b_hook_cfg_predicate_filter(
-                p,
-                s_ptr.cast(),
-                (&raw const gv.v).cast(),
-                ptr::null(),
-                (&raw mut rows).cast(),
-                &mut pass,
-            )?;
-            if !pass {
+        if let Some(predicate) = p.predicate() {
+            if !predicate.filter(p, s_ptr, &gv.v, None, nr, &mut rows.excluded)? {
                 return Ok(Some(OpenedGranule { gv, nr: 0, mem, mn, tm, tn, ex_vec, rows, pp, sp, vp }));
             }
         }

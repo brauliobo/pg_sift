@@ -78,7 +78,9 @@ pub(crate) const fn exc_block_len(h: CExcHeader) -> u64 {
     }
 }
 #[inline]
-pub(crate) unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntry {
+/// # Safety
+/// The header is that of a complete exception block.
+pub unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntry {
     unsafe {
         let flags = (*h).flags;
         let off = if (flags & SIFT_EXC_MASKED) != 0 { 8 + 1024 } else { 8 };

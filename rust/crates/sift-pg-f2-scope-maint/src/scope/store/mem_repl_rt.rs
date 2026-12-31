@@ -294,8 +294,8 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                         p.excl_leaf,
                         want.as_mut_ptr(),
                     );
-                    if !p.predicate.is_null() {
-                        crate::scope::store::cfg::api::sift_f2s_predicate_want(p, s_ptr.cast(), want.as_mut_ptr());
+                    if let Some(predicate) = p.predicate() {
+                        predicate.mark_read(p, s_ptr, &mut want)?;
                     }
                     let alloc_n = deltas.npatches().min(rem).max(1) as usize * core::mem::size_of::<u64>();
                     let mut rp: *mut u8 = ptr::null_mut();

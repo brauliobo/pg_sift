@@ -2,7 +2,6 @@ use crate::host::show_slab;
 use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::api::sift_f2s_predicate_slab;
 use crate::scope::store::cfg::structs::{CRowBuf, base_measures_of, sift_pg_store_is_table};
 use crate::scope::store::cow::api::sift_scope_slab_cache_put;
 use crate::scope::store::dims::decode_rt::{sift_f2s_dim_slab, sift_f2s_dims_slab_exact};
@@ -335,7 +334,9 @@ pub(crate) unsafe fn cache_slab_entry(
                 }
                 let mut member = 0i64;
                 if !sift_f2s_mem_slab(p.sc.cast(), rb_ptr.cast(), r as i32, &mut member)
-                    || !sift_f2s_predicate_slab(p, rb_ptr.cast(), r as i32)
+                    || !p
+                        .predicate()
+                        .is_none_or(|test| crate::pg_result_val(p.rel, || test.keeps_buffered(p, rb_ptr.cast(), r)))
                 {
                     continue;
                 }

@@ -33,10 +33,6 @@ pub(crate) use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_attrs_run as sift_rs_f2b_cfg_attrs, sift_f2b_hook_cfg_build as sift_rs_f2b_cfg,
     sift_f2b_hook_cfg_measure_cuts as sift_f2s_measure_cuts, sift_f2b_hook_cfg_options_run as sift_rs_f2b_cfg_options,
     sift_f2b_hook_cfg_predicate_col as sift_rs_f2b_predicate_col,
-    sift_f2b_hook_cfg_predicate_filter as sift_rs_f2b_predicate_filter,
-    sift_f2b_hook_cfg_predicate_init as sift_rs_f2b_predicate_init,
-    sift_f2b_hook_cfg_predicate_slab as sift_rs_f2b_predicate_slab,
-    sift_f2b_hook_cfg_predicate_want as sift_rs_f2b_predicate_want,
     sift_f2b_hook_cfg_validate_opt as sift_rs_f2b_cfg_validate_opt,
 };
 /* ---- 2. map_meas.c ---- */

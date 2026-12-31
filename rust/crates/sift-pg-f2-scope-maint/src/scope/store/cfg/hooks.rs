@@ -1,9 +1,8 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
 use sift_f2_scope_store::cfg_plan::{
-    CfgColMeta, apply_null_filter_rows, classify_ring_kind, eval_null_filter_chunk_fast, eval_null_match,
-    is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf, parse_measure_token, select_auto_cfg_cols,
-    validate_measures_option,
+    CfgColMeta, classify_ring_kind, is_measure_leaf, is_mem_leaf, is_member_ok, is_path_leaf, is_plain_leaf,
+    parse_measure_token, select_auto_cfg_cols, validate_measures_option,
 };
 use sift_f2_scope_store::hooks_exec2::{
     ScopeRefId, build_group_estart, cow_dir_any_moved, cow_dir_patch_headers, filter_live_replaced_rows,
@@ -238,44 +237,5 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_select_auto(
             opt_slice_mut(dims_out, sel.bool_dim_leaves.len()).copy_from_slice(&sel.bool_dim_leaves);
         }
         *ndims_out = sel.bool_dim_leaves.len() as u32;
-    }
-}
-pub(crate) fn sift_rs_f2b_cfg_null_filter_fast(chunk_flags: u16, want_null: bool) -> i32 {
-    match eval_null_filter_chunk_fast(chunk_flags, want_null) {
-        None => -1,
-        Some(false) => 0,
-        Some(true) => 1,
-    }
-}
-pub(crate) fn sift_rs_f2b_cfg_null_match(col_type: u8, is_table: bool, want_null: bool, is_null: bool, tag: u8) -> i32 {
-    match eval_null_match(col_type, is_table, want_null, is_null, tag) {
-        Err(_) => -1,
-        Ok(false) => 0,
-        Ok(true) => 1,
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
-    col_type: u8,
-    is_table: bool,
-    want_null: bool,
-    prev_excluded: *const u8,
-    row_valid: &[bool],
-    row_tags: *const u8,
-    nrows: u32,
-    excluded_out: &mut [u8],
-) -> i32 {
-    let nr = nrows as usize;
-    let (prev, valid, tags, out) = unsafe {
-        (
-            if prev_excluded.is_null() { None } else { Some(opt_slice(prev_excluded, nr)) },
-            row_valid,
-            if row_tags.is_null() { None } else { Some(opt_slice(row_tags, nr)) },
-            excluded_out,
-        )
-    };
-    match apply_null_filter_rows(col_type, is_table, want_null, prev, valid, tags, out) {
-        Err(_) => -1,
-        Ok(false) => 0,
-        Ok(true) => 1,
     }
 }

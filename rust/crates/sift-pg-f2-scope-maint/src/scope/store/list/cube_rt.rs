@@ -5,9 +5,7 @@ use crate::host::{
     sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate,
     sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
 };
-use crate::scope::store::cfg::rt::{
-    sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
-};
+use crate::scope::store::cfg::rt::sift_f2b_hook_cfg_kept;
 use crate::scope::store::cfg::structs::{
     CF2Store, CF2sGranView, CGranuleView, CScopeCfgFull, sift_pg_build_set_list_cube, sift_pg_def_map_key,
     sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact,
@@ -472,7 +470,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr)?;
                 (*p_ptr).excl_leaf = excl_leaf;
                 let p = &*p_ptr;
-                let s_ptr = p.s.cast::<u8>();
+                let s_ptr = p.s;
                 let s = &mut *p.s;
                 let lim = end.min(s.base + s.ng);
                 let mut part_ptr = ptr::null_mut();
@@ -496,8 +494,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             if ep >= 0 {
                                 want[ep as usize] = true;
                             }
-                            if !p.predicate.is_null() {
-                                sift_f2b_hook_cfg_predicate_want(&*p_ptr, s_ptr.cast(), want.as_mut_ptr())?;
+                            if let Some(predicate) = p.predicate() {
+                                predicate.mark_read(p, s_ptr, &mut want)?;
                             }
                             for grp in groups.iter().take(usize::from(ng)) {
                                 mark_want_leaf(&*p_ptr, s_ptr.cast(), grp.parent_leaf, &mut want)?;
@@ -548,17 +546,12 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                     nr as u32,
                                     (&raw mut rows).cast(),
                                 );
-                                let mut pass = true;
-                                if !p.predicate.is_null() {
-                                    sift_f2b_hook_cfg_predicate_filter(
-                                        &*p_ptr,
-                                        s_ptr.cast(),
-                                        (&raw const gv.v).cast(),
-                                        ptr::null(),
-                                        (&raw mut rows).cast(),
-                                        &mut pass,
-                                    )?;
-                                }
+                                let pass = match p.predicate() {
+                                    Some(predicate) => {
+                                        predicate.filter(p, s_ptr, &gv.v, None, nr, &mut rows.excluded)?
+                                    }
+                                    None => true,
+                                };
                                 if pass {
                                     let gdims = if let Some(ref dc) = dim_cfg {
                                         let gd = GranuleDimValues::read_granule_dims(dc, &*p_ptr, p.s, &gv.v, nr)?;

@@ -3,7 +3,6 @@ use crate::scope::store::cfg::maps::{
     sift_rs_f2b_granule_elems, sift_rs_f2b_map_part_exact, sift_rs_f2b_maps_append, sift_rs_f2b_maps_count,
     sift_rs_f2b_maps_from_p1, sift_rs_f2b_maps_infer, sift_rs_f2b_maps_pick, sift_rs_f2b_maps_slot_complete,
     sift_rs_f2b_maps_sort, sift_rs_f2b_maps_sort_put, sift_rs_f2b_maps_want, sift_rs_f2b_predicate_col,
-    sift_rs_f2b_predicate_filter, sift_rs_f2b_predicate_init, sift_rs_f2b_predicate_slab, sift_rs_f2b_predicate_want,
 };
 use crate::scope::store::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use crate::scope::store::over::core::CSiftMeasMask;
@@ -84,50 +83,6 @@ pub(crate) unsafe fn sift_f2s_predicate_col(
     let mut ret_val = 0i32;
     unsafe {
         crate::pg_try_fn(rel, || sift_rs_f2b_predicate_col(rel, store, att, &mut ret_val));
-    }
-    ret_val
-}
-pub(crate) unsafe fn sift_f2s_predicate_init(p: &crate::scope::store::structs::CScopeParts) -> *mut c_void {
-    let mut ret_val = ptr::null_mut();
-    unsafe {
-        let rel = p.rel;
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_init(p, &mut ret_val));
-    }
-    ret_val
-}
-pub(crate) unsafe fn sift_f2s_predicate_want(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    want: *mut bool,
-) {
-    unsafe {
-        let rel = p.rel;
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_want(p, s, want));
-    }
-}
-pub(crate) unsafe fn sift_f2s_predicate_slab(
-    p: &crate::scope::store::structs::CScopeParts,
-    rb: *const c_void,
-    row: i32,
-) -> bool {
-    let mut ret_val = false;
-    unsafe {
-        let rel = p.rel;
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_slab(p, rb, row, &mut ret_val));
-    }
-    ret_val
-}
-pub(crate) unsafe fn sift_f2s_predicate_filter(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    v: *const c_void,
-    at: *const u16,
-    r: *mut c_void,
-) -> bool {
-    let mut ret_val = false;
-    unsafe {
-        let rel = p.rel;
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_predicate_filter(p, s, v, at, r, &mut ret_val));
     }
     ret_val
 }

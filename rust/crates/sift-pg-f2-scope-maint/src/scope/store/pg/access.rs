@@ -16,7 +16,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_error_w5b_open_stale_err(i0: i64, p0: *mut sift_abi::HostRel, u1: u64, u2: u64);
     pub(super) fn sift_f2s_pg_error_w6a_err_budget_small(u1: u64, u2: u64);
     pub(super) fn sift_f2s_pg_error_w5b_check_pair_types(p0: *const core::ffi::c_char);
-    pub(super) fn sift_f2s_pg_error_pred_lf(p0: *const core::ffi::c_char, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_w6a_validate_index_shape(p0: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_fileset_open_files(p0: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_w5a_batch_alloc(u1: u64);

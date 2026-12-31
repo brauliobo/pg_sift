@@ -1,10 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ColView, SiftByteRange, SiftCDict, SiftChunk, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
+    ColView, SiftByteRange, SiftCDict, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
     SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftKeyMap, SiftKeyStore,
     SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart, SiftPartDict,
-    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set,
-    SiftVariantExcEntry, SiftXlog,
+    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftXlog,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{ExprState, ScanKeyData, Tuplesortstate};
@@ -114,9 +113,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_exec_clear_tuple(p0: *mut sift_abi::HostSlot, p1: *mut sift_abi::PgExprContext, out_p2: *mut *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_pred_match(i0: i64, i1: i64, i2: i64, i3: i64, rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store, p1: *mut sift_abi::HostSlot, p2: *const SiftGranuleView, p3: *const ColView);
     pub(super) fn sift_f2s_pg_exec_store_virtual_tuple(p0: *mut sift_abi::HostSlot, p1: *mut ExprState, p2: *mut sift_abi::PgExprContext, p3: *mut HostMemCtx, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_chunk_open_col(i0: i64, p0: *const SiftGranuleView, p1: *mut SiftChunk, out_i1: *mut i64, out_p2: *mut *mut SiftVariantExcEntry, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_chunk_row_valid(p0: *mut SiftChunk, u1: u64, out_u2: *mut u64);
-    pub(super) fn sift_f2s_pg_chunk_close(p0: *mut SiftChunk);
     pub(super) fn sift_f2s_pg_tuplesort_begin_datum(i0: i64, out_p0: *mut *mut Tuplesortstate);
     pub(super) fn sift_f2s_pg_scope_note_map_sort_put(p0: *mut Tuplesortstate, p1: *const c_void, u1: u64);
     pub(super) fn sift_f2s_pg_tuplesort_getdatum(p0: *mut Tuplesortstate, p1: *mut c_void, out_u1: *mut u64, out_u2: *mut u64);

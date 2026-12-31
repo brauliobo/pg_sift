@@ -51,7 +51,7 @@ pub(crate) struct CScopeRowsFull {
     pub extra_null: [*const u8; 3],
     pub want_filter: bool,
     pub _pad3: [u8; 7],
-    pub excluded: *mut u8,
+    pub excluded: *const u8,
     pub has_need: bool,
     pub _pad4: [u8; 7],
     pub need: SiftScopeNeedMaskC,

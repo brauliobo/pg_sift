@@ -3,6 +3,7 @@
 
 use crate::scope::store::Phase;
 use crate::scope::store::pg::derived_relations::split_names;
+use crate::scope::store::pg::pred::{clause_columns, index_column};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,8 +15,6 @@ use sift_abi::col::{
 };
 use sift_abi::pg::USECS_PER_DAY;
 
-use crate::c::sift_host_free;
-
 use crate::scope::store::cfg::hooks::{
     F2bCfgColMetaC, sift_rs_f2b_cfg_is_measure_leaf, sift_rs_f2b_cfg_is_member_ok, sift_rs_f2b_cfg_is_path_leaf,
     sift_rs_f2b_cfg_is_plain_leaf, sift_rs_f2b_cfg_parse_measure_token, sift_rs_f2b_cfg_ring_kind,
@@ -24,10 +23,8 @@ use crate::scope::store::cfg::hooks::{
 use crate::scope::store::cfg::structs::{
     CColDef, CColRelScope, CF2Store, CScopeCfgFull, CScopeDimDesc, CScopeKeyDecl, CScopeMeasureOption, CScopeOptions,
     base_measures_of, sift_pg_bad_opt_err, sift_pg_col_value_lanes, sift_pg_f2_delta_attnum, sift_pg_list_append_int,
-    sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_pred_filter,
-    sift_pg_pred_init, sift_pg_pred_slab, sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find,
-    sift_pg_rel_is_index, sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_store_is_table,
-    sift_pg_unsupported_member_err,
+    sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_rel_is_index,
+    sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_store_is_table, sift_pg_unsupported_member_err,
 };
 use crate::scope::store::dims::rt::sift_f2s_dim_reads;
 use crate::scope::store::list::meas_rt::{sift_f2s_list_reads, sift_f2s_list_value_leaf};
@@ -169,8 +166,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_fact_leaf(base: *mut c_void, st_ptr: *con
         }
         return -1;
     }
-    let idx = unsafe { sift_pg_rel_indkey_find(base.cast(), st.natts, att) };
-    if idx >= 0 { unsafe { *st.att_first.add((idx + 1) as usize) } } else { -1 }
+    let column = index_column(unsafe { &*base.cast() }, st.natts, att);
+    column.map_or(-1, |at| unsafe { *st.att_first.add(at + 1) })
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_measure_option(c_ptr: *const CScopeCfgFull, lf: i32) -> *const c_void {
@@ -568,26 +565,12 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
         unsafe { sift_pg_bms_add_member((*bms_ref).cast(), m, (bms_ref as *mut *mut c_void).cast()) }
     };
     if !c.predicate.is_null() {
-        let mut atts = ptr::null_mut();
-        let mut natts = 0i32;
-        unsafe { sift_pg_pull_var_attnos(c.predicate, &mut atts, &mut natts)? };
-        for i in 0..natts {
-            let att = unsafe { *atts.add(i as usize) } as i16;
+        for att in unsafe { clause_columns(c.predicate) }? {
             let mut l = -1i32;
-            if let Err(e) = unsafe { sift_f2b_hook_cfg_predicate_col(base.cast(), st_ptr, att, &mut l) } {
-                unsafe { sift_host_free(atts) };
-                return Err(e);
+            unsafe { sift_f2b_hook_cfg_predicate_col(base.cast(), st_ptr, att, &mut l) }?;
+            for k in 0..unsafe { sift_pg_col_value_lanes((*st.schema).cols.add(l as usize)) } {
+                add_leaf_att(&mut bms, l + k)?;
             }
-            let ln = unsafe { sift_pg_col_value_lanes((*st.schema).cols.add(l as usize)) };
-            for k in 0..ln {
-                if let Err(e) = add_leaf_att(&mut bms, l + k) {
-                    unsafe { sift_host_free(atts) };
-                    return Err(e);
-                }
-            }
-        }
-        if !atts.is_null() {
-            unsafe { sift_host_free(atts) };
         }
     }
     if is_route {
@@ -661,39 +644,4 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     }
     *out = l;
     Ok(())
-}
-
-pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_init(
-    p: &crate::scope::store::structs::CScopeParts,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_init(p, out) }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_want(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    want: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_want(p, s.cast(), want) }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_slab(
-    p: &crate::scope::store::structs::CScopeParts,
-    rb: *const c_void,
-    row: i32,
-    ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_slab(p, rb, row, ok) }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
-    p: &crate::scope::store::structs::CScopeParts,
-    s: *mut c_void,
-    v: *const c_void,
-    at: *const u16,
-    r: *mut c_void,
-    any_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_pred_filter(p, s.cast(), v.cast(), at, r.cast(), any_out) }
 }

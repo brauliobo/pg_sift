@@ -15,7 +15,6 @@ use crate::f2::cube::abi::SiftScopeOwnersC;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 use crate::guard::opt_slice_mut;
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::api::sift_f2s_predicate_want;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView};
 use crate::scope::store::delta::api::sift_f2s_slot_dirty;
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
@@ -444,9 +443,9 @@ unsafe fn view_open_inner(
         if batch {
             gv.v = sift_f2s_build_view(p_ptr, s_ptr, g, &mut gv.gd);
             let mut first_buf = Vec::new();
-            let first_ptr = if !(p_ptr.predicate).is_null() {
+            let first_ptr = if let Some(predicate) = p_ptr.predicate() {
                 first_buf.resize(ncols.max(1), false);
-                sift_f2s_predicate_want(p_ptr, s_ptr.cast(), first_buf.as_mut_ptr());
+                predicate.mark_read(p_ptr, s_ptr, &mut first_buf)?;
                 if excl_phys >= 0 {
                     first_buf[excl_phys as usize] = true;
                 }
@@ -466,8 +465,9 @@ unsafe fn view_open_inner(
             };
             sift_f2s_project(p_ptr, s_ptr, g, &mut gv.v, first_ptr);
         } else {
-            if !(p_ptr.predicate).is_null() {
-                sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want);
+            if let Some(predicate) = p_ptr.predicate() {
+                let want = opt_slice_mut(want, ncols.max(1));
+                predicate.mark_read(p_ptr, s_ptr, want)?;
             }
             let rec = sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd);
             sift_pg_w4_granule_open_part(p_ptr.rel, part, rec, gv.gd.data_len, &gv.gd, &mut gv.v)?;

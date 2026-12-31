@@ -215,15 +215,9 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
             }
             return Ok(());
         }
-        let mut atts = ptr::null_mut();
-        let mut nvars = 0i32;
-        crate::scope::store::pg::pred::sift_pg_pull_var_attnos(pred.cast_const().cast(), &mut atts, &mut nvars)?;
-        let n = nvars.min(max_attnos).max(0) as usize;
-        let pred_attnos_s = sift_pg_base::guard::opt_slice_mut(pred_attnos, n);
-        let atts_s = sift_pg_base::guard::opt_slice(atts, n);
-        for i in 0..n {
-            pred_attnos_s[i] = atts_s[i] as i16;
-        }
+        let columns = crate::scope::store::pg::pred::clause_columns(pred.cast_const().cast())?;
+        let n = columns.len().min(max_attnos.max(0) as usize);
+        sift_pg_base::guard::opt_slice_mut(pred_attnos, n).copy_from_slice(&columns[..n]);
         *nattnos_out = n as i32;
         *ok_out = true;
         Ok(())

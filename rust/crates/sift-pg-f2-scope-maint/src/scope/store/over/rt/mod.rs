@@ -4,7 +4,7 @@ use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::scope::store::Phase;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::api::{sift_f2s_map_part_exact, sift_f2s_maps_slot_complete, sift_f2s_predicate_slab};
+use crate::scope::store::cfg::api::{sift_f2s_map_part_exact, sift_f2s_maps_slot_complete};
 use crate::scope::store::cfg::structs::{CRowBuf, base_measures_of, sift_pg_store_is_table};
 use crate::scope::store::delta::api::{
     sift_f2s_px_may_hit, sift_f2s_rowset_index, sift_f2s_rowset_run_sink, sift_f2s_rowset_sink, sift_f2s_sink_one,
@@ -23,6 +23,7 @@ use crate::scope::store::over::exec::{
 use crate::scope::store::over::rowset::{
     sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
 };
+use crate::scope::store::pg::pred::ScopePredicate;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
 use crate::scope::store::slot_abi::{
     CScopeRowsFull, scale_time_i64, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info, sift_pg_w5a_part_read_section,
@@ -307,7 +308,9 @@ pub(crate) unsafe fn sift_f2s_added_rows(
             if !a.only_keys.is_null() && !sift_f2s_owns_any(p_ptr, member, p.fkeys, p.nfkeys) {
                 continue;
             }
-            if !sift_f2s_predicate_slab(p_ptr, rb_ptr.cast(), r as i32) {
+            let keeps =
+                |test: &ScopePredicate| crate::pg_result_val(p.rel, || test.keeps_buffered(p, rb_ptr.cast(), r));
+            if !p.predicate().is_none_or(keeps) {
                 continue;
             }
             let k = a.n as usize;

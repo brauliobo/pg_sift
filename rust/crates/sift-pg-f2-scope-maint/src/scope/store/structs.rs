@@ -137,7 +137,7 @@ pub(crate) struct CScopeSpanMask {
 }
 /// The parts of one scope that a statement reads, with what it has read of them.
 pub struct CScopeParts {
-    pub(crate) predicate: *mut c_void,
+    pub(crate) predicate: *const crate::scope::store::pg::pred::ScopePredicate,
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) locator: CRelFileLocator,
     pub(crate) rel_hash: u32,

@@ -24,7 +24,7 @@ use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
 pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::api::{sift_f2s_maps_want, sift_f2s_predicate_filter, sift_f2s_predicate_init};
+use crate::scope::store::cfg::api::sift_f2s_maps_want;
 use crate::scope::store::cfg::structs::{
     CChunkRef, CGranuleView, CScopeCfgFull, base_measures_of, sift_pg_granule_f8, sift_pg_granule_ints,
     sift_pg_store_is_table,
@@ -41,6 +41,7 @@ use crate::scope::store::dims::slot_ent::{
 use crate::scope::store::list::decode_rt::sift_f2s_lists_decode;
 use crate::scope::store::list::meas_rt::{sift_f2s_lists_want, sift_pg_w4_granule_tags};
 use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::pg::pred::ScopePredicate;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -100,7 +101,7 @@ pub(crate) unsafe fn sift_f2s_parts_new(
             SiftStatus::Ok
         });
         sift_pg_rel_locator_hash(rel, &raw mut (*p_ptr).locator, &mut (*p_ptr).rel_hash);
-        (*p_ptr).predicate = sift_f2s_predicate_init(&*p_ptr);
+        (*p_ptr).predicate = crate::pg_result_val(rel, || ScopePredicate::of(&*p_ptr));
     }
     p_ptr
 }
@@ -393,9 +394,11 @@ pub(crate) unsafe fn decode_sel(
             }
         }
         sift_f2s_exclude_absorbed(p, s_ptr.cast(), g, sel.at, sel.n, r_ptr.cast());
-        if !p.predicate.is_null()
-            && !sift_f2s_predicate_filter(p, s_ptr.cast(), (&raw const gv.v).cast(), at, r_ptr.cast())
-        {
+        let rows_left = p.predicate().is_none_or(|predicate| {
+            let (n, at) = (sel.n as usize, (!at.is_null()).then(|| opt_slice(at, sel.n as usize)));
+            crate::pg_result_val(p.rel, || predicate.filter(p, s_ptr, &gv.v, at, n, &mut r.excluded))
+        });
+        if !rows_left {
             if dp.batch {
                 r.n = 0;
                 return;

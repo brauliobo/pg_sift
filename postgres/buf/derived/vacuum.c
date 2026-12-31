@@ -109,11 +109,6 @@ static inline bool sift_col_def_datum_ok(const SiftColDef *d, int nleaves) {
 			return false;
 	}
 }
-static inline bool sift_chunk_row_valid(const SiftChunk *c, int row) {
-	if (c->ref->flags & SIFT_CHUNK_ALL_NULL)
-		return false;
-	return c->validity == NULL || ((c->validity[row >> 3] >> (row & 7)) & 1);
-}
 StaticAssertDecl(sizeof(ScanKeyData) == 72, "ScanKeyData size must match pg_host");
 StaticAssertDecl(sizeof(SiftIxScan) == 80, "SiftIxScan size must match pg_host");
 StaticAssertDecl(sizeof(SiftXlog) == 80, "SiftXlog size must match pg_host");
@@ -525,15 +520,6 @@ SiftStatus sift_f2s_pg_exec_store_virtual_tuple(void *p0, void *p1, void *p2, vo
 	SIFT_HOST_CATCH();
 	return status;
 }
-PG_LEAF(SiftStatus sift_f2s_pg_chunk_open_col(int64 i0, void *p0, void *p1, int64 *out_i1, void **out_p2,
-											  uint64 *out_u1, SiftErrBuf *error),
-		SiftChunk *ch = (SiftChunk *) p1;
-		sift_chunk_open_col((const SiftGranuleView *) p0, (int) i0, ch);
-		(*out_u1) = ch->nrows;
-		(*out_p2) = ch->exc != NULL ? (void *) sift_exc_entries(ch->exc) : NULL;
-		(*out_i1) = ch->exc != NULL ? ch->exc->n_entries : 0;)
-PG_LEAF(SiftStatus sift_f2s_pg_chunk_row_valid(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_chunk_row_valid((const SiftChunk *) p0, (uint32) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_chunk_close(void *p0, SiftErrBuf *error), sift_chunk_close((SiftChunk *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_tuplesort_begin_datum(int64 i0, void **out_p0, SiftErrBuf *error), (*out_p0) = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) i0, NULL, TUPLESORT_NONE);)
 PG_LEAF(
 	SiftStatus sift_f2s_pg_scope_note_map_sort_put(void *p0, void *p1, uint64 u1, SiftErrBuf *error),

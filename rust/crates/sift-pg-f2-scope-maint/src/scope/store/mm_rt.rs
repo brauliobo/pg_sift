@@ -11,11 +11,12 @@ use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_map_selected, sift_f2b_hook_cfg_measure_cuts,
 };
 use crate::scope::store::cfg::structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_def_map_key, sift_pg_mm_match_list,
-    sift_pg_mm_sort_begin, sift_pg_slot_phys_direct, sift_pg_utf8_valid,
+    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_def_map_key, sift_pg_mm_sort_begin,
+    sift_pg_slot_phys_direct, sift_pg_utf8_valid,
 };
 use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
+use crate::scope::store::pg::pred::map_slots_match;
 use crate::scope::store::types::CSiftPart;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -195,10 +196,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_of(
 }
 pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: *const CScopeCfgFull, ms_list: *const c_void) -> bool {
     let c = unsafe { &*c_ptr.cast::<CScopeCfgFull>() };
-    let bs = base_measures_of(c);
-    let mut ok = false;
-    let _ = unsafe { sift_pg_mm_match_list(&*c_ptr.cast(), bs, ms_list, &mut ok) };
-    ok
+    unsafe { map_slots_match(c, base_measures_of(c), ms_list) }
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
 pub(crate) unsafe fn sift_f2b_hook_mm_sort(
