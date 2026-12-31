@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 let v = &mut *views.add(li);
                 if !v.isnull.is_null() || !v.keyp.is_null() {
                     if !copied[li] {
-                        copy_view(v, n as usize, cx)?;
+                        copy_view_resize(v, 0, 0, 0, n as u32, cx)?;
                         copied[li] = true;
                     }
                     put_cell(v, pr, n as usize, cx)?;

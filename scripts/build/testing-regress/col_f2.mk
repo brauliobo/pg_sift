@@ -213,6 +213,7 @@ TESTING_REGRESS += col/f2/map_preagg_rolling_window_cost
 TESTING_REGRESS += col/f2/map_preagg_short_window_cost
 TESTING_REGRESS += col/f2/map_preagg_ts_calendar
 TESTING_REGRESS += col/f2/marks_prewhere
+TESTING_REGRESS += col/f2/member_updates_summaries
 TESTING_REGRESS += col/f2/merge_step_reclaim
 TESTING_REGRESS += col/f2/mergejoin_mark
 TESTING_REGRESS += col/f2/mergetree_manifest_scale

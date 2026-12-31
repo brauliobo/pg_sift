@@ -174,6 +174,7 @@ TESTING_REGRESS += agg/json_agg_value_type_safety
 TESTING_REGRESS += agg/json_build_object_raise_safety
 TESTING_REGRESS += agg/json_null_rows_f1
 TESTING_REGRESS += agg/json_swap
+TESTING_REGRESS += agg/json_updated_rows_f1
 TESTING_REGRESS += agg/jsonb/array_f1
 TESTING_REGRESS += agg/jsonb/astext
 TESTING_REGRESS += agg/jsonb/cast_order

@@ -26,32 +26,6 @@ unsafe fn copy_buf<T>(src: *const T, n: usize, cx: *mut HostMemCtx) -> Result<*m
         Ok(dst.cast())
     }
 }
-unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
-    unsafe {
-        if !v.keyp.is_null() {
-            v.keyp = copy_buf(v.keyp, n, cx)?;
-        }
-        if !v.isnull.is_null() {
-            v.isnull = copy_buf(v.isnull, n, cx)?;
-            v.tag = if !v.tag.is_null() { copy_buf(v.tag, n, cx)? } else { try_alloc(cx, n.max(1), true, false)? };
-            if v.kind == SIFT_CELL_INT {
-                v.i = copy_buf(v.i, n, cx)?;
-            } else if v.kind == SIFT_CELL_F8 {
-                v.f = copy_buf(v.f, n, cx)?;
-            } else if !v.dcode.is_null() {
-                v.dcode = copy_buf(v.dcode, n, cx)?;
-            } else {
-                v.s = copy_buf(v.s, n, cx)?;
-                v.slen = copy_buf(v.slen, n, cx)?;
-            }
-            if !v.xpay.is_null() {
-                v.xpay = copy_buf(v.xpay, n, cx)?;
-                v.xplen = copy_buf(v.xplen, n, cx)?;
-            }
-        }
-    }
-    Ok(())
-}
 unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
     unsafe {
         if d.n == 0 {
@@ -96,12 +70,16 @@ unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Re
     }
     Ok(())
 }
+/// Sets value `at` of an array of `n` values.
+unsafe fn set<T>(array: *const T, n: usize, at: usize, value: T) {
+    unsafe { sift_pg_base::guard::opt_slice_mut(array.cast_mut(), n)[at] = value };
+}
 unsafe fn put_cell(v: &mut CColView, p: &CSiftColDeltaPatch, n: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let r = p.row_ordinal as usize;
         let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
         if !v.keyp.is_null() {
-            *v.keyp.cast_mut().add(r) = (p.flags & SIFT_CDCOL_KEY_ABSENT) == 0;
+            set(v.keyp, n, r, (p.flags & SIFT_CDCOL_KEY_ABSENT) == 0);
         }
         if v.isnull.is_null() {
             return Ok(());
@@ -113,25 +91,25 @@ unsafe fn put_cell(v: &mut CColView, p: &CSiftColDeltaPatch, n: usize, cx: *mut 
                 p.attnum, pkind, v.kind
             )));
         }
-        *v.isnull.cast_mut().add(r) = isnull;
-        *v.tag.cast_mut().add(r) = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 { p.tag } else { 0 };
+        set(v.isnull, n, r, isnull);
+        set(v.tag, n, r, if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 { p.tag } else { 0 });
         if v.kind == SIFT_CELL_INT {
-            *v.i.cast_mut().add(r) = if isnull { 0 } else { p.val_bits as i64 };
+            set(v.i, n, r, if isnull { 0 } else { p.val_bits as i64 });
         } else if v.kind == SIFT_CELL_F8 {
-            *v.f.cast_mut().add(r) = if isnull { 0.0 } else { f64::from_bits(p.val_bits) };
+            set(v.f, n, r, if isnull { 0.0 } else { f64::from_bits(p.val_bits) });
         } else {
             if !v.dcode.is_null() {
                 let dict = &*v.dict;
                 let code =
                     if isnull { 0 } else { dict_code(dict, p.val_bits as usize as *const u8, u32::from(p.vlen)) };
                 if code < dict.n {
-                    *v.dcode.cast_mut().add(r) = code;
+                    set(v.dcode, n, r, code);
                     return Ok(());
                 }
                 dict_to_strings(v, n, cx)?;
             }
-            *v.s.cast_mut().add(r) = if isnull { ptr::null() } else { p.val_bits as usize as *const core::ffi::c_char };
-            *v.slen.cast_mut().add(r) = if isnull { 0 } else { u32::from(p.vlen) };
+            set(v.s, n, r, if isnull { ptr::null() } else { p.val_bits as usize as *const core::ffi::c_char });
+            set(v.slen, n, r, if isnull { 0 } else { u32::from(p.vlen) });
         }
         Ok(())
     }
@@ -183,20 +161,13 @@ unsafe fn resize_elem_arr_inner(
 ) -> Result<*mut u8, SiftError> {
     unsafe {
         let new_total = (total - old_cnt + new_cnt) as usize;
-        let dst = try_alloc(cx, new_total.max(1) * esz, true, false)?;
+        let dst = try_alloc(cx, new_total.max(1) * esz, src.is_null(), false)?;
         if !src.is_null() {
-            let src_b = src.cast::<u8>();
-            if off > 0 {
-                sift_pg_base::guard::copy_opt(src_b, dst, (off as usize) * esz);
-            }
-            if total > off + old_cnt {
-                let tail = (total - off - old_cnt) as usize;
-                sift_pg_base::guard::copy_opt(
-                    src_b.add(((off + old_cnt) as usize) * esz),
-                    dst.add(((off + new_cnt) as usize) * esz),
-                    tail * esz,
-                );
-            }
+            let (head, gap) = (off as usize * esz, new_cnt as usize * esz);
+            let tail = (total - off - old_cnt) as usize * esz;
+            sift_pg_base::guard::copy_opt(src, dst, head);
+            sift_pg_base::guard::opt_slice_mut(dst.add(head), gap).fill(0);
+            sift_pg_base::guard::copy_opt(src.add(head + old_cnt as usize * esz), dst.add(head + gap), tail);
         }
         Ok(dst)
     }
@@ -230,6 +201,7 @@ unsafe fn resize_view_field<T>(
     }
     Ok(())
 }
+/// Copies the arrays of a view of `total` values, with `new_cnt` null values in place of the `old_cnt` ones at `off`.
 unsafe fn copy_view_resize(
     v: &mut CColView,
     off: u32,
@@ -239,23 +211,26 @@ unsafe fn copy_view_resize(
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
-        resize_view_field(&mut v.isnull, off, old_cnt, new_cnt, total, cx)?;
-        resize_view_field(&mut v.tag, off, old_cnt, new_cnt, total, cx)?;
         resize_view_field(&mut v.keyp, off, old_cnt, new_cnt, total, cx)?;
+        if v.isnull.is_null() {
+            return Ok(());
+        }
+        resize_view_field(&mut v.isnull, off, old_cnt, new_cnt, total, cx)?;
+        sift_pg_base::guard::opt_slice_mut(v.isnull.cast_mut().add(off as usize), new_cnt as usize).fill(true);
+        v.tag = resize_elem_arr_inner(v.tag, 1, off, old_cnt, new_cnt, total, cx)?;
         if v.kind == SIFT_CELL_INT {
             resize_view_field(&mut v.i, off, old_cnt, new_cnt, total, cx)?;
         } else if v.kind == SIFT_CELL_F8 {
             resize_view_field(&mut v.f, off, old_cnt, new_cnt, total, cx)?;
-        } else if !v.s.is_null() {
+        } else if !v.dcode.is_null() {
+            resize_view_field(&mut v.dcode, off, old_cnt, new_cnt, total, cx)?;
+        } else {
             resize_view_field(&mut v.s, off, old_cnt, new_cnt, total, cx)?;
             resize_view_field(&mut v.slen, off, old_cnt, new_cnt, total, cx)?;
         }
-        if !v.xpay.is_null() {
-            resize_view_field(&mut v.xpay, off, old_cnt, new_cnt, total, cx)?;
-            resize_view_field(&mut v.xplen, off, old_cnt, new_cnt, total, cx)?;
-        }
+        resize_view_field(&mut v.xpay, off, old_cnt, new_cnt, total, cx)?;
+        resize_view_field(&mut v.xplen, off, old_cnt, new_cnt, total, cx)
     }
-    Ok(())
 }
 
 unsafe fn patch_group_views(
@@ -306,11 +281,8 @@ unsafe fn patch_group_views(
                     }
                     elem_off = off;
                     elem_total = total - old_cnt + count;
-                    if count != old_cnt {
+                    if count != old_cnt || !copied[li] {
                         copy_view_resize(v, off, old_cnt, count, total, cx)?;
-                        copied[li] = true;
-                    } else if !copied[li] {
-                        copy_view(v, total as usize, cx)?;
                         copied[li] = true;
                     }
                 }
@@ -323,7 +295,7 @@ unsafe fn patch_group_views(
                     return Ok(());
                 }
                 if !copied[li] {
-                    copy_view(v, n as usize, cx)?;
+                    copy_view_resize(v, 0, 0, 0, n as u32, cx)?;
                     copied[li] = true;
                 }
                 (usize::from(patch.row_ordinal), n as usize)
@@ -351,11 +323,11 @@ unsafe fn patch_group_views(
                     v.xpay = try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?.cast();
                     v.xplen = try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast();
                 }
-                *v.xpay.cast_mut().add(idx) = cell.xp;
-                *v.xplen.cast_mut().add(idx) = cell.xplen;
+                set(v.xpay, view_n, idx, cell.xp);
+                set(v.xplen, view_n, idx, cell.xplen);
             } else if !v.xpay.is_null() {
-                *v.xpay.cast_mut().add(idx) = ptr::null();
-                *v.xplen.cast_mut().add(idx) = 0;
+                set(v.xpay, view_n, idx, ptr::null());
+                set(v.xplen, view_n, idx, 0);
             }
             Ok(())
         })
