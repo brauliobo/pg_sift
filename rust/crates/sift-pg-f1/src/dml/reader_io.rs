@@ -599,10 +599,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             let mut wovf = [false; SIFT_COL_MAX_COLS];
             let mut wjnull = [false; SIFT_COL_MAX_COLS];
             path_stats_rs(rel, tr.as_host(), ls_buf.as_mut_ptr().cast(), wovf.as_mut_ptr(), wjnull.as_mut_ptr())?;
-            let nleaves = (cur.ncols - 1).max(0) as usize;
+            let nleaves = (cur.ncols_raw() - 1).max(0) as usize;
             crate::dml::stor_direct::leaf_stats(
                 nleaves as i64,
-                cur.cols.cast(),
+                cur.cols().as_ptr().cast(),
                 ls_buf.as_mut_ptr().cast(),
                 wovf.as_mut_ptr().cast(),
                 wjnull.as_mut_ptr().cast(),

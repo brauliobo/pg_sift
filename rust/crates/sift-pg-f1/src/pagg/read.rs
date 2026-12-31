@@ -370,8 +370,7 @@ pub(crate) unsafe fn decode_dim(
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,
 ) -> c_int {
-    // SAFETY: `s` is a live `SiftColSchema` and `mcxt` is a live memory context.
-    let sr = unsafe { F1SchemaView::from_ref(s) };
+    let sr = F1SchemaView::from_ref(s);
     if blob.is_empty() {
         return -1;
     }

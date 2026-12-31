@@ -52,8 +52,12 @@ pub(crate) fn schema_of_rs(
             let hash = u64::from(seg_sc.hash);
             let mut sc = sift_rs_f1_gcache_schema_by_hash(st, hash);
             if sc.is_null() {
-                sc = crate::table::f2::pg::schema_create(st_ref.cxt.get().cast(), seg_sc.cols.cast(), seg_sc.ncols)?
-                    .cast();
+                sc = crate::table::f2::pg::schema_create(
+                    st_ref.cxt.get().cast(),
+                    seg_sc.cols().as_ptr().cast_mut().cast(),
+                    seg_sc.ncols_raw(),
+                )?
+                .cast();
             }
             sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc.cast());
             Ok(sc)

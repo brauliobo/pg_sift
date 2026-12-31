@@ -39,7 +39,7 @@ fn bit_is_set(words: &[u64], i: u32) -> bool {
 #[inline]
 fn schema_ncols(schema: *const SiftColSchema) -> usize {
     // SAFETY: `schema` is a live `SiftColSchema` owned by `GscanState`.
-    unsafe { (*schema).ncols.max(0) as usize }
+    unsafe { (*schema).ncols() }
 }
 #[inline]
 fn seg_unit_nrows(seg: *const SiftColSegmentC, u: u32) -> u32 {
