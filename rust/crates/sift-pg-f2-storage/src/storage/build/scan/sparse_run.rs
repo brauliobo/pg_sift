@@ -18,9 +18,8 @@ use crate::f2::storage::build::scan::types::{
 use crate::f2::storage::build::scan::{load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows};
 use crate::f2::storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
 use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
-use crate::f2::storage::common::{pg_alloc_cur, scope_free};
-use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
-use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabRefs};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
 use crate::guard::opt_slice;
 use crate::host::{sift_f2_colview_decoded_bytes, sift_f2_scan_rows_to};
@@ -45,14 +44,8 @@ unsafe fn slab_href_wanted(
     l0_head: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
-        (sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr))?;
-        let refs = opt_slice(refs_ptr, n as usize);
-        let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
-        let blks: Vec<u32> = refs.iter().map(|r| (u32::from(r.ctid.bi_hi) << 16) | u32::from(r.ctid.bi_lo)).collect();
-        if !refs_ptr.is_null() {
-            scope_free(refs_ptr);
-        }
+        let slab = SlabRefs::read(&*rel, e.part_id as u32, l0_head)?;
+        let (tids, blks) = (slab.tids(), slab.refs.iter().map(|r| r.ctid.block()).collect::<Vec<_>>());
         Ok(slab_href_any_wanted(&tids, &blks, info.flag(FLG_TID_RANGE), info.tid_lo, info.tid_hi, |tid| {
             if info.bridge.is_null() {
                 true
@@ -119,17 +112,14 @@ pub(crate) unsafe fn slab_wanted_impl(
         if !sift_f2_l0_bounds_wanted(tv.cast(), info.keys_ptr.cast(), info.time_ptr.cast(), key_sig) {
             return Ok(false);
         }
-        let (pid, mut is_dir) = ((*e).part_id, false);
-        (sift_r3_l0_slab_is_dir(rel, pid, l0_head, &mut is_dir))?;
-        if is_dir {
+        let kind = SlabKind::of(&*rel, (*e).part_id as u32, l0_head)?;
+        if kind.directory {
             return Ok(true);
         }
-        let mut is_href = false;
-        (sift_r3_l0_slab_is_href(rel, pid, l0_head, &mut is_href))?;
-        if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && is_href {
+        if (info.flag(FLG_TID_RANGE) || !info.bridge.is_null()) && kind.refs {
             return slab_href_wanted(rel, &info, &*(e), l0_head);
         }
-        if info.flag(FLG_KEYS_IN_OR_MULTI) && !is_href {
+        if info.flag(FLG_KEYS_IN_OR_MULTI) && !kind.refs {
             return slab_batch_chain_wanted(rel, &info, e, l0_head);
         }
         Ok(true)

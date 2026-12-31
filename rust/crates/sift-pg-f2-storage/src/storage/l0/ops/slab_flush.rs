@@ -1,15 +1,16 @@
 use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0,
     SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig,
-    sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_hot_is_dir_try, sift_r3_l0_manifest_find_key_try,
+    sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_manifest_find_key_try,
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_held, sift_r3_l0_part_lock_release,
     sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_post_flush_try,
-    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try, sift_r3_l0_slab_is_href_try, spec_kinds,
-    spec_ncols, spec_nsort, spec_time_cols,
+    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try, spec_kinds, spec_ncols, spec_nsort,
+    spec_time_cols,
 };
 use crate::f2::storage::l0::uniq::pe_part_id;
 use core::ffi::c_void;
@@ -180,16 +181,14 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
             part_id = requested;
         }
         let body_res = (|| -> Result<bool, SiftError> {
-            let href = sift_r3_l0_slab_is_href_try(rel, part_id, head)?;
-            let mut is_dir = false;
-            sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)?;
-            let flushed = if is_dir {
+            let kind = SlabKind::of(&*rel, part_id as u32, head)?;
+            let flushed = if kind.directory {
                 hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
             } else {
                 sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, admission)?
             };
             if flushed {
-                sift_r3_l0_note_slab_flush(href);
+                sift_r3_l0_note_slab_flush(kind.refs);
                 sift_r3_l0_manifest_find_key_try(rel, key_lo, entry.as_mut_ptr().cast())?;
             }
             Ok(flushed)

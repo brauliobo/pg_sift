@@ -465,7 +465,7 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[386])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[385])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[8])
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 #define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[7])
@@ -557,7 +557,7 @@ extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *
 struct XLogReaderState;
 extern void sift_l0_xlog_redo(struct XLogReaderState *r);
 extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
-#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[247])
 extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
 extern void sift_cddir_xlog_append_redo(struct XLogReaderState *r);
@@ -690,7 +690,7 @@ typedef struct SiftOwnerStats
 	uint64		peak;
 } SiftOwnerStats;
 extern SiftOwnerStats sift_owner_stats;
-#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[224])
+#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[223])
 typedef struct SiftManifestBatch SiftManifestBatch;
 #define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[41])
 #define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[42])

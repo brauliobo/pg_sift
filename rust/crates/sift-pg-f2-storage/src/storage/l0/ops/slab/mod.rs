@@ -1,67 +1,50 @@
 pub mod append;
+pub mod read;
 pub use self::append::*;
-use crate::c::{sift_host_buf_read, sift_host_buf_release, sift_host_limit_get};
+pub use self::read::*;
+use crate::c::{sift_host_buf_read, sift_host_buf_release};
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
+use crate::f2::storage::common::{scope_alloc, scope_free, write_opt};
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
-use crate::f2::storage::l0::batch_codec::{sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols};
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::f2::storage::l0::ops::hot::{
-    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_settle,
-    sift_r3_l0_slab_is_dir,
-};
+use crate::f2::storage::l0::ops::hot::{sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_settle};
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
-use crate::f2::storage::l0::ops::href_fetch::{
-    sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href, sift_r3_l0_slab_request_flush_ex,
-    sift_r3_l0h_href_io_init,
-};
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_slab_request_flush_ex;
 use crate::f2::storage::l0::ops::pg::slab::SlabChain;
-use crate::f2::storage::l0::ops::shard_dir::{CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir};
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk, slab_rows, slab_stamp};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED,
-    SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
-    SIFT_PT_L0_SLAB,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT,
+    SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
-use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ};
 use sift_f2_l0::l0_wire::{
-    SIFT_L0_SLAB_FLUSH_ROWS as WIRE_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_REV,
-    SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, inspect_href_page_tids, inspect_slab_page, slab_chain_has_room,
-    slab_page_lsn, slab_stamp_accumulate, slab_watchdog_due,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, slab_chain_has_room, slab_watchdog_due,
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
-use std::collections::HashSet;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
-use crate::f2::storage::abi::consts::{
-    SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1,
-};
-#[inline]
-fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
-    let flags = u16::from_le_bytes([page[28], page[29]]);
-    (flags & SIFT_L0_SLAB_HEAPREF) != 0
-}
+use crate::f2::storage::abi::consts::{SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1};
 pub mod hooks;
 pub use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_slab_dropped_refs_conflict_try;
 pub use hooks::{sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try};
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
-    pub(crate) fn read_share(rel: *mut HostRel, blk: u32) -> Result<Self, SiftError> {
+    pub(crate) fn read_share(rel: &HostRel, blk: u32) -> Result<Self, SiftError> {
         let buf = sift_pg_base::guard::host_out(HostBuf::INVALID, |output, eb| unsafe {
-            sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, output, eb)
+            sift_host_buf_read(ptr::from_ref(rel).cast_mut(), blk, SIFT_BUF_LOCK_SHARE, output, eb)
         })?;
         Ok(Self(buf))
     }
@@ -72,89 +55,6 @@ impl BufGuard {
         self.0.page.cast::<c_char>()
     }
 }
-pub(crate) fn check_slab_dir_href(rel: *mut HostRel, part_id: u64, head: u32) -> Result<(bool, bool), SiftError> {
-    unsafe {
-        let (mut is_dir, mut is_href) = (false, false);
-        (sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir))?;
-        if !is_dir {
-            (sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href))?;
-        }
-        Ok((is_dir, is_href))
-    }
-}
-pub(crate) fn read_slab_rows_into(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_l0_slab_read_full(
-            rel,
-            part_id,
-            head,
-            rb.cast(),
-            spec,
-            snap,
-            SiftR3L0SlabReadFullArgs {
-                tid: 0,
-                want_cols: ptr::null(),
-                pages: ptr::null_mut(),
-                npages: ptr::null_mut(),
-                out: output,
-                err: eb,
-            },
-        )
-    })
-}
-pub(crate) fn walk_slab_chain_checked(
-    rel: *mut HostRel,
-    part_id: u32,
-    head: u32,
-    first: BufGuard,
-    mut on_page: impl FnMut(u32, &BufGuard) -> Result<u32, SiftError>,
-) -> Result<(), SiftError> {
-    let mut seen = HashSet::new();
-    let mut blk = head;
-    let mut first_opt = Some(first);
-    while blk != INVALID_BLOCK_NUMBER {
-        if !seen.insert(blk) {
-            return Err(corrupt_err(format!("Block {blk}: cycle in the L0 slab chain of partition {part_id}.")));
-        }
-        let bg = match first_opt.take() {
-            Some(b) => b,
-            None => BufGuard::read_share(rel, blk)?,
-        };
-        blk = on_page(blk, &bg)?;
-    }
-    Ok(())
-}
-pub(crate) fn visit_page_batches(
-    rel: *mut HostRel,
-    blk: u32,
-    bg: &BufGuard,
-    used: u32,
-    nbatches: u16,
-    mut on_batch: impl FnMut(*const u8) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let pay_ptr = bg.page_ptr().add(24);
-        let mut off = SIFT_L0_SLAB_HDR_SIZE as u32;
-        for i in 0..c_int::from(nbatches) {
-            let mut bptr = ptr::null();
-            sift_r3_l0_page_batch_at(rel.cast(), blk, i, pay_ptr, used, off, &mut bptr)?;
-            if on_batch(bptr.cast::<u8>())? {
-                return Ok(true);
-            }
-            let bh = sift_pg_base::guard::opt_slice(bptr.cast::<u8>(), 8);
-            let bbytes = u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]);
-            off = off.saturating_add(bbytes);
-        }
-        Ok(false)
-    }
-}
 impl Drop for BufGuard {
     fn drop(&mut self) {
         if !self.0.page.is_null() {
@@ -162,42 +62,27 @@ impl Drop for BufGuard {
         }
     }
 }
-fn chain_totals_impl(rel: *mut HostRel, part_id: u32, head: u32) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
-    let mut seen = HashSet::new();
-    let (mut blk, mut tail) = (head, INVALID_BLOCK_NUMBER);
-    let mut pages: c_int = 0;
-    let (mut rows, mut rev, mut sealed) = (0u32, true, false);
-    while blk != INVALID_BLOCK_NUMBER {
-        if !seen.insert(blk) {
-            return Err(corrupt_err(format!("Block {blk}: cycle in the L0 slab chain of partition {part_id}.")));
+/// The chain at `head` as the next batch finds it; one that holds something else than batches is `live`.
+pub(crate) fn chain_to_append(rel: &HostRel, part_id: u32, head: u32) -> Result<SlabChain, SiftError> {
+    let mut chain = SlabChain { reverse: true, ..SlabChain::EMPTY };
+    for page in SlabWalk::new(rel, part_id, head) {
+        let page = page?;
+        if page.header.is_dir() || page.header.is_heapref() {
+            return Ok(SlabChain { live: true, ..SlabChain::EMPTY });
         }
-        let bg = BufGuard::read_share(rel, blk)?;
-        let info = inspect_slab_page(bg.page(), blk, part_id, true)?;
-        tail = blk;
-        rev = (info.hdr.flags & SIFT_L0_SLAB_REV) != 0;
-        sealed = (info.hdr.flags & SIFT_L0_SLAB_SEALED) != 0;
-        if rev {
-            pages = c_int::from(info.hdr.chain_pages);
-            rows = info.hdr.chain_rows;
+        page.check()?;
+        let header = &page.header;
+        chain.tail = page.blk;
+        chain.sealed = header.flags & SIFT_L0_SLAB_SEALED != 0;
+        chain.reverse = header.flags & SIFT_L0_SLAB_REV != 0;
+        if chain.reverse {
+            (chain.pages, chain.rows) = (c_int::from(header.chain_pages), header.chain_rows);
             break;
         }
-        pages += 1;
-        rows = rows.saturating_add(u32::from(info.hdr.page_rows));
-        blk = info.hdr.link_blk;
+        chain.pages += 1;
+        chain.rows = chain.rows.saturating_add(u32::from(header.page_rows));
     }
-    Ok((tail, pages, rows, rev, sealed))
-}
-/// The chain at `head` as the next batch finds it; one that holds something else than batches is `live`.
-pub(crate) fn chain_to_append(rel: *mut HostRel, part_id: u64, head: u32) -> Result<SlabChain, SiftError> {
-    if head == INVALID_BLOCK_NUMBER {
-        return Ok(SlabChain { reverse: true, ..SlabChain::EMPTY });
-    }
-    let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
-    if is_dir || is_href {
-        return Ok(SlabChain { live: true, ..SlabChain::EMPTY });
-    }
-    let (tail, pages, rows, reverse, sealed) = chain_totals_impl(rel, part_id as u32, head)?;
-    Ok(SlabChain { tail, pages, rows, sealed, reverse, live: false })
+    Ok(chain)
 }
 fn hot_result_to_append(hot: u32) -> Option<c_int> {
     match hot {
@@ -207,305 +92,36 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
         _ => None,
     }
 }
-pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32) {
-    unsafe {
-        let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(SIFT_L0_SLAB_FLUSH_ROWS)) as u32;
-        if lim < SIFT_L0_SLAB_FLUSH_ROWS {
-            *max_pages = SIFT_L0_SLAB_MAX_PAGES;
-            *flush_rows = lim;
-            return;
-        }
-        if crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available() {
-            let active = crate::host::sift_maint_active_workers();
-            let scale: u32 = if active >= 2 {
-                8
-            } else if active >= 1 {
-                4
-            } else {
-                2
-            };
-            *max_pages = (SIFT_L0_SLAB_MAX_PAGES * scale).min(SIFT_L0_SLAB_ADAPT_MAX_PAGES);
-            *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * scale * 2;
-        } else {
-            *max_pages = SIFT_L0_SLAB_WATCHDOG_PAGES;
-            *flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * 4;
-        }
+/// How many pages and rows a slab may grow to before it is sealed.
+pub(crate) fn slab_limits() -> (u32, u32) {
+    let rows = slab_flush_rows();
+    if rows < SIFT_L0_SLAB_FLUSH_ROWS {
+        return (SIFT_L0_SLAB_MAX_PAGES, rows);
     }
-}
-pub unsafe fn sift_l0_page_batch_at(
-    p_0: *mut HostRel,
-    p_1: u32,
-    p_2: c_int,
-    p_3: *const c_char,
-    p_4: u32,
-    p_5: u32,
-) -> *const c_void {
-    unsafe {
-        pg_result_out(p_0, core::ptr::null(), |out| sift_r3_l0_page_batch_at(p_0.cast(), p_1, p_2, p_3, p_4, p_5, out))
+    if !crate::host::sift_maint_here_available() {
+        return (SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_L0_SLAB_FLUSH_ROWS * 4);
     }
+    let scale = match crate::host::sift_maint_active_workers() {
+        2.. => 8,
+        1 => 4,
+        _ => 2,
+    };
+    let pages = (SIFT_L0_SLAB_MAX_PAGES * scale).min(SIFT_L0_SLAB_ADAPT_MAX_PAGES);
+    (pages, SIFT_L0_SLAB_FLUSH_ROWS * scale * 2)
 }
-pub unsafe fn sift_r3_l0_page_batch_at(
-    _rel: *mut c_void,
-    blk: u32,
-    i: c_int,
-    data: *const c_char,
-    used: u32,
-    off: u32,
-    out: *mut *const c_void,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32) -> u64 {
     unsafe {
-        if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
-            return Err(corrupt_err(format!("Block {blk}: batch {i} of the slab is outside the page.")));
-        }
-        let b = data.cast::<u8>().add(off as usize);
-        let (bytes, flags) = (b.add(4).cast::<u32>().read_unaligned(), b.add(2).cast::<u16>().read_unaligned());
-        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 { SIFT_L0_COMPACT_HDR as u32 } else { 96 };
-        if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
-            return Err(corrupt_err(format!("Block {blk}: batch {i} of the slab is outside the page.")));
-        }
-        *out = b.cast();
-        Ok(())
-    }
-}
-pub unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
-    unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
-}
-pub unsafe fn sift_r3_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32, out: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
-        if is_dir {
-            sift_r3_l0_dir_rows(rel, part_id, head, out)?;
-            return Ok(());
-        }
-        if is_href {
-            let mut r32 = 0u32;
-            sift_r3_l0_href_chain_rows(rel, part_id, head, &mut r32)?;
-            write_opt(out, u64::from(r32));
-            return Ok(());
-        }
-        let (_, _, rows, _, _) = chain_totals_impl(rel, part_id as u32, head)?;
-        write_opt(out, u64::from(rows));
-        Ok(())
+        pg_result_out(rel, 0, |rows| {
+            *rows = slab_rows(&*rel, part_id as u32, head)?;
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_l0_slab_stamp(rel: *mut HostRel, part_id: u64, head: u32) -> CChainStamp {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, CChainStamp::default(), |out| {
-            sift_r3_l0_slab_stamp(rel, part_id, head, out)
+        pg_result_out(rel, CChainStamp::default(), |stamp| {
+            *stamp = slab_stamp(&*rel, part_id as u32, head)?;
+            Ok(())
         })
-    }
-}
-pub unsafe fn sift_r3_l0_slab_stamp(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    out: *mut CChainStamp,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let first = BufGuard::read_share(rel, head)?;
-        if sift_l0_page_is_dir(first.page_ptr()) {
-            drop(first);
-            sift_r3_l0_dir_stamp(rel, part_id, head, out)?;
-            return Ok(());
-        }
-        let mut cs = CChainStamp::default();
-        walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-            let info = inspect_slab_page(bg.page(), blk, part_id as u32, false)?;
-            slab_stamp_accumulate(
-                &mut cs.lsn,
-                &mut cs.pages,
-                &mut cs.count,
-                &mut cs.max_xid,
-                info.lsn,
-                true,
-                info.hdr.page_rows,
-                info.hdr.max_xid,
-            );
-            Ok(info.hdr.link_blk)
-        })?;
-        write_opt(out, cs);
-        Ok(())
-    }
-}
-struct TidBoundsCtx {
-    rel: *mut HostRel,
-    spec: *const c_void,
-    stamp: CChainStamp,
-    tmin: u64,
-    tmax: u64,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let st = &mut *ctx.cast::<TidBoundsCtx>();
-            let page = &*pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
-            let page_lsn = slab_page_lsn(page);
-            let ptype = sift_f2_wire::page::SiftPageOpaque::decode(page).page_type;
-            let is_non_dir = ptype == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg);
-            let (prows, mxid) = if is_non_dir {
-                let pay = &page[24..];
-                (
-                    u16::from_le_bytes([pay[16], pay[17]]),
-                    u64::from_le_bytes([pay[32], pay[33], pay[34], pay[35], pay[36], pay[37], pay[38], pay[39]]),
-                )
-            } else {
-                (0, 0)
-            };
-            slab_stamp_accumulate(
-                &mut st.stamp.lsn,
-                &mut st.stamp.pages,
-                &mut st.stamp.count,
-                &mut st.stamp.max_xid,
-                page_lsn,
-                is_non_dir,
-                prows,
-                mxid,
-            );
-        }
-    })
-}
-unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
-    unsafe {
-        let st = &mut *ctx.cast::<TidBoundsCtx>();
-        if st.err.is_some() {
-            return;
-        }
-        let mut eb = SiftErrBuf::default();
-        let rc = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_l0_batch_tid_bounds(st.rel, b.cast::<u8>(), st.spec.cast(), &mut st.tmin, &mut st.tmax)
-        });
-        if rc != SiftStatus::Ok {
-            st.err = Some(err_from_buf(rc, &eb));
-        }
-    }
-}
-unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
-    unsafe {
-        let st = &mut *ctx.cast::<TidBoundsCtx>();
-        let slice = crate::guard::opt_slice(refs, n as usize);
-        for hr in slice {
-            let t = hr.ctid.to_u64();
-            if t < st.tmin {
-                st.tmin = t;
-            }
-            if t > st.tmax {
-                st.tmax = t;
-            }
-        }
-    }
-}
-pub unsafe fn sift_r3_l0_slab_tid_bounds(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    stamp: *mut CChainStamp,
-    tid_min: &mut u64,
-    tid_max: &mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let first = BufGuard::read_share(rel, head)?;
-        let mut tb =
-            TidBoundsCtx { rel, spec: spec.cast(), stamp: CChainStamp::default(), tmin: u64::MAX, tmax: 0, err: None };
-        let is_dir = sift_l0_page_is_dir(first.page_ptr());
-        let is_href = !is_dir && page_is_href(first.page());
-        if is_dir {
-            drop(first);
-            let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
-            sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
-            let io_ptr = &raw const hbuf.io;
-            let v = CL0ScanVisitor {
-                batch: Some(tb_batch_cb),
-                refs: Some(tb_refs_cb),
-                page: Some(tb_page_cb),
-                after_page: None,
-                slab: None,
-                stop: None,
-                ctx: (&raw mut tb).cast(),
-            };
-            l0_scan_impl(io_ptr, head, &v, true)?;
-            if let Some(e) = tb.err {
-                return Err(e);
-            }
-        } else if is_href {
-            walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-                let (lsn, prows, mxid, next_blk, tmin, tmax) = inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    lsn,
-                    true,
-                    prows,
-                    mxid,
-                );
-                tb.tmin = tb.tmin.min(tmin);
-                tb.tmax = tb.tmax.max(tmax);
-                Ok(next_blk)
-            })?;
-        } else {
-            walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-                let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    info.lsn,
-                    true,
-                    info.hdr.page_rows,
-                    info.hdr.max_xid,
-                );
-                visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
-                    sift_rs_l0_batch_tid_bounds(rel, bptr, spec, &mut tb.tmin, &mut tb.tmax)?;
-                    Ok(false)
-                })?;
-                Ok(info.hdr.link_blk)
-            })?;
-        }
-        write_opt(stamp, tb.stamp);
-        write_opt(tid_min, tb.tmin);
-        write_opt(tid_max, tb.tmax);
-        Ok(())
-    }
-}
-struct DirDecodeCtx {
-    rel: *mut HostRel,
-    rb: *mut CRowBuf,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    want: *const bool,
-    tid: u64,
-    start_n: c_int,
-    pages: Vec<u32>,
-    collect_pages: bool,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn dd_page_cb(ctx: *mut c_void, blk: u32, _pg: *const c_char) {
-    let d = unsafe { &mut *ctx.cast::<DirDecodeCtx>() };
-    if d.collect_pages {
-        d.pages.push(blk);
-    }
-}
-unsafe extern "C" fn dd_stop_cb(ctx: *mut c_void) -> bool {
-    unsafe {
-        let d = &*ctx.cast::<DirDecodeCtx>();
-        d.err.is_some() || (d.tid != 0 && (*d.rb).n > d.start_n)
-    }
-}
-unsafe extern "C" fn dd_batch_cb(ctx: *mut c_void, b: *const c_void) {
-    unsafe {
-        if dd_stop_cb(ctx) {
-            return;
-        }
-        let d = &mut *ctx.cast::<DirDecodeCtx>();
-        let mut eb = SiftErrBuf::default();
-        let rc = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_l0_decode_batch_cols(d.rel, d.rb.cast(), d.spec, b.cast::<u8>(), d.tid, d.want)
-        });
-        if rc != SiftStatus::Ok {
-            d.err = Some(err_from_buf(rc, &eb));
-        }
     }
 }

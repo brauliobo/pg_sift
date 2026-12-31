@@ -36,9 +36,9 @@ use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range
 use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
 use crate::f2::storage::l0::ops::pg::href::stage_values;
 use crate::f2::storage::l0::ops::pg::stage::{
-    count_deletes, forget_route, sift_r3_sf_maint_here_available, sift_r3_sf_manifest_commit_add_try,
-    sift_r3_sf_note_direct_l1, sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try,
-    sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved, top_xid,
+    count_deletes, forget_route, sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1,
+    sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_split_lock_try,
+    sift_r3_sf_test_route_moved, top_xid,
 };
 use crate::f2::storage::l0::ops::slab::{slab_append, slab_append_deleting};
 use crate::f2::storage::l0::ops::{
@@ -352,7 +352,7 @@ unsafe fn write_parts(
     flushed: &mut Vec<PartRange>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let maint = sift_r3_sf_maint_here_available();
+        let maint = crate::host::sift_maint_here_available();
         sift_r3_sf_phase_visit(0);
         for at in 0..rows_of(st).parts().len() {
             sift_pg_base::pg::check_interrupts()?;

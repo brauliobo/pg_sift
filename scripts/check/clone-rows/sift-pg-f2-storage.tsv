@@ -7,7 +7,6 @@
 9	block	sift_daymask_add_granule
 11	block	sift_f2s3_jrnl_ops_changed
 24	block	sift_r3_part_write_joined
-8	block	sift_r3_stage_find_insert
 12	block	unpack_planned_soa_into
 13	block	vstr_make
 12	block	wide_write_impl
@@ -119,7 +118,6 @@
 1	const	SIFT_KJ_VERSION_V2
 1	const	SIFT_KJ_VER_MASK
 1	const	SIFT_KK_FLOAT4
-1	const	SIFT_L0_COMPACT_ROWS
 1	const	SIFT_L0_DIR_HEAPREF
 1	const	SIFT_L0_FLUSH_ASYNC
 1	const	SIFT_L0_FLUSH_NONE
@@ -242,6 +240,7 @@
 1	const	Z_NONE
 6	enum	SiftCfResult
 9	fn	agg_class
+3	fn	alloc_in
 9	fn	alloc_in
 6	fn	anchor_sane
 6	fn	blk_read_inner
@@ -270,12 +269,10 @@
 13	fn	decode_compact_u32s
 3	fn	default
 3	fn	default
-3	fn	default
 11	fn	default
 13	fn	default
 22	fn	default
 105	fn	del_bulk_locked
-7	fn	del_index_remove
 3	fn	desc_u32
 10	fn	dict_intern
 12	fn	dirty_next
@@ -313,12 +310,10 @@
 12	fn	gather_column
 10	fn	get_varint32_n
 2	fn	granule_inserts_settled
-6	fn	grow_huge_ptr
 9	fn	has_top_key
 5	fn	hash_locator
 11	fn	hist_below
 6	fn	hot_flush_commit_clear
-6	fn	index_deletes
 8	fn	indexes
 10	fn	init_maint_req
 4	fn	int_may_match
@@ -393,7 +388,7 @@
 9	fn	repalloc_cur
 4	fn	reuse_class
 14	fn	route_view_fields_of
-11	fn	rowbuf_cell_impl
+13	fn	rowbuf_cell_impl
 10	fn	rs_flush_publish
 14	fn	rs_href_done
 9	fn	rust_dir_to_c
@@ -463,7 +458,6 @@
 15	fn	sift_f2_unique_insert
 16	fn	sift_f2_view_matching
 17	fn	sift_f2_write_row
-4	fn	sift_f2d_l0_io_release_one_try
 4	fn	sift_f2d_mcxt_create
 15	fn	sift_f2d_mf_read_parts_try
 4	fn	sift_f2d_mf_write_image_try
@@ -501,9 +495,8 @@
 19	fn	sift_key_marks_add_sub
 7	fn	sift_l0_hot_test_holders
 13	fn	sift_l0_lock_range
-12	fn	sift_l0_page_batch_at
 13	fn	sift_l0_slab_flush_at
-28	fn	sift_l0_slab_read_cols
+8	fn	sift_l0_slab_rows
 9	fn	sift_manifest_batch_rewind
 12	fn	sift_manifest_read_tier
 9	fn	sift_mf_pg_lease_take_gen_try
@@ -546,33 +539,23 @@
 14	fn	sift_r3_derived_read_lineage_try
 13	fn	sift_r3_dict_code
 16	fn	sift_r3_dict_pred_prepare
+6	fn	sift_r3_dv_ops_committed
 11	fn	sift_r3_dv_visible_rows
 4	fn	sift_r3_f2_build_stage_end
 4	fn	sift_r3_gb_lru_hold
 13	fn	sift_r3_granule_filter_compressed_live
 6	fn	sift_r3_kll_sql_can_sketch
 8	fn	sift_r3_kll_sql_heap_qualname
-3	fn	sift_r3_l0_bms_is_member
-12	fn	sift_r3_l0_dir_stamp
 17	fn	sift_r3_l0_hot_refs
 4	fn	sift_r3_l0_hot_test_fatal_try
 4	fn	sift_r3_l0_note_slab_flush
 6	fn	sift_r3_l0_part_lock_release
-33	fn	sift_r3_l0_slab_tid_bounds
 7	fn	sift_r3_l0_spool_write_top_try
-10	fn	sift_r3_l0h_chain_takes_try
 7	fn	sift_r3_l0h_heap_fetch_try
 9	fn	sift_r3_l0h_heap_hit_try
 3	fn	sift_r3_l0h_io_rdunlock
-4	fn	sift_r3_l0h_slab_is_href_try
 14	fn	sift_r3_l0h_spare_release_try
 9	fn	sift_r3_l0h_vis_pend_del_try
-4	fn	sift_r3_l0s_visit_after_try
-4	fn	sift_r3_l0s_visit_batch_try
-7	fn	sift_r3_l0s_visit_page_try
-7	fn	sift_r3_l0s_visit_refs_try
-4	fn	sift_r3_l0s_visit_slab_try
-6	fn	sift_r3_l0s_visit_stop_try
 4	fn	sift_r3_p1_cdict_disown
 8	fn	sift_r3_pa_spool_read_try
 8	fn	sift_r3_pa_spool_write_try
@@ -602,10 +585,10 @@
 22	fn	sift_r3_rowbuf_copy_row
 12	fn	sift_r3_sf_manifest_commit_add_try
 4	fn	sift_r3_sf_note_stage_flush
-5	fn	sift_r3_sf_on_stage_written_try
 4	fn	sift_r3_sf_split_lock_try
 7	fn	sift_r3_st_buffile_create_fileset_try
 5	fn	sift_r3_st_buffile_delete_fileset_try
+4	fn	sift_r3_st_dsa_alloc0_try
 10	fn	sift_r3_st_dsa_alloc_no_oom_try
 4	fn	sift_r3_st_sb_enlarge_try
 4	fn	sift_r3_st_stats_add
@@ -620,6 +603,7 @@
 4	fn	sift_r3_val_file_read_try
 4	fn	sift_r3_val_ins_end
 4	fn	sift_r3_val_launch_workers_try
+6	fn	sift_r3_val_scan_ctx_begin_try
 4	fn	sift_r3_val_snapshot_usage
 9	fn	sift_r3_val_worker_mq_attach_try
 4	fn	sift_r3_wide_note_disk
@@ -648,7 +632,6 @@
 9	fn	sift_rs_scope_build_member_router
 9	fn	sift_rs_scope_build_router
 21	fn	sift_rs_scope_route_member
-5	fn	sift_rs_stage_sort_dels
 3	fn	sift_rs_store_xact_end
 8	fn	sift_rs_tierdir_blocks
 12	fn	sift_scope_base_bins_write
@@ -685,8 +668,6 @@
 10	fn	tail_blocks_from
 6	fn	take
 8	fn	take_run
-3	fn	tid_htab_has
-4	fn	tid_last_row
 8	fn	tier_from_c
 16	fn	to_c_clng_hdr
 8	fn	to_compact_mode
@@ -747,7 +728,6 @@
 10	struct	CJrnlRelMeta
 8	struct	CKeyPred
 5	struct	CKeySpec
-12	struct	CL0Flush
 5	struct	CL0HeapRef
 7	struct	CL0ShardCtx
 11	struct	CListCubeCell
@@ -860,7 +840,6 @@
 24	struct	ColumnProjection
 5	struct	CombArenaC
 23	struct	DeleteMetadata
-5	struct	ExtVec
 26	struct	F2NodeView
 5	struct	F2eField
 5	struct	KeyCheckCounts
@@ -961,7 +940,6 @@
 11	struct	SiftTierPartSrcC
 5	struct	SiftTierSrcC
 10	struct	SiftTtlPlanC
-8	struct	SlabChainInfo
 26	struct	StageRows
 20	struct	StorageAccess
 28	struct	StorageMetadata
@@ -987,9 +965,6 @@
 1	text	Block % is freed or taken as a metadata page and is in no me
 1	text	Block % is outside the metadata slabs.
 1	text	Block %: % (partition %).
-1	text	Block %: batch % of the slab is outside the page.
-1	text	Block %: cycle in the L0 slab chain of partition %.
-1	text	Block %: cycle in the L0 slab chain of partition %.
 1	text	Block %: expected page type % of partition %, found type % o
 1	text	Block %: invalid key journal slot length.
 1	text	Block %: the deletion vector has the wrong magic or a tail o
@@ -999,8 +974,6 @@
 1	text	Block %: the pending deletes of partition % are damaged.
 1	text	Block %: the slab of partition % is damaged.
 1	text	Block %: the slab of partition % is damaged.
-1	text	Block %: the slab of partition % is damaged.
-1	text	Block %: the slab of partition % is damaged: %.
 1	text	Build pg_sift with support for the compression library that
 1	text	Build pg_sift with support for the compression library that
 1	text	Build pg_sift with support for the compression library that
@@ -1020,6 +993,7 @@
 1	text	Increase work_mem or disable parallel aggregation.
 1	text	Keep fewer or smaller values per row.
 1	text	Keep fewer or smaller values per row.
+1	text	Lower maintenance_work_mem or work_mem, so that the rows are
 1	text	Make room for dynamic shared memory (dynamic_shared_memory_t
 1	text	Part % is in object storage and the tier directory has no li
 1	text	REINDEX the index to rebuild it in Format 2.3.
@@ -1237,6 +1211,9 @@
 1	text	sift: a coded string is past the end of its chunk
 1	text	sift: a coded string is past the end of its chunk
 1	text	sift: a coded string is past the end of its chunk
+1	text	sift: a compact slab batch ends inside an address
+1	text	sift: a compact slab batch ends inside its null bits
+1	text	sift: a compact slab batch holds % elements in % bytes
 1	text	sift: a compact slab batch holds a cell of state %
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a dictionary code is past its dictionary
@@ -1249,6 +1226,7 @@
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a part holds at least one row
 1	text	sift: a point directory has a header that is not one
+1	text	sift: a row buffer holds at most % %
 1	text	sift: a stream of % blocks in at most % extents
 1	text	sift: an address hash directory has a bucket past its entrie
 1	text	sift: an address hash directory names a row that its part do
@@ -1261,6 +1239,7 @@
 1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule
 1	text	sift: expected a newly initialized manifest
+1	text	sift: invalid slab batch of % rows
 1	text	sift: p1 sample truncated
 1	text	sift: retry budget exhausted
 1	text	sift: staged build slice header corrupt
@@ -1278,6 +1257,7 @@
 1	text	sub-granule key marks require high bounds
 1	text	the NULL dimensions of its cubes
 1	text	the blocks that nothing names
+1	text	the bound of a row holds its leading integer key columns, at
 1	text	the cells of a granule
 1	text	the cells of a granule
 1	text	the cells of a granule
@@ -1316,7 +1296,6 @@
 1	text	the micro-slab of partition % is gone
 1	text	the orphans are over half of the index and no restart or fai
 1	text	the orphans are over half of the index and no restart or fai
-1	text	the page is not laid out as a page of the index
 1	text	the pending deletes chain loops
 1	text	the pending deletes chain loops
 1	text	the start of a cube's cell directory

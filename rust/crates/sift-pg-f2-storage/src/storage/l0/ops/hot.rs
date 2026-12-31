@@ -2,21 +2,18 @@ use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::slab_flush::hot_widen_bounds_impl;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE, SIFT_L0_HOT,
-    SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_PT_L0_SLAB, sift_l0_hot_claim,
-    sift_l0_hot_find, sift_l0_hot_unpin, sift_r3_l0_fsm_note_orphans, sift_r3_l0_hot_flush_body_try,
-    sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_is_dir_try, sift_r3_l0_hot_my_shard, sift_r3_l0_hot_page_info,
-    sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try, sift_r3_l0_hot_scan_dir_try,
+    SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, sift_l0_hot_claim, sift_l0_hot_find,
+    sift_l0_hot_unpin, sift_r3_l0_fsm_note_orphans, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
+    sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
     sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
     sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try,
     sift_r3_l0_hot_write_refs_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_part_lock_acquire_try,
     sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk, sift_r3_l0_shm_heapref,
 };
-use crate::f2::storage::l0::uniq::{
-    CChainStamp, CL0HeapRef, pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator,
-};
+use crate::f2::storage::l0::uniq::{CL0HeapRef, pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator};
 use crate::f2::storage::part::base::format_abi::pd_level_mut;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
@@ -115,30 +112,6 @@ fn hot_entry(
         Ok((None, dir, miss))
     }
 }
-unsafe extern "C" fn count_rows_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    let (_lsn, _lower, ptype, is_dir, prows, _max_xid) = unsafe { read_hot_page_info(pg) };
-    unsafe {
-        if ptype == SIFT_PT_L0_SLAB && !is_dir {
-            let p = ctx.cast::<u64>();
-            p.write_unaligned(p.read_unaligned() + prows as u64);
-        }
-    }
-}
-unsafe extern "C" fn add_stamp_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    let (lsn, _lower, ptype, is_dir, prows, max_xid) = unsafe { read_hot_page_info(pg) };
-    unsafe {
-        let st = &mut *ctx.cast::<CChainStamp>();
-        st.lsn = st.lsn.wrapping_add(lsn);
-        st.pages = st.pages.wrapping_add(1);
-        if ptype != SIFT_PT_L0_SLAB || is_dir {
-            return;
-        }
-        st.count = st.count.wrapping_add(prows as u64);
-        if st.max_xid == 0 || max_xid > st.max_xid {
-            st.max_xid = max_xid;
-        }
-    }
-}
 pub(crate) fn lock_range_impl(
     rel: *mut HostRel,
     part_id: u64,
@@ -187,70 +160,6 @@ pub(crate) fn hot_flush_impl(
         Ok(admitted)
     }
 }
-pub unsafe fn sift_r3_l0_slab_is_dir(
-    rel: *mut HostRel,
-    _part_id: u64,
-    blk: u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_l0_hot_is_dir_try(rel, blk, out) }?;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_dir_pages(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    visit: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
-    ctx: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(visit), None, ctx) }?;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_slab_units(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    visit: unsafe extern "C" fn(*mut c_void, u32),
-    ctx: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, None, Some(visit), ctx) }?;
-    Ok(())
-}
-unsafe fn scan_dir_with_cb<T: Default>(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    cb: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
-) -> Result<T, SiftError> {
-    let mut acc = T::default();
-    unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(cb), None, (&raw mut acc).cast()) }?;
-    Ok(acc)
-}
-pub unsafe fn sift_r3_l0_dir_rows(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let rows: u64 = scan_dir_with_cb(rel, part_id, anchor, count_rows_cb)?;
-        *out = rows;
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_l0_dir_stamp(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    out: *mut CChainStamp,
-) -> Result<(), SiftError> {
-    unsafe {
-        let st: CChainStamp = scan_dir_with_cb(rel, part_id, anchor, add_stamp_cb)?;
-        *out = st;
-        Ok(())
-    }
-}
-
 pub unsafe fn sift_r3_l0_settle(
     rel: *mut HostRel,
     part_id: u64,
@@ -479,13 +388,4 @@ pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
         unhold(shm);
         n
     }
-}
-
-#[inline]
-unsafe fn read_hot_page_info(pg: *const c_char) -> (u64, u16, u16, bool, u32, u64) {
-    let (mut lsn, mut lower, mut ptype, mut is_dir, mut prows, mut max_xid) = (0, 0, 0, false, 0, 0);
-    unsafe {
-        sift_r3_l0_hot_page_info(pg, &mut lsn, &mut lower, &mut ptype, &mut is_dir, &mut prows, &mut max_xid);
-    }
-    (lsn, lower, ptype, is_dir, prows, max_xid)
 }

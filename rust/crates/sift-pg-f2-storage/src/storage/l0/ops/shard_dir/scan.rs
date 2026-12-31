@@ -2,62 +2,6 @@ use super::*;
 use sift_abi::handles::SiftL0HotTable;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
-pub(crate) fn l0_scan_impl(
-    io: *const CL0PageIO,
-    anchor: u32,
-    v: &CL0ScanVisitor,
-    follow_draining: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (mut walked, mut blk) = (0u32, anchor);
-        while blk != INVALID_BLOCK_NUMBER {
-            let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?;
-            if !sift_l0_page_is_dir(pg) {
-                if v.slab.is_some() {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    sift_r3_l0s_visit_slab_try(v, blk)?;
-                } else {
-                    let _ = scan_slab_chain(io, blk, v, pg)?;
-                }
-                return Ok(());
-            }
-            let d = match CL0ShardDirData::decode(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>(), blk) {
-                Ok(d) => d,
-                Err(e) => {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(e);
-                }
-            };
-            if v.page.is_some()
-                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
-            {
-                sift_r3_l0h_io_rdunlock(io, blk);
-                return Err(e);
-            }
-            scan_unlock(io, v, blk)?;
-            for s in 0..d.nshards as usize {
-                if v.slab.is_some() {
-                    let spg = sift_r3_l0h_io_rdlock_try(io, d.slab_tail[s], SIFT_PT_L0_SLAB)?;
-                    let has_rows = (*sift_r3_pf_page_data(spg.cast_mut())
-                        .cast::<sift_f2_l0::l0_wire::L0SlabPageHeader>())
-                    .chain_rows
-                        != 0;
-                    sift_r3_l0h_io_rdunlock(io, d.slab_tail[s]);
-                    if has_rows {
-                        sift_r3_l0s_visit_slab_try(v, d.slab_tail[s])?;
-                    }
-                } else if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
-                    return Ok(());
-                }
-            }
-            blk = if follow_draining && !visit_stop(v)? { d.draining_slab_blk } else { INVALID_BLOCK_NUMBER };
-            if blk != INVALID_BLOCK_NUMBER {
-                chain_step(&mut walked, blk)?;
-            }
-        }
-        Ok(())
-    }
-}
 pub unsafe fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
     let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
     (unsafe { (*sl).flags } & SIFT_L0_SLAB_SHARD_DIR) != 0
@@ -267,14 +211,6 @@ pub unsafe fn sift_r3_l0_shm_load(
 }
 pub unsafe fn sift_r3_l0_shard_apply(ctx: *mut c_void, items: *const *mut c_void, n: u32) -> Result<(), SiftError> {
     unsafe { shard_apply_impl(ctx, items, n) }
-}
-pub fn sift_r3_l0_scan(
-    io: *const CL0PageIO,
-    anchor: u32,
-    v: &CL0ScanVisitor,
-    follow_draining: bool,
-) -> Result<(), sift_host::SiftError> {
-    l0_scan_impl(io, anchor, v, follow_draining)
 }
 pub unsafe fn sift_r3_l0_flush_seal(
     f: *mut CL0Flush,

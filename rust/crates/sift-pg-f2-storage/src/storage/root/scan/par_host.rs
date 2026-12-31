@@ -9,7 +9,7 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
-use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_units;
+use crate::f2::storage::l0::ops::shard_dir::walk::slab_heads;
 use crate::f2::storage::l0::ops::stage::stage_exports::{
     sift_r3_stage_dead, sift_r3_stage_flush, sift_r3_stage_stream_dead,
 };
@@ -446,12 +446,7 @@ impl ParPlanAcc {
             let Some(desc) = d else {
                 r.hdr.ngranules = 1;
                 r.hdr.flags = SIFT_PAR_PART_L0_SLAB;
-                let mut heads: Vec<u32> = Vec::new();
-                unsafe extern "C" fn push_head(ctx: *mut c_void, h: u32) {
-                    unsafe { (*ctx.cast::<Vec<u32>>()).push(h) };
-                }
-                sift_r3_l0_slab_units(rel, e.part_id, r.l0_head, push_head, (&raw mut heads).cast())?;
-                for h in heads {
+                for h in slab_heads(&*rel, e.part_id as u32, r.l0_head)? {
                     r.l0_head = h;
                     self.add(&r)?;
                 }

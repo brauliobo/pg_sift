@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     len_out: *mut u32,
     untailed_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(rel, dv_blk)?;
+    let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(unsafe { &*rel }, dv_blk)?;
     unsafe {
         let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();
         *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;

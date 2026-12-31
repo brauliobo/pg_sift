@@ -1,11 +1,9 @@
-use crate::c::{sift_host_buf_read, sift_host_buf_release};
 use crate::f2::consts::PART_LOCK_FLUSH;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::{
     PART_LOCK_CHANGE, SIFT_DEL_SLAB_BUSY, SIFT_H_COMMITTED_OLD, SIFT_PD_CHAIN_UNSETTLED, SIFT_SLAB_ABSENT,
     SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
 use crate::f2::storage::l0::del::pend::{
     CPendDelIndex, sift_pdel_idx_free, sift_r3_pdel_idx_build, sift_r3_pend_del_stamp,
 };
@@ -15,24 +13,19 @@ use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CSlabDue, del_manifest_find_entry, sift_r3_del_part_tail_read_try,
 };
 use crate::f2::storage::l0::delvec::{CXidHorizonCacheBuf, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try};
-use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_units;
-use crate::f2::storage::l0::ops::href::href_chain_read_impl;
-use crate::f2::storage::l0::ops::href_fetch::{
-    sift_r3_href_rows, sift_r3_l0_href_refs, sift_r3_l0_slab_is_href, sift_r3_l0h_href_io_init,
-};
-use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_publish;
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_href_rows;
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabPage, SlabRefs, slab_heads};
+use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_publish, slab_entry_tids};
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_release,
 };
 use crate::f2::storage::l0::rowbuf::RowBufGuard;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CChainStamp;
-use crate::guard::opt_slice;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::del_route::del_slab_hits;
-use sift_f2_l0::l0_wire::{L0SlabPageHeader, SIFT_L0_SLAB_HEAPREF};
 use sift_f2_l0::pend_del::{PendDelRec, SIFT_PD_TID_MASK, SIFT_PEND_DEL_FOLD_PAGES};
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, SIFT_BOUND_BYTES, xid_is_normal};
 use sift_host::SiftError;
@@ -54,47 +47,6 @@ impl Drop for FlushLockGuard {
         if self.held {
             unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, PART_LOCK_FLUSH) };
         }
-    }
-}
-struct ScopePtrGuard(*mut c_void);
-impl Drop for ScopePtrGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { scope_free(self.0) };
-        }
-    }
-}
-fn collect_slab_tids(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-) -> Result<Vec<u64>, SiftError> {
-    unsafe {
-        let mut is_href = false;
-        sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href)?;
-        let mut tids = if is_href {
-            let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
-            sift_r3_l0_href_refs(rel, part_id, head, &mut n, &mut refs_ptr)?;
-            let _rg = ScopePtrGuard(refs_ptr.cast());
-            opt_slice(refs_ptr, n as usize).iter().map(|r| r.ctid.to_u64()).collect::<Vec<u64>>()
-        } else {
-            let mut rb_ptr = ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
-            let _rbg = RowBufGuard(rb_ptr);
-            crate::f2::storage::l0::ops::slab::read_slab_rows_into(
-                rel,
-                part_id,
-                head,
-                rb_ptr.cast(),
-                spec,
-                ptr::null_mut(),
-            )?;
-            let rb = &*rb_ptr;
-            opt_slice(rb.tid, rb.n.max(0) as usize).to_vec()
-        };
-        tids.sort_unstable();
-        Ok(tids)
     }
 }
 fn build_settled_deletes(
@@ -143,30 +95,15 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let (recs, done) = (recs_ptr, done_ptr);
         let pd_recs: Vec<PendDelRec> =
             recs.iter().map(|r| PendDelRec { tid: r.tid, xmax: r.xmax, cmax: r.cmax }).collect();
-        let (is_dir, is_href) = crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
-        if is_dir || !is_href {
-            let tids = collect_slab_tids(rel, part_id, tail, spec)?;
+        let kind = SlabKind::of(&*rel, part_id as u32, tail)?;
+        if kind.directory || !kind.refs {
+            let mut tids = slab_entry_tids(rel, part_id, tail, &*spec)?;
+            tids.sort_unstable();
             let (nhit, _) = del_slab_hits(&tids, &pd_recs);
             return Ok(if nhit > 0 { SIFT_DEL_SLAB_BUSY } else { -1 });
         }
-        let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
-        let io_ptr = {
-            sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
-            &raw const hbuf.io
-        };
-        let (mut nrefs, mut npages, mut bad) = (0u32, 0u32, INVALID_BLOCK_NO);
-        let (mut pages_ptr, mut why) = (ptr::null_mut(), ptr::null());
-        let refs_ptr = href_chain_read_impl(io_ptr, tail, &mut nrefs, &mut pages_ptr, &mut npages, &mut why, &mut bad)?;
-        let _pg = ScopePtrGuard(pages_ptr.cast());
-        if refs_ptr.is_null() {
-            let msg = if why.is_null() { "unknown".into() } else { CStr::from_ptr(why).to_string_lossy() };
-            return Err(corrupt_err(format!(
-                "Block {bad}: the slab of partition {} is damaged: {msg}.",
-                part_id as u32
-            )));
-        }
-        let _rg = ScopePtrGuard(refs_ptr.cast());
-        let mut tids: Vec<u64> = opt_slice(refs_ptr, nrefs as usize).iter().map(|r| r.ctid.to_u64()).collect();
+        let mut slab = SlabRefs::read(&*rel, part_id as u32, tail)?;
+        let mut tids = slab.tids();
         tids.sort_unstable();
         let (nhit, hit) = del_slab_hits(&tids, &pd_recs);
         if nhit == 0 {
@@ -182,7 +119,8 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let mut rb_ptr = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
         let rb_guard = RowBufGuard(rb_ptr);
-        sift_r3_href_rows(rel, ptr::null_mut(), px_guard.0.cast(), refs_ptr, nrefs, rb_ptr.cast(), ptr::null())?;
+        let (refs, count) = (slab.refs.as_mut_ptr(), slab.refs.len() as u32);
+        sift_r3_href_rows(rel, ptr::null_mut(), px_guard.0.cast(), refs, count, rb_ptr.cast(), ptr::null())?;
         let mut pub_ok = false;
         sift_r3_l0_slab_publish(
             rel,
@@ -190,8 +128,8 @@ pub(crate) unsafe fn del_slab_flush_impl(
             key_lo,
             spec,
             rb_ptr.cast(),
-            pages_ptr,
-            npages as i32,
+            slab.pages.as_ptr(),
+            slab.pages.len() as c_int,
             ptr::null(),
             &mut pub_ok,
         )?;
@@ -209,39 +147,6 @@ pub(crate) unsafe fn del_slab_flush_impl(
         Ok(nsettled)
     }
 }
-struct SlabGraceCtx {
-    rel: *mut HostRel,
-    horizon: u64,
-    wait_xid: u64,
-    rows: u32,
-    pages: u32,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn slab_grace_cb(arg: *mut c_void, tail: u32) {
-    unsafe {
-        let g = &mut *arg.cast::<SlabGraceCtx>();
-        if g.err.is_some() {
-            return;
-        }
-        sift_r3_del_grace_visit();
-        let mut buf = HostBuf::INVALID;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_host_buf_read(g.rel, tail, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
-        if st != SiftStatus::Ok {
-            g.err = Some(err_from_buf(st, &eb));
-            return;
-        }
-        let pay = opt_slice(buf.page.add(24), SIFT_RS_BLCKSZ - 24);
-        if let Ok(hd) = L0SlabPageHeader::decode(pay) {
-            g.rows = g.rows.saturating_add(hd.chain_rows);
-            g.pages = g.pages.saturating_add(u32::from(hd.chain_pages));
-            if (hd.flags & SIFT_L0_SLAB_HEAPREF) != 0 && hd.max_xid >= g.horizon && hd.max_xid > g.wait_xid {
-                g.wait_xid = hd.max_xid;
-            }
-        }
-        sift_host_buf_release(&mut buf);
-    }
-}
 pub(crate) unsafe fn l0_slab_due_impl(
     rel: *mut HostRel,
     entry: *const CPartitionEntryBuf,
@@ -254,13 +159,17 @@ pub(crate) unsafe fn l0_slab_due_impl(
         let mut d = CSlabDue { state: SIFT_SLAB_ABSENT, head, wait_xid: INVALID_FULL_XID };
         if head != INVALID_BLOCK_NO {
             let part_id = entry.cast::<u64>().read_unaligned();
-            let mut g = SlabGraceCtx { rel, horizon, wait_xid: INVALID_FULL_XID, rows: 0, pages: 0, err: None };
-            sift_r3_l0_slab_units(rel, part_id, head, slab_grace_cb, (&raw mut g).cast())?;
-            if let Some(e) = g.err {
-                return Err(e);
+            let (mut rows, mut pages) = (0u32, 0u32);
+            for tail in slab_heads(&*rel, part_id as u32, head)? {
+                sift_r3_del_grace_visit();
+                let header = SlabPage::read(&*rel, part_id as u32, tail)?.header;
+                rows = rows.saturating_add(header.chain_rows);
+                pages = pages.saturating_add(u32::from(header.chain_pages));
+                if header.is_heapref() && header.max_xid >= horizon {
+                    d.wait_xid = d.wait_xid.max(header.max_xid);
+                }
             }
-            d.wait_xid = g.wait_xid;
-            let due = sift_l0_grace_due(g.rows, g.pages, g.wait_xid == INVALID_FULL_XID);
+            let due = sift_l0_grace_due(rows, pages, d.wait_xid == INVALID_FULL_XID);
             d.state = if due { SIFT_SLAB_DUE } else { SIFT_SLAB_WAITING };
         }
         Ok(d)

@@ -4,14 +4,11 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit, sift_rs_l0_apply_page};
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
-use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
-use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ScanVisitor, CL0ShardShm, l0_scan_impl};
+use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ShardShm};
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK, SIFT_L0_COMPACT_HDR,
 };
-use crate::f2::storage::l0::uniq::CL0HeapRef;
-use crate::f2::storage::root::stor::{PartitionTier, StoreLayout, stor_globals};
+use crate::f2::storage::root::stor::{PartitionTier, StoreLayout};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -23,7 +20,7 @@ use sift_host::SiftError;
 use sift_pg_table::types::CSiftManifestRoute;
 use std::ffi::CString;
 #[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
+#[derive(Copy, Clone, Default, Debug, PartialEq)]
 pub struct DirFlushStamp {
     pub lsn: u64,
     pub used: u64,
@@ -328,34 +325,6 @@ pub unsafe fn sift_r3_l0_hot_table_try_c() -> *mut c_void {
 pub unsafe fn sift_r3_l0_hot_table_hot(t: *mut c_void) -> *mut c_void {
     unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF) }
 }
-pub unsafe fn sift_r3_l0_hot_scan_dir_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    page_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char)>,
-    slab_cb: Option<unsafe extern "C" fn(*mut c_void, u32)>,
-    ctx: *mut c_void,
-) -> Result<(), SiftError> {
-    (|| -> Result<(), SiftError> {
-        let mut h = CHrefIo::zeroed();
-        unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
-        let v = CL0ScanVisitor { page: page_cb, slab: slab_cb, ctx, ..Default::default() };
-        let ho = stor_globals().part_id;
-        let r = l0_scan_impl(&h.io, anchor, &v, true);
-        if r.is_err() {
-            let mut cr = BuildRuntime {
-                kind: 2,
-                mode: 7,
-                state: (&raw mut h.x).cast(),
-                oid: ho,
-                result_code: h.rd,
-                ..BuildRuntime::default()
-            };
-            unsafe { cr.inspect() };
-        }
-        r
-    })()
-}
 pub unsafe fn sift_r3_l0_hot_my_shard() -> u32 {
     unsafe {
         if bl_dsm_fail(c"l0_shard_0") {
@@ -427,38 +396,4 @@ pub unsafe fn sift_r3_l0s_call_anchor_try(
         ..StageRows::new(4, 5, cb as *mut u8)
     };
     unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_page_try(
-    v: *const CL0ScanVisitor,
-    blk: u32,
-    pg: *const c_char,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(pg), oid: blk, ..StageRows::new(4, 13, v) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_after_try(v: *const CL0ScanVisitor, blk: u32) -> Result<(), SiftError> {
-    let mut r = StageRows { oid: blk, ..StageRows::new(4, 14, v) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_slab_try(v: *const CL0ScanVisitor, blk: u32) -> Result<(), SiftError> {
-    let mut r = StageRows { oid: blk, ..StageRows::new(4, 15, v) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_refs_try(
-    v: *const CL0ScanVisitor,
-    refs: *const CL0HeapRef,
-    n: u32,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(refs), oid: n, ..StageRows::new(4, 16, v) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_batch_try(v: *const CL0ScanVisitor, rec: *const c_void) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(rec), ..StageRows::new(4, 17, v) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_visit_stop_try(v: *const CL0ScanVisitor, out: &mut bool) -> Result<(), SiftError> {
-    let mut r = StageRows::new(4, 18, v);
-    unsafe { r.append_result() }?;
-    *out = r.result_code != 0;
-    Ok(())
 }

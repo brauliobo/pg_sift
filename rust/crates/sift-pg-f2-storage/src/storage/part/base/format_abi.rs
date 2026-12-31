@@ -12,7 +12,7 @@ pub use sift_abi::format::{
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_f2_wire::page::{PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok};
+use sift_f2_wire::page::{PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_page::{PageAt, PageSource, PinnedPage};
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
@@ -144,18 +144,6 @@ pub(crate) unsafe fn sift_r3_pf_page_seal(page: *mut c_char) {
     if let Ok(mut w) = PageWriter::from_existing(arr) {
         let _ = w.seal();
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_layout_ok(page: *const c_char) -> bool {
-    page_layout_ok(unsafe { &*page.cast::<[u8; BLCKSZ]>() })
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_sum_ok(page: *const c_char) -> bool {
-    PageReader::open(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).map(|r| r.sum_ok()).unwrap_or(false)
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_opaque_type(page: *const c_char) -> u16 {
-    SiftPageOpaque::decode(unsafe { &*page.cast::<[u8; BLCKSZ]>() }).page_type
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(

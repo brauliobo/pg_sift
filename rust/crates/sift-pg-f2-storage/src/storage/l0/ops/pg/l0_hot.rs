@@ -22,7 +22,7 @@ use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::pg::l0::L0ShardCtx;
 pub(crate) use crate::f2::storage::l0::ops::pg::l0::{DirFlushStamp, HotFlushCtx};
 use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
-use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available;
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use crate::f2::storage::l0::ops::shard_dir::{
     CL0PageIO, CL0ShardShm, sift_l0_flush_pause, sift_l0_flush_resume, sift_l0_page_is_dir, sift_r3_l0_dir_create,
     sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_seal, sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
@@ -39,16 +39,16 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::root::stor::{CL0GcReq, PartitionTier, stor_globals, stor_rel_info, stor_store_info};
 use crate::f2::storage::store::store_open_impl;
-use crate::storage::l0::ops::pg::l0::{
-    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try,
-};
-use core::ffi::{c_char, c_void};
+use crate::storage::l0::ops::pg::l0::{sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
 use sift_abi::handles::SiftPartitionEntry;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::l0_wire::slab_page_lsn;
+use sift_f2_wire::page_ops::page_get_used;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
@@ -200,22 +200,17 @@ pub(super) fn hot_gate(which: i32) -> Result<(), SiftError> {
     let mut r = StageRows { kind: 2, mode: 7, result_code: which, ..Default::default() };
     unsafe { r.append_result() }
 }
-pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    unsafe {
-        let st = &mut *ctx.cast::<DirFlushStamp>();
-        let p = pg.cast::<u8>();
-        let lsn_hi = u64::from(p.cast::<u32>().read_unaligned());
-        let lsn_lo = u64::from(p.add(4).cast::<u32>().read_unaligned());
-        let pd_lower = u64::from(p.add(12).cast::<u16>().read_unaligned());
-        let ptype = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg);
-        st.lsn = st.lsn.wrapping_add((lsn_hi << 32) | lsn_lo);
-        st.used = st.used.wrapping_add(pd_lower);
-        st.pages += 1;
-        if ptype == SIFT_PT_L0_SLAB && !{ sift_l0_page_is_dir(pg) } {
-            let pr = p.add(24 + 16).cast::<u16>().read_unaligned();
-            st.rows += u64::from(pr);
-        }
+/// What the slab at `anchor` holds before a flush, to see afterwards that nobody added to it.
+pub(super) fn dir_flush_stamp(rel: &HostRel, part_id: u32, anchor: u32) -> Result<DirFlushStamp, SiftError> {
+    let mut stamp = DirFlushStamp::default();
+    for page in SlabWalk::new(rel, part_id, anchor) {
+        let page = page?;
+        stamp.lsn = stamp.lsn.wrapping_add(slab_page_lsn(page.bytes()));
+        stamp.used += u64::from(page_get_used(page.bytes()));
+        stamp.rows += u64::from(page.header.page_rows);
+        stamp.pages += 1;
     }
+    Ok(stamp)
 }
 pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, totals: CL0Totals) {
     unsafe {
@@ -291,21 +286,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(rel: *mut HostRel, bytes: u64,
                 } else if !{ sift_r3_l0_hot_table_try_c() }.is_null() {
                     matches = false;
                 } else {
-                    let mut now = DirFlushStamp::default();
-                    {
-                        sift_r3_l0_hot_scan_dir_try(
-                            rel,
-                            hf.part_id,
-                            f.old_dir,
-                            Some(rs_add_flush_stamp),
-                            None,
-                            (&raw mut now).cast(),
-                        )
-                    }?;
-                    matches = now.lsn == hf.stamp.lsn
-                        && now.used == hf.stamp.used
-                        && now.rows == hf.stamp.rows
-                        && now.pages == hf.stamp.pages;
+                    matches = dir_flush_stamp(&*rel, hf.part_id as u32, f.old_dir)? == hf.stamp;
                 }
             }
             if matches {
@@ -503,7 +484,7 @@ where
             shm: shm.cast(),
             committed,
             leader_procno: crate::f2::storage::root::stor::stor_sift_globals().xid as i32,
-            flush_now_pages: if sift_r3_sf_maint_here_available() {
+            flush_now_pages: if crate::host::sift_maint_here_available() {
                 SIFT_L0_SLAB_ADAPT_MAX_PAGES
             } else {
                 SIFT_L0_SLAB_WATCHDOG_PAGES

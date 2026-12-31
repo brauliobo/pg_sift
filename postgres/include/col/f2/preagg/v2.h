@@ -545,7 +545,7 @@ typedef struct SiftPreaggShare
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
 #define sift_preagg_v2_add_selected ((bool (*)(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes)) sift_vtbl_f2_scope_host_pg[121])
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
-#define sift_preagg_v2_finish ((void *(*)(SiftPreaggBuild *b, uint64 *len)) sift_vtbl_f2_storage_host_pg[257])
+#define sift_preagg_v2_finish ((void *(*)(SiftPreaggBuild *b, uint64 *len)) sift_vtbl_f2_storage_host_pg[256])
 #define sift_preagg_v2_assemble ((void *(*)(int ncubes, const SiftPreaggCubeDesc *cube, const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags, uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)) sift_vtbl_f2_scope_host_pg[122])
 struct SiftPart;
 #define sift_preagg_v2_join ((void *(*)(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len)) sift_vtbl_f2_scope_host_pg[123])
@@ -722,11 +722,11 @@ sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit
 				visit(rb, c, r, rb->xpay[c][r], rb->xplen[c][r], arg);
 	}
 }
-#define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[282])
+#define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[281])
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
 typedef struct SiftColRemap SiftColRemap;
-#define sift_rowbuf_cell ((SiftCell (*)(const SiftRowBuf *rb, int c, int r)) sift_vtbl_f2_storage_host_pg[281])
-#define sift_rowbuf_sort ((bool (*)(SiftRowBuf *rb, const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[283])
+#define sift_rowbuf_cell ((SiftCell (*)(const SiftRowBuf *rb, int c, int r)) sift_vtbl_f2_storage_host_pg[280])
+#define sift_rowbuf_sort ((bool (*)(SiftRowBuf *rb, const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[282])
 typedef struct SiftClusterGate
 {
 	uint32		probes;

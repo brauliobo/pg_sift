@@ -680,21 +680,21 @@ typedef struct SiftProjPartServe
 	uint8		why;
 	uint64		proj_gen;
 } SiftProjPartServe;
-#define sift_proj_serve_part ((SiftProjPartServe (*)(const SiftProjServeIn *in)) sift_vtbl_f2_storage_host_pg[264])
+#define sift_proj_serve_part ((SiftProjPartServe (*)(const SiftProjServeIn *in)) sift_vtbl_f2_storage_host_pg[263])
 struct SiftF2Store;
 extern SiftProjColumns sift_proj_columns_of_store(Relation rel, const struct SiftF2Store *store);
 typedef struct SiftProjPartSpec SiftProjPartSpec;
 extern void sift_proj_part_spec(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out);
 typedef struct SiftProjCursor SiftProjCursor;
 typedef struct SiftProjRead SiftProjRead;
-#define sift_proj_read_open ((SiftProjRead *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[263])
-#define sift_proj_cursor_on ((SiftProjCursor *(*)(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only)) sift_vtbl_f2_storage_host_pg[260])
-#define sift_proj_cursor_next ((bool (*)(SiftProjCursor *c, const SiftRowBuf **rows, int *r)) sift_vtbl_f2_storage_host_pg[259])
-#define sift_proj_cursor_close ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[258])
+#define sift_proj_read_open ((SiftProjRead *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[262])
+#define sift_proj_cursor_on ((SiftProjCursor *(*)(SiftProjRead *read, const SiftPartSpec *spec, bool dead_only)) sift_vtbl_f2_storage_host_pg[259])
+#define sift_proj_cursor_next ((bool (*)(SiftProjCursor *c, const SiftRowBuf **rows, int *r)) sift_vtbl_f2_storage_host_pg[258])
+#define sift_proj_cursor_close ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[257])
 struct SiftKeySpec;
 struct SiftKeyPlan;
-#define sift_proj_cursor_seek ((bool (*)(SiftProjCursor *c, const struct SiftKeySpec *ks, const struct SiftKeyPlan *plan)) sift_vtbl_f2_storage_host_pg[262])
-#define sift_proj_cursor_progressive ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[261])
+#define sift_proj_cursor_seek ((bool (*)(SiftProjCursor *c, const struct SiftKeySpec *ks, const struct SiftKeyPlan *plan)) sift_vtbl_f2_storage_host_pg[261])
+#define sift_proj_cursor_progressive ((void (*)(SiftProjCursor *c)) sift_vtbl_f2_storage_host_pg[260])
 typedef struct SiftProjVisIn
 {
 	bool		inserts_settled;	/* every inserter committed and older than the snapshot (sift_vis_part_inserts_settled) */
@@ -705,7 +705,7 @@ typedef struct SiftProjVisIn
 	bool		has_envelope;		/* the part has an address range (tid_max != 0) */
 	bool		dirty_vm;		/* heap_host and AGG: the address range includes a heap block that is not all-visible */
 } SiftProjVisIn;
-#define sift_proj_vis_class ((SiftProjHostVis (*)(const SiftProjVisIn *in)) sift_vtbl_f2_storage_host_pg[265])
+#define sift_proj_vis_class ((SiftProjHostVis (*)(const SiftProjVisIn *in)) sift_vtbl_f2_storage_host_pg[264])
 #define sift_derived_cell_value ((SiftColValue (*)(const SiftCell *cell, int kind)) sift_vtbl_f2_scope_host_pg[5])
 typedef struct SiftDerivedOutput
 {

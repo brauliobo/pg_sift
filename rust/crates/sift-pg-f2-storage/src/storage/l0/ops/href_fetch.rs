@@ -1,14 +1,8 @@
-use crate::f2::storage::common::{corrupt_err, scope_free};
 use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal};
-use crate::f2::storage::l0::ops::href::href_chain_read_impl;
-use crate::f2::storage::l0::ops::{
-    INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF, sift_r3_l0_dir_rows, sift_r3_l0_hot_is_dir_try,
-};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
-use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
+use core::ffi::{c_int, c_void};
 use sift_abi::xid::xid_precedes;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_XSTAT_NOT_SEEN: c_int = 2;
@@ -38,33 +32,7 @@ pub struct CHrefHeap {
     pub is_current: unsafe extern "C" fn(*mut c_void, u32) -> bool,
     pub hit: unsafe extern "C" fn(*mut c_void, *const CL0HeapRef, u32, u32),
 }
-use super::href::{sift_r3_l0h_request_flush_try, sift_r3_l0h_slab_is_href_try};
-pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut buf = sift_abi::HostBuf::INVALID;
-        sift_pg_base::host_result!(crate::c::sift_host_buf_read(rel, tail, sift_abi::SIFT_BUF_LOCK_SHARE, &mut buf,))?;
-        let res = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-            rel,
-            buf.page.cast(),
-            tail,
-            crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
-            0,
-            part_id as u32,
-        );
-        if res.is_ok() {
-            let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-            let hdr = sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
-            *out = hdr.chain_rows;
-        }
-        crate::c::sift_host_buf_release(&mut buf);
-        res
-    }
-}
+use super::href::sift_r3_l0h_request_flush_try;
 pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init, sift_r3_l0h_href_rows_try,
     sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
@@ -233,97 +201,6 @@ pub unsafe fn sift_r3_href_rows(
         sift_pg_base::guard::call_host(|__err| {
             sift_r3_l0h_href_rows_try(index, snap, px, refs, n, rb, want_cols, __err)
         })
-    }
-}
-fn read_chain_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    n: &mut u32,
-    pages: *mut *mut u32,
-    npages: *mut u32,
-) -> Result<*mut CL0HeapRef, SiftError> {
-    unsafe {
-        let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
-        sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
-        let io_ptr = &raw const hbuf.io;
-        let (mut why, mut bad) = (ptr::null(), INVALID_BLOCK_NUMBER);
-        let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
-        if refs.is_null() {
-            let msg = if !why.is_null() { CStr::from_ptr(why).to_string_lossy() } else { "unknown".into() };
-            return Err(corrupt_err(format!(
-                "Block {bad}: the slab of partition {} is damaged: {msg}.",
-                part_id as u32
-            )));
-        }
-        Ok(refs)
-    }
-}
-pub fn sift_r3_l0_href_refs(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    n: &mut u32,
-    out: &mut *mut CL0HeapRef,
-) -> Result<(), sift_host::SiftError> {
-    *out = read_chain_impl(rel, part_id, tail, n, ptr::null_mut(), ptr::null_mut())?;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_slab_is_href(
-    rel: *mut HostRel,
-    _part_id: u64,
-    blk: u32,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *out = unsafe { sift_r3_l0h_slab_is_href_try(rel, blk) }?;
-    let _ = (SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF);
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_href_chain_rows(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    out: &mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut is_dir = false;
-        sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir)?;
-        if is_dir {
-            let mut rows = 0u64;
-            sift_r3_l0_dir_rows(rel, part_id, tail, &mut rows)?;
-            *out = rows as u32;
-            return Ok(());
-        }
-        sift_r3_l0h_chain_rows_try(rel, part_id, tail, out)?;
-        Ok(())
-    }
-}
-
-pub unsafe fn sift_r3_l0_href_read(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    snap: *mut HostSnap,
-    want_cols: *const bool,
-    pages: *mut *mut u32,
-    npages: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        if !sift_r3_l0h_rel_has_index(rel) {
-            return Err(corrupt_err(format!(
-                "Block {tail}: the slab of partition {} is marked as references to a heap, which a table does not have.",
-                part_id as u32
-            )));
-        }
-        let (mut n, mut np) = (0u32, 0u32);
-        let refs = read_chain_impl(rel, part_id, tail, &mut n, pages, &mut np)?;
-        sift_pg_base::guard::write_opt(npages, np as i32);
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_l0h_href_rows_try(rel, snap, ptr::null(), refs, n, rb, want_cols, &mut eb);
-        scope_free(refs);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
-        Ok(())
     }
 }
 pub unsafe fn sift_r3_l0_slab_request_flush_ex(

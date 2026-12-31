@@ -209,7 +209,6 @@
 5	struct	CExtVec
 10	struct	CF2KeyRange
 5	struct	CItemPtr
-8	struct	CL0Bounds
 10	struct	CMetaCommon
 8	struct	CParPlanPrefix
 12	struct	CPartEscEntry
@@ -232,7 +231,7 @@
 7	struct	CSiftColDeltaPrune
 19	struct	CSiftColDeltaRecs
 14	struct	CSiftColDeltaRun
-14	struct	CSiftCompactFold
+13	struct	CSiftCompactFold
 9	struct	CSiftCompactGroup
 20	struct	CSiftCompactResult
 14	struct	CSiftF2ColMap
@@ -248,7 +247,6 @@
 20	struct	CSiftPartitionEntry
 11	struct	CSiftPendDelIndex
 14	struct	CSiftPredSet
-36	struct	CSiftRowBuf
 5	struct	CSiftSourcePage
 9	struct	CSiftStageBy
 6	struct	CSiftStructRead
@@ -258,6 +256,7 @@
 6	struct	CSiftWalk
 8	struct	CSiftXlog
 9	struct	CStageBy
+25	struct	CTxnStage
 5	struct	CVmOrphanSeen
 8	struct	CXidCache
 5	struct	CXidHorizonCache

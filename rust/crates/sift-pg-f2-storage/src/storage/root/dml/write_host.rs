@@ -5,6 +5,8 @@ use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
+use crate::f2::storage::l0::ops::shard_dir::walk::slab_rows;
+use crate::f2::storage::l0::ops::slab::slab_entry_tids;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::f2::storage::part::base::sift_part_section;
@@ -272,76 +274,9 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             if l0_head != INVALID_BLOCK_NUMBER {
                 let probe_l0 = use_probe && probe_all;
                 let n = if cb.is_null() && !probe_l0 {
-                    let mut nr = 0u64;
-                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(rel, (*e).part_id, l0_head, &mut nr)?;
-                    nr
+                    slab_rows(&*rel, (*e).part_id as u32, l0_head)?
                 } else {
-                    let mut is_href = false;
-                    crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_slab_is_href(
-                        rel,
-                        (*e).part_id,
-                        l0_head,
-                        &mut is_href,
-                    )?;
-                    let mut tids: Vec<u64> = Vec::new();
-                    if is_href {
-                        let mut hn = 0u32;
-                        let mut refs = ptr::null_mut();
-                        crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_href_refs(
-                            rel,
-                            (*e).part_id,
-                            l0_head,
-                            &mut hn,
-                            &mut refs,
-                        )?;
-                        tids.reserve(hn as usize);
-                        for k in 0..(hn as usize) {
-                            let ct = (*refs.add(k)).ctid;
-                            let blk = (u32::from(ct.bi_hi) << 16) | u32::from(ct.bi_lo);
-                            tids.push((u64::from(blk) << 16) | u64::from(ct.ip_posid));
-                        }
-                        if !refs.is_null() {
-                            pg_free(refs);
-                        }
-                    } else {
-                        let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
-                                spec.cast(),
-                                c"sift rowbuf".as_ptr(),
-                                output,
-                                eb,
-                            )
-                        })?;
-                        struct RbDrop(*mut crate::f2::storage::l0::rowbuf::CRowBuf);
-                        impl Drop for RbDrop {
-                            fn drop(&mut self) {
-                                if !self.0.is_null() {
-                                    unsafe { crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(self.0) };
-                                }
-                            }
-                        }
-                        let rbg = RbDrop(rb);
-                        sift_pg_base::guard::host_out(false, |output, eb| {
-                            crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
-                                rel,
-                                (*e).part_id,
-                                l0_head,
-                                rbg.0.cast(),
-                                spec,
-                                ptr::null_mut(),
-                                crate::f2::storage::l0::ops::slab::append::SiftR3L0SlabReadFullArgs {
-                                    tid: 0,
-                                    want_cols: ptr::null(),
-                                    pages: ptr::null_mut(),
-                                    npages: ptr::null_mut(),
-                                    out: output,
-                                    err: eb,
-                                },
-                            )
-                        })?;
-                        let nr = (*rbg.0).n.max(0) as usize;
-                        tids.extend_from_slice(sift_pg_base::guard::opt_slice((*rbg.0).tid, nr));
-                    }
+                    let tids = slab_entry_tids(rel, (*e).part_id, l0_head, &*spec)?;
                     wr_check_tids_cb(cb, cb_state, &tids, &mut dead, probe_l0)?;
                     dead.drain_pending(env.probe.as_mut())?;
                     tids.len() as u64

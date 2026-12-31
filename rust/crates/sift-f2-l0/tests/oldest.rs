@@ -90,7 +90,7 @@ fn a_slab_page_never_hides_its_oldest_writer() {
         let writers: Vec<_> = (0..=random.below(8)).map(|_| random.writer()).collect();
         let want = oldest_normal(writers.iter().copied());
         for mut page in [slab_page(&writers), sharded_slab_page(&writers)] {
-            let stored = L0SlabPageHeader::decode(&page[DATA..]).unwrap().min_xid;
+            let stored = L0SlabPageHeader::of(&page).min_xid;
             assert_eq!(Some(stored).filter(|&x| fxid_is_normal(x)), want, "{writers:?}");
             for old_version_min in [stored, 0, 1, 2] {
                 store_min(&mut page, 24, old_version_min);

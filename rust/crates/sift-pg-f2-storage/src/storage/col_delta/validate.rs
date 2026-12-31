@@ -3,22 +3,24 @@ use crate::f2::manifest::col_delta_batch::{
 };
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::col_delta::pg_leaves::visit_slab_tids;
 use crate::f2::storage::col_delta::{
     CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard, cd_anchor_of, cd_corrupt,
-    check_interrupts, run_pg_out, sift_cd_pg_chunk_space, sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op,
-    sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try,
-    sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try, sift_cd_pg_store_spec_try, sift_cd_pg_tmp_close,
-    sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
+    check_interrupts, run_pg_out, sift_cd_pg_chunk_space, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
+    sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_store_spec_try,
+    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
     sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
     sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
+use sift_f2_l0::l0_wire::l0_slab_sum_ok;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
@@ -284,66 +286,6 @@ struct SlabReader {
     index: *mut HostRel,
     spec: *const CSiftPartSpec,
     image: [u8; BLCKSZ],
-    data: bool,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn copy_slab_page_cb(arg: *mut c_void, blk: u32, pg: *const c_char) {
-    unsafe {
-        sift_cd_pg_misc_hook(0, 3, ptr::null());
-        let s = &mut *arg.cast::<SlabReader>();
-        if s.err.is_some() {
-            return;
-        }
-        let mut is_data = false;
-        let ok = sift_cd_pg_slab_page_check(pg, &mut is_data);
-        s.data = is_data;
-        if !is_data {
-            return;
-        }
-        if !ok {
-            let msg = CString::new(format!("Block {blk}: damaged slab page.")).unwrap_or_default();
-            s.err = Some(cd_corrupt(s.index, msg.as_ptr(), 0, false));
-            return;
-        }
-        sift_pg_base::guard::copy_opt(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ);
-        (*s.validation).slab_reads += 1;
-    }
-}
-unsafe fn remember_tid_cb(arg: *mut c_void, tid: u64) {
-    let s = unsafe { &mut *arg.cast::<SlabReader>() };
-    if s.err.is_some() {
-        return;
-    }
-    let c = unsafe { &mut *s.validation };
-    if let Err(e) = tid_bit(&mut c.slabs, tid, c.max_heap_tuples, true) {
-        s.err = Some(e);
-        return;
-    }
-    c.insertions += 1;
-}
-unsafe extern "C" fn visit_slab_page_cb(arg: *mut c_void, blk: u32) {
-    unsafe {
-        sift_cd_pg_misc_hook(0, 4, ptr::null());
-        let s = &mut *arg.cast::<SlabReader>();
-        if s.err.is_some() || !s.data {
-            return;
-        }
-        let c = &mut *s.validation;
-        if let Err(e) = {
-            sift_cd_pg_slab_visit_try(
-                s.index,
-                blk,
-                s.image.as_ptr().cast(),
-                s.spec,
-                (&raw mut c.xc).cast(),
-                remember_tid_cb,
-                arg,
-            )
-        } && s.err.is_none()
-        {
-            s.err = Some(e);
-        }
-    }
 }
 unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTailView) -> Result<(), SiftError> {
     unsafe {
@@ -370,18 +312,29 @@ unsafe fn collect_slab(reader: &mut SlabReader, part_id: u64, tv: &CSiftPartTail
         if tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
-        let result = sift_pg_base::host_result!(sift_cd_pg_l0_scan_try(
-            reader.index,
-            part_id as u32,
-            tv.l0_head,
-            copy_slab_page_cb,
-            visit_slab_page_cb,
-            core::ptr::from_mut(reader).cast()
-        ));
-        if let Some(e) = reader.err.take() {
-            return Err(e);
+        for page in SlabWalk::new(&*reader.index, part_id as u32, tv.l0_head) {
+            sift_cd_pg_misc_hook(0, 3, ptr::null());
+            let page = page?;
+            let (blk, directory) = (page.blk, page.header.is_dir());
+            if !directory {
+                if !l0_slab_sum_ok(page.bytes(), false) {
+                    let msg = CString::new(format!("Block {blk}: damaged slab page.")).unwrap_or_default();
+                    return Err(cd_corrupt(reader.index, msg.as_ptr(), 0, false));
+                }
+                reader.image.copy_from_slice(page.bytes());
+                c.slab_reads += 1;
+            }
+            drop(page);
+            sift_cd_pg_misc_hook(0, 4, ptr::null());
+            if !directory {
+                let (slabs, insertions, max_heap_tuples) = (&mut c.slabs, &mut c.insertions, c.max_heap_tuples);
+                visit_slab_tids(reader.index, blk, &reader.image, reader.spec, &mut c.xc, |tid| {
+                    *insertions += 1;
+                    tid_bit(slabs, tid, max_heap_tuples, true).map(|_| ())
+                })?;
+            }
         }
-        result
+        Ok(())
     }
 }
 unsafe fn collect_part(
@@ -477,14 +430,7 @@ unsafe fn build_membership(
         sift_cd_pg_misc_hook(0, 5, ptr::null());
         let _g = McxtRestoreGuard::switch_to(c.cx);
         let spec = sift_cd_pg_store_spec_try(index)?;
-        let mut reader = SlabReader {
-            validation: c as *mut SiftCdiValidation,
-            index,
-            spec,
-            image: [0u8; BLCKSZ],
-            data: false,
-            err: None,
-        };
+        let mut reader = SlabReader { validation: c as *mut SiftCdiValidation, index, spec, image: [0u8; BLCKSZ] };
         c.tids.close();
         c.tids = RemapPages::new(0);
         let mut chains = 0i32;

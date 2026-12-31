@@ -764,12 +764,6 @@ SiftStatus sift_cd_pg_tmp_write(File fd, void *buf, int64 off, SiftErrBuf *err)
 		if (FileWrite(fd, buf, BLCKSZ, (off_t) off, WAIT_EVENT_BUFFILE_WRITE) != BLCKSZ)
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write validation remaps: %m")));
 	); }
-SiftStatus sift_cd_pg_l0_scan_try(Relation index, uint32 part_id, BlockNumber head, void (*page)(void *, BlockNumber, const char *), void (*after_page)(void *, BlockNumber), void *arg, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		SiftHrefIo io;
-		SiftL0ScanVisitor v = {.page = page, .after_page = after_page, .ctx = arg};
-		sift_href_io_init(&io, index, part_id);
-		sift_l0_scan(&io.io, head, &v, true);
-	); }
 void sift_cd_pg_validate_consts(uint64 *tuples, int *worker, Size *kb) {
 	*tuples = (uint64) MaxHeapTuplesPerPage;
 	*worker = ParallelWorkerNumber;

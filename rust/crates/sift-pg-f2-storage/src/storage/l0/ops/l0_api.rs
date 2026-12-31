@@ -1,15 +1,15 @@
-use crate::f2::storage::l0::ops::hot::{sift_r3_l0_dir_pages, sift_r3_l0_lock_range, sift_r3_l0_slab_is_dir};
+use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_href_rows;
-use crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan;
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::xlog::{sift_r3_l0_xlog_desc, sift_r3_l0_xlog_redo};
-use crate::f2::storage::l0::ops::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{c_char, c_void};
 use sift_abi::handles::*;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::pg_try_call;
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
     unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r.cast())) };
 }
@@ -38,7 +38,12 @@ pub unsafe fn sift_l0_slab_flush(
     unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| sift_r3_l0_slab_is_dir(rel, part_id, blk, ok)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |directory| {
+            *directory = SlabKind::of(&*rel, part_id as u32, blk)?.directory;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_l0_dir_pages(
     rel: *mut sift_abi::HostRel,
@@ -48,7 +53,12 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
     ctx: *mut c_void,
 ) {
     unsafe {
-        pg_result(rel, || sift_r3_l0_dir_pages(rel, part_id, anchor, visit, ctx));
+        pg_result(rel, || {
+            SlabWalk::new(&*rel, part_id as u32, anchor).try_for_each(|page| {
+                let page = page?;
+                pg_try_call(|| visit(ctx, page.blk, page.bytes().as_ptr().cast()))
+            })
+        });
     }
 }
 pub unsafe fn sift_l0_lock_range(
@@ -75,15 +85,5 @@ pub unsafe fn sift_href_rows(
 ) {
     unsafe {
         pg_result(index, || sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols));
-    }
-}
-pub unsafe extern "C" fn sift_l0_scan(
-    io: *const CL0PageIO,
-    anchor: u32,
-    v: *const CL0ScanVisitor,
-    follow_draining: bool,
-) {
-    unsafe {
-        pg_global::result(|| sift_r3_l0_scan(io, anchor, &*v, follow_draining));
     }
 }

@@ -16,7 +16,7 @@ use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::href::{SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM};
 use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_tail_widen_bounds_try;
 use crate::f2::storage::l0::ops::slab::chain_to_append;
-use crate::f2::storage::l0::ops::slab::sift_l0_slab_eff_limits;
+use crate::f2::storage::l0::ops::slab::slab_limits;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
 };
@@ -93,12 +93,9 @@ unsafe fn slab_place_batch(
     // SAFETY: the caller holds the page exclusively, and a batch begins with its length.
     let (page, batch) = unsafe { (page_mut(pg), l0_batch_bytes(rec)) };
     let head = BatchHeader::read(batch)?;
-    let (mut max_pages, mut max_rows) = (0, 0);
-    // SAFETY: the limits and the transaction counter are plain values.
-    let fxid = unsafe {
-        sift_l0_slab_eff_limits(&mut max_pages, &mut max_rows);
-        sift_r3_l0h_xid_fxid_at(sift_r3_l0h_next_fxid(), head.xmin)
-    };
+    let (max_pages, max_rows) = slab_limits();
+    // SAFETY: the transaction counter is a plain value.
+    let fxid = unsafe { sift_r3_l0h_xid_fxid_at(sift_r3_l0h_next_fxid(), head.xmin) };
     let chain_rows = nrows + u32::from(head.nrows);
     let append = SlabAppend { new_page, batch, fxid, chain_rows, seal: pages >= max_pages || chain_rows >= max_rows };
     append.ready(page)?.apply();
@@ -148,10 +145,7 @@ unsafe fn slab_add_page(
         let pgen = m.gen_id;
         let b_nrows = u32::from(l0_batch_rows(rec));
         let nr = c.rows + b_nrows;
-        let mut mp: u32 = 0;
-        let mut fr: u32 = 0;
-
-        sift_l0_slab_eff_limits(&mut mp, &mut fr);
+        let (mp, fr) = slab_limits();
         let seal = ((c.pages + 1) as u32) >= mp || nr >= fr;
         if c.reverse && { sift_vm_rmgr_active() } {
             let (buf, _) = crate::f2::storage::build::bl::bl_blk_open(rel, blk, 0, false, 0, 0)?;
@@ -232,10 +226,7 @@ unsafe fn slab_place_or_add(
             pg_ptr = p;
         }
         if buf != 0 && ({ sift_r3_pf_page_get_used(pg_ptr) } as usize) + (b_bytes as usize) <= SIFT_PAGE_PAYLOAD {
-            let mut mp: u32 = 0;
-            let mut fr: u32 = 0;
-
-            sift_l0_slab_eff_limits(&mut mp, &mut fr);
+            let (mp, fr) = slab_limits();
             let nr = c.rows + b_nrows;
             let seal = (c.pages as u32) >= mp || nr >= fr;
             if sift_vm_rmgr_active() {
@@ -350,9 +341,8 @@ pub(crate) unsafe fn slab_append_deleting(
         let lock = PartLock { rel, part_id };
         let mut tail = CSiftPartTailView::new_zeroed();
         part_tail_read_inner(rel, &entry, &mut tail)?;
-        let chain = chain_to_append(rel, part_id, tail.l0_head)?;
-        let (mut max_pages, mut max_rows) = (0, 0);
-        sift_l0_slab_eff_limits(&mut max_pages, &mut max_rows);
+        let chain = chain_to_append(&*rel, part_id as u32, tail.l0_head)?;
+        let (max_pages, _) = slab_limits();
         let has_room = !chain.live && !chain.sealed && (chain.pages + 1) as u32 <= max_pages;
         let (recs, count) = (dels.as_ptr().cast(), dels.len() as c_int);
         if !slab_pdel_can_place(rel, &entry, &tail, recs, count)? || !has_room {

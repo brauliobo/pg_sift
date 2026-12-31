@@ -1,11 +1,11 @@
 mod apply;
 pub mod scan;
+pub mod walk;
 pub(crate) use self::apply::{note_flush_dir_impl, shard_apply_impl};
-pub(crate) use self::scan::l0_scan_impl;
 pub use self::scan::{
     sift_l0_flush_epoch, sift_l0_flush_pause, sift_l0_flush_resume, sift_l0_hot_claim, sift_l0_hot_find,
     sift_l0_hot_init, sift_l0_hot_unpin, sift_l0_page_is_dir, sift_l0_shm_unload, sift_r3_l0_dir_create,
-    sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal, sift_r3_l0_scan,
+    sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal,
     sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -16,11 +16,11 @@ use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,
 };
 use crate::f2::storage::l0::ops::{
-    CL0Totals, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_NONE,
-    SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED,
-    SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
+    CL0Totals, INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_NONE, SIFT_L0_SHARD_ABS_MAX,
+    SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
+    SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
 };
-use crate::f2::storage::l0::uniq::{CL0HeapRef, CL0ShardDirData, CRelFileLocator};
+use crate::f2::storage::l0::uniq::{CL0ShardDirData, CRelFileLocator};
 use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_pf_page_seal};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -31,8 +31,6 @@ use sift_host::SiftError;
 const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_PROBES: usize = 32;
 const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-const CHAIN_PAGES_MAX: u32 = u16::MAX as u32 + 1;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CL0PageIO {
@@ -46,22 +44,6 @@ pub struct CL0PageIO {
     pub record_abort: Option<unsafe extern "C" fn(*mut c_void)>,
     pub read_lock: Option<unsafe extern "C" fn(*mut c_void, u32, u16) -> *const c_char>,
     pub read_unlock: Option<unsafe extern "C" fn(*mut c_void, u32)>,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CL0ScanVisitor {
-    pub batch: Option<unsafe extern "C" fn(*mut c_void, *const c_void)>,
-    pub refs: Option<unsafe extern "C" fn(*mut c_void, *const CL0HeapRef, u32)>,
-    pub page: Option<unsafe extern "C" fn(*mut c_void, u32, *const c_char)>,
-    pub after_page: Option<unsafe extern "C" fn(*mut c_void, u32)>,
-    pub slab: Option<unsafe extern "C" fn(*mut c_void, u32)>,
-    pub stop: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub ctx: *mut c_void,
-}
-impl Default for CL0ScanVisitor {
-    fn default() -> Self {
-        Self { batch: None, refs: None, page: None, after_page: None, slab: None, stop: None, ctx: ptr::null_mut() }
-    }
 }
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -94,7 +76,6 @@ pub struct CL0Flush {
     pub _pad1: u32,
 }
 const _: () = assert!(core::mem::size_of::<CL0PageIO>() == 80);
-const _: () = assert!(core::mem::size_of::<CL0ScanVisitor>() == 56);
 const _: () = assert!(core::mem::size_of::<CL0ShardShm>() == 128);
 const _: () = assert!(core::mem::size_of::<CL0Flush>() == 56);
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards as sift_r3_l0s_gc_lock_shards;
@@ -143,10 +124,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
         )
     }
 }
-pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try, sift_r3_l0s_visit_page_try,
-    sift_r3_l0s_visit_refs_try, sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
-};
+pub use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0s_call_anchor_try;
 #[repr(C)]
 struct CPgPageHdr {
     _lsn: u64,
@@ -297,121 +275,4 @@ fn key_take(e: &mut CL0ShardShm, loc: &CRelFileLocator, part_id: u64) -> bool {
     fence(Ordering::Release);
     e.claimed.store(g.wrapping_add(2).max(2), Ordering::Release);
     true
-}
-fn chain_step(walked: &mut u32, blk: u32) -> Result<(), SiftError> {
-    *walked += 1;
-    if *walked > CHAIN_PAGES_MAX {
-        return Err(corrupt_err(format!(
-            "sift: the L0 chain through block {blk} is longer than {CHAIN_PAGES_MAX} pages"
-        )));
-    }
-    sift_pg_base::pg::check_interrupts()?;
-    Ok(())
-}
-fn scan_unlock(io: *const CL0PageIO, v: &CL0ScanVisitor, blk: u32) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_l0h_io_rdunlock(io, blk);
-        if v.after_page.is_some() {
-            sift_r3_l0s_visit_after_try(v, blk)?;
-        }
-        Ok(())
-    }
-}
-fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
-    if v.stop.is_none() {
-        return Ok(false);
-    }
-    let mut st = false;
-    unsafe { sift_r3_l0s_visit_stop_try(v, &mut st) }?;
-    Ok(st)
-}
-fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
-    unsafe {
-        let lower = (*pg.cast::<CPgPageHdr>()).pd_lower as usize;
-        let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
-        if lower < first || lower > 8192 {
-            return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
-        }
-        let mut rem = sift_pg_base::guard::opt_slice(pg.cast::<u8>().add(first), lower.saturating_sub(first));
-        while !rem.is_empty() {
-            if rem.len() < SIFT_L0_COMPACT_HDR {
-                return Err(corrupt_err("sift: truncated L0 batch header"));
-            }
-            let rec = rem.as_ptr();
-            let bytes = (rec.add(4).cast::<u32>().read_unaligned()) as usize;
-            let flags = rec.add(2).cast::<u16>().read_unaligned();
-            let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 { SIFT_L0_COMPACT_HDR } else { 96 };
-            if bytes <= hdr || !bytes.is_multiple_of(8) || bytes > rem.len() {
-                return Err(corrupt_err(format!(
-                    "sift: an L0 batch record of {bytes} bytes is not one (its header takes {hdr}, and a record is a multiple of 8 bytes)"
-                )));
-            }
-            if v.batch.is_some() {
-                sift_r3_l0s_visit_batch_try(v, rec.cast())?;
-            }
-            if visit_stop(v)? {
-                return Ok(false);
-            }
-            rem = &rem[bytes..];
-        }
-        Ok(true)
-    }
-}
-fn scan_slab_chain(
-    io: *const CL0PageIO,
-    tail: u32,
-    v: &CL0ScanVisitor,
-    first_pg: *const c_char,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let (mut walked, mut blk) = (0u32, tail);
-        while blk != INVALID_BLOCK_NUMBER {
-            let pg = if !first_pg.is_null() && walked == 0 {
-                first_pg
-            } else {
-                sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?
-            };
-            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
-            let (flags, prev) = ((*sl).flags, (*sl).link_blk);
-            let prows = ((*sl).page_rows) as u32;
-            if v.page.is_some()
-                && let Err(e) = sift_r3_l0s_visit_page_try(v, blk, pg)
-            {
-                sift_r3_l0h_io_rdunlock(io, blk);
-                return Err(e);
-            }
-            if (flags & SIFT_L0_SLAB_HEAPREF) != 0 {
-                let need = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize + (prows as usize) * 12;
-                if need > 8192 {
-                    sift_r3_l0h_io_rdunlock(io, blk);
-                    return Err(corrupt_err("sift: heapref slab page row count exceeds page"));
-                }
-                if v.refs.is_some() {
-                    let rptr = sl.add(1).cast::<CL0HeapRef>();
-                    if let Err(e) = sift_r3_l0s_visit_refs_try(v, rptr, prows) {
-                        sift_r3_l0h_io_rdunlock(io, blk);
-                        return Err(e);
-                    }
-                }
-            } else {
-                match scan_batches(pg, v) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        scan_unlock(io, v, blk)?;
-                        return Ok(false);
-                    }
-                    Err(e) => {
-                        sift_r3_l0h_io_rdunlock(io, blk);
-                        return Err(e);
-                    }
-                }
-            }
-            scan_unlock(io, v, blk)?;
-            blk = prev;
-            if blk != INVALID_BLOCK_NUMBER {
-                chain_step(&mut walked, blk)?;
-            }
-        }
-        Ok(true)
-    }
 }

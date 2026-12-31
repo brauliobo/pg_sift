@@ -1,6 +1,7 @@
 use super::op_dispatch::*;
 use super::types::{CConjunctInit, CPartPreds, CScanOp, CScanPgInfo, CSiftCfiltPred};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::f2::storage::l0::ops::slab::read_slab;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -625,21 +626,14 @@ pub(super) fn scan_read_l0_slab_rows(
     used: *const bool,
 ) -> Result<*mut CSiftRowBuf, SiftError> {
     unsafe {
-        pg_try(move || {
-            let f = &*f;
-            let rb = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new((&raw const f.spec).cast());
-            let head = if l0_head != PG_INVALID_BLOCK { l0_head } else { part_l0_head(rel, e) };
-            crate::f2::storage::l0::ops::slab::sift_l0_slab_read_cols(
-                rel,
-                (*e).part_id,
-                head,
-                rb.cast(),
-                &raw const f.spec,
-                snap,
-                if all_used { ptr::null() } else { used },
-            );
-            rb.cast()
-        })
+        let spec = &raw const (*f).spec;
+        let (rows, head) = pg_try(move || {
+            let rows = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast());
+            (rows, if l0_head != PG_INVALID_BLOCK { l0_head } else { part_l0_head(rel, e) })
+        })?;
+        let want_cols = if all_used { ptr::null() } else { used };
+        read_slab(&*rel, (*e).part_id, head, rows.cast(), spec, snap, 0, want_cols)?;
+        Ok(rows.cast())
     }
 }
 pub(super) fn scan_rowbuf_views(

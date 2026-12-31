@@ -1,11 +1,18 @@
+use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
-use crate::f2::storage::abi::structs::CSiftL0Flush;
 use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::ops::href::sift_r3_l0h_next_fxid;
+use crate::f2::storage::l0::ops::shard_dir::CL0Flush;
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::SiftL0GroupCommit;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
+const RELEASE_PAGES: usize = 128;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CL0Totals {
@@ -15,13 +22,12 @@ pub struct CL0Totals {
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 use crate::f2::storage::build::granule_hooks::{
-    sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
-    sift_f2d_uniq_filter_finish,
+    sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try, sift_f2d_uniq_filter_finish,
 };
 use crate::f2::storage::build::hooks::{sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
 use crate::f2::storage::root::stor::{
-    CL0GcReq, sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_slab_chain_rows_try,
-    sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
+    CL0GcReq, sift_f2d_l0_gc_submit_try, sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock,
+    sift_f2d_part_stripe_unlock,
 };
 /* ---- 1. l0/group_commit.c ---- */
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
@@ -63,34 +69,31 @@ pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld
     }
 }
 /* ---- 2. l0/shard_retire.c ---- */
-pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
-    unsafe { pg_global::result(|| sift_rs_l0_dir_release(p_0, p_1, p_2)) };
-}
-pub unsafe fn sift_rs_l0_dir_release(
-    io: *const c_void,
-    anchor: u32,
-    follow_draining: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_f2d_l0_dir_release_try(io.cast(), anchor, follow_draining) }
-}
-pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_l0_flush_retire(p_0.cast())) };
-}
-pub unsafe fn sift_rs_l0_flush_retire(f: *mut CSiftL0Flush) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let fl = &*f.cast::<CSiftL0Flush>();
-        let io = fl.io;
-        let old_dir = fl.old_dir;
-        let active_dir = fl.active_dir;
-        let repl = fl.replacement;
-        sift_f2d_l0_dir_release_try(io.cast(), old_dir, true)?;
-        if repl == INVALID_BLOCK_NUMBER {
-            sift_f2d_l0_dir_release_try(io.cast(), active_dir, false)?;
-        } else {
-            sift_f2d_l0_io_release_one_try(io, active_dir)?;
+/// Gives the pages of the slab at `anchor` back, with those of the directories which drain if `draining`.
+pub(crate) fn dir_release(rel: &HostRel, part_id: u32, anchor: u32, draining: bool) -> Result<(), SiftError> {
+    let walk = SlabWalk::new(rel, part_id, anchor);
+    let mut walk = if draining { walk } else { walk.only_active() }.map(|page| page.map(|page| page.blk));
+    loop {
+        let blocks = walk.by_ref().take(RELEASE_PAGES).collect::<Result<Vec<_>, _>>()?;
+        if blocks.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        release_pages(rel, &blocks)?;
     }
+}
+
+fn release_pages(rel: &HostRel, blocks: &[u32]) -> Result<(), SiftError> {
+    let pages: Vec<_> = blocks.iter().map(|&start| CSiftExtent { start, nblocks: 1 }).collect();
+    release_inner(ptr::from_ref(rel).cast_mut(), &pages, unsafe { sift_r3_l0h_next_fxid() })
+}
+
+/// Gives the pages back that a flush published without.
+pub(crate) fn flush_retire(rel: &HostRel, part_id: u32, flush: &CL0Flush) -> Result<(), SiftError> {
+    dir_release(rel, part_id, flush.old_dir, true)?;
+    if flush.replacement == INVALID_BLOCK_NUMBER {
+        return dir_release(rel, part_id, flush.active_dir, false);
+    }
+    release_pages(rel, &[flush.active_dir])
 }
 pub unsafe fn sift_l0_dir_totals(
     io: *const c_void,

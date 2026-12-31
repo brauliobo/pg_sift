@@ -7,19 +7,22 @@ use crate::f2::manifest::col_delta::CSiftColDeltaChain;
 use crate::f2::manifest::col_delta_diff::CSiftF2DiffResult;
 use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaGranMap};
 use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
-use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC};
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
-use crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB;
+use crate::f2::storage::l0::batch_codec::sift_rs_l0_batch_tids;
 use crate::f2::storage::store::types::CSiftGranuleView;
 use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap};
+use sift_abi::bytes::{u16_at, u32_at};
+use sift_abi::{HostRel, HostSnap, SIFT_RS_BLCKSZ};
+use sift_f2_l0::l0_wire::{L0SlabPageHeader, SIFT_L0_HEAPREF_CAP};
+use sift_f2_l0::slab_read::{SlabBatches, slab_refs};
+use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 pub use sift_pg_table::leaf::CColHostVis;
 use sift_pg_table::types::CTxnStage;
 #[repr(C)]
@@ -56,10 +59,6 @@ struct CDeltaOps {
     _close: *const c_void,
     writer: *const CDeltaWriterOps,
 }
-use sift_f2_wire::col_delta_pg_leaves_records::{CL0BatchHeaderPrefix, CL0SlabPageData};
-const _: () = assert!(size_of::<CL0SlabPageData>() == 40);
-use crate::storage::l0::uniq::CL0HeapRef;
-const _: () = assert!(size_of::<CL0HeapRef>() == 12);
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
 #[inline]
@@ -490,77 +489,44 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
         })
     }
 }
-pub unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut bool) -> bool {
-    unsafe {
-        let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg) == SIFT_PT_L0_SLAB
-            && !crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir(pg);
-        *is_data = data;
-        if !data {
-            return true;
-        }
-        let sl =
-            &*crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(pg.cast_mut()).cast::<CL0SlabPageData>();
-        sl.magic == SIFT_L0_SLAB_MAGIC && crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pg.cast(), false)
-    }
-}
-
-pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
+/// Gives `on_tid` the heap address of every row on a slab page which the snapshot of `xc` sees.
+///
+/// # Safety
+/// `spec` must be the spec of the parts of `index`.
+pub(crate) unsafe fn visit_slab_tids(
     index: *mut HostRel,
     blk: u32,
-    pg: *const c_char,
+    page: &[u8; SIFT_RS_BLCKSZ],
     spec: *const CSiftPartSpec,
-    xc: *mut c_void,
-    on_tid: unsafe fn(*mut c_void, u64),
-    arg: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut bad_batch = false;
-        let bad_p = &raw mut bad_batch;
-        sift_pg_base::pg::pg_try_call(move || {
-            let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(pg.cast_mut());
-            let sl = &*data.cast::<CL0SlabPageData>();
-            if (sl.flags & SIFT_L0_SLAB_HEAPREF) != 0 {
-                let refs = data.add(size_of::<CL0SlabPageData>()).cast::<CL0HeapRef>();
-                for hr in sift_pg_base::guard::opt_slice(refs, usize::from(sl.page_rows)) {
-                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc.cast(), hr.xmin, 0) {
-                        let bno = u64::from(hr.ctid.block());
-                        on_tid(arg, (bno << 16) | u64::from(hr.ctid.ip_posid));
-                    }
-                }
-            } else {
-                let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(pg);
-                let mut off = size_of::<CL0SlabPageData>() as u32;
-                for i in 0..c_int::from(sl.nbatches) {
-                    let bp = crate::f2::storage::l0::ops::slab::sift_l0_page_batch_at(index, blk, i, data, used, off);
-                    let b = &*bp.cast::<CL0BatchHeaderPrefix>();
-                    off = off.wrapping_add(b.bytes);
-                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc.cast(), b.xmin, b.cmin) {
-                        let nrows = usize::from(b.nrows);
-                        if nrows > SIFT_L0_MICRO_MIN {
-                            *bad_p = true;
-                            return;
-                        }
-                        let mut tids = [0u64; SIFT_L0_MICRO_MIN];
-                        crate::f2::storage::l0::batch_codec::sift_l0_batch_tids(
-                            index.cast(),
-                            bp.cast(),
-                            spec.cast(),
-                            tids.as_mut_ptr(),
-                        );
-                        for &t in tids.iter().take(nrows) {
-                            on_tid(arg, t);
-                        }
-                    }
-                }
-            }
-        })?;
-        if bad_batch {
-            let msg = std::ffi::CString::new(format!("Block {blk}: slab batch exceeds the micro-batch size."))
-                .unwrap_or_default();
-            return sift_pg_base::host_result!(super::sift_cd_pg_corrupt_try(index, msg.as_ptr(), 0, false));
-        }
-        Ok(())
+    xc: &mut CXidCache,
+    mut on_tid: impl FnMut(u64) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let xc = ptr::from_mut(xc).cast();
+    let inserted = |xmin, cmin| unsafe { crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, xmin, cmin) };
+    if L0SlabPageHeader::of(page).is_heapref() {
+        let (refs, mut seen) = (slab_refs(page)?, [false; SIFT_L0_HEAPREF_CAP]);
+        // SAFETY: nothing in the closure has to be dropped.
+        unsafe { pg_try_call(|| seen.iter_mut().zip(refs.clone()).for_each(|(seen, r)| *seen = inserted(r.xmin, 0))) }?;
+        return refs.zip(seen).filter(|&(_, seen)| seen).try_for_each(|(r, _)| on_tid(r.tid()));
     }
+    for batch in SlabBatches::of(page)? {
+        let batch = batch?;
+        let (nrows, xmin, cmin) = (usize::from(u16_at(batch, 0)), u32_at(batch, 8), u32_at(batch, 12));
+        // SAFETY: nothing in the closure has to be dropped.
+        if !unsafe { pg_try_call(|| inserted(xmin, cmin)) }? {
+            continue;
+        }
+        if nrows > SIFT_L0_MICRO_MIN {
+            let msg = format!("Block {blk}: slab batch exceeds the micro-batch size.");
+            let msg = std::ffi::CString::new(msg).unwrap_or_default();
+            return Err(super::cd_corrupt(index, msg.as_ptr(), 0, false));
+        }
+        let mut tids = [0u64; SIFT_L0_MICRO_MIN];
+        // SAFETY: the batch is a whole record of at most as many rows, and the caller promises the spec.
+        unsafe { sift_rs_l0_batch_tids(index, batch.as_ptr(), spec, tids.as_mut_ptr()) }?;
+        tids[..nrows].iter().try_for_each(|&tid| on_tid(tid))?;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
     visit: *mut c_void,

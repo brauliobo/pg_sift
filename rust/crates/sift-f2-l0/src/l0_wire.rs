@@ -1,8 +1,9 @@
 //! Format 2.0–2.5 L0 slab, sharded directory (`L0SD`), heap-reference (`SiftL0HeapRef`),
 //! and batch header wire definitions matching `src/col/f2/l0/{slab,shard_dir,href,xlog}.h`.
 
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::xid::fxid_older;
-use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
 
 use crate::wire::{
@@ -14,10 +15,10 @@ pub const SIFT_L0_SLAB_MAGIC: u32 = 0x4C30_5342; // "L0SB"
 pub const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344; // "L0SD"
 
 pub const SIFT_L0_SLAB_SEALED: u16 = 1 << 0;
-pub(crate) const SIFT_L0_SLAB_SHARD_DIR: u16 = 1 << 1;
+pub const SIFT_L0_SLAB_SHARD_DIR: u16 = 1 << 1;
 pub const SIFT_L0_SLAB_REV: u16 = 1 << 2;
 pub const SIFT_L0_SLAB_HEAPREF: u16 = 1 << 3;
-pub(crate) const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 1 << 4;
+pub const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 1 << 4;
 
 pub(crate) const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
 pub const SIFT_L0_SLAB_FLUSH_ROWS: u32 = 4096;
@@ -37,7 +38,7 @@ pub const SIFT_L0_FLUSH_RUNNING: u32 = 4;
 
 pub(crate) const SIFT_L0_HREF_MIDTXN: u16 = 1 << 0;
 pub(crate) const SIFT_L0_HREF_UPDATE_NEW: u16 = 1 << 1;
-pub(crate) const SIFT_L0_HREF_WIRE_SIZE: usize = 12;
+pub const SIFT_L0_HREF_WIRE_SIZE: usize = 12;
 pub const SIFT_L0_HEAPREF_CAP: usize = SIFT_L0_SLAB_ROOM / SIFT_L0_HREF_WIRE_SIZE; // 676
 
 /// Wire 40-byte `SiftL0SlabPageData`.
@@ -84,22 +85,21 @@ impl L0SlabPageHeader {
         put_u64(dst, 32, self.max_xid);
     }
 
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_L0_SLAB_HDR_SIZE {
-            return Err(corrupt("L0 slab page header truncated"));
+    /// Reads the header of a slab page.
+    pub fn of(page: &[u8; BLCKSZ]) -> Self {
+        let raw = &page[SIFT_PAGE_DATA_OFFSET..];
+        Self {
+            magic: u32_at(raw, 0),
+            flags: u16_at(raw, 4),
+            nbatches: u16_at(raw, 6),
+            crc32c: u32_at(raw, 8),
+            link_blk: u32_at(raw, 12),
+            page_rows: u16_at(raw, 16),
+            chain_pages: u16_at(raw, 18),
+            chain_rows: u32_at(raw, 20),
+            min_xid: u64_at(raw, 24),
+            max_xid: u64_at(raw, 32),
         }
-        Ok(Self {
-            magic: read_u32(buf, 0)?,
-            flags: read_u16(buf, 4)?,
-            nbatches: read_u16(buf, 6)?,
-            crc32c: read_u32(buf, 8)?,
-            link_blk: read_u32(buf, 12)?,
-            page_rows: read_u16(buf, 16)?,
-            chain_pages: read_u16(buf, 18)?,
-            chain_rows: read_u32(buf, 20)?,
-            min_xid: read_u64(buf, 24)?,
-            max_xid: read_u64(buf, 32)?,
-        })
     }
 
     #[inline]
@@ -113,7 +113,7 @@ impl L0SlabPageHeader {
     }
 
     #[inline]
-    pub(crate) const fn is_heapref(&self) -> bool {
+    pub const fn is_heapref(&self) -> bool {
         (self.flags & SIFT_L0_SLAB_HEAPREF) != 0
     }
 }
@@ -237,15 +237,9 @@ impl L0HeapRef {
         put_u32(dst, 8, self.xmin);
     }
 
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        let hi = u32::from(read_u16(buf, 0)?);
-        let lo = u32::from(read_u16(buf, 2)?);
-        Ok(Self {
-            block: (hi << 16) | lo,
-            offset: read_u16(buf, 4)?,
-            flags: read_u16(buf, 6)?,
-            xmin: read_u32(buf, 8)?,
-        })
+    pub fn from_wire(raw: &[u8; SIFT_L0_HREF_WIRE_SIZE]) -> Self {
+        let block = (u32::from(u16_at(raw, 0)) << 16) | u32::from(u16_at(raw, 2));
+        Self { block, offset: u16_at(raw, 4), flags: u16_at(raw, 6), xmin: u32_at(raw, 8) }
     }
 }
 
@@ -254,10 +248,8 @@ pub fn l0_slab_sum_ok(page: &[u8; BLCKSZ], allow_dir: bool) -> bool {
     let Ok(pr) = PageReader::open(page) else {
         return false;
     };
-    let Ok(hdr) = L0SlabPageHeader::decode(pr.payload()) else {
-        return false;
-    };
-    if hdr.magic != SIFT_L0_SLAB_MAGIC {
+    let hdr = L0SlabPageHeader::of(page);
+    if hdr.magic != SIFT_L0_SLAB_MAGIC || pr.payload().len() < SIFT_L0_SLAB_HDR_SIZE {
         return false;
     }
     if hdr.is_dir() && !allow_dir {
@@ -272,104 +264,12 @@ pub fn l0_slab_sum_ok(page: &[u8; BLCKSZ], allow_dir: bool) -> bool {
     }
 }
 
-/// Summary of a validated L0 slab page header + PG header metadata.
-#[derive(Copy, Clone, Debug)]
-pub struct SlabPageSummary {
-    pub hdr: L0SlabPageHeader,
-    pub lsn: u64,
-    pub used: u32,
-}
-
 /// Reads PostgreSQL `PageGetLSN` from an 8 KiB page buffer.
 #[inline]
 pub fn slab_page_lsn(page: &[u8; BLCKSZ]) -> u64 {
     let hi = u32::from_le_bytes([page[0], page[1], page[2], page[3]]);
     let lo = u32::from_le_bytes([page[4], page[5], page[6], page[7]]);
     (u64::from(hi) << 32) | u64::from(lo)
-}
-
-/// Validates an L0 slab page (opaque type/part_id, magic, checksum, and optional
-/// minimum payload size) and returns its decoded summary (`check_slab`).
-pub fn inspect_slab_page(
-    page: &[u8; BLCKSZ],
-    blk: u32,
-    part_id: u32,
-    require_hdr_used: bool,
-) -> Result<SlabPageSummary, SiftError> {
-    let pr = PageReader::open(page)?;
-    pr.expect(SiftPageType::L0Slab, 0, part_id)?;
-    let pay = pr.payload();
-    let used = pay.len() as u32;
-    let hdr = L0SlabPageHeader::decode(pay)?;
-    if hdr.magic != SIFT_L0_SLAB_MAGIC
-        || !l0_slab_sum_ok(page, false)
-        || (require_hdr_used && (used as usize) < SIFT_L0_SLAB_HDR_SIZE)
-    {
-        return Err(SiftError::corrupt_index(format!("Block {blk}: the slab of partition {part_id} is damaged.")));
-    }
-    Ok(SlabPageSummary { hdr, lsn: slab_page_lsn(page), used })
-}
-
-/// Validates an L0 heap-reference slab page and extracts
-/// `(lsn, page_rows, max_xid, next_blk, tid_min, tid_max)` (`sift_r3_l0c_slab_tid_bounds_try`).
-pub fn inspect_href_page_tids(
-    page: &[u8; BLCKSZ],
-    blk: u32,
-    part_id: u32,
-) -> Result<(u64, u16, u64, u32, u64, u64), SiftError> {
-    let pr = PageReader::open(page)?;
-    pr.expect(SiftPageType::L0Slab, 0, part_id)?;
-    let pay = pr.payload();
-    let hdr = L0SlabPageHeader::decode(pay)?;
-    if hdr.magic != SIFT_L0_SLAB_MAGIC || usize::from(hdr.page_rows) > SIFT_L0_HEAPREF_CAP {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blk}: the reference page of partition {part_id} holds {} references.",
-            hdr.page_rows
-        )));
-    }
-    if !l0_slab_sum_ok(page, false) {
-        return Err(SiftError::corrupt_index(format!(
-            "Block {blk}: the reference page of partition {part_id} fails its checksum."
-        )));
-    }
-    let mut tmin = u64::MAX;
-    let mut tmax = 0u64;
-    let refs_raw = &page[24 + SIFT_L0_SLAB_HDR_SIZE..];
-    for i in 0..usize::from(hdr.page_rows) {
-        let off = i * SIFT_L0_HREF_WIRE_SIZE;
-        let hr = L0HeapRef::decode(&refs_raw[off..off + SIFT_L0_HREF_WIRE_SIZE])?;
-        let t = hr.tid();
-        if t < tmin {
-            tmin = t;
-        }
-        if t > tmax {
-            tmax = t;
-        }
-    }
-    Ok((slab_page_lsn(page), hdr.page_rows, hdr.max_xid, hdr.link_blk, tmin, tmax))
-}
-
-/// Accumulates one L0 slab page into a chain stamp (`tb_page` / `sift_l0_slab_stamp`).
-#[inline]
-pub fn slab_stamp_accumulate(
-    lsn: &mut u64,
-    pages: &mut u32,
-    count: &mut u64,
-    max_xid: &mut u64,
-    page_lsn: u64,
-    is_slab_non_dir: bool,
-    page_rows: u16,
-    page_max_xid: u64,
-) {
-    *lsn = lsn.wrapping_add(page_lsn);
-    *pages = pages.saturating_add(1);
-    if !is_slab_non_dir {
-        return;
-    }
-    *count = count.saturating_add(u64::from(page_rows));
-    if *max_xid == INVALID_FULL_XID || page_max_xid > *max_xid {
-        *max_xid = page_max_xid;
-    }
 }
 
 /// Returns `true` when an unsealed slab chain has room for `add_pages` more pages.
@@ -433,17 +333,15 @@ pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
     let new_lower = (lower + rec.len()) as u16;
     pg[12..14].copy_from_slice(&new_lower.to_le_bytes());
     let nrows = u16::from_le_bytes([rec[0], rec[1]]);
-    let pay = &mut pg[24..24 + SIFT_L0_SLAB_HDR_SIZE];
-    if let Ok(mut hdr) = L0SlabPageHeader::decode(pay) {
-        hdr.nbatches = hdr.nbatches.saturating_add(1);
-        hdr.page_rows = hdr.page_rows.saturating_add(nrows);
-        hdr.chain_rows = hdr.chain_rows.saturating_add(u32::from(nrows));
-        hdr.min_xid = fxid_older(hdr.min_xid, fxid);
-        if hdr.max_xid == INVALID_FULL_XID || fxid > hdr.max_xid {
-            hdr.max_xid = fxid;
-        }
-        hdr.encode(pay);
+    let mut hdr = L0SlabPageHeader::of(pg);
+    hdr.nbatches = hdr.nbatches.saturating_add(1);
+    hdr.page_rows = hdr.page_rows.saturating_add(nrows);
+    hdr.chain_rows = hdr.chain_rows.saturating_add(u32::from(nrows));
+    hdr.min_xid = fxid_older(hdr.min_xid, fxid);
+    if hdr.max_xid == INVALID_FULL_XID || fxid > hdr.max_xid {
+        hdr.max_xid = fxid;
     }
+    hdr.encode(&mut pg[SIFT_PAGE_DATA_OFFSET..]);
 }
 
 /// Computes desired flush state (`SIFT_L0_FLUSH_*`) from directory totals (`note_flush_dir`).
@@ -527,10 +425,7 @@ pub const fn href_eff_limits(flush_rows_lim: u32) -> (u32, u32, u32) {
 /// Returns whether an 8 KiB L0 slab or shard-directory page holds heap references.
 #[inline]
 pub fn slab_page_is_href(page: &[u8; BLCKSZ]) -> bool {
-    let hdr_off = sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
-    let Ok(hdr) = L0SlabPageHeader::decode(&page[hdr_off..]) else {
-        return false;
-    };
+    let hdr = L0SlabPageHeader::of(page);
     if hdr.is_dir() {
         L0ShardDirData::decode(page, INVALID_BLOCK_NO).is_ok_and(|d| d.is_heapref())
     } else {
@@ -544,9 +439,7 @@ pub fn href_page_takes(page: &[u8; BLCKSZ], n: u32, in_place: bool, flush_rows_l
     const MICRO_MIN: u32 = 256;
     const HREF_MAX_PAGES: u32 = 16;
     const HREF_CAP: u32 = 676;
-    let Ok(hdr) = L0SlabPageHeader::decode(&page[sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET..]) else {
-        return false;
-    };
+    let hdr = L0SlabPageHeader::of(page);
     if hdr.is_dir() {
         return false;
     }
@@ -578,9 +471,4 @@ pub const fn l0_hot_result(hot: u32) -> Option<i32> {
         3 => Some(1), // SIFT_L0_OTHER_KIND -> SIFT_L0_NO_ROOM
         _ => None,
     }
-}
-
-#[inline]
-fn corrupt(msg: &str) -> SiftError {
-    SiftError::corrupt_index(format!("sift l0: {msg}"))
 }

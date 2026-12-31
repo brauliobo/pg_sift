@@ -1,4 +1,3 @@
-use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::common::corrupt_err;
@@ -15,6 +14,7 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
+use crate::f2::storage::l0::ops::slab_flush_rows;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy:
     flags
 }
 pub(crate) fn sift_l0_grace_due(rows: u32, pages: u32, inserters_settled: bool) -> bool {
-    let lim = unsafe { sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), 4096) } as u32;
+    let lim = slab_flush_rows();
     rows >= lim / 2 || pages >= SIFT_L0_GRACE_PAGES || inserters_settled
 }
 

@@ -1,3 +1,4 @@
+use crate::f2::storage::l0::ops::shard_dir::walk::slab_rows;
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::frame::global as pg_global;
@@ -34,7 +35,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
         let pd = if want_rows { sift_abi::pg::INVALID_BLOCK_NUMBER } else { tv.pd_head };
         let mut rows = 0u64;
         if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(rel, (*e).part_id, tv.l0_head, &mut rows)?;
+            rows = slab_rows(&*rel, (*e).part_id as u32, tv.l0_head)?;
         }
         Ok((l0, pd, rows))
     }

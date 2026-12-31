@@ -110,21 +110,6 @@ pub struct CSiftManifestRead {
     pub _pad0: u32,
 }
 sift_pg_base::from_zeros!(CSiftManifestRead);
-/// C-ABI mirror of `SiftL0Flush` (`src/col/f2/l0/shard_dir.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftL0Flush {
-    pub io: *const c_void,
-    pub gc: *mut c_void,
-    pub shm: *mut c_void,
-    pub old_dir: u32,
-    pub active_dir: u32,
-    pub replacement: u32,
-    pub _pad0: u32,
-    pub floor: u64,
-    pub flush_now_pages: u32,
-    pub _pad1: u32,
-}
 pub use sift_f2_wire::abi_structs_abi_types::{
     CSiftByteRange, CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftDerivedListHdr, CSiftPreaggSecHdr,
     CSiftTransformEvent, CSiftTransformState,
@@ -366,7 +351,6 @@ const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftRows>() == 320);
 const _: () = assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
 const _: () = assert!(core::mem::size_of::<CSiftManifestRead>() == 32);
-const _: () = assert!(core::mem::size_of::<CSiftL0Flush>() == 56);
 const _: () = assert!(core::mem::size_of::<CStageColView>() == 80);
 const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 const _: () = assert!(core::mem::size_of::<CSiftEpochSinkSlot>() == 104);

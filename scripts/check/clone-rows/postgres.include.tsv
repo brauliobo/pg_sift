@@ -33,7 +33,6 @@
 20	struct	SiftAggTopNSpec
 8	struct	SiftAggTotalsHdr
 20	struct	SiftBuildSharedCodecs
-11	struct	SiftCell
 13	struct	SiftCfiltPred
 8	struct	SiftColDeltaPrune
 21	struct	SiftColIn
@@ -64,7 +63,6 @@
 26	struct	SiftGranVecCursor
 7	struct	SiftGranuleColDigest
 18	struct	SiftGranuleIn
-14	struct	SiftHrefIo
 6	struct	SiftHrefVis
 7	struct	SiftHugeBytes
 15	struct	SiftHybClassItem

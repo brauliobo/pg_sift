@@ -1,24 +1,22 @@
 use crate::f2::storage::common::{corrupt_err, scope_alloc, write_opt};
 use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabWalk, slab_stamp};
 use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
-use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab_rows_into};
-use crate::f2::storage::l0::ops::slab::{sift_r3_l0_page_batch_at, sift_r3_l0_slab_stamp};
+use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab};
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
 use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
-    SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, inspect_slab_page, l0_slab_sum_ok, slab_page_lsn,
+    SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, l0_slab_sum_ok, slab_page_lsn,
 };
-use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_wire::page::{PageReader, SiftPageType};
-use std::collections::HashSet;
+use sift_f2_wire::page_ops::{page_get_used, page_opaque_gen};
 struct UniqRowBufGuard(*mut CRowBuf);
 impl Drop for UniqRowBufGuard {
     fn drop(&mut self) {
@@ -40,12 +38,12 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     out: *mut CChainStamp,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let bg = BufGuard::read_share(index, tail)?;
+        let bg = BufGuard::read_share(&*index, tail)?;
         let page = bg.page();
         let pr = PageReader::open(page)?;
         pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
         let pay = pr.payload();
-        let hdr = L0SlabPageHeader::decode(pay)?;
+        let hdr = L0SlabPageHeader::of(page);
         if hdr.magic != SIFT_L0_SLAB_MAGIC || !l0_slab_sum_ok(page, want_dir) {
             return Err(corrupt_err(format!("Block {tail}: the slab of partition {} is damaged.", part_id as u32)));
         }
@@ -82,11 +80,11 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     prev_out: &mut u32,
     refs_out: *mut CL0HeapRef,
 ) -> Result<(), sift_host::SiftError> {
-    let bg = BufGuard::read_share(index, blk)?;
+    let bg = BufGuard::read_share(unsafe { &*index }, blk)?;
     let page = bg.page();
     let pr = PageReader::open(page)?;
     pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
-    let hdr = L0SlabPageHeader::decode(pr.payload())?;
+    let hdr = L0SlabPageHeader::of(page);
     let prows = usize::from(hdr.page_rows);
     if hdr.magic != SIFT_L0_SLAB_MAGIC
         || (hdr.flags & SIFT_L0_SLAB_HEAPREF) == 0
@@ -146,45 +144,22 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         if rev {
             let (mut tail_gen, mut tail_batches, mut tail_used) = (0u64, 0u32, 0u32);
             let mut matched = false;
-            let mut seen = HashSet::new();
-            let mut blk = tail;
-            while blk != INVALID_BLOCK_NO {
-                if !seen.insert(blk) {
-                    return Err(corrupt_err(format!(
-                        "Block {blk}: cycle in the L0 slab chain of partition {}.",
-                        part_id as u32
-                    )));
+            for page in SlabWalk::new(&*index, part_id as u32, tail) {
+                let page = page?;
+                page.check()?;
+                let (generation, used) = (page_opaque_gen(page.bytes()), page_get_used(page.bytes()));
+                let batches = u32::from(page.header.nbatches);
+                if page.blk == tail {
+                    (tail_gen, tail_batches, tail_used) = (generation, batches, used);
                 }
-                let bg = BufGuard::read_share(index, blk)?;
-                let page = bg.page();
-                let pr = PageReader::open(page)?;
-                let pgen = pr.opaque().generation;
-                let info = inspect_slab_page(page, blk, part_id as u32, true)?;
-                let (nb, prev) = (info.hdr.nbatches, info.hdr.link_blk);
-                if blk == tail {
-                    tail_gen = pgen;
-                    tail_batches = u32::from(nb);
-                    tail_used = info.used;
-                }
-                let (mut start_b, mut off) = (0u16, SIFT_L0_SLAB_HDR_SIZE as u32);
-                if s_stamped && blk == s_blk && pgen == s_pgen && u32::from(nb) >= s_nrefs && info.used >= s_pused {
-                    start_b = s_nrefs as u16;
-                    off = s_pused;
-                    matched = true;
-                }
-                let pay_ptr = page.as_ptr().add(24).cast();
-                for i in start_b..nb {
-                    let mut bptr = ptr::null();
-                    sift_r3_l0_page_batch_at(index.cast(), blk, c_int::from(i), pay_ptr, info.used, off, &mut bptr)?;
-                    sift_rs_l0_decode_batch_cols(index, rb_ptr.cast(), spec, bptr.cast::<u8>(), 0, ptr::null())?;
-                    let bh = sift_pg_base::guard::opt_slice(bptr.cast::<u8>(), 8);
-                    let bbytes = u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]);
-                    off = off.saturating_add(bbytes);
+                matched =
+                    s_stamped && page.blk == s_blk && generation == s_pgen && batches >= s_nrefs && used >= s_pused;
+                for batch in page.batches()?.skip(if matched { s_nrefs as usize } else { 0 }) {
+                    sift_rs_l0_decode_batch_cols(index, rb_ptr.cast(), spec, batch?.as_ptr(), 0, ptr::null())?;
                 }
                 if matched {
                     break;
                 }
-                blk = prev;
             }
             write_opt(matched_out, matched);
             write_opt(out_blk, tail);
@@ -192,8 +167,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             write_opt(out_nrefs, tail_batches);
             write_opt(out_pused, tail_used);
         } else {
-            let mut fwd_stamp = CChainStamp::default();
-            sift_r3_l0_slab_stamp(index, part_id, tail, (&raw mut fwd_stamp))?;
+            let fwd_stamp = slab_stamp(&*index, part_id as u32, tail)?;
             if s_stamped
                 && s_blk == tail
                 && s_stamp.lsn == fwd_stamp.lsn
@@ -203,7 +177,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 write_opt(skip_out, true);
                 return Ok(());
             }
-            let _ = read_slab_rows_into(index, part_id, tail, rb_ptr.cast(), spec, snap)?;
+            read_slab(&*index, part_id, tail, rb_ptr, spec, snap, 0, ptr::null())?;
             let rbn = (*rb_ptr).n.max(0) as u32;
             let matched = s_stamped && s_blk == tail && rbn >= s_nrefs;
             from_row = if matched { s_nrefs } else { 0 };

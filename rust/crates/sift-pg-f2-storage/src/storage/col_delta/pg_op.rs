@@ -10,17 +10,6 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::GetMemoryChunkSpace;
-unsafe extern "C" {
-    pub(crate) fn sift_cd_pg_l0_scan_try(
-        index: *mut HostRel,
-        part_id: u32,
-        l0_head: u32,
-        on_page: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
-        after_page: unsafe extern "C" fn(*mut c_void, u32),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
     pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);

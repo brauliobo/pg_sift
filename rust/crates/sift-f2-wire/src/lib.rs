@@ -13,7 +13,6 @@ pub mod abi_structs_abi_types;
 pub mod alprd_encode;
 pub mod caps;
 pub mod codec_cfilt_wire_types;
-pub mod col_delta_pg_leaves_records;
 pub mod common;
 pub mod cost_est;
 pub mod daymask;

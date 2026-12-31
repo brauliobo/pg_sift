@@ -16,7 +16,7 @@ fn records(page: &[u8; BLCKSZ], header: usize) -> Option<&[u8]> {
 
 /// Oldest writer of the rows of a write-buffer page.
 pub fn slab_page_oldest(page: &[u8; BLCKSZ], to_fxid: impl Fn(u32) -> u64) -> Option<u64> {
-    let header = L0SlabPageHeader::decode(&page[SIFT_PAGE_DATA_OFFSET..]).ok()?;
+    let header = L0SlabPageHeader::of(page);
     if header.is_dir() {
         return Some(0);
     }

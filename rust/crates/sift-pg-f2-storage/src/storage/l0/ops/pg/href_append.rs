@@ -1,47 +1,40 @@
-use crate::c::{sift_host_free, sift_host_limit_get};
+use crate::c::sift_host_free;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, part_tail_commit_heads_inner};
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::consts::{
+    SIFT_L0_FRESH_MAX, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING,
+};
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::href::{
-    SIFT_L0_APPENDED, SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_HEAPREF_HARD_ROWS, SIFT_L0_HEAPREF_MAX_PAGES,
-    SIFT_L0_MICRO_MIN, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS, sift_l0_href_add, sift_l0_href_format,
+    SIFT_L0_APPENDED, SIFT_L0_HEAPREF_MAX_PAGES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, sift_l0_href_add, sift_l0_href_format,
     sift_l0_href_seal, sift_r3_l0_href_chain_append, sift_r3_l0_href_first,
 };
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
-use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp;
-use crate::f2::storage::l0::ops::{
-    CL0Bounds, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, sift_l0_bounds_contains,
-};
-use crate::f2::storage::l0::uniq::{CChainStamp, CL0HeapRef, SIFT_L0_HEAPREF_CAP};
+use crate::f2::storage::l0::ops::shard_dir::walk::slab_stamp;
+use crate::f2::storage::l0::ops::slab_flush_rows;
+use crate::f2::storage::l0::ops::{CL0Bounds, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, sift_l0_bounds_contains};
+use crate::f2::storage::l0::uniq::{CL0HeapRef, SIFT_L0_HEAPREF_CAP};
+use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
 use crate::f2::storage::root::stor::{stor_globals, stor_rel_info};
+use crate::storage::l0::ops::pg::href_io::{
+    CHrefIo, CMetaNew, bl_unlock_rel_buf, sift_r3_l0h_href_io_init, sift_r3_l0h_io_rec_begin_try,
+    sift_r3_l0h_io_rec_done_try, sift_r3_l0h_request_flush_try,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::l0_wire::L0SlabPageHeader;
+use sift_f2_l0::l0_wire::{href_eff_limits, href_page_takes};
 use sift_host::SiftError;
-#[inline]
-unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 24 + 18) };
-    let page_rows = u32::from(u16::from_le_bytes([bytes[24 + 16], bytes[24 + 17]]));
-    (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(page_rows)
-}
-use crate::f2::storage::abi::consts::{
-    SIFT_L0_FRESH_MAX, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING,
-};
-use crate::storage::l0::ops::pg::href_io::{
-    CHrefIo, CMetaNew, bl_unlock_rel_buf, sift_r3_l0h_href_io_init, sift_r3_l0h_io_rec_begin_try,
-    sift_r3_l0h_io_rec_done_try, sift_r3_l0h_request_flush_try,
-};
 pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -144,55 +137,15 @@ pub unsafe fn sift_r3_l0h_spare_abort(h_raw: *mut CHrefIo, holdoff: u32) {
         r1.inspect();
     }
 }
-fn href_eff_limits() -> (u32, u32, u32) {
-    let lim = unsafe { sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(SIFT_L0_SLAB_FLUSH_ROWS)) } as u32;
-    if lim < SIFT_L0_SLAB_FLUSH_ROWS {
-        (lim, lim, SIFT_L0_HEAPREF_MAX_PAGES)
-    } else {
-        (lim, SIFT_L0_HEAPREF_HARD_ROWS, SIFT_L0_HEAPREF_HARD_PAGES)
-    }
-}
-unsafe fn href_page_takes(
-    rel: *mut HostRel,
-    part_id: u64,
-    tail: u32,
-    pg: *const c_char,
-    n: u32,
-    in_place: bool,
-) -> Result<bool, SiftError> {
+/// Whether the locked page at `pg`, the last one of a chain, takes `n` more references without a new page.
+unsafe fn page_takes(rel: *mut HostRel, part_id: u64, tail: u32, pg: *const c_char, n: u32) -> Result<bool, SiftError> {
+    // SAFETY: the caller keeps the page locked.
     unsafe {
         if sift_l0_page_is_dir(pg) {
             return Ok(false);
         }
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-            rel,
-            pg,
-            tail,
-            SIFT_PT_L0_SLAB,
-            0,
-            part_id as u32,
-        )?;
-        let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
-        let oltp = n < SIFT_L0_MICRO_MIN as u32;
-        let row_lim = if oltp { hard_rows } else { soft_rows };
-        let page_lim = if oltp { hard_pages } else { SIFT_L0_HEAPREF_MAX_PAGES };
-        let sl = pg.cast::<u8>().add(24).cast::<L0SlabPageHeader>();
-        let flags = (*sl).flags;
-        let chain_pages = u32::from((*sl).chain_pages);
-        let chain_rows = (*sl).chain_rows;
-        if (flags & SIFT_L0_SLAB_HEAPREF) == 0 {
-            return Ok(false);
-        }
-        if (flags & SIFT_L0_SLAB_SEALED) != 0 && (in_place || !(oltp && hard_rows > soft_rows)) {
-            return Ok(false);
-        }
-        if !(chain_rows < row_lim
-            && chain_pages < page_lim
-            && chain_rows + n <= page_lim * (SIFT_L0_HEAPREF_CAP as u32))
-        {
-            return Ok(false);
-        }
-        Ok(!in_place || sift_l0_href_room(pg) >= n)
+        sift_r3_pf_page_expect_try(rel, pg, tail, SIFT_PT_L0_SLAB, 0, part_id as u32)?;
+        Ok(href_page_takes(&*pg.cast(), n, true, slab_flush_rows()))
     }
 }
 pub unsafe fn sift_r3_l0h_seal_if_full_try(
@@ -204,7 +157,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
+            let (soft_rows, hard_rows, hard_pages) = href_eff_limits(slab_flush_rows());
             let mut br = StageRows {
                 result_code: 1,
                 count: 1,
@@ -320,8 +273,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     let mut cs_pages: u32 = 0;
                     let mut cs_count: u64 = 0;
                     if tail != INVALID_BLOCK_NUMBER {
-                        let mut stamp = <CChainStamp as sift_pg_base::zero::FromZeros>::new_zeroed();
-                        { sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp)) }?;
+                        let stamp = slab_stamp(&*rel, entry.part_id as u32, tail)?;
                         cs_pages = stamp.pages;
                         cs_count = stamp.count;
                     }
@@ -604,7 +556,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
 
                     br.flush_result()?;
                     let lb = br.detail;
-                    if !{ href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true)? } {
+                    if !page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n)? {
                         bl_unlock_rel_buf(lb);
                         bl_unlock_rel_buf(pd_buf);
                         part_change_unlock_l0(rel, part_id);
@@ -626,7 +578,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     let mut br = StageRows { result_code: 1, oid: tv.l0_head, ..StageRows::new(1, 2, rel) };
 
                     br.flush_result()?;
-                    let r_ok = href_page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n, true);
+                    let r_ok = page_takes(rel, part_id, tv.l0_head, br.rows.cast(), n);
 
                     bl_unlock_rel_buf(br.detail);
                     room = r_ok?;

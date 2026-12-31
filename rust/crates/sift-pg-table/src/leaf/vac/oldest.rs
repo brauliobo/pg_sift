@@ -81,7 +81,7 @@ impl Oldest {
             let (found, link) = self.read_page(blk, (page_type, 0, part_id as u32), |page| {
                 let data = &page[SIFT_PAGE_HDR_SIZE..];
                 if page_type == SIFT_PT_L0_SLAB {
-                    (slab_page_oldest(page, to_fxid), L0SlabPageHeader::decode(data).map(|h| h.link_blk))
+                    (slab_page_oldest(page, to_fxid), Ok(L0SlabPageHeader::of(page).link_blk))
                 } else {
                     (pend_del_page_oldest(page, to_fxid), PendDelPageHeader::decode(data).map(|h| h.link_blk))
                 }

@@ -27,6 +27,7 @@ pub mod rowbuf_algo;
 pub mod rows;
 pub mod scan_algo;
 pub mod slab_page;
+pub mod slab_read;
 pub mod stage_slice;
 pub mod staged;
 pub mod wire;

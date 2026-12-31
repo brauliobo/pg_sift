@@ -1,113 +1,7 @@
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
+use crate::storage::l0::ops::PartLock;
 use crate::storage::l0::ops::href::*;
-use sift_f2_l0::l0_wire::L0SlabPageHeader;
-pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
-    let (r, sl) = unsafe { (&mut *ctx.cast::<DirReadCtx>(), sift_pg_base::guard::opt_slice(refs, n as usize)) };
-    r.refs.extend_from_slice(sl);
-}
-pub(crate) fn href_chain_read_impl(
-    io: *const CL0PageIO,
-    tail: u32,
-    n_out: &mut u32,
-    pages_out: *mut *mut u32,
-    npages_out: *mut u32,
-    why_out: &mut *const c_char,
-    bad_blk_out: &mut u32,
-) -> Result<*mut CL0HeapRef, SiftError> {
-    unsafe {
-        let apg = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB)?;
-        let is_dir = sift_l0_page_is_dir(apg);
-        sift_r3_l0h_io_rdunlock(io, tail);
-        if is_dir {
-            let mut dr = DirReadCtx {
-                why: ptr::null(),
-                bad: INVALID_BLOCK_NUMBER,
-                refs: Vec::with_capacity(SIFT_L0_HEAPREF_CAP),
-                pages: Vec::with_capacity(24),
-            };
-            let v = CL0ScanVisitor {
-                page: Some(dir_page_cb),
-                refs: Some(dir_refs_cb),
-                ctx: (&raw mut dr).cast(),
-                ..CL0ScanVisitor::default()
-            };
-            l0_scan_impl(io, tail, &v, true)?;
-            *why_out = dr.why;
-            *bad_blk_out = dr.bad;
-            *n_out = dr.refs.len() as u32;
-            if !npages_out.is_null() {
-                *npages_out = dr.pages.len() as u32;
-            }
-            if !pages_out.is_null() {
-                let pbuf = scope_alloc(dr.pages.len().max(1) * 4, false)?.cast::<u32>();
-                if !dr.pages.is_empty() {
-                    sift_pg_base::guard::copy_opt(dr.pages.as_ptr(), pbuf, dr.pages.len());
-                }
-                *pages_out = pbuf;
-            }
-            if !dr.why.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let rbuf =
-                scope_alloc(dr.refs.len().max(1) * core::mem::size_of::<CL0HeapRef>(), false)?.cast::<CL0HeapRef>();
-            if !dr.refs.is_empty() {
-                sift_pg_base::guard::copy_opt(dr.refs.as_ptr(), rbuf, dr.refs.len());
-            }
-            return Ok(rbuf);
-        }
-        let seg_max = (2 * SIFT_L0_SLAB_ADAPT_MAX_PAGES) as usize;
-        let mut segs: Vec<(u32, Vec<CL0HeapRef>)> = Vec::with_capacity(16);
-        let mut total = 0usize;
-        let mut why: *const c_char = ptr::null();
-        let mut blk = tail;
-        while blk != INVALID_BLOCK_NUMBER && why.is_null() {
-            let cur = blk;
-            let pg = sift_r3_l0h_io_rdlock_try(io, cur, SIFT_PT_L0_SLAB)?;
-            if segs.len() == seg_max {
-                why = c"the chain is longer than a chain can be".as_ptr();
-            } else if let Some(w) = href_verify(pg) {
-                why = w.as_ptr();
-            }
-            if why.is_null() {
-                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
-                let prows = ((*sl).page_rows) as usize;
-                let (prev, rptr) = ((*sl).link_blk, sl.add(1).cast::<CL0HeapRef>());
-                let slice = sift_pg_base::guard::opt_slice(rptr, prows);
-                segs.push((cur, slice.to_vec()));
-                total += prows;
-                blk = prev;
-            } else {
-                *bad_blk_out = cur;
-            }
-            sift_r3_l0h_io_rdunlock(io, cur);
-        }
-        *why_out = why;
-        if !npages_out.is_null() {
-            *npages_out = segs.len() as u32;
-        }
-        if !pages_out.is_null() {
-            let pbuf = scope_alloc(segs.len().max(1) * 4, false)?.cast::<u32>();
-            for (idx, (b, _)) in segs.iter().rev().enumerate() {
-                *pbuf.add(idx) = *b;
-            }
-            *pages_out = pbuf;
-        }
-        if !why.is_null() {
-            *n_out = 0;
-            return Ok(ptr::null_mut());
-        }
-        let out = scope_alloc(total.max(1) * core::mem::size_of::<CL0HeapRef>(), false)?.cast::<CL0HeapRef>();
-        let mut pos = 0usize;
-        for (_, v) in segs.iter().rev() {
-            if !v.is_empty() {
-                sift_pg_base::guard::write_slice(out.add(pos), v.as_ref());
-                pos += v.len();
-            }
-        }
-        *n_out = pos as u32;
-        Ok(out)
-    }
-}
-
+use crate::storage::l0::ops::slab_flush::read_part_tail;
 pub unsafe fn sift_r3_l0_href_submit(
     gc: *mut c_void,
     ctx: *const c_void,
@@ -172,7 +66,7 @@ pub unsafe fn sift_r3_l0_href_append(
         let mut tv = [0u64; 36];
         let mut head = INVALID_BLOCK_NUMBER;
         let mut eb = SiftErrBuf::default();
-        loop {
+        let lock = loop {
             sift_pg_base::host_result!(sift_host_check_interrupts())?;
             let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
@@ -190,72 +84,36 @@ pub unsafe fn sift_r3_l0_href_append(
                 *out = SIFT_L0_MOVED;
                 return Ok(());
             }
+            let lock = PartLock { rel, part_id };
             let mut cur_b = CL0Bounds::ZERO;
-            if let Err(e) = crate::storage::l0::ops::slab_flush::read_part_tail(
-                rel,
-                entry.as_ptr().cast(),
-                &mut head,
-                &mut cur_b,
-                tv.as_mut_ptr().cast(),
-            ) {
-                sift_r3_l0_part_lock_release(rel, part_id, 0);
-                return Err(e);
-            }
+            let tail_view = tv.as_mut_ptr().cast();
+            read_part_tail(rel, entry.as_ptr().cast(), &mut head, &mut cur_b, tail_view)?;
             if hot_ok {
-                let route = match sift_r3_l0_settle(rel, part_id, key_lo, entry.as_ptr().cast(), true, busy) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        sift_r3_l0_part_lock_release(rel, part_id, 0);
-                        return Err(e);
+                match sift_r3_l0_settle(rel, part_id, key_lo, entry.as_ptr().cast(), true, busy)? {
+                    SIFT_L0_HOT => continue,
+                    SIFT_L0_REFUSED => {
+                        *out = SIFT_L0_NO_ROOM;
+                        return Ok(());
                     }
-                };
-                if route == SIFT_L0_HOT {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
-                    continue;
-                }
-                if route == SIFT_L0_REFUSED {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
-                    *out = SIFT_L0_NO_ROOM;
-                    return Ok(());
+                    _ => {}
                 }
             }
-            let takes = if head == INVALID_BLOCK_NUMBER {
-                true
-            } else {
-                match sift_r3_l0h_chain_takes_try(rel, part_id, head, n) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        sift_r3_l0_part_lock_release(rel, part_id, 0);
-                        return Err(e);
-                    }
-                }
-            };
-            if takes {
-                break;
+            if head == INVALID_BLOCK_NUMBER || href_chain_takes(&*rel, part_id as u32, head, n)? {
+                break lock;
             }
             if flush_cold && n < SIFT_L0_MICRO_MIN as u32 {
-                let mut is_dir = false;
-                let check_res = sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)
-                    .and_then(|()| if is_dir { Ok(false) } else { sift_r3_l0h_slab_is_href_try(rel, head) });
-                let is_href = match check_res {
-                    Ok(v) => v,
-                    Err(e) => {
-                        sift_r3_l0_part_lock_release(rel, part_id, 0);
-                        return Err(e);
-                    }
-                };
-                if is_href {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
+                let kind = SlabKind::of(&*rel, part_id as u32, head)?;
+                if kind.refs && !kind.directory {
+                    drop(lock);
                     sift_r3_l0h_note_cold_href_flush();
                     let mut fl = false;
                     sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, head, &mut fl)?;
                     continue;
                 }
             }
-            sift_r3_l0_part_lock_release(rel, part_id, 0);
             *out = SIFT_L0_NO_ROOM;
             return Ok(());
-        }
+        };
         let first = head == INVALID_BLOCK_NUMBER;
         let mut tail = INVALID_BLOCK_NUMBER;
         let rc = sift_r3_l0h_append_chain_try(
@@ -270,13 +128,10 @@ pub unsafe fn sift_r3_l0_href_append(
             &mut tail,
             &mut eb,
         );
-        if rc != SiftStatus::Ok {
-            sift_r3_l0_part_lock_release(rel, part_id, 0);
-            return Err(err_from_buf(rc, &eb));
-        }
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
         let mut watchdog = false;
         let rc = sift_r3_l0h_seal_if_full_try(rel, part_id, tail, &mut watchdog, &mut eb);
-        sift_r3_l0_part_lock_release(rel, part_id, 0);
+        drop(lock);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         if first || watchdog {
             sift_r3_l0h_request_flush_try(rel, part_id, key_lo, watchdog)?;

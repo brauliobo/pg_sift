@@ -20,7 +20,7 @@ pub use crate::f2::consts::SIFT_L0_COMPACT_HDR;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
 pub use crate::storage::l0::ops::stage::del::*;
 pub use crate::storage::l0::ops::stage::flush::*;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 pub use hot::*;
 pub use href::*;
 pub use href_fetch::*;
@@ -124,6 +124,13 @@ pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind
         crate::host::sift_part_lock_release(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
     };
 }
+/// The rows at which a slab is flushed.
+pub(crate) fn slab_flush_rows() -> u32 {
+    // SAFETY: the name is a string constant.
+    let rows = unsafe { crate::c::sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), SIFT_L0_SLAB_FLUSH_ROWS.into()) };
+    rows as u32
+}
+
 /// The lock on the parts and slabs of a partition, which someone else took.
 pub(crate) struct PartLock {
     pub rel: *mut HostRel,
@@ -155,7 +162,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
 pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
     sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
-    sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
+    sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
     sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
@@ -179,71 +186,6 @@ pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_l0_hot_is_dir_try(
-    rel: *mut HostRel,
-    blk: u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let bg = slab::BufGuard::read_share(rel, blk)?;
-    unsafe { *out = shard_dir::sift_l0_page_is_dir(bg.page_ptr()) };
-    Ok(())
-}
-
-pub(crate) unsafe fn sift_r3_l0_hot_page_info(
-    pg: *const c_char,
-    lsn_out: &mut u64,
-    lower_out: &mut u16,
-    ptype_out: &mut u16,
-    is_dir_out: &mut bool,
-    page_rows_out: &mut u32,
-    max_xid_out: &mut u64,
-) {
-    unsafe {
-        let page = &*pg.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-        let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
-        let lower = u16::from_le_bytes([page[12], page[13]]);
-        let ptype = sift_f2_wire::page::SiftPageOpaque::decode(page).page_type;
-        let is_dir = shard_dir::sift_l0_page_is_dir(pg);
-        let slab_non_dir = ptype == SIFT_PT_L0_SLAB && !is_dir;
-        *lsn_out = lsn;
-        *lower_out = lower;
-        *ptype_out = ptype;
-        *is_dir_out = is_dir;
-        *page_rows_out = if slab_non_dir { u32::from(u16::from_le_bytes([page[24 + 16], page[24 + 17]])) } else { 0 };
-        *max_xid_out = if slab_non_dir {
-            u64::from_le_bytes([
-                page[24 + 32],
-                page[24 + 33],
-                page[24 + 34],
-                page[24 + 35],
-                page[24 + 36],
-                page[24 + 37],
-                page[24 + 38],
-                page[24 + 39],
-            ])
-        } else {
-            0
-        };
-    }
-}
-pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-) -> Result<bool, SiftError> {
-    #[cfg(feature = "testing")]
-    {
-        let mut out = false;
-        unsafe { href_fetch::sift_r3_l0_slab_is_href(rel, part_id, head, &mut out)? };
-        Ok(out)
-    }
-    #[cfg(not(feature = "testing"))]
-    {
-        let _ = (rel, part_id, head);
-        Ok(false)
-    }
-}
-
 pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     rel: *mut HostRel,
     part_id: u64,
@@ -264,29 +206,21 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
             let mut rb = core::ptr::null_mut();
             sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb))?;
             let inner = (|| -> Result<bool, SiftError> {
-                let mut pages = core::ptr::null_mut();
-                let mut npages: c_int = 0;
-                let mut is_href = false;
-                sift_pg_base::guard::call_host(|err| {
-                    slab::sift_r3_l0_slab_read_full(
-                        rel,
-                        part_id,
-                        head,
-                        rb.cast(),
-                        spec,
-                        core::ptr::null_mut(),
-                        slab::SiftR3L0SlabReadFullArgs {
-                            tid: 0,
-                            want_cols: core::ptr::null(),
-                            pages: &mut pages,
-                            npages: &mut npages,
-                            out: &mut is_href,
-                            err,
-                        },
-                    )
-                })?;
+                let (snap, all) = (core::ptr::null_mut(), core::ptr::null());
+                let pages = slab::read_slab(&*rel, part_id, head, rb, spec, snap, 0, all)?.pages;
                 let mut out = false;
-                slab::sift_r3_l0_slab_publish(rel, part_id, key_lo, spec, rb.cast(), pages, npages, started, &mut out)?;
+                let npages = pages.len() as c_int;
+                slab::sift_r3_l0_slab_publish(
+                    rel,
+                    part_id,
+                    key_lo,
+                    spec,
+                    rb.cast(),
+                    pages.as_ptr(),
+                    npages,
+                    started,
+                    &mut out,
+                )?;
                 Ok(out)
             })();
             sift_r3_l0_rowbuf_free(rb.cast());
@@ -326,8 +260,7 @@ pub(crate) unsafe fn sift_r3_l0_shm_active(shm: *const shard_dir::CL0ShardShm) -
     unsafe { (*shm).active.load(core::sync::atomic::Ordering::Relaxed) }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
-    l0_api::sift_l0_scan as *const (),
+pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
     l0_api::sift_l0_xlog_desc as *const (),
     l0_api::sift_l0_xlog_redo as *const (),
     stage::api::sift_stage_dead as *const (),

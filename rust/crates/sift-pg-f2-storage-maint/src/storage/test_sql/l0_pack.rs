@@ -1,13 +1,11 @@
 use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::l0::ops::CStageDel;
 use crate::f2::storage::l0::ops::hot::{
-    sift_l0_hot_test_holders, sift_r3_l0_dir_stamp, sift_r3_l0_hot_test_draining, sift_r3_l0_hot_test_hold_fatal,
-    sift_r3_l0_hot_test_promote, sift_r3_l0_slab_is_dir,
+    sift_l0_hot_test_holders, sift_r3_l0_hot_test_draining, sift_r3_l0_hot_test_hold_fatal, sift_r3_l0_hot_test_promote,
 };
-use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp;
+use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, slab_stamp};
 use crate::f2::storage::l0::ops::stage_exports::{
     sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
 };
@@ -173,9 +171,8 @@ pub fn sql_l0_hot_dirs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
     for e in &entries {
         let l0_head = part_l0_head_rs(rel.raw(), e)?;
         if l0_head != INVALID_BLOCK_NUMBER {
-            let mut is_dir = false;
-            unsafe { sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, l0_head, &mut is_dir) }?;
-            n += i32::from(is_dir);
+            let kind = SlabKind::of(unsafe { &*rel.raw() }, e.part_id as u32, l0_head)?;
+            n += i32::from(kind.directory);
         }
     }
     Ok(SqlRet::i32(n))
@@ -220,18 +217,13 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         if tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(SqlRet::Null);
         }
-        let mut walked = CChainStamp::default();
-        sift_r3_l0_slab_stamp(rel.raw(), e.part_id, tv.l0_head, &mut walked)?;
-        let mut is_dir = false;
-        sift_r3_l0_slab_is_dir(rel.raw(), e.part_id, tv.l0_head, &mut is_dir)?;
+        let (host_rel, part_id) = (&*rel.raw(), e.part_id as u32);
+        let walked = slab_stamp(host_rel, part_id, tv.l0_head)?;
         let mut draining = INVALID_BLOCK_NUMBER;
-        if is_dir {
+        if SlabKind::of(host_rel, part_id, tv.l0_head)?.directory {
             { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
         }
-        let mut sealed = CChainStamp::default();
-        if draining != INVALID_BLOCK_NUMBER {
-            { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed)) }?;
-        }
+        let sealed = slab_stamp(host_rel, part_id, draining)?;
         drop(rel);
         let vals = [
             i64::from(tv.l0_head),

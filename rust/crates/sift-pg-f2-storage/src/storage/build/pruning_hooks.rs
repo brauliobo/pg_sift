@@ -225,25 +225,16 @@ pub unsafe fn sift_f2d_check_l0_try(
             let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
                 crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), out, err)
             })?;
-            let mut ok_ign = false;
-            sift_pg_base::guard::call_host(|err| {
-                crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_read_full(
-                    rel,
-                    part_id,
-                    tv.l0_head(),
-                    rb.cast(),
-                    spec,
-                    ptr::null_mut(),
-                    crate::f2::storage::l0::ops::slab::SiftR3L0SlabReadFullArgs {
-                        tid: 0,
-                        want_cols: ptr::null(),
-                        pages: ptr::null_mut(),
-                        npages: ptr::null_mut(),
-                        out: &mut ok_ign,
-                        err,
-                    },
-                )
-            })?;
+            crate::f2::storage::l0::ops::slab::read_slab(
+                &*rel,
+                part_id,
+                tv.l0_head(),
+                rb,
+                spec,
+                ptr::null_mut(),
+                0,
+                ptr::null(),
+            )?;
         }
         if tv.pd_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let mut n = 0;

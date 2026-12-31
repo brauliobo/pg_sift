@@ -8,7 +8,7 @@ use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
 use crate::f2::storage::l0::gbuf::{CGbufPtr, sift_f2_pin_tidx};
 use crate::f2::storage::l0::ops::CStageBy;
-use crate::f2::storage::l0::ops::slab::{SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full};
+use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::stage_exports::{
     SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
 };
@@ -110,28 +110,9 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let spec = slab_spec(rel.raw())?;
         let rb = sift_rowbuf_new((&raw const spec).cast());
         let snap = pg_xact_ctx(8)?.snap;
-        let mut pages = ptr::null_mut();
-        let mut np: c_int = 0;
-        let mut found_slab = false;
-        crate::guard::call_host(|eb| {
-            sift_r3_l0_slab_read_full(
-                rel.raw(),
-                e.part_id,
-                l0_head,
-                rb.cast(),
-                &raw const spec,
-                snap,
-                SiftR3L0SlabReadFullArgs {
-                    tid: 0,
-                    want_cols: ptr::null(),
-                    pages: &mut pages,
-                    npages: &mut np,
-                    out: &mut found_slab,
-                    err: eb,
-                },
-            )
-        })?;
-        let nrows = (&*rb).n;
+        let spec_ptr = &raw const spec;
+        let read = read_slab(&*rel.raw(), e.part_id, l0_head, rb, spec_ptr, snap, 0, ptr::null())?;
+        let (np, nrows) = (read.pages.len(), (*rb).n);
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }

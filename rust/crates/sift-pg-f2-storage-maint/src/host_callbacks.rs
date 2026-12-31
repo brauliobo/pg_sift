@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<393> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<392> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -211,7 +211,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<393> = sift_pg_ba
     crate::storage::granule::dec::exports::sift_granule_strs_a as *const (),
     crate::storage::granule::dec::exports::sift_granule_tags_a as *const (),
     crate::storage::root::dml::heap_probe::sift_heap_probe_ended as *const (),
-    crate::storage::l0::ops::href::sift_href_io_init as *const (),
     crate::storage::compact::core::sift_hyb_class_close as *const (),
     crate::storage::compact::epoch::sift_hyb_epochs_ensure as *const (),
     crate::storage::compact::epoch::sift_hyb_epochs_find as *const (),
@@ -219,7 +218,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<393> = sift_pg_ba
     crate::storage::l0::ops::l0_api::sift_l0_dir_pages as *const (),
     crate::storage::l0::gc_retire::sift_l0_gc_init as *const (),
     crate::storage::l0::ops::shard_dir::scan::sift_l0_hot_init as *const (),
-    crate::storage::l0::ops::slab::append::sift_l0_slab_read as *const (),
+    crate::storage::l0::ops::slab::sift_l0_slab_read as *const (),
     crate::storage::meta::lazy::sift_lf_granule as *const (),
     crate::storage::meta::lazy::sift_lf_init as *const (),
     crate::storage::compact::runner::vac::par_api::sift_maint_par_worker_run as *const (),

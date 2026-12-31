@@ -1,17 +1,17 @@
 use super::*;
 use crate::abi::consts::SIFT_COMB_APPLIED;
-use crate::c::sift_host_limit_get;
 use crate::f2::consts::SIFT_L0_GC_SHARD_MASK;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::l0::ops::href::{SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid};
+use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
 use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS, raw_page_free,
-    shard_dir_flush_want, shard_slab_add_batch_raw, shard_slab_format_raw,
+    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, raw_page_free, shard_dir_flush_want,
+    shard_slab_add_batch_raw, shard_slab_format_raw,
 };
 use sift_host::SiftError;
 #[repr(C)]
@@ -84,15 +84,13 @@ unsafe fn place_pages(slab: &mut [u8; SIFT_RS_BLCKSZ], items: &[*mut c_void], ln
     }
 }
 pub(crate) fn note_flush_dir_impl(dir: &CL0ShardDirData, shm: &CL0ShardShm, limit: u32) {
-    unsafe {
-        let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(SIFT_L0_SLAB_FLUSH_ROWS)) as u32;
-        let want = shard_dir_flush_want(dir.nshards as usize, &dir.slab_rows, &dir.slab_pages, limit, lim);
-        let mut cur = shm.flush_wanted.load(Ordering::Relaxed);
-        while SIFT_L0_FLUSH_RUNNING > cur && want > cur {
-            match shm.flush_wanted.compare_exchange_weak(cur, want, Ordering::AcqRel, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(actual) => cur = actual,
-            }
+    let rows = slab_flush_rows();
+    let want = shard_dir_flush_want(dir.nshards as usize, &dir.slab_rows, &dir.slab_pages, limit, rows);
+    let mut cur = shm.flush_wanted.load(Ordering::Relaxed);
+    while SIFT_L0_FLUSH_RUNNING > cur && want > cur {
+        match shm.flush_wanted.compare_exchange_weak(cur, want, Ordering::AcqRel, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(actual) => cur = actual,
         }
     }
 }

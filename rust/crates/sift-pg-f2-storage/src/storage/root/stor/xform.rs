@@ -217,10 +217,6 @@ pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_f2d_l0_io_release_one_try(io: *const c_void, blk: u32) -> Result<(), SiftError> {
-    let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 0, io) };
-    unsafe { r.open_result() }
-}
 pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
     io: *const c_void,
     blk: u32,

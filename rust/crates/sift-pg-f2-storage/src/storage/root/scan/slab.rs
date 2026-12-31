@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
-use crate::f2::storage::l0::ops::slab::append::{SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full};
+use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -80,25 +80,7 @@ pub(super) unsafe fn slab_read_rs(
         let mut rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
         })?;
-        let mut ok_rd = false;
-        let read_res = sift_pg_base::guard::call_host(|__err| {
-            sift_r3_l0_slab_read_full(
-                rel,
-                part_id,
-                head,
-                rb.cast(),
-                spec.cast(),
-                snap,
-                SiftR3L0SlabReadFullArgs {
-                    tid,
-                    want_cols: ptr::null(),
-                    pages: ptr::null_mut(),
-                    npages: ptr::null_mut(),
-                    out: &mut ok_rd,
-                    err: __err,
-                },
-            )
-        });
+        let read_res = read_slab(&*rel, part_id, head, rb, spec.cast(), snap, tid, ptr::null());
         if let Err(e) = read_res {
             sift_rowbuf_free(rb);
             return Err(e);
@@ -198,24 +180,7 @@ pub(super) unsafe fn slab_locate_rs(
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
         })?;
         let res = (|| {
-            sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_l0_slab_read_full(
-                    rel,
-                    (*e).part_id,
-                    l0_head,
-                    rb.cast(),
-                    spec.cast(),
-                    snap,
-                    SiftR3L0SlabReadFullArgs {
-                        tid,
-                        want_cols: ptr::null(),
-                        pages: ptr::null_mut(),
-                        npages: ptr::null_mut(),
-                        out: output,
-                        err: eb,
-                    },
-                )
-            })?;
+            read_slab(&*rel, (*e).part_id, l0_head, rb, spec.cast(), snap, tid, ptr::null())?;
             let tids = sift_pg_base::guard::opt_slice((*rb).tid, (*rb).n.max(0) as usize);
             if let Some(r) = tids.iter().position(|&t| t == tid) {
                 let mut gb = ptr::null_mut();

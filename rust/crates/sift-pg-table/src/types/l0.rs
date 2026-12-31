@@ -11,6 +11,17 @@ pub struct CChainStamp {
     pub max_xid: u64,
 }
 sift_pg_base::from_zeros!(CChainStamp);
+impl CChainStamp {
+    /// Adds a page of a slab; its directory has no rows.
+    pub const fn add_page(&mut self, lsn: u64, rows: u16, max_xid: u64) {
+        self.lsn = self.lsn.wrapping_add(lsn);
+        self.pages = self.pages.saturating_add(1);
+        self.count = self.count.saturating_add(rows as u64);
+        if max_xid > self.max_xid {
+            self.max_xid = max_xid;
+        }
+    }
+}
 const _: () = assert!(core::mem::size_of::<crate::types::CChainStamp>() == 32);
 pub use sift_pg_col::host::types::CDv;
 const _: () = assert!(core::mem::size_of::<crate::types::CDv>() == 48);

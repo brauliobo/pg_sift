@@ -69,8 +69,7 @@ pub(super) unsafe fn loc_slab_check_rs(
         }
         let mut need_bounds = !*known_inout || *head_inout != lh;
         if !need_bounds && refresh {
-            let mut cur: CChainStamp = sift_pg_base::zero::FromZeros::new_zeroed();
-            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(rel, e.part_id, lh, &mut cur)?;
+            let cur = crate::f2::storage::l0::ops::shard_dir::walk::slab_stamp(&*rel, e.part_id as u32, lh)?;
             let stp = &*stamp_inout;
             if stp.lsn == cur.lsn && stp.count == cur.count && stp.pages == cur.pages {
                 *in_range_out = false;
@@ -84,18 +83,8 @@ pub(super) unsafe fn loc_slab_check_rs(
             sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_slab_info(store.cast_mut(), &mut spec, &mut snapshot_out, output, eb)
             })?;
-            let (mut tmin, mut tmax) = (0u64, 0u64);
-            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
-                rel,
-                e.part_id,
-                lh,
-                spec.cast(),
-                stamp_inout,
-                &mut tmin,
-                &mut tmax,
-            )?;
-            *tid_min_inout = tmin;
-            *tid_max_inout = tmax;
+            (*stamp_inout, *tid_min_inout, *tid_max_inout) =
+                crate::f2::storage::l0::ops::slab::slab_tid_bounds(&*rel, e.part_id, lh, spec.cast())?;
             *head_inout = lh;
             *known_inout = true;
         }

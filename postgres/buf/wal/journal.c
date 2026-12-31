@@ -639,7 +639,6 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 		}
 		else if (k == 4) {
 			const SiftL0PageIO *io = BL_C(SiftL0PageIO, r->relation);
-			const SiftL0ScanVisitor *v = BL_C(SiftL0ScanVisitor, r->relation);
 			if (s <= 5)
 				s == 1 ? (void) (r->result_code = (int) BL_C(SiftHrefVis, r->relation)
 													->xid_status(BL_C(SiftHrefVis, r->relation)->ctx, r->oid))
@@ -665,13 +664,6 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 				: s == 11
 					? io->record_abort(io->ctx)
 					: (void) (r->rows = (void *) io->read_lock(io->ctx, r->oid, (SiftPageType) r->block));
-			else if (s <= 19)
-				s == 13	  ? v->page(v->ctx, r->oid, BL_C(char, r->rows))
-				: s == 14 ? v->after_page(v->ctx, r->oid)
-				: s == 15 ? v->slab(v->ctx, r->oid)
-				: s == 16 ? v->refs(v->ctx, BL_C(SiftL0HeapRef, r->rows), r->oid)
-				: s == 17 ? v->batch(v->ctx, BL_C(SiftL0BatchHeader, r->rows))
-						  : (void) (r->result_code = v->stop(v->ctx));
 			else
 				BL_M(SiftTxnStage, r->rows)->host_event(rel, BL_M(SiftTxnStage, r->rows), (SiftStageEvent) r->result_code, r->oid, r->block);
 		}

@@ -467,7 +467,6 @@ opaque_handle!(
     SiftHandoffLen,
     SiftHandoffReader,
     SiftHandoffWriter,
-    SiftHrefIo,
     SiftHugeBytes,
     SiftHybridBatch,
     SiftHybridRun,

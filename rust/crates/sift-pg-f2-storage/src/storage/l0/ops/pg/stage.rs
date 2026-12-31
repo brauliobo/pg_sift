@@ -270,9 +270,6 @@ pub unsafe fn sift_r3_sf_note_flushes_try(
     let mut r = StageRows { result_code: n, rows: crate::host::input_ptr(entries), ..StageRows::new(3, 3, rel) };
     unsafe { r.flush_result() }
 }
-pub unsafe fn sift_r3_sf_maint_here_available() -> bool {
-    unsafe { BuildRuntime::run(1, 6).result_code != 0 }
-}
 pub unsafe fn sift_r3_sf_phase_visit(which: c_int) {
     unsafe { bl_phase_visit(2, which) };
 }

@@ -5,7 +5,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::l0::uniq::{sift_fmix64, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag};
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
 use crate::f2::storage::meta::stats::{
@@ -291,51 +290,6 @@ pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (nrows, _, _) = open_l0_granule_batch(b, &mut v)?;
         crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
-    }
-}
-/* ---- L0 dir release hook ---- */
-struct W5RelPages {
-    io: *const CL0PageIO,
-    blocks: [u32; 128],
-    n: c_int,
-}
-unsafe extern "C" fn w5_rel_page(ctx: *mut c_void, blk: u32) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            let r = &mut *ctx.cast::<W5RelPages>();
-            r.blocks[r.n as usize] = blk;
-            r.n += 1;
-            if r.n as usize == r.blocks.len() {
-                let io = &*r.io;
-                if let Some(rel_fn) = io.release {
-                    rel_fn(io.ctx, r.blocks.as_ptr(), r.n);
-                }
-                r.n = 0;
-            }
-        }
-    })
-}
-pub unsafe fn sift_f2d_l0_dir_release_try(
-    io: *const CL0PageIO,
-    anchor: u32,
-    follow_draining: bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let io_p = io.cast::<CL0PageIO>();
-        let mut pages = W5RelPages { io: io_p, blocks: [0; 128], n: 0 };
-        let visitor = CL0ScanVisitor {
-            after_page: Some(w5_rel_page),
-            ctx: ptr::addr_of_mut!(pages).cast(),
-            ..CL0ScanVisitor::default()
-        };
-        crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan(io_p, anchor, &visitor, follow_draining)?;
-        if pages.n > 0 {
-            let ior = &*io_p;
-            if let Some(rel_fn) = ior.release {
-                rel_fn(ior.ctx, pages.blocks.as_ptr(), pages.n);
-            }
-        }
-        Ok(())
     }
 }
 /* ---- Uniq bloom filter hooks ---- */

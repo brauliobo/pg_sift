@@ -3,6 +3,7 @@ use super::types_scan::{CDlistNode, CSiftF2ColMap};
 use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::f2::storage::l0::ops::slab;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -421,21 +422,13 @@ pub(super) fn read_slab(
     head: u64,
 ) -> Result<(*mut c_void, u64), SiftError> {
     unsafe {
-        pg_try(move || {
-            let rb = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast());
-            crate::f2::storage::l0::ops::slab::sift_l0_slab_read_cols(
-                rel,
-                part_id,
-                head as u32,
-                rb.cast(),
-                spec,
-                super::types::sift_store_snapshot(),
-                want.cast(),
-            );
-            let buffer: *mut c_void = rb.cast();
-            let budget: u64 = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64;
-            (buffer, budget)
-        })
+        let (rows, snap, budget) = pg_try(move || {
+            let rows = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast());
+            let budget = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64;
+            (rows, super::types::sift_store_snapshot(), budget)
+        })?;
+        slab::read_slab(&*rel, part_id, head as u32, rows.cast(), spec, snap, 0, want.cast())?;
+        Ok((rows.cast(), budget))
     }
 }
 pub(super) fn free_rows(rows: *mut c_void, bytes: u64) -> Result<(), SiftError> {

@@ -325,7 +325,6 @@ sift_pg_f2_bl_fast2(BuildRuntime *r) {
 								   &((Relation) r->state)->rd_locator, r->value, r->oid)])
 			: s == 4 ? (void) SIFT_L0_NOTE(SIFT_L0_EV_COLD_HREF_FLUSH)
 			: s == 5 ? (void) SIFT_L0_NOTE(SIFT_L0_EV_DIRECT_L1)
-			: s == 6 ? (void) (r->result_code = sift_maint_here_available())
 			: s == 7 ? (void)
 #ifdef SIFT_TESTING
 						   (sift_stage_flushes += (r->result_code != 0))

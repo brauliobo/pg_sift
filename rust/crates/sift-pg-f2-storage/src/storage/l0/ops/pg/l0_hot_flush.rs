@@ -4,23 +4,20 @@ use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
-use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
+use crate::f2::storage::l0::gc_retire::{dir_release, flush_retire};
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
-use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_maint_here_available;
 use crate::f2::storage::l0::ops::shard_dir::{
     CL0Flush, CL0ShardShm, sift_l0_flush_epoch, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal,
 };
-use crate::f2::storage::l0::ops::slab::{
-    SiftR3L0SlabReadFullArgs, sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part,
-};
+use crate::f2::storage::l0::ops::slab::{read_slab, sift_r3_l0_slab_write_part};
 use crate::f2::storage::l0::ops::{SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
 use crate::f2::storage::root::stor::stor_rel_info;
-use crate::storage::l0::ops::pg::l0::{sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try};
+use crate::storage::l0::ops::pg::l0::sift_r3_l0_part_lock_acquire_try;
 use crate::storage::l0::ops::pg::l0_hot::{
-    DirFlushStamp, HotFlushCtx, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
-    requeue_draining_flush, rs_add_flush_stamp, rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
+    DirFlushStamp, HotFlushCtx, dir_flush_stamp, hot_gate, hot_part_lock_release, hot_shm_load_sync, hot_xid_floor,
+    requeue_draining_flush, rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -54,24 +51,7 @@ unsafe fn hot_flush_read_write_part(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift f2 rowbuf".as_ptr(), rb))?;
-        let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_r3_l0_slab_read_full(
-                rel,
-                part_id,
-                anchor,
-                (*rb).cast(),
-                spec,
-                ptr::null_mut(),
-                SiftR3L0SlabReadFullArgs {
-                    tid: 0,
-                    want_cols: ptr::null(),
-                    pages: ptr::null_mut(),
-                    npages: ptr::null_mut(),
-                    out: output,
-                    err: eb,
-                },
-            )
-        })?;
+        read_slab(&*rel, part_id, anchor, *rb, spec, ptr::null_mut(), 0, ptr::null())?;
         if budgeted_gate {
             hot_gate(1)?;
         }
@@ -123,14 +103,13 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 if adm {
                     hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                     hot_flush_commit_clear(rel, &mut hf)?;
-                    sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
                 }
                 Ok(())
             })();
             drop(_mcxt);
             if let Err(e) = run {
                 if hf.committed {
-                    sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                    dir_release(&*rel, part_id as u32, anchor, true)?;
                 } else if hf.has_part {
                     sift_compact_release_outputs_quiet(rel, part_id, (&raw mut hf.part).cast(), 1);
                 }
@@ -142,6 +121,9 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
             }
             if !rb.is_null() {
                 sift_rowbuf_free(rb);
+            }
+            if admitted {
+                dir_release(&*rel, part_id as u32, anchor, true)?;
             }
         } else {
             let mut f = CL0Flush {
@@ -172,14 +154,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     if !shm.is_null() {
                         hf.epoch = sift_l0_flush_epoch(&mut f);
                     } else {
-                        sift_r3_l0_hot_scan_dir_try(
-                            rel,
-                            part_id,
-                            anchor,
-                            Some(rs_add_flush_stamp),
-                            None,
-                            (&raw mut hf.stamp).cast(),
-                        )?;
+                        hf.stamp = dir_flush_stamp(&*rel, part_id as u32, anchor)?;
                     }
                 } else {
                     sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
@@ -209,7 +184,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     }
                     if !shm.is_null() {
                         let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)?;
-                        f.flush_now_pages = if sift_r3_sf_maint_here_available() {
+                        f.flush_now_pages = if crate::host::sift_maint_here_available() {
                             SIFT_L0_SLAB_ADAPT_MAX_PAGES
                         } else {
                             SIFT_L0_SLAB_WATCHDOG_PAGES
@@ -217,12 +192,12 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         let pr = sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast());
                         hot_part_lock_release(rel, part_id);
                         pr?;
-                        sift_l0_flush_retire((&raw mut f).cast());
+                        flush_retire(&*rel, part_id as u32, &f)?;
                     } else {
                         let pr = hot_flush_commit_clear(rel, &mut hf);
                         hot_part_lock_release(rel, part_id);
                         pr?;
-                        sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
+                        dir_release(&*rel, part_id as u32, anchor, true)?;
                     }
                 }
                 sift_rowbuf_free(rb);

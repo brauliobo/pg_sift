@@ -49,7 +49,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_gbuf_decode: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_decode,
     sift_r3_gbuf_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_tids,
     sift_r3_l0_pace_pay_try: crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_pace_pay_try,
-    slab_tids: crate::f2::storage::l0::ops::slab::append::slab_tids,
+    slab_tids: crate::f2::storage::l0::ops::slab::slab_tids,
     sift_r3_pdel_idx_build: |tids, n, out| unsafe {
         crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
     },

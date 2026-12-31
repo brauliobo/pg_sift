@@ -9,7 +9,7 @@ use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE, SIFT_L0_FLUSH_NOW, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, href_eff_limits, href_page_takes, l0_hot_result, part_desc_f21_flags,
     raw_page_free, raw_page_reset_body, shard_dir_flush_want, shard_slab_add_batch_raw, shard_slab_format_raw,
-    slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate, slab_watchdog_due,
+    slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_watchdog_due,
 };
 use sift_f2_wire::page::BLCKSZ;
 
@@ -117,7 +117,7 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     assert!(raw_page_free(&pg) > 8000);
 
     shard_slab_format_raw(&mut pg, 77, 3, 120);
-    let info = L0SlabPageHeader::decode(&pg[24..]).unwrap();
+    let info = L0SlabPageHeader::of(&pg);
     assert!(!info.is_dir());
     assert_eq!(info.link_blk, 77);
     assert_eq!(info.chain_pages, 3);
@@ -129,16 +129,13 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     batch[0..2].copy_from_slice(&5u16.to_le_bytes());
     batch[4..6].copy_from_slice(&16u16.to_le_bytes());
     shard_slab_add_batch_raw(&mut pg, &batch, 999);
-    let info2 = L0SlabPageHeader::decode(&pg[24..]).unwrap();
+    let info2 = L0SlabPageHeader::of(&pg);
     assert_eq!(info2.page_rows, 5);
     assert_eq!(info2.chain_rows, 125);
     assert_eq!(info2.min_xid, 999);
     assert_eq!(info2.max_xid, 999);
 
-    // Stamp accumulation + chain room + watchdog + shard flush want.
-    let (mut lsn, mut pages, mut count, mut mxid) = (0u64, 0u32, 0u64, 0u64);
-    slab_stamp_accumulate(&mut lsn, &mut pages, &mut count, &mut mxid, 55, true, 10, 500);
-    assert_eq!((lsn, pages, count, mxid), (55, 1, 10, 500));
+    // Chain room + watchdog + shard flush want.
     assert!(slab_chain_has_room(false, 4, 2, 16));
     assert!(!slab_chain_has_room(true, 4, 2, 16));
     assert!(slab_watchdog_due(2048, 1, false, 4096));
@@ -172,7 +169,7 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     let fl_hr = u16::from_le_bytes([hpg[28], hpg[29]]) | SIFT_L0_SLAB_HEAPREF;
     hpg[28..30].copy_from_slice(&fl_hr.to_le_bytes());
     assert!(slab_page_is_href(&hpg));
-    assert_ne!(L0SlabPageHeader::decode(&hpg[24..]).unwrap().flags & SIFT_L0_SLAB_HEAPREF, 0);
+    assert_ne!(L0SlabPageHeader::of(&hpg).flags & SIFT_L0_SLAB_HEAPREF, 0);
     assert!(href_page_takes(&hpg, 10, false, 4096));
     // Mark sealed: in-place must reject.
     let fl = u16::from_le_bytes([hpg[28], hpg[29]]) | SIFT_L0_SLAB_SEALED;
