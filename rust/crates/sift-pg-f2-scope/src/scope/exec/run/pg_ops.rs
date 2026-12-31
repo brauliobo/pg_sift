@@ -122,13 +122,13 @@ pub unsafe fn two_spine_next(spine_hash: *mut u8) -> Result<*mut u8, SiftError> 
 }
 
 #[inline]
-pub unsafe fn two_base_type_ex(oid: u32, elem_mode: i32) -> Result<u32, SiftError> {
-    unsafe { base_type(oid as i32, elem_mode) }
+pub fn two_base_type_ex(oid: u32, elem_mode: i32) -> Result<u32, SiftError> {
+    base_type(oid as i32, elem_mode)
 }
 
 #[inline]
-pub unsafe fn two_base_type(oid: u32) -> Result<u32, SiftError> {
-    unsafe { two_base_type_ex(oid, 0) }
+pub fn two_base_type(oid: u32) -> Result<u32, SiftError> {
+    two_base_type_ex(oid, 0)
 }
 
 #[inline]

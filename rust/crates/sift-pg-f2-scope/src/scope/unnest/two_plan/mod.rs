@@ -153,32 +153,11 @@ pub struct StreamOuterPlan {
 unsafe impl Send for StreamOuterPlan {}
 unsafe impl Sync for StreamOuterPlan {}
 /* ---- Guarded leaves in `src/host_pg/f2_agg_pg_unnest_two.c` & non-throwing C ---- */
+pub use crate::host::{
+    sift_agg_fuse_detach, sift_agg_genkeys_datum, sift_agg_genkeys_is, sift_agg_group_free, sift_agg_native_datum,
+    sift_agg_scope_routers_equal, sift_agg_star_close,
+};
 pub use crate::host::{sift_star_lazy_same, sift_star_lazy_same_pay};
-#[inline]
-pub unsafe fn sift_agg_genkeys_is(codes: *const sift_abi::handles::SiftAggGenKeys, k: c_int) -> bool {
-    unsafe { crate::host::sift_agg_genkeys_is(codes.cast(), k) }
-}
-#[inline]
-pub unsafe fn sift_agg_genkeys_datum(codes: *const c_void, k: c_int, code: i64) -> usize {
-    unsafe { crate::host::sift_agg_genkeys_datum(codes.cast(), k, code) }
-}
-pub use crate::host::sift_agg_native_datum;
-#[inline]
-pub unsafe fn sift_agg_star_close(star: *mut c_void) {
-    unsafe { crate::host::sift_agg_star_close(star.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_scope_routers_equal(a: *const CSiftAggScanSrc, b: *const CSiftAggScanSrc) -> bool {
-    unsafe { crate::host::sift_agg_scope_routers_equal(a.cast(), b.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_fuse_detach(arm: *mut c_void) {
-    unsafe { crate::host::sift_agg_fuse_detach(arm.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_group_free(g: *mut sift_abi::handles::SiftAggGroup) {
-    unsafe { crate::host::sift_agg_group_free(g.cast()) }
-}
 #[inline]
 pub(crate) fn stream_rank(spec: &CSiftAggSpec) -> c_int {
     unsafe { (&*spec.ext).ndims * 33 + spec.nkeys }

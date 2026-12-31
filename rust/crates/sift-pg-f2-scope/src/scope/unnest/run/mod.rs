@@ -522,7 +522,7 @@ pub(crate) unsafe fn unnest_pull_begin_inner(
         u.begin_source(None)
     }
 }
-pub(crate) unsafe fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+pub(crate) fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
     if u.format1.is_null() {
         count_grans(u, &CUnPullStats::default());
         return u.end_source();
@@ -606,167 +606,42 @@ unsafe fn open_run_with_router(
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsAggUnnestScanRowsArgs<'a0> {
-    pub u_ptr: *mut CUnRun,
-    pub spec: *const sift_abi::handles::SiftAggSpec,
-    pub rows: *mut c_void,
-    pub totals: *mut c_void,
-    pub star: *mut c_void,
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
-    pub keys: *mut sift_abi::handles::ScanKeyData,
-    pub nkeys: i32,
-    pub snap: *mut sift_abi::HostSnap,
-    pub router: *const c_void,
-    pub stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub err: &'a0 mut SiftErrBuf,
-}
-unsafe fn agg_unnest_scan_rows_impl(
-    u_ptr: *mut CUnRun,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    rows: *mut c_void,
-    totals: *mut c_void,
-    star: *mut c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *mut sift_abi::handles::ScanKeyData,
-    nkeys: i32,
-    snap: *mut sift_abi::HostSnap,
-    router: *const c_void,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn scan_batches(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+    // SAFETY: the caller opened the run, and a batch lives until the source reads again.
     unsafe {
-        let u = &mut *u_ptr;
-        let active =
-            open_run_with_router(u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star, false)?;
-        let res = if active {
-            (|| -> Result<(), sift_host::SiftError> {
-                u.begin_source(None)?;
-                while let Some(b) = u.next_batch()? {
-                    unnest_batch_inner(u, b.as_ref())?;
-                }
-                unnest_pull_end_inner(u)
-            })()
-        } else {
-            Ok(())
-        };
-        sift_f2_unnest_close(u_ptr.cast());
-        res
-    }
-}
-pub unsafe fn sift_rs_agg_unnest_scan_rows(
-    SiftRsAggUnnestScanRowsArgs {
-        u_ptr,
-        spec,
-        rows,
-        totals,
-        star,
-        heap,
-        index,
-        keys,
-        nkeys,
-        snap,
-        router,
-        stats,
-        err,
-    }: SiftRsAggUnnestScanRowsArgs<'_>,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            agg_unnest_scan_rows_impl(u_ptr, spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats)
+        u.begin_source(None)?;
+        while let Some(b) = u.next_batch()? {
+            unnest_batch_inner(u, b.as_ref())?;
         }
-    })
+    }
+    unnest_pull_end_inner(u)
 }
-unsafe fn agg_unnest_run_impl(
-    u_ptr: *mut sift_abi::handles::UnRun,
-    spec_p: *const sift_abi::handles::SiftAggSpec,
-    g: *mut sift_abi::handles::SiftAggGroup,
+/// Emits the rows of the unnest of an index of Format 2.
+///
+/// # Safety
+/// The arguments are the live relations, keys, snapshot and state of one scan.
+pub unsafe fn agg_unnest_scan_rows(
+    spec: *const sift_abi::handles::SiftAggSpec,
+    rows: *mut sift_abi::handles::SiftAggRows,
+    totals: *mut sift_abi::handles::SiftAggGroup,
+    star: *mut sift_abi::handles::SiftAggStarRun,
     heap: *mut HostRel,
     index: *mut HostRel,
     keys: *mut sift_abi::handles::ScanKeyData,
-    nkeys: i32,
+    nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
     router: *const sift_abi::handles::SiftScopeRouter,
     stats: *mut sift_abi::handles::SiftAggScanStats,
-    star: *mut sift_abi::handles::SiftAggStarRun,
-    format1: bool,
 ) -> Result<(), sift_host::SiftError> {
+    let mut run: CUnRun = FromZeros::new_zeroed();
+    let u = &mut run;
+    // SAFETY: the caller passes the live state of the scan, which the run borrows until it closes.
     unsafe {
-        let u = &mut *u_ptr.cast::<CUnRun>();
-        let active = open_run_with_router(
-            u,
-            spec_p.cast(),
-            g.cast(),
-            ptr::null_mut(),
-            heap,
-            index,
-            keys,
-            nkeys,
-            snap,
-            router.cast(),
-            stats,
-            star.cast(),
-            format1,
-        )?;
-        let res = if active {
-            (|| -> Result<(), sift_host::SiftError> {
-                let map = if u.format1.is_null() { u_pg_map_begin(u)? } else { ptr::null_mut() };
-                unnest_pull_begin_inner(u, map, snap)?;
-                if map.is_null() && !star.is_null() {
-                    u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
-                }
-                let (x, spec) = (&*u.x, &*u.spec);
-                let fn_id = x.elem.r#fn;
-                let mut pp = !((fn_id != UN_E_UNNEST
-                    && fn_id != UN_E_RECORDSET
-                    && fn_id != UN_E_EACH
-                    && fn_id != UN_E_EACH_TEXT
-                    && fn_id != UN_E_OBJECT_KEYS
-                    && fn_id != UN_E_MEMBERS)
-                    || (fn_id == UN_E_MEMBERS && x.elem.group_leaf < 0)
-                    || elem_ord_slot(&x.elem) >= 0
-                    || u.ntests > 0
-                    || !u.bq.is_null()
-                    || u.row_slot >= 0
-                    || !spec.scope_weights.is_null()
-                    || (!u.eev.is_null() && sift_agg_elem_eval_pg(u.eev.cast())));
-                for i in 0..(u.ncols as usize) {
-                    if !pp {
-                        break;
-                    }
-                    let c = &*u.cols.add(i);
-                    if c.json || c.jtype || nan_col(c) {
-                        pp = false;
-                    }
-                }
-                let mut ran_par = false;
-                if map.is_null() && u.format1.is_null() && pp && sift_f2_unnest_par_ok(u_ptr.cast()) {
-                    let mut eused = 0u32;
-                    for c in 0..(u.nel as usize) {
-                        eused |= u32::from(u.eused[c]) << c;
-                    }
-                    u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs)?;
-                    agg_unnest_par_inner(u, spec_p.cast(), g.cast(), eused, &mut ran_par)?;
-                }
-                if !ran_par {
-                    while let Some(b) = u.next_batch()? {
-                        if !star.is_null() {
-                            u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
-                        }
-                        unnest_batch_inner(u, b.as_ref())?;
-                    }
-                }
-                unnest_pull_end_inner(u)?;
-                if !map.is_null() {
-                    u_pg_map_end(map)?;
-                }
-                Ok(())
-            })()
-        } else {
-            Ok(())
-        };
-        sift_f2_unnest_close(u_ptr.cast());
+        let (totals, rows, router, star) = (totals.cast(), rows.cast(), router.cast(), star.cast());
+        let active =
+            open_run_with_router(u, spec, totals, rows, heap, index, keys, nkeys, snap, router, stats, star, false)?;
+        let res = if active { scan_batches(u) } else { Ok(()) };
+        sift_f2_unnest_close(ptr::from_mut(u).cast());
         res
     }
 }
@@ -787,8 +662,81 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
             let mut run: CUnRun = FromZeros::new_zeroed();
-            let u = (&raw mut run).cast();
-            agg_unnest_run_impl(u, spec, group, heap, index, keys, nkeys, snap, router, stats, star, FORMAT1)
+            let u = &mut run;
+            let active = open_run_with_router(
+                u,
+                spec.cast(),
+                group.cast(),
+                ptr::null_mut(),
+                heap,
+                index,
+                keys,
+                nkeys,
+                snap,
+                router.cast(),
+                stats,
+                star.cast(),
+                FORMAT1,
+            )?;
+            let res = if active {
+                (|| -> Result<(), sift_host::SiftError> {
+                    let map = if u.format1.is_null() { u_pg_map_begin(u)? } else { ptr::null_mut() };
+                    unnest_pull_begin_inner(u, map, snap)?;
+                    if map.is_null() && !star.is_null() {
+                        u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
+                    }
+                    let x = &*u.x;
+                    let fn_id = x.elem.r#fn;
+                    let mut pp = !((fn_id != UN_E_UNNEST
+                        && fn_id != UN_E_RECORDSET
+                        && fn_id != UN_E_EACH
+                        && fn_id != UN_E_EACH_TEXT
+                        && fn_id != UN_E_OBJECT_KEYS
+                        && fn_id != UN_E_MEMBERS)
+                        || (fn_id == UN_E_MEMBERS && x.elem.group_leaf < 0)
+                        || elem_ord_slot(&x.elem) >= 0
+                        || u.ntests > 0
+                        || !u.bq.is_null()
+                        || u.row_slot >= 0
+                        || !(*u.spec).scope_weights.is_null()
+                        || (!u.eev.is_null() && sift_agg_elem_eval_pg(u.eev.cast())));
+                    for i in 0..(u.ncols as usize) {
+                        if !pp {
+                            break;
+                        }
+                        let c = &*u.cols.add(i);
+                        if c.json || c.jtype || nan_col(c) {
+                            pp = false;
+                        }
+                    }
+                    let mut ran_par = false;
+                    if map.is_null() && u.format1.is_null() && pp && sift_f2_unnest_par_ok(ptr::from_mut(u).cast()) {
+                        let mut eused = 0u32;
+                        for c in 0..(u.nel as usize) {
+                            eused |= u32::from(u.eused[c]) << c;
+                        }
+                        u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs)?;
+                        agg_unnest_par_inner(u, spec.cast(), group.cast(), eused, &mut ran_par)?;
+                    }
+                    if !ran_par {
+                        while let Some(b) = u.next_batch()? {
+                            if !star.is_null() {
+                                u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;
+                            }
+                            unnest_batch_inner(u, b.as_ref())?;
+                        }
+                    }
+                    unnest_pull_end_inner(u)?;
+                    if !map.is_null() {
+                        u_pg_map_end(map)?;
+                    }
+                    Ok(())
+                })()
+            } else {
+                Ok(())
+            };
+            sift_f2_unnest_close(ptr::from_mut(u).cast());
+            res
         });
     }
 }

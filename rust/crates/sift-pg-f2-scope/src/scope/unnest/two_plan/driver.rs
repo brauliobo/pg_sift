@@ -236,8 +236,11 @@ pub(crate) unsafe fn ts_finalize_cell(
                 let k = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let ck = ckeys[k];
-                let kd =
-                    if ((coded >> k) & 1) != 0 { sift_agg_genkeys_datum(codes, k as c_int, ck as i64) } else { ck };
+                let kd = if ((coded >> k) & 1) != 0 {
+                    sift_agg_genkeys_datum(codes.cast(), k as c_int, ck as i64)
+                } else {
+                    ck
+                };
                 key_d_s[k] = kd;
             }
         }
@@ -344,7 +347,7 @@ pub(crate) unsafe fn ts_genkeys_prep(
     rej: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let bytes = sift_agg_genkeys_bytes(codes);
+        let bytes = sift_agg_genkeys_bytes(codes.cast());
         *rej = false;
         *keys_out = keys;
         if bytes >= budget {
@@ -353,7 +356,7 @@ pub(crate) unsafe fn ts_genkeys_prep(
         }
         let mut ok = false;
         t_pg_genkeys_slice_apply(codes, budget - bytes, bs.cast(), keys, keys_out, &mut ok)?;
-        if !ok || { sift_agg_genkeys_bytes(codes) } > budget {
+        if !ok || { sift_agg_genkeys_bytes(codes.cast()) } > budget {
             *rej = true;
         }
         Ok(())

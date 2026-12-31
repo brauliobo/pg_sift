@@ -18,125 +18,32 @@ pub(crate) use crate::f2::scope::leaf::unnest_scan::{
     u_pg_op_strategy, u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_desc,
     u_pg_rel_meta, u_pg_row_test_one, u_pg_text_strategy, u_pg_try_col_read, u_pg_where_estate,
 };
-use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
+use crate::f2::scope::unnest::run::abi::CSiftAggCol;
 pub(crate) use crate::host::sift_agg_pgexpr_item;
 pub use crate::host::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
-use crate::shared::CSiftAggBudget;
-use crate::shared::{CSiftAggAccIn, CSiftAggGroup, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggStrIn};
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use crate::shared::{CSiftAggBudget, CSiftAggSpec};
+use core::ffi::{c_int, c_void};
+use sift_abi::HostMemCtx;
 unsafe extern "C" {
-    #[link_name = "sift_f2agg_mcxt_create"]
-    fn raw_f2agg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char, err: *mut SiftErrBuf) -> *mut HostMemCtx;
-    #[link_name = "sift_agg_group_fold_rec"]
-    fn raw_agg_group_fold_rec(
-        g: *mut CSiftAggGroup,
-        key: *const i64,
-        str_in: *const CSiftAggStrIn,
-        nulls: u64,
-        acc: *const CSiftAggAccIn,
-    );
     pub fn MemoryContextResetOnly(cx: *mut HostMemCtx);
     pub fn sift_agg_vet_end(v: *mut sift_abi::handles::SiftAggVet);
 }
 pub use crate::abi::externs::MemoryContextDelete;
-pub use crate::pg::externs::{FreeErrorData, MemoryContextReset};
-#[inline]
-pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void) {
-    unsafe { crate::host::sift_agg_gsink_emit(sink.cast(), w, r) };
-}
-pub use crate::host::sift_shred_held_int;
-#[inline]
-pub unsafe fn sift_agg_star_joins_none(star: *const sift_abi::handles::SiftAggStarRun) -> bool {
-    unsafe { crate::host::sift_agg_star_joins_none(star.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_star_scan_end(star: *mut sift_abi::handles::SiftAggStarRun, pipe: *mut CSiftAggPipe) {
-    unsafe { crate::host::sift_agg_star_scan_end(star.cast(), pipe.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_star_add_key_filters(star: *mut c_void, n: u32) {
-    unsafe { crate::host::sift_agg_star_add_key_filters(star.cast(), n) }
-}
-pub use crate::host::{sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached};
-#[inline]
-pub unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
-    unsafe { crate::host::sift_agg_vec_of_gen(spec.cast(), v) }
-}
-#[inline]
-pub unsafe fn sift_un_pair_buf_free(hb: *mut c_void) {
-    unsafe { crate::host::sift_un_pair_buf_free(hb.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_scope_router(spec: *const CSiftAggSpec) -> *const c_void {
-    unsafe { crate::host::sift_agg_scope_router(spec.cast()) }.cast()
-}
 pub use crate::host::sift_agg_unnest_path_bounds;
-#[inline]
-pub unsafe fn sift_f2_def_top_key(d: *const crate::shared::CColDef, key: *mut *const c_char, len: *mut c_int) -> bool {
-    unsafe { crate::host::sift_f2_def_top_key(d.cast(), key, len) }
-}
-pub use crate::host::sift_text_bytes_equal;
-pub use crate::host::{sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan};
-#[inline]
-pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
-    unsafe { crate::host::sift_agg_genkeys_bytes(gk.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_pgexpr_vec_type(spec: *const CSiftAggSpec, d: *const CSiftAggDerive) -> u32 {
-    unsafe { crate::host::sift_agg_pgexpr_vec_type(spec.cast(), d.cast()) }
-}
-#[inline]
-pub unsafe fn sift_par_unnest_batch(
-    un: *mut sift_abi::handles::SiftParUnnest,
-    worker: c_int,
-    sl: *const sift_abi::handles::SiftUnSlot,
-    err: *mut sift_abi::handles::SiftErr,
-    out: *mut sift_abi::handles::SiftParGroupBatch,
-) -> bool {
-    unsafe { crate::host::sift_par_unnest_batch(un.cast(), worker, sl.cast(), err.cast(), out.cast()) }
-}
-#[inline]
-pub unsafe fn sift_agg_pin_fold_words(
-    g: *mut c_void,
-    spec: *const CSiftAggSpec,
-    sh: *const c_void,
-    row: *const c_void,
-) {
-    unsafe { crate::host::sift_agg_pin_fold_words(g.cast(), spec, sh.cast(), row.cast()) }
-}
-#[inline]
-pub unsafe fn sift_un_late_row_gate(
-    pipe: *mut CSiftAggPipe,
-    di: &crate::shared::CSiftUnDeriveIns,
-    read: *const *mut c_void,
-    lazy: *const bool,
-    gon: *mut bool,
-    lje: *mut bool,
-) -> CSiftAggPipeGate {
-    unsafe { crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read.cast(), lazy, gon, lje) }
-}
-#[inline]
-pub unsafe fn sift_f2agg_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut HostMemCtx {
-    unsafe { raw_f2agg_mcxt_create(parent, name, err) }
-}
 pub use crate::host::sift_r3_pg_list_append_in;
+pub use crate::host::sift_text_bytes_equal;
+pub use crate::host::{sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached};
+pub use crate::host::{sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan};
+pub use crate::host::{
+    sift_agg_genkeys_bytes, sift_agg_gsink_emit, sift_agg_pgexpr_vec_type, sift_agg_pin_fold_words,
+    sift_agg_scope_router, sift_agg_star_add_key_filters, sift_agg_star_joins_none, sift_agg_star_scan_end,
+    sift_agg_vec_of_gen, sift_f2_def_top_key, sift_par_unnest_batch, sift_shred_held_int, sift_un_late_row_gate,
+    sift_un_pair_buf_free,
+};
+pub use crate::pg::externs::{FreeErrorData, MemoryContextReset, sift_f2agg_mcxt_create};
+pub(crate) use sift_pg_agg_exec::abi::entry::sift_agg_group_fold_rec;
 #[inline]
-pub unsafe fn sift_agg_group_fold_rec(
-    g: *mut sift_abi::handles::SiftAggGroup,
-    key: *const i64,
-    str_in: *const CSiftAggStrIn,
-    nulls: u64,
-    acc: *const CSiftAggAccIn,
-) {
-    unsafe { raw_agg_group_fold_rec(g.cast(), key, str_in, nulls, acc) };
-}
-#[inline]
-fn budget_apply(b: Option<&mut crate::shared::CSiftAggBudget>, comp: c_int, bytes: u64, check_cap: bool) -> bool {
+fn budget_apply(b: Option<&mut CSiftAggBudget>, comp: c_int, bytes: u64, check_cap: bool) -> bool {
     let Some(b) = b else {
         return true;
     };
@@ -155,11 +62,11 @@ fn budget_apply(b: Option<&mut crate::shared::CSiftAggBudget>, comp: c_int, byte
     true
 }
 #[inline]
-pub fn sift_agg_budget_try_reserve(b: Option<&mut crate::shared::CSiftAggBudget>, kind: c_int, bytes: u64) -> bool {
+pub fn sift_agg_budget_try_reserve(b: Option<&mut CSiftAggBudget>, kind: c_int, bytes: u64) -> bool {
     budget_apply(b, kind, bytes, true)
 }
 #[inline]
-pub fn sift_agg_budget_reserve_force(b: Option<&mut crate::shared::CSiftAggBudget>, kind: c_int, bytes: u64) {
+pub fn sift_agg_budget_reserve_force(b: Option<&mut CSiftAggBudget>, kind: c_int, bytes: u64) {
     let _ = budget_apply(b, kind, bytes, false);
 }
 #[inline]

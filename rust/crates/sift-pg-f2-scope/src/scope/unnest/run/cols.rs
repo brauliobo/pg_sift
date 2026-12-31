@@ -192,7 +192,9 @@ pub(crate) unsafe fn col_index(
             ..Default::default()
         };
         let (mut key, mut klen) = (ptr::null(), 0i32);
-        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize] && sift_f2_def_top_key(d, &mut key, &mut klen) {
+        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize]
+            && sift_f2_def_top_key(ptr::from_ref(d).cast(), &mut key, &mut klen)
+        {
             uc.json = true;
             uc.key = key;
             uc.keylen = klen;
@@ -369,7 +371,7 @@ pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
             (&mut *u.stats).dim_probes += (&*u.pipe).dim_probes;
         }
         if !u.star.is_null() {
-            sift_agg_star_scan_end(u.star.cast(), u.pipe);
+            sift_agg_star_scan_end(u.star.cast(), u.pipe.cast());
         } else if !u.pipe.is_null() {
             let _ = crate::call_host_ptr(|eb| sift_rs_pipe_finish(u.pipe, eb));
         }

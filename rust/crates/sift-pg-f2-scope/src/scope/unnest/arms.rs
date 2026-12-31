@@ -11,8 +11,8 @@ use crate::host::{
     sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule,
 };
 use crate::shared::{
-    CSiftColSchema, CSiftF2ElemStream, CSiftF2GranOffer, CSiftF2PullCol, CSiftF2PullGroup, CSiftF2PullMask,
-    CSiftF2PullSpec, CSiftVec, CSiftVexprMaskIn, SiftColPred,
+    CSiftAggSpec, CSiftColSchema, CSiftF2ElemStream, CSiftF2GranOffer, CSiftF2PullCol, CSiftF2PullGroup,
+    CSiftF2PullMask, CSiftF2PullSpec, CSiftVec, CSiftVexprMaskIn, SiftColPred,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -23,6 +23,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SHAPE,
 };
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_pg_agg_exec::shared::f1_abi_src::SiftAggInColC;
 use sift_pg_base::abi::consts_shared::SIFT_AGG_MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -257,15 +258,11 @@ unsafe fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: *c
     }
 }
 /// Whether an arm over Format 1 can read from the scan of the other arms.
-fn shares_format1(sh: &SharedSpec, u: &CUnRun) -> bool {
-    // SAFETY: an open run has a specification.
-    let tid_range = unsafe { (*u.spec).tid_range };
-    !tid_range && u.nst == 1 && sh.cols.len() + u.ncols as usize <= SIFT_AGG_MAX_COLS
+fn shares_format1(sh: &SharedSpec, spec: &CSiftAggSpec, u: &CUnRun) -> bool {
+    !spec.tid_range && u.nst == 1 && sh.cols.len() + u.ncols as usize <= SIFT_AGG_MAX_COLS
 }
-/// Adds the columns that the arm brought to the shared scan.
-unsafe fn share_columns(shared: &mut Format1Source, u: &CUnRun) {
-    // SAFETY: an arm over Format 1 owns its source and maps each of its columns.
-    let (columns, places) = unsafe { ((*u.format1).columns(), opt_slice(u.pcol, u.ncols as usize)) };
+/// Adds to the shared scan the columns that an arm brought, which has them at `places`.
+fn share_columns(shared: &mut Format1Source, columns: &[SiftAggInColC], places: &[c_int]) {
     for (column, &place) in columns.iter().zip(places) {
         if place as usize == shared.columns().len() {
             shared.push_column(*column);
@@ -402,9 +399,9 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
                 sh.zones = opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
-            let ok = (!FORMAT1 || shares_format1(&sh, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch);
+            let ok = (!FORMAT1 || shares_format1(&sh, &*ui.spec, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch);
             if FORMAT1 && ok {
-                share_columns(&mut *shared_source, ui);
+                share_columns(&mut *shared_source, (*ui.format1).columns(), opt_slice(ui.pcol, ui.ncols as usize));
             } else if FORMAT1 {
                 restrict_source(ui, ScanKeys { first: keys, n: nkeys }, false)?;
             }
@@ -479,9 +476,9 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 sh.ps.gran_sink = Some(arms_try_granule_cb);
                 sh.ps.gran_arg = (&raw mut ctx).cast();
             }
-            sh.ps.router = sift_agg_scope_router(arms_sl[first_shared as usize].spec);
+            sh.ps.router = sift_agg_scope_router(arms_sl[first_shared as usize].spec.cast()).cast();
             if let Some(source) = shared_source.as_mut() {
-                source.bind_groups(&sh.ps, false)?;
+                source.bind_groups(&sh.groups, false)?;
             }
             let first = &mut u_s[first_shared as usize];
             first.format1 = shared_source;

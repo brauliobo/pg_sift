@@ -252,27 +252,10 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
     unsafe {
         pg_global::result(|| {
             if (&*spec).ext.as_ref().is_some_and(|ex| ex.unnest) {
-                let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
-                return pg_try(|eb| {
-                    sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
-                        sift_pg_f2_scope::scope::unnest::run::SiftRsAggUnnestScanRowsArgs {
-                            u_ptr: (&raw mut run).cast(),
-                            spec: spec.cast(),
-                            rows: rows.cast(),
-                            totals: totals.cast(),
-                            star: star.cast(),
-                            heap,
-                            index,
-                            keys: keys.cast(),
-                            nkeys,
-                            snap,
-                            router: crate::common::host_arg(router),
-                            stats: stats.cast(),
-                            err: eb,
-                        },
-                    )
-                });
+                let (spec, stats) = (spec.cast(), stats.cast());
+                return sift_pg_f2_scope::scope::unnest::run::agg_unnest_scan_rows(
+                    spec, rows, totals, star, heap, index, keys, nkeys, snap, router, stats,
+                );
             }
             let mut s = Box::new(<CAggScan as sift_pg_base::zero::FromZeros>::new_zeroed());
             s.spec = spec;

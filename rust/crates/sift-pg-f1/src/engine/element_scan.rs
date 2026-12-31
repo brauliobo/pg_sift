@@ -17,6 +17,7 @@ use crate::store_run::open::{f1_source_open_impl, sift_rs_f1_close};
 use crate::store_run::sift_f1_reader_of;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, NUMERICOID};
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
@@ -38,12 +39,29 @@ pub struct ElementScanSpec<'a> {
     pub tids: Option<(u64, u64)>,
 }
 
+/// A bit for each row of a batch.
+pub type RowBits = [u64; SIFT_VEC_WORDS];
+
 /// A batch of rows and, for each element spec of the scan, their elements.
 #[derive(Debug)]
 pub struct ElementBatch<'a> {
     pub rows: &'a SiftAggBatchC,
-    pub elems: &'a [*const SiftF1ElemBatchC],
-    pub raises: &'a [*const u64],
+    elems: &'a [&'a SiftF1ElemBatchC],
+    raises: &'a [Option<&'a RowBits>],
+}
+
+impl<'a> ElementBatch<'a> {
+    /// The elements of the array `at`, and the rows whose array the scan could not read.
+    pub fn elements(&self, at: usize) -> (&'a SiftF1ElemBatchC, &'a RowBits) {
+        let elems = self.elems[at];
+        // SAFETY: the source points `poison` to a full map, which lives as long as the batch.
+        (elems, unsafe { &*elems.poison.cast() })
+    }
+    /// The rows with a value that raises an error when it is read.
+    pub fn raised(&self) -> RowBits {
+        let maps = self.raises.iter().flatten();
+        maps.fold([0; SIFT_VEC_WORDS], |all, map| core::array::from_fn(|word| all[word] | map[word]))
+    }
 }
 
 /// An open scan. PostgreSQL frees its memory on an error, [`ElementScan::close`] ends it on success.
@@ -79,11 +97,11 @@ impl ElementScan {
         if !more {
             return Ok(None);
         }
-        let raises = ptr::with_exposed_provenance::<*const u64>(self.batch.pad_40 as usize);
+        let raises = ptr::with_exposed_provenance(self.batch.pad_40 as usize);
         // SAFETY: the source keeps a batch, its raise maps and its elements until the next call.
         let (elems, raises) = unsafe {
             let elems = if self.nelems == 0 { ptr::null() } else { sift_f1_source_elems(self.base) };
-            (opt_slice(elems, self.nelems), opt_slice(raises, self.ncols))
+            (opt_slice(elems.cast(), self.nelems), opt_slice(raises, self.ncols))
         };
         Ok(Some(ElementBatch { rows: &self.batch, elems, raises }))
     }

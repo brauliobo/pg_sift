@@ -197,7 +197,7 @@ pub(crate) unsafe fn index_store_pointer(a0: *mut u8) -> Result<*mut u8, SiftErr
 pub(crate) unsafe fn scope_readiness(a0: *mut u8, b0: *mut u8) -> Result<i64, SiftError> {
     call_host_init(0i64, |value, err| unsafe { leaf::custom_scan::scope_readiness(a0.cast(), b0.cast(), value, err) })
 }
-pub(crate) unsafe fn base_type(i0: i32, i1: i32) -> Result<u32, SiftError> {
+pub(crate) fn base_type(i0: i32, i1: i32) -> Result<u32, SiftError> {
     if i1 == 0 {
         call_host_init(leaf::primitives::GetBaseType::new(i0 as u32), |r, e| unsafe { r.call(e) }).map(|r| r.oid0)
     } else {

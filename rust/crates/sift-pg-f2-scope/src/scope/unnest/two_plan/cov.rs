@@ -32,7 +32,7 @@ unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_v
 }
 unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
     for star in opened.iter_mut().filter(|s| !s.is_null()) {
-        unsafe { sift_agg_star_close(core::mem::replace(star, ptr::null_mut())) };
+        unsafe { sift_agg_star_close(core::mem::replace(star, ptr::null_mut()).cast()) };
     }
 }
 pub(crate) unsafe fn ts_can_add_inner(
@@ -198,7 +198,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 if a != bi && !ast_ref.star.is_null() {
                     opened[a] = ast_ref.star;
                     let rok = t_pg_star_open_route(ast, prefer_lazy)?;
-                    if !rok || !sift_agg_scope_routers_equal(b_ast_ref.sources, ast_ref.sources) {
+                    if !rok || !sift_agg_scope_routers_equal(b_ast_ref.sources.cast(), ast_ref.sources.cast()) {
                         plan.arms.truncate(a);
                         break;
                     }
@@ -276,7 +276,7 @@ pub(crate) unsafe fn ts_cov_inner(
         close_stars(&mut opened);
         if !ok && existing_fold.is_null() && !fold.is_null() {
             let grp = sift_rs_two_fold_group(fold.cast());
-            sift_agg_group_free(grp);
+            sift_agg_group_free(grp.cast());
         }
         let mut res = body.map(|_| ());
         if res.is_ok() && !ok && shared_hash.is_null() && !hash.is_null() {

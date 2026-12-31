@@ -369,7 +369,7 @@ unsafe extern "C" fn grp_fill_cb(
 unsafe extern "C" fn grp_emit_cb(ctx: *mut c_void, worker: i32, row: *const crate::shared::CSiftParGroupRow) {
     unsafe {
         let r = &*ctx.cast::<UnParState>();
-        sift_agg_gsink_emit(r.sink, worker, row.cast());
+        sift_agg_gsink_emit(r.sink.cast(), worker, row.cast());
     }
 }
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
@@ -468,7 +468,7 @@ unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
         if let Some(plan) = &r.plan {
             par_gen_fold(r.g, &r.sh, plan, row.cast());
         } else {
-            sift_agg_pin_fold_words(r.g, r.spec, (&raw const r.sh).cast(), row);
+            sift_agg_pin_fold_words(r.g.cast(), r.spec, (&raw const r.sh).cast(), row.cast());
         }
     }
 }

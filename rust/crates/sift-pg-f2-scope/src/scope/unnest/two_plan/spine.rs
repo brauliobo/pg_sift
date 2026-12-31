@@ -44,7 +44,7 @@ pub(crate) fn two_stream_combine_acc(dst: &mut Acc, src: &Acc, avg: bool, max_ro
 }
 pub(crate) fn fsum_value(acc: &Acc) -> Result<f64, sift_host::SiftError> {
     acc.fsum_value().or_else(|_| {
-        unsafe { u_pg_float_overflow() }?;
+        u_pg_float_overflow()?;
         Ok(f64::INFINITY)
     })
 }
@@ -79,7 +79,7 @@ pub(crate) fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
 #[inline]
 pub(crate) unsafe fn two_stream_word_datum(word: i64, typid: u32, codes: *const c_void, coded: u32, k: usize) -> usize {
     if ((coded >> k) & 1) != 0 {
-        return unsafe { sift_agg_genkeys_datum(codes, k as c_int, word) };
+        return unsafe { sift_agg_genkeys_datum(codes.cast(), k as c_int, word) };
     }
     sift_abi::datum::from_int(typid, word)
 }
@@ -95,7 +95,7 @@ pub(crate) unsafe fn two_stream_key(
     unsafe {
         if ((coded >> k) & 1) != 0 {
             let code = *(*v).data.cast::<i64>().add(row as usize);
-            return sift_agg_genkeys_datum(codes, k as c_int, code);
+            return sift_agg_genkeys_datum(codes.cast(), k as c_int, code);
         }
         sift_agg_native_datum(v, row, typid, 0)
     }

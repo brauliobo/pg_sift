@@ -256,7 +256,7 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
             let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
             sift_agg_pgexpr_item(u.spec, d, &mut *it);
             if it.nin == 1 && it.col[0].src == UN_SRC_ELEM && it.col[0].slot == 0 && it.col[0].derive == 0 {
-                let vt = sift_agg_pgexpr_vec_type(u.spec, d);
+                let vt = sift_agg_pgexpr_vec_type(u.spec.cast(), ptr::from_ref(d).cast());
                 let (mut tl, mut tbv) = (0i16, false);
                 let mut tal: core::ffi::c_char = 0;
                 u_pg_type_meta(it.restype, &mut tl, &mut tbv, &mut tal)?;

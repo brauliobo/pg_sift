@@ -326,7 +326,7 @@ unsafe fn heap_pairs(
                 ptr::null()
             };
             let mut lje = false;
-            let mut g = sift_un_late_row_gate(u.pipe, &di, read, lazy_ptr, gon.as_mut_ptr(), &mut lje);
+            let mut g = sift_un_late_row_gate(u.pipe, &di, read.cast(), lazy_ptr, gon.as_mut_ptr(), &mut lje);
             let mut hr = HeapRowCb { u: u as *mut CUnRun, fact, row, whole, st: SiftStatus::Ok };
             if lje || sift_agg_gate_reads(&g) {
                 u_pg_pipe_gated(u, &mut g, read, lje, heap_row_run_cb, (&raw mut hr).cast())?;

@@ -376,7 +376,7 @@ pub(crate) unsafe fn elem_preds_inner(
         ps.nelem_pred = m as c_int;
         ps.elem_pred = preds.cast();
         if !leaves.is_empty() && !star.is_null() {
-            sift_agg_star_add_key_filters(star, leaves.len() as u32);
+            sift_agg_star_add_key_filters(star.cast(), leaves.len() as u32);
         }
         Ok(())
     }

@@ -2,7 +2,7 @@
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
 use crate::host::agg_class_of_oid;
-use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftF2PullGroup};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::ScanKeyData;
@@ -91,13 +91,12 @@ impl Format1Source {
         self.input.ncols = self.ncols as c_int;
         Some(at)
     }
-    /// Takes the element groups of `ps`. The rows of a `joined` source need the elements of all of them.
-    pub(crate) unsafe fn bind_groups(&mut self, ps: &CSiftF2PullSpec, joined: bool) -> Result<(), SiftError> {
+    /// Takes the element `groups`. The rows of a `joined` source need the elements of all of them.
+    pub(crate) fn bind_groups(&mut self, groups: &[CSiftF2PullGroup], joined: bool) -> Result<(), SiftError> {
         let is_table = self.input.is_table;
-        // SAFETY: a pull spec holds `ngroups` groups.
-        for group in unsafe { opt_slice(ps.group, ps.ngroups.max(0) as usize) } {
+        for group in groups {
             let spec = elem_spec(group);
-            // SAFETY: `host` is an open Format 1 relation.
+            // SAFETY: `new` took an open Format 1 relation.
             let stored = unsafe { elements_stored(self.host, is_table, &spec)? };
             self.slots.push(stored.then_some(self.elems.len()));
             if stored {
@@ -135,19 +134,14 @@ impl Format1Source {
         let Some(scan) = self.scan.as_mut() else { return Ok(None) };
         let more = scan.next()?;
         let Some(b) = more else { return Ok(None) };
-        let words = usize::from(b.rows.n).div_ceil(64);
-        let mut raised = [0u64; VEC_WORDS];
-        for &map in &b.raises[..self.ncols.min(b.raises.len())] {
-            // SAFETY: a raise map of the batch has a bit for each of its rows.
-            for (all, &word) in raised.iter_mut().zip(unsafe { opt_slice(map, if map.is_null() { 0 } else { words }) })
-            {
-                *all |= word;
-            }
-        }
+        let raised = b.raised();
         for ((stream, slot), poison) in self.streams.iter_mut().zip(&self.slots).zip(&mut self.poison) {
             match *slot {
-                // SAFETY: the scan yields a live element batch for each of its specs.
-                Some(at) => unsafe { fill_stream(stream, &*b.elems[at], poison, words) },
+                Some(at) => {
+                    let (elems, unreadable) = b.elements(at);
+                    fill_stream(stream, elems);
+                    *poison = *unreadable;
+                }
                 None => {
                     leave_unread(stream, u32::from(b.rows.n), &self.unread);
                     poison.fill(u64::MAX);
@@ -205,12 +199,7 @@ fn elem_spec(group: &CSiftF2PullGroup) -> SiftF1ElemSpecC {
     }
     spec
 }
-unsafe fn fill_stream(
-    stream: &mut CSiftF2ElemStream,
-    elems: &SiftF1ElemBatchC,
-    poison: &mut [u64; VEC_WORDS],
-    words: usize,
-) {
+fn fill_stream(stream: &mut CSiftF2ElemStream, elems: &SiftF1ElemBatchC) {
     stream.layout = sift_abi::ffi::CSiftArrayLayout {
         n_parents: elems.layout.n_parents as u32,
         n_elems: elems.layout.n_elems,
@@ -227,9 +216,6 @@ unsafe fn fill_stream(
         *to = from;
     }
     stream.doc_valid = elems.doc_valid;
-    poison.fill(0);
-    // SAFETY: the poison map of the batch has a bit for each of its rows.
-    poison[..words].copy_from_slice(unsafe { opt_slice(elems.poison, words) });
 }
 fn leave_unread(stream: &mut CSiftF2ElemStream, n_parents: u32, zeros: &[u64]) {
     let none = zeros.as_ptr();
@@ -290,7 +276,7 @@ pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: boo
     unsafe {
         let source = &mut *u.format1;
         let spec = &*u.spec;
-        source.bind_groups(&u.ps, true)?;
+        source.bind_groups(opt_slice(u.ps.group, u.ps.ngroups.max(0) as usize), true)?;
         source.tids = spec.tid_range.then_some((spec.tid_lo, spec.tid_hi));
         if source.stores_all() {
             source.cells = cell_sink(&CellSinkSpec {

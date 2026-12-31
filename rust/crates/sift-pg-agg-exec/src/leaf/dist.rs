@@ -175,7 +175,7 @@ pub fn sift_r3_dist_hash_budget() -> u64 {
     unsafe { get_hash_memory_limit() as u64 }
 }
 pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {
-    unsafe { crate::host::two_plan_sift_agg_genkeys_is(gkeys.cast(), k) }
+    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gkeys, k) }
 }
 pub(crate) unsafe fn dist_group_state(
     set: *mut CAggSet,

@@ -8,7 +8,7 @@ use crate::shared::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::{self, NonNull};
 use leaf::custom_scan as scan;
-use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: &mut CUNodeInfo) {
@@ -80,24 +80,17 @@ pub(crate) fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bo
     *exact_f = a.flag5;
 }
 #[inline]
-pub(crate) unsafe fn u_pg_type_meta(
+pub(crate) fn u_pg_type_meta(
     typid: u32,
     len: &mut i16,
     byval: &mut bool,
     align: &mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::call_host_ptr(|err| {
-            let mut a = leaf::primitives::GetTyplenbyvalalign::new(typid);
-            let st = a.call(err);
-            if st == SiftStatus::Ok {
-                *len = a.index0 as i16;
-                *byval = a.flag0;
-                *align = a.index1 as c_char;
-            }
-            st
-        })
-    }
+    let mut request = leaf::primitives::GetTyplenbyvalalign::new(typid);
+    // SAFETY: the request holds only a type identifier, and an unknown one is an error.
+    crate::call_host_ptr(|err| unsafe { request.call(err) })?;
+    (*len, *byval, *align) = (request.index0 as i16, request.flag0, request.index1 as c_char);
+    Ok(())
 }
 pub(crate) unsafe fn u_pg_datum_copy(
     cx: *mut HostMemCtx,
@@ -146,7 +139,7 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
 pub(crate) unsafe fn u_pg_pdel_lookup(
     lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,
-) -> Result<Option<NonNull<c_void>>, sift_host::SiftError> {
+) -> Result<Option<NonNull<HostPendingIndex>>, sift_host::SiftError> {
     let lookup = lookup.map_or(ptr::null_mut(), |lookup| lookup as *mut c_void);
     let mut request = leaf::custom_scan::PdelLookup::new(lookup.cast(), arg);
     // SAFETY: the caller passes a `lookup` that takes `arg`, or none.
@@ -159,13 +152,9 @@ pub(crate) fn u_pg_phase_visit(which: c_int) {
     }
 }
 #[inline]
-pub(crate) unsafe fn u_pg_float_overflow() -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::call_host_ptr(|err| {
-            let mut a = leaf::primitives::FloatOverflowError::default();
-            a.call(err)
-        })
-    }
+pub(crate) fn u_pg_float_overflow() -> Result<(), sift_host::SiftError> {
+    // SAFETY: the request only raises an error.
+    crate::call_host_ptr(|err| unsafe { leaf::primitives::FloatOverflowError::default().call(err) })
 }
 pub(crate) unsafe fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result<CUnLeaves, sift_host::SiftError> {
     let req = leaf::primitives::F2StoreOpen { arg0: host.cast(), flag0: table, flag1: !table, ..Default::default() };

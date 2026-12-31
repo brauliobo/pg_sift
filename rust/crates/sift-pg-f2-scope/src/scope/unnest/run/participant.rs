@@ -10,11 +10,11 @@ use crate::host::{
 use crate::scope::leaf::call_host_init;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::handles::{
     ScanKeyData, SiftAggRows, SiftAggScan, SiftAggStarRun, SiftF2GranOffer, SiftScopeRouter, SiftStoreQuals,
 };
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use sift_pg_agg_exec::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -27,6 +27,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f1::abi::ws::SiftF1RangeC;
 use sift_pg_f1::store_run::par::sift_rs_f1_par_plan;
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
+use std::rc::Rc;
 
 /// The bytes of a part reference in the plan of a run that reads nothing.
 const EMPTY_PLAN_REF: usize = 456;
@@ -36,7 +37,7 @@ struct UnnestParticipant {
     u: CUnRun,
     heap: *mut HostRel,
     index: *mut HostRel,
-    offers: *const GranuleOffers,
+    offers: Rc<GranuleOffers>,
     view: *const c_void,
     cx: *mut HostMemCtx,
     unit_cx: *mut HostMemCtx,
@@ -51,7 +52,7 @@ struct PlanRequest {
 }
 /// The granules that the scan of a run offers to the stored aggregates.
 struct GranuleOffers {
-    run: *mut CUnRun,
+    run: Cell<*mut CUnRun>,
     cx: *mut HostMemCtx,
     stored: Cell<Option<*mut c_void>>,
     error: Cell<Option<SiftError>>,
@@ -100,11 +101,15 @@ unsafe extern "C" fn begin<const FORMAT1: bool>(
             let _in_scan = PgMcxtGuard::switch(cx);
             let unit_cx = u_pg_mcxt_create_rs(cx, c"sift unnest parallel unit")?;
             let (u, view) = (FromZeros::new_zeroed(), ptr::null());
-            let participant = UnnestParticipant { u, heap, index, offers: ptr::null(), view, cx, unit_cx };
-            let raw = pg_own_box(cx, participant)?.0;
-            let offers = GranuleOffers { run: &raw mut (*raw).u, cx, stored: Cell::default(), error: Cell::default() };
-            (*raw).offers = pg_own_box(cx, offers)?.0;
+            let offers = Rc::new(GranuleOffers {
+                run: Cell::new(ptr::null_mut()),
+                cx,
+                stored: Cell::default(),
+                error: Cell::default(),
+            });
+            let raw = pg_own_box(cx, UnnestParticipant { u, heap, index, offers, view, cx, unit_cx })?.0;
             let p = &mut *raw;
+            p.offers.run.set(&raw mut p.u);
             let none = ptr::null_mut();
             unnest_open_run_inner(
                 &mut p.u,
@@ -123,7 +128,7 @@ unsafe extern "C" fn begin<const FORMAT1: bool>(
             p.u.star = ptr::null_mut();
             if p.u.format1.is_null() {
                 p.u.ps.gran_sink = Some(offer_granule);
-                p.u.ps.gran_arg = p.offers.cast_mut().cast();
+                p.u.ps.gran_arg = Rc::as_ptr(&p.offers).cast_mut().cast();
             } else {
                 restrict_source(&mut p.u, ScanKeys { first: keys, n: nkeys }, false)?;
             }
@@ -179,7 +184,7 @@ unsafe extern "C" fn unit_begin(scan: *mut SiftAggScan, view: *const u64, nview:
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if p.u.format1.is_null() {
-                return p.begin_pull(NonNull::new(sift_f2_staged_index(view, nview as c_int).cast()));
+                return p.begin_pull(sift_f2_staged_index(view, nview as c_int).as_ref());
             }
             p.view = if nview > 0 { view.cast() } else { ptr::null() };
             Ok(())
@@ -196,7 +201,7 @@ unsafe extern "C" fn unit_begin_stream(
     unsafe {
         pg_global::result(|| {
             let staged = u_pg_pdel_lookup(lookup, arg)?;
-            (*scan.cast::<UnnestParticipant>()).begin_pull(staged)
+            (*scan.cast::<UnnestParticipant>()).begin_pull(staged.map(|staged| staged.as_ref()))
         });
     }
 }
@@ -215,11 +220,7 @@ unsafe extern "C" fn unit(
                 return Ok(());
             }
             (*p.u.pipe).group = into.cast();
-            if p.u.format1.is_null() {
-                p.read_part(&*part, first, n)
-            } else {
-                p.read_stretch(&SiftF1RangeC { view: p.view, sb_lo: first, sb_hi: first + n })
-            }
+            if p.u.format1.is_null() { p.read_part(&*part, first, n) } else { p.read_stretch(first, n) }
         });
     }
 }
@@ -231,7 +232,7 @@ unsafe extern "C" fn end(scan: *mut SiftAggScan) {
             if !p.u.pull.is_null() {
                 crate::call_host_ptr(|err| sift_r3_rs_pull_end(p.u.pull, err))?;
             }
-            if let Some(map) = (*p.offers).stored.get().filter(|map| !map.is_null()) {
+            if let Some(map) = p.offers.stored.get().filter(|map| !map.is_null()) {
                 u_pg_map_end(map)?;
             }
             sift_f2_unnest_close((&raw mut p.u).cast());
@@ -268,11 +269,11 @@ impl UnnestParticipant {
         }
     }
     /// Opens the pull that reads the units, without the rows `staged` lists as deleted.
-    unsafe fn begin_pull(&mut self, staged: Option<NonNull<c_void>>) -> Result<(), SiftError> {
+    fn begin_pull(&mut self, staged: Option<&HostPendingIndex>) -> Result<(), SiftError> {
         if self.u.where_empty {
             return Ok(());
         }
-        let staged = staged.map_or(ptr::null(), |staged| staged.as_ptr().cast_const());
+        let staged = staged.map_or(ptr::null(), |staged| ptr::from_ref(staged).cast());
         // SAFETY: the run is open, and its pull lives in the context of the participant.
         unsafe {
             let _in_scan = PgMcxtGuard::switch(self.cx);
@@ -291,13 +292,14 @@ impl UnnestParticipant {
         }
         Ok(())
     }
-    /// Reads a stretch of Format 1, and frees what the read allocates.
-    unsafe fn read_stretch(&mut self, stretch: &SiftF1RangeC) -> Result<(), SiftError> {
-        // SAFETY: the run is open and owns its source.
+    /// Reads the units `first..first + n` of Format 1, and frees what the read allocates.
+    fn read_stretch(&mut self, first: u32, n: u32) -> Result<(), SiftError> {
+        let stretch = SiftF1RangeC { view: self.view, sb_lo: first, sb_hi: first + n };
+        // SAFETY: the run is open and owns its source, and `unit_begin` set the view of this unit.
         unsafe {
             {
                 let _in_unit = PgMcxtGuard::switch(self.unit_cx);
-                (*self.u.format1).begin(Some(stretch))?;
+                (*self.u.format1).begin(Some(&stretch))?;
                 self.read_batches()?;
                 self.u.end_source()?;
             }
@@ -309,8 +311,7 @@ impl UnnestParticipant {
     fn read_batches(&mut self) -> Result<(), SiftError> {
         loop {
             let batch = self.u.next_batch()?;
-            // SAFETY: the context of the participant owns its record of offers.
-            if let Some(error) = unsafe { (*self.offers).error.take() } {
+            if let Some(error) = self.offers.error.take() {
                 return Err(error);
             }
             let Some(batch) = batch else { return Ok(()) };
@@ -321,12 +322,12 @@ impl UnnestParticipant {
 }
 
 impl GranuleOffers {
-    unsafe fn stored_answer(&self, offer: &SiftF2GranOffer) -> Result<bool, SiftError> {
-        // SAFETY: the run is open, and `offer` is a live granule of its scan.
+    fn stored_answer(&self, offer: &SiftF2GranOffer) -> Result<bool, SiftError> {
+        // SAFETY: the run is open while its scan offers granules.
         unsafe {
             if self.stored.get().is_none() {
                 let _in_scan = PgMcxtGuard::switch(self.cx);
-                self.stored.set(Some(u_pg_map_begin(self.run)?));
+                self.stored.set(Some(u_pg_map_begin(self.run.get())?));
             }
             match self.stored.get().filter(|map| !map.is_null()) {
                 Some(map) => call_host_init(false, |hit, err| {
