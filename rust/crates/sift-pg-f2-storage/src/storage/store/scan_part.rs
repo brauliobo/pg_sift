@@ -8,8 +8,8 @@ use super::scan_views::{store_part_dicts_answer, store_scan_init_phys};
 use super::types::{
     CDlistNode, CRowVis, CSiftF2ColMap, CSiftF2GranuleBuf, CSiftPartRead, CSiftStorePart, CSiftStoreScan,
     SIFT_GDESC_ALL_FROZEN, SIFT_GVIS_PER_ROW, SIFT_GVIS_SETTLED, SIFT_PARTENTRY_HAS_COL_DELTA,
-    SIFT_PARTENTRY_TAIL_BACKED, SIFT_TID_INDEX_ENTRY_BYTES, StoreMcxtGuard, cd_att_bit, pg_alloc, pg_alloc0,
-    pg_check_interrupts, pg_free, pin_gdir, run_store, scan_mask_empty,
+    SIFT_PARTENTRY_TAIL_BACKED, SIFT_TID_INDEX_ENTRY_BYTES, cd_att_bit, pg_alloc, pg_alloc0, pg_check_interrupts,
+    pg_free, pin_gdir, run_store, scan_mask_empty,
 };
 use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::structs::{
@@ -31,6 +31,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 unsafe extern "C" fn table_row_vis(p_ptr: *mut CSiftStorePart, r: u16) -> bool {
     unsafe {
         let p = &*p_ptr;
@@ -193,14 +194,14 @@ pub(crate) unsafe fn part_read_begin(p: *mut CSiftStorePart) -> Result<(), SiftE
             let s = &*(*p).s;
             (s.cx, (*s.store).ncols.max(0) as usize, s.ncheck.max(1) as usize)
         };
-        let mut g = StoreMcxtGuard::new_allocset(scx, c"sift f2 store scan part")?;
-        let pcx = g.cx;
+        let g = PgMemCtx::growing(McxtRef::from_raw(scx), c"sift f2 store scan part")?;
+        let pcx = g.mcxt().as_ptr();
         let r = pg_alloc0(pcx, size_of::<CSiftPartRead>())?.cast::<CSiftPartRead>();
-        let mut gg = StoreMcxtGuard::new_allocset(pcx, c"sift f2 store scan granule")?;
+        let gg = PgMemCtx::growing(g.mcxt(), c"sift f2 store scan granule")?;
         let views = pg_alloc0(pcx, size_of::<CColView>() * ncols.max(1))?.cast::<CColView>();
         let active = pg_alloc(pcx, size_of::<c_int>() * ncheck)?.cast::<c_int>();
-        let gcx = gg.disarm();
-        let pcx_final = g.disarm();
+        let gcx = gg.into_raw();
+        let pcx_final = g.into_raw();
         (*r).gcx = gcx;
         (*r).views = views;
         (*r).active = active;
@@ -318,7 +319,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p_ptr: *mut CSiftStorePart, g: 
             false
         };
         let settled = !s.tvis.serializable
-            && sift_store_mvcc(o.snap)
+            && sift_store_mvcc(&*o.snap)
             && sift_vis_granule_inserts_settled(p.d.cast(), pin_gdir(pin, g), sift_vis_snap_xmin(o.snap));
         let offer = CSiftF2GranOffer {
             rel,
@@ -351,7 +352,7 @@ pub(crate) unsafe fn part_give_back_pin(p: *mut CSiftStorePart) {
         let _ = super::op_dispatch_scan::prefetch_close(p.cast());
         let pin = (*p).pin;
         if !pin.is_null() {
-            let _ = super::op_dispatch_scan::detach_slot((&raw mut (*p).pin_slot).cast());
+            crate::storage::root::stor::gbuf::pin_slot_detach((&raw mut (*p).pin_slot).cast());
             (*pin).ext_holds -= 1;
             pg_pin_release(pin);
         }
@@ -495,7 +496,7 @@ fn part_handed_over(p: &mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         if o.pinwin.is_null() || s.replaying {
             return Ok(false);
         }
-        let mut eligible = o.bridge.is_null() && !s.tvis.serializable && sift_store_mvcc(s.tvis.snap);
+        let mut eligible = o.bridge.is_null() && !s.tvis.serializable && sift_store_mvcc(&*s.tvis.snap);
         if eligible && has_cd {
             eligible = !s.delta.is_null() && pg_col_delta_granule(s.delta, p.e, pin, g)?.is_null();
         }

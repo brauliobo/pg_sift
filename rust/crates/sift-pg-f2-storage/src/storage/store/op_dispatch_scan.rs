@@ -1,4 +1,4 @@
-use super::op_dispatch::{CSiftF2PinSlot, CSiftPendDelIndex, pin_slot_detach, sift_f2st_phase_visit};
+use super::op_dispatch::{CSiftPendDelIndex, sift_f2st_phase_visit};
 use super::types::{PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, pg_alloc0};
 use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -20,10 +20,7 @@ use crate::host::{
     sift_col_delta_patch_widened, sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance,
     sift_store_prefetch_close, sift_store_prefetch_morsel, sift_store_prefetch_window,
 };
-#[inline]
-pub unsafe fn list_free(list: *mut sift_abi::PgList) {
-    unsafe { crate::f2::storage::compact::runner::f2cv_vac_op::list_free(list) };
-}
+pub use crate::pg::externs::list_free;
 #[inline]
 pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
     let op_u = op as u32;
@@ -466,9 +463,6 @@ pub(super) unsafe fn stage_dead(
             (dead, count)
         })
     }
-}
-pub(super) unsafe fn detach_slot(slot: *mut CSiftF2PinSlot) {
-    unsafe { pin_slot_detach(slot) };
 }
 pub(super) unsafe fn release_indexes(
     list: *mut sift_abi::PgList,

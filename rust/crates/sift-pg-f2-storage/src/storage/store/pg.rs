@@ -67,7 +67,11 @@ pub(crate) unsafe fn pg_pin_open_and_attach(
 ) -> Result<*mut CSiftF2PartPin, SiftError> {
     unsafe {
         let pin = pg_pin_open(rel, store, d, part_id)?;
-        super::op_dispatch::pin_slot_attach(pin, (&raw mut (*p).pin_slot).cast(), (&raw mut (*p).pin).cast());
+        crate::storage::root::stor::gbuf::pin_slot_attach(
+            pin.cast(),
+            (&raw mut (*p).pin_slot).cast(),
+            (&raw mut (*p).pin).cast(),
+        );
         (*pin).ext_holds += 1;
         Ok(pin)
     }
@@ -200,12 +204,12 @@ pub(crate) unsafe fn pg_part_dict_load(
     }
 }
 pub(crate) unsafe fn pg_dyn_subcol_zone(
-    dp: *const c_void,
+    dp: &sift_abi::handles::SiftDynPart,
     subcol: i32,
     g: u32,
 ) -> Result<*const CSiftDynZone, SiftError> {
     // SAFETY: caller supplies a live dynamic part pointer.
-    unsafe { pg_try(move || crate::f2::storage::root::api::sift_dyn_subcol_zone(dp.cast(), subcol, g).cast()) }
+    unsafe { pg_try(move || crate::f2::storage::root::api::sift_dyn_subcol_zone(dp.as_ptr(), subcol, g).cast()) }
 }
 pub(crate) unsafe fn pg_decode_payloads(
     gview: *const sift_pg_col::host::types::CGranuleView,

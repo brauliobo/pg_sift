@@ -92,7 +92,7 @@ pub(crate) fn plan_unhydrated_tail_hash(
             if tail_blk != PG_INVALID_BLOCK && in_recovery {
                 return Ok(None);
             }
-            let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel.as_ptr(), e.part_id)?;
+            let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel, e.part_id)?;
             let (appends, cd) = (ap_appends, ap_delta);
             if tail_blk != PG_INVALID_BLOCK || cd != 0 {
                 let w = [e.part_id, u64::from(tail_blk), appends, cd];
@@ -103,25 +103,6 @@ pub(crate) fn plan_unhydrated_tail_hash(
         Ok(Some((h, has_l0)))
     }
 }
-pub(crate) unsafe fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>, bool), SiftError> {
-    unsafe {
-        let mut overflow = false;
-        let count = super::types::sift_store_bitmap(
-            bms.cast_mut().cast(),
-            core::ptr::null_mut(),
-            JPATH_MAX_LEAF as c_int,
-            &mut overflow,
-        );
-        let cnt = count.max(0) as usize;
-        let mut out = vec![0i32; cnt];
-        if cnt > 0 {
-            let mut ov2 = false;
-            super::types::sift_store_bitmap(bms.cast_mut().cast(), out.as_mut_ptr(), JPATH_MAX_LEAF as c_int, &mut ov2);
-        }
-        Ok((out, overflow))
-    }
-}
-
 pub(crate) unsafe fn jpath_make_key(
     rel: &sift_abi::HostRel,
     is_table: bool,
@@ -190,7 +171,7 @@ pub(crate) unsafe fn jpath_make_key(
         let schema_hash = if !store.is_null() {
             (*(*store).schema).hash
         } else {
-            let sc_schema = super::op_dispatch::schema(rel.as_ptr())?;
+            let sc_schema = super::op_dispatch::schema(rel)?;
             (*sc_schema.cast::<CSiftColSchema>()).hash
         };
         out.locator = loc;

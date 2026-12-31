@@ -194,23 +194,18 @@ pub(super) unsafe fn pin_dynamic(rel: &HostRel, pin: *mut c_void) -> Result<*mut
     // SAFETY: `rel` is open and caller supplies a live `pin`.
     unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_f2_pin_dyn(rel, pin).cast_mut()) }
 }
-pub(super) unsafe fn dynamic_stats(
-    part: *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(c_int, CSiftDynStats), SiftError> {
+pub(super) unsafe fn dynamic_stats(part: &sift_abi::handles::SiftDynPart) -> Result<(i16, CSiftDynStats), SiftError> {
     // SAFETY: caller supplies a live dynamic part pointer.
     unsafe {
         pg_try(move || {
-            let s = crate::f2::storage::root::api::sift_dyn_part_stats(part.cast());
-            (c_int::from(sift_dyn_part_attno(part.cast())), ptr::read(&raw const s))
+            let s = crate::f2::storage::root::api::sift_dyn_part_stats(part.as_ptr());
+            (sift_dyn_part_attno(part.as_ptr().cast()), s)
         })
     }
 }
-pub(super) unsafe fn find_subcol(
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    key: &[u8],
-) -> Result<c_int, SiftError> {
+pub(super) unsafe fn find_subcol(part: &sift_abi::handles::SiftDynPart, key: &[u8]) -> Result<c_int, SiftError> {
     // SAFETY: caller supplies a live dynamic part pointer and readable `key` bytes.
-    unsafe { pg_try(move || sift_dyn_find_subcol(part.cast(), key.as_ptr().cast(), key.len() as u32)) }
+    unsafe { pg_try(move || sift_dyn_find_subcol(part.as_ptr(), key.as_ptr().cast(), key.len() as u32)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn zone_admits(
@@ -429,17 +424,14 @@ pub(super) fn numeric(value: i64, scale: c_int) -> Result<(*mut c_void, u64), Si
         })
     }
 }
-pub(super) unsafe fn numeric_exception(
-    payload: &[u8],
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*mut c_void, SiftError> {
+pub(super) fn numeric_exception(payload: &[u8], cx: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut c_void, SiftError> {
     // SAFETY: `payload` is readable for `payload.len()` bytes and caller supplies a live memory context.
     unsafe {
         pg_try(move || {
             crate::storage::store::types::sift_store_numeric_exception(
                 payload.as_ptr().cast(),
                 payload.len() as u64,
-                cx,
+                cx.as_ptr(),
             )
         })
     }

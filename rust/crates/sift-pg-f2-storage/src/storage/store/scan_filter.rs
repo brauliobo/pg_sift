@@ -450,24 +450,24 @@ pub(crate) unsafe fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bo
     }
 }
 struct StoreDynHost<'a> {
-    rel: *mut sift_abi::HostRel,
-    schema: *const CSiftColSchema,
-    dp: *const c_void,
+    rel: &'a sift_abi::HostRel,
+    schema: Option<crate::storage::abi::ColSchemaRef<'a>>,
+    dp: &'a sift_abi::handles::SiftDynPart,
     preds: &'a [CSiftDynPred],
-    patches: *const CSiftColDeltaGranMap,
+    patches: Option<u64>,
     g: u32,
 }
 impl DynGranule for StoreDynHost<'_> {
     fn natts(&mut self) -> Result<i16, SiftError> {
-        let ri_natts = unsafe { super::types::sift_store_natts(&*self.rel) };
+        let ri_natts = super::types::sift_store_natts(self.rel);
         Ok(ri_natts as i16)
     }
     fn att_shape(&mut self, attno: i16) -> Result<AttShape, SiftError> {
-        let ri_natts = unsafe { super::types::sift_store_natts(&*self.rel) };
+        let ri_natts = super::types::sift_store_natts(self.rel);
         let natts = ri_natts.max(0) as usize;
         let mut f = vec![super::types::CStoreAttField::default(); natts.max(1)];
         // SAFETY: `self.rel` is open for the duration of the scan.
-        super::types::sift_store_attributes(unsafe { &*self.rel }, &mut f);
+        super::types::sift_store_attributes(self.rel, &mut f);
         let a = &f[(attno - 1) as usize];
         Ok(if a.attisdropped {
             AttShape::Dropped
@@ -478,23 +478,21 @@ impl DynGranule for StoreDynHost<'_> {
         })
     }
     fn delta_hits(&mut self, attno: i16) -> Result<bool, SiftError> {
-        if self.patches.is_null() {
-            return Ok(false);
-        }
-        let ri_kind = unsafe { super::types::sift_store_kind(&*self.rel) };
-        let bloom = if ri_kind != PG_RELKIND_INDEX || self.schema.is_null() {
-            cd_att_bit(attno)
-        } else {
-            unsafe { crate::f2::storage::abi::ColSchemaRef::from_ref(&*self.schema) }.attr_delta_bits(attno)
+        let Some(patches) = self.patches else { return Ok(false) };
+        let bloom = match self.schema {
+            Some(schema) if super::types::sift_store_kind(self.rel) == PG_RELKIND_INDEX => {
+                schema.attr_delta_bits(attno)
+            }
+            _ => cd_att_bit(attno),
         };
-        Ok((unsafe { (*self.patches).attnum_bloom } & bloom) != 0)
+        Ok(patches & bloom != 0)
     }
     fn subcol(&mut self, pred: usize) -> Result<Option<i32>, SiftError> {
         let d = &self.preds[pred];
         // SAFETY: `self.dp` is a live dynamic part and `d.key` holds `d.klen` bytes.
         let op_subcol = unsafe {
             let key = crate::guard::opt_slice(d.key.cast::<u8>(), d.klen as usize);
-            crate::storage::store::filter::find_subcol(self.dp.cast_mut().cast(), key)?
+            crate::storage::store::filter::find_subcol(self.dp, key)?
         };
         Ok((op_subcol >= 0).then_some(op_subcol))
     }
@@ -537,12 +535,10 @@ pub(crate) unsafe fn dyn_prune_granule_impl(
     }
     // SAFETY: `rel` is open and `pin` is a live part pin.
     let dpo_dynamic = unsafe { crate::storage::store::filter::pin_dynamic(rel, pin.cast())? };
-    if dpo_dynamic.is_null() {
+    let Some(dp) = (unsafe { dpo_dynamic.cast::<sift_abi::handles::SiftDynPart>().as_ref() }) else {
         return Ok(StorePrune::Keep);
-    }
-    // SAFETY: `dpo_dynamic` is a live dynamic part returned by `pin_dynamic`.
-    let (sto_attno, st) = unsafe { crate::storage::store::filter::dynamic_stats(dpo_dynamic.cast())? };
-    let part_attno = sto_attno as i16;
+    };
+    let (part_attno, st) = unsafe { crate::storage::store::filter::dynamic_stats(dp)? };
     let (ng, part_nrows) = unsafe { ((*(*pin).part).hdr().ngranules, (*(*pin).part).hdr().nrows) };
     let gnr: Vec<u32> = (0..ng).map(|i| u32::from(unsafe { (*pin_gdir(pin, i)).nrows })).collect();
     if !dyn_granules_aligned_check(ng, part_nrows, st.ngranules, u64::from(st.nrows), &gnr) {
@@ -562,7 +558,9 @@ pub(crate) unsafe fn dyn_prune_granule_impl(
             unambig_str: d.unambig_str,
         })
         .collect();
-    let mut host = StoreDynHost { rel: rel.as_ptr(), schema, dp: dpo_dynamic, preds: pslice, patches, g };
+    let schema = unsafe { crate::storage::abi::ColSchemaRef::from_ptr(schema) };
+    let patches = unsafe { patches.as_ref() }.map(|map| map.attnum_bloom);
+    let mut host = StoreDynHost { rel, schema, dp, preds: pslice, patches, g };
     prune_dyn_granule(
         &mut host,
         &quals,

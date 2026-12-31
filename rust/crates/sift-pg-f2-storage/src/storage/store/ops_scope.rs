@@ -137,7 +137,7 @@ fn memo_key(base_oid: u32, summary_oid: u32, ord: c_int, ks: &[i64]) -> ScopeMem
     ScopeMemoKey { base_oid, summary_oid, ord, keys: ks.to_vec() }
 }
 pub unsafe extern "C" fn sift_rs_scope_readable(rel: *mut sift_abi::HostRel) -> bool {
-    run_store(rel, false, || unsafe { super::op_dispatch_meta::scoped(rel) })
+    run_store(rel, false, || unsafe { super::op_dispatch_meta::scoped(&*rel) })
 }
 pub unsafe extern "C" fn sift_rs_scope_layout(
     rel: *mut sift_abi::HostRel,

@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
-use crate::f2::storage::col_delta::run_pg_out;
+pub(crate) use crate::f2::storage::col_delta::run_pg_out as run_store;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
@@ -355,46 +355,10 @@ pub(crate) fn sift_store_attributes(rel: &HostRel, fields: &mut [CStoreAttField]
         }
     }
 }
-pub(crate) unsafe fn sift_store_bitmap(
-    set: *mut sift_abi::PgBitmapset,
-    dst: *mut c_int,
-    limit: c_int,
-    overflow: *mut bool,
-) -> c_int {
-    unsafe {
-        let mut cnt = 0;
-        for m in sift_pg_base::pg::ast::bms_iter(set.cast()) {
-            if m >= limit {
-                *overflow = true;
-            } else if !dst.is_null() {
-                *dst.add(cnt as usize) = m;
-                cnt += 1;
-            } else {
-                cnt += 1;
-            }
-        }
-        cnt
-    }
-}
-pub(crate) unsafe fn sift_store_strings(list: *mut sift_abi::PgList, dst: *mut c_char, limit: c_int) -> c_int {
-    unsafe {
-        let mut k = 0;
-        if !dst.is_null() {
-            let out = dst.cast::<*const c_char>();
-            for s in sift_pg_base::pg::list_iter::<sift_pg_base::sys::String>(list) {
-                if k < limit {
-                    *out.add(k as usize) = sift_pg_base::sys::pg_str_value(s);
-                    k += 1;
-                }
-            }
-        }
-        sift_pg_base::pg::list_len(list) as c_int
-    }
-}
 #[inline]
-pub(crate) unsafe fn sift_store_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
+pub(crate) fn sift_store_mvcc(snap: &sift_abi::HostSnap) -> bool {
     let layout = sift_pg_base::sys::pg_layout();
-    unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc }
+    unsafe { snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read_unaligned() == layout.snapshot_mvcc }
 }
 pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
     // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` before reading snapshot bounds.
@@ -409,7 +373,7 @@ pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
         let layout = sift_pg_base::sys::pg_layout();
         let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
         let subxcnt = sn.byte_add(layout.snap_subxcnt).cast::<i32>().read_unaligned();
-        if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(sn) {
+        if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(&*sn) {
             return None;
         }
         Some((
@@ -479,13 +443,10 @@ pub(crate) fn sift_store_visible(rel: &HostRel) -> Result<f64, SiftError> {
     };
     Ok(if pages > 0 { (f64::from(allvis) / f64::from(pages)).min(1.0) } else { 0.0 })
 }
-pub use crate::pg::externs::sift_f2_rel_hash;
-pub(crate) use sift_pg_base::pg::server::lappend;
-pub(crate) fn run_store<T>(rel: *mut HostRel, default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    run_pg_out(rel, default, f)
-}
 pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;
+pub use crate::pg::externs::sift_f2_rel_hash;
 pub use sift_f2_part::granule_state::cd_att_bit;
+pub(crate) use sift_pg_base::pg::server::lappend;
 #[inline]
 pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
     let words = n.div_ceil(64);
@@ -508,39 +469,9 @@ pub struct StoreMcxtGuard {
     pub cx: *mut sift_abi::HostMemCtx,
     pub prev: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
-impl StoreMcxtGuard {
-    fn owned(cx: *mut sift_abi::HostMemCtx) -> Self {
-        Self { cx, prev: None }
-    }
-    pub(crate) unsafe fn new_allocset(
-        parent: *mut sift_abi::HostMemCtx,
-        name: &'static core::ffi::CStr,
-    ) -> Result<Self, SiftError> {
-        let parent = context_or_current(parent);
-        unsafe { pg_try(move || crate::host::sift_mem_allocset_create(parent, name.as_ptr()).cast()).map(Self::owned) }
-    }
-    pub(crate) unsafe fn new_small(
-        parent: *mut sift_abi::HostMemCtx,
-        name: &'static core::ffi::CStr,
-    ) -> Result<Self, SiftError> {
-        unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent, name) }.map(Self::owned)
-    }
-    pub fn switch_to(&mut self) {
-        self.prev = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) });
-    }
-    pub(crate) fn restore(&mut self) {
-        self.prev.take();
-    }
-    pub(crate) fn disarm(&mut self) -> *mut sift_abi::HostMemCtx {
-        self.restore();
-        let c = self.cx;
-        self.cx = core::ptr::null_mut();
-        c
-    }
-}
 impl Drop for StoreMcxtGuard {
     fn drop(&mut self) {
-        self.restore();
+        self.prev.take();
         if !self.cx.is_null() {
             let _ = unsafe { super::op_dispatch::delete_context(self.cx) };
         }

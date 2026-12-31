@@ -1,7 +1,7 @@
 use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK, sift_f2_ops_leaf_holds};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::SiftScopeMetaC;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -53,8 +53,8 @@ pub(super) unsafe fn has_preagg(
         })
     }
 }
-pub(super) unsafe fn stored_share(base: *mut HostRel, summary: *mut HostRel) -> Result<f64, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_scope_am_stored_share(base, summary)) }
+pub(super) fn stored_share(base: &HostRel, summary: &HostRel) -> Result<f64, SiftError> {
+    unsafe { pg_try(move || crate::host::sift_scope_am_stored_share(base.as_ptr(), summary.as_ptr())) }
 }
 pub(super) fn derived_share(
     heap: &sift_abi::HostRel,
@@ -72,8 +72,9 @@ pub(super) unsafe fn key_leaf(
     attno: c_int,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut kptr: *const c_char = ptr::null();
-        super::types::sift_store_strings(path.cast(), (&raw mut kptr).cast(), 1);
+        let kptr = sift_pg_base::pg::list_iter::<sift_pg_base::sys::String>(path.cast())
+            .next()
+            .map_or(ptr::null(), |s| sift_pg_base::sys::pg_str_value(s));
         pg_try(move || {
             let st = &*store;
             let ops = &*st.host;
@@ -469,8 +470,8 @@ pub(super) unsafe fn quals(list: *mut sift_abi::PgList, dst: *mut u8, cap: c_int
         })
     }
 }
-pub(super) unsafe fn scoped(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_scoped(rel)) }
+pub(super) fn scoped(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || super::types::sift_store_scoped(rel.as_ptr())) }
 }
 
 pub(super) unsafe fn windows(

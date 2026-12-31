@@ -260,7 +260,7 @@ pub(crate) unsafe fn store_eval_undecided(
             relaxed: o.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as i32 || pr.exc_pass),
         });
     }
-    let mvcc_mvcc = unsafe { super::types::sift_store_mvcc(o.snap) };
+    let mvcc_mvcc = unsafe { super::types::sift_store_mvcc(&*o.snap) };
     let shape =
         RowShape { nrows: n.max(0) as usize, may_refine: mvcc_mvcc && !s.tvis.serializable, emit_maybe: o.emit_maybe };
     let mut host =
@@ -372,7 +372,7 @@ pub(crate) unsafe fn granule_batch(p: *mut CSiftStorePart, b: *mut CScanBatchVie
             return Ok(false);
         }
         let table = is_table_scan(s);
-        let need_tids_early = !o.bridge.is_null() || (table && (s.tvis.serializable || !sift_store_mvcc(o.snap)));
+        let need_tids_early = !o.bridge.is_null() || (table && (s.tvis.serializable || !sift_store_mvcc(&*o.snap)));
         let mut pdel_checked = false;
         let mut bscores: *mut f32 = ptr::null_mut();
         if table && !need_tids_early {

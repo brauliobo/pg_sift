@@ -13,8 +13,8 @@ use super::scan_views::store_scan_init_phys;
 use super::types::{
     CMemCtxCallback, CMorselPart, CPlanSnapshot, CSiftF2ColMap, CSiftParPartRef, CSiftStorePart, CSiftStoreScan,
     CSiftStoreScanOpts, SIFT_COLK_GROUP, SIFT_ERRCTX_BYTES, SIFT_F2_HOST_TABLE, SIFT_KEY_PLAN_EMPTY,
-    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES,
-    StoreMcxtGuard, cd_att_bit, pg_alloc, pg_alloc0, pg_check_interrupts, pg_free, pin_gdir, run_store,
+    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES, cd_att_bit,
+    pg_alloc, pg_alloc0, pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
@@ -33,6 +33,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
     unsafe { sift_f2_entry_overlaps(e.cast(), arg.cast()) }
@@ -118,8 +119,8 @@ unsafe fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSif
             let st = &*oref.store;
             (oref, oref.store, st.ncols.max(0) as usize, (*st.host).host_kind == SIFT_F2_HOST_TABLE)
         };
-        let mut cx_guard = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 store scan")?;
-        let cx = cx_guard.cx;
+        let cx_guard = PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift f2 store scan")?;
+        let cx = cx_guard.mcxt().as_ptr();
         let s = pg_alloc0(cx, size_of::<CSiftStoreScan>())?.cast::<CSiftStoreScan>();
         {
             (*s).o = o;
@@ -163,13 +164,11 @@ unsafe fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSif
         (*s).offer_decided = pg_alloc0(cx, np)?.cast();
         (*s).offer_zones = pg_alloc0(cx, size_of::<usize>() * np)?.cast();
         (*s).offer_exceptions = pg_alloc0(cx, np)?.cast();
-        cx_guard.switch_to();
-        let init_valid = super::op_dispatch_scan::init_scan(s.cast())?;
-        cx_guard.restore();
+        let init_valid = cx_guard.mcxt().switch(|| super::op_dispatch_scan::init_scan(s))?;
         let possible = init_valid && (*s).plan.state != SIFT_KEY_PLAN_EMPTY;
         (*s).possible = possible;
         if !possible {
-            cx_guard.disarm();
+            cx_guard.into_raw();
             return Ok(s);
         }
         if table {
@@ -196,7 +195,7 @@ unsafe fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSif
             let si_index = super::op_dispatch_scan::staged_index(sd_dead, sd_count)?;
             (*s).staged_px = si_index.cast_const();
         }
-        cx_guard.disarm();
+        cx_guard.into_raw();
         Ok(s)
     }
 }

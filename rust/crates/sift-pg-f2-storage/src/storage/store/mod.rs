@@ -101,7 +101,7 @@ fn store_idx_sig(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
         if info_kind == PG_RELKIND_INDEX {
             return Ok(0);
         }
-        let (op_oids, op_count) = op_dispatch::indexes(rel.as_ptr())?;
+        let (op_oids, op_count) = op_dispatch::indexes(rel)?;
         let oids_ptr = op_oids.cast::<u32>();
         let n = op_count.max(0) as usize;
         let sig = compute_idx_sig(false, crate::guard::opt_slice(oids_ptr, n), info_primary, info_replica);
@@ -263,7 +263,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
             });
             let asig = store_att_sig(&*rel)?;
             let isig = store_idx_sig(&*rel)?;
-            let bld_store = op_dispatch::build(rel)?;
+            let bld_store = op_dispatch::build(&*rel)?;
             let s = bld_store.cast::<CSiftF2Store>();
             let i2_generation = xact::invalidation_count();
             if seen == i2_generation {

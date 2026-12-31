@@ -15,7 +15,7 @@ use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
-use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+pub(super) use sift_pg_base::pg::mcxt::{host_mcxt_delete as delete_context, host_mcxt_reset as reset_context};
 use sift_pg_table::rows::new_rows;
 /// Mirror of `SiftF2PinSlot` (`src/col/f2/part/ffi.h`, 32 bytes).
 #[repr(C)]
@@ -26,12 +26,6 @@ pub struct CSiftF2PinSlot {
     pub node: CDlistNode,
 }
 const _: () = assert!(size_of::<CSiftF2PinSlot>() == 32);
-pub(super) unsafe fn pin_slot_attach(pin: *mut CSiftF2PartPin, s: *mut CSiftF2PinSlot, slot: *mut *mut CSiftF2PartPin) {
-    unsafe { crate::f2::storage::root::stor::gbuf::pin_slot_attach(pin.cast(), s.cast(), slot.cast()) };
-}
-pub(super) unsafe fn pin_slot_detach(s: *mut CSiftF2PinSlot) {
-    unsafe { crate::f2::storage::root::stor::gbuf::pin_slot_detach(s.cast()) };
-}
 use sift_abi::pg::BOOLOID as PG_BOOLOID;
 const PG_INT8OID: u32 = 20;
 const PG_INT2OID: u32 = 21;
@@ -256,26 +250,26 @@ pub(super) unsafe fn has_top_key(def: *mut c_void) -> Result<bool, SiftError> {
         })
     }
 }
-pub(super) unsafe fn stage_pending(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(rel)) }
+pub(super) fn stage_pending(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(rel.as_ptr())) }
 }
-pub(super) unsafe fn flush_stage(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) fn flush_stage(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::ops::stage::api::sift_stage_flush(rel);
+            crate::f2::storage::l0::ops::stage::api::sift_stage_flush(rel.as_ptr());
         })
     }
 }
-pub(super) unsafe fn cached_plan(rel: *mut sift_abi::HostRel, flushed: bool) -> Result<*mut c_void, SiftError> {
+pub(super) fn cached_plan(rel: &sift_abi::HostRel, flushed: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
             if flushed {
                 crate::f2::storage::root::cache::sift_plan_cache_get(
-                    rel,
+                    rel.as_ptr(),
                     crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()),
                 )
             } else {
-                crate::f2::storage::root::cache::sift_plan_cache_get_plan(&*rel)
+                crate::f2::storage::root::cache::sift_plan_cache_get_plan(rel)
             }
             .cast_mut()
             .cast()
@@ -299,10 +293,10 @@ pub(super) unsafe fn hydrate_plan(
         })
     }
 }
-pub(super) unsafe fn part_appends(rel: *mut sift_abi::HostRel, part_id: u64) -> Result<(u64, u64), SiftError> {
+pub(super) fn part_appends(rel: &sift_abi::HostRel, part_id: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         pg_try(move || {
-            let loc = sift_pg_base::pg::RelFields::locator(&*rel);
+            let loc = sift_pg_base::pg::RelFields::locator(rel);
             let appends: u64 = sift_part_appends(&loc, part_id as u32);
             let delta: u64 =
                 if super::types::sift_store_recovery() { 0 } else { sift_part_cd_appends(&loc, part_id as u32) };
@@ -401,17 +395,17 @@ pub(super) unsafe fn close_reader(reader: *mut c_void) -> Result<(), SiftError> 
         })
     }
 }
-pub(super) unsafe fn indexes(rel: *mut sift_abi::HostRel) -> Result<(*mut c_void, c_int), SiftError> {
+pub(super) fn indexes(rel: &sift_abi::HostRel) -> Result<(*mut c_void, c_int), SiftError> {
     unsafe {
         pg_try(move || {
             let mut count: c_int = 0;
-            let oids: *mut c_void = super::types::sift_store_indexes(rel, &mut count).cast();
+            let oids: *mut c_void = super::types::sift_store_indexes(rel.as_ptr(), &mut count).cast();
             (oids, count)
         })
     }
 }
-pub(super) unsafe fn build(rel: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_build(rel).cast()) }
+pub(super) fn build(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || super::types::sift_store_build(rel.as_ptr()).cast()) }
 }
 pub(super) unsafe fn pack(
     cx: *mut sift_abi::HostMemCtx,
@@ -446,8 +440,8 @@ pub(super) unsafe fn shred(
         })
     }
 }
-pub(super) unsafe fn schema(rel: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_schema(rel).cast()) }
+pub(super) fn schema(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || super::types::sift_store_schema(rel.as_ptr()).cast()) }
 }
 pub(super) unsafe fn att_bloom(
     rel: *mut sift_abi::HostRel,
@@ -458,12 +452,4 @@ pub(super) unsafe fn att_bloom(
     bloom: u64,
 ) -> Result<u64, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_att_bloom(rel, entry.cast(), tail.cast(), part, version, bloom)) }
-}
-pub(super) unsafe fn delete_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    unsafe { host_mcxt_delete(cx) }?;
-    Ok(())
-}
-pub(super) unsafe fn reset_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    unsafe { host_mcxt_reset(cx) }?;
-    Ok(())
 }

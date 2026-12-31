@@ -17,7 +17,7 @@ use crate::storage::store::types::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT,
     SIFT_COLT_TEXT, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
-    SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
+    SOURCE_ATTRIBUTE, SOURCE_ELEMENT, run_store,
 };
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -31,6 +31,7 @@ use sift_f2_part::store::ops::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
     for i in 0..st.nkey.max(0) as usize {
         if c_int::from(st.key_cols[i]) == leaf {
@@ -508,8 +509,8 @@ unsafe fn preagg_answered_impl(
         if !st.spec.preagg || sp.tid_range || sp.has_scope_weights || sp.rows || sp.lock_k > 0 || sp.affine {
             return Ok(0.0);
         }
-        let mut cx = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 preagg answered")?;
-        cx.switch_to();
+        let cx = PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift f2 preagg answered")?;
+        let _current = sift_pg_base::pg::PgMcxtGuard::switch(cx.mcxt().as_ptr());
         let (el_cubeable, el_dims, el_filters) = spec.cubeable()?;
         if !el_cubeable {
             return Ok(0.0);
@@ -519,7 +520,7 @@ unsafe fn preagg_answered_impl(
         if !synopsis_has_preagg(&rel, ptr::null())? {
             return Ok(0.0);
         }
-        let po_plan = crate::storage::store::op_dispatch::cached_plan(rel.as_ptr(), false)?;
+        let po_plan = crate::storage::store::op_dispatch::cached_plan(&rel, false)?;
         let plan = po_plan.cast::<CPlanSnapshot>();
         let pl = &*plan;
         if pl.total_rows <= pl.total_dead || !synopsis_has_preagg(&rel, plan)? {
@@ -545,8 +546,17 @@ unsafe fn preagg_answered_impl(
             }
         }
         let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
-        let mut coverage =
-            PreaggPlan { plan, store: st, rel: rel.as_ptr(), cx: cx.cx, quals, is_table, sp, elem_dims, fonly };
+        let mut coverage = PreaggPlan {
+            plan,
+            store: st,
+            rel: rel.as_ptr(),
+            cx: cx.mcxt().as_ptr(),
+            quals,
+            is_table,
+            sp,
+            elem_dims,
+            fonly,
+        };
         let share = preagg_answered(query, &rows_vec, |idx, put| {
             let (d, pid) = cands[idx];
             coverage.part_coverage(d, pid, put)
@@ -594,7 +604,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         if scope_direct || spec.uses_scope_summary()? {
             let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
             let sum = OpenRel::<sift_abi::HostRel>::open(sp.route_summary_oid, LockMode::ACCESS_SHARE)?;
-            return unsafe { crate::storage::store::op_dispatch_meta::stored_share(base.as_ptr(), sum.as_ptr()) };
+            return crate::storage::store::op_dispatch_meta::stored_share(&base, &sum);
         }
         let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {

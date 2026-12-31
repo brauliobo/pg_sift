@@ -354,7 +354,7 @@ unsafe fn widened_view(
                 if exc {
                     let (pay, plen) = exc_payload(p, phys, r as i32)?;
                     let pay_bytes = crate::guard::opt_slice(pay.cast::<u8>(), plen as usize);
-                    let d_data = crate::storage::store::filter::numeric_exception(pay_bytes, gcx)?;
+                    let d_data = crate::storage::store::filter::numeric_exception(pay_bytes, &*gcx)?;
                     ss.add(r).write(d_data.cast());
                     lens.add(r).write(plen);
                 } else if !is_n {
@@ -721,7 +721,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: *mut CSiftStorePart) -> Result<b
         {
             return Ok(false);
         }
-        let is_mvcc = sift_store_mvcc(o.snap);
+        let is_mvcc = sift_store_mvcc(&*o.snap);
         let d = (*p).d;
         if s.tvis.serializable
             || !is_mvcc

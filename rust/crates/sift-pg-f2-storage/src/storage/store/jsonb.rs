@@ -1,7 +1,7 @@
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_SEC_VARIANT_EXC, StoreMcxtGuard,
-    partentry_disk_tail_blk, pg_alloc_huge, pg_check_interrupts, pg_free, pin_gdir, run_store,
+    CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_SEC_VARIANT_EXC, partentry_disk_tail_blk,
+    pg_alloc_huge, pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
 use super::{store_from_oid_impl, store_open_impl};
 use crate::f2::storage::abi::base::CGranuleDesc;
@@ -10,7 +10,7 @@ use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store, CSiftPart, 
 use crate::f2::storage::common::cstr_or_empty;
 use crate::storage::store::pg::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_l0::rows::Values;
@@ -23,13 +23,12 @@ use sift_f2_part::store::scan::{
 use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
-use super::jsonb_key::{
-    extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store, plan_unhydrated_tail_hash,
-};
+use super::jsonb_key::{jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store, plan_unhydrated_tail_hash};
 unsafe fn resolve_jsonb_leaf(
     st: *const CSiftF2Store,
     att: c_int,
@@ -42,12 +41,6 @@ unsafe fn resolve_jsonb_leaf(
             let f = if att >= 1 && att <= s.natts { *s.att_first.add(att as usize) } else { -1 };
             (&*s.schema, f)
         };
-        let lc_length = super::types::sift_store_strings(path.cast_mut().cast(), core::ptr::null_mut(), 0);
-        let nkeys = lc_length.max(0) as usize;
-        let mut kptrs: Vec<*const c_char> = vec![ptr::null(); nkeys.max(1)];
-        if nkeys > 0 {
-            super::types::sift_store_strings(path.cast_mut().cast(), kptrs.as_mut_ptr().cast(), nkeys as c_int);
-        }
         let cdefs = sch.cols();
         let metas: Vec<JpathColMeta<'_>> = cdefs
             .iter()
@@ -62,7 +55,9 @@ unsafe fn resolve_jsonb_leaf(
                 path: cstr_or_empty(d.path),
             })
             .collect();
-        let kstrs: Vec<&str> = kptrs[..nkeys].iter().map(|&p| cstr_or_empty(p)).collect();
+        let kstrs: Vec<_> = sift_pg_base::pg::list_iter::<sift_pg_base::sys::String>(path.cast())
+            .map(|s| cstr_or_empty(sift_pg_base::sys::pg_str_value(s)))
+            .collect();
         let first_opt = (first >= 0).then_some(first as usize);
         let res = match mode {
             0 => find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true).map_or(-1, |i| i as c_int),
@@ -248,14 +243,14 @@ unsafe fn l0_paths_covered(
     }
 }
 struct SealedHost<'a> {
-    rel: *mut sift_abi::HostRel,
+    rel: &'a sift_abi::HostRel,
     is_table: bool,
     leaves: &'a [i32],
     limit: Option<f64>,
     strict_leaf: c_int,
     store: *mut CSiftF2Store,
     plan: *const CPlanSnapshot,
-    cx: Option<StoreMcxtGuard>,
+    cx: Option<PgMemCtx<'a>>,
     att_bloom: u64,
     had_tails: bool,
     key: JpathKey,
@@ -265,13 +260,13 @@ impl PathCoverage for SealedHost<'_> {
         Ok(JPATH_LOCAL.with(|c| c.borrow().lookup(jpath_key_bytes(&self.key))))
     }
     fn shared(&mut self) -> Result<Option<bool>, SiftError> {
-        jpath_shm_lookup(unsafe { &*self.rel }, &self.key)
+        jpath_shm_lookup(self.rel, &self.key)
     }
     fn keep_local(&mut self, covered: bool) -> Result<(), SiftError> {
         let hyd_key = unsafe {
             if !self.had_tails && !(*self.plan).tails.is_null() {
                 jpath_make_key(
-                    &*self.rel,
+                    self.rel,
                     self.is_table,
                     self.store,
                     &*self.plan,
@@ -294,12 +289,15 @@ impl PathCoverage for SealedHost<'_> {
         Ok(())
     }
     fn keep_shared(&mut self, covered: bool) -> Result<(), SiftError> {
-        jpath_shm_store(unsafe { &*self.rel }, &self.key, covered)
+        jpath_shm_store(self.rel, &self.key, covered)
     }
     fn hydrate(&mut self) -> Result<usize, SiftError> {
         unsafe {
-            let hy_hydrated =
-                super::op_dispatch::hydrate_plan(self.rel, self.plan.cast_mut().cast(), core::ptr::null_mut())?;
+            let hy_hydrated = super::op_dispatch::hydrate_plan(
+                self.rel.as_ptr(),
+                self.plan.cast_mut().cast(),
+                core::ptr::null_mut(),
+            )?;
             self.plan = hy_hydrated.cast();
             let schema = if !self.store.is_null() {
                 (*self.store).schema
@@ -322,7 +320,7 @@ impl PathCoverage for SealedHost<'_> {
                 }
             }
             self.att_bloom = cd_att_bloom(&atts);
-            self.cx = Some(StoreMcxtGuard::new_small(ptr::null_mut(), c"sift sealed paths")?);
+            self.cx = Some(PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift sealed paths")?);
             Ok((*self.plan).npartitions.max(0) as usize)
         }
     }
@@ -338,17 +336,13 @@ impl PathCoverage for SealedHost<'_> {
             return Ok(None);
         }
         let cx = self.cx.as_mut().ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
-        cx.switch_to();
-        let res = unsafe {
-            (|| -> Result<bool, SiftError> {
-                if self.store.is_null() {
-                    self.store = store_open_impl(self.rel)?;
-                }
-                l0_paths_covered(&*self.rel, self.store, e, l0_head, self.leaves, self.limit, self.strict_leaf)
-            })()
-        };
-        cx.restore();
-        let _ = unsafe { super::op_dispatch::reset_context(cx.cx) };
+        let res = cx.mcxt().switch(|| unsafe {
+            if self.store.is_null() {
+                self.store = store_open_impl(self.rel.as_ptr())?;
+            }
+            l0_paths_covered(self.rel, self.store, e, l0_head, self.leaves, self.limit, self.strict_leaf)
+        });
+        cx.reset()?;
         Ok(Some(res?))
     }
     fn nparts(&mut self, partition: usize) -> Result<usize, SiftError> {
@@ -363,33 +357,29 @@ impl PathCoverage for SealedHost<'_> {
             (ep, tp, dp, pl.manifest_version)
         };
         let cx = self.cx.as_mut().ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
-        cx.switch_to();
-        let res = unsafe {
-            (|| -> Result<bool, SiftError> {
-                if (*d).col_delta_blk != PG_INVALID_BLOCK || (*tv).has_col_delta {
-                    let bl_bits = super::op_dispatch::att_bloom(
-                        self.rel,
-                        e.cast_mut().cast(),
-                        tv.cast_mut().cast(),
-                        d.cast_mut().cast(),
-                        mver,
-                        self.att_bloom,
-                    )?;
-                    if (bl_bits & self.att_bloom) != 0 {
-                        return Ok(false);
-                    }
+        let res = cx.mcxt().switch(|| unsafe {
+            if (*d).col_delta_blk != PG_INVALID_BLOCK || (*tv).has_col_delta {
+                let bl_bits = super::op_dispatch::att_bloom(
+                    self.rel.as_ptr(),
+                    e.cast_mut().cast(),
+                    tv.cast_mut().cast(),
+                    d.cast_mut().cast(),
+                    mver,
+                    self.att_bloom,
+                )?;
+                if (bl_bits & self.att_bloom) != 0 {
+                    return Ok(false);
                 }
-                let part_id = (*e).part_id as u32;
-                if let Some(lim) = self.limit {
-                    part_float8_paths_bounded(&*self.rel, self.store, d, part_id, self.leaves, lim)
-                } else {
-                    let st = if self.is_table { self.store.cast_const() } else { ptr::null() };
-                    part_paths_exact(&*self.rel, st, d, part_id, self.leaves, self.strict_leaf)
-                }
-            })()
-        };
-        cx.restore();
-        let _ = unsafe { super::op_dispatch::reset_context(cx.cx) };
+            }
+            let part_id = (*e).part_id as u32;
+            if let Some(lim) = self.limit {
+                part_float8_paths_bounded(self.rel, self.store, d, part_id, self.leaves, lim)
+            } else {
+                let st = if self.is_table { self.store.cast_const() } else { ptr::null() };
+                part_paths_exact(self.rel, st, d, part_id, self.leaves, self.strict_leaf)
+            }
+        });
+        cx.reset()?;
         res
     }
     fn still_current(&mut self) -> Result<bool, SiftError> {
@@ -403,7 +393,7 @@ impl PathCoverage for SealedHost<'_> {
         if self.had_tails {
             return Ok(true);
         }
-        Ok(match plan_unhydrated_tail_hash(unsafe { &*self.rel }, pl)? {
+        Ok(match plan_unhydrated_tail_hash(self.rel, pl)? {
             Some((h, l0)) => l0 == self.key.has_l0 && h == self.key.l0_hash,
             None => false,
         })
@@ -418,21 +408,29 @@ unsafe fn sealed_paths(
 ) -> Result<bool, SiftError> {
     unsafe {
         let info_recovery = super::types::sift_store_recovery();
-        let pend_pending = super::op_dispatch::stage_pending(rel.as_ptr())?;
+        let pend_pending = super::op_dispatch::stage_pending(rel)?;
         let mut flushed = false;
         if !info_recovery && pend_pending {
-            super::op_dispatch::flush_stage(rel.as_ptr())?;
+            super::op_dispatch::flush_stage(rel)?;
             flushed = true;
         }
-        let pend2_pending = super::op_dispatch::stage_pending(rel.as_ptr())?;
+        let pend2_pending = super::op_dispatch::stage_pending(rel)?;
         if pend2_pending {
             return Ok(false);
         }
         let store = if is_table || limit.is_some() { store_open_impl(rel.as_ptr())? } else { ptr::null_mut() };
-        let pl_op_plan = super::op_dispatch::cached_plan(rel.as_ptr(), flushed)?;
+        let pl_op_plan = super::op_dispatch::cached_plan(rel, flushed)?;
         let plan = pl_op_plan.cast::<CPlanSnapshot>();
         let pl_ref = &*plan;
-        let (leaves, overflow) = extract_bms(paths.cast())?;
+        let mut leaves = Vec::new();
+        let mut overflow = false;
+        for leaf in sift_pg_base::pg::ast::bms_iter(paths.cast()) {
+            if leaf >= JPATH_MAX_LEAF as i32 {
+                overflow = true;
+            } else {
+                leaves.push(leaf);
+            }
+        }
         let key_opt = jpath_make_key(rel, is_table, store, pl_ref, &leaves, overflow, limit, strict_leaf)?;
         let path_key = match &key_opt {
             None => PathKey::None,
@@ -440,7 +438,7 @@ unsafe fn sealed_paths(
             Some(_) => PathKey::Shared,
         };
         let mut host = SealedHost {
-            rel: rel.as_ptr(),
+            rel,
             is_table,
             leaves: &leaves,
             limit,
@@ -485,6 +483,7 @@ pub unsafe fn sift_f2_path_granule_exact(
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut sift_abi::HostRel, _is_table: bool) -> bool {
     unsafe {
         run_store(rel, false, || {
+            let rel = &*rel;
             let pend_pending = super::op_dispatch::stage_pending(rel)?;
             if pend_pending {
                 return Ok(false);
@@ -540,7 +539,7 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
     path: *const sift_abi::PgList,
 ) -> c_int {
     run_store(ptr::null_mut(), -1, || unsafe {
-        if super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) > 1 {
+        if sift_pg_base::pg::list_len(path.cast_mut()) > 1 {
             return Ok(sift_f2_jsonb_path_leaf(relid, att, path.cast()));
         }
         super::op_dispatch_meta::key_leaf(store_from_oid_impl(relid)?, path.cast_mut().cast(), att)
