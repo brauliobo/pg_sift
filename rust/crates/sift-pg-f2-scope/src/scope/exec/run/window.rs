@@ -3,8 +3,8 @@ use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAM
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    child_next, datum_copy, deconstruct_array_raw, eq2_coll, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, hash1_coll,
-    pg_alloc, slot_col, type_ops, tz_is_utc,
+    child_next, datum_copy, deconstruct_array_raw, eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, pg_alloc, slot_col,
+    type_ops, tz_is_utc,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
@@ -23,7 +23,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
-use sift_pg_sys::pg::{ExprState, FmgrInfo, PlanState};
+use sift_pg_sys::pg::{ExprState, PlanState};
 use sift_scope_plan::window::shift_ts_safe;
 
 const MONTH_WINDOW_MAX: i64 = 600;
@@ -151,15 +151,11 @@ pub unsafe fn scope_group_kr<'a>(
             return Ok(Vec::new());
         }
         let nkg = sp.nkey_rel_key_groups.max(0) as usize;
-        let mut eq_f = Vec::with_capacity(nkg);
-        let mut hash_f = Vec::with_capacity(nkg);
-        let mut colls = Vec::with_capacity(nkg);
+        let mut ops = Vec::with_capacity(nkg);
         let key_rel_groups = SpecView::new(sp).key_rel_groups();
         for kg in key_rel_groups.iter().take(nkg) {
-            let (eq, hash, _, _, _) = type_ops(kg.r#type)?;
-            eq_f.push(eq.cast::<FmgrInfo>());
-            hash_f.push(hash.cast::<FmgrInfo>());
-            colls.push(kg.coll);
+            let (pair, _, _) = type_ops(kg.r#type)?;
+            ops.push(pair.ok_or_else(|| SiftError::invariant("missing key group operators"))?);
         }
         let ht_cap = (keys.len() * 2).next_power_of_two().max(16);
         let mask = ht_cap - 1;
@@ -170,7 +166,7 @@ pub unsafe fn scope_group_kr<'a>(
             let mut hv = 0u32;
             for c in 0..nkg {
                 let is_null = row.nulls[c];
-                let ch = if is_null { 0x9e37_79b9u32 } else { hash1_coll(&mut *hash_f[c], colls[c], row.vals[c])? };
+                let ch = if is_null { 0x9e37_79b9u32 } else { ops[c].hash(key_rel_groups[c].coll, row.vals[c])? };
                 hv ^= fmix64(u64::from(ch).wrapping_add((c as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))) as u32;
             }
             let (mut h, mut found) = ((hv as usize) & mask, None);
@@ -183,7 +179,7 @@ pub unsafe fn scope_group_kr<'a>(
                         same = false;
                         break;
                     }
-                    if !n_b && !eq2_coll(&mut *eq_f[c], colls[c], groups[gi].vals[c], row.vals[c])? {
+                    if !n_b && !ops[c].equal(key_rel_groups[c].coll, groups[gi].vals[c], row.vals[c])? {
                         same = false;
                         break;
                     }

@@ -182,7 +182,7 @@ unsafe fn prepare_one_dim_join(
             }
         }
         if n_flt > 0 {
-            let fkeys = pg_alloc(n_flt * size_of::<*mut i64>(), false)?.cast::<*mut i64>();
+            let fkeys = pg_alloc(n_flt * size_of::<*mut i64>(), true)?.cast::<*mut i64>();
             let fn_arr = pg_alloc(n_flt * size_of::<i32>(), true)?.cast::<i32>();
             let fkeys_s = opt_slice_mut(fkeys, n_flt);
             let fn_s = opt_slice_mut(fn_arr, n_flt);
@@ -258,15 +258,11 @@ pub unsafe fn dim_prepare_common(
         if let Some(ex) = ext.as_deref_mut() {
             let ex_groups = opt_slice_mut(ex.groups, ngd);
             for (g, dg) in ex_groups.iter_mut().zip(sp_dim_groups) {
-                let (eq, hash, len, byval, ok) = type_ops(dg.r#type)?;
-                if !ok {
-                    return Ok(0);
-                }
+                let (Some(ops), len, byval) = type_ops(dg.r#type)? else { return Ok(0) };
                 g.coll = dg.coll;
                 g.typlen = len;
                 g.typbyval = byval;
-                g.eq = eq.cast();
-                g.hash = hash.cast();
+                ops.install(g);
             }
         }
         let dx_filters = opt_slice_mut(dx.filters, ndf);

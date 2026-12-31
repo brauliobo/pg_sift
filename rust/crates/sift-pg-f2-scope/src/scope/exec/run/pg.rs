@@ -260,10 +260,36 @@ pub unsafe fn init_and_eval_expr(
     Ok((value, null, oid))
 }
 
-pub unsafe fn type_ops(typid: u32) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftError> {
+/// A matching pair of functions from PostgreSQL's type cache, valid for this query.
+#[derive(Debug)]
+pub(crate) struct GroupOps {
+    eq: ptr::NonNull<FmgrInfo>,
+    hash: ptr::NonNull<FmgrInfo>,
+}
+
+impl GroupOps {
+    pub(crate) unsafe fn hash(&self, coll: u32, value: Datum) -> Result<u32, SiftError> {
+        unsafe { hash1_coll(&mut *self.hash.as_ptr(), coll, value) }
+    }
+
+    pub(crate) unsafe fn equal(&self, coll: u32, a: Datum, b: Datum) -> Result<bool, SiftError> {
+        unsafe { eq2_coll(&mut *self.eq.as_ptr(), coll, a, b) }
+    }
+
+    pub(crate) fn install(self, group: &mut super::abi::CSiftScopeDimGroupExec) {
+        group.eq = self.eq.as_ptr();
+        group.hash = self.hash.as_ptr();
+    }
+}
+
+pub(crate) unsafe fn type_ops(typid: u32) -> Result<(Option<GroupOps>, i16, bool), SiftError> {
     let ops = call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, err| unsafe { r.call(err) })?;
     let ty = call_host_init(leaf::primitives::GetTyplenbyval::new(typid), |r, err| unsafe { r.call(err) })?;
-    Ok((ops.arg0.cast(), ops.arg1.cast(), ty.index0 as i16, ty.flag0, ops.flag0))
+    let pair = match (ops.flag0, ptr::NonNull::new(ops.arg0.cast()), ptr::NonNull::new(ops.arg1.cast())) {
+        (true, Some(eq), Some(hash)) => Some(GroupOps { eq, hash }),
+        _ => None,
+    };
+    Ok((pair, ty.index0 as i16, ty.flag0))
 }
 
 pub unsafe fn hash1_coll(fmgr: &mut FmgrInfo, coll: u32, val: Datum) -> Result<u32, SiftError> {

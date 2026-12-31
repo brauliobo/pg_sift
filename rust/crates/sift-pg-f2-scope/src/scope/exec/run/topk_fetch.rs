@@ -149,13 +149,13 @@ pub unsafe fn topk_run(
             return Ok(None);
         };
         let (n, nleaves) = (row_keys.len(), leaves.len());
-        let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), false)?.cast::<*mut Datum>();
-        let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), false)?.cast::<*mut bool>();
+        let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), true)?.cast::<*mut Datum>();
+        let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), true)?.cast::<*mut bool>();
         let vals_s = opt_slice_mut(vals, n);
         let nulls_s = opt_slice_mut(nulls, n);
         for k in 0..n {
-            let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), false)?.cast::<Datum>();
-            let rn = pg_alloc(nk.max(1) * size_of::<bool>(), false)?.cast::<bool>();
+            let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), true)?.cast::<Datum>();
+            let rn = pg_alloc(nk.max(1) * size_of::<bool>(), true)?.cast::<bool>();
             vals_s[k] = rv;
             nulls_s[k] = rn;
             let rv_s = opt_slice_mut(rv, nk);
@@ -289,7 +289,7 @@ pub unsafe fn topk_run(
                 }
                 let expr = list_nth(pair.cast(), 1);
                 let (es, _) = init_expr(None, &*expr.cast())?;
-                let (_, _, l, bv, _) = type_ops(kc.typid)?;
+                let (_, l, bv) = type_ops(kc.typid)?;
                 outs.push((j, es.cast::<ExprState>(), l, bv));
             }
             for r in r0..n {

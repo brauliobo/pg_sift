@@ -2,8 +2,8 @@ use crate::f2::scope::common::{Datum, Oid, SCOPE_LOOKUP_MAX_KEYS, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, cstring_to_text, datum_copy, eq2_coll, hash1_coll, init_and_eval_expr, list_nth, list_str,
-    output_attrs, scope_dict_text, slot_col, type_ops,
+    child_next, css_meta, cstring_to_text, datum_copy, init_and_eval_expr, list_nth, list_str, output_attrs,
+    scope_dict_text, slot_col, type_ops,
 };
 use crate::scope::exec::run::time_member::read_member;
 use crate::scope::store::structs::ScopeHandle;
@@ -21,8 +21,7 @@ struct LookupGrpType {
     coll: Oid,
     typlen: i16,
     typbyval: bool,
-    eq: *mut sift_pg_sys::pg::FmgrInfo,
-    hash: *mut sift_pg_sys::pg::FmgrInfo,
+    ops: Option<super::pg::GroupOps>,
 }
 
 /// The rows of the lookup relation that is read now.
@@ -57,9 +56,7 @@ pub(crate) struct LookupHost {
     css: *mut sift_abi::PgCustomScanState,
     spec: *const CScopeSpec,
     first_plan: i32,
-    text_eq: *mut sift_pg_sys::pg::FmgrInfo,
-    text_hash: *mut sift_pg_sys::pg::FmgrInfo,
-    text_ok: bool,
+    text: Option<super::pg::GroupOps>,
     groups: Vec<LookupGrpType>,
     next_expr: i32,
     pub(crate) budget: usize,
@@ -74,15 +71,13 @@ impl LookupHost {
         unsafe {
             let cm = css_meta(css);
             let layout = crate::scope::exec::run::abi::scope_input_layout(spec, cm.nps, cm.nexprs);
-            let (text_eq, text_hash, _, _, text_ok) = type_ops(TEXTOID)?;
+            let (text, _, _) = type_ops(TEXTOID)?;
             Ok(Self {
                 memory: PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
                 css: css_p,
                 spec,
                 first_plan: layout.ps_lookups.0,
-                text_eq: text_eq.cast(),
-                text_hash: text_hash.cast(),
-                text_ok,
+                text,
                 groups: Vec::new(),
                 next_expr: layout.expr_lookup_nulls.0,
                 budget: crate::c::sift_host_mem_budget_bytes(0, 1, 2),
@@ -121,7 +116,8 @@ impl LookupHost {
             let mut source = LookupSource { plan, out_len: vec![0; nout], out_byval: vec![false; nout] };
             let natts = output_attrs(&mut *plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
             let is_text = |kind| kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER;
-            let compares = self.text_ok || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
+            let compares =
+                self.text.is_some() || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
             Ok((natts >= lk.nkeys + lk.nout && compares).then_some(source))
         }
     }
@@ -172,7 +168,7 @@ impl LookupHost {
                 if key.kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
                     let mut named = false;
                     for &name in map_keys {
-                        named = named || eq2_coll(&mut *self.text_eq, key.coll, value, name)?;
+                        named = named || self.text_eq(key.coll, value, name)?;
                     }
                     if !named {
                         return Ok(LookupRead::Skipped);
@@ -198,11 +194,11 @@ impl LookupHost {
         unsafe {
             let sp = &*self.spec;
             for lg in sift_pg_base::guard::opt_slice(sp.lookup_groups, sp.nlookup_groups.max(0) as usize) {
-                let (eq, hash, typlen, typbyval, ok) = type_ops(lg.r#type)?;
-                if lg.is_key && !ok {
+                let (ops, typlen, typbyval) = type_ops(lg.r#type)?;
+                if lg.is_key && ops.is_none() {
                     return Ok(false);
                 }
-                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, eq: eq.cast(), hash: hash.cast() });
+                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, ops });
             }
         }
         Ok(true)
@@ -227,34 +223,40 @@ impl LookupHost {
         }
     }
 
+    fn text_ops(&self) -> Result<&super::pg::GroupOps, SiftError> {
+        self.text.as_ref().ok_or_else(|| SiftError::invariant("missing text operators"))
+    }
+
+    fn group_ops(&self, s: usize) -> Result<&super::pg::GroupOps, SiftError> {
+        self.groups[s].ops.as_ref().ok_or_else(|| SiftError::invariant("missing group operators"))
+    }
+
     /// # Safety
     /// `v` is a text.
     pub(crate) unsafe fn text_hash(&self, coll: Oid, v: Datum) -> Result<u32, SiftError> {
         // SAFETY: the function hashes texts.
-        unsafe { hash1_coll(&mut *self.text_hash, coll, v) }
+        unsafe { self.text_ops()?.hash(coll, v) }
     }
 
     /// # Safety
     /// `a` and `b` are texts.
     pub(crate) unsafe fn text_eq(&self, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
         // SAFETY: the function compares texts.
-        unsafe { eq2_coll(&mut *self.text_eq, coll, a, b) }
+        unsafe { self.text_ops()?.equal(coll, a, b) }
     }
 
     /// # Safety
     /// `v` is a value of the type of group `s`.
     pub(crate) unsafe fn group_hash(&self, s: usize, v: Datum) -> Result<u32, SiftError> {
-        let fmgr = self.groups[s].hash;
         // SAFETY: the function hashes values of this type.
-        unsafe { hash1_coll(&mut *fmgr, self.groups[s].coll, v) }
+        unsafe { self.group_ops(s)?.hash(self.groups[s].coll, v) }
     }
 
     /// # Safety
     /// `a` and `b` are values of the type of group `s`.
     pub(crate) unsafe fn group_eq(&self, s: usize, a: Datum, b: Datum) -> Result<bool, SiftError> {
-        let fmgr = self.groups[s].eq;
         // SAFETY: the function compares values of this type.
-        unsafe { eq2_coll(&mut *fmgr, self.groups[s].coll, a, b) }
+        unsafe { self.group_ops(s)?.equal(self.groups[s].coll, a, b) }
     }
 }
 

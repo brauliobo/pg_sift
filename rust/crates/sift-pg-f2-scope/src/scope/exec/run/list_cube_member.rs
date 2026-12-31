@@ -7,8 +7,7 @@ use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, 
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_ok, int_key_of};
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, eq2_coll, hash1_coll, list_nth, pg_mcxt_create, slot_col,
-    state_tail, type_ops,
+    child_next, child_rescan, css_meta, datum_copy, list_nth, pg_mcxt_create, slot_col, state_tail, type_ops,
 };
 use crate::scope::store::structs::ScopeHandle;
 use core::ffi::c_char;
@@ -31,8 +30,7 @@ struct DimGroup {
 struct DimColOps {
     typlen: i16,
     typbyval: bool,
-    eq_fn: *mut sift_pg_sys::pg::FmgrInfo,
-    hash_fn: *mut sift_pg_sys::pg::FmgrInfo,
+    ops: super::pg::GroupOps,
 }
 
 unsafe fn collect_member_groups(
@@ -89,12 +87,11 @@ unsafe fn collect_member_groups(
             for j in 0..ndim_cols {
                 let (d, isnull, typid, typlen, typbyval) = slot_col(sl, (j + 2) as i32)?;
                 if col_ops[j].is_none() && typid != 0 {
-                    let (eq, hash, _, _, ok) = type_ops(typid)?;
-                    if !ok {
+                    let (Some(ops), _, _) = type_ops(typid)? else {
                         st.inexact = true;
                         return Ok(None);
-                    }
-                    col_ops[j] = Some(DimColOps { typlen, typbyval, eq_fn: eq.cast(), hash_fn: hash.cast() });
+                    };
+                    col_ops[j] = Some(DimColOps { typlen, typbyval, ops });
                 }
                 rnulls[j] = isnull;
                 let part = if isnull {
@@ -106,7 +103,7 @@ unsafe fn collect_member_groups(
                     };
                     let (copied, _) = datum_copy(d, info.typbyval, info.typlen)?;
                     rvals[j] = copied;
-                    u64::from(hash1_coll(&mut *info.hash_fn, 0, copied)?)
+                    u64::from(info.ops.hash(0, copied)?)
                 };
                 h = (h ^ part).wrapping_mul(0x100_0000_01b3);
             }
@@ -125,7 +122,7 @@ unsafe fn collect_member_groups(
                             st.inexact = true;
                             return Ok(None);
                         };
-                        if !eq2_coll(&mut *info.eq_fn, 0, g.vals[j], rvals[j])? {
+                        if !info.ops.equal(0, g.vals[j], rvals[j])? {
                             eq_all = false;
                             break;
                         }
