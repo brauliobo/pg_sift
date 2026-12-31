@@ -38,6 +38,10 @@ SELECT q, perr(q) FROM (VALUES
 ) v(q);
 SELECT perr(repeat('(', 1024) || 'a' || repeat(')', 1024)) AS depth_1024;
 SELECT perr(repeat('(', 1025) || 'a' || repeat(')', 1025)) AS depth_1025;
+-- groups that the limit allows and the stack does not
+SET max_stack_depth = '100kB';
+SELECT sift.parse_query(repeat('(a OR b NOT ', 1000) || 'a' || repeat(')', 1000)) AS small_stack;
+RESET max_stack_depth;
 SELECT perr(repeat('a ', 65535)) LIKE 'ok: a^65535' AS leaves_65535;
 SELECT perr(repeat('a ', 65536)) AS leaves_65536;
 SELECT perr('{' || repeat('a ', 65536) || '}') AS brace_leaves;

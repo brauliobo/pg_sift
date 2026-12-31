@@ -267,34 +267,37 @@ fn qualify(
     Ok(Some(n))
 }
 
-fn analyze_node<H: AnalyzeHooks>(
+struct AnalyzeCtx<'a, H> {
+    a: &'a Analyzer,
+    lim: &'a QueryLimits,
+    hooks: &'a mut H,
+}
+
+#[cold]
+#[inline(never)]
+fn boost_limit_err(max_boost: f64, loc: usize) -> Box<SiftError> {
+    Box::new(SiftError::limit(
+        format!("sift query: combined boost exceeds {} at position {loc}", fmt_limit_g(max_boost)),
+        "Use a smaller boost value.",
+    ))
+}
+
+#[inline(never)]
+fn analyze_leaf<H: AnalyzeHooks>(
+    ctx: &mut AnalyzeCtx<'_, H>,
     raw: &QNode,
-    a: &Analyzer,
-    mut boost: f64,
+    boost: f64,
     neg: bool,
     inherited_field: Option<&str>,
-    lim: &QueryLimits,
-    hooks: &mut H,
-) -> Result<Option<QNode>, SiftError> {
-    if !neg {
-        boost *= f64::from(raw.boost);
-        if boost > lim.max_boost {
-            return Err(SiftError::limit(
-                format!("sift query: combined boost exceeds {} at position {}", fmt_limit_g(lim.max_boost), raw.loc),
-                "Use a smaller boost value.",
-            ));
-        }
-    }
+    eff_field: Option<&str>,
+) -> Result<Option<Box<QNode>>, Box<SiftError>> {
     let b = if neg { 1.0f32 } else { boost as f32 };
-    let eff_field = raw.fieldname.as_deref().or(inherited_field);
-
     // Without fields a colon is plain text: name:word -> "name:word", name:"a b" -> AND("name:", "a b").
-    if !matches!(raw.kind, QKind::Not | QKind::And | QKind::Or)
-        && let Some(fname) = eff_field
-        && a.config().nfields() == 0
+    if let Some(fname) = eff_field
+        && ctx.a.config().nfields() == 0
     {
         if raw.kind == QKind::Regex {
-            return Err(SiftError::syntax(format!("sift query: {NOT_QUALIFIABLE} at position {}", raw.loc)));
+            return Err(Box::new(SiftError::syntax(format!("sift query: {NOT_QUALIFIABLE} at position {}", raw.loc))));
         }
         if raw.kind == QKind::Phrase {
             let mut word = QNode::new(QKind::Term, raw.loc);
@@ -306,7 +309,7 @@ fn analyze_node<H: AnalyzeHooks>(
             phr.boost = 1.0;
             let mut and = QNode::new(QKind::And, raw.loc);
             and.children = vec![word, phr];
-            return analyze_node(&and, a, boost, neg, None, lim, hooks);
+            return analyze_node(ctx, &and, boost, neg, None);
         }
         let mut unq = raw.clone();
         unq.fieldname = None;
@@ -314,24 +317,24 @@ fn analyze_node<H: AnalyzeHooks>(
         combined.push(b':');
         combined.extend_from_slice(&raw.text);
         unq.text = combined;
-        return analyze_node(&unq, a, boost, neg, None, lim, hooks);
+        return analyze_leaf(ctx, &unq, boost, neg, None, None);
     }
 
-    match raw.kind {
+    let res = match raw.kind {
         QKind::Term | QKind::Phrase => {
-            let leaf = analyze_words(raw, a, b, lim, hooks)?;
-            qualify(leaf, raw, a, inherited_field)
+            let leaf = analyze_words(raw, ctx.a, b, ctx.lim, ctx.hooks).map_err(Box::new)?;
+            qualify(leaf, raw, ctx.a, inherited_field).map_err(Box::new)?
         }
         QKind::Prefix | QKind::Wildcard => {
-            let leaf = analyze_literal(raw, a, b, hooks)?;
-            qualify(leaf, raw, a, inherited_field)
+            let leaf = analyze_literal(raw, ctx.a, b, ctx.hooks).map_err(Box::new)?;
+            qualify(leaf, raw, ctx.a, inherited_field).map_err(Box::new)?
         }
         QKind::Fuzzy => {
-            let leaf = analyze_fuzzy(raw, a, b, lim, hooks)?;
-            qualify(leaf, raw, a, inherited_field)
+            let leaf = analyze_fuzzy(raw, ctx.a, b, ctx.lim, ctx.hooks).map_err(Box::new)?;
+            qualify(leaf, raw, ctx.a, inherited_field).map_err(Box::new)?
         }
         QKind::Regex => {
-            let valid = hooks.validate_regex(&raw.text, raw.loc)?;
+            let valid = ctx.hooks.validate_regex(&raw.text, raw.loc).map_err(Box::new)?;
             let leaf = if !valid {
                 Some(QNode::new(QKind::Nothing, raw.loc))
             } else {
@@ -341,19 +344,134 @@ fn analyze_node<H: AnalyzeHooks>(
                 n.nfa = Nfa::compile_regex(&raw.text);
                 Some(n)
             };
-            qualify(leaf, raw, a, inherited_field)
+            qualify(leaf, raw, ctx.a, inherited_field).map_err(Box::new)?
         }
-        QKind::Not => {
-            let Some(child) = raw.children.first() else {
-                return Ok(Some(QNode::new(QKind::All, raw.loc)));
-            };
-            let analyzed = analyze_node(child, a, 1.0, true, eff_field, lim, hooks)?;
-            match analyzed {
-                None | Some(QNode { kind: QKind::Nothing, .. }) => Ok(Some(QNode::new(QKind::All, raw.loc))),
-                Some(QNode { kind: QKind::All, .. }) => Ok(Some(QNode::new(QKind::Nothing, raw.loc))),
-                Some(QNode { kind: QKind::Not, mut children, .. }) => Ok(children.pop()),
-                Some(inner) => Ok(Some(QNode::new_not(inner, raw.loc))),
+        QKind::All | QKind::Nothing | QKind::Not | QKind::And | QKind::Or => Some(QNode::new(QKind::Nothing, raw.loc)),
+    };
+    Ok(res.map(Box::new))
+}
+
+#[inline(never)]
+fn finish_not(analyzed: Option<Box<QNode>>, loc: usize) -> Option<Box<QNode>> {
+    match analyzed.map(|b| *b) {
+        None | Some(QNode { kind: QKind::Nothing, .. }) => Some(Box::new(QNode::new(QKind::All, loc))),
+        Some(QNode { kind: QKind::All, .. }) => Some(Box::new(QNode::new(QKind::Nothing, loc))),
+        Some(QNode { kind: QKind::Not, mut children, .. }) => children.pop().map(Box::new),
+        Some(inner) => Some(Box::new(QNode::new_not(inner, loc))),
+    }
+}
+
+#[inline(never)]
+fn push_analyzed_child(kids: &mut Vec<QNode>, ac: Box<QNode>, op: QKind, nothing: &mut bool, all: &mut bool) {
+    let mut ac = *ac;
+    if ac.kind == QKind::Nothing {
+        *nothing = true;
+    } else if ac.kind == QKind::All {
+        *all = true;
+    } else if ac.kind == op && ac.boost == 1.0 {
+        kids.append(&mut ac.children);
+    } else {
+        kids.push(ac);
+    }
+}
+
+#[inline(never)]
+fn finish_bool_node(
+    op: QKind,
+    loc: usize,
+    mut kids: Vec<QNode>,
+    nothing: bool,
+    all: bool,
+    neg: bool,
+    max_boost: f64,
+) -> Option<Box<QNode>> {
+    if nothing && op == QKind::And {
+        return Some(Box::new(QNode::new(QKind::Nothing, loc)));
+    }
+    if all && op == QKind::And && kids.is_empty() {
+        return Some(Box::new(QNode::new(QKind::All, loc)));
+    }
+    if kids.is_empty() {
+        return if all {
+            Some(Box::new(QNode::new(QKind::All, loc)))
+        } else if nothing {
+            Some(Box::new(QNode::new(QKind::Nothing, loc)))
+        } else {
+            None
+        };
+    }
+    if all && op == QKind::Or {
+        let scoring = kids.iter().any(|c| c.kind != QKind::Not);
+        if !scoring {
+            return Some(Box::new(QNode::new(QKind::All, loc)));
+        }
+        kids.push(QNode::new(QKind::All, loc));
+    }
+    sift_host::sort::sort_by(&mut kids[..], &mut |a, b| cmp_node(a, b));
+    let mut dedup: Vec<QNode> = Vec::with_capacity(kids.len());
+    for k in kids {
+        let merged = if let Some(last) = dedup.last_mut()
+            && cmp_node_shape(last, &k) == Ordering::Equal
+        {
+            if neg || last.kind == QKind::Not {
+                true
+            } else if last.children.is_empty() {
+                let sum = f64::from(last.boost) + f64::from(k.boost);
+                if sum <= max_boost {
+                    last.boost = sum as f32;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
             }
+        } else {
+            false
+        };
+        if !merged {
+            dedup.push(k);
+        }
+    }
+    sift_host::sort::sort_by(&mut dedup[..], &mut |a, b| cmp_node(a, b));
+    if op == QKind::And {
+        for n in &dedup {
+            if n.kind == QKind::Not
+                && let Some(inner) = n.children.first()
+                && dedup.iter().any(|pos| pos.kind != QKind::Not && cmp_node_shape(pos, inner) == Ordering::Equal)
+            {
+                return Some(Box::new(QNode::new(QKind::Nothing, loc)));
+            }
+        }
+    }
+    Some(Box::new(list_node(op, dedup)))
+}
+
+fn analyze_node<H: AnalyzeHooks>(
+    ctx: &mut AnalyzeCtx<'_, H>,
+    raw: &QNode,
+    mut boost: f64,
+    neg: bool,
+    inherited_field: Option<&str>,
+) -> Result<Option<Box<QNode>>, Box<SiftError>> {
+    if !raw.children.is_empty() {
+        (ctx.lim.check_stack)().map_err(Box::new)?;
+    }
+    if !neg {
+        boost *= f64::from(raw.boost);
+        if boost > ctx.lim.max_boost {
+            return Err(boost_limit_err(ctx.lim.max_boost, raw.loc));
+        }
+    }
+    let eff_field = raw.fieldname.as_deref().or(inherited_field);
+
+    match raw.kind {
+        QKind::Not => {
+            let analyzed = match raw.children.first() {
+                Some(child) => analyze_node(ctx, child, 1.0, true, eff_field)?,
+                None => None,
+            };
+            Ok(finish_not(analyzed, raw.loc))
         }
         QKind::And | QKind::Or => {
             let op = raw.kind;
@@ -361,83 +479,13 @@ fn analyze_node<H: AnalyzeHooks>(
             let mut nothing = false;
             let mut all = false;
             for ch in &raw.children {
-                let Some(mut ac) = analyze_node(ch, a, boost, neg, eff_field, lim, hooks)? else {
-                    continue;
-                };
-                if ac.kind == QKind::Nothing {
-                    nothing = true;
-                } else if ac.kind == QKind::All {
-                    all = true;
-                } else if ac.kind == op && ac.boost == 1.0 {
-                    kids.append(&mut ac.children);
-                } else {
-                    kids.push(ac);
+                if let Some(ac) = analyze_node(ctx, ch, boost, neg, eff_field)? {
+                    push_analyzed_child(&mut kids, ac, op, &mut nothing, &mut all);
                 }
             }
-            if nothing && op == QKind::And {
-                return Ok(Some(QNode::new(QKind::Nothing, raw.loc)));
-            }
-            if all && op == QKind::And && kids.is_empty() {
-                return Ok(Some(QNode::new(QKind::All, raw.loc)));
-            }
-            if kids.is_empty() {
-                return Ok(if all {
-                    Some(QNode::new(QKind::All, raw.loc))
-                } else if nothing {
-                    Some(QNode::new(QKind::Nothing, raw.loc))
-                } else {
-                    None
-                });
-            }
-            if all && op == QKind::Or {
-                let scoring = kids.iter().any(|c| c.kind != QKind::Not);
-                if !scoring {
-                    return Ok(Some(QNode::new(QKind::All, raw.loc)));
-                }
-                kids.push(QNode::new(QKind::All, raw.loc));
-            }
-            sift_host::sort::sort_by(&mut kids[..], &mut |a, b| cmp_node(a, b));
-            let mut dedup: Vec<QNode> = Vec::with_capacity(kids.len());
-            for k in kids {
-                let merged = if let Some(last) = dedup.last_mut()
-                    && cmp_node_shape(last, &k) == Ordering::Equal
-                {
-                    if neg || last.kind == QKind::Not {
-                        true
-                    } else if last.children.is_empty() {
-                        let sum = f64::from(last.boost) + f64::from(k.boost);
-                        if sum <= lim.max_boost {
-                            last.boost = sum as f32;
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                if !merged {
-                    dedup.push(k);
-                }
-            }
-            sift_host::sort::sort_by(&mut dedup[..], &mut |a, b| cmp_node(a, b));
-            if op == QKind::And {
-                for n in &dedup {
-                    if n.kind == QKind::Not
-                        && let Some(inner) = n.children.first()
-                        && dedup
-                            .iter()
-                            .any(|pos| pos.kind != QKind::Not && cmp_node_shape(pos, inner) == Ordering::Equal)
-                    {
-                        return Ok(Some(QNode::new(QKind::Nothing, raw.loc)));
-                    }
-                }
-            }
-            Ok(Some(list_node(op, dedup)))
+            Ok(finish_bool_node(op, raw.loc, kids, nothing, all, neg, ctx.lim.max_boost))
         }
-        QKind::All | QKind::Nothing => Ok(Some(QNode::new(QKind::Nothing, raw.loc))),
+        _ => analyze_leaf(ctx, raw, boost, neg, inherited_field, eff_field),
     }
 }
 
@@ -470,8 +518,9 @@ pub fn analyze_query_with_hooks<H: AnalyzeHooks>(
     lim: &QueryLimits,
     hooks: &mut H,
 ) -> Result<Query, SiftError> {
-    let mut root = match analyze_node(&raw.root, a, 1.0, false, None, lim, hooks)? {
-        Some(n) => n,
+    let mut ctx = AnalyzeCtx { a, lim, hooks };
+    let mut root = match analyze_node(&mut ctx, &raw.root, 1.0, false, None).map_err(|e| *e)? {
+        Some(n) => *n,
         None => QNode::new(QKind::Nothing, 1),
     };
     let mut nleaves = 0i32;

@@ -17,6 +17,8 @@ pub struct QueryLimits {
     pub max_phrase: usize,
     pub max_boost: f64,
     pub max_regex_bytes: usize,
+    /// Fails when the host has no stack left for another group of a query.
+    pub check_stack: fn() -> Result<(), SiftError>,
 }
 
 impl Default for QueryLimits {
@@ -29,6 +31,7 @@ impl Default for QueryLimits {
             max_phrase: SIFT_MAX_PHRASE,
             max_boost: SIFT_MAX_BOOST,
             max_regex_bytes: SIFT_MAX_REGEX_BYTES,
+            check_stack: || Ok(()),
         }
     }
 }
@@ -208,12 +211,39 @@ impl<'a> Parser<'a> {
         if self.utf8 { char_len(slice) } else { usize::from(!slice.is_empty()) }
     }
 
+    #[cold]
+    #[inline(never)]
     fn syntax(&self, loc: usize, msg: impl Into<String>) -> SiftError {
         SiftError::syntax(format!("sift query: {} at position {loc}", msg.into()))
     }
 
+    #[cold]
+    #[inline(never)]
     fn limit_err(&self, loc: usize, msg: impl Into<String>, hint: &str) -> SiftError {
         SiftError::limit(format!("sift query: {} at position {loc}", msg.into()), hint)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn syntax_box(&self, loc: usize, msg: &str) -> Box<SiftError> {
+        Box::new(self.syntax(loc, msg))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn unexpected_tok_err(&self) -> Box<SiftError> {
+        Box::new(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn depth_limit_err(&self, open: usize) -> Box<SiftError> {
+        Box::new(self.limit_err(open, format!("nesting deeper than {}", self.lim.max_depth), "Nest fewer groups."))
+    }
+
+    #[inline(never)]
+    fn next_token_box(&mut self) -> Result<(), Box<SiftError>> {
+        self.next_token().map_err(Box::new)
     }
 
     fn advance(&mut self, buf: Option<&mut Vec<u8>>) {
@@ -456,14 +486,15 @@ impl<'a> Parser<'a> {
         Ok(f)
     }
 
-    fn leaf_from_token(&mut self) -> Result<QNode, SiftError> {
+    #[inline(never)]
+    fn leaf_from_token(&mut self) -> Result<Box<QNode>, Box<SiftError>> {
         self.nleaves += 1;
         if self.nleaves > self.lim.max_leaves {
-            return Err(self.limit_err(
+            return Err(Box::new(self.limit_err(
                 self.tok.loc,
                 format!("more than {} terms", self.lim.max_leaves),
                 "Search fewer terms or split the query.",
-            ));
+            )));
         }
         let kind = match self.tok.kind {
             TokKind::Phrase => QKind::Phrase,
@@ -474,7 +505,7 @@ impl<'a> Parser<'a> {
         n.text = self.tok.text.clone();
         n.fuzzy = self.tok.fuzzy;
         n.fieldname = self.tok.field.clone();
-        Ok(n)
+        Ok(Box::new(n))
     }
 
     fn starts_operand(k: TokKind) -> bool {
@@ -490,114 +521,113 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn expect_operand(&self, after: &str) -> Result<(), SiftError> {
+    #[inline(never)]
+    fn expect_operand(&self, after: &str) -> Result<(), Box<SiftError>> {
         if !Self::starts_operand(self.tok.kind) {
-            return Err(
-                self.syntax(self.tok.loc, format!("expected a term after {after}, found {}", self.tok.kind.name()))
-            );
+            return Err(Box::new(
+                self.syntax(self.tok.loc, format!("expected a term after {after}, found {}", self.tok.kind.name())),
+            ));
         }
         Ok(())
     }
 
-    fn parse_braces(&mut self, open: usize) -> Result<QNode, SiftError> {
+    #[inline(never)]
+    fn parse_braces(&mut self, open: usize) -> Result<Box<QNode>, Box<SiftError>> {
         let mut kids = Vec::new();
-        self.next_token()?;
+        self.next_token_box()?;
         while matches!(self.tok.kind, TokKind::Word | TokKind::Regex) {
-            kids.push(self.leaf_from_token()?);
-            self.next_token()?;
+            kids.push(*self.leaf_from_token()?);
+            self.next_token_box()?;
         }
         if self.tok.kind == TokKind::Eof {
-            return Err(self.syntax(open, "unclosed \"{\""));
+            return Err(self.syntax_box(open, "unclosed \"{\""));
         }
         if self.tok.kind != TokKind::RBrace {
-            return Err(self.syntax(
+            return Err(Box::new(self.syntax(
                 self.tok.loc,
                 format!("{{ }} may only hold words, patterns and regular expressions, found {}", self.tok.kind.name()),
-            ));
+            )));
         }
         if kids.is_empty() {
-            return Err(self.syntax(open, "empty { }"));
+            return Err(self.syntax_box(open, "empty { }"));
         }
-        Ok(list_node(QKind::Or, kids))
+        Ok(Box::new(list_node(QKind::Or, kids)))
     }
 
-    fn parse_primary(&mut self, depth: usize) -> Result<QNode, SiftError> {
+    #[inline(never)]
+    fn finish_primary(&mut self, n: &mut QNode, field: Option<String>) -> Result<(), Box<SiftError>> {
+        if field.is_some() && n.fieldname.is_none() {
+            n.fieldname = field;
+        }
+        self.next_token_box()?;
+        if self.tok.kind == TokKind::Caret {
+            let at = self.tok.loc;
+            if self.tok.spaced {
+                return Err(self.syntax_box(at, "\"^\" must directly follow a term or group"));
+            }
+            let b = f64::from(n.boost) * f64::from(self.lex_boost().map_err(Box::new)?);
+            if b > self.lim.max_boost {
+                return Err(Box::new(self.limit_err(
+                    at,
+                    format!("combined boost exceeds {}", fmt_limit_g(self.lim.max_boost)),
+                    "Use a smaller boost value.",
+                )));
+            }
+            n.boost = b as f32;
+            self.next_token_box()?;
+        }
+        Ok(())
+    }
+
+    fn parse_primary(&mut self, depth: usize) -> Result<Box<QNode>, Box<SiftError>> {
         let mut open = self.tok.loc;
         let mut field = None;
         if self.tok.kind == TokKind::Field {
-            field = self.tok.field.clone();
-            self.next_token()?;
+            field = self.tok.field.take();
+            self.next_token_box()?;
             open = self.tok.loc;
         }
         let mut n = match self.tok.kind {
             TokKind::LBrace => {
                 if depth >= self.lim.max_depth {
-                    return Err(self.limit_err(
-                        open,
-                        format!("nesting deeper than {}", self.lim.max_depth),
-                        "Nest fewer groups.",
-                    ));
+                    return Err(self.depth_limit_err(open));
                 }
                 self.parse_braces(open)?
             }
             TokKind::LParen => {
                 if depth >= self.lim.max_depth {
-                    return Err(self.limit_err(
-                        open,
-                        format!("nesting deeper than {}", self.lim.max_depth),
-                        "Nest fewer groups.",
-                    ));
+                    return Err(self.depth_limit_err(open));
                 }
-                self.next_token()?;
+                (self.lim.check_stack)().map_err(Box::new)?;
+                self.next_token_box()?;
                 if self.tok.kind == TokKind::RParen {
-                    return Err(self.syntax(open, "empty group"));
+                    return Err(self.syntax_box(open, "empty group"));
                 }
                 let inner = self.parse_or(depth + 1)?;
                 if self.tok.kind == TokKind::Eof {
-                    return Err(self.syntax(open, "unclosed \"(\""));
+                    return Err(self.syntax_box(open, "unclosed \"(\""));
                 }
                 if self.tok.kind != TokKind::RParen {
-                    return Err(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())));
+                    return Err(self.unexpected_tok_err());
                 }
                 inner
             }
             TokKind::Word | TokKind::Phrase | TokKind::Regex => self.leaf_from_token()?,
-            _ => {
-                return Err(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())));
-            }
+            _ => return Err(self.unexpected_tok_err()),
         };
 
-        if field.is_some() && n.fieldname.is_none() {
-            n.fieldname = field;
-        }
-        self.next_token()?;
-        if self.tok.kind == TokKind::Caret {
-            let at = self.tok.loc;
-            if self.tok.spaced {
-                return Err(self.syntax(at, "\"^\" must directly follow a term or group"));
-            }
-            let b = f64::from(n.boost) * f64::from(self.lex_boost()?);
-            if b > self.lim.max_boost {
-                return Err(self.limit_err(
-                    at,
-                    format!("combined boost exceeds {}", fmt_limit_g(self.lim.max_boost)),
-                    "Use a smaller boost value.",
-                ));
-            }
-            n.boost = b as f32;
-            self.next_token()?;
-        }
+        self.finish_primary(&mut n, field)?;
         Ok(n)
     }
 
-    fn parse_unary(&mut self, depth: usize) -> Result<QNode, SiftError> {
+    fn parse_unary(&mut self, depth: usize) -> Result<Box<QNode>, Box<SiftError>> {
         let loc = self.tok.loc;
         let mut seen = false;
         let mut neg = false;
         while self.tok.kind == TokKind::Not {
             seen = true;
             neg = !neg;
-            self.next_token()?;
+            self.next_token_box()?;
         }
         if seen {
             self.expect_operand("NOT")?;
@@ -606,21 +636,17 @@ impl<'a> Parser<'a> {
         if !neg {
             return Ok(n);
         }
-        if n.kind == QKind::Not {
-            Ok(n.children.into_iter().next().unwrap_or_else(|| QNode::new(QKind::Nothing, loc)))
-        } else {
-            Ok(QNode::new_not(n, loc))
-        }
+        Ok(apply_not(n, loc))
     }
 
-    fn parse_and(&mut self, depth: usize) -> Result<QNode, SiftError> {
+    fn parse_and(&mut self, depth: usize) -> Result<Box<QNode>, Box<SiftError>> {
         let mut kids = Vec::new();
         loop {
             if self.tok.kind == TokKind::And {
                 if kids.is_empty() {
-                    return Err(self.syntax(self.tok.loc, "unexpected AND"));
+                    return Err(self.syntax_box(self.tok.loc, "unexpected AND"));
                 }
-                self.next_token()?;
+                self.next_token_box()?;
                 self.expect_operand("AND")?;
             } else if !Self::starts_operand(self.tok.kind) {
                 break;
@@ -629,26 +655,38 @@ impl<'a> Parser<'a> {
             add_child(&mut kids, child, QKind::And);
         }
         if kids.is_empty() {
-            return Err(self.syntax(self.tok.loc, format!("unexpected {}", self.tok.kind.name())));
+            return Err(self.unexpected_tok_err());
         }
-        Ok(list_node(QKind::And, kids))
+        Ok(list_node_boxed(QKind::And, kids))
     }
 
-    fn parse_or(&mut self, depth: usize) -> Result<QNode, SiftError> {
+    fn parse_or(&mut self, depth: usize) -> Result<Box<QNode>, Box<SiftError>> {
         let mut kids = Vec::new();
         let first = self.parse_and(depth)?;
         add_child(&mut kids, first, QKind::Or);
         while self.tok.kind == TokKind::Or {
-            self.next_token()?;
+            self.next_token_box()?;
             self.expect_operand("OR")?;
             let next = self.parse_and(depth)?;
             add_child(&mut kids, next, QKind::Or);
         }
-        Ok(list_node(QKind::Or, kids))
+        Ok(list_node_boxed(QKind::Or, kids))
     }
 }
 
-fn add_child(kids: &mut Vec<QNode>, mut c: QNode, kind: QKind) {
+#[inline(never)]
+fn apply_not(n: Box<QNode>, loc: usize) -> Box<QNode> {
+    let n = *n;
+    if n.kind == QKind::Not {
+        Box::new(n.children.into_iter().next().unwrap_or_else(|| QNode::new(QKind::Nothing, loc)))
+    } else {
+        Box::new(QNode::new_not(n, loc))
+    }
+}
+
+#[inline(never)]
+fn add_child(kids: &mut Vec<QNode>, c: Box<QNode>, kind: QKind) {
+    let mut c = *c;
     if c.kind != kind || c.boost != 1.0 {
         kids.push(c);
         return;
@@ -660,6 +698,11 @@ fn add_child(kids: &mut Vec<QNode>, mut c: QNode, kind: QKind) {
         }
         kids.push(ch);
     }
+}
+
+#[inline(never)]
+fn list_node_boxed(kind: QKind, kids: Vec<QNode>) -> Box<QNode> {
+    Box::new(list_node(kind, kids))
 }
 
 pub(crate) fn list_node(kind: QKind, mut kids: Vec<QNode>) -> QNode {
@@ -690,7 +733,7 @@ pub fn parse_query_bytes_with_limits(
     if p.tok.kind == TokKind::Eof {
         return Err(p.syntax(p.tok.loc, "empty query"));
     }
-    let root = p.parse_or(0)?;
+    let root = *p.parse_or(0).map_err(|e| *e)?;
     if p.tok.kind != TokKind::Eof {
         return Err(p.syntax(p.tok.loc, format!("unexpected {}", p.tok.kind.name())));
     }

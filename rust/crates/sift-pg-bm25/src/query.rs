@@ -1,6 +1,7 @@
 use crate::analyze::RsAnalyzer;
 use crate::dispatch::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
 use crate::guard::opt_slice;
+use crate::host::check_stack_err;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -59,10 +60,10 @@ pub(crate) fn first_char_len(s: &[u8], utf8: bool) -> usize {
     }
     utf8_decode(s).map_or(1, |(_, clen)| clen)
 }
-pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
+pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> Result<QNode, SiftError> {
     unsafe {
         let Some(c) = n.as_ref() else {
-            return QNode::new(QKind::Nothing, 1);
+            return Ok(QNode::new(QKind::Nothing, 1));
         };
         let mut out = QNode::new(u32_to_qkind(c.kind), c.loc.max(0) as usize);
         out.boost = c.boost;
@@ -97,14 +98,15 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
             }
         }
         if c.nchild > 0 && !c.child.is_null() {
+            check_stack_err()?;
             let nc = c.nchild as usize;
             let kids = opt_slice(c.child, nc);
             out.children = Vec::with_capacity(nc);
             for &kid in kids {
-                out.children.push(c_node_to_rust(kid));
+                out.children.push(c_node_to_rust(kid)?);
             }
         }
-        out
+        Ok(out)
     }
 }
 fn alloc_c_slice<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
@@ -153,6 +155,7 @@ unsafe fn rust_node_to_c(
         }
         let mut child_ptr = ptr::null_mut();
         if !n.children.is_empty() {
+            check_stack_err()?;
             let nc = n.children.len();
             child_ptr = alloc_c_slice::<*mut SiftQNode>(nc, false)?;
             for (i, ch) in n.children.iter().enumerate() {
@@ -335,7 +338,7 @@ pub unsafe fn sift_rs_query_analyze(
         let limits = lim.as_ref().copied().unwrap_or_default();
         let qlim = limits.to_query_limits();
         let rust_raw = Query {
-            root: c_node_to_rust(raw_q.root),
+            root: c_node_to_rust(raw_q.root)?,
             nleaves: raw_q.nleaves.max(0) as usize,
             analyzed: raw_q.analyzed,
             needs_recheck: raw_q.needs_recheck,
@@ -374,7 +377,7 @@ pub unsafe fn sift_rs_query_weigh(
             let fw: Vec<(&str, f64)> =
                 name_strs.iter().zip(w_slice.iter().copied()).map(|(s, w)| (s.as_str(), w)).collect();
             let mut rust_raw = Query {
-                root: c_node_to_rust(raw_q.root),
+                root: c_node_to_rust(raw_q.root)?,
                 nleaves: raw_q.nleaves.max(0) as usize,
                 analyzed: raw_q.analyzed,
                 needs_recheck: raw_q.needs_recheck,
@@ -396,7 +399,7 @@ pub unsafe fn sift_rs_query_deparse(
     let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
 
     let rust_q = Query {
-        root: unsafe { c_node_to_rust(cq.root) },
+        root: unsafe { c_node_to_rust(cq.root)? },
         nleaves: cq.nleaves.max(0) as usize,
         analyzed: cq.analyzed,
         needs_recheck: cq.needs_recheck,

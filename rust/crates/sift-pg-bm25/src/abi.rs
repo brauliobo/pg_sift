@@ -197,6 +197,7 @@ impl SiftBm25Limits {
             max_phrase: self.phrase_terms.max(0) as usize,
             max_boost: self.boost,
             max_regex_bytes: self.regex_bytes.max(0) as usize,
+            check_stack: crate::host::check_stack_err,
         }
     }
 }

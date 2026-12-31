@@ -146,6 +146,11 @@ SELECT perr(repeat('(', 1025) || 'a' || repeat(')', 1025)) AS depth_1025;
  54000: sift query: nesting deeper than 1024 at position 1025
 (1 row)
 
+-- groups that the limit allows and the stack does not
+SET max_stack_depth = '100kB';
+SELECT sift.parse_query(repeat('(a OR b NOT ', 1000) || 'a' || repeat(')', 1000)) AS small_stack;
+ERROR:  stack depth limit exceeded
+RESET max_stack_depth;
 SELECT perr(repeat('a ', 65535)) LIKE 'ok: a^65535' AS leaves_65535;
  leaves_65535 
 --------------
