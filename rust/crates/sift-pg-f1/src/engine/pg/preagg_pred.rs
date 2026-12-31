@@ -6,9 +6,8 @@ use crate::abi::pg_req::{
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::ws::SiftF1ScanC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-pub(crate) use crate::engine::pg::cal_key::SiftF1ZoneTestsC;
-use crate::engine::pg::cal_key::{SiftF1CalTestC, SiftSrcFoldArgsC, leaf_int, leaf_plain};
-use crate::engine::preagg_orch::SiftF1PredC;
+use crate::engine::pg::cal_key::{CalendarTest, SiftSrcFoldArgsC, leaf_int, leaf_plain};
+use crate::engine::pred::Pred;
 use crate::engine::{
     F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, JSON_LEAF_ATTR_BASE, SAGG_COUNT_STAR, SCV_CODE, SF1O_EQ,
     SF1O_NE, SF1P_CMP, sift_agg_vatt_is_held, sift_agg_vatt_is_member, sift_agg_vatt_is_type, sift_agg_vatt_leaf,
@@ -16,19 +15,19 @@ use crate::engine::{
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_at, list_len, list_pair, palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::{list_at, list_len, list_pair, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::ffi::CSiftI128;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_pg_agg_exec::cube_approx::{sift_agg_linear_fits, sift_agg_linear_sum};
+use sift_pg_agg_exec::cube_approx::{CSiftAggLinear, sift_agg_linear_fits, sift_agg_linear_sum};
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg_leaf;
 #[inline]
 fn pred_int_like(t: u32) -> bool {
@@ -103,226 +102,164 @@ fn pred_str_test(l: *const SiftSrcLeafC, vt: u32, ct: u32, collid: u32, det: boo
         && collid != 0
         && ((op != SF1O_EQ && op != SF1O_NE) || det)
 }
+/// The elements of an array constant that are not null.
+unsafe fn array_elements(array: u64) -> Result<Vec<u64>, SiftError> {
+    unsafe {
+        let rd = pg::datum_get_array_type_p(array, true)?;
+        let n = rd.6.max(0) as usize;
+        let (values, nulls) = (opt_slice(rd.4.cast::<u64>(), n), opt_slice(rd.5.cast::<bool>(), n));
+        Ok(values.iter().zip(nulls).filter(|&(_, &null)| !null).map(|(&value, _)| value).collect())
+    }
+}
+unsafe fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
+    unsafe {
+        let (data, len) = pg::scan_datum_get_text_pp(datum)?;
+        Ok(opt_slice(data.cast::<u8>(), len as usize).to_vec())
+    }
+}
 unsafe fn leaf_pred_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
     clause: *mut sift_abi::PgNode,
-    p: &mut SiftF1PredC,
-) -> Result<bool, SiftError> {
-    *p = sift_pg_base::zero::FromZeros::new_zeroed();
-    let ni = unsafe { pg::inspect_node(clause.cast()) }.unwrap_or_default();
-    let tag = ni.0;
-    if tag == TAG_NULL_TEST {
-        if ni.4 {
-            return Ok(false);
-        }
-        let vi = unsafe { pg::inspect_node(ni.3.cast()) }.unwrap_or_default();
-        if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
-            return Ok(false);
-        }
-        let l = unsafe { pred_null_leaf(host, lay, vi.8)? };
-        let Some(lr) = (unsafe { l.as_ref() }) else {
-            return Ok(false);
-        };
-        if lr.wide || lr.lossy {
-            return Ok(false);
-        }
-        p.kind = if ni.5 { F1P_NULL } else { F1P_NOTNULL };
-        p.leaf = lr.id;
-        return Ok(true);
-    }
-    if tag == TAG_OPER_EXPR && unsafe { list_len(ni.3.cast()) } == 2 {
-        let Some((vi, ki)) = (unsafe { comparison_args(ni.3.cast()) }) else {
-            return Ok(false);
-        };
-        let op = pred_cmp_op(ni.1)?;
-        let l = unsafe { pred_qual_leaf(host, lay, vi.8)? };
-        let Some(lr) = (unsafe { l.as_ref() }) else {
-            return Ok(false);
-        };
-        if op == 0 {
-            return Ok(false);
-        }
-        p.kind = SF1P_CMP;
-        p.leaf = lr.id;
-        p.op = op;
-        if pred_str_test(l, vi.1, ki.1, ni.2, ni.5, op) {
-            p.collid = ni.2;
-            let sp = unsafe { palloc_cur(size_of::<*const c_void>(), false)? }.cast::<*const c_void>();
-            let rt = unsafe { pg::scan_datum_get_text_pp(ki.6) }?;
-            let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-            unsafe { *sp = (core::ptr::with_exposed_provenance::<u8>(rc as usize)).cast() };
-            p.str_arr = sp;
-            p.n = 1;
-            return Ok(true);
-        }
-        if !pred_comparable(vi.1, ki.1) || !leaf_int(l) {
-            return Ok(false);
-        }
-        let rik = unsafe { pg::int_key(ki.1, ki.6) }?;
-        p.val = rik;
-        return Ok(true);
-    }
-    if tag == TAG_SAO_EXPR {
-        if !ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ || unsafe { list_len(ni.3.cast()) } != 2 {
-            return Ok(false);
-        }
-        let Some((vi, ki)) = (unsafe { comparison_args(ni.3.cast()) }) else {
-            return Ok(false);
-        };
-        let l = unsafe { pred_qual_leaf(host, lay, vi.8)? };
-        let Some(lr) = (unsafe { l.as_ref() }) else {
-            return Ok(false);
-        };
-        p.kind = F1P_ANY;
-        p.leaf = lr.id;
-        let ret = unsafe { pg::get_element_type(ki.1) }?;
-        let elem = ret;
-        if pred_str_test(l, vi.1, elem, ni.2, ni.5, SF1O_EQ) {
-            let rd = unsafe { pg::datum_get_array_type_p(ki.6, true) }?;
-            let n = rd.6.max(0) as usize;
-            let el: *const u64 = rd.4.cast();
-            let nl: *const bool = rd.5.cast();
-            let sp = unsafe { palloc_cur(n.max(1) * size_of::<*const c_void>(), false)? }.cast::<*const c_void>();
-            let sp_sl = unsafe { opt_slice_mut(sp, n) };
-            let mut m = 0usize;
-            for (&is_null, &ev) in unsafe { opt_slice(nl, n).iter().zip(opt_slice(el, n)) } {
-                if !is_null {
-                    let rt = unsafe { pg::scan_datum_get_text_pp(ev) }?;
-                    let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-                    sp_sl[m] = (core::ptr::with_exposed_provenance::<u8>(rc as usize)).cast();
-                    m += 1;
-                }
+) -> Result<Option<Pred>, SiftError> {
+    unsafe {
+        let ni = pg::inspect_node(clause.cast()).unwrap_or_default();
+        if ni.0 == TAG_NULL_TEST {
+            if ni.4 {
+                return Ok(None);
             }
-            p.str_arr = sp;
-            p.n = m as c_int;
-            return Ok(true);
-        }
-        if !leaf_int(l) || !pred_comparable(vi.1, elem) {
-            return Ok(false);
-        }
-        let rd = unsafe { pg::datum_get_array_type_p(ki.6, true) }?;
-        let n = rd.6.max(0) as usize;
-        let el: *const u64 = rd.4.cast();
-        let nl: *const bool = rd.5.cast();
-        let sp = unsafe { palloc_cur(n.max(1) * size_of::<i64>(), false)? }.cast::<i64>();
-        let sp_sl = unsafe { opt_slice_mut(sp, n) };
-        let mut m = 0usize;
-        for (&is_null, &ev) in unsafe { opt_slice(nl, n).iter().zip(opt_slice(el, n)) } {
-            if !is_null {
-                let rik = unsafe { pg::int_key(elem, ev) }?;
-                sp_sl[m] = rik;
-                m += 1;
+            let vi = pg::inspect_node(ni.3.cast()).unwrap_or_default();
+            if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
+                return Ok(None);
             }
+            let leaf = pred_null_leaf(host, lay, vi.8)?.as_ref().filter(|l| !l.wide && !l.lossy);
+            let kind = if ni.5 { F1P_NULL } else { F1P_NOTNULL };
+            return Ok(leaf.map(|l| Pred { kind, leaf: l.id, ..Pred::default() }));
         }
-        p.set = sp;
-        p.n = m as c_int;
-        return Ok(true);
+        if (ni.0 != TAG_OPER_EXPR && ni.0 != TAG_SAO_EXPR) || list_len(ni.3.cast()) != 2 {
+            return Ok(None);
+        }
+        let of_array = ni.0 == TAG_SAO_EXPR;
+        if of_array && (!ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ) {
+            return Ok(None);
+        }
+        let Some((vi, ki)) = comparison_args(ni.3.cast()) else { return Ok(None) };
+        let op = if of_array { 0 } else { pred_cmp_op(ni.1)? };
+        let l = pred_qual_leaf(host, lay, vi.8)?;
+        let Some(lr) = l.as_ref().filter(|_| of_array || op != 0) else { return Ok(None) };
+        let kind = if of_array { F1P_ANY } else { SF1P_CMP };
+        let pred = Pred { kind, leaf: lr.id, op, ..Pred::default() };
+        let typid = if of_array { pg::get_element_type(ki.1)? } else { ki.1 };
+        if pred_str_test(l, vi.1, typid, ni.2, ni.5, if of_array { SF1O_EQ } else { op }) {
+            let datums = if of_array { array_elements(ki.6)? } else { vec![ki.6] };
+            let texts = datums.into_iter().map(|datum| text_constant(datum)).collect::<Result<_, _>>()?;
+            return Ok(Some(Pred { texts: Some(texts), collation: if of_array { 0 } else { ni.2 }, ..pred }));
+        }
+        if !pred_comparable(vi.1, typid) || !leaf_int(l) {
+            return Ok(None);
+        }
+        if !of_array {
+            return Ok(Some(Pred { val: pg::int_key(typid, ki.6)?, ..pred }));
+        }
+        let elements = array_elements(ki.6)?.into_iter();
+        let set = elements.map(|datum| pg::int_key(typid, datum)).collect::<Result<_, _>>()?;
+        Ok(Some(Pred { set, ..pred }))
     }
-    Ok(false)
 }
 unsafe fn cal_pred_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
     clause: *mut sift_abi::PgNode,
-    p: &mut SiftF1PredC,
-) -> Result<bool, SiftError> {
+) -> Result<Option<Pred>, SiftError> {
     unsafe {
         let rv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 5, p0: clause).try_run()?;
         if !rv.b0 || { list_len(rv.p1.cast()) } != 1 {
-            return Ok(false);
+            return Ok(None);
         }
         let vars = rv.p1;
         let v0 = list_at(vars.cast(), 0);
         let vi = pg::inspect_node(v0.cast()).unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
-            return Ok(false);
+            return Ok(None);
         }
         let l = pred_qual_leaf(host, lay, vi.8)?;
-        if l.is_null() || !leaf_int(l) {
-            return Ok(false);
-        }
+        let Some(lr) = l.as_ref().filter(|_| leaf_int(l)) else { return Ok(None) };
         let ret = pg::expr_type(clause.cast())?;
         let rvol = pg::contain_volatile_functions(clause.cast())?;
         let rpw = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 1, p0: clause).try_run()?;
         if ret != BOOLOID || rvol || rpw.b0 {
-            return Ok(false);
+            return Ok(None);
         }
         let rrn = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 4, p0: clause, p1: vars).try_run()?;
         let e = rrn.p2;
-        let rcg = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: e).try_run()?;
-        let cells = rcg.i32s_3;
+        let cells = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: e).try_run()?.i32s_3;
         if cells == 0 {
-            return Ok(false);
+            return Ok(None);
         }
-        let lr = &*l;
-        let typid = lr.typid;
-        let rop =
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0:  crate::root::pg_callbacks::cur_mcxt() , p1: e, u32s_0: typid).try_run()?
-    ;
-        let ct = (palloc_cur(size_of::<SiftF1CalTestC>(), false)?).cast::<SiftF1CalTestC>();
-        {
-            *ct = SiftF1CalTestC { x: rop.p3, typid, cells };
-        }
-        *p = sift_pg_base::zero::FromZeros::new_zeroed();
-        p.kind = F1P_CAL;
-        p.leaf = lr.id;
-        p.cal = ct.cast();
-        Ok(true)
+        let cx = crate::root::pg_callbacks::cur_mcxt();
+        let rop = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 3, p0: cx, p1: e, u32s_0: lr.typid).try_run()?;
+        let calendar = Some(CalendarTest::new(rop.p3, lr.typid, cells));
+        Ok(Some(Pred { kind: F1P_CAL, leaf: lr.id, calendar, ..Pred::default() }))
     }
 }
 unsafe fn pred_and_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
     clause: *mut sift_abi::PgNode,
-    p: &mut SiftF1PredC,
-) -> Result<bool, SiftError> {
+) -> Result<Option<Pred>, SiftError> {
     unsafe {
         let ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         if !(ni.0 == TAG_BOOL_EXPR && ni.4) {
-            return leaf_pred_of(host, lay, clause, p);
+            return leaf_pred_of(host, lay, clause);
         }
-        compound_pred(ni.3.cast(), p, F1P_AND, |arg, k| leaf_pred_of(host, lay, arg.cast(), k))
+        compound_pred(ni.3.cast(), F1P_AND, |arg| leaf_pred_of(host, lay, arg))
     }
 }
-pub(crate) unsafe fn pred_of_impl(
+/// The test that `clause` makes on a leaf of `host`, or none when stored groups cannot answer it.
+///
+/// # Safety
+/// `host` is an open relation with the layout `lay`, and `clause` a node of a plan on it. The current context outlives the test.
+pub(crate) unsafe fn pred_of(
     host: *mut c_void,
     lay: *const SiftSrcLayoutC,
     mut clause: *mut sift_abi::PgNode,
-    p: &mut SiftF1PredC,
-) -> Result<bool, SiftError> {
+) -> Result<Option<Pred>, SiftError> {
     unsafe {
         let mut ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         if ni.0 == TAG_RESTRICT_INFO {
             clause = ni.3.cast();
             ni = pg::inspect_node(clause.cast()).unwrap_or_default();
         }
-        if !(ni.0 == TAG_BOOL_EXPR && ni.5) {
-            return Ok(leaf_pred_of(host, lay, clause, p)? || cal_pred_of(host, lay, clause, p)?);
+        if ni.0 == TAG_BOOL_EXPR && ni.5 {
+            return compound_pred(ni.3.cast(), F1P_OR, |arg| pred_and_of(host, lay, arg));
         }
-        compound_pred(ni.3.cast(), p, F1P_OR, |arg, k| pred_and_of(host, lay, arg.cast(), k))
+        match leaf_pred_of(host, lay, clause)? {
+            Some(pred) => Ok(Some(pred)),
+            None => cal_pred_of(host, lay, clause),
+        }
     }
 }
-pub(crate) unsafe fn sift_f1_line_acc(lin: *const c_void, n: i64, sum: i128, lo: i64, hi: i64, out: *mut Acc) -> bool {
-    unsafe {
-        let o = &mut *out;
-        *o = Acc::default();
-        o.n = n;
-        if n == 0 {
-            return true;
-        }
-        if !sift_agg_linear_fits(lin.cast(), lo, hi) {
-            return false;
-        }
-        let mut s = CSiftI128 { lo: 0, hi: 0 };
-        let src = CSiftI128 { lo: sum as u64, hi: (sum >> 64) as i64 };
-        if !(sift_agg_linear_sum(lin.cast(), src, n, &mut s)) {
-            return false;
-        }
-        o.v0 = s.lo;
-        o.v1 = s.hi;
-        true
+/// The tests of all `quals`, or none when stored groups cannot answer one of them.
+///
+/// # Safety
+/// As for `pred_of`, for each of `quals`.
+pub(crate) unsafe fn preds_of(
+    host: *mut c_void,
+    lay: *const SiftSrcLayoutC,
+    quals: *mut sift_abi::PgList,
+) -> Result<Option<Vec<Pred>>, SiftError> {
+    unsafe { list_iter_ptr::<c_void>(quals.cast()) }.map(|qual| unsafe { pred_of(host, lay, qual.cast()) }).collect()
+}
+/// The aggregate of a sum `mul * x + add`, or none when it does not fit its type.
+pub(crate) fn linear_acc(linear: &CSiftAggLinear, n: i64, sum: i128, lo: i64, hi: i64) -> Option<Acc> {
+    if n == 0 {
+        return Some(Acc::default());
     }
+    let mut total = CSiftI128::default();
+    let fits = unsafe {
+        sift_agg_linear_fits(linear, lo, hi) && sift_agg_linear_sum(linear, CSiftI128::from(sum), n, &mut total)
+    };
+    fits.then(|| Acc { n, v0: total.lo, v1: total.hi, ..Acc::default() })
 }
 pub(crate) fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, o: &mut Acc) {
     o.n = n;
@@ -371,39 +308,6 @@ pub(crate) unsafe fn count_only_impl(a: &SiftSrcFoldArgsC, scan: *const SiftF1Sc
 pub(crate) unsafe fn count_only_reader_impl(a: &SiftSrcFoldArgsC, scan: *const SiftF1ScanC) -> *const c_void {
     if unsafe { count_only_impl(a, scan) } { sift_f1_reader_of(a.is_table).cast() } else { ptr::null() }
 }
-pub unsafe fn sift_f1_zone_tests_preds(t: *const SiftF1ZoneTestsC, n: &mut c_int) -> *const SiftF1PredC {
-    unsafe {
-        if let Some(tr) = t.as_ref() {
-            *n = tr.n;
-            tr.pred
-        } else {
-            *n = 0;
-            ptr::null()
-        }
-    }
-}
-pub(crate) unsafe fn zone_tests_impl(
-    host: *mut c_void,
-    lay: *const SiftSrcLayoutC,
-    quals: *mut sift_abi::PgList,
-) -> Result<*mut SiftF1ZoneTestsC, SiftError> {
-    unsafe {
-        let nq = list_len(quals) as usize;
-        let t = (palloc_cur(size_of::<SiftF1ZoneTestsC>(), true)?).cast::<SiftF1ZoneTestsC>();
-        let preds = (palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
-        let tr = &mut *t;
-        tr.pred = preds;
-        for (p, q) in
-            opt_slice_mut(preds, nq).iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()))
-        {
-            tr.n += 1;
-            if !pred_of_impl(host, lay, q.cast(), p)? {
-                return Ok(ptr::null_mut());
-            }
-        }
-        Ok(t)
-    }
-}
 pub(crate) unsafe fn binary_args(args: *mut sift_abi::PgList) -> (pg::NodeInfo, pg::NodeInfo) {
     let (a0, a1) = unsafe { list_pair(args.cast()) };
     let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
@@ -417,34 +321,19 @@ unsafe fn comparison_args(args: *mut sift_abi::PgList) -> Option<(pg::NodeInfo, 
     }
     Some((vi, ki))
 }
+/// The tests of `args` joined by `kind`, or none when they are on different leaves.
 unsafe fn compound_pred(
     args: *mut sift_abi::PgList,
-    p: &mut SiftF1PredC,
     kind: c_int,
-    mut child: impl FnMut(*mut c_void, &mut SiftF1PredC) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let n = list_len(args) as usize;
-        let kids = (palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
-        *p = sift_pg_base::zero::FromZeros::new_zeroed();
-        p.kind = kind;
-        p.kid = kids;
-        let kids_sl = opt_slice_mut(kids, n);
-        let mut first_leaf = 0;
-        for (i, (k, arg)) in
-            kids_sl.iter_mut().zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast())).enumerate()
-        {
-            p.n += 1;
-            if !child(arg, k)? {
-                return Ok(false);
-            }
-            if i == 0 {
-                first_leaf = k.leaf;
-            } else if k.leaf != first_leaf {
-                return Ok(false);
-            }
+    mut child: impl FnMut(*mut sift_abi::PgNode) -> Result<Option<Pred>, SiftError>,
+) -> Result<Option<Pred>, SiftError> {
+    let mut kids: Vec<Pred> = Vec::new();
+    for arg in unsafe { list_iter_ptr::<c_void>(args.cast()) } {
+        match child(arg.cast())? {
+            Some(kid) if kids.first().is_none_or(|first| first.leaf == kid.leaf) => kids.push(kid),
+            _ => return Ok(None),
         }
-        p.leaf = first_leaf;
-        Ok(true)
     }
+    let leaf = kids.first().map_or(0, |first| first.leaf);
+    Ok(Some(Pred { kind, leaf, kids, ..Pred::default() }))
 }

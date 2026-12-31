@@ -13,6 +13,8 @@ pub mod pg;
 pub mod preagg;
 pub mod preagg_eval;
 pub mod preagg_orch;
+pub(crate) mod pred;
+pub(crate) mod stored;
 pub mod unnest_driver;
 pub mod unnest_orch;
 pub(crate) use crate::abi::ws::{JSON_LEAF_ATTR_BASE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64};

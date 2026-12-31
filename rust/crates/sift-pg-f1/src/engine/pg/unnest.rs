@@ -4,15 +4,18 @@ use crate::abi::src::SiftVecC;
 use crate::abi::ws::{SiftF1ElemSpecC, SiftSrcUnitC};
 use crate::core::ctest::SiftColPredC;
 use crate::core::src_zone::SiftColPruneC;
-use crate::engine::pg::preagg_pred::{sift_f1_zone_tests_preds, zone_tests_impl};
+use crate::engine::cube_abi::SiftF1UnitSinkC;
+use crate::engine::pg::cube::unit_offer;
+use crate::engine::pg::preagg_pred::preds_of;
+use crate::engine::stored::UnitReader;
 use crate::engine::unnest_driver::{
-    CubeAggregate, UnCubeState, register_count, register_cube, sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer,
+    ElementAggregate, UnCubeState, register_count, register_cube, sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer,
 };
 use crate::engine::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET,
     SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT,
 };
-use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
+use crate::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec};
 use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::{sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::leaf::predicate_hooks::rd_layout_try;
@@ -59,20 +62,20 @@ pub unsafe fn cell_sink(run: &CellSinkSpec<'_>) -> Result<*const c_void, SiftErr
         let ext = &*spec.ext;
         let cells = cube_sink(run, spec, ext)?;
         if !run.counts {
-            return Ok(cells);
+            return Ok(cells.cast());
         }
         let pred = counted_element(spec, ext)?;
         if pred.is_null() {
-            return Ok(cells);
+            return Ok(cells.cast());
         }
-        register_count(cells.cast(), emitter.pipe.cast(), run.stats, pred, un_cnt_offer_tramp)
+        Ok(register_count(cells, emitter.pipe.cast(), run.stats, pred, un_count_offer)?.cast())
     }
 }
 unsafe fn cube_sink(
     run: &CellSinkSpec<'_>,
     spec: &CSiftAggSpec,
     ext: &CSiftAggExt,
-) -> Result<*const c_void, SiftError> {
+) -> Result<*const SiftF1UnitSinkC, SiftError> {
     unsafe {
         let functions = [SAGG_E_RECORDSET, SAGG_E_ELEMS_TEXT, ELEM_MEMBERS, ELEM_EACH, ELEM_EACH_TEXT];
         if ext.ndims != 0 || run.elems.image != 0 || !functions.contains(&ext.elem.r#fn) {
@@ -83,25 +86,21 @@ unsafe fn cube_sink(
         if !served.b0 {
             return Ok(ptr::null());
         }
-        let mut row_preds: &[_] = &[];
-        if !ext.heap_where.is_null() {
+        let row_preds = if ext.heap_where.is_null() {
+            Some(Vec::new())
+        } else {
             let layout = rd_layout_try(sift_f1_reader_of(spec.is_table), run.host)?;
-            let tests = zone_tests_impl(run.host.cast(), layout.cast(), ext.heap_where.cast())?;
-            if tests.is_null() {
-                return Ok(ptr::null());
-            }
-            let mut n = 0;
-            let preds = sift_f1_zone_tests_preds(tests, &mut n);
-            row_preds = opt_slice(preds, n.max(0) as usize);
-        }
-        let aggregates = spec.calls.iter().map(|call| CubeAggregate {
+            preds_of(run.host.cast(), layout.cast(), ext.heap_where.cast())?
+        };
+        let Some(row_preds) = row_preds else { return Ok(ptr::null()) };
+        let aggregates = spec.calls.iter().map(|call| ElementAggregate {
             kind: call.kind as c_int,
             src: call.arg.src as c_int,
             slot: call.arg.slot,
             is_f64: sift_agg_class(call.arg.typid) as u32 == SAGG_C_F64,
         });
-        let state = UnCubeState::new(run, ext, served.u64s_0, aggregates.collect(), row_preds.to_vec())?;
-        register_cube(state, un_cube_offer_tramp)
+        let state = UnCubeState::new(run, ext, served.u64s_0, aggregates.collect(), row_preds)?;
+        register_cube(state, un_cube_offer)
     }
 }
 unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*const c_void, SiftError> {
@@ -200,29 +199,35 @@ pub(crate) unsafe fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool {
     let _ = unsafe { r.try_call() };
     r.b0
 }
-pub(crate) unsafe fn sift_cpg_un_cube_emit(
+/// The way of element groups into the pipe of their aggregate, past the tests on the elements.
+#[derive(Debug)]
+pub(crate) struct ElementEmitter {
     emitter: *mut c_void,
-    elem_eval: *mut c_void,
-    ev: &mut [SiftVecC],
-    keep: &mut [u64; SIFT_VEC_WORDS + 1],
-    acc: *const Acc,
-    n: u32,
-) -> Result<(), SiftError> {
-    keep.fill(0);
-    unsafe {
-        if elem_eval.is_null() {
-            for i in 0..n as usize {
-                keep[i >> 6] |= 1u64 << (i & 63);
+    tests: *mut c_void,
+    keep: [u64; SIFT_VEC_WORDS + 1],
+}
+impl ElementEmitter {
+    /// # Safety
+    /// `emitter` is an emitter, and `tests` null or the tests of its elements; both outlive the value.
+    pub(crate) const unsafe fn new(emitter: *mut c_void, tests: *mut c_void) -> Self {
+        Self { emitter, tests, keep: [0; SIFT_VEC_WORDS + 1] }
+    }
+    pub(crate) fn pipe(&self) -> *const CSiftAggPipe {
+        unsafe { (*self.emitter.cast::<CSiftUnEmit>()).pipe.cast() }
+    }
+    pub(crate) fn emit(&mut self, columns: &mut [SiftVecC], states: &[Acc], n: usize) -> Result<(), SiftError> {
+        self.keep.fill(0);
+        let (ev, states) = (columns.as_mut_ptr(), states.as_ptr().cast_mut());
+        if self.tests.is_null() {
+            for i in 0..n {
+                self.keep[i >> 6] |= 1u64 << (i & 63);
             }
         } else {
-            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: elem_eval, p1: ev.as_mut_ptr(), u32s_0: n, p3: keep.as_mut_ptr(), b1: true)
-                .try_run()?;
+            let tests = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: self.tests, p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true);
+            unsafe { tests.try_run() }?;
         }
-        for v in ev.iter_mut() {
-            v.len = n as u16;
-        }
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: emitter, p1: ev.as_mut_ptr(), p2: keep.as_mut_ptr(), p3: acc.cast_mut(), u32s_0: n)
-            .try_call()
+        let mut emit = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: self.emitter, p1: ev, p2: self.keep.as_mut_ptr(), p3: states, u32s_0: n as u32);
+        unsafe { emit.try_call() }
     }
 }
 pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
@@ -237,29 +242,5 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_elem_count(
     };
     Ok(r.b0.then_some(r.u64s_0))
 }
-unsafe extern "C" fn un_cube_offer_tramp(
-    arg: *mut c_void,
-    rd: *const c_void,
-    src: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |done| {
-            *done = sift_rs_f1_un_cube_offer(arg.cast(), rd, src.cast(), &*unit)?;
-            Ok(())
-        })
-    }
-}
-unsafe extern "C" fn un_cnt_offer_tramp(
-    arg: *mut c_void,
-    rd: *const c_void,
-    src: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |done| {
-            *done = sift_rs_f1_un_cnt_offer(arg.cast(), rd, src.cast(), unit)?;
-            Ok(())
-        })
-    }
-}
+unit_offer!(un_cube_offer, sift_rs_f1_un_cube_offer);
+unit_offer!(un_count_offer, sift_rs_f1_un_cnt_offer);

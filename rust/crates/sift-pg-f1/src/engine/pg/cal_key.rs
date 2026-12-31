@@ -2,14 +2,12 @@ use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
+use crate::engine::stored::{Column, Groups};
 use crate::engine::{
     SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR, SVEC_I64,
     sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
 };
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
-use crate::leaf::pg;
-use crate::pagg::types::sift_cpagg_cal_cell;
 use crate::root::pg_callbacks::palloc_cur;
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
@@ -21,8 +19,7 @@ use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TI
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg_leaf;
 /// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
 #[repr(C)]
@@ -65,18 +62,16 @@ pub(crate) struct SiftF1CalKeyC {
     valid: [u64; SIFT_VEC_WORDS],
     out: SiftVxOutC,
 }
-#[repr(C)]
-pub(crate) struct SiftF1CalTestC {
-    pub x: *mut c_void,
-    pub typid: u32,
-    pub cells: c_int,
+/// A calendar expression that a scan tests on stored days, months or years.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CalendarTest {
+    expression: *mut c_void,
+    typid: u32,
+    cells: c_int,
 }
-#[repr(C)]
+/// A calendar expression that a query groups by, with the values of a batch that it is made of.
 #[derive(Debug)]
-pub struct SiftF1ZoneTestsC {
-    pub n: c_int,
-    pub pred: *mut SiftF1PredC,
-}
+pub(crate) struct CalendarKey(*mut SiftF1CalKeyC);
 #[inline]
 pub(crate) fn leaf_plain(l: *const SiftSrcLeafC) -> bool {
     if l.is_null() {
@@ -95,13 +90,9 @@ pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
         && matches!(lr.typid, BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 #[inline]
-fn cal_group_value(typid: u32, h: &SiftSrcHistC, r: u32) -> i64 {
-    let k = unsafe { opt_slice(h.key, h.ngroups as usize)[r as usize] };
+fn cal_group_value(typid: u32, h: &Groups<'_>, group: usize) -> i64 {
+    let k = h.key[group];
     if h.grain == 0 || typid == DATEOID { k } else { k.wrapping_mul(USECS_PER_DAY) }
-}
-#[inline]
-fn cal_null_group(h: &SiftSrcHistC, r: u32) -> bool {
-    h.has_null && r == h.ngroups - 1
 }
 unsafe fn cal_key_open_impl(
     cx: *mut HostMemCtx,
@@ -180,39 +171,37 @@ unsafe fn cal_key_open_impl(
         k_res
     }
 }
-pub(crate) unsafe fn sift_f1_cal_key_open(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggSpec,
-    lay: *const SiftSrcLayoutC,
-    leaf: &mut c_int,
-) -> *mut SiftF1CalKeyC {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            out = cal_key_open_impl(cx, spec, lay, &mut *(leaf))?;
-            Ok(())
-        });
+impl CalendarKey {
+    /// The key of `spec` with its leaf, or none when stored groups cannot make it.
+    ///
+    /// # Safety
+    /// `spec` has a key, `lay` is the layout of its relation, and `cx` outlives the value.
+    pub(crate) unsafe fn open(
+        cx: *mut HostMemCtx,
+        spec: *const CSiftAggSpec,
+        lay: *const SiftSrcLayoutC,
+    ) -> Result<Option<(Self, c_int)>, SiftError> {
+        let mut leaf = -1;
+        let key = unsafe { cal_key_open_impl(cx, spec, lay, &mut leaf) }?;
+        Ok((!key.is_null()).then_some((Self(key), leaf)))
     }
-    out
-}
-pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const SiftF1CalKeyC, hr: &SiftSrcHistC) -> bool {
-    let k = unsafe { &*ck };
-    hr.grain == 0 || sift_rs_eng_grain_in(k.cells, hr.grain)
-}
-pub(crate) unsafe fn sift_cpg_f1_cal_key_put(ck: *mut SiftF1CalKeyC, h: *const SiftSrcHistC, r: u32, row: c_int) {
-    let (k, hr) = unsafe { (&mut *ck, &*h) };
-    if cal_null_group(hr, r) {
-        return;
+    pub(crate) fn fits(&self, h: &Groups<'_>) -> bool {
+        h.grain == 0 || sift_rs_eng_grain_in(unsafe { (*self.0).cells }, h.grain)
     }
-    let idx = row as usize;
-    k.valid[idx >> 6] |= 1u64 << (idx & 63);
-    unsafe { opt_slice_mut(k.in_buf, idx + 1)[idx] = cal_group_value(k.typid, hr, r) };
+    pub(crate) fn put(&mut self, h: &Groups<'_>, group: usize, row: usize) {
+        if h.is_null(group) {
+            return;
+        }
+        let k = unsafe { &mut *self.0 };
+        k.valid[row >> 6] |= 1u64 << (row & 63);
+        unsafe { opt_slice_mut(k.in_buf, SIFT_VEC_LEN)[row] = cal_group_value(k.typid, h, group) };
+    }
+    /// The keys of the first `n` rows; the next batch starts empty.
+    pub(crate) fn column(&mut self, n: usize) -> Result<Column<'_>, SiftError> {
+        unsafe { Ok(Column::new(*cal_key_vec(self.0, n as c_int)?)) }
+    }
 }
-pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
-    ck: *mut SiftF1CalKeyC,
-    n: c_int,
-    out: &mut *mut SiftVecC,
-) -> Result<(), SiftError> {
+unsafe fn cal_key_vec(ck: *mut SiftF1CalKeyC, n: c_int) -> Result<*mut SiftVecC, SiftError> {
     let k = unsafe { &mut *ck };
     let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
     bs.n_raw = n as u16;
@@ -249,10 +238,9 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
         };
     }
     k.valid = [0; SIFT_VEC_WORDS];
-    *out = ptr::addr_of_mut!(k.out.vec);
-    Ok(())
+    Ok(ptr::addr_of_mut!(k.out.vec))
 }
-fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftError> {
+fn cal_test_at(t: &CalendarTest, v: i64, isnull: bool) -> Result<bool, SiftError> {
     unsafe {
         let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
         bs.mask[0] = 1;
@@ -263,72 +251,41 @@ fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftErr
         let in_v = calendar_input(ptr::from_ref(&v).cast::<u8>().cast_mut(), &mut valid, 1);
         let inp: [*const SiftVecC; 1] = [&in_v];
         let _re =
-        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.expression, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?
     ;
-        let rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.x).try_run()?;
+        let rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.expression).try_run()?;
         Ok(rb.b0)
     }
 }
-unsafe fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            let hr = &*h;
-            if !(hr.grain == 0 || cal_null_group(hr, r)) {
-                return Err(SiftError::invariant(
-                    "a calendar test is made on a cell by its verdict, not as a group of values",
-                ));
-            }
-            let isnull = cal_null_group(hr, r);
-            let v = if isnull { 0 } else { opt_slice(hr.key, hr.ngroups as usize)[r as usize] };
-            out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
-            Ok(())
-        });
+impl CalendarTest {
+    /// # Safety
+    /// `expression` is a compiled test of one value of type `typid`, in a context that outlives the value.
+    pub(crate) const unsafe fn new(expression: *mut c_void, typid: u32, cells: c_int) -> Self {
+        Self { expression, typid, cells }
     }
-    out
-}
-unsafe fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
-    let mut out = SF1V_SOME;
-    unsafe {
-        pg_global::result(|| {
-            let t = &*cal.cast::<SiftF1CalTestC>();
-            let hr = &*h;
-            if !sift_rs_eng_grain_in(t.cells, hr.grain) {
-                out = SF1V_SOME;
-            } else if cal_test_at(t, cal_group_value(t.typid, hr, r), false)? {
-                out = SF1V_ALL;
-            } else {
-                out = SF1V_NONE;
-            }
-            Ok(())
-        });
+    pub(crate) fn passes(&self, h: &Groups<'_>, group: usize) -> Result<bool, SiftError> {
+        let isnull = h.is_null(group);
+        if h.grain != 0 && !isnull {
+            return Err(SiftError::invariant(
+                "a calendar test is made on a cell by its verdict, not as a group of values",
+            ));
+        }
+        cal_test_at(self, if isnull { 0 } else { h.key[group] }, isnull)
     }
-    out
-}
-unsafe fn ph_cal_next(grain: c_int, day: i64) -> i64 {
-    sift_cpagg_cal_cell(grain, day)
-}
-unsafe fn ph_text_bytes(tp: *const c_void, p: *mut *const u8, len: *mut u32) {
-    unsafe {
-        let r = (pg::scan_datum_get_text_pp(tp as usize as u64)).unwrap_or_default();
-        *p = r.0.cast();
-        *len = r.1;
+    pub(crate) fn cell(&self, h: &Groups<'_>, group: usize) -> Result<c_int, SiftError> {
+        if !sift_rs_eng_grain_in(self.cells, h.grain) {
+            return Ok(SF1V_SOME);
+        }
+        Ok(if cal_test_at(self, cal_group_value(self.typid, h, group), false)? { SF1V_ALL } else { SF1V_NONE })
     }
 }
-unsafe fn ph_varstr_cmp(a: *const u8, al: c_int, b: *const u8, bl: c_int, coll: u32) -> c_int {
-    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut(), p1: b.cast_mut(), i32s_2: al, i32s_3: bl, u32s_0: coll);
-    let _ = unsafe { r.try_call() };
-    r.i32s_2
-}
-static PRED_CBS: PredHostCbs = PredHostCbs {
-    cal_passes: ph_cal_passes,
-    cal_cell: ph_cal_cell,
-    cal_next_cell: ph_cal_next,
-    text_bytes: ph_text_bytes,
-    varstr_cmp: ph_varstr_cmp,
-};
-pub(crate) fn sift_f1_pred_cbs_ptr() -> *const PredHostCbs {
-    &PRED_CBS
+/// The order of two texts in a collation.
+pub(crate) fn compare_texts(a: &[u8], b: &[u8], collation: u32) -> Result<c_int, SiftError> {
+    let (left, right) = (a.as_ptr().cast_mut(), b.as_ptr().cast_mut());
+    let (left_len, right_len) = (a.len() as c_int, b.len() as c_int);
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: left, p1: right, i32s_2: left_len, i32s_3: right_len, u32s_0: collation);
+    unsafe { r.try_call() }?;
+    Ok(r.i32s_2)
 }
 fn calendar_input(data: *mut u8, valid: *mut u64, len: u16) -> SiftVecC {
     SiftVecC {

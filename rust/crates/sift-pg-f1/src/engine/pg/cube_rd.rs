@@ -1,15 +1,9 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
 use crate::abi::src::SiftVecC;
-use crate::abi::ws::{SIFT_SRC_CAL, SiftSrcUnitC};
-use crate::core::store_card::SiftSrcLayoutC;
-use crate::engine::SCV_CODE;
+use crate::abi::ws::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC, SiftSrcUnitC};
 use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
-use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
-use crate::engine::preagg_orch::{SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
 use crate::execution_kernels::agg_abi::CSiftAggScanStats;
-use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::root::rel_cache_api::col_pre_stats_impl;
-use crate::root::scan_sample_exports::SiftRollupCoverDescC;
 use core::ffi::{c_int, c_void};
 use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, HostRel};
@@ -217,43 +211,11 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
     unsafe { run_rd(r, |r| r.b0) }
 }
 
-pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
-    index: *mut HostRel,
-    ratio: &mut f64,
-) -> Result<(), sift_host::SiftError> {
+/// # Safety
+/// `index` is an open Format 1 index.
+pub(crate) unsafe fn rows_per_unit_share(index: *mut HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let pre_p = col_pre_stats_impl(index, false)?;
-        let pre = &*pre_p.cast::<crate::root::relation_access::SiftColPreStatsC>();
-        *ratio = (pre.rows / pre.units.max(1.0)).min(1.0);
-        Ok(())
-    }
-}
-
-pub(crate) unsafe fn sift_cpg_f1_leaf_typid_text(va: *const c_void, leaf: c_int, typid: &mut u32, is_text: &mut bool) {
-    unsafe {
-        let a = &*va.cast::<SiftSrcFoldArgsC>();
-        let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
-        let _ = rlay.try_call();
-        let lay = rlay.p3.cast::<SiftSrcLayoutC>();
-        let l = &*(*lay).leaf.add(leaf as usize);
-        *is_text = l.vtype == SCV_CODE;
-        *typid = if leaf < SIFT_SRC_CAL { l.typid } else { 0 };
-    }
-}
-
-pub(crate) unsafe fn sift_cpg_f1_preagg_rollups(pa_p: *const c_void, rds: *mut SiftRollupCoverDescC, nr: &mut c_int) {
-    unsafe {
-        let pa = &*pa_p.cast::<SiftSrcPreaggC>();
-        *nr = pa.nrollups;
-        for r in 0..pa.nrollups as usize {
-            let ru = &pa.rollup[r];
-            *rds.add(r) = SiftRollupCoverDescC {
-                list: ru.list,
-                ndims: ru.ndims,
-                dims: ru.dim.as_ptr(),
-                nmeas: ru.nmeas,
-                meas: ru.meas.as_ptr(),
-            };
-        }
+        let stats = col_pre_stats_impl(index, false)?.cast::<crate::root::relation_access::SiftColPreStatsC>();
+        Ok(((*stats).rows / (*stats).units.max(1.0)).min(1.0))
     }
 }
