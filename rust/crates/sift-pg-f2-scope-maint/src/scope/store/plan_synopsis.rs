@@ -72,7 +72,7 @@ use super::syn_rt::{
 const fn synopsis_bytes(ntop_keys: u16) -> usize {
     size_of::<SiftScopePlanSynopsisHdr>() + (ntop_keys as usize) * size_of::<SiftScopePlanSynopsisKey>()
 }
-pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
+pub unsafe fn sift_scope_plan_synopsis_decode(
     meta: *const c_void,
     tail: *const c_void,
     tail_len: usize,
@@ -106,12 +106,18 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         }
         out.hdr = hdr;
         if hdr.ntop_keys > 0 {
-            let src = tail.cast::<u8>().add(size_of::<SiftScopePlanSynopsisHdr>());
-            sift_pg_base::guard::copy_opt(
-                src.cast::<SiftScopePlanSynopsisKey>(),
-                out.top_keys.as_mut_ptr(),
-                usize::from(hdr.ntop_keys),
+            let n = usize::from(hdr.ntop_keys);
+            let src = sift_pg_base::guard::opt_slice(
+                tail.cast::<u8>().add(size_of::<SiftScopePlanSynopsisHdr>()),
+                n * SiftScopePlanSynopsisKey::WIRE_SIZE,
             );
+            for (dst, chunk) in out.top_keys[..n].iter_mut().zip(src.chunks_exact(SiftScopePlanSynopsisKey::WIRE_SIZE))
+            {
+                let Ok(key) = SiftScopePlanSynopsisKey::decode(chunk) else {
+                    return false;
+                };
+                *dst = key;
+            }
         }
         true
     }

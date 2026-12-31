@@ -115,20 +115,20 @@ pub(crate) unsafe fn shard_apply_impl(
             let fits = raw_page_free(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= tb;
             sift_r3_l0h_io_rdunlock(c.io, tail);
             if !fits {
-                let mut slab_cp = [0u8; SIFT_RS_BLCKSZ];
+                let mut slab_cp = sift_pg_core::sys::common::AlignedPage::zero();
                 let sp = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB)?;
-                slab_cp.copy_from_slice(opt_slice(sp.cast::<u8>(), SIFT_RS_BLCKSZ));
+                slab_cp.0.copy_from_slice(opt_slice(sp.cast::<u8>(), SIFT_RS_BLCKSZ));
                 sift_r3_l0h_io_rdunlock(c.io, tail);
                 let mut sim = ln;
                 loop {
-                    place_pages(&mut slab_cp, items, &mut sim);
+                    place_pages(&mut slab_cp.0, items, &mut sim);
                     if !sim.slab_full {
                         break;
                     }
                     if sim.href {
-                        sift_l0_href_format(slab_cp.as_mut_ptr().cast(), INVALID_BLOCK_NUMBER, 1, 0);
+                        sift_l0_href_format(slab_cp.0.as_mut_ptr().cast(), INVALID_BLOCK_NUMBER, 1, 0);
                     } else {
-                        shard_slab_format_raw(&mut slab_cp, INVALID_BLOCK_NUMBER, 1, 0);
+                        shard_slab_format_raw(&mut slab_cp.0, INVALID_BLOCK_NUMBER, 1, 0);
                     }
                     nsucc += 1;
                 }

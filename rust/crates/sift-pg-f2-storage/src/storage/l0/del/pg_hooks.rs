@@ -28,7 +28,7 @@ use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
@@ -180,7 +180,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(rel: *mut HostRel, part_id: u64, 
         let mut blks: Vec<u32> = Vec::new();
         let mut blk = head;
         let mut steps: u32 = 0;
-        let mut page = [0u8; BLCKSZ];
+        let mut page = sift_pg_core::sys::common::AlignedPage::zero();
         let mut orphan = false;
         while blk != stop && blk != INVALID_BLOCK_NUMBER {
             steps += 1;
@@ -188,11 +188,11 @@ pub unsafe fn sift_r3_pend_release_until_quiet(rel: *mut HostRel, part_id: u64, 
                 orphan = true;
                 break;
             }
-            if sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page.as_mut_ptr()).is_err() {
+            if sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page.0.as_mut_ptr()).is_err() {
                 orphan = true;
                 break;
             }
-            let next = pd_hdr(page.as_ptr()).next_or_prev_blk;
+            let next = pd_hdr(page.0.as_ptr()).next_or_prev_blk;
             blks.push(blk);
             blk = next;
         }

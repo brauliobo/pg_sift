@@ -162,10 +162,10 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
     unsafe {
         let m = &*meta;
         let blk = m.derived_link_blk;
-        let mut page_buf = [0u8; 8192];
+        let mut page_buf = sift_pg_core::sys::common::AlignedPage::zero();
         let mut used = 0u32;
-        sift_host_derived_read_link_page_raw(index, blk, m.derived_link_gen, page_buf.as_mut_ptr(), &mut used);
-        let p = check_legacy_header(index, page_buf.as_ptr(), blk);
+        sift_host_derived_read_link_page_raw(index, blk, m.derived_link_gen, page_buf.0.as_mut_ptr(), &mut used);
+        let p = check_legacy_header(index, page_buf.0.as_ptr(), blk);
         *header = (*p).header;
         let found = (*p).n > 0;
         if found && !first.is_null() {

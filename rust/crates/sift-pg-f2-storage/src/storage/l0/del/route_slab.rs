@@ -9,38 +9,45 @@ use crate::f2::storage::l0::del::{
     SIFT_PEND_DEL_WAIT_MASK, SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry,
     sift_r3_del_bulk_try, sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
     sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used,
-    sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try,
-    sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
+    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try, sift_r3_del_part_lock_held,
+    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try,
+    sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_core::sys::common::AlignedPage;
 #[inline]
 fn fxid_is_normal(fx: u64) -> bool {
     fx >= 3
 }
-fn xid_resolved(page: *const u8) -> bool {
-    unsafe {
-        let used = sift_r3_del_page_get_used(page) as usize;
-        let hdr_sz = core::mem::size_of::<CPendDelPageData>();
-        let rec_sz = core::mem::size_of::<CPendDelRec>();
-        let n = used.saturating_sub(hdr_sz) / rec_sz;
-        let recs = page.add(24 + hdr_sz).cast::<CPendDelRec>();
-        for &r in opt_slice(recs, n) {
-            if (r.tid & SIFT_PD_TID_SUCC) == 0 && (!xid_is_normal(r.xmax) || !sift_r3_del_xid_in_progress(r.xmax)) {
-                return true;
-            }
-        }
-        false
+pub fn pd_has_resolved_xid(page: &[u8], mut in_progress: impl FnMut(u32) -> bool) -> bool {
+    let hdr_sz = core::mem::size_of::<CPendDelPageData>();
+    let rec_sz = core::mem::size_of::<CPendDelRec>();
+    let data_off = 24 + hdr_sz;
+    if page.len() < data_off {
+        return false;
     }
+    let used = usize::from(u16_at(page, 12).saturating_sub(24));
+    let n = used.saturating_sub(hdr_sz).min(page.len() - data_off) / rec_sz;
+    for chunk in page[data_off..data_off + n * rec_sz].chunks_exact(rec_sz) {
+        let (tid, xmax) = (u64_at(chunk, 0), u32_at(chunk, 8));
+        if (tid & SIFT_PD_TID_SUCC) == 0 && (!xid_is_normal(xmax) || !in_progress(xmax)) {
+            return true;
+        }
+    }
+    false
+}
+fn xid_resolved(page: &[u8]) -> bool {
+    pd_has_resolved_xid(page, |xmax| unsafe { sift_r3_del_xid_in_progress(xmax) })
 }
 
 fn chain_ready_impl(
@@ -69,7 +76,7 @@ fn chain_ready_impl(
         let mut normal = growing;
         let mut blk = tv.pd_head();
         let part_id = (*e).part_id() as u32;
-        let mut page_buf = [0u8; BLCKSZ];
+        let mut page_buf = AlignedPage::zero();
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             let first = blk == tv.pd_head();
@@ -79,11 +86,11 @@ fn chain_ready_impl(
                     return Err(corrupt_err("the pending deletes chain loops".to_string()));
                 }
                 sift_pg_base::pg::check_interrupts()?;
-                (*head_page.add(24).cast::<CPendDelPageData>(), head_page)
+                (*head_page.add(24).cast::<CPendDelPageData>(), opt_slice(head_page, BLCKSZ))
             } else {
                 let pd =
                     crate::storage::l0::del::pend::read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
-                (pd, page_buf.as_ptr())
+                (pd, &page_buf.0[..])
             };
             let flags = pd.flags;
             let min_xid = pd.min_xid;

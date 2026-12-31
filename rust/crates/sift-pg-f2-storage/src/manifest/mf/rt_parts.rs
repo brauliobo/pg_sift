@@ -263,12 +263,12 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
             sift_mf_pg_phase_visit(12);
             sift_mf_pg_gate_try(2)?;
             if rel_nblocks(rel)? > 0 {
-                let mut copy = [0u8; BLCKSZ];
+                let mut copy = sift_pg_core::sys::common::AlignedPage::zero();
                 {
                     let b = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
-                    copy.copy_from_slice(b.bytes());
+                    copy.0.copy_from_slice(b.bytes());
                 }
-                sift_mf_pg_store_open_meta_try(rel, copy.as_ptr())?;
+                sift_mf_pg_store_open_meta_try(rel, copy.0.as_ptr())?;
             }
             let mut nparts = 0u64;
             let mut visits = [0u64; 3];

@@ -267,15 +267,15 @@ pub unsafe fn cdp_read_dir_head_try(
         } else {
             let mut disk =
                 CSiftColDeltaDiskReader { rel, part_id: pid, snap_manifest_ver: ver, head_mask: ptr::null_mut() };
-            let mut pg = [0u8; 8192];
-            cdi_read_typed_rs(&mut disk, SIFT_PT_COL_DELTA_DIR, a.delta_head_blkno, pg.as_mut_ptr().cast(), false)?;
+            let mut pg = PageCopy::ZERO;
+            cdi_read_typed_rs(&mut disk, SIFT_PT_COL_DELTA_DIR, a.delta_head_blkno, pg.0.as_mut_ptr().cast(), false)?;
             let (mut lo, mut hi) = (0i32, 0i32);
-            let why = sift_cddir_page_span(pg.as_ptr().cast(), c_int::from(a.npages), true, &mut lo, &mut hi);
+            let why = sift_cddir_page_span(pg.0.as_ptr().cast(), c_int::from(a.npages), true, &mut lo, &mut hi);
             if !why.is_null() {
                 let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
                 return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
             }
-            let ents = pg.as_ptr().add(SIFT_PAGE_HDR_SIZE + 48).cast::<CSiftColDeltaDirEntry>();
+            let ents = pg.0.as_ptr().add(SIFT_PAGE_HDR_SIZE + 48).cast::<CSiftColDeltaDirEntry>();
             *out = (*ents.add((hi - lo - 1) as usize)).blkno;
         }
         Ok(())

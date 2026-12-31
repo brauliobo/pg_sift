@@ -19,8 +19,10 @@ pub use crate::storage::l0::del::pend::stamp::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_core::sys::common::AlignedPage;
 /// C-ABI mirror of `SiftPendDelIndex` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -73,41 +75,48 @@ fn pd_held(page: *const u8) -> usize {
     let used = unsafe { sift_r3_del_page_get_used(page) } as usize;
     used.saturating_sub(core::mem::size_of::<CPendDelPageData>()) / core::mem::size_of::<CPendDelRec>()
 }
-fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
-    unsafe {
-        let hdr_sz = core::mem::size_of::<CPendDelPageData>();
-        let input = page.add(24 + hdr_sz).cast::<CPendDelRec>();
-        let held = pd_held(page);
-        let cap = out.len();
-        let (mut n, mut i) = (0usize, 0usize);
-        while held > i {
-            let cur = *input.add(i);
-            if (cur.tid & SIFT_PD_TID_RUN) == 0 {
-                if n == cap {
-                    return None;
-                }
-                out[n] = cur;
-                n += 1;
-                i += 1;
-                continue;
-            }
-            if i + 1 == held {
-                return None;
-            }
-            let next = *input.add(i + 1);
-            if (next.xmax as usize) > (cap - n) / 2 {
-                return None;
-            }
-            let base_tid = cur.tid & !SIFT_PD_TID_RUN;
-            for k in 0..next.xmax as u64 {
-                out[n] = CPendDelRec { tid: base_tid.wrapping_add(k), xmax: cur.xmax, cmax: cur.cmax };
-                out[n + 1] = CPendDelRec { tid: next.tid.wrapping_add(k), xmax: 0, cmax: 0 };
-                n += 2;
-            }
-            i += 2;
-        }
-        Some(n)
+pub fn pd_decode(page: &[u8], out: &mut [CPendDelRec]) -> Option<usize> {
+    let hdr_sz = core::mem::size_of::<CPendDelPageData>();
+    let rec_sz = core::mem::size_of::<CPendDelRec>();
+    let data_off = 24 + hdr_sz;
+    if page.len() < data_off {
+        return None;
     }
+    let used = usize::from(u16_at(page, 12).saturating_sub(24));
+    let held = used.saturating_sub(hdr_sz).min(page.len() - data_off) / rec_sz;
+    let rec_at = |idx: usize| {
+        let off = data_off + idx * rec_sz;
+        CPendDelRec { tid: u64_at(page, off), xmax: u32_at(page, off + 8), cmax: u32_at(page, off + 12) }
+    };
+    let cap = out.len();
+    let (mut n, mut i) = (0usize, 0usize);
+    while held > i {
+        let cur = rec_at(i);
+        if (cur.tid & SIFT_PD_TID_RUN) == 0 {
+            if n == cap {
+                return None;
+            }
+            out[n] = cur;
+            n += 1;
+            i += 1;
+            continue;
+        }
+        if i + 1 == held {
+            return None;
+        }
+        let next = rec_at(i + 1);
+        if (next.xmax as usize) > (cap - n) / 2 {
+            return None;
+        }
+        let base_tid = cur.tid & !SIFT_PD_TID_RUN;
+        for k in 0..next.xmax as u64 {
+            out[n] = CPendDelRec { tid: base_tid.wrapping_add(k), xmax: cur.xmax, cmax: cur.cmax };
+            out[n + 1] = CPendDelRec { tid: next.tid.wrapping_add(k), xmax: 0, cmax: 0 };
+            n += 2;
+        }
+        i += 2;
+    }
+    Some(n)
 }
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -179,7 +188,7 @@ pub(crate) fn read_chain_impl(
         let mut chunks: Vec<Vec<CPendDelRec>> = Vec::with_capacity(8);
         let mut total = 0i64;
         let (mut rev, mut blk) = (false, head);
-        let mut page_buf = [0u8; BLCKSZ];
+        let mut page_buf = AlignedPage::zero();
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
@@ -193,15 +202,15 @@ pub(crate) fn read_chain_impl(
             if !snap.is_null() && (blks.is_empty() || !rev) {
                 (*snap).tail_blk = blk;
                 (*snap).tail_next_blk = pd.next_or_prev_blk;
-                (*snap).tail_lsn = sift_r3_pend_page_lsn(page_buf.as_ptr());
+                (*snap).tail_lsn = sift_r3_pend_page_lsn(page_buf.0.as_ptr());
                 (*snap).tail_nrecs = pd.nrecs;
-                (*snap).tail_held = pd_held(page_buf.as_ptr()) as u16;
+                (*snap).tail_held = pd_held(page_buf.0.as_ptr()) as u16;
                 (*snap).tail_wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
                 (*snap).rev = rev;
             }
             let nr = pd.nrecs as usize;
             let mut decoded = vec![CPendDelRec { tid: 0, xmax: 0, cmax: 0 }; nr];
-            if pd_decode(page_buf.as_ptr(), &mut decoded) != Some(nr) {
+            if pd_decode(&page_buf.0, &mut decoded) != Some(nr) {
                 return Err(corrupt_err(format!(
                     "Block {blk}: the pending deletes of partition {} are damaged.",
                     part_id as u32
@@ -248,7 +257,7 @@ pub(crate) fn read_pd_chain_page(
     blk: u32,
     part_id: u32,
     steps: &mut u32,
-    page_buf: &mut [u8; BLCKSZ],
+    page_buf: &mut AlignedPage,
 ) -> Result<CPendDelPageData, SiftError> {
     unsafe {
         *steps += 1;
@@ -256,8 +265,8 @@ pub(crate) fn read_pd_chain_page(
             return Err(corrupt_err("the pending deletes chain loops".to_string()));
         }
         sift_pg_base::pg::check_interrupts()?;
-        sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf.as_mut_ptr())?;
-        Ok(*page_buf.as_ptr().add(24).cast::<CPendDelPageData>())
+        sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf.0.as_mut_ptr())?;
+        Ok(*page_buf.0.as_ptr().add(24).cast::<CPendDelPageData>())
     }
 }
 pub(crate) fn trim_settled_impl(
@@ -271,7 +280,7 @@ pub(crate) fn trim_settled_impl(
         let mut blocks: Vec<u32> = Vec::with_capacity(8);
         let (mut keep, mut removed) = (0usize, 0u64);
         let mut blk = head;
-        let mut page_buf = [0u8; BLCKSZ];
+        let mut page_buf = AlignedPage::zero();
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             let pd = read_pd_chain_page(rel, blk, part_id, &mut steps, &mut page_buf)?;
