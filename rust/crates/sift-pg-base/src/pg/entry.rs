@@ -9,6 +9,7 @@ use sift_pg_sys::pg::{Relation, ScanDirection};
 use super::{
     caught::{PgError, fail_with_kept_panic},
     frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push},
+    rel_kind::{AccessMethod, IndexRel, Ours, TableRel, narrow},
 };
 use crate::kept;
 
@@ -116,6 +117,12 @@ pub trait ByAddress: Sized {
     type Raw: Copy;
 
     fn address(raw: Self::Raw) -> *const Self;
+
+    /// Refuses a value that is not what the type promises.
+    #[inline]
+    fn check(&self) -> Result<(), PgError> {
+        Ok(())
+    }
 }
 
 /// Types that an entry takes only as `&T`. A crate uses it for its own `#[repr(C)]` structs that C passes by address.
@@ -154,6 +161,31 @@ handles! {
 
 crate::pg_by_address!(sift_abi::HostMaintOps);
 
+macro_rules! rel_handles {
+    ($([$($param:tt)*] $t:ty, $host:expr;)+) => { $(
+        /// A relation of one kind: an entry that takes `&ColumnIndex` refuses any other relation with 42809.
+        impl<$($param)*> ByAddress for $t {
+            type Raw = Relation;
+
+            #[inline]
+            fn address(raw: Relation) -> *const Self {
+                raw.cast_const().cast()
+            }
+
+            #[inline]
+            fn check(&self) -> Result<(), PgError> {
+                narrow::<Self>($host(self)).map(drop)
+            }
+        }
+    )+ };
+}
+
+rel_handles! {
+    [] IndexRel, core::ops::Deref::deref;
+    [] TableRel, core::ops::Deref::deref;
+    [A: AccessMethod] Ours<A>, Ours::as_host;
+}
+
 /// The value must be initialized, and nothing may change it during the entry. A handle such as [`HostRel`] or
 /// a memory context hides what PostgreSQL changes, and only has to stay open for the call.
 impl<'a, T: ByAddress> FromPg<'a> for Option<&'a T> {
@@ -162,7 +194,9 @@ impl<'a, T: ByAddress> FromPg<'a> for Option<&'a T> {
     #[inline]
     unsafe fn from_pg(raw: T::Raw, _: &'a CallScope) -> Result<Self, PgError> {
         // SAFETY: null, or a value that lives for the call.
-        Ok(unsafe { T::address(raw).as_ref() })
+        let value = unsafe { T::address(raw).as_ref() };
+        value.map_or(Ok(()), T::check)?;
+        Ok(value)
     }
 }
 

@@ -97,6 +97,13 @@ unsafe impl<A: AccessMethod> RelKind for Ours<A> {
     }
 }
 
+impl<A: AccessMethod> Ours<A> {
+    #[inline]
+    pub(super) fn as_host(&self) -> &HostRel {
+        &self.rel
+    }
+}
+
 impl<A: AccessMethod> core::fmt::Debug for Ours<A> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(core::any::type_name::<Self>())
