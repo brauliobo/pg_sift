@@ -21,9 +21,9 @@ use crate::planner_maintenance::plan::ast::{
     NT_AGGREF, NT_APPEND, NT_APPENDPATH, NT_BITMAPAND, NT_BITMAPHEAPSCAN, NT_BITMAPINDEXSCAN, NT_CONST, NT_CUSTOMPATH,
     NT_CUSTOMSCAN, NT_FUNCEXPR, NT_GATHERPATH, NT_MERGEAPPEND, NT_MERGEAPPENDPATH, NT_MODIFYTABLE, NT_OPEXPR,
     NT_PROJECTIONPATH, NT_SORTPATH, NT_SUBQUERYSCAN, NT_TARGETENTRY, PgRef, PlanIndex, PlanList, PlanNode, PlanRel,
-    PlanRoot, PlanSet, PlanStmt, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED, SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE,
-    bms_is_member, bms_is_singleton, bms_is_subset, catalog_oids, list_append, list_concat_unique, list_delete_ptr,
-    list_iter, list_len, list_pair, list_ptr_at, node_equal, node_inspect, opt_node_ptr, planner_globals, root_info,
+    PlanRoot, PlanStmt, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED, SIFT_PRIV_MODE, SIFT_PUSHDOWN_FORCE, bms_is_member,
+    bms_is_singleton, bms_is_subset, catalog_oids, list_append, list_concat_unique, list_delete_ptr, list_iter,
+    list_len, list_pair, list_ptr_at, node_equal, node_inspect, opt_node_ptr, planner_globals, root_info,
     strip_relabel,
 };
 use crate::planner_maintenance::plan::attr::{filter_bitmap_path, scan_attr_tests, scan_include_col, scan_semi_tests};
@@ -41,7 +41,7 @@ fn split_quals<'a>(
     ii: PlanIndex<'a>,
     ranked: bool,
 ) -> Result<Option<ScanCand<'a>>, SiftError> {
-    let (root_p, rel_p, ii_p) = (root.as_ptr().cast(), rel.as_ptr().cast(), ii.as_ptr().cast());
+    let (rel_p, ii_p) = (rel.as_ptr().cast(), ii.as_ptr().cast());
     let cat = catalog_oids()?;
     let idx = crate::planner_maintenance::plan::ast::idx_info(ii_p);
     if idx.am as u32 != cat.am || idx.hypothetical || (!idx.predicate.is_null() && !idx.pred_ok) {
@@ -50,8 +50,11 @@ fn split_quals<'a>(
     let mut cand = ScanCand::new(ii);
     let (mut queries, mut residual) = (ptr::null_mut(), ptr::null_mut());
     for rinfo in list_iter(host::rel_info(rel_p).restricts) {
-        if let Some(q) = scan_match_clause(root_p, rinfo, ii_p, ranked)? {
-            queries = list_append(queries, q)?;
+        // SAFETY: each element of `baserestrictinfo` is a live `RestrictInfo`.
+        if let Some(rinfo_ref) = unsafe { PlanNode::from_raw(rinfo.cast()) }
+            && let Some(q) = scan_match_clause(root, rinfo_ref, ii, ranked)?
+        {
+            queries = list_append(queries, q.as_ptr().cast())?;
         } else {
             residual = list_append(residual, rinfo)?;
         }
@@ -65,21 +68,15 @@ fn split_quals<'a>(
         cand.residual = PlanList::from_raw(residual.cast());
     }
     if idx.columns > idx.nkeys {
-        let (attr, params, asel, aall) = scan_attr_tests(root_p, rel_p, ii_p, residual)?;
-        // SAFETY: `attr` and `params` are NIL or live lists built in the planner context.
-        unsafe {
-            cand.attr = PlanList::from_raw(attr.cast());
-            cand.attr_params = PlanList::from_raw(params.cast());
-        }
+        let (attr, params, asel, aall) = scan_attr_tests(root, rel, ii, cand.residual)?;
+        cand.attr = attr;
+        cand.attr_params = params;
         cand.attr_sel = asel;
         cand.attr_all = aall;
         if ranked {
-            let (semi, srels, ssel) = scan_semi_tests(root_p, rel_p, ii_p)?;
-            // SAFETY: `semi` and `srels` are NIL/null or live planner objects.
-            unsafe {
-                cand.semi = PlanList::from_raw(semi.cast());
-                cand.semi_rels = PlanSet::from_raw(srels.cast());
-            }
+            let (semi, srels, ssel) = scan_semi_tests(root, rel, ii)?;
+            cand.semi = semi;
+            cand.semi_rels = srels;
             cand.attr_sel *= ssel;
         }
     }
@@ -91,7 +88,8 @@ fn score_cutoffs<'a>(rel: PlanRel<'a>) -> Result<PlanList<'a>, SiftError> {
     let relid = ri.relid as u32;
     let mut cuts = ptr::null_mut();
     for rinfo in list_iter(ri.restricts) {
-        if reads_score_of(node_inspect(rinfo).child, relid)? {
+        // SAFETY: `child` of a `RestrictInfo` is its live clause node.
+        if reads_score_of(unsafe { PlanNode::from_raw(node_inspect(rinfo).child.cast()) }, relid)? {
             cuts = list_append(cuts, rinfo)?;
         }
     }
@@ -100,7 +98,7 @@ fn score_cutoffs<'a>(rel: PlanRel<'a>) -> Result<PlanList<'a>, SiftError> {
 }
 
 fn reads_max_score(relid: u32, scores: PlanList<'_>) -> Result<bool, SiftError> {
-    for s in list_iter(scores.as_ptr().cast()) {
+    for s in scores.iter() {
         if is_score_expr(s, relid)? == Some(true) {
             return Ok(true);
         }
@@ -147,8 +145,7 @@ fn carry_scores(path: PlanNode<'_>, scores: PlanList<'_>) -> Result<(), SiftErro
 }
 
 fn carry_parent_scores(root: PlanRoot<'_>, rel: PlanRel<'_>) -> Result<(), SiftError> {
-    // SAFETY: `score_exprs` returns a live list in the planner context.
-    let scores = unsafe { PlanList::from_raw(score_exprs(root.as_ptr().cast(), rel.as_ptr().cast())?.cast()) };
+    let scores = score_exprs(root, rel)?;
     for p in list_iter(host::rel_paths(rel.as_ptr().cast()).paths) {
         // SAFETY: every path in `rel_paths` is a live `Path` node.
         if let Some(p_ref) = unsafe { PlanNode::from_raw(p.cast()) }
@@ -167,7 +164,10 @@ fn join_scores<'a>(root: PlanRoot<'a>, joinrel: PlanRel<'a>, scored: PlanList<'a
     for r in list_iter(scored.as_ptr().cast()) {
         let rid = host::rel_info(r.cast()).relid as i32;
         if bms_is_member(rid, jrelids)? {
-            scores = list_concat_unique(scores, score_exprs(root.as_ptr().cast(), r.cast())?)?;
+            // SAFETY: every entry in `scored` is a live `RelOptInfo`.
+            if let Some(r_ref) = unsafe { PlanRel::from_raw(r.cast()) } {
+                scores = list_concat_unique(scores, score_exprs(root, r_ref)?.as_ptr().cast())?;
+            }
         }
     }
     // SAFETY: `scores` is NIL or a live list in the planner context.
@@ -247,9 +247,10 @@ pub(crate) fn set_rel_pathlist<'a>(
         return Ok(());
     }
     if has_ret && cmd == i64::from(pg_layout().cmd_merge) {
-        let scores = score_exprs(root_p, rel_p)?;
-        let found = score_walker_collect(pre.returning, rti, scores)?;
-        if !found.is_null() {
+        let scores = score_exprs(root, rel)?;
+        // SAFETY: `pre.returning` is null or a live returning list/node.
+        let found = score_walker_collect(unsafe { PlanNode::from_raw(pre.returning.cast()) }, rti, scores)?;
+        if !found.is_empty() {
             return Err(planner::score_in_merge_returning());
         }
     }
@@ -260,13 +261,12 @@ pub(crate) fn set_rel_pathlist<'a>(
     if (relkind != i64::from(RELKIND_RELATION) && relkind != i64::from(RELKIND_MATVIEW)) || dummy {
         return Ok(());
     }
-    // SAFETY: `score_exprs` returns NIL or a live list in the planner context.
-    let scores = unsafe { PlanList::from_raw(score_exprs(root_p, rel_p)?.cast()) };
-    if is_partition(rel_p)? && reads_max_score(rti, scores)? {
+    let scores = score_exprs(root, rel)?;
+    if is_partition(rel)? && reads_max_score(rti, scores)? {
         return Err(planner::best_score_of_partitions());
     }
     let cuts = score_cutoffs(rel)?;
-    let pk = sorted_by_score(root_p, rel_p)?;
+    let pk = sorted_by_score(root, rel)?;
     let ranked = pk.is_some();
     let only_best = ranked || !scores.is_empty() || !cuts.is_empty();
     if !only_best && !planner::touches_sift(root_p)? {
@@ -276,12 +276,12 @@ pub(crate) fn set_rel_pathlist<'a>(
     let ko = if only_best
         && !ranked
         && cuts.is_empty()
-        && !is_partition(rel_p)?
+        && !is_partition(rel)?
         && !reads_max_score(rti, scores)?
-        && (query_limit(root_p)? > 0 || !param_limits(root_p)?.is_null())
-        && !rel_secured(root_p, rel_p)?
+        && (query_limit(root)? > 0 || !param_limits(root)?.is_empty())
+        && !rel_secured(root, rel)?
     {
-        keyed_order(root_p, rel_p)?
+        keyed_order(root, rel)?
     } else {
         None
     };
@@ -293,7 +293,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     {
         return Ok(());
     }
-    if g.rls_scores && reads_max_score(rti, scores)? && rel_secured(root_p, rel_p)? {
+    if g.rls_scores && reads_max_score(rti, scores)? && rel_secured(root, rel)? {
         return Err(planner::best_score_with_hidden_rows(pre.oid as u32)?);
     }
     let mut filter: Option<PlanNode<'a>> = None;
@@ -305,7 +305,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     let single_rel = bms_is_singleton(all_baserels)?;
     let mode = if only_best { SIFT_MODE_RANKED } else { SIFT_MODE_UNORDERED };
     let pathkeys_raw = match pk {
-        Some(p) => list_append(ptr::null_mut(), p)?,
+        Some(p) => list_append(ptr::null_mut(), p.as_ptr().cast())?,
         None => ptr::null_mut(),
     };
     // SAFETY: `pathkeys_raw` is NIL or a live list in the planner context.
@@ -319,22 +319,21 @@ pub(crate) fn set_rel_pathlist<'a>(
             let Some(mut cand) = split_quals(root, rel, ii_ref, only_best)? else {
                 continue;
             };
-            let k0 = if cuts_from_above(cuts.as_ptr().cast(), rti)? { 0 } else { scan_limit(root_p, ranked)? };
+            let k0 = if cuts_from_above(cuts, rti)? { 0 } else { scan_limit(root, ranked)? };
             let mut k = k0;
             let parallel = (mode == SIFT_MODE_UNORDERED || (ranked && k > 0 && single_rel))
                 && cmd == i64::from(pg_layout().cmd_select)
                 && !has_rowmarks;
             if mode == SIFT_MODE_RANKED {
-                k = joined_limit(root_p, rel_p, k, 1.0, cand.semi_rels.as_ptr().cast())?;
+                k = joined_limit(root, rel, k, 1.0, cand.semi_rels)?;
             }
             if mode == SIFT_MODE_RANKED && !filter_looked {
-                // SAFETY: `filter_bitmap_path` returns null or a live `Path` node.
-                filter = unsafe { PlanNode::from_raw(filter_bitmap_path(root_p, rel_p)?.cast()) };
+                filter = filter_bitmap_path(root, rel)?;
                 filter_looked = true;
             }
             let est = scan_est(root, rel, &cand, mode, filter)?;
             if mode == SIFT_MODE_RANKED && late_quals(root, rel, &cand, &est.sc, k0)? {
-                let jl = joined_limit(root_p, rel_p, k0, est.sc.pass, cand.semi_rels.as_ptr().cast())?;
+                let jl = joined_limit(root, rel, k0, est.sc.pass, cand.semi_rels)?;
                 if let Some(asked) = planner_late_quals_k(jl, k, est.sc.docs)
                     && asked > 0
                 {
@@ -346,7 +345,7 @@ pub(crate) fn set_rel_pathlist<'a>(
                 continue;
             }
             if let Some(ref kord) = ko {
-                if let Some(cp) = keyed_path(root, rel, &cand, &est, kord, query_limit(root_p)?)?
+                if let Some(cp) = keyed_path(root, rel, &cand, &est, kord, query_limit(root)?)?
                     && cheaper(cp, best_keyed)?
                 {
                     best_keyed = Some(cp);
@@ -418,22 +417,21 @@ fn count_match_groups<'a>(
     let mut gcols = Vec::with_capacity(ng);
     let mut gatt = Vec::with_capacity(ng);
     let mut gtype = Vec::with_capacity(ng);
-    for ge in list_iter(group_exprs.as_ptr().cast()) {
-        let (col, ty) = scan_include_col(ii.as_ptr().cast(), ge)?;
+    for ge in group_exprs.iter() {
+        let (col, ty) = scan_include_col(ii, ge)?;
         gcols.push(col);
         gtype.push(ty);
-        let att = if col >= 0 { node_inspect(strip_relabel(ge)?).number as i16 } else { 0 };
+        let att = if col >= 0 { node_inspect(strip_relabel(opt_node_ptr(ge))?).number as i16 } else { 0 };
         gatt.push(att);
     }
     let mut tcols = Vec::with_capacity(nt_all);
-    for e in list_iter(target_exprs.as_ptr().cast()) {
-        // SAFETY: each element of `target_exprs` is a live expression node.
-        if let Some(e_ref) = unsafe { PlanNode::from_raw(e.cast()) }
+    for e in target_exprs.iter() {
+        if let Some(e_ref) = e
             && plain_count(e_ref)?
         {
             continue;
         }
-        let (col, _) = scan_include_col(ii.as_ptr().cast(), e)?;
+        let (col, _) = scan_include_col(ii, e)?;
         tcols.push(col);
     }
     let Some(uniq) = planner_match_groups(&gcols, &tcols) else {
@@ -639,7 +637,7 @@ fn finish_walk(stmt: PlanStmt<'_>, plan: Option<PlanNode<'_>>, scans: bool) -> R
         hook_dispatch::rewrite_returning(plan.as_ptr().cast())?;
     }
     if scans {
-        tie_node(stmt.as_ptr(), plan.as_ptr().cast())?;
+        tie_node(stmt, plan)?;
     }
     let ch = host::children(plan.as_ptr().cast());
     // SAFETY: child plan nodes belong to the live `PlannedStmt`.

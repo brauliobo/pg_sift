@@ -189,7 +189,7 @@ fn scan_cost_docs(
 }
 fn scan_cost(root: PlanRoot<'_>, rel: PlanRel<'_>, cand: &ScanCand<'_>, ranked: bool) -> Result<ScanCost, SiftError> {
     let mut sc = ScanCost::default();
-    let secured = rel_secured(root.as_ptr().cast(), rel.as_ptr().cast())?;
+    let secured = rel_secured(root, rel)?;
     let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index.as_ptr().cast());
     if !secured {
         sc.idx = index_work(idx.oid as u32, idx.tablespace as u32, cand.queries)?;
@@ -213,7 +213,7 @@ pub(crate) fn any_list_too_long(root: PlanRoot<'_>, cand: &ScanCand<'_>, sc: &Sc
     if !has_arr {
         return Ok(false);
     }
-    let k = scan_limit(root.as_ptr().cast(), false)?;
+    let k = scan_limit(root, false)?;
     let rows = if k > 0 { sc.docs.min(k as f64) } else { sc.docs };
     let g = planner_globals();
     let lim = host::any_rows() as f64;
@@ -228,7 +228,7 @@ fn make_path<'a>(
     k: i64,
     flags: u32,
     is_count: bool,
-    ko: Option<&KeyedOrder>,
+    ko: Option<&KeyedOrder<'a>>,
 ) -> Result<PlanNode<'a>, SiftError> {
     let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index.as_ptr().cast());
     let mut priv_l = ptr::null_mut();
@@ -240,13 +240,13 @@ fn make_path<'a>(
     priv_l = list_append(priv_l, make_float8_const(f64::INFINITY)?)?;
     let late_i = if ko.is_some() || cand.late_k <= 0 { 0 } else { cand.late_rows.min(i64::from(i32::MAX)) as i32 };
     priv_l = list_append(priv_l, make_int4_const(late_i)?)?;
-    priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.keyops.cast()))?;
+    priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.keyops.as_ptr().cast()))?;
     priv_l = list_append(priv_l, cand.attr.as_ptr().cast())?;
     priv_l = list_append(priv_l, cand.semi.as_ptr().cast())?;
     priv_l = list_append(priv_l, make_int4_const(0)?)?;
     priv_l = list_append(priv_l, make_int4_const(0)?)?;
     priv_l = list_append(priv_l, cand.queries.as_ptr().cast())?;
-    priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.exprs.cast()))?;
+    priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.exprs.as_ptr().cast()))?;
     priv_l = list_append(priv_l, cand.attr_params.as_ptr().cast())?;
     let cp = host::custom_path(parent.as_ptr().cast(), priv_l, u64::from(flags), is_count)?;
     // SAFETY: `host::custom_path` returns a live `CustomPath` node in the planner context.
@@ -259,12 +259,7 @@ pub(crate) fn late_quals(
     sc: &ScanCost,
     k: i64,
 ) -> Result<bool, SiftError> {
-    if k <= 0
-        || cand.residual.is_empty()
-        || cand.attr_all
-        || !sc.idx.known
-        || rel_secured(root.as_ptr().cast(), rel.as_ptr().cast())?
-    {
+    if k <= 0 || cand.residual.is_empty() || cand.attr_all || !sc.idx.known || rel_secured(root, rel)? {
         return Ok(false);
     }
     let pages = host::rel_stats(rel.as_ptr().cast()).pages as f64;
@@ -308,7 +303,7 @@ pub(crate) fn scan_est(
     let fe = if mode == SIFT_MODE_RANKED
         && let Some(filter) = filter
     {
-        filter_estimate(root.as_ptr().cast(), rel.as_ptr().cast(), filter.as_ptr().cast())?
+        filter_estimate(root, rel, filter)?
     } else {
         FilterEst { cost: 0.0, sel: 1.0, start: 0.0, span: 1.0 }
     };
@@ -383,7 +378,7 @@ fn scan_path<'a>(
     let psafe = g.parallel_scan
         && ri.parallel
         && filter_psafe
-        && !(mode == SIFT_MODE_RANKED && (is_partition(rel.as_ptr().cast())? || !bms_is_singleton(all_baserels)?));
+        && !(mode == SIFT_MODE_RANKED && (is_partition(rel)? || !bms_is_singleton(all_baserels)?));
     let cpaths = if mode == SIFT_MODE_RANKED && push {
         list_append(ptr::null_mut(), opt_node_ptr(filter))?
     } else {
@@ -459,7 +454,7 @@ pub(crate) fn keyed_path<'a>(
     rel: PlanRel<'a>,
     cand: &ScanCand<'a>,
     est: &ScanEst,
-    ko: &KeyedOrder,
+    ko: &KeyedOrder<'a>,
     k: i64,
 ) -> Result<Option<PlanNode<'a>>, SiftError> {
     let g = planner_globals();
@@ -468,7 +463,7 @@ pub(crate) fn keyed_path<'a>(
     let Some((startup, total)) = compute_keyed_path_costs(
         tfrac,
         k,
-        list_len(ko.exprs) as i32,
+        ko.exprs.len() as i32,
         ri.pages as f64,
         est.sc.idx.cost,
         est.sc.docs,
@@ -481,7 +476,17 @@ pub(crate) fn keyed_path<'a>(
     };
     let heapoid = host::relation_oid(root.as_ptr().cast(), rel.as_ptr().cast()) as u32;
     let cp = make_path(heapoid, rel, cand, SIFT_MODE_RANKED, k, 4, false, Some(ko))?;
-    host::set_path_cost(cp.as_ptr().cast(), ko.pathkeys, ptr::null_mut(), 0, ri.rows, startup, total, false, false);
+    host::set_path_cost(
+        cp.as_ptr().cast(),
+        ko.pathkeys.as_ptr().cast(),
+        ptr::null_mut(),
+        0,
+        ri.rows,
+        startup,
+        total,
+        false,
+        false,
+    );
     Ok(Some(cp))
 }
 pub(super) fn unknown_query_path<'a>(
