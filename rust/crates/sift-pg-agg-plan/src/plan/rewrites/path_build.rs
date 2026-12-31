@@ -291,8 +291,10 @@ pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut sift_abi::PgNode, S
     let native = crate::plan::host::pg::make_or_copy(26, ap.out.cast())?;
     let mut pl = ptr::null_mut::<sift_abi::PgNode>();
     for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast()) {
-        if !join_has_custom_path(path)? {
-            pl = lappend(pl.cast(), path as usize as u64)?.cast();
+        if let Some(pr) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(path.cast()) } {
+            if !join_has_custom_path(pr)? {
+                pl = lappend(pl.cast(), path as usize as u64)?.cast();
+            }
         }
     }
     if pl.is_null() {

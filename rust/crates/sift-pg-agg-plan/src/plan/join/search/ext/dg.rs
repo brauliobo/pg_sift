@@ -98,11 +98,11 @@ fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
     }
     Ok(f.1.cast())
 }
-fn const_range_ok(cv: *mut u8) -> Result<bool, SiftError> {
-    if cv.is_null() {
+fn const_range_ok(cv: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
+    let Some(cv) = cv else {
         return Ok(false);
-    }
-    let ci = join_host::structs::constant(cv.cast())?;
+    };
+    let ci = join_host::structs::constant(cv.as_ptr().cast())?;
     let ct = ci[0] as u32;
     if (ci[0] >> 32) != 0 || join_host::type_cache(u64::from(ct))? == 0 {
         return Ok(false);
@@ -375,7 +375,7 @@ pub(crate) fn handle_dg_ext(
                     let cv = fold_row(&cx, b)?;
                     if !cv.is_null() {
                         if c == 10 {
-                            out[0] = u64::from(const_range_ok(cv)?);
+                            out[0] = u64::from(const_range_ok(sift_pg_base::pg::borrow::PgRef::from_raw(cv.cast()))?);
                         } else {
                             out[0] = 1;
                             out[1] = join_host::structs::constant(cv.cast())?[2];

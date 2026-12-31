@@ -474,8 +474,7 @@ pub fn bagg_cscan_exec(
         JoinScanStep::End => {
             let estate = join_host::structs::tail::plan_state(node)?.2.cast();
             sift_batch_unregister(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(estate) }, Some(node_r));
-            cscan_end_owned::<BaggState, _>(node, |_, raw| {
-                let st = unsafe { &mut *raw };
+            cscan_end_owned::<BaggState, _>(node_r, |_, st| {
                 cb_bagg_batch_reset(st)?;
                 batch_puller_free(&mut st.puller);
                 pipe_batch_free(&mut st.in_batch)?;

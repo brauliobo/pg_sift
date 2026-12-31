@@ -75,21 +75,22 @@ fn pushes_semi_keys(root_r: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, rows: 
 /// The lookup tables that went into another one, when the shape is one the scan can join.
 fn shape_ok(
     root_r: PgRef<'_, sys::Node>,
-    base: u64,
+    base_set: PgSet<'_>,
     output_rel: PgRef<'_, sys::Node>,
     extra: Option<PgRef<'_, sys::Node>>,
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
-    if !dim_rels_ok(root, sh)?
-        || !equivalence_keys(root, crate::pg::node_ptr(base), sh)?
+    let base = u64_p(base_set.as_ptr());
+    if !dim_rels_ok(root_r, sh)?
+        || !equivalence_keys(root_r, base_set, sh)?
         || (!sh.series.is_null() && join_host::ext::series_quals(ptr::from_mut(sh).cast())? == 0)
     {
         return Ok(None);
     }
     let merged = join_chain_dims(root_r, sh, rows)?;
-    if !join_clauses(root, base, sh)? {
+    if !join_clauses(root_r, base, sh)? {
         return Ok(None);
     }
     if !rows {
@@ -128,11 +129,15 @@ fn shape_ok(
     for (d, flags) in sh.dim[..sh.nd.max(0) as usize].iter().zip(ir.dims.iter_mut().map(|d| &mut d.flags)) {
         *flags = u32::from(!d.on.is_null()) | (u32::from(d.closing) << 2);
     }
-    let resid_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast()) };
-    let mut rvars = Vec::with_capacity(resid_iter.len());
-    for ri in resid_iter {
-        let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
-        rvars.push(bms_relmask(crate::pg::node_ptr(pg_pull_varnos(root, cl)?))?);
+    let mut rvars = Vec::new();
+    unsafe {
+        let resid_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast());
+        rvars.reserve(resid_iter.len());
+        for ri in resid_iter {
+            let cl = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
+            let vnos = crate::pg::node_ptr(pg_pull_varnos(root, cl)?);
+            rvars.push(bms_relmask(PgSet::from_raw(vnos.cast())));
+        }
     }
     let is_join = validate_join_shape(&ir, &rvars) && !pushes_semi_keys(root_r, sh, rows)?;
     Ok(is_join.then_some(merged))
@@ -146,10 +151,9 @@ fn shape_of(
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
-    let base = u64_p(base_set.as_ptr());
     let nbase = bms_num_members(base_set.as_ptr().cast())?;
     if nbase == 1 || join_make_dims(root, base_set, sh)? {
-        let merged = shape_ok(root, base, output_rel, extra, sh, rows)?;
+        let merged = shape_ok(root, base_set, output_rel, extra, sh, rows)?;
         if merged.is_some() || nbase == 1 {
             return Ok(merged);
         }
@@ -161,7 +165,7 @@ fn shape_of(
     sh.rte = rte;
     sh.series = series;
     let in_relids = join_host::structs::relation(input_rel.as_ptr().cast())?[1];
-    if join_one_dim(root, in_relids, sh)? { shape_ok(root, base, output_rel, extra, sh, rows) } else { Ok(None) }
+    if join_one_dim(root, in_relids, sh)? { shape_ok(root, base_set, output_rel, extra, sh, rows) } else { Ok(None) }
 }
 fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
@@ -513,7 +517,7 @@ fn try_fact(
     let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel.as_ptr().cast())?[0]);
     let guess = join_guessed_keys(root_r, &sh, in_rows)?;
     let skew = join_skew_keys(root_r, &sh, in_rows)?;
-    js.lift_rows = join_charge_and_lift(u64_p(fact), u64_p(output_rel), guess, skew, in_rows, js.charge)?;
+    js.lift_rows = join_charge_and_lift(u64_p(fact), u64_p(output_rel), guess, skew, in_rows, u64_p(js.charge))?;
     js.sh = &raw const sh;
     js.merged = &merged;
     js.only_dims = sh.elem.is_null() && sh.splits.is_null() && sh.test_dims.is_null();

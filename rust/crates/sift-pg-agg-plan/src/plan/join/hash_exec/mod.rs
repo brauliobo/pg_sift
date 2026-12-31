@@ -721,8 +721,7 @@ pub fn join_cscan_exec(
             JoinScanStep::End => {
                 let estate = join_host::structs::tail::plan_state(node)?.2.cast();
                 sift_batch_unregister(sift_pg_base::pg::borrow::PgRef::from_raw(estate), Some(node_r));
-                cscan_end_owned::<AggJoinState, _>(node, |_, raw| {
-                    let st = &mut *raw;
+                cscan_end_owned::<AggJoinState, _>(node_r, |_, st| {
                     if !st.gj.is_null() {
                         join_host::ext::tail::gjoin_free(st.gj)?;
                         st.gj = ptr::null_mut();

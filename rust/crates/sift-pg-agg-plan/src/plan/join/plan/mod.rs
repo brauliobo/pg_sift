@@ -8,9 +8,9 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     C_COLLATION_OID, CSiftAggKey, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect,
-    bms_is_member, bms_is_subset, bms_mask_u64x4, bms_members, bms_num_members, bms_singleton, list_append,
-    list_concat_unique_ptr, p_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var,
-    pg_pull_var_clause, pg_pull_varnos, pg_var_info,
+    bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, list_concat_unique_ptr,
+    p_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause,
+    pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::search::exports::{
     date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
@@ -25,32 +25,42 @@ use sift_cost::join_plan::{
 };
 use sift_cost::star::cost::STAR_MAX_DIMS;
 use sift_host::SiftError;
-fn bms_relmask(bms: *mut sift_abi::PgNode) -> Result<RelMask, SiftError> {
-    Ok(RelMask { w: bms_mask_u64x4(bms)? })
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
+use sift_pg_sys::pg as sys;
+fn bms_relmask(bms: PgSet<'_>) -> RelMask {
+    let mut w = [0u64; 4];
+    for r in bms.iter() {
+        if r < 256 {
+            w[(r >> 6) as usize] |= 1u64 << (r & 63);
+        }
+    }
+    RelMask { w }
 }
 pub fn shape_ir_basic(sh: &CSiftAggJoinShape) -> Result<JoinShapeIr, SiftError> {
     let mut test_elem_relids = [0u32; 16];
     let mut n_test_elems = 0u32;
-    for td_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) } {
-        let td = unsafe { &*td_ptr };
-        if !td.elem_rel.is_null() && (n_test_elems as usize) < 16 {
-            test_elem_relids[n_test_elems as usize] =
-                (join_host::structs::relation(td.elem_rel.cast())?[0] >> 32) as u32;
-            n_test_elems += 1;
-        }
-    }
     let mut dims = [JoinDimIr::default(); STAR_MAX_DIMS];
     let nd = (sh.nd.max(0) as usize).min(STAR_MAX_DIMS);
-    for i in 0..nd {
-        let d = &sh.dim[i];
-        dims[i] = JoinDimIr {
-            rels: bms_relmask((d.rels).cast())?,
-            under: bms_relmask(d.under.cast())?,
-            ojrelid: d.ojrelid,
-            mode: d.mode as u8,
-            nkeys: d.nkeys as u8,
-            flags: 0,
-        };
+    unsafe {
+        for td_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) {
+            let td = &*td_ptr;
+            if !td.elem_rel.is_null() && (n_test_elems as usize) < 16 {
+                test_elem_relids[n_test_elems as usize] =
+                    (join_host::structs::relation(td.elem_rel.cast())?[0] >> 32) as u32;
+                n_test_elems += 1;
+            }
+        }
+        for i in 0..nd {
+            let d = &sh.dim[i];
+            dims[i] = JoinDimIr {
+                rels: bms_relmask(PgSet::from_raw(d.rels.cast())),
+                under: bms_relmask(PgSet::from_raw(d.under.cast())),
+                ojrelid: d.ojrelid,
+                mode: d.mode as u8,
+                nkeys: d.nkeys as u8,
+                flags: 0,
+            };
+        }
     }
     Ok(JoinShapeIr {
         fact_relid: (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32,
@@ -72,10 +82,12 @@ pub fn join_role(sh: &CSiftAggJoinShape, v: *const sift_abi::PgNode) -> Result<i
     if !sh.elem.is_null() && varno == (join_host::structs::relation(sh.elem.cast())?[0] >> 32) as u32 {
         return Ok(ROLE_ELEM);
     }
-    for td_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) } {
-        let elem_rel = unsafe { (*td_ptr).elem_rel };
-        if !elem_rel.is_null() && varno == (join_host::structs::relation(elem_rel.cast())?[0] >> 32) as u32 {
-            return Ok(ROLE_ELEM);
+    unsafe {
+        for td_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) {
+            let elem_rel = (*td_ptr).elem_rel;
+            if !elem_rel.is_null() && varno == (join_host::structs::relation(elem_rel.cast())?[0] >> 32) as u32 {
+                return Ok(ROLE_ELEM);
+            }
         }
     }
     for i in 0..sh.nd.max(0) as usize {
@@ -103,7 +115,8 @@ pub fn expr_role_impl(sh: &CSiftAggJoinShape, e: *mut sift_abi::PgNode, single: 
     }
     Ok(if single { ir.single_role(&vm, bad_lvl) } else { ir.expr_role(&vm, bad_lvl, agg_win) })
 }
-fn same_probe(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn same_probe(a_r: PgRef<'_, sys::Node>, b_r: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
+    let (a, b): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) = (a_r.as_ptr().cast(), b_r.as_ptr().cast());
     if pg_node_tag(a)? == 1 && pg_node_tag(b)? == 1 {
         let va = pg_var_info(a)?;
         let vb = pg_var_info(b)?;
@@ -129,11 +142,11 @@ pub fn add_key_expr_mode(
             let dk = pg_var_info(d.key[k].cast())?;
             dk.0 == kvarno && dk.1 == kvaratt
         };
-        if d.null_safe[k] == null_safe
-            && same_probe(d.probe[k] as *mut sift_abi::PgNode, probe)?
-            && pg_equal(d.kexpr[k].cast(), kexpr)?
-            && key_eq
-        {
+        let sp = match unsafe { (PgRef::from_raw(d.probe[k].cast()), PgRef::from_raw(probe.cast())) } {
+            (Some(a), Some(b)) => same_probe(a, b)?,
+            _ => false,
+        };
+        if d.null_safe[k] == null_safe && sp && pg_equal(d.kexpr[k].cast(), kexpr)? && key_eq {
             return Ok(true);
         }
     }
@@ -154,8 +167,9 @@ pub fn add_key_expr_mode(
 }
 fn dim_key_of(
     sh: &CSiftAggJoinShape,
-    e: *mut sift_abi::PgNode,
+    e_r: PgRef<'_, sys::Node>,
 ) -> Result<(i32, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
+    let e: *mut sift_abi::PgNode = e_r.as_ptr().cast();
     let d = expr_role_impl(sh, e, false)?;
     let pv = pg_plain_var(e)?;
     if !pv.is_null() {
@@ -171,7 +185,8 @@ fn dim_key_of(
     );
     Ok((d, v, e))
 }
-pub fn dim_rels_ok(root: *mut sift_abi::PgNode, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {
         let rels = sh.dim[i].rels.cast::<c_void>();
@@ -211,14 +226,17 @@ pub fn dim_rels_ok(root: *mut sift_abi::PgNode, sh: &mut CSiftAggJoinShape) -> R
     Ok(true)
 }
 fn class_equality(
-    ec: *mut sift_abi::PgNode,
-    probe: *mut sift_abi::PgNode,
-    key: *mut sift_abi::PgNode,
-    kexpr: *mut sift_abi::PgNode,
+    ec: PgRef<'_, sys::Node>,
+    probe: PgRef<'_, sys::Node>,
+    key: PgRef<'_, sys::Node>,
+    kexpr: Option<PgRef<'_, sys::Node>>,
 ) -> Result<u32, SiftError> {
-    let ktype = if !kexpr.is_null() { pg_expr_type(kexpr)? } else { pg_var_info(key)?.2 };
-    let ptype = pg_expr_type(probe)?;
-    let opfs = crate::pg::u64_ptr::<sift_abi::PgList>(join_host::structs::equivalence(ec)?[2]);
+    let ktype = match kexpr {
+        Some(ke) => pg_expr_type(ke.as_ptr().cast())?,
+        None => pg_var_info(key.as_ptr().cast())?.2,
+    };
+    let ptype = pg_expr_type(probe.as_ptr().cast())?;
+    let opfs = crate::pg::u64_ptr::<sift_abi::PgList>(join_host::structs::equivalence(ec.as_ptr().cast())?[2]);
     for i_item in unsafe { list_iter_oid(opfs.cast()) } {
         let opf = i_item;
         if opf < FIRST_NORMAL_OID {
@@ -231,97 +249,117 @@ fn class_equality(
     Ok(0)
 }
 pub fn equivalence_keys(
-    root: *mut sift_abi::PgNode,
-    base: *mut sift_abi::PgNode,
+    root_r: PgRef<'_, sys::Node>,
+    base: PgSet<'_>,
     sh: &mut CSiftAggJoinShape,
 ) -> Result<bool, SiftError> {
+    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     let ir = shape_ir_basic(sh)?;
     let ecs = join_host::structs::planner_relids_ptrs(root)[3];
-    for ec_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) } {
-        let ec = u64_p(ec_ptr);
-        let eci = join_host::structs::equivalence(ec_ptr)?;
-        if (eci[0] & 7) != 0 || !join_ec_equates(ec)? {
-            continue;
-        }
-        let ec_coll = (eci[0] >> 32) as u32;
-        let (mut mems, mut mexprs, mut mkeys) = (Vec::new(), Vec::new(), Vec::new());
-        let mut mkexprs = Vec::new();
-        let mut best: Option<(usize, i32)> = None;
-        for em in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                crate::pg::u64_const::<sift_abi::PgList>(eci[1]).cast(),
-            )
-        } {
-            let emi = join_host::structs::member(em)?;
-            if emi[1] != 0 {
+    unsafe {
+        for ec_ptr in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ecs.cast()) {
+            let ec = u64_p(ec_ptr);
+            let eci = join_host::structs::equivalence(ec_ptr)?;
+            if (eci[0] & 7) != 0 || !join_ec_equates(ec)? {
                 continue;
             }
-            if mems.len() >= 64 {
-                return Ok(false);
+            let ec_coll = (eci[0] >> 32) as u32;
+            let (mut mems, mut mexprs, mut mkeys) = (Vec::new(), Vec::new(), Vec::new());
+            let mut mkexprs = Vec::new();
+            let mut best: Option<(usize, i32)> = None;
+            for em in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                crate::pg::u64_const::<sift_abi::PgList>(eci[1]).cast(),
+            ) {
+                let emi = join_host::structs::member(em)?;
+                if emi[1] != 0 {
+                    continue;
+                }
+                if mems.len() >= 64 {
+                    return Ok(false);
+                }
+                let e = crate::pg::node_ptr(emi[0]);
+                let Some(e_r) = PgRef::from_raw(e.cast()) else {
+                    continue;
+                };
+                let pv = pg_plain_var(e)?;
+                let vr = crate::pg::node_ptr(bms_intersect(pg_pull_varnos(root, e)?, base.as_ptr().cast())?);
+                let mx = if !pv.is_null() { pv } else { e };
+                let role = if bms_num_members(vr.cast())? == 0 { ROLE_NONE } else { expr_role_impl(sh, e, false)? };
+                let (dkr, mkey, mkex) = dim_key_of(sh, e_r)?;
+                let sr = expr_role_impl(sh, e, true)?;
+                let idx = mems.len();
+                if role != ROLE_NONE && best.is_none_or(|(_, br)| role < br) {
+                    best = Some((idx, role));
+                }
+                mexprs.push(mx);
+                mkeys.push(mkey);
+                mkexprs.push(mkex);
+                mems.push(EcMemberIr {
+                    var_in_base: bms_relmask(PgSet::from_raw(vr.cast())),
+                    role,
+                    dim_key_role: dkr,
+                    single_role: sr,
+                    is_plain_var: !pv.is_null(),
+                    probe_pgexpr_ok: !pv.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), mx)? != 0,
+                    matches_probe_later: false,
+                });
             }
-            let e = crate::pg::node_ptr(emi[0]);
-            let pv = pg_plain_var(e)?;
-            let vr = crate::pg::node_ptr(bms_intersect(pg_pull_varnos(root, e)?, base)?);
-            let mx = if !pv.is_null() { pv } else { e };
-            let role = if bms_num_members(vr.cast())? == 0 { ROLE_NONE } else { expr_role_impl(sh, e, false)? };
-            let (dkr, mkey, mkex) = dim_key_of(sh, e)?;
-            let sr = expr_role_impl(sh, e, true)?;
-            let idx = mems.len();
-            if role != ROLE_NONE && best.is_none_or(|(_, br)| role < br) {
-                best = Some((idx, role));
-            }
-            mexprs.push(mx);
-            mkeys.push(mkey);
-            mkexprs.push(mkex);
-            mems.push(EcMemberIr {
-                var_in_base: bms_relmask(vr)?,
-                role,
-                dim_key_role: dkr,
-                single_role: sr,
-                is_plain_var: !pv.is_null(),
-                probe_pgexpr_ok: !pv.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), mx)? != 0,
-                matches_probe_later: false,
-            });
-        }
-        if let Some((bi, _)) = best {
-            for (idx, m) in mems.iter_mut().enumerate() {
-                m.matches_probe_later = idx != bi && pg_equal(mexprs[idx], mexprs[bi])?;
-            }
-        }
-        let mut kdims = [0i32; 64];
-        let mut kmems = [0i32; 64];
-        let (mut act, mut pi, _, mut nk) =
-            eval_equivalence_class(&ir, join_std_ec_ops(ec)?, &mems, &mut kdims, &mut kmems);
-        if act == 3 {
-            let mut types_ok = true;
-            for k in 0..nk {
-                let pty = pg_expr_type(mexprs[pi as usize])?;
-                let kty = pg_var_info(mkeys[kmems[k] as usize])?.2;
-                if !join_key_types_agree(pty, kty, ec_coll)? {
-                    types_ok = false;
-                    break;
+            if let Some((bi, _)) = best {
+                for (idx, m) in mems.iter_mut().enumerate() {
+                    m.matches_probe_later = idx != bi && pg_equal(mexprs[idx], mexprs[bi])?;
                 }
             }
-            if !types_ok {
-                let r = eval_equivalence_class(&ir, false, &mems, &mut kdims, &mut kmems);
-                act = r.0;
-                pi = r.1;
-                nk = r.3;
+            let mut kdims = [0i32; 64];
+            let mut kmems = [0i32; 64];
+            let (mut act, mut pi, _, mut nk) =
+                eval_equivalence_class(&ir, join_std_ec_ops(ec)?, &mems, &mut kdims, &mut kmems);
+            if act == 3 {
+                let mut types_ok = true;
+                for k in 0..nk {
+                    let pty = pg_expr_type(mexprs[pi as usize])?;
+                    let kty = pg_var_info(mkeys[kmems[k] as usize])?.2;
+                    if !join_key_types_agree(pty, kty, ec_coll)? {
+                        types_ok = false;
+                        break;
+                    }
+                }
+                if !types_ok {
+                    let r = eval_equivalence_class(&ir, false, &mems, &mut kdims, &mut kmems);
+                    act = r.0;
+                    pi = r.1;
+                    nk = r.3;
+                }
             }
-        }
-        if act == 0 {
-            return Ok(false);
-        }
-        if act == 2 {
-            sh.resid = list_concat_unique_ptr(sh.resid.cast(), crate::pg::node_ptr(eci[3]))?;
-        } else if act == 3 {
-            for k in 0..nk {
-                let d = kdims[k] as usize;
-                let mi = kmems[k] as usize;
-                let eq = class_equality(crate::pg::node_ptr(ec), mexprs[pi as usize], mkeys[mi], mkexprs[mi])?;
-                if !add_key_expr_mode(&mut sh.dim[d], mexprs[pi as usize], mkeys[mi], mkexprs[mi], eq, ec_coll, false)?
-                {
-                    return Ok(false);
+            if act == 0 {
+                return Ok(false);
+            }
+            if act == 2 {
+                sh.resid = list_concat_unique_ptr(sh.resid.cast(), crate::pg::node_ptr(eci[3]))?;
+            } else if act == 3 {
+                for k in 0..nk {
+                    let d = kdims[k] as usize;
+                    let mi = kmems[k] as usize;
+                    let eq = match (
+                        PgRef::from_raw(ec_ptr.cast()),
+                        PgRef::from_raw(mexprs[pi as usize].cast()),
+                        PgRef::from_raw(mkeys[mi].cast()),
+                    ) {
+                        (Some(ecr), Some(pr), Some(kr)) => {
+                            class_equality(ecr, pr, kr, PgRef::from_raw(mkexprs[mi].cast()))?
+                        }
+                        _ => 0,
+                    };
+                    if !add_key_expr_mode(
+                        &mut sh.dim[d],
+                        mexprs[pi as usize],
+                        mkeys[mi],
+                        mkexprs[mi],
+                        eq,
+                        ec_coll,
+                        false,
+                    )? {
+                        return Ok(false);
+                    }
                 }
             }
         }
@@ -330,24 +368,33 @@ pub fn equivalence_keys(
 }
 fn place_key(
     sh: &mut CSiftAggJoinShape,
-    ri: *mut sift_abi::PgNode,
+    ri_r: PgRef<'_, sys::Node>,
     arg: u64,
     other: u64,
     opno: u32,
     inputcollid: u32,
     null_safe: bool,
 ) -> Result<bool, SiftError> {
+    let ri: *mut sift_abi::PgNode = ri_r.as_ptr().cast();
     let ir = shape_ir_basic(sh)?;
     let r0 = join_host::structs::restriction(ri, 0)?;
     let r1 = join_host::structs::restriction_relids(ri, 0)?;
-    let req = bms_relmask(crate::pg::node_ptr(r0[3]))?;
-    let cl = bms_relmask(crate::pg::node_ptr(r0[2]))?;
-    let ou = bms_relmask(crate::pg::node_ptr(r1[0]))?;
     let stripped = crate::pg::node_ptr(join_host::ext::result_type(0, 0, crate::pg::node_ptr(arg))?[2]);
     let col = pg_plain_var(stripped)?;
     let probe = if !col.is_null() { col } else { stripped };
     let other_s = crate::pg::node_ptr(join_host::ext::result_type(0, 0, crate::pg::node_ptr(other))?[2]);
-    let (d, key, kexpr) = dim_key_of(sh, other_s)?;
+    let (req, cl, ou, other_r) = unsafe {
+        (
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[2]).cast())),
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r1[0]).cast())),
+            PgRef::from_raw(other_s.cast()),
+        )
+    };
+    let Some(other_r) = other_r else {
+        return Ok(false);
+    };
+    let (d, key, kexpr) = dim_key_of(sh, other_r)?;
     let prole = expr_role_impl(sh, probe, false)?;
     let p_ok = !col.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), probe)? != 0;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
@@ -355,7 +402,8 @@ fn place_key(
     }
     add_key_expr_mode(&mut sh.dim[d as usize], probe, key, kexpr, opno, inputcollid, null_safe)
 }
-fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
+    let ri: *mut sift_abi::PgNode = ri_r.as_ptr().cast();
     let op = crate::pg::node_ptr(join_host::structs::restriction(ri, 0)?[0]);
     if pg_node_tag(op)? != 4 {
         return Ok(false);
@@ -403,21 +451,24 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri: *mut sift_abi::PgNode) 
     }
     let ca = join_host::complex::text_coercion(oe[2])?;
     let cb = join_host::complex::text_coercion(oe[3])?;
-    Ok(place_key(sh, ri, ca, cb, TEXT_EQUAL_OP, C_COLLATION_OID, false)?
-        || place_key(sh, ri, cb, ca, TEXT_EQUAL_OP, C_COLLATION_OID, false)?)
+    Ok(place_key(sh, ri_r, ca, cb, TEXT_EQUAL_OP, C_COLLATION_OID, false)?
+        || place_key(sh, ri_r, cb, ca, TEXT_EQUAL_OP, C_COLLATION_OID, false)?)
 }
 fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
-    let sh = unsafe { &mut *p_u64::<CSiftAggJoinShape>(sh_ptr) };
+    let (sh, ri_r) =
+        unsafe { (&mut *p_u64::<CSiftAggJoinShape>(sh_ptr), PgRef::from_raw(crate::pg::node_ptr(ri).cast())) };
     let (op, null_safe) = join_key_op(ri)?;
     if op != 0 {
         let oe = join_host::structs::operator(crate::pg::node_ptr(op))?;
         let opno = oe[0] as u32;
         let coll = (oe[1] >> 32) as u32;
-        if (!null_safe && place_jsonb_array_key(sh, crate::pg::node_ptr(ri))?)
-            || place_key(sh, crate::pg::node_ptr(ri), oe[2], oe[3], opno, coll, null_safe)?
-            || place_key(sh, crate::pg::node_ptr(ri), oe[3], oe[2], opno, coll, null_safe)?
-        {
-            return Ok(true);
+        if let Some(ri_r) = ri_r {
+            if (!null_safe && place_jsonb_array_key(sh, ri_r)?)
+                || place_key(sh, ri_r, oe[2], oe[3], opno, coll, null_safe)?
+                || place_key(sh, ri_r, oe[3], oe[2], opno, coll, null_safe)?
+            {
+                return Ok(true);
+            }
         }
     }
     let ir = shape_ir_basic(sh)?;
@@ -429,15 +480,14 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_BOOL && ci[2] != 0
     };
     let pd_raises = is_pd && join_host::ext::planned_qual_may_raise(crate::pg::node_ptr(root), r0[0])? != 0;
-    let (act, dim) = classify_other_clause(
-        &ir,
-        is_pd,
-        is_true,
-        pd_raises,
-        &bms_relmask(crate::pg::node_ptr(r0[3]))?,
-        &bms_relmask(crate::pg::node_ptr(r0[2]))?,
-        &bms_relmask(crate::pg::node_ptr(r1[0]))?,
-    );
+    let (req_m, cl_m, ou_m) = unsafe {
+        (
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[2]).cast())),
+            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r1[0]).cast())),
+        )
+    };
+    let (act, dim) = classify_other_clause(&ir, is_pd, is_true, pd_raises, &req_m, &cl_m, &ou_m);
     match act {
         1 => Ok(true),
         2 => {
@@ -452,15 +502,22 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     let sh_ptr = ptr::from_mut(sh).cast::<sift_abi::PgNode>();
     let (seen, exists) = (Cell::new(0u64), Cell::new(0u64));
     let place = |clause: u64| -> Result<bool, SiftError> {
         let ri = crate::pg::node_ptr(clause);
         // SAFETY: `sh_ptr` addresses `sh`, which outlives the walk and is not borrowed during it.
-        let sh = unsafe { &*sh_ptr.cast::<CSiftAggJoinShape>() };
+        let (sh, req_m) = unsafe {
+            let r0 = join_host::structs::restriction(ri, 0)?;
+            (
+                &*sh_ptr.cast::<CSiftAggJoinShape>(),
+                (r0, bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast()))),
+            )
+        };
+        let (r0, req_m) = req_m;
         let ir = shape_ir_basic(sh)?;
-        let r0 = join_host::structs::restriction(ri, 0)?;
         seen.set(list_append(seen.get(), clause)?);
         if join_host::ext::exists_join_clause(root, sh_ptr, ri)? != 0
             || (!sh.elem.is_null() && !join_host::ext::exists_test_subplan(root, sh_ptr, ri)?.is_null())
@@ -469,7 +526,7 @@ pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoi
             return Ok(true);
         }
         Ok(((r0[1] >> 4) & 1) != 0
-            || ir.within_one_dim(&bms_relmask(crate::pg::node_ptr(r0[3]))?)
+            || ir.within_one_dim(&req_m)
             || join_place_period(u64_p(sh_ptr), clause)?
             || join_place_bound(u64_p(root), u64_p(sh_ptr), clause)?
             || place_other(u64_p(root), u64_p(sh_ptr), clause)?)
@@ -479,70 +536,70 @@ pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoi
     {
         return Ok(false);
     }
-    for ri in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+    unsafe {
+        for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
             crate::pg::u64_const::<sift_abi::PgList>(exists.get()).cast(),
-        )
-    } {
-        let cl = join_host::structs::restriction(ri, 0)?[0];
-        if !(join_host::ext::exists_join(root, sh_ptr.cast(), ri)? != 0
-            || (!sh.elem.is_null() && !sh.semi && join_host::ext::exists_test_dim(root, sh_ptr.cast(), ri)? != 0)
-            || (!join_host::ext::exists_subplan(cl)?.is_null()
-                && join_host::ext::exists_exists_split(root, sh_ptr.cast(), ri)? != 0))
-        {
-            return Ok(false);
-        }
-    }
-    let fbri = crate::pg::node_ptr(join_host::structs::relation(sh.fact.cast())?[2]);
-    let without_semi = *sh;
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) } {
-        let mut trial = *sh;
-        if sh.elem.is_null()
-            && join_host::ext::exists_join(root, (&raw mut trial).cast(), ri)? != 0
-            && join_host::ext::exists_main_unique(root, (&raw const trial) as *mut sift_abi::PgNode)? != 0
-        {
-            *sh = trial;
-            sh.sub_qual = ri.cast_const().cast();
-        } else if !sh.elem.is_null()
-            && !sh.semi
-            && join_host::ext::exists_test_dim(root, (&raw mut trial).cast(), ri)? != 0
-        {
-            *sh = trial;
-        }
-    }
-    if !sh.sub_qual.is_null() {
-        let sq = sh.sub_qual.cast_mut();
-        let sq_cl = crate::pg::node_ptr(join_host::structs::restriction(sq.cast(), 0)?[0]);
-        let sqc = join_host::complex::tail::qual_cost(root, sq_cl, 1)?;
-        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) } {
-            let r0 = join_host::structs::restriction(ri, 0)?;
-            if ri != sq.cast()
-                && ((r0[1] >> 3) & 1) == 0
-                && join_host::ext::node_may_raise(crate::pg::node_ptr(r0[0]))? != 0
+        ) {
+            let cl = join_host::structs::restriction(ri, 0)?[0];
+            if !(join_host::ext::exists_join(root, sh_ptr.cast(), ri)? != 0
+                || (!sh.elem.is_null() && !sh.semi && join_host::ext::exists_test_dim(root, sh_ptr.cast(), ri)? != 0)
+                || (!join_host::ext::exists_subplan(cl)?.is_null()
+                    && join_host::ext::exists_exists_split(root, sh_ptr.cast(), ri)? != 0))
             {
-                let cc = join_host::complex::tail::qual_cost(root, crate::pg::node_ptr(r0[0]), 1)?;
-                if !join_subqual_cost_ok(
-                    f64::from_bits(sqc.0),
-                    f64::from_bits(sqc.1),
-                    f64::from_bits(cc.0),
-                    f64::from_bits(cc.1),
-                ) {
-                    // The semi-join would run before a condition that may raise: the scan tests its rows in order instead.
-                    *sh = without_semi;
-                    break;
+                return Ok(false);
+            }
+        }
+        let fbri = crate::pg::node_ptr(join_host::structs::relation(sh.fact.cast())?[2]);
+        let without_semi = *sh;
+        for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) {
+            let mut trial = *sh;
+            if sh.elem.is_null()
+                && join_host::ext::exists_join(root, (&raw mut trial).cast(), ri)? != 0
+                && join_host::ext::exists_main_unique(root, (&raw const trial) as *mut sift_abi::PgNode)? != 0
+            {
+                *sh = trial;
+                sh.sub_qual = ri.cast_const().cast();
+            } else if !sh.elem.is_null()
+                && !sh.semi
+                && join_host::ext::exists_test_dim(root, (&raw mut trial).cast(), ri)? != 0
+            {
+                *sh = trial;
+            }
+        }
+        if !sh.sub_qual.is_null() {
+            let sq = sh.sub_qual.cast_mut();
+            let sq_cl = crate::pg::node_ptr(join_host::structs::restriction(sq.cast(), 0)?[0]);
+            let sqc = join_host::complex::tail::qual_cost(root, sq_cl, 1)?;
+            for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) {
+                let r0 = join_host::structs::restriction(ri, 0)?;
+                if ri != sq.cast()
+                    && ((r0[1] >> 3) & 1) == 0
+                    && join_host::ext::node_may_raise(crate::pg::node_ptr(r0[0]))? != 0
+                {
+                    let cc = join_host::complex::tail::qual_cost(root, crate::pg::node_ptr(r0[0]), 1)?;
+                    if !join_subqual_cost_ok(
+                        f64::from_bits(sqc.0),
+                        f64::from_bits(sqc.1),
+                        f64::from_bits(cc.0),
+                        f64::from_bits(cc.1),
+                    ) {
+                        // The semi-join would run before a condition that may raise: the scan tests its rows in order instead.
+                        *sh = without_semi;
+                        break;
+                    }
                 }
             }
         }
-    }
-    if !sh.test_dims.is_null() {
-        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) } {
-            let r0 = join_host::structs::restriction(ri, 0)?;
-            if ((r0[1] >> 3) & 1) == 0
-                && join_host::ext::exists_test_dim_of(sh.test_dims.cast(), ri)?.is_null()
-                && join_host::ext::exists_subplan(r0[0])?.is_null()
-                && join_host::ext::planned_qual_may_raise(root, r0[0])? != 0
-            {
-                return Ok(false);
+        if !sh.test_dims.is_null() {
+            for ri in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) {
+                let r0 = join_host::structs::restriction(ri, 0)?;
+                if ((r0[1] >> 3) & 1) == 0
+                    && join_host::ext::exists_test_dim_of(sh.test_dims.cast(), ri)?.is_null()
+                    && join_host::ext::exists_subplan(r0[0])?.is_null()
+                    && join_host::ext::planned_qual_may_raise(root, r0[0])? != 0
+                {
+                    return Ok(false);
+                }
             }
         }
     }

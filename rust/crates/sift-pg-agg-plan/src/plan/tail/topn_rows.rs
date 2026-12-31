@@ -230,7 +230,7 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
 }
 pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-    let ext = agg_spec_ext(ptr::from_mut(ap).cast())?;
+    let ext = agg_spec_ext(ap)?;
     let jmem = ap.spec.jmembers;
     ap.spec = zero_spec();
     ap.spec.relid = ap.relid;

@@ -118,8 +118,11 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: u64) -> Result<(), Sif
                 star_free_dim(r, d)?;
                 let found = if tag == 1 {
                     use sift_pg_base::pg::borrow::PgRef;
-                    let data = PgRef::from_raw(crate::pg::u64_const(src + off)).unwrap();
-                    let cx = PgRef::from_raw(r.cx().cast()).unwrap();
+                    let (Some(data), Some(cx)) =
+                        (PgRef::from_raw(crate::pg::u64_const(src + off)), PgRef::from_raw(r.cx().cast()))
+                    else {
+                        return Err(SiftError::invalid("invalid parallel lookup mapping"));
+                    };
                     crate::plan::join::lookup_found::sift_agg_found_flat_map(data, cx).cast()
                 } else {
                     ptr::null_mut()

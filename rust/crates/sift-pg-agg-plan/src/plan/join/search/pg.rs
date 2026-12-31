@@ -253,7 +253,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             45 => out[0] = empty_reads::own_paths(&HOST, a, b)?,
             46 => out[0] = dim_guard::guard_paths(&HOST, a, b)?,
             47 => out[0] = u64::from(dim_guard::dim_provably_non_empty(&HOST, a, b, c != 0)?),
-            49 => out[0] = exports::join_empty_reads_dims(p_u64(a), b, c as u32, 0)?.0 as u64,
+            49 => out[0] = exports::join_empty_reads_dims(a, b, c as u32, 0)?.0 as u64,
             50 => out[0] = u64_p(join_host::ext::tail::join_fact_probe_quals(a, b)?),
             51 => {
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
@@ -301,12 +301,13 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
 pub(crate) fn handle_shared_ext(
     ctx: JoinExtCtx<'_>,
     op: u32,
-    a: *mut u8,
-    b: *mut u8,
+    a_raw: u64,
+    b_raw: u64,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
+    let (a, b): (*mut u8, *mut u8) = (p_u64(a_raw), p_u64(b_raw));
     let mut out = [0u64; 4];
     match op {
         2 => {

@@ -15,7 +15,9 @@ use sift_col_api::agg_join::{pairs, td_order};
 use sift_host::SiftError;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as sys;
 #[repr(C)]
 struct PgExprFactMap {
     hdr: ExprCbHeader,
@@ -23,9 +25,9 @@ struct PgExprFactMap {
     sh: *mut u8,
     it: *const CSiftAggPgItem,
 }
-fn pk_ec_in(pks: u64, ec: *mut u8) -> Result<bool, SiftError> {
-    for pk in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(p_u64::<sift_abi::PgList>(pks).cast()) } {
-        if join_host::pathkey_pk_eclass(pk.cast())? == ec.cast() {
+fn pk_ec_in(pks: PgListRef<'_, sys::Node>, ec: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
+    for pk in pks.iter().flatten() {
+        if join_host::pathkey_pk_eclass(pk.as_ptr().cast())? == ec.as_ptr().cast() {
             return Ok(true);
         }
     }
@@ -82,14 +84,22 @@ impl ExprMutate for PgExprFactMap {
         }
     }
 }
-fn virtual_expr_may_raise_after(root: u64, expr: *mut u8, quals: *mut u8) -> Result<bool, SiftError> {
-    if expr.is_null() {
+fn virtual_expr_may_raise_after(
+    root: u64,
+    expr: Option<PgRef<'_, sys::Node>>,
+    quals: Option<PgRef<'_, sys::Node>>,
+) -> Result<bool, SiftError> {
+    let Some(expr) = expr else {
         return Ok(false);
-    }
+    };
     Ok(if root != 0 {
-        join_host::ext::planned_virtual_expr_may_raise_after(p_u64(root), expr.cast(), quals.cast())? != 0
+        join_host::ext::planned_virtual_expr_may_raise_after(
+            p_u64(root),
+            expr.as_ptr().cast(),
+            quals.map_or(ptr::null_mut(), |q| q.as_ptr().cast()),
+        )? != 0
     } else {
-        join_host::ext::node_may_raise(expr.cast())? != 0
+        join_host::ext::node_may_raise(expr.as_ptr().cast())? != 0
     })
 }
 fn pre_derive_raises(
@@ -131,7 +141,7 @@ fn pre_derive_raises(
                     };
                     expr = p_u64(map.step(u64_p(expr))?);
                 }
-                if virtual_expr_may_raise_after(p0[0], expr.cast(), quals)? {
+                if virtual_expr_may_raise_after(p0[0], PgRef::from_raw(expr.cast()), quals_r)? {
                     return Ok(true);
                 }
             }
@@ -210,14 +220,16 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     } else {
                         ptr::null_mut::<c_void>().cast()
                     };
-                    out[0] = u64::from(
-                        !ec.is_null()
-                            && !pk_ec_in(pks3[0], ec.cast())?
-                            && !pk_ec_in(pks3[1], ec.cast())?
-                            && !pk_ec_in(pks3[2], ec.cast())?
-                            && !pk_ec_in(pks3[3], ec.cast())?
-                            && !pk_ec_in(qpk, ec.cast())?,
-                    );
+                    out[0] = u64::from(match PgRef::from_raw(ec.cast()) {
+                        Some(ec_r) => {
+                            !pk_ec_in(PgListRef::from_raw(p_u64(pks3[0])), ec_r)?
+                                && !pk_ec_in(PgListRef::from_raw(p_u64(pks3[1])), ec_r)?
+                                && !pk_ec_in(PgListRef::from_raw(p_u64(pks3[2])), ec_r)?
+                                && !pk_ec_in(PgListRef::from_raw(p_u64(pks3[3])), ec_r)?
+                                && !pk_ec_in(PgListRef::from_raw(p_u64(qpk)), ec_r)?
+                        }
+                        None => false,
+                    });
                 } else {
                     let s: *mut u8 = p_u64(in_u64[0]);
                     let q: *mut u8 = p_u64(in_u64[1]);
@@ -289,7 +301,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 }
             }
             246 => {
-                let (reads, nr) = exports::join_empty_reads_paths_dims(a, b, in_u64[0], c as u32, in_u64[1])?;
+                let (reads, nr) = exports::join_empty_reads_paths_dims(a_raw, b, in_u64[0], c as u32, in_u64[1])?;
                 out[0] = u64::from(reads);
                 out[1] = nr;
             }
@@ -408,7 +420,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         u64_p(ptr::from_ref(d).cast::<c_void>().cast_mut()),
                     )?);
                 } else if c == 100 {
-                    let (reads, nr) = exports::join_empty_reads_dims(a, b, in_u64[0] as u32, in_u64[1])?;
+                    let (reads, nr) = exports::join_empty_reads_dims(a_raw, b, in_u64[0] as u32, in_u64[1])?;
                     out[0] = u64::from(reads);
                     out[1] = nr;
                 } else if c == 101 {
@@ -419,7 +431,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     out[0] = ov[0];
                     out[1] = ov[1];
                     if in_u64[2] == 1 {
-                        out[2] = exports::join_first_quals(a, p_u64(in_u64[1]))?;
+                        out[2] = exports::join_first_quals(a_raw, in_u64[1])?;
                     }
                 }
             }
@@ -443,8 +455,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     x.empty_reads = in_u64[1] as u32;
                     x.dim_empty_none = in_u64[2] as u32;
                     if x.empty_reads == 1 && x.first_quals.is_null() {
-                        x.first_quals =
-                            p_u64(if b != 0 { b } else { exports::join_first_quals(p_u64(p0[0]), p_u64(in_u64[3]))? });
+                        x.first_quals = p_u64(if b != 0 { b } else { exports::join_first_quals(p0[0], in_u64[3])? });
                     }
                 }
             }
@@ -481,7 +492,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 let having = p_u64::<u8>(join_host::structs::query_limits(parse)?[0]);
                 let jexpr_r = if p0[3] != 0 {
                     let je = (&*pc_u64::<CSiftAggExt>(p0[3])).jexpr;
-                    !je.is_null() && virtual_expr_may_raise_after(b, je.cast(), ptr::null_mut())?
+                    virtual_expr_may_raise_after(b, PgRef::from_raw(je.cast()), None)?
                 } else {
                     false
                 };
@@ -505,8 +516,8 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let (jexpr_r, xresid_r) = if p0[3] != 0 {
                         let x = &*pc_u64::<CSiftAggExt>(p0[3]);
                         (
-                            !x.jexpr.is_null() && virtual_expr_may_raise_after(p0[0], x.jexpr.cast(), ptr::null_mut())?,
-                            !x.resid.is_null() && virtual_expr_may_raise_after(p0[0], x.resid.cast(), ptr::null_mut())?,
+                            virtual_expr_may_raise_after(p0[0], PgRef::from_raw(x.jexpr.cast()), None)?,
+                            virtual_expr_may_raise_after(p0[0], PgRef::from_raw(x.resid.cast()), None)?,
                         )
                     } else {
                         (false, false)
@@ -543,8 +554,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         crate::plan::join::search::ptr_cast(&raw const sh.dim[j]),
                         pq.cast(),
                     )? != 0
-                        || (!x.on[j].is_null()
-                            && virtual_expr_may_raise_after(p0[0], x.on[j].cast(), ptr::null_mut())?);
+                        || virtual_expr_may_raise_after(p0[0], PgRef::from_raw(x.on[j].cast()), None)?;
                     for k in 0..sh.dim[j].nkeys.max(0) as usize {
                         if r {
                             break;
@@ -601,7 +611,8 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     out[0] = u64::from(has_pc) | (u64::from(fr) << 1) | (u64::from(lat_safe) << 2);
                     out[1] = if !sh.elem.is_null() { join_host::structs::relation(sh.elem.cast())?[1] } else { 0 };
                 } else if c == 1 {
-                    out[0] = exports::join_probe_empty_reads(a, b, in_u64[0] as u32, in_u64[1], in_u64[2] != 0)? as u64;
+                    out[0] =
+                        exports::join_probe_empty_reads(a_raw, b, in_u64[0] as u32, in_u64[1], in_u64[2] != 0)? as u64;
                 } else {
                     out[0] =
                         u64::from(empty_reads::probe_key_first(&HOST, u64_p(a), b, (in_u64[0]) as u32, in_u64[1])?);

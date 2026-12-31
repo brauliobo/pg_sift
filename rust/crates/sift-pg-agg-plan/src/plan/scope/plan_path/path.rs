@@ -36,7 +36,8 @@ pub fn path_ext(
                     let p2 = nodes::path_startup_cost_fields(a)?;
                     let p3 = nodes::path_pathtarget_fields(a)?;
                     let rt = crate::pg::node_ptr(scope_pg::relation_paths(crate::pg::node_ptr(b))?.0);
-                    let has_custom = crate::plan::join::search::exports::join_has_custom_path(crate::pg::node_ptr(a))?;
+                    let has_custom = sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast())
+                        .map_or(Ok(false), crate::plan::join::search::exports::join_has_custom_path)?;
                     out[0] = u64::from((p2.3 & 2) != 0)
                         | (u64::from(p3.0 == rt) << 1)
                         | (u64::from((p2.3 & 4) == 0) << 2)

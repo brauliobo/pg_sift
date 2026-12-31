@@ -184,7 +184,7 @@ pub fn compile_head_impl(
         } else {
             crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(h_in, !ap.no_rewrite)?
         };
-        let ext = agg_spec_ext(ptr::from_mut(ap).cast())?;
+        let ext = agg_spec_ext(ap)?;
         let jmem = ap.spec.jmembers;
         ap.spec = zero_spec();
         ap.spec.relid = ap.relid;

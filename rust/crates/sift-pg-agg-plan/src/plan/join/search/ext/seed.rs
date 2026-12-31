@@ -44,12 +44,13 @@ struct ValuesSubstCtx {
 }
 pub(crate) fn handle_er_ext(
     op: u32,
-    a: *mut u8,
-    b: *mut u8,
+    a_raw: u64,
+    b_raw: u64,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
+    let (a, b): (*mut u8, *mut u8) = (p_u64(a_raw), p_u64(b_raw));
     let mut out = [0u64; 4];
     match op {
         300 => {
@@ -547,7 +548,13 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                             i64::from(n_es) as u64,
                         )?;
                     }
-                    let e = pairs::pair_expr(a, p_u64(in_u64[0]))?;
+                    let e = match (
+                        sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[0])),
+                    ) {
+                        (Some(ar), Some(er)) => pairs::pair_expr(ar, er)?,
+                        _ => 0,
+                    };
                     join_host::ext::tail::set_aggplan_elem_rel_fields(a.cast(), p1.relation, p1.map, p1.stream as u64)?;
                     if e != 0 {
                         out[0] = 1;
@@ -726,9 +733,9 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     out[2] = if !p1.relation.is_null() { join_host::structs::relation(p1.relation)?[1] } else { 0 };
                     out[3] = u64_p((&*pc_u64::<CSiftAggExt>(p0[3])).kexpr);
                 } else if c == 2 {
-                    out[0] = exports::join_empty_reads_dims(a, b, in_u64[0] as u32, in_u64[1])?.0 as u64;
+                    out[0] = exports::join_empty_reads_dims(a_raw, b, in_u64[0] as u32, in_u64[1])?.0 as u64;
                 } else if c == 3 {
-                    out[0] = exports::join_probe_empty_reads(a, b, in_u64[0] as u32, in_u64[1], true)? as u64;
+                    out[0] = exports::join_probe_empty_reads(a_raw, b, in_u64[0] as u32, in_u64[1], true)? as u64;
                 } else {
                     let p0 = join_host::structs::tail::aggregate_plan(a.cast())?;
                     let x = &mut *p_u64::<CSiftAggExt>(p0[3]);
@@ -741,7 +748,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                     x.empty_reads = in_u64[2] as u32;
                     x.probe_empty = in_u64[3] as u32;
                     x.first_quals = if (in_u64[0] & 8) != 0 {
-                        p_u64(exports::join_first_quals(p_u64(p0[0]), p_u64(b))?)
+                        p_u64(exports::join_first_quals(p0[0], b)?)
                     } else {
                         ptr::null_mut()
                     };

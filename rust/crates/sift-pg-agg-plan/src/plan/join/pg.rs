@@ -158,15 +158,6 @@ pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftErro
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
     join_host::complex::make_bitmap(&vals).map(|v| v[0].cast())
 }
-pub fn bms_mask_u64x4(bms: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let mut w = [0u64; 4];
-    for r in bms_members(bms)? {
-        if r < 256 {
-            w[(r >> 6) as usize] |= 1u64 << (r & 63);
-        }
-    }
-    Ok(w)
-}
 pub fn pg_copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(0);
@@ -226,13 +217,22 @@ pub fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError
     }
     Ok(())
 }
-pub fn cscan_end_owned<T, F>(node: *mut PgNode, cleanup: F) -> Result<*mut PgNode, SiftError>
+pub fn cscan_end_owned<T, F>(
+    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    cleanup: F,
+) -> Result<*mut PgNode, SiftError>
 where
-    F: FnOnce(*mut PgNode, *mut T) -> Result<*mut PgNode, SiftError>,
+    F: FnOnce(
+        Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+        &mut T,
+    ) -> Result<*mut PgNode, SiftError>,
 {
+    let node: *mut PgNode = node_r.as_ptr().cast();
     let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
-    if !cs[2].is_null() {
-        let slot = cleanup(cs[0], cs[2].cast::<T>())?;
+    let (st, scan_slot) =
+        unsafe { (cs[2].cast::<T>().as_mut(), sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast())) };
+    if let Some(st) = st {
+        let slot = cleanup(scan_slot, st)?;
         join_host::structs::tail::update_state(node, ptr::null_mut(), 2)?[0];
         pg_drop_owned_slot(slot.cast())?;
     }

@@ -326,14 +326,20 @@ fn merge_row(
     }
     Ok(!join_host::store_virtual(scan_slot)?[0].is_null())
 }
-fn asof_release(st: &mut AggAsofState, scan_slot: *mut sift_abi::PgNode, drop_slots: bool) -> Result<(), SiftError> {
+fn asof_release(
+    st: &mut AggAsofState,
+    scan_slot: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    drop_slots: bool,
+) -> Result<(), SiftError> {
     merge_close(st)?;
     if !st.rest.is_null() {
         join_host::flush_scan(st.rest)?;
         st.rest = ptr::null_mut();
     }
     join_host::clear_slot(st.first)?;
-    join_host::clear_slot(scan_slot)?;
+    if let Some(slot) = scan_slot {
+        join_host::clear_slot(slot.as_ptr().cast())?;
+    }
     if !st.cx.is_null() {
         mcxt_delete(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st.cx.cast()) })?;
         st.cx = ptr::null_mut();
@@ -516,15 +522,14 @@ pub fn asof_cscan_exec(
                 }
                 Ok(ptr::null_mut())
             }
-            JoinScanStep::End => cscan_end_owned::<AggAsofState, _>(node, |scan_slot, raw| {
-                let st = &mut *raw;
+            JoinScanStep::End => cscan_end_owned::<AggAsofState, _>(node_r, |scan_slot, st| {
                 asof_release(st, scan_slot, true)?;
                 Ok(st.own_slot)
             }),
             JoinScanStep::Rescan => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &mut *cs[2].cast::<AggAsofState>();
-                asof_release(st, cs[0], false)?;
+                asof_release(st, sift_pg_base::pg::borrow::PgRef::from_raw(cs[0].cast()), false)?;
                 join_host::ext::tail::cscan_rescan(node)?;
                 Ok(ptr::null_mut())
             }
