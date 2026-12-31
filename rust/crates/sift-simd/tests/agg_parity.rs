@@ -438,17 +438,7 @@ fn agg_hash_core_and_wide_batch_match_scalar() {
         want_hashes.push(hash1(expected_core ^ null_mask));
     }
     let mut got_hashes = vec![0u64; offs.len()];
-    // SAFETY: all slices have equal length and all (off, len) spans are in bounds of `buf`.
-    if unsafe {
-        wide_batch_hash_hw(
-            buf.as_ptr(),
-            offs.as_ptr(),
-            lens.as_ptr(),
-            nulls.as_ptr(),
-            got_hashes.as_mut_ptr(),
-            offs.len(),
-        )
-    } {
+    if wide_batch_hash_hw(&buf, &offs, &lens, &nulls, &mut got_hashes) {
         assert_eq!(got_hashes, want_hashes, "wide_batch_hash_hw mismatch");
     }
 }

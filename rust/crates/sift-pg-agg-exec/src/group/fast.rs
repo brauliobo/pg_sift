@@ -378,12 +378,13 @@ pub unsafe fn wide_batch_build(
                 nulls_s[k] = nulls;
             }
         }
-        if !sift_simd::agg::wide_batch_hash_hw(buf, off_ptr, len_ptr, nulls_ptr, hash_ptr, n_usize) {
-            let hash_s = crate::guard::opt_slice_mut(hash_ptr, n_usize);
+        let buf_s = crate::guard::opt_slice(buf, at);
+        let hash_s = crate::guard::opt_slice_mut(hash_ptr, n_usize);
+        if !sift_simd::agg::wide_batch_hash_hw(buf_s, off_s, len_s, nulls_s, hash_s) {
             for k in 0..n_usize {
                 let start = off_s[k] as usize;
                 let len = len_s[k] as usize;
-                let bytes = crate::guard::opt_slice(buf.add(start), len);
+                let bytes = buf_s.get(start..start + len).unwrap_or(&[]);
                 hash_s[k] = hash1(hash_bytes(bytes) ^ nulls_s[k]);
             }
         }

@@ -380,30 +380,6 @@ unsafe fn sbbf_probe_groups(
     }
     all
 }
-pub unsafe fn sift_sbbf_probe_any_at(
-    ops: *const SiftSbbfOps,
-    blocks: *const c_void,
-    nblocks: u32,
-    hashes: *const u64,
-    nhashes: u32,
-) -> bool {
-    if ops.is_null() {
-        return false;
-    }
-    unsafe { sbbf_probe_groups(&*ops, blocks, nblocks, hashes, nhashes, false) }
-}
-pub unsafe fn sift_sbbf_probe_all_at(
-    ops: *const SiftSbbfOps,
-    blocks: *const c_void,
-    nblocks: u32,
-    hashes: *const u64,
-    nhashes: u32,
-) -> bool {
-    if ops.is_null() {
-        return nhashes == 0;
-    }
-    unsafe { sbbf_probe_groups(&*ops, blocks, nblocks, hashes, nhashes, true) }
-}
 pub unsafe extern "C" fn sift_sbbf_probe_any(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
     unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, false) }
 }

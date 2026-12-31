@@ -16,16 +16,15 @@ use super::{
 };
 use crate::blocks::{lanes_word, word_blocks};
 use crate::vec_x86::{
-    load256, load256d, load512, load512d, movemask32, movemask64, select64, store256, store256d, store512, store512d,
-    to_array256,
+    load128, load256, load256d, load512, load512d, maskz_load512_f64, maskz_load512_i64, movemask32, movemask64,
+    select64, store256, store256d, store512, store512d, to_array256,
 };
 
 #[inline]
 #[target_feature(enable = "sse4.2")]
-unsafe fn crc32c_tail_lt8(crc: u32, p: *const u8, rem: usize) -> u32 {
+fn crc32c_tail_lt8(crc: u32, s: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u16, _mm_crc32_u32};
-    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes; SSE4.2 is enabled.
-    unsafe { tail_lt8(crc, p, rem, |c, w| _mm_crc32_u32(c, w), |c, w| _mm_crc32_u16(c, w), |c, b| _mm_crc32_u8(c, b)) }
+    tail_lt8(crc, s, |c, w| _mm_crc32_u32(c, w), |c, w| _mm_crc32_u16(c, w), |c, b| _mm_crc32_u8(c, b))
 }
 
 /// # Safety
@@ -50,83 +49,32 @@ fn crc32c_update_sse42_long(crc: u32, data: &[u8]) -> u32 {
 /// Caller must ensure SSE4.2 is supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "sse4.2")]
-pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
+pub fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
     use core::arch::x86_64::_mm_crc32_u64;
-    let rem = data.len();
-    let p = data.as_ptr();
-    if rem < 8 {
-        // SAFETY: `rem < 8` and `p` covers `rem` readable bytes.
-        return unsafe { crc32c_tail_lt8(crc, p, rem) };
+    if data.len() >= 24 {
+        return crc32c_update_sse42_long(crc, data);
     }
-    if rem < 16 {
-        // SAFETY: `8 <= rem < 16` guarantees 8 readable bytes at `p` and `rem - 8` at `p + 8`.
-        return unsafe {
-            let c = _mm_crc32_u64(u64::from(crc), u64::from_le(p.cast::<u64>().read_unaligned()));
-            crc32c_tail_lt8(c as u32, p.add(8), rem - 8)
-        };
-    }
-    if rem < 24 {
-        // SAFETY: `16 <= rem < 24` guarantees 16 readable bytes at `p` and `rem - 16` at `p + 16`.
-        return unsafe {
-            let mut c = _mm_crc32_u64(u64::from(crc), u64::from_le(p.cast::<u64>().read_unaligned()));
-            c = _mm_crc32_u64(c, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
-            crc32c_tail_lt8(c as u32, p.add(16), rem - 16)
-        };
-    }
-    // SAFETY: SSE4.2 is enabled in this function.
-    crc32c_update_sse42_long(crc, data)
+    let Some((w0, r0)) = data.split_first_chunk::<8>() else {
+        return crc32c_tail_lt8(crc, data);
+    };
+    let c = _mm_crc32_u64(u64::from(crc), u64::from_le_bytes(*w0));
+    let Some((w1, r1)) = r0.split_first_chunk::<8>() else {
+        return crc32c_tail_lt8(c as u32, r0);
+    };
+    let c = _mm_crc32_u64(c, u64::from_le_bytes(*w1));
+    crc32c_tail_lt8(c as u32, r1)
 }
 
 #[inline(always)]
-unsafe fn read_tail_lt8(p: *const u8, rem: usize) -> u64 {
-    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
-    unsafe {
-        tail_lt8(
-            (0u64, 0u32),
-            p,
-            rem,
-            |(_, _), w| (u64::from(w), 32),
-            |(v, s), w| (v | (u64::from(w) << s), s + 16),
-            |(v, s), b| (v | (u64::from(b) << s), s),
-        )
-        .0
-    }
-}
-
-#[inline]
-#[target_feature(enable = "sse4.2")]
-unsafe fn agg_hash_core_raw(w0: u64, mut p: *const u8, mut rem: usize, total: u32) -> u64 {
-    use core::arch::x86_64::_mm_crc32_u64;
-    let mut c0 = _mm_crc32_u64(0x9E37_79B9, w0);
-    let mut c1 = 0x85EB_CA6Bu64;
-    let mut c2 = 0xC2B2_AE35u64;
-    // SAFETY: caller guarantees `p` has `rem` readable bytes.
-    unsafe {
-        while rem >= 24 {
-            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
-            c2 = _mm_crc32_u64(c2, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
-            c0 = _mm_crc32_u64(c0, u64::from_le(p.add(16).cast::<u64>().read_unaligned()));
-            p = p.add(24);
-            rem -= 24;
-        }
-        if rem > 16 {
-            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
-            c2 = _mm_crc32_u64(c2, u64::from_le(p.add(8).cast::<u64>().read_unaligned()));
-            c0 = _mm_crc32_u64(c0, read_tail_lt8(p.add(16), rem - 16));
-        } else if rem > 8 {
-            c1 = _mm_crc32_u64(c1, u64::from_le(p.cast::<u64>().read_unaligned()));
-            let w2 = if rem == 16 {
-                u64::from_le(p.add(8).cast::<u64>().read_unaligned())
-            } else {
-                read_tail_lt8(p.add(8), rem - 8)
-            };
-            c2 = _mm_crc32_u64(c2, w2);
-        } else if rem > 0 {
-            let w1 = if rem == 8 { u64::from_le(p.cast::<u64>().read_unaligned()) } else { read_tail_lt8(p, rem) };
-            c1 = _mm_crc32_u64(c1, w1);
-        }
-    }
-    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(total))
+fn read_tail_lt8(s: &[u8]) -> u64 {
+    tail_lt8(
+        (0u64, 0u32),
+        s,
+        |(_, _), w| (u64::from(w), 32),
+        |(v, s), w| (v | (u64::from(w) << s), s + 16),
+        |(v, s), b| (v | (u64::from(b) << s), s),
+    )
+    .0
 }
 
 /// 3-lane CRC32C hash core using inline SSE4.2 `_mm_crc32_u64` instructions.
@@ -135,84 +83,89 @@ unsafe fn agg_hash_core_raw(w0: u64, mut p: *const u8, mut rem: usize, total: u3
 /// Caller must ensure SSE4.2 is supported on the current CPU.
 #[inline]
 #[target_feature(enable = "sse4.2")]
-pub unsafe fn agg_hash_core_sse42(w0: u64, r: &[u8], total: u32) -> u64 {
-    // SAFETY: `r` provides `r.len()` readable bytes and SSE4.2 is enabled.
-    unsafe { agg_hash_core_raw(w0, r.as_ptr(), r.len(), total) }
+pub fn agg_hash_core_sse42(w0: u64, mut rem: &[u8], total: u32) -> u64 {
+    use core::arch::x86_64::_mm_crc32_u64;
+    let mut c0 = _mm_crc32_u64(0x9E37_79B9, w0);
+    let mut c1 = 0x85EB_CA6Bu64;
+    let mut c2 = 0xC2B2_AE35u64;
+    while let Some((t, rest)) = rem.split_first_chunk::<24>() {
+        let (q, _) = t.as_chunks::<8>();
+        c1 = _mm_crc32_u64(c1, u64::from_le_bytes(q[0]));
+        c2 = _mm_crc32_u64(c2, u64::from_le_bytes(q[1]));
+        c0 = _mm_crc32_u64(c0, u64::from_le_bytes(q[2]));
+        rem = rest;
+    }
+    if let Some((a, rest)) = rem.split_first_chunk::<8>() {
+        c1 = _mm_crc32_u64(c1, u64::from_le_bytes(*a));
+        rem = rest;
+        if let Some((b, rest)) = rem.split_first_chunk::<8>() {
+            c2 = _mm_crc32_u64(c2, u64::from_le_bytes(*b));
+            if !rest.is_empty() {
+                c0 = _mm_crc32_u64(c0, read_tail_lt8(rest));
+            }
+        } else if !rem.is_empty() {
+            c2 = _mm_crc32_u64(c2, read_tail_lt8(rem));
+        }
+    } else if !rem.is_empty() {
+        c1 = _mm_crc32_u64(c1, read_tail_lt8(rem));
+    }
+    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(total))
 }
 
 /// Batched 3-lane CRC32C wide-key hashing using inline SSE4.2 `_mm_crc32_u64` instructions.
 ///
 /// # Safety
-/// Caller must ensure SSE4.2 is supported and `off`, `len`, `nulls`, `hash` cover `n` elements
-/// with every `(off[k], len[k])` in bounds of `buf`.
+/// Caller must ensure SSE4.2 is supported on the current CPU.
+#[inline(always)]
+fn hash_lanes_finish(c0: u64, c1: u64, c2_mix: u64, total: u64) -> u64 {
+    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2_mix ^ total)
+}
+
 #[inline(never)]
 #[target_feature(enable = "sse4.2")]
-pub unsafe fn wide_batch_hash_sse42(
-    buf: *const u8,
-    off: *const u32,
-    len: *const u32,
-    nulls: *const u64,
-    hash: *mut u64,
-    n: usize,
-) {
+pub fn wide_batch_hash_sse42(buf: &[u8], off: &[u32], len: &[u32], nulls: &[u64], hash: &mut [u64]) {
     use core::arch::x86_64::_mm_crc32_u64;
     const HASH_S0: u64 = 0x9E37_79B9;
     const HASH_S1: u64 = 0x85EB_CA6B;
     const HASH_S2: u64 = 0xC2B2_AE35;
     const FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
     const S2_MIX: u64 = HASH_S2.wrapping_mul(FIB64);
-    // SAFETY: caller guarantees pointer bounds and SSE4.2 support.
-    unsafe {
-        for k in 0..n {
-            let start = *off.add(k) as usize;
-            let total = *len.add(k);
-            let l = total as usize;
-            let p = buf.add(start);
-            let h = match l {
-                8 => {
-                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
-                    let c0 = _mm_crc32_u64(HASH_S0, w0);
-                    super::hash1(((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ 8)
-                }
-                16 => {
-                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
-                    let c0 = _mm_crc32_u64(HASH_S0, w0);
-                    let c1 = _mm_crc32_u64(HASH_S1, w1);
-                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ 16)
-                }
-                24 => {
-                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
-                    let w2 = u64::from_le(p.add(16).cast::<u64>().read_unaligned());
-                    let c0 = _mm_crc32_u64(HASH_S0, w0);
-                    let c1 = _mm_crc32_u64(HASH_S1, w1);
-                    let c2 = _mm_crc32_u64(HASH_S2, w2);
-                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(FIB64) ^ 24)
-                }
-                32 => {
-                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
-                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
-                    let w2 = u64::from_le(p.add(16).cast::<u64>().read_unaligned());
-                    let w3 = u64::from_le(p.add(24).cast::<u64>().read_unaligned());
-                    let c0 = _mm_crc32_u64(_mm_crc32_u64(HASH_S0, w0), w3);
-                    let c1 = _mm_crc32_u64(HASH_S1, w1);
-                    let c2 = _mm_crc32_u64(HASH_S2, w2);
-                    super::hash1(((c1 << 32) | u64::from(c0 as u32)) ^ c2.wrapping_mul(FIB64) ^ 32)
-                }
-                _ => {
-                    if l >= 8 {
-                        let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
-                        agg_hash_core_raw(w0, p.add(8), l - 8, total)
-                    } else {
-                        let w0 = read_tail_lt8(p, l);
-                        let c0 = _mm_crc32_u64(HASH_S0, w0);
-                        super::hash1(((HASH_S1 << 32) | u64::from(c0 as u32)) ^ S2_MIX ^ u64::from(total))
-                    }
-                }
-            };
-            *hash.add(k) = super::hash1(h ^ *nulls.add(k));
-        }
+    let n = off.len().min(len.len()).min(nulls.len()).min(hash.len());
+    let (off, len, nulls, hash) = (&off[..n], &len[..n], &nulls[..n], &mut hash[..n]);
+    for k in 0..n {
+        let (start, total) = (off[k] as usize, len[k]);
+        let Some(s) = buf.get(start..start + total as usize) else {
+            continue;
+        };
+        let (q, rem) = s.as_chunks::<8>();
+        let h = match (q, rem) {
+            ([w0], []) => hash_lanes_finish(_mm_crc32_u64(HASH_S0, u64::from_le_bytes(*w0)), HASH_S1, S2_MIX, 8),
+            ([w0, w1], []) => hash_lanes_finish(
+                _mm_crc32_u64(HASH_S0, u64::from_le_bytes(*w0)),
+                _mm_crc32_u64(HASH_S1, u64::from_le_bytes(*w1)),
+                S2_MIX,
+                16,
+            ),
+            ([w0, w1, w2], []) => hash_lanes_finish(
+                _mm_crc32_u64(HASH_S0, u64::from_le_bytes(*w0)),
+                _mm_crc32_u64(HASH_S1, u64::from_le_bytes(*w1)),
+                _mm_crc32_u64(HASH_S2, u64::from_le_bytes(*w2)).wrapping_mul(FIB64),
+                24,
+            ),
+            ([w0, w1, w2, w3], []) => hash_lanes_finish(
+                _mm_crc32_u64(_mm_crc32_u64(HASH_S0, u64::from_le_bytes(*w0)), u64::from_le_bytes(*w3)),
+                _mm_crc32_u64(HASH_S1, u64::from_le_bytes(*w1)),
+                _mm_crc32_u64(HASH_S2, u64::from_le_bytes(*w2)).wrapping_mul(FIB64),
+                32,
+            ),
+            ([], tail) => {
+                hash_lanes_finish(_mm_crc32_u64(HASH_S0, read_tail_lt8(tail)), HASH_S1, S2_MIX, u64::from(total))
+            }
+            _ => s
+                .split_first_chunk::<8>()
+                .map_or(0, |(w0, rest)| agg_hash_core_sse42(u64::from_le_bytes(*w0), rest, total)),
+        };
+        hash[k] = super::hash1(h ^ nulls[k]);
     }
 }
 
@@ -235,13 +188,13 @@ macro_rules! cmp_avx2 {
         /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
         #[inline(never)]
         #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-        pub unsafe fn $name(out: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
+        pub fn $name(dst: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
             let vc = $set1(c);
             let lane = |x: &[$elem; $lanes]| {
                 let vx = load256(x);
                 cmp_sel(op, $bits($gt(vc, vx)), $bits($eq(vx, vc)), $full)
             };
-            word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| $scalar(out, v, op, c));
+            word_blocks(v, dst, |rows, slot| *slot = lanes_word(rows, lane), |v, dst| $scalar(dst, v, op, c));
         }
     };
 }
@@ -264,7 +217,7 @@ macro_rules! cmp_avx512 {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-        pub unsafe fn $name(out: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
+        pub fn $name(dst: &mut [u64], v: &[$elem], op: CmpOp, c: $elem) {
             let vc = $set1(c);
             let lane = |x: &[$elem; $lanes]| {
                 let vx = load512(x);
@@ -277,7 +230,7 @@ macro_rules! cmp_avx512 {
                     CmpOp::Ge => $ge(vx, vc),
                 })
             };
-            word_blocks(v, out, |rows, slot| *slot = lanes_word(rows, lane), |v, out| $scalar(out, v, op, c));
+            word_blocks(v, dst, |rows, slot| *slot = lanes_word(rows, lane), |v, dst| $scalar(dst, v, op, c));
         }
     };
 }
@@ -343,7 +296,7 @@ macro_rules! cmp_f64 {
         /// The CPU must support the target features of this kernel.
         #[inline(never)]
         #[target_feature(enable = $features)]
-        pub unsafe fn $name(out: &mut [u64], v: &[f64], op: CmpOp, c: f64) {
+        pub fn $name(dst: &mut [u64], v: &[f64], op: CmpOp, c: f64) {
             use core::arch::x86_64::{_CMP_EQ_OQ, _CMP_LT_OQ, _CMP_UNORD_Q};
             let vc = $set1(c);
             let c_nan = c.is_nan();
@@ -356,7 +309,7 @@ macro_rules! cmp_f64 {
                 let (lt, eq) = lt_eq_words(rows, lane);
                 *slot = cmp_sel(op, lt, eq, u64::MAX);
             };
-            word_blocks(v, out, block, |v, out| cmp_f64_scalar(out, v, op, c));
+            word_blocks(v, dst, block, |v, dst| cmp_f64_scalar(dst, v, op, c));
         }
     };
 }
@@ -482,10 +435,10 @@ pub fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
+pub fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
     use core::arch::x86_64::{
-        _mm512_add_epi64, _mm512_and_si512, _mm512_maskz_loadu_epi64, _mm512_reduce_add_epi64, _mm512_set1_epi64,
-        _mm512_setzero_si512, _mm512_srli_epi64,
+        _mm512_add_epi64, _mm512_and_si512, _mm512_reduce_add_epi64, _mm512_set1_epi64, _mm512_setzero_si512,
+        _mm512_srli_epi64,
     };
     let lo32 = _mm512_set1_epi64(0xFFFF_FFFF);
     sum_i64_limbs(v, mask, |from, chunk: &[[i64; 8]]| {
@@ -493,8 +446,7 @@ pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
         for (k, lanes) in chunk.iter().enumerate() {
             let x = match mask {
                 None => load512(lanes),
-                // SAFETY: `lanes` is 8 readable `i64`s.
-                Some(m) => unsafe { _mm512_maskz_loadu_epi64(mask_bits(m, from + k * 8, 8) as u8, lanes.as_ptr()) },
+                Some(m) => maskz_load512_i64(mask_bits(m, from + k * 8, 8) as u8, lanes),
             };
             lo = _mm512_add_epi64(lo, _mm512_and_si512(x, lo32));
             hi = _mm512_add_epi64(hi, _mm512_srli_epi64::<32>(x));
@@ -534,15 +486,14 @@ pub fn sum_f64_avx2(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn sum_f64_avx512(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
-    use core::arch::x86_64::{_mm512_add_pd, _mm512_maskz_loadu_pd, _mm512_setzero_pd};
+pub fn sum_f64_avx512(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
+    use core::arch::x86_64::{_mm512_add_pd, _mm512_setzero_pd};
     let (blocks, rest) = v.as_chunks::<8>();
     let mut acc = _mm512_setzero_pd();
     for (k, block) in blocks.iter().enumerate() {
         let x = match mask {
             None => load512d(block),
-            // SAFETY: `block` is 8 readable `f64`s.
-            Some(m) => unsafe { _mm512_maskz_loadu_pd(mask_bits(m, k * 8, 8) as u8, block.as_ptr()) },
+            Some(m) => maskz_load512_f64(mask_bits(m, k * 8, 8) as u8, block),
         };
         acc = _mm512_add_pd(acc, x);
     }
@@ -585,7 +536,7 @@ fn minmax_keys_avx2<T: Copy>(
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn minmax_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
+pub fn minmax_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
     any_row_selected(mask, v.len()).then(|| minmax_keys_avx2(v, mask, |x| load256(x), |x| x))
 }
 
@@ -593,43 +544,40 @@ pub unsafe fn minmax_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn minmax_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
+pub fn minmax_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
     use core::arch::x86_64::{
-        _mm512_loadu_si512, _mm512_mask_max_epi64, _mm512_mask_min_epi64, _mm512_max_epi64, _mm512_min_epi64,
-        _mm512_reduce_max_epi64, _mm512_reduce_min_epi64, _mm512_set1_epi64,
+        _mm512_mask_max_epi64, _mm512_mask_min_epi64, _mm512_max_epi64, _mm512_min_epi64, _mm512_reduce_max_epi64,
+        _mm512_reduce_min_epi64, _mm512_set1_epi64,
     };
-    let n = v.len();
-    if !any_row_selected(mask, n) {
+    if !any_row_selected(mask, v.len()) {
         return None;
     }
+    let (blocks, rest) = v.as_chunks::<8>();
     let mut vlo = _mm512_set1_epi64(i64::MAX);
     let mut vhi = _mm512_set1_epi64(i64::MIN);
-    let mut i = 0usize;
-    while i + 8 <= n {
-        // SAFETY: `i + 8 <= n` guarantees 8 `i64`s are readable in `v`.
-        let x = unsafe { _mm512_loadu_si512(v.as_ptr().add(i).cast()) };
+    for (k, block) in blocks.iter().enumerate() {
+        let x = load512(block);
         match mask {
             None => {
                 vlo = _mm512_min_epi64(vlo, x);
                 vhi = _mm512_max_epi64(vhi, x);
             }
             Some(m) => {
-                let m8 = ((m[i >> 6] >> (i & 63)) & 0xFF) as u8;
+                let m8 = mask_bits(m, k * 8, 8) as u8;
                 vlo = _mm512_mask_min_epi64(vlo, m8, vlo, x);
                 vhi = _mm512_mask_max_epi64(vhi, m8, vhi, x);
             }
         }
-        i += 8;
     }
     let ends = (_mm512_reduce_min_epi64(vlo), _mm512_reduce_max_epi64(vhi));
-    Some(selected(&v[i..], mask, i).fold(ends, |(lo, hi), x| (lo.min(x), hi.max(x))))
+    Some(selected(rest, mask, blocks.len() * 8).fold(ends, |(lo, hi), x| (lo.min(x), hi.max(x))))
 }
 
 /// # Safety
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn minmax_f64_avx2(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {
+pub fn minmax_f64_avx2(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {
     use core::arch::x86_64::{
         _CMP_EQ_OQ, _CMP_UNORD_Q, _mm256_andnot_si256, _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd,
         _mm256_cmp_pd, _mm256_cmpgt_epi64, _mm256_set1_epi64x, _mm256_setzero_pd, _mm256_setzero_si256,
@@ -714,57 +662,55 @@ pub fn hash_i64_avx512(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool)
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn ht_match16_avx2(ctrl: &[u8; 16], byte: u8) -> u32 {
-    use core::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8};
-    // SAFETY: `ctrl` is a 16-byte array.
-    let v = unsafe { _mm_loadu_si128(ctrl.as_ptr().cast::<__m128i>()) };
-    _mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8(byte as i8))) as u32
+pub fn ht_match16_avx2(ctrl: &[u8; 16], byte: u8) -> u32 {
+    use core::arch::x86_64::{_mm_cmpeq_epi8, _mm_movemask_epi8, _mm_set1_epi8};
+    _mm_movemask_epi8(_mm_cmpeq_epi8(load128(ctrl), _mm_set1_epi8(byte as i8))) as u32
 }
 
 /// # Safety
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn ht_next_occupied_avx2(ctrl: &[u8], mut pos: usize) -> usize {
-    use core::arch::x86_64::{
-        __m128i, __m256i, _mm_loadu_si128, _mm_movemask_epi8, _mm256_loadu_si256, _mm256_movemask_epi8,
+pub fn ht_next_occupied_avx2(ctrl: &[u8], pos: usize) -> usize {
+    use core::arch::x86_64::{_mm_movemask_epi8, _mm256_movemask_epi8};
+    let Some(rest) = ctrl.get(pos..) else {
+        return ctrl.len();
     };
-    let len = ctrl.len();
-    while pos + 32 <= len {
-        // SAFETY: `pos + 32 <= len` guarantees 32 bytes are readable in `ctrl`.
-        let m = _mm256_movemask_epi8(unsafe { _mm256_loadu_si256(ctrl.as_ptr().add(pos).cast::<__m256i>()) }) as u32;
+    let (blocks, tail) = rest.as_chunks::<32>();
+    for (k, block) in blocks.iter().enumerate() {
+        let m = _mm256_movemask_epi8(load256(block)) as u32;
         if m != 0 {
-            return pos + m.trailing_zeros() as usize;
+            return pos + k * 32 + m.trailing_zeros() as usize;
         }
-        pos += 32;
     }
-    while pos + 16 <= len {
-        // SAFETY: `pos + 16 <= len` guarantees 16 bytes are readable in `ctrl`.
-        let m = _mm_movemask_epi8(unsafe { _mm_loadu_si128(ctrl.as_ptr().add(pos).cast::<__m128i>()) }) as u32;
+    let pos2 = pos + blocks.len() * 32;
+    if let Some(block) = tail.first_chunk::<16>() {
+        let m = _mm_movemask_epi8(load128(block)) as u32;
         if m != 0 {
-            return pos + m.trailing_zeros() as usize;
+            return pos2 + m.trailing_zeros() as usize;
         }
-        pos += 16;
+        return ht_next_occupied_scalar(ctrl, pos2 + 16);
     }
-    ht_next_occupied_scalar(ctrl, pos)
+    ht_next_occupied_scalar(ctrl, pos2)
 }
 
 /// # Safety
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn ht_next_occupied_avx512(ctrl: &[u8], mut pos: usize) -> usize {
-    use core::arch::x86_64::{_mm512_loadu_si512, _mm512_movepi8_mask};
-    let len = ctrl.len();
-    while pos + 64 <= len {
-        // SAFETY: `pos + 64 <= len` guarantees 64 bytes are readable in `ctrl`.
-        let m = _mm512_movepi8_mask(unsafe { _mm512_loadu_si512(ctrl.as_ptr().add(pos).cast()) });
+pub fn ht_next_occupied_avx512(ctrl: &[u8], pos: usize) -> usize {
+    use core::arch::x86_64::_mm512_movepi8_mask;
+    let Some(rest) = ctrl.get(pos..) else {
+        return ctrl.len();
+    };
+    let (blocks, _) = rest.as_chunks::<64>();
+    for (k, block) in blocks.iter().enumerate() {
+        let m = _mm512_movepi8_mask(load512(block));
         if m != 0 {
-            return pos + m.trailing_zeros() as usize;
+            return pos + k * 64 + m.trailing_zeros() as usize;
         }
-        pos += 64;
     }
-    ht_next_occupied_scalar(ctrl, pos)
+    ht_next_occupied_scalar(ctrl, pos + blocks.len() * 64)
 }
 
 #[target_feature(enable = "sse4.2")]

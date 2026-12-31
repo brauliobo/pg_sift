@@ -337,16 +337,9 @@ pub(super) fn hash_lanes<const L: usize>(
 /// register type of the 64-bit step.
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
-unsafe fn read_u64_le(p: *const u8, off: usize) -> u64 {
-    // SAFETY: caller guarantees 8 readable bytes at `p + off`.
-    u64::from_le(unsafe { p.add(off).cast::<u64>().read_unaligned() })
-}
-
-#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
-#[inline(always)]
 pub(super) fn crc32c_hw<S: Copy>(
     mut crc: u32,
-    data: &[u8],
+    mut data: &[u8],
     widen: impl Fn(u32) -> S,
     narrow: impl Fn(S) -> u32,
     step64: impl Fn(S, u64) -> S,
@@ -354,71 +347,43 @@ pub(super) fn crc32c_hw<S: Copy>(
     step16: impl Fn(u32, u16) -> u32,
     step8: impl Fn(u32, u8) -> u32,
 ) -> u32 {
-    let mut p = data.as_ptr();
-    let mut rem = data.len();
-    if rem >= 8 {
-        while rem >= 3 * CRC32C_STRIDE {
+    if data.len() >= 8 {
+        while let Some((triple, rest)) = data.split_first_chunk::<{ 3 * CRC32C_STRIDE }>() {
             let [mut c0, mut c1, mut c2] = [widen(crc), widen(0), widen(0)];
-            for lane_off in (0..CRC32C_STRIDE).step_by(32) {
-                // SAFETY: `CRC32C_STRIDE == 256` is a multiple of 32, so all three lanes stay in bounds.
-                unsafe {
-                    let p0 = p.add(lane_off);
-                    let (p1, p2) = (p0.add(CRC32C_STRIDE), p0.add(2 * CRC32C_STRIDE));
-                    for off in [0usize, 8, 16, 24] {
-                        c0 = step64(c0, read_u64_le(p0, off));
-                        c1 = step64(c1, read_u64_le(p1, off));
-                        c2 = step64(c2, read_u64_le(p2, off));
-                    }
-                }
+            let (lanes, _) = triple.as_chunks::<CRC32C_STRIDE>();
+            let ((w0, _), (w1, _), (w2, _)) =
+                (lanes[0].as_chunks::<8>(), lanes[1].as_chunks::<8>(), lanes[2].as_chunks::<8>());
+            for ((a, b), c) in w0.iter().zip(w1).zip(w2) {
+                c0 = step64(c0, u64::from_le_bytes(*a));
+                c1 = step64(c1, u64::from_le_bytes(*b));
+                c2 = step64(c2, u64::from_le_bytes(*c));
             }
             crc = crc32c_shift::<{ 2 * CRC32C_STRIDE }>(narrow(c0))
                 ^ crc32c_shift::<CRC32C_STRIDE>(narrow(c1))
                 ^ narrow(c2);
-            // SAFETY: `rem >= 3 * CRC32C_STRIDE`.
-            p = unsafe { p.add(3 * CRC32C_STRIDE) };
-            rem -= 3 * CRC32C_STRIDE;
+            data = rest;
         }
         let mut c = widen(crc);
-        while rem >= 32 {
-            // SAFETY: `rem >= 32` guarantees 32 readable bytes at `p`.
-            unsafe {
-                for off in [0usize, 8, 16, 24] {
-                    c = step64(c, read_u64_le(p, off));
-                }
-                p = p.add(32);
-            }
-            rem -= 32;
-        }
-        while rem >= 8 {
-            // SAFETY: `rem >= 8` guarantees 8 readable bytes at `p`.
-            unsafe {
-                c = step64(c, read_u64_le(p, 0));
-                p = p.add(8);
-            }
-            rem -= 8;
+        let (words, tail) = data.as_chunks::<8>();
+        for w in words {
+            c = step64(c, u64::from_le_bytes(*w));
         }
         crc = narrow(c);
+        data = tail;
     }
-    // SAFETY: `rem < 8` after the 8-byte loop above, and `p` covers `rem` readable bytes.
-    unsafe { tail_lt8(crc, p, rem, step32, step16, step8) }
+    tail_lt8(crc, data, step32, step16, step8)
 }
 
-/// Processes a `< 8`-byte tail at `p` in little-endian 4/2/1-byte chunks.
+/// Processes a `< 8`-byte tail in little-endian 4/2/1-byte chunks.
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
-pub(crate) unsafe fn tail_lt8<A>(
+pub(crate) fn tail_lt8<A>(
     mut acc: A,
-    p: *const u8,
-    rem: usize,
+    mut s: &[u8],
     on_u32: impl FnOnce(A, u32) -> A,
     on_u16: impl FnOnce(A, u16) -> A,
     on_u8: impl FnOnce(A, u8) -> A,
 ) -> A {
-    if rem == 0 || p.is_null() {
-        return acc;
-    }
-    // SAFETY: caller guarantees `rem < 8`, `rem > 0`, and `p` is non-null with `rem` readable bytes.
-    let mut s = unsafe { core::slice::from_raw_parts(p, rem) };
     if let Some((h, t)) = s.split_first_chunk::<4>() {
         acc = on_u32(acc, u32::from_le_bytes(*h));
         s = t;
@@ -728,26 +693,16 @@ pub fn agg_hash_core_hw(w0: u64, r: &[u8], total: u32) -> Option<u64> {
     None
 }
 
-/// Hashes `n` wide keys in one SSE4.2 dispatch when supported; returns `false` on scalar fallback.
-///
-/// # Safety
-/// `off`, `len`, `nulls`, `hash` must cover `n` elements with `(off[k], len[k])` in bounds of `buf`.
+/// Hashes wide keys in one SSE4.2 dispatch when supported; returns `false` on scalar fallback.
 #[inline(always)]
-pub unsafe fn wide_batch_hash_hw(
-    buf: *const u8,
-    off: *const u32,
-    len: *const u32,
-    nulls: *const u64,
-    hash: *mut u64,
-    n: usize,
-) -> bool {
+pub fn wide_batch_hash_hw(buf: &[u8], off: &[u32], len: &[u32], nulls: &[u64], hash: &mut [u64]) -> bool {
     #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
     if crate::cpu::cpu_state().use_sse42() {
-        // SAFETY: `use_sse42()` verified SSE4.2 support and caller guarantees buffer bounds.
-        unsafe { wide_batch_hash_sse42(buf, off, len, nulls, hash, n) };
+        // SAFETY: `use_sse42()` verified SSE4.2 support.
+        unsafe { wide_batch_hash_sse42(buf, off, len, nulls, hash) };
         return true;
     }
-    let _ = (buf, off, len, nulls, hash, n);
+    let _ = (buf, off, len, nulls, hash);
     false
 }
 

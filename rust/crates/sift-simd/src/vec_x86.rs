@@ -7,7 +7,7 @@ use core::arch::x86_64::{
     _mm256_mask_i32gather_epi32, _mm256_min_epu32, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_set1_epi32,
     _mm256_setzero_si256, _mm256_srli_epi32, _mm256_storeu_pd, _mm256_storeu_ps, _mm256_storeu_si256, _mm512_loadu_pd,
     _mm512_loadu_ps, _mm512_loadu_si512, _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32,
-    _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
+    _mm512_maskz_loadu_epi64, _mm512_maskz_loadu_pd, _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -58,6 +58,20 @@ macro_rules! compressstore512 {
 }
 compressstore512!(compressstore512_u32, "avx512f", u32, u16, _mm512_mask_compressstoreu_epi32);
 compressstore512!(compressstore512_u16, "avx512vbmi2", u16, u32, _mm512_mask_compressstoreu_epi16);
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+pub(crate) fn maskz_load512_i64(mask: u8, src: &[i64; 8]) -> __m512i {
+    // SAFETY: `src` is 8 readable `i64`s and the masked load has no alignment requirement.
+    unsafe { _mm512_maskz_loadu_epi64(mask, src.as_ptr()) }
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+pub(crate) fn maskz_load512_f64(mask: u8, src: &[f64; 8]) -> __m512d {
+    // SAFETY: `src` is 8 readable `f64`s and the masked load has no alignment requirement.
+    unsafe { _mm512_maskz_loadu_pd(mask, src.as_ptr()) }
+}
 
 /// Gathers four 64-bit lanes from `src` if every index is in bounds and fits a non-negative `i32`.
 #[inline]
