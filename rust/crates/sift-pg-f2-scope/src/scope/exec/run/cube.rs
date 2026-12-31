@@ -335,21 +335,21 @@ pub unsafe fn scope_root_at(
     Ok(scratch.cast_const())
 }
 
-pub unsafe fn scope_root_at_or_find(
+/// Reads the root of a key, or the one at an ordinal, into `root`, and returns its key.
+pub(crate) fn scope_root_at_or_find(
     sc: &ScopeHandle,
     by_idx: bool,
     arg: i64,
-    scratch: *mut SiftScopeL2RootC,
+    root: &mut SiftScopeL2RootC,
 ) -> Result<Option<i64>, SiftError> {
+    let own: *mut SiftScopeL2RootC = root;
+    // SAFETY: the metadata belongs to the open scope; both readers return null, `own` or a root that lives as long as the scope.
     unsafe {
         let meta = sc.meta();
-        let got = if by_idx { scope_root_at(meta, arg as u32, scratch)? } else { scope_l2_find(meta, arg, scratch)? };
-        let Some(got_ref) = got.as_ref() else {
-            return Ok(None);
-        };
-        if got != scratch.cast_const() {
-            *scratch = *got_ref;
+        let got = if by_idx { scope_root_at(meta, arg as u32, own)? } else { scope_l2_find(meta, arg, own)? };
+        if !got.is_null() && !ptr::eq(got, own) {
+            *own = *got;
         }
-        Ok(Some(got_ref.scope_key))
+        Ok((!got.is_null()).then(|| (*own).scope_key))
     }
 }

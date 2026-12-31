@@ -177,47 +177,19 @@ fn read_added_keys_info(
     }
     out
 }
-pub unsafe fn sift_rs_f2b_added_keys(
-    sc: &ScopeHandle,
-    keys: &mut *mut i64,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let _f = || {
-            *keys = ptr::null_mut();
-            *n_out = 0;
-            let p = sc.entity.arg;
-            let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) = read_added_keys_info(&*p);
-            let count = nkey_edits as usize + ankeys as usize;
-            if count == 0 {
-                return Ok(());
-            }
-            let mut buf: Vec<i64> = Vec::with_capacity(count);
-            for i in 0..(nkey_edits as usize) {
-                buf.push(core::ptr::read_unaligned(edits_ptr.add(i * stride).cast::<i64>()));
-            }
-            let (key_values, offsets) = (
-                crate::guard::opt_slice(key_val, ankeys as usize),
-                crate::guard::opt_slice(key_off, ankeys as usize + 1),
-            );
-            for (&key, pair) in key_values.iter().zip(offsets.windows(2)) {
-                if pair[1] > pair[0] {
-                    buf.push(key);
-                }
-            }
-            if buf.is_empty() {
-                return Ok(());
-            }
-            buf.sort_unstable();
-            buf.dedup();
-            let out = host_palloc(buf.len() * size_of::<i64>(), false)? as *mut i64;
-            sift_pg_base::guard::write_slice(out, buf.as_ref());
-            *keys = out;
-            *n_out = buf.len() as u32;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    })
+/// The keys of rows added since the summary was built, in their order.
+pub fn added_keys(sc: &ScopeHandle) -> Vec<i64> {
+    // SAFETY: the parts of an open scope list their edited and added keys; each key that was added has a pair of offsets.
+    let mut keys: Vec<i64> = unsafe {
+        let (nedits, stride, edits, nadded, values, offsets) = read_added_keys_info(sc.parts());
+        let edited = (0..nedits as usize).map(|i| edits.add(i * stride).cast::<i64>().read_unaligned());
+        let offsets = crate::guard::opt_slice(offsets, nadded as usize + 1).windows(2);
+        let added = crate::guard::opt_slice(values, nadded as usize).iter().zip(offsets);
+        edited.chain(added.filter(|(_, rows)| rows[1] > rows[0]).map(|(&key, _)| key)).collect()
+    };
+    keys.sort_unstable();
+    keys.dedup();
+    keys
 }
 pub unsafe fn sift_rs_f2b_added_top_ring(
     sc: &ScopeHandle,

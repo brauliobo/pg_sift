@@ -9,11 +9,12 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::merge::ScopeMerge;
-use crate::scope::exec::run::core::{PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
+use crate::scope::exec::read::{AllKeys, read_merged, read_months};
+use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_l2_find,
-    scope_root_at, scube_free, scube_none, state_tail,
+    scube_free, scube_none, state_tail,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -319,97 +320,14 @@ unsafe fn read_key(
     unsafe {
         let st = state_tail(st_ptr);
         st.keys_read += 1;
-        let mut cube = SiftScopeCubeAccC::default();
-        if read_cube(sc, root, key, *q, w, &mut cube, &mut st.inexact)? {
-            let res = add_row(st_ptr, &cube, key, 0);
-            scube_free(&mut cube);
-            res
+        if let Some(cube) = read_cube(sc, root, key, *q, w, &mut st.inexact)? {
+            add_row(st_ptr, &cube, key, 0)
         } else if SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar()) {
             add_row(st_ptr, &*scube_none(), 0, 0)
         } else {
             Ok(())
         }
     }
-}
-
-enum ScopeReadOp {
-    Months(*const SiftScopeL2RootC, i64),
-    Merged(*const i64, u32),
-}
-
-unsafe fn read_scope_op(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: &ScopeHandle,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-    op: ScopeReadOp,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let st = state_tail(st_ptr);
-        let sp_p = st.spec.cast();
-        let q_p = core::ptr::from_ref(q).cast();
-        let (mut inexact, mut fallback) = (false, ptr::null());
-        let ok = match op {
-            ScopeReadOp::Months(root, key) => crate::f2::scope::exec::read::sift_rs_scope_read_months(
-                sc,
-                sp_p,
-                st.time_grain,
-                !st.merge.is_null(),
-                root.cast(),
-                key,
-                q_p,
-                w,
-                ptr::null(),
-                st_ptr,
-                &mut st.keys_read,
-                &mut inexact,
-                &mut fallback,
-            )?,
-            ScopeReadOp::Merged(keys_ptr, nkeys) => crate::f2::scope::exec::read::sift_rs_scope_read_merged(
-                sc,
-                sp_p,
-                keys_ptr,
-                nkeys,
-                q_p,
-                w,
-                ptr::null(),
-                st_ptr,
-                &mut st.keys_read,
-                &mut st.merged_keys,
-                &mut inexact,
-            )?,
-        };
-        let st = state_tail(st_ptr);
-        st.inexact |= inexact;
-        if !fallback.is_null() {
-            st.fallback = fallback;
-        }
-        Ok(ok && !st.inexact)
-    }
-}
-
-#[inline]
-unsafe fn read_months_for(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: &ScopeHandle,
-    root: *const SiftScopeL2RootC,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-) -> Result<bool, SiftError> {
-    unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Months(root, key)) }
-}
-
-#[inline]
-unsafe fn read_merged_call(
-    st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: &ScopeHandle,
-    keys_ptr: *const i64,
-    nkeys: u32,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-) -> Result<bool, SiftError> {
-    unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Merged(keys_ptr, nkeys)) }
 }
 
 pub unsafe fn read_summary(
@@ -520,7 +438,7 @@ pub unsafe fn read_summary(
                     }
                     let mut rbuf = SiftScopeL2RootC::default();
                     let r = scope_l2_find(meta, k, &mut rbuf)?;
-                    *ok = read_months_for(st_ptr, sc, r, k, &q, w)?;
+                    *ok = read_months(st_ptr, sc, r, k, &q, w)?;
                 }
                 Ok(())
             };
@@ -534,7 +452,7 @@ pub unsafe fn read_summary(
                 st.cur_kr_nulls = grp.nulls;
                 st.dim_ext.cur_kr_nulls = grp.nulls;
                 if !sp.by_month {
-                    ok = read_merged_call(st_ptr, sc, grp.keys.as_ptr(), grp.keys.len() as u32, &q, w)?;
+                    ok = read_merged(st_ptr, sc, Some(&grp.keys), &q, w)?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
@@ -576,11 +494,10 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            let n_all = sc.meta().hdr.nkeys;
-            return read_merged_call(st_ptr, sc, ptr::null(), n_all, &q, w);
+            return read_merged(st_ptr, sc, None, &q, w);
         }
         if keys_listed && !sp.by_key {
-            return read_merged_call(st_ptr, sc, keys.as_ptr(), keys.len() as u32, &q, w);
+            return read_merged(st_ptr, sc, Some(keys), &q, w);
         }
         if keys_bound {
             if keys.is_empty() {
@@ -601,42 +518,19 @@ pub unsafe fn read_summary(
                     st.dim_ext.cur_kr_nulls = kn;
                 }
                 if sp.by_month {
-                    ok = ok && read_months_for(st_ptr, sc, root, k, &q, w)?;
+                    ok = ok && read_months(st_ptr, sc, root, k, &q, w)?;
                 } else {
                     read_key(st_ptr, sc, root, k, &q, w)?;
                 }
             }
             return Ok(ok && !st.inexact);
         }
-        let mut ak_p = ptr::null_mut();
-        let mut na = 0u32;
-        crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na)?;
-        let _ak_guard = PfreeGuard(ak_p);
-        let ak = crate::guard::opt_slice(ak_p, na as usize);
-        let n_meta = sc.meta().hdr.nkeys;
-        let mut i = 0u32;
-        let mut ak_rest = ak;
-        let mut ok = true;
-        loop {
-            if i >= n_meta && ak_rest.is_empty() {
-                break;
-            }
-            let mut rbuf = SiftScopeL2RootC::default();
-            let r = if i < n_meta { scope_root_at(sc.meta(), i, &mut rbuf)? } else { ptr::null() };
-            let (key, root) = if !r.is_null() && ak_rest.first().is_none_or(|&ak0| (*r).scope_key <= ak0) {
-                let k = (*r).scope_key;
-                i += 1;
-                if ak_rest.first() == Some(&k) {
-                    ak_rest = &ak_rest[1..];
-                }
-                (k, r)
-            } else {
-                let (&k, tail) = ak_rest.split_first().unwrap_or((&0, &[]));
-                ak_rest = tail;
-                (k, ptr::null())
-            };
+        let (mut every, mut ok) = (AllKeys::new(sc), true);
+        let mut root = SiftScopeL2RootC::default();
+        while let Some((key, has_root)) = every.next(&mut root)? {
+            let root = if has_root { &raw const root } else { ptr::null() };
             if sp.by_month {
-                ok &= read_months_for(st_ptr, sc, root, key, &q, w)?;
+                ok &= read_months(st_ptr, sc, root, key, &q, w)?;
             } else {
                 read_key(st_ptr, sc, root, key, &q, w)?;
             }

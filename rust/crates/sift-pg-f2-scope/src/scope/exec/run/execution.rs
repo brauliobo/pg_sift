@@ -1,17 +1,15 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::exec::lookup_prep::LookupState;
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
 use crate::scope::exec::run::core::{bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::dim_fetch::dim_input_datum;
-use crate::scope::exec::run::exec::{add_row, emit_row_ext};
+use crate::scope::exec::run::exec::emit_row_ext;
 use crate::scope::exec::run::pg::{
-    PV_MAP_DIM, PV_MERGE_SORT, datum_copy, eq2_coll, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc,
+    PV_MAP_DIM, PV_MERGE_SORT, datum_copy, eq2_coll, f2s_pg_phase_visit, hash1_coll, list_int_pair,
 };
-use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::shared::{CScopeSpec, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::PgCustomScanState;
@@ -90,9 +88,6 @@ pub(crate) unsafe fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32
 pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     unsafe { date_utc_bucket_safe(grain, bucket) }.unwrap_or(false)
 }
-
-pub(crate) use crate::scope::exec::run::abi::flat_need;
-pub(crate) use crate::scope::exec::run::pg::scube_none;
 
 pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) -> PkTableView {
     let je = unsafe { &*(ext_p).joins.add(j as usize) };
@@ -196,51 +191,6 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
         let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
         emit_row_ext(arg, sp, sc, ext, shape, key, bucket, grain, gkey, ov_sl, on_sl, has_rows, aggs_sl)
-    }
-}
-
-pub(crate) unsafe fn pg_scope_read_non_month_grain(
-    sc: &ScopeHandle,
-    sp_p: *const CScopeSpec,
-    grain: u32,
-    root: *const sift_abi::HostPlannerInfo,
-    key: i64,
-    q: *const CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-    _add_row_fn: *const u8,
-    add_arg: *mut PgCustomScanState,
-    inexact: &mut bool,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut cb = |c: &SiftScopeCubeAccC, k: i64, bk: i32| add_row(add_arg, c, k, bk);
-        let mut inex = *inexact;
-        let res = read_non_month_grain(sc, &*sp_p, grain, root.cast(), key, *q, w, &mut inex, &mut cb);
-        let st_inex = *inexact || inex;
-        *inexact = st_inex;
-        Ok(res? && !st_inex)
-    }
-}
-
-pub(crate) unsafe fn pg_scope_key_months(
-    sc: &ScopeHandle,
-    root: *const sift_abi::HostPlannerInfo,
-    key: i64,
-    q: *const CSiftScopeQueryNeeds,
-    w: *const ScopeMonthWindowC,
-    inexact: &mut bool,
-) -> Result<(*mut i32, u32), SiftError> {
-    unsafe {
-        let mut inex = *inexact;
-        let res = key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex);
-        *inexact |= inex;
-        let ms = res?;
-        if ms.is_empty() {
-            Ok((ptr::null_mut(), 0))
-        } else {
-            let buf = pg_alloc(ms.len() * core::mem::size_of::<i32>(), false)?;
-            sift_pg_base::guard::write_slice(buf.cast::<i32>(), ms.as_ref());
-            Ok((buf.cast(), ms.len() as u32))
-        }
     }
 }
 

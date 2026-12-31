@@ -1,100 +1,15 @@
-use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
-use crate::f2::scope::store::delta::serve::{CSiftScopeQueryNeeds, key_cube};
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
-use crate::scope::exec::run::dim_fetch::{read_cube, window_month_cube};
-use crate::scope::exec::run::exec::{add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
-use crate::scope::exec::run::pg::{const_lists_equal, scope_root_at_or_find, scube_dset_ids};
+use crate::scope::exec::run::exec::{emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
+use crate::scope::exec::run::pg::{const_lists_equal, scube_dset_ids};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
-
-pub(crate) fn pg_scope_window_month_cube(
-    sc: &ScopeHandle,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-    mo: i32,
-    out: &mut SiftScopeCubeAccC,
-    inexact: &mut bool,
-    got: &mut bool,
-) -> Result<(), SiftError> {
-    let mut inex = *inexact;
-    let res = window_month_cube(sc, key, *q, w, mo, out, &mut inex);
-    *inexact |= inex;
-    *got = res?;
-    Ok(())
-}
-
-pub(crate) unsafe fn pg_scope_add_row_cb(
-    _fn_p: *const c_void,
-    arg: *mut PgCustomScanState,
-    cube: &SiftScopeCubeAccC,
-    key: i64,
-    mo: i32,
-) -> Result<(), SiftError> {
-    unsafe { add_row(arg, cube, key, mo) }
-}
-
-pub(crate) fn pg_scope_key_cube_all(
-    sc: &ScopeHandle,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    out: &mut SiftScopeCubeAccC,
-    exact: &mut bool,
-    got: &mut bool,
-) -> Result<(), SiftError> {
-    let q2 = CSiftScopeQueryNeeds { month: SIFT_SCOPE_NO_MONTH, ..*q };
-    let mut ex = false;
-    *got = key_cube(sc, key, &q2, out, &mut ex)?;
-    *exact = ex;
-    Ok(())
-}
-
-pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys;
-
-pub(crate) unsafe fn pg_scope_root_at_or_find(
-    sc: &ScopeHandle,
-    by_idx: bool,
-    arg: i64,
-    scratch: *mut u8,
-    key_out: &mut i64,
-    found: &mut bool,
-) -> Result<(), SiftError> {
-    match unsafe { scope_root_at_or_find(sc, by_idx, arg, scratch.cast::<SiftScopeL2RootC>()) }? {
-        Some(k) => {
-            *key_out = k;
-            *found = true;
-        }
-        None => *found = false,
-    }
-    Ok(())
-}
-
-pub(crate) unsafe fn pg_scope_read_cube_cb(
-    sc: &ScopeHandle,
-    root: *const sift_abi::HostPlannerInfo,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    w: &ScopeMonthWindowC,
-    out: &mut SiftScopeCubeAccC,
-    inexact: &mut bool,
-    got: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut inex = *inexact;
-        let res = read_cube(sc, root.cast(), key, *q, w, out, &mut inex);
-        *inexact |= inex;
-        *got = res?;
-        Ok(())
-    }
-}
 
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
     let msv = (sp).map_slot_vals;

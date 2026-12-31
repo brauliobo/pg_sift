@@ -14,10 +14,11 @@ use crate::f2::scope::store::delta::serve::{key_cube, window_cube};
 use crate::host::agg_class_of_oid;
 use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
+use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::pg::{
     child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init, init_and_eval_expr,
     list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct,
-    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
+    scube_flatten_leaves, slot_col, type_ops,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -622,110 +623,81 @@ pub fn window_month_cube(
     Ok(has)
 }
 
-pub unsafe fn read_cube(
+/// The cube of one key in a window; `None` when the key has no rows there.
+///
+/// # Safety
+/// `root` is null or the root of `key`.
+pub(crate) unsafe fn read_cube(
     sc: &ScopeHandle,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
-    out: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
-) -> Result<bool, SiftError> {
+) -> Result<Option<OwnedCube>, SiftError> {
     check_interrupts_rs()?;
     if w.empty {
-        return Ok(false);
+        return Ok(None);
     }
-    let mut served = false;
-    let has = range_cube(sc, key, &q, w.ranged, w.has_lo, w.hi_max, w.lo, w.hi, out, &mut served)?;
-    if served {
-        return Ok(has);
-    }
-    if !w.ranged {
-        let mut exact = false;
-        let got = key_cube(sc, key, &q, out, &mut exact)?;
-        *inexact |= !exact;
-        return Ok(got);
-    }
-    let mut first = w.first;
-    let mut last = w.last;
-    if (!w.has_lo || w.hi_max) && !sc.changed().is_empty() {
-        let all_q = CSiftScopeQueryNeeds {
-            month: SIFT_SCOPE_NO_MONTH,
-            has_need: q.has_need,
-            need: q.need,
-            unfiltered_excl: q.unfiltered_excl,
-            ..CSiftScopeQueryNeeds::default()
+    // SAFETY: each reader fills an empty cube, and `root` is the caller's promise.
+    unsafe {
+        let (mut cube, mut served) = (OwnedCube::default(), false);
+        let has = range_cube(sc, key, &q, w.ranged, w.has_lo, w.hi_max, w.lo, w.hi, cube.raw_mut(), &mut served)?;
+        if served {
+            return Ok(has.then_some(cube));
+        }
+        let mut whole = |q: &CSiftScopeQueryNeeds| {
+            let (mut cube, mut exact) = (OwnedCube::default(), false);
+            let has = key_cube(sc, key, q, cube.raw_mut(), &mut exact)?;
+            *inexact |= !exact;
+            Ok::<_, SiftError>(has.then_some(cube))
         };
-        let mut all = SiftScopeCubeAccC::default();
-        let mut exact = false;
-        let got = key_cube(sc, key, &all_q, &mut all, &mut exact)?;
-        *inexact |= !exact;
-        if !got {
-            return Ok(false);
+        if !w.ranged {
+            return whole(&q);
         }
-        if !all.has_time {
-            unsafe { scube_free(&mut all) };
-            return Ok(false);
-        }
-        if !w.has_lo {
-            first = scope_month_of(all.time_min);
-        }
-        if w.hi_max {
-            last = scope_month_of(all.time_max);
-        }
-        unsafe { scube_free(&mut all) };
-        if i64::from(last) - i64::from(first) >= 600 {
-            *inexact = true;
-            return Ok(false);
-        }
-    }
-    let months = if (!w.has_lo || w.hi_max) && sc.changed().is_empty() {
-        let zero_root = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
-        let r_ptr = if root.is_null() { &zero_root } else { root };
-        Some(unsafe { crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), r_ptr, sc.entity())? })
-    } else {
-        None
-    };
-    let count = match &months {
-        Some(mv) => mv.len() as u32,
-        None => (i64::from(last) - i64::from(first) + 1).max(0) as u32,
-    };
-    let flat = unsafe { flat_need((&raw const q).cast()) };
-    let mut any = false;
-    for i in 0..count {
-        let m = match &months {
-            Some(mv) => mv[i as usize],
-            None => first + i as i32,
-        };
-        if m < first || m > last {
-            continue;
-        }
-        let mut c = SiftScopeCubeAccC::default();
-        let dst = if any { &mut c } else { &mut *out };
-        let got = match window_month_cube(sc, key, q, w, m, dst, inexact) {
-            Ok(g) => g,
-            Err(e) => {
-                if any {
-                    unsafe { scube_free(out) };
-                }
-                return Err(e);
+        let (mut first, mut last) = (w.first, w.last);
+        let open_ended = !w.has_lo || w.hi_max;
+        let mut months = None;
+        if open_ended && sc.changed().is_empty() {
+            let own = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
+            let root = root.as_ref().unwrap_or(&own);
+            months = Some(crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), root, sc.entity())?);
+        } else if open_ended {
+            let all = whole(&CSiftScopeQueryNeeds {
+                month: SIFT_SCOPE_NO_MONTH,
+                has_need: q.has_need,
+                need: q.need,
+                unfiltered_excl: q.unfiltered_excl,
+                ..CSiftScopeQueryNeeds::default()
+            })?;
+            let Some(all) = all.filter(|c| c.has_time) else { return Ok(None) };
+            if !w.has_lo {
+                first = scope_month_of(all.time_min);
             }
-        };
-        if !got {
-            continue;
-        }
-        if flat {
-            unsafe { scube_flatten_leaves(dst) };
-        }
-        if any {
-            let mres = unsafe { scube_merge(out, &c) };
-            unsafe { scube_free(&mut c) };
-            if let Err(e) = mres {
-                unsafe { scube_free(out) };
-                return Err(e);
+            if w.hi_max {
+                last = scope_month_of(all.time_max);
+            }
+            if i64::from(last) - i64::from(first) >= 600 {
+                *inexact = true;
+                return Ok(None);
             }
         }
-        any = true;
+        let months = months.unwrap_or_else(|| (first..=last).collect());
+        let flat = flat_need((&raw const q).cast());
+        let mut sum: Option<OwnedCube> = None;
+        for month in months.into_iter().filter(|m| (first..=last).contains(m)) {
+            let mut cube = OwnedCube::default();
+            if !window_month_cube(sc, key, q, w, month, cube.raw_mut(), inexact)? {
+                continue;
+            }
+            if flat {
+                scube_flatten_leaves(cube.raw_mut());
+            }
+            match &mut sum {
+                Some(sum) => sum.merge(&cube)?,
+                None => sum = Some(cube),
+            }
+        }
+        Ok(sum)
     }
-    Ok(any)
 }

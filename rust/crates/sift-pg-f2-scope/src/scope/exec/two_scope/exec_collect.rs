@@ -373,15 +373,15 @@ unsafe fn collect_span_cube(
             if w.ranged && w.has_lo && !w.hi_max && i64::from(w.last) - i64::from(w.first) >= 600 {
                 return Ok(false);
             }
-            let (mut c, mut inexact) = (OwnedCube::default(), false);
-            let has = read_cube(sc, root, key, *q, &w, c.raw_mut(), &mut inexact)?;
-            if inexact || (has && !slots_are_exact(leaves_of(&c), &desc)) {
+            let mut inexact = false;
+            let cube = read_cube(sc, root, key, *q, &w, &mut inexact)?;
+            if inexact || cube.as_ref().is_some_and(|c| !slots_are_exact(leaves_of(c), &desc)) {
                 return Ok(false);
             }
-            match &mut acc {
-                _ if !has => {}
-                Some(acc) => acc.merge(&c)?,
-                None => acc = Some(c),
+            match (&mut acc, cube) {
+                (_, None) => {}
+                (Some(acc), Some(cube)) => acc.merge(&cube)?,
+                (None, cube) => acc = cube,
             }
         }
         match acc {
