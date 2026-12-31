@@ -5,10 +5,10 @@ use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::common::check_host_st;
 use crate::conn::driver::{
-    sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf, sift_rs_conn_find, sift_rs_conn_horizon,
+    insert_horizon, sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf, sift_rs_conn_find,
     sift_rs_conn_inserted_rows, sift_rs_conn_leaves, sift_rs_conn_lifecycle,
 };
-use crate::conn::fill_found::sift_rs_conn_found_proof;
+use crate::conn::fill_found::found_proof;
 use crate::conn::pg::io::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT, conn_rel_info};
 use crate::conn::{
     ConnTombRecC, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC, SiftConnTagsC,
@@ -215,35 +215,21 @@ pub(crate) unsafe fn sift_r3_conn_keymap_hashes(km: *mut c_void, keys: *const i6
         sift_keymap_release(km.cast());
     }
 }
-pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
-    index: *mut HostRel,
-    e: *const SiftSegEntry,
-    is_wbuf_out: &mut bool,
-    rows_out: &mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let is_wb = (*e).kind == crate::wbuf::SIFT_SEG_WBUF_OPEN || (*e).kind == crate::wbuf::SIFT_SEG_WBUF_SEALED;
-        let mut rows = 0u64;
-        if is_wb {
-            let mut pages = 0u64;
-            (sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages))?;
-        }
-        *is_wbuf_out = is_wb;
-        *rows_out = rows;
-        Ok(())
+/// The rows of a write buffer, or none for another segment.
+pub(crate) unsafe fn sift_r3_conn_wbuf_rows(index: *mut HostRel, e: &SiftSegEntry) -> Result<Option<u64>, SiftError> {
+    if e.kind != crate::wbuf::SIFT_SEG_WBUF_OPEN && e.kind != crate::wbuf::SIFT_SEG_WBUF_SEALED {
+        return Ok(None);
     }
+    let (mut rows, mut pages) = (0u64, 0u64);
+    unsafe { sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut rows, &mut pages)? };
+    Ok(Some(rows))
 }
-pub(crate) unsafe fn sift_r3_conn_stamp_inserted_since(
-    st: *const SiftConnStampC,
-    horizon: u32,
-    inserted_out: &mut u64,
-) -> bool {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st.cast_mut(), u32s_0: horizon);
-    if unsafe { r.try_call() }.is_err() {
-        return false;
-    }
-    *inserted_out = r.u64s_0;
-    r.b0
+/// The rows inserted since `st`, or none when the stamp does not say.
+pub(crate) fn sift_r3_conn_stamp_inserted_since(st: &SiftConnStampC, horizon: u32) -> Option<u64> {
+    let st = ptr::from_ref(st).cast_mut();
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st, u32s_0: horizon);
+    unsafe { r.try_call() }.ok()?;
+    r.b0.then_some(r.u64s_0)
 }
 /* ---- Public C connection entrypoints ---- */
 pub unsafe extern "C" fn sift_conn_inserted_rows(
@@ -300,7 +286,12 @@ pub unsafe extern "C" fn sift_conn_enable(
     }
 }
 pub unsafe extern "C" fn sift_conn_horizon(index: *mut HostRel) -> u32 {
-    unsafe { pg_result_out(index, 0u32, |out| sift_rs_conn_horizon(index, out)) }
+    unsafe {
+        pg_result_out(index, 0u32, |out| {
+            *out = insert_horizon(index)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_conn_tags(
     att: i16,
@@ -433,7 +424,14 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
     oldest: *mut SiftConnStampC,
     clean: *mut bool,
 ) -> *const c_char {
-    unsafe { pg_result_out(index, ptr::null(), |out| sift_rs_conn_found_proof(index, c, oldest, clean, out)) }
+    unsafe {
+        pg_result_out(index, ptr::null(), |out| {
+            let proof = found_proof(index, c)?;
+            (*oldest, *clean) = (proof.oldest, proof.clean);
+            *out = proof.refused.map_or(ptr::null(), core::ffi::CStr::as_ptr);
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_f1_found_leaf(index: *mut HostRel, lay: *const SiftSrcLayoutC, attno: c_int) -> *const SiftSrcLeafC {
     let mut out = ptr::null();

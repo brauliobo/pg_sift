@@ -2,7 +2,7 @@ use crate::abi::bm::SiftConnStampC;
 use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::bm25::SiftSegEntry;
 use crate::conn::decl::sift_conn_specs_free;
-use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one};
+use crate::conn::fill_found::{sift_conn_probe_cheaper, sift_fill_list_limit};
 use crate::conn::keys_probe::sift_rs_conn_keyset_load;
 use crate::conn::{
     SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen, sift_rs_conn_take,
@@ -17,6 +17,7 @@ use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'2' as u32 - 48) & 0x3F) << 6)
@@ -226,34 +227,29 @@ pub unsafe fn sift_rs_conn_enable(
     unsafe { *out_lineage = lin };
     Ok(())
 }
-fn with_conn_dir<F>(index: *mut HostRel, mut f: F) -> Result<(), SiftError>
-where
-    F: FnMut(*const SiftSegEntry, usize, u32) -> Result<(), SiftError>,
-{
+/// The result of `read` on the segments of an index and the number of its last insert.
+fn with_directory<T>(
+    index: *mut HostRel,
+    read: impl FnOnce(&[SiftSegEntry], u32) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     let (snap, segs, nsegs, inserted) = unsafe { cpg::directory_snapshot(index)? };
-    let step = f(segs, nsegs, inserted);
+    let result = read(unsafe { opt_slice(segs, nsegs) }, inserted);
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
     }
-    step
+    result
 }
-pub unsafe fn sift_rs_conn_horizon(index: *mut HostRel, out_hz: *mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let mut hz = 0u32;
-        with_conn_dir(index, |segs, nsegs, inserted| {
-            hz = inserted;
-            for i in 0..nsegs {
-                let (mut is_wb, mut rows) = (false, 0u64);
-                sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wb, &mut rows)?;
-                if is_wb {
-                    hz = hz.wrapping_add(rows as u32);
-                }
-            }
-            Ok(())
-        })?;
-        *out_hz = hz;
-        Ok(())
-    }
+/// The number of rows that were ever inserted into `index`, modulo 2^32.
+///
+/// # Safety
+/// `index` is an open Format 1 index.
+pub(crate) unsafe fn insert_horizon(index: *mut HostRel) -> Result<u32, SiftError> {
+    with_directory(index, |segments, inserted| {
+        segments.iter().try_fold(inserted, |horizon, segment| {
+            let buffered = unsafe { sift_r3_conn_wbuf_rows(index, segment)? };
+            Ok(horizon.wrapping_add(buffered.unwrap_or(0) as u32))
+        })
+    })
 }
 pub unsafe fn sift_rs_conn_fill_srf(index: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe { cpg::init_fill_srf(fcinfo)? };
@@ -266,7 +262,7 @@ pub unsafe fn sift_rs_conn_fill_srf(index: *mut HostRel, fcinfo: *mut sift_abi::
         let (_, segs, nsegs, _, _, _, _, _, _) =
             unsafe { crate::root::pg_callbacks::dir_read_snap(index, 0, false, false)? };
         let mcxt = unsafe { crate::root::pg_callbacks::cur_mcxt() };
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
             }
@@ -286,82 +282,38 @@ pub unsafe fn sift_rs_conn_fill_srf(index: *mut HostRel, fcinfo: *mut sift_abi::
     }
     Ok(())
 }
+/// The stamp of a parent with the set of its keys, null when it is cheaper to probe each key. None when the parent cannot vouch for its keys.
+///
+/// # Safety
+/// The relations are open, `snap` is a live snapshot, and `mcxt` outlives the use of the set.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_conn_fill_one(
-    _index: *mut c_void,
+pub(crate) unsafe fn fill_connection(
     mcxt: *mut HostMemCtx,
     rows: u64,
-    parent: *mut c_void,
-    pindex: *mut c_void,
+    parent: *mut HostRel,
+    pindex: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
     key_att: i16,
     parent_rows: f64,
     no_horizon: bool,
-    stamp_out: *mut SiftConnStampC,
-    keys_out: &mut *mut c_void,
-    probing_out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<Option<(SiftConnStampC, *mut c_void)>, SiftError> {
+    let mut stamp = SiftConnStampC::default();
     let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
-        sift_rs_conn_take(parent.cast(), pindex.cast(), snap, stamp_out, ptr::null_mut(), output)
+        sift_rs_conn_take(parent, pindex, snap, &mut stamp, ptr::null_mut(), output)
     })?;
     if why != SIFT_CONN_OK {
-        return Ok(());
+        return Ok(None);
     }
     if !no_horizon {
-        let mut hz = 0u32;
-        unsafe { sift_rs_conn_horizon(pindex.cast(), &mut hz) }?;
-        unsafe { cpg::set_stamp_horizon(stamp_out, hz)? };
+        unsafe { cpg::set_stamp_horizon(&mut stamp, insert_horizon(pindex)?)? };
     }
-    let mut ks = ptr::null_mut();
-    if !sift_conn_probe_cheaper(rows, parent_rows) {
-        let lim = sift_fill_list_limit();
-        ks = unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim) }?;
+    if sift_conn_probe_cheaper(rows, parent_rows) {
+        return Ok(Some((stamp, ptr::null_mut())));
     }
-    *keys_out = ks;
-    *probing_out = ks.is_null();
-    Ok(())
+    let keys = unsafe { sift_rs_conn_keyset_load(mcxt, parent.cast(), key_att, snap, sift_fill_list_limit()) }?;
+    Ok(Some((stamp, keys)))
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_conn_stale_check(
-    n: c_int,
-    heaps: *const *mut c_void,
-    pindexes: *const *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    vouches: *const bool,
-    lineages: *const u64,
-    horizons: *const u32,
-    rows: *const f64,
-    seg_nconn: c_int,
-    seg_conn: *const SiftConnStampC,
-    stale_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        *stale_out = false;
-        for i in 0..(n.max(0) as usize) {
-            if !(*vouches.add(i)) {
-                continue;
-            }
-            let st = if (i as i32) < seg_nconn { *seg_conn.add(i) } else { SiftConnStampC::default() };
-            let mut one = false;
-            sift_rs_conn_stale_one(
-                (*heaps.add(i)).cast(),
-                *pindexes.add(i),
-                snap,
-                *lineages.add(i),
-                *horizons.add(i),
-                *rows.add(i),
-                &st,
-                &mut one,
-            )?;
-            if one {
-                *stale_out = true;
-                return Ok(());
-            }
-        }
-        Ok(())
-    }
-}
-pub fn sift_rs_conn_fill_stamp_finalize(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {
+pub(crate) fn finished_stamp(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {
     if st.lineage != 0 && !orphans {
         st.reserved |= SIFT_CONN_STAMP_CLEAN;
     }
@@ -373,12 +325,8 @@ pub unsafe fn sift_rs_conn_inserted_rows(
     out_rows: *mut u64,
 ) -> Result<(), SiftError> {
     let xmin = unsafe { (*stamp).xmin };
-    let mut since = 0u64;
-    with_conn_dir(index, |segs, nsegs, _| {
-        for i in 0..nsegs {
-            since += unsafe { cpg::track_segment_inserted(index, segs.add(i), xmin)? };
-        }
-        Ok(())
+    let since = with_directory(index, |segments, _| {
+        segments.iter().map(|segment| unsafe { cpg::track_segment_inserted(index, segment, xmin) }).sum()
     })?;
     unsafe { *out_rows = since };
     Ok(())

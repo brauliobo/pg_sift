@@ -4,9 +4,7 @@ pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::common::host_out;
-use crate::conn::pg::dispatch::{
-    conn_fill_begin_rs, conn_stale_begin_rs, conn_stale_end_rs, conn_stale_rs, sift_conn_fill_end,
-};
+use crate::conn::pg::dispatch::{StaleParents, conn_fill_begin_rs, sift_conn_fill_end};
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
@@ -76,7 +74,7 @@ unsafe fn vo_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC, eb: *mut Si
 unsafe fn vo_conn_cb(c: *mut c_void, seg: *mut SiftColSegmentC, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            *out = conn_stale_rs(c.cast(), &*seg)?;
+            *out = (*c.cast::<StaleParents>()).outdate(&*seg)?;
             Ok(())
         })
     }
@@ -101,7 +99,7 @@ pub(crate) unsafe fn view_open_rs(
     let room = nsegs.max(1) as usize;
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let kc = q.8 && q.9;
-    let conn = unsafe { conn_stale_begin_rs(index, cx)? };
+    let mut conn = unsafe { StaleParents::open(index, cx)? };
     let scope = pg::run(|eb| unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) })?;
     let vr = unsafe { &mut *v };
     vr.imm = alloc_z(room * size_of::<SiftSegEntry>())?.cast();
@@ -148,7 +146,7 @@ pub(crate) unsafe fn view_open_rs(
             units,
             kc,
             cut_leaf,
-            conn.cast(),
+            conn.as_deref_mut().map_or(ptr::null_mut(), |conn| ptr::from_mut(conn).cast()),
             scope.cast(),
             vo_spans_cb,
             vo_conn_cb,
@@ -158,8 +156,8 @@ pub(crate) unsafe fn view_open_rs(
             nrec,
         )
     };
-    if !conn.is_null() {
-        let _ = unsafe { conn_stale_end_rs(conn) };
+    if let Some(conn) = conn {
+        let _ = conn.close();
     }
     if !scope.is_null() {
         let mut eb2 = SiftErrBuf::default();

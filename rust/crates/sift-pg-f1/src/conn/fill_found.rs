@@ -1,11 +1,14 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
 use crate::common::host_out;
+use crate::conn::pg::dispatch::StaleParent;
 use crate::conn::{SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;
 use crate::conn::pg::dispatch::sift_r3_scope_maint_work_mem_kb;
@@ -31,107 +34,75 @@ pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
 pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_conn_stale_one(
-    heap: *mut sift_abi::HostRel,
-    pindex: *mut c_void,
+/// Whether the keys of `parent` that changed since `stamp` are more than the share that a refresh waits for.
+///
+/// # Safety
+/// The relations of `parent` are open, and `snap` is a live snapshot.
+pub(crate) unsafe fn parent_outdates(
+    parent: &StaleParent,
     snap: *mut sift_abi::HostSnap,
-    now_lineage: u64,
-    horizon: u32,
-    rows: f64,
-    st: &SiftConnStampC,
-    stale_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    stamp: &SiftConnStampC,
+) -> Result<bool, SiftError> {
     unsafe {
-        let sr = *st;
-        if sr.lineage != now_lineage {
-            *stale_out = true;
-            return Ok(());
+        if stamp.lineage != parent.lineage {
+            return Ok(true);
         }
-        let pct = sift_col_connect_refresh_pct;
-        let (limit, mut keys) = (rows * f64::from(pct) / 100.0, SiftConnKeysC::default());
-        let why = conn_changed_impl(
-            heap,
-            pindex.cast(),
-            &sr,
-            snap,
-            limit.max(1.0) as u32,
-            false,
-            2,
-            ptr::null_mut(),
-            &mut keys,
-        )?;
+        let limit = parent.rows * f64::from(sift_col_connect_refresh_pct) / 100.0;
+        let (most, mut keys) = (limit.max(1.0) as u32, SiftConnKeysC::default());
+        let why =
+            conn_changed_impl(parent.heap, parent.index, stamp, snap, most, false, 2, ptr::null_mut(), &mut keys)?;
         if why != SIFT_CONN_OK {
-            *stale_out = true;
-            return Ok(());
+            return Ok(true);
         }
-        let mut inserted = 0u64;
-        let ins = if (sr.reserved & SIFT_CONN_STAMP_CLEAN) == 0
-            && sift_r3_conn_stamp_inserted_since(&sr, horizon, &mut inserted)
-        {
-            inserted.saturating_sub(keys.nkept)
-        } else {
-            0
-        };
-        let changed = u64::from(keys.n) + ins;
+        let clean = (stamp.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
+        let inserted = if clean { None } else { sift_r3_conn_stamp_inserted_since(stamp, parent.horizon) };
+        let changed = u64::from(keys.n) + inserted.map_or(0, |inserted| inserted.saturating_sub(keys.nkept));
         sift_conn_keys_free(&mut keys);
-        *stale_out = (changed as f64) >= limit;
-        Ok(())
+        Ok(changed as f64 >= limit)
     }
 }
-pub unsafe fn sift_rs_conn_found_proof(
-    index: *mut sift_abi::HostRel,
-    c: c_int,
-    oldest: *mut SiftConnStampC,
-    clean: *mut bool,
-    why_out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+/// What the segments of an index say together about one of its connections.
+#[derive(Debug)]
+pub(crate) struct FoundProof {
+    pub(crate) oldest: SiftConnStampC,
+    pub(crate) clean: bool,
+    /// Why the found flags cannot be trusted, none when they can.
+    pub(crate) refused: Option<&'static CStr>,
+}
+/// # Safety
+/// `index` is an open Format 1 index.
+pub(crate) unsafe fn found_proof(index: *mut sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
     unsafe {
         let dir: *mut c_void =
             host_out(ptr::null_mut(), |output, err| sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err))?;
-        *oldest = SiftConnStampC::default();
-        *clean = true;
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-        let n = nsegs.max(0) as usize;
-        for i in 0..n {
-            let (mut is_wbuf, mut rows) = (false, 0u64);
-            sift_r3_conn_wbuf_rows(index, segs.add(i), &mut is_wbuf, &mut rows)?;
-            if is_wbuf && rows > 0 {
-                *why_out = c"write buffer".as_ptr();
-                return Ok(());
+        let segments = opt_slice(segs, nsegs.max(0) as usize);
+        let mut proof = FoundProof { oldest: SiftConnStampC::default(), clean: true, refused: None };
+        for segment in segments {
+            if sift_r3_conn_wbuf_rows(index, segment)?.is_some_and(|rows| rows > 0) {
+                return Ok(FoundProof { refused: Some(c"write buffer"), ..proof });
             }
         }
         let cur = sift_r3_mcxt_current();
-        let (mut old_st, mut all_clean) = (SiftConnStampC::default(), true);
-        let mut why: *const c_char = ptr::null();
-        for e in sift_pg_base::guard::opt_slice(segs, n) {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let seg: *mut SiftColSegmentC = cseg_open_impl(index, e, cur)?;
-            let st = if c < (*seg).nconn { (*seg).conn[c as usize] } else { SiftConnStampC::default() };
+        for entry in segments.iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
+            let seg: *mut SiftColSegmentC = cseg_open_impl(index, entry, cur)?;
+            let stamp = if c < (*seg).nconn { (*seg).conn[c as usize] } else { SiftConnStampC::default() };
             cseg_close_impl(seg)?;
-            all_clean &= (st.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
-            if st.lineage == 0 {
-                why = c"segment without stamp".as_ptr();
-                break;
-            } else if old_st.lineage != 0 && old_st.lineage != st.lineage {
-                why = c"stamps of two journals".as_ptr();
-                break;
-            } else if old_st.lineage == 0 || sift_abi::xid::xid_precedes(st.xmin, old_st.xmin) {
-                old_st = st;
+            proof.clean &= (stamp.reserved & SIFT_CONN_STAMP_CLEAN) != 0;
+            if stamp.lineage == 0 {
+                return Ok(FoundProof { refused: Some(c"segment without stamp"), ..proof });
+            }
+            if proof.oldest.lineage != 0 && proof.oldest.lineage != stamp.lineage {
+                return Ok(FoundProof { refused: Some(c"stamps of two journals"), ..proof });
+            }
+            if proof.oldest.lineage == 0 || sift_abi::xid::xid_precedes(stamp.xmin, proof.oldest.xmin) {
+                proof.oldest = stamp;
             }
         }
-        *oldest = old_st;
-        *clean = all_clean;
-        *why_out = if !why.is_null() {
-            why
-        } else if old_st.lineage == 0 {
-            c"no segment".as_ptr()
-        } else {
-            ptr::null()
-        };
-        Ok(())
+        if proof.oldest.lineage == 0 {
+            proof.refused = Some(c"no segment");
+        }
+        Ok(proof)
     }
 }

@@ -56,18 +56,22 @@ pub(crate) struct SiftConnFillC {
     pub(crate) snap: *mut HostSnap,
     pub(crate) c: [FillConnC; SIFT_CONN_MAX_CONNECTIONS],
 }
-#[repr(C)]
+/// A parent whose changes can make the found flags of a segment stale.
 #[derive(Debug)]
-pub struct SiftConnStaleC {
-    pub(crate) n: c_int,
-    pub(crate) _pad0: u32,
+pub(crate) struct StaleParent {
+    pub(crate) heap: *mut HostRel,
+    pub(crate) index: *mut HostRel,
+    /// Its journal covers every change up to the snapshot.
+    pub(crate) vouches: bool,
+    pub(crate) lineage: u64,
+    pub(crate) horizon: u32,
+    pub(crate) rows: f64,
+}
+/// The open parents of an index, in the order of its connections.
+#[derive(Debug)]
+pub(crate) struct StaleParents {
     pub(crate) snap: *mut HostSnap,
-    pub(crate) heap: [*mut c_void; SIFT_CONN_MAX_CONNECTIONS],
-    pub(crate) index: [*mut c_void; SIFT_CONN_MAX_CONNECTIONS],
-    pub(crate) lineage: [u64; SIFT_CONN_MAX_CONNECTIONS],
-    pub(crate) horizon: [u32; SIFT_CONN_MAX_CONNECTIONS],
-    pub(crate) vouches: [bool; SIFT_CONN_MAX_CONNECTIONS],
-    pub(crate) rows: [f64; SIFT_CONN_MAX_CONNECTIONS],
+    pub(crate) parents: Vec<StaleParent>,
 }
 pub(crate) unsafe fn sift_r3_scope_cut_info(
     r: *const c_void,
