@@ -766,7 +766,6 @@ pub struct VmVacuumOpts {
 
 /// Safe Rust engine for `sift_tbl_vm_vacuum_opts`.
 pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVacuumOpts) -> Result<bool, H::Err> {
-    let VmVacuumOpts { oldest, freeze, already_swept, seen, skip_indexes, keep_dead } = opts;
     let vm_on = host.vm_active()?;
     if host.is_temp_or_recovery()? {
         return Ok(true);
@@ -780,8 +779,8 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
     let rgen = host.recycle_gen()?;
     let now = host.orphan_read()?;
     let mut ofl = now.pending() || (host.read_meta_snap()?.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
-    let same_seen = already_swept && now.made == seen.made && now.orphans == seen.orphans;
-    let drain = !skip_indexes && ofl && !same_seen;
+    let same_seen = opts.already_swept && now.made == opts.seen.made && now.orphans == opts.seen.orphans;
+    let drain = !opts.skip_indexes && ofl && !same_seen;
     let Some((meta, floor)) = plan_start(host, drain)? else {
         let meta_cur = host.read_meta_snap()?;
         if now.orphans != 0 && (meta_cur.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0 {
@@ -794,7 +793,7 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
     let plan_budget = (bdg - bdg / 4).min(MAX_ALLOC_SIZE);
     let mut plan = VmPlan::new(&meta, floor, plan_budget);
     let mut win = CountWindow::new(bdg, plan.limit);
-    plan_relation(host, oldest, freeze, &mut plan, false, keep_dead)?;
+    plan_relation(host, opts.oldest, opts.freeze, &mut plan, false, opts.keep_dead)?;
     if plan.incomplete {
         if vm_on {
             host.warn_incomplete()?;
@@ -809,7 +808,7 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
     if vm_on {
         let partials_max = (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
         let mut partials: Vec<VmPartialEntry> = Vec::new();
-        let nsw = !skip_indexes && ofl && !same_seen;
+        let nsw = !opts.skip_indexes && ofl && !same_seen;
         plan.prepare();
         let clean_b = plan.clean_bounds();
         let orphans = if nsw {
@@ -821,8 +820,8 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
         } else {
             None
         };
-        let mut fc =
-            FlushState { plan: &plan, nindexes, orphans, skip_partial: skip_indexes && keep_dead, deferred: false };
+        let skip_partial = opts.skip_indexes && opts.keep_dead;
+        let mut fc = FlushState { plan: &plan, nindexes, orphans, skip_partial, deferred: false };
         if (meta.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) == 0 {
             host.store_counts(false, 0, 0, 0, 0, 0)?;
         }
@@ -853,14 +852,14 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
         let (av, af) = host.visibilitymap_count()?;
         let mut sf = 0u32;
         let mut cf = 0u32;
-        if !skip_indexes && plan_all_swept(host, &plan)? && host.orphan_clear(now)? {
+        if !opts.skip_indexes && plan_all_swept(host, &plan)? && host.orphan_clear(now)? {
             cf = SIFT_META_FLAG_VM_ORPHANS;
         } else if now.orphans != 0 || host.orphan_read()?.orphans != 0 {
             sf = SIFT_META_FLAG_VM_ORPHANS;
         }
         host.store_counts(true, av, af, tot, sf, cf)?;
     }
-    if plan.floor > 0 && !skip_indexes && (nindexes == 0 || (vm_on && (!ofl || already_swept))) {
+    if plan.floor > 0 && !opts.skip_indexes && (nindexes == 0 || (vm_on && (!ofl || opts.already_swept))) {
         let mut occ: Vec<_> = (&plan.clean).into_iter().map(|sp| VmGapRange::new(sp.lo as u32, sp.hi as u32)).collect();
         for &(lo, hi) in &plan.unfit {
             occ.push(VmGapRange::new(lo as u32, hi as u32));
