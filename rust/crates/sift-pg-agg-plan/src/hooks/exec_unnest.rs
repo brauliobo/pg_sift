@@ -13,7 +13,7 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{SiftRsUnSlotRaisingArgs, sift_rs_un_slot_raising};
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
     sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_prep_cells_sel,
-    sift_rs_un_propagate_derive_on, sift_rs_un_slot_holds,
+    sift_rs_un_slot_holds,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_elem_fn_oid, sift_agg_elem_vatt_col, sift_agg_elems_leaf, sift_agg_late_col, sift_agg_late_key,

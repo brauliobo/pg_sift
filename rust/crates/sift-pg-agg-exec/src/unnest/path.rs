@@ -5,9 +5,10 @@ use sift_agg_exec::unnest::exists::{
     members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok, resolve_array_length_leaf, reuse_fixed_stream_check,
     select_elems_leaf_type, test_need_code, unnest_exists_cost,
 };
+pub use sift_agg_exec::unnest::path::path_recheck_rows;
 use sift_agg_exec::unnest::path::{
     PathAtomSpec, PathExprNode, PathPredTerm, commute_cmp_op, compile_path_filter_cnf, expand_atom_clause,
-    path_recheck_rows, validate_int_pattern,
+    validate_int_pattern,
 };
 pub fn sift_rs_un_path_commute_op(op: i32) -> i32 {
     commute_cmp_op(op)
@@ -102,28 +103,6 @@ pub unsafe fn sift_rs_un_path_validate_ints(
         let dst = crate::guard::opt_slice_mut(out, dedup.len());
         dst.copy_from_slice(&dedup);
         dedup.len() as i32
-    }
-}
-pub unsafe fn sift_rs_un_path_recheck_rows(
-    held: *mut u64,
-    nrows: u32,
-    values: *const f64,
-    valid: *const u64,
-    offsets: &[u32],
-    bound: f64,
-) {
-    unsafe {
-        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_empty() || nrows == 0 {
-            return;
-        }
-        let nwords = (nrows as usize).div_ceil(64);
-        let offs = offsets;
-        let nelems = offs[nrows as usize] as usize;
-        let vwords = nelems.div_ceil(64);
-        let h = crate::guard::opt_slice_mut(held, nwords);
-        let vals = if nelems == 0 { &[][..] } else { crate::guard::opt_slice(values, nelems) };
-        let val_bits = if vwords == 0 { &[][..] } else { crate::guard::opt_slice(valid, vwords) };
-        path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
     }
 }
 #[derive(Debug)]

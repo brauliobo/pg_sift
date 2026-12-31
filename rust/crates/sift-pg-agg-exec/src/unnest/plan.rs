@@ -541,7 +541,7 @@ pub fn sift_rs_exec_path_avg_probe(spec: &CSiftAggSpec) -> (CSiftAggSpec, Vec<CS
     p.par_workers = 0;
     p.constant_groups = false;
     p.affine = false;
-    p.nfuncs = 0;
+    p.funcs = sift_pg_base::abi::counted::CountedArray::default();
     p.genref = core::ptr::null_mut();
     (p, calls)
 }

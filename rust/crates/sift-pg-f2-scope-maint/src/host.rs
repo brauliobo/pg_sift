@@ -285,7 +285,7 @@ pub use sift_pg_agg_exec::two::hash::{
 };
 pub use sift_pg_agg_exec::unnest::cells::sift_agg_two_fact_probe;
 pub use sift_pg_agg_exec::unnest::leaf::sift_agg_unnest_cardinality;
-pub use sift_pg_agg_exec::unnest::path::sift_rs_un_path_recheck_rows;
+pub use sift_pg_agg_exec::unnest::path::path_recheck_rows;
 pub use sift_pg_agg_exec::unnest::plan::{
     sift_agg_elem_int_bits, sift_agg_elem_read_type, sift_un_derive_clear, sift_un_emit_row_numbers, sift_un_fn_late,
 };

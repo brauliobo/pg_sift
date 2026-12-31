@@ -2,7 +2,7 @@ use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::format1::column_index;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::host::{sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
+use crate::host::{path_recheck_rows, sift_agg_vec_col, sift_rs_pipe_finish};
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -28,22 +28,14 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
             let si = pb.stream as usize;
             let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
             let st = &u.st[si];
-            let mut pc = -1i32;
-            for c in 0..(st.nchild.max(0) as usize) {
-                if st.child_slot[c] == pb.slot {
-                    pc = c as i32;
-                    break;
-                }
-            }
-            if pc >= 0 && es.child_type[pc as usize] == SVEC_F64 {
-                sift_rs_un_path_recheck_rows(
-                    u.held.as_mut_ptr(),
-                    u32::from(b.n),
-                    es.child_data[pc as usize].cast::<f64>(),
-                    es.child_valid[pc as usize],
-                    opt_slice(es.layout.offsets, (u32::from(b.n) as usize) + 1),
-                    pb.value,
-                );
+            let Some(child) = (0..st.nchild.max(0) as usize).find(|&c| st.child_slot[c] == pb.slot) else { continue };
+            let offsets = opt_slice(es.layout.offsets, usize::from(b.n) + 1);
+            let n = offsets.last().map_or(0, |&end| end as usize);
+            if es.child_type[child] == SVEC_F64 {
+                let floats: *const f64 = es.child_data[child].cast();
+                let values = opt_slice(floats, n);
+                let valid = opt_slice(es.child_valid[child], n.div_ceil(64));
+                path_recheck_rows(&mut u.held, u32::from(b.n), values, valid, offsets, pb.value);
             }
         }
     }

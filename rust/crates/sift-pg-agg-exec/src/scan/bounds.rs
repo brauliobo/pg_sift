@@ -1,7 +1,7 @@
 use core::ffi::{CStr, c_char, c_int};
 use sift_agg_exec::bounds::{
     date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field, int_narrow_by, int_op_parse, int_op_range,
-    int_type_range, interval_day_bounds, parse_iso_date, trunc_unit_back_days, ts_apply_strat,
+    int_type_range, interval_day_bounds, parse_iso_date, trunc_unit_back_days,
 };
 pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: &mut c_int) -> i64 {
     unsafe {
@@ -114,17 +114,6 @@ pub fn sift_rs_date_apply_strat(
 ) {
     let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *dlo, &mut *dhi);
     date_apply_strat(strat, blo, bhi, has_nb, has_ne, nl, nh, lo, hi);
-}
-pub fn sift_rs_ts_apply_strat(
-    strat: c_int,
-    ts: i64,
-    no_lo_inf: &mut bool,
-    no_hi_inf: &mut bool,
-    vlo: &mut i64,
-    vhi: &mut i64,
-) {
-    let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *vlo, &mut *vhi);
-    ts_apply_strat(strat, ts, nl, nh, lo, hi);
 }
 pub fn sift_rs_date_pli_window(is_mii: bool, delta_i32: i32, lo_out: &mut i32, hi_out: &mut i32) -> bool {
     let Some((lo, hi)) = date_pli_window(is_mii, delta_i32) else {

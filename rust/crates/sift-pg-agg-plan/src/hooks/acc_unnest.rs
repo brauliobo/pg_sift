@@ -24,6 +24,5 @@ pub use sift_pg_agg_exec::compat::agg1_exec_ffi::unnest_path_ffi::{
     sift_rs_un_elem_null_cast_raises, sift_rs_un_exists_cmp_op, sift_rs_un_exists_cost, sift_rs_un_exists_find_param,
     sift_rs_un_exists_find_test_idx, sift_rs_un_exists_norm_fn, sift_rs_un_exists_outer_cmp_types_ok,
     sift_rs_un_exists_test_need, sift_rs_un_members_cast_type_ok, sift_rs_un_path_commute_op,
-    sift_rs_un_path_expand_atom, sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
-    sift_rs_un_select_elems_type,
+    sift_rs_un_path_expand_atom, sift_rs_un_path_validate_ints, sift_rs_un_select_elems_type,
 };

@@ -1,4 +1,3 @@
-use crate::abi::bridges::sift_rs_two_xdim_keys_match;
 use crate::abi::spec::{
     CSiftAggCall, CSiftAggExplainStats, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXDim, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS,
@@ -236,23 +235,24 @@ pub unsafe fn sift_two_xdim_keys_match(
     }
     unsafe {
         let (a, b) = (&*xd, &*yd);
-        sift_rs_two_xdim_keys_match(
+        let Some(n) = usize::try_from(a.nkeys).ok().filter(|_| a.nkeys == b.nkeys) else {
+            return false;
+        };
+        sift_agg_two::cohort::xdim_keys_match(
             a.mode,
             b.mode,
-            a.nkeys,
-            b.nkeys,
             a.null_safe,
             b.null_safe,
             star_keeps_fact(a.mode),
             require_plain_attr,
-            a.kx.as_ptr(),
-            b.kx.as_ptr(),
-            a.fsrc.as_ptr(),
-            b.fsrc.as_ptr(),
-            a.fatt.as_ptr(),
-            b.fatt.as_ptr(),
-            a.ftype.as_ptr(),
-            b.ftype.as_ptr(),
+            &a.kx[..n],
+            &b.kx[..n],
+            &a.fsrc[..n],
+            &b.fsrc[..n],
+            &a.fatt[..n],
+            &b.fatt[..n],
+            &a.ftype[..n],
+            &b.ftype[..n],
         )
     }
 }

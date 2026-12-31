@@ -1,6 +1,6 @@
 use crate::hooks::{
     SiftRsUnPathCompileCnfArgs, sift_rs_un_path_commute_op, sift_rs_un_path_compile_cnf, sift_rs_un_path_expand_atom,
-    sift_rs_un_path_recheck_rows, sift_rs_un_path_validate_ints,
+    sift_rs_un_path_validate_ints,
 };
 use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::abi::rewrite::CAggPlan;
@@ -36,10 +36,11 @@ use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTGREATEREQUAL_STRATEGY_NUMBER,
     BTLESS_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID,
 };
+use sift_agg_exec::unnest::path::path_recheck_rows;
 use sift_agg_exec::unnest::path::{PathAtomSpec, PathExprNode, PathPredTerm};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::ast::list_iter_ptr;
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
@@ -662,6 +663,10 @@ pub unsafe fn sift_agg_unnest_path_recheck_rows(
     bound: f64,
 ) {
     unsafe {
-        sift_rs_un_path_recheck_rows(held, nrows, values, valid, opt_slice(offsets, (nrows as usize) + 1), bound)
-    };
+        let rows = nrows as usize;
+        let offsets = opt_slice(offsets, rows + 1);
+        let n = offsets.last().map_or(0, |&end| end as usize);
+        let (values, valid) = (opt_slice(values, n), opt_slice(valid, n.div_ceil(64)));
+        path_recheck_rows(opt_slice_mut(held, rows.div_ceil(64)), nrows, values, valid, offsets, bound);
+    }
 }

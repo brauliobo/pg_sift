@@ -5,8 +5,8 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::emit::{
     ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf, drive_unnest_chunk,
-    eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear, unnest_prep_cells_sel, unnest_propagate_derive_on,
-    unnest_slot_holds, unnest_slot_raising,
+    eval_arith_pairs, unnest_count_keep_bits, unnest_derive_clear, unnest_prep_cells_sel, unnest_slot_holds,
+    unnest_slot_raising,
 };
 use sift_vec::VEC_WORDS;
 #[derive(Debug)]
@@ -204,25 +204,6 @@ unsafe fn derive_inputs(nin: &[c_int], ins: &[*const c_int], out: &mut [&[i32]; 
     for ((dst, &len), &cols) in out.iter_mut().zip(nin).zip(ins) {
         *dst = unsafe { sift_pg_base::guard::opt_slice(cols, len.max(0) as usize) };
     }
-}
-pub unsafe fn sift_rs_un_propagate_derive_on(
-    ncols: c_int,
-    nel: c_int,
-    nderive: c_int,
-    nin: &[c_int],
-    ins: &[*const c_int],
-    on: &mut [bool],
-) {
-    let nd = nderive.max(0) as usize;
-    if nd == 0 || on.is_empty() {
-        return;
-    }
-    let mut d_ins: [&[i32]; 64] = [&[]; 64];
-    let on_s = unsafe {
-        derive_inputs(&nin[..nd], ins, &mut d_ins);
-        on
-    };
-    unnest_propagate_derive_on(ncols.max(0) as usize, nel.max(0) as usize, &d_ins[..nd], on_s);
 }
 pub unsafe fn sift_rs_un_prep_cells_sel(m: u32, keep: *const u64, eidx: *mut u32, bs: *mut CSiftBatchSel) {
     let m_u = m as usize;

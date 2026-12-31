@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
-    rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload,
+    rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok,
     topn_tournament_rows,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
@@ -390,29 +390,6 @@ pub unsafe fn sift_rs_topn_tournament_rows(limit: i64, offset: i64, rows_out: *m
     };
     unsafe { sift_pg_base::guard::write_opt(rows_out, r) };
     true
-}
-pub unsafe fn sift_rs_topn_partition_payload(
-    attnos: *const i16,
-    nattrs: c_int,
-    key_att: &[i16],
-    nkeys: c_int,
-    keycol_out: *mut c_int,
-    payload_out: *mut i16,
-    payload_pos_out: *mut c_int,
-) -> c_int {
-    let na = nattrs.max(0) as usize;
-    let _nk = nkeys.max(0) as usize;
-    if na == 0 {
-        return 0;
-    }
-    unsafe {
-        let at = crate::guard::opt_slice(attnos, na);
-        let ka = key_att;
-        let kc = crate::guard::opt_slice_mut(keycol_out, na);
-        let po = crate::guard::opt_slice_mut(payload_out, na);
-        let pp = crate::guard::opt_slice_mut(payload_pos_out, na);
-        topn_partition_payload(at, ka, kc, po, pp) as i32
-    }
 }
 /* ---- 5. Parallel scan stats & engine init (`par/node_pg.c`, `par/exec_pg_ext.c`) ---- */
 pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(stats: *mut CSiftAggScanStats, ws: *const CSiftAggParWorkerStats) {

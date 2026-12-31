@@ -31,15 +31,15 @@ use crate::topn::plan::{
     sift_agg_topn_count_value, sift_agg_topn_leading_key_ordered, sift_agg_topn_tournament_keys_ok,
 };
 use crate::topn::tourn::{sift_tourn_create, sift_tourn_finish, sift_tourn_free, sift_tourn_rewind, sift_tourn_run};
-use crate::unnest::tail::{sift_rs_topn_partition_payload, sift_rs_topn_tournament_rows};
+use crate::unnest::tail::sift_rs_topn_tournament_rows;
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgExecutorState};
+use sift_agg_exec::agg_tail::topn_partition_payload;
 use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_base::guard::opt_slice;
 unsafe fn tournament_rows(params: *mut u8, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
     let (mut limit, mut offset) = (0i64, 0i64);
     unsafe {
@@ -313,15 +313,13 @@ unsafe fn topn_sort_rows(
                     fmgr_info(get_opcode(eq_op), eqp.cast());
                 })?;
             }
-            st.npayload = sift_rs_topn_partition_payload(
-                st.attnos.as_ptr(),
-                nattrs as i32,
-                opt_slice(key_att.as_ptr(), spec.nkeys.max(0) as usize),
-                spec.nkeys,
-                st.keycol.as_mut_ptr(),
-                st.payload.as_mut_ptr(),
-                st.payload_pos.as_mut_ptr(),
-            ) as usize;
+            st.npayload = topn_partition_payload(
+                &st.attnos,
+                &key_att[..spec.nkeys.max(0) as usize],
+                &mut st.keycol,
+                &mut st.payload,
+                &mut st.payload_pos,
+            );
             let td = c_try(|| CreateTemplateTupleDesc(spec.nkeys + i32::from(st.npayload > 0)))?;
             for k in 0..(spec.nkeys as usize) {
                 let att = keys[k];

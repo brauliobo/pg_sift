@@ -5,7 +5,7 @@ use crate::hooks::pg_fields;
 use crate::hooks::{
     sift_rs_date_apply_strat, sift_rs_date_or_ts_safe, sift_rs_date_pli_window, sift_rs_extract_date_field,
     sift_rs_int_narrow_by, sift_rs_int_op_parse, sift_rs_int_op_range, sift_rs_int_type_range,
-    sift_rs_interval_day_bounds, sift_rs_parse_iso_date, sift_rs_trunc_unit_back_days, sift_rs_ts_apply_strat,
+    sift_rs_interval_day_bounds, sift_rs_parse_iso_date, sift_rs_trunc_unit_back_days,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -377,7 +377,7 @@ impl BoundsHost for IleBoundsHost {
         vlo: &mut i64,
         vhi: &mut i64,
     ) {
-        sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi);
+        sift_agg_exec::bounds::ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi);
     }
     fn date_pli_window(&self, is_mii: bool, delta: i32) -> Option<(i32, i32)> {
         let (mut lo, mut hi) = (0i32, 0i32);

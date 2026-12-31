@@ -1,7 +1,7 @@
 use crate::hooks::{
     SiftRsUnPairsGatherArgs, SiftRsUnSlotRaisingArgs, sift_gather_width, sift_rs_un_late_elem_mask,
-    sift_rs_un_non_attr_slot, sift_rs_un_pairs_gather, sift_rs_un_propagate_derive_on, sift_rs_un_slot_holds,
-    sift_rs_un_slot_raising, sift_un_derive_clear,
+    sift_rs_un_non_attr_slot, sift_rs_un_pairs_gather, sift_rs_un_slot_holds, sift_rs_un_slot_raising,
+    sift_un_derive_clear,
 };
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM,
@@ -542,13 +542,13 @@ pub unsafe fn late_row_gate_inner(
                 mark_slot(di, on, sl);
             }
         }
-        sift_rs_un_propagate_derive_on(
-            di.ncols,
-            di.nel,
-            di.nderive,
-            opt_slice(di.nin.as_ptr(), di.nderive.max(0) as usize),
-            opt_slice(di.r#in.as_ptr(), di.nderive.max(0) as usize),
-            opt_slice_mut(on, di.nderive.max(0) as usize),
+        let nderive = di.nderive.max(0) as usize;
+        let inputs = di.nin[..nderive].iter().zip(&di.r#in);
+        sift_agg_exec::unnest::emit::unnest_propagate_derive_on(
+            di.ncols.max(0) as usize,
+            di.nel.max(0) as usize,
+            &inputs.map(|(&n, &slots)| opt_slice(slots, n.max(0) as usize)).collect::<Vec<_>>(),
+            opt_slice_mut(on, nderive),
         );
         join_reads(pipe, di, read, &mut g)?;
         sift_un_derive_clear(di_ptr, read.cast(), on);

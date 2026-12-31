@@ -1,4 +1,3 @@
-use crate::common::opt_slice;
 use crate::guard::opt_slice_mut;
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
@@ -8,7 +7,7 @@ use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name, win_func_result_oid,
     win_spec_order_free,
 };
-use sift_agg_two::cohort::{remap_coverage_masks, xdim_keys_match};
+use sift_agg_two::cohort::remap_coverage_masks;
 pub unsafe fn sift_rs_win_func_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
     unsafe {
         if name.is_null() {
@@ -115,61 +114,6 @@ pub struct CSiftTwoGranCov {
 const _: () = {
     assert!(core::mem::size_of::<CSiftTwoGranCov>() == 40);
 };
-pub unsafe fn sift_rs_two_xdim_keys_match(
-    x_mode: u32,
-    y_mode: u32,
-    x_nkeys: c_int,
-    y_nkeys: c_int,
-    x_null_safe: u32,
-    y_null_safe: u32,
-    keeps_fact: bool,
-    require_plain_attr: bool,
-    x_kx: *const c_int,
-    y_kx: *const c_int,
-    x_fsrc: *const u32,
-    y_fsrc: *const u32,
-    x_fatt: *const c_int,
-    y_fatt: *const c_int,
-    x_ftype: *const u32,
-    y_ftype: *const u32,
-) -> bool {
-    if x_nkeys != y_nkeys || x_nkeys < 0 {
-        return false;
-    }
-    let n = x_nkeys as usize;
-    if n == 0 {
-        return x_mode == y_mode && x_null_safe == y_null_safe;
-    }
-    if x_kx.is_null()
-        || y_kx.is_null()
-        || x_fsrc.is_null()
-        || y_fsrc.is_null()
-        || x_fatt.is_null()
-        || y_fatt.is_null()
-        || x_ftype.is_null()
-        || y_ftype.is_null()
-    {
-        return false;
-    }
-    unsafe {
-        xdim_keys_match(
-            x_mode,
-            y_mode,
-            x_null_safe,
-            y_null_safe,
-            keeps_fact,
-            require_plain_attr,
-            opt_slice(x_kx, n),
-            opt_slice(y_kx, n),
-            opt_slice(x_fsrc, n),
-            opt_slice(y_fsrc, n),
-            opt_slice(x_fatt, n),
-            opt_slice(y_fatt, n),
-            opt_slice(x_ftype, n),
-            opt_slice(y_ftype, n),
-        )
-    }
-}
 pub unsafe fn sift_rs_two_remap_cov_masks(
     entries: *mut CSiftTwoGranCov,
     nentries: c_int,
