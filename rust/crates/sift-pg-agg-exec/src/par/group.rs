@@ -1,5 +1,6 @@
 use crate::abi::agg::CSiftParArenas;
-use crate::consts::SIFT_RADIX_BITS;
+use crate::consts::SIFT_PAR_GROUP_LOW;
+pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
 use crate::group::cmp::{ArenaText, CSiftArena, CSiftCompact, cmp_init, cmp_intern_reserve, cmp_reserve, sstr_put};
 use crate::par::distinct::{SIFT_ERR_WORK_MEM, SIFT_PAR_GROUP_KEY_WORDS};
 use crate::par::group_dict::{DictWorker, fold_dict_batch, seal_dict_fast, take_dict_batch_hint};
@@ -7,52 +8,21 @@ use crate::par::group_key::{
     CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, GroupRow, pgk_add, pgk_batch_bytes, pgk_put, pgk_slot_row,
     pgk_word_rec_size,
 };
+use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_agg_exec::par::kept_rows::KeptRows;
 use sift_ht::hash::hash1;
-use sift_pg_base::per_worker::PerWorker;
-use sift_pg_core::sys::runtime::shm_par::{
-    sift_err_fill, sift_radix_mark, sift_radix_publish, sift_radix_reserve_flush, sift_radix_rewind,
-};
-pub const SIFT_RADIX_PARTS: usize = 1 << SIFT_RADIX_BITS;
-use crate::consts::SIFT_RADIX_LINE;
-const SIFT_RADIX_BLOCK_FIRST: u64 = 4096;
-use crate::consts::SIFT_PAR_GROUP_LOW;
-pub use crate::consts::SIFT_PAR_GROUP_MAX_KEYS;
 pub use sift_pg_base::abi::consts::{PG_CACHE_LINE_SIZE, SIFT_ARENA_ALIGN};
+use sift_pg_base::per_worker::PerWorker;
+use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 pub const TAB_FIRST: u64 = 256;
 const TAB_PART_MAX: u64 = 16_384;
 const WORDS_CHUNK: usize = 32;
 pub const FOLD_CHUNK: usize = 16;
 pub use sift_pg_core::sys::runtime::arena::{SIFT_ERR_INVALID_PARAM, SIFT_ERR_UNSUPPORTED};
-/// C-ABI mirror of `SiftRadixStream` (`src/core/sift.h`, size 24).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRadixStream {
-    pub head: *mut c_void,
-    pub tail: *mut c_void,
-    pub nrec: u64,
-}
-/// C-ABI mirror of `SiftRadixOut` (`src/core/sift.h`, size 5760, align 64).
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRadixOut {
-    pub arena: *mut CSiftArena,
-    pub block_max: u32,
-    pub st: [CSiftRadixStream; SIFT_RADIX_PARTS],
-    pub fill: [u8; SIFT_RADIX_PARTS],
-    pub _pad: [u8; 48],
-    pub line: [[u8; SIFT_RADIX_LINE]; SIFT_RADIX_PARTS],
-}
-/// C-ABI mirror of `SiftRadixMark` (`src/core/sift.h`, size 5448).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRadixMark {
-    pub raw: [u8; 5448],
-}
 type GroupFillFn =
     unsafe extern "C" fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParGroupBatch, *mut CSiftErr) -> bool;
 type GroupEmitFn = unsafe extern "C" fn(*mut c_void, c_int, *const CSiftParGroupRow);
@@ -82,15 +52,15 @@ pub struct CSiftParGroupHooks {
 pub struct GroupFold {
     pub local: CSiftCompact,
     pub radix: bool,
-    pub raw: CSiftRadixOut,
-    pub pa: CSiftRadixOut,
+    pub raw: RadixOut,
+    pub pa: RadixOut,
     pub dict: DictWorker,
 }
-sift_pg_base::from_zeros!(CSiftRadixOut, GroupFold);
+sift_pg_base::from_zeros!(GroupFold);
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupResult {
-    pub fin: CSiftRadixOut,
+    pub fin: RadixOut,
     pub best: KeptRows<'static, ArenaText>,
 }
 #[repr(C, align(64))]
@@ -112,33 +82,6 @@ pub struct CSiftParGroup {
     pub merge: CSiftArena,
     pub folds: PerWorker<GroupFold>,
     pub results: PerWorker<GroupResult>,
-}
-#[inline]
-pub const fn radix_part(h: u64) -> u32 {
-    (h >> (64 - SIFT_RADIX_BITS)) as u32
-}
-#[inline]
-pub unsafe fn radix_fits(o: &CSiftRadixOut, bytes: u64) -> bool {
-    let a = unsafe { &*o.arena };
-    let free = (a.cap - a.used) as u64;
-    if bytes > free / 2 {
-        return false;
-    }
-    let blocks = 2 * bytes / SIFT_RADIX_BLOCK_FIRST + (SIFT_RADIX_PARTS as u64);
-    free >= 2 * bytes + blocks * (16 + SIFT_ARENA_ALIGN as u64) + (SIFT_RADIX_PARTS as u64) * u64::from(o.block_max)
-}
-#[inline]
-pub unsafe fn radix_reserve(o: &mut CSiftRadixOut, p: u32, len: u32) -> *mut c_void {
-    unsafe {
-        let pu = p as usize;
-        let fill = usize::from(o.fill[pu]);
-        if (len as usize) > SIFT_RADIX_LINE - fill {
-            return sift_radix_reserve_flush(ptr::from_mut(o).cast(), p, len);
-        }
-        o.fill[pu] = (fill + len as usize) as u8;
-        o.st[pu].nrec += 1;
-        o.line[pu].as_mut_ptr().add(fill).cast()
-    }
 }
 #[inline]
 pub const fn is_str_key(sp: &CSiftParGroupSpec, j: usize) -> bool {
@@ -196,16 +139,8 @@ pub unsafe fn table_each(
         true
     }
 }
-unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CSiftCompact, out: &mut CSiftRadixOut) -> bool {
-    unsafe {
-        let mut m = CSiftRadixMark { raw: [0; 5448] };
-        sift_radix_mark(ptr::from_ref(out).cast(), (&raw mut m).cast());
-        if table_each(sp, tab, |r| pgk_put(tab, sp, ptr::from_mut(out).cast(), true, r)) {
-            return true;
-        }
-        sift_radix_rewind(ptr::from_mut(out).cast(), (&raw const m).cast());
-        false
-    }
+unsafe fn table_to_radix(sp: &CSiftParGroupSpec, tab: &CSiftCompact, out: &mut RadixOut) -> bool {
+    out.all_or_nothing(|out| unsafe { table_each(sp, tab, |r| pgk_put(tab, sp, out, true, r)) })
 }
 unsafe fn spill_local(g: &CSiftParGroup, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
     unsafe {
@@ -228,7 +163,7 @@ unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
             return false;
         }
         if w.radix {
-            return radix_fits(&w.raw, bytes)
+            return w.raw.has_room(bytes)
                 || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
         if !{ cmp_reserve(&mut w.local, u64::from(b.n), u64::MAX) } {
@@ -263,21 +198,14 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -
                 *hi = words_hash(&k, nk, cnt_hi);
             }
             for (i, &hi) in h.iter().enumerate().take(m) {
-                let rec = radix_reserve(&mut w.raw, radix_part(hi), (8 * words) as u32).cast::<u64>();
-                if rec.is_null() {
+                let row = base + i;
+                let ok = w.raw.put(radix_part(hi), words, |rec| {
+                    for col in b.key[..nk].iter().chain(&b.arg[..nsum]) {
+                        rec.word(*col.add(row));
+                    }
+                });
+                if !ok {
                     return false;
-                }
-                let mut n = 0usize;
-                for j in 0..nk {
-                    *rec.add(n) = *b.key[j].add(base + i);
-                    n += 1;
-                }
-                for q in 0..nsum {
-                    *rec.add(n) = *b.arg[q].add(base + i);
-                    n += 1;
-                }
-                if n < words {
-                    crate::guard::opt_slice_mut(rec.add(n), words - n).fill(0);
                 }
             }
         }
@@ -306,7 +234,7 @@ fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> b
                 r.sum[m] = *b.arg[m].add(i);
             }
             let ok = if w.radix {
-                pgk_put(&w.local, sp, ptr::from_mut(&mut w.raw).cast(), false, &r)
+                pgk_put(&w.local, sp, &mut w.raw, false, &r)
             } else {
                 pgk_add(&mut w.local, &*sp, &r, ptr::null())
             };
@@ -359,7 +287,7 @@ pub unsafe extern "C" fn group_phase1(
                     false
                 })
         };
-        sift_radix_publish();
+        publish();
         ok
     }
 }
@@ -382,7 +310,7 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
         let g = &*vg.cast::<CSiftParGroup>();
         let w = &mut *g.folds.own(t as usize);
         let ok = !g.radix.load(Ordering::Relaxed) || w.radix || spill_local(g, w, err);
-        sift_radix_publish();
+        publish();
         ok
     }
 }
@@ -399,7 +327,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             }
             if g.radix.load(Ordering::Relaxed) {
                 *nparts = SIFT_RADIX_PARTS as u32;
-                sift_radix_publish();
+                publish();
 
                 return true;
             }

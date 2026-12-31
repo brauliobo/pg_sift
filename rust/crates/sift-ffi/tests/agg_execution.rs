@@ -262,52 +262,74 @@ fn par_plan_prefetch_and_bridge() {
     assert!(!sift_f2_tid_range_excludes(10 << 16, 20 << 16, false, 12 << 16, 15 << 16));
 }
 
-#[test]
-fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
-    use sift_pg_agg_exec::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_put_to};
-    use sift_pg_runtime::runtime::shm_par::{CRadixOut, CShmArena, sift_radix_init};
+/// An arena over `bytes` bytes that live as long as the test.
+fn arena(bytes: usize) -> sift_pg_agg_exec::group::cmp::CSiftArena {
+    let base = vec![0u64; bytes / 8].leak().as_mut_ptr().cast();
+    sift_pg_agg_exec::group::cmp::CSiftArena { base, cap: bytes, used: 0, high_water: 0 }
+}
 
-    let mut slab = vec![0u8; 512 * 1024];
-    let mut arena = CShmArena { base: slab.as_mut_ptr(), cap: slab.len(), used: 0, high_water: 0 };
-    let mut rout: CRadixOut = FromZeros::new_zeroed();
-    let spec = CSiftParGroupSpec {
-        nk: 1,
-        strs: 0,
-        nsum: 1,
-        float_sums: 0,
-        avg_sums: 0,
-        wide_sums: 0,
-        min_i64: 0,
-        max_i64: 0,
-        min_f64: 0,
-        max_f64: 0,
-        key1_u32: false,
-        str_nulls_last: false,
-        has_knulls: false,
-        topk: 0,
-        order: 0,
-        desc: false,
-    };
-    // SAFETY: `arena` and `rout` are valid writable structs backed by `slab`.
-    unsafe {
-        sift_radix_init(&raw mut rout, &mut arena);
-        let o = &raw mut rout;
-        for p in 0..64u32 {
-            let mut row = CSiftParGroupRow {
-                key: [0; 33],
-                str_vals: [CSiftStrRef { p: ptr::null(), len: u32::MAX }; 32],
-                count: 1,
-                sum: [0; 64],
-            };
-            row.key[0] = u64::from(p) + 100;
-            row.sum[0] = u64::from(p) * 10;
-            assert!(pgk_put_to(&spec, o.cast(), p, true, &row));
-            assert!(pgk_put_to(&spec, o.cast(), p, true, &row));
-            assert!(pgk_put_to(&spec, o.cast(), p, true, &row));
+/// A record: a number that chooses the partition, how many words follow, and those words, all equal to the number.
+fn scattered(i: u64) -> (u64, usize) {
+    (i.wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(31), if i % 5 == 0 { (i % 40) as usize } else { 0 })
+}
+
+#[test]
+fn radix_partitions_give_every_record_of_every_thread_once() {
+    use sift_pg_agg_exec::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
+    const EACH: u64 = 10_000;
+    let outs: Vec<Box<RadixOut>> = std::thread::scope(|s| {
+        let write = |t: u64| {
+            let mut out = Box::new(RadixOut::new_zeroed());
+            // SAFETY: the memory of the arena is never freed, and only this thread uses it.
+            unsafe { out.init(Box::leak(Box::new(arena(8 << 20)))) };
+            for i in t * EACH..(t + 1) * EACH {
+                let (v, n) = scattered(i);
+                assert!(out.put(radix_part(v), 2 + n, |rec| {
+                    rec.words(&[v, n as u64]);
+                    (0..n).for_each(|_| rec.word(v));
+                }));
+            }
+            publish();
+            Box::into_raw(out) as usize
+        };
+        let threads: Vec<_> = (0..4).map(|t| s.spawn(move || write(t))).collect();
+        // SAFETY: each address comes from `Box::into_raw` of its thread.
+        threads.into_iter().map(|t| unsafe { Box::from_raw(t.join().unwrap() as *mut RadixOut) }).collect()
+    });
+    let mut got = Vec::new();
+    for (part, out) in (0..SIFT_RADIX_PARTS).flat_map(|part| outs.iter().map(move |out| (part, out))) {
+        let before = got.len();
+        for mut chunk in out.chunks(part) {
+            while let [v, n, rest @ ..] = chunk {
+                let (payload, rest) = rest.split_at(*n as usize);
+                assert!(radix_part(*v) as usize == part && payload.iter().all(|word| word == v));
+                got.push((*v, *n as usize));
+                chunk = rest;
+            }
         }
-        for p in 0..64usize {
-            assert_eq!((*o).st[p].nrec, 3);
-            assert!(usize::from((*o).fill[p]) <= 64);
-        }
+        assert_eq!((got.len() - before) as u64, out.records(part));
     }
+    let mut expected: Vec<_> = (0..4 * EACH).map(scattered).collect();
+    got.sort_unstable();
+    expected.sort_unstable();
+    assert!(got == expected);
+}
+
+#[test]
+fn a_full_radix_arena_refuses_a_record_and_a_refused_batch_leaves_nothing() {
+    use sift_pg_agg_exec::par::radix_out::RadixOut;
+    let mut arena = arena(8192);
+    let mut out = RadixOut::new_zeroed();
+    // SAFETY: the arena outlives `out`, and nothing else uses it.
+    unsafe { out.init(&raw mut arena) };
+    for i in 0..9 {
+        assert!(out.put(3, 1, |rec| rec.word(i)));
+    }
+    assert!(!out.put(3, 7500, |_| ()) && out.records(3) == 9);
+    let kept = |out: &RadixOut| out.chunks(3).flatten().copied().collect::<Vec<_>>();
+    assert!(!out.all_or_nothing(|out| (0..100_000).all(|i| out.put(3 + i % 2, 3, |rec| rec.text(b"0123456789")))));
+    assert_eq!((kept(&out), out.records(3), out.records(4)), ((0..9).collect(), 9, 0));
+    assert!(out.all_or_nothing(|out| out.put(3, 3, |rec| rec.text(b"0123456789"))));
+    let text = [u64::from_ne_bytes(*b"01234567"), u64::from_ne_bytes(*b"89\0\0\0\0\0\0"), 0];
+    assert_eq!(kept(&out)[9..], text);
 }

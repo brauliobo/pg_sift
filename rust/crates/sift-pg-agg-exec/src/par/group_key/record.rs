@@ -1,13 +1,11 @@
 use crate::group::cmp::CSiftCompact;
 use crate::par::group_key::*;
+use crate::par::radix_out::{RadixOut, radix_part};
 use crate::par::tseries::CSiftParGroupBatch;
 use core::cmp::Ordering;
-use core::ffi::c_void;
-use core::mem::size_of;
 use sift_agg_exec::par::kept_rows::{Row, RowOrder};
 use sift_ht::hash::hash1;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
 pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     let n = i32::from(s.nk) + i32::from(s.nsum);
     let words = if partial {
@@ -44,95 +42,51 @@ pub unsafe fn pgk_batch_bytes(sp: &CSiftParGroupSpec, b: *const CSiftParGroupBat
         bytes
     }
 }
-#[inline]
-unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8 {
-    let pi = part as usize;
-    unsafe {
-        let ro = &mut *o;
-        let fill = u32::from(ro.fill[pi]);
-        if len > SIFT_RADIX_LINE as u32 - fill {
-            return sift_radix_reserve_flush(ro, part, len).cast::<u8>();
-        }
-        ro.fill[pi] = (fill + len) as u8;
-        ro.st[pi].nrec += 1;
-        ro.line[pi].0.as_mut_ptr().add(fill as usize)
-    }
-}
-unsafe fn put_words(o: *mut CRadixOut, part: u32, sp: &CSiftParGroupSpec, partial: bool, r: &CSiftParGroupRow) -> bool {
-    unsafe {
-        let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
-        let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
-        if dst.is_null() {
-            return false;
-        }
-        let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
-        crate::guard::copy_opt(r.key.as_ptr(), dst, nk);
+fn put_words(o: &mut RadixOut, part: u32, sp: &CSiftParGroupSpec, partial: bool, r: &CSiftParGroupRow) -> bool {
+    o.put(part, pgk_word_rec_size(sp, partial) as usize / 8, |rec| {
+        rec.words(&r.key[..sp.nk.into()]);
         if partial {
-            dst.add(nk).write(r.count);
+            rec.word(r.count);
         }
-        let start = nk + usize::from(partial);
-        crate::guard::copy_opt(r.sum.as_ptr(), dst.add(start), nsum);
-        let used = start + nsum;
-        sift_pg_base::zero::zero_slice(dst.add(used), words - used);
-        true
-    }
+        rec.words(&r.sum[..sp.nsum.into()]);
+    })
 }
 unsafe fn put_mixed(
-    o: *mut CRadixOut,
+    o: &mut RadixOut,
     part: u32,
     sp: &CSiftParGroupSpec,
     partial: bool,
     r: &CSiftParGroupRow,
     h32: &[u32; 32],
 ) -> bool {
-    unsafe {
-        let mut size = 8u64 * (u64::from(sp.nk) + u64::from(sp.nsum) + u64::from(partial));
-        for j in 0..sp.nk as usize {
-            if is_str(sp, j) {
-                size += u64::from(pad8(r.str_vals[j].len));
+    let nk = usize::from(sp.nk);
+    let texts: usize = (0..nk).filter(|&j| is_str(sp, j)).map(|j| pad8(r.str_vals[j].len) as usize / 8).sum();
+    o.put(part, nk + usize::from(sp.nsum) + usize::from(partial) + texts, |rec| {
+        for (j, &hash) in h32.iter().enumerate().take(nk) {
+            if !is_str(sp, j) {
+                rec.word(r.key[j]);
+                continue;
             }
-        }
-        if size > u64::from(u32::MAX) {
-            return false;
-        }
-        let mut q = radix_reserve_local(o, part, size as u32);
-        if q.is_null() {
-            return false;
-        }
-        for (j, &hv) in h32.iter().enumerate().take(sp.nk as usize) {
-            let text = is_str(sp, j);
-            let t = r.str_vals[j];
-            let body = if text { pad8(t.len) as usize } else { 0 };
-            let hdr = if text { (u64::from(t.len) << 32) | u64::from(hv) } else { r.key[j] };
-            sift_pg_base::guard::copy_opt(hdr.to_ne_bytes().as_ptr(), q, 8);
-            q = q.add(8);
-            if body > 0 {
-                let len = t.len as usize;
-                sift_pg_base::guard::copy_opt(t.p, q, len);
-                sift_pg_base::guard::opt_slice_mut(q.add(len), body - len).fill(0);
-                q = q.add(body);
+            let text = r.str_vals[j];
+            rec.word((u64::from(text.len) << 32) | u64::from(hash));
+            if text.len != SIFT_STR_NULL {
+                rec.text(unsafe { opt_slice(text.p, text.len as usize) });
             }
         }
         if partial {
-            sift_pg_base::guard::copy_opt(r.count.to_ne_bytes().as_ptr(), q, 8);
-            q = q.add(8);
+            rec.word(r.count);
         }
-        let sum_bytes = (sp.nsum as usize) * size_of::<u64>();
-        if sum_bytes > 0 {
-            sift_pg_base::guard::copy_opt(r.sum.as_ptr().cast::<u8>(), q, sum_bytes);
-        }
-        true
-    }
+        rec.words(&r.sum[..sp.nsum.into()]);
+    })
 }
 pub unsafe fn pgk_put(
-    c: &CSiftCompact,
-    sp: *const CSiftParGroupSpec,
-    o: *mut c_void,
+    t: &CSiftCompact,
+    spec: &CSiftParGroupSpec,
+    o: &mut RadixOut,
     partial: bool,
-    r: *const CSiftParGroupRow,
+    row: &CSiftParGroupRow,
 ) -> bool {
     unsafe {
-        let (t, spec, row) = (c, &*sp, &*r);
         let mut h32 = [0u32; 32];
         let h = if spec.strs == 0 {
             cmp_key_hash_local(t, row.key.as_ptr())
@@ -154,76 +108,54 @@ pub unsafe fn pgk_put(
             }
             acc
         };
-        let part = (h >> (64 - SIFT_RADIX_BITS)) as u32;
+        let part = radix_part(h);
         if spec.strs != 0 {
-            put_mixed(o.cast(), part, spec, partial, row, &h32)
+            put_mixed(o, part, spec, partial, row, &h32)
         } else {
-            put_words(o.cast(), part, spec, partial, row)
+            put_words(o, part, spec, partial, row)
         }
     }
 }
 pub unsafe fn pgk_put_to(
-    sp: *const CSiftParGroupSpec,
-    o: *mut c_void,
+    sp: &CSiftParGroupSpec,
+    o: &mut RadixOut,
     part: u32,
     partial: bool,
-    r: *const CSiftParGroupRow,
+    row: &CSiftParGroupRow,
 ) -> bool {
-    unsafe {
-        let (spec, row) = (&*sp, &*r);
-        let h32 = [0u32; 32];
-        if spec.strs != 0 {
-            put_mixed(o.cast(), part, spec, partial, row, &h32)
-        } else {
-            put_words(o.cast(), part, spec, partial, row)
-        }
+    if sp.strs != 0 {
+        unsafe { put_mixed(o, part, sp, partial, row, &[0; 32]) }
+    } else {
+        put_words(o, part, sp, partial, row)
     }
 }
-pub unsafe fn pgk_parse(
-    sp: *const CSiftParGroupSpec,
+/// Reads the record at the start of `rec` and returns its words. The texts of `row` point into `rec`.
+pub fn pgk_parse(
+    sp: &CSiftParGroupSpec,
     partial: bool,
-    b: *const u8,
-    r: *mut CSiftParGroupRow,
-    h32: *mut u32,
-) -> u32 {
-    unsafe {
-        let (spec, row) = (&*sp, &mut *r);
-        let mut q = b;
-        for j in 0..spec.nk as usize {
-            let mut x_b = [0u8; 8];
-            sift_pg_base::guard::copy_opt(q, x_b.as_mut_ptr(), 8);
-            q = q.add(8);
-            let x = u64::from_ne_bytes(x_b);
-            if !is_str(spec, j) {
-                row.key[j] = x;
-            } else {
-                let len = (x >> 32) as u32;
-                row.str_vals[j] = CSiftStrRef { p: q, len };
-                *h32.add(j) = x as u32;
-                q = q.add(pad8(len) as usize);
-            }
+    rec: &[u64],
+    row: &mut CSiftParGroupRow,
+    h32: &mut [u32; SIFT_PAR_GROUP_MAX_KEYS],
+) -> usize {
+    let mut at = 0;
+    for j in 0..usize::from(sp.nk) {
+        let word = rec[at];
+        at += 1;
+        if !is_str(sp, j) {
+            row.key[j] = word;
+            continue;
         }
-        row.count = 1;
-        if partial {
-            let mut cnt_b = [0u8; 8];
-            sift_pg_base::guard::copy_opt(q, cnt_b.as_mut_ptr(), 8);
-            row.count = u64::from_ne_bytes(cnt_b);
-        }
-        let sum_bytes = (spec.nsum as usize) * size_of::<u64>();
-        if sum_bytes > 0 {
-            sift_pg_base::guard::copy_opt(
-                q.add(if partial { 8 } else { 0 }),
-                row.sum.as_mut_ptr().cast::<u8>(),
-                sum_bytes,
-            );
-        }
-        if spec.strs != 0 {
-            let diff = (q.offset_from(b)) as u32;
-            diff + 8 * (u32::from(partial) + spec.nsum as u32)
-        } else {
-            pgk_word_rec_size(&*sp, partial)
-        }
+        let len = (word >> 32) as u32;
+        let text = &rec[at..][..pad8(len) as usize / 8];
+        row.str_vals[j] = CSiftStrRef { p: text.as_ptr().cast(), len };
+        h32[j] = word as u32;
+        at += text.len();
     }
+    row.count = if partial { rec[at] } else { 1 };
+    at += usize::from(partial);
+    let nsum = usize::from(sp.nsum);
+    row.sum[..nsum].copy_from_slice(&rec[at..][..nsum]);
+    if sp.strs != 0 { at + nsum } else { pgk_word_rec_size(sp, partial) as usize / 8 }
 }
 fn nulls_apart(a: bool, b: bool, nulls_last: bool) -> Ordering {
     if nulls_last { a.cmp(&b) } else { b.cmp(&a) }

@@ -369,7 +369,7 @@ unsafe extern "C" fn grp_fill_cb(
 unsafe extern "C" fn grp_emit_cb(ctx: *mut c_void, worker: i32, row: *const crate::shared::CSiftParGroupRow) {
     unsafe {
         let r = &*ctx.cast::<UnParState>();
-        sift_agg_gsink_emit(r.sink.cast(), worker, row.cast());
+        sift_agg_gsink_emit(r.sink.cast(), worker, &*row.cast());
     }
 }
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {

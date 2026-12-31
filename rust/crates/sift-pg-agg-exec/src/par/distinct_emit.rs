@@ -4,12 +4,12 @@ use crate::par::distinct::{
     dist_mm_offer, dist_pay_last, dist_pay_mm, keytab_at, keytab_key, keytab_pay, rec_bytes,
 };
 use crate::par::distinct_p2::CSiftDuPair;
-use crate::par::group::SIFT_RADIX_PARTS;
 use crate::par::keytab::CSiftTabKey;
+use crate::par::radix_out::SIFT_RADIX_PARTS;
 use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 unsafe fn row_add(
     d: &CSiftParDistinct,
     row: &mut CSiftParDistinctRow,
@@ -106,12 +106,6 @@ pub unsafe extern "C" fn sift_par_distinct_each(
         }
     }
 }
-struct DistInputCtx {
-    d: *const CSiftParDistinct,
-    w: *const DistScan,
-    fn_val: EachValueFn,
-    arg: *mut c_void,
-}
 fn input_key(d: &CSiftParDistinct, w: &DistScan, id: u32, direct: &mut u64) -> CSiftTabKey {
     if d.direct {
         *direct = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
@@ -120,14 +114,10 @@ fn input_key(d: &CSiftParDistinct, w: &DistScan, id: u32, direct: &mut u64) -> C
         unsafe { keytab_key(keytab_at(&w.keys, id)) }
     }
 }
-unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len: u32) -> bool {
+unsafe fn input_values(d: &CSiftParDistinct, w: &DistScan, chunk: &[u64], val_cb: EachValueFn, arg: *mut c_void) {
     unsafe {
-        let ctx = &*arg.cast::<DistInputCtx>();
-        let (d, w) = (&*ctx.d, &*ctx.w);
-        let rb = rec_bytes(d);
-        for at in (0..len as usize).step_by(rb) {
-            let mut pair = CSiftDuPair::default();
-            sift_pg_base::guard::copy_opt(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
+        for rec in chunk.chunks_exact(rec_bytes(d) / size_of::<u64>()) {
+            let pair = CSiftDuPair::from_words([rec[0], rec.get(1).copied().unwrap_or(0)]);
             let mut direct = 0u64;
             let id = if d.grouped { pair.gid1 - 1 } else { 0 };
             let key = input_key(d, w, id, &mut direct);
@@ -137,9 +127,8 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
             } else {
                 CSiftStrRef { p: ptr::null(), len: 0 }
             };
-            (ctx.fn_val)(ctx.arg, key.w, CSiftStrRef { p: key.p, len: key.len }, pair.val, str_val);
+            val_cb(arg, key.w, CSiftStrRef { p: key.p, len: key.len }, pair.val, str_val);
         }
-        true
     }
 }
 pub unsafe fn sift_par_distinct_each_input(
@@ -151,7 +140,6 @@ pub unsafe fn sift_par_distinct_each_input(
     unsafe {
         let d = &*d_raw;
         for w in d.scans.sealed() {
-            let mut input = DistInputCtx { d, w, fn_val: val_cb, arg };
             for id in 0..w.keys.count {
                 let pay = keytab_pay(&w.keys, keytab_at(&w.keys, id));
                 if *pay == 0 {
@@ -168,12 +156,9 @@ pub unsafe fn sift_par_distinct_each_input(
                 row_emit(d, &mut r, &mm, row_cb, arg);
             }
             for p in 0..SIFT_RADIX_PARTS {
-                sift_radix_scan(
-                    ptr::from_ref(&w.raw).cast(),
-                    p as u32,
-                    Some(input_values_chunk),
-                    ptr::from_mut(&mut input).cast(),
-                );
+                for chunk in w.raw.chunks(p) {
+                    input_values(d, w, chunk, val_cb, arg);
+                }
             }
         }
     }

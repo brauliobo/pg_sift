@@ -1,5 +1,6 @@
-use crate::par::group::{CSiftParGroup, CSiftParGroupHooks, GroupFold, SIFT_RADIX_PARTS, fail_mem};
+use crate::par::group::{CSiftParGroup, CSiftParGroupHooks, GroupFold, fail_mem};
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, float_sum_nan_rule, pgk_put};
+use crate::par::radix_out::SIFT_RADIX_PARTS;
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
 use core::ffi::c_int;
@@ -60,7 +61,7 @@ fn promote_fexact(w: &mut GroupFold, slot_idx: usize, slots: usize) -> bool {
         if !w.dict.slots[slot_idx].fexact.is_null() {
             return true;
         }
-        let a = &mut *w.raw.arena;
+        let a = &mut *w.local.arena;
         let ptr = a.alloc(slots * 32, 8, true).cast::<Acc>();
         if ptr.is_null() {
             return false;
@@ -163,7 +164,7 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: 
         if !acc.active {
             continue;
         }
-        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local, sp, ptr::from_mut(&mut w.pa).cast(), true, r)) };
+        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local, sp, &mut w.pa, true, r)) };
         if !ok {
             return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
         }
@@ -193,7 +194,7 @@ pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBat
                 }
             }
             if found_slot.is_none() && n_act < DICT_SLOTS {
-                let a = &mut *w.raw.arena;
+                let a = &mut *w.local.arena;
                 let need = slots * (if dh.has_fsum { 24 } else { 8 });
                 let free = a.cap.saturating_sub(a.used);
                 if need <= free / 3 {
@@ -372,7 +373,7 @@ unsafe fn spill_dict_batch_from(
                     Acc::of_f64_sum(*dh.fvals.add(r), 1)
                 };
                 let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fsum);
-                if !pgk_put(&w.local, &g.sp, ptr::from_mut(&mut w.raw).cast(), false, &row) {
+                if !pgk_put(&w.local, &g.sp, &mut w.raw, false, &row) {
                     return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
                 }
             }
@@ -390,7 +391,7 @@ pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Resul
                 can_fast = false;
             }
             for p in 0..SIFT_RADIX_PARTS {
-                if wt.raw.st[p].nrec > 0 || wt.pa.st[p].nrec > 0 {
+                if wt.raw.records(p) > 0 || wt.pa.records(p) > 0 {
                     can_fast = false;
                     break;
                 }

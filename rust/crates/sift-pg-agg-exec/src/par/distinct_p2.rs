@@ -3,11 +3,11 @@ use crate::group::cmp::CSiftArena;
 use crate::host::{sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash};
 use crate::par::distinct::{CSiftParDistinct, DistOut, DistScan};
 use crate::par::keytab::{CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_keytab_init, sift_keytab_intern_hashed};
-use core::ffi::{c_int, c_void};
+use crate::par::radix_out::RadixOut;
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_ht::hash::du64_pair_hash;
-use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 const DIST_TILE: usize = 256;
 const DIST_FIRST_CAP: u64 = 1024;
 const DIST_PART_MAX: u64 = 16_384;
@@ -19,7 +19,18 @@ pub struct CSiftDuPair {
     pub gid1: u32,
     pub h32: u32,
 }
-type SiftRadixChunkFn = unsafe extern "C" fn(arg: *mut c_void, data: *const u8, len: u32) -> bool;
+impl CSiftDuPair {
+    /// As it is stored in a record.
+    #[inline]
+    pub const fn words(self) -> [u64; 2] {
+        [self.val, self.gid1 as u64 | (self.h32 as u64) << 32]
+    }
+    #[inline]
+    pub const fn from_words([val, ids]: [u64; 2]) -> Self {
+        Self { val, gid1: ids as u32, h32: (ids >> 32) as u32 }
+    }
+}
+type ChunkFn = for<'a> unsafe fn(&mut P2<'a>, &'a DistScan, &[u64]) -> bool;
 #[inline]
 const fn dist_pay_mm(d: &CSiftParDistinct, m: u32) -> usize {
     (1 + (d.sp.nsum as u32) + 3 * m) as usize
@@ -77,7 +88,6 @@ struct P2<'a> {
     d: &'a CSiftParDistinct,
     scans: &'a [DistScan],
     t: usize,
-    src: &'a DistScan,
     work: *mut CSiftArena,
     k2: CSiftKeyTab,
     v2: CSiftKeyTab,
@@ -87,10 +97,10 @@ struct P2<'a> {
     count: u64,
     zero: bool,
 }
-impl P2<'_> {
+impl<'a> P2<'a> {
     unsafe fn tab_open(&mut self, part: u32) -> bool {
         unsafe {
-            let bound: u64 = self.scans.iter().map(|w| w.raw.st[part as usize].nrec).sum();
+            let bound: u64 = self.scans.iter().map(|w| w.raw.records(part as usize)).sum();
             let grouped = self.d.grouped;
             let cap_max = if grouped { 4 * DIST_PART_MAX } else { DIST_PART_MAX };
             let want = (bound.min(cap_max) * 2).max(DIST_FIRST_CAP);
@@ -139,79 +149,59 @@ impl P2<'_> {
         }
         true
     }
-    unsafe fn scan_threads(&mut self, part: u32, agg: bool, cb: SiftRadixChunkFn) -> bool {
-        unsafe {
-            self.scans.iter().all(|w| {
-                self.src = w;
-                let radix = if agg { &w.agg } else { &w.raw };
-                sift_radix_scan(ptr::from_ref(radix).cast(), part, Some(cb), ptr::from_mut(self).cast())
-            })
-        }
+    unsafe fn scan_threads(&mut self, part: u32, from: fn(&DistScan) -> &RadixOut, fold: ChunkFn) -> bool {
+        let scans: &'a [DistScan] = self.scans;
+        scans.iter().all(|src| from(src).chunks(part as usize).all(|chunk| unsafe { fold(self, src, chunk) }))
     }
 }
-unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
+unsafe fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<P2<'_>>();
-        let total = len as usize;
-        for off in (0..total).step_by(DIST_TILE * 8) {
-            let m = ((total - off) / 8).min(DIST_TILE);
-            let vals = data.add(off).cast::<u64>();
-            if !p.tab_room(m as u32) {
+        for vals in chunk.chunks(DIST_TILE) {
+            if !p.tab_room(vals.len() as u32) {
                 return false;
             }
-            if !p.zero {
-                if crate::guard::opt_slice(vals, m).contains(&0) {
-                    p.zero = true;
-                }
-            }
-            p.count += u64::from(sift_du64_dedup_slice(p.flat, p.cap, vals, m as u32));
+            p.zero = p.zero || vals.contains(&0);
+            p.count += u64::from(sift_du64_dedup_slice(p.flat, p.cap, vals.as_ptr(), vals.len() as u32));
         }
         true
     }
 }
-unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
+unsafe fn text_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<P2<'_>>();
-        let src_vals = &p.src.vals;
-        let bytes = crate::guard::opt_slice(data, (len as usize) & !7);
-        for chunk in bytes.chunks_exact(8) {
-            let code =
-                u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
-            if keytab_intern_of(&mut p.v2, keytab_at(src_vals, code as u32)) == SIFT_KEYTAB_NONE {
+        for &code in chunk {
+            if keytab_intern_of(&mut p.v2, keytab_at(&src.vals, code as u32)) == SIFT_KEYTAB_NONE {
                 return false;
             }
         }
         true
     }
 }
-unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
+unsafe fn agg_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<P2<'_>>();
-        let (src_keys, d) = (&p.src.keys, p.d);
+        let (src_keys, d) = (&src.keys, p.d);
         let (nsum, nmm) = (usize::from(d.sp.nsum), u32::from(d.sp.nmm));
         let mm_max = u16::from(d.sp.mm_max);
         let pay_last = dist_pay_last(d);
         let words = 1 + pay_last;
-        for off in (0..len as usize).step_by(words * 8) {
-            let rec = data.add(off).cast::<u64>();
-            let e = keytab_at(src_keys, (*rec) as u32);
+        for rec in chunk.chunks_exact(words) {
+            let e = keytab_at(src_keys, rec[0] as u32);
             let id = keytab_intern_of(&mut p.k2, e);
             if id == SIFT_KEYTAB_NONE {
                 return false;
             }
             let pay = keytab_pay(&p.k2, keytab_at(&p.k2, id));
             for m in 0..=nsum {
-                *pay.add(m) = (*pay.add(m)).wrapping_add(*rec.add(1 + m));
+                *pay.add(m) = (*pay.add(m)).wrapping_add(rec[1 + m]);
             }
             for m in 0..nmm {
                 let mm_off = dist_pay_mm(d, m);
-                let s = rec.add(1 + mm_off);
-                if *s.add(1) != 0 {
+                let s = &rec[1 + mm_off..][..3];
+                if s[1] != 0 {
                     dist_mm_offer_borrow(
                         pay.add(mm_off),
                         ((mm_max >> m) & 1) != 0,
-                        crate::abi::pg_leaves::u64_p::<u8>(*s).cast_const(),
-                        (*s.add(1) - 1) as u32,
+                        crate::abi::pg_leaves::u64_p::<u8>(s[0]).cast_const(),
+                        (s[1] - 1) as u32,
                     );
                 }
             }
@@ -220,24 +210,25 @@ unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> b
         true
     }
 }
-unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
+unsafe fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<P2<'_>>();
-        let (d, src) = (p.d, p.src);
+        let d = p.d;
         let (direct, vstr) = (d.direct, d.sp.vstr);
         let as_written = direct && !vstr;
         let pay_last = dist_pay_last(d);
         let tab: &CSiftKeyTab = if direct { &p.scans[p.t].keys } else { &p.k2 };
         let distinct = keytab_pay(tab, keytab_at(tab, 0)).add(pay_last);
         let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
-        let total = len as usize;
-        for off in (0..total).step_by(DIST_TILE * size_of::<CSiftDuPair>()) {
-            let m = ((total - off) / size_of::<CSiftDuPair>()).min(DIST_TILE);
+        let (pairs, _) = chunk.as_chunks::<2>();
+        for pairs in pairs.chunks(DIST_TILE) {
+            let m = pairs.len();
             if !p.tab_room(m as u32) {
                 return false;
             }
             let mut tile = [CSiftDuPair::default(); DIST_TILE];
-            sift_pg_base::guard::copy_opt(data.add(off), tile.as_mut_ptr().cast::<u8>(), m * size_of::<CSiftDuPair>());
+            for (dst, &words) in tile.iter_mut().zip(pairs) {
+                *dst = CSiftDuPair::from_words(words);
+            }
             if !as_written {
                 for dst_p in &mut tile[..m] {
                     let rp = *dst_p;
@@ -317,7 +308,6 @@ pub unsafe fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: 
             d,
             scans,
             t: t as usize,
-            src: &scans[t as usize],
             work,
             k2: zero_tab,
             v2: zero_tab,
@@ -341,23 +331,23 @@ pub unsafe fn sift_dist_phase2(d: &CSiftParDistinct, t: c_int, part: u32, work: 
         }
         if grouped {
             return if direct {
-                p.tab_open(part) && p.scan_threads(part, false, pair_chunk)
+                p.tab_open(part) && p.scan_threads(part, |w| &w.raw, pair_chunk)
             } else {
                 p.tab_open(part)
-                    && p.scan_threads(part, true, agg_chunk)
-                    && p.scan_threads(part, false, pair_chunk)
+                    && p.scan_threads(part, |w| &w.agg, agg_chunk)
+                    && p.scan_threads(part, |w| &w.raw, pair_chunk)
                     && keys_out(&p)
             };
         }
         let w = &mut *d.results.own(t as usize);
         if vstr {
-            if !p.scan_threads(part, false, text_chunk) {
+            if !p.scan_threads(part, |w| &w.raw, text_chunk) {
                 return false;
             }
             w.cnt += u64::from(p.v2.count);
             return true;
         }
-        if !(p.tab_open(part) && p.scan_threads(part, false, flat_chunk)) {
+        if !(p.tab_open(part) && p.scan_threads(part, |w| &w.raw, flat_chunk)) {
             return false;
         }
         w.cnt += p.count + u64::from(p.zero);

@@ -5,12 +5,13 @@ use crate::distinct::exact::{SIFT_DIST_CACHE_BYTES, SIFT_DIST_CACHE_SLOTS};
 use crate::group::cmp::CSiftArena;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct_p2::{CSiftDuPair, sift_dist_phase2};
-use crate::par::group::{CSiftRadixOut, SIFT_ARENA_ALIGN, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve};
+use crate::par::group::SIFT_ARENA_ALIGN;
 use crate::par::group_p2::alloc_per_worker;
 use crate::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_init_direct,
     sift_keytab_intern_hashed,
 };
+use crate::par::radix_out::{RadixOut, SIFT_RADIX_PARTS, publish, radix_part};
 use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
@@ -21,7 +22,7 @@ use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
 use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
+use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
 pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 type DistFillFn =
@@ -105,8 +106,8 @@ pub struct DistScan {
     pub cache: *mut CSiftDistCache,
     pub keys: CSiftKeyTab,
     pub vals: CSiftKeyTab,
-    pub raw: CSiftRadixOut,
-    pub agg: CSiftRadixOut,
+    pub raw: RadixOut,
+    pub agg: RadixOut,
 }
 #[repr(C, align(64))]
 #[derive(Debug)]
@@ -262,8 +263,8 @@ pub unsafe extern "C" fn sift_par_distinct_create(
                 fail_mem(err, c"parallel distinct: an arena is too small for the tables");
                 return ptr::null_mut();
             }
-            sift_radix_init((&raw mut wt.raw).cast(), (state as *mut CSiftArena).cast());
-            sift_radix_init((&raw mut wt.agg).cast(), (state as *mut CSiftArena).cast());
+            wt.raw.init(state);
+            wt.agg.init(state);
             let ok_k = if d.direct {
                 sift_keytab_init_direct(&mut wt.keys, state, d.ks, d.sp.direct_lo, d.sp.direct_n)
             } else {
@@ -310,18 +311,9 @@ fn row_key(
     }
 }
 #[inline]
-unsafe fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: *const u8, len: usize) -> bool {
-    unsafe {
-        if dist_cache_seen(w.cache, hash, 0, rec, len) {
-            return true;
-        }
-        let dst = radix_reserve(&mut w.raw, radix_part(route), len as u32).cast::<u8>();
-        if dst.is_null() {
-            return false;
-        }
-        sift_pg_base::guard::copy_opt(rec, dst, len);
-        true
-    }
+unsafe fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: &[u64]) -> bool {
+    let seen = unsafe { dist_cache_seen(w.cache, hash, 0, rec.as_ptr().cast(), size_of_val(rec)) };
+    seen || w.raw.put(radix_part(route), rec.len(), |r| r.words(rec))
 }
 unsafe fn rows_in(
     d: &CSiftParDistinct,
@@ -410,7 +402,7 @@ unsafe fn rows_in(
                 }
                 let val_u64 = u64::from(vid);
                 if !d.grouped {
-                    if !put_value(w, kh, kh, ptr::from_ref(&val_u64).cast(), size_of::<u64>()) {
+                    if !put_value(w, kh, kh, &[val_u64]) {
                         return false;
                     }
                     continue;
@@ -432,7 +424,7 @@ unsafe fn rows_in(
                 put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct)
             } else {
                 let h = du64_mix(v);
-                put_value(w, h, h, ptr::from_ref(&v).cast(), size_of::<u64>())
+                put_value(w, h, h, &[v])
             };
             if !ok {
                 return false;
@@ -454,7 +446,7 @@ unsafe fn put_du_pair(
     unsafe {
         let rec = CSiftDuPair { val, gid1: kid + 1, h32: if store_h32 { ph as u32 } else { 0 } };
         let route = if d.direct { ph } else { hs[i] };
-        put_value(w, route, ph, ptr::from_ref(&rec).cast(), size_of::<CSiftDuPair>())
+        put_value(w, route, ph, &rec.words())
     }
 }
 unsafe extern "C" fn distinct_phase1(
@@ -489,7 +481,7 @@ unsafe extern "C" fn distinct_phase1(
         };
         let wt = &mut *d.scans.own(t as usize);
         let need_raw = u64::from(b.n) * (rec_bytes(d) as u64);
-        if !radix_fits(&wt.raw, need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
+        if !wt.raw.has_room(need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
             return fail_mem(err, c"parallel distinct: the arena of a thread has no room for a batch");
         }
         if !hs.is_null() {
@@ -501,7 +493,7 @@ unsafe extern "C" fn distinct_phase1(
         }
         let hashes = crate::guard::opt_slice(hs, b.n as usize);
         let ok = rows_in(d, wt, &b, hashes, kids);
-        sift_radix_publish();
+        publish();
         ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for the keys")
     }
 }
@@ -514,24 +506,20 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
             let w = &mut *d.scans.own(t as usize);
             let words = 1 + dist_pay_last(d);
             let total = u64::from(w.keys.count) * (words as u64) * 8;
-            if !radix_fits(&w.agg, total) {
+            if !w.agg.has_room(total) {
                 false
             } else {
-                let mut all_ok = true;
-                for id in 0..w.keys.count {
+                (0..w.keys.count).all(|id| {
                     let e = keytab_at(&w.keys, id);
-                    let rec = radix_reserve(&mut w.agg, radix_part(*e), (words * 8) as u32).cast::<u64>();
-                    if rec.is_null() {
-                        all_ok = false;
-                        break;
-                    }
-                    *rec = u64::from(id);
-                    sift_pg_base::guard::copy_opt(keytab_pay(&w.keys, e), rec.add(1), words - 1);
-                }
-                all_ok
+                    let pay = crate::guard::opt_slice(keytab_pay(&w.keys, e), words - 1);
+                    w.agg.put(radix_part(*e), words, |rec| {
+                        rec.word(id.into());
+                        rec.words(pay);
+                    })
+                })
             }
         };
-        sift_radix_publish();
+        publish();
         ok || fail_mem(err, c"parallel distinct: the arena of a thread has no room for its keys")
     }
 }

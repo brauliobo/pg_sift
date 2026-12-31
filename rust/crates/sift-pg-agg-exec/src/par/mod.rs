@@ -55,6 +55,8 @@ pub mod radix;
 #[cfg(feature = "host-pg")]
 pub mod radix_io;
 #[cfg(feature = "host-pg")]
+pub mod radix_out;
+#[cfg(feature = "host-pg")]
 pub mod rows;
 #[cfg(feature = "host-pg")]
 pub mod run;

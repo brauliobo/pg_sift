@@ -67,7 +67,7 @@ pub struct CSiftAggPinRun {
     w: [PinWorkerRows; SIFT_PAR_MAX_THREADS],
 }
 unsafe extern "C" fn pin_emit_cb(a: *mut c_void, w: c_int, r: *const CSiftParGroupRow) {
-    unsafe { sift_agg_gsink_emit(((*a.cast::<CSiftAggPinRun>()).sink).cast(), w, r.cast()) };
+    unsafe { sift_agg_gsink_emit(((*a.cast::<CSiftAggPinRun>()).sink).cast(), w, &*r) };
 }
 unsafe extern "C" fn pin_fill_cb(
     a: *mut c_void,

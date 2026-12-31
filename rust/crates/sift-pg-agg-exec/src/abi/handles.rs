@@ -4,9 +4,9 @@ use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, pwt_pg_entry,
 };
 use crate::abi::vec::CSiftBatchSel;
-use crate::par::group::CSiftRadixOut;
-use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
-use crate::par::gsink::{sift_rs_gsink_emit, sift_rs_gsink_parse_next, sift_rs_gsink_records};
+use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
+use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, pgk_parse, pgk_put_to};
+use crate::par::radix_out::RadixOut;
 use crate::par::wordsink::{
     sift_rs_par_words_drop, sift_rs_par_words_halted, sift_rs_par_words_new, sift_rs_par_words_out,
     sift_rs_par_words_refused, sift_rs_par_words_reset, sift_rs_par_words_sink,
@@ -34,7 +34,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_ARENA_ALIGN, SIFT_PAR_MAX_THREADS};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::arena::sift_arena_create;
-use sift_pg_core::sys::runtime::shm_par::{sift_radix_init, sift_radix_scan};
 use sift_pg_sys::pg::ProcessInterrupts;
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
@@ -250,17 +249,12 @@ pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut S
 }
 /* ---- SiftAggGSink ---- */
 #[repr(C)]
-struct GSinkStream {
-    arena: *mut c_void,
-    out: CSiftRadixOut,
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggGSink {
     gs: CSiftParGroupSpec,
     nthreads: c_int,
     full: AtomicBool,
-    s: [*mut GSinkStream; SIFT_PAR_MAX_THREADS],
+    s: [*mut RadixOut; SIFT_PAR_MAX_THREADS],
 }
 pub unsafe extern "C" fn sift_agg_gsink_new(
     cx: *mut HostMemCtx,
@@ -275,61 +269,43 @@ pub unsafe extern "C" fn sift_agg_gsink_new(
             (*k).nthreads = nthreads;
             (*k).full.store(false, Ordering::Relaxed);
             for t in 0..(nthreads as usize) {
-                let st =
-                    mcxt_alloc_aligned(cx, size_of::<GSinkStream>(), SIFT_ARENA_ALIGN, false)?.cast::<GSinkStream>();
-                (*st).arena = c_try(|| sift_arena_create(cx, bytes))?.cast();
-                sift_radix_init((&raw mut (*st).out).cast(), (*st).arena.cast());
+                let st = mcxt_alloc_aligned(cx, size_of::<RadixOut>(), SIFT_ARENA_ALIGN, true)?.cast::<RadixOut>();
+                (*st).init(c_try(|| sift_arena_create(cx, bytes))?.cast());
                 (*k).s[t] = st;
             }
             Ok(k)
         })
     }
 }
-pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: *const c_void) {
+pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: &CSiftParGroupRow) {
     unsafe {
         let k = &*k;
-        let st = k.s[worker as usize];
-        sift_rs_gsink_emit(&raw const k.gs, (&raw mut (*st).out).cast(), &raw const k.full, row);
+        if !pgk_put_to(&k.gs, &mut *k.s[worker as usize], 0, true, row) {
+            k.full.store(true, Ordering::Relaxed);
+        }
     }
 }
 pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
     unsafe { (*k).full.load(Ordering::Relaxed) }
 }
 pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
-    unsafe {
-        let mut outs = [ptr::null(); SIFT_PAR_MAX_THREADS];
-        let k = &*k;
-        for t in 0..(k.nthreads as usize) {
-            outs[t] = (&raw const (*k.s[t]).out).cast();
-        }
-        sift_rs_gsink_records(outs.as_ptr(), k.nthreads)
-    }
+    unsafe { (&(*k).s)[..(*k).nthreads as usize].iter().map(|&out| (*out).records(0)).sum() }
 }
 type GSinkFoldFn = unsafe extern "C" fn(*mut c_void, *const CSiftParGroupRow);
-#[repr(C)]
-struct GSinkDrain {
-    gs: *const CSiftParGroupSpec,
-    fold: Option<GSinkFoldFn>,
-    arg: *mut c_void,
-}
-unsafe extern "C" fn gsink_drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bool {
-    unsafe {
-        let d = &*arg.cast::<GSinkDrain>();
-        let mut off = 0u32;
-        let mut row = core::mem::MaybeUninit::<CSiftParGroupRow>::uninit();
-        while sift_rs_gsink_parse_next(d.gs, b, len, &raw mut off, row.as_mut_ptr().cast()) {
-            if let Some(fold) = d.fold {
-                fold(d.arg, row.as_ptr());
-            }
-        }
-        true
-    }
-}
 pub unsafe extern "C" fn sift_agg_gsink_drain(k: *mut CSiftAggGSink, fold: Option<GSinkFoldFn>, arg: *mut c_void) {
+    let Some(fold) = fold else {
+        return;
+    };
     unsafe {
-        let mut d = GSinkDrain { gs: &raw const (*k).gs, fold, arg };
-        for t in 0..((*k).nthreads as usize) {
-            sift_radix_scan((&raw const (*(*k).s[t]).out).cast(), 0, Some(gsink_drain_chunk), (&raw mut d).cast());
+        let k = &*k;
+        for &out in &k.s[..k.nthreads as usize] {
+            for mut rem in (*out).chunks(0) {
+                while !rem.is_empty() {
+                    let mut row = CSiftParGroupRow::new_zeroed();
+                    rem = &rem[pgk_parse(&k.gs, true, rem, &mut row, &mut [0; SIFT_PAR_GROUP_MAX_KEYS])..];
+                    fold(arg, &row);
+                }
+            }
         }
     }
 }

@@ -1,6 +1,5 @@
 //! Integration tests for live C-ABI FFI exports (`sift-shm`, `sift-quarantine`, `sift-maint`).
 
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -26,10 +25,9 @@ use sift_pg_runtime::runtime::shm_budget::{
     sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
 use sift_pg_runtime::runtime::shm_par::{
-    CAtomicBound, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32, sift_bound_i64,
-    sift_bound_init, sift_bound_key_f32, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill,
-    sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek, sift_errlatch_post, sift_radix_init, sift_radix_mark,
-    sift_radix_publish, sift_radix_reserve_flush, sift_radix_rewind, sift_radix_scan,
+    CAtomicBound, CShmErr, CShmErrLatch, sift_bound_f32, sift_bound_i64, sift_bound_init, sift_bound_key_f32,
+    sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill, sift_errlatch_get, sift_errlatch_init,
+    sift_errlatch_peek, sift_errlatch_post,
 };
 use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::RelFileLocator;
@@ -57,17 +55,8 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
     );
 }
 
-unsafe extern "C" fn collect_radix_bytes(arg: *mut c_void, data: *const u8, len: u32) -> bool {
-    // SAFETY: `arg` points to a test `Vec<u8>` and `data` holds `len` readable bytes.
-    unsafe {
-        let out = &mut *arg.cast::<Vec<u8>>();
-        out.extend_from_slice(core::slice::from_raw_parts(data, len as usize));
-    }
-    true
-}
-
 #[test]
-fn shm_par_errlatch_topk_radix_morsel_and_budget() {
+fn shm_par_errlatch_bound_morsel_and_budget() {
     // 1. ErrLatch + err_fill
     let mut latch = CShmErrLatch {
         state: AtomicU32::new(99),
@@ -110,46 +99,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     assert!(sift_bound_key_f32(-1.5) < sift_bound_key_f32(2.25));
     assert_eq!(sift_bound_f32(sift_bound_key_f32(-3.5)), -3.5);
 
-    // 3. Radix output + mark/rewind
-    #[repr(C, align(64))]
-    struct Slab([u8; 65536]);
-    let mut r_slab = Slab([0u8; 65536]);
-    let mut r_arena = CShmArena { base: r_slab.0.as_mut_ptr(), cap: r_slab.0.len(), used: 0, high_water: 0 };
-    let mut rout = CRadixOut {
-        arena: ptr::null_mut(),
-        block_max: 0,
-        st: [sift_pg_runtime::runtime::shm_par::CRadixStream { head: ptr::null_mut(), tail: ptr::null_mut(), nrec: 0 };
-            64],
-        fill: [0; 64],
-        line: [CRadixLine([0; 64]); 64],
-    };
-    let mut rmark = CRadixMark {
-        arena: 0,
-        tail: [ptr::null_mut(); 64],
-        used: [0; 64],
-        nrec: [0; 64],
-        fill: [0; 64],
-        line: [[0; 64]; 64],
-    };
-    // SAFETY: valid aligned radix structs and arena.
-    unsafe {
-        sift_radix_init(&mut rout, &mut r_arena);
-        let p0 = sift_radix_reserve_flush(&mut rout, 3, 64);
-        assert!(!p0.is_null());
-        ptr::write_bytes(p0.cast::<u8>(), 0xAA, 64);
-        sift_radix_mark(&rout, &mut rmark);
-        let p1 = sift_radix_reserve_flush(&mut rout, 3, 80);
-        assert!(!p1.is_null());
-        ptr::write_bytes(p1.cast::<u8>(), 0xBB, 80);
-        sift_radix_rewind(&mut rout, &rmark);
-        sift_radix_publish();
-        let mut collected = Vec::<u8>::new();
-        assert!(sift_radix_scan(&rout, 3, Some(collect_radix_bytes), (&mut collected as *mut Vec<u8>).cast()));
-        assert_eq!(collected.len(), 64);
-        assert!(collected.iter().all(|&b| b == 0xAA));
-    }
-
-    // 4. MorselQueue init/claim/drain/theta
+    // 3. MorselQueue init/claim/drain/theta
     let local = LocalMorselQueue::<62>::default();
     let queue = local.queue();
     assert!(queue.init(&[10, 6, 4], Some(&[100, 60, 40]), 4));
@@ -158,7 +108,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     let claimed: u32 = (0..4).filter_map(|p| queue.claim(p)).map(|m| m.n).sum();
     assert_eq!(claimed + queue.drain(), 20);
 
-    // 6. SHM admission ledger
+    // 4. SHM admission ledger
     assert_eq!(sift_rs_admit_limit_bytes(1024), 1024 * 1024);
     assert_eq!(sift_rs_admit_pressure(1000, 700, 50), 0);
     assert_eq!(sift_rs_admit_pressure(1000, 700, 100), 1);

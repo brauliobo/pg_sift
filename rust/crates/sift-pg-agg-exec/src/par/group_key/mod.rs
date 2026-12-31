@@ -16,10 +16,9 @@ use sift_abi::acc::Acc;
 use sift_abi::float::NanRule;
 use sift_agg_vexpr::group::agg_nan_op_index;
 use sift_ht::hash::{hash_lenpfx, hash1};
-use sift_pg_core::sys::runtime::shm_par::CRadixOut;
 use sift_simd::agg::f8_cmp;
 const ROWS_HALF_SLOT_MAX: u64 = 1u64 << 31;
-use crate::consts::{CMP_NO_ID, SIFT_RADIX_BITS, SIFT_RADIX_LINE};
+use crate::consts::CMP_NO_ID;
 pub use crate::par::derive::CSiftStrRef;
 /// C-ABI mirror of `SiftParGroupSpec` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
@@ -277,7 +276,4 @@ const _: () = {
     assert!(offset_of!(CSiftParGroupSpec, topk) == 76);
     assert!(size_of::<CSiftParGroupRow>() == 1296);
     assert!(offset_of!(CSiftParGroupRow, count) == 776);
-    assert!(offset_of!(CRadixOut, st) == 16);
-    assert!(offset_of!(CRadixOut, fill) == 1552);
-    assert!(offset_of!(CRadixOut, line) == 1664);
 };
