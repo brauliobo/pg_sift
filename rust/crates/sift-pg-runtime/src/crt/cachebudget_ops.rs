@@ -108,12 +108,13 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
             let self_te = if self_c.is_null() { s.find_tracked_entry(cx) } else { core::ptr::null_mut() };
             let cx_parent = sift_r3_host_mcxt_parent(cx);
             let old_ate = if self_c.is_null() && self_te.is_null() && !cx_parent.is_null() {
-                s.ancestor_tracked_entry(cx_parent)
+                s.ancestor_tracked_entry(cx_parent.as_ref())
             } else {
                 core::ptr::null_mut()
             };
             let new_owner = s.find_container_raw(parent);
-            let new_ate = if new_owner.is_null() { s.ancestor_tracked_entry(parent) } else { core::ptr::null_mut() };
+            let new_ate =
+                if new_owner.is_null() { s.ancestor_tracked_entry(parent.as_ref()) } else { core::ptr::null_mut() };
             let need_sync_new = !new_owner.is_null() && {
                 let owner = &*new_owner;
                 sift_r3_host_mcxt_firstchild(owner.cx) != owner.last_head
@@ -150,7 +151,7 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                 }
             }
             sift_r3_host_mcxt_set_parent(cx, parent);
-            if !self_c.is_null() && !s.in_budget(parent) {
+            if !self_c.is_null() && !s.in_budget(parent.as_ref()) {
                 let active: Vec<*mut CEntrySlot> = s.active_entries.iter().map(|&a| a as *mut CEntrySlot).collect();
                 for te in active {
                     if (&*te).owner == self_c {
@@ -232,9 +233,9 @@ pub unsafe fn sift_rs_r3_cache_resync_context(cx: *mut HostMemCtx, err: *mut Sif
     }
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
-        let te = s.ancestor_tracked_entry(cx);
+        let te = s.ancestor_tracked_entry(unsafe { cx.as_ref() });
         if !te.is_null() {
-            if !s.in_budget(unsafe { &*te }.cx) {
+            if !s.in_budget(unsafe { (*te).cx.as_ref() }) {
                 detach_tracked_entry(&mut s, te);
             } else {
                 let _ = resync_entry(&mut s, te);
@@ -276,8 +277,8 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
             let te = if c.is_null() { s.find_tracked_entry(cx) } else { core::ptr::null_mut() };
             {
                 let parent = sift_r3_host_mcxt_parent(cx);
-                let ate = if s.in_budget(cx) && c.is_null() && te.is_null() {
-                    s.ancestor_tracked_entry(parent)
+                let ate = if s.in_budget(cx.as_ref()) && c.is_null() && te.is_null() {
+                    s.ancestor_tracked_entry(parent.as_ref())
                 } else {
                     core::ptr::null_mut()
                 };
@@ -329,7 +330,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut u8) -> Result<(), SiftError
     unsafe {
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr.cast());
-        let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx));
+        let tracked = !cx.is_null() && CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
         sift_r3_host_pfree(ptr.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(cx));
@@ -345,7 +346,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(hash: *mut u8) -> Result<(), 
             let p = sift_r3_host_mcxt_parent(c);
             (c, p)
         };
-        let tracked = CACHE.with(|c| c.borrow().in_budget(cx));
+        let tracked = CACHE.with(|c| c.borrow().in_budget(cx.as_ref()));
         sift_r3_host_hash_destroy(hash.cast());
         if tracked {
             return host_result!(sift_rs_r3_cache_resync_context(survivor));
