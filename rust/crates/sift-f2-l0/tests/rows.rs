@@ -3,22 +3,26 @@ use std::rc::Rc;
 
 use sift_alloc::{Budget, BudgetVec};
 use sift_f2_l0::batch_wire::BatchHeader;
-use sift_f2_l0::rows::batch::{GranuleBatch, Pick, batch_tids, decode_batch, encode_batches};
+use sift_f2_l0::rows::batch::{GranuleBatch, Pick, batch_tids, encode_batches};
 use sift_f2_l0::rows::{
     Cell, CellRow, ColumnSource, GranuleReader, Kind, Layout, Limits, RowHead, Rows, SortKey, Value,
 };
 use sift_host::SiftError;
 
-/// Finds one row at address 42 in every granule.
-struct OneRow;
+/// Finds the same rows in every granule.
+struct SameRows(Rows);
 
-impl GranuleReader for OneRow {
-    fn decode(&mut self, _: &[u8], _: &Pick<'_>, _: &mut Rows) -> Result<(), SiftError> {
-        Ok(())
+impl GranuleReader for SameRows {
+    fn rows(&mut self, _: &[u8], _: &Pick<'_>) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError> {
+        Ok((heads(&self.0), ByColumn { rows: &self.0, short: None }))
     }
     fn tids(&mut self, _: &[u8]) -> Result<Vec<u64>, SiftError> {
-        Ok(vec![42])
+        Ok(self.0.tids().to_vec())
     }
+}
+
+fn heads(rows: &Rows) -> Vec<RowHead> {
+    rows.tids().iter().map(|&tid| RowHead { tid, xmin: 3, ..RowHead::default() }).collect()
 }
 
 fn no_granule(_: Range<usize>) -> Result<GranuleBatch, SiftError> {
@@ -143,8 +147,9 @@ fn short_runs_are_compact_and_long_ones_granules() {
     let header = BatchHeader { nrows: 40, compact: false, bytes: 104, xmin: 4, cmin: 0 };
     assert_eq!(BatchHeader::read(&batches[1]).unwrap(), header);
     assert_eq!((&batches[1][16..56], &batches[1][56..96]), (&rows.keys()[15][..], &rows.keys()[54][..]));
-    let tids = |batch: &[u8]| batch_tids(batch, rows.layout(), &mut OneRow);
+    let tids = |batch: &[u8]| batch_tids(batch, rows.layout(), &mut SameRows(three_rows()));
     assert_eq!(tids(&batches[0]).unwrap(), (0..15).collect::<Vec<_>>());
+    assert_eq!(tids(&batches[1]).unwrap(), [30, 10, 20]);
     assert_eq!(tids(&batches[2]).unwrap(), (55..60).collect::<Vec<_>>());
     assert!(encode_batches(&rows, no_granule).unwrap().is_none());
 }
@@ -170,8 +175,24 @@ fn every_cut_of_a_batch_is_refused() {
     for len in 0..batch.len() {
         let mut out = Rows::new(layout(), Limits::default(), Budget::new(1 << 30)).unwrap();
         let pick = Pick::default();
-        assert!(decode_batch(&batch[..len], &pick, &mut OneRow, &mut out).is_err());
+        assert!(out.append_batch(&batch[..len], &pick, &mut SameRows(three_rows())).is_err());
     }
+}
+
+#[test]
+fn a_compact_batch_and_a_granule_add_their_rows_to_those_before() {
+    let from = three_rows();
+    let compact = encode_batches(&from, no_granule).unwrap().unwrap().remove(0);
+    let mut granule = vec![0; 104];
+    granule[0] = 3;
+    granule[4] = 104;
+    let mut rows = Rows::new(layout(), Limits::default(), Budget::new(1 << 30)).unwrap();
+    for batch in [&compact[..], &granule] {
+        rows.append_batch(batch, &Pick::default(), &mut SameRows(three_rows())).unwrap();
+    }
+    assert_eq!(rows.tids(), [30, 10, 20, 30, 10, 20]);
+    assert_eq!((&rows.keys()[..3], &rows.keys()[3..]), (from.keys(), from.keys()));
+    assert_eq!(floats(&rows), [floats(&from), floats(&from)].concat());
 }
 
 #[test]
@@ -205,7 +226,7 @@ impl ColumnSource for ByColumn<'_> {
 #[test]
 fn rows_appended_by_column_equal_rows_pushed() {
     let from = three_rows();
-    let heads: Vec<RowHead> = from.tids().iter().map(|&tid| RowHead { tid, xmin: 3, ..RowHead::default() }).collect();
+    let heads = heads(&from);
     let mut rows = Rows::new(layout(), Limits::default(), Budget::new(1 << 30)).unwrap();
     for short in [None, Some(1), Some(3)] {
         let done = rows.append(&heads, &mut ByColumn { rows: &from, short });

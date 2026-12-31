@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use crate::batch_wire::{
     BatchHeader, CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE_TAGGED, get_varint, take_slice,
 };
-use crate::rows::cell::{Cell, CellRow, Value};
+use crate::rows::cell::{Cell, CellRow, ColumnSource, Value};
 use crate::rows::layout::{Kind, Layout};
 use crate::rows::table::{RowHead, Rows};
 use crate::wire::{INVALID_XID, SIFT_BOUND_BYTES, unzigzag, zigzag};
@@ -26,7 +26,8 @@ pub type GranuleBatch = Option<(usize, BudgetVec<u8>)>;
 
 /// Reads the batches which hold a granule instead of compact rows.
 pub trait GranuleReader {
-    fn decode(&mut self, batch: &[u8], pick: &Pick<'_>, out: &mut Rows) -> Result<(), SiftError>;
+    /// The heads of the rows which `pick` takes from `batch`, and their values.
+    fn rows(&mut self, batch: &[u8], pick: &Pick<'_>) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError>;
     fn tids(&mut self, batch: &[u8]) -> Result<Vec<u64>, SiftError>;
 }
 
@@ -286,62 +287,65 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Appends the rows which `pick` takes from `batch` to `out`, whose layout wrote it.
-pub fn decode_batch(
-    batch: &[u8],
-    pick: &Pick<'_>,
-    granules: &mut impl GranuleReader,
-    out: &mut Rows,
-) -> Result<(), SiftError> {
-    let header = BatchHeader::read(batch)?;
-    if !header.compact {
-        return granules.decode(batch, pick, out);
-    }
-    let layout = std::rc::Rc::clone(out.shared_layout());
-    let mut reader = Reader::new(batch, &header);
-    let mut cells = vec![Cell::NULL; layout.ncols()];
-    let elems = layout.kinds().iter().map(|_| BudgetVec::new(out.budget()));
-    let mut elems: Vec<BudgetVec<Cell<'_>>> = elems.collect::<Result<_, _>>()?;
-    for _ in 0..header.nrows {
-        let tid = reader.next_tid()?;
-        let wanted = pick.tid.is_none_or(|want| want == tid);
-        if !wanted && header.nrows == 1 {
-            return Ok(());
+impl Rows {
+    /// Appends the rows which `pick` takes from `batch`, which has the layout of these rows.
+    pub fn append_batch(
+        &mut self,
+        batch: &[u8],
+        pick: &Pick<'_>,
+        granules: &mut impl GranuleReader,
+    ) -> Result<(), SiftError> {
+        let header = BatchHeader::read(batch)?;
+        if !header.compact {
+            let (heads, mut values) = granules.rows(batch, pick)?;
+            return self.append(&heads, &mut values);
         }
-        reader.top_cells(&layout, &mut cells)?;
-        for group in layout.groups() {
-            let count = cells[group.col].elem_count();
-            let taken = pick.takes(group.col);
-            for &col in &group.members {
-                let to = &mut elems[col];
-                to.clear();
-                reader.elems(layout.kinds()[col], count, |cell| {
-                    if taken {
-                        to.push(cell)?;
-                    }
-                    Ok(())
-                })?;
+        let layout = std::rc::Rc::clone(self.shared_layout());
+        let mut reader = Reader::new(batch, &header);
+        let mut cells = vec![Cell::NULL; layout.ncols()];
+        let elems = layout.kinds().iter().map(|_| BudgetVec::new(self.budget()));
+        let mut elems: Vec<BudgetVec<Cell<'_>>> = elems.collect::<Result<_, _>>()?;
+        for _ in 0..header.nrows {
+            let tid = reader.next_tid()?;
+            let wanted = pick.tid.is_none_or(|want| want == tid);
+            if !wanted && header.nrows == 1 {
+                return Ok(());
+            }
+            reader.top_cells(&layout, &mut cells)?;
+            for group in layout.groups() {
+                let count = cells[group.col].elem_count();
+                let taken = pick.takes(group.col);
+                for &col in &group.members {
+                    let to = &mut elems[col];
+                    to.clear();
+                    reader.elems(layout.kinds()[col], count, |cell| {
+                        if taken {
+                            to.push(cell)?;
+                        }
+                        Ok(())
+                    })?;
+                }
+            }
+            if !wanted {
+                continue;
+            }
+            for &col in layout.top() {
+                if !pick.takes(col) {
+                    cells[col] = Cell::NULL;
+                }
+            }
+            let key = match pick.cols {
+                None => layout.key_of(|col| cells[col].int(), Some(tid))?,
+                Some(_) => [0; SIFT_BOUND_BYTES],
+            };
+            let head = RowHead { tid, xmin: header.xmin, cmin: header.cmin, subxid: INVALID_XID };
+            self.push(head, key, &CellRow { cells: &cells, elems: &elems })?;
+            if pick.tid.is_some() {
+                break;
             }
         }
-        if !wanted {
-            continue;
-        }
-        for &col in layout.top() {
-            if !pick.takes(col) {
-                cells[col] = Cell::NULL;
-            }
-        }
-        let key = match pick.cols {
-            None => layout.key_of(|col| cells[col].int(), Some(tid))?,
-            Some(_) => [0; SIFT_BOUND_BYTES],
-        };
-        let head = RowHead { tid, xmin: header.xmin, cmin: header.cmin, subxid: INVALID_XID };
-        out.push(head, key, &CellRow { cells: &cells, elems: &elems })?;
-        if pick.tid.is_some() {
-            break;
-        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// The heap addresses of the rows in `batch`.
