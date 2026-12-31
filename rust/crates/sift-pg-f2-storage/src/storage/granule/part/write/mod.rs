@@ -45,26 +45,54 @@ fn zone_add_float(z: &mut CZone, v: f64) {
 }
 fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
     unsafe {
-        let is_float = col.kind == (SIFT_CELL_F8 as i32);
-        let nulls = opt_slice(col.isnull, nv as usize);
-        let floats = if is_float { opt_slice(col.f, nv as usize) } else { &[] };
-        let ints = if col.kind == SIFT_CELL_INT as i32 { opt_slice(col.i, nv as usize) } else { &[] };
+        let n = nv as usize;
+        let nulls = opt_slice(col.isnull, n);
         z.flags = SIFT_ZONE_NONE;
         z.nnull = 0;
-        for r in 0..nv as usize {
-            if !nulls.is_empty() && nulls[r] {
-                z.nnull += 1;
-            } else if is_float {
-                zone_add_float(z, floats[r]);
-            } else if col.kind != (SIFT_CELL_INT as i32) {
-                continue;
-            } else if (z.flags & SIFT_ZONE_NONE) != 0 {
-                let v = ints[r];
-                z.set_i64(v, v);
-                z.flags &= !SIFT_ZONE_NONE;
+        if col.kind == SIFT_CELL_INT as i32 {
+            let ints = opt_slice(col.i, n);
+            let (mut lo, mut hi, mut any) = (i64::MAX, i64::MIN, false);
+            if nulls.is_empty() {
+                for &v in ints {
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                }
+                any = !ints.is_empty();
             } else {
-                let v = ints[r];
-                z.set_i64(z.min_i64().min(v), z.max_i64().max(v));
+                for (&is_null, &v) in nulls.iter().zip(ints) {
+                    if is_null {
+                        z.nnull += 1;
+                    } else {
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                z.set_i64(lo, hi);
+                z.flags &= !SIFT_ZONE_NONE;
+            }
+        } else if col.kind == SIFT_CELL_F8 as i32 {
+            let floats = opt_slice(col.f, n);
+            if nulls.is_empty() {
+                for &v in floats {
+                    zone_add_float(z, v);
+                }
+            } else {
+                for (&is_null, &v) in nulls.iter().zip(floats) {
+                    if is_null {
+                        z.nnull += 1;
+                    } else {
+                        zone_add_float(z, v);
+                    }
+                }
+            }
+        } else {
+            for &is_null in nulls {
+                if is_null {
+                    z.nnull += 1;
+                }
             }
         }
     }
@@ -164,19 +192,56 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
             (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
         ) as u64;
         let nc = rows.ncols as usize;
+        let nrows = rows.nrows as usize;
         let cols = opt_slice(rows.cols, nc);
         let lim = cap.min(from + max_rows);
-        for cur in from..lim {
-            let fits = cols.iter().all(|col| {
-                let offsets = opt_slice(col.eoff, rows.nrows as usize + 1);
-                offsets.is_empty()
-                    || u64::from(offsets[cur as usize + 1] - offsets[from as usize]) <= SIFT_GRANULE_ROWS as u64
-            });
-            bytes += row_string_bytes(rows, cur);
-            if !fits || (cur > from && bytes > max_bytes) {
-                break;
+        let mut flat_lens: Vec<&[u32]> = Vec::new();
+        let mut has_groups = false;
+        for col in cols {
+            if !col.eoff.is_null() {
+                has_groups = true;
+                continue;
             }
-            to = cur + 1;
+            if col.group1 > 0 && !cols[col.group1 as usize - 1].eoff.is_null() {
+                has_groups = true;
+                continue;
+            }
+            if !col.slen.is_null() {
+                flat_lens.push(opt_slice(col.slen, nrows));
+            }
+            let xplen = col_xplen(col);
+            if !xplen.is_null() {
+                flat_lens.push(opt_slice(xplen, nrows));
+            }
+        }
+        if !has_groups {
+            if flat_lens.is_empty() {
+                to = lim;
+            } else {
+                for cur in from..lim {
+                    let cu = cur as usize;
+                    for lens in &flat_lens {
+                        bytes += u64::from(lens[cu]);
+                    }
+                    if cur > from && bytes > max_bytes {
+                        break;
+                    }
+                    to = cur + 1;
+                }
+            }
+        } else {
+            for cur in from..lim {
+                let fits = cols.iter().all(|col| {
+                    let offsets = opt_slice(col.eoff, nrows + 1);
+                    offsets.is_empty()
+                        || u64::from(offsets[cur as usize + 1] - offsets[from as usize]) <= SIFT_GRANULE_ROWS as u64
+                });
+                bytes += row_string_bytes(rows, cur);
+                if !fits || (cur > from && bytes > max_bytes) {
+                    break;
+                }
+                to = cur + 1;
+            }
         }
         if to == from {
             row_elems_fit_impl((SIFT_GRANULE_ROWS as u64) + 1)?;
