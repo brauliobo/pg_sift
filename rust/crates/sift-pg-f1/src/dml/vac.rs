@@ -1,15 +1,13 @@
-use crate::dml::c_prims::{ptr_at, rel_off};
+use crate::dml::core_orch::F1TblRel;
 use crate::dml::mvcc::Deletion;
 use crate::table::common::tbl_pg_val;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
-use crate::tomb::runtime::sift_rs_f1_tomb_sync;
 use crate::xact;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CSiftTomb};
-use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_table_f1::vac_engine::{
     F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction, xid_precedes,
@@ -19,39 +17,29 @@ sift_pg_base::pg_backend_local! {
 }
 /// Transaction and tombstone lookups of one relation whose state outlives the oracle.
 #[derive(Copy, Clone)]
-pub(crate) struct VacOracle {
-    tomb: *mut CSiftTombLog,
+pub(crate) struct VacOracle<'a> {
+    st: &'a F1TblRel,
 }
-impl VacOracle {
-    /// # Safety
-    /// `st` is the live state of an open relation and stays valid while the oracle or a walk of it exists.
-    pub(crate) unsafe fn new(st: *const HostTableState) -> Self {
-        // SAFETY: the caller passes a live state, which embeds its tombstone log.
-        let tomb = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
-        Self { tomb: tomb.cast() }
+impl<'a> VacOracle<'a> {
+    pub(crate) const fn new(st: &'a F1TblRel) -> Self {
+        Self { st }
     }
     pub(crate) fn tomb_log(&self) -> *mut CSiftTombLog {
-        self.tomb
+        self.st.tomb_ptr()
     }
     fn log(&mut self) -> &mut CSiftTombLog {
-        // SAFETY: `new` requires a live state, so its log is live, and a borrow ends before the next lookup.
-        unsafe { &mut *self.tomb }
+        // SAFETY: `self.st` is a live `F1TblRel` with an initialized tombstone log, and the borrow ends before the next lookup.
+        unsafe { &mut *self.st.tomb_ptr() }
     }
     pub(crate) fn chain_root(&mut self, key: u64) -> Result<u64, SiftError> {
         self.log().hot_root(key)
     }
     pub(crate) fn walk(&self) -> Result<TombWalk, SiftError> {
-        // SAFETY: `new` requires a live state, so its log is live.
-        unsafe { TombWalk::new(self.tomb) }
+        // SAFETY: `self.st` holds a live initialized tombstone log.
+        unsafe { TombWalk::new(self.st.tomb_ptr()) }
     }
 }
-/// # Safety
-/// `rel` is an open relation and `oracle` was made from its state.
-pub(crate) unsafe fn sync_all_tombs(rel: *mut HostRel, oracle: &VacOracle) -> Result<(), SiftError> {
-    // SAFETY: the caller passes an open relation; its log and the directory slot of the log are live.
-    unsafe { sift_rs_f1_tomb_sync(rel, oracle.tomb, (*(*oracle.tomb).dir).cast(), true) }
-}
-impl F1VacOracle for VacOracle {
+impl F1VacOracle for VacOracle<'_> {
     fn xid_did_commit(&mut self, xid: u32) -> Result<bool, SiftError> {
         xact::did_commit(xid)
     }
@@ -91,7 +79,7 @@ pub(crate) unsafe extern "C" fn vac_index_dead_has(ip: *mut CItemPointerData, ba
 }
 pub(crate) struct TombKeep<'a> {
     pub batch: &'a mut F1VacBatch,
-    pub oracle: VacOracle,
+    pub oracle: VacOracle<'a>,
 }
 impl TombKeep<'_> {
     pub(crate) fn keep(&mut self, e: CSiftTomb) -> Result<Option<CSiftTomb>, SiftError> {

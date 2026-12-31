@@ -1,5 +1,6 @@
 //! The insert versions of rows in segments that are not frozen yet.
-use crate::dml::c_prims::{mcxt_create_small_here, rd_at, rel_off};
+use crate::dml::c_prims::mcxt_create_small_here;
+use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::with_gcache;
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::dml::mvcc::unit_inserts;
@@ -55,8 +56,8 @@ impl SegmentVersions {
         dir: *const c_void,
         cxt: *mut HostMemCtx,
     ) -> Result<*mut Self, SiftError> {
-        // SAFETY: the caller passes both directories.
-        let (segs, current) = unsafe { (segs_of(dir), segs_of(rd_at(st, rel_off::DIR))) };
+        // SAFETY: the caller passes a live table state and directory.
+        let (segs, current) = unsafe { (segs_of(dir), F1TblRel::from_host(st).dir_segs_copy()) };
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
             let units = match with_gcache(st, |gc| gc.ver_group(entry.generation).cloned()) {
@@ -69,7 +70,7 @@ impl SegmentVersions {
             };
             groups.push(VersionGroup { entry: *entry, units });
         }
-        let live: Vec<u64> = segs.iter().chain(current).map(|s| s.generation).collect();
+        let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
         with_gcache(st, |gc| gc.retain_ver_groups(&live));
         let versions = Self { rel, cxt, groups, open: None, unit: None, xmin: Vec::new(), cmin: Vec::new() };
         // SAFETY: the context drops the value before its memory goes.

@@ -1,7 +1,6 @@
 //! Deletes, updates and locks single rows of a table.
 use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_UPDATE};
 use crate::consts::SIFT_TOMB_LOCK;
-use crate::dml::c_prims::{scan_off, wr_at};
 use crate::dml::core::{free_row_rs, store_tuple_free_rs};
 use crate::dml::leaf::{SIFT_TBL_OPT_HOT_UPDATE, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
@@ -25,8 +24,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
 use sift_pg_col::host::types::SIFT_TOMB_DELETE;
-use sift_pg_sys::pg::MinimalTupleData;
-use sift_pg_sys::pg::{ItemPointerSet, TM_FailureData};
+use sift_pg_sys::pg::{ItemPointerSet, MinimalTupleData, TM_FailureData, TupleTableSlot};
 use sift_table_f1::core_gscan_engine::{
     TM_DELETED, TM_OK, TM_UPDATED, TombClaimAction, TombClaimOpts, TombDelState, eval_tomb_claim,
 };
@@ -221,11 +219,12 @@ unsafe fn update(
     let flags = if hot { TOMB_HOT } else { 0 };
     let mut replaced =
         CSiftTomb { key: tid_key(old), xid: stamp.xid, cid, kind: SIFT_TOMB_UPDATE, flags, seq: 0, succ: 0 };
-    // SAFETY: the tuple lives as long as `new`; the slot is a slot of PostgreSQL with these fields.
+    // SAFETY: the tuple lives as long as `new`; `slot` is a live `TupleTableSlot`.
     unsafe {
         let tid = t.append(new.tuple.cast(), stamp, &mut replaced)?;
-        wr_at(slot, scan_off::slot_tid(), tid);
-        wr_at(slot, scan_off::slot_table_oid(), sift_r3_host_rel_oid(t.rel()));
+        let pg_slot = &mut *slot.cast::<TupleTableSlot>();
+        ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
+        pg_slot.tts_tableOid = sift_r3_host_rel_oid(t.rel());
     }
     if published {
         t.read_tuple(old, row)?;
@@ -280,8 +279,10 @@ unsafe fn lock(
 /// # Safety
 /// `slot` holds the inserted row.
 unsafe fn complete_speculative(t: &mut F1Table<'_>, slot: *mut HostSlot, keep: bool) -> Result<(), SiftError> {
-    // SAFETY: a slot of PostgreSQL has its row address at this offset.
-    let tid = unsafe { crate::dml::c_prims::rd_at::<CItemPointerData>(slot, scan_off::slot_tid()) };
+    // SAFETY: `slot` is a live `TupleTableSlot`.
+    let pg_tid = unsafe { (*slot.cast::<TupleTableSlot>()).tts_tid };
+    let tid =
+        CItemPointerData { bi_hi: pg_tid.ip_blkid.bi_hi, bi_lo: pg_tid.ip_blkid.bi_lo, ip_posid: pg_tid.ip_posid };
     if !keep {
         t.flag_record(tid, SIFT_TBL_REC_DEAD, 0)?;
         return host::count_delete(t.rel());

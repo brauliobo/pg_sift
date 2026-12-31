@@ -1,12 +1,12 @@
 //! An open table of Format 1 together with its state in this backend.
 use crate::abi::consts::EXCLUSIVE_LOCK;
 use crate::c::sift_host_limit_get;
-use crate::dml::c_prims::{ptr_at, rd_at, rel_off};
-use crate::dml::core::{append_rs, fetch_lazy_rs, fetch_tuple_rs, free_row_rs, rec_flag_rs, refresh_rs, st_opts};
-use crate::dml::core_orch::tbl_rel_impl;
+use crate::dml::core::{append, free_row_rs, rec_flag, refresh};
+use crate::dml::core_fetch::{fetch_row, fetch_tuple};
+use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::key_tid;
 use crate::dml::mvcc::CSiftTblRowVer;
-use crate::dml::vac_exec::auto_defrag_tick_rs;
+use crate::dml::vac_exec::auto_defrag_tick;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::pg::externs::sift_r3_host_rel_oid;
 use crate::store::host::rel_name_string;
@@ -14,7 +14,6 @@ use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::common::raise_pg_err;
 use crate::table::f2::pg as host;
 use crate::tomb::abi::CSiftTombLog;
-use crate::tomb::runtime::sift_rs_f1_tomb_sync;
 use crate::tomb::tomb::CSiftTomb;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -44,10 +43,9 @@ pub(crate) fn in_context<R>(rel: &HostRel, f: impl FnOnce() -> Result<R, SiftErr
     result
 }
 /// An open table and its cached state.
-#[derive(Debug)]
 pub(crate) struct F1Table<'r> {
     rel: &'r HostRel,
-    st: *mut HostTableState,
+    st: &'r F1TblRel,
 }
 impl<'r> F1Table<'r> {
     /// # Safety
@@ -55,13 +53,14 @@ impl<'r> F1Table<'r> {
     /// the same table is in use during a call of this one.
     pub(crate) unsafe fn open(rel: *mut HostRel) -> Result<Self, SiftError> {
         // SAFETY: the caller passes an open relation.
-        Ok(unsafe { Self::with_state(rel, tbl_rel_impl(rel)?.cast()) })
+        let host = unsafe { &*rel };
+        Ok(Self { rel: host, st: tbl_rel(host)? })
     }
     /// # Safety
     /// As [`open`](Self::open), and `st` is the state of `rel`.
-    pub(crate) const unsafe fn with_state(rel: *mut HostRel, st: *mut HostTableState) -> Self {
+    pub(crate) unsafe fn with_state(rel: *mut HostRel, st: *mut HostTableState) -> Self {
         // SAFETY: the caller keeps the promises.
-        Self { rel: unsafe { &*rel }, st }
+        Self { rel: unsafe { &*rel }, st: unsafe { F1TblRel::from_host(st) } }
     }
     pub(crate) const fn rel(&self) -> *mut HostRel {
         ptr::from_ref(self.rel).cast_mut()
@@ -69,13 +68,12 @@ impl<'r> F1Table<'r> {
     pub(crate) const fn host(&self) -> &'r HostRel {
         self.rel
     }
-    pub(crate) const fn state(&self) -> *mut HostTableState {
-        self.st
+    pub(crate) fn state(&self) -> *mut HostTableState {
+        self.st.as_host()
     }
     /// The identity of the file, and the generation of its tombstones.
     pub(crate) fn version(&self) -> (u32, u32, u64) {
-        // SAFETY: the state holds both numbers and its log.
-        unsafe { (rd_at(self.st, rel_off::RELID), rd_at(self.st, rel_off::RELNUMBER), (*self.tombs()).generation) }
+        (self.st.relid.get(), self.st.relnumber.get(), self.st.tomb_generation())
     }
     /// Runs `f` with the table named in the context of its errors.
     pub(crate) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
@@ -84,36 +82,31 @@ impl<'r> F1Table<'r> {
     pub(crate) fn name(&self) -> String {
         rel_name_string(self.rel())
     }
-    fn tombs(&self) -> *mut CSiftTombLog {
-        // SAFETY: the state has its tombstone log at this offset.
-        unsafe { ptr_at(self.st.cast(), rel_off::TOMB) }.cast()
-    }
     pub(crate) fn log(&mut self) -> &mut CSiftTombLog {
         // SAFETY: the state owns its log, and only this value uses it while the borrow lives.
-        unsafe { &mut *self.tombs() }
+        unsafe { &mut *self.st.tomb_ptr() }
     }
     /// Reads the directory and the tombstones that others published.
     pub(crate) fn sync(&mut self) -> Result<(), SiftError> {
-        refresh_rs(self.rel(), self.st)?;
+        refresh(self.rel(), self.st)?;
         self.sync_tombs()
     }
     pub(crate) fn sync_tombs(&mut self) -> Result<(), SiftError> {
-        // SAFETY: the table is open, and its log points to its directory.
-        unsafe { sift_rs_f1_tomb_sync(self.rel(), self.tombs(), (*(*self.tombs()).dir).cast(), false) }
+        self.st.tomb_sync_all_res(self.rel(), false)
     }
     pub(crate) fn defrag_tick(&mut self) -> Result<(), SiftError> {
-        auto_defrag_tick_rs(self.rel(), self.st)
+        auto_defrag_tick(self.rel(), self.st)
     }
     pub(crate) fn option(&self, option: usize) -> bool {
-        f1_opt_bool_rs(st_opts(self.st), option)
+        f1_opt_bool_rs(self.st.opts.get(), option)
     }
     pub(crate) fn add_tomb(&mut self, key: u64, stamp: TombStamp, succ: u64) -> Result<(), SiftError> {
-        host::tomb_append(self.rel(), self.tombs().cast(), key, stamp.xid, stamp.cid, 0, succ, stamp.kind)
+        host::tomb_append(self.rel(), self.st.tomb_ptr().cast(), key, stamp.xid, stamp.cid, 0, succ, stamp.kind)
     }
     /// The row without its tuple; `None` when it does not exist.
     pub(crate) fn find(&mut self, tid: CItemPointerData) -> Result<Option<CSiftTblRowVer>, SiftError> {
         let mut row = CSiftTblRowVer::default();
-        Ok(fetch_lazy_rs(self.rel(), self.st, tid, &mut row)?.then_some(row))
+        Ok(fetch_row(self.rel(), self.st, tid, &mut row, true)?.then_some(row))
     }
     pub(crate) fn exists(&mut self, key: u64) -> Result<bool, SiftError> {
         let mut row = self.find(key_tid(key))?;
@@ -122,7 +115,7 @@ impl<'r> F1Table<'r> {
     }
     /// Reads the tuple of a row that `find` found.
     pub(crate) fn read_tuple(&mut self, tid: CItemPointerData, row: &mut CSiftTblRowVer) -> Result<(), SiftError> {
-        fetch_tuple_rs(self.rel(), self.st, tid, row)
+        fetch_tuple(self.rel(), self.st, tid, row)
     }
     /// Appends a row, and the tombstone of the row it replaces.
     ///
@@ -135,11 +128,11 @@ impl<'r> F1Table<'r> {
         replaced: &mut CSiftTomb,
     ) -> Result<CItemPointerData, SiftError> {
         let mut tid = CItemPointerData::default();
-        append_rs(self.rel(), self.st, tuple, stamp.xid, stamp.cid, 0, &mut tid, ptr::from_mut(replaced).cast())?;
+        append(self.rel(), self.st, tuple, stamp.xid, stamp.cid, 0, &mut tid, Some(replaced))?;
         Ok(tid)
     }
     pub(crate) fn flag_record(&mut self, tid: CItemPointerData, set: u16, clear: u16) -> Result<(), SiftError> {
-        rec_flag_rs(self.rel(), self.st.cast(), tid, set, clear)
+        rec_flag(self.rel(), self.st, tid, set, clear)
     }
     pub(crate) fn lock_row(&mut self, mut tid: CItemPointerData) -> Result<(), SiftError> {
         host::lock_tuple(self.rel(), &raw mut tid, EXCLUSIVE_LOCK)
