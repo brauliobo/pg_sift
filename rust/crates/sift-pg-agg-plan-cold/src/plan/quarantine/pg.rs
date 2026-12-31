@@ -13,11 +13,11 @@ use crate::plan::quarantine::orch::{
 use crate::plan::quarantine::pg_entry::{
     CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, IsUnderPostmaster,
     LocalExecuteInvalidationMessage, MyDatabaseId, QUAR_XACT_HOOKED, RecoveryInProgress, RelationClose,
-    RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr, is_parallel_worker, pg_try, quar_host_lock,
-    quar_host_unlock, rel_fields, sift_on_corruption, sift_quar_is_sift_index, sift_quar_local, sift_quar_table,
-    unpack_sql_state,
+    RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr, is_parallel_worker, my_database_id, pg_try,
+    quar_host_lock, quar_host_unlock, rel_fields, sift_on_corruption, sift_quar_is_sift_index, sift_quar_local,
+    sift_quar_table, unpack_sql_state,
 };
-use crate::plan::quarantine::sql::sift_rs_quar_collect_and_reap;
+use crate::plan::quarantine::sql::quar_collect_and_reap;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel};
@@ -31,7 +31,6 @@ use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
-use sift_quarantine::QUAR_ENTRIES;
 use std::ffi::CString;
 pub unsafe fn quar_host_meta_flagged_try(index: *mut HostRel, live_now: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -206,16 +205,14 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
         pg_global::result(|| {
             let mut r = EntryResultSet { i32s_0: 0, p0: fcinfo.cast(), ..Default::default() };
             host_result!(r.call())?;
-            let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
-            let mut live: c_int = 0;
-            sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)?;
+            let copy = quar_collect_and_reap(my_database_id())?;
             let mk_text = |s: *const c_char| -> Result<u64, SiftError> {
                 let mut tr =
                     EntryResultSet { i32s_0: 2, p0: s.cast::<core::ffi::c_void>().cast_mut(), ..Default::default() };
                 host_result!(tr.call())?;
                 Ok(tr.u64s_0)
             };
-            for e in &copy[..live.max(0) as usize] {
+            for e in &copy {
                 if !sift_may_inspect_rel(e.indexoid) {
                     continue;
                 }
@@ -263,19 +260,12 @@ pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
 }
 #[cfg(feature = "testing")]
 pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
-    let q = unsafe { sift_quar_table() };
-    let mut here = 0i32;
-    let mut matches = true;
-    if !q.is_null() {
-        let mut v = crate::plan::quarantine::orch::shm_view_zero();
-        unsafe {
-            quar_host_lock(q.cast(), false, &mut v);
-            crate::plan::quarantine::sql::sift_rs_quar_active_audit(&v, MyDatabaseId, &mut here, &mut matches);
-            quar_host_unlock(q.cast());
-        }
-    }
+    let (here, matches) = crate::plan::quarantine::pg_entry::CQuarShm::table().map_or((0, true), |shm| {
+        shm.with_lock_read(|read| crate::plan::quarantine::sql::quar_active_audit(read, my_database_id()))
+    });
     let mut vals = [here as u32 as u64, u64::from(matches)];
     let mut nulls = [false; 2];
+    // SAFETY: `fcinfo` is a valid PG FunctionCallInfo for a 2-column tuple result.
     unsafe { crate::plan::quarantine::pg_entry::sift_result_row(fcinfo, vals.as_mut_ptr(), nulls.as_mut_ptr()) }
 }
 pub unsafe fn quarantine_main_rs(main_arg: u64) {

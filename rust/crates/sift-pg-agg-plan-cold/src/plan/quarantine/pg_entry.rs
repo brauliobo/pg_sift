@@ -11,7 +11,7 @@ use crate::pg::externs::{
     sift_shm_host_lwlock_rel,
 };
 pub use crate::plan::quarantine::pg::*;
-use core::cell::Cell;
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
 use core::ptr;
@@ -52,20 +52,101 @@ pub(crate) struct CSiftQSet {
 }
 #[repr(C)]
 pub(crate) struct CQuarShm {
-    lock: [u8; 16],
-    index: [u16; QUAR_HASH_SLOTS],
-    nused: u16,
+    lock: UnsafeCell<[u8; 16]>,
+    index: UnsafeCell<[u16; QUAR_HASH_SLOTS]>,
+    nused: UnsafeCell<u16>,
     _pad0: u16,
     active_count: AtomicU32,
     overflowed: AtomicU32,
     _pad1: u32,
     generation: AtomicU64,
     nspill: AtomicU32,
-    spill: [CQuarKey; QUAR_SPILL],
+    spill: UnsafeCell<[CQuarKey; QUAR_SPILL]>,
     _pad2: u32,
-    entry: [CQuarEntry; QUAR_ENTRIES],
+    entry: UnsafeCell<[CQuarEntry; QUAR_ENTRIES]>,
 }
 const _: () = assert!(core::mem::size_of::<CQuarShm>() == 275_248);
+struct LwLockGuard(*mut sift_pg_sys::pg::LWLock);
+impl LwLockGuard {
+    unsafe fn acquire(lock: *mut sift_pg_sys::pg::LWLock, exclusive: bool) -> Self {
+        // SAFETY: caller ensures `lock` is an initialized LWLock in shared memory.
+        unsafe { sift_shm_host_lwlock_acq(lock, exclusive) };
+        Self(lock)
+    }
+}
+impl Drop for LwLockGuard {
+    fn drop(&mut self) {
+        // SAFETY: this guard owns the lock acquired in `LwLockGuard::acquire`.
+        unsafe { sift_shm_host_lwlock_rel(self.0) };
+    }
+}
+pub(crate) struct QuarShmRead<'a> {
+    pub entries: &'a [CQuarEntry],
+    pub spill: &'a [CQuarKey],
+    #[cfg(feature = "testing")]
+    pub active_count: u32,
+}
+impl CQuarShm {
+    pub(crate) fn table() -> Option<&'static Self> {
+        // SAFETY: `sift_quar_table()` returns null or a backend-lifetime DSM `CQuarShm`.
+        unsafe { sift_quar_table().cast::<Self>().as_ref() }
+    }
+    #[inline]
+    pub(crate) fn overflowed(&self) -> u32 {
+        self.overflowed.load(Ordering::Relaxed)
+    }
+    pub(crate) fn view(&self) -> CQuarShmView {
+        CQuarShmView {
+            index: self.index.get().cast(),
+            nused: self.nused.get(),
+            active_count: (&raw const self.active_count).cast_mut().cast(),
+            overflowed: (&raw const self.overflowed).cast_mut().cast(),
+            generation: (&raw const self.generation).cast_mut().cast(),
+            nspill: (&raw const self.nspill).cast_mut().cast(),
+            spill: self.spill.get().cast(),
+            entry: self.entry.get().cast(),
+            max_entries: sift_quar_entries(),
+        }
+    }
+    pub(crate) fn with_lock_read<R>(&self, f: impl FnOnce(&QuarShmRead<'_>) -> R) -> R {
+        // SAFETY: `self.lock` is an initialized LWLock; shared lock protects `nused`, `entry`, and `spill`.
+        let _guard = unsafe { LwLockGuard::acquire(self.lock.get().cast(), false) };
+        let max_entries = sift_quar_entries();
+        let limit = usize::from(unsafe { *self.nused.get() }).min(max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
+        let nspill = (self.nspill.load(Ordering::Relaxed) as usize).min(QUAR_SPILL);
+        let read = QuarShmRead {
+            // SAFETY: shared lock is held for the lifetime of `_guard`.
+            entries: unsafe { &(&*self.entry.get())[..limit] },
+            // SAFETY: shared lock is held for the lifetime of `_guard`.
+            spill: unsafe { &(&*self.spill.get())[..nspill] },
+            #[cfg(feature = "testing")]
+            active_count: self.active_count.load(Ordering::Relaxed),
+        };
+        f(&read)
+    }
+}
+pub(crate) fn with_local<R>(f: impl FnOnce(&[CQuarEntry; sift_quarantine::QUAR_LOCAL]) -> R) -> R {
+    // SAFETY: PostgreSQL backend is single-threaded and callers only run non-reentrant pure logic inside `f`.
+    f(unsafe { &*(&raw const sift_quar_local) })
+}
+pub(crate) fn quar_reap_entries(q: Option<&CQuarShm>, gone: &[CQuarEntry]) {
+    if gone.is_empty() {
+        return;
+    }
+    let raw = q.map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast());
+    // SAFETY: `raw` is null or a valid `CQuarShm`, and `gone` is a valid slice.
+    unsafe { crate::plan::quarantine::orch::sift_quar_reap(raw, gone.as_ptr(), gone.len() as c_int) };
+}
+pub(crate) fn quar_publish_shm(q: Option<&CQuarShm>) {
+    let raw = q.map_or(ptr::null_mut(), |s| core::ptr::from_ref(s).cast_mut().cast());
+    // SAFETY: `raw` is null or a valid `CQuarShm`.
+    unsafe { crate::plan::quarantine::orch::sift_quar_publish(raw) };
+}
+#[inline]
+pub(crate) fn my_database_id() -> u32 {
+    // SAFETY: `MyDatabaseId` is a plain `Oid` backend global initialized at connection startup.
+    unsafe { MyDatabaseId }
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct CFlagMemo {
@@ -161,7 +242,7 @@ pub unsafe fn quar_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(ptr_raw.cast::<u8>(), core::mem::size_of::<CQuarShm>()).fill(0);
         let q = &mut *ptr_raw.cast::<CQuarShm>();
-        LWLockInitialize(q.lock.as_mut_ptr().cast(), core_tranche_new(c"sift_quarantine_2".as_ptr()));
+        LWLockInitialize(q.lock.get().cast(), core_tranche_new(c"sift_quarantine_2".as_ptr()));
         q.generation.store(1, Ordering::Relaxed);
     }
 }
@@ -326,7 +407,7 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
         }
         let q = pg_try(|| entry_pg_quarantine_set(false, 0)).cast::<CQuarShm>();
         if let Some(qref) = sift_pg_base::opt_ref(q) {
-            let tranche = i32::from(ptr::read_unaligned(qref.lock.as_ptr().cast::<u16>()));
+            let tranche = i32::from(ptr::read_unaligned(qref.lock.get().cast::<u16>()));
             core_tranche_register(tranche, c"sift_quarantine_2".as_ptr());
             QUAR_SHARED.set(q);
         } else {
@@ -336,32 +417,22 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
     }
 }
 pub unsafe fn quar_host_view(q_raw: *mut sift_abi::PgNode, view_out: *mut CQuarShmView) {
-    let q = unsafe { &mut *q_raw.cast::<CQuarShm>() };
+    let q = unsafe { &*q_raw.cast::<CQuarShm>() };
     unsafe {
-        *view_out = CQuarShmView {
-            index: q.index.as_mut_ptr(),
-            nused: &raw mut q.nused,
-            active_count: (&raw mut q.active_count).cast(),
-            overflowed: (&raw mut q.overflowed).cast(),
-            generation: (&raw mut q.generation).cast(),
-            nspill: (&raw mut q.nspill).cast(),
-            spill: q.spill.as_mut_ptr(),
-            entry: q.entry.as_mut_ptr(),
-            max_entries: sift_quar_entries(),
-        };
+        *view_out = q.view();
     }
 }
 pub unsafe fn quar_host_lock(q_raw: *mut sift_abi::PgNode, exclusive: bool, view_out: *mut CQuarShmView) {
-    let q = unsafe { &mut *q_raw.cast::<CQuarShm>() };
+    let q = unsafe { &*q_raw.cast::<CQuarShm>() };
     unsafe {
-        sift_shm_host_lwlock_acq(q.lock.as_mut_ptr().cast(), exclusive);
-        quar_host_view(q_raw, view_out);
+        sift_shm_host_lwlock_acq(q.lock.get().cast(), exclusive);
+        *view_out = q.view();
     }
 }
 pub unsafe fn quar_host_unlock(q_raw: *mut sift_abi::PgNode) {
     unsafe {
-        let q = &mut *q_raw.cast::<CQuarShm>();
-        sift_shm_host_lwlock_rel(q.lock.as_mut_ptr().cast());
+        let q = &*q_raw.cast::<CQuarShm>();
+        sift_shm_host_lwlock_rel(q.lock.get().cast());
     }
 }
 pub use self::sift_worker_subject as quar_host_worker_subject;
@@ -409,24 +480,27 @@ pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
         am == cat.am || am == cat.col_am || am == cat.preagg_am || am == cat.proj_am || am == cat.scope_am
     }
 }
-pub unsafe fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, sift_host::SiftError> {
+pub fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: `entry_pg_relation_info` takes an OID and catches PG errors; `MyDatabaseTableSpace` is a backend global.
     let (found, rel, spc) = unsafe { entry_pg_relation_info(e.indexoid) }?;
     Ok(if found {
-        unsafe { sift_quarantine::inspection::rel_file_matches(rel, spc, MyDatabaseTableSpace, e.file.rel, e.file.spc) }
+        // SAFETY: `MyDatabaseTableSpace` is a plain `Oid` backend global.
+        let my_ts = unsafe { MyDatabaseTableSpace };
+        sift_quarantine::inspection::rel_file_matches(rel, spc, my_ts, e.file.rel, e.file.spc)
     } else {
         false
     })
 }
-pub unsafe fn quar_host_db_exists(db: u32) -> Result<bool, sift_host::SiftError> {
+pub fn quar_host_db_exists(db: u32) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: `entry_pg_database` takes an OID and catches PG errors.
     unsafe { entry_pg_database(db) }
 }
-pub unsafe fn quar_host_spill_live(k: &CQuarKey) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if k.db != MyDatabaseId {
-            return quar_host_db_exists(k.db);
-        }
-        entry_pg_tablespace(k.spc, k.rel)
+pub fn quar_host_spill_live(k: &CQuarKey) -> Result<bool, sift_host::SiftError> {
+    if k.db != my_database_id() {
+        return quar_host_db_exists(k.db);
     }
+    // SAFETY: `entry_pg_tablespace` takes OIDs and catches PG errors.
+    unsafe { entry_pg_tablespace(k.spc, k.rel) }
 }
 pub unsafe fn quar_host_peek(index: *mut HostRel) -> Result<(u32, u32, bool), sift_host::SiftError> {
     let (u0, u1, b0, _) = unsafe { entry_pg_meta_format(index, false) }?;
@@ -472,6 +546,7 @@ pub fn quar_host_has_top_xid() -> bool {
 pub unsafe fn is_parallel_worker() -> bool {
     unsafe { ParallelWorkerNumber >= 0 }
 }
-pub unsafe fn sift_quar_entries() -> c_int {
+pub fn sift_quar_entries() -> c_int {
+    // SAFETY: `core_limits()` returns a fixed 4-element copy of backend GUC limits.
     unsafe { core_limits()[2] as i32 }
 }

@@ -1,188 +1,99 @@
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::quarantine::orch::{shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock};
 use crate::plan::quarantine::pg_entry::{
-    quar_host_db_exists, quar_host_file_current, quar_host_has_top_xid, quar_host_spill_live, quar_host_view,
-    sift_quar_local, sift_quar_table,
+    CQuarShm, QuarShmRead, quar_host_db_exists, quar_host_file_current, quar_host_has_top_xid, quar_host_spill_live,
+    quar_publish_shm, quar_reap_entries, with_local,
 };
-use core::ffi::c_int;
-use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView};
+use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey};
 use sift_quarantine::orch::should_retry_rows_after_reap;
-use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
-use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
-pub unsafe fn sift_rs_quar_collect_rows(
-    v: *const CQuarShmView,
-    local: *const CQuarEntry,
+#[cfg(feature = "testing")]
+use sift_quarantine::shm::audit_active_slice;
+use sift_quarantine::shm::collect_rows_slices;
+use sift_quarantine::{QUAR_ENTRIES, QUAR_SPILL};
+fn collect_rows(
+    shared: Option<&QuarShmRead<'_>>,
+    local: Option<&[CQuarEntry]>,
     my_db: u32,
-    copy: *mut CQuarEntry,
-    foreign: *mut CQuarEntry,
-    nforeign_out: &mut c_int,
-    spill: *mut CQuarKey,
-    nspill_out: *mut c_int,
-) -> c_int {
-    unsafe {
-        let (copy_sl, foreign_sl, shared_entries, shared_spill_vec, local_sl) = {
-            let copy_sl = opt_slice_mut(copy, QUAR_ENTRIES);
-            let foreign_sl = if foreign.is_null() { None } else { Some(opt_slice_mut(foreign, QUAR_ENTRIES)) };
-            if let Some(view) = v.as_ref() {
-                let limit = usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
-                let entries = opt_slice(view.entry, limit);
-                let spill_vec = if !spill.is_null() && !nspill_out.is_null() {
-                    let ns = ((*view.nspill.cast::<AtomicU32>()).load(Ordering::Relaxed) as usize).min(QUAR_SPILL);
-                    Some(opt_slice(view.spill, ns).iter().map(|k| k.to_rs()).collect::<Vec<_>>())
-                } else {
-                    None
-                };
-                (copy_sl, foreign_sl, Some(entries), spill_vec, None)
-            } else if !local.is_null() {
-                (copy_sl, foreign_sl, None, None, Some(opt_slice(local, QUAR_LOCAL)))
-            } else {
-                (copy_sl, foreign_sl, None, None, None)
-            }
-        };
-        let mut spill_tmp = [sift_quarantine::QuarKey::default(); QUAR_SPILL];
-        let (n, nforeign, nspill) = collect_rows_slices(
-            shared_entries,
-            shared_spill_vec.as_deref(),
-            local_sl,
-            my_db,
-            copy_sl,
-            foreign_sl,
-            if !spill.is_null() && !nspill_out.is_null() { Some(&mut spill_tmp) } else { None },
-        );
-        if nspill > 0 && !spill.is_null() {
-            let spill_out = opt_slice_mut(spill, nspill);
-            for (dst, &src) in spill_out.iter_mut().zip(spill_tmp[..nspill].iter()) {
-                *dst = CQuarKey::from_rs(src);
-            }
-        }
-        *nforeign_out = nforeign as i32;
-        sift_pg_base::guard::write_opt(nspill_out, nspill as i32);
-        n as i32
+    copy_sl: &mut [CQuarEntry],
+    foreign_sl: &mut [CQuarEntry],
+    spill_out: &mut [CQuarKey; QUAR_SPILL],
+) -> (usize, usize, usize) {
+    let shared_spill_vec = shared.map(|s| s.spill.iter().map(|k| k.to_rs()).collect::<Vec<_>>());
+    let mut spill_tmp = [sift_quarantine::QuarKey::default(); QUAR_SPILL];
+    let (n, nforeign, nspill) = collect_rows_slices(
+        shared.map(|s| s.entries),
+        shared_spill_vec.as_deref(),
+        local,
+        my_db,
+        copy_sl,
+        Some(foreign_sl),
+        Some(&mut spill_tmp),
+    );
+    for (dst, &src) in spill_out.iter_mut().zip(spill_tmp[..nspill].iter()) {
+        *dst = CQuarKey::from_rs(src);
     }
+    (n, nforeign, nspill)
 }
-pub unsafe fn sift_rs_quar_active_audit(
-    v: *const CQuarShmView,
-    my_db: u32,
-    here_out: &mut c_int,
-    matches_out: &mut bool,
-) {
-    unsafe {
-        let Some(view) = v.as_ref() else {
-            *here_out = 0;
-            *matches_out = true;
-            return;
-        };
-        let (entries, atomic_active) = {
-            let limit = usize::from(*view.nused).min(view.max_entries.clamp(0, QUAR_ENTRIES as i32) as usize);
-            (opt_slice(view.entry, limit), (*view.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed))
-        };
-        let summary = audit_active_slice(entries, my_db, atomic_active);
-        *here_out = summary.here;
-        *matches_out = summary.matches_atomic;
-    }
+#[cfg(feature = "testing")]
+pub(crate) fn quar_active_audit(read: &QuarShmRead<'_>, my_db: u32) -> (i32, bool) {
+    let summary = audit_active_slice(read.entries, my_db, read.active_count);
+    (summary.here, summary.matches_atomic)
 }
-pub unsafe fn sift_rs_quar_collect_and_reap(
-    my_db: u32,
-    copy_out: *mut CQuarEntry,
-    live_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_quar_publish(sift_quar_table().cast());
-        let q = sift_quar_table();
-        let mut foreign = vec![CQuarEntry::default(); QUAR_ENTRIES];
-        let mut spill = [CQuarKey::default(); QUAR_SPILL];
-        let collect_once = |copy_p: *mut CQuarEntry,
-                            foreign_v: &mut [CQuarEntry],
-                            spill_a: &mut [CQuarKey; QUAR_SPILL]|
-         -> (usize, usize, usize) {
-            let (mut nf, mut ns) = (0i32, 0i32);
-            let n = if !q.is_null() {
-                with_shm_lock(q.cast(), false, |v| {
-                    sift_rs_quar_collect_rows(
-                        v,
-                        ptr::null(),
-                        my_db,
-                        copy_p,
-                        foreign_v.as_mut_ptr(),
-                        &mut nf,
-                        spill_a.as_mut_ptr(),
-                        &mut ns,
-                    )
-                })
+pub(crate) fn quar_collect_and_reap(my_db: u32) -> Result<Vec<CQuarEntry>, sift_host::SiftError> {
+    let q = CQuarShm::table();
+    quar_publish_shm(q);
+    let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
+    let mut foreign = vec![CQuarEntry::default(); QUAR_ENTRIES];
+    let mut spill = [CQuarKey::default(); QUAR_SPILL];
+    let collect_once =
+        |copy_v: &mut [CQuarEntry], foreign_v: &mut [CQuarEntry], spill_a: &mut [CQuarKey; QUAR_SPILL]| {
+            if let Some(shm) = q {
+                shm.with_lock_read(|read| collect_rows(Some(read), None, my_db, copy_v, foreign_v, spill_a))
             } else {
-                sift_rs_quar_collect_rows(
-                    ptr::null(),
-                    ptr::addr_of!(sift_quar_local).cast(),
-                    my_db,
-                    copy_p,
-                    foreign_v.as_mut_ptr(),
-                    &mut nf,
-                    spill_a.as_mut_ptr(),
-                    &mut ns,
-                )
-            };
-            (n.max(0) as usize, nf.max(0) as usize, ns.max(0) as usize)
+                with_local(|local| collect_rows(None, Some(local), my_db, copy_v, foreign_v, spill_a))
+            }
         };
-        let reap_once = |copy_p: *mut CQuarEntry,
-                         n: usize,
-                         nf: usize,
-                         foreign_v: &[CQuarEntry],
-                         ns: usize,
-                         spill_a: &[CQuarKey; QUAR_SPILL]|
-         -> Result<(usize, bool), sift_host::SiftError> {
-            let copy_sl = opt_slice_mut(copy_p, n);
-            let (mut gone, mut live) = (Vec::new(), 0usize);
-            for i in 0..n {
-                let ent = copy_sl[i];
-                let cur = quar_host_file_current(&ent)?;
-                if cur {
-                    copy_sl[live] = ent;
-                    live += 1;
-                } else {
-                    gone.push(ent);
-                }
+    let reap_once = |copy_sl: &mut [CQuarEntry],
+                     n: usize,
+                     nf: usize,
+                     foreign_v: &[CQuarEntry],
+                     ns: usize,
+                     spill_a: &[CQuarKey; QUAR_SPILL]|
+     -> Result<(usize, bool), sift_host::SiftError> {
+        let (mut gone, mut live) = (Vec::new(), 0usize);
+        for i in 0..n {
+            let ent = copy_sl[i];
+            if quar_host_file_current(&ent)? {
+                copy_sl[live] = ent;
+                live += 1;
+            } else {
+                gone.push(ent);
             }
-            for f in foreign_v.iter().take(nf) {
-                let exists = quar_host_db_exists(f.file.db)?;
-                if !exists {
-                    gone.push(*f);
-                }
-            }
-            for k in spill_a.iter().take(ns) {
-                let is_live = quar_host_spill_live(k)?;
-                if !is_live {
-                    gone.push(CQuarEntry { file: *k, indexoid: 0, ..CQuarEntry::default() });
-                }
-            }
-            let mut reaped = false;
-            let has_xid = quar_host_has_top_xid();
-            if !gone.is_empty() && !has_xid {
-                sift_quar_reap(q.cast(), gone.as_ptr(), gone.len() as i32);
-                reaped = true;
-            }
-            Ok((live, reaped))
-        };
-        let (n, nf, ns) = collect_once(copy_out, &mut foreign, &mut spill);
-        let (mut live, reaped) = reap_once(copy_out, n, nf, &foreign, ns, &spill)?;
-        let overflowed = if !q.is_null() {
-            let mut v = shm_view_zero();
-            quar_host_view(q.cast(), &mut v);
-            (*v.overflowed.cast::<AtomicU32>()).load(Ordering::Relaxed)
-        } else {
-            0
-        };
-        let has_xid = quar_host_has_top_xid();
-        if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
-            sift_quar_publish(q.cast());
-            let (n2, nf2, ns2) = collect_once(copy_out, &mut foreign, &mut spill);
-            let (live2, _) = reap_once(copy_out, n2, nf2, &foreign, ns2, &spill)?;
-            live = live2;
         }
-        if let Some(o) = live_out.as_mut() {
-            *o = live as i32;
+        for f in foreign_v.iter().take(nf) {
+            if !quar_host_db_exists(f.file.db)? {
+                gone.push(*f);
+            }
         }
-        Ok(())
+        for k in spill_a.iter().take(ns) {
+            if !quar_host_spill_live(k)? {
+                gone.push(CQuarEntry { file: *k, indexoid: 0, ..CQuarEntry::default() });
+            }
+        }
+        let mut reaped = false;
+        if !gone.is_empty() && !quar_host_has_top_xid() {
+            quar_reap_entries(q, &gone);
+            reaped = true;
+        }
+        Ok((live, reaped))
+    };
+    let (n, nf, ns) = collect_once(&mut copy, &mut foreign, &mut spill);
+    let (mut live, reaped) = reap_once(&mut copy, n, nf, &foreign, ns, &spill)?;
+    let overflowed = q.map_or(0, CQuarShm::overflowed);
+    if should_retry_rows_after_reap(q.is_some(), reaped, quar_host_has_top_xid(), overflowed) {
+        quar_publish_shm(q);
+        let (n2, nf2, ns2) = collect_once(&mut copy, &mut foreign, &mut spill);
+        let (live2, _) = reap_once(&mut copy, n2, nf2, &foreign, ns2, &spill)?;
+        live = live2;
     }
+    copy.truncate(live);
+    Ok(copy)
 }
