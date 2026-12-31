@@ -9,7 +9,7 @@ use crate::host::{
     sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain,
     sift_r3_pin_dv_granule, sift_r3_pin_tidx, sift_r3_stage_flush, sift_rs_r3_horizon_read_guard,
     sift_stage_find_delete, sift_stage_peek, sift_vis_part_inserts_settled, sift_vis_snap_xmin, sift_xid_cache_init,
-    sift_xid_cache_status, st_dels, st_ndels_mut, store_open_impl, visit_granules_res,
+    sift_xid_cache_status, store_open_impl, visit_granules_res,
 };
 pub use crate::leaf::mvcc::vis::*;
 use crate::leaf::{
@@ -271,7 +271,7 @@ pub unsafe fn pending_index_head_res(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let ts = sift_stage_peek(rel);
-        let nst = if ts.is_null() { 0 } else { *st_ndels_mut(ts.cast_mut()) };
+        let nst = if ts.is_null() { 0 } else { (*ts).ndels };
         let stype = snap_type_of(snap);
         if (head == INVALID_BLOCK_NUMBER && nst == 0) || stype == SNAPSHOT_ANY {
             return Ok(ptr::null_mut());
@@ -305,8 +305,7 @@ pub unsafe fn pending_index_head_res(
                 }
             }
             if !ts.is_null() && nst > 0 {
-                let dels = st_dels(ts);
-                for rec in sift_pg_base::guard::opt_slice(dels, nst.max(0) as usize) {
+                for rec in sift_pg_base::guard::opt_slice((*ts).dels, nst.max(0) as usize) {
                     if chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
                         dead.push(rec.tid);
                     }

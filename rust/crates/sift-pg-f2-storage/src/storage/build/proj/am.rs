@@ -5,6 +5,7 @@ use super::{
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::FROZEN_TRANSACTION_ID;
 use crate::f2::storage::l0::rowbuf::rowbuf_new_named_impl;
 use core::ffi::{c_char, c_int, c_void};
@@ -16,7 +17,6 @@ use sift_f2_l0::proj_algo::{
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
-use sift_pg_table::types::CRowBuf;
 const PROJ_PART_ID: u32 = 1;
 fn new_rows(layout: &CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
     rowbuf_new_named_impl(layout, c"sift f2 rowbuf".as_ptr())

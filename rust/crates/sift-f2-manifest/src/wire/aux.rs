@@ -41,6 +41,8 @@ impl Default for SiftL0Bounds {
 
 impl SiftL0Bounds {
     pub const WIRE_SIZE: usize = SIFT_L0_BOUNDS_SIZE;
+    pub const ZERO: Self =
+        Self { time_min: [0; 2], time_max: [0; 2], key_lo: ZERO_BOUND, key_hi: ZERO_BOUND, flags: 0, key_sig: 0 };
 
     #[inline]
     pub const fn empty() -> Self {

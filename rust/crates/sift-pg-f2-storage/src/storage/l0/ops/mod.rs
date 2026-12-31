@@ -1,4 +1,5 @@
 pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
+use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
 use crate::f2::storage::common::pg_mcxt_delete;
 pub use crate::f2::storage::part::vis::sift_vis_deleted;
 pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -19,7 +20,6 @@ pub use crate::f2::consts::SIFT_L0_COMPACT_HDR;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
 pub use crate::storage::l0::ops::stage::del::*;
 pub use crate::storage::l0::ops::stage::flush::*;
-pub use crate::storage::l0::ops::stage::part::*;
 use core::ffi::{c_char, c_int, c_void};
 pub use hot::*;
 pub use href::*;
@@ -81,69 +81,8 @@ pub struct CXlL0Append {
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
 pub use crate::f2::storage::l0::gc_retire::CL0Totals;
 pub use sift_pg_table::types::{CL0Bounds, CStageBy, CStageDel};
-/// C-ABI mirror of `SiftStagePart` (264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStagePart {
-    pub part_id: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    pub _pad0: [u8; 16],
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub dropped: *mut sift_abi::PgBitmapset,
-    pub ndropped: c_int,
-    pub sub_disordered: bool,
-    pub _pad1: [u8; 3],
-    pub l0_bounds: CL0Bounds,
-}
 const _: () = assert!(core::mem::size_of::<CXlL0Append>() == 40);
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
-const _: () = assert!(core::mem::size_of::<CStagePart>() == 264);
-#[inline]
-pub fn st_cx(st: *const sift_abi::HostTransactionStage) -> *mut sift_abi::HostMemCtx {
-    unsafe { (*st.cast::<*mut c_void>()).cast() }
-}
-#[repr(C)]
-struct CStageLayout {
-    _cx: *mut c_void,
-    _pad0: [u8; 16],
-    spec: sift_pg_base::abi::CSiftPartSpec,
-    _pad1: [u8; 304],
-    dels: *mut CStageDel,
-    _pad2: [u8; 88],
-    row_source: c_int,
-}
-const _: () = {
-    assert!(core::mem::offset_of!(CStageLayout, spec) == 24);
-    assert!(core::mem::offset_of!(CStageLayout, dels) == 504);
-    assert!(core::mem::offset_of!(CStageLayout, row_source) == 600);
-};
-#[inline]
-pub fn st_spec(st: *const sift_abi::HostTransactionStage) -> *const sift_pg_base::abi::CSiftPartSpec {
-    unsafe { &raw const (*st.cast::<CStageLayout>()).spec }
-}
-#[inline]
-pub fn st_dels_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStageDel {
-    unsafe { &raw mut (*st.cast::<CStageLayout>()).dels }
-}
-#[inline]
-pub fn st_row_source_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
-    unsafe { &raw mut (*st.cast::<CStageLayout>()).row_source }
-}
-#[inline]
-pub(crate) fn rb_n(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> c_int {
-    unsafe { (*rb).n }
-}
-#[inline]
-pub(crate) fn rb_tid(rb: &crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> *const u64 {
-    rb.tid
-}
-#[inline]
-pub(crate) fn rb_mem_bytes(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> usize {
-    unsafe { (*rb).mem_bytes as usize }
-}
 #[inline]
 pub(crate) fn spec_ncols(s: &sift_pg_base::abi::CSiftPartSpec) -> c_int {
     s.ncols
@@ -177,18 +116,6 @@ pub(crate) fn cell_i(c: *const u8) -> i64 {
 pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
-#[inline]
-pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, idx: c_int) {
-    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb, idx) };
-}
-#[inline]
-pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    pred: crate::f2::storage::l0::rowbuf_reorder::SiftRowDrop,
-    arg: *mut c_void,
-) -> c_int {
-    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(rb, Some(pred), arg) }
-}
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
@@ -197,6 +124,19 @@ pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind
         crate::host::sift_part_lock_release(rel, part_id as u32, plk, sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw())
     };
 }
+/// The lock on the parts and slabs of a partition, which someone else took.
+pub(crate) struct PartLock {
+    pub rel: *mut HostRel,
+    pub part_id: u64,
+}
+
+impl Drop for PartLock {
+    fn drop(&mut self) {
+        // SAFETY: whoever makes a `PartLock` holds the lock, and keeps the relation open longer.
+        unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, PART_LOCK_CHANGE) };
+    }
+}
+
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut HostRel, part_id: u64, kind: c_int) -> bool {
     let plk = if kind == 0 { 20986 } else { 20987 };
@@ -213,7 +153,6 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key_lo, entry_buf.cast()) }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
     sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
     sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
     sift_r3_l0_hot_scan_dir_try, sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
@@ -221,9 +160,9 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
     sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
-    sift_r3_l0_rowbuf_new_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
-    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
-    sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
+    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try,
+    sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try,
+    sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
 };
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {
@@ -385,25 +324,6 @@ pub(crate) unsafe fn sift_r3_l0_shm_heapref(shm: *const shard_dir::CL0ShardShm) 
 #[inline]
 pub(crate) unsafe fn sift_r3_l0_shm_active(shm: *const shard_dir::CL0ShardShm) -> u32 {
     unsafe { (*shm).active.load(core::sync::atomic::Ordering::Relaxed) }
-}
-sift_pg_base::ptr_field_accessors! {
-    pub fn st_routing_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_void = @200;
-    pub fn st_updates_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut c_void = @400;
-    pub fn st_parts_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStagePart = @408;
-    pub fn st_nparts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @416;
-    pub fn st_cap_parts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @420;
-    pub fn st_part_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 = @424;
-    pub fn st_part_htab_mask_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @432;
-    pub fn st_ndropped_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @456;
-    pub fn st_ndels_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int = @512;
-    pub fn st_del_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 = @520;
-    pub fn st_del_htab_cap_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @528;
-    pub fn st_dels_disordered_mut(st: *mut sift_abi::HostTransactionStage) -> *mut bool = @532;
-    pub fn st_sub_max_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 = @604;
-}
-sift_pg_base::ptr_field_accessors! { val;
-    pub fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel = @504;
-    pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int = @600;
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([

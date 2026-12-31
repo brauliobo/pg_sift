@@ -852,15 +852,7 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 					 : (void) (r->oid = GetTopTransactionId());
 	}
 	else if (k == 3) {
-		if (s == 1) {
-			const SiftF2Store *st = BL_C(SiftF2Store, r->page);
-			const SiftF2HostOps *h = st->host;
-			r->result_code == 0 ? (h->spill_wide_blobs ? h->spill_wide_blobs(rel, BL_M(SiftRowBuf, r->rows)) : (void) 0)
-			: r->result_code == 1 ? (h->reset_shred_keys ? h->reset_shred_keys(rel, st) : (void) 0)
-			: r->result_code == 2 ? (h->on_stage_written ? h->on_stage_written(rel) : (void) 0)
-							  : (void) (r->count = h->host_kind);
-		}
-		else if (s == 2) {
+		if (s == 2) {
 			sift_phase_visit(sift_resource_id(col_derived_demand, flushed_rows_visits, count));
 			for (int i = 0; i < r->count; i++)
 				sift_derived_queue_change(rel, r->result_code ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, BL_C(uint32, r->rows)[i], BL_C(int, r->page)[i], false);

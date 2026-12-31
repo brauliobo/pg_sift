@@ -36,7 +36,6 @@ ddl_tramp! { out
 ddl_tramp! { void
     sift_tbl_f2_paths_check(rel: *mut sift_abi::HostRel, attno: i16, spec: *const c_char) [rel = rel] => crate::f2::defaults_paths::sift_rs_tbl_f2_paths_check(rel, sift_r3_host_rel_oid(rel), attno, spec);
     sift_tbl_f2_paths_changed(rel: *mut sift_abi::HostRel) [rel = rel] => crate::leaf::aux::pth_changed_try(rel);
-    sift_tbl_blob_spill_rows(rel: *mut sift_abi::HostRel, rb: *mut crate::types::CSiftRowBuf) [rel = rel] => crate::f2::blob::sift_rs_tbl_blob_spill_rows(rel, rb);
     sift_tbl_blob_reclaim(rel: *mut sift_abi::HostRel, _store: *const crate::types::CSiftF2Store, view: *const sift_pg_col::host::types::CGranuleView, dropped_mask: *const u64, release: *mut crate::leaf::CExtVec) [rel = rel] => crate::f2::blob::sift_rs_tbl_blob_reclaim(rel, view, dropped_mask, release);
     #[unsafe(no_mangle)]
     sift_tbl_f2_ddl_before(rel: *mut sift_abi::HostRel, stmt: *mut AlterTableStmt) [rel = rel] => crate::f2::ddl::sift_rs_tbl_f2_ddl_before(rel, stmt.cast());

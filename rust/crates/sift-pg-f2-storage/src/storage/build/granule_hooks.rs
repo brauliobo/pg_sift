@@ -1,10 +1,10 @@
 use crate::f2::storage::abi::base::{
-    CColIn, CColPred, CGranuleDesc, CRowVer, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_GRANULE_ROWS, pg_alloc,
-    sift_f2d_part_read_sec_try, sift_f2d_part_section,
+    CColPred, CRowVer, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_GRANULE_ROWS, pg_alloc, sift_f2d_part_read_sec_try,
+    sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
-use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, CGranuleView, CStringInfoData};
-use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::l0::uniq::{sift_fmix64, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag};
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
@@ -93,9 +93,7 @@ struct CColValueFull {
 }
 sift_pg_base::from_zeros!(CColValueFull);
 const _: () = assert!(core::mem::size_of::<CColValueFull>() == 48);
-use crate::f2::storage::root::stor::{
-    sift_f2d_make_strinfo_bytes_try, sift_f2d_uniq_filter_pg_hash_try, sift_f2d_uniq_filter_pg_init_try,
-};
+use crate::f2::storage::root::stor::{sift_f2d_uniq_filter_pg_hash_try, sift_f2d_uniq_filter_pg_init_try};
 /* ---- Marks hooks ---- */
 pub unsafe fn sift_f2d_part_key_marks_load_try(
     rel: *mut HostRel,
@@ -204,74 +202,6 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     }
 }
 /* ---- Batch codec hooks ---- */
-pub unsafe fn sift_f2d_encode_granule_batch_try(
-    rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    from: c_int,
-    to_in: c_int,
-) -> Result<Option<(c_int, *mut c_void)>, sift_host::SiftError> {
-    unsafe {
-        let rbr = &*rb.cast::<CSiftRowBuf>();
-        let ncols = rbr.ncols.max(0) as usize;
-        let mut cols: Vec<CColIn> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)];
-        let mut gcols: Vec<CColIn> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)];
-        let mut spec: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-        spec.ncols = rbr.ncols;
-        let all = crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
-            crate::host::input_ptr(rb),
-            cols.as_mut_ptr(),
-            ptr::addr_of!(spec).cast(),
-        );
-        let mut room = 0;
-        crate::f2::storage::granule::part::sift_r3_rows_granule_len(ptr::addr_of!(all).cast(), from, &mut room)?;
-        let to = to_in.min(from + room);
-        let all_cols = all.cols;
-        for c in 0..ncols {
-            let col = all_cols.add(c);
-            let g1 = (*col).group1;
-            let slice_from =
-                if g1 > 0 { *(*all_cols.add(usize::from(g1 - 1))).eoff.add(from as usize) as c_int } else { from };
-            gcols[c] = crate::f2::storage::granule::core::sift_colin_slice(col, slice_from);
-        }
-        let mut gi: CGranuleIn = sift_pg_base::zero::FromZeros::new_zeroed();
-        gi.nrows = to - from;
-        gi.ncols = rbr.ncols;
-        gi.tid = rbr.tid.add(from as usize);
-        gi.cols = gcols.as_ptr();
-        let mut wide = false;
-        crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)?;
-        if wide {
-            return Ok(None);
-        }
-        let zeros = [0u8; SIFT_L0_BATCH_HDR_SIZE];
-        let s = sift_f2d_make_strinfo_bytes_try(zeros.as_ptr(), SIFT_L0_BATCH_HDR_SIZE as c_int)?;
-        let mut gdesc = CGranuleDesc::default();
-        sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_granule_encode(
-            s.cast::<CStringInfoData>(),
-            &gi,
-            &mut gdesc,
-        ))?;
-        let mut lo = *rbr.keys.add(from as usize);
-        let mut hi = lo;
-        for r in (from + 1)..to {
-            let kr = *rbr.keys.add(r as usize);
-            if kr < lo {
-                lo = kr;
-            }
-            if kr > hi {
-                hi = kr;
-            }
-        }
-        let sid = &*s.cast::<CStringInfoData>();
-        let h = &mut *sid.data.cast::<CL0BatchKeyHeader>();
-        h.nrows = (to - from) as u32;
-        h.bytes = sid.len as u32;
-        h.xmin = *rbr.xmin.add(from as usize);
-        h.cmin = *rbr.cmin.add(from as usize);
-        h.key_lo = lo;
-        h.key_hi = hi;
-        Ok(Some((to, s)))
-    }
-}
 unsafe fn open_l0_granule_batch(
     b: *const u8,
     v_out: &mut CGranuleView,

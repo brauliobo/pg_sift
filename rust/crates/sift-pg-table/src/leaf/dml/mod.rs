@@ -1,5 +1,6 @@
 use crate::common::CSiftTblF2Bulk;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
+use crate::rows::row_key;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -16,7 +17,7 @@ use crate::f2::engines::sift_rs_f2_dml_coalesce_tids;
 use crate::f2::slot_fetch::{sift_rs_tbl_f2_store_locked_row, sift_rs_tbl_f2_tuple_fetch_row_version};
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_batch_flush_rows, sift_batch_route, sift_batch_row_bytes, sift_batch_vblocks,
-    sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush, sift_r3_mcxt_current, sift_r3_row_key,
+    sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush, sift_r3_mcxt_current,
     sift_r3_stage_add_batch, sift_r3_stage_cancel_tid, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort,
     sift_r3_stage_delete_update, sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
     sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows, sift_stage_set_bulk,
@@ -138,7 +139,7 @@ fn alloc_cx(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*
 pub unsafe fn bi_stage_bulk_try(
     rel: *mut HostRel,
     store_p: *mut crate::types::CSiftF2Store,
-    out: &mut *mut sift_abi::HostTransactionStage,
+    out: &mut *mut crate::types::CTxnStage,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (s, mut ts) = (&*store_p, ptr::null_mut());
@@ -468,8 +469,8 @@ fn dml_key_slot(
             )?;
         }
     }
-    let sp = ptr::from_ref(&s.spec).cast();
-    unsafe { sift_r3_row_key(sp, cells.as_ptr().cast(), tid, true, key.as_mut_ptr()) }
+    *key = row_key(&s.spec, &cells, Some(tid))?;
+    Ok(())
 }
 fn dml_cc_fails(rel: *mut HostRel, tid: *mut CItemPointerData, cc: *mut c_void) -> Result<bool, SiftError> {
     let mut mv = CSiftF2PgIo { p1: cc, ..Default::default() };

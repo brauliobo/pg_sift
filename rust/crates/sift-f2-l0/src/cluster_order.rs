@@ -238,19 +238,16 @@ pub fn morton_split3(v: u32) -> u64 {
     x
 }
 
-pub fn encode_morton_positions(ranks: &[u32], n: usize, ncols: usize) -> Vec<u64> {
-    let mut pos = vec![0u64; n];
-    if ncols == 2 {
-        for r in 0..n {
-            pos[r] = (morton_split2(ranks[r]) << 1) | morton_split2(ranks[n + r]);
+/// Where each of `n` rows lies on the Z-order curve of its ranks in two or three columns.
+pub fn morton_positions(ranks: &[u32], n: usize, ncols: usize) -> impl Iterator<Item = u64> + '_ {
+    (0..n).map(move |row| {
+        let rank = |col: usize| ranks[col * n + row];
+        if ncols == 2 {
+            (morton_split2(rank(0)) << 1) | morton_split2(rank(1))
+        } else {
+            (morton_split3(rank(0)) << 2) | (morton_split3(rank(1)) << 1) | morton_split3(rank(2))
         }
-    } else {
-        for r in 0..n {
-            pos[r] =
-                (morton_split3(ranks[r]) << 2) | (morton_split3(ranks[n + r]) << 1) | morton_split3(ranks[2 * n + r]);
-        }
-    }
-    pos
+    })
 }
 
 pub fn compute_group_stats(n: usize, same_group: impl Fn(c_int, c_int) -> bool) -> (usize, usize, usize, usize) {

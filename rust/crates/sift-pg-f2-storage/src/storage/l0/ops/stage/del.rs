@@ -1,79 +1,80 @@
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
-use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_free};
-use crate::f2::storage::l0::ops::{
-    sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut, st_del_htab_slot, st_dels,
-    st_dels_disordered_mut, st_ndels_mut,
-};
-use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, HostTransactionStage};
+
+use sift_abi::HostRel;
 use sift_f2_l0::l0_stage_algo::{del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove};
 use sift_host::SiftError;
-fn index_deletes(st: *mut HostTransactionStage) {
+use sift_pg_table::types::CTxnStage;
+
+use super::rb_alloc_typed;
+use crate::f2::storage::common::{corrupt_err, raw_slice_mut, scope_free};
+use crate::f2::storage::l0::ops::{CStageDel, sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted};
+
+/// The deletes a stage holds back.
+///
+/// # Safety
+/// No other borrow of them is live, and the stage outlives this one.
+#[inline]
+pub(super) unsafe fn dels_of<'a>(st: *const CTxnStage) -> &'a mut [CStageDel] {
+    unsafe { raw_slice_mut((*st).dels, (*st).ndels.max(0) as usize) }
+}
+
+/// The table that finds a delete by its heap address.
+unsafe fn index_of<'a>(st: *const CTxnStage) -> &'a mut [u32] {
+    unsafe { raw_slice_mut((*st).del_htab, (*st).del_htab_cap as usize) }
+}
+
+unsafe fn index_deletes(st: *mut CTxnStage) {
     unsafe {
         sift_r3_l0_phase_visit(0);
-        let cap = *st_del_htab_cap_mut(st) as usize;
-        let ndels = (*st_ndels_mut(st)).max(0) as usize;
-        let htab = raw_slice_mut(*st_del_htab_slot(st), cap);
-        let dels = raw_slice(st_dels(st), ndels);
-        del_htab_rebuild(htab, dels.len(), |i| dels[i].tid);
+        let dels = dels_of(st);
+        del_htab_rebuild(index_of(st), dels.len(), |at| dels[at].tid);
     }
 }
-fn del_row(st: *const HostTransactionStage, tid: u64) -> c_int {
-    if st.is_null() {
-        return -1;
-    }
+
+unsafe fn find_delete<'a>(st: *const CTxnStage, tid: u64) -> Option<&'a CStageDel> {
     unsafe {
-        let ndels = (*st_ndels_mut(st.cast_mut())).max(0) as usize;
-        if ndels == 0 {
-            return -1;
+        if st.is_null() || (*st).ndels <= 0 {
+            return None;
         }
-        let cap = *st_del_htab_cap_mut(st.cast_mut()) as usize;
-        let htab = raw_slice(*st_del_htab_slot(st.cast_mut()), cap);
-        let dels = raw_slice(st_dels(st), ndels);
-        del_htab_find(htab, tid, |idx| dels[idx].tid)
+        let dels = dels_of(st);
+        let at = del_htab_find(index_of(st), tid, |at| dels[at].tid);
+        usize::try_from(at).ok().map(|at| &dels[at])
     }
 }
-fn del_index_remove(st: *mut HostTransactionStage, row: c_int) -> Result<(), SiftError> {
+
+unsafe fn del_index_remove(st: *mut CTxnStage, at: usize) -> Result<(), SiftError> {
     let removed = unsafe {
-        let cap = *st_del_htab_cap_mut(st) as usize;
-        let ndels = (*st_ndels_mut(st)).max(0) as usize;
-        let htab = raw_slice_mut(*st_del_htab_slot(st), cap);
-        let dels = raw_slice(st_dels(st), ndels);
-        del_htab_remove(htab, row as usize, |idx| dels[idx].tid)
+        let dels = dels_of(st);
+        del_htab_remove(index_of(st), at, |at| dels[at].tid)
     };
-    if !removed {
-        return Err(corrupt_err(format!("sift: the index of the staged deletes does not name delete {row}")));
+    if removed {
+        Ok(())
+    } else {
+        Err(corrupt_err(format!("sift: the index of the staged deletes does not name delete {at}")))
     }
-    Ok(())
 }
-pub fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), SiftError> {
+
+pub unsafe fn sift_r3_stage_del_index_reset(st: *mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(1);
-        let ndels = (*st_ndels_mut(st)).max(0) as u32;
-        let cap = del_htab_cap(ndels);
-        let cur_cap = *st_del_htab_cap_mut(st);
-        let slot = st_del_htab_slot(st);
-        if !(*slot).is_null() && cur_cap != cap {
-            scope_free(*slot);
-            *slot = ptr::null_mut();
+        let cap = del_htab_cap(dels_of(st).len() as u32);
+        if !(*st).del_htab.is_null() && (*st).del_htab_cap != cap {
+            scope_free((*st).del_htab);
+            (*st).del_htab = ptr::null_mut();
         }
-        if (*slot).is_null() {
-            *slot = sift_f2d_alloc_huge(st_cx(st), (cap as usize) * 4, false)?.cast::<u32>();
+        if (*st).del_htab.is_null() {
+            (*st).del_htab = rb_alloc_typed((*st).cx, cap as usize, false)?;
         }
-        *st_del_htab_cap_mut(st) = cap;
-    }
-    index_deletes(st);
-    Ok(())
-}
-pub unsafe fn sift_stage_del_index_add(st: *mut HostTransactionStage, i: c_int) {
-    unsafe {
-        let cap = *st_del_htab_cap_mut(st) as usize;
-        let htab = raw_slice_mut(*st_del_htab_slot(st), cap);
-        let tid = (*st_dels(st).add(i as usize)).tid;
-        del_htab_insert(htab, i as usize, tid);
+        (*st).del_htab_cap = cap;
+        index_deletes(st);
+        Ok(())
     }
 }
+
+pub unsafe fn sift_stage_del_index_add(st: *mut CTxnStage, at: usize) {
+    unsafe { del_htab_insert(index_of(st), at, dels_of(st)[at].tid) };
+}
+
 pub unsafe fn sift_stage_find_delete(
     rel: *mut HostRel,
     tid: u64,
@@ -83,98 +84,74 @@ pub unsafe fn sift_stage_find_delete(
     succ: *mut u64,
 ) -> bool {
     unsafe {
-        let st = sift_stage_peek(rel);
-        let i = del_row(st, tid);
-        if i < 0 {
+        let Some(del) = find_delete(sift_stage_peek(rel), tid) else {
             return false;
-        }
-        let d = &*st_dels(st).add(i as usize);
-        *xmax = d.xmax;
-        *cmax = d.cmax;
-        *has_succ = d.is_update;
-        *succ = d.succ_tid;
+        };
+        (*xmax, *cmax, *has_succ, *succ) = (del.xmax, del.cmax, del.is_update, del.succ_tid);
         true
     }
 }
-pub unsafe fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -> u32 {
-    let i = del_row(st, tid);
-    if i < 0 { 0 } else { unsafe { (*st_dels(st).add(i as usize)).subxid } }
+
+pub unsafe fn sift_stage_delete_sub(st: *const CTxnStage, tid: u64) -> u32 {
+    unsafe { find_delete(st, tid).map_or(0, |del| del.subxid) }
 }
-pub use self::stage_del_index_reset_impl as sift_r3_stage_del_index_reset;
-pub unsafe fn sift_r3_stage_del_end_sub(st: *mut HostTransactionStage, sub: u32, parent: u32) -> Result<(), SiftError> {
+
+pub unsafe fn sift_r3_stage_del_end_sub(st: *mut CTxnStage, sub: u32, parent: u32) -> Result<(), SiftError> {
     unsafe {
-        let (disordered, ndels_init) = (*st_dels_disordered_mut(st), (*st_ndels_mut(st)).max(0) as usize);
-        if !disordered {
-            let mut i = (ndels_init as i32) - 1;
-            while i >= 0 {
-                let cur_sub = (*st_dels(st).add(i as usize)).subxid;
-                if cur_sub != sub {
-                    break;
+        if !(*st).dels_disordered {
+            let first = dels_of(st).iter().rposition(|del| del.subxid != sub).map_or(0, |before| before + 1);
+            if parent != 0 {
+                dels_of(st)[first..].iter_mut().for_each(|del| del.subxid = parent);
+            } else {
+                for at in (first..dels_of(st).len()).rev() {
+                    del_index_remove(st, at)?;
+                    (*st).ndels -= 1;
                 }
-                if parent != 0 {
-                    (*st_dels(st).add(i as usize)).subxid = parent;
-                } else {
-                    del_index_remove(st, i)?;
-                    *st_ndels_mut(st) -= 1;
-                }
-                i -= 1;
             }
             return Ok(());
         }
-        let kept = {
-            let dels = raw_slice_mut(st_dels(st), ndels_init);
-            let mut k = 0usize;
-            for i in 0..dels.len() {
-                let mut d = dels[i];
-                if d.subxid != sub || parent != 0 {
-                    if d.subxid == sub {
-                        d.subxid = parent;
-                    }
-                    dels[k] = d;
-                    k += 1;
+        let dels = dels_of(st);
+        let mut kept = 0;
+        for at in 0..dels.len() {
+            let mut del = dels[at];
+            if del.subxid == sub {
+                if parent == 0 {
+                    continue;
                 }
+                del.subxid = parent;
             }
-            if k < dels.len() {
-                *st_ndels_mut(st) = k as i32;
-            }
-            k
-        };
-        if kept < ndels_init {
-            stage_del_index_reset_impl(st)?;
+            dels[kept] = del;
+            kept += 1;
+        }
+        if kept < dels.len() {
+            (*st).ndels = kept as i32;
+            sift_r3_stage_del_index_reset(st)?;
         }
         Ok(())
     }
 }
+
 pub unsafe fn sift_r3_stage_del_stream(
-    st: *mut HostTransactionStage,
+    st: *mut CTxnStage,
     snap: *mut sift_abi::HostSnap,
     mut emit: impl FnMut(&mut [u64]) -> Result<(), SiftError>,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        let ndels = {
-            sift_r3_l0_phase_visit(2);
-            if st.is_null() || *st_ndels_mut(st) == 0 {
-                return Ok(());
-            }
-            let n = (*st_ndels_mut(st)).max(0) as usize;
-            let dels = raw_slice_mut(st_dels(st), n);
-            sift_host::sort::sort_by_key(&mut dels[..], |d| d.tid);
-            *st_dels_disordered_mut(st) = true;
-            n
-        };
+        sift_r3_l0_phase_visit(2);
+        if st.is_null() || (*st).ndels == 0 {
+            return Ok(());
+        }
+        sift_host::sort::sort_by_key(dels_of(st), |del| del.tid);
+        (*st).dels_disordered = true;
         index_deletes(st);
-        let dels = raw_slice(st_dels(st), ndels);
         let mut ids = [0u64; 128];
-        let mut n = 0usize;
-        for d in dels {
-            if !sift_vis_deleted(d.xmax, d.cmax, snap) {
-                continue;
-            }
+        let mut n = 0;
+        for del in dels_of(st).iter().filter(|del| sift_vis_deleted(del.xmax, del.cmax, snap)) {
             if n == ids.len() {
-                emit(&mut ids[..n])?;
+                emit(&mut ids)?;
                 n = 0;
             }
-            ids[n] = d.tid;
+            ids[n] = del.tid;
             n += 1;
         }
         if n > 0 {

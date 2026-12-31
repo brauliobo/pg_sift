@@ -27,7 +27,7 @@ pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *cons
     }
 }
 pub unsafe fn sift_l0_bounds_empty_known(spec: *const sift_pg_base::abi::CSiftPartSpec) -> CL0Bounds {
-    let mut b = CL0Bounds::default();
+    let mut b = CL0Bounds::ZERO;
     if spec.is_null() {
         return b;
     }
@@ -51,7 +51,7 @@ pub unsafe fn sift_l0_bounds_from_cells(
     cells: *const u8,
 ) -> CL0Bounds {
     unsafe {
-        let mut b = CL0Bounds::default();
+        let mut b = CL0Bounds::ZERO;
         if spec.is_null() || cells.is_null() {
             return b;
         }
@@ -90,7 +90,7 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
+        let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
         let mut tv = [0u64; 36];
         sift_r3_l0_part_tail_read_try(rel, entry.cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())?;
         if l0_head == INVALID_BLOCK_NUMBER {
@@ -147,7 +147,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
         let head: u32;
         loop {
             sift_r3_l0_manifest_lock_part_try(rel, &mut part_id, &mut key_lo, entry.as_mut_ptr().cast())?;
-            let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
+            let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
             let mut tv = [0u64; 36];
             if let Err(e) =
                 read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())
@@ -223,7 +223,7 @@ pub(crate) fn hot_widen_bounds_impl(
         }
         let mut entry = [0u64; 24];
         let mut tv = [0u64; 36];
-        let (mut l0_head, mut cur_b) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());
+        let (mut l0_head, mut cur_b) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
         let ok = sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())?;
         if ok {
             read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut cur_b, tv.as_mut_ptr().cast())?;

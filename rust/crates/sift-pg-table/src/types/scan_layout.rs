@@ -278,33 +278,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, cac
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, on_idle) == 376);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext_holds) == 408);
 
-/// Tail fields of `SiftTxnStage` (`postgres/include/col/f2/f2.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTxnStageHostFields {
-    pub _pad0: [u8; 544],
-    pub host_stage: *mut u8,
-    pub host_event: *mut u8,
-    pub host_holds_in: *const u8,
-    pub bulk_rows: u32,
-    pub _pad1: u32,
-    pub bulk_budget: u64,
-    pub host_pending: u32,
-    pub _pad2: u32,
-    pub host_mem: u64,
-    pub row_source: c_int,
-    pub sub_max: u32,
-}
-const _: () = {
-    assert!(core::mem::size_of::<CSiftTxnStageHostFields>() == 608);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_stage) == 544);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_event) == 552);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_holds_in) == 560);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, bulk_rows) == 568);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, bulk_budget) == 576);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_pending) == 584);
-    assert!(core::mem::offset_of!(CSiftTxnStageHostFields, host_mem) == 592);
-};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreScanOpts {

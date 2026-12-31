@@ -8,11 +8,14 @@ pub unsafe fn cdf_item_part_id(cd_p: *const CSiftColDeltaStage, ord: *const c_in
 }
 pub unsafe fn cdf_conflict_in_try(
     rel: *mut sift_abi::HostRel,
-    p: *const u32,
-    n: c_int,
+    pages: *mut u32,
+    count: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_stage_conflict_in(rel, p.cast_mut(), n) };
-    Ok(())
+    unsafe {
+        let checked = sift_r3_stage_conflict_in(rel, opt_slice(pages, count as usize));
+        crate::c::sift_host_free(pages);
+        checked
+    }
 }
 pub unsafe fn cdf_compact_stage_try(cd_p: *mut CSiftColDeltaStage, pr: bool) -> Result<(), sift_host::SiftError> {
     let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
@@ -34,7 +37,7 @@ pub unsafe fn cdf_compact_stage_try(cd_p: *mut CSiftColDeltaStage, pr: bool) -> 
 fn cdf_relocate_stale(
     rel: *mut sift_abi::HostRel,
     st: *mut c_void,
-    ts: *mut sift_abi::HostTransactionStage,
+    ts: *mut crate::types::CTxnStage,
     cd_p: *mut CSiftColDeltaStage,
     ord_range: (*const c_int, c_int, c_int),
     parts: &[CSiftPartDesc],
@@ -207,10 +210,10 @@ fn cdf_table_fallback(
                     d_op(1, &mut v_io)?;
                     let vals = v_io.p2.cast::<usize>();
                     let nulls = v_io.p3.cast::<bool>();
-                    let mut ok = [0u8; SIFT_BOUND_BYTES];
+                    let ok;
                     let nks = (store.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS);
                     if nks == 0 {
-                        sift_r3_row_key(ptr::from_ref(&store.spec).cast(), ptr::null(), ct, true, ok.as_mut_ptr())?;
+                        ok = row_key(&store.spec, &[], Some(ct))?;
                     } else {
                         let mut kc = vec![CSiftCell::default(); ncols];
                         for i in 0..nks {
@@ -232,13 +235,7 @@ fn cdf_table_fallback(
                                 )?;
                             }
                         }
-                        sift_r3_row_key(
-                            ptr::from_ref(&store.spec).cast(),
-                            kc.as_ptr().cast(),
-                            ct,
-                            true,
-                            ok.as_mut_ptr(),
-                        )?;
+                        ok = row_key(&store.spec, &kc, Some(ct))?;
                     }
                     let mut p: *const u8 = it.rec.add(size_of::<CSiftColDeltaEntryHdr>());
                     let end: *const u8 = it.rec.add(usize::from(h.rec_bytes));
@@ -367,7 +364,7 @@ fn cdf_release_and_gate(
 pub struct CdfFlushPartReq<'a0, 'a1, 'a2> {
     pub rel: *mut sift_abi::HostRel,
     pub store_p: *mut crate::types::CSiftF2Store,
-    pub ts: *mut sift_abi::HostTransactionStage,
+    pub ts: *mut crate::types::CTxnStage,
     pub cd_p: *mut CSiftColDeltaStage,
     pub ord: *const c_int,
     pub lo: c_int,

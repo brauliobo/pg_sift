@@ -189,7 +189,7 @@ pub unsafe fn sift_col_delta_mapcache_get(
 }
 pub unsafe extern "C" fn sift_col_delta_stage_event(
     r: *mut c_void,
-    st: *mut sift_abi::HostTransactionStage,
+    st: *mut crate::types::CTxnStage,
     ev: c_int,
     sub: u32,
     par: u32,

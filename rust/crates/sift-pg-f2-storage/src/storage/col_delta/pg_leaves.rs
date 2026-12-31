@@ -19,12 +19,13 @@ use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, HostTransactionStage};
+use sift_abi::{HostRel, HostSnap};
 pub use sift_pg_table::leaf::CColHostVis;
+use sift_pg_table::types::CTxnStage;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaWriterOps {
-    stage: unsafe extern "C" fn(*mut HostTransactionStage, u64, *const u8, u64, *const u8, u64),
+    stage: unsafe extern "C" fn(*mut CTxnStage, u64, *const u8, u64, *const u8, u64),
     _rest: [*const c_void; 3],
 }
 #[repr(C)]
@@ -322,7 +323,7 @@ pub unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSi
 }
 pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     rel: *mut HostRel,
-    st_arg: *mut HostTransactionStage,
+    st_arg: *mut CTxnStage,
     action: c_int,
     key_lo: *const u8,
     part_id: u64,

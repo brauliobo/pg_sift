@@ -246,7 +246,7 @@ pub unsafe fn cd_partmap_meta(pm: *const u8) -> CdPartMapMeta {
 
 #[inline]
 pub unsafe fn cd_txn_stage_get_host(ts: *mut u8) -> *mut u8 {
-    unsafe { (*ts.cast::<crate::types::CSiftTxnStageHostFields>()).host_stage.cast() }
+    unsafe { (*ts.cast::<crate::types::CTxnStage>()).host_stage.cast() }
 }
 
 #[inline]
@@ -258,7 +258,7 @@ pub unsafe fn cd_txn_stage_set_host(
     stage_only: bool,
 ) {
     unsafe {
-        let f = &mut *ts.cast::<crate::types::CSiftTxnStageHostFields>();
+        let f = &mut *ts.cast::<crate::types::CTxnStage>();
         f.host_stage = host_stage.cast();
         if !stage_only {
             f.host_event = event.cast();
@@ -270,7 +270,7 @@ pub unsafe fn cd_txn_stage_set_host(
 #[inline]
 pub unsafe fn cd_txn_stage_pending_op(ts: *mut u8, mode: u32, val: u32) {
     unsafe {
-        let p = &mut (*ts.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending;
+        let p = &mut (*ts.cast::<crate::types::CTxnStage>()).host_pending;
         *p = if mode == 1 {
             *p + 1
         } else if mode == 2 {

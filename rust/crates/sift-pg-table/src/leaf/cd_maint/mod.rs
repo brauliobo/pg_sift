@@ -1,5 +1,6 @@
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
 use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
+use crate::rows::row_key;
 use sift_abi::xid::{xid_follows, xid_precedes};
 mod flush;
 use crate::cd::api::sift_col_delta_sorted_gens;
@@ -36,10 +37,10 @@ use crate::host::{
     sift_col_delta_stage_promote_sub, sift_col_delta_stage_release, sift_f2_fold_due, sift_f2_gbuf_unref,
     sift_f2_maint_request_tier, sift_f2_store_pack_row, sift_f2d_read_next_fxid, sift_fsm_note_orphans,
     sift_manifest_read_col_delta, sift_mem_release_os, sift_mem_trim_if_free, sift_part_lock_acquire,
-    sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_row_key,
-    sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_conflict_in, sift_stage_delete_sub,
-    sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged, sift_subxact_callback, sift_xact_callback,
-    sift_xid_cache_status, store_open_impl,
+    sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_stage_conflict_in,
+    sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_delete_sub, sift_stage_has_pending,
+    sift_stage_host_dropped, sift_stage_host_staged, sift_subxact_callback, sift_xact_callback, sift_xid_cache_status,
+    store_open_impl,
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
@@ -336,7 +337,7 @@ pub unsafe fn cd_vt_entries(vt: *const CSiftPartTailView) -> *const CSiftColDelt
     if vt.is_null() { ptr::null() } else { unsafe { (*vt).cd_entries.cast() } }
 }
 pub unsafe fn cdf_stage_rs(
-    txn: *mut sift_abi::HostTransactionStage,
+    txn: *mut crate::types::CTxnStage,
     p: u64,
     k: *const u8,
     mg: u64,
@@ -374,7 +375,7 @@ pub unsafe fn cdf_stage_rs(
     Ok(())
 }
 pub unsafe fn cdf_subxact_rs(
-    txn: *mut sift_abi::HostTransactionStage,
+    txn: *mut crate::types::CTxnStage,
     sub: u32,
     par: u32,
     commit: bool,
@@ -393,7 +394,7 @@ pub unsafe fn cdf_subxact_rs(
     }
     Ok(())
 }
-pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<(), SiftError> {
+pub unsafe fn cdf_finish_rs(txn: *mut crate::types::CTxnStage) -> Result<(), SiftError> {
     unsafe {
         let host = crate::leaf::cd_txn_stage_get_host(txn.cast());
         sift_col_delta_stage_free(host.cast());
@@ -404,7 +405,7 @@ pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<
 }
 pub unsafe fn cdf_flush_rs(
     rel: *mut HostRel,
-    txn: *mut sift_abi::HostTransactionStage,
+    txn: *mut crate::types::CTxnStage,
     pr: bool,
     at_end: bool,
 ) -> Result<(), SiftError> {
@@ -439,7 +440,7 @@ pub unsafe fn cdf_flush_rs(
 }
 pub unsafe fn cdf_stage_event_try(
     rel: *mut HostRel,
-    st: *mut sift_abi::HostTransactionStage,
+    st: *mut crate::types::CTxnStage,
     ev: c_int,
     sub: u32,
     par: u32,
@@ -455,7 +456,7 @@ pub unsafe fn cdf_stage_event_try(
 }
 /* ---- C-ABI trampolines for `sift_delta_writer` ops table ---- */
 pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
-    txn: *mut sift_abi::HostTransactionStage,
+    txn: *mut crate::types::CTxnStage,
     p: u64,
     k: *const u8,
     mg: u64,
@@ -466,21 +467,16 @@ pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
 }
 pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
     rel: *mut HostRel,
-    txn: *mut sift_abi::HostTransactionStage,
+    txn: *mut crate::types::CTxnStage,
     pr: bool,
     at_end: bool,
 ) {
     unsafe { crate::common::tbl_pg_void(rel, || cdf_flush_rs(rel, txn, pr, at_end)) };
 }
-pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(
-    txn: *mut sift_abi::HostTransactionStage,
-    sub: u32,
-    par: u32,
-    commit: bool,
-) {
+pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(txn: *mut crate::types::CTxnStage, sub: u32, par: u32, commit: bool) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_subxact_rs(txn, sub, par, commit)) };
 }
-pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut sift_abi::HostTransactionStage) {
+pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut crate::types::CTxnStage) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(txn)) };
 }
 #[repr(C)]

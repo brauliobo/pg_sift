@@ -334,40 +334,11 @@ pub unsafe fn vm_io_try(
                             sift_f2s3_chk_mcxt_create_try(c"sift vm unsettled".as_ptr(), output, eb)
                         })?;
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
-                        let l0_res = (|| -> Result<(), SiftError> {
-                            let mut rb = ptr::null_mut();
-                            let spec = ptr::from_ref(&(*c.store).spec);
-                            sift_r3_rowbuf_new_named(spec.cast(), c"sift row buffer".as_ptr(), &mut rb)?;
-                            let mut read_ok = false;
-                            let mut pgs = ptr::null_mut();
-                            let mut npg: c_int = 0;
-                            let r = sift_r3_l0_slab_read_full(
-                                c.rel,
-                                cur.part_id,
-                                tv.l0_head,
-                                rb.cast(),
-                                spec,
-                                ptr::null_mut(),
-                                0,
-                                ptr::null(),
-                                &mut pgs,
-                                &mut npg,
-                                &mut read_ok,
-                            );
-                            if r.is_ok() {
-                                let rbr = &*rb.cast::<crate::types::CSiftRowBuf>();
-                                if rbr.n > 0 {
-                                    let sl = sift_pg_base::guard::opt_slice(rbr.tid, rbr.n.max(0) as usize);
-                                    c.cur_l0.extend_from_slice(sl);
-                                }
-                            }
-                            sift_rowbuf_free(rb);
-                            r
-                        })();
+                        let tids = slab_tids(c.rel, cur.part_id, tv.l0_head, &(*c.store).spec);
                         drop(_old_mcxt);
                         sift_mem_release_os(0);
                         pg_mcxt_delete(tmp);
-                        l0_res?;
+                        c.cur_l0 = tids?;
                         if !c.cur_l0.is_empty() {
                             out.l0_tids = c.cur_l0.as_ptr();
                             out.nl0 = c.cur_l0.len() as i32;

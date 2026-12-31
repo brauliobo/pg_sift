@@ -2,7 +2,6 @@ mod compact;
 mod engine;
 mod f2;
 mod l0;
-mod l0_del;
 mod manifest;
 mod manifest_io;
 mod root;
@@ -15,7 +14,6 @@ static HOST: TableHost = TableHost {
     engine: &crate::table_bind::engine::TABLE,
     f2: &crate::table_bind::f2::TABLE,
     l0: &crate::table_bind::l0::TABLE,
-    l0_b: &crate::table_bind::l0_del::TABLE,
     manifest: &crate::table_bind::manifest::TABLE,
     manifest_b: &crate::table_bind::manifest_io::TABLE,
     root: &crate::table_bind::root::TABLE,

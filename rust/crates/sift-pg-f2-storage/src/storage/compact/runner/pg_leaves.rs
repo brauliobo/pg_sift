@@ -127,21 +127,6 @@ pub(crate) unsafe fn sift_f2c_fold_leaves(fold: *mut c_void) -> *const bool {
         }
     }
 }
-pub(crate) unsafe fn sift_f2c_fold_apply(
-    fold: *mut c_void,
-    part_gen: u64,
-    g: u32,
-    r0: u32,
-    rb: *mut crate::f2::storage::abi::structs::CSiftRowBuf,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-) {
-    unsafe {
-        if let Some(f) = (*sift_compact_fold).apply {
-            f(fold, part_gen, g, r0, rb.cast(), rel_ext, nrel);
-        }
-    }
-}
 pub(crate) unsafe fn sift_f2c_fold_prepare(
     fold: *mut c_void,
     part_id: u64,

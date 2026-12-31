@@ -316,31 +316,7 @@ impl crate::types::CPinPtr {
         unsafe { &mut *self.f(596) }
     }
 }
-/// C-ABI mirror of `SiftL0Bounds` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CL0Bounds {
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub key_lo: [u8; sift_abi::format::SIFT_BOUND_BYTES],
-    pub key_hi: [u8; sift_abi::format::SIFT_BOUND_BYTES],
-    pub flags: u32,
-    pub key_sig: u32,
-}
-sift_pg_base::from_zeros!(CL0Bounds);
-impl Default for crate::types::CL0Bounds {
-    fn default() -> Self {
-        Self {
-            time_min: [0; 2],
-            time_max: [0; 2],
-            key_lo: [0; sift_abi::format::SIFT_BOUND_BYTES],
-            key_hi: [0; sift_abi::format::SIFT_BOUND_BYTES],
-            flags: 0,
-            key_sig: 0,
-        }
-    }
-}
-const _: () = assert!(core::mem::size_of::<crate::types::CL0Bounds>() == 120);
+pub use sift_f2_manifest::wire::SiftL0Bounds as CL0Bounds;
 /// C-ABI mirror of `SiftStageBy` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -384,6 +360,49 @@ pub struct CStageDel {
 }
 sift_pg_base::from_zeros!(CStageDel);
 const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
+/// The partition a key was last found in.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftManifestRoute {
+    pub entry: sift_f2_manifest::wire::SiftPartitionEntry,
+    pub version: u64,
+}
+/// What a transaction holds back of a relation; `SiftTxnStage` in C.
+#[repr(C)]
+#[derive(Debug)]
+pub struct CTxnStage {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub relid: u32,
+    pub locator: sift_abi::ffi::CRelFileLocator,
+    pub spec: sift_pg_base::abi::CSiftPartSpec,
+    pub routing: CSiftManifestRoute,
+    pub updates: *mut c_void,
+    /// The `StagedRows`, which live in `cx`.
+    pub rows: *mut c_void,
+    pub dels: *mut CStageDel,
+    pub ndels: c_int,
+    pub capdels: c_int,
+    pub del_htab: *mut u32,
+    pub del_htab_cap: u32,
+    pub dels_disordered: bool,
+    pub cd_cache: *mut c_void,
+    pub host_stage: *mut u8,
+    pub host_event: *mut u8,
+    pub host_holds_in: *const u8,
+    pub bulk_rows: u32,
+    pub bulk_budget: u64,
+    pub host_pending: u32,
+    pub host_mem: u64,
+    pub row_source: c_int,
+    pub sub_max: u32,
+}
+const _: () = {
+    assert!(core::mem::size_of::<CTxnStage>() == 520);
+    assert!(core::mem::offset_of!(CTxnStage, spec) == 24);
+    assert!(core::mem::offset_of!(CTxnStage, routing) == 200);
+    assert!(core::mem::offset_of!(CTxnStage, rows) == 408);
+    assert!(core::mem::offset_of!(CTxnStage, host_stage) == 456);
+};
 /// C-ABI mirror of `SiftXlog` from `src/core/span.h` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -408,45 +427,4 @@ impl Default for crate::types::CSiftXlog {
     }
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftXlog>() == 80);
-/// C-ABI mirror of `SiftRowBuf` (272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRowBuf {
-    pub ncols: c_int,
-    pub _pad0: c_int,
-    pub kinds: *mut c_int,
-    pub n: c_int,
-    pub max: c_int,
-    pub tid: *mut u64,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub subxid: *mut u32,
-    pub keys: *mut [u8; sift_abi::format::SIFT_BOUND_BYTES],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub groups: *mut i16,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub dropped_refs: bool,
-    pub _pad2: [u8; 7],
-    pub mem_bytes: u64,
-    pub row_slot_bytes: u32,
-    pub _pad3: u32,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub strs: [u8; 48],
-}
-sift_pg_base::from_zeros!(CRowBuf);
-const _: () = assert!(core::mem::size_of::<crate::types::CRowBuf>() == 272);
 pub use sift_pg_col::host::types::SiftColPred;

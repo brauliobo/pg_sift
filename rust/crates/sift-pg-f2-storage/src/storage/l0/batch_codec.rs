@@ -1,21 +1,19 @@
 use crate::abi::sift_types::CSiftCell;
-use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS};
-use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR};
+use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS};
+use crate::f2::storage::abi::consts::SIFT_L0_COMPACT_HDR;
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::build::bl::l0_batch_bytes;
 use crate::f2::storage::common::corrupt_err;
 use crate::guard::opt_slice;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
-const SIFT_L0_COMPACT_ROWS: c_int = 16;
 pub use sift_f2_l0::batch_wire::{
     BatchHeader, CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE, CELL_VALUE_TAGGED, cell_state_of, count_top_cols,
     get_varint, put_varint, rb_is_child, skip_cell_wire, take_slice, unzigzag, zigzag,
 };
+use sift_pg_base::pg::frame::pg_result;
 #[inline]
 unsafe fn sift_f2d_row_key(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
@@ -26,71 +24,10 @@ unsafe fn sift_f2d_row_key(
     unsafe { crate::f2::storage::build::hooks::sift_f2d_row_key(spec, cells.cast(), tid, key_out) };
 }
 use crate::f2::storage::build::granule_hooks::{
-    sift_f2d_encode_granule_batch_try, sift_f2d_l0_decode_granule_batch_try, sift_f2d_l0_granule_batch_tids_try,
+    sift_f2d_l0_decode_granule_batch_try, sift_f2d_l0_granule_batch_tids_try,
 };
 use crate::f2::storage::build::hooks::sift_f2d_rowbuf_add_try;
-use crate::f2::storage::root::stor::{sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode};
-#[inline]
-fn cell_state(c: &CSiftCell) -> u8 {
-    cell_state_of(c.isnull, c.tag)
-}
-fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CSiftCell {
-    unsafe {
-        let ncols = rb.ncols as usize;
-        let (kind, nlc) = (opt_slice(rb.kinds, ncols)[c], opt_slice(rb.isnull, ncols)[c]);
-        let isnull = !nlc.is_null() && *nlc.add(idx);
-        let tgc = opt_slice(rb.tag, ncols)[c];
-        let tag = if !tgc.is_null() { *tgc.add(idx) } else { 0 };
-        let xpc = opt_slice(rb.xpay, ncols)[c];
-        let (xp, xplen) = if !xpc.is_null() {
-            let p = *xpc.add(idx);
-            let l = if !p.is_null() { *(opt_slice(rb.xplen, ncols)[c]).add(idx) } else { 0 };
-            (p, l)
-        } else {
-            (ptr::null(), 0)
-        };
-        let mut cell = CSiftCell { isnull, tag, xp, xplen, ..CSiftCell::default() };
-        if !isnull {
-            if kind == (SIFT_CELL_INT as i32) {
-                cell.i = *(opt_slice(rb.i, ncols)[c]).add(idx);
-            } else if kind == (SIFT_CELL_F8 as i32) {
-                cell.f = *(opt_slice(rb.f, ncols)[c]).add(idx);
-            } else {
-                cell.s = *(opt_slice(rb.s, ncols)[c]).add(idx);
-                cell.slen = *(opt_slice(rb.slen, ncols)[c]).add(idx);
-            }
-        }
-        cell
-    }
-}
-fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CSiftCell) {
-    unsafe {
-        if c.tag != 0 {
-            buf.push(c.tag);
-            if !c.xp.is_null() {
-                put_varint(buf, u64::from(c.xplen) + 1);
-                if c.xplen > 0 {
-                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(c.xp.cast::<u8>(), c.xplen as usize));
-                }
-            } else {
-                put_varint(buf, 0);
-            }
-        }
-        if c.isnull {
-            return;
-        }
-        if kind == (SIFT_CELL_INT as i32) {
-            put_varint(buf, zigzag(c.i));
-        } else if kind == (SIFT_CELL_F8 as i32) {
-            buf.extend_from_slice(&c.f.to_ne_bytes());
-        } else {
-            put_varint(buf, u64::from(c.slen));
-            if c.slen > 0 && !c.s.is_null() {
-                buf.extend_from_slice(sift_pg_base::guard::opt_slice(c.s.cast::<u8>(), c.slen as usize));
-            }
-        }
-    }
-}
+use crate::f2::storage::root::stor::sift_f2d_phase_stage_decode;
 fn get_cell(data: &[u8], pos: &mut usize, kind: i32, state: u8) -> Result<CSiftCell, sift_host::SiftError> {
     if state > CELL_VALUE_TAGGED {
         return Err(corrupt_err(format!("sift: a compact slab batch holds a cell of state {state}")));
@@ -124,145 +61,6 @@ fn get_cell(data: &[u8], pos: &mut usize, kind: i32, state: u8) -> Result<CSiftC
 #[inline]
 fn skip_cell(data: &[u8], pos: &mut usize, kind: i32, state: u8) -> Result<(), sift_host::SiftError> {
     skip_cell_wire(data, pos, kind, SIFT_CELL_INT as i32, SIFT_CELL_F8 as i32, state)
-}
-fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
-    unsafe {
-        let ncols = rb.ncols as usize;
-        let parent = opt_slice(rb.parent, ncols);
-        let estart = opt_slice(rb.estart, ncols);
-        let mut bytes = (SIFT_L0_COMPACT_HDR + 7) as u64 + ((to - from) as u64) * (10 + (2 * ncols).div_ceil(8) as u64);
-        for c in 0..ncols {
-            let (lo, hi) = if rb_is_child(parent, c) {
-                let g = parent[c] as usize;
-                let eg = opt_slice(estart[g], to + 1);
-                (eg[from] as usize, eg[to] as usize)
-            } else {
-                (from, to)
-            };
-            for j in lo..hi {
-                let cell = rowbuf_cell(rb, c, j);
-                bytes += CELL_BYTES_MAX
-                    + if cell.isnull { 0 } else { u64::from(cell.slen) }
-                    + if !cell.xp.is_null() { u64::from(cell.xplen) } else { 0 };
-            }
-        }
-        bytes
-    }
-}
-fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
-    unsafe {
-        let ncols = rb.ncols as usize;
-        let parent = opt_slice(rb.parent, ncols);
-        let ngroups = usize::try_from(rb.ngroups).unwrap_or(0);
-        let masklen = (2 * count_top_cols(parent, ncols)).div_ceil(8);
-        let mut buf = vec![0u8; SIFT_L0_COMPACT_HDR];
-        let mut mask = vec![0u8; masklen];
-        let (tids, kinds) = (opt_slice(rb.tid, to), opt_slice(rb.kinds, ncols));
-        let groups = opt_slice(rb.groups, ngroups);
-        let offsets = opt_slice(rb.child_off, if ngroups == 0 { 0 } else { ngroups + 1 });
-        let estart = opt_slice(rb.estart, ncols);
-        let mut prev = 0;
-        for (r, &tid) in tids.iter().enumerate().skip(from) {
-            if r == from {
-                buf.extend_from_slice(&tid.to_ne_bytes());
-            } else {
-                put_varint(&mut buf, zigzag(tid.wrapping_sub(prev) as i64));
-            }
-            prev = tid;
-            mask.fill(0);
-            let mut k = 0usize;
-            for c in 0..ncols {
-                if !rb_is_child(parent, c) {
-                    let cell = rowbuf_cell(rb, c, r);
-                    mask[(2 * k) / 8] |= cell_state(&cell) << ((2 * k) % 8);
-                    k += 1;
-                }
-            }
-            buf.extend_from_slice(&mask);
-            for c in 0..ncols {
-                if !rb_is_child(parent, c) {
-                    let cell = rowbuf_cell(rb, c, r);
-                    put_cell(&mut buf, kinds[c], &cell);
-                }
-            }
-            for (gi, &group) in groups.iter().enumerate() {
-                let g = group as usize;
-                let co0 = offsets[gi] as usize;
-                let co1 = offsets[gi + 1] as usize;
-                let eg = opt_slice(estart[g], to + 1);
-                let e0 = eg[r] as usize;
-                let e1 = eg[r + 1] as usize;
-                for &child in &opt_slice(rb.children, co1)[co0..] {
-                    let c = child as usize;
-                    let ck = kinds[c];
-                    for j in e0..e1 {
-                        let cell = rowbuf_cell(rb, c, j);
-                        buf.push(cell_state(&cell));
-                        put_cell(&mut buf, ck, &cell);
-                    }
-                }
-            }
-        }
-        while !buf.len().is_multiple_of(8) {
-            buf.push(0);
-        }
-        buf[0..2].copy_from_slice(&((to - from) as u16).to_ne_bytes());
-        buf[2..4].copy_from_slice(&SIFT_L0_BATCH_ROW_COMPACT.to_ne_bytes());
-        let blen = buf.len() as u32;
-        buf[4..8].copy_from_slice(&blen.to_ne_bytes());
-        buf[8..12].copy_from_slice(&opt_slice(rb.xmin, to)[from].to_ne_bytes());
-        buf[12..16].copy_from_slice(&opt_slice(rb.cmin, to)[from].to_ne_bytes());
-        buf
-    }
-}
-pub(crate) unsafe fn sift_l0_encode_batches(
-    p_0: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    p_1: *mut *mut c_void,
-    p_2: &mut c_int,
-) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_l0_encode_batches(p_0, p_1, p_2, out)) }
-}
-pub unsafe fn sift_rs_l0_encode_batches(
-    rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    recs: *mut *mut c_void,
-    nrecs: &mut c_int,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *nrecs = 0;
-        *ok_out = false;
-        let rbr = &*rb.cast::<CSiftRowBuf>();
-        let n = rbr.n as usize;
-        let xmins = opt_slice(rbr.xmin, n);
-        let cmins = opt_slice(rbr.cmin, n);
-        let mut from = 0;
-        let mut out_n: c_int = 0;
-        while from != n {
-            let (xm0, cm0) = (xmins[from], cmins[from]);
-            let to = from + 1 + ((from + 1)..n).take_while(|&j| xmins[j] == xm0 && cmins[j] == cm0).count();
-            if ((to - from) as i32) < SIFT_L0_COMPACT_ROWS {
-                if compact_bytes_bound(rbr, from, to) >= (PG_MAX_ALLOC_SIZE as u64) {
-                    return Ok(());
-                }
-                let buf = encode_compact_buf(rbr, from, to);
-                let si = sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as i32)?;
-                *recs.add(out_n as usize) = si;
-                out_n += 1;
-                *nrecs = out_n;
-                from = to;
-                continue;
-            }
-            let Some((actual_to, si)) = sift_f2d_encode_granule_batch_try(rb, from as i32, to as i32)? else {
-                return Ok(());
-            };
-            *recs.add(out_n as usize) = si;
-            out_n += 1;
-            *nrecs = out_n;
-            from = actual_to as usize;
-        }
-        *ok_out = true;
-        Ok(())
-    }
 }
 fn check_batch_compact(b: *const u8) -> Result<(bool, u16, u32, u32, u32), sift_host::SiftError> {
     let head = BatchHeader::read(unsafe { l0_batch_bytes(b.cast()) })?;

@@ -57,7 +57,6 @@ pub static sift_col_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     filter_granule_vis: Some(host_fb::sift_rs_cd_host_filter_vis),
     needs_heap_vet: Some(host_fb::sift_rs_cd_host_needs_vet),
     read_wide_blob: None,
-    spill_wide_blobs: None,
     on_stage_written: None,
     load_options: host_fb::sift_rs_cd_host_load_options,
     build_col_remap: None,

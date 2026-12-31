@@ -1,6 +1,8 @@
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
+#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int};
+#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CRelFileLocator;
@@ -299,46 +301,6 @@ pub struct CSiftPartitionEntry {
 sift_pg_base::from_zeros!(CSiftPartitionEntry);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPartitionEntry>() == 192);
-/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRowBuf {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *mut i32,
-    pub n: c_int,
-    pub max: c_int,
-    pub tid: *mut u64,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub subxid: *mut u32,
-    pub keys: *mut [u8; 40],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub groups: *mut i16,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub dropped_refs: bool,
-    pub _pad2: [u8; 7],
-    pub mem_bytes: u64,
-    pub row_slot_bytes: u32,
-    pub _pad3: u32,
-    pub cx: *mut HostMemCtx,
-    pub strs: [u64; 6],
-}
-const _: () = assert!(core::mem::size_of::<crate::types::CSiftRowBuf>() == 272);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftF2Loc` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
@@ -368,13 +330,3 @@ pub struct CSiftColDeltaGranMap {
 sift_pg_base::from_zeros!(CSiftColDeltaGranMap);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColDeltaGranMap>() == 40);
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2HostOpsPrefix {
-    pub host_kind: core::ffi::c_int,
-    pub am_kind: core::ffi::c_int,
-    pub base_compat_flags: u64,
-    pub hot_tier: bool,
-    pub _pad0: [u8; 7],
-}

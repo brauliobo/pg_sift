@@ -71,8 +71,8 @@ f1_cases = [
 ]
 
 errors = []
-if len(f2_cases) != 69 or len(set(f2_cases)) != 69:
-    errors.append(f"expected 69 unique F2 slope cases, got {len(f2_cases)}")
+if len(f2_cases) != 72 or len(set(f2_cases)) != 72:
+    errors.append(f"expected 72 unique F2 slope cases, got {len(f2_cases)}")
 if len(f1_cases) < 4 or len(set(f1_cases)) != len(f1_cases):
     errors.append(f"expected >=4 unique F1 slope cases, got {f1_cases}")
 

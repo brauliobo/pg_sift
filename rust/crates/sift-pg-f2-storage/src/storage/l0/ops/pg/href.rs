@@ -1,4 +1,4 @@
-use crate::abi::sift_types::CSiftCell;
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED};
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
 use crate::f2::storage::build::du::unit_to_status;
@@ -11,14 +11,17 @@ use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata, stor_rel_info};
 use crate::host::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_pg_table::rows::HostRow;
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
-struct RsCurState {
+/// Rows of the heap on their way to a buffer: the one projected last, and what it takes to project them.
+struct HeapRows {
     index: *mut HostRel,
     cur: *mut c_void,
     values: *mut c_void,
@@ -27,73 +30,60 @@ struct RsCurState {
     rowcxt: *mut sift_abi::HostMemCtx,
     cells: Vec<CSiftCell>,
     elem: Vec<*mut CSiftCell>,
-    rb: *mut CRowBuf,
+    key: RowKey,
 }
-unsafe fn rs_cur_project(
-    st: &mut RsCurState,
-    tid: &CItemPointerData,
-    xmin: u32,
-    cmin: u32,
-    sub: u32,
-    staged_key: *const u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut fr = StageRows::new(0, 3, st.cur);
 
-        fr.flush_result()?;
-        for c in &mut st.cells {
-            *c = sift_pg_base::zero::FromZeros::new_zeroed();
-        }
-        st.elem.fill(ptr::null_mut());
-        let mut key = [0u8; 40];
-        let mut rr = BuildIndex {
-            kind: 1,
-            mode: if staged_key.is_null() { 0 } else { 2 },
-            heap: st.index.cast(),
-            index: crate::host::input_ptr(st.f),
-            info: st.rowcxt.cast(),
-            state: crate::host::input_ptr(core::ptr::from_ref(tid)),
-            slot: st.values.cast(),
-            fetch: st.isnull.cast(),
-            context: (st.cells.as_mut_ptr()).cast(),
-            snapshot: (st.elem.as_mut_ptr()).cast(),
-            worker: (key.as_mut_ptr()).cast(),
-            ..Default::default()
-        };
-
-        rr.build_result()?;
-        let tid64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*st.rb).cx.cast());
-        let ar = sift_r3_rowbuf_add(
-            st.rb,
-            tid64,
-            xmin,
-            cmin,
-            sub,
-            if staged_key.is_null() { key.as_ptr() } else { staged_key },
-            st.cells.as_ptr(),
-            st.elem.as_ptr().cast(),
-        );
-
-        drop(_mcxt);
-        crate::f2::storage::build::du::reset_mcxt(st.rowcxt);
-
-        let mut er = StageRows::new(0, 4, st.cur);
-
-        er.flush_result()?;
-        ar
+impl Drop for HeapRows {
+    fn drop(&mut self) {
+        // SAFETY: the cursor is open until here.
+        let _ = unsafe { StageRows::new(0, 1, self.cur).flush_result() };
     }
 }
+
+impl HeapRows {
+    /// Projects the row at `tid`, which was fetched last, and hands it to `take`. `staged` rows have a key already.
+    unsafe fn project(
+        &mut self,
+        tid: &CItemPointerData,
+        staged: bool,
+        take: impl FnOnce(&Self) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError> {
+        unsafe {
+            StageRows::new(0, 3, self.cur).flush_result()?;
+            self.cells.fill(CSiftCell::default());
+            self.elem.fill(ptr::null_mut());
+            self.key = [0; size_of::<RowKey>()];
+            let mut build = BuildIndex {
+                kind: 1,
+                mode: if staged { 2 } else { 0 },
+                heap: self.index.cast(),
+                index: crate::host::input_ptr(self.f),
+                info: self.rowcxt.cast(),
+                state: crate::host::input_ptr(ptr::from_ref(tid)),
+                slot: self.values.cast(),
+                fetch: self.isnull.cast(),
+                context: self.cells.as_mut_ptr().cast(),
+                snapshot: self.elem.as_mut_ptr().cast(),
+                worker: self.key.as_mut_ptr().cast(),
+                ..Default::default()
+            };
+            build.build_result()?;
+            let taken = take(self);
+            crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
+            StageRows::new(0, 4, self.cur).flush_result()?;
+            taken
+        }
+    }
+}
+
 unsafe fn open_cur_state(
     index: *mut HostRel,
     snap: *mut HostSnap,
     snap_any: bool,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
     blks: *mut u32,
     nblks: u32,
-) -> Result<RsCurState, SiftError> {
+) -> Result<HeapRows, SiftError> {
     unsafe {
         let f = sift_f2_rel(index);
         let mut rc = StorageAccess::new(11, 0, index);
@@ -132,7 +122,7 @@ unsafe fn open_cur_state(
         or.buffer = blks.cast();
 
         or.flush_result()?;
-        Ok(RsCurState {
+        Ok(HeapRows {
             index,
             cur: or.source,
             values: or.target.cast(),
@@ -141,71 +131,56 @@ unsafe fn open_cur_state(
             rowcxt: rowcxt.cast(),
             cells: vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)],
             elem: vec![ptr::null_mut(); ncols.max(1)],
-            rb: rb.cast(),
+            key: [0; size_of::<RowKey>()],
         })
     }
 }
-fn close_cur_state(st: &RsCurState) {
-    let mut cr = StageRows::new(0, 1, st.cur);
-    let _ = unsafe { cr.flush_result() };
-}
-pub unsafe fn sift_r3_l0h_href_stage_values_try(
+/// Appends the rows that the references from `first` on stand for, until `rows` takes `budget` bytes, and returns the
+/// first reference left. Rows that are gone from the heap are passed over.
+pub unsafe fn stage_values(
     index: *mut HostRel,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    staged: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    next: &mut c_int,
-    budget: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    spec: &CSiftPartSpec,
+    refs: &Rows,
+    first: usize,
+    budget: usize,
+    rows: &mut Rows,
+) -> Result<usize, SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let mut st = open_cur_state(index, ptr::null_mut(), true, rb, ptr::null(), ptr::null_mut(), 0)?;
-            let pushed = BuildRuntime::run(2, 5).result_code == 0;
-            if pushed {
-                StageRows::op(2, 2).flush_result()?;
-            }
-            let stg = &*staged.cast::<CRowBuf>();
-            let loop_res = (|| -> Result<(), SiftError> {
-                while { *next } < stg.n && { (*st.rb).mem_bytes } < budget {
-                    sift_pg_base::pg::check_interrupts()?;
-                    let r_idx = { *next } as usize;
-                    let t64 = *stg.tid.add(r_idx);
-                    let blk = (t64 >> 16) as u32;
-                    let tid = CItemPointerData {
-                        bi_hi: (blk >> 16) as u16,
-                        bi_lo: blk as u16,
-                        ip_posid: (t64 & 0xFFFF) as u16,
-                    };
-                    let mut fr = StageRows {
-                        result_code: 1,
-                        rows: crate::host::input_ptr(&raw const tid),
-                        ..StageRows::new(0, 2, st.cur)
-                    };
-
-                    fr.flush_result()?;
-                    if fr.count != 0 {
-                        rs_cur_project(
-                            &mut st,
-                            &tid,
-                            *stg.xmin.add(r_idx),
-                            *stg.cmin.add(r_idx),
-                            *stg.subxid.add(r_idx),
-                            (*stg.keys.add(r_idx)).as_ptr(),
-                        )?;
-                    }
-
-                    *next += 1;
+        let mut heap = open_cur_state(index, ptr::null_mut(), true, ptr::null(), ptr::null_mut(), 0)?;
+        let pushed = BuildRuntime::run(2, 5).result_code == 0;
+        if pushed {
+            StageRows::op(2, 2).flush_result()?;
+        }
+        let mut take_rows = || {
+            for next in first..refs.len() {
+                if rows.mem_bytes() >= budget {
+                    return Ok(next);
                 }
-                Ok(())
-            })();
-
-            close_cur_state(&st);
-            if pushed {
-                BuildRuntime::run(1, 13);
+                sift_pg_base::pg::check_interrupts()?;
+                let tid = CItemPointerData::from_u64(refs.tids()[next]);
+                let mut fetch = StageRows {
+                    result_code: 1,
+                    rows: crate::host::input_ptr(&raw const tid),
+                    ..StageRows::new(0, 2, heap.cur)
+                };
+                fetch.flush_result()?;
+                if fetch.count != 0 {
+                    let (xmin, cmin, subxid) = (refs.xmins()[next], refs.cmins()[next], refs.subxids()[next]);
+                    let head = RowHead { tid: refs.tids()[next], xmin, cmin, subxid };
+                    heap.project(&tid, true, |heap| {
+                        let row = HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast());
+                        rows.push(head, refs.keys()[next], &row)
+                    })?;
+                }
             }
-            loop_res
-        })();
-        unit_to_status(res, err)
+            Ok::<_, SiftError>(refs.len())
+        };
+        let taken = take_rows();
+        drop(heap);
+        if pushed {
+            BuildRuntime::run(1, 13);
+        }
+        taken
     }
 }
 pub unsafe fn sift_r3_l0h_href_rows_try(
@@ -268,7 +243,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 }
                 let mut blks = vec![0u32; n as usize];
                 let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
-                let mut st = open_cur_state(index, snap, false, rb, want_cols, blks.as_mut_ptr(), nblks)?;
+                let mut st = open_cur_state(index, snap, false, want_cols, blks.as_mut_ptr(), nblks)?;
                 let cur = st.cur;
                 let resolved = href_resolve_direct(
                     opt_slice_mut(refs, n as usize),
@@ -286,13 +261,17 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                     |xid| StorageMetadata::run_oid(5, 0, xid).mode != 0,
                     |href, xmin, cmin| {
                         let tid = href.ctid;
-                        rs_cur_project(&mut st, &tid, xmin, cmin, 0, ptr::null())
+                        st.project(&tid, false, |row| {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rb.cast::<CRowBuf>()).cx.cast());
+                            let (cells, elem) = (row.cells.as_ptr(), row.elem.as_ptr().cast());
+                            sift_r3_rowbuf_add(rb.cast(), tid.to_u64(), xmin, cmin, 0, row.key.as_ptr(), cells, elem)
+                        })
                     },
                 )?;
                 if resolved < n && snap.is_null() {
                     (*rb.cast::<CRowBuf>()).dropped_refs = true;
                 }
-                close_cur_state(&st);
+                drop(st);
                 if pushed {
                     BuildRuntime::run(1, 13);
                 }

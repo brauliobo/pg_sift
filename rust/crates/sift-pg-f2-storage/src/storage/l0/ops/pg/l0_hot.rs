@@ -418,7 +418,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 let spec = stor_store_info(store.cast(), 1).kinds;
                 sift_l0_bounds_empty_known(spec.cast())
             } else {
-                let mut b = <CL0Bounds as sift_pg_base::zero::FromZeros>::new_zeroed();
+                let mut b = CL0Bounds::ZERO;
 
                 sift_pg_base::guard::copy_opt(
                     (&raw const cur_tv.l0_bounds).cast::<u8>(),

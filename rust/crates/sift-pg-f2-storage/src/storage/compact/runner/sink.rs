@@ -9,6 +9,7 @@ use crate::f2::storage::compact::corr_row::{
 use crate::f2::storage::compact::epoch::{
     sift_epoch_of_row, sift_epoch_part_flag, sift_epoch_sink_ensure, sift_epoch_sink_preagg,
 };
+use crate::f2::storage::compact::fold_rows::fold_rows;
 use crate::f2::storage::compact::runner::part_io::{
     sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_release_part,
 };
@@ -300,8 +301,10 @@ impl GranuleHost for PgCompact<'_> {
         let nrel = self.job.nrel;
         let corr_ptr = &raw mut self.job.corr_buf;
         let fold = self.job.fold;
+        let dead = if keep_dead { ptr::null() } else { unsafe { (*ins).dead.settled.cast::<*const u64>() } };
+        let pgen = unsafe { (*ins).d.part_gen };
         unsafe {
-            pg_try(move || {
+            let (one, csnap) = pg_try(move || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let one = sift_rowbuf_new(mspec_ptr.cast());
                 drop(_mcxt);
@@ -319,15 +322,15 @@ impl GranuleHost for PgCompact<'_> {
                 if !(*ins).remap.is_null() {
                     sift_compact_drop_cols_wide(rel, view_ptr.cast(), (*ins).remap, r0, r1, rel_ext, nrel);
                 }
-                let dead = if keep_dead { ptr::null() } else { (*ins).dead.settled.cast::<*const u64>() };
-                let pgen = (*ins).d.part_gen;
                 if !keep_dead {
                     sift_corr_row_capture_dead(corr_ptr, one.cast(), pgen, g, r0 as u32, dead);
                 }
-                let csnap = sift_corr_row_snapshot_before_fold(corr_ptr, one.cast(), pgen, g, fold);
-                if !fold.is_null() {
-                    sift_f2c_fold_apply(fold, pgen, g, r0 as u32, one.cast(), rel_ext, nrel);
-                }
+                (one, sift_corr_row_snapshot_before_fold(corr_ptr, one.cast(), pgen, g, fold))
+            })?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let one = fold_rows(fold, (pgen, g, r0 as u32), one.cast(), &*mspec_ptr.cast(), (rel_ext.cast(), nrel))?;
+            drop(_mcxt);
+            pg_try(move || {
                 sift_corr_row_diff_after_fold(corr_ptr, csnap, one.cast(), pgen, g, r0 as u32, dead);
                 let bytes = sift_compact_row_bytes_of(&*one.cast::<CSiftRowBuf>());
                 (one.cast(), bytes)

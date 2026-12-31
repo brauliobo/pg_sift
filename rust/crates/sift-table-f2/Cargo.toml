@@ -16,5 +16,8 @@ sift-f2-manifest = { workspace = true }
 sift-f2-l0 = { workspace = true }
 sift-shm = { workspace = true }
 
+[dev-dependencies]
+sift-alloc = { workspace = true }
+
 [lints]
 workspace = true

@@ -12,11 +12,7 @@ use sift_f2_l0::gbuf_algo::{
     DvDescSnap, dv_cov_granule_clean, dv_cov_matches, dv_desc_is_older, dv_part_takes_delta, tid_ht_build, tid_ht_cap,
     tid_row_next_hashed, tid_row_next_sorted, tids_are_sorted,
 };
-use sift_f2_l0::l0_stage_algo::{
-    STAGE_TID_EMPTY, STAGE_TID_TOMB, del_htab_cap, del_htab_find, del_htab_rebuild, del_htab_remove,
-    stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find, stage_tid_htab_find_exact,
-    stage_tid_htab_find_insert, stage_tid_htab_has, stage_tid_htab_last_row,
-};
+use sift_f2_l0::l0_stage_algo::{del_htab_cap, del_htab_find, del_htab_rebuild, del_htab_remove};
 use sift_f2_l0::p1_observe::{
     dict_hash_lookup, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col, scan_key_presence,
     tags_have_exc, xorshift64,
@@ -238,27 +234,6 @@ fn l0_stage_delvec_p1_and_rowbuf_algorithms() {
         let got = del_htab_find(&htab, t, |idx| tids[idx]);
         assert_eq!(got, if i % 2 == 0 { -1 } else { i as i32 });
     }
-
-    // Stage TID & partition hash tables
-    let mut tslots = vec![(0u64, STAGE_TID_EMPTY, 0u32); 64];
-    let (h1, e1) = stage_tid_htab_find_insert(64, 500, |i| tslots[i].1);
-    assert!(e1);
-    tslots[h1] = (500, 1, 2);
-    let (h2, _) = stage_tid_htab_find_insert(64, 500, |i| tslots[i].1);
-    tslots[h2] = (500, 1, 9);
-    let (h3, _) = stage_tid_htab_find_insert(64, 500, |i| tslots[i].1);
-    tslots[h3] = (500, STAGE_TID_TOMB, 0);
-    assert!(stage_tid_htab_has(64, 500, |i| (tslots[i].0, tslots[i].1)));
-    assert_eq!(stage_tid_htab_find_exact(64, 500, 1, 9, |i| tslots[i]), Some(h2));
-    assert_eq!(stage_tid_htab_last_row(64, 500, |i| tslots[i]), Some((1, 9)));
-
-    let pcap = stage_part_htab_cap(2) as usize;
-    let mut pht = vec![0u32; pcap];
-    let lo0 = [1u8; SIFT_BOUND_BYTES];
-    let hi0 = [2u8; SIFT_BOUND_BYTES];
-    let parts = [(10u64, lo0, hi0), (20u64, hi0, [0u8; SIFT_BOUND_BYTES])];
-    stage_part_htab_fill(&mut pht, parts.len(), |i| parts[i].0);
-    assert_eq!(stage_part_htab_find(&pht, 10, &lo0, &hi0, |i| (parts[i].0, &parts[i].1, &parts[i].2)), Some(0));
 
     // Delvec merge-union, granule row/xmax decode, delta chunk header
     let mut out_r = [0u16; 8];

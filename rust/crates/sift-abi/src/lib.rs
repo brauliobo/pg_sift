@@ -99,7 +99,6 @@ opaque_handle!(
     HostRegex,
     HostBuildGuard,
     HostColSource,
-    HostTransactionStage,
     HostF1Log,
     HostF2Build,
     HostF2Scan,

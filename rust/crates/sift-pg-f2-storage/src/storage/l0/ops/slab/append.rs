@@ -1,4 +1,20 @@
+use sift_f2_l0::rows::Rows;
+use sift_f2_l0::staged::PartRange;
+use sift_f2_manifest::SiftPartitionEntry;
+use sift_pg_base::guard::{call_host, host_out, opt_slice};
+use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::zero::FromZeros;
+
 use super::*;
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
+use crate::f2::storage::l0::ops::PartLock;
+use crate::f2::storage::l0::ops::hot::lock_range_impl;
+use crate::f2::storage::l0::ops::pg::slab::slab_commit_batches;
+use crate::f2::storage::l0::rowbuf::{RowBufGuard, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::rows::slab_batches;
+
 pub unsafe extern "C" fn sift_l0_slab_read(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
@@ -58,6 +74,29 @@ pub unsafe fn sift_l0_slab_read_cols(
                 },
             )
         })
+    }
+}
+/// The heap addresses of the rows in the slab at `head`.
+///
+/// # Safety
+/// `rel` must be open, and the spec that of its parts.
+pub unsafe fn slab_tids(
+    rel: *mut HostRel,
+    part_id: u64,
+    head: u32,
+    spec: &CSiftPartSpec,
+) -> Result<Vec<u64>, SiftError> {
+    let mut rows = RowBufGuard(ptr::null_mut());
+    let no_col = vec![false; spec.ncols.max(0) as usize];
+    // SAFETY: the buffer is made here and lives until the addresses are copied.
+    unsafe {
+        call_host(|err| sift_r3_rowbuf_new_named(spec, c"sift slab addresses".as_ptr(), &raw mut rows.0, err))?;
+        host_out(false, |out, err| {
+            let (pages, npages) = (ptr::null_mut(), ptr::null_mut());
+            let args = SiftR3L0SlabReadFullArgs { tid: 0, want_cols: no_col.as_ptr(), pages, npages, out, err };
+            sift_r3_l0_slab_read_full(rel, part_id, head, rows.0.cast(), spec, ptr::null_mut(), args)
+        })?;
+        Ok(opt_slice((*rows.0).tid, (*rows.0).n as usize).to_vec())
     }
 }
 #[derive(Debug)]
@@ -215,228 +254,134 @@ pub unsafe fn sift_r3_l0_slab_write_part(
         Ok(())
     }
 }
-struct EncodedBatchesGuard {
-    sbufs: *mut c_void,
-    recs: *mut *const c_char,
-    lens: *mut u32,
-    nrecs: c_int,
+/// A slab that takes more batches, with the partition it belongs to held.
+struct OpenSlab {
+    _lock: PartLock,
+    entry: SiftPartitionEntry,
+    tail: CSiftPartTailView,
+    chain: SlabChain,
 }
-impl Drop for EncodedBatchesGuard {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.sbufs.is_null() {
-                sift_r3_l0c_free_batches(self.sbufs, self.nrecs);
-            }
-            scope_free(self.recs);
-            scope_free(self.lens);
+
+enum Opened {
+    Slab(Box<OpenSlab>),
+    /// The partition became hot: its batches go to a shard.
+    Hot,
+    /// The rows of the slab at this block have to be written first.
+    Full(u32),
+    /// Not possible, for this reason.
+    No(c_int),
+}
+
+/// Opens the slab of a partition for `count` batches. `shards` says whether they may go to a shard, `started` whether
+/// some went there already.
+unsafe fn open_slab(
+    rel: *mut HostRel,
+    range: &PartRange,
+    count: usize,
+    shards: bool,
+    started: bool,
+) -> Result<Opened, SiftError> {
+    unsafe {
+        let (part_id, lo) = (range.part_id, range.key_lo.as_ptr());
+        let mut busy = false;
+        sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
+        let mut entry = SiftPartitionEntry::default();
+        if !lock_range_impl(rel, part_id, lo, range.key_hi.as_ptr(), (&raw mut entry).cast())? {
+            return Ok(Opened::No(SIFT_L0_MOVED));
         }
+        let lock = PartLock { rel, part_id };
+        if shards {
+            match sift_r3_l0_settle(rel, part_id, lo, (&raw const entry).cast(), false, busy)? {
+                SIFT_L0_HOT => return Ok(Opened::Hot),
+                SIFT_L0_REFUSED => return Ok(Opened::No(SIFT_L0_NO_ROOM)),
+                _ => {}
+            }
+        }
+        let mut tail = CSiftPartTailView::new_zeroed();
+        part_tail_read_inner(rel, &entry, &mut tail)?;
+        let head = tail.l0_head;
+        if head != INVALID_BLOCK_NUMBER {
+            let mut is_dir = false;
+            sift_r3_l0_slab_is_dir(rel, part_id, head, &mut is_dir)?;
+            if is_dir {
+                return Ok(if started { Opened::Full(head) } else { Opened::No(SIFT_L0_NO_ROOM) });
+            }
+        }
+        let chain = chain_to_append(rel, part_id, head)?;
+        let (mut max_pages, mut max_rows) = (0, 0);
+        sift_l0_slab_eff_limits(&mut max_pages, &mut max_rows);
+        if !chain.live && slab_chain_has_room(chain.sealed, chain.pages, count as i32, max_pages) {
+            return Ok(Opened::Slab(Box::new(OpenSlab { _lock: lock, entry, tail, chain })));
+        }
+        Ok(if head == INVALID_BLOCK_NUMBER { Opened::No(SIFT_L0_NO_ROOM) } else { Opened::Full(head) })
     }
 }
 
-pub unsafe fn sift_r3_l0_slab_append(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const sift_abi::HostRowBuf,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+/// Adds rows to the slab of a partition, and says whether they were, or why not. Those that were `committed` stay
+/// there even after an error.
+pub(crate) unsafe fn slab_append(
+    rel: *mut HostRel,
+    range: &PartRange,
+    rows: &Rows,
+    spec: *const CSiftPartSpec,
     bounds: &CL0Bounds,
     committed: &mut bool,
-    out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let mut recs: *mut *const c_char = ptr::null_mut();
-        let (mut lens, mut sbufs) = (ptr::null_mut(), ptr::null_mut());
-        let mut nrecs: c_int = 0;
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        sift_r3_l0c_encode_batches_try(rows.cast(), &mut recs, &mut lens, &mut sbufs, &mut nrecs, &mut ok)?;
-        let _guard = EncodedBatchesGuard { sbufs, recs, lens, nrecs };
-        let mut res = SIFT_L0_NO_ROOM;
-        if ok {
-            let len_slice = crate::guard::opt_slice(lens, nrecs.max(0) as usize);
-            let too_big = len_slice.iter().any(|&l| (l as usize) > SIFT_L0_SLAB_ROOM);
-            if !too_big {
-                let hot_ok = nrecs >= 1 && len_slice.iter().all(|&l| (l as usize) <= SIFT_L0_GC_MAX_BYTES);
-                let mut done_recs = 0u32;
-                let mut entry_buf = [0u64; 32];
-                let mut tv_buf = [0u64; 40];
-                let mut chain = SlabChainInfo {
-                    tail: INVALID_BLOCK_NUMBER,
-                    pages: 0,
-                    rows: 0,
-                    sealed: false,
-                    reverse: true,
-                    live: false,
-                };
-                let mut ready = false;
-                while !ready {
-                    sift_pg_base::host_result!(sift_host_check_interrupts())?;
-                    let rem_recs = (nrecs as u32) - done_recs;
-                    let hot = if hot_ok {
-                        let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
-                        sift_r3_l0_hot_batches(
-                            rel,
-                            part_id,
-                            key_lo,
-                            key_hi,
-                            recs.add(done_recs as usize).cast(),
-                            rem_recs,
-                            bounds,
-                            &mut applied,
-                            committed,
-                            &mut h,
-                        )?;
-                        done_recs += applied;
-                        h
-                    } else {
-                        SIFT_L0_NOT_HOT
-                    };
-                    if done_recs == nrecs as u32 {
-                        res = SIFT_L0_APPENDED;
-                        ready = true;
-                        break;
-                    }
-                    if done_recs == 0 {
-                        if let Some(mapped) = hot_result_to_append(hot) {
-                            res = mapped;
-                            ready = true;
-                            break;
-                        }
-                    }
-                    let mut busy = false;
-                    sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
-                    let mut locked = false;
-                    sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, entry_buf.as_mut_ptr().cast(), &mut locked)?;
-                    if !locked {
-                        res = SIFT_L0_MOVED;
-                        ready = true;
-                        break;
-                    }
-                    if hot_ok {
-                        let rt = match sift_r3_l0_settle(rel, part_id, key_lo, entry_buf.as_ptr().cast(), false, busy) {
-                            Ok(v) => v,
-                            Err(e) => {
-                                sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                                return Err(e);
-                            }
-                        };
-                        if rt == SIFT_L0_HOT {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            continue;
-                        }
-                        if rt == SIFT_L0_REFUSED {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            res = SIFT_L0_NO_ROOM;
-                            ready = true;
-                            break;
-                        }
-                    }
-                    let mut l0_head = INVALID_BLOCK_NUMBER;
-                    let mut tail_bounds = CL0Bounds::default();
-                    if let Err(e) = sift_r3_l0_part_tail_read_try(
-                        rel,
-                        entry_buf.as_ptr().cast(),
-                        &mut l0_head,
-                        &mut tail_bounds,
-                        tv_buf.as_mut_ptr().cast(),
-                    ) {
-                        sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                        return Err(e);
-                    }
-                    if l0_head != INVALID_BLOCK_NUMBER {
-                        let mut is_dir = false;
-                        if let Err(e) = sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir) {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            return Err(e);
-                        }
-                        if is_dir {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            if done_recs == 0 {
-                                res = SIFT_L0_NO_ROOM;
-                                ready = true;
-                                break;
-                            }
-                            let mut flushed = false;
-                            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)?;
-                            continue;
-                        }
-                    }
-                    let c = match chain_to_append_impl(rel, part_id, l0_head) {
-                        Ok(c) => c,
-                        Err(e) => {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            return Err(e);
-                        }
-                    };
-                    let (mut mp, mut fr) = (0u32, 0u32);
-                    sift_l0_slab_eff_limits(&mut mp, &mut fr);
-                    let rem_nrecs = nrecs - done_recs as i32;
-                    if !c.live && slab_chain_has_room(c.sealed, c.pages, rem_nrecs, mp) {
-                        chain = c;
-                        break;
-                    }
-                    sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                    if l0_head == INVALID_BLOCK_NUMBER {
-                        res = SIFT_L0_NO_ROOM;
-                        ready = true;
-                        break;
-                    }
-                    let mut flushed = false;
-                    sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)?;
+        let (part_id, lo, hi) = (range.part_id, range.key_lo.as_ptr(), range.key_hi.as_ptr());
+        let batches = slab_batches(rows)?.unwrap_or_default();
+        if batches.is_empty() || batches.iter().any(|batch| batch.len() > SIFT_L0_SLAB_ROOM) {
+            return Ok(SIFT_L0_NO_ROOM);
+        }
+        let shards = batches.iter().all(|batch| batch.len() <= SIFT_L0_GC_MAX_BYTES);
+        let mut left = &batches[..];
+        let mut slab = loop {
+            check_interrupts()?;
+            let started = left.len() < batches.len();
+            if shards {
+                let recs: Vec<*const c_void> = left.iter().map(|batch| batch.as_ptr().cast()).collect();
+                let (mut applied, mut hot) = (0, SIFT_L0_NOT_HOT);
+                let count = recs.len() as u32;
+                let applied_to = &raw mut applied;
+                sift_r3_l0_hot_batches(
+                    rel,
+                    part_id,
+                    lo,
+                    hi,
+                    recs.as_ptr(),
+                    count,
+                    bounds,
+                    applied_to,
+                    committed,
+                    &mut hot,
+                )?;
+                left = &left[applied as usize..];
+                if left.is_empty() {
+                    return Ok(SIFT_L0_APPENDED);
                 }
-                if !ready {
-                    let first = chain.tail == INVALID_BLOCK_NUMBER;
-                    let rem_nrecs = nrecs - done_recs as i32;
-                    let st_w = sift_r3_l0c_slab_commit_batches_try(
-                        rel,
-                        part_id,
-                        key_lo,
-                        entry_buf.as_ptr().cast(),
-                        tv_buf.as_mut_ptr().cast(),
-                        recs.add(done_recs as usize),
-                        lens.add(done_recs as usize),
-                        rem_nrecs,
-                        bounds,
-                        &mut chain.tail,
-                        &mut chain.pages,
-                        &mut chain.rows,
-                        &mut chain.sealed,
-                        chain.reverse,
-                        committed,
-                        &mut eb,
-                    );
-                    sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                    sift_pg_base::pg::error::check_status(st_w, &eb)?;
-                    let lim = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(WIRE_FLUSH_ROWS)) as u32;
-                    let wd = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, lim);
-                    if first || wd {
-                        sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd)?;
-                    }
-                    res = SIFT_L0_APPENDED;
+                if let Some(done) = hot_result_to_append(hot).filter(|_| !started && applied == 0) {
+                    return Ok(done);
                 }
             }
+            match open_slab(rel, range, left.len(), shards, left.len() < batches.len())? {
+                Opened::Slab(slab) => break slab,
+                Opened::Hot => {}
+                Opened::Full(head) => sift_r3_l0_slab_flush_at(rel, part_id, lo, spec, head, &mut false)?,
+                Opened::No(reason) => return Ok(reason),
+            }
+        };
+        let is_first = slab.chain.tail == INVALID_BLOCK_NUMBER;
+        let OpenSlab { entry, tail, chain, .. } = &mut *slab;
+        slab_commit_batches(rel, lo, entry, tail, left, bounds, chain, committed)?;
+        let limit = sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(WIRE_FLUSH_ROWS)) as u32;
+        let overdue = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, limit);
+        drop(slab);
+        if is_first || overdue {
+            sift_r3_l0_slab_request_flush_ex(rel, part_id, lo, overdue)?;
         }
-        write_opt(out, res);
-        Ok(())
-    }
-}
-
-pub unsafe fn sift_r3_l0_slab_append_deleting(
-    rel: *mut sift_abi::HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const sift_abi::HostRowBuf,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    committed: &mut bool,
-    out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_l0c_slab_append_del_try(rel, part_id, key_lo, key_hi, rows.cast(), bounds, dels, ndel, committed, out)
+        Ok(SIFT_L0_APPENDED)
     }
 }
 
 pub use super::hooks::sift_r3_l0c_slab_publish_try as sift_r3_l0_slab_publish;
+pub(crate) use crate::f2::storage::l0::ops::pg::slab::slab_append_deleting;

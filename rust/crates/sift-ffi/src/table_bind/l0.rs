@@ -49,24 +49,7 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_gbuf_decode: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_decode,
     sift_r3_gbuf_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_tids,
     sift_r3_l0_pace_pay_try: crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_pace_pay_try,
-    sift_r3_l0_slab_read_full: |rel, part_id, head, rb, spec, snap, tid, want_cols, pages, npages, out, err| unsafe {
-        crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
-            rel,
-            part_id,
-            head,
-            rb,
-            spec,
-            snap,
-            crate::f2::storage::l0::ops::slab::append::SiftR3L0SlabReadFullArgs {
-                tid,
-                want_cols,
-                pages,
-                npages,
-                out,
-                err,
-            },
-        )
-    },
+    slab_tids: crate::f2::storage::l0::ops::slab::append::slab_tids,
     sift_r3_pdel_idx_build: |tids, n, out| unsafe {
         crate::f2::storage::l0::del::pend::stamp::sift_r3_pdel_idx_build(tids, n, out.cast())
     },
@@ -107,12 +90,6 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_pin_granule_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids,
     sift_r3_pin_open: crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open,
     sift_r3_pin_tidx: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx,
-    sift_r3_row_key: |spec, cells, tid, has_tid, key, err| unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(spec.cast(), cells.cast(), tid, has_tid, key, err)
-    },
-    sift_r3_rowbuf_new_named: |spec, name, out, err| unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(spec.cast(), name, out, err)
-    },
     sift_r3_stage_add: |rel, st, key, tid, by, cells, elem, err| unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
             crate::f2::storage::l0::ops::stage::stage_exports::SiftR3StageAddArgs {
@@ -159,10 +136,8 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_stage_note_uncommitted_layout:
         crate::f2::storage::l0::ops::stage::flush::sift_r3_stage_note_uncommitted_layout,
     sift_r3_stage_rows_among: crate::f2::storage::l0::ops::stage::stage_exports::tail::sift_r3_stage_rows_among,
-    sift_rowbuf_free: crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free,
-    sift_rowbuf_set_tid: crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_set_tid,
     sift_stage_bulk_budget: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_bulk_budget,
-    sift_stage_conflict_in: crate::f2::storage::l0::ops::stage::api::sift_stage_conflict_in,
+    sift_r3_stage_conflict_in: crate::f2::storage::l0::ops::stage::flush::sift_r3_stage_conflict_in,
     sift_stage_delete_sub: crate::f2::storage::l0::ops::stage::del::sift_stage_delete_sub,
     sift_stage_find_delete: crate::f2::storage::l0::ops::stage::del::sift_stage_find_delete,
     sift_stage_has_pending: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_has_pending,
@@ -171,5 +146,4 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_stage_peek: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_peek,
     sift_stage_rows: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_rows,
     sift_stage_set_bulk: crate::f2::storage::l0::ops::stage::stage_exports::sift_stage_set_bulk,
-    st_dels: crate::f2::storage::l0::ops::st_dels,
 };

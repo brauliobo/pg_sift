@@ -8,9 +8,12 @@ publish.workspace = true
 
 [dependencies]
 sift-abi = { workspace = true }
+sift-alloc = { workspace = true }
+sift-codec = { workspace = true }
 sift-host = { workspace = true }
 sift-sketches = { workspace = true }
 sift-f2-wire = { workspace = true }
+sift-f2-manifest = { workspace = true }
 sift-granule = { workspace = true }
 
 [lints]

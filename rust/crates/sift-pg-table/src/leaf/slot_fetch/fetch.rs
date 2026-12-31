@@ -409,7 +409,7 @@ pub unsafe fn ft_flush_host_pending_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = sift_stage_peek(rel);
-        let hp = if s.is_null() { 0 } else { (*s.cast::<crate::types::CSiftTxnStageHostFields>()).host_pending };
+        let hp = if s.is_null() { 0 } else { (*s).host_pending };
         *any = hp > 0;
         sift_r3_stage_flush_host_pending(rel)
     }

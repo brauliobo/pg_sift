@@ -234,9 +234,6 @@ pub unsafe fn sift_rs_tierdir_find_batch(
         Ok(())
     }
 }
-fn zero_l0_bounds() -> SiftL0Bounds {
-    SiftL0Bounds { time_min: [0, 0], time_max: [0, 0], key_lo: [0u8; 40], key_hi: [0u8; 40], flags: 0, key_sig: 0 }
-}
 pub unsafe fn sift_l0_bounds_widen(
     has_existing: bool,
     cur: *const SiftL0Bounds,
@@ -244,13 +241,13 @@ pub unsafe fn sift_l0_bounds_widen(
 ) -> SiftL0Bounds {
     let (cur_ref, add_ref) = unsafe { (cur.as_ref(), add.as_ref()) };
     if !has_existing {
-        return add_ref.copied().unwrap_or_else(zero_l0_bounds);
+        return add_ref.copied().unwrap_or(SiftL0Bounds::ZERO);
     }
     let (Some(c), Some(a)) = (cur_ref, add_ref) else {
-        return zero_l0_bounds();
+        return SiftL0Bounds::ZERO;
     };
     if c.flags == 0 || a.flags == 0 {
-        return zero_l0_bounds();
+        return SiftL0Bounds::ZERO;
     }
     let mut out = l0_bounds_widen(true, c, a);
     if (out.flags & sift_f2_manifest::wire::SIFT_L0B_HAS_TIME0) == 0 {

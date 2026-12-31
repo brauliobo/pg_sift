@@ -22,8 +22,7 @@ pub(super) use sift_f2_l0::cluster_order::{
     SIFT_CLUSTER_SAMPLE,
 };
 use sift_f2_l0::cluster_order::{
-    ClusterOrderPlan, ClusterRows, compute_group_stats, encode_morton_positions, hilbert_pos, perm_change_flags,
-    sample_rank_scaled_val,
+    ClusterOrderPlan, ClusterRows, compute_group_stats, hilbert_pos, perm_change_flags, sample_rank_scaled_val,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -341,7 +340,7 @@ pub(super) fn morton_positions(rb: &CRowBuf, cols: &[usize], max_rank: u32) -> (
             *d = sample_rank_scaled(rb, col, r, &sample, max_rank);
         }
     }
-    let pos = encode_morton_positions(&ranks, n, ncols);
+    let pos = sift_f2_l0::cluster_order::morton_positions(&ranks, n, ncols).collect::<Vec<_>>();
     (pos, ranks)
 }
 

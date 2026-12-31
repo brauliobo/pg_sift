@@ -125,7 +125,7 @@ pub unsafe fn dml_tuple_delete_try(
                         dml_key_slot(s, old.cast(), pk, &mut key)?;
                     }
                 } else {
-                    sift_r3_row_key(ptr::from_ref(&(*s).spec).cast(), ptr::null(), pk, true, key.as_mut_ptr())?;
+                    key = row_key(&(*s).spec, &[], Some(pk))?;
                 }
                 if ok {
                     sift_f2_gbuf_unhold(loc.gb.cast());
@@ -327,11 +327,7 @@ pub unsafe fn dml_tuple_update_try(
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
                         crate::leaf::dml::dml_publish_staged_try(rel, &*s, np, ptr::from_ref(&by_0).cast(), 0)?;
                         let peek = sift_stage_peek(rel);
-                        let bulk_rows = if peek.is_null() {
-                            0
-                        } else {
-                            (*peek.cast::<crate::types::CSiftTxnStageHostFields>()).bulk_rows
-                        };
+                        let bulk_rows = if peek.is_null() { 0 } else { (*peek).bulk_rows };
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
                             let mut _ts2 = ptr::null_mut();
                             crate::leaf::dml::bi_stage_bulk_try(rel, s, &mut _ts2)?;

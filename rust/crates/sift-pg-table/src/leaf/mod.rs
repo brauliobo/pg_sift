@@ -27,6 +27,7 @@ pub mod slot_fetch;
 pub mod test_sql;
 pub mod vac;
 pub mod vm;
+pub mod wide_spill;
 use crate::types::CSiftF2Store;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
@@ -163,7 +164,7 @@ pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char
 }
 pub fn stage_add_packed(
     rel: *mut HostRel,
-    ts: *mut sift_abi::HostTransactionStage,
+    ts: *mut crate::types::CTxnStage,
     key: *const u8,
     tid: u64,
     by: crate::types::CStageBy,
@@ -254,7 +255,7 @@ pub struct CColHostVis {
     pub guard: *mut sift_abi::handles::SiftVisF2Guard,
 }
 use crate::common::CSiftF2ColMap;
-use crate::types::{CSiftColRemap, CSiftRowBuf};
+use crate::types::CSiftColRemap;
 use sift_abi::HostMemCtx;
 use sift_pg_col::host::types::{CGranuleView, CSiftPart, CTidIndexEntry};
 #[repr(C)]
@@ -281,7 +282,6 @@ pub struct CSiftF2HostOps {
     pub needs_heap_vet: Option<unsafe extern "C" fn(*const CSiftF2Store, *const CMetaCommon) -> bool>,
     pub read_wide_blob:
         Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, u32, i16, *mut HostMemCtx) -> usize>,
-    pub spill_wide_blobs: Option<unsafe extern "C" fn(*mut HostRel, *mut CSiftRowBuf)>,
     pub on_stage_written: Option<unsafe extern "C" fn(*mut HostRel)>,
     pub load_options: unsafe extern "C" fn(*mut HostRel, *mut CSiftF2Store, *mut HostMemCtx),
     pub build_col_remap: Option<
@@ -295,7 +295,7 @@ pub struct CSiftF2HostOps {
     pub reset_shred_keys: unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store),
     pub key_leaf: Option<unsafe extern "C" fn(*const CSiftF2Store, c_int, *const c_char, c_int) -> c_int>,
 }
-const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 128);
+const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 120);
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut HostRel, store: *const CSiftF2Store) {
     unsafe { crate::host::sift_col_shred_reset_keys((*store).paths.cast()) };
 }
@@ -312,7 +312,6 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     filter_granule_vis: None,
     needs_heap_vet: None,
     read_wide_blob: Some(crate::f2::api_ddl::sift_tbl_blob_read),
-    spill_wide_blobs: Some(crate::f2::api_ddl::sift_tbl_blob_spill_rows),
     on_stage_written: Some(crate::lock::api::sift_tbl_rowlock_staged_written),
     load_options: sift_tbl_f2_load_options,
     build_col_remap: Some(crate::f2::api_ddl::sift_tbl_f2_build_col_remap),

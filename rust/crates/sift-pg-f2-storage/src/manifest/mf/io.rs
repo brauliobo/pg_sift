@@ -4,7 +4,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_manifest::bounds::BoundBytes;
-use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::SiftPageType;
 pub const SIFT_PARTDIR_MAGIC: u32 = 0x5044_4952;
 pub const SIFT_PARTLIST_MAGIC: u32 = 0x504C_5354;
@@ -34,13 +33,7 @@ impl Default for CSiftManifestRead {
     }
 }
 const _: () = assert!(size_of::<CSiftManifestRead>() == 32);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftManifestRoute {
-    pub entry: SiftPartitionEntry,
-    pub version: u64,
-}
-pub use sift_pg_table::types::CSiftManifestEdit;
+pub use sift_pg_table::types::{CSiftManifestEdit, CSiftManifestRoute};
 pub use sift_pg_table::types::{CSiftManifestPublish, CSiftManifestWalk, CSiftStructRead};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

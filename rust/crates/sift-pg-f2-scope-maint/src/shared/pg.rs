@@ -46,14 +46,14 @@ pub use sift_pg_col::host::types::{
     SiftColPred, SiftColSchema, StringInfoDataC,
 };
 pub use sift_pg_col::scope::journal::SiftConnKeysC;
+pub use sift_pg_f2_storage::storage::l0::rowbuf::CRowBuf;
 pub use sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune;
 pub use sift_pg_table::types::{
-    CChainStamp, CColDef, CColView, CF2KeySet, CF2TimeWin, CPlanSnapshot, CRowBuf, CSiftColDeltaChain,
-    CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, CSiftColRemap, CSiftColSchema,
-    CSiftCompactGroup, CSiftCompactResult, CSiftF2Store, CSiftManifestEdit, CSiftManifestPublish, CSiftManifestWalk,
-    CSiftPartTailView, CSiftPartitionEntry, CSiftPendDelIndex, CSiftPlanSnapshot, CSiftPredSet, CSiftRowBuf,
-    CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult, CSiftTransformDraft, CSiftTransformPrepared, CSiftXlog,
-    CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
+    CChainStamp, CColDef, CColView, CF2KeySet, CF2TimeWin, CPlanSnapshot, CSiftColDeltaChain, CSiftColDeltaGranMap,
+    CSiftColDeltaPartMap, CSiftColDeltaPatchIter, CSiftColRemap, CSiftColSchema, CSiftCompactGroup, CSiftCompactResult,
+    CSiftF2Store, CSiftManifestEdit, CSiftManifestPublish, CSiftManifestWalk, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftPendDelIndex, CSiftPlanSnapshot, CSiftPredSet, CSiftSourceCursor, CSiftSourcePage, CSiftTailShrinkResult,
+    CSiftTransformDraft, CSiftTransformPrepared, CSiftXlog, CSiftZone, CXidCache, CXidHorizonCache, SiftCdGroupCellFn,
 };
 #[inline]
 pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {

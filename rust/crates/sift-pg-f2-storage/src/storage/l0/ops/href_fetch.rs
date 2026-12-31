@@ -67,8 +67,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
 }
 pub use crate::f2::storage::l0::ops::pg::slab::{
     sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init, sift_r3_l0h_href_rows_try,
-    sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try,
-    sift_r3_l0h_vis_xid_status_try,
+    sift_r3_l0h_rel_has_index, sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
 };
 #[inline]
 fn ref_addr(r: &CL0HeapRef) -> u64 {

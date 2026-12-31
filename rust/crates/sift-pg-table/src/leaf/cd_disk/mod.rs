@@ -44,18 +44,19 @@ pub use crate::leaf::cd_disk::cb::*;
 pub use crate::leaf::cd_disk::writer::*;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::sift_f2_pg_rel_info;
+use crate::rows::FoldRows;
 use crate::types::{
-    CRowBuf, CSiftColDeltaMove, CSiftColDeltaRun, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
-    CXidHorizonCache, SIFT_PARTENTRY_TAIL_BACKED,
+    CSiftColDeltaMove, CSiftColDeltaRun, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot, CXidHorizonCache,
+    SIFT_PARTENTRY_TAIL_BACKED,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::rows::{Cell, Kind, Value};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
@@ -65,6 +66,7 @@ use sift_pg_base::abi::consts::{
 use sift_pg_base::abi::consts_shared::{SIFT_CDCOL_HAS_TAG, SIFT_CDDIR_FLAT_PAGES};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::{sift_manifest_new_gen, sift_pg_raise_status};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -266,67 +268,28 @@ pub unsafe fn cdc_emit_try(
         ..Default::default()
     })
 }
-/* ---- fold_apply ---- */
-pub unsafe fn sift_col_delta_fold_apply(
-    rb: &mut CRowBuf,
-    leaf: c_int,
-    p: &CSiftColDeltaPatch,
-    old_ref: &mut *const c_char,
-    old_ref_len: &mut u32,
-) -> bool {
-    unsafe {
-        let (l, r, mut replaced_wide) = (leaf as usize, usize::from(p.row_ordinal), false);
-        let ncols = rb.ncols.max(0) as usize;
-        let nrows = rb.n.max(0) as usize;
-        let tag_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.tag, ncols)[l], nrows);
-        if tag_col[r] == SIFT_COLTAG_WIDE_BLOB
-            && let Some(&xp_ptr) = sift_pg_base::guard::opt_slice(rb.xpay, ncols).get(l)
-            && !xp_ptr.is_null()
-        {
-            let xp = sift_pg_base::guard::opt_slice_mut(xp_ptr, nrows);
-            if !xp[r].is_null() {
-                let xpl_ptr = sift_pg_base::guard::opt_slice(rb.xplen, ncols)[l];
-                let xpl = sift_pg_base::guard::opt_slice_mut(xpl_ptr, nrows);
-                *old_ref = xp[r];
-                *old_ref_len = xpl[r];
-                xp[r] = ptr::null_mut();
-                xpl[r] = 0;
-                replaced_wide = true;
-            }
-        }
-        let is_null = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-        tag_col[r] = if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 { p.tag } else { 0 };
-        let isnull_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.isnull, ncols)[l], nrows);
-        isnull_col[r] = is_null;
-        let k = sift_pg_base::guard::opt_slice(rb.kinds, ncols)[l];
-        if k == SIFT_CELL_INT as c_int {
-            let i_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.i, ncols)[l], nrows);
-            i_col[r] = if is_null { 0 } else { p.val_bits as i64 };
-        } else if k == SIFT_CELL_F8 as c_int {
-            let f_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.f, ncols)[l], nrows);
-            f_col[r] = if is_null { 0.0 } else { f64::from_bits(p.val_bits) };
-        } else {
-            let mut copy: *mut c_char = ptr::null_mut();
-            if !is_null {
-                let mut eb = SiftErrBuf::default();
-                let vlen = usize::from(p.vlen);
-                let sz = vlen + 1;
-                let mem = sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb);
-                if !mem.is_null() {
-                    let dst = sift_pg_base::guard::opt_slice_mut(mem.cast::<u8>(), sz);
-                    let src = sift_pg_base::guard::opt_slice(p.val_bits as *const u8, vlen);
-                    dst[..vlen].copy_from_slice(src);
-                    dst[vlen] = 0;
-                    copy = mem.cast();
-                }
-            }
-            let s_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.s, ncols)[l], nrows);
-            let slen_col = sift_pg_base::guard::opt_slice_mut(sift_pg_base::guard::opt_slice(rb.slen, ncols)[l], nrows);
-            s_col[r] = copy;
-            slen_col[r] = if is_null { 0 } else { u32::from(p.vlen) };
-        }
-        replaced_wide
-    }
+/// Puts the value of a patch in place of that of `row`, and returns the reference to a wide value that goes away.
+///
+/// # Safety
+/// The text of the patch, if it holds one, must be readable.
+pub unsafe fn fold_value(
+    rows: &mut dyn FoldRows,
+    col: usize,
+    patch: &CSiftColDeltaPatch,
+) -> Result<Option<Vec<u8>>, SiftError> {
+    let (row, kind) = (usize::from(patch.row_ordinal), rows.kind(col));
+    let old = rows.cell(col, row);
+    let replaced = (old.tag == SIFT_COLTAG_WIDE_BLOB && !old.payload.is_empty()).then(|| old.payload.to_vec());
+    let value = match kind {
+        Kind::Int => Value::Int(patch.val_bits as i64),
+        Kind::Float => Value::Float(f64::from_bits(patch.val_bits)),
+        // SAFETY: the caller promises it.
+        Kind::Text => Value::Text(unsafe { opt_slice(patch.val_bits as *const u8, patch.vlen.into()) }),
+    };
+    let value = (patch.flags & SIFT_CDCOL_IS_NULL == 0).then_some(value);
+    let tag = if patch.flags & SIFT_CDCOL_HAS_TAG != 0 { patch.tag } else { 0 };
+    rows.set(col, row, &Cell { value, tag, payload: &[] })?;
+    Ok(replaced)
 }
 /* ---- XLog helpers (non-WAL part) ---- */
 pub unsafe fn cdxl_damage_try(msg: *const c_char) -> Result<(), SiftError> {

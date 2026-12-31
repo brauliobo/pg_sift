@@ -50,7 +50,6 @@ macro_rules! host_table {
     (@call $kind:ident $g:ident [$($m:tt)*] $n:ident $args:tt $r:ty) => { host_call!($kind $g $($m)* $n $args $r); };
 }
 mod compact;
-mod deletion_count;
 mod delta_staging;
 mod engine;
 mod f2;
@@ -61,7 +60,6 @@ mod shared_state;
 mod storage;
 mod sys;
 pub use compact::*;
-pub use deletion_count::*;
 pub use delta_staging::*;
 pub use engine::*;
 pub use f2::*;
@@ -77,7 +75,6 @@ pub struct TableHost {
     pub engine: &'static EngineHost,
     pub f2: &'static F2Host,
     pub l0: &'static L0Host,
-    pub l0_b: &'static L0BHost,
     pub manifest: &'static ManifestHost,
     pub manifest_b: &'static ManifestBHost,
     pub root: &'static RootHost,

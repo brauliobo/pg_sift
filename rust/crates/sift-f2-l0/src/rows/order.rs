@@ -1,0 +1,109 @@
+use core::cmp::Ordering;
+use std::rc::Rc;
+
+use sift_alloc::{BudgetVec, Full};
+use sift_host::sort::sort_unstable_by;
+
+use crate::rows::column::{Column, Gather, Permute, Values};
+use crate::rows::table::Rows;
+use crate::wire::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
+
+const fn descends(flags: u8) -> bool {
+    flags & SIFT_KEY_DESC as u8 != 0
+}
+const fn nulls_first(flags: u8) -> bool {
+    flags & SIFT_KEY_NULLS_FIRST as u8 != 0
+}
+
+struct RowOrder<'a> {
+    rows: &'a Rows,
+    keys: Vec<(&'a Column, u8)>,
+}
+
+impl<'a> RowOrder<'a> {
+    fn new(rows: &'a Rows) -> Self {
+        let keys = rows.layout().sort().iter();
+        Self { rows, keys: keys.map(|key| (rows.column(key.col), key.flags)).collect() }
+    }
+
+    #[inline]
+    fn cmp(&self, a: usize, b: usize) -> Ordering {
+        for &(column, flags) in &self.keys {
+            let nulls = column.nulls();
+            let order = match (nulls[a], nulls[b]) {
+                (false, false) if descends(flags) => column.cmp_values(&self.rows.arena, b, a),
+                (false, false) => column.cmp_values(&self.rows.arena, a, b),
+                (null_a, null_b) if nulls_first(flags) => null_b.cmp(&null_a),
+                (null_a, null_b) => null_a.cmp(&null_b),
+            };
+            if order != Ordering::Equal {
+                return order;
+            }
+        }
+        self.rows.tids()[a].cmp(&self.rows.tids()[b])
+    }
+
+    fn holds(&self) -> bool {
+        (1..self.rows.len()).all(|row| self.cmp(row - 1, row) != Ordering::Greater)
+    }
+
+    fn perm(&self) -> Result<BudgetVec<i32>, Full> {
+        let len = self.rows.len();
+        let cmp = |a: i32, b: i32| self.cmp(a as usize, b as usize);
+        let leading = self.keys.first().map(|&(column, flags)| (column.values(), column.nulls(), flags));
+        let Some((Values::Int(values), nulls, flags)) = leading else {
+            let mut perm = BudgetVec::collect(self.rows.budget(), len, 0..len as i32)?;
+            sort_unstable_by(&mut perm, &mut |&a, &b| cmp(a, b));
+            return Ok(perm);
+        };
+        let image = |row: usize| match (nulls[row], descends(flags)) {
+            (true, _) if nulls_first(flags) => i64::MIN,
+            (true, _) => i64::MAX,
+            (false, true) => !values[row],
+            (false, false) => values[row],
+        };
+        let mut keyed = BudgetVec::collect(self.rows.budget(), len, (0..len).map(|row| (image(row), row as i32)))?;
+        sort_unstable_by(&mut keyed, &mut |a, b| a.0.cmp(&b.0).then_with(|| cmp(a.1, b.1)));
+        BudgetVec::collect(self.rows.budget(), len, keyed.iter().map(|&(_, row)| row))
+    }
+}
+
+impl Rows {
+    /// The order of the rows by the sort columns, then by address.
+    pub fn sort_perm(&self) -> Result<BudgetVec<i32>, Full> {
+        RowOrder::new(self).perm()
+    }
+
+    /// Sorts the rows and returns whether any moved.
+    pub fn sort(&mut self) -> Result<bool, Full> {
+        let order = RowOrder::new(self);
+        if order.holds() {
+            return Ok(false);
+        }
+        let perm = order.perm()?;
+        self.permute(&perm)?;
+        Ok(true)
+    }
+
+    /// Puts row `perm[at]` at `at`; `perm` names every row once.
+    pub fn permute(&mut self, perm: &[i32]) -> Result<(), Full> {
+        let layout = Rc::clone(self.shared_layout());
+        for (at, group) in layout.groups().iter().enumerate() {
+            let starts = &mut self.starts[at];
+            let run = |&row: &i32| (starts[row as usize], starts[row as usize + 1]);
+            let runs = starts.beside(perm.len(), perm.iter().map(run))?;
+            for &col in &group.members {
+                let column = &mut self.columns[col];
+                column.each_array(&mut Gather(&runs))?;
+                column.cap = column.len().max(1);
+            }
+            let mut end = 0;
+            for (start, &(from, to)) in starts[1..].iter_mut().zip(&*runs) {
+                end += to - from;
+                *start = end;
+            }
+        }
+        let cap = self.cap;
+        self.each_row_array(&mut Permute { perm, cap })
+    }
+}

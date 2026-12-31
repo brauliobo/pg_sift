@@ -2,7 +2,6 @@ pub mod chain;
 pub mod dir_cov;
 pub mod disk;
 pub mod epq;
-pub mod fold;
 pub mod fold_btree;
 pub mod fold_engine;
 pub mod fold_idx;
@@ -15,9 +14,6 @@ pub mod watch;
 pub mod watch_exec;
 
 pub use epq::{EpqAckLast, EpqState};
-pub use fold::{
-    ElemChildCol, ElemGroup, ElemRowWrite, FoldKey, FoldRowBuf, FoldValue, LeafStorage, SpilledFoldStore, TypedCell,
-};
 pub use fold_idx::{
     FOLD_GRAN_TRACK_MAX, FOLD_WIN_MAX_PATCHES, FoldIdxState, FoldWinProbe, cd_part_bit, finalize_gran_col_digests,
 };

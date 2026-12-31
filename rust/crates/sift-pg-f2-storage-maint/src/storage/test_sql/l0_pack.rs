@@ -2,6 +2,7 @@ use crate::f2::manifest::fsm::repack::sift_rs_fsm_walk_list;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::l0::ops::CStageDel;
 use crate::f2::storage::l0::ops::hot::{
     sift_l0_hot_test_holders, sift_r3_l0_dir_stamp, sift_r3_l0_hot_test_draining, sift_r3_l0_hot_test_hold_fatal,
     sift_r3_l0_hot_test_promote, sift_r3_l0_slab_is_dir,
@@ -10,7 +11,6 @@ use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp;
 use crate::f2::storage::l0::ops::stage_exports::{
     sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
 };
-use crate::f2::storage::l0::ops::{CStageDel, st_dels};
 use crate::f2::storage::test_sql::common::{
     encode_key, make_test_spec, make_tid, open_idx_share_nolock, part_l0_head_rs, part_tail_read_rs,
     partentry_is_tail_backed, read_all_partitions,
@@ -51,13 +51,6 @@ struct COwnerStats {
     vals: [u64; 19],
 }
 use crate::f2::storage::test_sql::format_vis_zone::CF2tSourcePage;
-#[repr(C)]
-struct CTxnStagePrefix {
-    cx: *mut sift_abi::HostMemCtx,
-    _relid: u32,
-    _locator: [u32; 3],
-    spec: CSiftPartSpec,
-}
 #[repr(C)]
 struct CPackExtVec {
     v: *mut sift_f2_fsm::wire::SiftFsmExtent,
@@ -136,7 +129,7 @@ pub fn sql_spec_owns_declarations(fcinfo: *mut sift_abi::HostCallInfo) -> Result
         sift_r3_stage_get(rel.raw(), (&raw const (*f2rel).spec).cast(), out, eb)
     })?;
     let (store_spec, store_cx, stage_spec, stage_cx) = unsafe {
-        let sp = &*stage_ptr.cast::<CTxnStagePrefix>();
+        let sp = &*stage_ptr;
         ((*store).spec, (*store).cx.cast::<u8>(), sp.spec, sp.cx)
     };
     let ok = owns_declarations(&store_spec, store_cx.cast())? && owns_declarations(&stage_spec, stage_cx)?;
@@ -154,7 +147,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         let mut changed = 0i32;
         for i in 0..n {
             let (array, before) = {
-                let arr = st_dels(stage_ptr);
+                let arr = (*stage_ptr).dels;
                 let b = if !arr.is_null() { (*arr.offset(-1)).xmax } else { 0 };
                 (arr, b)
             };
@@ -162,7 +155,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             { sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), make_tid(tid_base, i)) }?;
             let hit = {
                 !array.is_null()
-                    && array == st_dels(stage_ptr)
+                    && array == (*stage_ptr).dels
                     && before != F2T_FROZEN_XID
                     && (*array.offset(-1)).xmax == F2T_FROZEN_XID
             };

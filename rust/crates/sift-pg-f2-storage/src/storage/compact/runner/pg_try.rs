@@ -88,7 +88,7 @@ pub struct CSiftCompactChunk {
     pub _pad: u32,
     pub derived: [u8; 280],
 }
-/// C-ABI mirror of `SiftCompactFold` (`src/col/f2/f2.h`, 96 bytes).
+/// C-ABI mirror of `SiftCompactFold` (`src/col/f2/f2.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCompactFoldCallbacks {
@@ -120,7 +120,6 @@ pub struct CCompactFoldCallbacks {
     >,
     pub folds_part: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     pub folds_granule: Option<unsafe extern "C" fn(*mut c_void, u64, u32) -> bool>,
-    pub apply: Option<unsafe extern "C" fn(*mut c_void, u64, u32, u32, *mut c_void, *mut *mut CExtent, *mut c_int)>,
     pub row_tids: Option<unsafe extern "C" fn(*mut c_void, u64, u32, *mut u64, u32)>,
     pub prepare: Option<unsafe extern "C" fn(*mut c_void, u64, *const u8, *const CSiftPartDesc, c_int)>,
     pub commit: Option<
@@ -139,7 +138,7 @@ pub struct CCompactFoldCallbacks {
     >,
     pub finish: Option<unsafe extern "C" fn(*mut c_void, bool, u32)>,
 }
-const _: () = assert!(core::mem::size_of::<CCompactFoldCallbacks>() == 96);
+const _: () = assert!(core::mem::size_of::<CCompactFoldCallbacks>() == 88);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedBuildViewBuf(pub [u64; 35]);

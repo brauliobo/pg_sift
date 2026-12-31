@@ -24,11 +24,12 @@ use crate::f2::storage::part::prune::sift_f2_key_partitions;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
-use sift_abi::{HostRel, HostTransactionStage};
+use sift_abi::HostRel;
 use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_table::types::CTxnStage;
 const SIFT_STAGE_PRESSURE: u64 = 0;
 use crate::f2::consts::SIFT_STAGE_FLUSH;
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER as INVALID_BLK, SIFT_PARTENTRY_TAIL_BACKED};
@@ -46,7 +47,7 @@ struct StageCacheBox {
     own: *mut sift_abi::handles::SiftRsOwned,
     visit_cx: *mut sift_abi::HostMemCtx,
 }
-unsafe fn stage_cache_box_of(st: *mut HostTransactionStage) -> Result<*mut StageCacheBox, SiftError> {
+unsafe fn stage_cache_box_of(st: *mut CTxnStage) -> Result<*mut StageCacheBox, SiftError> {
     unsafe {
         let mut existing = ptr::null_mut();
         sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
@@ -66,10 +67,10 @@ unsafe fn stage_cache_box_of(st: *mut HostTransactionStage) -> Result<*mut Stage
         Ok(b)
     }
 }
-unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStageCache, SiftError> {
+unsafe fn stage_cache_of(st: *mut CTxnStage) -> Result<*mut CdTxnStageCache, SiftError> {
     unsafe { Ok((*stage_cache_box_of(st)?).inner) }
 }
-pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage) {
+pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut CTxnStage) {
     unsafe {
         let mut existing = ptr::null_mut();
         sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
@@ -84,7 +85,7 @@ pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage
 pub(crate) fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
     remap_own_end(false);
 }
-pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
+pub(crate) unsafe fn sift_cdi_cache_free(st: *mut CTxnStage) {
     unsafe {
         let mut existing = ptr::null_mut();
         sift_cd_pg_stage_fields(st, false, ptr::null_mut(), &mut existing, ptr::null_mut(), ptr::null_mut());
@@ -101,7 +102,7 @@ pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
         }
     }
 }
-unsafe fn staged_move_find(st: *mut HostTransactionStage, tid: u64, anchor_out: &mut u64) -> Result<bool, SiftError> {
+unsafe fn staged_move_find(st: *mut CTxnStage, tid: u64, anchor_out: &mut u64) -> Result<bool, SiftError> {
     unsafe {
         let mut cd = ptr::null();
         sift_cd_pg_stage_fields(st, false, ptr::null_mut(), ptr::null_mut(), &mut cd, ptr::null_mut());
@@ -282,7 +283,7 @@ pub unsafe fn sift_cdi_locate_published(
         locate_published_impl(index, store, tid, loc, tail, range, pins)
     })
 }
-pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(index: *mut HostRel, st: *mut HostTransactionStage, tid: u64) {
+pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(index: *mut HostRel, st: *mut CTxnStage, tid: u64) {
     run_pg(index, || unsafe {
         let mut anchor = 0u64;
         if !staged_move_find(st, tid, &mut anchor)? {
@@ -297,7 +298,7 @@ use sift_table_f2::col_delta::chain::index_max_pages;
 unsafe fn stage_update_impl(
     queued: bool,
     env: *const c_void,
-    st: *mut HostTransactionStage,
+    st: *mut CTxnStage,
     oldt: *mut c_void,
     newt: *mut c_void,
     old_tid: u64,
@@ -512,7 +513,7 @@ unsafe fn stage_update_impl(
 pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
     env: *const sift_abi::handles::SiftF2DiffEnv,
-    st: *mut HostTransactionStage,
+    st: *mut CTxnStage,
     oldt: *mut sift_abi::handles::HeapTupleData,
     newt: *mut sift_abi::handles::HeapTupleData,
     old_tid: u64,

@@ -1,5 +1,5 @@
 use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftStatus};
@@ -14,75 +14,6 @@ use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
 pub unsafe fn sift_r3_l0c_note_direct_l1() {
     unsafe { sift_r3_sf_note_direct_l1() };
 }
-pub unsafe fn sift_r3_l0c_encode_batches_try(
-    rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    recs_out: &mut *mut *const c_char,
-    lens_out: &mut *mut u32,
-    sbufs_out: &mut *mut c_void,
-    nrecs_out: &mut c_int,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *recs_out = ptr::null_mut();
-        *lens_out = ptr::null_mut();
-        *sbufs_out = ptr::null_mut();
-        *nrecs_out = 0;
-        *ok_out = false;
-        let n = crate::f2::storage::l0::ops::rb_n(rows).max(0) as usize;
-        let sbufs =
-            crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), (n + 1) * core::mem::size_of::<usize>(), true)
-                .cast::<*mut c_void>();
-        if sbufs.is_null() {
-            return Err(sift_host::SiftError::oom("out of memory", ""));
-        }
-        let (mut nrecs, mut ok) = (0, false);
-        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(rows, sbufs, &mut nrecs, &mut ok)?;
-        *sbufs_out = sbufs.cast();
-        *nrecs_out = nrecs;
-        *ok_out = ok;
-        if ok && nrecs > 0 {
-            let nr = nrecs as usize;
-            let rp = crate::f2::storage::abi::base::pg_alloc(
-                ptr::null_mut(),
-                nr * core::mem::size_of::<*const c_char>(),
-                false,
-            )
-            .cast::<*const c_char>();
-            let lp = crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), nr * 4, false).cast::<u32>();
-            if rp.is_null() || lp.is_null() {
-                return Err(sift_host::SiftError::oom("out of memory", ""));
-            }
-            for i in 0..nr {
-                let si = &*(*sbufs.add(i)).cast::<crate::f2::storage::abi::granule::CStringInfoData>();
-                *rp.add(i) = si.data;
-                *lp.add(i) = si.len as u32;
-            }
-            *recs_out = rp;
-            *lens_out = lp;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
-    unsafe {
-        if sbufs.is_null() {
-            return;
-        }
-        let arr = sbufs.cast::<*mut c_void>();
-        for i in 0..nrecs.max(0) as usize {
-            let si_p = *arr.add(i);
-            if !si_p.is_null() {
-                let data = (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data;
-                if !data.is_null() {
-                    crate::c::sift_host_free(data);
-                }
-                crate::c::sift_host_free(si_p);
-            }
-        }
-        crate::c::sift_host_free(sbufs);
-    }
-}
-
 pub unsafe fn sift_r3_l0c_slab_publish_try(
     rel: *mut HostRel,
     part_id: u64,

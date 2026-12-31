@@ -268,7 +268,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Resu
         Ok(())
     }
 }
-pub(super) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
+pub(crate) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
     unsafe {
         *(*rb.isnull.add(c)).add(idx) = cell.isnull;
         *(*rb.tag.add(c)).add(idx) = cell.tag;

@@ -1,8 +1,6 @@
 //! C-ABI FFI integration tests covering:
 //! - F1 tombstone DVEC (`sift_dv_*`)
 //! - F1 dirchain parts (`sift_rs_f1_dirchain_parts`)
-//! - F2 `col_delta` safe atomic `ElemGroup` folding (`sift_col_delta_fold_apply_group`,
-//!   including the `fold_group.c:143` NULL-leaf regression case)
 //! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`sift_rs_vm_words_mark`)
 //! - F1 table `page_rec` and `vers_rowver`
 
@@ -19,14 +17,12 @@ use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatu
 use sift_f1_store::dirchain::ChainRef;
 use sift_f1_store::tomb::SiftTombKind;
 use sift_f1_store::wire::SiftPageType;
-use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_f1::dml::store_ks::{CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
-use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
 thread_local! {
@@ -217,98 +213,6 @@ fn f1_store_dirchain_parts() {
     assert_eq!(part0.n, 3);
     // SAFETY: free host-allocated array.
     unsafe { sift_host_free(parts_ptr.cast::<c_void>()) };
-}
-
-#[test]
-fn f2_fold_group_atomic_elem_group_eliminates_null_leaf_crash() {
-    // 2 rows, 3 leaves: leaf 0 = parent length col (Int), leaf 1 = child Int, leaf 2 = child Str.
-    // Deliberately leave `isnull[1] == NULL` and `i[1] == NULL` while row 0 has 1 element
-    // and patch replaces row 0 with 1 element (the exact `fold_group.c:143` crash scenario!).
-    let mut kinds = [1i32, 1i32, 2i32]; // INT, INT, STR
-    let mut parent = [-1i16, 0i16, 0i16];
-    let mut estart0 = [0u32, 1, 2];
-    let mut estart_ptrs: [*mut u32; 3] = [estart0.as_mut_ptr(), ptr::null_mut(), ptr::null_mut()];
-    let mut nelem = [2u32, 2, 2];
-    let mut ecap = [2u32, 2, 2];
-
-    let mut isnull_ptrs: [*mut bool; 3] = [ptr::null_mut(); 3];
-    let mut tag_ptrs: [*mut u8; 3] = [ptr::null_mut(); 3];
-    let mut i_ptrs: [*mut i64; 3] = [ptr::null_mut(); 3];
-    let mut f_ptrs: [*mut f64; 3] = [ptr::null_mut(); 3];
-    let mut s_ptrs: [*mut *const core::ffi::c_char; 3] = [ptr::null_mut(); 3];
-    let mut slen_ptrs: [*mut u32; 3] = [ptr::null_mut(); 3];
-
-    let mut rb = CSiftRowBuf {
-        ncols: 3,
-        _pad0: 0,
-        kinds: kinds.as_mut_ptr(),
-        n: 2,
-        max: 2,
-        tid: ptr::null_mut(),
-        xmin: ptr::null_mut(),
-        cmin: ptr::null_mut(),
-        subxid: ptr::null_mut(),
-        keys: ptr::null_mut(),
-        i: i_ptrs.as_mut_ptr(),
-        f: f_ptrs.as_mut_ptr(),
-        s: s_ptrs.as_mut_ptr(),
-        slen: slen_ptrs.as_mut_ptr(),
-        isnull: isnull_ptrs.as_mut_ptr(),
-        tag: tag_ptrs.as_mut_ptr(),
-        xpay: ptr::null_mut(),
-        xplen: ptr::null_mut(),
-        parent: parent.as_mut_ptr(),
-        ngroups: 1,
-        _pad1: [0; 6],
-        groups: ptr::null_mut(),
-        child_off: ptr::null_mut(),
-        children: ptr::null_mut(),
-        estart: estart_ptrs.as_mut_ptr(),
-        nelem: nelem.as_mut_ptr(),
-        ecap: ecap.as_mut_ptr(),
-        dropped_refs: false,
-        _pad2: [0; 7],
-        mem_bytes: 0,
-        row_slot_bytes: 0,
-        _pad3: 0,
-        cx: ptr::null_mut(),
-        strs: [0; 6],
-    };
-
-    // Build group wire payload: 1 leaf (leaf_idx=1, kind=INT=1, is_elem=1, count=1, val=777).
-    let mut payload = Vec::new();
-    payload.extend_from_slice(&1u16.to_le_bytes()); // nleaves
-    payload.extend_from_slice(&1u16.to_le_bytes()); // leaf_idx = 1
-    payload.push(1u8); // SIFT_CELL_INT
-    payload.push(1u8); // is_elem = true
-    payload.extend_from_slice(&1u32.to_le_bytes()); // count = 1 (same as old_cnt!)
-    payload.push(0u8); // cflags = non-null, no tag, no xpay
-    payload.extend_from_slice(&777i64.to_le_bytes());
-
-    let patch = CSiftColDeltaPatch {
-        row_ordinal: 0,
-        attnum: 1,
-        flags: 0,
-        tag: 0,
-        vlen: payload.len() as u16,
-        val_bits: payload.as_ptr() as u64,
-    };
-
-    // SAFETY: `rb` and `patch` are valid. Must NOT crash on NULL `isnull[1]`/`i[1]`!
-    unsafe { sift_col_delta_fold_apply_group(&mut rb, &patch) };
-
-    assert!(!isnull_ptrs[1].is_null());
-    assert!(!i_ptrs[1].is_null());
-    // SAFETY: `write_child_leaf` populated `isnull_ptrs[1]` and `i_ptrs[1]` for 2 elements.
-    unsafe {
-        assert!(!*isnull_ptrs[1].add(0));
-        assert_eq!(*i_ptrs[1].add(0), 777);
-        assert!(*isnull_ptrs[1].add(1)); // untouched row 1 stayed NULL
-    }
-    // Also sibling leaf 2 was materialized safely as all-NULL for 2 elements.
-    assert!(!isnull_ptrs[2].is_null());
-    assert_eq!(estart0, [0, 1, 2]);
-    assert_eq!(nelem, [2, 2, 2]);
 }
 
 #[test]

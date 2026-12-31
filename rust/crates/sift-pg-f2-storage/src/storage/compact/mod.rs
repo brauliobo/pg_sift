@@ -4,6 +4,7 @@ pub mod dict;
 pub mod digest;
 pub mod epoch;
 pub mod exec;
+mod fold_rows;
 pub mod hybrid;
 pub mod lineage;
 pub mod plan;

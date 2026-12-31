@@ -180,6 +180,9 @@ name = "sift-f2-l0"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
+ "sift-alloc",
+ "sift-codec",
+ "sift-f2-manifest",
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
@@ -705,6 +708,7 @@ name = "sift-pg-f2-storage"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
+ "sift-alloc",
  "sift-codec",
  "sift-col-am",
  "sift-cost",
@@ -937,6 +941,7 @@ name = "sift-table-f2"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
+ "sift-alloc",
  "sift-f2-l0",
  "sift-f2-manifest",
  "sift-f2-wire",

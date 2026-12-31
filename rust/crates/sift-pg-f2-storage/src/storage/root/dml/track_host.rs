@@ -32,7 +32,7 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 struct TrackTargetRs {
     index: u32,
-    stage: *mut sift_abi::HostTransactionStage,
+    stage: *mut sift_pg_table::types::CTxnStage,
     cells: *mut c_void,
     direct: bool,
     plain: bool,
@@ -182,7 +182,7 @@ unsafe fn stage_for_target(
     tid_ptr: *const c_void,
     is_update: bool,
 ) -> Result<(), sift_host::SiftError> {
-    use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_take_update;
+    use crate::f2::storage::l0::ops::stage::updates::take_update;
     use crate::f2::storage::l0::ops::{CStageBy, SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = leaf::RootStageOpen::default();
@@ -211,10 +211,9 @@ unsafe fn stage_for_target(
     let (held, _) = unsafe { extract_leaf_call(t, td, tid_ptr, idx.cast(), key.as_mut_ptr(), ptr::null_mut(), false)? };
     let mut staged = false;
     if is_update {
-        let mut by = CStageBy::default();
-        let mut queued = false;
-        sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued)?;
-        let kept = if queued { by.unchanged } else { unsafe { sift_f2s3_trk_unchanged_take_rs(idx.cast(), next_ip) } };
+        let queued = unsafe { take_update(t.stage, Some(next_tid_u64))? };
+        let kept = queued
+            .map_or_else(|| unsafe { sift_f2s3_trk_unchanged_take_rs(idx.cast(), next_ip) }, |(_, by)| by.unchanged);
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
         let mut has_range = false;
         if held {
@@ -241,7 +240,7 @@ unsafe fn stage_for_target(
                     t.slot.cast(),
                     t.pred,
                     tid_u64,
-                    queued,
+                    queued.is_some(),
                     t.plain,
                     kept,
                     &mut uc,
@@ -250,9 +249,9 @@ unsafe fn stage_for_target(
             })
         }?;
         staged = uc;
-        if queued && !staged {
+        if let Some((_, mut by)) = queued.filter(|_| !staged) {
             let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-            let mut rb = CL0Bounds::default();
+            let mut rb = CL0Bounds::ZERO;
             let (ok, has_rb) =
                 unsafe { extract_leaf_call(t, td, next_ip, idx.cast(), nkey.as_mut_ptr(), &mut rb, true)? };
             if !ok {

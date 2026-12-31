@@ -24,9 +24,11 @@ pub mod pend_del;
 pub mod proj_algo;
 pub mod rowbuf;
 pub mod rowbuf_algo;
+pub mod rows;
 pub mod scan_algo;
 pub mod slab_page;
 pub mod stage_slice;
+pub mod staged;
 pub mod wire;
 
 pub use del_route::{SIFT_BULK_DEL_MIN, del_slab_hits};

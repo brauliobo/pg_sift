@@ -1,4 +1,3 @@
-use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CPartDesc;
@@ -11,17 +10,17 @@ use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ScanVisitor
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK, SIFT_L0_COMPACT_HDR,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::root::stor::{PartitionTier, StoreLayout, stor_globals};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::handles::SiftPartitionEntry;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::rows::RowKey;
+use sift_f2_l0::staged::PartRange;
 use sift_host::SiftError;
+use sift_pg_table::types::CSiftManifestRoute;
 use std::ffi::CString;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -160,59 +159,18 @@ pub unsafe fn sift_r3_l0_stage_row_source_try(rel: *mut HostRel, out: *mut c_int
     unsafe { *out = r.result_code };
     Ok(())
 }
+/// The partition of `key`.
 pub unsafe fn sift_r3_l0_manifest_route_try(
     rel: *mut HostRel,
-    routing: *mut c_void,
-    key: *const u8,
-    part_id_out: &mut u64,
-    key_lo_out: *mut u8,
-    key_hi_out: *mut u8,
-) -> Result<(), SiftError> {
+    routing: *mut CSiftManifestRoute,
+    key: &RowKey,
+) -> Result<PartRange, SiftError> {
     unsafe {
         let mut r = StageRows { rows: routing.cast(), page: crate::host::input_ptr(key), ..StageRows::new(1, 1, rel) };
         r.append_result()?;
-        let e = &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>();
-
-        *part_id_out = e.part_id;
-        sift_pg_base::guard::copy_opt(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
-        sift_pg_base::guard::copy_opt(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
-
-        Ok(())
+        let entry = &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>();
+        Ok(PartRange { part_id: entry.part_id, key_lo: entry.key_lo, key_hi: entry.key_hi })
     }
-}
-pub unsafe fn sift_r3_l0_rowbuf_new_try(
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    empty_spec: bool,
-) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
-    unsafe {
-        let z = <CSiftPartSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let sp = if empty_spec { &raw const z } else { spec.cast::<CSiftPartSpec>() };
-        let mut rb = ptr::null_mut();
-        crate::guard::call_host(|err| sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err))?;
-        Ok(rb.cast())
-    }
-}
-pub unsafe fn sift_r3_l0_bms_is_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
-    let mut r = BuildRuntime { result_code: x, state: crate::host::input_ptr(bms), ..Default::default() };
-    unsafe { r.inspect() };
-    r.result_code != 0
-}
-pub unsafe fn sift_r3_l0_bms_del_member(bms: *mut sift_abi::PgBitmapset, x: c_int) -> *mut c_void {
-    let mut r = BuildRuntime { mode: 1, result_code: x, state: bms.cast(), ..Default::default() };
-    unsafe { r.inspect() };
-    r.relation.cast()
-}
-pub unsafe fn sift_r3_l0_bms_add_member_try(
-    bms: *mut sift_abi::PgBitmapset,
-    x: c_int,
-) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    let mut r = StageRows { result_code: x, ..StageRows::new(1, 4, bms) };
-    unsafe { r.append_result()? };
-    Ok(r.rows.cast())
-}
-pub unsafe fn sift_r3_l0_bms_free(bms: *mut sift_abi::PgBitmapset) {
-    let mut r = BuildRuntime { mode: 2, state: bms.cast(), ..Default::default() };
-    unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_l0_spool_pool_try(pool: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut r = StageRows::new(1, 5, pool);
@@ -245,7 +203,7 @@ pub unsafe fn sift_r3_l0_spool_close(sp: *mut sift_abi::handles::SiftAggSpec) {
 }
 pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
     rel: *mut HostRel,
-    st: *mut sift_abi::HostTransactionStage,
+    st: *mut sift_pg_table::types::CTxnStage,
 ) -> Result<(), SiftError> {
     let mut r = StageRows { rows: st.cast(), ..StageRows::new(1, 3, rel) };
     unsafe { r.append_result() }

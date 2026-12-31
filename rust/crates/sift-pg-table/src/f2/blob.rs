@@ -3,28 +3,16 @@ use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, cstr_str, sift
 use core::ffi::c_char;
 use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+use sift_table_f2::blob::SiftTblBlobRefHdr;
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
 use crate::common::{SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTblBlobRefHdr {
-    pub magic: u32,
-    pub raw_len: u32,
-    pub stored_len: u32,
-    pub crc32c: u32,
-    pub flags: u16,
-    pub nextents: u16,
-    pub pad: u32,
-    pub page_gen: u64,
-}
-const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
 use crate::leaf::aux::{blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try, damage_other};
-use crate::leaf::page_smp::{blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try};
-fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
+use crate::leaf::page_smp::blob_reclaim_visit_try;
+fn ref_is_inline(h: &SiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
 }
-fn ref_expected_size(h: &CSiftTblBlobRefHdr) -> usize {
-    core::mem::size_of::<CSiftTblBlobRefHdr>()
+fn ref_expected_size(h: &SiftTblBlobRefHdr) -> usize {
+    core::mem::size_of::<SiftTblBlobRefHdr>()
         + usize::from(h.nextents) * core::mem::size_of::<CSiftExtent>()
         + if ref_is_inline(h) { h.stored_len as usize } else { 0 }
 }
@@ -32,19 +20,19 @@ fn decode_checked_ref(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
-) -> Result<(CSiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
+) -> Result<(SiftTblBlobRefHdr, Vec<CSiftExtent>, Vec<u8>), sift_host::SiftError> {
     unsafe {
         let rname = cstr_str(sift_r3_host_rel_name(rel));
         let bad = || damage_other(&format!("table \"{rname}\" holds a damaged reference to a wide value"));
-        if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<CSiftTblBlobRefHdr>() {
+        if ref_bytes.is_null() || (ref_len as usize) < core::mem::size_of::<SiftTblBlobRefHdr>() {
             return Err(bad());
         }
         let bytes = sift_pg_base::guard::opt_slice(ref_bytes.cast::<u8>(), ref_len as usize);
-        let mut hdr = CSiftTblBlobRefHdr::default();
+        let mut hdr = SiftTblBlobRefHdr::default();
         sift_pg_base::guard::copy_opt(
             bytes.as_ptr(),
             (&raw mut hdr).cast::<u8>(),
-            core::mem::size_of::<CSiftTblBlobRefHdr>(),
+            core::mem::size_of::<SiftTblBlobRefHdr>(),
         );
         if hdr.magic != SIFT_TBL_BLOB_MAGIC
             || hdr.raw_len == 0
@@ -59,7 +47,7 @@ fn decode_checked_ref(
             return Err(bad());
         }
         let mut exts = Vec::with_capacity(usize::from(hdr.nextents));
-        let mut off = core::mem::size_of::<CSiftTblBlobRefHdr>();
+        let mut off = core::mem::size_of::<SiftTblBlobRefHdr>();
         for _ in 0..hdr.nextents {
             let mut ext = crate::cd::dir_cov_pg::CSiftExtent::default();
             sift_pg_base::guard::copy_opt(
@@ -74,13 +62,6 @@ fn decode_checked_ref(
             if ref_is_inline(&hdr) { bytes[off..off + hdr.stored_len as usize].to_vec() } else { Vec::new() };
         Ok((hdr, exts, inline_bytes))
     }
-}
-pub unsafe fn sift_rs_tbl_blob_spill_rows(
-    rel: *mut HostRel,
-    rb: *mut crate::types::CSiftRowBuf,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_blob_spill_rows_try(rel, rb.cast()) }?;
-    Ok(())
 }
 pub unsafe fn sift_rs_tbl_blob_read(
     rel: *mut HostRel,
@@ -98,7 +79,7 @@ pub unsafe fn sift_rs_tbl_blob_read(
             let mut done = 0u64;
             blob_read_extents_try(
                 rel,
-                hdr.page_gen,
+                hdr.generation,
                 exts.as_ptr(),
                 hdr.nextents,
                 hdr.stored_len,

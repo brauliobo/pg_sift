@@ -258,9 +258,9 @@ pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_all
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_test_compact_delete_pending;
 pub(crate) use crate::f2::storage::compact::runner::pg_leaves::{
-    sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish, sift_f2c_fold_apply,
-    sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part, sift_f2c_fold_leaves, sift_f2c_fold_open,
-    sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
+    sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish, sift_f2c_fold_commit,
+    sift_f2c_fold_finish, sift_f2c_fold_folds_part, sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare,
+    sift_f2c_fold_row_tids_fn,
 };
 impl CompactJobState {
     pub(crate) fn new(

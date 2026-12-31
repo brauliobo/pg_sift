@@ -17,8 +17,8 @@ use crate::f2::storage::l0::del::{
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -449,31 +449,26 @@ pub unsafe fn sift_r3_del_route(
     }
 }
 
+/// Deletes the rows of `recs` from the parts of a partition, unless its range is no longer the one from `key_lo` to
+/// `key_hi`.
 pub unsafe fn sift_r3_del_route_range(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    recs: *const CPendDelRec,
-    n: c_int,
+    recs: &[CPendDelRec],
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut resolved = 0;
-            (sift_r3_del_bulk_try(rel, part_id, key_lo, key_hi, recs, n, true, spec, &mut resolved))?;
-            if resolved < 0 {
-                *out_ok = false;
-                return Ok(());
-            }
-            let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
-            note_dead(rel, part_id, key_lo)?;
-            route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
-            *out_ok = true;
-            Ok(())
-        })
+        let (mut resolved, count) = (0, recs.len() as c_int);
+        sift_r3_del_bulk_try(rel, part_id, key_lo, key_hi, recs.as_ptr(), count, true, spec, &mut resolved)?;
+        if resolved < 0 {
+            return Ok(false);
+        }
+        let blocked = blocked_forced_slab(rel, part_id, key_lo)?;
+        note_dead(rel, part_id, key_lo)?;
+        route_finish_impl(rel, part_id, key_lo, spec, blocked)?;
+        Ok(true)
     }
 }
 pub unsafe fn sift_del_route_finish(

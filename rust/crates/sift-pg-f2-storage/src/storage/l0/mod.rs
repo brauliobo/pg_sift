@@ -9,6 +9,7 @@ pub mod rdep;
 pub mod rowbuf;
 pub mod rowbuf_reorder;
 pub mod rowbuf_sort;
+pub mod rows;
 pub mod uniq;
 pub mod vers_codec;
 pub mod zone_verdict;

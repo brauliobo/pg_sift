@@ -51,8 +51,6 @@ typedef struct SiftL0BatchHeader
 } SiftL0BatchHeader;
 StaticAssertDecl(sizeof(SiftL0BatchHeader) == 96, "SiftL0BatchHeader must be 96 bytes");
 #define sift_l0_slab_read ((bool (*)(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)) sift_vtbl_f2_storage_host_pg[218])
-typedef struct SiftStagePart SiftStagePart;
-typedef struct SiftStageTidSlot SiftStageTidSlot;
 typedef struct SiftStageDel SiftStageDel;
 typedef enum SiftStageEvent
 {
@@ -95,21 +93,7 @@ typedef struct SiftTxnStage
 	SiftPartSpec spec;
 	SiftManifestRoute routing;
 	struct SiftUpdateQueue *updates;
-	SiftStagePart *parts;
-	int			nparts;
-	int			cap_parts;
-	uint32	   *part_htab;		/* the part_id of a buffer to its place in parts, plus one (open addressing) */
-	uint32		part_htab_mask;
-	uint64		mem_bytes;		/* the memory of the row buffers of all parts */
-	uint64		total_rows;		/* the rows of all of them (not those dropped) */
-	uint32		ndropped;		/* the dropped rows of all of them */
-	uint64		tid_min;		/* the least and the greatest address of those rows (UINT64_MAX and 0 when there are none) */
-	uint64		tid_max;
-	SiftStageTidSlot *tid_htab;	/* every staged row by address, built by the first look for one and kept as rows come and go; not valid after a flush, a rollback to a savepoint or a re-route until built again */
-	uint32		tid_htab_mask;
-	uint32		tid_htab_used;	/* live and gone slots */
-	uint32		tid_htab_live;
-	bool		tid_htab_valid;
+	void	   *rows;			/* the rows by partition, a Rust value that lives in cx */
 	SiftStageDel *dels;
 	int			ndels;
 	int			capdels;
@@ -468,7 +452,6 @@ typedef struct SiftCompactFold
 										 struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
 	bool		(*folds_part) (void *fold, uint64 part_gen);
 	bool		(*folds_granule) (void *fold, uint64 part_gen, uint32 granule_id);
-	void		(*apply) (void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowBuf *rows, SiftExtent **release, int *nrelease);
 	void		(*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n);
 	void		(*prepare) (void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *out, int nout);
 	bool		(*commit) (void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, const SiftPartDesc *out, int nout, SiftManifestEdit *edit,

@@ -29,9 +29,6 @@ pub mod types_storage_wire_types;
 pub mod vacuum;
 pub mod vm;
 
-pub use col_delta::{
-    ElemChildCol, ElemGroup, ElemRowWrite, FoldKey, FoldRowBuf, FoldValue, LeafStorage, SpilledFoldStore, TypedCell,
-};
 pub use lock::{
     EscModes, LockConflictMatrix, LockTupleMode, PartEscEntry, RowLockEntry, RowLockHolder, RowLockKey, RowLockPeek,
     SIFT_ESC_FLAG_ACTIVE, SIFT_ESC_FLAG_PREPARED, SIFT_ESC_PART_ALL, SIFT_ESC_STRIPES, SIFT_F2_ROW_2PC_LOCK_BLKNO,

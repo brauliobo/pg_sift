@@ -95,7 +95,9 @@ pub struct CSiftRows {
 sift_pg_base::from_zeros!(CSiftRows);
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 pub use crate::abi::sift_types::CSiftPartSpec;
-pub use sift_pg_table::types::{CSiftColRemap, CSiftPartitionEntry, CSiftRowBuf};
+pub use sift_pg_table::types::{CSiftColRemap, CSiftPartitionEntry};
+
+pub use crate::f2::storage::l0::rowbuf::CRowBuf as CSiftRowBuf;
 /// C-ABI mirror of `SiftManifestRead` (`src/core/f2/meta.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -357,8 +359,7 @@ pub struct CSiftTransformEventView {
 }
 sift_pg_base::from_zeros!(CSiftTransformEventView);
 pub use sift_pg_table::types::{
-    CSiftColSchema, CSiftF2HostOpsPrefix, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan, CSiftMarkRange,
-    CSiftPartTailView,
+    CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftF2StoreOpts, CSiftKeyPlan, CSiftMarkRange, CSiftPartTailView,
 };
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);

@@ -5,7 +5,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::ddl_vac_engine::{
     CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput, analyze_block_granule_range,
     build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid, filter_vblock_granule_rows, plan_compact_chunks,
-    scan_next_selected, slice_blob_extents, snap_key_matches,
+    scan_next_selected, snap_key_matches,
 };
 pub use sift_table_am::f2_engines_abi_types::{CColMapEntry, CCurColSpec, CPartColId, CVacPartInput};
 use std::collections::HashMap;
@@ -224,24 +224,6 @@ pub unsafe fn sift_rs_f2_page_filter_rows(
         o_out[i] = o;
     }
     hits.len() as i32
-}
-pub fn sift_rs_f2_blob_slice_extents(
-    ext: &[CExtent],
-    ei: &mut c_int,
-    off: &mut u32,
-    need: u64,
-    cut_out: &mut [CExtent],
-) -> c_int {
-    let (es, ei_r, off_r, out) = (ext, &mut *ei, &mut *off, cut_out);
-    let pairs: Vec<(u32, u32)> = es.iter().map(|e| (e.start, e.nblocks)).collect();
-    let mut ei_u = (*ei_r).max(0) as usize;
-    let sliced = slice_blob_extents(&pairs, &mut ei_u, off_r, need);
-    *ei_r = ei_u as i32;
-    let n = sliced.len().min(out.len());
-    for (d, &(start, nblocks)) in out.iter_mut().zip(&sliced[..n]) {
-        *d = CExtent { start, nblocks };
-    }
-    n as i32
 }
 pub fn sift_rs_f2_dml_coalesce_tids(tids: &[u64], n: c_int, lo_out: &mut [u64], hi_out: &mut [u64]) -> c_int {
     let _nu = n.max(0) as usize;

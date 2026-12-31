@@ -8,14 +8,15 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::ops::CStageBy;
-use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
+use crate::f2::storage::l0::ops::stage::updates::take_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostTransactionStage};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
+use sift_pg_table::types::CTxnStage;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
     vis_ctx: *mut sift_pg_table::leaf::CColHostVis,
     tidx: *const sift_pg_col::host::types::CTidIndexEntry,
@@ -210,7 +211,7 @@ impl Drop for RestoreGuard {
 }
 unsafe fn restore_rows_impl(
     index: *mut HostRel,
-    st: *mut HostTransactionStage,
+    st: *mut CTxnStage,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     mut lo: c_int,
@@ -223,14 +224,10 @@ unsafe fn restore_rows_impl(
         while cd.is_null() || lo < hi {
             check_interrupts()?;
             let (new_tid, old_tid, by) = if cd.is_null() {
-                let mut ntid = 0u64;
-                let mut by: CStageBy = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut popped = false;
-                sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
-                if !popped {
+                let Some((new_tid, by)) = take_update(st, None)? else {
                     break;
-                }
-                (ntid, 0u64, by)
+                };
+                (new_tid, 0u64, by)
             } else {
                 let idx = (*ord.add(lo as usize)) as usize;
                 lo += 1;
@@ -249,7 +246,7 @@ unsafe fn restore_rows_impl(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut HostTransactionStage) {
+pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut CTxnStage) {
     run_pg(index, || unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) });
 }
 pub unsafe fn sift_cdi_fallback(

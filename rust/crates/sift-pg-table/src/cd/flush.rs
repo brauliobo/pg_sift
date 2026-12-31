@@ -1,8 +1,9 @@
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
+use crate::types::CTxnStage;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostRel, HostTransactionStage};
+use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_DELTA_REGROUPS: c_int = 8;
 static REENCODES: AtomicU64 = AtomicU64::new(0);
@@ -42,7 +43,7 @@ unsafe fn regroup_stage_blocks(
 pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     rel: *mut HostRel,
     store: *mut crate::types::CSiftF2Store,
-    st_ptr: *mut HostTransactionStage,
+    st_ptr: *mut CTxnStage,
     cd: *mut c_void,
     pressure: bool,
     next: u64,
@@ -111,7 +112,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
 }
 pub unsafe fn sift_rs_col_delta_stage_event(
     rel: *mut HostRel,
-    st_ptr: *mut HostTransactionStage,
+    st_ptr: *mut CTxnStage,
     ev: c_int,
     sub: u32,
     parent: u32,

@@ -34,24 +34,9 @@ use sift_abi::pg::{INT4OID as PG_INT4OID, TEXTOID as PG_TEXTOID, VARCHAROID as P
 const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
+use self::{abi_mcxt_delete as sift_host_pg_mcxt_delete, abi_mcxt_reset as sift_host_pg_mcxt_reset};
 use crate::abi::SIFT_BUDGET_WORK_MEM;
 pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
-pub use sift_pg_table::types::CSiftPendDelIndex;
-/// Mirror of `SiftF2HostOps` function pointers (`src/col/f2/part/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-#[allow(dead_code)]
-struct CSiftF2HostOpsFull {
-    host_kind: c_int,
-    am_kind: c_int,
-    base_compat_flags: u64,
-    hot_tier: bool,
-    _pad0: [u8; 7],
-    build_col_map: Option<unsafe extern "C" fn(*const c_void, *mut c_void, *const c_void, *mut c_void) -> *mut c_void>,
-    _rest: [*const c_void; 11],
-    key_leaf: Option<unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int>,
-}
-use self::{abi_mcxt_delete as sift_host_pg_mcxt_delete, abi_mcxt_reset as sift_host_pg_mcxt_reset};
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
 pub use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::{
@@ -64,6 +49,7 @@ use crate::host::{
 };
 pub(super) use crate::host::{sift_f2_ops_leaf_holds, sift_horizon_vacuum_read_begin, sift_pg_map_granule_rows};
 use crate::host::{sift_part_appends, sift_part_cd_appends};
+pub use sift_pg_table::types::CSiftPendDelIndex;
 unsafe extern "C" {
     pub(super) static sift_agg_exact_float: bool;
     pub(super) static sift_f2_scope_ops: u8;

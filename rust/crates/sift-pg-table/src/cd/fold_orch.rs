@@ -20,10 +20,12 @@ use crate::cd::trail::{sift_rs_trail_free, sift_rs_trail_info, sift_rs_trail_ope
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::SIFT_CDLA_INDEXED_DIR;
 use crate::host::{patch_next, sift_col_delta_patches_all};
+use crate::rows::FoldRows;
 use crate::types::CSiftColDeltaPatchIter;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
@@ -482,27 +484,24 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_part_dig(fold: *mut FoldState, pg: u64) 
         )
     }
 }
-pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
+pub unsafe fn sift_tbl_cd_fo_apply(
     fold: *mut FoldState,
     pg: u64,
     gid: u32,
     r0: u32,
-    rows: *mut c_void,
+    rows: &mut dyn FoldRows,
     rel_ext: *mut *mut CSiftExtent,
     nrel: *mut c_int,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        if !sift_tbl_cd_fo_folds_part(fold, pg) {
-            return;
+        let nrows = rows.count() as u32;
+        if nrows == 0 || !sift_tbl_cd_fo_folds_part(fold, pg) {
+            return Ok(());
         }
         let f = &mut *fold;
-        let nrows = (*rows.cast::<crate::types::CRowBuf>()).n.max(0) as u32;
-        if nrows == 0 {
-            return;
-        }
-        let apply_gm = |f: &mut FoldState, gm: *const c_void| {
+        let mut apply_gm = |f: &mut FoldState, gm: *const c_void| {
             if gm.is_null() {
-                return;
+                return Ok(());
             }
             let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_col_delta_patches_all(&mut it, gm.cast());
@@ -516,12 +515,12 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
                 pg,
                 r0,
                 it: &mut it,
-                rows_p: rows.cast(),
+                rows,
                 rel_ext,
                 nrel,
                 remap_gen: &mut f.remap_gen,
                 remap: &mut f.remap,
-            });
+            })
         };
         let (t, np, pos) = fo_pos_and_trail(f, pg);
         let gpatches = sift_rs_fold_idx_gran_patches(f.idx, pos, gid);
@@ -549,13 +548,13 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
                     lo,
                     hi,
                 );
-                apply_gm(f, gm);
+                apply_gm(f, gm)?;
             }
             sift_col_delta_fold_idx_reset(f.idx);
-            return;
+            return Ok(());
         }
         let gm = fo_gran_map(f, pg, gid, false);
-        apply_gm(f, gm);
+        apply_gm(f, gm)
     }
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(fold: *mut FoldState, pg: u64, gid: u32, tids: *mut u64, n: u32) {

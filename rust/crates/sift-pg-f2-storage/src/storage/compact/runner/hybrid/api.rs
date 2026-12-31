@@ -20,10 +20,11 @@ use crate::f2::storage::compact::epoch::{
     SiftHybEpochs, sift_epoch_cut_splits, sift_epoch_of_row, sift_hyb_epochs_ensure, sift_hyb_epochs_init,
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::fold_rows::fold_rows;
 use crate::f2::storage::compact::hybrid::exec::{sift_rs_hyb_classify_granules, sift_rs_hyb_mark_pass_epochs};
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_match_rew_lineage;
 use crate::f2::storage::compact::runner::part_io::{sift_compact_release_outputs_quiet, sift_compact_release_part};
-use crate::f2::storage::compact::sink::{CSiftCompactRowFilter, sift_f2c_fold_apply};
+use crate::f2::storage::compact::sink::CSiftCompactRowFilter;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::granule::put::sift_range_zone_types;
 use crate::f2::storage::l0::rowbuf::api::{
@@ -96,7 +97,7 @@ unsafe fn decode_rewrites(
             }
             vac_delay_point()?;
             pace_pay()?;
-            let ok_gran = pg_try(move || {
+            let (one, csnap) = pg_try(move || {
                 let h = &mut *hx;
                 let it = &mut *items.add(i);
                 let inp = &*h.in_parts.add(usize::from(it.p));
@@ -119,10 +120,20 @@ unsafe fn decode_rewrites(
                 sift_corr_row_capture_dead(h.corr_buf.cast(), one.cast(), inp.d.part_gen, it.g, 0, settled_ptr);
                 let csnap =
                     sift_corr_row_snapshot_before_fold(h.corr_buf.cast(), one.cast(), inp.d.part_gen, it.g, h.fold);
-                if !h.fold.is_null() {
-                    let fr_ptr: *mut *mut CExtent = (&raw mut h.fold_release).cast();
-                    sift_f2c_fold_apply(h.fold, inp.d.part_gen, it.g, 0, one, fr_ptr, &mut h.nfold_release);
-                }
+                (one, csnap)
+            })?;
+            let of_granule = ((*h.in_parts.add(usize::from((*it).p))).d.part_gen, (*it).g, 0);
+            let released: *mut *mut CExtent = (&raw mut h.fold_release).cast();
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+            let one: *mut CSiftRowBuf =
+                fold_rows(h.fold, of_granule, one.cast(), &*h.spec.cast(), (released, &raw mut h.nfold_release))?
+                    .cast();
+            drop(_mcxt);
+            let ok_gran = pg_try(move || {
+                let h = &mut *hx;
+                let it = &mut *items.add(i);
+                let inp = &*h.in_parts.add(usize::from(it.p));
+                let settled_ptr = inp.dead.settled.cast::<*const u64>();
                 sift_corr_row_diff_after_fold(
                     h.corr_buf.cast(),
                     csnap,

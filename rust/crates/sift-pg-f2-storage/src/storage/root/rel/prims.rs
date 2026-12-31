@@ -363,7 +363,7 @@ pub(super) unsafe fn rel_href_bounds(
 ) -> Result<(), SiftError> {
     unsafe {
         let rb = &mut *row_b;
-        *rb = sift_pg_base::zero::FromZeros::new_zeroed();
+        *rb = crate::f2::storage::l0::ops::CL0Bounds::ZERO;
         let c0 = host_out(leaf::RootBoundsSpec::default(), |out, err| leaf::f2r_bounds_spec(index, out, err))?;
         let f: *const CSiftF2Rel = c0.f.cast();
         let tcols = [c0.first_time, c0.second_time];
@@ -424,7 +424,7 @@ pub(super) unsafe fn rel_stage_prep(
 
 pub(super) unsafe fn rel_stage_add(
     index: *mut HostRel,
-    st_ptr: *mut sift_abi::HostTransactionStage,
+    st_ptr: *mut sift_pg_table::types::CTxnStage,
     key: *const u8,
     tid: u64,
     by: sift_pg_table::types::CStageBy,

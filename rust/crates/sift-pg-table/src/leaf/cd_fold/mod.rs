@@ -29,7 +29,6 @@ use crate::cd::trail::{
     sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents, sift_rs_trail_info,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
     SIFT_PART_CHANGE, SIFT_PART_COMPACT, SIFT_PT_COL_DELTA_DIR, SNAPSHOT_MVCC,
@@ -41,23 +40,24 @@ use crate::host::{
     sift_f2_pg_check_interrupts_try, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
     sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_lock_acquire, sift_part_lock_release,
     sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current,
-    sift_rowbuf_set_tid, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
+    sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
-    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_corrupt_raise, sift_col_delta_fold_apply,
+    CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_corrupt_raise, fold_value,
     sift_col_delta_horizon_status,
 };
 use crate::leaf::cd_exec::{CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add};
 pub use crate::leaf::cd_fold::api::*;
 use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info};
+use crate::rows::{FoldRows, kind_code};
 #[cfg(feature = "testing")]
 use crate::types::CSiftColDeltaRecs;
 use crate::types::{
-    CCacheKind, CGranuleDesc, CRowBuf, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf,
-    CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CGranuleDesc, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf, CSiftPartTailView,
+    CSiftPartitionEntry, CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -69,6 +69,7 @@ use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
 use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -78,6 +79,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 use sift_shm::RelFileLocator;
+use sift_table_f2::col_delta::group_payload::fold_group;
 #[derive(Debug)]
 pub struct CPlacement {
     pub v: *mut CPlaced,
@@ -270,7 +272,7 @@ pub unsafe fn cd_fo_open_hook_try(
     Ok(())
 }
 #[derive(Debug)]
-pub struct CdFoApplyGranReq {
+pub struct CdFoApplyGranReq<'a> {
     pub rel: *mut HostRel,
     pub store_p: *const crate::types::CSiftF2Store,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -280,7 +282,7 @@ pub struct CdFoApplyGranReq {
     pub pg: u64,
     pub r0: u32,
     pub it: *mut CSiftColDeltaPatchIter,
-    pub rows_p: *mut CRowBuf,
+    pub rows: &'a mut dyn FoldRows,
     pub rel_ext: *mut *mut CSiftExtent,
     pub nrel: *mut c_int,
     pub remap_gen: *mut u64,
@@ -297,14 +299,13 @@ pub unsafe fn cd_fo_apply_gran(
         pg,
         r0,
         it,
-        rows_p,
+        rows,
         rel_ext,
         nrel,
         remap_gen,
         remap,
-    }: CdFoApplyGranReq,
-) {
-    let rows = unsafe { &mut *rows_p };
+    }: CdFoApplyGranReq<'_>,
+) -> Result<(), SiftError> {
     let parts = parts_p;
     loop {
         let at = unsafe { patch_iter_next(&mut *it) };
@@ -313,16 +314,17 @@ pub unsafe fn cd_fo_apply_gran(
         }
         let mut pt = unsafe { *at };
         let lf = cd_fo_leaf(store_p, pt.attnum);
-        if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.n as u32 {
+        if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
             continue;
         }
         pt.row_ordinal -= r0 as u16;
         if pt.attnum == SIFT_CD_ATT_TID_REMAP {
-            unsafe { sift_rowbuf_set_tid(rows_p, c_int::from(pt.row_ordinal), pt.val_bits) };
+            rows.set_tid(pt.row_ordinal.into(), pt.val_bits);
         } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-            unsafe { sift_col_delta_fold_apply_group(rows_p.cast(), ptr::from_ref(&pt)) };
+            let payload = unsafe { sift_pg_base::guard::opt_slice(pt.val_bits as *const u8, pt.vlen.into()) };
+            fold_group(rows.grouped()?, pt.row_ordinal.into(), payload, |_| true)?;
         } else if lf >= 0 {
-            if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != unsafe { *rows.kinds.add(lf as usize) } {
+            if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != kind_code(rows.kind(lf as usize)) {
                 if unsafe { *remap_gen } != pg {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
                     let k = (0..nparts as usize)
@@ -338,11 +340,10 @@ pub unsafe fn cd_fo_apply_gran(
                     unsafe { *(*(*remap).cast::<crate::types::CSiftColRemap>()).num64_scale.add(lf as usize) } as u8;
                 sift_col_delta_patch_widen(&mut pt, sc);
             }
-            let (mut old, mut oldlen) = (ptr::null(), 0u32);
-            if unsafe { sift_col_delta_fold_apply(&mut *rows, lf, &pt, &mut old, &mut oldlen) } {
+            if let Some(old) = unsafe { fold_value(rows, lf as usize, &pt) }? {
                 let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                 unsafe {
-                    sift_tbl_blob_release_ref(rel, old, oldlen, (&raw mut wide).cast());
+                    sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
                     sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
                     if !wide.ext.is_null() {
                         sift_host_free(wide.ext);
@@ -351,6 +352,7 @@ pub unsafe fn cd_fo_apply_gran(
             }
         }
     }
+    Ok(())
 }
 struct PlaceMatch {
     out: *mut CPlacement,

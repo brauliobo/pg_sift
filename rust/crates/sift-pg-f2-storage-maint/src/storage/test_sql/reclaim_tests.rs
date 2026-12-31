@@ -45,7 +45,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let stage_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
             sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), out, eb)
         })?;
-        *crate::f2::storage::l0::ops::st_row_source_mut(stage_ptr) = 0;
+        (*stage_ptr).row_source = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
         let base = arg_i64(fcinfo, 2)?;

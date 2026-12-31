@@ -106,7 +106,7 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c_void, SiftError> {
+pub fn cd_stage_get_cd(ts: *mut crate::types::CTxnStage) -> Result<*mut c_void, SiftError> {
     Ok(unsafe { crate::leaf::cd_txn_stage_get_host(ts.cast()).cast() })
 }
 pub fn dsm_attach_or_create(

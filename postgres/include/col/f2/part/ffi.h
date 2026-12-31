@@ -49,7 +49,6 @@ typedef struct SiftF2HostOps
 	uint16		(*filter_granule_vis) (void *vis_ctx, const SiftTidIndexEntry *tidx, const uint64 *tids, uint16 nrows, uint64 *sel_mask);
 	bool		(*needs_heap_vet) (const struct SiftF2Store *store, const SiftColMetaPageData *meta);
 	Datum		(*read_wide_blob) (Relation rel, const char *ref_bytes, uint32 ref_len, Oid typid, int16 typlen, MemoryContext dst_cx);
-	void		(*spill_wide_blobs) (Relation rel, SiftRowBuf *rb);
 	void		(*on_stage_written) (Relation rel);
 	void		(*load_options) (Relation rel, struct SiftF2Store *store, MemoryContext cx);
 	const struct SiftColRemap *(*build_col_remap) (const struct SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);

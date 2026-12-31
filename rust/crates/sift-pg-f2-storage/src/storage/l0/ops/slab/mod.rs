@@ -1,6 +1,6 @@
 pub mod append;
 pub use self::append::*;
-use crate::c::{sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get};
+use crate::c::{sift_host_buf_read, sift_host_buf_release, sift_host_limit_get};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
@@ -8,8 +8,8 @@ use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::batch_codec::{sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols};
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::l0::ops::hot::{
-    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_lock_range,
-    sift_r3_l0_settle, sift_r3_l0_slab_is_dir,
+    sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_settle,
+    sift_r3_l0_slab_is_dir,
 };
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
@@ -18,12 +18,13 @@ use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href, sift_r3_l0_slab_request_flush_ex,
     sift_r3_l0h_href_io_init,
 };
+use crate::f2::storage::l0::ops::pg::slab::SlabChain;
 use crate::f2::storage::l0::ops::shard_dir::{CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED,
     SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
-    SIFT_PT_L0_SLAB, sift_r3_l0_part_lock_release, sift_r3_l0_part_tail_read_try,
+    SIFT_PT_L0_SLAB,
 };
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
@@ -46,7 +47,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::HashSet;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
 use crate::f2::storage::abi::consts::{
-    PART_LOCK_CHANGE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1,
+    SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1,
 };
 #[inline]
 fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
@@ -54,12 +55,8 @@ fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     (flags & SIFT_L0_SLAB_HEAPREF) != 0
 }
 pub mod hooks;
-pub use crate::f2::storage::l0::ops::pg::slab::{
-    sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try, sift_r3_l0c_slab_dropped_refs_conflict_try,
-};
-pub use hooks::{
-    sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
-};
+pub use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_slab_dropped_refs_conflict_try;
+pub use hooks::{sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try};
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
     pub(crate) fn read_share(rel: *mut HostRel, blk: u32) -> Result<Self, SiftError> {
@@ -165,15 +162,6 @@ impl Drop for BufGuard {
         }
     }
 }
-#[derive(Copy, Clone, Debug)]
-struct SlabChainInfo {
-    tail: u32,
-    pages: c_int,
-    rows: u32,
-    sealed: bool,
-    reverse: bool,
-    live: bool,
-}
 fn chain_totals_impl(rel: *mut HostRel, part_id: u32, head: u32) -> Result<(u32, c_int, u32, bool, bool), SiftError> {
     let mut seen = HashSet::new();
     let (mut blk, mut tail) = (head, INVALID_BLOCK_NUMBER);
@@ -199,30 +187,17 @@ fn chain_totals_impl(rel: *mut HostRel, part_id: u32, head: u32) -> Result<(u32,
     }
     Ok((tail, pages, rows, rev, sealed))
 }
-fn chain_to_append_impl(rel: *mut HostRel, part_id: u64, head: u32) -> Result<SlabChainInfo, SiftError> {
+/// The chain at `head` as the next batch finds it; one that holds something else than batches is `live`.
+pub(crate) fn chain_to_append(rel: *mut HostRel, part_id: u64, head: u32) -> Result<SlabChain, SiftError> {
     if head == INVALID_BLOCK_NUMBER {
-        return Ok(SlabChainInfo {
-            tail: INVALID_BLOCK_NUMBER,
-            pages: 0,
-            rows: 0,
-            sealed: false,
-            reverse: true,
-            live: false,
-        });
+        return Ok(SlabChain { reverse: true, ..SlabChain::EMPTY });
     }
     let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
     if is_dir || is_href {
-        return Ok(SlabChainInfo {
-            tail: INVALID_BLOCK_NUMBER,
-            pages: 0,
-            rows: 0,
-            sealed: false,
-            reverse: false,
-            live: true,
-        });
+        return Ok(SlabChain { live: true, ..SlabChain::EMPTY });
     }
     let (tail, pages, rows, reverse, sealed) = chain_totals_impl(rel, part_id as u32, head)?;
-    Ok(SlabChainInfo { tail, pages, rows, sealed, reverse, live: false })
+    Ok(SlabChain { tail, pages, rows, sealed, reverse, live: false })
 }
 fn hot_result_to_append(hot: u32) -> Option<c_int> {
     match hot {

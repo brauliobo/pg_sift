@@ -1,14 +1,10 @@
-use crate::wire::{SIFT_BOUND_BYTES, fmix64};
+use crate::wire::SIFT_BOUND_BYTES;
 
 /// Fibonacci 64-bit hash multiplier matching `SIFT_FIB64`.
 pub use sift_abi::hash::SIFT_FIB64;
 
 /// Minimum delete hash table capacity (`DEL_HTAB_MIN`).
 pub(crate) const DEL_HTAB_MIN: u32 = 64;
-
-/// Sentinel `part_idx` values for the stage TID hash table.
-pub const STAGE_TID_TOMB: u32 = 0xFFFF_FFFE;
-pub const STAGE_TID_EMPTY: u32 = 0xFFFF_FFFF;
 
 /// Computes the initial bucket slot in a power-of-two delete hash table.
 #[inline]
@@ -91,143 +87,6 @@ pub fn del_htab_remove(htab: &mut [u32], row: usize, tid_at: impl Fn(usize) -> u
     }
     htab[at as usize] = 0;
     true
-}
-
-/// Computes power-of-two capacity for the stage TID hash table.
-#[inline]
-pub fn stage_tid_htab_cap(live: u32) -> u32 {
-    (live.saturating_mul(2)).max(64).next_power_of_two()
-}
-
-/// Inserts `(tid, part_idx, row_idx)` into a linear-probing stage TID slot table.
-/// Returns `(slot_index, consumed_empty_slot)`.
-pub fn stage_tid_htab_find_insert(len: usize, tid: u64, part_idx_at: impl Fn(usize) -> u32) -> (usize, bool) {
-    let mask = len - 1;
-    let mut h = (fmix64(tid) as u32 as usize) & mask;
-    loop {
-        let pidx = part_idx_at(h);
-        if pidx >= STAGE_TID_TOMB {
-            return (h, pidx == STAGE_TID_EMPTY);
-        }
-        h = (h + 1) & mask;
-    }
-}
-
-/// Searches a stage TID hash table for an exact `(tid, part_idx, row_idx)` slot.
-pub fn stage_tid_htab_find_exact(
-    len: usize,
-    tid: u64,
-    part_idx: u32,
-    row_idx: u32,
-    slot_at: impl Fn(usize) -> (u64, u32, u32),
-) -> Option<usize> {
-    if len == 0 {
-        return None;
-    }
-    let mask = len - 1;
-    let mut h = (fmix64(tid) as u32 as usize) & mask;
-    loop {
-        let (s_tid, s_pidx, s_ridx) = slot_at(h);
-        if s_pidx == STAGE_TID_EMPTY {
-            return None;
-        }
-        if s_tid == tid && s_pidx == part_idx && s_ridx == row_idx {
-            return Some(h);
-        }
-        h = (h + 1) & mask;
-    }
-}
-
-/// Returns `true` if `tid` is present as a live slot in the stage TID hash table.
-pub fn stage_tid_htab_has(len: usize, tid: u64, slot_at: impl Fn(usize) -> (u64, u32)) -> bool {
-    if len == 0 {
-        return false;
-    }
-    let mask = len - 1;
-    let mut h = (fmix64(tid) as u32 as usize) & mask;
-    loop {
-        let (s_tid, s_pidx) = slot_at(h);
-        if s_pidx == STAGE_TID_EMPTY {
-            return false;
-        }
-        if s_tid == tid && s_pidx < STAGE_TID_TOMB {
-            return true;
-        }
-        h = (h + 1) & mask;
-    }
-}
-
-/// Finds the canonical last staged row `(part_idx, row_idx)` for `tid`
-/// (smallest `part_idx`, largest `row_idx` within that partition).
-pub fn stage_tid_htab_last_row(len: usize, tid: u64, slot_at: impl Fn(usize) -> (u64, u32, u32)) -> Option<(u32, u32)> {
-    if len == 0 {
-        return None;
-    }
-    let mask = len - 1;
-    let mut best: Option<(u32, u32)> = None;
-    let mut h = (fmix64(tid) as u32 as usize) & mask;
-    loop {
-        let (s_tid, s_pidx, s_ridx) = slot_at(h);
-        if s_pidx == STAGE_TID_EMPTY {
-            return best;
-        }
-        if s_tid == tid && s_pidx < STAGE_TID_TOMB {
-            let take = match best {
-                None => true,
-                Some((bp, br)) => s_pidx < bp || (s_pidx == bp && s_ridx > br),
-            };
-            if take {
-                best = Some((s_pidx, s_ridx));
-            }
-        }
-        h = (h + 1) & mask;
-    }
-}
-
-/// Computes power-of-two capacity for the staged partition hash table.
-#[inline]
-pub fn stage_part_htab_cap(nparts: usize) -> u32 {
-    ((nparts as u32).saturating_mul(4)).max(16).next_power_of_two()
-}
-
-/// Populates open-addressing partition hash table (`1`-based indices) from `part_id_at`.
-pub fn stage_part_htab_fill(ht: &mut [u32], nparts: usize, part_id_at: impl Fn(usize) -> u64) {
-    if ht.is_empty() {
-        return;
-    }
-    let mask = (ht.len() - 1) as u32;
-    ht.fill(0);
-    for i in 0..nparts {
-        let mut h = ((fmix64(part_id_at(i)) as u32) & mask) as usize;
-        while ht[h] != 0 {
-            h = (h + 1) & (mask as usize);
-        }
-        ht[h] = (i as u32) + 1;
-    }
-}
-
-/// Probes the staged partition hash table for `(part_id, key_lo, key_hi)`.
-pub fn stage_part_htab_find<'a>(
-    ht: &[u32],
-    part_id: u64,
-    key_lo: &[u8; SIFT_BOUND_BYTES],
-    key_hi: &[u8; SIFT_BOUND_BYTES],
-    part_at: impl Fn(usize) -> (u64, &'a [u8; SIFT_BOUND_BYTES], &'a [u8; SIFT_BOUND_BYTES]),
-) -> Option<usize> {
-    if ht.is_empty() {
-        return None;
-    }
-    let mask = (ht.len() - 1) as u32;
-    let mut h = ((fmix64(part_id) as u32) & mask) as usize;
-    while ht[h] != 0 {
-        let idx = (ht[h] - 1) as usize;
-        let (pid, plo, phi) = part_at(idx);
-        if pid == part_id && plo == key_lo && phi == key_hi {
-            return Some(idx);
-        }
-        h = (h + 1) & (mask as usize);
-    }
-    None
 }
 
 /// Binary searches sorted staged deletes by `key` for the first entry with `key >= key_lo`.

@@ -190,7 +190,7 @@ pub unsafe fn sift_r3_l0_href_append(
                 *out = SIFT_L0_MOVED;
                 return Ok(());
             }
-            let mut cur_b = CL0Bounds::default();
+            let mut cur_b = CL0Bounds::ZERO;
             if let Err(e) = crate::storage::l0::ops::slab_flush::read_part_tail(
                 rel,
                 entry.as_ptr().cast(),

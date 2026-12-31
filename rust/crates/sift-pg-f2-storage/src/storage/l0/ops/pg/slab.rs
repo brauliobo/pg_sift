@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::f2::consts::RELKIND_INDEX;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::core_f2::sift_vm_rmgr_active;
@@ -6,39 +5,44 @@ use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::{CExtent, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::consts::SIFT_L0_SLAB_ROOM;
-use crate::f2::storage::build::bl::{StageRows, l0_batch_bytes, l0_batch_rows, page_mut};
+use crate::f2::storage::build::bl::{StageRows, bl_blk_open, bl_xlog_cmd, l0_batch_bytes, l0_batch_rows, page_mut};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::l0::batch_codec::sift_l0_encode_batches;
 use crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok;
+use crate::f2::storage::l0::ops::PartLock;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
-use crate::f2::storage::l0::ops::href::{
-    SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, sift_r3_l0h_slab_is_href_try,
-};
+use crate::f2::storage::l0::ops::href::{SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM};
+use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_tail_widen_bounds_try;
+use crate::f2::storage::l0::ops::slab::chain_to_append;
 use crate::f2::storage::l0::ops::slab::sift_l0_slab_eff_limits;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
-    sift_r3_l0_hot_is_dir_try,
 };
-use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rows::slab_batches;
 use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_seal,
 };
 use crate::f2::storage::root::stor::stor_rel_info;
+use crate::host::input_ptr;
 pub use crate::storage::l0::ops::pg::href::*;
 pub use crate::storage::l0::ops::pg::href_append::*;
 pub use crate::storage::l0::ops::pg::href_io::*;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_alloc::BudgetVec;
 use sift_f2_l0::batch_wire::BatchHeader;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
+use sift_f2_l0::rows::Rows;
 use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
+use sift_f2_l0::staged::PartRange;
+use sift_f2_manifest::SiftPartitionEntry;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 /* ---- `l0_ffi/slab/{mod,hooks}.rs` hooks ---- */
 pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
@@ -114,13 +118,20 @@ unsafe fn lock_slab_buf(rel: *mut HostRel, blk: u32, pid: u32, excl: bool) -> Re
         Ok((buf, pg))
     }
 }
-struct SlabChain {
-    tail: u32,
-    pages: c_int,
-    rows: u32,
-    sealed: bool,
-    reverse: bool,
-    live: bool,
+/// The pages of a slab, and whether it takes more.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct SlabChain {
+    pub tail: u32,
+    pub pages: c_int,
+    pub rows: u32,
+    pub sealed: bool,
+    pub reverse: bool,
+    pub live: bool,
+}
+
+impl SlabChain {
+    pub const EMPTY: Self =
+        Self { tail: INVALID_BLOCK_NUMBER, pages: 0, rows: 0, sealed: false, reverse: false, live: false };
 }
 unsafe fn slab_add_page(
     x: *mut u8,
@@ -268,297 +279,147 @@ unsafe fn slab_place_or_add(
     }
 }
 
-pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
+/// Writes batches at the end of `chain`, in new pages where they are needed. The caller holds the partition.
+pub(crate) unsafe fn slab_commit_batches(
     rel: *mut HostRel,
-    part_id: u64,
     key_lo: *const u8,
-    entry_raw: *const sift_f2_manifest::SiftPartitionEntry,
-    tv_raw: *mut CSiftPartTailView,
-    recs: *const *const c_char,
-    lens: *const u32,
-    nrecs: c_int,
-    bounds: *const CL0Bounds,
-    tail_io: *mut u32,
-    pages_io: *mut c_int,
-    rows_io: *mut u32,
-    sealed_io: *mut bool,
-    reverse: bool,
+    entry: &SiftPartitionEntry,
+    tail: &CSiftPartTailView,
+    batches: &[BudgetVec<u8>],
+    bounds: &CL0Bounds,
+    chain: &mut SlabChain,
     committed: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let mut c = SlabChain {
-                tail: *tail_io,
-                pages: *pages_io,
-                rows: *rows_io,
-                sealed: *sealed_io,
-                reverse,
-                live: false,
-            };
-            let first = c.tail == INVALID_BLOCK_NUMBER;
-            let anchor = c.tail;
-            if !first && !bounds.is_null() {
-                {
-                    crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_part_tail_widen_bounds_try(
-                        rel,
-                        entry_raw.cast(),
-                        tv_raw.cast(),
-                        bounds,
-                    )
-                }?;
-            }
-            let (guard, x, ho) = slab_guard_setup(rel)?;
-            let mut published = false;
-            let run = (|| -> Result<(), SiftError> {
-                let mut ab: u64 = 0;
-                for i in 0..nrecs as usize {
-                    slab_place_or_add(x, guard, rel, part_id, &mut c, *recs.add(i), anchor, committed)?;
-                    ab += u64::from(*lens.add(i));
-                }
-                if ab > 0 {
-                    let mut pr = StageRows::new(1, 4, rel);
-                    pr.value = ab;
-
-                    pr.flush_result()?;
-                }
-                if c.reverse && c.tail != anchor {
-                    let entry = &*entry_raw;
-                    let tv = &*tv_raw;
-                    let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
-                    edit.part_id = part_id;
-                    edit.key_lo = key_lo;
-                    edit.set_l0_slab = true;
-                    edit.new_l0_slab_blk = c.tail;
-                    edit.new_l0_pages = c.pages as u32;
-                    edit.new_l0_rows = u64::from(c.rows);
-                    edit.committed = &mut published;
-
-                    crate::storage::l0::ops::pg::href_append::edit_set_l0_bounds(&mut edit, !first, Some(tv), bounds);
-
-                    part_tail_commit_heads_inner(rel, entry, tv, &edit)?;
-                }
-                Ok(())
-            })();
-
-            slab_guard_teardown(guard, x, ho, published, committed, run.is_err());
-            run?;
-
-            *tail_io = c.tail;
-            *pages_io = c.pages;
-            *rows_io = c.rows;
-            *sealed_io = c.sealed;
-
-            Ok(())
-        })();
-        unit_to_status(res, err)
-    }
-}
-unsafe fn slab_chain_to_append(rel: *mut HostRel, pid: u64, head: u32) -> Result<SlabChain, SiftError> {
-    unsafe {
-        if head == INVALID_BLOCK_NUMBER {
-            return Ok(SlabChain {
-                tail: INVALID_BLOCK_NUMBER,
-                pages: 0,
-                rows: 0,
-                sealed: false,
-                reverse: true,
-                live: false,
-            });
-        }
-        let mut is_dir = false;
-        { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
-        let is_href = if is_dir { false } else { sift_r3_l0h_slab_is_href_try(rel, head)? };
-        if is_dir || is_href {
-            return Ok(SlabChain {
-                tail: INVALID_BLOCK_NUMBER,
-                pages: 0,
-                rows: 0,
-                sealed: false,
-                reverse: false,
-                live: true,
-            });
-        }
-        let mut c =
-            SlabChain { tail: INVALID_BLOCK_NUMBER, pages: 0, rows: 0, sealed: false, reverse: true, live: false };
-        let mut blk = head;
-        let mut steps: u32 = 0;
-        while blk != INVALID_BLOCK_NUMBER {
-            steps += 1;
-            if steps > 1_000_000 {
-                return Err(corrupt_err("the L0 slab chain loops".to_owned()));
-            }
-            let (buf, pg) = lock_slab_buf(rel, blk, pid as u32, false)?;
-            let sl = &*pg.cast::<u8>().add(24).cast::<L0SlabPageHeader>();
-            let flags = sl.flags;
-            c.tail = blk;
-            c.reverse = (flags & SIFT_L0_SLAB_REV) != 0;
-            c.sealed = (flags & SIFT_L0_SLAB_SEALED) != 0;
-            if c.reverse {
-                c.pages = c_int::from(sl.chain_pages);
-                c.rows = sl.chain_rows;
-                bl_unlock_rel_buf(buf);
-                break;
-            }
-            c.pages += 1;
-            c.rows += u32::from(sl.page_rows);
-            blk = sl.link_blk;
-            bl_unlock_rel_buf(buf);
-        }
-        Ok(c)
-    }
-}
-
-pub unsafe fn sift_r3_l0c_slab_append_del_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    committed: &mut bool,
-    out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        (|| -> Result<(), SiftError> {
-            let rb = &*rows.cast::<CRowBuf>();
-            let mut nrecs: c_int = 0;
-            let mut recs: Vec<*mut crate::f2::storage::abi::granule::CStringInfoData> =
-                vec![ptr::null_mut(); (rb.n as usize) + 1];
-            let ok = sift_l0_encode_batches(rows, recs.as_mut_ptr().cast(), &mut nrecs);
-            let mut res_code = SIFT_L0_NO_ROOM;
-            let run = (|| -> Result<(), SiftError> {
-                if ok && nrecs == 1 && { (*recs[0]).len } <= SIFT_L0_SLAB_ROOM as c_int {
-                    let rec0 = (*recs[0]).data;
-                    let mut e = sift_f2_manifest::SiftPartitionEntry::default();
-                    if !lock_range_impl(rel, part_id, key_lo, key_hi, (&raw mut e).cast())? {
-                        res_code = SIFT_L0_MOVED;
-                    } else {
-                        let mut tv = <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
-                        part_tail_read_inner(rel, &e, &mut tv)?;
-                        let c = slab_chain_to_append(rel, part_id, tv.l0_head)?;
-                        let mut mp: u32 = 0;
-                        let mut fr: u32 = 0;
-
-                        sift_l0_slab_eff_limits(&mut mp, &mut fr);
-                        let has_room = !c.sealed && ((c.pages + 1) as u32) <= mp;
-                        let can_pd =
-                            crate::storage::l0::ops::pg::href_append::slab_pdel_can_place(rel, &e, &tv, dels, ndel)?;
-                        if c.live || !has_room || !can_pd {
-                            part_change_unlock_l0(rel, part_id);
-                        } else {
-                            crate::storage::l0::ops::pg::href_append::slab_widen_bounds_if_head(rel, &e, &tv, bounds)?;
-
-                            let (guard, x, ho) = slab_guard_setup(rel)?;
-                            let mut published = false;
-                            let mut fused = false;
-                            let mut edit = crate::storage::l0::ops::pg::href_append::init_slab_edit(
-                                part_id,
-                                key_lo,
-                                &mut published,
-                            );
-                            let inner = (|| -> Result<(), SiftError> {
-                                let (sp, pp) = crate::storage::l0::ops::pg::href_append::slab_alloc_and_begin(
-                                    rel,
-                                    guard,
-                                    &tv,
-                                    c"l0_slab_append",
-                                    x,
-                                )?;
-                                if tv.pd_head != INVALID_BLOCK_NUMBER {
-                                    let _ = slab_pdel_place(rel, &e, &tv, dels, ndel, 0, x)?;
-                                }
-                                let b_nrows = u32::from(l0_batch_rows(rec0));
-                                let rh0 = sift_pg_base::guard::opt_slice(rec0.cast::<u8>(), 8);
-                                let b_bytes = u32::from_le_bytes([rh0[4], rh0[5], rh0[6], rh0[7]]);
-                                if tv.l0_head == INVALID_BLOCK_NUMBER {
-                                    let (nb, _) =
-                                        crate::f2::storage::build::bl::bl_blk_open(rel, sp.blk, 0, false, 0, 0)?;
-                                    let pg = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, nb, true)?;
-                                    let new_page = NewSlab {
-                                        generation: sp.gen_id,
-                                        part_id: part_id as u32,
-                                        prev_blk: INVALID_BLOCK_NUMBER,
-                                        chain_pages: 1,
-                                        flags: SIFT_L0_SLAB_REV,
-                                    };
-                                    slab_place_batch(pg, Some(new_page), rec0, 1, 0)?;
-                                    edit.set_l0_slab = true;
-                                    edit.new_l0_slab_blk = sp.blk;
-                                    edit.new_l0_pages = 1;
-                                    edit.new_l0_rows = u64::from(b_nrows);
-
-                                    crate::storage::l0::ops::pg::href_append::edit_set_l0_bounds(
-                                        &mut edit, false, None, bounds,
-                                    );
-
-                                    fused = true;
-                                } else {
-                                    let (buf, pg) = lock_slab_buf(rel, c.tail, part_id as u32, true)?;
-                                    if ({ sift_r3_pf_page_get_used(pg) } as usize) + (b_bytes as usize)
-                                        <= SIFT_PAGE_PAYLOAD
-                                    {
-                                        let rpg = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, buf, false)?;
-
-                                        slab_place_batch(rpg, None, rec0, c.pages as u32, c.rows)?;
-                                        fused = true;
-                                    } else {
-                                        bl_unlock_rel_buf(buf);
-                                    }
-                                }
-                                if fused && tv.pd_head == INVALID_BLOCK_NUMBER {
-                                    let pd_blk = slab_pdel_first(rel, x, pp, part_id, dels, ndel)?;
-                                    edit.set_pend_del = true;
-                                    edit.new_pend_del_blk = pd_blk;
-                                    edit.new_pend_del_pages = 1;
-                                    edit.new_pend_del_recs = ndel as u64;
-                                }
-                                if fused {
-                                    crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
-                                    if !edit.set_l0_slab {
-                                        *committed = true;
-                                    }
-                                    if edit.set_l0_slab || edit.set_pend_del {
-                                        part_tail_commit_heads_inner(rel, &e, &tv, &edit)?;
-                                    }
-                                }
-                                Ok(())
-                            })();
-
-                            slab_guard_teardown(guard, x, ho, published, committed, inner.is_err());
-                            inner?;
-                            if fused && ndel > 0 {
-                                let mut rr =
-                                    StageRows { rows: crate::host::input_ptr(key_lo), ..StageRows::new(1, 10, rel) };
-                                rr.value = part_id;
-
-                                rr.flush_result()?;
-                            }
-
-                            part_change_unlock_l0(rel, part_id);
-                            if fused && edit.set_l0_slab {
-                                sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)?;
-                            }
-                            res_code = if fused { SIFT_L0_APPENDED } else { SIFT_L0_NO_ROOM };
-                        }
-                    }
-                }
-                Ok(())
-            })();
-            for i in 0..nrecs.max(0) as usize {
-                if !recs[i].is_null() {
-                    if !(*recs[i]).data.is_null() {
-                        sift_host_free((*recs[i]).data);
-                    }
-                    sift_host_free(recs[i]);
-                }
+        let (part_id, anchor) = (entry.part_id, chain.tail);
+        let is_first = anchor == INVALID_BLOCK_NUMBER;
+        if !is_first {
+            sift_r3_l0_part_tail_widen_bounds_try(
+                rel,
+                ptr::from_ref(entry).cast(),
+                ptr::from_ref(tail).cast(),
+                bounds,
+            )?;
+        }
+        let (guard, x, holdoff) = slab_guard_setup(rel)?;
+        let mut published = false;
+        let run = (|| {
+            for batch in batches {
+                slab_place_or_add(x, guard, rel, part_id, chain, batch.as_ptr().cast(), anchor, committed)?;
             }
-            run?;
-
-            *out = res_code;
+            let bytes = batches.iter().map(|batch| batch.len() as u64).sum();
+            StageRows { value: bytes, ..StageRows::new(1, 4, rel) }.flush_result()?;
+            if chain.reverse && chain.tail != anchor {
+                let mut edit = init_slab_edit(part_id, key_lo, &mut published);
+                edit.set_l0_slab = true;
+                edit.new_l0_slab_blk = chain.tail;
+                edit.new_l0_pages = chain.pages as u32;
+                edit.new_l0_rows = u64::from(chain.rows);
+                edit_set_l0_bounds(&mut edit, !is_first, Some(tail), bounds);
+                part_tail_commit_heads_inner(rel, entry, tail, &edit)?;
+            }
             Ok(())
-        })()
+        })();
+        slab_guard_teardown(guard, x, holdoff, published, committed, run.is_err());
+        run
+    }
+}
+
+/// Adds rows to the slab of a partition together with deletes, in one record, and says whether they were, or why not.
+pub(crate) unsafe fn slab_append_deleting(
+    rel: *mut HostRel,
+    range: &PartRange,
+    rows: &Rows,
+    bounds: &CL0Bounds,
+    dels: &[CPendDelRec],
+    committed: &mut bool,
+) -> Result<c_int, SiftError> {
+    unsafe {
+        let (part_id, key_lo) = (range.part_id, range.key_lo.as_ptr());
+        let batches = slab_batches(rows)?.unwrap_or_default();
+        let [batch] = &batches[..] else {
+            return Ok(SIFT_L0_NO_ROOM);
+        };
+        if batch.len() > SIFT_L0_SLAB_ROOM {
+            return Ok(SIFT_L0_NO_ROOM);
+        }
+        let mut entry = SiftPartitionEntry::default();
+        if !lock_range_impl(rel, part_id, key_lo, range.key_hi.as_ptr(), (&raw mut entry).cast())? {
+            return Ok(SIFT_L0_MOVED);
+        }
+        let lock = PartLock { rel, part_id };
+        let mut tail = CSiftPartTailView::new_zeroed();
+        part_tail_read_inner(rel, &entry, &mut tail)?;
+        let chain = chain_to_append(rel, part_id, tail.l0_head)?;
+        let (mut max_pages, mut max_rows) = (0, 0);
+        sift_l0_slab_eff_limits(&mut max_pages, &mut max_rows);
+        let has_room = !chain.live && !chain.sealed && (chain.pages + 1) as u32 <= max_pages;
+        let (recs, count) = (dels.as_ptr().cast(), dels.len() as c_int);
+        if !slab_pdel_can_place(rel, &entry, &tail, recs, count)? || !has_room {
+            return Ok(SIFT_L0_NO_ROOM);
+        }
+        slab_widen_bounds_if_head(rel, &entry, &tail, bounds)?;
+        let (guard, x, holdoff) = slab_guard_setup(rel)?;
+        let (mut published, mut fused) = (false, false);
+        let mut edit = init_slab_edit(part_id, key_lo, &mut published);
+        let run = (|| {
+            let (slab_page, dels_page) = slab_alloc_and_begin(rel, guard, &tail, c"l0_slab_append", x)?;
+            if tail.pd_head != INVALID_BLOCK_NUMBER {
+                slab_pdel_place(rel, &entry, &tail, recs, count, 0, x)?;
+            }
+            let batch_at = batch.as_ptr().cast();
+            if tail.l0_head == INVALID_BLOCK_NUMBER {
+                let (buf, _) = bl_blk_open(rel, slab_page.blk, 0, false, 0, 0)?;
+                let page = bl_xlog_cmd(rel, x, 1, buf, true)?;
+                let new_page = NewSlab {
+                    generation: slab_page.gen_id,
+                    part_id: part_id as u32,
+                    prev_blk: INVALID_BLOCK_NUMBER,
+                    chain_pages: 1,
+                    flags: SIFT_L0_SLAB_REV,
+                };
+                slab_place_batch(page, Some(new_page), batch_at, 1, 0)?;
+                edit.set_l0_slab = true;
+                edit.new_l0_slab_blk = slab_page.blk;
+                edit.new_l0_pages = 1;
+                edit.new_l0_rows = rows.len() as u64;
+                edit_set_l0_bounds(&mut edit, false, None, bounds);
+                fused = true;
+            } else {
+                let (buf, page) = lock_slab_buf(rel, chain.tail, part_id as u32, true)?;
+                if sift_r3_pf_page_get_used(page) as usize + batch.len() > SIFT_PAGE_PAYLOAD {
+                    bl_unlock_rel_buf(buf);
+                    return Ok(());
+                }
+                let page = bl_xlog_cmd(rel, x, 1, buf, false)?;
+                slab_place_batch(page, None, batch_at, chain.pages as u32, chain.rows)?;
+                fused = true;
+            }
+            if tail.pd_head == INVALID_BLOCK_NUMBER {
+                edit.set_pend_del = true;
+                edit.new_pend_del_blk = slab_pdel_first(rel, x, dels_page, part_id, recs, count)?;
+                edit.new_pend_del_pages = 1;
+                edit.new_pend_del_recs = dels.len() as u64;
+            }
+            bl_xlog_cmd(rel, x, 2, 0, false)?;
+            *committed |= !edit.set_l0_slab;
+            if edit.set_l0_slab || edit.set_pend_del {
+                part_tail_commit_heads_inner(rel, &entry, &tail, &edit)?;
+            }
+            Ok::<_, SiftError>(())
+        })();
+        slab_guard_teardown(guard, x, holdoff, published, committed, run.is_err());
+        run?;
+        if !fused {
+            return Ok(SIFT_L0_NO_ROOM);
+        }
+        if !dels.is_empty() {
+            StageRows { rows: input_ptr(key_lo), value: part_id, ..StageRows::new(1, 10, rel) }.flush_result()?;
+        }
+        drop(lock);
+        if edit.set_l0_slab {
+            sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)?;
+        }
+        Ok(SIFT_L0_APPENDED)
     }
 }

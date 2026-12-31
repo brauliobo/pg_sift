@@ -16,3 +16,20 @@ pub struct SiftTblBlobRefHdr {
 
 const _: () = assert!(size_of::<SiftTblBlobRefHdr>() == 32);
 const _: () = assert!(offset_of!(SiftTblBlobRefHdr, generation) == 24);
+
+impl SiftTblBlobRefHdr {
+    /// The reference with the blocks of the value, each run as its start and length, or the value itself.
+    pub fn encode(&self, extents: &[(u32, u32)], inline: &[u8]) -> Vec<u8> {
+        let mut to = Vec::with_capacity(size_of::<Self>() + extents.len() * 8 + inline.len());
+        for word in [self.magic, self.raw_len, self.stored_len, self.crc32c] {
+            to.extend(word.to_ne_bytes());
+        }
+        to.extend(self.flags.to_ne_bytes());
+        to.extend(self.nextents.to_ne_bytes());
+        to.extend(self.pad.to_ne_bytes());
+        to.extend(self.generation.to_ne_bytes());
+        extents.iter().for_each(|(start, len)| to.extend([start.to_ne_bytes(), len.to_ne_bytes()].as_flattened()));
+        to.extend(inline);
+        to
+    }
+}
