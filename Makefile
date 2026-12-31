@@ -115,7 +115,7 @@ include $(PGXS)
 SIFT_RS_EXPORTS := $(SIFT_OBJ)$(PG)/rust-exports.rsp
 $(SIFT_RS_EXPORTS): $(SIFT_RS_LIB) $(dir $(SIFT_MK))scripts/build/exports.sh
 	@mkdir -p $(@D)
-	$(dir $(SIFT_MK))scripts/build/exports.sh $(SIFT_RS_LIB) $@
+	$(dir $(SIFT_MK))scripts/build/exports.sh $(SIFT_RS_LIB) $@ $(SIFT_PG_MAJOR)
 $(shlib): $(SIFT_RS_LIB) $(SIFT_RS_EXPORTS)
 SHLIB_LINK += $(SIFT_RS_LIB) $(SIFT_RS_RUNTIME_FLAGS) @$(SIFT_RS_EXPORTS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.

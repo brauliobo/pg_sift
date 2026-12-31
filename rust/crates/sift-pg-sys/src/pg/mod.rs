@@ -48,5 +48,11 @@ pub use table::*;
 pub use tuple::*;
 pub use varatt::*;
 
+/// Names the major version of these bindings in the archive. `scripts/build/exports.sh` refuses to link another.
+#[cfg_attr(feature = "pg17", unsafe(export_name = "sift.pg.17"))]
+#[cfg_attr(feature = "pg19", unsafe(export_name = "sift.pg.19"))]
+#[cfg_attr(not(any(feature = "pg17", feature = "pg19")), unsafe(export_name = "sift.pg.18"))]
+pub static BUILT_FOR: u8 = 0;
+
 #[cfg(all(feature = "pg17", feature = "pg19"))]
 compile_error!("the library is built for one PostgreSQL major: enable pg17 or pg19, or neither for 18");

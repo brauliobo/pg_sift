@@ -2,7 +2,7 @@ name: ci-macos
 
 # Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
 # need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
-# its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet), when a file of the build or the packaging changed. The tests run on PostgreSQL 18: Linux runs 17. The job runs where scripts/ci/areas.tsv says (gh:macos: the build, the
+# its own test on PostgreSQL 18, when a file of the build or the packaging changed: the one Rust library of this job is for 18, and release.yml tests the formula on 17 too. The tests run on PostgreSQL 18: Linux runs 17. The job runs where scripts/ci/areas.tsv says (gh:macos: the build, the
 # harness and Formula/ are `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are free for a public repository
 # (10x the Linux rate for a private one), hence the time limit.
 on:
@@ -189,7 +189,10 @@ jobs:
           lines = [f"    ENV[{json.dumps(k)}] = {json.dumps(v)}" for k, v in sorted(settings.items())]
           # Resolve /tmp -> /private/tmp so CCACHE_BASEDIR matches Makefile's $(abspath .).
           lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.realpath.to_s')
-          # Reuse the prebuilt release archive so brew install --HEAD never recompiles Rust inside superenv.
+          # Reuse the prebuilt release archive so brew install --HEAD never recompiles Rust inside superenv. It is for PostgreSQL 18, so this copy builds for no other.
+          other = '  depends_on "postgresql@17" => [:build, :test]\n'
+          assert other in text, "the formula no longer names postgresql@17"
+          text = text.replace(other, "", 1)
           lines.append(f'    ENV["SIFT_RS_LIB"] = {json.dumps(sys.argv[3])} if build.head?')
           text = text.replace("  def install\n", "  def install\n" + "\n".join(lines) + "\n", 1)
           text = text.replace('      system "make", *args',
