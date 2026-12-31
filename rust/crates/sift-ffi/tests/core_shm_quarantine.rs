@@ -8,12 +8,9 @@ use sift_pg_base::abi::sift_types::CAdmitLedger;
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 
-use sift_pg_runtime::runtime::maint::pick::{CAdmission, CDeferDbs};
+use sift_maint::sched::stamps::CTailCursor;
+use sift_maint::sched_abi_types::CMaintCleanStamp;
 use sift_pg_runtime::runtime::maint::policy::CStandbyHorizon;
-use sift_pg_runtime::runtime::maint::sched::{
-    CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold, CMaintSlot, CMaintTailSlot,
-    CMaintWorkerSlot, CTailCursor,
-};
 use sift_pg_runtime::runtime::pacer::{CPaceDecision, CPaceLoad};
 use sift_pg_runtime::runtime::qset::{
     sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove, sift_rs_qset_inline_find,
@@ -49,23 +46,7 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
         (size_of::<MorselHead>(), offset_of!(MorselHead, topn_theta), MorselHead::size_for(0)),
         (4360, 4352, 4364)
     );
-    assert_eq!(
-        (
-            size_of::<CMaintSlot>(),
-            offset_of!(CMaintSlot, backed_off),
-            size_of::<CMaintWorkerSlot>(),
-            size_of::<CMaintDbDir>()
-        ),
-        (128, 127, 24, 32)
-    );
-    assert_eq!(
-        (size_of::<CMaintDbState>(), size_of::<CMaintRelHold>(), size_of::<CMaintLive>(), size_of::<CDeferDbs>()),
-        (24, 24, 48, 352)
-    );
-    assert_eq!(
-        (size_of::<CAdmission>(), size_of::<CMaintPartKey>(), size_of::<CTailCursor>(), size_of::<CMaintTailSlot>()),
-        (4112, 40, 48, 56)
-    );
+    assert_eq!(size_of::<CTailCursor>(), 48);
     assert_eq!(
         (
             size_of::<CMaintCleanStamp>(),

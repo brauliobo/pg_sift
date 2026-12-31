@@ -199,9 +199,7 @@ use crate::crt::test::gucs::sift_memtrack_define_test_gucs;
 #[cfg(feature = "testing")]
 use crate::crt::test::mem_leak::sift_leak_test_init;
 use crate::f1::dml::vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
-use crate::maint::runtime::sift_maint_set_stepper;
 use crate::maint::runtime_loops::sift_maint_launcher_register;
-use crate::maint::step_drain::sift_maint_step;
 use crate::maint::step_drain_ops::sift_maint_drain_install;
 use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
@@ -366,7 +364,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         for (kind, f) in workers {
             sift_worker_define(kind, Some(f));
         }
-        sift_maint_set_stepper(Some(sift_maint_step));
         sift_maint_drain_install();
         if preload {
             sift_maint_launcher_register();

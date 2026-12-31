@@ -12,5 +12,9 @@ sift-host = { workspace = true }
 sift-shm = { workspace = true }
 sift-simd = { workspace = true }
 
+[features]
+# Counts for the tests.
+testing = []
+
 [lints]
 workspace = true

@@ -6,98 +6,67 @@ use super::pace_crash::{
 };
 use super::pacer::{sift_pacer_queue_relation, sift_pacer_reset_options, sift_pacer_throttled};
 use super::runtime::{
-    RT, SIFT_KICK_SPAWNED, SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_WAITING_PACE, SIFT_UNCONNECTED_DB_GONE, reload_config,
-    sift_maint_table,
-};
-use super::sched::{
-    sift_maint_begin, sift_maint_end, sift_maint_idle, sift_maint_reap_due, sift_maint_release_pid,
-    sift_maint_worker_exit, sift_maint_worker_retire_excess, sift_maint_worker_retire_throttled,
-    sift_maint_worker_started, sift_maint_worker_starts_blocked, sift_maint_worker_unconnected,
+    RT, SIFT_KICK_SPAWNED, SIFT_MK_DERIVED_REFRESH, SIFT_PHASE_WAITING_PACE, reload_config, sift_maint_table,
 };
 use super::step_drain::{
-    sift_maint_handle_step_error, sift_maint_spawn_dynamic, sift_maint_step_cap_yield, sift_maint_step_lock_waiter,
+    sift_maint_handle_step_error, sift_maint_spawn_dynamic, sift_maint_step, sift_maint_step_cap_yield,
+    sift_maint_step_lock_waiter,
 };
+use super::table::{Server, Table, serve};
 use super::{
     SIFT_DTRIG_NONE, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_SKIP_PREPARED_XACT,
-    fetch_shmem_ptrs, maintenance_reads, my_db_id, my_proc_num, my_proc_pid, now_ts, pg_call, server_host_ptr,
-    wal_bytes_now,
+    maintenance_reads, my_db_id, my_proc_num, my_proc_pid, now_ts, pg_call, wal_bytes_now,
 };
 use crate::crt::worker::{sift_worker_queue_enter, sift_worker_queue_tier, sift_worker_should_yield};
 use crate::maint::pg;
-use crate::shm::maint::db::{
-    sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
-    sift_maint_due_soon, sift_maint_next_nap_ms, sift_maint_take_rescan,
-};
-use crate::shm::maint::kick::{sift_maint_dispatch, sift_maint_kick, sift_maint_worker_handoff};
-use crate::shm::maint::snapshot::{sift_maint_note_skip, sift_maint_note_unsettled, sift_maint_progress};
-use crate::shm::maint::types::{
-    CMaintClaim, CMaintCursor, CMaintLive, CMaintSlot, CMaintTicket, SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE,
-    SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE, SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH, SIFT_SLOT_CLAIMED,
-};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering, fence};
+use core::sync::atomic::Ordering;
+use sift_host::pg_consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE};
+use sift_maint::maint_shm_consts::{SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH};
+use sift_maint::maint_shm_types::CMaintTicket;
+use sift_maint::orch::{EvalLauncherRoundArgs, LauncherAction, eval_launcher_round};
+use sift_maint::sched::request::{CMaintClaim, CMaintCursor};
+use sift_maint::sched::{Progress, Worker};
+use sift_maint::sched_abi_types::CMaintLive;
+use sift_maint::step_acct::classify_unconnected;
+use sift_maint::types::UnconnectedReason;
 use sift_pg_agg_plan_cold::plan::maint::inspect::{
     SiftMaintHistoryNoteStepArgs, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
     sift_maint_worker_rss_check,
 };
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::{
-    SiftRsSchedLauncherActionArgs, sift_maint_async_enabled, sift_rs_sched_cfg_set_launcher,
-    sift_rs_sched_cfg_set_worker, sift_rs_sched_launcher_action,
+    sift_maint_async_enabled, sift_rs_sched_cfg_set_launcher, sift_rs_sched_cfg_set_worker,
 };
 use sift_pg_agg_plan_cold::plan::maint::step::{
-    SiftRsMaintAcctSnapshotArgs, sift_maint_step_cap_yielded, sift_maint_step_lock_reset, sift_maint_step_lock_yielded,
-    sift_rs_maint_acct_active, sift_rs_maint_acct_begin, sift_rs_maint_acct_budget_spent, sift_rs_maint_acct_can_write,
-    sift_rs_maint_acct_end, sift_rs_maint_acct_finalize_outcome, sift_rs_maint_acct_note_aux_workers,
-    sift_rs_maint_acct_note_cut, sift_rs_maint_acct_note_objects, sift_rs_maint_acct_note_skip,
-    sift_rs_maint_acct_note_written, sift_rs_maint_acct_progressed, sift_rs_maint_acct_set_phase,
-    sift_rs_maint_acct_set_stage, sift_rs_maint_acct_skip_of, sift_rs_maint_acct_snapshot,
-    sift_rs_maint_acct_start_paced, sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
-    sift_rs_maint_classify_unconnected, sift_rs_maint_page_write_cost,
+    sift_maint_step_cap_yielded, sift_maint_step_lock_reset, sift_maint_step_lock_yielded, sift_rs_maint_acct_active,
+    sift_rs_maint_acct_begin, sift_rs_maint_acct_budget_spent, sift_rs_maint_acct_can_write, sift_rs_maint_acct_end,
+    sift_rs_maint_acct_finalize_outcome, sift_rs_maint_acct_note_aux_workers, sift_rs_maint_acct_note_cut,
+    sift_rs_maint_acct_note_objects, sift_rs_maint_acct_note_skip, sift_rs_maint_acct_note_written,
+    sift_rs_maint_acct_progressed, sift_rs_maint_acct_set_phase, sift_rs_maint_acct_set_stage,
+    sift_rs_maint_acct_skip_of, sift_rs_maint_acct_snapshot, sift_rs_maint_acct_start_paced,
+    sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced, sift_rs_maint_page_write_cost,
 };
-use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Step accounting & progress ---- */
 fn step_progress(phase: u32) {
-    unsafe {
-        let (mut done, mut total, mut written, mut objects, mut wal_delta) = (0u64, 0u64, 0u64, 0u64, 0u64);
-        let mut aux: c_int = 0;
-        let _ = sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
-            cur_wal: wal_bytes_now(),
-            phase_out: ptr::null_mut(),
-            done_out: &mut done,
-            total_out: &mut total,
-            written_out: &mut written,
-            objects_out: &mut objects,
-            wal_delta_out: &mut wal_delta,
-            aux_out: &mut aux,
-            horizon_out: ptr::null_mut(),
-        });
-        let live =
-            CMaintLive { wal_bytes: wal_delta, object_bytes: objects, aux_workers: aux, ..CMaintLive::default() };
-        let (tbl, claim) = RT.with(|r| {
-            let s = r.borrow();
-            (s.table, s.step_claim)
-        });
-        sift_maint_progress(tbl, &claim, phase, done, total, written, &live);
-    }
+    let step = sift_rs_maint_acct_snapshot(wal_bytes_now());
+    let (shared, claim) = RT.with(|r| {
+        let s = r.borrow();
+        (s.table, s.step_claim)
+    });
+    let Some(shared) = shared else { return };
+    let live = CMaintLive {
+        wal_bytes: step.wal_delta,
+        object_bytes: step.objects,
+        aux_workers: step.aux_workers,
+        ..CMaintLive::default()
+    };
+    let progress = Progress { phase, done: step.done, total: step.total, bytes: step.written, live };
+    shared.write().progress(&claim, &progress);
 }
 fn step_progress_current() {
-    let mut phase = 0u32;
-    let _ = unsafe {
-        sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
-            cur_wal: wal_bytes_now(),
-            phase_out: &mut phase,
-            done_out: ptr::null_mut(),
-            total_out: ptr::null_mut(),
-            written_out: ptr::null_mut(),
-            objects_out: ptr::null_mut(),
-            wal_delta_out: ptr::null_mut(),
-            aux_out: ptr::null_mut(),
-            horizon_out: ptr::null_mut(),
-        })
-    };
-    step_progress(phase);
+    step_progress(sift_rs_maint_acct_snapshot(wal_bytes_now()).phase);
 }
 pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     if !sift_rs_maint_acct_set_stage(phase, done, total) {
@@ -132,14 +101,15 @@ pub extern "C" fn sift_maint_aux_workers(change: c_int) {
     }
 }
 pub extern "C" fn sift_maint_note_tail_deferred(db: u32) {
-    let m = sift_maint_table();
-    if unsafe { sift_maint_db_mark_tail_deferred(m, db) } {
-        let l = unsafe { (*fetch_shmem_ptrs(m)[5].cast::<AtomicU32>()).load(Ordering::Relaxed) };
-        if l != 0 {
-            if let Some(wake) = unsafe { (*server_host_ptr()).wake } {
-                unsafe { wake((l as i32) - 1) };
-            }
-        }
+    if let Some(table) = sift_maint_table()
+        && table.write().mark_tail_deferred(db)
+    {
+        wake_launcher(&table);
+    }
+}
+pub(super) fn wake_launcher(table: &Table) {
+    if let Some(procno) = table.counters().launcher() {
+        crate::crt::host::shm::sift_shm_host_wake(procno);
     }
 }
 pub extern "C" fn sift_maint_step_begin() -> bool {
@@ -200,48 +170,16 @@ pub unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64
     sift_rs_maint_page_write_cost(pages, needs_wal, sift_abi::pg::BLCKSZ as u64, img)
 }
 pub fn sift_maint_waiting_pace(waiting: bool) {
-    let mut phase = 0u32;
-    if unsafe {
-        sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
-            cur_wal: wal_bytes_now(),
-            phase_out: &mut phase,
-            done_out: ptr::null_mut(),
-            total_out: ptr::null_mut(),
-            written_out: ptr::null_mut(),
-            objects_out: ptr::null_mut(),
-            wal_delta_out: ptr::null_mut(),
-            aux_out: ptr::null_mut(),
-            horizon_out: ptr::null_mut(),
-        })
-    } {
-        step_progress(if waiting { SIFT_PHASE_WAITING_PACE } else { phase });
+    let step = sift_rs_maint_acct_snapshot(wal_bytes_now());
+    if step.stepping {
+        step_progress(if waiting { SIFT_PHASE_WAITING_PACE } else { step.phase });
     }
 }
-pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor) {
-    unsafe {
-        if !sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
-            cur_wal: wal_bytes_now(),
-            phase_out: ptr::null_mut(),
-            done_out: ptr::null_mut(),
-            total_out: ptr::null_mut(),
-            written_out: ptr::null_mut(),
-            objects_out: ptr::null_mut(),
-            wal_delta_out: ptr::null_mut(),
-            aux_out: ptr::null_mut(),
-            horizon_out: ptr::null_mut(),
-        }) {
-            return;
-        }
-        let tbl = RT.with(|r| r.borrow().table);
-        let p = fetch_shmem_ptrs(tbl);
-        sift_maint_begin(tbl);
-        let c = &*claim;
-        let sl = &*p[16].cast::<CMaintSlot>().add(c.slot as usize);
-        if sl.state == SIFT_SLOT_CLAIMED && sl.pid == my_proc_pid() && sl.generation == c.generation {
-            let stored = &mut *p[19].cast::<CMaintCursor>().add(c.slot as usize);
-            *stored = *cursor;
-        }
-        sift_maint_end(tbl);
+pub fn sift_maint_set_cursor(claim: &CMaintClaim, cursor: &CMaintCursor) {
+    if let Some(shared) = RT.with(|r| r.borrow().table)
+        && sift_rs_maint_acct_active()
+    {
+        shared.write().set_cursor(claim, my_proc_pid(), cursor);
     }
 }
 pub fn sift_maint_skip(why: u32) {
@@ -253,159 +191,145 @@ pub fn sift_maint_skip_until(why: u32, horizon: u64) {
 /* ---- Worker & Launcher Main Loops ---- */
 pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sqlstate: c_int) {
     let st = super::runtime::rt_snap();
-    let (tbl, connected, wticket, wdb, lreg) =
-        (st.table, st.worker_connected, st.worker_ticket, st.worker_db, st.launcher_registered);
-    let host = server_host_ptr();
-    unsafe {
-        if !connected {
-            let why = sift_rs_maint_classify_unconnected(term, my_db_id() != 0, conn_sqlstate);
-            sift_maint_worker_unconnected(tbl, host, wticket, wdb, why);
-            if why == SIFT_UNCONNECTED_DB_GONE {
-                pg_global::result(|| sift_shm_manifest_invalidate_db(wdb));
-            }
-        } else {
-            let _ = sift_maint_release_pid(tbl, host, my_proc_pid(), code != 0 && !term);
-            sift_maint_worker_exit(tbl, i32::from(wticket.worker), my_proc_pid());
-            if sift_maint_async_enabled() {
-                sift_maint_dispatch(
-                    tbl,
-                    host,
-                    if lreg { SIFT_MAINT_MODE_LAUNCHER } else { SIFT_MAINT_MODE_DYNAMIC },
-                    if term { wdb } else { 0 },
-                );
-            }
+    let Some(shared) = st.table else { return };
+    let (table, ticket) = (Table::new(shared, Server), st.worker_ticket);
+    if !st.worker_connected {
+        let why = classify_unconnected(term, my_db_id() != 0, conn_sqlstate);
+        table.unconnected(ticket, st.worker_db, why);
+        if why == UnconnectedReason::DbGone {
+            pg_call(|| sift_shm_manifest_invalidate_db(st.worker_db));
         }
+        return;
+    }
+    let _ = table.release_pid(my_proc_pid(), code != 0 && !term);
+    table.write().worker_exit(ticket.worker, my_proc_pid());
+    if sift_maint_async_enabled() {
+        let mode = if st.launcher_registered { SIFT_MAINT_MODE_LAUNCHER } else { SIFT_MAINT_MODE_DYNAMIC };
+        table.dispatch(mode, if term { st.worker_db } else { 0 });
     }
 }
 pub extern "C" fn sift_rs_maint_launcher_exit_cb() {
-    let tbl = RT.with(|r| r.borrow().table);
-    if !tbl.is_null() {
-        unsafe { (*fetch_shmem_ptrs(tbl)[5].cast::<AtomicU32>()).store(0, Ordering::Relaxed) };
+    if let Some(shared) = RT.with(|r| r.borrow().table) {
+        shared.counters.launcher.store(0, Ordering::Relaxed);
     }
 }
-pub unsafe extern "C" fn sift_rs_maint_paced_step(claim: *const CMaintClaim, arg: *mut c_void) -> u32 {
-    unsafe {
-        let mut r = SIFT_MSTEP_DONE;
-        pg_call(|| {
-            let c = *claim;
-            let tbl = RT.with(|rt| rt.borrow().table);
-            let pid = my_proc_pid();
-            if maintenance_reads::transaction_in_progress(c.prepared_xid) != 0 {
-                sift_maint_note_skip(tbl, &*claim, pid, SIFT_SKIP_PREPARED_XACT, 0);
-                r = SIFT_MSTEP_BUSY;
-                return Ok(());
-            }
-            if c.kind == SIFT_MK_DERIVED_REFRESH && maintenance_reads::transaction_aborted(c.prepared_xid) != 0 {
-                r = SIFT_MSTEP_DONE;
-                return Ok(());
-            }
-            let start = now_ts();
-            sift_worker_queue_tier(c.tier as i32);
-            sift_pacer_queue_relation(c.rel);
-            let _ = sift_maint_step_begin();
-            let (worker_id, stepper) = RT.with(|rt| {
-                let mut s = rt.borrow_mut();
-                s.step_claim = c;
-                (i32::from(s.worker_ticket.worker), s.stepper)
-            });
-            sift_rs_maint_acct_start_paced(start);
-            sift_maint_crash_begin(worker_id, claim);
-            sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
-            // SAFETY: `stepper` is a valid `SiftMaintStepFn` callback invoked inside `PG_TRY`.
-            r = if let Some(step_fn) = stepper { sift_pg_base::pg::pg_try_call(|| step_fn(claim, arg))? } else { 0 };
-            sift_maint_crash_end(worker_id);
-            if r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE {
-                sift_maint_crash_count_delete(c.db, c.rel, c.kind as u8);
-            }
-            if !sift_maint_step_lock_yielded() && !sift_maint_step_cap_yielded() {
-                sift_f2_pace_pay();
-            } else {
-                sift_f2_pace_reset();
-            }
-            r = sift_rs_maint_acct_finalize_outcome(r, sift_maint_step_lock_yielded(), sift_maint_step_cap_yielded());
-            let (mut phase, mut written, mut wal_delta, mut horizon) = (0u32, 0u64, 0u64, 0u64);
-            let _ = sift_rs_maint_acct_snapshot(SiftRsMaintAcctSnapshotArgs {
-                cur_wal: wal_bytes_now(),
-                phase_out: &mut phase,
-                done_out: ptr::null_mut(),
-                total_out: ptr::null_mut(),
-                written_out: &mut written,
-                objects_out: ptr::null_mut(),
-                wal_delta_out: &mut wal_delta,
-                aux_out: ptr::null_mut(),
-                horizon_out: &mut horizon,
-            });
-            step_progress(phase);
-            if c.kind != SIFT_MK_DERIVED_REFRESH {
-                if written > 0 && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) {
-                    let dur = ((now_ts() - start) / 1000).max(0) as u64;
-                    sift_maint_rel_obs_note_run(c.db, c.rel, written, dur, 0, 0, SIFT_DTRIG_NONE);
-                }
-                sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
-                    db: c.db,
-                    rel: c.rel,
-                    kind: c.kind,
-                    tier: c.tier,
-                    step: r,
-                    trigger: SIFT_DTRIG_NONE,
-                    flags: 0,
-                    started_at: start,
-                    bytes_written: written as i64,
-                    wal_bytes: wal_delta as i64,
-                    blocks_before: 0,
-                    blocks_after: 0,
-                    shrink_blocked: 0,
-                    sqlstate: 0,
-                });
-            }
-            sift_maint_step_end();
-            let _ = sift_rs_maint_acct_stop_paced(ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            sift_maint_note_skip(tbl, &*claim, pid, sift_rs_maint_acct_skip_of(r), 0);
-            if horizon != 0 {
-                sift_maint_note_unsettled(tbl, &*claim, pid, horizon);
-            }
-            let _ = sift_maint_worker_rss_check(tbl, ptr::null_mut());
-            Ok(())
-        });
-        r
-    }
+fn note_history(claim: &CMaintClaim, step: u32, started_at: i64, written: u64, wal_bytes: u64, sqlstate: u32) {
+    sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
+        db: claim.db,
+        rel: claim.rel,
+        kind: claim.kind,
+        tier: claim.tier,
+        step,
+        trigger: SIFT_DTRIG_NONE,
+        flags: 0,
+        started_at,
+        bytes_written: written as i64,
+        wal_bytes: wal_bytes as i64,
+        blocks_before: 0,
+        blocks_after: 0,
+        shrink_blocked: 0,
+        sqlstate,
+    });
 }
-pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(m: *mut sift_abi::HostMaintTable, ed: *const c_void) {
-    unsafe {
-        let (mut started_at, mut written, mut wal_at) = (0i64, 0u64, 0u64);
-        let was_stepping = sift_rs_maint_acct_stop_paced(&mut started_at, &mut written, &mut wal_at);
-        let (wid, claim) = RT.with(|r| {
-            let s = r.borrow();
-            (i32::from(s.worker_ticket.worker), s.step_claim)
-        });
-        sift_maint_crash_end(wid);
-        sift_maint_step_end();
+/// Runs one step of a claimed job, within the limits of the pacer, and writes down what it did.
+pub(super) fn paced_step(claim: &CMaintClaim) -> Result<u32, sift_host::SiftError> {
+    let c = *claim;
+    let Some(shared) = RT.with(|rt| rt.borrow().table) else { return Ok(SIFT_MSTEP_DONE) };
+    let pid = my_proc_pid();
+    if maintenance_reads::transaction_in_progress(c.prepared_xid) != 0 {
+        shared.write().note_skip(claim, pid, SIFT_SKIP_PREPARED_XACT, 0);
+        return Ok(SIFT_MSTEP_BUSY);
+    }
+    if c.kind == SIFT_MK_DERIVED_REFRESH && maintenance_reads::transaction_aborted(c.prepared_xid) != 0 {
+        return Ok(SIFT_MSTEP_DONE);
+    }
+    let start = now_ts();
+    sift_worker_queue_tier(c.tier as i32);
+    sift_pacer_queue_relation(c.rel);
+    let _ = sift_maint_step_begin();
+    let worker = RT.with(|rt| {
+        let mut s = rt.borrow_mut();
+        s.step_claim = c;
+        s.worker_ticket.worker
+    });
+    sift_rs_maint_acct_start_paced(start);
+    sift_maint_crash_begin(worker, claim);
+    sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
+    // SAFETY: errors that the step raises come back as an error of this function.
+    let mut outcome = unsafe { sift_pg_base::pg::pg_try_call(|| sift_maint_step(claim)) }?;
+    sift_maint_crash_end(worker);
+    if outcome == SIFT_MSTEP_DONE || outcome == SIFT_MSTEP_MORE {
+        sift_maint_crash_count_delete(c.db, c.rel, c.kind as u8);
+    }
+    if !sift_maint_step_lock_yielded() && !sift_maint_step_cap_yielded() {
+        sift_f2_pace_pay();
+    } else {
         sift_f2_pace_reset();
-        let (sqlstate, _, _) = maintenance_reads::sqlerrcode(ed);
-        if was_stepping {
-            let wd = wal_bytes_now().saturating_sub(wal_at);
-            sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs {
-                db: claim.db,
-                rel: claim.rel,
-                kind: claim.kind,
-                tier: claim.tier,
-                step: SIFT_MSTEP_FAILED,
-                trigger: SIFT_DTRIG_NONE,
-                flags: 0,
-                started_at,
-                bytes_written: written as i64,
-                wal_bytes: wd as i64,
-                blocks_before: 0,
-                blocks_after: 0,
-                shrink_blocked: 0,
-                sqlstate,
-            });
-        }
-        if sift_maint_handle_step_error(m, server_host_ptr(), &claim, my_proc_pid(), was_stepping, ed) {
-            pg_call(|| pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed), 0));
-        }
-        let _ = sift_maint_worker_rss_check(m, ptr::null_mut());
     }
+    outcome =
+        sift_rs_maint_acct_finalize_outcome(outcome, sift_maint_step_lock_yielded(), sift_maint_step_cap_yielded());
+    let step = sift_rs_maint_acct_snapshot(wal_bytes_now());
+    step_progress(step.phase);
+    if c.kind != SIFT_MK_DERIVED_REFRESH {
+        if step.written > 0 && (outcome == SIFT_MSTEP_DONE || outcome == SIFT_MSTEP_MORE) {
+            let ms = ((now_ts() - start) / 1000).max(0) as u64;
+            sift_maint_rel_obs_note_run(c.db, c.rel, step.written, ms, 0, 0, SIFT_DTRIG_NONE);
+        }
+        note_history(claim, outcome, start, step.written, step.wal_delta, 0);
+    }
+    sift_maint_step_end();
+    let _ = sift_rs_maint_acct_stop_paced();
+    let skip = sift_rs_maint_acct_skip_of(outcome);
+    let mut queue = shared.write();
+    queue.note_skip(claim, pid, skip, 0);
+    if step.horizon != 0 {
+        queue.note_unsettled(claim, pid, step.horizon);
+    }
+    drop(queue);
+    let _ = sift_maint_worker_rss_check();
+    Ok(outcome)
+}
+/// Serves requests of `db`, for the wrapper in C that catches the errors.
+///
+/// # Safety
+/// `yielded` must be valid for a write.
+pub unsafe extern "C" fn sift_rs_maint_serve(db: u32, yielded: *mut bool) -> c_int {
+    let run = |steps: &mut c_int| {
+        let Some(table) = sift_maint_table() else { return Ok(()) };
+        let (ran, yields) = serve(&table, db)?;
+        *steps = ran as c_int;
+        // SAFETY: the caller passes the place.
+        unsafe { *yielded = yields };
+        Ok(())
+    };
+    // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
+    unsafe { sift_pg_base::pg::frame::global::result_out(0, run) }
+}
+/// A step raised an error, which C has caught.
+///
+/// # Safety
+/// `ed` must point to a copy of the error.
+pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(ed: *const c_void) {
+    let (was_stepping, started_at, written, wal_at) = sift_rs_maint_acct_stop_paced();
+    let (worker, claim) = RT.with(|r| {
+        let s = r.borrow();
+        (s.worker_ticket.worker, s.step_claim)
+    });
+    sift_maint_crash_end(worker);
+    sift_maint_step_end();
+    sift_f2_pace_reset();
+    // SAFETY: the caller passes the error.
+    let (sqlstate, _, _) = unsafe { maintenance_reads::sqlerrcode(ed) };
+    if was_stepping {
+        let wal_bytes = wal_bytes_now().saturating_sub(wal_at);
+        note_history(&claim, SIFT_MSTEP_FAILED, started_at, written, wal_bytes, sqlstate);
+    }
+    // SAFETY: as above.
+    if sift_maint_table().is_some_and(|table| unsafe { sift_maint_handle_step_error(&table, &claim, was_stepping, ed) })
+    {
+        pg_call(|| unsafe { pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed), 0) });
+    }
+    let _ = sift_maint_worker_rss_check();
 }
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;
@@ -415,111 +339,104 @@ fn nap_ms(ms: i64) -> bool {
     });
     timed_out
 }
+/// Whether the setting, the limit of workers or a busy database sends this worker home.
+fn must_end(table: &Table, worker: c_int, db: u32) -> bool {
+    let pid = my_proc_pid();
+    !sift_maint_async_enabled()
+        || table.write().retire_excess(worker, pid)
+        || (sift_pacer_throttled(db) && table.write().retire_later(worker, pid))
+}
+fn promote_waiting_tails(table: &Table) {
+    if table.read().tail_deferred() && !sift_maint_standby_blocks_tail() {
+        table.write().promote_tail_deferred();
+    }
+}
 pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
-    unsafe {
-        let extra = maintenance_reads::bgw_extra().cast::<CMaintTicket>();
-        let mut ticket = *extra;
-        RT.with(|r| {
-            let mut s = r.borrow_mut();
-            s.worker_ticket = ticket;
-            s.worker_db = db;
-        });
-        sift_rs_sched_cfg_set_worker(db, ticket.session_launched != 0);
-        let _ = maintenance_reads::sched_setscheduler();
-        let m = init_bgw_signals_and_table(0);
-        if m.is_null() {
-            return;
+    // SAFETY: the starter of this worker put a ticket there.
+    let ticket = unsafe { *maintenance_reads::bgw_extra().cast::<CMaintTicket>() };
+    RT.with(|r| {
+        let mut s = r.borrow_mut();
+        s.worker_ticket = ticket;
+        s.worker_db = db;
+    });
+    sift_rs_sched_cfg_set_worker(db, ticket.session_launched != 0);
+    let _ = maintenance_reads::sched_setscheduler();
+    let Some(table) = init_bgw_signals_and_table(0) else { return };
+    pg_call(|| {
+        pg::shm_register_before_exit(1)?;
+        pg::shm_exit_after_connect(db)
+    });
+    RT.with(|r| r.borrow_mut().worker_connected = true);
+    sift_worker_queue_enter();
+    table.write().db_connected(db);
+    if table.worker_started(ticket, Worker { db, pid: my_proc_pid(), procno: my_proc_num() }) {
+        serve_until_idle(&table, db, ticket);
+    }
+    let _ = maintenance_reads::proc_exit(0);
+}
+fn serve_until_idle(table: &Table, db: u32, mut ticket: CMaintTicket) {
+    let lreg = RT.with(|r| r.borrow().launcher_registered);
+    let (mut idle, mut worked, mut rescan_only): (c_int, bool, bool) = (0, false, false);
+    while sift_maint_async_enabled() {
+        let _ = maintenance_reads::reset_latch();
+        let _ = reload_config();
+        if must_end(table, ticket.worker, db) {
+            break;
         }
+        let mut yielded = false;
+        let mut ran: c_int = 0;
         pg_call(|| {
-            pg::shm_register_before_exit(1)?;
-            pg::shm_exit_after_connect(db)
+            // SAFETY: the flag lives until the call returns.
+            ran = unsafe { pg::maint_run((&raw mut yielded).cast(), db)? } as i32;
+            Ok(())
         });
-        RT.with(|r| r.borrow_mut().worker_connected = true);
-        sift_worker_queue_enter();
-        sift_maint_db_connected(m, db);
-        if !sift_maint_worker_started(m, ticket, db, my_proc_pid(), my_proc_num()) {
-            let _ = maintenance_reads::proc_exit(0);
-            return;
+        sift_pacer_queue_relation(0);
+        let _ = reload_config();
+        if must_end(table, ticket.worker, db) {
+            break;
         }
-        let lreg = RT.with(|r| r.borrow().launcher_registered);
-        let host = server_host_ptr();
-        let p = fetch_shmem_ptrs(m);
-        let (mut idle, mut worked, mut rescan_only): (c_int, bool, bool) = (0, false, false);
-        while sift_maint_async_enabled() {
-            let _ = maintenance_reads::reset_latch();
-            let _ = reload_config();
-            let pid = my_proc_pid();
-            let w = i32::from(ticket.worker);
-            if !sift_maint_async_enabled()
-                || sift_maint_worker_retire_excess(m, w, pid)
-                || (sift_pacer_throttled(db) && sift_maint_worker_retire_throttled(m, w, pid))
-            {
-                break;
-            }
-            let mut yielded = false;
-            let mut ran: c_int = 0;
-            pg_call(|| {
-                ran = pg::maint_run(m.cast(), (&raw mut yielded).cast(), db)? as i32;
-                Ok(())
-            });
-            sift_pacer_queue_relation(0);
-            let _ = reload_config();
-            if !sift_maint_async_enabled()
-                || sift_maint_worker_retire_excess(m, w, pid)
-                || (sift_pacer_throttled(db) && sift_maint_worker_retire_throttled(m, w, pid))
-            {
-                break;
-            }
-            if *p[34].cast::<bool>() && !sift_maint_standby_blocks_tail() {
-                sift_maint_db_promote_tail_deferred(m);
-            }
-            if ran > 0 || sift_maint_due_soon(m, host, db) {
-                worked |= ran > 0;
-                rescan_only = false;
-                idle = 0;
-            } else if sift_maint_take_rescan(m, db) {
-                pg_call(|| pg::maint_step_failed(ptr::null_mut(), ptr::null_mut(), 1));
-                rescan_only = !worked;
-                idle = 0;
-                continue;
-            }
-            if lreg {
-                sift_maint_reap_due(m, host, now_ts());
-            }
-            if (idle >= SIFT_MAINT_IDLE_NAPS || yielded || rescan_only)
-                && (lreg || sift_maint_worker_handoff(m, host, &mut ticket, db, pid, my_proc_num(), yielded))
-            {
-                RT.with(|r| r.borrow_mut().worker_ticket = ticket);
-                if !lreg && !sift_maint_idle(m) {
-                    sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, if yielded { db } else { 0 });
-                }
-                break;
-            }
-            if !lreg && !sift_maint_idle(m) {
-                sift_maint_dispatch(m, host, SIFT_MAINT_MODE_DYNAMIC, db);
-            }
-            if ran == 0 {
-                let mut ti = [0u64; 6];
-                let _ = maintenance_reads::strstr(m.cast(), ti.as_mut_ptr().cast());
-                if ti[5] != 0 {
-                    let _ = maintenance_reads::pg_atomic_fetch_add_u64(m.cast());
-                }
-                if !sift_maint_async_enabled() {
-                    break;
-                }
-                let nm = i64::from(p[6].cast::<u32>().read_unaligned());
-                let wait = sift_maint_next_nap_ms(m, host, db, nm);
-                if nap_ms(wait) {
-                    sift_f2_pace_reset();
-                    if wait >= nm {
-                        idle += 1;
-                    }
-                } else {
-                    sift_f2_pace_reset();
-                }
-            }
+        promote_waiting_tails(table);
+        if ran > 0 || table.due_soon(db) {
+            worked |= ran > 0;
+            rescan_only = false;
+            idle = 0;
+        } else if table.read().rescan_needed && table.write().take_rescan(db) {
+            // SAFETY: this form scans the database again and reads neither pointer.
+            pg_call(|| unsafe { pg::maint_step_failed(ptr::null_mut(), ptr::null_mut(), 1) });
+            rescan_only = !worked;
+            idle = 0;
+            continue;
         }
-        let _ = maintenance_reads::proc_exit(0);
+        if lreg {
+            table.reap_due(now_ts());
+        }
+        let who = Worker { db, pid: my_proc_pid(), procno: my_proc_num() };
+        if (idle >= SIFT_MAINT_IDLE_NAPS || yielded || rescan_only)
+            && (lreg || table.hand_over(&mut ticket, who, yielded))
+        {
+            RT.with(|r| r.borrow_mut().worker_ticket = ticket);
+            if !lreg && !table.read().is_idle() {
+                table.dispatch(SIFT_MAINT_MODE_DYNAMIC, if yielded { db } else { 0 });
+            }
+            break;
+        }
+        if !lreg && !table.read().is_idle() {
+            table.dispatch(SIFT_MAINT_MODE_DYNAMIC, db);
+        }
+        if ran == 0 {
+            #[cfg(feature = "testing")]
+            {
+                table.write().watch.idle_rounds += 1;
+            }
+            if !sift_maint_async_enabled() {
+                break;
+            }
+            let naptime_ms = i64::from(table.counters().naptime_ms.load(Ordering::Relaxed));
+            let wait = table.next_nap_ms(db, naptime_ms);
+            let slept = nap_ms(wait);
+            sift_f2_pace_reset();
+            idle += c_int::from(slept && wait >= naptime_ms);
+        }
     }
 }
 pub fn sift_maint_launcher_register() {
@@ -539,86 +456,73 @@ pub fn sift_maint_launcher_register() {
         Ok(())
     });
 }
-fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
-    unsafe {
-        let async_on = RT.with(|r| r.borrow().async_on);
-        if async_on && !sift_maint_worker_starts_blocked(m) {
-            let _ = sift_maint_spawn_dynamic(
+fn spawn_startup_rescan(table: &Table) {
+    if RT.with(|r| r.borrow().async_on) && !table.refuses_workers() {
+        // SAFETY: the names are constants, and this worker takes no ticket.
+        let _ = unsafe {
+            sift_maint_spawn_dynamic(
                 c"sift_maint_startup_rescan_main".as_ptr(),
                 c"sift maintenance startup rescan".as_ptr(),
                 c"sift maintenance".as_ptr(),
                 0,
                 ptr::null(),
-            );
-        }
+            )
+        };
     }
 }
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {
-    unsafe {
-        pg_call(|| pg::pqsignal(1));
-        let m = sift_maint_table();
-        if m.is_null() {
-            let _ = maintenance_reads::proc_exit(0);
-            return;
+    pg_call(|| pg::pqsignal(1));
+    let Some(table) = sift_maint_table() else {
+        let _ = maintenance_reads::proc_exit(0);
+        return;
+    };
+    let counters = table.counters();
+    let is_async = || RT.with(|r| r.borrow().async_on);
+    counters.launcher_async.store(u32::from(is_async()), Ordering::Relaxed);
+    counters.launcher.store((my_proc_num() + 1) as u32, Ordering::Relaxed);
+    pg_call(|| pg::shm_register_before_exit(2));
+    spawn_startup_rescan(&table);
+    let mut cleared_gen = 0u32;
+    loop {
+        let prev_async = is_async();
+        let _ = maintenance_reads::reset_latch();
+        if reload_config() {
+            counters.launcher_async.store(u32::from(is_async()), Ordering::Relaxed);
+            if !prev_async && is_async() {
+                spawn_startup_rescan(&table);
+            } else if prev_async && !is_async() {
+                cleared_gen = counters.session_gen.load(Ordering::Relaxed);
+            }
         }
-        let p = fetch_shmem_ptrs(m);
-        let init_async = RT.with(|r| r.borrow().async_on);
-        (*p[72].cast::<AtomicU32>()).store(u32::from(init_async), Ordering::Relaxed);
-        (*p[5].cast::<AtomicU32>()).store((my_proc_num() + 1) as u32, Ordering::Relaxed);
-        pg_call(|| pg::shm_register_before_exit(2));
-        spawn_startup_rescan(m);
-        let mut cleared_gen = 0u32;
-        let host = server_host_ptr();
-        loop {
-            let prev_async = RT.with(|r| r.borrow().async_on);
-            let _ = maintenance_reads::reset_latch();
-            if reload_config() {
-                let cur_async = RT.with(|r| r.borrow().async_on);
-                (*p[72].cast::<AtomicU32>()).store(u32::from(cur_async), Ordering::Relaxed);
-                if !prev_async && cur_async {
-                    spawn_startup_rescan(m);
-                } else if prev_async && !cur_async {
-                    cleared_gen = (*p[73].cast::<AtomicU32>()).load(Ordering::Relaxed);
-                }
-            }
-            sift_standby_horizon_heartbeat();
-            if *p[34].cast::<bool>() && !sift_maint_standby_blocks_tail() {
-                sift_maint_db_promote_tail_deferred(m);
-            }
-            let (sgen, tail_def, nm) = {
-                let g = (*p[73].cast::<AtomicU32>()).load(Ordering::Acquire);
-                fence(Ordering::Acquire);
-                (g, *p[34].cast::<bool>(), i64::from(p[6].cast::<u32>().read_unaligned()))
-            };
-            let idle = sift_maint_idle(m);
-            if idle {
-                cleared_gen = sgen;
-            }
-            let mut nap = 0i64;
-            let cur_async = RT.with(|r| r.borrow().async_on);
-            let action = sift_rs_sched_launcher_action(SiftRsSchedLauncherActionArgs {
-                starts_blocked: sift_maint_worker_starts_blocked(m),
-                async_on: cur_async,
-                sgen,
-                cleared_gen,
-                table_idle: idle,
-                tail_deferred: tail_def,
-                horizon_streaming: sift_standby_horizon_streaming(),
-                horizon_watchable: sift_standby_horizon_watchable(),
-                naptime_ms: nm,
-                nap_ms_out: &mut nap,
-            });
-            if action == 0 {
-                let _ = nap_ms(-1);
-                continue;
-            }
-            if action == 1 {
-                let _ = nap_ms(nap);
-                continue;
-            }
-            while sift_maint_kick(m, host) == SIFT_KICK_SPAWNED {}
-            let _ = nap_ms(nap);
+        sift_standby_horizon_heartbeat();
+        promote_waiting_tails(&table);
+        let sgen = counters.session_gen.load(Ordering::Acquire);
+        let (idle, tail_deferred) = {
+            let queue = table.read();
+            (queue.is_idle(), queue.tail_deferred())
+        };
+        if idle {
+            cleared_gen = sgen;
         }
+        let action = eval_launcher_round(EvalLauncherRoundArgs {
+            starts_blocked: table.refuses_workers(),
+            async_on: is_async(),
+            sgen,
+            cleared_gen,
+            table_idle: idle,
+            tail_deferred,
+            horizon_streaming: sift_standby_horizon_streaming(),
+            horizon_watchable: sift_standby_horizon_watchable(),
+            naptime_ms: i64::from(counters.naptime_ms.load(Ordering::Relaxed)),
+        });
+        let _ = nap_ms(match action {
+            LauncherAction::SleepUntilWoken => -1,
+            LauncherAction::NapMs(ms) => ms,
+            LauncherAction::KickAndNapMs(ms) => {
+                while table.kick() == SIFT_KICK_SPAWNED {}
+                ms
+            }
+        });
     }
 }
 #[repr(C)]

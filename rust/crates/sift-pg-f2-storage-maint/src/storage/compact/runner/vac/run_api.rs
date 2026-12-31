@@ -328,7 +328,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
     cx: *mut HostMemCtx,
     budget: u64,
     written: *mut u64,
-    paced: *const crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim,
+    paced: *const crate::storage::compact::runner::vac::maint_api::CMaintClaim,
     all: bool,
     l0_only: bool,
     keep_dead: bool,
@@ -343,7 +343,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
         let er = &*e;
         let paced_ref = paced.as_ref();
         let mode = if let Some(p) = paced_ref {
-            if p.kind == SIFT_MK_COMPACT_L2 { SIFT_COMPACT_BACKGROUND } else { SIFT_COMPACT_LIGHT }
+            if p.kind as i32 == SIFT_MK_COMPACT_L2 { SIFT_COMPACT_BACKGROUND } else { SIFT_COMPACT_LIGHT }
         } else if sift_f2v_is_autovac() {
             SIFT_COMPACT_AUTOVACUUM
         } else {
@@ -413,7 +413,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
             l0_count: u32::from(er.l0_count),
             l0_max,
             mode,
-            paced_tier: paced_ref.map_or(0, |p| p.tier),
+            paced_tier: paced_ref.map_or(0, |p| p.tier as i32),
             compact_flags: compact,
             all,
             l0_only,

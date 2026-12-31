@@ -2,9 +2,9 @@ use super::pace_crash::sift_maint_standby_blocks_tail;
 use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
-    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs,
-    maintenance_reads, my_db_id, now_ts, pg_call, recovery_in_progress, server_host_ptr, sift_cache_discard_all,
-    sift_cache_total_bytes, sift_may_read_stats, sift_vm_rmgr_active,
+    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM, maintenance_reads,
+    my_db_id, now_ts, pg_call, recovery_in_progress, sift_cache_discard_all, sift_cache_total_bytes,
+    sift_may_read_stats, sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
 use crate::crt::host::cache_prog::sift_r3_host_prog_phase_count;
@@ -13,22 +13,18 @@ use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
 use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
 use crate::maint::pg;
-use crate::shm::maint::jobs::{sift_maint_job_name, sift_maint_phase_name};
-use crate::shm::maint::snapshot::{
-    sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot, sift_maint_snapshot_vec,
-};
-use crate::shm::maint::types::{CMaintRow, CMaintStatus};
 use crate::table::am::wal::sift_tbl_rmgr_active;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_maint::sched::observe::{CMaintHistoryEntry, CMaintRelObs};
+use sift_maint::sched::request::{CMaintStatus, job_name, phase_name};
+use sift_maint::sched::view::{outcome_name, skip_name};
 use sift_pg_agg_plan_cold::plan::maint::inspect::{
-    CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS, sift_maint_obs_read,
-    sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name, sift_rs_maint_history_collect,
-    sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name, sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary,
-    sift_rs_maint_worker_blocker_fmt,
+    CMaintDiag, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name, sift_rs_maint_pacer_mode_name,
+    sift_rs_maint_pool_name, sift_rs_maint_rebuild_reasons, sift_rs_maint_worker_blocker_fmt,
 };
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_launcher_preloaded;
 const SIFT_MHIST_MANUAL: u8 = 1;
@@ -56,42 +52,18 @@ const HISTORY_TYPES: [u32; 19] = [
 ];
 const OBS_TYPES: [u32; 11] =
     [INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID];
-pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintObsView) {
-    let p = fetch_shmem_ptrs(m);
-    unsafe {
-        *out = CMaintObsView {
-            rel_obs: p[59].cast(),
-            rel_obs_next: p[60].cast(),
-            rel_head: p[41].cast(),
-            slot: p[16].cast(),
-            history: p[61].cast(),
-            history_seq: p[62].cast(),
-            history_next: p[63].cast(),
-            rss_checks: p[64].cast(),
-            rss_trim_count: p[65].cast(),
-            rss_released_bytes: p[66].cast(),
-            rss_peak_rss_bytes: p[67].cast(),
-            rss_last_rss_before: p[68].cast(),
-            rss_last_rss_after: p[69].cast(),
-            rss_last_budget_bytes: p[70].cast(),
-        };
-    }
-}
 pub fn host_phase_visit_obs(which: c_int) {
     let _ = maintenance_reads::resource_id(which);
 }
-pub unsafe fn host_rss_sample(
-    budget_out: *mut u64,
-    rss_before_out: *mut u64,
-    cache_bytes_out: *mut u64,
-    heap_free_out: *mut u64,
-) {
-    unsafe {
-        *budget_out = (sift_mem_maint_kb() as u64) * 1024;
-        *rss_before_out = sift_mem_rss_anon_bytes();
-        *cache_bytes_out = sift_cache_total_bytes() as u64;
-        *heap_free_out = sift_mem_heap_free_bytes() as u64;
-    }
+/// The memory budget of a worker, and its memory: anonymous, in caches and free in the heap.
+pub fn host_rss_sample() -> [u64; 4] {
+    [
+        (sift_mem_maint_kb() as u64) * 1024,
+        sift_mem_rss_anon_bytes(),
+        // SAFETY: adds up the caches of this process.
+        unsafe { sift_cache_total_bytes() } as u64,
+        sift_mem_heap_free_bytes() as u64,
+    ]
 }
 pub fn host_rss_trim(full_trim: bool) -> u64 {
     if full_trim {
@@ -103,7 +75,7 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
     pg_call(|| unsafe { pg::damage_or_log(ptr::null(), ptr::null(), 6, 0, before, after, released, budget, 0) });
 }
-pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
+pub fn host_fill_progress(rel: u32, ent: &mut CMaintHistoryEntry) {
     let _ = maintenance_reads::resource_id(5);
     let h = sift_progress_last();
     if h.is_null() {
@@ -112,7 +84,6 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
     let phase_count = sift_r3_host_prog_phase_count();
     unsafe {
         let hist = &*h;
-        let ent = &mut *e;
         let mut prog_written = 0i64;
         for r in hist.rows.iter().take(hist.count.max(0) as usize) {
             if r.rel != rel || (ent.started_at != 0 && r.started < ent.started_at) {
@@ -156,6 +127,9 @@ pub fn host_now() -> i64 {
     now_ts()
 }
 /* ---- Helpers for PG text/row/SRF building ---- */
+fn text_datum(text: &CStr) -> Result<usize, SiftError> {
+    cstr_datum(text.as_ptr())
+}
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     // SAFETY: `p` is a NUL-terminated C string; `cstring_to_text_with_len` allocates in PG context.
     let len = unsafe { sift_pg_base::cstr::cstr_bytes(p).len() } as c_int;
@@ -186,17 +160,6 @@ fn check_stats_row(
             read_stats,
             relid,
         )
-    }
-}
-fn queue_copy(rows: Option<&mut Vec<CMaintRow>>, status: &mut CMaintStatus) -> c_int {
-    let m = sift_maint_table();
-    *status = CMaintStatus::default();
-    if m.is_null() {
-        0
-    } else if let Some(v) = rows {
-        unsafe { sift_maint_snapshot_vec(m, server_host_ptr(), v, status) }
-    } else {
-        unsafe { sift_maint_snapshot(m, server_host_ptr(), ptr::null_mut(), status) }
     }
 }
 /* ---- Exported C helpers ---- */
@@ -285,9 +248,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             INT8OID,
         ];
         pg::api_check_desc(fc.cast(), MAINT_STATUS_TYPES.as_ptr().cast(), 11, 28)?;
-        let mut rows = Vec::new();
-        let mut status = CMaintStatus::default();
-        let _ = queue_copy(Some(&mut rows), &mut status);
+        let rows = sift_maint_table().map_or_else(Vec::new, |table| table.snapshot().0);
         let my_db = my_db_id();
         for q in &rows {
             if q.db != my_db {
@@ -296,8 +257,9 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             if !pg::may_inspect_rel(q.rel, false)? {
                 continue;
             }
-            let (mut committed, mut idle, mut ended) = (0u64, 0u64, 0u64);
-            sift_rs_maint_tally_summary(q.tally.outcome.as_ptr(), &mut committed, &mut idle, &mut ended);
+            let ended: u64 = q.tally.outcome.iter().map(|&n| u64::from(n)).sum();
+            let committed = u64::from(q.tally.outcome[0]) + u64::from(q.tally.outcome[1]);
+            let idle = ended - committed;
             let sqlst = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(q.last_sqlstate as i32)
             })?;
@@ -305,22 +267,22 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 q.pid as isize as usize,
                 q.rel as usize,
                 q.part_id as usize,
-                cstr_datum(sift_maint_job_name(q.kind, q.tier))?,
-                cstr_datum(sift_maint_phase_name(q.phase))?,
+                text_datum(job_name(q.kind))?,
+                text_datum(phase_name(q.phase))?,
                 q.priority as isize as usize,
                 q.done as usize,
                 q.total as usize,
                 q.bytes_written as usize,
                 q.started_at as usize,
                 usize::from(q.queued),
-                cstr_datum(sift_maint_skip_name(q.last_skip))?,
+                text_datum(skip_name(q.last_skip))?,
                 cstr_datum(sqlst)?,
                 q.live.wal_bytes as usize,
                 q.live.object_bytes as usize,
                 cstr_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
                 q.live.aux_workers as isize as usize,
                 q.not_before as usize,
-                cstr_datum(sift_maint_skip_name(q.blocker))?,
+                text_datum(skip_name(q.blocker))?,
                 q.blocked_until as usize,
                 q.first_due as usize,
                 q.tally.claims as usize,
@@ -328,7 +290,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 idle as usize,
                 q.tally.coalesced as usize,
                 q.tally.reruns as usize,
-                cstr_datum(sift_maint_outcome_name(q.tally.last as i32))?,
+                text_datum(outcome_name(u32::from(q.tally.last)))?,
                 q.tally.wal_bytes as usize,
             ];
             let mut nulls = [false; 28];
@@ -352,13 +314,9 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
         let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
         pg::api_check_desc(fc.cast(), HISTORY_TYPES.as_ptr().cast(), 19, 19)?;
-        let m = sift_maint_table();
-        if m.is_null() {
-            return Ok(0);
-        }
-        let mut rows = vec![CMaintHistoryEntry::default(); SIFT_MAINT_HISTORY_SLOTS];
-        let n = sift_rs_maint_history_collect(m, my_db_id(), filter_rel, rows.as_mut_ptr());
-        for e in rows.iter().take(n.max(0) as usize) {
+        let Some(table) = sift_maint_table() else { return Ok(0) };
+        let steps = table.read().history(my_db_id(), Some(filter_rel).filter(|&rel| rel != 0));
+        for e in &steps {
             if !pg::may_inspect_rel(e.rel, true)? {
                 continue;
             }
@@ -380,13 +338,9 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             if !am_name.is_null() {
                 v[1] = cstr_datum(am_name)?;
             }
-            let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 {
-                c"maintain".as_ptr()
-            } else {
-                sift_maint_job_name(u32::from(e.kind), u32::from(e.tier))
-            };
-            v[2] = cstr_datum(job_p)?;
-            v[3] = cstr_datum(sift_maint_outcome_name(i32::from(e.step)))?;
+            let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 { c"maintain" } else { job_name(u32::from(e.kind)) };
+            v[2] = text_datum(job_p)?;
+            v[3] = text_datum(outcome_name(u32::from(e.step)))?;
             nulls[4] = trig.is_null();
             if !trig.is_null() {
                 v[4] = cstr_datum(trig)?;
@@ -450,8 +404,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                             out = d;
                         });
                     }
-                    let mut status = CMaintStatus::default();
-                    let _ = queue_copy(None, &mut status);
+                    let status = sift_maint_table().map_or_else(CMaintStatus::default, |table| table.status());
                     let mut pace = CPacerSnapshot::default();
                     sift_pacer_snapshot(&mut pace);
                     let diag = sift_maint_diag();
@@ -480,7 +433,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     if !blocker.is_null() {
                         cstr_datum(blocker)?
                     } else if sift_maint_standby_blocks_tail() {
-                        cstr_datum(sift_maint_skip_name(SIFT_SKIP_STANDBY_STREAM))?
+                        text_datum(skip_name(SIFT_SKIP_STANDBY_STREAM))?
                     } else {
                         let _ = maintenance_reads::isnull(fc);
                         return Ok(());
@@ -499,11 +452,13 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                             out = d;
                         });
                     }
-                    let m = sift_maint_table();
-                    let (mut obs, mut next_run) = (CMaintRelObs::default(), 0i64);
-                    if !m.is_null() {
-                        let _ = sift_maint_obs_read(m, my_db_id(), relid, &mut obs, &mut next_run);
-                    }
+                    let _ = maintenance_reads::resource_id(1);
+                    let (obs, next_run) = sift_maint_table().map_or((CMaintRelObs::default(), 0), |table| {
+                        let queue = table.read();
+                        let _ = maintenance_reads::resource_id(0);
+                        let obs = queue.rel_obs(my_db_id(), relid).copied().unwrap_or_default();
+                        (obs, queue.next_run(my_db_id(), relid).unwrap_or(0))
+                    });
                     let trig = sift_rs_maint_derived_trigger_name(u32::from(obs.last_trigger));
                     v[0] = obs.runs as usize;
                     v[1] = obs.total_bytes_written as usize;
@@ -550,12 +505,8 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                             out = d;
                         });
                     }
-                    let m = sift_maint_table();
-                    if !m.is_null() {
-                        let p = fetch_shmem_ptrs(m);
-                        for (i, slot) in v.iter_mut().enumerate() {
-                            *slot = (*p[64 + i].cast::<AtomicU64>()).load(Ordering::Relaxed) as usize;
-                        }
+                    if let Some(table) = sift_maint_table() {
+                        v = table.counters().rss.all().map(|n| n.load(Ordering::Relaxed) as usize);
                     }
                     emit_row(4, fc, &v, &nulls)?
                 }

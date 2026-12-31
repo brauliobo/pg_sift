@@ -300,12 +300,9 @@ SiftStatus f2e_worker_state(Relation rel, bool derived, uint32 failures, uint32 
 				 SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		SiftMaintShmem *ms = sift_maint_table();
-		SiftMaintRelState q = {0};
+		SiftMaintRelState q = sift_maint_rel_state(RelationGetRelid(rel));
 		uint32 caught = 0;
 		const char *reason = "";
-		if (ms)
-			q = sift_maint_rel_state(ms, MyDatabaseId, RelationGetRelid(rel));
 		if (derived) {
 			MtDerivedParts dctx = {.index = rel};
 			ErrorData *e = sift_run_in_subxact(mt_derived_parts_cb, &dctx, NULL, NULL, 0);

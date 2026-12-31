@@ -1,11 +1,10 @@
 use crate::guard::opt_slice;
-use crate::hooks::{sift_maint_begin, sift_maint_end};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_maint::step_acct::{
-    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant, classify_unconnected,
-    eval_request_worker, f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
+    EvalRequestWorkerArgs, META_FAILURES_MASK, StayLoopPolicy, StepAccountant, eval_request_worker, f1_in_kind_backoff,
+    f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
 use sift_maint::step_policy::{
     BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch, classify_pg_step_error,
@@ -112,17 +111,6 @@ pub fn sift_rs_drain_stack_pop(db_out: &mut u32) -> bool {
         None => false,
     })
 }
-use crate::hooks::sift_maint_db_mark_rescan;
-pub unsafe extern "C" fn sift_maint_rescan_database(m: *mut sift_abi::HostMaintTable, db: u32) {
-    if m.is_null() {
-        return;
-    }
-    unsafe {
-        sift_maint_begin(m);
-        sift_maint_db_mark_rescan(m, db);
-        sift_maint_end(m);
-    }
-}
 pub unsafe fn sift_rs_maint_build_matches(build: *const c_char, local_build: *const c_char, max_len: usize) -> bool {
     unsafe {
         if build.is_null() || local_build.is_null() {
@@ -146,57 +134,37 @@ pub fn sift_rs_maint_acct_end(peak_aux_out: &mut c_int) -> bool {
     *peak_aux_out = peak;
     was
 }
-pub unsafe fn sift_rs_maint_acct_stop_paced(
-    started_out: *mut i64,
-    written_out: *mut u64,
-    wal_at_out: *mut u64,
-) -> bool {
-    unsafe {
-        let (was, started, written, wal_at) = STEP_ACCT.with(|a| a.borrow_mut().stop_paced());
-        sift_pg_base::guard::write_opt(started_out, started);
-        sift_pg_base::guard::write_opt(written_out, written);
-        sift_pg_base::guard::write_opt(wal_at_out, wal_at);
-        was
-    }
+/// Ends the accounting of a step: whether one ran, when it began, what it wrote and where the WAL was.
+pub fn sift_rs_maint_acct_stop_paced() -> (bool, i64, u64, u64) {
+    STEP_ACCT.with(|a| a.borrow_mut().stop_paced())
 }
-#[derive(Debug)]
-pub struct SiftRsMaintAcctSnapshotArgs {
-    pub cur_wal: u64,
-    pub phase_out: *mut u32,
-    pub done_out: *mut u64,
-    pub total_out: *mut u64,
-    pub written_out: *mut u64,
-    pub objects_out: *mut u64,
-    pub wal_delta_out: *mut u64,
-    pub aux_out: *mut c_int,
-    pub horizon_out: *mut u64,
+/// What the current step has done so far.
+#[derive(Clone, Copy, Debug)]
+pub struct StepSnapshot {
+    pub stepping: bool,
+    pub phase: u32,
+    pub done: u64,
+    pub total: u64,
+    pub written: u64,
+    pub objects: u64,
+    pub wal_delta: u64,
+    pub aux_workers: c_int,
+    pub horizon: u64,
 }
-pub unsafe fn sift_rs_maint_acct_snapshot(
-    SiftRsMaintAcctSnapshotArgs {
-        cur_wal,
-        phase_out,
-        done_out,
-        total_out,
-        written_out,
-        objects_out,
-        wal_delta_out,
-        aux_out,
-        horizon_out,
-    }: SiftRsMaintAcctSnapshotArgs,
-) -> bool {
+pub fn sift_rs_maint_acct_snapshot(cur_wal: u64) -> StepSnapshot {
     STEP_ACCT.with(|cell| {
         let a = cell.borrow();
-        unsafe {
-            sift_pg_base::guard::write_opt(phase_out, a.phase);
-            sift_pg_base::guard::write_opt(done_out, a.done);
-            sift_pg_base::guard::write_opt(total_out, a.total);
-            sift_pg_base::guard::write_opt(written_out, a.written);
-            sift_pg_base::guard::write_opt(objects_out, a.objects);
-            sift_pg_base::guard::write_opt(wal_delta_out, a.wal_delta(cur_wal));
-            sift_pg_base::guard::write_opt(aux_out, a.aux_workers);
-            sift_pg_base::guard::write_opt(horizon_out, a.unsettled_horizon);
+        StepSnapshot {
+            stepping: a.stepping,
+            phase: a.phase,
+            done: a.done,
+            total: a.total,
+            written: a.written,
+            objects: a.objects,
+            wal_delta: a.wal_delta(cur_wal),
+            aux_workers: a.aux_workers,
+            horizon: a.unsettled_horizon,
         }
-        a.stepping
     })
 }
 pub fn sift_rs_maint_blocker_slug(
@@ -413,9 +381,6 @@ pub fn sift_rs_maint_acct_take_last_yielded() -> bool {
 }
 pub fn sift_rs_maint_page_write_cost(pages: u64, needs_wal: bool, blcksz: u64, xlog_image: u64) -> u64 {
     page_write_cost(pages, needs_wal, blcksz, xlog_image)
-}
-pub fn sift_rs_maint_classify_unconnected(terminated: bool, db_valid: bool, sqlstate: c_int) -> u32 {
-    classify_unconnected(terminated, db_valid, sqlstate) as u32
 }
 pub fn sift_rs_maint_f1_backoff_ms(meta_flags: u32, naptime_ms: i64, p0_drain: bool, backoff_limit_ms: i64) -> i64 {
     kind_backoff_ms(meta_flags & META_FAILURES_MASK, naptime_ms, p0_drain, backoff_limit_ms)

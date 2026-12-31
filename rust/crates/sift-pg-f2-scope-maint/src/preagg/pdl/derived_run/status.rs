@@ -102,15 +102,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
     }
 }
 pub(crate) unsafe fn sift_host_derived_note_building(index: *mut sift_abi::HostRel, is_scope: bool) {
-    let db = sift_pdl_my_database();
-    unsafe {
-        crate::host::sift_maint_note_derived_building(
-            crate::host::sift_maint_table(),
-            db,
-            rel_oid(index.cast()),
-            is_scope,
-        );
-    }
+    crate::host::sift_maint_note_derived_building(rel_oid(index.cast()), is_scope);
 }
 pub(crate) unsafe fn sift_host_derived_publish_hooks(
     _index: *mut c_void,

@@ -18,8 +18,8 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::engine::SIFT_GOAL_VACUUM;
 use sift_maint::orch::{
-    EvalLauncherRoundArgs, LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
-    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
+    MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds, eval_vacuum_merge_step, f1_step_should_defer,
+    room_segments_threshold,
 };
 use sift_maint::types::MaintMode;
 use sift_pg_base::abi::engine::CSiftSegEntry;
@@ -143,61 +143,6 @@ pub fn sift_rs_sched_effective_cap(
 ) -> c_int {
     let cap = crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
     MaintServerCfg::clamp_legacy_cap(cap, configured, legacy_workers)
-}
-#[derive(Debug)]
-pub struct SiftRsSchedLauncherActionArgs {
-    pub starts_blocked: bool,
-    pub async_on: bool,
-    pub sgen: u32,
-    pub cleared_gen: u32,
-    pub table_idle: bool,
-    pub tail_deferred: bool,
-    pub horizon_streaming: bool,
-    pub horizon_watchable: bool,
-    pub naptime_ms: i64,
-    pub nap_ms_out: *mut i64,
-}
-pub unsafe fn sift_rs_sched_launcher_action(
-    SiftRsSchedLauncherActionArgs {
-        starts_blocked,
-        async_on,
-        sgen,
-        cleared_gen,
-        table_idle,
-        tail_deferred,
-        horizon_streaming,
-        horizon_watchable,
-        naptime_ms,
-        nap_ms_out,
-    }: SiftRsSchedLauncherActionArgs,
-) -> c_int {
-    unsafe {
-        match eval_launcher_round(EvalLauncherRoundArgs {
-            starts_blocked,
-            async_on,
-            sgen,
-            cleared_gen,
-            table_idle,
-            tail_deferred,
-            horizon_streaming,
-            horizon_watchable,
-            naptime_ms,
-        }) {
-            LauncherAction::SleepUntilWoken => 0,
-            LauncherAction::NapMs(ms) => {
-                if let Some(o) = nap_ms_out.as_mut() {
-                    *o = ms;
-                }
-                1
-            }
-            LauncherAction::KickAndNapMs(ms) => {
-                if let Some(o) = nap_ms_out.as_mut() {
-                    *o = ms;
-                }
-                2
-            }
-        }
-    }
 }
 pub fn sift_rs_sched_should_dispatch_enq(mode: c_int, coalesced: bool, session_bumped: bool) -> bool {
     let m = match mode {

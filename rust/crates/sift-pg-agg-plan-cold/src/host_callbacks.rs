@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<417> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<415> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -329,8 +329,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<417> = sift_pg_base
     crate::plan::join::lookup_found::sift_lookup_reads as *const (),
     crate::plan::maint::scheduler::sift_maint_async_enabled as *const (),
     crate::plan::maint::entry::sift_maint_inputs as *const (),
-    crate::plan::maint::step::sift_maint_rescan_database as *const (),
-    crate::plan::maint::inspect::sift_maint_worker_rss_check as *const (),
     crate::plan::maint::scheduler::sift_maint_workers_disabled as *const (),
     crate::plan::hybrid::bitmask::sift_match_page_next as *const (),
     crate::plan::maint::entry::sift_mops_after_seal as *const (),

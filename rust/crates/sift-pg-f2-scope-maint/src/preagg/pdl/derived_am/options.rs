@@ -352,15 +352,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
             derived_request_rs(index)?;
         }
         sift_pdl_build_result(result, total_rows as usize);
-        let db = sift_pdl_my_database();
-        unsafe {
-            crate::host::sift_maint_clear_job_err(
-                crate::host::sift_maint_table(),
-                db,
-                idx_oid,
-                10, // DERIVED_REFRESH_KIND
-            );
-        }
+        crate::host::sift_maint_clear_job_err(idx_oid, sift_host::pg_consts::SIFT_MK_DERIVED_REFRESH);
         sift_pdl_pg_tbl_track_reindex_build(u64::from(idx_oid), u64::from(conc))?;
         derived_base_close_rs(&mut base, heap)?;
         Ok(result)

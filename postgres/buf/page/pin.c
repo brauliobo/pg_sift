@@ -458,9 +458,7 @@ SiftStatus f2r_refresh_info(Relation rel, RootRefreshInfo *out, SiftErrBuf *err)
 					   am == sift_catalog()->scope_am;
 	); }
 SiftStatus f2r_clear_refresh_error(Relation rel, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (sift_maint_table())
-			sift_maint_clear_job_err(sift_maint_table(), MyDatabaseId, RelationGetRelid(rel),
-									 SIFT_MK_DERIVED_REFRESH);
+		sift_maint_clear_job_err(RelationGetRelid(rel), SIFT_MK_DERIVED_REFRESH);
 	); }
 typedef struct SiftPinPart {
 	SiftF2PartPin *pin;

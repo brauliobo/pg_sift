@@ -66,6 +66,7 @@ BYTEAOID
 B_AUTOVAC_WORKER
 B_BACKEND
 B_BG_WORKER
+BackendPidGetProc
 BackendType
 BackgroundWorker
 BackgroundWorkerHandle

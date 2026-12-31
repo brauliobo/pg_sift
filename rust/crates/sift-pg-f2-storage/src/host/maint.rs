@@ -24,7 +24,7 @@ rs_safe fn sift_maint_last_run(rel: u32, kind: u32) -> i64;
 c_safe fn sift_maint_note_tail_deferred(db: u32);
 rs_safe fn sift_maint_objects(bytes: u64);
 rs_unsafe fn sift_maint_page_write_cost(rel: *mut sift_abi::HostRel, pages: u64) -> u64;
-rs_unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor);
+rs_safe fn sift_maint_set_cursor(claim: &CMaintClaim, cursor: &CMaintCursor);
 rs_safe fn sift_maint_skip(why: u32);
 rs_safe fn sift_maint_skip_until(why: u32, horizon: u64);
 c_safe fn sift_maint_stage(phase: u32, done: u64, total: u64);
@@ -36,13 +36,8 @@ c_safe fn sift_maint_step_end();
 rs_safe fn sift_maint_step_note_cut();
 c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 c_safe fn sift_maint_written(bytes: u64);
-rs_unsafe fn sift_maint_clean_get(
-    db: u32,
-    spc: u32,
-    relnum: u32,
-    out: *mut sift_pg_core::sys::runtime::maint::sched::CMaintCleanStamp,
-) -> bool;
-rs_unsafe fn sift_maint_clean_set(stamp: *const sift_pg_core::sys::runtime::maint::sched::CMaintCleanStamp);
+rs_safe fn sift_maint_clean_get(db: u32, spc: u32, relnum: u32) -> Option<sift_maint::sched_abi_types::CMaintCleanStamp>;
+rs_safe fn sift_maint_clean_set(stamp: &sift_maint::sched_abi_types::CMaintCleanStamp);
 rs_safe fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int;
 c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
 rs_unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void);

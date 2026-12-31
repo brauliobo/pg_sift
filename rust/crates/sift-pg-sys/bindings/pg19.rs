@@ -7732,6 +7732,7 @@ unsafe extern "C-unwind" {
     pub fn LogAccessExclusiveLock(dbOid: Oid, relOid: Oid);
     pub fn TransactionIdIsInProgress(xid: TransactionId) -> bool;
     pub fn GetOldestNonRemovableTransactionId(rel: Relation) -> TransactionId;
+    pub fn BackendPidGetProc(pid: ::core::ffi::c_int) -> *mut PGPROC;
     pub static mut MyProc: *mut PGPROC;
     pub static mut LockTimeout: ::core::ffi::c_int;
     pub fn SharedFileSetInit(fileset: *mut SharedFileSet, seg: *mut dsm_segment);

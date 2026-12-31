@@ -316,8 +316,7 @@ SIFT_PG_LEAF(sift_test_pg_memory,
 			cb->func = ct_serial_rel;
 			cb->arg = arg_p0;
 			MemoryContextRegisterResetCallback((MemoryContext) arg_p0, cb);
-		} else if (arg_n1 == 7)
-			(void) sift_maint_worker_rss_check(sift_maint_table(), (SiftRssReleaseReport *) arg_p0);
+		}
 	} else if (arg_n0 == 7) {
 		const char *name = (const char *) arg_p0;
 		const char *desc = (const char *) (*arg_p1);

@@ -59,7 +59,7 @@ extern void (*const sift_vtbl_table_am[])(void);
 #define sift_meta_plan_cache_end_glob ((void (*)(bool keep_for_glob)) sift_vtbl_f2_storage_host_pg[226])
 #define sift_meta_quarantine_ops ((const SiftInspectOps * (*)(SiftMetaPeek peek)) sift_vtbl_runtime_crt[31])
 #define sift_quar_meta_info ((bool (*)(Relation index, int *sqlerrcode, char *reason, Size reason_len)) sift_vtbl_runtime_crt_host[7])
-#define sift_quarantine_planned ((void (*)(Relation index)) sift_vtbl_agg_plan_host_pg[345])
+#define sift_quarantine_planned ((void (*)(Relation index)) sift_vtbl_agg_plan_host_pg[343])
 #define sift_rel_label ((const char * (*)(Oid relid)) sift_vtbl_runtime_crt[13])
 #define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[57])
 #define sift_standby_sender_active ((bool (*)(const struct WalSnd *w)) sift_vtbl_runtime_maint[17])

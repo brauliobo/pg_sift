@@ -12,8 +12,9 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
             return Ok(());
         }
         if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
-            use crate::shm::maint::types::{CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
-            crate::maint::runtime::sift_maint_enqueue_here(&CMaintReq {
+            use sift_host::pg_consts::{SIFT_MAINT_TIER_DEFAULT, SIFT_MK_QUARANTINE_MARK};
+            use sift_maint::sched::request::CMaintReq;
+            crate::maint::runtime::enqueue(&CMaintReq {
                 db: crate::maint::my_db_id(),
                 rel: relid,
                 kind: SIFT_MK_QUARANTINE_MARK,

@@ -55,8 +55,8 @@ pub use sched::HeapKind;
 pub use standby::{ReplicationKind, STANDBY_SLOW_LAG, WalSenderSample, WalSenderState, blocks_tail, evaluate_senders};
 pub use step_fsm::kind_backoff_us;
 pub use types::{
-    CleanStamp, MAINT_DEFER_STARVE_US, MAINT_SLOTS, MAX_WORKERS, MaintKind, MaintMode, MaintPhase, MaintPool,
-    PacerTier, SkipReason, SlotState, StepOutcome, pool_of_tier,
+    MAINT_DEFER_STARVE_US, MAINT_SLOTS, MAX_WORKERS, MaintKind, MaintMode, MaintPhase, MaintPool, PacerTier,
+    SkipReason, SlotState, StepOutcome, pool_of_tier,
 };
 pub use vacuum_policy::{VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap};
 pub use wal_budget::{WalRateBucket, f2_step_budget, pace_deadline_us, pace_units};

@@ -10,7 +10,7 @@ publish.workspace = true
 default = []
 host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg"]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed"]
-testing = ["sift-pg-base/testing"]
+testing = ["sift-pg-base/testing", "sift-maint/testing"]
 sb-shift-3 = ["sift-pg-base/sb-shift-3"]
 simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none"]
 have-lz4 = ["sift-pg-base/have-lz4"]
@@ -31,6 +31,9 @@ sift-quarantine.workspace = true
 sift-maint.workspace = true
 sift-f1-store.workspace = true
 sift-col-am.workspace = true
+
+[dev-dependencies]
+sift-maint = { workspace = true, features = ["testing"] }
 
 # C-ABI unsafe boundary shared by the sift-pg-* crates.
 [lints.rust]

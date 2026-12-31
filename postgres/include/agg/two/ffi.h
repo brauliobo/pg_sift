@@ -434,11 +434,11 @@ typedef struct SiftTwoSharedArm
 } SiftTwoSharedArm;
 #define sift_agg_two_ext_plan_f2 ((bool (*)(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner, const List *sub_tlist, const List *inner_tlist, int id_attno, int unused_left_dim, bool allow_vqual, bool allow_month, const List *spine_cell_keys, const List *spine_join_keys, SiftTwoExtPlan *out)) sift_vtbl_agg_plan_host_pg[266])
 extern void sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims);
-#define sift_two_unused_left_dim ((int (*)(const SiftAggExt *x, const List *states)) sift_vtbl_agg_plan_host_pg[395])
-#define sift_two_bind_dead_lookup_plan ((void (*)(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookup *lookup, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[394])
+#define sift_two_unused_left_dim ((int (*)(const SiftAggExt *x, const List *states)) sift_vtbl_agg_plan_host_pg[393])
+#define sift_two_bind_dead_lookup_plan ((void (*)(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookup *lookup, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[392])
 #define SIFT_UN_ELEMS_MAX	16
 typedef struct SiftUnPairs SiftUnPairs;
-#define sift_un_pairs_new ((SiftUnPairs *(*)(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused)) sift_vtbl_agg_plan_host_pg[408])
+#define sift_un_pairs_new ((SiftUnPairs *(*)(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused)) sift_vtbl_agg_plan_host_pg[406])
 typedef enum SiftUnFnAt
 {
 	SIFT_UN_FN_JOIN,			/* of a lateral relation: when a key, condition or group first reads the element, else once the pair passed the conditions of the join (late_row) */

@@ -1,5 +1,5 @@
 //! Pure-Rust maintenance scheduler candidate-picking data structures:
-//! deferred-database bloom filter (`CDeferDbs`), claim admission table
+//! claim admission table
 //! (`CAdmission`), frontier min-heap (`HeapFrontier`), and open-addressed
 //! database/claim lookup helpers (`#![forbid(unsafe_code)]`).
 
@@ -14,47 +14,8 @@ pub const CLAIM_RELATION_BIT: u32 = 0x8000_0000;
 pub const CLAIM_HEAVY_BIT: u32 = 0x4000_0000;
 pub const CLAIM_INDEX_MASK: u32 = CLAIM_HEAVY_BIT - 1;
 pub const PICK_FRONTIER_CAP: usize = 512;
-pub const DEFER_DBS_MAX: usize = 64;
 
-/// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDeferDbs {
-    pub db: [u32; DEFER_DBS_MAX],
-    pub n: i32,
-    pub overflow: bool,
-    pub cold_exhausted: bool,
-    pub _pad: [u8; 2],
-    pub overflow_probes: u32,
-    pub overflow_bloom: [u64; 8],
-    pub skip: u32,
-    pub _pad2: u32,
-    pub ready_by: i64,
-}
-
-const _: () = assert!(core::mem::size_of::<CDeferDbs>() == 352);
-
-impl CDeferDbs {
-    pub fn has(&self, db: u32) -> bool {
-        let count = (self.n.max(0) as usize).min(DEFER_DBS_MAX);
-        if self.db[..count].contains(&db) {
-            return true;
-        }
-        if self.cold_exhausted {
-            return true;
-        }
-        if self.overflow {
-            let h1 = (fmix32(db) & 511) as usize;
-            let h2 = (fmix32(db ^ 0x9e37_79b9) & 511) as usize;
-            return ((self.overflow_bloom[h1 >> 6] >> (h1 & 63)) & 1) != 0
-                && ((self.overflow_bloom[h2 >> 6] >> (h2 & 63)) & 1) != 0;
-        }
-        false
-    }
-}
-
-/// Exact 4112-byte mirror of `SiftMaintAdmission` in `src/core/maint/ffi.h`.
-#[repr(C)]
+/// What decides whether a queued request may run now.
 #[derive(Copy, Clone, Debug)]
 pub struct CAdmission {
     pub claims: [u32; PICK_CLAIM_SLOTS],
@@ -62,8 +23,6 @@ pub struct CAdmission {
     pub derived_avail: i32,
     pub now: i64,
 }
-
-const _: () = assert!(core::mem::size_of::<CAdmission>() == 4112);
 
 #[inline]
 pub fn defer_starved(first_due: i64, now: i64) -> bool {

@@ -1,6 +1,5 @@
 use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 use crate::abi::pg_types::CErrorDataHead;
-use crate::shm::maint::types;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::pg::{externs, server};
 use sift_pg_base::sys;
@@ -24,7 +23,6 @@ safe_reads! {
     transaction_in_progress(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdIsInProgress(p0));
     transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && sift_pg_sys::pg::TransactionIdDidAbort(p0));
     kill(p0: i32) -> u64 => { externs::kill(p0 as c_int, 15); 1 };
-    shm_my_procno() -> u64 => sift_pg_sys::pg::MyProcNumber as i64 as u64;
     max_wal_senders() -> u64 => raw::max_wal_senders as i64 as u64;
     data_directory() -> *const c_char => raw::DataDir;
     config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const raw::ConfigReloadPending) != 0);
@@ -45,9 +43,10 @@ safe_reads! {
     proc_exit(p0: i32) -> u64 => { raw::proc_exit(p0); 1 };
     reset_latch() -> u64 => { sift_pg_agg_exec::abi::pg_sys::ResetLatch(sift_pg_agg_exec::abi::pg_sys::MyLatch); 1 };
 }
-#[inline]
-pub(super) fn server_host() -> *const types::CMaintHost {
-    &raw const raw::sift_maint_server_host
+/// Whether another process waits for a lock on this relation that this one holds.
+pub(super) fn is_lock_waited_for(db: u32, rel: u32) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: reads the locks of this process; an error comes back as a result.
+    Ok(sift_pg_base::pg::guard(|| unsafe { lock_has_waiter(db, rel) })? != 0)
 }
 mod raw {
     use super::*;
@@ -57,7 +56,6 @@ mod raw {
         pub(super) static ConfigReloadPending: c_int;
         pub(super) static MyBEEntry: *mut u8;
         pub(super) static MaxBackends: c_int;
-        pub(super) static sift_maint_server_host: types::CMaintHost;
         pub(super) fn proc_exit(code: c_int);
     }
 }
@@ -75,8 +73,6 @@ generic_reads! {
     unlock_page(p0: *const T, p1: i32) -> u64 => { externs::UnlockPage(crate::ffi_ptr(p0), SIFT_MAINT_LOCK_BLKNO, p1 as c_int); 1 };
     sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
     isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(crate::ffi_ptr(p0), true); 1 };
-    tranche_new(p0: *const T) -> u64 => externs::sift_pg_tranche_new(p0.cast()) as i64 as u64;
-    tranche_register(p0: i32, p1: *const T) -> u64 => { externs::sift_pg_tranche_register(p0 as c_int, p1.cast()); 1 };
 }
 
 unsafe extern "C" {
@@ -104,8 +100,6 @@ unsafe extern "C" {
     pub(super) safe fn blcksz() -> u64;
     #[link_name = "sift_pg_maint_read_relation_needs_wal"]
     pub(super) fn relation_needs_wal(p0: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_find_option"]
-    pub(super) safe fn find_option() -> u64;
     #[link_name = "sift_pg_maint_read_instr_time_set_current"]
     pub(super) safe fn instr_time_set_current() -> u64;
     #[link_name = "sift_pg_maint_read_sched_getaffinity"]
@@ -117,31 +111,17 @@ unsafe extern "C" {
     #[link_name = "sift_pg_maint_read_spin_lock_acquire"]
     pub(super) fn spin_lock_acquire(p0: i32, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_oid_is_valid"]
-    pub(super) safe fn oid_is_valid(p0: u32, p1: u32) -> u64;
+    fn lock_has_waiter(db: u32, rel: u32) -> u64;
     #[link_name = "sift_pg_maint_read_pg_nargs"]
     pub(super) fn pg_nargs(p0: *const c_void, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_strstr"]
     pub(super) fn strstr(p0: *const c_void, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_resource_id"]
     pub(super) safe fn resource_id(p0: i32) -> u64;
-    #[link_name = "sift_pg_maint_read_shm_lock"]
-    pub(super) fn shm_lock(p0: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_shm_lock_shared"]
-    pub(super) fn shm_lock_shared(p0: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_shm_unlock"]
-    pub(super) fn shm_unlock(p0: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_maint_options"]
     pub(super) fn maint_options(p0: *const c_void) -> *const super::CMaintOptions;
     #[link_name = "sift_pg_maint_read_u64set_probe"]
     pub(super) fn u64set_probe(p0: *const c_void, p1: u64) -> u64;
-    #[link_name = "sift_pg_maint_read_test_watch"]
-    pub(super) fn test_watch(p0: *const c_void, p1: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_maint_test_watch_attempt"]
-    pub(super) fn maint_test_watch_attempt(p0: *const c_void, p1: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_maint_worker_by_pid"]
-    pub(super) fn maint_worker_by_pid(p0: *const c_void, p1: *const c_void) -> u64;
-    #[link_name = "sift_pg_maint_read_pg_atomic_fetch_add_u64"]
-    pub(super) fn pg_atomic_fetch_add_u64(p0: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_merge_locked"]
     pub(super) fn has_merge_callback(p0: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_pid"]

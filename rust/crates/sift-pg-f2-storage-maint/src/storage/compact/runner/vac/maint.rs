@@ -168,7 +168,7 @@ impl CompactWalkHost for PgMaintHost<'_> {
             pg_try(move || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan);
                 #[cfg(feature = "testing")]
-                let settle = (*claim).kind == SIFT_MK_L0_SETTLE;
+                let settle = (*claim).kind as i32 == SIFT_MK_L0_SETTLE;
                 #[cfg(feature = "testing")]
                 let (mut l0_before, mut wal_before, mut fpi_before, out_before) = (0u64, 0u64, 0i64, w);
                 #[cfg(feature = "testing")]
@@ -375,7 +375,9 @@ impl MaintStepHost for PgMaintHost<'_> {
     fn set_cursor(&mut self, cursor: &VacMaintCursor) -> Result<(), SiftError> {
         let cc = cur_to_c(cursor);
         let claim = self.ctx.claim;
-        unsafe { pg_try_void(move || sift_maint_set_cursor(claim.cast(), (&raw const cc).cast())) }
+        // SAFETY: the context holds a live claim.
+        let claim = unsafe { &*claim };
+        pg_try_void(move || sift_maint_set_cursor(claim, &cc))
     }
 
     fn track_seal_step(&mut self, is_probe: bool, enqueued_at: i64) -> Result<i32, SiftError> {

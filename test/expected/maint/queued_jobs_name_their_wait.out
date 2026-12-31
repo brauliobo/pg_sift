@@ -21,6 +21,9 @@ SELECT job, queued, blocker, blocked_until = next_run_at AS deadline_is_next_run
 	   last_skip, last_outcome, claims, committed_steps + idle_steps AS ended, first_due <= now() AS first_due_known
 FROM sift_internal.maint_queue() WHERE relation = 'events_roll'::regclass;
 derived_refresh|t|debounce|t|t|||0|0|t
+SELECT o.next_run_at = q.next_run_at AS same_next_run
+FROM sift_internal.rel_observability('events_roll'::regclass) o, sift_internal.maint_queue() q WHERE q.relation = 'events_roll'::regclass;
+t
 SELECT kind, job, blocker, blocked_until IS NOT NULL AS has_deadline FROM sift.activity() WHERE relation = 'events_roll'::regclass;
 queued|derived_refresh|debounce|t
 INSERT INTO events SELECT i, i % 8, i % 17 FROM generate_series(4225, 6144) i;

@@ -33,7 +33,7 @@ pub use crate::f2::storage::compact::runner::pg_try::CSiftCompactGroup;
 const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
 use crate::f2::storage::compact::runner::vac::req_plan_api::vac_maint_enq_one_try;
-use crate::host::sift_maint_req_merge;
+use crate::host::CMaintReq;
 sift_pg_base::pg_backend_local! {
     static REQ_QUEUE: RefCell<MaintReqQueue> = RefCell::new(MaintReqQueue::new());
 }
@@ -55,7 +55,10 @@ pub(crate) unsafe fn sift_rs_vac_req_push(
         let key = AskedKey { rel, kind, part_id };
         let inserted = REQ_QUEUE.with(|q| {
             q.borrow_mut().insert_or_merge(key, db, slice.to_vec(), |prev, incoming| {
-                sift_maint_req_merge(prev.as_mut_ptr().cast(), incoming.as_ptr().cast());
+                let (prev, incoming) = (prev.as_mut_ptr().cast::<CMaintReq>(), incoming.as_ptr().cast::<CMaintReq>());
+                let mut merged = prev.read_unaligned();
+                merged.merge(&incoming.read_unaligned());
+                prev.write_unaligned(merged);
             })
         });
         sift_pg_base::guard::write_opt(inserted_out, inserted);

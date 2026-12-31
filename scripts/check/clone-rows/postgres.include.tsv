@@ -64,7 +64,6 @@
 15	struct	SiftHybClassItem
 16	struct	SiftLiveCubeKey
 14	struct	SiftMaintReq
-24	struct	SiftMaintRow
 10	struct	SiftManifestWalk
 8	struct	SiftMemberPostBlock
 38	struct	SiftP1ColSummary

@@ -1,4 +1,4 @@
-9774
+9798
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -10,3 +10,4 @@
 +19	test builds stop at a misaligned pointer or an impossible size and name the caller
 +5	bug fix: sift.check reports rows that are stored twice
 +363	safe handles for index scans, tested against a server, the routine of an index access method and the typed table of settings; code from C and four crates goes for them
++24	the read guard of a typed lock in shared memory

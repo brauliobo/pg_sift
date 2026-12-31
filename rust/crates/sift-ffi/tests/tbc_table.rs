@@ -31,67 +31,8 @@ use sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_remove;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_swap_cur;
 use sift_pg_runtime::shm::lease::sift_lease_slot_count;
-use sift_pg_runtime::shm::maint::db::sift_maint_mode;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_aged_score;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_job_name;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_kind_of_name;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_kind_tier;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_phase_name;
-use sift_pg_runtime::shm::maint::jobs::sift_maint_score;
-use sift_pg_runtime::shm::maint::snapshot::sift_maint_outcome_name;
-use sift_pg_runtime::shm::maint::snapshot::sift_maint_skip_name;
-use sift_pg_runtime::shm::maint::types::SIFT_MAINT_MODE_DYNAMIC;
-use sift_pg_runtime::shm::maint::types::SIFT_MAINT_MODE_LAUNCHER;
-use sift_pg_runtime::shm::maint::types::SIFT_MAINT_MODE_LOCAL;
-use sift_pg_runtime::shm::maint::types::SIFT_MAINT_MODE_OFF;
-use sift_pg_runtime::shm::maint::types::SIFT_MK_COMPACT_PART;
-use sift_pg_runtime::shm::maint::types::SIFT_MK_N;
-use sift_pg_runtime::shm::maint::types::SIFT_MK_QUARANTINE_MARK;
-use sift_pg_runtime::shm::maint::types::SIFT_MK_SLAB_FLUSH;
-use sift_pg_runtime::shm::maint::types::SIFT_MK_TAIL_SHRINK;
-use sift_pg_runtime::shm::maint::types::SIFT_TIER_P0;
-use sift_pg_runtime::shm::maint::types::SIFT_TIER_P1;
-use sift_pg_runtime::shm::maint::types::SIFT_TIER_P2;
-use sift_pg_runtime::shm::maint::types::SIFT_TIER_P3;
 use sift_pg_runtime::shm::tbl_vm_lease::sift_rs_vm_fractions;
 use sift_shm::RelFileLocator;
-
-#[test]
-fn maint_jobs_names_tiers_and_aging() {
-    assert_eq!(sift_maint_kind_tier(SIFT_MK_QUARANTINE_MARK), SIFT_TIER_P0);
-    assert_eq!(sift_maint_kind_tier(SIFT_MK_SLAB_FLUSH), SIFT_TIER_P0);
-    assert_eq!(sift_maint_kind_tier(SIFT_MK_COMPACT_PART), SIFT_TIER_P1);
-    assert_eq!(sift_maint_kind_tier(SIFT_MK_TAIL_SHRINK), SIFT_TIER_P3);
-
-    // SAFETY: `sift_maint_job_name` returns static NUL-terminated C string.
-    let name = unsafe { CStr::from_ptr(sift_maint_job_name(SIFT_MK_COMPACT_PART, SIFT_TIER_P1)) };
-    assert_eq!(name.to_str().ok(), Some("compact_l1"));
-    // SAFETY: valid C string literals.
-    unsafe {
-        assert_eq!(sift_maint_kind_of_name(c"compact_l1".as_ptr()), SIFT_MK_COMPACT_PART);
-        assert_eq!(sift_maint_kind_of_name(c"does_not_exist".as_ptr()), SIFT_MK_N);
-    }
-
-    // SAFETY: static C strings.
-    unsafe {
-        assert_eq!(CStr::from_ptr(sift_maint_phase_name(0)).to_str().ok(), Some("queued"));
-        assert_eq!(CStr::from_ptr(sift_maint_skip_name(0)).to_str().ok(), Some("none"));
-        assert_eq!(CStr::from_ptr(sift_maint_outcome_name(0)).to_str().ok(), Some("done"));
-    }
-
-    assert_eq!(sift_maint_score(SIFT_TIER_P0, 0), 10000);
-    assert_eq!(sift_maint_score(SIFT_TIER_P0, 99999), 29999);
-    assert_eq!(sift_maint_score(SIFT_TIER_P2, 100), 300);
-    // P0 never ages; P2 ages by 1000 per minute capped at 9999.
-    assert_eq!(sift_maint_aged_score(10000, SIFT_TIER_P0, 0, 120_000_000), 10000);
-    assert_eq!(sift_maint_aged_score(200, SIFT_TIER_P2, 0, 120_000_000), 2200);
-    assert_eq!(sift_maint_aged_score(200, SIFT_TIER_P2, 0, 60_000_000_000), 9999);
-
-    assert_eq!(sift_maint_mode(false, true, true, 4), SIFT_MAINT_MODE_OFF);
-    assert_eq!(sift_maint_mode(true, false, false, 4), SIFT_MAINT_MODE_LOCAL);
-    assert_eq!(sift_maint_mode(true, false, true, 4), SIFT_MAINT_MODE_DYNAMIC);
-    assert_eq!(sift_maint_mode(true, true, true, 4), SIFT_MAINT_MODE_LAUNCHER);
-}
 
 #[test]
 fn shm_lease_slot_scaling() {

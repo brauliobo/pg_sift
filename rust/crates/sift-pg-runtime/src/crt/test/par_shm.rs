@@ -399,26 +399,21 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let rel = fc_oid(fc, 0)?;
             let iters = fc_i64(fc, 1)?;
             let what = fc_i32(fc, 2)?;
-            let info = unsafe { pg_leaf!(TestMaintenance; n0: 6).try_run()? };
-            let mut req = [0u8; 104];
-            req[0..4].copy_from_slice(&info.n1.to_ne_bytes());
-            req[4..8].copy_from_slice(&rel.to_ne_bytes());
-            req[8..12].copy_from_slice(&(SIFT_MK_COMPACT_PART as i32).to_ne_bytes());
-            req[12..16].copy_from_slice(&SIFT_MAINT_TIER_DEFAULT.to_ne_bytes());
-            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: req.as_mut_ptr()).try_run()? };
-            if a.p0.is_null() {
-                return Err(ct_err("sift test: the maintenance queue is not there"));
-            }
+            let table = crate::maint::runtime::sift_maint_table()
+                .ok_or_else(|| ct_err("sift test: the maintenance queue is not there"))?;
+            let req = sift_maint::sched::request::CMaintReq {
+                db: crate::maint::my_db_id(),
+                rel,
+                kind: SIFT_MK_COMPACT_PART as u32,
+                tier: SIFT_MAINT_TIER_DEFAULT,
+                ..Default::default()
+            };
             let start = GetCurrentTimestamp();
             for n in 0..iters {
                 if what == 0 {
-                    a.n1 = 1;
-                    a.p1 = req.as_mut_ptr().cast();
-                    unsafe { a.try_call()? };
+                    table.enqueue(&req);
                 } else {
-                    a.n1 = 9;
-                    a.n2 = rel.wrapping_add((n & 63) as u32);
-                    unsafe { a.try_call()? };
+                    crate::maint::table::note_heat(rel.wrapping_add((n & 63) as u32));
                 }
                 if (n & 1023) == 0 {
                     pg_f1_check_int()?;

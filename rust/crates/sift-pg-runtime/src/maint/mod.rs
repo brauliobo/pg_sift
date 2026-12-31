@@ -9,27 +9,24 @@ pub mod pace_crash;
 pub mod pacer;
 pub mod runtime;
 pub mod runtime_loops;
-pub mod sched;
 pub mod step_drain;
 pub mod step_drain_ops;
+pub mod table;
 pub mod vacuum;
 pub(crate) use crate::abi::consts::{
     ACCESS_SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES,
-    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_REL_HOLDS,
-    SIFT_MEM_MIN_MAINT_BYTES, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE,
-    SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
-    SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
+    SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MEM_MIN_MAINT_BYTES,
+    SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP,
+    SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
+    SIFT_WK_TBL_SETTLE,
 };
 use ::core::ffi::{c_int, c_void};
-use ::core::ptr;
 use sift_host::SiftError;
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) use sift_pg_table::types::RELPERSISTENCE_TEMP;
 pub(crate) const PGC_S_DATABASE: u64 = 6;
 pub(crate) const PGC_S_USER: u64 = 7;
-pub(crate) const SIFT_MAINT_SLOTS: usize = 65_536;
 pub(crate) const SIFT_MAINT_IDLE_NAPS: i32 = 2;
-pub(crate) const SIFT_MAINT_YIELD_CHECK_US: i64 = 100_000;
 pub(crate) const SIFT_STANDBY_DEFER_LAG: u64 = 64 * 1024 * 1024;
 pub(crate) const SIFT_F2_PACE_UNIT_PAGES: u64 = 16;
 pub(crate) const SIFT_PACE_FULL: u32 = 0;
@@ -40,7 +37,6 @@ pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
 pub(crate) use sift_pg_base::abi::engine::SIFT_WK_BM25_READ_PROMOTE;
 pub(crate) const SIFT_WK_COL_READ_PROMOTE: u32 = 3;
 pub(crate) use crate::abi::consts::SIFT_DTRIG_NONE;
-pub(crate) const SIFT_MAINT_REAPED: i32 = 6;
 /// Mirror of `SiftMaintOptions` (`src/core/sift.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -61,16 +57,6 @@ pub struct CBackendActivity {
     pub pid: c_int,
     pub activity_at: i64,
 }
-unsafe extern "C" {
-    pub(crate) fn sift_maint_shmem_ptrs(m: *mut sift_abi::HostMaintTable, ptrs: *mut *mut c_void);
-    pub(crate) fn sift_maint_shmem_size() -> usize;
-    pub(crate) fn sift_maint_shmem_init(
-        m: *mut sift_abi::HostMaintTable,
-        tranche_id: c_int,
-        max_workers: u32,
-        naptime_ms: u32,
-    );
-}
 pub(crate) use crate::crt::host::cache_prog::{sift_cache_discard_all, sift_cache_total_bytes};
 pub(crate) use crate::crt::host::runtime::sift_part_lock_held;
 pub(crate) use crate::crt::host::sql_inspect::sift_may_read_stats;
@@ -85,13 +71,6 @@ pub(crate) unsafe fn sift_dir_clear_order(snap: *const c_void, order: *mut c_int
 #[inline]
 pub(crate) unsafe fn sift_dir_free(snap: *mut c_void) {
     unsafe { crate::f1::store::store_abi2::sift_dir_free(snap.cast()) }
-}
-pub(crate) type ShmemPtrs = [*mut c_void; 95];
-#[inline]
-pub(crate) fn fetch_shmem_ptrs(m: *mut sift_abi::HostMaintTable) -> ShmemPtrs {
-    let mut ptrs = [ptr::null_mut(); 95];
-    unsafe { sift_maint_shmem_ptrs(m, ptrs.as_mut_ptr()) };
-    ptrs
 }
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
@@ -126,10 +105,6 @@ pub(crate) fn wal_bytes_now() -> u64 {
     maintenance_reads::pg_wal_usage()
 }
 #[inline]
-pub(crate) fn server_host_ptr() -> *const crate::shm::maint::types::CMaintHost {
-    maintenance_reads::server_host()
-}
-#[inline]
 pub(crate) fn rel_id(rel: *const c_void) -> u32 {
     unsafe { maintenance_reads::relation_get_relid(rel) as u32 }
 }
@@ -142,14 +117,14 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) };
     sift_pg_agg_plan::plan::bridge::support::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
 }
-pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMaintTable {
+pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> Option<table::Table> {
     pg_call(|| crate::maint::pg::pqsignal(sig_die));
     step_drain_ops::sift_maint_check_worker_build();
-    let m = runtime::sift_maint_table();
-    if m.is_null() {
+    let table = runtime::sift_maint_table();
+    if table.is_none() {
         let _ = maintenance_reads::proc_exit(0);
     }
-    m
+    table
 }
 pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
     if maintenance_reads::my_beentry() == 0 {
@@ -170,7 +145,7 @@ pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<63> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<57> = sift_pg_base::FnTable([
     core::sift_maint_lock as *const (),
     core::sift_maint_options_written as *const (),
     core::sift_maint_unlock as *const (),
@@ -201,7 +176,6 @@ pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<63> = sift_pg_base::Fn
     runtime::sift_maint_diag as *const (),
     runtime::sift_maint_here_available as *const (),
     runtime::sift_maint_record_build as *const (),
-    runtime::sift_maint_table as *const (),
     runtime::sift_maint_wake_here as *const (),
     runtime_loops::sift_maint_stage as *const (),
     runtime_loops::sift_maint_step_active as *const (),
@@ -211,13 +185,8 @@ pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<63> = sift_pg_base::Fn
     runtime_loops::sift_maint_step_can_write_since as *const (),
     runtime_loops::sift_maint_step_end as *const (),
     runtime_loops::sift_maint_step_spent as *const (),
-    sched::sift_maint_begin as *const (),
-    sched::sift_maint_end as *const (),
-    sched::sift_maint_heat_note as *const (),
-    sched::sift_maint_idx_init as *const (),
-    sched::sift_maint_tail_cursor as *const (),
-    sched::sift_maint_tail_cursor_set as *const (),
-    sched::sift_maint_worker_exit as *const (),
+    table::sift_maint_tail_cursor as *const (),
+    table::sift_maint_tail_cursor_set as *const (),
     step_drain::sift_maint_relation_step as *const (),
     step_drain::sift_maint_step_failed as *const (),
     step_drain::sift_maint_step_lock_waiter as *const (),

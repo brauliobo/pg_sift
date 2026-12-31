@@ -1,7 +1,6 @@
 use sift_pg_agg_plan::hooks::SysShmHooks;
 pub const SYS_SHM: SysShmHooks = SysShmHooks {
-    sift_maint_db_mark_rescan: crate::sys::shm::maint::db::sift_maint_db_mark_rescan,
-    sift_maint_effective_max: crate::sys::shm::maint::db::sift_maint_effective_max,
+    sift_maint_effective_max: crate::sys::maint::runtime::effective_max,
     sift_rs_qset_add: crate::sys::shm::quar_qset::sift_rs_qset_add,
     sift_shm_dhash_insert_capped: {
         unsafe fn sift_shm_dhash_insert_capped(

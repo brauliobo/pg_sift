@@ -5,7 +5,6 @@ fn host() -> &'static ShmHost {
 }
 sift_pg_base::host_table! {
 ShmHost;
-rs_unsafe fn sift_maint_req_merge(prev: *mut CMaintReq, req: *const CMaintReq);
 rs_unsafe fn sift_comb_pool_init(pool: *mut CCombPool);
 rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool;
 rs_unsafe fn sift_shm_dhash_delete_if(

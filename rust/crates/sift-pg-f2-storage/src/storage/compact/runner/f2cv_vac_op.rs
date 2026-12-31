@@ -2,7 +2,7 @@ use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftManifestRead, CSiftPar
 #[cfg(feature = "testing")]
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec};
 use crate::storage::compact::runner::f2cv_op::sift_f2c_rel_is_table;
-use crate::storage::compact::runner::vac::maint_api::CSiftMaintClaim;
+use crate::storage::compact::runner::vac::maint_api::CMaintClaim;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -326,7 +326,7 @@ pub unsafe fn sift_f2v_maint_read_all(rel: *mut HostRel) -> CSiftManifestRead {
     });
     mr
 }
-pub unsafe fn sift_f2v_maint_read_claim(rel: *mut HostRel, claim: *const CSiftMaintClaim) -> CSiftManifestRead {
+pub unsafe fn sift_f2v_maint_read_claim(rel: *mut HostRel, claim: *const CMaintClaim) -> CSiftManifestRead {
     unsafe {
         if (*claim).part_id == 0 {
             return sift_f2v_maint_read_all(rel);
@@ -342,7 +342,7 @@ pub unsafe fn sift_f2v_maint_read_claim(rel: *mut HostRel, claim: *const CSiftMa
         let found = crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
             rel,
             (*claim).part_id,
-            (*claim).part_key.as_ptr(),
+            (*claim).part_key.raw.as_ptr(),
             entry.cast(),
         );
         #[cfg(feature = "testing")]

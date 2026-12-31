@@ -17,6 +17,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
+use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_worker_rss_check;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -28,16 +29,6 @@ const SIFT_PAR_BUDGET_MIN_SLICE: u64 = 64 * 1024;
 static EXIT_HOOK_REG: AtomicBool = AtomicBool::new(false);
 use crate::crt::memtrack::CMemTracker;
 const _: () = assert!(core::mem::size_of::<CMemTracker>() == 112);
-#[repr(C)]
-#[derive(Default)]
-struct CRssReport {
-    rss_before: u64,
-    rss_after: u64,
-    released: u64,
-    budget: u64,
-    trimmed: bool,
-    _pad: [u8; 7],
-}
 fn tracker_args(op: u32) -> TestMemory {
     let a = pg_leaf!(TestMemory; n1: op, n0: 6);
     a
@@ -398,12 +389,19 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 }
                 drop(chunks);
             }
-            let mut rep = CRssReport::default();
-            let mut a = tracker_args(7);
-            a.p0 = ptr::from_mut(&mut rep).cast();
-            unsafe { a.try_call()? };
-            res_row(fc, &[rep.rss_before, rep.rss_after, rep.released, rep.budget, u64::from(rep.trimmed)], &[false; 5])
-                .map(Some)
+            let rep = sift_maint_worker_rss_check();
+            res_row(
+                fc,
+                &[
+                    rep.rss_before_bytes,
+                    rep.rss_after_bytes,
+                    rep.released_bytes,
+                    rep.budget_bytes,
+                    u64::from(rep.trimmed),
+                ],
+                &[false; 5],
+            )
+            .map(Some)
         }
         _ => Err(ct_err("unknown mem_leak test id")),
     }

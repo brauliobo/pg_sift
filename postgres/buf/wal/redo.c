@@ -81,8 +81,7 @@ bool sift_blk_share_now(Buffer buf)
 }
 bool sift_f2_maintenance_busy(Relation rel) {
 	LOCKTAG		tag, reltag;
-	SiftMaintShmem *m = sift_maint_table();
-	if (m != NULL && sift_maint_rel_claimed(m, MyDatabaseId, RelationGetRelid(rel)))
+	if (sift_maint_rel_claimed(RelationGetRelid(rel)))
 		return true;
 	SET_LOCKTAG_RELATION(reltag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId);
 	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_F2_MAINT_LOCK_BLKNO);

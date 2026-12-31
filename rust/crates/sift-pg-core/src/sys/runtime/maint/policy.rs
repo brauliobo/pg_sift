@@ -1,36 +1,15 @@
-use crate::sys::runtime::maint::sched::maint_kind_from_u8;
 use core::ffi::{CStr, c_char, c_int};
-use core::sync::atomic::AtomicU64;
 use sift_maint::crash::CRASH_LIMIT;
 pub use sift_maint::crash_fs::CCrashReapEvent;
 use sift_maint::crash_fs::{CRASH_SUBDIR, ensure_crash_dir, read_crash_count, unlink_ignore_enoent, write_atomic};
 use sift_maint::horizon::wraparound_urgent;
+use sift_maint::horizon_ring::evaluate_standby_c;
 pub use sift_maint::horizon_ring::{CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample};
-use sift_maint::horizon_ring::{evaluate_standby_c, horizon_ring_lagged, horizon_ring_record};
 use sift_maint::step_fsm::kind_backoff_us;
 use sift_maint::vacuum_policy::{VacuumPolicyAction, VacuumRewritePolicy, rewrite_budget, rewrite_cap};
-use sift_maint::wal_budget::{WalRateBucket, f2_step_budget, pace_deadline_us, pace_units};
+use sift_maint::wal_budget::{f2_step_budget, pace_deadline_us, pace_units};
 use std::fs;
 use std::path::PathBuf;
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_ring_init(r: *mut CStandbyHorizon) {
-    if r.is_null() {
-        return;
-    }
-    unsafe { *r = CStandbyHorizon::default() };
-}
-pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u64) -> bool {
-    if r.is_null() {
-        return false;
-    }
-    horizon_ring_record(unsafe { &*r }, now, raw)
-}
-pub unsafe fn sift_rs_horizon_ring_lagged(r: *const CStandbyHorizon, now: i64, raw: u64) -> u64 {
-    if r.is_null() {
-        return raw;
-    }
-    horizon_ring_lagged(unsafe { &*r }, now, raw)
-}
 pub fn sift_rs_horizon_wraparound_urgent(next_xid: u32, oldest_xid: u32, freeze_max_age: i32) -> bool {
     wraparound_urgent(next_xid, oldest_xid, freeze_max_age.max(0) as u32)
 }
@@ -42,13 +21,6 @@ pub fn sift_rs_f2_pace_units(acc: &mut u64, npages: u64) -> u32 {
 }
 pub fn sift_rs_f2_step_budget(sync_standby_active: bool) -> u64 {
     f2_step_budget(sync_standby_active)
-}
-pub unsafe fn sift_rs_wal_reserve(bucket: *mut u64, now_us: u64, bytes: u64, kbps: i32) -> u64 {
-    if bucket.is_null() {
-        return now_us;
-    }
-    let atom = unsafe { &*bucket.cast::<AtomicU64>() };
-    WalRateBucket::reserve_atomic(atom, now_us, bytes, kbps)
 }
 pub fn sift_rs_standby_evaluate(
     insert_lsn: u64,
@@ -247,7 +219,7 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
             return 1;
         }
         let escalate = crashes >= CRASH_LIMIT;
-        let mk = maint_kind_from_u8(kind);
+        let mk = sift_maint::types::MaintKind::from_u8(kind);
         let backoff_us = if escalate { 0 } else { kind_backoff_us(mk, crashes, naptime_ms) };
         if !events_out.is_null() && emitted < max_events {
             unsafe {

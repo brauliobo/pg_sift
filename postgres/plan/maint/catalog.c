@@ -425,15 +425,6 @@ SiftStatus sift_ile_opfamily_member(uint64 arg0, uint64 arg1, uint64 arg2, uint6
 #include "core/maint/ffi.h"
 #include "core/pg.h"
 #include "postgres/callbacks/plan.h"
-#ifdef SIFT_TESTING
-static inline int sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
-{
-	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
-		if (m->worker[w].state == 2 && m->worker[w].pid == pid)
-			return w;
-	return -1;
-}
-#endif
 typedef struct CWalSenderSample {
 	int32		pid;
 	bool		is_physical, is_catchup_or_streaming;
@@ -472,10 +463,6 @@ uint64 sift_pg_maint_read_blcksz(void) { return (uint64) (BLCKSZ + SizeOfXLogRec
 uint64 sift_pg_maint_read_relation_needs_wal(const void *p0) {
 	Relation	relation = (Relation) p0;
 	return (uint64) RelationNeedsWAL(relation);
-}
-uint64 sift_pg_maint_read_find_option(void) {
-	struct config_generic *g = find_option("sift.async_maintenance", false, true, LOG);
-	return g != NULL ? (uint64) g->source : (uint64) PGC_S_DEFAULT;
 }
 uint64 sift_pg_maint_read_instr_time_set_current(void) {
 	instr_time	now;
@@ -567,11 +554,10 @@ uint64 sift_pg_maint_read_strstr(const void *p0, const void *p1) {
 #ifdef SIFT_TESTING
 	    uint64 *o = (uint64 *) p1;
 		memcpy(o,
-			   (uint64[6]){(uint64) (int64) sift_test_room_segments, sift_test_cut_with_standby,
+			   (uint64[5]){(uint64) (int64) sift_test_room_segments, sift_test_cut_with_standby,
 						   (uintptr_t) sift_test_maint_crash, (uintptr_t) &sift_maint_wait_max_us,
-						   sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bm25_short_dead") != NULL,
-						   (uintptr_t) (p0 ? &((SiftMaintShmem *) p0)->test_watch : NULL)},
-			   48);
+						   sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bm25_short_dead") != NULL},
+			   40);
 #endif
 	return 1;
 }
@@ -590,58 +576,11 @@ uint64 sift_pg_maint_read_resource_id(int p0) {
 #endif
 	return 1;
 }
-uint64 sift_pg_maint_read_shm_lock(const void *p0) { return (sift_shm_lock(&((SiftMaintShmem *) p0)->lock), 1); }
-uint64 sift_pg_maint_read_shm_lock_shared(const void *p0) { return (sift_shm_lock_shared(&((SiftMaintShmem *) p0)->lock), 1); }
-uint64 sift_pg_maint_read_shm_unlock(const void *p0) { return (sift_shm_unlock(&((SiftMaintShmem *) p0)->lock), 1); }
 const SiftMaintOptions * sift_pg_maint_read_maint_options(const void *p0) { return sift_maint_options((Relation) p0); }
 uint64 sift_pg_maint_read_u64set_probe(const void *p0, uint64 p1) {
 	bool		found = false;
 	(void) sift_u64set_probe(p0, p1, &found);
 	return found;
-}
-uint64 sift_pg_maint_read_test_watch(const void *p0, const void *p1) {
-#ifdef SIFT_TESTING
-	{
-				SiftMaintShmem *m = (SiftMaintShmem *) p0;
-				const SiftMaintSlot *sl = p1;
-				if (sl->db == m->test_watch.db && sl->rel == m->test_watch.rel && (m->test_watch.kind == SIFT_MK_N || sl->kind == m->test_watch.kind)) {
-					m->test_watch.enqueued++;
-				}
-			}
-#endif
-	return 1;
-}
-uint64 sift_pg_maint_read_maint_test_watch_attempt(const void *p0, const void *p1) {
-#ifdef SIFT_TESTING
-	{
-				SiftMaintShmem *m = (SiftMaintShmem *) p0;
-				const SiftMaintSlot *sl = p1;
-				if (sl->db == m->test_watch.db && sl->rel == m->test_watch.rel && (m->test_watch.kind == SIFT_MK_N || sl->kind == m->test_watch.kind)) {
-					sift_maint_test_watch_attempt(&m->test_watch, sl->part_id);
-				}
-			}
-#endif
-	return 1;
-}
-uint64 sift_pg_maint_read_maint_worker_by_pid(const void *p0, const void *p1) {
-#ifdef SIFT_TESTING
-    uint64 *o = (uint64 *) p1;
-	{
-				SiftMaintShmem *m = (SiftMaintShmem *) p0;
-				int			sw = sift_maint_worker_by_pid(m, (int) (int64) o[0]);
-				const int  *wakes = (const int *) (uintptr_t) o[1];
-				if (sw >= 0)
-					for (int k = 0; k < (int) (int64) o[2]; k++)
-						pg_atomic_fetch_add_u64(wakes[k] == m->worker[sw].procno ? &m->test_watch.self_wakes : &m->test_watch.peer_wakes, 1);
-			}
-#endif
-	return 1;
-}
-uint64 sift_pg_maint_read_pg_atomic_fetch_add_u64(const void *p0) {
-#ifdef SIFT_TESTING
-	pg_atomic_fetch_add_u64(&((SiftMaintShmem *) p0)->test_watch.idle_rounds, 1);
-#endif
-	return 1;
 }
 uint64 sift_pg_maint_read_merge_locked(const void *p0) { return (((const SiftMaintOps *) p0)->merge_locked != NULL); }
 uint64 sift_pg_maint_read_pid(const void *p0) {

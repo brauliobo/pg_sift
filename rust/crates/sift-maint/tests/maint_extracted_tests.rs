@@ -1,35 +1,8 @@
 use sift_maint::horizon_holds::{HorizonHoldTable, VacuumHoldFrame, VacuumHoldKey};
 use sift_maint::progress_abi_types::{CBoundValue, CProgressHandle, CProgressRow, same_operation};
 use sift_maint::shm_defer::{
-    CMaintDeferDbs, SIFT_MAINT_DEFER_DBS_MAX, SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT, defer_add,
-    defer_has, fast_reserve, is_l0_drain, part_parallel, pool_of_tier,
+    SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT, fast_reserve, is_l0_drain, part_parallel, pool_of_tier,
 };
-
-#[test]
-fn defer_dbs_handles_inline_overflow_and_exhaustion() {
-    let mut d = CMaintDeferDbs::default();
-    assert!(!defer_has(Some(&d), 100));
-    assert!(!defer_has(None, 100));
-
-    for db in 1..=(SIFT_MAINT_DEFER_DBS_MAX as u32) {
-        defer_add(&mut d, db);
-    }
-    assert!(!d.overflow);
-    assert!(defer_has(Some(&d), 1));
-    assert!(defer_has(Some(&d), SIFT_MAINT_DEFER_DBS_MAX as u32));
-
-    // Next insertion triggers overflow bloom.
-    defer_add(&mut d, 99_999);
-    assert!(d.overflow);
-    assert!(defer_has(Some(&d), 99_999));
-
-    // Filling overflow_probes to capacity marks cold_exhausted.
-    for db in 100_000..(100_000 + SIFT_MAINT_DEFER_DBS_MAX as u32 + 10) {
-        defer_add(&mut d, db);
-    }
-    assert!(d.cold_exhausted);
-    assert!(defer_has(Some(&d), 777_777));
-}
 
 #[test]
 fn horizon_hold_table_subxact_commit_abort_and_release() {

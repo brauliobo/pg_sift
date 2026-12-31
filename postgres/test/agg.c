@@ -81,7 +81,6 @@ extern void sift_rs_core_test_cb(uint32 id, void *p0, void *p1, int64 i0, uint64
 static void ct_dsm_noop(SIFT_DSM_INIT_ARGS) {}
 static void ct_dsm_layout(SIFT_DSM_INIT_ARGS) { sift_rs_core_test_cb(0, ptr, NULL, 0, 0); }
 static void ct_exit_lease(int code, Datum arg) { sift_rs_core_test_cb(3, NULL, NULL, code, (uint64) arg); }
-static TimestampTz ct_delayed_now(void) { return GetCurrentTimestamp() + SIFT_MAINT_DEFER_US + USECS_PER_SEC; }
 static bool ct_par_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch pg_attribute_unused(), SiftParGroupBatch *b, SiftErr *err pg_attribute_unused())
 {
 	return sift_rs_core_test_bool_cb(0, arg, b, ((int64) lo << 32) | hi, (uint64) worker);
@@ -244,45 +243,6 @@ SIFT_PG_LEAF(sift_test_pg_maintenance,
 			sift_test_phase_wait_id((int) (*arg_i0));
 		else if ((*arg_n1) == 2)
 			(*arg_b0) = ActiveSnapshotSet();
-	} else if (arg_n0 == 8) {
-		SiftMaintShmem *m = sift_maint_table();
-		SiftMaintHost h = sift_maint_server_host;
-		(*arg_p0) = m;
-		if (m != NULL && (*arg_n1) == 1)
-			(*arg_i0) = (int64) sift_maint_enqueue(m, &h, (const SiftMaintReq *) (*arg_p1));
-		else if (m != NULL && (*arg_n1) == 2)
-			(*arg_b0) = sift_maint_claim(m, &h, MyDatabaseId, (*arg_b0), (SiftMaintClaim *) (*arg_p1));
-		else if (m != NULL && (*arg_n1) == 3) {
-			h.now = ct_delayed_now;
-			(*arg_b0) = sift_maint_complete(m, &h, (const SiftMaintClaim *) (*arg_p1), SIFT_MSTEP_FAILED);
-		} else if ((*arg_n1) == 4)
-			sift_maint_wake_here();
-		else if ((*arg_n1) == 5)
-			(*arg_i0) = (int64) sift_maint_enqueue_here((const SiftMaintReq *) (*arg_p1));
-		else if (m != NULL && (*arg_n1) == 6)
-			(void) sift_maint_snapshot(m, &h, NULL, (SiftMaintStatus *) (*arg_p1));
-		else if ((*arg_n1) == 7)
-			(*arg_i0) = (int64) sift_maint_kind_of_name((const char *) (*arg_p1));
-		else if (m != NULL && (*arg_n1) == 8) {
-			sift_shm_lock(&m->lock);
-			if ((*arg_b0))
-				m->test_watch = *(const SiftMaintTestWatch *) (*arg_p1);
-			*(SiftMaintTestWatch *) (*arg_p1) = m->test_watch;
-			(*arg_u0) = m->stats.coalesced;
-			sift_shm_unlock(&m->lock);
-		} else if (m != NULL && (*arg_n1) == 9)
-			sift_maint_heat_note(m, (Oid) (*arg_n2));
-		else if (m != NULL && (*arg_n1) == 10) {
-			sift_maint_begin(m);
-			sift_maint_db_mark_rescan(m, MyDatabaseId);
-			sift_maint_end(m);
-		} else if (m != NULL && (*arg_n1) == 11) {
-			SiftMaintTicket tk = sift_maint_worker_reserve(m, &h, MyDatabaseId, SIFT_TIER_P0);
-			*(SiftMaintTicket *) (*arg_p1) = tk;
-			if (tk.worker >= 0)
-				(void) sift_maint_worker_started(m, tk, MyDatabaseId, MyProcPid, MyProcNumber);
-		} else if (m != NULL && (*arg_n1) == 12)
-			sift_maint_worker_exit(m, (int) (*arg_i0), MyProcPid);
 	} else if (arg_n0 == 9) {
 		if ((*arg_n1) == 0) {
 			(*arg_b0) = strlcpy(sift_dsm_test_build, (const char *) (*arg_p0), sizeof(sift_dsm_test_build)) < sizeof(sift_dsm_test_build);

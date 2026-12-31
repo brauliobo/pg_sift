@@ -60,7 +60,7 @@ unsafe extern "C" {
         u2: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_pg_maint_dsm_try(p1: *const c_char, u0: *mut u64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_dsm_try(p1: *const c_char, u0: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_index_get_relation(
         i1: i64,
         u1: u64,
@@ -95,7 +95,7 @@ unsafe extern "C" {
         u1: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_pg_maint_maint_run(p0: *mut u8, p1: *mut u8, i1: *mut i64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_pg_maint_maint_run(p1: *mut u8, i1: *mut i64, u1: u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_merge_locked(
         p0: *mut u8,
         p1: *mut HostRel,
@@ -177,9 +177,9 @@ maint_c_void! {
     bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
     pub(super) claim => sift_pg_maint_claim(rel: *mut HostRel, generation: u64);
     pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: *mut HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
-    maint_rescan_database => sift_pg_maint_maint_rescan_database(m: *mut u8);
+    maint_rescan_database => sift_pg_maint_maint_rescan_database();
     maint_step_failed => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
-    maint_wake_here => sift_pg_maint_maint_wake_here(m: *mut u8, which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
+    maint_wake_here => sift_pg_maint_maint_wake_here(which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
     prev_utility => sift_pg_maint_prev_utility(uargs: *mut u8);
     process_config_file_raw => sift_pg_maint_process_config_file(update_vac: u64);
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
@@ -446,9 +446,9 @@ pub(super) unsafe fn dsm_code_id(
     Ok(out != 0)
 }
 #[inline]
-pub(super) unsafe fn dsm_try(name: *const c_char, size: usize, which: u64) -> Result<*mut u8, SiftError> {
+pub(super) unsafe fn dsm_try(name: *const c_char, size: usize) -> Result<*mut u8, SiftError> {
     let mut out = size as u64;
-    unsafe { host_result!(sift_pg_maint_dsm_try(name, &mut out, which))? };
+    unsafe { host_result!(sift_pg_maint_dsm_try(name, &mut out))? };
     Ok(core::ptr::with_exposed_provenance_mut(out as usize))
 }
 #[inline]
@@ -486,9 +486,9 @@ pub(super) unsafe fn maint_buffer_above_shrink(
     Ok(out)
 }
 #[inline]
-pub(super) unsafe fn maint_run(m: *mut u8, arg: *mut u8, db: u32) -> Result<i64, SiftError> {
+pub(super) unsafe fn maint_run(yielded: *mut u8, db: u32) -> Result<i64, SiftError> {
     let mut n = 0i64;
-    unsafe { host_result!(sift_pg_maint_maint_run(m, arg, &mut n, u64::from(db)))? };
+    unsafe { host_result!(sift_pg_maint_maint_run(yielded, &mut n, u64::from(db)))? };
     Ok(n)
 }
 #[inline]

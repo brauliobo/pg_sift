@@ -3,8 +3,8 @@ use crate::f2::storage::abi::base::{
     sift_f2d_rel_locator, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::compact::vac_orch::CSiftMaintCursor;
-use crate::f2::storage::compact::vac_run::{CSiftMaintCleanStamp, scan_clean_entries};
+use crate::f2::storage::compact::vac_orch::CMaintCursor;
+use crate::f2::storage::compact::vac_run::scan_clean_entries;
 use crate::f2::storage::l0::del::route_slab::sift_pend_del_foldable;
 use crate::f2::storage::l0::delvec::api::sift_dv_consolidate;
 use crate::f2::storage::l0::ops::l0_api::sift_l0_slab_flush_at;
@@ -169,10 +169,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
         }
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
-        let mut clean = CSiftMaintCleanStamp::default();
-        if !sift_maint_clean_get(loc.db_oid, loc.spc_oid, loc.rel_number, (&raw mut clean).cast()) {
-            return false;
-        }
+        let Some(clean) = sift_maint_clean_get(loc.db_oid, loc.spc_oid, loc.rel_number) else { return false };
         let mut meta: CSiftColMeta = FromZeros::new_zeroed();
         sift_f2v_meta_read(rel, &mut meta);
         if sift_fsm_sweep_due(rel) || sift_f2v_has_tier_or_ttl(rel) {
@@ -262,7 +259,7 @@ pub(crate) unsafe fn clean_maint_record(
         }
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
-        let stamp = CSiftMaintCleanStamp {
+        let stamp = sift_maint::sched_abi_types::CMaintCleanStamp {
             db: loc.db_oid,
             spc: loc.spc_oid,
             relnum: loc.rel_number,
@@ -279,7 +276,7 @@ pub(crate) unsafe fn clean_maint_record(
             has_hot_parts: has_hot,
             _pad: [0; 3],
         };
-        sift_maint_clean_set((&raw const stamp).cast());
+        sift_maint_clean_set(&stamp);
     }
 }
 pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipped: bool) {
@@ -441,7 +438,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
     rel: *mut HostRel,
     horizon: u64,
     hot_cut: i64,
-    cursor: *mut CSiftMaintCursor,
+    cursor: *mut CMaintCursor,
 ) -> CSiftTailShrinkResult {
     unsafe {
         sift_maint_stage(TRUNCATE_PHASE as u32, 0, 2);

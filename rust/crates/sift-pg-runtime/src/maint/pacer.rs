@@ -1,9 +1,9 @@
 use super::pace_crash::sift_maint_sync_standby_lag;
 use super::runtime::sift_maint_active_workers;
+use super::table::Table;
 use super::{
     CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL, SIFT_PACE_MODERATE,
-    SIFT_PACE_THROTTLED, fetch_shmem_ptrs, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call, rel_id,
-    sift_am_oid_is_derived,
+    SIFT_PACE_THROTTLED, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
 };
 use crate::crt::worker::{sift_worker_paced, sift_worker_tier};
 use crate::maint::pg;
@@ -13,7 +13,6 @@ use crate::runtime::pacer::{
     sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps, sift_rs_pacer_wal_rel_slot,
     sift_rs_pacer_worker_budget_bytes, sift_rs_pacer_yield_slot,
 };
-use crate::shm::maint::types::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
 #[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -25,6 +24,7 @@ use sift_maint::pacer_telemetry::{
     PacerDbSlot, PacerFg, PacerTelemetry, PacerWorker, SIFT_TIERS_COUNT as SIFT_TIERS, find_or_alloc_db_slot,
     slot_counters_init, spin_lock, spin_unlock, telemetry_counters_init,
 };
+use sift_maint::sched::request::{TIER_P0 as SIFT_TIER_P0, TIER_P1 as SIFT_TIER_P1, TIER_P2 as SIFT_TIER_P2};
 use sift_pg_sys::pg::BackendType;
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
@@ -78,7 +78,7 @@ fn telemetry() -> &'static PacerTelemetry {
         }
         let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
         pg_call(|| {
-            let raw = pg::dsm_try(c"sift_pacer_2".as_ptr(), size_of::<PacerTelemetry>() + 64, 0)? as usize;
+            let raw = pg::dsm_try(c"sift_pacer_2".as_ptr(), size_of::<PacerTelemetry>() + 64)? as usize;
             if raw != 0 {
                 ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
             }
@@ -417,20 +417,17 @@ pub fn sift_pacer_throttled(db: u32) -> bool {
     }
     current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED
 }
-pub fn sift_pacer_wal_bucket(m: *mut sift_abi::HostMaintTable) -> *mut c_void {
-    let wb = PACER_LOC.with(|l| l.borrow().worker_bucket);
-    if !wb.is_null() {
-        return wb.cast();
-    }
-    fetch_shmem_ptrs(m)[74]
+/// The WAL budget of this worker, or that of the server.
+pub fn sift_pacer_wal_bucket(table: &Table) -> &'static AtomicU64 {
+    // SAFETY: a bucket set for a worker is in the shared memory of the pacer, which stays mapped.
+    let own = unsafe { PACER_LOC.with(|l| l.borrow().worker_bucket).as_ref() };
+    own.unwrap_or(&table.counters().wal_next)
 }
-pub fn sift_pacer_rel_wal_bucket(m: *mut sift_abi::HostMaintTable, rel: u32) -> *mut c_void {
-    if rel != 0 {
-        let t = telemetry();
-        let rw = &t.rel_wal[sift_rs_pacer_wal_rel_slot(my_db_id(), rel) as usize];
-        return rw.next.as_ptr().cast();
+pub fn sift_pacer_rel_wal_bucket(table: &Table, rel: u32) -> &'static AtomicU64 {
+    if rel == 0 {
+        return &table.counters().wal_next;
     }
-    fetch_shmem_ptrs(m)[74]
+    &telemetry().rel_wal[sift_rs_pacer_wal_rel_slot(my_db_id(), rel) as usize].next
 }
 pub fn sift_pacer_get_worker_state(delay: &mut c_int, rate: &mut c_int, bucket_rel: &mut u32, qrel: &mut u32) {
     PACER_LOC.with(|l| {

@@ -4,31 +4,25 @@ use super::pace_crash::{
 };
 use super::pacer::{sift_maint_worker_options, sift_pacer_cold_ready, sift_pacer_defer_db, sift_pacer_note_lock_yield};
 use super::runtime::{RT, sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active, sift_maint_table};
-use super::sched::{
-    host_lock_shared, host_max_derived_workers, host_unlock, sift_maint_release_pid, sift_maint_step_interrupted,
-};
+use super::table::Table;
 use super::{
     ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR,
     SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG,
-    SIFT_SKIP_STANDBY_STREAM, SIFT_STANDBY_DEFER_LAG, fetch_shmem_ptrs, maintenance_reads, my_db_id, now_ts, pg_call,
+    SIFT_SKIP_STANDBY_STREAM, SIFT_STANDBY_DEFER_LAG, maintenance_reads, my_db_id, my_proc_pid, now_ts, pg_call,
     sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_tier};
 use crate::maint::pg;
-use crate::shm::maint::claim::sift_maint_complete;
-use crate::shm::maint::db::sift_maint_rel_held_locked;
-use crate::shm::maint::snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
-use crate::shm::maint::types::{
-    CMaintClaim, CMaintHost, CMaintSlot, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK,
-    SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
-    SIFT_TIER_P0, SIFT_TIER_P2,
-};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
-use sift_maint::types::MAINT_SLOTS;
+use sift_host::pg_consts::{
+    SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
+    SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
+};
+use sift_maint::sched::request::{CMaintClaim, TIER_P2};
+use sift_maint::shm_defer::{SIFT_MK_BM25_MERGE, SIFT_MK_TAIL_SHRINK};
 use sift_pg_agg_plan_cold::plan::maint::entry::{
     sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash, sift_quarantine_mark,
 };
@@ -39,7 +33,6 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_step_set_lock_yielded, sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add,
     sift_rs_maint_step_watch_list,
 };
-use sift_pg_base::guard;
 use sift_pg_sys::pg::BackendType;
 sift_pg_base::pg_backend_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
@@ -86,13 +79,18 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
         let nrels = sift_rs_maint_step_watch_list(rels.as_mut_ptr()) as usize;
         let db = my_db_id();
         for &r in rels.iter().take(nrels) {
-            if maintenance_reads::oid_is_valid(db, r) != 0 {
+            let mut waited_for = false;
+            pg_call(|| {
+                waited_for = maintenance_reads::is_lock_waited_for(db, r)?;
+                Ok(())
+            });
+            if waited_for {
                 sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
                 sift_rs_maint_step_set_lock_yielded(true);
                 sift_pacer_note_lock_yield(r);
                 return true;
             }
-            if sift_worker_in_queue() && sift_maint_rel_held_locked(sift_maint_table(), db, r) {
+            if sift_worker_in_queue() && sift_maint_table().is_some_and(|table| table.read().rel_held(db, r)) {
                 sift_maint_skip(SIFT_SKIP_PAUSED);
                 sift_rs_maint_step_set_lock_yielded(true);
                 return true;
@@ -108,53 +106,19 @@ pub fn sift_maint_step_cap_yield() -> bool {
     if sift_maint_step_cap_yielded() {
         return true;
     }
-    let m = sift_maint_table();
-    if m.is_null() {
-        return false;
-    }
+    let Some(table) = sift_maint_table() else { return false };
     let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
-    let waits = unsafe {
-        host_lock_shared(m);
-        let interrupted = sift_maint_step_interrupted(
-            m,
-            sift_worker_tier() as u32,
-            sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_acct_progressed(),
-            now_ts(),
+    let progressed = sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_acct_progressed();
+    let mut waits = table.interrupts(sift_worker_tier() as u32, progressed);
+    if waits && is_deriv {
+        let (max_workers, urgent, refreshes) = table.read().claimed_now();
+        waits = sift_maint::step_policy::derived_should_cap_yield_for_p0(
+            max_workers,
+            maintenance_reads::max_derived_workers() as u32,
+            urgent,
+            refreshes,
         );
-        let w = if interrupted && is_deriv {
-            let p = fetch_shmem_ptrs(m);
-            let maxw = (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed);
-            let nc = (p[8].cast::<u32>().read_unaligned() as usize).min(MAINT_SLOTS);
-            let claimed_ptr = p[27].cast::<u16>();
-            let slots_ptr = p[16].cast::<CMaintSlot>();
-            let mut p0_claimed = 0u32;
-            let mut derived_claimed = 0u32;
-            if !claimed_ptr.is_null() && !slots_ptr.is_null() {
-                for i in 0..nc {
-                    let idx = usize::from(*claimed_ptr.add(i));
-                    if idx < MAINT_SLOTS {
-                        let sl = &*slots_ptr.add(idx);
-                        if u32::from(sl.tier) == SIFT_TIER_P0 {
-                            p0_claimed += 1;
-                        }
-                        if u32::from(sl.kind) == SIFT_MK_DERIVED_REFRESH {
-                            derived_claimed += 1;
-                        }
-                    }
-                }
-            }
-            sift_maint::step_policy::derived_should_cap_yield_for_p0(
-                maxw,
-                host_max_derived_workers().max(0) as u32,
-                p0_claimed,
-                derived_claimed,
-            )
-        } else {
-            interrupted
-        };
-        host_unlock(m);
-        w
-    };
+    }
     if waits {
         pg_call(|| unsafe {
             pg::damage_or_log(c"sift maint step yields to due P0 work".as_ptr(), ptr::null(), 7, 0, 0, 0, 0, 0, 0)
@@ -242,11 +206,10 @@ fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c_void) -> u32 {
+pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
     unsafe {
         let c = *claim;
-        let m = sift_maint_table();
-        if !m.is_null() && sift_maint_rel_held_locked(m, c.db, c.rel) {
+        if sift_maint_table().is_some_and(|table| table.read().rel_held(c.db, c.rel)) {
             sift_maint_skip(SIFT_SKIP_PAUSED);
             return SIFT_MSTEP_BUSY;
         }
@@ -256,7 +219,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             return SIFT_MSTEP_DONE;
         }
         let cold = sift_rs_maint_step_cold_paced(c.tier, c.first_due, now_ts());
-        sift_rs_maint_step_set_cold_admitted(c.tier >= SIFT_TIER_P2 && !cold);
+        sift_rs_maint_step_set_cold_admitted(c.tier >= TIER_P2 && !cold);
         if cold {
             let mut lag = 0u64;
             if sift_maint_sync_standby_lag(&mut lag) && lag >= SIFT_STANDBY_DEFER_LAG {
@@ -322,53 +285,57 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
         step
     }
 }
-pub unsafe fn sift_maint_classify_error(err: *const c_void, skip_out: *mut u32, step_out: *mut u32) -> bool {
-    unsafe {
-        if err.is_null() {
-            return false;
-        }
-        let (sqlstate, msg, _) = maintenance_reads::sqlerrcode(err);
-        let (mut skip, mut step) = (0u32, 0u32);
-        let transient = sift_rs_maint_classify_pg_error(sqlstate as i32, msg, &mut skip, &mut step);
-        guard::write_opt(skip_out, skip);
-        guard::write_opt(step_out, step);
-        transient
+/// The reason to skip and the outcome of a step whose error may go away by itself.
+///
+/// # Safety
+/// `err` must be null or point to an error.
+unsafe fn classify_error(err: *const c_void) -> Option<(u32, u32)> {
+    if err.is_null() {
+        return None;
     }
+    let (mut skip, mut step) = (0, 0);
+    // SAFETY: the caller passes an error, whose message lives as long as it.
+    let transient = unsafe {
+        let (sqlstate, message, _) = maintenance_reads::sqlerrcode(err);
+        sift_rs_maint_classify_pg_error(sqlstate as i32, message, &mut skip, &mut step)
+    };
+    transient.then_some((skip, step))
 }
-pub unsafe fn sift_maint_handle_step_error(
-    m: *mut sift_abi::HostMaintTable,
-    host: *const CMaintHost,
+/// Gives back what this process has claimed after an error. True when the job itself is to be marked as failed.
+///
+/// # Safety
+/// `err` must point to an error.
+pub(super) unsafe fn sift_maint_handle_step_error(
+    table: &Table,
     claim: &CMaintClaim,
-    pid: c_int,
     was_stepping: bool,
     err: *const c_void,
 ) -> bool {
-    unsafe {
-        let (mut skip, mut step) = (0u32, 0u32);
-        if was_stepping && sift_maint_classify_error(err, &mut skip, &mut step) {
-            {
-                sift_maint_note_skip(m, claim, pid, skip, 0);
-                let _ = sift_maint_complete(m, host, claim, step);
-            }
-            return false;
-        }
-        if was_stepping {
-            let (sqlstate, msg, det) = maintenance_reads::sqlerrcode(err);
-            let detail = if !det.is_null() && *det != 0 { det } else { msg };
-            let c = &*claim;
-            sift_maint_note_skip(m, claim, pid, SIFT_SKIP_ERROR, sqlstate);
-            sift_maint_note_job_err(m, c.db, c.rel, c.kind, sqlstate, detail);
-        }
-        let _ = sift_maint_release_pid(m, host, pid, true);
-        was_stepping && !sift_damage_caught(err.cast())
+    let pid = my_proc_pid();
+    // SAFETY: the caller passes an error.
+    if was_stepping && let Some((skip, step)) = unsafe { classify_error(err) } {
+        table.write().note_skip(claim, pid, skip, 0);
+        let _ = table.complete(claim, step);
+        return false;
     }
+    if was_stepping {
+        // SAFETY: as above, and its texts live as long as it.
+        let (sqlstate, detail) = unsafe {
+            let (sqlstate, message, detail) = maintenance_reads::sqlerrcode(err);
+            let detail = sift_pg_base::cstr::cstr_bytes(detail);
+            (sqlstate, if detail.is_empty() { sift_pg_base::cstr::cstr_bytes(message) } else { detail })
+        };
+        let mut queue = table.write();
+        queue.note_skip(claim, pid, SIFT_SKIP_ERROR, sqlstate);
+        queue.note_job_err(claim.db, claim.rel, claim.kind, sqlstate, detail);
+    }
+    let _ = table.release_pid(pid, true);
+    // SAFETY: as above.
+    was_stepping && !unsafe { sift_damage_caught(err.cast()) }
 }
 pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: *const c_void) {
     let c = unsafe { *claim };
-    if c.kind == SIFT_MK_QUARANTINE_MARK
-        || c.kind == SIFT_MK_BM25_MERGE
-        || unsafe { sift_maint_classify_error(err, ptr::null_mut(), ptr::null_mut()) }
-    {
+    if c.kind == SIFT_MK_QUARANTINE_MARK || c.kind == SIFT_MK_BM25_MERGE || unsafe { classify_error(err) }.is_some() {
         return;
     }
     pg_call(|| {

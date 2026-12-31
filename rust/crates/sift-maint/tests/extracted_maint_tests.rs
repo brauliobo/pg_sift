@@ -1,7 +1,8 @@
 use sift_maint::cache_limit::{parse_cgroup_mem_limit, sift_cache_auto_cap_kb};
 use sift_maint::horizon_ring::{CStandbyHorizon, horizon_ring_lagged, horizon_ring_record};
 use sift_maint::pacer_telemetry::{PacerTelemetry, find_or_alloc_db_slot, telemetry_counters_init};
-use sift_maint::pick_alg::{CDeferDbs, HeapFrontierCore, PICK_DB_SLOTS, db_index};
+use sift_maint::pick_alg::{HeapFrontierCore, PICK_DB_SLOTS, db_index};
+use sift_maint::shm_defer::DeferDbs;
 
 #[test]
 fn cache_limit_and_horizon_ring() {
@@ -21,22 +22,12 @@ fn cache_limit_and_horizon_ring() {
 
 #[test]
 fn pick_alg_and_pacer_telemetry() {
-    let mut def = CDeferDbs {
-        db: [0; 64],
-        n: 2,
-        overflow: false,
-        cold_exhausted: false,
-        _pad: [0; 2],
-        overflow_probes: 0,
-        overflow_bloom: [0; 8],
-        skip: 0,
-        _pad2: 0,
-        ready_by: 0,
-    };
-    def.db[0] = 10;
-    def.db[1] = 20;
-    assert!(def.has(10));
-    assert!(!def.has(30));
+    let mut def = DeferDbs::default();
+    (10..=90).for_each(|db| def.add(db));
+    assert!((10..=90).all(|db| def.has(db)));
+    assert!(!def.has(3000));
+    (1000..2000).for_each(|db| def.add(db));
+    assert!(def.cold_exhausted && def.has(3000));
 
     let heap = [1u16, 3, 2, 7, 5];
     let mut f = HeapFrontierCore::new(&heap);

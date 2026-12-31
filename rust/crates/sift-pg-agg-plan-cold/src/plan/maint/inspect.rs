@@ -1,124 +1,20 @@
-use crate::hooks::sift_maint_table;
 use crate::hooks::{
-    host_fill_progress as sift_maint_host_fill_progress, host_now as sift_maint_host_now,
-    host_obs_view as sift_maint_host_obs_view, host_phase_visit_obs as sift_maint_host_phase_visit_obs,
-    host_rel_am_id as sift_maint_host_rel_am_id, host_rss_log as sift_maint_host_rss_log,
-    host_rss_sample as sift_maint_host_rss_sample, host_rss_trim as sift_maint_host_rss_trim,
+    host_fill_progress, host_now, host_rel_am_id, host_rss_log, host_rss_sample, host_rss_trim, maint_counters,
+    with_queue,
 };
-use crate::hooks::{host_lock as sift_maint_host_lock, host_unlock as sift_maint_host_unlock};
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
-pub use crate::plan::maint_types::{CMaintHistoryEntry, CMaintObsView, CMaintRelObs};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-pub use sift_maint::maint_inspect_abi_types::{
-    CRssReleaseReport, SIFT_MAINT_HISTORY_SLOTS, SIFT_MAINT_REL_OBS, SiftMaintHistoryNoteStepArgs,
-};
+use core::sync::atomic::Ordering;
+pub use sift_maint::maint_inspect_abi_types::{CRssReleaseReport, SiftMaintHistoryNoteStepArgs};
+use sift_maint::sched::observe::{CMaintHistoryEntry, CMaintRelObs};
 use sift_maint::step_policy::{
     CapacityBlockerMessageArgs, RssTrimAction, capacity_blocker_message, decide_rss_trim, derived_trigger_name,
     format_rebuild_reasons, maint_pool_name, pacer_mode_name, worker_blocker_message,
 };
-use sift_maint::types::{MAINT_SLOTS, MaintMode};
-use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
+use sift_maint::types::MaintMode;
 pub use sift_pg_base::abi::agg_types::CMaintDiag;
 pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
-use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
-#[inline]
-fn rel_bucket(db: u32, rel: u32) -> usize {
-    let mut h = db.wrapping_mul(0x9e37_79b9) ^ rel;
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0xc2b2_ae35);
-    h ^= h >> 16;
-    (h as usize) & (SIFT_MAINT_REL_BUCKETS - 1)
-}
-#[inline]
-unsafe fn obs_view(m: *mut sift_abi::HostMaintTable) -> CMaintObsView {
-    let mut v = CMaintObsView {
-        rel_obs: ptr::null_mut(),
-        rel_obs_next: ptr::null_mut(),
-        rel_head: ptr::null(),
-        slot: ptr::null(),
-        history: ptr::null_mut(),
-        history_seq: ptr::null_mut(),
-        history_next: ptr::null_mut(),
-        rss_checks: ptr::null_mut(),
-        rss_trim_count: ptr::null_mut(),
-        rss_released_bytes: ptr::null_mut(),
-        rss_peak_rss_bytes: ptr::null_mut(),
-        rss_last_rss_before: ptr::null_mut(),
-        rss_last_rss_after: ptr::null_mut(),
-        rss_last_budget_bytes: ptr::null_mut(),
-    };
-    unsafe { sift_maint_host_obs_view(m, &mut v) };
-    v
-}
-#[inline]
-unsafe fn ring_slot(counter: *mut u32, n: usize) -> usize {
-    let atomic = unsafe { &*counter.cast::<AtomicU32>() };
-    (atomic.fetch_add(1, Ordering::Relaxed) as usize) % n
-}
-fn rel_obs_find_locked<'a>(v: &'a CMaintObsView, db: u32, rel: u32, create: bool) -> Option<&'a mut CMaintRelObs> {
-    unsafe {
-        sift_maint_host_phase_visit_obs(0);
-        let obs = sift_pg_base::guard::opt_slice_mut(v.rel_obs, SIFT_MAINT_REL_OBS);
-        let mut empty: Option<usize> = None;
-        for (i, e) in obs.iter().enumerate() {
-            if e.db == db && e.rel == rel {
-                return obs.get_mut(i);
-            }
-            if empty.is_none() && e.db == 0 {
-                empty = Some(i);
-            }
-        }
-        if !create {
-            return None;
-        }
-        let idx = empty.unwrap_or_else(|| ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS));
-        let dst = obs.get_mut(idx)?;
-        *dst = CMaintRelObs { db, rel, ..CMaintRelObs::default() };
-        Some(dst)
-    }
-}
-pub unsafe fn sift_maint_obs_read(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    rel: u32,
-    out: *mut CMaintRelObs,
-    next_run_at: &mut i64,
-) -> bool {
-    unsafe {
-        sift_maint_host_phase_visit_obs(1);
-        sift_pg_base::guard::write_opt(out, CMaintRelObs::default());
-        let v = obs_view(m);
-        sift_maint_host_lock(m);
-        let found = if let Some(e) = rel_obs_find_locked(&v, db, rel, false) {
-            sift_pg_base::guard::write_opt(out, *e);
-            true
-        } else {
-            false
-        };
-        let mut next = 0i64;
-        let rel_head = sift_pg_base::guard::opt_slice(v.rel_head, SIFT_MAINT_REL_BUCKETS);
-        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
-        let mut i = rel_head.get(rel_bucket(db, rel)).copied().unwrap_or(-1);
-        while let Some(s) = usize::try_from(i).ok().and_then(|idx| slots.get(idx)) {
-            if s.db == db
-                && s.rel == rel
-                && s.state == SIFT_SLOT_QUEUED
-                && s.not_before > 0
-                && (next == 0 || s.not_before < next)
-            {
-                next = s.not_before;
-            }
-            i = s.rel_next;
-        }
-        sift_maint_host_unlock(m);
-        *next_run_at = next;
-        found
-    }
-}
 pub fn sift_maint_rel_obs_note_run(
     db: u32,
     rel: u32,
@@ -140,21 +36,9 @@ pub fn sift_maint_rel_obs_note_run(
         }
     });
 }
-fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
-    if db == 0 || rel == 0 {
-        return;
-    }
-    let m = sift_maint_table();
-    if m.is_null() {
-        return;
-    }
-    unsafe {
-        let v = obs_view(m);
-        sift_maint_host_lock(m);
-        if let Some(e) = rel_obs_find_locked(&v, db, rel, true) {
-            f(e);
-        }
-        sift_maint_host_unlock(m);
+fn with_rel_obs_entry(db: u32, rel: u32, f: impl Fn(&mut CMaintRelObs)) {
+    if db != 0 && rel != 0 {
+        with_queue(&mut |queue| f(queue.rel_obs_mut(db, rel)));
     }
 }
 pub fn sift_maint_rel_obs_note_trigger(db: u32, rel: u32, trigger: u32) {
@@ -188,77 +72,48 @@ pub fn sift_maint_rel_obs_note_synced(db: u32, rel: u32, index_relnum: u32, base
     });
 }
 pub fn sift_maint_rel_obs_synced_ver(db: u32, rel: u32, index_relnum: u32, base_relnum: u32) -> u64 {
-    if db == 0 || rel == 0 {
-        return 0;
+    let mut version = 0;
+    if db != 0 && rel != 0 {
+        with_queue(&mut |queue| {
+            version = queue
+                .rel_obs(db, rel)
+                .filter(|e| e.synced_index_relnum == index_relnum && e.synced_base_relnum == base_relnum)
+                .map_or(0, |e| e.synced_base_ver);
+        });
     }
-    let m = sift_maint_table();
-    if m.is_null() {
-        return 0;
-    }
-    unsafe {
-        let v = obs_view(m);
-        sift_maint_host_lock(m);
-        let ver = rel_obs_find_locked(&v, db, rel, false)
-            .filter(|e| e.synced_index_relnum == index_relnum && e.synced_base_relnum == base_relnum)
-            .map_or(0, |e| e.synced_base_ver);
-        sift_maint_host_unlock(m);
-        ver
-    }
+    version
 }
-#[inline]
-unsafe fn atomic_max_u64(dst: *mut u64, val: u64) {
-    let a = unsafe { &*dst.cast::<AtomicU64>() };
-    let mut cur = a.load(Ordering::Relaxed);
-    while val > cur {
-        match a.compare_exchange_weak(cur, val, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => break,
-            Err(next) => cur = next,
+/// Gives memory back to the system when this worker holds more than its budget, and counts it.
+pub fn sift_maint_worker_rss_check() -> CRssReleaseReport {
+    let [budget, before, cache_bytes, heap_free] = host_rss_sample();
+    let action = decide_rss_trim(budget, SIFT_MEM_SOFT_PCT, before, cache_bytes, heap_free);
+    let trimmed = action != RssTrimAction::None;
+    let after = match action {
+        RssTrimAction::FullTrim => host_rss_trim(true),
+        RssTrimAction::HeapTrim => host_rss_trim(false),
+        RssTrimAction::None => before,
+    };
+    let released = before.saturating_sub(after);
+    if let Some(counters) = maint_counters() {
+        let rss = &counters.rss;
+        rss.checks.fetch_add(1, Ordering::Relaxed);
+        rss.last_budget.store(budget, Ordering::Relaxed);
+        rss.peak_bytes.fetch_max(before.max(after), Ordering::Relaxed);
+        if trimmed {
+            rss.trims.fetch_add(1, Ordering::Relaxed);
+            rss.released_bytes.fetch_add(released, Ordering::Relaxed);
+            rss.last_before.store(before, Ordering::Relaxed);
+            rss.last_after.store(after, Ordering::Relaxed);
+            host_rss_log(before, after, released, budget);
         }
     }
-}
-pub unsafe extern "C" fn sift_maint_worker_rss_check(
-    m: *mut sift_abi::HostMaintTable,
-    report_out: *mut CRssReleaseReport,
-) -> bool {
-    unsafe {
-        let (mut budget, mut rss_before, mut cache_bytes) = (0u64, 0u64, 0u64);
-        let mut heap_free = 0u64;
-        sift_maint_host_rss_sample(&mut budget, &mut rss_before, &mut cache_bytes, &mut heap_free);
-        let action = decide_rss_trim(budget, SIFT_MEM_SOFT_PCT, rss_before, cache_bytes, heap_free);
-        let trimmed = action != RssTrimAction::None;
-        let rss_after = match action {
-            RssTrimAction::FullTrim => sift_maint_host_rss_trim(true),
-            RssTrimAction::HeapTrim => sift_maint_host_rss_trim(false),
-            RssTrimAction::None => rss_before,
-        };
-        let rep = CRssReleaseReport {
-            rss_before_bytes: rss_before,
-            rss_after_bytes: rss_after,
-            released_bytes: rss_before.saturating_sub(rss_after),
-            budget_bytes: budget,
-            trimmed,
-            _pad: [0; 7],
-        };
-        if !m.is_null() {
-            let v = obs_view(m);
-            (&*v.rss_checks.cast::<AtomicU64>()).fetch_add(1, Ordering::Relaxed);
-            (&*v.rss_last_budget_bytes.cast::<AtomicU64>()).store(rep.budget_bytes, Ordering::Relaxed);
-            atomic_max_u64(v.rss_peak_rss_bytes, rep.rss_before_bytes.max(rep.rss_after_bytes));
-            if trimmed {
-                (&*v.rss_trim_count.cast::<AtomicU64>()).fetch_add(1, Ordering::Relaxed);
-                (&*v.rss_released_bytes.cast::<AtomicU64>()).fetch_add(rep.released_bytes, Ordering::Relaxed);
-                (&*v.rss_last_rss_before.cast::<AtomicU64>()).store(rep.rss_before_bytes, Ordering::Relaxed);
-                (&*v.rss_last_rss_after.cast::<AtomicU64>()).store(rep.rss_after_bytes, Ordering::Relaxed);
-                sift_maint_host_rss_log(
-                    rep.rss_before_bytes,
-                    rep.rss_after_bytes,
-                    rep.released_bytes,
-                    rep.budget_bytes,
-                );
-            }
-        }
-        sift_pg_base::guard::write_opt(report_out, rep);
-        trimmed
+    CRssReleaseReport {
+        rss_before_bytes: before,
+        rss_after_bytes: after,
+        released_bytes: released,
+        budget_bytes: budget,
+        trimmed,
+        _pad: [0; 7],
     }
 }
 pub fn sift_maint_history_note_step(
@@ -279,109 +134,42 @@ pub fn sift_maint_history_note_step(
         sqlstate,
     }: SiftMaintHistoryNoteStepArgs,
 ) {
-    unsafe {
-        let m = sift_maint_table();
-        if m.is_null() || db == 0 || rel == 0 {
-            return;
-        }
-        let finished_at = sift_maint_host_now();
-        let eff_start = if started_at != 0 { started_at } else { finished_at };
-        let bb = blocks_before.max(0);
-        let ba = blocks_after.max(0);
-        let am = sift_maint_host_rel_am_id(rel);
-        let mut e = CMaintHistoryEntry {
-            seq: 0,
-            db,
-            rel,
-            started_at: eff_start,
-            finished_at,
-            duration_ms: if finished_at > eff_start { (finished_at - eff_start) / 1000 } else { 0 },
-            scanned_rows: 0,
-            copied_rows: 0,
-            carried_rows: 0,
-            bytes_written: bytes_written.max(0),
-            wal_bytes: wal_bytes.max(0),
-            blocks_before: bb,
-            blocks_after: ba,
-            blocks_shrunk: bb.saturating_sub(ba),
-            sqlstate,
-            rebuild_reasons: 0,
-            shrink_blocked,
-            kind: kind as u8,
-            tier: tier as u8,
-            step: step as u8,
-            trigger: trigger as u8,
-            am,
-            flags,
-            pad: [0; 10],
-        };
-        sift_maint_host_fill_progress(rel, &mut e);
-        let v = obs_view(m);
-        sift_maint_host_lock(m);
-        if e.kind == SIFT_MK_DERIVED_REFRESH && (e.trigger == 0 || e.bytes_written == 0) {
-            if let Some(obs) = rel_obs_find_locked(&v, db, rel, false) {
-                if e.trigger == 0 {
-                    e.trigger = obs.last_trigger;
-                }
-                if e.bytes_written == 0 {
-                    e.bytes_written = obs.last_bytes_written as i64;
-                }
-            }
-        }
-        *v.history_seq = (*v.history_seq).wrapping_add(1);
-        e.seq = *v.history_seq;
-        let idx = ring_slot(v.history_next, SIFT_MAINT_HISTORY_SLOTS);
-        let history = sift_pg_base::guard::opt_slice_mut(v.history, SIFT_MAINT_HISTORY_SLOTS);
-        if let Some(slot) = history.get_mut(idx) {
-            *slot = e;
-        }
-        sift_maint_host_unlock(m);
+    if maint_counters().is_none() || db == 0 || rel == 0 {
+        return;
     }
-}
-pub unsafe fn sift_rs_maint_history_collect(
-    m: *mut sift_abi::HostMaintTable,
-    db: u32,
-    filter_rel: u32,
-    out_rows: *mut CMaintHistoryEntry,
-) -> c_int {
-    unsafe {
-        if m.is_null() || out_rows.is_null() {
-            return 0;
-        }
-        let v = obs_view(m);
-        let out_sl = crate::guard::opt_slice_mut(out_rows, SIFT_MAINT_HISTORY_SLOTS);
-        let mut n = 0usize;
-        sift_maint_host_lock(m);
-        for &e in sift_pg_base::guard::opt_slice(v.history, SIFT_MAINT_HISTORY_SLOTS) {
-            if e.seq != 0 && e.db == db && (filter_rel == 0 || e.rel == filter_rel) {
-                if let Some(slot) = out_sl.get_mut(n) {
-                    *slot = e;
-                    n += 1;
-                }
-            }
-        }
-        sift_maint_host_unlock(m);
-        if n > 1 {
-            sift_host::sort::sort_unstable_by_key(&mut out_sl[..n], |b| core::cmp::Reverse(b.seq));
-        }
-        n as i32
-    }
-}
-pub unsafe fn sift_rs_maint_tally_summary(
-    outcomes: *const u32,
-    committed_out: &mut u64,
-    idle_out: &mut u64,
-    ended_out: &mut u64,
-) {
-    let s = unsafe { sift_pg_base::guard::opt_slice(outcomes, SIFT_MAINT_OUTCOMES) };
-    let (committed, mut ended) =
-        (u64::from(s.first().copied().unwrap_or(0)) + u64::from(s.get(1).copied().unwrap_or(0)), 0u64);
-    for &c in s {
-        ended += u64::from(c);
-    }
-    *committed_out = committed;
-    *idle_out = ended.saturating_sub(committed);
-    *ended_out = ended;
+    let finished_at = host_now();
+    let eff_start = if started_at != 0 { started_at } else { finished_at };
+    let bb = blocks_before.max(0);
+    let ba = blocks_after.max(0);
+    let am = host_rel_am_id(rel);
+    let mut e = CMaintHistoryEntry {
+        seq: 0,
+        db,
+        rel,
+        started_at: eff_start,
+        finished_at,
+        duration_ms: if finished_at > eff_start { (finished_at - eff_start) / 1000 } else { 0 },
+        scanned_rows: 0,
+        copied_rows: 0,
+        carried_rows: 0,
+        bytes_written: bytes_written.max(0),
+        wal_bytes: wal_bytes.max(0),
+        blocks_before: bb,
+        blocks_after: ba,
+        blocks_shrunk: bb.saturating_sub(ba),
+        sqlstate,
+        rebuild_reasons: 0,
+        shrink_blocked,
+        kind: kind as u8,
+        tier: tier as u8,
+        step: step as u8,
+        trigger: trigger as u8,
+        am,
+        flags,
+        pad: [0; 10],
+    };
+    host_fill_progress(rel, &mut e);
+    with_queue(&mut |queue| queue.note_step(e));
 }
 pub fn sift_rs_maint_derived_trigger_name(trigger: u32) -> *const c_char {
     const BASE_DV: &CStr = c"base_dv";

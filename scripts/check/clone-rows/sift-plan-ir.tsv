@@ -304,7 +304,6 @@
 7	struct	ApTypeLayout
 7	struct	ApVariableRange
 15	struct	AsofShape
-26	struct	CMaintHistoryEntry
 5	struct	CSiftAggPathBound
 9	struct	CSiftGraceStats
 24	struct	CSiftHybridStats

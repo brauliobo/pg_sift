@@ -280,6 +280,7 @@ fn host() -> &'static F2StorageHost {
 }
 #[cfg(feature = "host-pg")]
 use crate::consts::*;
+#[cfg(feature = "host-pg")]
 use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
 use sift_f2_scope_store::list_meas::{LIST_MAX, LIST_VAL_BYTES};
@@ -288,8 +289,8 @@ use sift_f2_wire::synopses::spsy::SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS;
 pub const SIFT_PREAGG_MAX_SKETCHES: usize = 16;
 pub const SIFT_COMB_SHARDS: usize = 16;
 pub const SIFT_SCOPE_MEAS_CAP: usize = 128;
+#[cfg(feature = "host-pg")]
 mod methods;
-pub use methods::CRefreshPolicy;
 #[cfg(feature = "host-pg")]
 mod scan_types;
 #[cfg(feature = "host-pg")]

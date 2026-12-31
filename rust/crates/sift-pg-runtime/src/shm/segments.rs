@@ -62,7 +62,7 @@ fn once<T: Copy>(
     Ok(value)
 }
 
-fn aligned(at: *mut u8) -> *mut u8 {
+pub(crate) fn aligned(at: *mut u8) -> *mut u8 {
     at.map_addr(|addr| addr.next_multiple_of(LINE))
 }
 
@@ -70,7 +70,7 @@ fn aligned(at: *mut u8) -> *mut u8 {
 ///
 /// # Safety
 /// `init` must make a valid value from zeroed memory of `bytes()` bytes, and all that later uses find in it.
-unsafe trait Segment: Sized {
+pub(crate) unsafe trait Segment: Sized {
     fn bytes() -> usize {
         size_of::<Self>()
     }
@@ -90,7 +90,7 @@ unsafe extern "C" fn init_segment<T: Segment>(at: *mut c_void, _arg: *mut c_void
 }
 
 /// The segment of `T`, made if it is new. It stays mapped until the process ends.
-fn segment<T: Segment>(name: &CStr) -> Result<Option<NonNull<T>>, SiftError> {
+pub(crate) fn segment<T: Segment>(name: &CStr) -> Result<Option<NonNull<T>>, SiftError> {
     // SAFETY: the registry calls `init_segment` once, before any other process can map the segment.
     let at = unsafe { dsm_try(name, T::bytes() + LINE, init_segment::<T>) }?;
     Ok(NonNull::new(aligned(at.cast()).cast()))

@@ -215,3 +215,22 @@ pub fn count_sealed_kinds(kinds: impl IntoIterator<Item = u8>) -> i32 {
 pub const fn f1_step_should_defer(meta_flags: u32, in_kind_backoff: bool) -> bool {
     (meta_flags & 0xFF) > 0 && in_kind_backoff
 }
+
+/// The number of maintenance workers there is room for among the worker processes of the server.
+pub fn worker_limit(configured: i32, worker_processes: i32, others: i32) -> i32 {
+    let reserve = if worker_processes <= 3 { 1 } else { (worker_processes / 4).max(2) };
+    let free = worker_processes - reserve - others;
+    configured.min((worker_processes / 2).max(1)).min(crate::types::MAX_WORKERS as i32).min(free).max(0)
+}
+
+/// How maintenance runs with these settings.
+pub fn mode(async_maintenance: bool, preloaded: bool, has_table: bool, worker_limit: i32) -> u32 {
+    use crate::shm_defer::SIFT_MAINT_MODE_LOCAL;
+    use sift_host::pg_consts::{SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_OFF};
+    match (async_maintenance && worker_limit > 0, has_table, preloaded) {
+        (false, ..) => SIFT_MAINT_MODE_OFF,
+        (_, false, _) => SIFT_MAINT_MODE_LOCAL,
+        (.., true) => SIFT_MAINT_MODE_LAUNCHER,
+        (.., false) => SIFT_MAINT_MODE_DYNAMIC,
+    }
+}

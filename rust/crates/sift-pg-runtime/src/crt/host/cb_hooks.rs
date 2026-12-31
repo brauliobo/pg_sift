@@ -16,7 +16,6 @@ use crate::abi::pg_types::{CDependEdge, CObjectAccessDrop};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::f1::ks::rel::sift_drop_stats;
 use crate::f1::store::entry::sift_store_meta_peek;
-use crate::shm::maint::claim::sift_maint_rel_purge;
 use crate::shm::manifest_epoch::{manifest_invalidate, sift_shm_manifest_drop_rel};
 use crate::table::am::router::sift_tbl_dropping;
 use core::cell::Cell;
@@ -237,9 +236,8 @@ pub(crate) unsafe extern "C" fn object_access(
                     guard(|| sift_col_track_dropping(object_id, IndexGetRelation(object_id, false), concurrent))?;
                 }
                 if stored {
-                    let maintenance = guard(|| sift_maint_table())?;
-                    if !maintenance.is_null() {
-                        guard(|| sift_maint_rel_purge(maintenance, super::pg_syms::MyDatabaseId, object_id))?;
+                    if let Some(table) = guard(|| sift_maint_table())? {
+                        table.purge_rel(crate::maint::my_db_id(), object_id, None);
                     }
                     if table {
                         guard(|| sift_tbl_dropping(object_id, row.temp))?;

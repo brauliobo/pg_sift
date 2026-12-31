@@ -30,6 +30,7 @@ BufferIsLocal	proved
 BufferIsValid	proved
 CALLED_AS_EVENT_TRIGGER	proved
 CALLED_AS_TRIGGER	proved
+CPU_COUNT	platform
 CStringGetDatum	proved
 ConditionVariableBroadcast	proved
 ConditionVariableCancelSleep	proved
@@ -127,6 +128,8 @@ HeapTupleHeaderXminInvalid	proved
 HeapTupleIsHeapOnly	proved
 HeapTupleIsValid	proved
 HistoricSnapshotActive	proved
+INSTR_TIME_GET_MICROSEC	proved
+INSTR_TIME_SET_CURRENT	proved
 INSTR_TIME_SUBTRACT	proved
 INT64CONST	proved
 INTERVAL_NOT_FINITE	proved
@@ -432,6 +435,7 @@ get_pathtarget_sortgroupref	proved
 get_relkind_objtype	proved
 get_variable_numdistinct	proved
 getpid	platform
+getpriority	platform
 getrusage	platform
 has_useful_pathkeys	proved
 hash_bytes	proved
@@ -533,6 +537,9 @@ repalloc_extended	proved
 repalloc_huge	proved
 resetStringInfo	proved
 rt_fetch	proved
+sched_getaffinity	platform
+sched_setscheduler	platform
+setpriority	platform
 shm_mq_set_receiver	proved
 shm_mq_set_sender	proved
 sigaction	proved
@@ -549,6 +556,7 @@ strncmp	platform
 strnlen	proved
 strrchr	platform
 strstr	platform
+sysconf	platform
 table_close	proved
 tbm_calculate_entries	proved
 tbm_end_iterate	proved

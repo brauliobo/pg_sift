@@ -1,7 +1,5 @@
 //! Core scheduler, pacer, and host types matching `src/core/maint/{sched,pool,pacer}.h`.
 
-use sift_shm::{BlockNumber, Oid};
-
 pub const MAINT_SLOTS: usize = 65_536;
 pub const MAX_WORKERS: usize = 256;
 pub const STARVED_NAPS: u32 = 2;
@@ -10,7 +8,6 @@ pub(crate) const MAINT_BACKOFF_MAX_MS: u64 = 3_600_000;
 pub(crate) const MAINT_L0_BACKOFF_MAX_MS: u64 = 30_000;
 pub const MAINT_TAIL_CURSORS_CAP: usize = 64;
 pub const MAINT_CLEAN_SLOTS_CAP: usize = 256;
-pub const MAINT_DERIVED_INCR_BYTES: u64 = 4 * 1024 * 1024;
 
 /// 4-tier maintenance priority matching `SiftPacerTier`.
 #[repr(u8)]
@@ -77,6 +74,26 @@ pub enum MaintKind {
 }
 
 impl MaintKind {
+    #[inline]
+    pub const fn from_u8(kind: u8) -> Self {
+        match kind {
+            0 => Self::QuarantineMark,
+            1 => Self::SlabFlush,
+            2 => Self::PendDelFold,
+            3 => Self::CompactPart,
+            4 => Self::ScopeRefresh,
+            5 => Self::Bm25Merge,
+            6 => Self::SplitPart,
+            7 => Self::MergePart,
+            8 => Self::TailShrink,
+            9 => Self::TrackSeal,
+            10 => Self::DerivedRefresh,
+            11 => Self::CompactL2,
+            12 => Self::TrackProbe,
+            _ => Self::L0Settle,
+        }
+    }
+
     /// True if requests of this kind can run per-partition in parallel when `part_id != 0`.
     #[inline]
     pub const fn is_part_parallel(self, part_id: u64) -> bool {
@@ -179,23 +196,4 @@ pub enum UnconnectedReason {
     Terminated,
     Failed,
     DbGone,
-}
-
-/// Clean-relation stamp skipping redundant rescans (`SiftMaintCleanStamp`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CleanStamp {
-    pub db: Oid,
-    pub spc: Oid,
-    pub relnum: Oid,
-    pub high_water: BlockNumber,
-    pub manifest_version: u64,
-    pub next_gen: u64,
-    pub scope_dir_gen: u64,
-    pub tier_dir_gen: u64,
-    pub reusable_blocks: u64,
-    pub hot_cut: i64,
-    pub state_flags: u32,
-    pub npartitions: u32,
-    pub meta_free: u32,
-    pub has_hot_parts: bool,
 }

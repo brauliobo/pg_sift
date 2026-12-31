@@ -57,9 +57,9 @@ fn process_is_dead(pid: i32) -> bool {
 }
 
 #[derive(Debug)]
-struct Server;
+struct CacheServer;
 
-impl CacheHost for Server {
+impl CacheHost for CacheServer {
     fn check_interrupts(&self) -> Result<(), SiftError> {
         sift_pg_base::pg::check_interrupts()
     }
@@ -277,7 +277,7 @@ pub(crate) fn settle(done: Result<(), FetchError>, err: &mut SiftTierErrC) -> Re
 }
 
 pub(crate) fn open_cache(dir: &str, budget: u64, chunk_bytes: u32, persistent: bool) -> Result<TierCache, FetchError> {
-    TierCache::open(dir, budget, chunk_bytes, persistent, &Server)
+    TierCache::open(dir, budget, chunk_bytes, persistent, &CacheServer)
 }
 
 /// Where the parts of a policy are read: its store, behind its cache.

@@ -114,7 +114,6 @@ opaque_handle!(
     HostIndexScan,
     HostLookupCache,
     HostMaintOps,
-    HostMaintTable,
     HostParallelLeader,
     HostPendingIndex,
     HostPreaggBlock,

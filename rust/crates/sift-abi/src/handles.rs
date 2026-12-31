@@ -312,7 +312,6 @@ opaque_handle!(
     SiftLruHold,
     SiftMStatsBuilder,
     SiftMaintClaim,
-    SiftMaintTestWatch,
     SiftManifestBatch,
     SiftManifestCommitCombiner,
     SiftManifestEdit,

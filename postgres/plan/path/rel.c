@@ -47,15 +47,15 @@ typedef struct FuseRegSlot {
 	SiftAggFuseReg reg;
 } FuseRegSlot;
 planner_hook_type cte_prev_planner_hook;
-#define sift_rs_plan_statement ((void *(*)(void *parse, void *pctx)) sift_vtbl_agg_plan_host_pg[364])
-#define sift_rs_plan_length_vars_node ((void *(*)(void *node, void *plan)) sift_vtbl_agg_plan_host_pg[363])
-#define sift_rs_plan_grain_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[361])
-#define sift_rs_plan_distinct_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[358])
-#define sift_rs_plan_fuse_visit_deps_node ((bool (*)(void *ps, void *ctx)) sift_vtbl_agg_plan_host_pg[360])
-#define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[359])
-#define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[362])
+#define sift_rs_plan_statement ((void *(*)(void *parse, void *pctx)) sift_vtbl_agg_plan_host_pg[362])
+#define sift_rs_plan_length_vars_node ((void *(*)(void *node, void *plan)) sift_vtbl_agg_plan_host_pg[361])
+#define sift_rs_plan_grain_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[359])
+#define sift_rs_plan_distinct_walker_node ((bool (*)(void *node, void *ctx)) sift_vtbl_agg_plan_host_pg[356])
+#define sift_rs_plan_fuse_visit_deps_node ((bool (*)(void *ps, void *ctx)) sift_vtbl_agg_plan_host_pg[358])
+#define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[357])
+#define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[360])
 #ifdef SIFT_TESTING
-#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[369])
+#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[367])
 #endif
 static uint64 f64_u64(double v) {
 	uint64		b = 0;

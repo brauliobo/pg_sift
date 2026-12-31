@@ -1,5 +1,4 @@
 1	const	QUAR_SPILL
-5	fn	atomic_max_u64
 8	fn	mode_from_u32
 10	fn	promote_locked
 13	fn	shm_view_zero

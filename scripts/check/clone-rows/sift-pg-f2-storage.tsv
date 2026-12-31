@@ -294,7 +294,6 @@
 3	fn	f8_exact_int
 22	fn	filter_compressed
 7	fn	fmix64
-8	fn	fmix64
 2	fn	fmt
 8	fn	fmt_count
 3	fn	from
@@ -723,7 +722,6 @@
 6	struct	CListLookupSource
 12	struct	CListMeasure
 12	struct	CLookupRawHdr
-9	struct	CMaintCursor
 10	struct	CManifestMaintainResult
 9	struct	CMapMeasure
 6	struct	CMapMeasures
@@ -741,7 +739,6 @@
 12	struct	CPreaggPart
 12	struct	CPreaggSplitOut
 6	struct	CRawCubeMap
-8	struct	CRefreshPolicy
 55	struct	CRows
 5	struct	CRsRelLocator
 7	struct	CScopeMapMeasures
@@ -776,7 +773,6 @@
 8	struct	CSiftHybEpochs
 9	struct	CSiftLazyGranule
 7	struct	CSiftLineageLog
-9	struct	CSiftMaintCursor
 10	struct	CSiftManifestEntryDelta
 8	struct	CSiftManifestRead
 10	struct	CSiftParLeader

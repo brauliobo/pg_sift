@@ -421,7 +421,7 @@ extern SiftStatus sift_rs_test_sql_dispatch(uint32 id, void *fcinfo, uint64 *res
 extern SiftStatus sift_rs_radix_test_worker(void *seg, void *toc, SiftErrBuf *err);
 extern void sift_rs_bridge_upper_hook(void *root, int stage, void *input_rel, void *output_rel, void *extra);
 extern void sift_rs_bridge_rel_hook(void *root, void *rel, uint32 rti, void *rte);
-#define sift_rs_lat_memo_take_stats ((void (*)(bool reset, int64 *out)) sift_vtbl_agg_plan_host_pg[353])
+#define sift_rs_lat_memo_take_stats ((void (*)(bool reset, int64 *out)) sift_vtbl_agg_plan_host_pg[351])
 static create_upper_paths_hook_type prev_test_upper_hook;
 static set_rel_pathlist_hook_type prev_test_rel_hook;
 static void bridge_upper_tramp(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra) {

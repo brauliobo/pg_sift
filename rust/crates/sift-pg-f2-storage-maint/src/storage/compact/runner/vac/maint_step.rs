@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_f2_rescan_rel(rel: *mut HostRel) {
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CSiftMaintClaim) -> c_int {
+pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMaintClaim) -> c_int {
     unsafe {
         run_pg_call_out(rel, SIFT_MSTEP_DONE, || {
             let store = pg_try(move || sift_f2_store_open(rel))?;
@@ -129,8 +129,8 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CSi
             };
             let cl = &*claim;
             let in_ctx = MaintStepCtx {
-                kind: cl.kind,
-                tier: cl.tier,
+                kind: cl.kind as i32,
+                tier: cl.tier as i32,
                 db: cl.db,
                 l0_threshold: l0_thr,
                 part_id: cl.part_id,
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CSi
             };
             sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             let db = cl.db;
-            let is_flush = cl.kind == SIFT_MK_SLAB_FLUSH;
+            let is_flush = cl.kind as i32 == SIFT_MK_SLAB_FLUSH;
             pg_try_void(move || {
                 if out.standby_skipped {
                     sift_maint_note_tail_deferred(db);
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CSi
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CSiftMaintClaim) -> bool {
+pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CMaintClaim) -> bool {
     unsafe {
         run_pg_call_out(rel, false, || {
             let _vac = VacReadGuard::begin(rel)?;
@@ -208,7 +208,7 @@ pub unsafe fn sift_f2v_has_sub_l2_parts(rel: *mut HostRel, claim: *mut CSiftMain
                     }
                     let e = &*mr.entries.add(i);
                     if (*claim).part_id == 0 || e.part_id == (*claim).part_id {
-                        (*claim).part_key = e.key_lo;
+                        (*claim).part_key.raw = e.key_lo;
                         let mut np: c_int = 0;
                         let parts = sift_manifest_read_parts(rel, e, &mut np);
                         for j in 0..np.max(0) as usize {

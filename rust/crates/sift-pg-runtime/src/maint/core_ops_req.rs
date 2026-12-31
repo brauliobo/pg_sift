@@ -4,8 +4,8 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::vacuum::cut_free_end;
 use super::{
     RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
-    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, maint_opts, maintenance_reads, my_db_id, now_ts,
-    pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free, sift_maint_context,
+    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, maint_opts, maintenance_reads, my_db_id, now_ts, pg_call,
+    recovery_in_progress, rel_id, sift_dir_free, sift_maint_context,
 };
 use crate::crt::progress_ops::sift_progress_step;
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_stays};
@@ -14,15 +14,15 @@ use crate::maint::core::{
     CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_META_FAILURES_MASK, SIFT_STEP_DONE,
 };
 use crate::maint::pg;
-use crate::shm::maint::kick::sift_maint_dispatch;
-use crate::shm::maint::sched::sift_maint_enqueue;
-use crate::shm::maint::types::{CMaintReq, SIFT_ENQ_UNAVAILABLE, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::engine::SIFT_STEP_FAILED;
 use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 use sift_host::SiftError;
+use sift_host::pg_consts::SIFT_MAINT_TIER_DEFAULT;
+use sift_maint::sched::request::CMaintReq;
+use sift_maint::shm_defer::SIFT_MK_BM25_MERGE;
 use sift_pg_agg_plan::plan::bridge::support::err_limit;
 use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
 use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_maint_add_written;
@@ -349,10 +349,7 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(index: *mut sift_abi::Host
         {
             return;
         }
-        let m = sift_maint_table();
-        if m.is_null() {
-            return;
-        }
+        let Some(table) = sift_maint_table() else { return };
         let req = CMaintReq {
             db: my_db_id(),
             rel: rel_id(index.cast()),
@@ -361,16 +358,14 @@ pub unsafe extern "C" fn sift_maint_schedule_f1_retry(index: *mut sift_abi::Host
             not_before,
             ..CMaintReq::default()
         };
-        let host = server_host_ptr();
-        if sift_maint_enqueue(m, host, &req) != SIFT_ENQ_UNAVAILABLE && sift_maint_async_enabled() {
-            if maintenance_reads::async_maintenance() != 0 || sift_worker_in_queue() {
-                sift_maint_wake_here();
-            } else {
-                let ptrs = fetch_shmem_ptrs(m);
-                if (*ptrs[72].cast::<AtomicU32>()).load(Ordering::Relaxed) != 0 {
-                    sift_maint_dispatch(m, host, SIFT_MAINT_MODE_LAUNCHER, 0);
-                }
-            }
+        table.enqueue(&req);
+        if !sift_maint_async_enabled() {
+            return;
+        }
+        if maintenance_reads::async_maintenance() != 0 || sift_worker_in_queue() {
+            sift_maint_wake_here();
+        } else if table.counters().launcher_async.load(Ordering::Relaxed) != 0 {
+            table.dispatch(SIFT_MAINT_MODE_LAUNCHER, 0);
         }
     }
 }

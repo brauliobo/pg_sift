@@ -41,8 +41,8 @@ static inline void sift_bytes_init(SiftBytes *b, MemoryContext cx) {
 	memset(b, 0, sizeof(*b));
 	b->cx = cx;
 }
-#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[354])
-#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[355])
+#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[352])
+#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[353])
 static SiftAggInput ap_input(const AggPlan *plan) {
 const AggPlan *p = plan;
 				SiftAggInput bi = {.indexoid = p->relid, .is_table = p->is_table, .nkeys = p->is_table ? p->sch.natts : 0, .part_att = p->tab_att};
@@ -427,9 +427,9 @@ AP_PG_CALL(sift_ap_invoke_ptr_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool 
 AP_PG_CALL(sift_ap_invoke_void_ptr_bool_int, (void * fn_ptr, void * x0, bool x1, int x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, bool, int)) fn_ptr)(x0, x1, x2)))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_u32_ptr,
 		   (void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, uint32, void *)) fn_ptr)(x0, x1, x2, x3))
-#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[102])
-#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[91])
-#define sift_rs_maint_rel_vac_wait_body ((void (*)(SiftMaintShmem *m, Oid relid)) sift_vtbl_runtime_host_pg[97])
+#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[70])
+#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[59])
+#define sift_rs_maint_rel_vac_wait_body ((void (*)(Oid relid)) sift_vtbl_runtime_host_pg[65])
 SiftStatus sift_pg_maint_index_get_relation(int64 i_1, uint64 u_1, uint64 *u_2, uint64 *u_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			heap = IndexGetRelation((Oid) u_1, true);
 		LOCKMODE	mode = (LOCKMODE) i_1;
@@ -450,14 +450,14 @@ SiftStatus sift_pg_maint_index_get_relation(int64 i_1, uint64 u_1, uint64 *u_2, 
 			UnlockRelationOid(heap, mode);
 		done: ;
 	); }
-SiftStatus sift_pg_maint_maint_rescan_database(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_pg_maint_maint_rescan_database(SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	pg_db = table_open(DatabaseRelationId, AccessShareLock);
 		TableScanDesc scan = table_beginscan_catalog(pg_db, 0, NULL);
 		HeapTuple	tup;
 		while ((tup = heap_getnext(scan, ForwardScanDirection)) != NULL) {
 			Form_pg_database d = (Form_pg_database) GETSTRUCT(tup);
 			if (d->datallowconn && !d->datistemplate && !database_is_invalid_form(d))
-				sift_maint_rescan_database(p_0, d->oid);
+				sift_maint_rescan_database(d->oid);
 		}
 		table_endscan(scan);
 		table_close(pg_db, AccessShareLock);
@@ -509,7 +509,7 @@ SiftStatus sift_pg_maint_rs_maint_vaccleanup_body_cb(void *p_0, void *p_1, int64
 				else if (i_1 == 1)
 					sift_rs_maint_online_fallback_body(p_0, p_1, (int) i_2);
 				else
-					sift_rs_maint_rel_vac_wait_body(p_0, (Oid) u_1);
+					sift_rs_maint_rel_vac_wait_body((Oid) u_1);
 			}
 			PG_CATCH();
 			{

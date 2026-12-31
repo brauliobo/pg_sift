@@ -1,9 +1,7 @@
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_f2_compact::vac::orch::{VacMaintCursor, VacPartInfo};
 
-pub use crate::storage::compact::runner::vac::maint_api::{CSiftMaintCursor, sift_rs_vac_policy_and_job};
-
-const _: () = assert!(core::mem::size_of::<CSiftMaintCursor>() == 56);
+pub use crate::storage::compact::runner::vac::maint_api::{CMaintCursor, sift_rs_vac_policy_and_job};
 
 #[inline]
 pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {
@@ -22,10 +20,10 @@ pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {
 }
 
 #[inline]
-pub(crate) fn cur_to_c(c: &VacMaintCursor) -> CSiftMaintCursor {
-    CSiftMaintCursor {
+pub(crate) fn cur_to_c(c: &VacMaintCursor) -> CMaintCursor {
+    CMaintCursor {
         key_lo: c.key_lo,
-        retry: c.retry,
+        retry: c.retry as u32,
         active: c.active,
         rewind: c.rewind,
         compact: c.compact,
@@ -35,10 +33,10 @@ pub(crate) fn cur_to_c(c: &VacMaintCursor) -> CSiftMaintCursor {
 }
 
 #[inline]
-pub(crate) fn cur_from_c(c: &CSiftMaintCursor) -> VacMaintCursor {
+pub(crate) fn cur_from_c(c: &CMaintCursor) -> VacMaintCursor {
     VacMaintCursor {
         key_lo: c.key_lo,
-        retry: c.retry,
+        retry: c.retry as i32,
         active: c.active,
         rewind: c.rewind,
         compact: c.compact,

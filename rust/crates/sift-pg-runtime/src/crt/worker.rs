@@ -11,9 +11,9 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_worker_register_held_exit, sift_r3_host_worker_slots,
 };
 use crate::maint::pacer::{sift_pacer_note_starved, sift_pacer_should_yield};
+use crate::maint::runtime::effective_max;
 use crate::maint::runtime::{sift_maint_active_workers, sift_maint_other_bgworkers};
 use crate::maint::step_drain::sift_maint_wake_quiet;
-use crate::shm::maint::db::sift_maint_effective_max;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use core::sync::atomic::Ordering;
@@ -138,11 +138,8 @@ fn slots_taken() -> i32 {
     n
 }
 fn workers_cap(tier: i32) -> i32 {
-    let mut cap = sift_maint_effective_max(
-        sift_r3_host_worker_max_guc(),
-        sift_r3_host_worker_max_procs(),
-        sift_maint_other_bgworkers(),
-    );
+    let mut cap =
+        effective_max(sift_r3_host_worker_max_guc(), sift_r3_host_worker_max_procs(), sift_maint_other_bgworkers());
     if tier > SIFT_TIER_P1 && cap >= 2 {
         cap -= 1;
     }

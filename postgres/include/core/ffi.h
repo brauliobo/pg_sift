@@ -153,7 +153,7 @@ enum
 };
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
 extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
-#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[110])
+#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[78])
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 typedef enum SiftWait
 {
@@ -166,7 +166,7 @@ typedef enum SiftWait
 	SIFT_WAIT_TAIL_LOCK,		/* SiftTailShrinkLock: the cut of the free end of a file waits between two tries for the lock of its relation */
 	SIFT_WAIT_COUNT
 } SiftWait;
-#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[111])
+#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[79])
 extern void sift_wait(SiftWait w, long ms);
 #define SIFT_RETRY_TRIES sift_limit(retry_tries, 64)
 static __attribute__((cold, noreturn)) inline void
@@ -294,8 +294,8 @@ typedef struct SiftPinCache
 	SiftPinLru	lru;
 } SiftPinCache;
 #define SIFT_PIN_CACHE(arr, release) {(arr), sizeof((arr)[0]), lengthof(arr), (release)}
-#define sift_pin_cache_oldest ((uint64 (*)(void *ctx)) sift_vtbl_runtime_host_pg[86])
-#define sift_pin_cache_evict_one ((bool (*)(void *ctx)) sift_vtbl_runtime_host_pg[85])
+#define sift_pin_cache_oldest ((uint64 (*)(void *ctx)) sift_vtbl_runtime_host_pg[54])
+#define sift_pin_cache_evict_one ((bool (*)(void *ctx)) sift_vtbl_runtime_host_pg[53])
 #define SIFT_CRASH_POINT_LIST(X) \
 	X(f2_col_delta_post_append_pre_commit) \
 	X(f2_col_delta_fold_pre_p2) \
@@ -453,7 +453,7 @@ extern SiftPlanWork *sift_plan_work;
 extern void sift_xact_touch(void);
 extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 extern int sift_xact_callback(XactCallback fn, void *arg);
-#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[112])
+#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[80])
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 static inline bool
 sift_xact_is_end(XactEvent event)
@@ -544,7 +544,7 @@ extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 #define sift_meta_is_f2 ((bool (*)(Relation rel)) sift_vtbl_runtime_crt_host[4])
 #define sift_meta_resolve_major ((uint16 (*)(Relation rel)) sift_vtbl_runtime_crt_host[6])
 extern uint16 sift_meta_resolve_minor(Relation rel);
-#define sift_meta_memo_inval ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[72])
+#define sift_meta_memo_inval ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[40])
 extern bool sift_new_format_journal;
 extern uint16 sift_new_relation_format_minor(void);
 extern void sift_tbl_push_new_format(uint16 major);
@@ -652,7 +652,7 @@ typedef struct SiftMaintOps
 	void		(*relocated) (Relation index, uint64 old_gen, uint64 new_gen, uint64 recut);	/* NULL: nothing; the space step wrote a segment again under a new generation with the same units, before its switch (recut: the units a testing build says the move cut again) */
 	bool		(*rewrite_all) (const char *why);	/* NULL: every reason rewrites all the segments; else false when the reason is met by promoting the write buffer and the merges of the policy */
 } SiftMaintOps;
-#define sift_mops_register ((void (*)(const SiftMaintOps *ops)) sift_vtbl_agg_plan_host_pg[336])
+#define sift_mops_register ((void (*)(const SiftMaintOps *ops)) sift_vtbl_agg_plan_host_pg[334])
 extern void sift_bm25_maint_init(void);
 extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote);
 extern void sift_maint_after_seal(Relation index, bool allow_self_promote);
@@ -793,7 +793,7 @@ extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
 extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
 extern void sift_quarantine_net(Relation index, uint32 meta_flags);
 extern void sift_quarantine_main(Datum main_arg);
-#define sift_qset_add ((void (*)(const RelFileLocator *loc)) sift_vtbl_agg_plan_host_pg[342])
+#define sift_qset_add ((void (*)(const RelFileLocator *loc)) sift_vtbl_agg_plan_host_pg[340])
 #define QUAR_ENTRIES	1024
 #define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
 #define QUAR_LOCAL		8

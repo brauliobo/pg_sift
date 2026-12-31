@@ -432,7 +432,7 @@ typedef struct SiftMatchKeys
 	SiftPageMatch pm;
 	int			word;
 } SiftMatchKeys;
-#define sift_match_page_next ((bool (*)(SiftPageMatch *pm, int *word, SiftKey *key)) sift_vtbl_agg_plan_host_pg[331])
+#define sift_match_page_next ((bool (*)(SiftPageMatch *pm, int *word, SiftKey *key)) sift_vtbl_agg_plan_host_pg[329])
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
 typedef struct SiftAggInSet

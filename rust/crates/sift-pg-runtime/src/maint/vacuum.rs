@@ -1,5 +1,5 @@
 use super::pacer::sift_pacer_defer;
-use super::runtime::sift_maint_enqueue_here;
+use super::runtime::enqueue;
 use super::step_drain::{sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end};
 use super::{
     EXCLUSIVE_LOCK, RELPERSISTENCE_TEMP, SIFT_JOB_VACUUM, SIFT_WK_BM25_READ_PROMOTE, maint_opts, maintenance_reads,
@@ -17,7 +17,6 @@ use crate::maint::pg;
 use crate::runtime::maint::policy::{
     sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap,
 };
-use crate::shm::maint::types::{CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE, SIFT_TIER_P3};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -25,6 +24,9 @@ use core::ptr;
 use sift_abi::pg::DEBUG1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_host::pg_consts::SIFT_MAINT_TIER_DEFAULT;
+use sift_maint::sched::request::{CMaintReq, TIER_P3};
+use sift_maint::shm_defer::SIFT_MK_BM25_MERGE;
 use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
@@ -272,7 +274,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                     tier: SIFT_MAINT_TIER_DEFAULT,
                     ..CMaintReq::default()
                 };
-                let _ = sift_maint_enqueue_here(&req);
+                let _ = enqueue(&req);
             }
             pg::vacuum_done(vc.ops.cast(), index)?;
             let d = pg::dir_read(index)?;
@@ -492,7 +494,7 @@ pub(crate) fn cut_free_end_impl(
     if !can_reclaim_space(ops, index)? || recovery_in_progress() {
         return Ok(());
     }
-    if sift_worker_paced() && !sift_maint_step_cold_admitted() && sift_pacer_defer(SIFT_TIER_P3, rel_id(index.cast())) {
+    if sift_worker_paced() && !sift_maint_step_cold_admitted() && sift_pacer_defer(TIER_P3, rel_id(index.cast())) {
         return Ok(());
     }
     let _ = unsafe { sift_maint_lock(index, true) };

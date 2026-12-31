@@ -25,6 +25,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_f2_compact::vac::orch::{SIFT_MK_MERGE_PART, SIFT_MK_PEND_DEL_FOLD};
+pub use sift_maint::sched::request::{CMaintClaim, CMaintCursor};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_MK_TRACK_SEAL: c_int = 9;
@@ -34,18 +35,6 @@ pub use crate::f2::storage::abi::consts::SIFT_MK_L0_SETTLE;
 pub use crate::f2::storage::abi::consts::{SIFT_COMPACT_LIGHT, SIFT_MK_COMPACT_L2};
 pub const SIFT_COMPACT_L0_FANOUT: u32 = 6;
 pub use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;
-/// C-ABI mirror of `SiftMaintCursor` (`src/core/maint/ffi.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMaintCursor {
-    pub key_lo: [u8; 40],
-    pub retry: c_int,
-    pub active: bool,
-    pub rewind: bool,
-    pub compact: u8,
-    pub _pad: u8,
-    pub compact_part: u64,
-}
 pub unsafe fn sift_rs_vac_policy_and_job(
     raw_l0_threshold: c_int,
     raw_dead_scale: f64,
@@ -71,33 +60,14 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_COMPAT_PACK_OWNERS, SIFT_F2_HOST_INDEX, SIFT_META_FLAG_DELETES_HEARD, SIFT_PARTENTRY_HAS_COL_DELTA,
     SIFT_SLAB_ABSENT,
 };
-pub use sift_f2_compact::vac::orch::SIFT_JOB_MERGE;
-/// C-ABI mirror of `SiftMaintClaim` (`src/core/maint/ffi.h`, 192 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMaintClaim {
-    pub _head: [u8; 8],
-    pub db: u32,
-    pub rel: u32,
-    pub kind: c_int,
-    pub tier: c_int,
-    pub part_id: u64,
-    pub _pad0: [u8; 8],
-    pub enqueued_at: i64,
-    pub _pad1: [u8; 8],
-    pub cursor: CSiftMaintCursor,
-    pub part_key: [u8; 40],
-    pub _tail: [u8; 40],
-}
-sift_pg_base::from_zeros!(CSiftMaintClaim);
 pub use crate::storage::compact::runner::rust_deps::CSiftFsmQuarantinePeek;
-const _: () = assert!(size_of::<CSiftMaintClaim>() == 192);
+pub use sift_f2_compact::vac::orch::SIFT_JOB_MERGE;
 const _: () = assert!(size_of::<CSiftFsmQuarantinePeek>() == 56);
 #[derive(Debug)]
 pub struct MaintHostCtx {
     pub rel: *mut HostRel,
     pub store: *const CSiftF2Store,
-    pub claim: *const CSiftMaintClaim,
+    pub claim: *const CMaintClaim,
     pub flush_entries: *const CSiftPartitionEntry,
     pub horizon: u64,
     pub cut: CSiftCompactCut,

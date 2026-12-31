@@ -14,7 +14,7 @@ pub enum HeapKind {
     Delay,
 }
 
-/// Slot metadata interface shared by `MaintSlot` and the C-ABI `CMaintSlot` bridge.
+/// What a heap needs of a slot.
 pub trait HeapSlot {
     fn heap_key(&self) -> (u32, i64, i64);
     fn set_heap_pos(&mut self, kind: HeapKind, pos: u16);
