@@ -29,8 +29,8 @@ use crate::table::common::{cstr_str, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q, tbl_q_cstr};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::bytes::PageBytes;
-use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt_current;
@@ -376,10 +376,6 @@ pub(crate) fn scan_note(rel: *mut HostRel, st: &F1TblRel) -> Result<(), SiftErro
     crate::table::f2::pg::flush_reads(rel, st.dir_meta_ptr().cast(), st.dir_meta_reads_ptr().cast())?;
     Ok(())
 }
-pub(crate) fn scan_note_rs(rel: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller passes the live state of `rel`.
-    scan_note(rel, unsafe { F1TblRel::from_host(st.cast()) })
-}
 pub(crate) fn settle_async(rel: *mut HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
     if !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_ASYNC_PROMOTE)
         || sift_rs_f1_maint_get_flag(1) != 0
@@ -477,10 +473,6 @@ pub(crate) fn auto_defrag_tick(rel: *mut HostRel, st: &F1TblRel) -> Result<(), S
         refresh(rel, st)?;
     }
     Ok(())
-}
-pub(crate) fn auto_defrag_tick_rs(rel: *mut HostRel, st: *mut HostTableState) -> Result<(), SiftError> {
-    // SAFETY: caller passes the live state of `rel`.
-    auto_defrag_tick(rel, unsafe { F1TblRel::from_host(st) })
 }
 fn worker_pass_rs(relid: u32, settle_only: bool, r: &mut CSiftTblMaintain) -> Result<bool, SiftError> {
     *r = CSiftTblMaintain { busy: true, ..Default::default() };

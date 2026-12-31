@@ -33,10 +33,6 @@ pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_col_bit_test(bits: *const u64, i: u32) -> bool {
-    unsafe { ((*bits.add((i >> 6) as usize) >> (i & 63)) & 1) != 0 }
-}
-#[inline]
 pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
     let t = unsafe { *tid };
     (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
@@ -81,7 +77,7 @@ pub fn emit_pg_msg(elevel: i64, msg: &str, detail: Option<&str>, hint: Option<&s
     Ok(())
 }
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
-pub(crate) use sift_pg_table::types::{rd_at, wr_at};
+pub(crate) use sift_pg_table::types::rd_at;
 #[inline]
 pub unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void {
     unsafe { base.byte_add(off).cast::<core::ffi::c_void>().cast_mut() }
@@ -123,8 +119,6 @@ pub mod dir_off {
     pub const SEGS: usize = 736;
 }
 pub(crate) mod col_off {
-    pub const COLUMN_VECTOR_DICT_OFFSET: usize = 32;
-    pub const VEC_NULLS: usize = 56;
     pub const SCHEMA_NCOLS: usize = 0;
     pub const SCHEMA_COLS: usize = 16;
     pub const SCHEMA_HASH: usize = 40;
@@ -144,45 +138,6 @@ pub(crate) mod col_off {
     pub const VAL_OVERFLOW: usize = 25;
     pub const VAL_TAG: usize = 44;
     pub const LEAF_STATS_SIZE: usize = 264;
-}
-pub(crate) mod src_off {
-    pub const LAYOUT_LEAF: usize = 40;
-    pub const LEAF_SIZE: usize = 128;
-    pub const LEAF_ATTNO: usize = 4;
-    pub const LEAF_PARENT: usize = 8;
-    pub const LEAF_VTYPE: usize = 16;
-    pub const LEAF_TYPID: usize = 20;
-    pub const LEAF_WIDE: usize = 32;
-    pub const LEAF_ASTEXT: usize = 45;
-    pub const LEAF_PATH: usize = 48;
-    pub const LEAF_NAME: usize = 56;
-    pub const STATS_SIZE: usize = 13888;
-    pub const STATS_NROWS: usize = 0;
-    pub const STATS_NUNITS: usize = 8;
-    pub const STATS_ALLVIS: usize = 32;
-    pub const STATS_ROW_FRAC: usize = 40;
-    pub const STATS_EXACT_FRAC: usize = 48;
-    pub const STATS_NDISTINCT: usize = 64;
-    pub const UNIT_SB: usize = 0;
-    pub const UNIT_NROW: usize = 4;
-    pub const UNIT_NSU: usize = 8;
-    pub const UNIT_PRIV: usize = 16;
-    pub const DICT_SIZE: usize = 72;
-    pub const DICT_ID: usize = 0;
-    pub const DICT_N: usize = 8;
-    pub const DICT_OFF: usize = 16;
-    pub const DICT_BYTES: usize = 24;
-    pub const LBUF_SIZE: usize = 32;
-    pub const LBUF_DATA: usize = 8;
-    pub const LBUF_ISNULL: usize = 16;
-    pub const LBUF_OVF: usize = 24;
-    pub const SEL_SIZE: usize = 80;
-    pub const SEL_KEEP: usize = 0;
-    pub const SEL_COMPACT: usize = 8;
-    pub const SEL_SKIPPED: usize = 48;
-    pub const CONST_SIZE: usize = 16;
-    pub const CONST_V: usize = 8;
-    pub const ZONES_SIZE: usize = 2088;
 }
 pub mod scan_off {
     pub const BASE_RS_RD: usize = 0;
