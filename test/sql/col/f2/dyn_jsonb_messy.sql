@@ -251,6 +251,7 @@ SELECT fill_dyn_cmp('docs_dyn_cmp', 1, 1536);
 SELECT fill_dyn_cmp('docs_dyn_cmp', 1537, 3072);
 SELECT fill_dyn_cmp('docs_dyn_cmp', 3073, 4608);
 SELECT sift._test_f2_compact_stats(true) IS NOT NULL AS cmp_stats_reset;
+VACUUM (FREEZE) docs_dyn_cmp;
 DELETE FROM docs_dyn_cmp WHERE id % 97 = 0;
 VACUUM (FREEZE) docs_dyn_cmp;
 SELECT sift.merge('docs_dyn_cmp', true) IS NOT NULL AS cmp_merged;

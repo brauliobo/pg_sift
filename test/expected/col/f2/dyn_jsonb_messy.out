@@ -344,6 +344,7 @@ SELECT sift._test_f2_compact_stats(true) IS NOT NULL AS cmp_stats_reset;
  t
 (1 row)
 
+VACUUM (FREEZE) docs_dyn_cmp;
 DELETE FROM docs_dyn_cmp WHERE id % 97 = 0;
 VACUUM (FREEZE) docs_dyn_cmp;
 SELECT sift.merge('docs_dyn_cmp', true) IS NOT NULL AS cmp_merged;

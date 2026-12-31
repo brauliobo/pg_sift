@@ -88,6 +88,7 @@ TESTING_REGRESS += table/f2/ttl_drop_not_null_constraint
 TESTING_REGRESS += table/f2/unified_parity
 TESTING_REGRESS += table/f2/unnest_map_preagg_stored
 TESTING_REGRESS += table/f2/update_nokey_stream
+TESTING_REGRESS += table/f2/vacuum_freeze_copies_granules
 TESTING_REGRESS += table/f2/vacuum_full_settled
 TESTING_REGRESS += table/f2/vacuum_resident
 TESTING_REGRESS += table/f2/vacuum_settle_dv
