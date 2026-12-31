@@ -8,6 +8,8 @@ use crate::plan::dim::cache::{
     dimcache_unstable, index_loc_and_hash, rel_meta,
 };
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
+use crate::plan::host::client::{fd_get, field_pointer};
+use crate::plan::host::fields::{FD_NL_NESTPARAMS, FD_PLANSTATE_PLAN};
 use crate::plan::node::{pg_gucs, pg_mcxt_create};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
@@ -384,9 +386,8 @@ pub fn star_lazy_try(
                 let outer_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(join)?.1);
                 let veto = !allow_cube_outer && !outer_j.is_null() && star_lazy::outer_keeps_cubes(outer_j)? != 0;
                 if !veto {
-                    let sc2 = star_lazy::star_lazy_planstate_plan_fields(inner)?;
-                    let srel = sc2.0 as u32;
-                    heap = crate::pg::node_ptr(sc2.2).cast();
+                    let (srel, relation) = star_lazy::scan_rel_fields(inner);
+                    heap = crate::pg::node_ptr(relation).cast();
                     let sc3 = star_lazy::star_lazy_planstate_plan_fields_1_3(inner)?;
                     let pix = crate::pg::node_ptr(sc3.0);
                     spec.dir = sc3.3 as u32 as i32;
@@ -399,7 +400,8 @@ pub fn star_lazy_try(
                     } else {
                         (crate::pg::u64_ptr::<PgList>(sc3.1), crate::pg::node_ptr(sc3.2))
                     };
-                    let nest_params = crate::pg::u64_ptr::<PgList>(star_lazy::star_lazy_planstate_plan_fields(join)?.1);
+                    let nest_params =
+                        crate::pg::u64_ptr::<PgList>(fd_get(field_pointer(join, FD_PLANSTATE_PLAN), FD_NL_NESTPARAMS));
                     let nnp = pg_fields::length(nest_params.cast_const()) as i64;
                     let (mut quals, mut mk) = (ptr::null_mut::<sift_abi::PgNode>(), 0u32);
                     for qi in 0..(pg_fields::length(iqo.cast_const()) as i64) {
@@ -521,9 +523,8 @@ pub fn star_lazy_try(
                 let ups = if ch.uniq_idx >= 0 { pss[ch.uniq_idx as usize] } else { ptr::null_mut() };
                 let sps = if ch.sort_idx >= 0 { pss[ch.sort_idx as usize] } else { ptr::null_mut() };
                 let cur = pss[ch.scan_idx];
-                let sc2 = star_lazy::star_lazy_planstate_plan_fields(cur)?;
-                let srel = sc2.0 as u32;
-                heap = crate::pg::node_ptr(sc2.2).cast();
+                let (srel, relation) = star_lazy::scan_rel_fields(cur);
+                heap = crate::pg::node_ptr(relation).cast();
                 if !heap.is_null() {
                     let hsz = star_lazy::heap_size(heap.cast())?;
                     ok = lazy_heap_size_ok(f64::from_bits(hsz.1), hsz.0 as u32);

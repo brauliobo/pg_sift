@@ -144,15 +144,9 @@ pub fn outer_keeps_cubes(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     pack!(ap, p = [a0], i = [3]);
     Ok(op_e(operations::star_build, 6, ap)?.action)
 }
-pub fn star_lazy_planstate_plan_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let pl = field_pointer(a0, FD_PLANSTATE_PLAN);
-        out[1..3].copy_from_slice(&[fd_get(pl, FD_NL_NESTPARAMS), fd_get(a0, FD_SCANSTATE_SS_CURRENTRELATION)]);
-        fd_get(pl, FD_SCAN_SCANRELID)
-    };
-    Ok((out[0], out[1], out[2]))
+pub fn scan_rel_fields(scan: *mut sift_abi::PgNode) -> (u32, u64) {
+    let relid = fd_get(field_pointer(scan, FD_PLANSTATE_PLAN), FD_SCAN_SCANRELID);
+    (relid as u32, fd_get(scan, FD_SCANSTATE_SS_CURRENTRELATION))
 }
 pub fn star_lazy_planstate_plan_fields_1_3(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
