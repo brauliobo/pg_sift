@@ -51,6 +51,7 @@ pub struct CSiftIxScan {
     pub vmbuf: c_int,
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
+sift_pg_base::from_zeros!(CSiftIxScan);
 use crate::am::relation_access::{
     sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put, sift_r3_ix_att_pos_pg,
     sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row,

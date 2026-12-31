@@ -1,5 +1,5 @@
 //! The choice of the index that finds the pairs of a key.
-use super::pair_scan::{KeyColumn, index_position};
+use super::pair_scan::{PairColumn, index_position};
 use super::{AttrMeta, index_oids};
 use crate::scope::store::pg::storage;
 use sift_abi::HostRel;
@@ -23,7 +23,7 @@ pub(crate) fn leading_column(index: &HostRel) -> Option<(i16, bool)> {
 /// One that also has `cover` is better, because it needs no table row.
 pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Result<Option<OpenRel>, SiftError> {
     let attr = AttrMeta::of(rel, key)?;
-    let equality = KeyColumn::equality_function(attr)?;
+    let equality = PairColumn::equality_function(attr)?;
     let leads = |index: &HostRel| {
         let mut leads = 0;
         // SAFETY: the relation is an open index.

@@ -15,7 +15,7 @@ use crate::scope::store::pg::probe::PairRel;
 use crate::scope::store::pg::probe::journal::Journal;
 use crate::scope::store::pg::probe::key_index::key_index;
 use crate::scope::store::pg::probe::key_probe::{KeyProbe, PairSink};
-use crate::scope::store::pg::probe::pair_scan::{KeyColumn, KeyMapRef, PairScan};
+use crate::scope::store::pg::probe::pair_scan::{KeyMapRef, PairColumn, PairScan};
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -140,19 +140,19 @@ impl<'a> PairReader<'a> {
     fn via(&self) -> Result<PairRel, SiftError> {
         self.relation(2)
     }
-    pub(super) fn member_column(&self, rel: &HostRel, attnum: i16) -> Result<KeyColumn<'a>, SiftError> {
-        KeyColumn::new(rel, attnum, self.members)
+    pub(super) fn member_column(&self, rel: &HostRel, attnum: i16) -> Result<PairColumn<'a>, SiftError> {
+        PairColumn::new(rel, attnum, self.members)
     }
-    pub(super) fn key_column(&self, rel: &HostRel, attnum: i16) -> Result<KeyColumn<'a>, SiftError> {
-        KeyColumn::new(rel, attnum, self.keys)
+    pub(super) fn key_column(&self, rel: &HostRel, attnum: i16) -> Result<PairColumn<'a>, SiftError> {
+        PairColumn::new(rel, attnum, self.keys)
     }
     /// A probe of `rel` through `index` that finds the codes of one column by the keys in another.
     pub(super) fn probe<'r>(
         &self,
         rel: &'r HostRel,
         index: &'r HostRel,
-        code: KeyColumn<'r>,
-        key: KeyColumn<'r>,
+        code: PairColumn<'r>,
+        key: PairColumn<'r>,
     ) -> Result<KeyProbe<'r>, SiftError>
     where
         'a: 'r,
@@ -163,8 +163,8 @@ impl<'a> PairReader<'a> {
         &self,
         rel: &'r HostRel,
         index: &'r HostRel,
-        a: KeyColumn<'r>,
-        b: KeyColumn<'r>,
+        a: PairColumn<'r>,
+        b: PairColumn<'r>,
     ) -> Result<PairScan<'r, 0>, SiftError>
     where
         'a: 'r,
@@ -175,8 +175,8 @@ impl<'a> PairReader<'a> {
     pub(super) fn put_all<'r>(
         &self,
         pairs: &'r PairRel,
-        a: KeyColumn<'r>,
-        b: KeyColumn<'r>,
+        a: PairColumn<'r>,
+        b: PairColumn<'r>,
         wanted: Option<Wanted<'_>>,
         out: &mut ScopeSpool<'_>,
     ) -> Result<(), SiftError>
@@ -204,9 +204,9 @@ impl<'a> PairReader<'a> {
     ) -> Result<(), SiftError> {
         let (mut groups, mut hop) = (memory.spool(Spooled::Pairs)?, memory.spool(Spooled::Pairs)?);
         let (joined, via) = (self.joined()?, self.via()?);
-        let group = KeyColumn::new(&joined.rel, joined.a, KeyMapRef::NONE)?;
+        let group = PairColumn::new(&joined.rel, joined.a, KeyMapRef::NONE)?;
         self.put_all(&joined, group, self.key_column(&joined.rel, joined.b)?, wanted, &mut groups)?;
-        let group = KeyColumn::new(&via.rel, via.a, KeyMapRef::NONE)?;
+        let group = PairColumn::new(&via.rel, via.a, KeyMapRef::NONE)?;
         self.put_all(&via, group, self.member_column(&via.rel, via.b)?, None, &mut hop)?;
         join_via(&mut groups, &mut hop, out)
     }
@@ -224,10 +224,10 @@ impl<'a> PairReader<'a> {
             return Ok(false);
         };
         let mut groups = memory.spool(Spooled::Pairs)?;
-        let group = KeyColumn::new(&joined.rel, joined.a, KeyMapRef::NONE)?;
+        let group = PairColumn::new(&joined.rel, joined.a, KeyMapRef::NONE)?;
         self.probe(&joined.rel, &by_key, group, self.key_column(&joined.rel, joined.b)?)?
             .put_each(keys, &mut PairSink { spool: &mut groups, filter: None, key_first: false })?;
-        let group = KeyColumn::new(&via.rel, via.a, KeyMapRef::NONE)?;
+        let group = PairColumn::new(&via.rel, via.a, KeyMapRef::NONE)?;
         self.probe(&via.rel, &by_group, self.member_column(&via.rel, via.b)?, group)?
             .put_via(&mut groups, &mut PairSink { spool: out, filter: None, key_first: false })?;
         Ok(true)
@@ -291,7 +291,7 @@ impl<'a> PairReader<'a> {
         let mut groups = memory.spool(Spooled::Pairs)?;
         let mut visits = {
             let rel = &*via.rel;
-            let (group, member) = (KeyColumn::new(rel, via.a, KeyMapRef::NONE)?, self.member_column(rel, via.b)?);
+            let (group, member) = (PairColumn::new(rel, via.a, KeyMapRef::NONE)?, self.member_column(rel, via.b)?);
             let mut found = PairSink { spool: &mut groups, filter: None, key_first: false };
             if let Some(index) = key_index(rel, via.btree, via.b, via.a)? {
                 let mut probe = self.probe(rel, &index, group, member)?;
@@ -304,7 +304,7 @@ impl<'a> PairReader<'a> {
             }
         };
         let rel = &*joined.rel;
-        let (group, key) = (KeyColumn::new(rel, joined.a, KeyMapRef::NONE)?, self.key_column(rel, joined.b)?);
+        let (group, key) = (PairColumn::new(rel, joined.a, KeyMapRef::NONE)?, self.key_column(rel, joined.b)?);
         if let Some(index) = &by_group {
             let mut probe = self.probe(rel, index, key, group)?;
             probe.put_via(&mut groups, &mut PairSink { spool: out, filter: wanted, key_first: true })?;

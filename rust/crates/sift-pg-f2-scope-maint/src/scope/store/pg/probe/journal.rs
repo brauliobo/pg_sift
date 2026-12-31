@@ -1,6 +1,6 @@
 //! The pairs of given keys, found through a journal of connections.
 use super::key_probe::PairSink;
-use super::pair_scan::KeyColumn;
+use super::pair_scan::PairColumn;
 use crate::scope::store::pg::storage;
 use core::ffi::c_void;
 use core::ptr;
@@ -11,7 +11,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 
 struct JournalRows<'r, 's, 'm> {
     predicate: [*mut c_void; 2],
-    columns: (&'r KeyColumn<'r>, &'r KeyColumn<'r>),
+    columns: (&'r PairColumn<'r>, &'r PairColumn<'r>),
     out: &'r mut PairSink<'s, 'm>,
     visits: u64,
 }
@@ -74,9 +74,9 @@ impl Journal<'_> {
     pub(crate) fn put_pairs(
         &self,
         snap: &HostSnap,
-        code: &KeyColumn<'_>,
-        key: &KeyColumn<'_>,
-        searched: &KeyColumn<'_>,
+        code: &PairColumn<'_>,
+        key: &PairColumn<'_>,
+        searched: &PairColumn<'_>,
         keys: &[i64],
         out: &mut PairSink<'_, '_>,
     ) -> Result<u64, SiftError> {

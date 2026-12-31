@@ -539,24 +539,26 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         p.km = sift_f2s_key_map(heap, owner.cast(), spec.cast(), allow_write);
         let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32);
         if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
-            let mut words = vec![0i64; ch.n as usize];
-            sift_pg_base::guard::copy_opt(ch.keys, words.as_mut_ptr(), ch.n as usize);
-            let nwords = sift_f2s_sorted_members(opt_slice_mut(words.as_mut_ptr(), ch.n as usize), ch.n);
-            let cap = sift_pg_w5b_maint_mem_cap();
             cfg.mem = sift_f2s_mem_open(heap, owner.cast(), ptr::null_mut(), (&raw mut cfg).cast(), false).cast();
             if cfg.mem.is_null() || sift_f2s_mem_map(cfg.mem.cast()).is_null() {
                 return set_fb(fb, c"coded_member_no_store");
             }
+            let words = crate::pg_result_val(owner.cast(), || {
+                super::state::alloc_copy_host(sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize))
+            });
+            let nwords = sift_f2s_sorted_members(opt_slice_mut(words, ch.n as usize), ch.n);
             let mut all_stored = false;
-            if !sift_f2s_mem_translate_stored(
+            let translated = sift_f2s_mem_translate_stored(
                 (&raw const cfg).cast(),
-                words.as_ptr(),
+                words,
                 nwords,
                 &mut codes,
                 &mut ncodes,
-                cap,
+                sift_pg_w5b_maint_mem_cap(),
                 &mut all_stored,
-            ) {
+            );
+            sift_pg_base::guard::free_opt(words);
+            if !translated {
                 return set_fb(fb, c"coded_member_limit");
             }
             if !all_stored {

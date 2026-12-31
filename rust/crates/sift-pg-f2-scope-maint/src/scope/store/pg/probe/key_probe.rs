@@ -1,5 +1,5 @@
 //! The pairs of given keys, found through an index.
-use super::pair_scan::{KeyColumn, PairScan, Side};
+use super::pair_scan::{PairColumn, PairScan, Side};
 use crate::scope::store::Phase;
 use crate::scope::store::over::probe_cache::ProbedPairs;
 use crate::scope::store::spool::ScopeSpool;
@@ -43,8 +43,8 @@ impl<'a> KeyProbe<'a> {
         rel: &'a HostRel,
         index: &'a HostRel,
         snap: &'a HostSnap,
-        code: KeyColumn<'a>,
-        key: KeyColumn<'a>,
+        code: PairColumn<'a>,
+        key: PairColumn<'a>,
     ) -> Result<Self, SiftError> {
         let native = !code.map().is_some() && !key.map().is_some();
         let source = native.then(|| ProbedPairs::new(rel, index, snap, code.attnum(), key.attnum())).flatten();

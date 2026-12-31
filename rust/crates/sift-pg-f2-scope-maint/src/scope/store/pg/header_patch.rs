@@ -138,17 +138,22 @@ impl<'a> PatchedPart<'a> {
     }
     /// Writes `data` and then `zeros` zeros at `offset` of the stream of the part. Returns the change of its checksum.
     fn write(&self, patch: &mut PagePatch<'_>, offset: u64, data: &[u8], zeros: usize) -> Result<u32, SiftError> {
-        let (total, mut done) = (data.len() + zeros, 0);
+        let total = data.len() + zeros;
+        if total == 0 {
+            return Ok(0);
+        }
+        let (payload, end) = (SIFT_PAGE_PAYLOAD as u64, offset + total as u64);
         let (mut old, mut new) = (!0u32, !0u32);
-        while done < total {
-            let at = offset + done as u64;
-            let start = (at % SIFT_PAGE_PAYLOAD as u64) as usize;
-            let count = (total - done).min(SIFT_PAGE_PAYLOAD - start);
+        for number in offset / payload..end.div_ceil(payload) {
+            let page_at = number * payload;
+            let at = offset.max(page_at);
+            let (start, done) = ((at - page_at) as usize, (at - offset) as usize);
+            let count = (end.min(page_at + payload) - at) as usize;
             let mut block = 0;
             // SAFETY: the part is open.
             call_host(|err| unsafe {
                 let part = core::ptr::from_ref(self.part).cast();
-                storage::sift_f2s_pg_part_page_block(part, at / SIFT_PAGE_PAYLOAD as u64, &raw mut block, err)
+                storage::sift_f2s_pg_part_page_block(part, number, &raw mut block, err)
             })?;
             let block = block as u32;
             let page = self.page(patch, block, sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64)?;
@@ -162,7 +167,6 @@ impl<'a> PatchedPart<'a> {
             let rest = data.get(done..).unwrap_or_default();
             fill(&mut page.after[bytes.clone()], rest);
             new = crc32c_update(new, &page.after[bytes]);
-            done += count;
         }
         Ok(old ^ new)
     }

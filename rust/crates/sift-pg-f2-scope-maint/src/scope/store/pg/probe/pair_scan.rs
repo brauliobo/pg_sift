@@ -3,13 +3,13 @@ use super::AttrMeta;
 use crate::scope::store::pg::{pg_try_copy, storage};
 use crate::scope::store::spool::CollectedCodes;
 use core::marker::PhantomData;
-use core::mem::MaybeUninit;
 use core::ptr::{self, NonNull};
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::guard;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_col::admin::{
     CSiftIxScan, sift_rs_ix_att_pos, sift_rs_ixscan_end, sift_rs_ixscan_init, sift_rs_ixscan_next,
     sift_rs_ixscan_rescan,
@@ -68,11 +68,11 @@ impl Drop for HeldMap<'_> {
 }
 
 /// A column of members or keys, whose values are read and searched as codes.
-pub(crate) struct KeyColumn<'m> {
+pub(crate) struct PairColumn<'m> {
     attr: AttrMeta,
     map: HeldMap<'m>,
 }
-impl<'m> KeyColumn<'m> {
+impl<'m> PairColumn<'m> {
     pub(crate) fn new(rel: &HostRel, attnum: i16, map: KeyMapRef<'m>) -> Result<Self, SiftError> {
         let attr = AttrMeta::of(rel, attnum)?;
         if !attr.byval && !map.is_some() {
@@ -112,8 +112,7 @@ impl<'m> KeyColumn<'m> {
         Ok(KeyValue { datum, allocated: !self.attr.byval })
     }
     fn equality(&self, position: i16) -> Result<ScanKeyData, SiftError> {
-        // SAFETY: all zeros is a scan key without a function.
-        let mut key: ScanKeyData = unsafe { core::mem::zeroed() };
+        let mut key = ScanKeyData::new_zeroed();
         call_host(|err| {
             let (typid, collation) = (u64::from(self.attr.typid), u64::from(self.attr.collation));
             // SAFETY: the key is writable.
@@ -126,7 +125,7 @@ impl<'m> KeyColumn<'m> {
     }
     /// The function that compares the values of this column.
     pub(crate) fn equality_function(attr: AttrMeta) -> Result<u32, SiftError> {
-        let column = KeyColumn { attr, map: HeldMap(KeyMapRef::NONE) };
+        let column = PairColumn { attr, map: HeldMap(KeyMapRef::NONE) };
         Ok(column.equality(1)?.sk_func.fn_oid)
     }
 }
@@ -175,8 +174,8 @@ pub(crate) enum Side {
 /// A scan of an index that finds rows by `K` of the two columns. Drop ends it.
 pub(crate) struct PairScan<'a, const K: usize> {
     scan: CSiftIxScan,
-    a: KeyColumn<'a>,
-    b: KeyColumn<'a>,
+    a: PairColumn<'a>,
+    b: PairColumn<'a>,
     /// The columns to search, and the place of each in `keys`, which has the order of the index.
     searched: [(Side, usize); K],
     keys: [ScanKeyData; K],
@@ -189,8 +188,8 @@ impl<'a, const K: usize> PairScan<'a, K> {
         rel: &'a HostRel,
         index: &'a HostRel,
         snap: &'a HostSnap,
-        a: KeyColumn<'a>,
-        b: KeyColumn<'a>,
+        a: PairColumn<'a>,
+        b: PairColumn<'a>,
         by: [Side; K],
     ) -> Result<Self, SiftError> {
         let mut positions = [0; K];
@@ -200,21 +199,17 @@ impl<'a, const K: usize> PairScan<'a, K> {
                 return Err(SiftError::invariant("sift: btree missing col"));
             }
         }
-        // SAFETY: all zeros is a scan key without a function, and `equality` fills each one.
-        let mut keys: [ScanKeyData; K] = unsafe { core::mem::zeroed() };
+        let mut keys = [ScanKeyData::new_zeroed(); K];
         let mut searched = [(Side::A, 0); K];
         for i in 0..K {
             let place = positions.iter().filter(|&&other| other < positions[i]).count();
             keys[place] = if by[i] == Side::A { &a } else { &b }.equality(positions[i] as i16)?;
             searched[i] = (by[i], place);
         }
-        let mut scan = MaybeUninit::uninit();
+        let mut scan = CSiftIxScan::new_zeroed();
         let attributes = [a.attnum(), b.attnum()];
         // SAFETY: both relations and the snapshot are live for `'a`, and the function fills the scan.
-        let scan = unsafe {
-            sift_rs_ixscan_init(scan.as_mut_ptr(), rel, index.as_ptr().cast(), snap, K as i32, &attributes, 2)?;
-            scan.assume_init()
-        };
+        unsafe { sift_rs_ixscan_init(&raw mut scan, rel, index.as_ptr().cast(), snap, K as i32, &attributes, 2) }?;
         let arguments = [const { None }; K];
         Ok(Self { scan, a, b, searched, keys, arguments, visits: 0, relations: PhantomData })
     }
@@ -226,7 +221,7 @@ impl<'a, const K: usize> PairScan<'a, K> {
         }
         self.search(arguments, 0)
     }
-    fn column(&self, side: Side) -> &KeyColumn<'a> {
+    fn column(&self, side: Side) -> &PairColumn<'a> {
         if side == Side::A { &self.a } else { &self.b }
     }
     fn search(&mut self, arguments: [Option<SearchArgument>; K], flags: i32) -> Result<PairRows<'_, 'a, K>, SiftError> {
@@ -294,7 +289,7 @@ impl<'a, const K: usize> PairRows<'_, 'a, K> {
 }
 /// The current row of a scan. Its codes are found when they are asked for.
 pub(crate) struct PairRow<'r, 'a> {
-    columns: (&'r KeyColumn<'a>, &'r KeyColumn<'a>),
+    columns: (&'r PairColumn<'a>, &'r PairColumn<'a>),
     a: u64,
     b: u64,
 }

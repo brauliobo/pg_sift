@@ -277,17 +277,18 @@ fn scenario_ceilings(t: &mut TCheck) {
 fn scenario_probed(t: &mut TCheck) {
     unsafe {
         const N: usize = 3000;
-        let mut pairs = Vec::with_capacity(N);
-        for _ in 0..N {
-            pairs.push(SiftScopeMemberKeyC {
+        let bytes = N * core::mem::size_of::<SiftScopeMemberKeyC>();
+        let pairs = palloc(bytes, false).cast::<SiftScopeMemberKeyC>();
+        for i in 0..N {
+            pairs.add(i).write(SiftScopeMemberKeyC {
                 member: i64::from(t.rng.range(700)) * 3,
                 key: i64::from(t.rng.range(40)) * 11 - 100,
             });
         }
-        let pg_pairs = palloc(N * core::mem::size_of::<SiftScopeMemberKeyC>(), false).cast::<SiftScopeMemberKeyC>();
-        sift_pg_base::guard::copy_opt(pairs.as_ptr(), pg_pairs, N);
-        let held = super::pairmap::sift_spm_build(pg_pairs, N as u64, false);
-        let probed = crate::pg_result_val(ptr::null_mut(), || sift_f2a_test_probed_pairmap(pairs.as_ptr(), N as u32));
+        let sorted = palloc(bytes, false).cast::<SiftScopeMemberKeyC>();
+        sift_pg_base::guard::copy_opt(pairs, sorted, N);
+        let held = super::pairmap::sift_spm_build(sorted, N as u64, false);
+        let probed = crate::pg_result_val(ptr::null_mut(), || sift_f2a_test_probed_pairmap(pairs, N as u32));
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);

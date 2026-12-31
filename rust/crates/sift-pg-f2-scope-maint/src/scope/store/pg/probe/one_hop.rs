@@ -1,7 +1,7 @@
 //! The pairs of the changed members, read again from the relation of the scope key.
 use super::PairRel;
 use super::key_index::leading_column;
-use super::pair_scan::{KeyColumn, KeyMapRef, PairScan, Side};
+use super::pair_scan::{KeyMapRef, PairColumn, PairScan, Side};
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use crate::scope::store::mem_replace::sift_f2s_mem_map;
 use crate::scope::store::pg::pg_try_copy;
@@ -30,7 +30,7 @@ pub(crate) unsafe fn reread_changed(
         (PairRel::open(heap, owner, sc.spec, 0)?, members, KeyMapRef::from_raw(p.km))
     };
     let index = pairs.index()?;
-    let (member, key) = (KeyColumn::new(&pairs.rel, pairs.a, members)?, KeyColumn::new(&pairs.rel, pairs.b, keys)?);
+    let (member, key) = (PairColumn::new(&pairs.rel, pairs.a, members)?, PairColumn::new(&pairs.rel, pairs.b, keys)?);
     let mut now = Vec::new();
     if leading_column(&index).is_some_and(|(column, _)| column == pairs.a) {
         let mut scan = PairScan::open(&pairs.rel, &index, snap, member, key, [Side::A])?;

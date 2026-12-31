@@ -531,17 +531,19 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
     locks: &mut *mut c_void,
 ) -> bool {
     // SAFETY: the caller answers for the relations.
-    let held = unsafe { crate::pg_result_val(index, || InputLocks::of_derived(&*heap, &*index)) };
-    *locks = held.map_or(ptr::null_mut(), |held| Box::into_raw(Box::new(held)).cast());
+    *locks = unsafe {
+        crate::pg_result_val(index, || {
+            let held = InputLocks::of_derived(&*heap, &*index)?;
+            Ok(held.map_or(ptr::null_mut(), |held| Box::into_raw(Box::new(held)).cast()))
+        })
+    };
     !locks.is_null()
 }
 /// # Safety
 /// The locks are null or those of one call of [`sift_derived_lock_inputs`], and nothing uses them after this.
 pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut c_void) {
-    if !locks.is_null() {
-        // SAFETY: the caller gives the locks back once.
-        drop(unsafe { Box::from_raw(locks.cast::<InputLocks>()) });
-    }
+    // SAFETY: the caller gives the locks back once.
+    drop(unsafe { sift_pg_base::guard::take_raw_box(locks.cast::<InputLocks>()) });
 }
 pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i32, current: *mut bool) -> bool {
     unsafe {
