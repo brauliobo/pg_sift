@@ -183,7 +183,6 @@ postgres/exec/sort/bsort.c	allocate*6 loop*3	sift_bsort_tuple_init
 postgres/exec/sort/bsort.c	callback	keyed_cmp keyed_hash
 postgres/exec/sort/bsort.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
 postgres/exec/sort/bsort.c	loop*2	sift_keyed_start bsort_tuple_cmp_inner
-postgres/exec/agg/window.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
 postgres/exec/agg/window.c	allocate loop*3	sift_two_pg_compatible
 postgres/exec/agg/window.c	allocate*2 loop	sift_two_pg_begin
 postgres/exec/agg/window.c	loop	sift_two_pg_pair_source
