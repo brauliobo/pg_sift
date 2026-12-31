@@ -318,7 +318,7 @@ pub fn exists_plain_rel_dim_impl(
     let planned = unsafe {
         planner::plan_subquery(planner::live(root)?, planner::live(dq)?, planner::entry_name(planner::live(rte)?))?
     };
-    let sub: *mut sift_abi::PgNode = planned.as_ptr().cast_mut().cast();
+    let sub: *mut sift_abi::PgNode = planned.as_ptr().cast();
     if planned_query_may_raise_impl(sub.cast())? {
         single_refused(AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise")?;
         return Ok(PlainRelDim::Refused);
@@ -327,7 +327,7 @@ pub fn exists_plain_rel_dim_impl(
         single_refused(AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no path")?;
         return Ok(PlainRelDim::Refused);
     };
-    let subpath: *mut c_void = subpath.as_ptr().cast_mut().cast();
+    let subpath: *mut c_void = subpath.as_ptr().cast();
     let mut columns = Vec::new();
     let rt_exprs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[1]);
     for n in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rt_exprs).cast()) } {

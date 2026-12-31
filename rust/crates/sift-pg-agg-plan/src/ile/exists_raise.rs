@@ -90,10 +90,10 @@ fn reads_elements_last(keys: Root<'_>, elements: u32) -> Result<bool, SiftError>
         return Ok(false);
     };
     let path = source_path(path.node(), false)?;
-    if path.node_tag() == sys::NodeTag::T_CustomPath {
+    if path.tag() == sys::NodeTag::T_CustomPath {
         return Ok(true);
     }
-    let Some(join) = path.cast::<sys::NestPath>().map(PgRef::jpath) else {
+    let Some(join) = path.cast::<sys::NestPath>().map(|nest| nest.jpath()) else {
         return Ok(false);
     };
     if join.jointype() != sys::JoinType::JOIN_INNER || !join.joinrestrictinfo().is_empty() {
@@ -360,7 +360,7 @@ fn query_raises(root: Root<'_>) -> Result<bool, SiftError> {
     planned_query_may_raise_impl(raw_root(root))
 }
 fn expr_raises(root: Root<'_>, expr: Expr<'_>) -> Result<bool, SiftError> {
-    let expr = expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast_mut().cast());
+    let expr = expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast());
     planned_expr_may_raise_impl(raw_root(root), expr)
 }
 fn mark_outer_covered(shape: &mut CSiftAggJoinShape) {

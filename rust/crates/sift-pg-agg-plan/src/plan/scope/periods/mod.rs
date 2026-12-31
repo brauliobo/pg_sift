@@ -74,7 +74,7 @@ impl PlanHost for Catalog<'_> {
 
     fn may_raise(&mut self, exprs: &Exprs, expr: ExprId) -> Result<bool, SiftError> {
         let node = self.reader.node(exprs, expr)?;
-        Ok(nodes::planned_raises(self.root.cast(), node.as_ptr().cast_mut().cast())? != 0)
+        Ok(nodes::planned_raises(self.root.cast(), node.as_ptr().cast())? != 0)
     }
 
     fn fold(&mut self, exprs: &mut Exprs, expr: ExprId) -> Result<Option<ExprId>, SiftError> {
@@ -299,7 +299,7 @@ impl<'a> Periods<'a> {
 }
 
 fn raw(node: Option<NodeRef<'_>>) -> *mut PgNode {
-    node.map_or(ptr::null_mut(), |node| node.as_ptr().cast_mut().cast())
+    node.map_or(ptr::null_mut(), |node| node.as_ptr().cast())
 }
 
 /// The output column of a period label that `Periods` found.

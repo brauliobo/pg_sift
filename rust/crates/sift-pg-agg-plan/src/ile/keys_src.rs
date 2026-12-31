@@ -176,7 +176,7 @@ pub(super) fn source_price(
             return price(rel.cast());
         }
         // SAFETY: the relation is live while it is priced.
-        planner::without_targets(unsafe { planner::live(rel)? }, |rel| price(rel.as_ptr().cast_mut().cast()))
+        planner::without_targets(unsafe { planner::live(rel)? }, |rel| price(rel.as_ptr().cast()))
     }
 }
 pub unsafe extern "C" fn sift_agg_source_scan_price(

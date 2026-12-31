@@ -229,6 +229,19 @@
 8	struct	WbufHint
 8	struct	WbufPageHeader
 1	text	% needs % kB, more than % (% kB)
+1	text	DOCMAP chunk count does not match doc count.
+1	text	DOCMAP chunk offsets count mismatch.
+1	text	DOCMAP document count does not match header.
+1	text	DOCMAP entry is out of order.
+1	text	DOCMAP page chunk is corrupt.
+1	text	DOCMAP record doc count does not match directory entry.
+1	text	DOCMAP record has an empty or oversized page.
+1	text	DOCMAP record has invalid dl width code.
+1	text	DOCMAP record of SB % has % docs and a chunk of % bytes.
+1	text	DOCMAP record row bytes do not match record length.
+1	text	Field length record byte size mismatch.
+1	text	Field length record has invalid width code.
+1	text	Field length record is outside records section.
 1	text	GROUPED array entry lies outside its page bitmap
 1	text	GROUPED array group has the wrong size
 1	text	GROUPED bitmap group does not match its page mask
@@ -254,7 +267,6 @@
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Search fewer terms or split the query.
 1	text	Search fewer terms or split the query.
-1	text	Sections do not tile the stream.
 1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
@@ -267,7 +279,6 @@
 1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	lob header is invalid
-1	text	postings of a group are not in page orde
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long
 1	text	sift query is too long

@@ -109,7 +109,7 @@ pub fn native_scan(lateral: *const sift_abi::PgNode) -> Result<*const sift_abi::
     let mut best: *const sift_abi::PgNode = ptr::null();
     let mut bcost = 0.0f64;
     for path in paths.iter() {
-        let p = path.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut().cast::<sift_abi::PgNode>());
+        let p = path.map_or(ptr::null_mut(), |path| path.as_ptr().cast::<sift_abi::PgNode>());
         let pc = f64::from_bits(native::path_facts_raw(p)?[4]);
         if best.is_null() || pc < bcost {
             best = p;

@@ -28,12 +28,14 @@ AcquireExternalFD
 ActivePortal
 ActiveSnapshotSet
 Agg
+AggPath
 Aggref
 Alias
 AllocSetContextCreateInternal
 AlterTableStmt
 AlternativeSubPlan
 Append
+AppendPath
 AppendRelInfo
 ArrayExpr
 ArrayGetNItems
@@ -75,9 +77,11 @@ BarrierAttach
 BarrierDetach
 BarrierInit
 BitString
+BitmapAndPath
 BitmapHeapPath
 BitmapHeapScan
 BitmapIndexScan
+BitmapOrPath
 Bitmapset
 BlessTupleDesc
 Block
@@ -139,6 +143,7 @@ CheckXidAlive
 CoalesceExpr
 CoerceToDomain
 CoerceViaIO
+CollateExpr
 CommandCounterIncrement
 CommandId
 CommitTransactionCommand
@@ -323,6 +328,7 @@ F_RANGE_OVERLAPS
 F_ROW_NUMBER
 F_STRING_AGG_TEXT_TEXT
 F_UNNEST_ANYARRAY
+FieldSelect
 File
 FileSet
 FileSetDeleteAll
@@ -333,6 +339,7 @@ FirstOffsetNumber
 Float
 FlushErrorState
 FmgrInfo
+ForeignPath
 ForkNumber
 FormData_pg_attribute
 FormData_pg_class
@@ -396,6 +403,8 @@ GetXLogInsertRecPtr
 GlobalVisCheckRemovableXid
 GlobalVisState
 Group
+GroupPath
+GroupResultPath
 GroupingFunc
 GroupingSetsPath
 HASH_ENTER
@@ -435,6 +444,7 @@ IS_NULL
 IS_TRUE
 IS_UNKNOWN
 IncrementVarSublevelsUp
+IncrementalSortPath
 Index
 IndexAmRoutine
 IndexBuildResult
@@ -505,6 +515,7 @@ JoinPath
 JoinPathExtraData
 JoinType
 JsonExpr
+JsonIsPredicate
 JsonPath
 JsonPathItemType
 JsonTypeCategory
@@ -544,6 +555,7 @@ LockRelation
 LockRelationForExtension
 LockRelationOid
 LockRelease
+LockRowsPath
 LockTimeout
 LockTuple
 LockTupleMode
@@ -560,6 +572,7 @@ MCXT_ALLOC_ZERO
 MULTIEXPR_SUBLINK
 MakeSingleTupleTableSlot
 MarkBufferDirty
+MaterialPath
 MaxAllocSize
 MaxBackends
 MaxHeapTuplesPerPage
@@ -580,13 +593,17 @@ MemoryContextResetOnly
 MemoryContextSetParent
 MemoryContextStrdup
 MergeAppend
+MergeAppendPath
 MergeJoin
 MergePath
 MessageContext
+MinMaxAggPath
 MinMaxExpr
 MinimalTuple
 MinimalTupleData
 ModifyTable
+ModifyTablePath
+MultiXactIdPrecedes
 MultiXactMember
 MultiXactStatus
 MyBEEntry
@@ -721,6 +738,8 @@ ProcessInterrupts
 ProcessUtility
 ProcessUtility_hook
 ProgressCommandType
+ProjectSetPath
+ProjectionPath
 PushActiveSnapshot
 QSRC_ORIGINAL
 QTW_DONT_COPY_QUERY
@@ -779,6 +798,7 @@ RM_EXPERIMENTAL_ID
 ROLE_PG_READ_ALL_STATS
 ROWCOMPARE_SUBLINK
 RTEKind
+RTEPermissionInfo
 RTE_CTE
 RTE_FUNCTION
 RTE_GROUP
@@ -802,6 +822,7 @@ ReadDir
 ReadNextFullTransactionId
 ReadStream
 RecoveryInProgress
+RecursiveUnionPath
 RegisterCustomScanMethods
 RegisterSnapshot
 RegisterSubXactCallback
@@ -903,6 +924,7 @@ SerializeSnapshot
 SetConfigOption
 SetCurrentStatementStartTimestamp
 SetOp
+SetOpPath
 SetOperation
 SetOperationStmt
 ShareLock
@@ -994,6 +1016,8 @@ TableScanDesc
 TableScanDescData
 TargetEntry
 TerminateBackgroundWorker
+TidPath
+TidRangePath
 TidScan
 TidStore
 TidStoreCreateLocal
@@ -1044,6 +1068,7 @@ USECS_PER_SEC
 UUIDOID
 UUID_LEN
 Unique
+UniquePath
 UnlockBuffer
 UnlockPage
 UnlockRelation
@@ -1056,6 +1081,7 @@ UpdateChangedParamSet
 VACOPTVALUE_DISABLED
 VACOPTVALUE_ENABLED
 VACOPT_VERBOSE
+UpperUniquePath
 VARBITOID
 VARCHAROID
 VARHDRSZ
@@ -1093,6 +1119,7 @@ WaitForParallelWorkersToFinish
 WaitLatch
 WalSnd
 WalUsage
+WindowAggPath
 WindowClause
 WindowFunc
 WindowFuncRunCondition

@@ -38,7 +38,7 @@
 5	fn	hll_merge_max_avx512
 5	fn	hll_merge_max_neon
 5	fn	hll_merge_packed6_neon
-20	fn	hll_pack_6bit_neon
+11	fn	hll_pack_6bit_neon
 2	fn	ht_match16_avx2
 11	fn	ht_next_occupied_avx512
 7	fn	in_set_i64_avx512

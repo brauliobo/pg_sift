@@ -308,7 +308,7 @@ pub fn keys_query_build(
         let rtr = planner::range_ref(list_len(rtable.cast()) as u32)?;
         from = list_append(from, rtr.cast())?;
         for clause in clauses(rel.baserestrictinfo()).filter_map(|filter| filter.clause()) {
-            quals = list_append(quals, clause.as_ptr().cast_mut().cast())?;
+            quals = list_append(quals, clause.as_ptr().cast())?;
         }
     }
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());

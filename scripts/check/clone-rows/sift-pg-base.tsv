@@ -28,8 +28,7 @@
 2	fn	fmt
 7	fn	from_pg
 3	fn	meta_u64
-8	fn	next
-8	fn	next
+3	fn	overlaps
 5	fn	pg_try_eb_or
 6	fn	pg_try_out
 7	fn	shape
@@ -69,9 +68,6 @@
 8	struct	CSiftUnnestIn
 11	struct	CSiftVexprProg
 26	struct	CSiftVis
-5	struct	PgListIntIter
-6	struct	PgListIter
-5	struct	PgListOidIter
 5	struct	PgMemoryContextCallback
 14	struct	SiftAdaptiveFilter
 14	struct	SiftColDef

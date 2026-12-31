@@ -442,7 +442,7 @@ pub unsafe fn sift_agg_dim_keys_join(
         }
         let q = single_rel_query_impl(rte, perms.cast(), qn, tl.cast())?;
         let sub = planner::plan_subquery(live_root, unsafe { planner::live(q)? }, c"keys")?;
-        let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut());
+        let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr());
         let kpw = native::path_facts_raw(kp)?;
         let kp_tot = f64::from_bits(kpw[4]);
         let kp_rows = f64::from_bits(kpw[5]);

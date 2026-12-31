@@ -13,8 +13,7 @@ use crate::plan::join::search::exports::join_key_op;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::nodes::PgSetRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::planner;
 use sift_pg_sys::{Node, pg as sys};
 use sift_plan_ir::query::RelSet;
@@ -59,7 +58,7 @@ impl<'a> KeyShape<'a> {
         unsafe {
             let tests = PgListRef::<CSiftAggExistsTestDim>::from_raw(shape.test_dims.cast());
             let dims = shape.dim[..shape.nd.max(0) as usize].iter().map(|dim| KeyDim {
-                relids: rels(PgSetRef::from_raw(dim.rels.cast())),
+                relids: rels(PgSet::from_raw(dim.rels.cast())),
                 mode: dim.mode,
                 lateral: dim.lateral,
                 closing: dim.closing,
@@ -93,17 +92,17 @@ impl<'a> KeyShape<'a> {
     }
 }
 
-pub(super) fn rels(set: PgSetRef<'_>) -> RelSet {
+pub(super) fn rels(set: PgSet<'_>) -> RelSet {
     RelSet::from_words(set.words())
 }
 pub(super) fn same<T>(a: PgRef<'_, T>, b: PgRef<'_, T>) -> bool {
     core::ptr::eq(a.as_ptr(), b.as_ptr())
 }
 fn raw(expr: Expr<'_>) -> *mut PgNode {
-    expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast_mut().cast())
+    expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast())
 }
 pub(super) fn raw_root(root: Root<'_>) -> *mut HostPlannerInfo {
-    root.as_ptr().cast_mut().cast()
+    root.as_ptr().cast()
 }
 pub(super) fn may_raise(expr: Expr<'_>) -> Result<bool, SiftError> {
     node_may_raise_impl(raw(expr))

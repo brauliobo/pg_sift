@@ -5,11 +5,12 @@ use core::marker::PhantomData;
 use core::ptr;
 
 use sift_pg_sys::{
-    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_cell_int, pg_layout, pg_list_len,
-    pg_list_nth_cell, pg_list_nth_ptr, pg_node_tag, pg_relabel_arg, pg_var_attno, pg_var_collid, pg_var_levelsup,
-    pg_var_location, pg_var_no, pg_var_nosyn, pg_var_type, pg_var_typmod,
+    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_layout, pg_list_len, pg_list_nth_ptr,
+    pg_node_tag, pg_relabel_arg, pg_var_attno, pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no,
+    pg_var_nosyn, pg_var_type, pg_var_typmod,
 };
 
+use super::borrow::{PgCellIter, PgIntList, PgOidList};
 use super::externs;
 use super::server;
 
@@ -144,36 +145,8 @@ pub unsafe fn list_iter_ptr<T>(list: *const List) -> PgListPtrIter<T> {
     PgListPtrIter { list, index: 0, len, _marker: PhantomData }
 }
 
-/// Zero-allocation iterator over a PostgreSQL `IntList`.
-#[derive(Debug)]
-pub struct PgListIntIter {
-    list: *const List,
-    index: usize,
-    len: usize,
-}
-
-impl Iterator for PgListIntIter {
-    type Item = i32;
-
-    #[inline(always)]
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.index >= self.len {
-            return None;
-        }
-        let idx = self.index;
-        self.index += 1;
-        // SAFETY: `self.list` is a live `IntList` and `idx < self.len`.
-        unsafe { pg_list_nth_cell(self.list, idx).map(|c| pg_cell_int(c)) }
-    }
-
-    #[inline(always)]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let rem = self.len.saturating_sub(self.index);
-        (rem, Some(rem))
-    }
-}
-
-impl ExactSizeIterator for PgListIntIter {}
+pub type PgListIntIter = PgCellIter<'static, i32>;
+pub type PgListOidIter = PgCellIter<'static, u32>;
 
 /// Iterates over every `i32` element in a PostgreSQL `IntList`.
 ///
@@ -182,11 +155,10 @@ impl ExactSizeIterator for PgListIntIter {}
 #[inline(always)]
 pub unsafe fn list_iter_int(list: *const List) -> PgListIntIter {
     // SAFETY: Caller guarantees `list` is null or a live `IntList`.
-    let len = unsafe { pg_list_len(list) };
-    PgListIntIter { list, index: 0, len }
+    unsafe { PgIntList::from_raw(list) }.iter()
 }
 
-pub use crate::pg::list::{PgListOidIter, list_oids};
+pub use crate::pg::list::list_oids;
 
 /// Iterates over every `Oid` element in a PostgreSQL `OidList`.
 ///
@@ -195,7 +167,7 @@ pub use crate::pg::list::{PgListOidIter, list_oids};
 #[inline(always)]
 pub unsafe fn list_iter_oid(list: *const List) -> PgListOidIter {
     // SAFETY: Caller guarantees `list` is null or a live `OidList`.
-    unsafe { PgListOidIter::new(list.cast()) }
+    unsafe { PgOidList::from_raw(list) }.iter()
 }
 
 /// Frees the cells of a PostgreSQL `List` via `list_free()` (no-op for `NIL`).

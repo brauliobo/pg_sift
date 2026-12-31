@@ -32,8 +32,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_enable_agg;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::nodes::PgSetRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::Node;
@@ -56,10 +55,10 @@ struct SipJoin<'a> {
     kept: f64,
 }
 fn raw<T, U>(object: PgRef<'_, T>) -> *mut U {
-    object.as_ptr().cast_mut().cast()
+    object.as_ptr().cast()
 }
 fn raw_list(list: PgListRef<'_, Node>) -> *mut PgList {
-    list.as_ptr().cast_mut().cast()
+    list.as_ptr().cast()
 }
 fn raises(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
     Ok(native_ast::raises(node.as_ptr().cast())? != 0)
@@ -67,7 +66,7 @@ fn raises(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
 fn has_subplans(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
     Ok(native_ast::subplans(node.as_ptr().cast())? != 0)
 }
-fn is_single(set: PgSetRef<'_>) -> bool {
+fn is_single(set: PgSet<'_>) -> bool {
     set.iter().take(2).count() == 1
 }
 fn sip_scan_expr(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {

@@ -471,9 +471,9 @@ impl LatPlanHost for IleLatHost<'_> {
                         planner::entry_name(planner::live(self.lrte)?),
                     )?
                 };
-                plan.sub = planned.as_ptr().cast_mut().cast();
+                plan.sub = planned.as_ptr().cast();
                 let cheap: *mut c_void =
-                    planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut().cast());
+                    planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
                 if ix_p.is_null() {
                     plan.subpath = cheap;
                 } else {
@@ -571,7 +571,7 @@ impl LatPlanHost for IleLatHost<'_> {
         };
         let mut kquals = ptr::null_mut();
         for tie in key_ties(root, &among)? {
-            kquals = list_append(kquals, tie.as_ptr().cast_mut().cast())?;
+            kquals = list_append(kquals, tie.as_ptr().cast())?;
         }
         kquals = list_concat(kquals, self.t.gates)?;
         for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.sh.resid.cast()) } {

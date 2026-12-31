@@ -165,7 +165,7 @@ pub fn plain_var(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::Var>> {
 pub fn plain_var_impl(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     // SAFETY: the planner keeps the expression.
     let node = unsafe { PgRef::from_raw(n.cast_const().cast()) };
-    node.and_then(plain_var).map_or(core::ptr::null_mut(), |var| var.as_ptr().cast_mut().cast())
+    node.and_then(plain_var).map_or(core::ptr::null_mut(), |var| var.as_ptr().cast())
 }
 
 pub fn has_outer_vars_impl(n: *mut sift_abi::PgNode, allowed: i32) -> Result<bool, SiftError> {

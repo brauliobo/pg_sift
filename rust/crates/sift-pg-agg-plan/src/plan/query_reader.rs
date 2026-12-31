@@ -384,7 +384,7 @@ impl<'a> NodeReader<'a> {
 }
 
 fn raw(node: NodeRef<'_>) -> *mut pg::Node {
-    node.as_ptr().cast_mut().cast()
+    node.as_ptr().cast()
 }
 
 /// What the catalog function `load` returns for `oid`. `None` for no object.
@@ -449,7 +449,7 @@ unsafe extern "C-unwind" fn add_part(node: *mut pg::Node, parts: *mut c_void) ->
     // SAFETY: the walker passes null or a complete part of a borrowed expression.
     unsafe {
         let Some(part) = NodeRef::from_raw(node.cast()) else { return false };
-        if is_wrapper(part.node_tag()) {
+        if is_wrapper(part.tag()) {
             return pg::expression_tree_walker_impl(node, Some(add_part), parts);
         }
         (*parts.cast::<Vec<NodeRef<'_>>>()).push(part);
@@ -463,7 +463,7 @@ unsafe extern "C-unwind" fn next_part(node: *mut pg::Node, parts: *mut c_void) -
     // SAFETY: the mutator passes null or a complete part of a borrowed expression.
     unsafe {
         let Some(part) = NodeRef::from_raw(node.cast()) else { return node };
-        if is_wrapper(part.node_tag()) {
+        if is_wrapper(part.tag()) {
             return pg::expression_tree_mutator_impl(node, Some(next_part), parts);
         }
         (*parts.cast::<slice::Iter<'_, NodeRef<'_>>>()).next().map_or(node, |&part| raw(part))

@@ -1,8 +1,7 @@
 //! Safe calls of the PostgreSQL planner.
 
-use super::borrow::{PgListRef, PgRef};
+use super::borrow::{PgListRef, PgRef, PgSet};
 use super::guard;
-use super::nodes::PgSetRef;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -23,13 +22,13 @@ pub unsafe fn live<'a, T, U>(object: *const U) -> Result<PgRef<'a, T>, SiftError
     unsafe { PgRef::from_raw(object.cast()) }.ok_or_else(|| SiftError::invariant("the planner has no such object"))
 }
 fn raw<T>(object: PgRef<'_, T>) -> *mut T {
-    object.as_ptr().cast_mut()
+    object.as_ptr()
 }
 fn raw_node(node: Option<PgRef<'_, Node>>) -> *mut sys::Node {
     node.map_or(ptr::null_mut(), |node| raw(node).cast())
 }
 fn raw_list(list: Clauses<'_>) -> *mut sys::List {
-    list.as_ptr().cast_mut().cast()
+    list.as_ptr().cast()
 }
 
 pub fn final_relation<'a>(root: Root<'a>, choose: bool) -> Result<PgRef<'a, sys::RelOptInfo>, SiftError> {
@@ -172,10 +171,10 @@ pub fn implied_equalities<'a>(
     }
 }
 /// The relations whose columns `expr` reads.
-pub fn varnos<'a>(root: Option<Root<'_>>, expr: PgRef<'a, Node>) -> Result<PgSetRef<'a>, SiftError> {
+pub fn varnos<'a>(root: Option<Root<'_>>, expr: PgRef<'a, Node>) -> Result<PgSet<'a>, SiftError> {
     let root = root.map_or(ptr::null_mut(), raw);
     // SAFETY: both are live, and the new set lives in the planner context.
-    unsafe { Ok(PgSetRef::from_raw(guard(|| sys::pull_varnos(root, raw(expr).cast()))?)) }
+    unsafe { Ok(PgSet::from_raw(guard(|| sys::pull_varnos(root, raw(expr).cast()))?)) }
 }
 /// The columns of this query level that `clause` reads.
 pub fn vars(clause: PgRef<'_, Node>) -> Result<Clauses<'_>, SiftError> {

@@ -173,7 +173,7 @@ impl IleExHost<'_> {
             rte = native::make_ptr(8, 5, sub_rte.cast_mut(), 0, 1, 0, ptr::null_mut(), 0, ptr::null_mut())?;
         }
         let rti = leaf::append_rte(self.root, rte)? as u32;
-        let empty_pt = planner::empty_target()?.as_ptr().cast_mut().cast::<sift_abi::PgNode>();
+        let empty_pt = planner::empty_target()?.as_ptr().cast::<sift_abi::PgNode>();
         native::make_ptr(8, 6, 0, u64::from(rti), rte_kind, empty_pt, ptr::null_mut(), lat_relids, sub_rel.cast_mut())
     }
     fn in_root(&mut self, ri: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -426,7 +426,7 @@ impl ExistsPlanHost for IleExHost<'_> {
         }
         let mut base = Vec::new();
         for item in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
-            let clause = item.clause().map_or(ptr::null_mut(), |clause| clause.as_ptr().cast_mut().cast());
+            let clause = item.clause().map_or(ptr::null_mut(), |clause| clause.as_ptr().cast());
             base.push(ExClauseMeta {
                 has_subplan_param: exists_has_subplan_param_inner(clause, self.sp.cast())?,
                 ri: clause_meta(item).ri,

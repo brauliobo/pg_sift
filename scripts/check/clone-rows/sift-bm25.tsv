@@ -80,11 +80,13 @@
 1	const	SIFT_WBUF_WIDE_WORDS
 13	fn	anchored
 3	fn	attr_is_int_type
+5	fn	bits_of
 4	fn	block_len
 3	fn	bm_has
 7	fn	bound_u8
 10	fn	build_phase_name
 5	fn	default
+3	fn	fmt
 3	fn	from_le_bytes
 6	fn	ld_upto8
 12	fn	list_tf_seek
@@ -122,7 +124,6 @@
 6	struct	CTfCkpt
 5	struct	CTfPos
 5	struct	CWinDirEnt
-5	struct	FacetQSb
 6	struct	Live2BoundEntry
 7	struct	ParSlot
 6	struct	Query
@@ -168,7 +169,6 @@
 1	text	GROUPED packed group does not match its page mask
 1	text	GROUPED packed group has the wrong size
 1	text	GROUPED packed group has the wrong size
-1	text	GROUPED packed group has the wrong size
 1	text	GROUPED packed offsets are outside their page bitmap or not
 1	text	GROUPED packed offsets are outside their page bitmap or not
 1	text	GROUPED payload overruns the blo
@@ -188,7 +188,6 @@
 1	text	LIST block high bits do not count its postings
 1	text	LIST block high bits do not count its postings
 1	text	LIST block high bits do not count its postings
-1	text	LIST block overruns the blo
 1	text	LIST block overruns the blo
 1	text	LIST block overruns the blo
 1	text	LIST block postings are not strictly increasing

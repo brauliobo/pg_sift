@@ -355,7 +355,7 @@ impl LateralMemoHost for IleMemoBridge {
             )?
         };
         let fp: *mut sift_abi::PgNode =
-            planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut().cast());
+            planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
         let planned = u64_p(planned.as_ptr());
         let loop_p =
             if node_tag(fp) == TAG_PROJECTION_PATH { crate::pg::node_ptr(native::path_info_raw(fp)?[1]) } else { fp };

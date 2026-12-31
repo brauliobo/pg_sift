@@ -1,139 +1,157 @@
 #![cfg(feature = "host-pg")]
-use core::{mem::offset_of, ptr};
+use core::ptr;
 use sift_pg_base::{
     callback::Callback,
     pg::{
-        borrow::{PgIntList, PgListRef, PgOidList, PgRef},
-        nodes::OperatorKind,
+        borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgSet},
+        nodes::{OperatorKind, PgNodeType},
     },
-    sys::{Node, SiftPgLayout, pg},
+    sys::pg::{
+        Alias, Bitmapset, Const, FuncExpr, HashPath, IndexOptInfo, IndexPath, JoinPath, List, ListCell, Node, NodeTag,
+        OpExpr, Path, PlannerInfo, Query, RangeTblEntry, RelOptInfo, RowCompareExpr, Var,
+    },
 };
 
-const LIST: i32 = 1;
-const INT_LIST: i32 = 2;
-const OID_LIST: i32 = 3;
-
-#[repr(C)]
-struct List<T> {
-    tag: i32,
-    len: i32,
-    cells: *const Cell<T>,
+fn node<T: PgNodeType>(tag: NodeTag, fill: impl FnOnce(&mut T)) -> Box<T> {
+    // SAFETY: PostgreSQL makes its nodes from zeroed memory, too.
+    let mut node: Box<T> = unsafe { Box::new(core::mem::zeroed()) };
+    fill(&mut node);
+    // SAFETY: every node begins with its tag.
+    unsafe { ptr::from_mut(&mut *node).cast::<NodeTag>().write(tag) };
+    node
 }
 
-#[repr(C, align(8))]
-struct Cell<T>(T);
-
-#[unsafe(no_mangle)]
-static sift_pg_layout: SiftPgLayout = SiftPgLayout {
-    list_length: offset_of!(List<i32>, len),
-    list_elements: offset_of!(List<i32>, cells),
-    size_listcell: size_of::<Cell<i32>>(),
-    bitmap_nwords: offset_of!(pg::Bitmapset, nwords),
-    bitmap_words: offset_of!(pg::Bitmapset, words),
-    t_list: LIST,
-    t_intlist: INT_LIST,
-    t_oidlist: OID_LIST,
-    t_relabeltype: 92,
-    t_var: 99,
-    // SAFETY: layout fields are integer offsets and constants.
-    ..unsafe { core::mem::zeroed() }
-};
-
-fn list<T>(tag: i32, cells: &[Cell<T>]) -> List<T> {
-    List { tag, len: cells.len() as i32, cells: cells.as_ptr() }
+fn borrow<T: PgNodeType>(node: &T) -> PgRef<'_, Node> {
+    // SAFETY: the test keeps the node and what it points to.
+    unsafe { PgRef::from_raw(ptr::from_ref(node).cast()) }.unwrap()
 }
 
-fn tagged(tag: i32) -> pg::Node {
-    pg::Node { type_: pg::NodeTag(tag as _) }
+fn cells(tag: NodeTag, cells: &mut [ListCell]) -> Box<List> {
+    node(tag, |list: &mut List| (list.length, list.elements) = (cells.len() as i32, cells.as_mut_ptr()))
 }
 
-/// A node with every field but its tag zero.
-fn blank<T: pg::TaggedNode>(tag: pg::NodeTag) -> T {
-    // SAFETY: the node structs are plain C structs that are valid when zero, and start with their tag.
-    unsafe {
-        let mut node = core::mem::MaybeUninit::<T>::zeroed();
-        node.as_mut_ptr().cast::<pg::Node>().write(pg::Node { type_: tag });
-        node.assume_init()
-    }
-}
-
-fn operator(tag: pg::NodeTag, opno: u32) -> pg::OpExpr {
-    pg::OpExpr { opno, ..blank(tag) }
-}
-
-fn node<T>(value: &T) -> PgRef<'_, Node> {
-    // SAFETY: every value here starts with a tag, and everything it points to is borrowed.
-    unsafe { PgRef::from_raw(ptr::from_ref(value).cast()) }.unwrap()
+fn cell<T>(node: &T) -> ListCell {
+    ListCell { ptr_value: ptr::from_ref(node).cast_mut().cast() }
 }
 
 #[test]
-fn nullable_nodes_preserve_list_positions() {
-    let nodes = [tagged(11), tagged(13)];
-    let cells = [Cell(ptr::from_ref(&nodes[0])), Cell(ptr::null()), Cell(ptr::from_ref(&nodes[1]))];
-    let header = list(LIST, &cells);
-    // SAFETY: the test layout describes the immutable cells and node headers.
-    let list = unsafe { PgListRef::<Node>::from_raw(ptr::from_ref(&header).cast()) };
-    assert_eq!(list.iter().map(|n| n.map(PgRef::tag)).collect::<Vec<_>>(), [Some(11), None, Some(13)]);
-    assert_eq!(list.iter().len(), 3);
+fn null_cells_keep_the_positions_of_the_others() {
+    let (a, b) =
+        (node(NodeTag::T_Var, |v: &mut Var| v.varattno = 3), node(NodeTag::T_Const, |c: &mut Const| c.consttype = 23));
+    let mut items = [cell(&*a), ListCell { ptr_value: ptr::null_mut() }, cell(&*b)];
+    let list = cells(NodeTag::T_List, &mut items);
+    let list = borrow(&*list).list().unwrap();
+    assert_eq!(
+        list.iter().map(|n| n.map(PgRef::tag)).collect::<Vec<_>>(),
+        [Some(NodeTag::T_Var), None, Some(NodeTag::T_Const)]
+    );
+    assert_eq!(list.of::<Var>().map(PgRef::<Var>::varattno).collect::<Vec<_>>(), [3]);
     assert!(list.get(1).is_none() && list.get(3).is_none() && list.get(usize::MAX).is_none());
-    assert!(list.get(0).unwrap().var().is_none());
 }
 
 #[test]
-fn nil_lists_are_empty() {
-    // SAFETY: NIL is empty.
-    let (nodes, ints) = unsafe { (PgListRef::<Node>::from_raw(ptr::null()), PgIntList::from_raw(ptr::null())) };
-    assert!(nodes.is_empty() && nodes.iter().next().is_none() && nodes.get(0).is_none());
-    assert!(ints.is_empty() && PgOidList::NIL.is_empty());
+fn nil_and_null_are_empty() {
+    // SAFETY: NIL and NULL are empty.
+    let (list, set) = unsafe { (PgListRef::<Node>::from_raw(ptr::null()), PgSet::from_raw(ptr::null())) };
+    assert!(
+        list.is_empty() && list.iter().next().is_none() && PgIntList::NIL.is_empty() && PgOidList::NIL.get(0).is_none()
+    );
+    assert!(set.is_empty() && !set.contains(0));
+}
+
+#[test]
+fn a_list_that_shrinks_is_not_read_past_its_end() {
+    let mut items = [ListCell { int_value: 1 }, ListCell { int_value: 2 }];
+    let mut list = cells(NodeTag::T_IntList, &mut items);
+    let raw = &raw mut *list;
+    // SAFETY: the list outlives the handle.
+    let ints = unsafe { PgIntList::from_raw(raw) };
+    let mut walk = ints.iter();
+    assert_eq!(walk.next(), Some(1));
+    // SAFETY: as list_truncate does.
+    unsafe { (*raw).length = 1 };
+    assert_eq!((walk.next(), ints.len(), ints.get(1)), (None, 1, None));
 }
 
 #[test]
 fn fields_are_read_only_through_the_right_tag() {
-    let arg = pg::Const { consttype: 23, ..blank(pg::NodeTag::T_Const) };
-    let cells = [Cell(ptr::from_ref(&arg)), Cell(ptr::null())];
-    let args = list(LIST, &cells);
-    let call =
-        pg::FuncExpr { funcid: 938, args: ptr::from_ref(&args).cast_mut().cast(), ..blank(pg::NodeTag::T_FuncExpr) };
-    let func = node(&call).cast::<pg::FuncExpr>().unwrap();
-    assert_eq!((func.funcid(), func.args().len()), (938, 2));
-    let first = func.args().get(0).and_then(PgRef::cast::<pg::Const>).unwrap();
+    let arg = node(NodeTag::T_Const, |c: &mut Const| c.consttype = 23);
+    let mut items = [cell(&*arg)];
+    let mut args = cells(NodeTag::T_List, &mut items);
+    let call = node(NodeTag::T_FuncExpr, |f: &mut FuncExpr| (f.funcid, f.args) = (938, &raw mut *args));
+    let func = borrow(&*call).cast::<FuncExpr>().unwrap();
+    assert_eq!((func.funcid(), func.args().len()), (938, 1));
+    let first = func.args().get(0).and_then(PgRef::cast::<Const>).unwrap();
     assert_eq!((first.consttype(), first.value()), (23, Some(0)));
-    assert!(func.args().get(1).is_none());
-    assert!(node(&call).cast::<pg::Var>().is_none() && node(&arg).cast::<pg::FuncExpr>().is_none());
+    let null = node(NodeTag::T_Const, |c: &mut Const| c.constisnull = true);
+    assert_eq!(borrow(&*null).cast::<Const>().unwrap().value(), None);
+    assert!(borrow(&*call).cast::<Var>().is_none() && borrow(&*arg).cast::<FuncExpr>().is_none());
+}
+
+#[test]
+fn every_kind_of_path_is_a_path() {
+    let index = node(NodeTag::T_IndexPath, |p: &mut IndexPath| (p.path.rows, p.indextotalcost) = (7.0, 2.5));
+    let mut inner = node(NodeTag::T_Path, |p: &mut Path| p.rows = 9.0);
+    let hash = node(NodeTag::T_HashPath, |p: &mut HashPath| {
+        (p.jpath.path.rows, p.jpath.innerjoinpath) = (5.0, &raw mut *inner)
+    });
+    assert_eq!(borrow(&*index).cast::<Path>().unwrap().rows(), 7.0);
+    assert_eq!(borrow(&*index).cast::<IndexPath>().unwrap().path().rows(), 7.0);
+    let join = borrow(&*hash).cast::<Path>().unwrap().cast::<JoinPath>().unwrap();
+    assert_eq!((join.path().rows(), join.innerjoinpath().unwrap().rows()), (5.0, 9.0));
+    assert!(join.outerjoinpath().is_none() && borrow(&*index).cast::<JoinPath>().is_none());
+    let var = node(NodeTag::T_Var, |_: &mut Var| ());
+    assert!(borrow(&*var).cast::<Path>().is_none());
+}
+
+#[test]
+fn planner_arrays_are_checked() {
+    let mut rte = node(NodeTag::T_RangeTblEntry, |r: &mut RangeTblEntry| r.relid = 42);
+    let mut rel = node(NodeTag::T_RelOptInfo, |r: &mut RelOptInfo| r.relid = 1);
+    let mut items = [cell(&*rte)];
+    let mut rtable = cells(NodeTag::T_List, &mut items);
+    let mut query = node(NodeTag::T_Query, |q: &mut Query| q.rtable = &raw mut *rtable);
+    let mut root = node(NodeTag::T_PlannerInfo, |r: &mut PlannerInfo| r.parse = &raw mut *query);
+    let relids = |root: &PlannerInfo| {
+        let root = borrow(root).cast::<PlannerInfo>().unwrap();
+        [0, 1, 2].map(|i| (root.rel(i).map(PgRef::<RelOptInfo>::relid), root.rte(i).map(PgRef::<RangeTblEntry>::relid)))
+    };
+    assert_eq!(relids(&root), [(None, None), (None, Some(42)), (None, None)]);
+    let mut rels = [ptr::null_mut(), &raw mut *rel];
+    let mut rtes = [ptr::null_mut(), &raw mut *rte];
+    (root.simple_rel_array, root.simple_rte_array, root.simple_rel_array_size) =
+        (rels.as_mut_ptr(), rtes.as_mut_ptr(), 2);
+    assert_eq!(relids(&root), [(None, None), (Some(1), Some(42)), (None, None)]);
+    assert!(borrow(&*root).cast::<PlannerInfo>().unwrap().rel(u32::MAX).is_none());
+    let (mut keys, mut collations) = ([2, 0, 5], [100]);
+    let index = node(NodeTag::T_IndexOptInfo, |i: &mut IndexOptInfo| {
+        (i.ncolumns, i.nkeycolumns) = (3, 1);
+        (i.indexkeys, i.indexcollations) = (keys.as_mut_ptr(), collations.as_mut_ptr());
+    });
+    let index = borrow(&*index).cast::<IndexOptInfo>().unwrap();
+    assert_eq!(index.key_columns().iter().collect::<Vec<_>>(), [2, 0, 5]);
+    assert_eq!((index.key_collations().get(0), index.key_collations().get(1)), (Some(100), None));
+    assert!(index.key_opfamilies().is_empty());
 }
 
 #[test]
 fn operator_nodes_keep_their_meaning() {
-    use pg::NodeTag;
-    let distinct = operator(NodeTag::T_DistinctExpr, 96);
-    assert!(node(&distinct).cast::<pg::OpExpr>().is_none());
-    let read = |n: &pg::OpExpr| node(n).operator().map(|(kind, call)| (kind, call.opno()));
-    assert_eq!(read(&distinct), Some((OperatorKind::Distinct, 96)));
-    assert_eq!(read(&operator(NodeTag::T_NullIfExpr, 97)), Some((OperatorKind::NullIf, 97)));
-    assert_eq!(read(&operator(NodeTag::T_OpExpr, 98)), Some((OperatorKind::Call, 98)));
-    assert!(node(&tagged(NodeTag::T_Const.0 as i32)).operator().is_none());
-}
-
-#[test]
-fn sets_give_their_members_in_order() {
-    #[repr(C)]
-    struct Set(pg::NodeTag, i32, [u64; 2]);
-    let words = Set(pg::NodeTag::T_Bitmapset, 2, [1 | 1 << 63, 1 << 6]);
-    let set = pg::Var { varnullingrels: ptr::from_ref(&words).cast_mut().cast(), ..blank(pg::NodeTag::T_Var) };
-    let members = |var: &pg::Var| node(var).cast::<pg::Var>().unwrap().varnullingrels().iter().collect::<Vec<_>>();
-    assert_eq!(members(&set), [0, 63, 70]);
-    assert!(members(&blank(pg::NodeTag::T_Var)).is_empty());
+    let op = |tag, opno| node(tag, |op: &mut OpExpr| op.opno = opno);
+    let read = |n: &OpExpr| borrow(n).operator().map(|(kind, call)| (kind, call.opno()));
+    assert!(borrow(&*op(NodeTag::T_DistinctExpr, 96)).cast::<OpExpr>().is_none());
+    assert_eq!(read(&op(NodeTag::T_DistinctExpr, 96)), Some((OperatorKind::Distinct, 96)));
+    assert_eq!(read(&op(NodeTag::T_NullIfExpr, 97)), Some((OperatorKind::NullIf, 97)));
+    assert_eq!(read(&op(NodeTag::T_OpExpr, 98)), Some((OperatorKind::Call, 98)));
 }
 
 #[test]
 fn sets_compare_across_words() {
     #[repr(C)]
-    struct Set<const N: usize>(pg::NodeTag, i32, [usize; N]);
-    let long = Set(pg::NodeTag::T_Bitmapset, 2, [1 << 3, 1 << 6]);
-    let short = Set(pg::NodeTag::T_Bitmapset, 1, [1 << 3]);
-    let other = Set(pg::NodeTag::T_Bitmapset, 1, [1 << 4]);
-    let column =
-        |set: *const core::ffi::c_void| pg::Var { varnullingrels: set.cast_mut().cast(), ..blank(pg::NodeTag::T_Var) };
+    struct Set<const N: usize>(NodeTag, i32, [u64; N]);
+    let long = Set(NodeTag::T_Bitmapset, 2, [1 << 3, 1 << 6]);
+    let short = Set(NodeTag::T_Bitmapset, 1, [1 << 3]);
+    let other = Set(NodeTag::T_Bitmapset, 1, [1 << 4]);
+    let column = |set: *const Bitmapset| node(NodeTag::T_Var, |v: &mut Var| v.varnullingrels = set.cast_mut());
     let columns = [
         column(ptr::from_ref(&long).cast()),
         column(ptr::from_ref(&short).cast()),
@@ -141,40 +159,32 @@ fn sets_compare_across_words() {
         column(ptr::null()),
     ];
     let [long, short, other, empty] =
-        columns.each_ref().map(|var| node(var).cast::<pg::Var>().unwrap().varnullingrels());
+        columns.each_ref().map(|var| borrow(&**var).cast::<Var>().unwrap().varnullingrels());
     assert!(long.contains(3) && long.contains(70) && !long.contains(6) && !long.contains(500));
     assert!(long.overlaps(short) && short.overlaps(long) && !long.overlaps(other) && !long.overlaps(empty));
     assert!(empty.is_empty() && !short.is_empty() && !empty.contains(0));
 }
 
 #[test]
-fn relations_are_found_by_their_index() {
-    let rel = pg::RelOptInfo { relid: 2, ..blank(pg::NodeTag::T_RelOptInfo) };
-    let mut cells = [ptr::null_mut(), ptr::null_mut(), ptr::from_ref(&rel).cast_mut()];
-    let root = pg::PlannerInfo {
-        simple_rel_array: cells.as_mut_ptr(),
-        simple_rel_array_size: 3,
-        ..blank(pg::NodeTag::T_PlannerInfo)
-    };
-    let root = node(&root).cast::<pg::PlannerInfo>().unwrap();
-    assert_eq!(root.rel(2).map(|rel| rel.relid()), Some(2));
-    assert!([0, 1, 3, u32::MAX].iter().all(|&rti| root.rel(rti).is_none()));
+fn cell_kinds_follow_the_list_tag() {
+    let mut oids = [ListCell { oid_value: 16 }, ListCell { oid_value: u32::MAX }];
+    let mut oids = cells(NodeTag::T_OidList, &mut oids);
+    let compare = node(NodeTag::T_RowCompareExpr, |r: &mut RowCompareExpr| r.opnos = &raw mut *oids);
+    assert_eq!(borrow(&*compare).cast::<RowCompareExpr>().unwrap().opnos().iter().collect::<Vec<_>>(), [16, u32::MAX]);
+    assert!(borrow(&*oids).list().is_none() && borrow(&*oids).cells::<i32>().is_none());
 }
 
 #[test]
-fn cell_kinds_follow_the_list_tag() {
-    let oids = [Cell(16_u32), Cell(u32::MAX)];
-    let oids = list(OID_LIST, &oids);
-    let compare =
-        pg::RowCompareExpr { opnos: ptr::from_ref(&oids).cast_mut().cast(), ..blank(pg::NodeTag::T_RowCompareExpr) };
-    let opnos = node(&compare).cast::<pg::RowCompareExpr>().unwrap().opnos();
-    assert_eq!(opnos.iter().collect::<Vec<_>>(), [16, u32::MAX]);
-    let ints = [Cell(-1), Cell(7)];
-    let ints = list(INT_LIST, &ints);
-    // SAFETY: a list is a node with this tag.
-    let ints = unsafe { PgRef::<Node>::from_raw(ptr::from_ref(&ints).cast()) }.unwrap();
-    assert_eq!(ints.int_list().unwrap().iter().collect::<Vec<_>>(), [-1, 7]);
-    assert!(ints.list().is_none() && ints.oid_list().is_none());
+fn strings_and_sets_are_borrowed() {
+    let alias = node(NodeTag::T_Alias, |a: &mut Alias| a.aliasname = c"t".as_ptr().cast_mut());
+    assert_eq!(borrow(&*alias).cast::<Alias>().unwrap().aliasname(), Some(c"t"));
+    #[repr(C)]
+    struct Words(NodeTag, i32, [u64; 2]);
+    let words = Words(NodeTag::T_Bitmapset, 2, [1 | 1 << 63, 1 << 1]);
+    // SAFETY: a set is a tag, the number of words and the words.
+    let set = unsafe { PgSet::from_raw(ptr::from_ref(&words).cast::<Bitmapset>()) };
+    assert_eq!(set.iter().collect::<Vec<_>>(), [0, 63, 65]);
+    assert!(set.contains(65) && !set.contains(64) && !set.contains(128) && !set.is_empty());
 }
 
 #[test]

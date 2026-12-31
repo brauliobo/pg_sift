@@ -1,10 +1,11 @@
-use core::{marker::PhantomData, ptr::NonNull};
-use sift_pg_sys::Node;
+//! PostgreSQL nodes, lists and sets as small `Copy` handles. The entry makes one with `from_raw`; everything after that is safe.
+//! A handle never gives out a Rust reference to a node, because PostgreSQL changes nodes in place: it copies the field that is read.
+use core::{ffi::c_int, marker::PhantomData, ptr::NonNull};
+use sift_pg_sys::pg::{Bitmapset, List, Node, NodeTag, Oid};
 
-pub use super::list::{PgIntList, PgListRef, PgOidList};
-use super::{PgVarInfo, node_tag, var_info};
-
+/// A live PostgreSQL object.
 #[derive(Debug)]
+#[repr(transparent)]
 pub struct PgRef<'a, T> {
     ptr: NonNull<T>,
     borrow: PhantomData<&'a T>,
@@ -18,34 +19,342 @@ impl<T> Clone for PgRef<'_, T> {
     }
 }
 
+impl<T> PartialEq for PgRef<'_, T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.ptr == other.ptr
+    }
+}
+
 impl<'a, T> PgRef<'a, T> {
-    /// SAFETY: A non-null pointer must address a readable T for 'a, including the
-    /// complete tagged object for opaque PostgreSQL nodes. Every node, list and string
-    /// reachable through its declared fields must be null or stay readable for 'a.
+    /// # Safety
+    /// NULL, or a complete `T` that stays readable for `'a`, and with it every node, list, set and string its fields point to.
+    #[inline(always)]
     pub unsafe fn from_raw(ptr: *const T) -> Option<Self> {
         NonNull::new(ptr.cast_mut()).map(|ptr| Self { ptr, borrow: PhantomData })
     }
 
+    /// For calls of PostgreSQL.
     #[inline(always)]
-    pub fn as_ptr(self) -> *const T {
+    pub fn as_ptr(self) -> *mut T {
         self.ptr.as_ptr()
     }
 
-    /// SAFETY: the object must also be a complete `U`.
+    /// # Safety
+    /// The object must have a complete `U` at `offset`.
+    #[inline(always)]
+    pub(super) unsafe fn inside<U>(self, offset: usize) -> PgRef<'a, U> {
+        // SAFETY: the caller names a field of this live object.
+        PgRef { ptr: unsafe { self.ptr.byte_add(offset) }.cast(), borrow: PhantomData }
+    }
+
+    /// # Safety
+    /// The object must also be a complete `U`.
     #[inline(always)]
     pub(super) unsafe fn retype<U>(self) -> PgRef<'a, U> {
         PgRef { ptr: self.ptr.cast(), borrow: PhantomData }
     }
 }
 
-impl PgRef<'_, Node> {
-    pub fn tag(self) -> i32 {
-        // SAFETY: the borrowed node has an initialized header.
-        unsafe { node_tag(self.as_ptr()) }
+/// What the cells of a list hold.
+///
+/// # Safety
+/// A cell of a list with the tag `list_tag` begins with an `Item`.
+pub unsafe trait PgCell: Copy {
+    type Item;
+    fn list_tag() -> NodeTag;
+}
+
+// SAFETY: a pointer cell; NULL is `None`, as for every transparent type around `NonNull`.
+unsafe impl<T> PgCell for PgRef<'_, T> {
+    type Item = Option<Self>;
+
+    #[inline(always)]
+    fn list_tag() -> NodeTag {
+        NodeTag::T_List
+    }
+}
+
+// SAFETY: an integer cell.
+unsafe impl PgCell for c_int {
+    type Item = c_int;
+
+    #[inline(always)]
+    fn list_tag() -> NodeTag {
+        NodeTag::T_IntList
+    }
+}
+
+// SAFETY: an OID cell.
+unsafe impl PgCell for Oid {
+    type Item = Oid;
+
+    #[inline(always)]
+    fn list_tag() -> NodeTag {
+        NodeTag::T_OidList
+    }
+}
+
+/// A PostgreSQL list. NIL is empty.
+#[derive(Debug)]
+pub struct PgCells<'a, C> {
+    list: *const List,
+    borrow: PhantomData<(&'a List, C)>,
+}
+
+pub type PgListRef<'a, T> = PgCells<'a, PgRef<'a, T>>;
+pub type PgIntList<'a> = PgCells<'a, c_int>;
+pub type PgOidList<'a> = PgCells<'a, Oid>;
+
+impl<C> Copy for PgCells<'_, C> {}
+
+impl<C> Clone for PgCells<'_, C> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, C: PgCell> PgCells<'a, C> {
+    pub const NIL: Self = Self { list: core::ptr::null(), borrow: PhantomData };
+
+    /// # Safety
+    /// NIL, or a list that stays readable for `'a` with cells of this kind; the nodes of its cells as in [`PgRef::from_raw`].
+    #[inline(always)]
+    pub unsafe fn from_raw(list: *const List) -> Self {
+        #[cfg(any(debug_assertions, feature = "testing"))]
+        // SAFETY: a list that is not NIL begins with its tag.
+        assert!(
+            list.is_null() || unsafe { (*list).type_ } == C::list_tag(),
+            "the cells of this list are of another kind"
+        );
+        Self { list, borrow: PhantomData }
     }
 
-    pub fn var(self) -> Option<PgVarInfo> {
-        // SAFETY: var_info checks the tag before reading any Var fields.
-        unsafe { var_info(self.as_ptr().cast()) }
+    /// For calls of PostgreSQL.
+    #[inline(always)]
+    pub fn as_ptr(self) -> *mut List {
+        self.list.cast_mut()
+    }
+
+    #[inline(always)]
+    pub fn len(self) -> usize {
+        // SAFETY: the list is NIL or readable.
+        if self.list.is_null() { 0 } else { unsafe { (*self.list).length as usize } }
+    }
+
+    #[inline(always)]
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline(always)]
+    fn cell(self, index: usize) -> Option<C::Item> {
+        // SAFETY: the index is inside the readable list, whose cells are of this kind.
+        (index < self.len()).then(|| unsafe { (*self.list).elements.add(index).cast::<C::Item>().read() })
+    }
+
+    #[inline(always)]
+    pub fn iter(self) -> PgCellIter<'a, C> {
+        PgCellIter { list: self, index: 0 }
+    }
+}
+
+impl<'a, T> PgListRef<'a, T> {
+    /// The node at `index`; `None` past the end and for a NULL cell.
+    #[inline(always)]
+    pub fn get(self, index: usize) -> Option<PgRef<'a, T>> {
+        self.cell(index).flatten()
+    }
+}
+
+impl PgIntList<'_> {
+    #[inline(always)]
+    pub fn get(self, index: usize) -> Option<c_int> {
+        self.cell(index)
+    }
+}
+
+impl PgOidList<'_> {
+    #[inline(always)]
+    pub fn get(self, index: usize) -> Option<Oid> {
+        self.cell(index)
+    }
+}
+
+/// Like `foreach`, it sees cells appended while it runs.
+#[derive(Debug)]
+pub struct PgCellIter<'a, C> {
+    list: PgCells<'a, C>,
+    index: usize,
+}
+
+impl<C: PgCell> Iterator for PgCellIter<'_, C> {
+    type Item = C::Item;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<C::Item> {
+        let item = self.list.cell(self.index)?;
+        self.index += 1;
+        Some(item)
+    }
+
+    #[inline(always)]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let rest = self.list.len().saturating_sub(self.index);
+        (rest, Some(rest))
+    }
+}
+
+impl<C: PgCell> ExactSizeIterator for PgCellIter<'_, C> {}
+
+impl<'a, C: PgCell> IntoIterator for PgCells<'a, C> {
+    type Item = C::Item;
+    type IntoIter = PgCellIter<'a, C>;
+
+    #[inline(always)]
+    fn into_iter(self) -> PgCellIter<'a, C> {
+        self.iter()
+    }
+}
+
+/// An array of plain values that a node points to. NULL is empty.
+#[derive(Clone, Copy, Debug)]
+pub struct PgArray<'a, T> {
+    items: *const T,
+    len: usize,
+    borrow: PhantomData<&'a T>,
+}
+
+impl<'a, T: Copy> PgArray<'a, T> {
+    /// # Safety
+    /// NULL, or `len` initialized elements that stay readable for `'a`.
+    #[inline(always)]
+    pub unsafe fn from_raw(items: *const T, len: c_int) -> Self {
+        Self { items, len: if items.is_null() { 0 } else { len.max(0) as usize }, borrow: PhantomData }
+    }
+
+    #[inline(always)]
+    pub fn len(self) -> usize {
+        self.len
+    }
+
+    #[inline(always)]
+    pub fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    #[inline(always)]
+    pub fn get(self, index: usize) -> Option<T> {
+        // SAFETY: the index is inside the array.
+        (index < self.len).then(|| unsafe { self.items.add(index).read() })
+    }
+
+    #[inline]
+    pub fn iter(self) -> impl ExactSizeIterator<Item = T> + 'a {
+        (0..self.len).map(move |i| {
+            // SAFETY: the index is inside the array.
+            unsafe { self.items.add(i).read() }
+        })
+    }
+}
+
+/// A PostgreSQL set of small integers. NULL is empty.
+#[derive(Clone, Copy, Debug)]
+pub struct PgSet<'a> {
+    set: *const Bitmapset,
+    borrow: PhantomData<&'a Bitmapset>,
+}
+
+impl<'a> PgSet<'a> {
+    pub const EMPTY: Self = Self { set: core::ptr::null(), borrow: PhantomData };
+
+    /// # Safety
+    /// NULL, or a set that stays readable for `'a`.
+    #[inline(always)]
+    pub unsafe fn from_raw(set: *const Bitmapset) -> Self {
+        Self { set, borrow: PhantomData }
+    }
+
+    /// For calls of PostgreSQL.
+    #[inline(always)]
+    pub fn as_ptr(self) -> *mut Bitmapset {
+        self.set.cast_mut()
+    }
+
+    #[inline(always)]
+    fn word(self, index: usize) -> Option<u64> {
+        // SAFETY: the set is NULL or readable, with this many words.
+        unsafe {
+            (!self.set.is_null() && index < (*self.set).nwords as usize)
+                .then(|| (&raw const (*self.set).words).cast::<u64>().add(index).read())
+        }
+    }
+
+    #[inline(always)]
+    pub fn contains(self, member: u32) -> bool {
+        self.word((member / 64) as usize).is_some_and(|word| word >> (member % 64) & 1 != 0)
+    }
+
+    pub fn words(self) -> impl Iterator<Item = u64> + 'a {
+        (0..).map_while(move |index| self.word(index))
+    }
+
+    pub fn overlaps(self, other: PgSet<'_>) -> bool {
+        self.words().zip(other.words()).any(|(a, b)| a & b != 0)
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.iter().next().is_none()
+    }
+
+    /// The members in ascending order.
+    #[inline(always)]
+    pub fn iter(self) -> PgSetIter<'a> {
+        PgSetIter { set: self, index: 0, rest: self.word(0).unwrap_or(0) }
+    }
+}
+
+#[derive(Debug)]
+pub struct PgSetIter<'a> {
+    set: PgSet<'a>,
+    index: usize,
+    rest: u64,
+}
+
+impl Iterator for PgSetIter<'_> {
+    type Item = u32;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<u32> {
+        while self.rest == 0 {
+            self.index += 1;
+            self.rest = self.set.word(self.index)?;
+        }
+        let bit = self.rest.trailing_zeros();
+        self.rest &= self.rest - 1;
+        Some(self.index as u32 * 64 + bit)
+    }
+}
+
+impl<'a> IntoIterator for PgSet<'a> {
+    type Item = u32;
+    type IntoIter = PgSetIter<'a>;
+
+    #[inline(always)]
+    fn into_iter(self) -> PgSetIter<'a> {
+        self.iter()
+    }
+}
+
+impl<'a> PgRef<'a, Node> {
+    /// The list, when this node is one with cells of this kind.
+    #[inline(always)]
+    pub fn cells<C: PgCell>(self) -> Option<PgCells<'a, C>> {
+        // SAFETY: the tag gives the kind of the cells, and this borrow keeps them readable.
+        (self.tag() == C::list_tag()).then(|| unsafe { PgCells::from_raw(self.as_ptr().cast()) })
+    }
+
+    #[inline(always)]
+    pub fn list(self) -> Option<PgListRef<'a, Node>> {
+        self.cells()
     }
 }

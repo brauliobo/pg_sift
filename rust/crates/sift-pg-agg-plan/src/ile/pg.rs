@@ -225,7 +225,7 @@ pub fn make_subquery_dim_rel(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     // SAFETY: the planner state is live.
     planner::cost_target(unsafe { planner::live(root)? }, target)?;
-    let target = target.as_ptr().cast_mut().cast::<sift_abi::PgNode>();
+    let target = target.as_ptr().cast::<sift_abi::PgNode>();
     native::make_ptr(8, 6, template.cast_mut(), u64::from(relid), 1, target, sub, 0, core::ptr::null_mut())
 }
 #[inline]

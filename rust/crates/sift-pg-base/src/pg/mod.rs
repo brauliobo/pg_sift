@@ -97,7 +97,7 @@ pub use gateway::{
 #[cfg(feature = "host-pg")]
 pub use guard::{Pg, guard, guard_with};
 #[cfg(feature = "host-pg")]
-pub use list::{PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
+pub use list::{list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]
 pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]

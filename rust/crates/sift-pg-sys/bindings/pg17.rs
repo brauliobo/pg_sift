@@ -68,9 +68,7 @@ opaque!(
     PgStat_TableStatus,
     PortalData,
     ProjectionInfo,
-    ProjectionPath,
     PublicationDesc,
-    RTEPermissionInfo,
     RangeType,
     RawStmt,
     ReorderBuffer,
@@ -91,8 +89,6 @@ opaque!(
     TsmRoutine,
     TupleConstr,
     TypeCacheEnumData,
-    UniquePath,
-    UpperUniquePath,
     WorkerInstrumentation,
     _MdfdVec,
     config_generic,
@@ -981,8 +977,10 @@ impl NodeTag {
     pub const T_SubLink: NodeTag = NodeTag(22);
     pub const T_SubPlan: NodeTag = NodeTag(23);
     pub const T_AlternativeSubPlan: NodeTag = NodeTag(24);
+    pub const T_FieldSelect: NodeTag = NodeTag(25);
     pub const T_RelabelType: NodeTag = NodeTag(27);
     pub const T_CoerceViaIO: NodeTag = NodeTag(28);
+    pub const T_CollateExpr: NodeTag = NodeTag(31);
     pub const T_CaseExpr: NodeTag = NodeTag(32);
     pub const T_CaseWhen: NodeTag = NodeTag(33);
     pub const T_CaseTestExpr: NodeTag = NodeTag(34);
@@ -992,6 +990,7 @@ impl NodeTag {
     pub const T_CoalesceExpr: NodeTag = NodeTag(38);
     pub const T_MinMaxExpr: NodeTag = NodeTag(39);
     pub const T_SQLValueFunction: NodeTag = NodeTag(40);
+    pub const T_JsonIsPredicate: NodeTag = NodeTag(46);
     pub const T_JsonExpr: NodeTag = NodeTag(48);
     pub const T_NullTest: NodeTag = NodeTag(52);
     pub const T_BooleanTest: NodeTag = NodeTag(53);
@@ -1004,6 +1003,7 @@ impl NodeTag {
     pub const T_TypeName: NodeTag = NodeTag(67);
     pub const T_DefElem: NodeTag = NodeTag(92);
     pub const T_RangeTblEntry: NodeTag = NodeTag(101);
+    pub const T_RTEPermissionInfo: NodeTag = NodeTag(102);
     pub const T_RangeTblFunction: NodeTag = NodeTag(103);
     pub const T_TableSampleClause: NodeTag = NodeTag(104);
     pub const T_SortGroupClause: NodeTag = NodeTag(106);
@@ -1028,16 +1028,38 @@ impl NodeTag {
     pub const T_Path: NodeTag = NodeTag(276);
     pub const T_IndexPath: NodeTag = NodeTag(277);
     pub const T_BitmapHeapPath: NodeTag = NodeTag(279);
+    pub const T_BitmapAndPath: NodeTag = NodeTag(280);
+    pub const T_BitmapOrPath: NodeTag = NodeTag(281);
+    pub const T_TidPath: NodeTag = NodeTag(282);
+    pub const T_TidRangePath: NodeTag = NodeTag(283);
     pub const T_SubqueryScanPath: NodeTag = NodeTag(284);
+    pub const T_ForeignPath: NodeTag = NodeTag(285);
     pub const T_CustomPath: NodeTag = NodeTag(286);
+    pub const T_AppendPath: NodeTag = NodeTag(287);
+    pub const T_MergeAppendPath: NodeTag = NodeTag(288);
+    pub const T_GroupResultPath: NodeTag = NodeTag(289);
+    pub const T_MaterialPath: NodeTag = NodeTag(290);
     pub const T_MemoizePath: NodeTag = NodeTag(291);
+    pub const T_UniquePath: NodeTag = NodeTag(292);
     pub const T_GatherPath: NodeTag = NodeTag(293);
     pub const T_GatherMergePath: NodeTag = NodeTag(294);
     pub const T_NestPath: NodeTag = NodeTag(295);
     pub const T_MergePath: NodeTag = NodeTag(296);
     pub const T_HashPath: NodeTag = NodeTag(297);
+    pub const T_ProjectionPath: NodeTag = NodeTag(298);
+    pub const T_ProjectSetPath: NodeTag = NodeTag(299);
     pub const T_SortPath: NodeTag = NodeTag(300);
+    pub const T_IncrementalSortPath: NodeTag = NodeTag(301);
+    pub const T_GroupPath: NodeTag = NodeTag(302);
+    pub const T_UpperUniquePath: NodeTag = NodeTag(303);
+    pub const T_AggPath: NodeTag = NodeTag(304);
     pub const T_GroupingSetsPath: NodeTag = NodeTag(307);
+    pub const T_MinMaxAggPath: NodeTag = NodeTag(308);
+    pub const T_WindowAggPath: NodeTag = NodeTag(309);
+    pub const T_SetOpPath: NodeTag = NodeTag(310);
+    pub const T_RecursiveUnionPath: NodeTag = NodeTag(311);
+    pub const T_LockRowsPath: NodeTag = NodeTag(312);
+    pub const T_ModifyTablePath: NodeTag = NodeTag(313);
     pub const T_LimitPath: NodeTag = NodeTag(314);
     pub const T_RestrictInfo: NodeTag = NodeTag(315);
     pub const T_PlaceHolderVar: NodeTag = NodeTag(316);
@@ -2078,6 +2100,16 @@ pub struct AlternativeSubPlan {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct FieldSelect {
+    pub xpr: Expr,
+    pub arg: *mut Expr,
+    pub fieldnum: AttrNumber,
+    pub resulttype: Oid,
+    pub resulttypmod: int32,
+    pub resultcollid: Oid,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct RelabelType {
     pub xpr: Expr,
     pub arg: *mut Expr,
@@ -2095,6 +2127,14 @@ pub struct CoerceViaIO {
     pub resulttype: Oid,
     pub resultcollid: Oid,
     pub coerceformat: CoercionForm,
+    pub location: ParseLoc,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct CollateExpr {
+    pub xpr: Expr,
+    pub arg: *mut Expr,
+    pub collOid: Oid,
     pub location: ParseLoc,
 }
 #[repr(C)]
@@ -2195,6 +2235,20 @@ pub struct SQLValueFunction {
     pub op: SQLValueFunctionOp,
     pub type_: Oid,
     pub typmod: int32,
+    pub location: ParseLoc,
+}
+impl JsonValueType {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct JsonValueType(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonIsPredicate {
+    pub type_: NodeTag,
+    pub expr: *mut Node,
+    pub format: *mut JsonFormat,
+    pub item_type: JsonValueType,
+    pub unique_keys: bool,
     pub location: ParseLoc,
 }
 impl JsonWrapper {}
@@ -2475,6 +2529,18 @@ pub struct RangeTblEntry {
     pub lateral: bool,
     pub inFromCl: bool,
     pub securityQuals: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct RTEPermissionInfo {
+    pub type_: NodeTag,
+    pub relid: Oid,
+    pub inh: bool,
+    pub requiredPerms: AclMode,
+    pub checkAsUser: Oid,
+    pub selectedCols: *mut Bitmapset,
+    pub insertedCols: *mut Bitmapset,
+    pub updatedCols: *mut Bitmapset,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4650,9 +4716,43 @@ pub struct BitmapHeapPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct BitmapAndPath {
+    pub path: Path,
+    pub bitmapquals: *mut List,
+    pub bitmapselectivity: Selectivity,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct BitmapOrPath {
+    pub path: Path,
+    pub bitmapquals: *mut List,
+    pub bitmapselectivity: Selectivity,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TidPath {
+    pub path: Path,
+    pub tidquals: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TidRangePath {
+    pub path: Path,
+    pub tidrangequals: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct SubqueryScanPath {
     pub path: Path,
     pub subpath: *mut Path,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ForeignPath {
+    pub path: Path,
+    pub fdw_outerpath: *mut Path,
+    pub fdw_restrictinfo: *mut List,
+    pub fdw_private: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4666,6 +4766,33 @@ pub struct CustomPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct AppendPath {
+    pub path: Path,
+    pub subpaths: *mut List,
+    pub first_partial_path: ::core::ffi::c_int,
+    pub limit_tuples: Cardinality,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct MergeAppendPath {
+    pub path: Path,
+    pub subpaths: *mut List,
+    pub limit_tuples: Cardinality,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct GroupResultPath {
+    pub path: Path,
+    pub quals: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct MaterialPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct MemoizePath {
     pub path: Path,
     pub subpath: *mut Path,
@@ -4675,6 +4802,19 @@ pub struct MemoizePath {
     pub binary_mode: bool,
     pub calls: Cardinality,
     pub est_entries: uint32,
+}
+impl UniquePathMethod {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct UniquePathMethod(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct UniquePath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub umethod: UniquePathMethod,
+    pub in_operators: *mut List,
+    pub uniq_exprs: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4726,9 +4866,55 @@ pub struct HashPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct ProjectionPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub dummypp: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ProjectSetPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct SortPath {
     pub path: Path,
     pub subpath: *mut Path,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct IncrementalSortPath {
+    pub spath: SortPath,
+    pub nPresortedCols: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct GroupPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub groupClause: *mut List,
+    pub qual: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct UpperUniquePath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub numkeys: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct AggPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub aggstrategy: AggStrategy,
+    pub aggsplit: AggSplit,
+    pub numGroups: Cardinality,
+    pub transitionSpace: uint64,
+    pub groupClause: *mut List,
+    pub qual: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4739,6 +4925,73 @@ pub struct GroupingSetsPath {
     pub rollups: *mut List,
     pub qual: *mut List,
     pub transitionSpace: uint64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct MinMaxAggPath {
+    pub path: Path,
+    pub mmaggregates: *mut List,
+    pub quals: *mut List,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct WindowAggPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub winclause: *mut WindowClause,
+    pub qual: *mut List,
+    pub runCondition: *mut List,
+    pub topwindow: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct SetOpPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub cmd: SetOpCmd,
+    pub strategy: SetOpStrategy,
+    pub distinctList: *mut List,
+    pub flagColIdx: AttrNumber,
+    pub firstFlag: ::core::ffi::c_int,
+    pub numGroups: Cardinality,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct RecursiveUnionPath {
+    pub path: Path,
+    pub leftpath: *mut Path,
+    pub rightpath: *mut Path,
+    pub distinctList: *mut List,
+    pub wtParam: ::core::ffi::c_int,
+    pub numGroups: Cardinality,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct LockRowsPath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub rowMarks: *mut List,
+    pub epqParam: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ModifyTablePath {
+    pub path: Path,
+    pub subpath: *mut Path,
+    pub operation: CmdType,
+    pub canSetTag: bool,
+    pub nominalRelation: Index,
+    pub rootRelation: Index,
+    pub partColsUpdated: bool,
+    pub resultRelations: *mut List,
+    pub updateColnosLists: *mut List,
+    pub withCheckOptionLists: *mut List,
+    pub returningLists: *mut List,
+    pub rowMarks: *mut List,
+    pub onconflict: *mut OnConflictExpr,
+    pub epqParam: ::core::ffi::c_int,
+    pub mergeActionLists: *mut List,
+    pub mergeJoinConditions: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6200,6 +6453,7 @@ unsafe extern "C-unwind" {
         userbuf: *mut Buffer,
         keep_buf: bool,
     ) -> bool;
+    pub fn MultiXactIdPrecedes(multi1: MultiXactId, multi2: MultiXactId) -> bool;
     pub fn GetOldestMultiXactId() -> MultiXactId;
     pub fn btree_mask(pagedata: *mut ::core::ffi::c_char, blkno: BlockNumber);
     pub fn WaitForBackgroundWorkerShutdown(arg1: *mut BackgroundWorkerHandle) -> BgwHandleStatus;
@@ -7891,8 +8145,10 @@ layout!(BoolExpr, 24, 8, [xpr 0, boolop 4, args 8, location 16]);
 layout!(SubLink, 48, 8, [xpr 0, subLinkType 4, subLinkId 8, testexpr 16, operName 24, subselect 32, location 40]);
 layout!(SubPlan, 96, 8, [xpr 0, subLinkType 4, testexpr 8, paramIds 16, plan_id 24, plan_name 32, firstColType 40, firstColTypmod 44, firstColCollation 48, useHashTable 52, unknownEqFalse 53, parallel_safe 54, setParam 56, parParam 64, args 72, startup_cost 80, per_call_cost 88]);
 layout!(AlternativeSubPlan, 16, 8, [xpr 0, subplans 8]);
+layout!(FieldSelect, 32, 8, [xpr 0, arg 8, fieldnum 16, resulttype 20, resulttypmod 24, resultcollid 28]);
 layout!(RelabelType, 40, 8, [xpr 0, arg 8, resulttype 16, resulttypmod 20, resultcollid 24, relabelformat 28, location 32]);
 layout!(CoerceViaIO, 32, 8, [xpr 0, arg 8, resulttype 16, resultcollid 20, coerceformat 24, location 28]);
+layout!(CollateExpr, 24, 8, [xpr 0, arg 8, collOid 16, location 20]);
 layout!(CaseExpr, 48, 8, [xpr 0, casetype 4, casecollid 8, arg 16, args 24, defresult 32, location 40]);
 layout!(CaseWhen, 32, 8, [xpr 0, expr 8, result 16, location 24]);
 layout!(CaseTestExpr, 16, 4, [xpr 0, typeId 4, typeMod 8, collation 12]);
@@ -7902,6 +8158,7 @@ layout!(RowCompareExpr, 48, 8, [xpr 0, rctype 4, opnos 8, opfamilies 16, inputco
 layout!(CoalesceExpr, 32, 8, [xpr 0, coalescetype 4, coalescecollid 8, args 16, location 24]);
 layout!(MinMaxExpr, 40, 8, [xpr 0, minmaxtype 4, minmaxcollid 8, inputcollid 12, op 16, args 24, location 32]);
 layout!(SQLValueFunction, 20, 4, [xpr 0, op 4, type_ 8, typmod 12, location 16]);
+layout!(JsonIsPredicate, 40, 8, [type_ 0, expr 8, format 16, item_type 24, unique_keys 28, location 32]);
 layout!(JsonExpr, 104, 8, [xpr 0, op 4, column_name 8, formatted_expr 16, format 24, path_spec 32, returning 40, passing_names 48, passing_values 56, on_empty 64, on_error 72, use_io_coercion 80, use_json_coercion 81, wrapper 84, omit_quotes 88, collation 92, location 96]);
 layout!(NullTest, 32, 8, [xpr 0, arg 8, nulltesttype 16, argisrow 20, location 24]);
 layout!(BooleanTest, 24, 8, [xpr 0, arg 8, booltesttype 16, location 20]);
@@ -7919,6 +8176,7 @@ layout!(Query, 264, 8, [type_ 0, commandType 4, querySource 8, queryId 16, canSe
 layout!(TypeName, 56, 8, [type_ 0, names 8, typeOid 16, setof 20, pct_type 21, typmods 24, typemod 32, arrayBounds 40, location 48]);
 layout!(DefElem, 40, 8, [type_ 0, defnamespace 8, defname 16, arg 24, defaction 32, location 36]);
 layout!(RangeTblEntry, 216, 8, [type_ 0, alias 8, eref 16, rtekind 24, relid 28, inh 32, relkind 33, rellockmode 36, perminfoindex 40, tablesample 48, subquery 56, security_barrier 64, jointype 68, joinmergedcols 72, joinaliasvars 80, joinleftcols 88, joinrightcols 96, join_using_alias 104, functions 112, funcordinality 120, tablefunc 128, values_lists 136, ctename 144, ctelevelsup 152, self_reference 156, coltypes 160, coltypmods 168, colcollations 176, enrname 184, enrtuples 192, lateral 200, inFromCl 201, securityQuals 208]);
+layout!(RTEPermissionInfo, 56, 8, [type_ 0, relid 4, inh 8, requiredPerms 16, checkAsUser 24, selectedCols 32, insertedCols 40, updatedCols 48]);
 layout!(RangeTblFunction, 64, 8, [type_ 0, funcexpr 8, funccolcount 16, funccolnames 24, funccoltypes 32, funccoltypmods 40, funccolcollations 48, funcparams 56]);
 layout!(TableSampleClause, 24, 8, [type_ 0, tsmhandler 4, args 8, repeatable 16]);
 layout!(SortGroupClause, 20, 4, [type_ 0, tleSortGroupRef 4, eqop 8, sortop 12, nulls_first 16, hashable 17]);
@@ -8045,17 +8303,39 @@ layout!(ParamPathInfo, 40, 8, [type_ 0, ppi_req_outer 8, ppi_rows 16, ppi_clause
 layout!(Path, 72, 8, [type_ 0, pathtype 4, parent 8, pathtarget 16, param_info 24, parallel_aware 32, parallel_safe 33, parallel_workers 36, rows 40, startup_cost 48, total_cost 56, pathkeys 64]);
 layout!(IndexPath, 128, 8, [path 0, indexinfo 72, indexclauses 80, indexorderbys 88, indexorderbycols 96, indexscandir 104, indextotalcost 112, indexselectivity 120]);
 layout!(BitmapHeapPath, 80, 8, [path 0, bitmapqual 72]);
+layout!(BitmapAndPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
+layout!(BitmapOrPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
+layout!(TidPath, 80, 8, [path 0, tidquals 72]);
+layout!(TidRangePath, 80, 8, [path 0, tidrangequals 72]);
 layout!(SubqueryScanPath, 80, 8, [path 0, subpath 72]);
+layout!(ForeignPath, 96, 8, [path 0, fdw_outerpath 72, fdw_restrictinfo 80, fdw_private 88]);
 layout!(CustomPath, 112, 8, [path 0, flags 72, custom_paths 80, custom_restrictinfo 88, custom_private 96, methods 104]);
+layout!(AppendPath, 96, 8, [path 0, subpaths 72, first_partial_path 80, limit_tuples 88]);
+layout!(MergeAppendPath, 88, 8, [path 0, subpaths 72, limit_tuples 80]);
+layout!(GroupResultPath, 80, 8, [path 0, quals 72]);
+layout!(MaterialPath, 80, 8, [path 0, subpath 72]);
 layout!(MemoizePath, 120, 8, [path 0, subpath 72, hash_operators 80, param_exprs 88, singlerow 96, binary_mode 97, calls 104, est_entries 112]);
+layout!(UniquePath, 104, 8, [path 0, subpath 72, umethod 80, in_operators 88, uniq_exprs 96]);
 layout!(GatherPath, 88, 8, [path 0, subpath 72, single_copy 80, num_workers 84]);
 layout!(GatherMergePath, 88, 8, [path 0, subpath 72, num_workers 80]);
 layout!(JoinPath, 104, 8, [path 0, jointype 72, inner_unique 76, outerjoinpath 80, innerjoinpath 88, joinrestrictinfo 96]);
 layout!(NestPath, 104, 8, [jpath 0]);
 layout!(MergePath, 136, 8, [jpath 0, path_mergeclauses 104, outersortkeys 112, innersortkeys 120, skip_mark_restore 128, materialize_inner 129]);
 layout!(HashPath, 128, 8, [jpath 0, path_hashclauses 104, num_batches 112, inner_rows_total 120]);
+layout!(ProjectionPath, 88, 8, [path 0, subpath 72, dummypp 80]);
+layout!(ProjectSetPath, 80, 8, [path 0, subpath 72]);
 layout!(SortPath, 80, 8, [path 0, subpath 72]);
+layout!(IncrementalSortPath, 88, 8, [spath 0, nPresortedCols 80]);
+layout!(GroupPath, 96, 8, [path 0, subpath 72, groupClause 80, qual 88]);
+layout!(UpperUniquePath, 88, 8, [path 0, subpath 72, numkeys 80]);
+layout!(AggPath, 120, 8, [path 0, subpath 72, aggstrategy 80, aggsplit 84, numGroups 88, transitionSpace 96, groupClause 104, qual 112]);
 layout!(GroupingSetsPath, 112, 8, [path 0, subpath 72, aggstrategy 80, rollups 88, qual 96, transitionSpace 104]);
+layout!(MinMaxAggPath, 88, 8, [path 0, mmaggregates 72, quals 80]);
+layout!(WindowAggPath, 112, 8, [path 0, subpath 72, winclause 80, qual 88, runCondition 96, topwindow 104]);
+layout!(SetOpPath, 112, 8, [path 0, subpath 72, cmd 80, strategy 84, distinctList 88, flagColIdx 96, firstFlag 100, numGroups 104]);
+layout!(RecursiveUnionPath, 112, 8, [path 0, leftpath 72, rightpath 80, distinctList 88, wtParam 96, numGroups 104]);
+layout!(LockRowsPath, 96, 8, [path 0, subpath 72, rowMarks 80, epqParam 88]);
+layout!(ModifyTablePath, 176, 8, [path 0, subpath 72, operation 80, canSetTag 84, nominalRelation 88, rootRelation 92, partColsUpdated 96, resultRelations 104, updateColnosLists 112, withCheckOptionLists 120, returningLists 128, rowMarks 136, onconflict 144, epqParam 152, mergeActionLists 160, mergeJoinConditions 168]);
 layout!(LimitPath, 104, 8, [path 0, subpath 72, limitOffset 80, limitCount 88, limitOption 96]);
 layout!(RestrictInfo, 240, 8, [type_ 0, clause 8, is_pushed_down 16, can_join 17, pseudoconstant 18, has_clone 19, is_clone 20, leakproof 21, has_volatile 24, security_level 28, num_base_rels 32, clause_relids 40, required_relids 48, incompatible_relids 56, outer_relids 64, left_relids 72, right_relids 80, orclause 88, rinfo_serial 96, parent_ec 104, eval_cost 112, norm_selec 128, outer_selec 136, mergeopfamilies 144, left_ec 152, right_ec 160, left_em 168, right_em 176, scansel_cache 184, outer_is_left 192, hashjoinoperator 196, left_bucketsize 200, right_bucketsize 208, left_mcvfreq 216, right_mcvfreq 224, left_hasheqoperator 232, right_hasheqoperator 236]);
 layout!(PlaceHolderVar, 40, 8, [xpr 0, phexpr 8, phrels 16, phnullingrels 24, phid 32, phlevelsup 36]);
@@ -8099,4 +8379,338 @@ layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalue
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+#[macro_export]
+macro_rules! node_tags { ($go:ident) => { $go! {
+Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 316;
+Plan: 327 | 328 | 329 | 330 | 331 | 332 | 333 | 334 | 335 | 336 | 337 | 338 | 339 | 340 | 341 | 342 | 343 | 344 | 345 | 346 | 347 | 348 | 349 | 350 | 351 | 352 | 354 | 355 | 356 | 357 | 358 | 360 | 361 | 362 | 363 | 364 | 365 | 366 | 367 | 368 | 369;
+Scan: 335 | 336 | 337 | 338 | 339 | 340 | 341 | 342 | 343 | 344 | 345 | 346 | 347 | 348 | 349 | 350 | 351;
+Join: 352 | 354 | 355;
+Path: 276 | 277 | 279 | 280 | 281 | 282 | 283 | 284 | 285 | 286 | 287 | 288 | 289 | 290 | 291 | 292 | 293 | 294 | 295 | 296 | 297 | 298 | 299 | 300 | 302 | 303 | 304 | 307 | 308 | 309 | 310 | 311 | 312 | 313 | 314;
+JoinPath: 295 | 296 | 297;
+PlanState: 390 | 391 | 392 | 393 | 394 | 395 | 396 | 397 | 398 | 399 | 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 419 | 420 | 421 | 422 | 423 | 424 | 425 | 426 | 427 | 428 | 429 | 430 | 431 | 432 | 433;
+ScanState: 398 | 399 | 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409 | 410 | 411 | 412 | 413 | 414 | 415 | 420 | 421 | 422 | 423 | 424 | 425 | 426;
+List: 1;
+Alias: 2;
+RangeVar: 3;
+TableFunc: 4;
+Var: 6;
+Const: 7;
+Param: 8;
+Aggref: 9;
+GroupingFunc: 10;
+WindowFunc: 11;
+WindowFuncRunCondition: 12;
+SubscriptingRef: 14;
+FuncExpr: 15;
+OpExpr: 17;
+ScalarArrayOpExpr: 20;
+BoolExpr: 21;
+SubLink: 22;
+SubPlan: 23;
+AlternativeSubPlan: 24;
+FieldSelect: 25;
+RelabelType: 27;
+CoerceViaIO: 28;
+CollateExpr: 31;
+CaseExpr: 32;
+CaseWhen: 33;
+CaseTestExpr: 34;
+ArrayExpr: 35;
+RowExpr: 36;
+RowCompareExpr: 37;
+CoalesceExpr: 38;
+MinMaxExpr: 39;
+SQLValueFunction: 40;
+JsonIsPredicate: 46;
+JsonExpr: 48;
+NullTest: 52;
+BooleanTest: 53;
+CoerceToDomain: 55;
+TargetEntry: 61;
+RangeTblRef: 62;
+JoinExpr: 63;
+FromExpr: 64;
+Query: 66;
+TypeName: 67;
+DefElem: 92;
+RangeTblEntry: 101;
+RTEPermissionInfo: 102;
+RangeTblFunction: 103;
+TableSampleClause: 104;
+SortGroupClause: 106;
+WindowClause: 108;
+CommonTableExpr: 115;
+SetOperationStmt: 140;
+AlterTableStmt: 144;
+CreateTrigStmt: 178;
+DropStmt: 194;
+IndexStmt: 201;
+ReindexStmt: 245;
+PlannerGlobal: 263;
+PlannerInfo: 264;
+RelOptInfo: 265;
+IndexOptInfo: 266;
+JoinDomain: 269;
+EquivalenceClass: 270;
+EquivalenceMember: 271;
+PathKey: 272;
+PathTarget: 274;
+ParamPathInfo: 275;
+IndexPath: 277;
+BitmapHeapPath: 279;
+BitmapAndPath: 280;
+BitmapOrPath: 281;
+TidPath: 282;
+TidRangePath: 283;
+SubqueryScanPath: 284;
+ForeignPath: 285;
+CustomPath: 286;
+AppendPath: 287;
+MergeAppendPath: 288;
+GroupResultPath: 289;
+MaterialPath: 290;
+MemoizePath: 291;
+UniquePath: 292;
+GatherPath: 293;
+GatherMergePath: 294;
+NestPath: 295;
+MergePath: 296;
+HashPath: 297;
+ProjectionPath: 298;
+ProjectSetPath: 299;
+SortPath: 300;
+IncrementalSortPath: 301;
+GroupPath: 302;
+UpperUniquePath: 303;
+AggPath: 304;
+GroupingSetsPath: 307;
+MinMaxAggPath: 308;
+WindowAggPath: 309;
+SetOpPath: 310;
+RecursiveUnionPath: 311;
+LockRowsPath: 312;
+ModifyTablePath: 313;
+LimitPath: 314;
+RestrictInfo: 315;
+PlaceHolderVar: 316;
+SpecialJoinInfo: 317;
+AppendRelInfo: 319;
+PlaceHolderInfo: 321;
+PlannedStmt: 326;
+Result: 327;
+ModifyTable: 329;
+Append: 330;
+MergeAppend: 331;
+SeqScan: 335;
+SampleScan: 336;
+IndexScan: 337;
+IndexOnlyScan: 338;
+BitmapIndexScan: 339;
+BitmapHeapScan: 340;
+TidScan: 341;
+SubqueryScan: 343;
+FunctionScan: 344;
+ValuesScan: 345;
+TableFuncScan: 346;
+CteScan: 347;
+CustomScan: 351;
+NestLoop: 352;
+NestLoopParam: 353;
+MergeJoin: 354;
+HashJoin: 355;
+Sort: 358;
+Group: 360;
+Agg: 361;
+Unique: 363;
+Gather: 364;
+Hash: 366;
+SetOp: 367;
+Limit: 369;
+PartitionPruneInfo: 371;
+ExprState: 376;
+IndexInfo: 377;
+ExprContext: 378;
+ReturnSetInfo: 379;
+EState: 385;
+SampleScanState: 400;
+SubqueryScanState: 407;
+CustomScanState: 415;
+IndexAmRoutine: 434;
+TableAmRoutine: 435;
+TupleTableSlot: 439;
+Bitmapset: 441;
+Integer: 460;
+Float: 461;
+Boolean: 462;
+String: 463;
+BitString: 464;
+TIDBitmap: 473;
+} }; }
+#[macro_export]
+macro_rules! node_fields { ($go:ident) => { $go! {
+List { value(::core::ffi::c_int) length = length; value(::core::ffi::c_int) max_length = max_length; value(*mut $crate::pg::ListCell) elements = elements; }
+Alias { text aliasname = aliasname; list colnames = colnames; }
+RangeVar { text catalogname = catalogname; text schemaname = schemaname; text relname = relname; value(bool) inh = inh; value(::core::ffi::c_char) relpersistence = relpersistence; node(Alias) alias = alias; value($crate::pg::ParseLoc) location = location; }
+TableFunc { value($crate::pg::TableFuncType) functype = functype; list ns_uris = ns_uris; list ns_names = ns_names; node(Node) docexpr = docexpr; node(Node) rowexpr = rowexpr; list colnames = colnames; oids coltypes = coltypes; ints coltypmods = coltypmods; oids colcollations = colcollations; list colexprs = colexprs; list coldefexprs = coldefexprs; list colvalexprs = colvalexprs; list passingvalexprs = passingvalexprs; set notnulls = notnulls; node(Node) plan = plan; value(::core::ffi::c_int) ordinalitycol = ordinalitycol; value($crate::pg::ParseLoc) location = location; }
+Var { base(Expr) xpr = xpr; value(::core::ffi::c_int) varno = varno; value($crate::pg::AttrNumber) varattno = varattno; value($crate::pg::Oid) vartype = vartype; value($crate::pg::int32) vartypmod = vartypmod; value($crate::pg::Oid) varcollid = varcollid; set varnullingrels = varnullingrels; value($crate::pg::Index) varlevelsup = varlevelsup; value($crate::pg::Index) varnosyn = varnosyn; value($crate::pg::AttrNumber) varattnosyn = varattnosyn; value($crate::pg::ParseLoc) location = location; }
+Const { base(Expr) xpr = xpr; value($crate::pg::Oid) consttype = consttype; value($crate::pg::int32) consttypmod = consttypmod; value($crate::pg::Oid) constcollid = constcollid; value(::core::ffi::c_int) constlen = constlen; value($crate::pg::Datum) constvalue = constvalue; value(bool) constisnull = constisnull; value(bool) constbyval = constbyval; value($crate::pg::ParseLoc) location = location; }
+Param { base(Expr) xpr = xpr; value($crate::pg::ParamKind) paramkind = paramkind; value(::core::ffi::c_int) paramid = paramid; value($crate::pg::Oid) paramtype = paramtype; value($crate::pg::int32) paramtypmod = paramtypmod; value($crate::pg::Oid) paramcollid = paramcollid; value($crate::pg::ParseLoc) location = location; }
+Aggref { base(Expr) xpr = xpr; value($crate::pg::Oid) aggfnoid = aggfnoid; value($crate::pg::Oid) aggtype = aggtype; value($crate::pg::Oid) aggcollid = aggcollid; value($crate::pg::Oid) inputcollid = inputcollid; value($crate::pg::Oid) aggtranstype = aggtranstype; oids aggargtypes = aggargtypes; list aggdirectargs = aggdirectargs; list args = args; list aggorder = aggorder; list aggdistinct = aggdistinct; node(Expr) aggfilter = aggfilter; value(bool) aggstar = aggstar; value(bool) aggvariadic = aggvariadic; value(::core::ffi::c_char) aggkind = aggkind; value(bool) aggpresorted = aggpresorted; value($crate::pg::Index) agglevelsup = agglevelsup; value($crate::pg::AggSplit) aggsplit = aggsplit; value(::core::ffi::c_int) aggno = aggno; value(::core::ffi::c_int) aggtransno = aggtransno; value($crate::pg::ParseLoc) location = location; }
+GroupingFunc { base(Expr) xpr = xpr; list args = args; ints refs = refs; ints cols = cols; value($crate::pg::Index) agglevelsup = agglevelsup; value($crate::pg::ParseLoc) location = location; }
+WindowFunc { base(Expr) xpr = xpr; value($crate::pg::Oid) winfnoid = winfnoid; value($crate::pg::Oid) wintype = wintype; value($crate::pg::Oid) wincollid = wincollid; value($crate::pg::Oid) inputcollid = inputcollid; list args = args; node(Expr) aggfilter = aggfilter; list run_condition = runCondition; value($crate::pg::Index) winref = winref; value(bool) winstar = winstar; value(bool) winagg = winagg; value($crate::pg::ParseLoc) location = location; }
+WindowFuncRunCondition { base(Expr) xpr = xpr; value($crate::pg::Oid) opno = opno; value($crate::pg::Oid) inputcollid = inputcollid; value(bool) wfunc_left = wfunc_left; node(Expr) arg = arg; }
+SubscriptingRef { base(Expr) xpr = xpr; value($crate::pg::Oid) refcontainertype = refcontainertype; value($crate::pg::Oid) refelemtype = refelemtype; value($crate::pg::Oid) refrestype = refrestype; value($crate::pg::int32) reftypmod = reftypmod; value($crate::pg::Oid) refcollid = refcollid; list refupperindexpr = refupperindexpr; list reflowerindexpr = reflowerindexpr; node(Expr) refexpr = refexpr; node(Expr) refassgnexpr = refassgnexpr; }
+FuncExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) funcid = funcid; value($crate::pg::Oid) funcresulttype = funcresulttype; value(bool) funcretset = funcretset; value(bool) funcvariadic = funcvariadic; value($crate::pg::CoercionForm) funcformat = funcformat; value($crate::pg::Oid) funccollid = funccollid; value($crate::pg::Oid) inputcollid = inputcollid; list args = args; value($crate::pg::ParseLoc) location = location; }
+OpExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) opno = opno; value($crate::pg::Oid) opfuncid = opfuncid; value($crate::pg::Oid) opresulttype = opresulttype; value(bool) opretset = opretset; value($crate::pg::Oid) opcollid = opcollid; value($crate::pg::Oid) inputcollid = inputcollid; list args = args; value($crate::pg::ParseLoc) location = location; }
+ScalarArrayOpExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) opno = opno; value($crate::pg::Oid) opfuncid = opfuncid; value($crate::pg::Oid) hashfuncid = hashfuncid; value($crate::pg::Oid) negfuncid = negfuncid; value(bool) use_or = useOr; value($crate::pg::Oid) inputcollid = inputcollid; list args = args; value($crate::pg::ParseLoc) location = location; }
+BoolExpr { base(Expr) xpr = xpr; value($crate::pg::BoolExprType) boolop = boolop; list args = args; value($crate::pg::ParseLoc) location = location; }
+SubLink { base(Expr) xpr = xpr; value($crate::pg::SubLinkType) sub_link_type = subLinkType; value(::core::ffi::c_int) sub_link_id = subLinkId; node(Node) testexpr = testexpr; list oper_name = operName; node(Node) subselect = subselect; value($crate::pg::ParseLoc) location = location; }
+SubPlan { base(Expr) xpr = xpr; value($crate::pg::SubLinkType) sub_link_type = subLinkType; node(Node) testexpr = testexpr; ints param_ids = paramIds; value(::core::ffi::c_int) plan_id = plan_id; text plan_name = plan_name; value($crate::pg::Oid) first_col_type = firstColType; value($crate::pg::int32) first_col_typmod = firstColTypmod; value($crate::pg::Oid) first_col_collation = firstColCollation; value(bool) use_hash_table = useHashTable; value(bool) unknown_eq_false = unknownEqFalse; value(bool) parallel_safe = parallel_safe; ints set_param = setParam; ints par_param = parParam; list args = args; value($crate::pg::Cost) startup_cost = startup_cost; value($crate::pg::Cost) per_call_cost = per_call_cost; }
+AlternativeSubPlan { base(Expr) xpr = xpr; list subplans = subplans; }
+FieldSelect { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::AttrNumber) fieldnum = fieldnum; value($crate::pg::Oid) resulttype = resulttype; value($crate::pg::int32) resulttypmod = resulttypmod; value($crate::pg::Oid) resultcollid = resultcollid; }
+RelabelType { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::Oid) resulttype = resulttype; value($crate::pg::int32) resulttypmod = resulttypmod; value($crate::pg::Oid) resultcollid = resultcollid; value($crate::pg::CoercionForm) relabelformat = relabelformat; value($crate::pg::ParseLoc) location = location; }
+CoerceViaIO { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::Oid) resulttype = resulttype; value($crate::pg::Oid) resultcollid = resultcollid; value($crate::pg::CoercionForm) coerceformat = coerceformat; value($crate::pg::ParseLoc) location = location; }
+CollateExpr { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::Oid) coll_oid = collOid; value($crate::pg::ParseLoc) location = location; }
+CaseExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) casetype = casetype; value($crate::pg::Oid) casecollid = casecollid; node(Expr) arg = arg; list args = args; node(Expr) defresult = defresult; value($crate::pg::ParseLoc) location = location; }
+CaseWhen { base(Expr) xpr = xpr; node(Expr) expr = expr; node(Expr) result = result; value($crate::pg::ParseLoc) location = location; }
+CaseTestExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) type_id = typeId; value($crate::pg::int32) type_mod = typeMod; value($crate::pg::Oid) collation = collation; }
+ArrayExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) array_typeid = array_typeid; value($crate::pg::Oid) array_collid = array_collid; value($crate::pg::Oid) element_typeid = element_typeid; list elements = elements; value(bool) multidims = multidims; value($crate::pg::ParseLoc) location = location; }
+RowExpr { base(Expr) xpr = xpr; list args = args; value($crate::pg::Oid) row_typeid = row_typeid; value($crate::pg::CoercionForm) row_format = row_format; list colnames = colnames; value($crate::pg::ParseLoc) location = location; }
+RowCompareExpr { base(Expr) xpr = xpr; value($crate::pg::RowCompareType) rctype = rctype; oids opnos = opnos; oids opfamilies = opfamilies; oids inputcollids = inputcollids; list largs = largs; list rargs = rargs; }
+CoalesceExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) coalescetype = coalescetype; value($crate::pg::Oid) coalescecollid = coalescecollid; list args = args; value($crate::pg::ParseLoc) location = location; }
+MinMaxExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) minmaxtype = minmaxtype; value($crate::pg::Oid) minmaxcollid = minmaxcollid; value($crate::pg::Oid) inputcollid = inputcollid; value($crate::pg::MinMaxOp) op = op; list args = args; value($crate::pg::ParseLoc) location = location; }
+SQLValueFunction { base(Expr) xpr = xpr; value($crate::pg::SQLValueFunctionOp) op = op; value($crate::pg::int32) typmod = typmod; value($crate::pg::ParseLoc) location = location; }
+JsonIsPredicate { node(Node) expr = expr; value(*mut $crate::pg::JsonFormat) format = format; value($crate::pg::JsonValueType) item_type = item_type; value(bool) unique_keys = unique_keys; value($crate::pg::ParseLoc) location = location; }
+JsonExpr { base(Expr) xpr = xpr; value($crate::pg::JsonExprOp) op = op; text column_name = column_name; node(Node) formatted_expr = formatted_expr; value(*mut $crate::pg::JsonFormat) format = format; node(Node) path_spec = path_spec; value(*mut $crate::pg::JsonReturning) returning = returning; list passing_names = passing_names; list passing_values = passing_values; value(*mut $crate::pg::JsonBehavior) on_empty = on_empty; value(*mut $crate::pg::JsonBehavior) on_error = on_error; value(bool) use_io_coercion = use_io_coercion; value(bool) use_json_coercion = use_json_coercion; value($crate::pg::JsonWrapper) wrapper = wrapper; value(bool) omit_quotes = omit_quotes; value($crate::pg::Oid) collation = collation; value($crate::pg::ParseLoc) location = location; }
+NullTest { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::NullTestType) nulltesttype = nulltesttype; value(bool) argisrow = argisrow; value($crate::pg::ParseLoc) location = location; }
+BooleanTest { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::BoolTestType) booltesttype = booltesttype; value($crate::pg::ParseLoc) location = location; }
+CoerceToDomain { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::Oid) resulttype = resulttype; value($crate::pg::int32) resulttypmod = resulttypmod; value($crate::pg::Oid) resultcollid = resultcollid; value($crate::pg::CoercionForm) coercionformat = coercionformat; value($crate::pg::ParseLoc) location = location; }
+TargetEntry { base(Expr) xpr = xpr; node(Expr) expr = expr; value($crate::pg::AttrNumber) resno = resno; text resname = resname; value($crate::pg::Index) ressortgroupref = ressortgroupref; value($crate::pg::Oid) resorigtbl = resorigtbl; value($crate::pg::AttrNumber) resorigcol = resorigcol; value(bool) resjunk = resjunk; }
+RangeTblRef { value(::core::ffi::c_int) rtindex = rtindex; }
+JoinExpr { value($crate::pg::JoinType) jointype = jointype; value(bool) is_natural = isNatural; node(Node) larg = larg; node(Node) rarg = rarg; list using_clause = usingClause; node(Alias) join_using_alias = join_using_alias; node(Node) quals = quals; node(Alias) alias = alias; value(::core::ffi::c_int) rtindex = rtindex; }
+FromExpr { list fromlist = fromlist; node(Node) quals = quals; }
+Query { value($crate::pg::CmdType) command_type = commandType; value($crate::pg::QuerySource) query_source = querySource; value($crate::pg::uint64) query_id = queryId; value(bool) can_set_tag = canSetTag; node(Node) utility_stmt = utilityStmt; value(::core::ffi::c_int) result_relation = resultRelation; value(bool) has_aggs = hasAggs; value(bool) has_window_funcs = hasWindowFuncs; value(bool) has_target_srfs = hasTargetSRFs; value(bool) has_sub_links = hasSubLinks; value(bool) has_distinct_on = hasDistinctOn; value(bool) has_recursive = hasRecursive; value(bool) has_modifying_cte = hasModifyingCTE; value(bool) has_for_update = hasForUpdate; value(bool) has_row_security = hasRowSecurity; value(bool) is_return = isReturn; list cte_list = cteList; list rtable = rtable; list rteperminfos = rteperminfos; node(FromExpr) jointree = jointree; list merge_action_list = mergeActionList; value(::core::ffi::c_int) merge_target_relation = mergeTargetRelation; node(Node) merge_join_condition = mergeJoinCondition; list target_list = targetList; value($crate::pg::OverridingKind) override_ = override_; value(*mut $crate::pg::OnConflictExpr) on_conflict = onConflict; list returning_list = returningList; list group_clause = groupClause; value(bool) group_distinct = groupDistinct; list grouping_sets = groupingSets; node(Node) having_qual = havingQual; list window_clause = windowClause; list distinct_clause = distinctClause; list sort_clause = sortClause; node(Node) limit_offset = limitOffset; node(Node) limit_count = limitCount; value($crate::pg::LimitOption) limit_option = limitOption; list row_marks = rowMarks; node(Node) set_operations = setOperations; list constraint_deps = constraintDeps; list with_check_options = withCheckOptions; value($crate::pg::ParseLoc) stmt_location = stmt_location; value($crate::pg::ParseLoc) stmt_len = stmt_len; }
+TypeName { list names = names; value($crate::pg::Oid) type_oid = typeOid; value(bool) setof = setof; value(bool) pct_type = pct_type; list typmods = typmods; value($crate::pg::int32) typemod = typemod; list array_bounds = arrayBounds; value($crate::pg::ParseLoc) location = location; }
+DefElem { text defnamespace = defnamespace; text defname = defname; node(Node) arg = arg; value($crate::pg::DefElemAction) defaction = defaction; value($crate::pg::ParseLoc) location = location; }
+RangeTblEntry { node(Alias) alias = alias; node(Alias) eref = eref; value($crate::pg::RTEKind) rtekind = rtekind; value($crate::pg::Oid) relid = relid; value(bool) inh = inh; value(::core::ffi::c_char) relkind = relkind; value(::core::ffi::c_int) rellockmode = rellockmode; value($crate::pg::Index) perminfoindex = perminfoindex; node(TableSampleClause) tablesample = tablesample; node(Query) subquery = subquery; value(bool) security_barrier = security_barrier; value($crate::pg::JoinType) jointype = jointype; value(::core::ffi::c_int) joinmergedcols = joinmergedcols; list joinaliasvars = joinaliasvars; ints joinleftcols = joinleftcols; ints joinrightcols = joinrightcols; node(Alias) join_using_alias = join_using_alias; list functions = functions; value(bool) funcordinality = funcordinality; node(TableFunc) tablefunc = tablefunc; list values_lists = values_lists; text ctename = ctename; value($crate::pg::Index) ctelevelsup = ctelevelsup; value(bool) self_reference = self_reference; oids coltypes = coltypes; ints coltypmods = coltypmods; oids colcollations = colcollations; text enrname = enrname; value($crate::pg::Cardinality) enrtuples = enrtuples; value(bool) lateral = lateral; value(bool) in_from_cl = inFromCl; list security_quals = securityQuals; }
+RTEPermissionInfo { value($crate::pg::Oid) relid = relid; value(bool) inh = inh; value($crate::pg::AclMode) required_perms = requiredPerms; value($crate::pg::Oid) check_as_user = checkAsUser; set selected_cols = selectedCols; set inserted_cols = insertedCols; set updated_cols = updatedCols; }
+RangeTblFunction { node(Node) funcexpr = funcexpr; value(::core::ffi::c_int) funccolcount = funccolcount; list funccolnames = funccolnames; oids funccoltypes = funccoltypes; ints funccoltypmods = funccoltypmods; oids funccolcollations = funccolcollations; set funcparams = funcparams; }
+TableSampleClause { value($crate::pg::Oid) tsmhandler = tsmhandler; list args = args; node(Expr) repeatable = repeatable; }
+SortGroupClause { value($crate::pg::Index) tle_sort_group_ref = tleSortGroupRef; value($crate::pg::Oid) eqop = eqop; value($crate::pg::Oid) sortop = sortop; value(bool) nulls_first = nulls_first; value(bool) hashable = hashable; }
+WindowClause { text name = name; text refname = refname; list partition_clause = partitionClause; list order_clause = orderClause; value(::core::ffi::c_int) frame_options = frameOptions; node(Node) start_offset = startOffset; node(Node) end_offset = endOffset; value($crate::pg::Oid) start_in_range_func = startInRangeFunc; value($crate::pg::Oid) end_in_range_func = endInRangeFunc; value($crate::pg::Oid) in_range_coll = inRangeColl; value(bool) in_range_asc = inRangeAsc; value(bool) in_range_nulls_first = inRangeNullsFirst; value($crate::pg::Index) winref = winref; value(bool) copied_order = copiedOrder; }
+CommonTableExpr { text ctename = ctename; list aliascolnames = aliascolnames; value($crate::pg::CTEMaterialize) ctematerialized = ctematerialized; node(Node) ctequery = ctequery; value(*mut $crate::pg::CTESearchClause) search_clause = search_clause; value(*mut $crate::pg::CTECycleClause) cycle_clause = cycle_clause; value($crate::pg::ParseLoc) location = location; value(bool) cterecursive = cterecursive; value(::core::ffi::c_int) cterefcount = cterefcount; list ctecolnames = ctecolnames; oids ctecoltypes = ctecoltypes; ints ctecoltypmods = ctecoltypmods; oids ctecolcollations = ctecolcollations; }
+SetOperationStmt { value($crate::pg::SetOperation) op = op; value(bool) all = all; node(Node) larg = larg; node(Node) rarg = rarg; oids col_types = colTypes; ints col_typmods = colTypmods; oids col_collations = colCollations; list group_clauses = groupClauses; }
+AlterTableStmt { node(RangeVar) relation = relation; list cmds = cmds; value($crate::pg::ObjectType) objtype = objtype; value(bool) missing_ok = missing_ok; }
+CreateTrigStmt { value(bool) replace = replace; value(bool) isconstraint = isconstraint; text trigname = trigname; node(RangeVar) relation = relation; list funcname = funcname; list args = args; value(bool) row = row; value($crate::pg::int16) timing = timing; value($crate::pg::int16) events = events; list columns = columns; node(Node) when_clause = whenClause; list transition_rels = transitionRels; value(bool) deferrable = deferrable; value(bool) initdeferred = initdeferred; node(RangeVar) constrrel = constrrel; }
+DropStmt { list objects = objects; value($crate::pg::ObjectType) remove_type = removeType; value($crate::pg::DropBehavior) behavior = behavior; value(bool) missing_ok = missing_ok; value(bool) concurrent = concurrent; }
+IndexStmt { text idxname = idxname; node(RangeVar) relation = relation; text access_method = accessMethod; text table_space = tableSpace; list index_params = indexParams; list index_including_params = indexIncludingParams; list options = options; node(Node) where_clause = whereClause; list exclude_op_names = excludeOpNames; text idxcomment = idxcomment; value($crate::pg::Oid) index_oid = indexOid; value($crate::pg::RelFileNumber) old_number = oldNumber; value($crate::pg::SubTransactionId) old_create_subid = oldCreateSubid; value($crate::pg::SubTransactionId) old_first_relfilelocator_subid = oldFirstRelfilelocatorSubid; value(bool) unique = unique; value(bool) nulls_not_distinct = nulls_not_distinct; value(bool) primary = primary; value(bool) isconstraint = isconstraint; value(bool) deferrable = deferrable; value(bool) initdeferred = initdeferred; value(bool) transformed = transformed; value(bool) concurrent = concurrent; value(bool) if_not_exists = if_not_exists; value(bool) reset_default_tblspc = reset_default_tblspc; }
+ReindexStmt { value($crate::pg::ReindexObjectType) kind = kind; node(RangeVar) relation = relation; text name = name; list params = params; }
+PlannerGlobal { value($crate::pg::ParamListInfo) bound_params = boundParams; list subplans = subplans; list subpaths = subpaths; list subroots = subroots; set rewind_plan_ids = rewindPlanIDs; list finalrtable = finalrtable; list finalrteperminfos = finalrteperminfos; list finalrowmarks = finalrowmarks; list result_relations = resultRelations; list append_relations = appendRelations; oids relation_oids = relationOids; list inval_items = invalItems; list param_exec_types = paramExecTypes; value($crate::pg::Index) last_phid = lastPHId; value($crate::pg::Index) last_row_mark_id = lastRowMarkId; value(::core::ffi::c_int) last_plan_node_id = lastPlanNodeId; value(bool) transient_plan = transientPlan; value(bool) depends_on_role = dependsOnRole; value(bool) parallel_mode_ok = parallelModeOK; value(bool) parallel_mode_needed = parallelModeNeeded; value(::core::ffi::c_char) max_parallel_hazard = maxParallelHazard; value($crate::pg::PartitionDirectory) partition_directory = partition_directory; }
+PlannerInfo { node(Query) parse = parse; node(PlannerGlobal) glob = glob; value($crate::pg::Index) query_level = query_level; node(PlannerInfo) parent_root = parent_root; list plan_params = plan_params; set outer_params = outer_params; value(*mut *mut $crate::pg::RelOptInfo) simple_rel_array = simple_rel_array; value(::core::ffi::c_int) simple_rel_array_size = simple_rel_array_size; value(*mut *mut $crate::pg::RangeTblEntry) simple_rte_array = simple_rte_array; value(*mut *mut $crate::pg::AppendRelInfo) append_rel_array = append_rel_array; set all_baserels = all_baserels; set outer_join_rels = outer_join_rels; set all_query_rels = all_query_rels; list join_rel_list = join_rel_list; value(*mut $crate::pg::HTAB) join_rel_hash = join_rel_hash; value(*mut *mut $crate::pg::List) join_rel_level = join_rel_level; value(::core::ffi::c_int) join_cur_level = join_cur_level; list init_plans = init_plans; list cte_plan_ids = cte_plan_ids; list multiexpr_params = multiexpr_params; list join_domains = join_domains; list eq_classes = eq_classes; value(bool) ec_merging_done = ec_merging_done; list canon_pathkeys = canon_pathkeys; list left_join_clauses = left_join_clauses; list right_join_clauses = right_join_clauses; list full_join_clauses = full_join_clauses; list join_info_list = join_info_list; value(::core::ffi::c_int) last_rinfo_serial = last_rinfo_serial; set all_result_relids = all_result_relids; set leaf_result_relids = leaf_result_relids; list append_rel_list = append_rel_list; list row_identity_vars = row_identity_vars; list row_marks = rowMarks; list placeholder_list = placeholder_list; value(*mut *mut $crate::pg::PlaceHolderInfo) placeholder_array = placeholder_array; value(::core::ffi::c_int) placeholder_array_size = placeholder_array_size; list fkey_list = fkey_list; list query_pathkeys = query_pathkeys; list group_pathkeys = group_pathkeys; value(::core::ffi::c_int) num_groupby_pathkeys = num_groupby_pathkeys; list window_pathkeys = window_pathkeys; list distinct_pathkeys = distinct_pathkeys; list sort_pathkeys = sort_pathkeys; list setop_pathkeys = setop_pathkeys; list part_schemes = part_schemes; list initial_rels = initial_rels; value([*mut $crate::pg::List; 8usize]) upper_rels = upper_rels; value([*mut $crate::pg::PathTarget; 8usize]) upper_targets = upper_targets; list processed_group_clause = processed_groupClause; list processed_distinct_clause = processed_distinctClause; list processed_tlist = processed_tlist; list update_colnos = update_colnos; value(*mut $crate::pg::AttrNumber) grouping_map = grouping_map; list minmax_aggs = minmax_aggs; value($crate::pg::MemoryContext) planner_cxt = planner_cxt; value($crate::pg::Cardinality) total_table_pages = total_table_pages; value($crate::pg::Selectivity) tuple_fraction = tuple_fraction; value($crate::pg::Cardinality) limit_tuples = limit_tuples; value($crate::pg::Index) qual_security_level = qual_security_level; value(bool) has_join_rtes = hasJoinRTEs; value(bool) has_lateral_rtes = hasLateralRTEs; value(bool) has_having_qual = hasHavingQual; value(bool) has_pseudo_constant_quals = hasPseudoConstantQuals; value(bool) has_alternative_sub_plans = hasAlternativeSubPlans; value(bool) placeholders_frozen = placeholdersFrozen; value(bool) has_recursion = hasRecursion; list agginfos = agginfos; list aggtransinfos = aggtransinfos; value(::core::ffi::c_int) num_ordered_aggs = numOrderedAggs; value(bool) has_non_partial_aggs = hasNonPartialAggs; value(bool) has_non_serial_aggs = hasNonSerialAggs; value(::core::ffi::c_int) wt_param_id = wt_param_id; node(Path) non_recursive_path = non_recursive_path; set cur_outer_rels = curOuterRels; list cur_outer_params = curOuterParams; value(*mut bool) is_alt_subplan = isAltSubplan; value(*mut bool) is_used_subplan = isUsedSubplan; value(*mut ::core::ffi::c_void) join_search_private = join_search_private; value(bool) part_cols_updated = partColsUpdated; }
+RelOptInfo { value($crate::pg::RelOptKind) reloptkind = reloptkind; set relids = relids; value($crate::pg::Cardinality) rows = rows; value(bool) consider_startup = consider_startup; value(bool) consider_param_startup = consider_param_startup; value(bool) consider_parallel = consider_parallel; node(PathTarget) reltarget = reltarget; list pathlist = pathlist; list ppilist = ppilist; list partial_pathlist = partial_pathlist; node(Path) cheapest_startup_path = cheapest_startup_path; node(Path) cheapest_total_path = cheapest_total_path; node(Path) cheapest_unique_path = cheapest_unique_path; list cheapest_parameterized_paths = cheapest_parameterized_paths; set direct_lateral_relids = direct_lateral_relids; set lateral_relids = lateral_relids; value($crate::pg::Index) relid = relid; value($crate::pg::Oid) reltablespace = reltablespace; value($crate::pg::RTEKind) rtekind = rtekind; value($crate::pg::AttrNumber) min_attr = min_attr; value($crate::pg::AttrNumber) max_attr = max_attr; value(*mut $crate::pg::Relids) attr_needed = attr_needed; value(*mut $crate::pg::int32) attr_widths = attr_widths; set notnullattnums = notnullattnums; set nulling_relids = nulling_relids; list lateral_vars = lateral_vars; set lateral_referencers = lateral_referencers; list indexlist = indexlist; list statlist = statlist; value($crate::pg::BlockNumber) pages = pages; value($crate::pg::Cardinality) tuples = tuples; value(f64) allvisfrac = allvisfrac; set eclass_indexes = eclass_indexes; node(PlannerInfo) subroot = subroot; list subplan_params = subplan_params; value(::core::ffi::c_int) rel_parallel_workers = rel_parallel_workers; value($crate::pg::uint32) amflags = amflags; value($crate::pg::Oid) serverid = serverid; value($crate::pg::Oid) userid = userid; value(bool) useridiscurrent = useridiscurrent; value(*mut $crate::pg::FdwRoutine) fdwroutine = fdwroutine; value(*mut ::core::ffi::c_void) fdw_private = fdw_private; list unique_for_rels = unique_for_rels; list non_unique_for_rels = non_unique_for_rels; list baserestrictinfo = baserestrictinfo; value($crate::pg::QualCost) baserestrictcost = baserestrictcost; value($crate::pg::Index) baserestrict_min_security = baserestrict_min_security; list joininfo = joininfo; value(bool) has_eclass_joins = has_eclass_joins; value(bool) consider_partitionwise_join = consider_partitionwise_join; node(RelOptInfo) parent = parent; node(RelOptInfo) top_parent = top_parent; set top_parent_relids = top_parent_relids; value($crate::pg::PartitionScheme) part_scheme = part_scheme; value(::core::ffi::c_int) nparts = nparts; value(*mut $crate::pg::PartitionBoundInfoData) boundinfo = boundinfo; value(bool) partbounds_merged = partbounds_merged; list partition_qual = partition_qual; value(*mut *mut $crate::pg::RelOptInfo) part_rels = part_rels; set live_parts = live_parts; set all_partrels = all_partrels; value(*mut *mut $crate::pg::List) partexprs = partexprs; value(*mut *mut $crate::pg::List) nullable_partexprs = nullable_partexprs; }
+IndexOptInfo { value($crate::pg::Oid) indexoid = indexoid; value($crate::pg::Oid) reltablespace = reltablespace; node(RelOptInfo) rel = rel; value($crate::pg::BlockNumber) pages = pages; value($crate::pg::Cardinality) tuples = tuples; value(::core::ffi::c_int) tree_height = tree_height; value(::core::ffi::c_int) ncolumns = ncolumns; value(::core::ffi::c_int) nkeycolumns = nkeycolumns; value(*mut ::core::ffi::c_int) indexkeys = indexkeys; value(*mut $crate::pg::Oid) indexcollations = indexcollations; value(*mut $crate::pg::Oid) opfamily = opfamily; value(*mut $crate::pg::Oid) opcintype = opcintype; value(*mut $crate::pg::Oid) sortopfamily = sortopfamily; value(*mut bool) reverse_sort = reverse_sort; value(*mut bool) nulls_first = nulls_first; value(*mut *mut $crate::pg::bytea) opclassoptions = opclassoptions; value(*mut bool) canreturn = canreturn; value($crate::pg::Oid) relam = relam; list indexprs = indexprs; list indpred = indpred; list indextlist = indextlist; list indrestrictinfo = indrestrictinfo; value(bool) pred_ok = predOK; value(bool) unique = unique; value(bool) immediate = immediate; value(bool) hypothetical = hypothetical; value(bool) amcanorderbyop = amcanorderbyop; value(bool) amoptionalkey = amoptionalkey; value(bool) amsearcharray = amsearcharray; value(bool) amsearchnulls = amsearchnulls; value(bool) amhasgettuple = amhasgettuple; value(bool) amhasgetbitmap = amhasgetbitmap; value(bool) amcanparallel = amcanparallel; value(bool) amcanmarkpos = amcanmarkpos; }
+JoinDomain { set jd_relids = jd_relids; }
+EquivalenceClass { oids ec_opfamilies = ec_opfamilies; value($crate::pg::Oid) ec_collation = ec_collation; list ec_members = ec_members; list ec_sources = ec_sources; list ec_derives = ec_derives; set ec_relids = ec_relids; value(bool) ec_has_const = ec_has_const; value(bool) ec_has_volatile = ec_has_volatile; value(bool) ec_broken = ec_broken; value($crate::pg::Index) ec_sortref = ec_sortref; value($crate::pg::Index) ec_min_security = ec_min_security; value($crate::pg::Index) ec_max_security = ec_max_security; node(EquivalenceClass) ec_merged = ec_merged; }
+EquivalenceMember { node(Expr) em_expr = em_expr; set em_relids = em_relids; value(bool) em_is_const = em_is_const; value(bool) em_is_child = em_is_child; value($crate::pg::Oid) em_datatype = em_datatype; node(JoinDomain) em_jdomain = em_jdomain; node(EquivalenceMember) em_parent = em_parent; }
+PathKey { node(EquivalenceClass) pk_eclass = pk_eclass; value($crate::pg::Oid) pk_opfamily = pk_opfamily; value(::core::ffi::c_int) pk_strategy = pk_strategy; value(bool) pk_nulls_first = pk_nulls_first; }
+PathTarget { list exprs = exprs; value(*mut $crate::pg::Index) sortgrouprefs = sortgrouprefs; value($crate::pg::QualCost) cost = cost; value(::core::ffi::c_int) width = width; value($crate::pg::VolatileFunctionStatus) has_volatile_expr = has_volatile_expr; }
+ParamPathInfo { set ppi_req_outer = ppi_req_outer; value($crate::pg::Cardinality) ppi_rows = ppi_rows; list ppi_clauses = ppi_clauses; set ppi_serials = ppi_serials; }
+Path { value($crate::pg::NodeTag) pathtype = pathtype; node(RelOptInfo) parent = parent; node(PathTarget) pathtarget = pathtarget; node(ParamPathInfo) param_info = param_info; value(bool) parallel_aware = parallel_aware; value(bool) parallel_safe = parallel_safe; value(::core::ffi::c_int) parallel_workers = parallel_workers; value($crate::pg::Cardinality) rows = rows; value($crate::pg::Cost) startup_cost = startup_cost; value($crate::pg::Cost) total_cost = total_cost; list pathkeys = pathkeys; }
+IndexPath { base(Path) path = path; node(IndexOptInfo) indexinfo = indexinfo; list indexclauses = indexclauses; list indexorderbys = indexorderbys; list indexorderbycols = indexorderbycols; value($crate::pg::ScanDirection) indexscandir = indexscandir; value($crate::pg::Cost) indextotalcost = indextotalcost; value($crate::pg::Selectivity) indexselectivity = indexselectivity; }
+BitmapHeapPath { base(Path) path = path; node(Path) bitmapqual = bitmapqual; }
+BitmapAndPath { base(Path) path = path; list bitmapquals = bitmapquals; value($crate::pg::Selectivity) bitmapselectivity = bitmapselectivity; }
+BitmapOrPath { base(Path) path = path; list bitmapquals = bitmapquals; value($crate::pg::Selectivity) bitmapselectivity = bitmapselectivity; }
+TidPath { base(Path) path = path; list tidquals = tidquals; }
+TidRangePath { base(Path) path = path; list tidrangequals = tidrangequals; }
+SubqueryScanPath { base(Path) path = path; node(Path) subpath = subpath; }
+ForeignPath { base(Path) path = path; node(Path) fdw_outerpath = fdw_outerpath; list fdw_restrictinfo = fdw_restrictinfo; list fdw_private = fdw_private; }
+CustomPath { base(Path) path = path; value($crate::pg::uint32) flags = flags; list custom_paths = custom_paths; list custom_restrictinfo = custom_restrictinfo; cells custom_private = custom_private; value(*const $crate::pg::CustomPathMethods) methods = methods; }
+AppendPath { base(Path) path = path; list subpaths = subpaths; value(::core::ffi::c_int) first_partial_path = first_partial_path; value($crate::pg::Cardinality) limit_tuples = limit_tuples; }
+MergeAppendPath { base(Path) path = path; list subpaths = subpaths; value($crate::pg::Cardinality) limit_tuples = limit_tuples; }
+GroupResultPath { base(Path) path = path; list quals = quals; }
+MaterialPath { base(Path) path = path; node(Path) subpath = subpath; }
+MemoizePath { base(Path) path = path; node(Path) subpath = subpath; list hash_operators = hash_operators; list param_exprs = param_exprs; value(bool) singlerow = singlerow; value(bool) binary_mode = binary_mode; value($crate::pg::Cardinality) calls = calls; value($crate::pg::uint32) est_entries = est_entries; }
+UniquePath { base(Path) path = path; node(Path) subpath = subpath; value($crate::pg::UniquePathMethod) umethod = umethod; list in_operators = in_operators; list uniq_exprs = uniq_exprs; }
+GatherPath { base(Path) path = path; node(Path) subpath = subpath; value(bool) single_copy = single_copy; value(::core::ffi::c_int) num_workers = num_workers; }
+GatherMergePath { base(Path) path = path; node(Path) subpath = subpath; value(::core::ffi::c_int) num_workers = num_workers; }
+NestPath { base(JoinPath) jpath = jpath; }
+MergePath { base(JoinPath) jpath = jpath; list path_mergeclauses = path_mergeclauses; list outersortkeys = outersortkeys; list innersortkeys = innersortkeys; value(bool) skip_mark_restore = skip_mark_restore; value(bool) materialize_inner = materialize_inner; }
+HashPath { base(JoinPath) jpath = jpath; list path_hashclauses = path_hashclauses; value(::core::ffi::c_int) num_batches = num_batches; value($crate::pg::Cardinality) inner_rows_total = inner_rows_total; }
+ProjectionPath { base(Path) path = path; node(Path) subpath = subpath; value(bool) dummypp = dummypp; }
+ProjectSetPath { base(Path) path = path; node(Path) subpath = subpath; }
+SortPath { base(Path) path = path; node(Path) subpath = subpath; }
+IncrementalSortPath { base(SortPath) spath = spath; value(::core::ffi::c_int) n_presorted_cols = nPresortedCols; }
+GroupPath { base(Path) path = path; node(Path) subpath = subpath; list group_clause = groupClause; list qual = qual; }
+UpperUniquePath { base(Path) path = path; node(Path) subpath = subpath; value(::core::ffi::c_int) numkeys = numkeys; }
+AggPath { base(Path) path = path; node(Path) subpath = subpath; value($crate::pg::AggStrategy) aggstrategy = aggstrategy; value($crate::pg::AggSplit) aggsplit = aggsplit; value($crate::pg::Cardinality) num_groups = numGroups; value($crate::pg::uint64) transition_space = transitionSpace; list group_clause = groupClause; list qual = qual; }
+GroupingSetsPath { base(Path) path = path; node(Path) subpath = subpath; value($crate::pg::AggStrategy) aggstrategy = aggstrategy; list rollups = rollups; list qual = qual; value($crate::pg::uint64) transition_space = transitionSpace; }
+MinMaxAggPath { base(Path) path = path; list mmaggregates = mmaggregates; list quals = quals; }
+WindowAggPath { base(Path) path = path; node(Path) subpath = subpath; node(WindowClause) winclause = winclause; list qual = qual; list run_condition = runCondition; value(bool) topwindow = topwindow; }
+SetOpPath { base(Path) path = path; node(Path) subpath = subpath; value($crate::pg::SetOpCmd) cmd = cmd; value($crate::pg::SetOpStrategy) strategy = strategy; list distinct_list = distinctList; value($crate::pg::AttrNumber) flag_col_idx = flagColIdx; value(::core::ffi::c_int) first_flag = firstFlag; value($crate::pg::Cardinality) num_groups = numGroups; }
+RecursiveUnionPath { base(Path) path = path; node(Path) leftpath = leftpath; node(Path) rightpath = rightpath; list distinct_list = distinctList; value(::core::ffi::c_int) wt_param = wtParam; value($crate::pg::Cardinality) num_groups = numGroups; }
+LockRowsPath { base(Path) path = path; node(Path) subpath = subpath; list row_marks = rowMarks; value(::core::ffi::c_int) epq_param = epqParam; }
+ModifyTablePath { base(Path) path = path; node(Path) subpath = subpath; value($crate::pg::CmdType) operation = operation; value(bool) can_set_tag = canSetTag; value($crate::pg::Index) nominal_relation = nominalRelation; value($crate::pg::Index) root_relation = rootRelation; value(bool) part_cols_updated = partColsUpdated; ints result_relations = resultRelations; list update_colnos_lists = updateColnosLists; list with_check_option_lists = withCheckOptionLists; list returning_lists = returningLists; list row_marks = rowMarks; value(*mut $crate::pg::OnConflictExpr) onconflict = onconflict; value(::core::ffi::c_int) epq_param = epqParam; list merge_action_lists = mergeActionLists; list merge_join_conditions = mergeJoinConditions; }
+LimitPath { base(Path) path = path; node(Path) subpath = subpath; node(Node) limit_offset = limitOffset; node(Node) limit_count = limitCount; value($crate::pg::LimitOption) limit_option = limitOption; }
+RestrictInfo { node(Expr) clause = clause; value(bool) is_pushed_down = is_pushed_down; value(bool) can_join = can_join; value(bool) pseudoconstant = pseudoconstant; value(bool) has_clone = has_clone; value(bool) is_clone = is_clone; value(bool) leakproof = leakproof; value($crate::pg::VolatileFunctionStatus) has_volatile = has_volatile; value($crate::pg::Index) security_level = security_level; value(::core::ffi::c_int) num_base_rels = num_base_rels; set clause_relids = clause_relids; set required_relids = required_relids; set incompatible_relids = incompatible_relids; set outer_relids = outer_relids; set left_relids = left_relids; set right_relids = right_relids; node(Expr) orclause = orclause; value(::core::ffi::c_int) rinfo_serial = rinfo_serial; node(EquivalenceClass) parent_ec = parent_ec; value($crate::pg::QualCost) eval_cost = eval_cost; value($crate::pg::Selectivity) norm_selec = norm_selec; value($crate::pg::Selectivity) outer_selec = outer_selec; oids mergeopfamilies = mergeopfamilies; node(EquivalenceClass) left_ec = left_ec; node(EquivalenceClass) right_ec = right_ec; node(EquivalenceMember) left_em = left_em; node(EquivalenceMember) right_em = right_em; list scansel_cache = scansel_cache; value(bool) outer_is_left = outer_is_left; value($crate::pg::Oid) hashjoinoperator = hashjoinoperator; value($crate::pg::Selectivity) left_bucketsize = left_bucketsize; value($crate::pg::Selectivity) right_bucketsize = right_bucketsize; value($crate::pg::Selectivity) left_mcvfreq = left_mcvfreq; value($crate::pg::Selectivity) right_mcvfreq = right_mcvfreq; value($crate::pg::Oid) left_hasheqoperator = left_hasheqoperator; value($crate::pg::Oid) right_hasheqoperator = right_hasheqoperator; }
+PlaceHolderVar { base(Expr) xpr = xpr; node(Expr) phexpr = phexpr; set phrels = phrels; set phnullingrels = phnullingrels; value($crate::pg::Index) phid = phid; value($crate::pg::Index) phlevelsup = phlevelsup; }
+SpecialJoinInfo { set min_lefthand = min_lefthand; set min_righthand = min_righthand; set syn_lefthand = syn_lefthand; set syn_righthand = syn_righthand; value($crate::pg::JoinType) jointype = jointype; value($crate::pg::Index) ojrelid = ojrelid; set commute_above_l = commute_above_l; set commute_above_r = commute_above_r; set commute_below_l = commute_below_l; set commute_below_r = commute_below_r; value(bool) lhs_strict = lhs_strict; value(bool) semi_can_btree = semi_can_btree; value(bool) semi_can_hash = semi_can_hash; list semi_operators = semi_operators; list semi_rhs_exprs = semi_rhs_exprs; }
+AppendRelInfo { value($crate::pg::Index) parent_relid = parent_relid; value($crate::pg::Index) child_relid = child_relid; value($crate::pg::Oid) parent_reltype = parent_reltype; value($crate::pg::Oid) child_reltype = child_reltype; list translated_vars = translated_vars; value(::core::ffi::c_int) num_child_cols = num_child_cols; value(*mut $crate::pg::AttrNumber) parent_colnos = parent_colnos; value($crate::pg::Oid) parent_reloid = parent_reloid; }
+PlaceHolderInfo { value($crate::pg::Index) phid = phid; node(PlaceHolderVar) ph_var = ph_var; set ph_eval_at = ph_eval_at; set ph_lateral = ph_lateral; set ph_needed = ph_needed; value($crate::pg::int32) ph_width = ph_width; }
+PlannedStmt { value($crate::pg::CmdType) command_type = commandType; value($crate::pg::uint64) query_id = queryId; value(bool) has_returning = hasReturning; value(bool) has_modifying_cte = hasModifyingCTE; value(bool) can_set_tag = canSetTag; value(bool) transient_plan = transientPlan; value(bool) depends_on_role = dependsOnRole; value(bool) parallel_mode_needed = parallelModeNeeded; value(::core::ffi::c_int) jit_flags = jitFlags; node(Plan) plan_tree = planTree; list rtable = rtable; list perm_infos = permInfos; ints result_relations = resultRelations; list append_relations = appendRelations; list subplans = subplans; set rewind_plan_ids = rewindPlanIDs; list row_marks = rowMarks; oids relation_oids = relationOids; list inval_items = invalItems; list param_exec_types = paramExecTypes; node(Node) utility_stmt = utilityStmt; value($crate::pg::ParseLoc) stmt_location = stmt_location; value($crate::pg::ParseLoc) stmt_len = stmt_len; }
+Result { base(Plan) plan = plan; node(Node) resconstantqual = resconstantqual; }
+ModifyTable { base(Plan) plan = plan; value($crate::pg::CmdType) operation = operation; value(bool) can_set_tag = canSetTag; value($crate::pg::Index) nominal_relation = nominalRelation; value($crate::pg::Index) root_relation = rootRelation; value(bool) part_cols_updated = partColsUpdated; ints result_relations = resultRelations; list update_colnos_lists = updateColnosLists; list with_check_option_lists = withCheckOptionLists; list returning_lists = returningLists; list fdw_priv_lists = fdwPrivLists; set fdw_direct_modify_plans = fdwDirectModifyPlans; list row_marks = rowMarks; value(::core::ffi::c_int) epq_param = epqParam; value($crate::pg::OnConflictAction) on_conflict_action = onConflictAction; list arbiter_indexes = arbiterIndexes; list on_conflict_set = onConflictSet; list on_conflict_cols = onConflictCols; node(Node) on_conflict_where = onConflictWhere; value($crate::pg::Index) excl_rel_rti = exclRelRTI; list excl_rel_tlist = exclRelTlist; list merge_action_lists = mergeActionLists; list merge_join_conditions = mergeJoinConditions; }
+Append { base(Plan) plan = plan; set apprelids = apprelids; list appendplans = appendplans; value(::core::ffi::c_int) nasyncplans = nasyncplans; value(::core::ffi::c_int) first_partial_plan = first_partial_plan; node(PartitionPruneInfo) part_prune_info = part_prune_info; }
+MergeAppend { base(Plan) plan = plan; set apprelids = apprelids; list mergeplans = mergeplans; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) sort_col_idx = sortColIdx; value(*mut $crate::pg::Oid) sort_operators = sortOperators; value(*mut $crate::pg::Oid) collations = collations; value(*mut bool) nulls_first = nullsFirst; node(PartitionPruneInfo) part_prune_info = part_prune_info; }
+SeqScan { base(Scan) scan = scan; }
+SampleScan { base(Scan) scan = scan; node(TableSampleClause) tablesample = tablesample; }
+IndexScan { base(Scan) scan = scan; value($crate::pg::Oid) indexid = indexid; list indexqual = indexqual; list indexqualorig = indexqualorig; list indexorderby = indexorderby; list indexorderbyorig = indexorderbyorig; list indexorderbyops = indexorderbyops; value($crate::pg::ScanDirection) indexorderdir = indexorderdir; }
+IndexOnlyScan { base(Scan) scan = scan; value($crate::pg::Oid) indexid = indexid; list indexqual = indexqual; list recheckqual = recheckqual; list indexorderby = indexorderby; list indextlist = indextlist; value($crate::pg::ScanDirection) indexorderdir = indexorderdir; }
+BitmapIndexScan { base(Scan) scan = scan; value($crate::pg::Oid) indexid = indexid; value(bool) isshared = isshared; list indexqual = indexqual; list indexqualorig = indexqualorig; }
+BitmapHeapScan { base(Scan) scan = scan; list bitmapqualorig = bitmapqualorig; }
+TidScan { base(Scan) scan = scan; list tidquals = tidquals; }
+SubqueryScan { base(Scan) scan = scan; node(Plan) subplan = subplan; value($crate::pg::SubqueryScanStatus) scanstatus = scanstatus; }
+FunctionScan { base(Scan) scan = scan; list functions = functions; value(bool) funcordinality = funcordinality; }
+ValuesScan { base(Scan) scan = scan; list values_lists = values_lists; }
+TableFuncScan { base(Scan) scan = scan; node(TableFunc) tablefunc = tablefunc; }
+CteScan { base(Scan) scan = scan; value(::core::ffi::c_int) cte_plan_id = ctePlanId; value(::core::ffi::c_int) cte_param = cteParam; }
+CustomScan { base(Scan) scan = scan; value($crate::pg::uint32) flags = flags; list custom_plans = custom_plans; list custom_exprs = custom_exprs; cells custom_private = custom_private; list custom_scan_tlist = custom_scan_tlist; set custom_relids = custom_relids; value(*const $crate::pg::CustomScanMethods) methods = methods; }
+NestLoop { base(Join) join = join; list nest_params = nestParams; }
+NestLoopParam { value(::core::ffi::c_int) paramno = paramno; node(Var) paramval = paramval; }
+MergeJoin { base(Join) join = join; value(bool) skip_mark_restore = skip_mark_restore; list mergeclauses = mergeclauses; value(*mut $crate::pg::Oid) merge_families = mergeFamilies; value(*mut $crate::pg::Oid) merge_collations = mergeCollations; value(*mut ::core::ffi::c_int) merge_strategies = mergeStrategies; value(*mut bool) merge_nulls_first = mergeNullsFirst; }
+HashJoin { base(Join) join = join; list hashclauses = hashclauses; oids hashoperators = hashoperators; oids hashcollations = hashcollations; list hashkeys = hashkeys; }
+Sort { base(Plan) plan = plan; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) sort_col_idx = sortColIdx; value(*mut $crate::pg::Oid) sort_operators = sortOperators; value(*mut $crate::pg::Oid) collations = collations; value(*mut bool) nulls_first = nullsFirst; }
+Group { base(Plan) plan = plan; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) grp_col_idx = grpColIdx; value(*mut $crate::pg::Oid) grp_operators = grpOperators; value(*mut $crate::pg::Oid) grp_collations = grpCollations; }
+Agg { base(Plan) plan = plan; value($crate::pg::AggStrategy) aggstrategy = aggstrategy; value($crate::pg::AggSplit) aggsplit = aggsplit; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) grp_col_idx = grpColIdx; value(*mut $crate::pg::Oid) grp_operators = grpOperators; value(*mut $crate::pg::Oid) grp_collations = grpCollations; value(::core::ffi::c_long) num_groups = numGroups; value($crate::pg::uint64) transition_space = transitionSpace; set agg_params = aggParams; list grouping_sets = groupingSets; list chain = chain; }
+Unique { base(Plan) plan = plan; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) uniq_col_idx = uniqColIdx; value(*mut $crate::pg::Oid) uniq_operators = uniqOperators; value(*mut $crate::pg::Oid) uniq_collations = uniqCollations; }
+Gather { base(Plan) plan = plan; value(::core::ffi::c_int) num_workers = num_workers; value(::core::ffi::c_int) rescan_param = rescan_param; value(bool) single_copy = single_copy; value(bool) invisible = invisible; set init_param = initParam; }
+Hash { base(Plan) plan = plan; list hashkeys = hashkeys; value($crate::pg::Oid) skew_table = skewTable; value($crate::pg::AttrNumber) skew_column = skewColumn; value(bool) skew_inherit = skewInherit; value($crate::pg::Cardinality) rows_total = rows_total; }
+SetOp { base(Plan) plan = plan; value($crate::pg::SetOpCmd) cmd = cmd; value($crate::pg::SetOpStrategy) strategy = strategy; value(::core::ffi::c_int) num_cols = numCols; value(*mut $crate::pg::AttrNumber) dup_col_idx = dupColIdx; value(*mut $crate::pg::Oid) dup_operators = dupOperators; value(*mut $crate::pg::Oid) dup_collations = dupCollations; value($crate::pg::AttrNumber) flag_col_idx = flagColIdx; value(::core::ffi::c_int) first_flag = firstFlag; value(::core::ffi::c_long) num_groups = numGroups; }
+Limit { base(Plan) plan = plan; node(Node) limit_offset = limitOffset; node(Node) limit_count = limitCount; value($crate::pg::LimitOption) limit_option = limitOption; value(::core::ffi::c_int) uniq_num_cols = uniqNumCols; value(*mut $crate::pg::AttrNumber) uniq_col_idx = uniqColIdx; value(*mut $crate::pg::Oid) uniq_operators = uniqOperators; value(*mut $crate::pg::Oid) uniq_collations = uniqCollations; }
+PartitionPruneInfo { list prune_infos = prune_infos; set other_subplans = other_subplans; }
+ExprState { value($crate::pg::uint8) flags = flags; value(bool) resnull = resnull; value($crate::pg::Datum) resvalue = resvalue; node(TupleTableSlot) resultslot = resultslot; value(*mut $crate::pg::ExprEvalStep) steps = steps; value($crate::pg::ExprStateEvalFunc) evalfunc = evalfunc; node(Expr) expr = expr; value(*mut ::core::ffi::c_void) evalfunc_private = evalfunc_private; value(::core::ffi::c_int) steps_len = steps_len; value(::core::ffi::c_int) steps_alloc = steps_alloc; node(PlanState) parent = parent; value($crate::pg::ParamListInfo) ext_params = ext_params; value(*mut $crate::pg::Datum) innermost_caseval = innermost_caseval; value(*mut bool) innermost_casenull = innermost_casenull; value(*mut $crate::pg::Datum) innermost_domainval = innermost_domainval; value(*mut bool) innermost_domainnull = innermost_domainnull; value(*mut $crate::pg::ErrorSaveContext) escontext = escontext; }
+IndexInfo { value(::core::ffi::c_int) ii_num_index_attrs = ii_NumIndexAttrs; value(::core::ffi::c_int) ii_num_index_key_attrs = ii_NumIndexKeyAttrs; value([$crate::pg::AttrNumber; 32usize]) ii_index_attr_numbers = ii_IndexAttrNumbers; list ii_expressions = ii_Expressions; list ii_expressions_state = ii_ExpressionsState; list ii_predicate = ii_Predicate; node(ExprState) ii_predicate_state = ii_PredicateState; value(*mut $crate::pg::Oid) ii_exclusion_ops = ii_ExclusionOps; value(*mut $crate::pg::Oid) ii_exclusion_procs = ii_ExclusionProcs; value(*mut $crate::pg::uint16) ii_exclusion_strats = ii_ExclusionStrats; value(*mut $crate::pg::Oid) ii_unique_ops = ii_UniqueOps; value(*mut $crate::pg::Oid) ii_unique_procs = ii_UniqueProcs; value(*mut $crate::pg::uint16) ii_unique_strats = ii_UniqueStrats; value(bool) ii_unique = ii_Unique; value(bool) ii_nulls_not_distinct = ii_NullsNotDistinct; value(bool) ii_ready_for_inserts = ii_ReadyForInserts; value(bool) ii_checked_unchanged = ii_CheckedUnchanged; value(bool) ii_index_unchanged = ii_IndexUnchanged; value(bool) ii_concurrent = ii_Concurrent; value(bool) ii_broken_hot_chain = ii_BrokenHotChain; value(bool) ii_summarizing = ii_Summarizing; value(::core::ffi::c_int) ii_parallel_workers = ii_ParallelWorkers; value($crate::pg::Oid) ii_am = ii_Am; value(*mut ::core::ffi::c_void) ii_am_cache = ii_AmCache; value($crate::pg::MemoryContext) ii_context = ii_Context; }
+ExprContext { node(TupleTableSlot) ecxt_scantuple = ecxt_scantuple; node(TupleTableSlot) ecxt_innertuple = ecxt_innertuple; node(TupleTableSlot) ecxt_outertuple = ecxt_outertuple; value($crate::pg::MemoryContext) ecxt_per_query_memory = ecxt_per_query_memory; value($crate::pg::MemoryContext) ecxt_per_tuple_memory = ecxt_per_tuple_memory; value(*mut $crate::pg::ParamExecData) ecxt_param_exec_vals = ecxt_param_exec_vals; value($crate::pg::ParamListInfo) ecxt_param_list_info = ecxt_param_list_info; value(*mut $crate::pg::Datum) ecxt_aggvalues = ecxt_aggvalues; value(*mut bool) ecxt_aggnulls = ecxt_aggnulls; value($crate::pg::Datum) case_value_datum = caseValue_datum; value(bool) case_value_is_null = caseValue_isNull; value($crate::pg::Datum) domain_value_datum = domainValue_datum; value(bool) domain_value_is_null = domainValue_isNull; node(EState) ecxt_estate = ecxt_estate; value(*mut $crate::pg::ExprContext_CB) ecxt_callbacks = ecxt_callbacks; }
+ReturnSetInfo { node(ExprContext) econtext = econtext; value($crate::pg::TupleDesc) expected_desc = expectedDesc; value(::core::ffi::c_int) allowed_modes = allowedModes; value($crate::pg::SetFunctionReturnMode) return_mode = returnMode; value($crate::pg::ExprDoneCond) is_done = isDone; value(*mut $crate::pg::Tuplestorestate) set_result = setResult; value($crate::pg::TupleDesc) set_desc = setDesc; }
+EState { value($crate::pg::ScanDirection) es_direction = es_direction; value($crate::pg::Snapshot) es_snapshot = es_snapshot; value($crate::pg::Snapshot) es_crosscheck_snapshot = es_crosscheck_snapshot; list es_range_table = es_range_table; value($crate::pg::Index) es_range_table_size = es_range_table_size; value(*mut $crate::pg::Relation) es_relations = es_relations; value(*mut *mut $crate::pg::ExecRowMark) es_rowmarks = es_rowmarks; list es_rteperminfos = es_rteperminfos; node(PlannedStmt) es_plannedstmt = es_plannedstmt; text es_source_text = es_sourceText; value(*mut $crate::pg::JunkFilter) es_junk_filter = es_junkFilter; value($crate::pg::CommandId) es_output_cid = es_output_cid; value(*mut *mut $crate::pg::ResultRelInfo) es_result_relations = es_result_relations; list es_opened_result_relations = es_opened_result_relations; value($crate::pg::PartitionDirectory) es_partition_directory = es_partition_directory; list es_tuple_routing_result_relations = es_tuple_routing_result_relations; list es_trig_target_relations = es_trig_target_relations; value($crate::pg::ParamListInfo) es_param_list_info = es_param_list_info; value(*mut $crate::pg::ParamExecData) es_param_exec_vals = es_param_exec_vals; value(*mut $crate::pg::QueryEnvironment) es_query_env = es_queryEnv; value($crate::pg::MemoryContext) es_query_cxt = es_query_cxt; list es_tuple_table = es_tupleTable; value($crate::pg::uint64) es_processed = es_processed; value($crate::pg::uint64) es_total_processed = es_total_processed; value(::core::ffi::c_int) es_top_eflags = es_top_eflags; value(::core::ffi::c_int) es_instrument = es_instrument; value(bool) es_finished = es_finished; list es_exprcontexts = es_exprcontexts; list es_subplanstates = es_subplanstates; list es_auxmodifytables = es_auxmodifytables; node(ExprContext) es_per_tuple_exprcontext = es_per_tuple_exprcontext; value(*mut $crate::pg::EPQState) es_epq_active = es_epq_active; value(bool) es_use_parallel_mode = es_use_parallel_mode; value(*mut $crate::pg::dsa_area) es_query_dsa = es_query_dsa; value(::core::ffi::c_int) es_jit_flags = es_jit_flags; value(*mut $crate::pg::JitContext) es_jit = es_jit; value(*mut $crate::pg::JitInstrumentation) es_jit_worker_instr = es_jit_worker_instr; list es_insert_pending_result_relations = es_insert_pending_result_relations; list es_insert_pending_modifytables = es_insert_pending_modifytables; }
+ScanState { base(PlanState) ps = ps; value($crate::pg::Relation) ss_current_relation = ss_currentRelation; value(*mut $crate::pg::TableScanDescData) ss_current_scan_desc = ss_currentScanDesc; node(TupleTableSlot) ss_scan_tuple_slot = ss_ScanTupleSlot; }
+SampleScanState { base(ScanState) ss = ss; list args = args; node(ExprState) repeatable = repeatable; value(*mut $crate::pg::TsmRoutine) tsmroutine = tsmroutine; value(*mut ::core::ffi::c_void) tsm_state = tsm_state; value(bool) use_bulkread = use_bulkread; value(bool) use_pagemode = use_pagemode; value(bool) begun = begun; value($crate::pg::uint32) seed = seed; value($crate::pg::int64) donetuples = donetuples; value(bool) haveblock = haveblock; value(bool) done = done; }
+SubqueryScanState { base(ScanState) ss = ss; node(PlanState) subplan = subplan; }
+CustomScanState { base(ScanState) ss = ss; value($crate::pg::uint32) flags = flags; list custom_ps = custom_ps; value($crate::pg::Size) pscan_len = pscan_len; value(*const $crate::pg::CustomExecMethods) methods = methods; value(*const $crate::pg::TupleTableSlotOps) slot_ops = slotOps; }
+IndexAmRoutine { value($crate::pg::uint16) amstrategies = amstrategies; value($crate::pg::uint16) amsupport = amsupport; value($crate::pg::uint16) amoptsprocnum = amoptsprocnum; value(bool) amcanorder = amcanorder; value(bool) amcanorderbyop = amcanorderbyop; value(bool) amcanbackward = amcanbackward; value(bool) amcanunique = amcanunique; value(bool) amcanmulticol = amcanmulticol; value(bool) amoptionalkey = amoptionalkey; value(bool) amsearcharray = amsearcharray; value(bool) amsearchnulls = amsearchnulls; value(bool) amstorage = amstorage; value(bool) amclusterable = amclusterable; value(bool) ampredlocks = ampredlocks; value(bool) amcanparallel = amcanparallel; value(bool) amcanbuildparallel = amcanbuildparallel; value(bool) amcaninclude = amcaninclude; value(bool) amusemaintenanceworkmem = amusemaintenanceworkmem; value(bool) amsummarizing = amsummarizing; value($crate::pg::uint8) amparallelvacuumoptions = amparallelvacuumoptions; value($crate::pg::Oid) amkeytype = amkeytype; value($crate::pg::ambuild_function) ambuild = ambuild; value($crate::pg::ambuildempty_function) ambuildempty = ambuildempty; value($crate::pg::aminsert_function) aminsert = aminsert; value($crate::pg::aminsertcleanup_function) aminsertcleanup = aminsertcleanup; value($crate::pg::ambulkdelete_function) ambulkdelete = ambulkdelete; value($crate::pg::amvacuumcleanup_function) amvacuumcleanup = amvacuumcleanup; value($crate::pg::amcanreturn_function) amcanreturn = amcanreturn; value($crate::pg::amcostestimate_function) amcostestimate = amcostestimate; value($crate::pg::amoptions_function) amoptions = amoptions; value($crate::pg::amproperty_function) amproperty = amproperty; value($crate::pg::ambuildphasename_function) ambuildphasename = ambuildphasename; value($crate::pg::amvalidate_function) amvalidate = amvalidate; value($crate::pg::amadjustmembers_function) amadjustmembers = amadjustmembers; value($crate::pg::ambeginscan_function) ambeginscan = ambeginscan; value($crate::pg::amrescan_function) amrescan = amrescan; value($crate::pg::amgettuple_function) amgettuple = amgettuple; value($crate::pg::amgetbitmap_function) amgetbitmap = amgetbitmap; value($crate::pg::amendscan_function) amendscan = amendscan; value($crate::pg::ammarkpos_function) ammarkpos = ammarkpos; value($crate::pg::amrestrpos_function) amrestrpos = amrestrpos; value($crate::pg::amestimateparallelscan_function) amestimateparallelscan = amestimateparallelscan; value($crate::pg::aminitparallelscan_function) aminitparallelscan = aminitparallelscan; value($crate::pg::amparallelrescan_function) amparallelrescan = amparallelrescan; }
+TableAmRoutine {  }
+TupleTableSlot { value($crate::pg::uint16) tts_flags = tts_flags; value($crate::pg::AttrNumber) tts_nvalid = tts_nvalid; value(*const $crate::pg::TupleTableSlotOps) tts_ops = tts_ops; value($crate::pg::TupleDesc) tts_tuple_descriptor = tts_tupleDescriptor; value(*mut $crate::pg::Datum) tts_values = tts_values; value(*mut bool) tts_isnull = tts_isnull; value($crate::pg::MemoryContext) tts_mcxt = tts_mcxt; value($crate::pg::ItemPointerData) tts_tid = tts_tid; value($crate::pg::Oid) tts_table_oid = tts_tableOid; }
+Bitmapset { value(::core::ffi::c_int) nwords = nwords; }
+Integer { value(::core::ffi::c_int) ival = ival; }
+Float { text fval = fval; }
+Boolean { value(bool) boolval = boolval; }
+String { text sval = sval; }
+BitString { text bsval = bsval; }
+TIDBitmap {  }
+Expr {  }
+Plan { value($crate::pg::Cost) startup_cost = startup_cost; value($crate::pg::Cost) total_cost = total_cost; value($crate::pg::Cardinality) plan_rows = plan_rows; value(::core::ffi::c_int) plan_width = plan_width; value(bool) parallel_aware = parallel_aware; value(bool) parallel_safe = parallel_safe; value(bool) async_capable = async_capable; value(::core::ffi::c_int) plan_node_id = plan_node_id; list targetlist = targetlist; list qual = qual; node(Plan) lefttree = lefttree; node(Plan) righttree = righttree; list init_plan = initPlan; set ext_param = extParam; set all_param = allParam; }
+Scan { base(Plan) plan = plan; value($crate::pg::Index) scanrelid = scanrelid; }
+Join { base(Plan) plan = plan; value($crate::pg::JoinType) jointype = jointype; value(bool) inner_unique = inner_unique; list joinqual = joinqual; }
+JoinPath { base(Path) path = path; value($crate::pg::JoinType) jointype = jointype; value(bool) inner_unique = inner_unique; node(Path) outerjoinpath = outerjoinpath; node(Path) innerjoinpath = innerjoinpath; list joinrestrictinfo = joinrestrictinfo; }
+PlanState { node(Plan) plan = plan; node(EState) state = state; value($crate::pg::ExecProcNodeMtd) exec_proc_node = ExecProcNode; value($crate::pg::ExecProcNodeMtd) exec_proc_node_real = ExecProcNodeReal; value(*mut $crate::pg::Instrumentation) instrument = instrument; value(*mut $crate::pg::WorkerInstrumentation) worker_instrument = worker_instrument; value(*mut $crate::pg::SharedJitInstrumentation) worker_jit_instrument = worker_jit_instrument; node(ExprState) qual = qual; node(PlanState) lefttree = lefttree; node(PlanState) righttree = righttree; list init_plan = initPlan; list sub_plan = subPlan; set chg_param = chgParam; value($crate::pg::TupleDesc) ps_result_tuple_desc = ps_ResultTupleDesc; node(TupleTableSlot) ps_result_tuple_slot = ps_ResultTupleSlot; node(ExprContext) ps_expr_context = ps_ExprContext; value(*mut $crate::pg::ProjectionInfo) ps_proj_info = ps_ProjInfo; value(bool) async_capable = async_capable; value($crate::pg::TupleDesc) scandesc = scandesc; value(*const $crate::pg::TupleTableSlotOps) scanops = scanops; value(*const $crate::pg::TupleTableSlotOps) outerops = outerops; value(*const $crate::pg::TupleTableSlotOps) innerops = innerops; value(*const $crate::pg::TupleTableSlotOps) resultops = resultops; value(bool) scanopsfixed = scanopsfixed; value(bool) outeropsfixed = outeropsfixed; value(bool) inneropsfixed = inneropsfixed; value(bool) resultopsfixed = resultopsfixed; value(bool) scanopsset = scanopsset; value(bool) outeropsset = outeropsset; value(bool) inneropsset = inneropsset; value(bool) resultopsset = resultopsset; }
+} }; }
