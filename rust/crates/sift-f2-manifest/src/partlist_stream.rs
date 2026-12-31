@@ -467,30 +467,34 @@ pub fn read_leaf_from_with(
     Ok((entries[start..].to_vec(), pages, BlockNo::new(path_hi)))
 }
 
-/// Collects all `PartDir` entries overlapping `[lo, hi)` (optionally filtered to packable)
+/// Takes the `PartDir` entries one at a time, in key order.
+pub type EntryVisitor<'a> = &'a mut dyn FnMut(&SiftPartitionEntry) -> Result<(), SiftError>;
+
+/// Hands every `PartDir` entry overlapping `[lo, hi)` (optionally filtered to packable) to `visit`
 /// while verifying interior pack-count invariants (`tree_io.c:sift_mf_collect_range`).
-pub fn collect_range_with(
+/// Returns how many pages it read.
+pub fn visit_range_with(
     blk: BlockNo,
     level: u16,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,
     pack_only: bool,
     read_page: PageReadFn<'_>,
-) -> Result<(Vec<SiftPartitionEntry>, usize), SiftError> {
-    let mut out = Vec::new();
+    visit: EntryVisitor<'_>,
+) -> Result<usize, SiftError> {
     let mut pages = 0usize;
-    let _ = collect_range_rec(blk, level, lo, hi, pack_only, read_page, &mut out, &mut pages)?;
-    Ok((out, pages))
+    let _ = visit_range_rec(blk, level, lo, hi, pack_only, read_page, visit, &mut pages)?;
+    Ok(pages)
 }
 
-fn collect_range_rec(
+fn visit_range_rec(
     blk: BlockNo,
     level: u16,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,
     pack_only: bool,
     read_page: PageReadFn<'_>,
-    out: &mut Vec<SiftPartitionEntry>,
+    visit: EntryVisitor<'_>,
     pages: &mut usize,
 ) -> Result<u32, SiftError> {
     let mut page = [0u8; BLCKSZ];
@@ -511,7 +515,7 @@ fn collect_range_rec(
                 break;
             }
             if (!pack_only || e.pack_count() > 0) && bound_overlaps(&e.key_lo, &e.key_hi, lo, hi) {
-                out.push(*e);
+                visit(e)?;
             }
         }
     } else {
@@ -526,7 +530,7 @@ fn collect_range_rec(
             }
             if !pack_only || k.decoded_pack_count() > 0 {
                 let child_count =
-                    collect_range_rec(BlockNo::new(k.child_blk), level - 1, lo, hi, pack_only, read_page, out, pages)?;
+                    visit_range_rec(BlockNo::new(k.child_blk), level - 1, lo, hi, pack_only, read_page, visit, pages)?;
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && k.decoded_pack_count() != child_count.min(SIFT_PACKED_MIN_BATCH)
                 {

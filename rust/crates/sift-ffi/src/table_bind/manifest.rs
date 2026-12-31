@@ -1,7 +1,7 @@
 use sift_pg_table::host::ManifestHost;
 pub(super) static TABLE: ManifestHost = ManifestHost {
     blk_new_inner: crate::f2::manifest::rt::io_meta::blk_new_inner,
-    collect_range_inner: crate::f2::manifest::mf::rt_read::collect_range_inner,
+    visit_range_inner: crate::f2::manifest::mf::rt_read::visit_range_inner,
     entry_current_inner: crate::f2::manifest::mf::rt_read::entry_current_inner,
     find_key_ver_inner: crate::f2::manifest::mf::rt_read::find_key_ver_inner,
     new_gen_inner: crate::f2::manifest::mf::rt_parts::new_gen_inner,

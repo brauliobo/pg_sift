@@ -28,13 +28,18 @@ pub mod test_sql;
 pub mod vac;
 pub mod vm;
 pub mod wide_spill;
+use crate::host::visit_range_inner;
 use crate::types::CSiftF2Store;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_abi::pg::FIRST_NORMAL_XID;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::bounds::BoundBytes;
+use sift_f2_manifest::partlist_stream::EntryVisitor;
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 pub const SIFT_TBL_ROWS_PER_VBLOCK: u32 = 291;
 pub use crate::common::{SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED};
@@ -144,6 +149,31 @@ fn read_col_meta(rel: *mut HostRel) -> Result<sift_f2_manifest::wire::SiftColMet
             crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb)
         })?;
     Ok(meta)
+}
+/// Hands the partitions that hold keys of `[lo, hi)` to `visit`, in key order.
+pub fn visit_partitions(
+    rel: *mut HostRel,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+    visit: EntryVisitor<'_>,
+) -> Result<(), SiftError> {
+    let meta = read_col_meta(rel)?;
+    if meta.partdir_root_blk != INVALID_BLOCK_NUMBER {
+        visit_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, lo, hi, false, visit)?;
+    }
+    Ok(())
+}
+pub fn partitions(
+    rel: *mut HostRel,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+) -> Result<Vec<SiftPartitionEntry>, SiftError> {
+    let mut found = Vec::new();
+    visit_partitions(rel, lo, hi, &mut |entry| {
+        found.push(*entry);
+        Ok(())
+    })?;
+    Ok(found)
 }
 pub fn alloc_mcxt(parent: *mut sift_abi::HostMemCtx, name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo { a: 11, p1: parent.cast(), p2: name.as_ptr() as *mut _, ..Default::default() };

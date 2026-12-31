@@ -4,7 +4,7 @@ use super::dead::DeadRows;
 use super::oldest::{Oldest, frozen_xid};
 use super::source::{EntryParts, HorizonCache, PinnedPart};
 use super::spool::log;
-use super::{SettleLimits, VacuumTable, cutoff, maintenance_memory, pace_pay, settle, step_spent};
+use super::{Partitions, SettleLimits, VacuumTable, cutoff, maintenance_memory, pace_pay, settle, step_spent};
 use crate::f2::vm::{VmVacuumOpts, orphan_prep, vacuum_map};
 use crate::host::{
     TableTrace, sift_col_meta_note_ok, sift_del_bulk, sift_dv_consolidate, sift_f2_pace_reset, sift_f2_pin_cache_off,
@@ -23,7 +23,7 @@ use crate::lock::api::sift_tbl_rowlock_vacuum_mxid;
 use crate::lock::tier1::sift_tbl_rowlock_clear_lockers;
 use crate::types::CSiftMaintWindow;
 use core::ffi::c_int;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
@@ -62,7 +62,7 @@ fn sift_rs_f2_vacuum_entry(
     visit(PHASE_BEGIN)?;
     let (mut vacuum, init) = Vacuum::begin(rel.with_strategy(strategy), options, explicit)?;
     vacuum.held.succeeded = run_vac_full(&mut vacuum, init)?;
-    Ok(())
+    vacuum.run.partitions.close()
 }
 
 fn visit(phase: c_int) -> Result<(), PgError> {
@@ -158,12 +158,11 @@ struct VacuumRun<'a> {
     started: i64,
     trace: Option<TableTrace>,
     rewrite_budget: u64,
-    entries: Vec<SiftPartitionEntry>,
+    partitions: Partitions,
     window: Option<Box<CSiftMaintWindow>>,
     dead: DeadRows<'a>,
     progress: VacuumProgress,
     parts_done: i32,
-    parts_total: i32,
     doubted: bool,
     orphans: VmOrphanSeen,
     /// Whether the entries without a row are gone from the indexes, and whether some entries had to stay.
@@ -210,7 +209,7 @@ impl<'a> Vacuum<'a> {
         let reading = Some(VacuumReadHold::begin(rel)?);
         // SAFETY: the table is open.
         guard(|| unsafe { sift_r3_stage_flush(rel.as_raw()) })??;
-        let entries = table.entries()?;
+        let partitions = Partitions::read(rel)?;
         progress.set_blocks(rel.blocks()?);
         let run = VacuumRun {
             table,
@@ -225,9 +224,8 @@ impl<'a> Vacuum<'a> {
             started,
             trace,
             rewrite_budget: sift_vacuum_rewrite_budget(goal.aggressive),
-            window: (explicit && entries.len() > 1).then(|| Self::window(table, &limits)).transpose()?,
-            parts_total: entries.iter().map(|entry| entry.nparts as i32).sum(),
-            entries,
+            window: (explicit && partitions.len() > 1).then(|| Self::window(table, &limits)).transpose()?,
+            partitions,
             dead: DeadRows::new(indexes, maintenance_memory(1)),
             progress,
             parts_done: 0,
@@ -237,7 +235,7 @@ impl<'a> Vacuum<'a> {
             entries_left: false,
         };
         let init = VacRunInit {
-            nparts: run.entries.len() as i32,
+            nparts: run.partitions.len(),
             old_fx: horizon,
             rewrite_budget: run.rewrite_budget,
             use_window: run.window.is_some(),
@@ -270,8 +268,8 @@ impl<'a> VacuumRun<'a> {
     }
 
     /// Moves the rows and deletes of a partition that are old enough into parts, and finds its dead rows.
-    fn collect(&mut self, at: usize) -> Result<(), PgError> {
-        let candidate = self.entries[at];
+    fn collect(&mut self, at: i32) -> Result<(), PgError> {
+        let candidate = self.partitions.get(at)?;
         vacuum_delay()?;
         self.flush(&candidate)?;
         let Some(entry) = self.table.entry(&candidate)? else { return Ok(()) };
@@ -297,7 +295,7 @@ impl<'a> VacuumRun<'a> {
 
     /// `steps` tells how far the current part is.
     fn report_scanned(&self, steps: i32) {
-        let total = self.parts_total * PROGRESS_STEPS;
+        let total = self.partitions.parts() * PROGRESS_STEPS;
         self.progress.scanned((self.parts_done * PROGRESS_STEPS + steps).min(total), total);
     }
 
@@ -419,9 +417,9 @@ impl<'a> VacuumRun<'a> {
         let window = self.window.as_mut().ok_or_else(|| SiftError::invariant("VACUUM has no window to settle"))?;
         window.n = partitions.len() as c_int;
         for (slot, &at) in window.entries.iter_mut().zip(partitions) {
+            let entry = self.partitions.get(at)?;
             // SAFETY: both types describe the same C struct.
-            *slot =
-                unsafe { ptr::from_ref(&self.entries[at as usize]).cast::<crate::types::CSiftPartitionEntry>().read() };
+            *slot = unsafe { ptr::from_ref(&entry).cast::<crate::types::CSiftPartitionEntry>().read() };
         }
         let rel = self.table.raw();
         // SAFETY: the table is open, and the window outlives the call.
@@ -553,7 +551,7 @@ impl F2VacFullHost for Vacuum<'_> {
     }
 
     fn vac_collect_part(&mut self, at: i32) -> Result<(), PgError> {
-        self.step(|run| run.collect(at as usize))?;
+        self.step(|run| run.collect(at))?;
         pace_pay()
     }
 
@@ -565,7 +563,7 @@ impl F2VacFullHost for Vacuum<'_> {
     fn vac_part_oldest(&mut self, at: i32) -> Result<u64, PgError> {
         self.step(|run| {
             check_interrupts()?;
-            let known = run.entries[at as usize];
+            let known = run.partitions.get(at)?;
             run.table.entry(&known)?.map_or(Ok(run.limits.horizon), |entry| run.oldest(&entry))
         })
     }
@@ -575,7 +573,10 @@ impl F2VacFullHost for Vacuum<'_> {
     }
 
     fn vac_settle_one(&mut self, at: i32, left: &mut u64) -> Result<bool, PgError> {
-        self.step(|run| settle(run.table, &run.entries[at as usize], run.limits, left))
+        self.step(|run| {
+            let entry = run.partitions.get(at)?;
+            settle(run.table, &entry, run.limits, left)
+        })
     }
 
     fn vac_progress_vacuumed(&mut self, done: i32, of: i32) {
@@ -602,8 +603,9 @@ impl F2VacFullHost for Vacuum<'_> {
         let (done, changed) = self.run.finish_table()?;
         if changed {
             let mut oldest = self.run.limits.horizon;
-            self.run.entries = Vec::new();
-            for entry in self.run.table.entries()? {
+            let now = Partitions::read(self.run.table.rel)?;
+            mem::replace(&mut self.run.partitions, now).close()?;
+            while let Some(entry) = self.run.partitions.next()? {
                 check_interrupts()?;
                 oldest = oldest.min(self.step(|run| run.oldest(&entry))?);
             }

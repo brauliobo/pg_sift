@@ -10,9 +10,9 @@ use crate::f2::defaults_paths::{
 };
 use crate::f2::engines::{CCurColSpec, sift_rs_f2_ddl_col_map_plan, sift_rs_f2_ddl_is_time};
 use crate::host::{
-    collect_range_inner, part_tail_read_inner, sift_l0_slab_flush, sift_names_option_names_column,
-    sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section, sift_r3_stage_flush,
-    sift_ttl_policy_of, store_open_impl,
+    part_tail_read_inner, sift_l0_slab_flush, sift_names_option_names_column, sift_part_spec_stamp,
+    sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section, sift_r3_stage_flush, sift_ttl_policy_of,
+    store_open_impl,
 };
 use crate::leaf::aux::{def_natts, upg_peek_try};
 use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
@@ -395,12 +395,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
     if pk.status == SIFT_FMT_EMPTY as i32 {
         return Ok(());
     }
-    let meta = crate::leaf::read_col_meta(rel)?;
-    let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-        (Vec::new(), 0)
-    } else {
-        collect_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?
-    };
+    let mr = crate::leaf::partitions(rel, None, None)?;
     let mut store: *mut CSiftF2Store = ptr::null_mut();
     for e in &mr {
         let mut tv: CSiftPartTailView = FromZeros::new_zeroed();

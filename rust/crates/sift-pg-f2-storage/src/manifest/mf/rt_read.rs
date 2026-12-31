@@ -23,7 +23,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_manifest::bounds::BoundBytes;
-use sift_f2_manifest::partlist_stream::{collect_range_with, find_key_at_with, pack_due_with, read_leaf_from_with};
+use sift_f2_manifest::partlist_stream::{
+    EntryVisitor, find_key_at_with, pack_due_with, read_leaf_from_with, visit_range_with,
+};
 use sift_f2_manifest::tree_tail::{PartDirTreeState, match_partdir_range};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftManifestScopeRef, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
@@ -171,6 +173,26 @@ pub fn find_key_at_inner(
     };
     Ok((entry, pages as i32))
 }
+/// Hands the entries of the partition directory to `visit`, in key order. Returns how many pages it read.
+pub fn visit_range_inner(
+    rel: *mut sift_abi::HostRel,
+    root_blk: u32,
+    root_level: u16,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+    pack_only: bool,
+    visit: EntryVisitor<'_>,
+) -> Result<i32, SiftError> {
+    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
+        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
+    };
+    let pages = visit_range_with(BlockNo::new(root_blk), root_level, lo, hi, pack_only, &mut reader, visit)?;
+    #[cfg(feature = "testing")]
+    unsafe {
+        sift_test_manifest_dir_visits += pages as u64
+    };
+    Ok(pages as i32)
+}
 pub fn collect_range_inner(
     rel: *mut sift_abi::HostRel,
     root_blk: u32,
@@ -179,15 +201,12 @@ pub fn collect_range_inner(
     hi: Option<&BoundBytes>,
     pack_only: bool,
 ) -> Result<(Vec<SiftPartitionEntry>, i32), SiftError> {
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
-    let (entries, pages) = collect_range_with(BlockNo::new(root_blk), root_level, lo, hi, pack_only, &mut reader)?;
-    #[cfg(feature = "testing")]
-    unsafe {
-        sift_test_manifest_dir_visits += pages as u64
-    };
-    Ok((entries, pages as i32))
+    let mut entries = Vec::new();
+    let pages = visit_range_inner(rel, root_blk, root_level, lo, hi, pack_only, &mut |entry| {
+        entries.push(*entry);
+        Ok(())
+    })?;
+    Ok((entries, pages))
 }
 pub(crate) fn read_range_inner(
     read: &CSiftStructRead,

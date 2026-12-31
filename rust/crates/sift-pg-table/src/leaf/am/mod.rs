@@ -12,10 +12,10 @@ use crate::f2::vac_dml_scan::{
     sift_rs_f2_val_bmp_new, sift_rs_f2_val_bmp_test,
 };
 use crate::host::{
-    collect_range_inner, manifest_invalidate, sift_del_route, sift_del_route_finish, sift_f2_forget_file,
-    sift_fsm_cache_discard_rel, sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_part_lock_release,
-    sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_tbl_vm_fractions,
-    sift_tbl_vm_lease_release, sift_xact_touch, sift_xact_track_file, store_open_impl,
+    manifest_invalidate, sift_del_route, sift_del_route_finish, sift_f2_forget_file, sift_fsm_cache_discard_rel,
+    sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_part_lock_release, sift_r3_stage_discard,
+    sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_tbl_vm_fractions, sift_tbl_vm_lease_release,
+    sift_xact_touch, sift_xact_track_file, store_open_impl,
 };
 pub use crate::leaf::am::ops::*;
 use crate::leaf::{
@@ -183,19 +183,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
         sift_host::sort::sort_by(&mut r.dead[..], &mut |a, b| a.key.cmp(&b.key));
         let mut hi = r.dead[r.dead.len() - 1].key;
         sift_rs_f2_bound_key_inc(hi.as_mut_ptr());
-        let meta = crate::leaf::read_col_meta(rel)?;
-        let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-            (Vec::new(), 0)
-        } else {
-            collect_range_inner(
-                rel,
-                meta.partdir_root_blk,
-                meta.partdir_level as u16,
-                Some(&r.dead[0].key),
-                Some(&hi),
-                false,
-            )?
-        };
+        let mr = crate::leaf::partitions(rel, Some(&r.dead[0].key), Some(&hi))?;
         let mut recs: Vec<CPendDelRec> = Vec::with_capacity(r.dead.len());
         let mut m = 0usize;
         let mut rest = r.dead.as_slice();

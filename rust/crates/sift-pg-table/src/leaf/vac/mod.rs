@@ -2,6 +2,7 @@
 
 mod dead;
 pub mod oldest;
+mod partitions;
 mod run;
 mod settle;
 mod source;
@@ -9,14 +10,14 @@ mod spool;
 mod stage;
 
 pub use dead::row_id;
+pub use partitions::Partitions;
 pub use settle::{SettleLimits, UpdatesLeft, fold_all_column_updates, settle};
 
 use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_gc};
 use crate::common::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::host::{
-    collect_range_inner, part_tail_read_inner, read_parts_vec, sift_f2_compact_policy, sift_f2_step_budget,
-    sift_f2_store_cut, sift_f2s_bridge_needed, sift_maint_step_spent, sift_mem_budget_bytes, sift_r3_l0_pace_pay_try,
-    store_open_impl,
+    part_tail_read_inner, read_parts_vec, sift_f2_compact_policy, sift_f2_step_budget, sift_f2_store_cut,
+    sift_f2s_bridge_needed, sift_maint_step_spent, sift_mem_budget_bytes, sift_r3_l0_pace_pay_try, store_open_impl,
 };
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::{find_manifest_entry_res, read_col_meta};
@@ -25,7 +26,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::abi::sift_types::CSiftPartSpec;
@@ -69,15 +69,6 @@ impl<'a> VacuumTable<'a> {
 
     fn meta(self) -> Result<SiftColMetaPageData, PgError> {
         Ok(guard(|| read_col_meta(self.raw()))??)
-    }
-
-    fn entries(self) -> Result<Vec<SiftPartitionEntry>, PgError> {
-        let meta = self.meta()?;
-        if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-            return Ok(Vec::new());
-        }
-        let (root, level) = (meta.partdir_root_blk, meta.partdir_level as u16);
-        Ok(guard(|| collect_range_inner(self.raw(), root, level, None, None, false))??.0)
     }
 
     /// The partition as it is now, or `None` when it is gone.

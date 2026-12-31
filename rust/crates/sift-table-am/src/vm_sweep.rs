@@ -143,9 +143,10 @@ pub trait VmSweepHost {
     fn maint_budget_half(&mut self) -> Result<usize, Self::Err>;
     fn vacuum_delay_point(&mut self) -> Result<(), Self::Err>;
     fn check_interrupts(&mut self) -> Result<(), Self::Err>;
-    fn plan_reset_arena(&mut self) -> Result<(), Self::Err>;
-    fn manifest_count(&mut self) -> Result<usize, Self::Err>;
-    fn read_partition_snap(&mut self, idx: usize) -> Result<VmPartitionSnap, Self::Err>;
+    /// Lists the partitions as they are now, for `next_partition`. The parts of the listing before it are gone then.
+    fn begin_partitions(&mut self) -> Result<(), Self::Err>;
+    fn next_partition(&mut self) -> Result<Option<VmPartitionSnap>, Self::Err>;
+    fn end_partitions(&mut self) -> Result<(), Self::Err>;
     fn read_vm_page(
         &mut self,
         base: u64,
@@ -349,14 +350,11 @@ fn plan_relation<H: VmSweepHost>(
     keep_dead: bool,
 ) -> Result<(), H::Err> {
     loop {
-        let nentries = host.manifest_count()?;
+        host.begin_partitions()?;
         let mut split = false;
-        for i in 0..nentries {
-            if plan.incomplete {
-                break;
-            }
+        while !plan.incomplete {
             host.vacuum_delay_point()?;
-            let snap = host.read_partition_snap(i)?;
+            let Some(snap) = host.next_partition()? else { break };
             if !snap.found {
                 split = true;
                 break;
@@ -395,11 +393,11 @@ fn plan_relation<H: VmSweepHost>(
                 }
             }
         }
+        host.end_partitions()?;
         if !split || plan.incomplete {
             return Ok(());
         }
         host.check_interrupts()?;
-        host.plan_reset_arena()?;
         plan.clean.clear();
         plan.unfit.clear();
         plan.unfrozen.clear();

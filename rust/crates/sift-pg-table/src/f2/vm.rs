@@ -159,12 +159,15 @@ impl Default for CVmIo {
         }
     }
 }
+use crate::leaf::vac::Partitions;
 use crate::leaf::vm::{vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
 unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
     let cb = unsafe { &mut *(ctx.cast::<&mut dyn FnMut(u64)>()) };
     cb(tid);
 }
 struct PgVmHost<'a, 'i> {
+    table: VacuumRel<'a>,
+    partitions: Option<Partitions>,
     rel: *mut sift_abi::HostRel,
     ctx: *mut crate::leaf::vm::VmHostCtx,
     indexes: Option<&'i mut VacuumIndexes<'a>>,
@@ -176,7 +179,7 @@ impl<'a, 'i> PgVmHost<'a, 'i> {
         Ok(io)
     }
     fn new(rel: VacuumRel<'a>, indexes: Option<&'i mut VacuumIndexes<'a>>) -> Result<Self, PgError> {
-        let mut h = Self { rel: rel.as_raw(), ctx: ptr::null_mut(), indexes };
+        let mut h = Self { table: rel, partitions: None, rel: rel.as_raw(), ctx: ptr::null_mut(), indexes };
         h.ctx = h.io(1, CVmIo::default())?.p0.cast();
         Ok(h)
     }
@@ -266,16 +269,19 @@ impl VmSweepHost for PgVmHost<'_, '_> {
         sift_pg_base::pg::check_interrupts()?;
         Ok(())
     }
-    fn plan_reset_arena(&mut self) -> Result<(), Self::Err> {
-        let _ = self.io(2, CVmIo::default())?;
+    fn begin_partitions(&mut self) -> Result<(), Self::Err> {
+        self.io(2, CVmIo::default())?;
+        self.partitions = Some(Partitions::read(self.table)?);
         Ok(())
     }
-    fn manifest_count(&mut self) -> Result<usize, Self::Err> {
-        Ok(self.io(8, CVmIo::default())?.i0.max(0) as usize)
+    fn end_partitions(&mut self) -> Result<(), Self::Err> {
+        self.partitions.take().map_or(Ok(()), Partitions::close)
     }
-    fn read_partition_snap(&mut self, idx: usize) -> Result<VmPartitionSnap, Self::Err> {
+    fn next_partition(&mut self) -> Result<Option<VmPartitionSnap>, Self::Err> {
+        let listed = self.partitions.as_mut().map_or(Ok(None), Partitions::next)?;
+        let Some(entry) = listed else { return Ok(None) };
         let mut raw = CVmPartSnap::default();
-        self.io(9, CVmIo { i0: idx as c_int, p0: (&raw mut raw).cast(), ..Default::default() })?;
+        self.io(9, CVmIo { cp0: (&raw const entry).cast(), p0: (&raw mut raw).cast(), ..Default::default() })?;
         let (parts_s, l0_s, pd_s) = unsafe {
             (
                 opt_slice(raw.parts, raw.nparts.max(0) as usize),
@@ -283,7 +289,7 @@ impl VmSweepHost for PgVmHost<'_, '_> {
                 opt_slice(raw.pd_tids, raw.npd.max(0) as usize),
             )
         };
-        Ok(VmPartitionSnap {
+        Ok(Some(VmPartitionSnap {
             found: raw.found,
             has_col_delta: raw.has_col_delta,
             col_delta_ok: raw.col_delta_ok,
@@ -292,7 +298,7 @@ impl VmSweepHost for PgVmHost<'_, '_> {
             l0_tids: l0_s.to_vec(),
             pd_tids: pd_s.to_vec(),
             parts: parts_s.iter().map(part_desc).collect(),
-        })
+        }))
     }
     fn read_vm_page(
         &mut self,

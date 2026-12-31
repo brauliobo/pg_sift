@@ -3,7 +3,9 @@
 
 use super::source::HorizonCache;
 use super::stage::Stage;
-use super::{RewriteRule, VacuumTable, has_column_updates, maintenance_memory, pace_pay, rewrite_memory, step_spent};
+use super::{
+    Partitions, RewriteRule, VacuumTable, has_column_updates, maintenance_memory, pace_pay, rewrite_memory, step_spent,
+};
 use crate::cd::fold::sift_rs_col_delta_fold_gens;
 use crate::common::SIFT_PART_COMPACT;
 use crate::host::{
@@ -327,7 +329,8 @@ pub fn fold_all_column_updates(rel: VacuumRel<'_>) -> Result<Option<UpdatesLeft>
         Ok::<_, SiftError>(xid_fxid_at(sift_f2d_read_next_fxid(), oldest as u32))
     })??;
     let mut left = u64::MAX;
-    for entry in table.entries()? {
+    let mut partitions = Partitions::read(rel)?;
+    while let Some(entry) = partitions.next()? {
         check_interrupts()?;
         if !has_column_updates(&entry) {
             continue;
@@ -338,10 +341,12 @@ pub fn fold_all_column_updates(rel: VacuumRel<'_>) -> Result<Option<UpdatesLeft>
         table.drop_old_column_updates(&entry, horizon)?;
         let now = table.entry(&entry)?.ok_or_else(|| SiftError::invariant("a partition is gone while it is locked"))?;
         if table.tail(&now)?.has_col_delta {
+            partitions.close()?;
             let remote = parts.iter().any(|part| part.ext_flags & SIFT_PART_EXT_REMOTE != 0);
             return Ok(Some(if remote { UpdatesLeft::InObjectStorage } else { UpdatesLeft::StillRead }));
         }
         pace_pay()?;
     }
+    partitions.close()?;
     Ok(None)
 }

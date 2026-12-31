@@ -97,7 +97,6 @@ pub fn maint_step_info(cap: u64, act: &mut bool, sp: &mut bool, bytes: &mut u64)
 pub struct VmHostCtx {
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
-    entries: Vec<CSiftPartitionEntry>,
     plan_parts: Vec<Vec<CSiftPartDesc>>,
     cur_metas: Vec<CVmPartMeta>,
     cur_l0: Vec<u64>,
@@ -119,7 +118,6 @@ pub unsafe fn vm_io_try(
                 let nc = Box::into_raw(Box::new(VmHostCtx {
                     rel,
                     store: ptr::null_mut(),
-                    entries: Vec::new(),
                     plan_parts: Vec::new(),
                     cur_metas: Vec::new(),
                     cur_l0: Vec::new(),
@@ -129,7 +127,6 @@ pub unsafe fn vm_io_try(
             }
             2 => {
                 let c = &mut *vp;
-                c.entries.clear();
                 c.plan_parts.clear();
                 c.cur_metas.clear();
                 c.cur_l0.clear();
@@ -202,32 +199,14 @@ pub unsafe fn vm_io_try(
                 let s = CSiftVmOrphanSeen { orphans: io.seen.orphans, swept: io.seen.swept, made: io.seen.made };
                 io.b0 = sift_tbl_vm_orphan_clear(rel, s);
             }
-            8 => {
-                let c = &mut *vp;
-                if c.store.is_null() {
-                    c.store = store_open_impl(c.rel)?;
-                }
-                let meta = crate::leaf::read_col_meta(c.rel)?;
-                c.entries.clear();
-                if meta.partdir_root_blk != INVALID_BLOCK_NUMBER {
-                    let (raw, _) = collect_range_inner(
-                        c.rel,
-                        meta.partdir_root_blk,
-                        meta.partdir_level as u16,
-                        None,
-                        None,
-                        false,
-                    )?;
-                    c.entries
-                        .extend(raw.into_iter().map(|e| core::ptr::read((&raw const e).cast::<CSiftPartitionEntry>())));
-                }
-                io.i0 = c.entries.len() as i32;
-            }
             9 => {
                 let c = &mut *vp;
                 let out = &mut *io.p0.cast::<CVmPartSnap>();
                 *out = CVmPartSnap::default();
-                let ent = c.entries[io.i0 as usize];
+                if c.store.is_null() {
+                    c.store = store_open_impl(c.rel)?;
+                }
+                let ent = &*io.cp0.cast::<SiftPartitionEntry>();
                 let mut cur: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
                 let mut found = false;

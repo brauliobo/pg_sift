@@ -16,8 +16,8 @@ use crate::common::{
 };
 use crate::f2::vm::{CVmIo, CVmMetaSnap, CVmPartMeta, CVmPartSnap};
 use crate::host::{
-    collect_range_inner, part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete, read_col_delta_inner,
-    read_parts_vec, sift_cache_delete_context, sift_cache_register, sift_col_delta_page_check, sift_f2_step_budget,
+    part_tail_read_chain_inner, part_tail_read_inner, pg_mcxt_delete, read_col_delta_inner, read_parts_vec,
+    sift_cache_delete_context, sift_cache_register, sift_col_delta_page_check, sift_f2_step_budget,
     sift_f2_store_cached, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor,
     sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
     sift_part_lock_acquire, sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc,

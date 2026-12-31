@@ -1,17 +1,16 @@
 use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::cd::gc_orch::sift_tbl_cd_test_classify_entry;
-use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::api_dml_scan::{sift_tbl_f2_parallelscan_estimate, sift_tbl_f2_parallelscan_initialize};
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
 use crate::f2::vm::{VmVacuumOpts, vacuum_map};
 use crate::host::{
-    collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if,
-    sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget,
-    sift_f2_store_morsel_stream, sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel,
-    sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current, sift_rs_shm_tid_lease_floor,
-    sift_stage_find_delete, store_open_impl,
+    pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if, sift_f2_par_plan_stream,
+    sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget, sift_f2_store_morsel_stream,
+    sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel, sift_f2_store_scan_open,
+    sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current, sift_rs_shm_tid_lease_floor, sift_stage_find_delete,
+    store_open_impl,
 };
 use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
 use crate::leaf::dispatch::col_meta_update_raw;
@@ -406,12 +405,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                 let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
                 })?;
-                let meta = crate::leaf::read_col_meta(rel)?;
-                let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-                    (Vec::new(), 0)
-                } else {
-                    collect_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?
-                };
+                let entries = crate::leaf::partitions(rel, None, None)?;
                 let mut bytes = 0i64;
                 let run = (|| -> Result<(), sift_host::SiftError> {
                     for e in &entries {

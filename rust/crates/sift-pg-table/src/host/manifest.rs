@@ -11,14 +11,15 @@ use sift_abi::{HostMemCtx, HostRel};
 host_table! {
 manifest ManifestHost;
 rs_safe fn blk_new_inner(rel: *mut HostRel, blk: u32) -> Result<i32, sift_host::SiftError>;
-rs_safe fn collect_range_inner(
+rs_safe fn visit_range_inner(
     rel: *mut HostRel,
     root_blk: u32,
     root_level: u16,
     lo: Option<&sift_f2_manifest::bounds::BoundBytes>,
     hi: Option<&sift_f2_manifest::bounds::BoundBytes>,
     pack_only: bool,
-) -> Result<(Vec<sift_f2_manifest::wire::SiftPartitionEntry>, i32), sift_host::SiftError>;
+    visit: sift_f2_manifest::partlist_stream::EntryVisitor<'_>,
+) -> Result<i32, sift_host::SiftError>;
 rs_safe fn entry_current_inner(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
