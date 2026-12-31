@@ -132,30 +132,29 @@ unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
 unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
-            let r_ptr = a.cast::<CSiftAggParRun>();
-            let r = &*r_ptr;
+            let r = &mut *a.cast::<CSiftAggParRun>();
             let eng = &*r.eng;
             let load_fn = sift_pg_base::guard::require_cb(eng.local_load, "local_load")?;
             if c_try(|| load_fn(r.local))? >= sift_agg_par_local_cap(eng.env.cast(), r.export_cap) {
-                c_try(|| sift_agg_par_export(r_ptr))?;
+                c_try(|| sift_agg_par_export(r))?;
             }
             Ok(())
         });
     }
 }
-unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
+unsafe fn scope_fold(r: &mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
     unsafe {
-        (*r).pid = pid;
-        let eng = &*(*r).eng;
+        r.pid = pid;
+        let eng = &*r.eng;
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
-        (*r).local = c_try(|| scan_new(eng.env))?;
-        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
+        r.local = c_try(|| scan_new(eng.env))?;
+        r.rl = radix_local_new_raw(r.exchange())?.cast();
         c_try(|| {
             sift_agg_par_scan(r, scope_relief_cb);
             sift_agg_par_export(r);
             sift_agg_par_finish_stages(r);
         })?;
-        (*r).stage = SAGG_S_DONE;
+        r.stage = SAGG_S_DONE;
     }
     Ok(())
 }
@@ -282,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             })?;
             let r = c_try(|| sift_agg_par_run_new(hdr, &raw const eng, ptr::null_mut()))?;
             c_try(|| InstrStartParallelQuery())?;
-            scope_fold(r, par_worker_num() + 1)?;
+            scope_fold(&mut *r, par_worker_num() + 1)?;
             c_try(|| {
                 sift_agg_par_run_end(r);
                 sift_agg_par_engine_end(&raw mut eng);
@@ -486,7 +485,7 @@ pub unsafe fn sift_agg_par_run(
                             (*pn).run =
                                 c_try(|| sift_agg_par_run_new((*pn).hdr, &raw const (*pn).eng, ptr::null_mut()))?;
                             if parallel_leader_participation {
-                                scope_fold((*pn).run, 0)?;
+                                scope_fold(&mut *(*pn).run, 0)?;
                             }
                             c_try(|| {
                                 WaitForParallelWorkersToFinish(pcxt);

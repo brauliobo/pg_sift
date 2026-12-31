@@ -671,7 +671,8 @@ pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggG
                     group_table_only(g, set)?;
                 }
             }
-            for p in 0..(*(*r).coord).n_parts {
+            let r = &mut *r;
+            for p in 0..(*r.coord).n_parts {
                 merge_part_keep_inner(r, (&raw mut into).cast(), p, false)?;
             }
             if !into.dist.is_null() {

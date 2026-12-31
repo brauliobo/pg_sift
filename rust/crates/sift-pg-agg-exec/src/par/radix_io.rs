@@ -1,7 +1,7 @@
 use crate::abi::par::{
     PG_O_RDONLY, PG_O_RDWR, PG_SEEK_END, PG_SHM_MQ_DETACHED, PG_SHM_MQ_SUCCESS, PG_WL_EXIT_ON_PM_DEATH,
     PG_WL_LATCH_SET, SIFT_MAX_RADIX_PARTS, SIFT_PAR_LOCAL_DIST_MAX, SIFT_RADIX_MAX_WORKERS, SIFT_RADIX_PAYLOAD,
-    SiftRadixBlockFn, SiftRadixConsumeFn,
+    SiftRadixConsumeFn,
 };
 use crate::abi::pg_leaves::{
     BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek, BufFileWrite, MyLatch,
@@ -141,24 +141,18 @@ fn append_block(l: &mut CSiftRadixLocal<'_>, p: u32, blk: &[u8]) -> Result<(), S
     }
     Ok(())
 }
-pub unsafe fn radix_put_inner(l: *mut CSiftRadixLocal<'_>, hash: u64, rec: &[u8]) -> Result<(), SiftError> {
-    unsafe {
-        let l = &mut *l;
-        let stage = &mut *l.stage;
-        stage.put_rec(hash, rec, |part, blk, _n_items| append_block(l, part, blk))
+pub fn radix_put_inner(l: &mut CSiftRadixLocal<'_>, hash: u64, rec: &[u8]) -> Result<(), SiftError> {
+    let stage = unsafe { &mut *l.stage };
+    stage.put_rec(hash, rec, |part, blk, _n_items| append_block(l, part, blk))
+}
+pub fn radix_stage_slot_inner(l: &mut CSiftRadixLocal<'_>, hash: u64, len: u32) -> Result<*mut u8, SiftError> {
+    let stage = unsafe { &mut *l.stage };
+    match stage.reserve_slot(hash, len as usize, |part, blk, _n_items| append_block(l, part, blk))? {
+        Some((off, n)) => Ok(stage.slot_mut(off, n).as_mut_ptr()),
+        None => Ok(ptr::null_mut()),
     }
 }
-pub unsafe fn radix_stage_slot_inner(l: *mut CSiftRadixLocal<'_>, hash: u64, len: u32) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let l = &mut *l;
-        let stage = &mut *l.stage;
-        match stage.reserve_slot(hash, len as usize, |part, blk, _n_items| append_block(l, part, blk))? {
-            Some((off, n)) => Ok(stage.slot_mut(off, n).as_mut_ptr()),
-            None => Ok(ptr::null_mut()),
-        }
-    }
-}
-pub unsafe fn sift_radix_put(l: *mut CSiftRadixLocal<'_>, hash: u64, rec: *const c_void, len: u32) {
+pub unsafe fn sift_radix_put(l: &mut CSiftRadixLocal<'_>, hash: u64, rec: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
@@ -167,51 +161,49 @@ pub unsafe fn sift_radix_put(l: *mut CSiftRadixLocal<'_>, hash: u64, rec: *const
     }
 }
 unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    unsafe { sift_radix_put(arg.cast(), hash, rec.cast(), len) };
+    unsafe { sift_radix_put(&mut *arg.cast::<CSiftRadixLocal<'_>>(), hash, rec.cast(), len) };
 }
-unsafe fn local_flush(l: *mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
+unsafe fn local_flush(l: &mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
     unsafe {
+        let l_ptr = ptr::from_mut(l);
         c_try(|| {
             sift_rec_flush_ht(
-                &raw mut (*l).ht,
-                (*l).shape,
-                &raw mut (*l).rec,
+                &raw mut (*l_ptr).ht,
+                (*l_ptr).shape,
+                &raw mut (*l_ptr).rec,
                 (local_put_cb as *const u8).cast(),
-                l.cast(),
+                l_ptr.cast(),
             )
         })?;
-        sift_ht_clear(&raw mut (*l).ht);
-        (*l).dist_elems = 0;
+        sift_ht_clear(&raw mut l.ht);
+        l.dist_elems = 0;
     }
     Ok(())
 }
-unsafe fn local_room(l: *mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
-    unsafe {
-        let count = (*l).ht.count();
-        let grow_at = (*l).ht.grow_at();
-        let arena_used = (*l).ht.arena_used();
-        let local_cap = (*l).writer.coord().local_cap;
-        if count >= grow_at
-            || (*l).dist_elems >= SIFT_PAR_LOCAL_DIST_MAX
-            || (arena_used > 0
-                && (arena_used as usize) + (kl as usize) > (local_cap as usize) * size_of::<CSiftAggSlot64>())
-        {
-            local_flush(l)?;
-        }
+unsafe fn local_room(l: &mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
+    let count = l.ht.count();
+    let grow_at = l.ht.grow_at();
+    let arena_used = l.ht.arena_used();
+    let local_cap = l.writer.coord().local_cap;
+    if count >= grow_at
+        || l.dist_elems >= SIFT_PAR_LOCAL_DIST_MAX
+        || (arena_used > 0
+            && (arena_used as usize) + (kl as usize) > (local_cap as usize) * size_of::<CSiftAggSlot64>())
+    {
+        unsafe { local_flush(l)? };
     }
     Ok(())
 }
 pub unsafe fn sift_radix_local_upsert(
-    l: *mut CSiftRadixLocal<'_>,
+    l: &mut CSiftRadixLocal<'_>,
     h: u64,
-    k: *const CSiftInlineKey16,
-    f: *mut bool,
+    k: &CSiftInlineKey16,
+    f: &mut bool,
 ) -> *mut CSiftAggSlot64 {
     unsafe {
         pwt_pg_entry(|| {
             local_room(l, 0)?;
-            let l = &mut *l;
-            let s = c_try(|| sift_ht_upsert(&raw mut l.ht, h, k.cast(), f))?;
+            let s = c_try(|| sift_ht_upsert(&raw mut l.ht, h, ptr::from_ref(k).cast(), f))?;
             if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, s)?;
             }
@@ -220,18 +212,16 @@ pub unsafe fn sift_radix_local_upsert(
     }
 }
 pub unsafe fn sift_radix_local_upsert_wide(
-    l: *mut CSiftRadixLocal<'_>,
+    l: &mut CSiftRadixLocal<'_>,
     h: u64,
-    k: *const u8,
-    len: u32,
+    k: &[u8],
     nl: u64,
-    f: *mut bool,
+    f: &mut bool,
 ) -> *mut CSiftAggSlot64 {
     unsafe {
         pwt_pg_entry(|| {
-            local_room(l, len)?;
-            let l = &mut *l;
-            let s = c_try(|| sift_ht_upsert_wide(&raw mut l.ht, h, k.cast(), len, nl, f))?;
+            local_room(l, k.len() as u32)?;
+            let s = c_try(|| sift_ht_upsert_wide(&raw mut l.ht, h, k.as_ptr(), k.len() as u32, nl, f))?;
             if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, s)?;
             }
@@ -254,13 +244,12 @@ unsafe fn call_shape_init(l: &CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64) -> Re
     }
     Ok(())
 }
-pub unsafe fn sift_radix_local_ext(l: *mut CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64) -> *mut u8 {
-    unsafe { (*l).ht.state_ptr(s) }
+pub unsafe fn sift_radix_local_ext(l: &CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64) -> *mut u8 {
+    unsafe { l.ht.state_ptr(s) }
 }
-pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64, v: u64) {
+pub unsafe fn sift_radix_local_dist_add(l: &mut CSiftRadixLocal<'_>, s: *mut CSiftAggSlot64, v: u64) {
     unsafe {
         pwt_pg_entry(|| {
-            let l = &mut *l;
             let ext = l.ht.state_ptr(s);
             let setp = ext.add((*l.shape).ext_dist_off as usize).cast::<*mut u8>();
             if (*setp).is_null() {
@@ -293,11 +282,11 @@ unsafe fn local_free(l: *mut CSiftRadixLocal<'_>) -> Result<(), SiftError> {
 pub unsafe fn sift_radix_local_finish(l: *mut CSiftRadixLocal<'_>) {
     unsafe {
         pwt_pg_entry(|| {
-            if (*l).has_ht {
-                local_flush(l)?;
-            }
             {
                 let l_r = &mut *l;
+                if l_r.has_ht {
+                    local_flush(l_r)?;
+                }
                 let stage = &mut *l_r.stage;
                 stage.flush_all(|part, blk, _n_items| append_block(l_r, part, blk))?;
                 let c = l_r.writer.coord();
@@ -346,27 +335,25 @@ pub unsafe fn sift_radix_spill_reader_free(sr: *mut CSiftRadixSpillReader) {
     }
 }
 /// # Safety
-/// Every writer of the exchange has passed the scan barrier, and `fn_cb` accepts `arg`.
+/// Every writer of the exchange has passed the scan barrier.
 pub unsafe fn radix_scan_part_inner(
     c: ParCoord<'_>,
-    sr_in: *mut CSiftRadixSpillReader,
+    sr_in: Option<&mut CSiftRadixSpillReader>,
     part: u32,
-    fn_cb: SiftRadixBlockFn,
-    arg: *mut u8,
+    mut on_block: impl FnMut(&[u8]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let pt = &c.parts[part as usize];
         let mut at = c.chunk(head_chunk(pt.head.load(Ordering::Acquire)));
         while let Some(chunk) = at {
             check_interrupts()?;
-            let block = chunk.committed();
-            c_try(|| fn_cb(arg.cast(), block.as_ptr(), block.len() as u32))?;
+            on_block(chunk.committed())?;
             at = c.chunk(chunk.next());
         }
         if pt.spilled.load(Ordering::Acquire) != 0 {
             let mut loc = CSiftRadixSpillReader { cx: mcxt_cur(), cap: 0, buf: ptr::null_mut() };
-            let pooled = !sr_in.is_null();
-            let sr = if pooled { &mut *sr_in } else { &mut loc };
+            let pooled = sr_in.is_some();
+            let sr = sr_in.unwrap_or(&mut loc);
             if sr.buf.is_null() {
                 sr.cap = SIFT_RADIX_PAYLOAD;
                 sr.buf = mcxt_alloc(sr.cx, sr.cap as usize)?.cast();
@@ -403,7 +390,7 @@ pub unsafe fn radix_scan_part_inner(
                         sr.cap = len;
                     }
                     c_try(|| BufFileReadExact(f, sr.buf.cast(), len as usize))?;
-                    c_try(|| fn_cb(arg.cast(), sr.buf, len))?;
+                    on_block(crate::guard::opt_slice(sr.buf, len as usize))?;
                 }
                 c_try(|| BufFileClose(f))?;
             }

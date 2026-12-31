@@ -26,18 +26,18 @@ unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void
         c_try(|| new_fn(env, false))
     }
 }
-unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn check_overflow_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let h = (*r).header();
+        let h = r.header();
         if h.overflow_risk.load(Ordering::Acquire) == 0 || h.is_aborted() {
             return Ok(());
         }
-        let eng = &*(*r).eng;
+        let eng = &*r.eng;
         let new_fn = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
         let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         let mut l = c_try(|| new_fn(eng.env, false))?;
-        let n_parts = (*r).exchange().n_parts;
+        let n_parts = r.exchange().n_parts;
         while !h.is_aborted() {
             let part = h.overflow_next_part.fetch_add(1, Ordering::AcqRel);
             if part >= n_parts {
@@ -46,49 +46,48 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
             check_interrupts()?;
             merge_part_keep_inner(r, l, part, true)?;
             c_try(|| fin_fn(l))?;
-            l = recycled(&mut *r, l)?;
+            l = recycled(r, l)?;
         }
         c_try(|| free_fn(l))
     }
 }
-unsafe fn emit_parts_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+unsafe fn emit_parts_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        let eng = &*(*r).eng;
+        let eng = &*r.eng;
         loop {
-            if (*r).emitting {
-                if local_next_inner(r, (*r).plocal, v, nl)? {
-                    (*r).stats.groups_emitted += 1;
-                    (*r).tick = (*r).tick.wrapping_add(1);
-                    if ((*r).tick & 1023) == 0 {
+            if r.emitting {
+                if local_next_inner(r, r.plocal, v, nl)? {
+                    r.stats.groups_emitted += 1;
+                    r.tick = r.tick.wrapping_add(1);
+                    if (r.tick & 1023) == 0 {
                         check_interrupts()?;
                     }
                     return Ok(true);
                 }
-                (*r).emitting = false;
-                let pl = (*r).plocal;
-                (*r).plocal = recycled(&mut *r, pl)?;
+                r.emitting = false;
+                let pl = r.plocal;
+                r.plocal = recycled(r, pl)?;
             }
-            let mut part = 0u32;
-            if !claim_part_inner(r, &raw mut part)? {
-                if !(*r).plocal.is_null() {
+            let Some(part) = claim_part_inner(r)? else {
+                if !r.plocal.is_null() {
                     let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
-                    c_try(|| free_fn((*r).plocal))?;
+                    c_try(|| free_fn(r.plocal))?;
                 }
-                (*r).plocal = ptr::null_mut();
-                (*r).stage = SAGG_S_DONE;
+                r.plocal = ptr::null_mut();
+                r.stage = SAGG_S_DONE;
                 return Ok(false);
-            }
-            if (*r).plocal.is_null() {
+            };
+            if r.plocal.is_null() {
                 let new_fn = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
-                (*r).plocal = c_try(|| new_fn(eng.env, false))?;
+                r.plocal = c_try(|| new_fn(eng.env, false))?;
             }
             let presize_fn = sift_pg_base::guard::require_cb(eng.local_presize, "local_presize")?;
             let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
-            let est = (*r).exchange().parts[part as usize].est_rows.load(Ordering::Relaxed);
-            c_try(|| presize_fn((*r).plocal, est))?;
-            merge_part_keep_inner(r, (*r).plocal, part, false)?;
-            c_try(|| fin_fn((*r).plocal))?;
-            (*r).emitting = true;
+            let est = r.exchange().parts[part as usize].est_rows.load(Ordering::Relaxed);
+            c_try(|| presize_fn(r.plocal, est))?;
+            merge_part_keep_inner(r, r.plocal, part, false)?;
+            c_try(|| fin_fn(r.plocal))?;
+            r.emitting = true;
         }
     }
 }
@@ -101,124 +100,125 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
         })
     }
 }
-unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn settle_exports(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        barrier_wait(&mut *r)?;
-        if (*r).header().overflow_risk.load(Ordering::Acquire) != 0 {
+        barrier_wait(r)?;
+        if r.header().overflow_risk.load(Ordering::Acquire) != 0 {
             check_overflow_inner(r)?;
-            barrier_wait(&mut *r)?;
+            barrier_wait(r)?;
         }
     }
     Ok(())
 }
-unsafe fn grouped_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn grouped_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let eng = &*(*r).eng;
+        let eng = &*r.eng;
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
-        (*r).local = c_try(|| scan_new(eng.env))?;
-        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
+        r.local = c_try(|| scan_new(eng.env))?;
+        r.rl = radix_local_new_raw(r.exchange())?.cast();
         par_scan_inner(r, radix_relief_cb)?;
-        if (*r).header().is_aborted() {
+        if r.header().is_aborted() {
             return Ok(());
         }
         par_export_inner(r)?;
-        c_try(|| free_fn((*r).local))?;
-        (*r).local = ptr::null_mut();
+        c_try(|| free_fn(r.local))?;
+        r.local = ptr::null_mut();
         finish_stages_inner(r)?;
         settle_exports(r)
     }
 }
-unsafe fn radix_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+unsafe fn radix_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        if (*r).stage == SAGG_S_NEW {
-            let has_unm = (*(*r).eng).scan_unmatched.is_some();
+        if r.stage == SAGG_S_NEW {
+            let has_unm = (*r.eng).scan_unmatched.is_some();
             let ovf_p = if has_unm { 2 } else { 1 };
             let ph = par_attach_inner(r)?;
             if ph == 0 {
                 par_guarded_run(r, |run| grouped_body(run))?;
             } else if ph == 1 && has_unm {
                 par_guarded_run(r, |run| settle_exports(run))?;
-            } else if ph == ovf_p && (*r).header().overflow_risk.load(Ordering::Acquire) != 0 {
+            } else if ph == ovf_p && r.header().overflow_risk.load(Ordering::Acquire) != 0 {
                 par_guarded_run(r, |run| {
                     check_overflow_inner(run)?;
-                    barrier_wait(&mut *run)
+                    barrier_wait(run)
                 })?;
             }
             par_leave_inner(r)?;
-            (*r).stage = if !(*r).header().is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
+            r.stage = if !r.header().is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
         }
-        if (*r).stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
+        if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
     }
 }
-unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn dist_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let eng = &*(*r).eng;
-        let h = (*r).header();
+        let eng = &*r.eng;
+        let h = r.header();
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
         let local_new = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         let dist_cnt = sift_pg_base::guard::require_cb(eng.local_dist_count, "local_dist_count")?;
         let take_sums = sift_pg_base::guard::require_cb(eng.local_take_sums, "local_take_sums")?;
-        (*r).local = c_try(|| scan_new(eng.env))?;
-        (*r).plocal = c_try(|| local_new(eng.env, false))?;
-        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
+        r.local = c_try(|| scan_new(eng.env))?;
+        r.plocal = c_try(|| local_new(eng.env, false))?;
+        r.rl = radix_local_new_raw(r.exchange())?.cast();
         par_scan_inner(r, radix_relief_cb)?;
         if h.is_aborted() {
             return Ok(());
         }
         par_export_inner(r)?;
         finish_stages_inner(r)?;
-        c_try(|| free_fn((*r).local))?;
-        (*r).local = ptr::null_mut();
-        barrier_wait(&mut *r)?;
+        c_try(|| free_fn(r.local))?;
+        r.local = ptr::null_mut();
+        barrier_wait(r)?;
         if h.is_aborted() {
             return Ok(());
         }
         let mut l = c_try(|| local_new(eng.env, false))?;
-        let mut part = 0u32;
-        while !h.is_aborted() && claim_part_inner(r, &raw mut part)? {
+        while !h.is_aborted()
+            && let Some(part) = claim_part_inner(r)?
+        {
             merge_part_keep_inner(r, l, part, false)?;
             for (s, total) in (0..).zip(h.dist_totals()) {
                 let cnt = c_try(|| dist_cnt(l, s))?;
                 total.0.fetch_add(cnt, Ordering::Relaxed);
             }
-            c_try(|| take_sums((*r).plocal, l))?;
-            l = recycled(&mut *r, l)?;
+            c_try(|| take_sums(r.plocal, l))?;
+            l = recycled(r, l)?;
         }
         c_try(|| free_fn(l))?;
         if h.is_aborted() {
             return Ok(());
         }
-        let sink = CSiftAggRecSink { put: Some(put_slot_cb), room: None, arg: r.cast() };
+        let sink = CSiftAggRecSink { put: Some(put_slot_cb), room: None, arg: ptr::from_mut(r).cast() };
         let export_fn = sift_pg_base::guard::require_cb(eng.local_export, "local_export")?;
-        c_try(|| export_fn((*r).plocal, &raw const sink))?;
-        c_try(|| free_fn((*r).plocal))?;
-        (*r).plocal = ptr::null_mut();
-        barrier_wait(&mut *r)
+        c_try(|| export_fn(r.plocal, &raw const sink))?;
+        c_try(|| free_fn(r.plocal))?;
+        r.plocal = ptr::null_mut();
+        barrier_wait(r)
     }
 }
-unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+unsafe fn dist_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        if (*r).stage == SAGG_S_NEW {
+        if r.stage == SAGG_S_NEW {
             if par_attach_inner(r)? != 0 {
                 par_leave_inner(r)?;
-                (*r).stage = SAGG_S_DONE;
+                r.stage = SAGG_S_DONE;
             } else {
                 par_guarded_run(r, |run| dist_body(run))?;
                 par_leave_inner(r)?;
-                let h = (*r).header();
+                let h = r.header();
                 if h.is_aborted() || h.final_emitter.swap(1, Ordering::AcqRel) != 0 {
-                    (*r).stage = SAGG_S_DONE;
+                    r.stage = SAGG_S_DONE;
                 } else {
-                    let eng = &*(*r).eng;
+                    let eng = &*r.eng;
                     let local_new = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
                     let local_merge = sift_pg_base::guard::require_cb(eng.local_merge, "local_merge")?;
                     let set_dist = sift_pg_base::guard::require_cb(eng.local_set_dist, "local_set_dist")?;
                     let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
-                    (*r).local = c_try(|| local_new(eng.env, true))?;
-                    let loc = (*r).local;
-                    let coord = (*r).exchange();
+                    r.local = c_try(|| local_new(eng.env, true))?;
+                    let loc = r.local;
+                    let coord = r.exchange();
                     let fs = coord.files();
                     for i in 0..=(u32::from(h.nworkers_planned)) {
                         let sl = h.plain_slot(i);
@@ -244,98 +244,98 @@ unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
                         c_try(|| set_dist(loc, s, tot))?;
                     }
                     c_try(|| fin_fn(loc))?;
-                    (*r).stage = SAGG_S_LOCAL;
+                    r.stage = SAGG_S_LOCAL;
                 }
             }
         }
-        if (*r).stage == SAGG_S_LOCAL && local_next_inner(r, (*r).local, v, nl)? {
-            (*r).stats.groups_emitted += 1;
+        if r.stage == SAGG_S_LOCAL && local_next_inner(r, r.local, v, nl)? {
+            r.stats.groups_emitted += 1;
             return Ok(true);
         }
-        (*r).stage = SAGG_S_DONE;
+        r.stage = SAGG_S_DONE;
         Ok(false)
     }
 }
-unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
+unsafe fn ts_body(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let eng = &*(*r).eng;
-        let h = (*r).header();
+        let eng = &*r.eng;
+        let h = r.header();
         let local_new = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         let bound_fn = sift_pg_base::guard::require_cb(eng.local_bound, "local_bound")?;
         let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
         let mut keeper = false;
-        (*r).local = c_try(|| local_new(eng.env, true))?;
-        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
+        r.local = c_try(|| local_new(eng.env, true))?;
+        r.rl = radix_local_new_raw(r.exchange())?.cast();
         par_scan_inner(r, ts_relief_cb)?;
         if !h.is_aborted() {
             keeper = h.keeper.swap(1, Ordering::AcqRel) == 0;
             if !keeper {
                 par_export_inner(r)?;
-                c_try(|| free_fn((*r).local))?;
-                (*r).local = ptr::null_mut();
+                c_try(|| free_fn(r.local))?;
+                r.local = ptr::null_mut();
                 finish_stages_inner(r)?;
             }
-            barrier_wait(&mut *r)?;
+            barrier_wait(r)?;
         }
         if h.is_aborted() {
             par_leave_inner(r)?;
-            (*r).stage = SAGG_S_DONE;
+            r.stage = SAGG_S_DONE;
             return Ok(());
         }
         if h.escalated.load(Ordering::Acquire) == 0 {
             par_leave_inner(r)?;
             if keeper {
                 finish_stages_inner(r)?;
-                c_try(|| bound_fn((*r).local))?;
-                for p in 0..(*r).exchange().n_parts {
-                    merge_part_keep_inner(r, (*r).local, p, false)?;
+                c_try(|| bound_fn(r.local))?;
+                for p in 0..r.exchange().n_parts {
+                    merge_part_keep_inner(r, r.local, p, false)?;
                 }
-                c_try(|| fin_fn((*r).local))?;
+                c_try(|| fin_fn(r.local))?;
             }
-            (*r).stage = if keeper { SAGG_S_LOCAL } else { SAGG_S_DONE };
+            r.stage = if keeper { SAGG_S_LOCAL } else { SAGG_S_DONE };
         } else {
             if keeper {
                 par_export_inner(r)?;
-                c_try(|| free_fn((*r).local))?;
-                (*r).local = ptr::null_mut();
+                c_try(|| free_fn(r.local))?;
+                r.local = ptr::null_mut();
                 finish_stages_inner(r)?;
             }
-            barrier_wait(&mut *r)?;
+            barrier_wait(r)?;
             if h.overflow_risk.load(Ordering::Acquire) != 0 {
                 check_overflow_inner(r)?;
-                barrier_wait(&mut *r)?;
+                barrier_wait(r)?;
             }
             par_leave_inner(r)?;
-            (*r).stage = if !h.is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
+            r.stage = if !h.is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
         }
     }
     Ok(())
 }
-unsafe fn two_stage_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+unsafe fn two_stage_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        if (*r).stage == SAGG_S_NEW {
+        if r.stage == SAGG_S_NEW {
             if par_attach_inner(r)? != 0 {
                 par_leave_inner(r)?;
-                (*r).stage = SAGG_S_DONE;
+                r.stage = SAGG_S_DONE;
             } else {
                 par_guarded_run(r, |run| ts_body(run))?;
             }
         }
-        if (*r).stage == SAGG_S_LOCAL {
-            if local_next_inner(r, (*r).local, v, nl)? {
-                (*r).stats.groups_emitted += 1;
+        if r.stage == SAGG_S_LOCAL {
+            if local_next_inner(r, r.local, v, nl)? {
+                r.stats.groups_emitted += 1;
                 return Ok(true);
             }
-            (*r).stage = SAGG_S_DONE;
+            r.stage = SAGG_S_DONE;
             return Ok(false);
         }
-        if (*r).stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
+        if r.stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
     }
 }
-pub unsafe fn par_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
+pub unsafe fn par_next_inner(r: &mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        match u32::from((*r).header().strategy) {
+        match u32::from(r.header().strategy) {
             SAGG_P_TWO_STAGE => two_stage_next_inner(r, v, nl),
             SAGG_P_RADIX_GROUPED => radix_next_inner(r, v, nl),
             SAGG_P_RADIX_UNGROUPED_DIST => dist_next_inner(r, v, nl),
@@ -347,5 +347,5 @@ pub unsafe fn par_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool)
     }
 }
 pub unsafe extern "C" fn sift_agg_par_next(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> bool {
-    unsafe { pwt_pg_entry(|| par_next_inner(r, v, nl)) }
+    unsafe { pwt_pg_entry(|| par_next_inner(&mut *r, v, nl)) }
 }

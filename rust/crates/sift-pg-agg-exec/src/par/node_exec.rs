@@ -212,12 +212,15 @@ pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mu
                     if (*pn.spec).topk > 0 {
                         pn.topk = c_try(|| sift_agg_par_topk_new(pn.run_cx, pn.spec, pn.desc))?.cast();
                     }
-                    let heap =
-                        if !pn.topk.is_null() { sift_agg_par_topk_heap(pn.topk.cast()) } else { ptr::null_mut() };
+                    let heap = if let Some(tk) = pn.topk.cast::<crate::par::exec::CSiftAggParTopK>().as_ref() {
+                        sift_agg_par_topk_heap(tk)
+                    } else {
+                        ptr::null_mut()
+                    };
                     pn.run = c_try(|| sift_agg_par_run_new(pn.hdr, eng, heap))?;
                 }
-                if !pn.topk.is_null() {
-                    c_try(|| sift_agg_par_topk_next(pn.topk.cast(), pn.run, v, nl))
+                if let Some(tk) = pn.topk.cast::<crate::par::exec::CSiftAggParTopK>().as_mut() {
+                    c_try(|| sift_agg_par_topk_next(tk, &mut *pn.run, v, nl))
                 } else {
                     c_try(|| sift_agg_par_next(pn.run, v, nl))
                 }
@@ -321,10 +324,9 @@ unsafe fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> 
         let run = pn.run;
         pn.run = ptr::null_mut();
         c_try(|| sift_agg_par_run_end(run))?;
-        if !pn.topk.is_null() {
-            let tk = pn.topk;
+        if let Some(tk) = pn.topk.cast::<crate::par::exec::CSiftAggParTopK>().as_mut() {
             pn.topk = ptr::null_mut();
-            sift_agg_par_topk_end(tk.cast());
+            sift_agg_par_topk_end(tk);
         }
         c_try(|| sift_agg_par_engine_end(&raw mut pn.eng))?;
         if !pn.run_cx.is_null() {

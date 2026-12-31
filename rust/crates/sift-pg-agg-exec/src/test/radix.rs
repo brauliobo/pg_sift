@@ -129,7 +129,8 @@ fn make_radix_shape(mode: u32) -> CSiftRadixShape {
 }
 unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixParams) {
     unsafe {
-        let l = sift_radix_local_new(c, sh);
+        let l_ptr = sift_radix_local_new(c, sh);
+        let l = &mut *l_ptr;
         let mut rows = 0u64;
         while let Some(Morsel { first, n, .. }) = par_next_morsel(c) {
             let start = u64::from(first) * (SIFT_GRANULE_ROWS as u64);
@@ -139,16 +140,16 @@ unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixPar
                 let RadixGenRow { id: gid, v: gv, d: gd } = radix_test_gen_row(p.seed, p.groups, p.mode, r);
                 let mut found = false;
                 if p.mode == MODE_UNGROUPED {
-                    let k = [gd, gd.wrapping_mul(7).wrapping_add(1)];
-                    sift_radix_local_upsert(l, hash1(gd), k.as_ptr().cast(), &mut found);
+                    let k = crate::group::fast::CSiftInlineKey16 { u64s: [gd, gd.wrapping_mul(7).wrapping_add(1)] };
+                    sift_radix_local_upsert(l, hash1(gd), &k, &mut found);
                     continue;
                 }
                 let s = if p.mode == MODE_WIDE {
                     let (kb, nulls) = radix_test_wide_key(gid);
-                    sift_radix_local_upsert_wide(l, wide_hash(&kb, nulls), kb.as_ptr().cast(), 24, nulls, &mut found)
+                    sift_radix_local_upsert_wide(l, wide_hash(&kb, nulls), &kb, nulls, &mut found)
                 } else {
-                    let k = [gid, gid.wrapping_mul(7).wrapping_add(1)];
-                    sift_radix_local_upsert(l, hash1(gid), k.as_ptr().cast(), &mut found)
+                    let k = crate::group::fast::CSiftInlineKey16 { u64s: [gid, gid.wrapping_mul(7).wrapping_add(1)] };
+                    sift_radix_local_upsert(l, hash1(gid), &k, &mut found)
                 };
                 slot_cmsm_add(&mut *(s), gv);
                 let ext = &mut *sift_radix_local_ext(l, s).cast::<RadixExt>();
@@ -166,17 +167,7 @@ unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixPar
             }
         }
         check_rows_scanned(c.as_ptr().cast(), rows);
-        sift_radix_local_finish(l);
-    }
-}
-unsafe extern "C" fn radix_merge_block_cb(arg: *mut c_void, block: *const u8, len: u32) {
-    let mut rem = unsafe { crate::guard::opt_slice(block, len as usize) };
-    while !rem.is_empty() {
-        let rec = rem.as_ptr();
-        let rlen = unsafe { ptr::read_unaligned(rec.cast::<u32>()) };
-        unsafe { sift_rec_merge(arg.cast(), rec) };
-        let step = (rlen.max(4) as usize).min(rem.len());
-        rem = &rem[step..];
+        sift_radix_local_finish(l_ptr);
     }
 }
 unsafe fn radix_merge_parts(
@@ -191,7 +182,16 @@ unsafe fn radix_merge_parts(
             let mut m = CRecMerge { shape: sh, ht: &mut ht, dist_bytes: 0, ext_copy: 0 };
             sift_ht_init_ex(&mut ht, SIFT_HT_MIN_SLOTS, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
             ht.set_inline_ext(sh.inline_ext);
-            radix_scan_part_inner(c, ptr::null_mut(), part, radix_merge_block_cb, (&raw mut m).cast())?;
+            radix_scan_part_inner(c, None, part, |mut rem| {
+                while !rem.is_empty() {
+                    let rec = rem.as_ptr();
+                    let rlen = ptr::read_unaligned(rec.cast::<u32>());
+                    sift_rec_merge((&raw mut m).cast(), rec);
+                    let step = (rlen.max(4) as usize).min(rem.len());
+                    rem = &rem[step..];
+                }
+                Ok(())
+            })?;
             if p.mode == MODE_UNGROUPED {
                 let o = CRadixOutRec {
                     id: 0,
