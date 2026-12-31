@@ -1,3 +1,4 @@
+use super::planner::{fuse_union_keys_rs, fuse_union_time_rs};
 pub use crate::abi::consts::COL_STRAT_NE;
 use crate::c::sift_host_free;
 use crate::hooks::pg_alloc_in;
@@ -9,10 +10,6 @@ use crate::plan::bridge::support::{
 pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SIFT_SLDIM_INT};
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
 use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
-use crate::plan::fuse::planner::{
-    SiftRsFuseArmDesc, SiftRsFuseUnionKeysArgs, SiftRsFuseUnionTimeArgs, sift_rs_fuse_arm_excluded,
-    sift_rs_fuse_arms_may_fuse, sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
-};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -28,6 +25,7 @@ pub use sift_pg_agg_abi::fuse_scope::{
 };
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
+use sift_planner::{FuseArm, arms_may_fuse};
 use std::collections::HashMap;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -58,68 +56,6 @@ sift_pg_base::pg_backend_local! {
     static FUSE_REGS: RefCell<Vec<(*mut sift_abi::PgNode, *mut CSiftAggFuseReg)>> = const { RefCell::new(Vec::new()) };
 }
 /* ---- 1. Cohort Fusion Registry & Eligibility ---- */
-pub fn fuse_union_keys_rs(a: &CSiftScanSpans, b: &CSiftScanSpans) -> Option<CSiftScanSpans> {
-    let (mut alo, mut ahi) = ([0i64; SIFT_FUSE_MAX_SPANS], [0i64; SIFT_FUSE_MAX_SPANS]);
-    let (mut blo, mut bhi) = ([0i64; SIFT_FUSE_MAX_SPANS], [0i64; SIFT_FUSE_MAX_SPANS]);
-    let (mut olo, mut ohi) = ([0i64; SIFT_FUSE_MAX_SPANS], [0i64; SIFT_FUSE_MAX_SPANS]);
-    let an = (a.n as usize).min(SIFT_FUSE_MAX_SPANS);
-    let bn = (b.n as usize).min(SIFT_FUSE_MAX_SPANS);
-    for i in 0..an {
-        alo[i] = a.span[i].lo;
-        ahi[i] = a.span[i].hi;
-    }
-    for i in 0..bn {
-        blo[i] = b.span[i].lo;
-        bhi[i] = b.span[i].hi;
-    }
-    let mut on = 0u32;
-    if !unsafe {
-        sift_rs_fuse_union_keys(SiftRsFuseUnionKeysArgs {
-            a_lo: alo.as_ptr(),
-            a_hi: ahi.as_ptr(),
-            na: an as u32,
-            b_lo: blo.as_ptr(),
-            b_hi: bhi.as_ptr(),
-            nb: bn as u32,
-            max_spans: SIFT_FUSE_MAX_SPANS as u32,
-            out_lo: olo.as_mut_ptr(),
-            out_hi: ohi.as_mut_ptr(),
-            out_n: &mut on,
-        })
-    } {
-        return None;
-    }
-    let mut out = CSiftScanSpans {
-        n: on as i32,
-        _pad: 0,
-        span: [sift_pg_agg_abi::fuse_scope::CSiftScanSpan::default(); SIFT_FUSE_MAX_SPANS],
-    };
-    for i in 0..(on as usize) {
-        out.span[i] = CSiftScanSpan { lo: olo[i], hi: ohi[i] };
-    }
-    Some(out)
-}
-pub fn fuse_union_time_rs(a: &CSiftF2TimeWin, b: &CSiftF2TimeWin) -> Option<CSiftF2TimeWin> {
-    let mut out = sift_pg_agg_abi::fuse_scope::CSiftF2TimeWin::default();
-    if unsafe {
-        sift_rs_fuse_union_time(SiftRsFuseUnionTimeArgs {
-            a_use: a.use_col.as_ptr(),
-            a_lo: a.lo.as_ptr(),
-            a_hi: a.hi.as_ptr(),
-            b_use: b.use_col.as_ptr(),
-            b_lo: b.lo.as_ptr(),
-            b_hi: b.hi.as_ptr(),
-            ncols: SIFT_SCAN_TIME_COLS as u32,
-            out_use: out.use_col.as_mut_ptr(),
-            out_lo: out.lo.as_mut_ptr(),
-            out_hi: out.hi.as_mut_ptr(),
-        })
-    } {
-        Some(out)
-    } else {
-        None
-    }
-}
 pub fn sift_agg_fuse_parts_sig(spec: &CSiftAggSpec, nsources: c_int) -> u64 {
     let mut sig = 0u64;
     crate::plan::bridge::support::pg_call(|| {
@@ -313,18 +249,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             let cursor_exec = sift_agg_fuse_cursor_exec(estate, 0) || sift_agg_fuse_run_bounded(estate);
             let lead = &*arm;
             let lead_rs = fuse_arm_to_rs(lead, 1);
-            if lead.started
-                || lead.detached
-                || explain_only
-                || sift_rs_fuse_arm_excluded(
-                    lead.param_exec,
-                    lead.cube_served,
-                    lead.dependency,
-                    false,
-                    cursor_exec,
-                    u64::from(lead.raise_mask),
-                )
-            {
+            if lead.started || lead.detached || explain_only || lead_rs.is_excluded(cursor_exec) {
                 (&mut *arm).started = true;
                 return Ok(());
             }
@@ -345,6 +270,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 c.union_time = lead.time_win;
             }
             let (jsonqual, spec, scan_sig, unnest) = (lead.jsonqual, lead.spec, lead.scan_sig, lead.unnest);
+            let snapshot = lead.snap;
             let lead_has_marker = arm_has_marker(lead);
             for b_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggFuseArm>(arms_list.cast()) {
                 if b_ptr == arm {
@@ -354,7 +280,8 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 let b_rs = fuse_arm_to_rs(b, 2);
                 if b.started
                     || b.detached
-                    || !sift_rs_fuse_arms_may_fuse(&lead_rs, &b_rs, cursor_exec)
+                    || b.snap != snapshot
+                    || !arms_may_fuse(&lead_rs, &b_rs, cursor_exec)
                     || lead_has_marker
                     || arm_has_marker(b)
                 {
@@ -373,9 +300,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     continue;
                 }
                 let different = b.scan_sig != scan_sig;
-                let mut merged_keys = None;
-                let mut merged_time = None;
-                if different && !unnest {
+                let merged = if different && !unnest {
                     if shared_keys_only {
                         continue;
                     }
@@ -392,9 +317,10 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     ) else {
                         continue;
                     };
-                    merged_keys = Some(uk);
-                    merged_time = Some(ut);
-                }
+                    Some((uk, ut))
+                } else {
+                    None
+                };
                 let arms = sift_pg_base::guard::opt_slice_mut(cohort_arms_ptr(c), nlist);
                 let cohort = &mut *c;
                 arms[cohort.narms as usize] = b_ptr;
@@ -408,7 +334,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     }
                 }
                 let c = &mut *c;
-                if let (Some(uk), Some(ut)) = (merged_keys, merged_time) {
+                if let Some((uk, ut)) = merged {
                     c.union_keys = uk;
                     c.union_time = ut;
                 }
@@ -573,8 +499,8 @@ pub use crate::plan::fuse::show::*;
 pub fn fuse_find_reg(estate: *mut sift_abi::PgExecutorState) -> Option<*mut CSiftAggFuseReg> {
     FUSE_REGS.with(|r| r.borrow().iter().find(|(e, _)| *e == estate.cast()).map(|(_, reg)| *reg))
 }
-pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
-    SiftRsFuseArmDesc {
+fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> FuseArm {
+    FuseArm {
         arm_id: id,
         index_oid: a.indexoid,
         is_table: a.is_table,
@@ -587,9 +513,11 @@ pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
         session_dep: false,
         nparts: a.nparts as u32,
         parts_sig: a.parts_sig,
-        snap_id: (a.snap.cast_mut()) as usize as u64,
+        snap_id: 0, // Snapshot identity is checked alongside the join conditions.
         raise_mask: u64::from(a.raise_mask),
         route_sig: 0,
         jsonqual_sig: 0,
+        key_spans: Vec::new(),
+        time_windows: Vec::new(),
     }
 }

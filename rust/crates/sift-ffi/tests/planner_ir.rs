@@ -12,11 +12,6 @@ use sift_pg_agg_plan::plan::cost::scope::{
 use sift_pg_agg_plan::plan::cte::trial::{
     SiftRsRankSortEligibleArgs, sift_rs_cte_copy_cap, sift_rs_rank_sort_eligible,
 };
-use sift_pg_agg_plan::plan::fuse::planner::{
-    SiftRsFuseArmDesc, SiftRsFuseUnionKeysArgs, SiftRsFuseUnionTimeArgs, sift_rs_fuse_arm_excluded,
-    sift_rs_fuse_arms_may_fuse, sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
-};
-
 use sift_pg_agg_plan::plan::qual::normalize::{
     SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
     sift_rs_json_len_int4_const,
@@ -58,57 +53,6 @@ fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
         let bc = [2i32];
         let be = [2i32];
         assert_eq!(sift_rs_cte_copy_cap(2, &bc, &be, 8, 8), 4);
-
-        // 3. Fuse union keys, time windows, arm eligibility, cohort planning.
-        let a_lo = [10i64, 50];
-        let a_hi = [20i64, 60];
-        let b_lo = [15i64, 80];
-        let b_hi = [30i64, 90];
-        let mut o_lo = [0i64; 32];
-        let mut o_hi = [0i64; 32];
-        let mut on = 0u32;
-        assert!(sift_rs_fuse_union_keys(SiftRsFuseUnionKeysArgs {
-            a_lo: a_lo.as_ptr(),
-            a_hi: a_hi.as_ptr(),
-            na: 2,
-            b_lo: b_lo.as_ptr(),
-            b_hi: b_hi.as_ptr(),
-            nb: 2,
-            max_spans: 32,
-            out_lo: o_lo.as_mut_ptr(),
-            out_hi: o_hi.as_mut_ptr(),
-            out_n: &mut on
-        }));
-        assert_eq!(on, 3);
-        assert_eq!((o_lo[0], o_hi[0]), (10, 30));
-
-        let au = [true, false];
-        let atlo = [100i64, 0];
-        let athi = [199i64, 0];
-        let bu = [true, false];
-        let btlo = [210i64, 0];
-        let bthi = [309i64, 0];
-        let mut ou = [false; 2];
-        let mut otlo = [0i64; 2];
-        let mut othi = [0i64; 2];
-        assert!(sift_rs_fuse_union_time(SiftRsFuseUnionTimeArgs {
-            a_use: au.as_ptr(),
-            a_lo: atlo.as_ptr(),
-            a_hi: athi.as_ptr(),
-            b_use: bu.as_ptr(),
-            b_lo: btlo.as_ptr(),
-            b_hi: bthi.as_ptr(),
-            ncols: 2,
-            out_use: ou.as_mut_ptr(),
-            out_lo: otlo.as_mut_ptr(),
-            out_hi: othi.as_mut_ptr()
-        }));
-        assert!(ou[0] && otlo[0] == 100 && othi[0] == 309);
-        assert!(sift_rs_fuse_arm_excluded(false, false, false, false, true, 1));
-
-        let arm0 = SiftRsFuseArmDesc { arm_id: 1, index_oid: 99, snap_id: 42, ..SiftRsFuseArmDesc::default() };
-        let arm1 = SiftRsFuseArmDesc { arm_id: 2, index_oid: 99, snap_id: 42, ..SiftRsFuseArmDesc::default() };
-        assert!(sift_rs_fuse_arms_may_fuse(&arm0, &arm1, false));
 
         // 4. Partitioned scan pricing & star pass costing.
         let leaves = [
@@ -185,4 +129,66 @@ fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
         assert_eq!(narrow, 42);
         assert!(!sift_rs_json_len_int4_const(pg_oid::INT8, i64::from(i32::MAX) + 1, &mut narrow,));
     }
+}
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn fuse_unions_keep_only_shared_constraints() {
+    use sift_pg_agg_abi::fuse_scope::{CSiftF2TimeWin, CSiftScanSpan, CSiftScanSpans};
+    use sift_pg_agg_plan::plan::fuse::planner::{fuse_union_keys_rs, fuse_union_time_rs};
+    let mut a = CSiftScanSpans { n: 2, ..Default::default() };
+    let mut b = a;
+    a.span[..2].copy_from_slice(&[CSiftScanSpan { lo: 10, hi: 20 }, CSiftScanSpan { lo: 50, hi: 60 }]);
+    b.span[..2].copy_from_slice(&[CSiftScanSpan { lo: 15, hi: 30 }, CSiftScanSpan { lo: 80, hi: 90 }]);
+    let merged = fuse_union_keys_rs(&a, &b).expect("three spans fit");
+    assert_eq!(merged.n, 3);
+    assert_eq!(merged.span[..3].iter().map(|s| (s.lo, s.hi)).collect::<Vec<_>>(), [(10, 30), (50, 60), (80, 90)]);
+    assert_eq!(fuse_union_keys_rs(&a, &CSiftScanSpans::default()).map(|s| s.n), Some(0));
+    a.n = a.span.len() as i32;
+    for (i, span) in a.span.iter_mut().enumerate() {
+        *span = CSiftScanSpan { lo: i as i64 * 4, hi: i as i64 * 4 + 1 };
+    }
+    b.n = 1;
+    b.span[0] = CSiftScanSpan { lo: -5, hi: -3 };
+    assert!(fuse_union_keys_rs(&a, &b).is_none());
+
+    let a = CSiftF2TimeWin { use_col: [true, true], lo: [100, 12], hi: [199, 15], ..Default::default() };
+    let mut b = CSiftF2TimeWin { use_col: [true, false], lo: [210, 0], hi: [309, 0], ..Default::default() };
+    let merged = fuse_union_time_rs(&a, &b).expect("small gap");
+    assert_eq!(merged.use_col, [true, false]);
+    assert_eq!(merged.lo, [100, 0]);
+    assert_eq!(merged.hi, [309, 0]);
+    b.lo[0] = 500;
+    b.hi[0] = 599;
+    assert!(fuse_union_time_rs(&a, &b).is_none());
+}
+
+#[test]
+fn fuse_arms_respect_cursor_errors() {
+    use sift_planner::{FuseArm, arms_may_fuse};
+    let arm = FuseArm {
+        arm_id: 1,
+        index_oid: 99,
+        snap_id: 42,
+        is_table: false,
+        nparts: 0,
+        parts_sig: 0,
+        parallel: false,
+        ordered: false,
+        unnest: false,
+        param_exec: false,
+        cube_served: false,
+        dependency: false,
+        session_dep: false,
+        raise_mask: 0,
+        route_sig: 0,
+        jsonqual_sig: 0,
+        key_spans: Vec::new(),
+        time_windows: Vec::new(),
+    };
+    let mut other = FuseArm { arm_id: 2, ..arm.clone() };
+    assert!(arms_may_fuse(&arm, &other, false));
+    other.raise_mask = 1;
+    assert!(other.is_excluded(true));
+    assert!(!arms_may_fuse(&arm, &other, true));
 }

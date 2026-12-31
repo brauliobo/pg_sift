@@ -4,6 +4,7 @@ pub mod api;
 pub mod cohort;
 #[cfg(feature = "host-pg")]
 pub mod exec_safety;
+#[cfg(feature = "host-pg")]
 pub mod planner;
 #[cfg(feature = "host-pg")]
 pub mod safety;

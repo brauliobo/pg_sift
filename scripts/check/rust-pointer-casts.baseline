@@ -52,7 +52,6 @@ rust/crates/sift-pg-agg-plan/src/plan/dim/cache.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/dim/keyed_open.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/expr/compile.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/fuse/exec_safety.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/fuse/scope.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/group/order.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/cte.rs	24
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	6
