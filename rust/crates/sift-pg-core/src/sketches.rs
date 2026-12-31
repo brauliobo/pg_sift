@@ -1,40 +1,41 @@
 use core::ffi::c_void;
-use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_sketches::bitscatter::{count_valid, scatter_valid};
 #[cfg(not(feature = "simd-none"))]
 use sift_sketches::sbbf::SBBF_SALT;
 use sift_sketches::sbbf::{SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for, fpr, hash_bytes, hash_i64, nblocks};
+
 pub unsafe extern "C" fn sift_bits_scatter_valid(
     row_bits: *mut u64,
     dense_bits: *const u64,
     valid_bits: *const u64,
     nrows: u32,
 ) {
-    unsafe {
-        if nrows == 0 || row_bits.is_null() || valid_bits.is_null() {
-            return;
-        }
-        let nwords = (nrows as usize).div_ceil(64);
-        let row_slice = sift_pg_base::guard::opt_slice_mut(row_bits, nwords);
-        let valid_slice = sift_pg_base::guard::opt_slice(valid_bits, nwords);
-        let Ok(total_valid) = count_valid(valid_slice, nrows as usize) else {
+    if nrows == 0 || row_bits.is_null() || valid_bits.is_null() {
+        return;
+    }
+    let nwords = (nrows as usize).div_ceil(64);
+    let (row_slice, valid_slice, dense_slice) = unsafe {
+        let (r, v) = (opt_slice_mut(row_bits, nwords), opt_slice(valid_bits, nwords));
+        let Ok(total_valid) = count_valid(v, nrows as usize) else {
             return;
         };
-        let dense_words = total_valid.div_ceil(64);
-        let dense_slice = if dense_words == 0 {
+        let dw = total_valid.div_ceil(64);
+        let d = if dw == 0 {
             &[][..]
         } else if dense_bits.is_null() {
             return;
         } else {
-            sift_pg_base::guard::opt_slice(dense_bits, dense_words)
+            opt_slice(dense_bits, dw)
         };
-        if sift_simd::cpu_state().use_avx2_bmi2_fast() {
-            sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
-        } else {
-            let _ = scatter_valid(row_slice, dense_slice, valid_slice, nrows as usize);
-        }
+        (r, v, d)
+    };
+    if sift_simd::cpu_state().use_avx2_bmi2_fast() {
+        sift_simd::bits::bitscatter_valid(row_slice, dense_slice, valid_slice, nrows);
+    } else {
+        let _ = scatter_valid(row_slice, dense_slice, valid_slice, nrows as usize);
     }
 }
 /// C-ABI dispatch table matching `SiftSbbfOps` in `src/core/sbbf.h`.
@@ -44,9 +45,31 @@ pub struct SiftSbbfOps {
     pub insert: unsafe extern "C" fn(blocks: *mut c_void, nblocks: u32, hash: u64),
     pub probe_word: unsafe extern "C" fn(blocks: *const c_void, nblocks: u32, hashes: *const u64, mask: u64) -> u64,
 }
+macro_rules! sbbf_blks {
+    ($blocks:expr, $nb:expr) => {
+        if $blocks.is_null() || $nb == 0 {
+            None
+        } else {
+            Some(opt_slice($blocks.cast::<u8>(), ($nb as usize) * SBBF_BLOCK_BYTES).as_chunks::<SBBF_BLOCK_BYTES>().0)
+        }
+    };
+    (mut $blocks:expr, $nb:expr) => {
+        if $blocks.is_null() || $nb == 0 {
+            None
+        } else {
+            Some(
+                opt_slice_mut($blocks.cast::<u8>(), ($nb as usize) * SBBF_BLOCK_BYTES)
+                    .as_chunks_mut::<SBBF_BLOCK_BYTES>()
+                    .0,
+            )
+        }
+    };
+}
 #[inline(always)]
-fn block_offset(hash: u64, nb: u32) -> usize {
-    block_of(hash, nb) as usize * SBBF_BLOCK_BYTES
+fn sbbf_probe_slice(blocks: &[[u8; SBBF_BLOCK_BYTES]], hash: u64) -> bool {
+    blocks.get(block_of(hash, blocks.len() as u32) as usize).is_some_and(|blk| {
+        blk.as_chunks::<4>().0.iter().enumerate().all(|(j, w)| (u32::from_le_bytes(*w) & bit_mask(hash, j)) != 0)
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sbbf_hash_i64(v: i64) -> u64 {
@@ -57,54 +80,39 @@ pub unsafe extern "C" fn sift_sbbf_hash_bytes(p: *const c_void, len: u32) -> u64
     if len == 0 || p.is_null() {
         return hash_bytes(&[]);
     }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
-    hash_bytes(bytes)
+    hash_bytes(unsafe { opt_slice(p.cast::<u8>(), len as usize) })
 }
 pub unsafe extern "C" fn sift_sbbf_insert_scalar(blocks: *mut c_void, nblocks: u32, hash: u64) {
-    unsafe {
-        if blocks.is_null() || nblocks == 0 {
-            return;
-        }
-        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
-        for j in 0..8usize {
-            let p = b.add(4 * j).cast::<u32>();
-            let w = ptr::read_unaligned(p) | bit_mask(hash, j);
-            ptr::write_unaligned(p, w);
+    let Some(blks) = (unsafe { sbbf_blks!(mut blocks, nblocks) }) else {
+        return;
+    };
+    if let Some(blk) = blks.get_mut(block_of(hash, nblocks) as usize) {
+        for (j, w) in blk.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *w = (u32::from_le_bytes(*w) | bit_mask(hash, j)).to_le_bytes();
         }
     }
 }
 pub unsafe extern "C" fn sift_sbbf_probe_scalar(blocks: *const c_void, nblocks: u32, hash: u64) -> bool {
-    unsafe {
-        if blocks.is_null() || nblocks == 0 {
-            return false;
-        }
-        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
-        for j in 0..8usize {
-            let w = ptr::read_unaligned(b.add(4 * j).cast::<u32>());
-            if (w & bit_mask(hash, j)) == 0 {
-                return false;
-            }
-        }
-        true
-    }
+    unsafe { sbbf_blks!(blocks, nblocks) }.is_some_and(|blks| sbbf_probe_slice(blks, hash))
 }
 unsafe extern "C" fn sbbf_probe_word_scalar(blocks: *const c_void, nblocks: u32, hashes: *const u64, mask: u64) -> u64 {
-    unsafe {
-        if blocks.is_null() || hashes.is_null() || nblocks == 0 {
+    let (Some(blks), hashes_s) = (unsafe {
+        if hashes.is_null() {
             return 0;
         }
-        let (mut hit, mut m) = (0u64, mask);
-        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
-        while m != 0 {
-            let i = m.trailing_zeros();
-            let h = hashes_s[i as usize];
-            if sift_sbbf_probe_scalar(blocks, nblocks, h) {
-                hit |= 1u64 << i;
-            }
-            m &= m - 1;
+        (sbbf_blks!(blocks, nblocks), opt_slice(hashes, 64 - mask.leading_zeros() as usize))
+    }) else {
+        return 0;
+    };
+    let (mut hit, mut m) = (0u64, mask);
+    while m != 0 {
+        let i = m.trailing_zeros();
+        if sbbf_probe_slice(blks, hashes_s[i as usize]) {
+            hit |= 1u64 << i;
         }
-        hit
+        m &= m - 1;
     }
+    hit
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
@@ -114,15 +122,17 @@ unsafe extern "C" fn sbbf_insert_avx2(blocks: *mut c_void, nblocks: u32, hash: u
         __m256i, _mm256_loadu_si256, _mm256_mullo_epi32, _mm256_or_si256, _mm256_set1_epi32, _mm256_sllv_epi32,
         _mm256_srli_epi32, _mm256_storeu_si256,
     };
-    if blocks.is_null() || nblocks == 0 {
-        return;
-    }
     unsafe {
+        let Some(blks) = sbbf_blks!(mut blocks, nblocks) else {
+            return;
+        };
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(hash as i32), salt), 27);
         let mask = _mm256_sllv_epi32(_mm256_set1_epi32(1), sh);
-        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<__m256i>();
-        _mm256_storeu_si256(b, _mm256_or_si256(_mm256_loadu_si256(b), mask));
+        if let Some(blk) = blks.get_mut(block_of(hash, nblocks) as usize) {
+            let b = blk.as_mut_ptr().cast::<__m256i>();
+            _mm256_storeu_si256(b, _mm256_or_si256(_mm256_loadu_si256(b), mask));
+        }
     }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -133,21 +143,20 @@ unsafe extern "C" fn sbbf_probe_word_avx2(blocks: *const c_void, nblocks: u32, h
         __m256i, _mm256_loadu_si256, _mm256_mullo_epi32, _mm256_set1_epi32, _mm256_sllv_epi32, _mm256_srli_epi32,
         _mm256_testc_si256,
     };
-    if blocks.is_null() || hashes.is_null() || nblocks == 0 {
-        return 0;
-    }
     let (mut hit, mut m) = (0u64, mask);
     unsafe {
+        let (Some(blks), false) = (sbbf_blks!(blocks, nblocks), hashes.is_null()) else {
+            return 0;
+        };
         let salt = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
         let one = _mm256_set1_epi32(1);
-        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
+        let hashes_s = opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
             let h = hashes_s[i as usize];
             let sh = _mm256_srli_epi32(_mm256_mullo_epi32(_mm256_set1_epi32(h as i32), salt), 27);
             let hmask = _mm256_sllv_epi32(one, sh);
-            let b = blocks.byte_add(block_offset(h, nblocks)).cast::<__m256i>();
-            let blk = _mm256_loadu_si256(b);
+            let blk = _mm256_loadu_si256(blks[block_of(h, nblocks) as usize].as_ptr().cast::<__m256i>());
             hit |= u64::from(_mm256_testc_si256(blk, hmask) != 0) << i;
             m &= m - 1;
         }
@@ -169,15 +178,14 @@ unsafe extern "C" fn sbbf_probe_word_avx512(blocks: *const c_void, nblocks: u32,
         _mm512_broadcast_i32x8, _mm512_castsi256_si512, _mm512_castsi512_si256, _mm512_inserti64x4, _mm512_mullo_epi32,
         _mm512_set1_epi32, _mm512_sllv_epi32, _mm512_srli_epi32, _mm512_test_epi32_mask,
     };
-    if blocks.is_null() || hashes.is_null() || nblocks == 0 {
-        return 0;
-    }
     let (mut hit, mut m) = (0u64, mask);
     unsafe {
-        let salt256 = _mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>());
-        let salt512 = _mm512_broadcast_i32x8(salt256);
+        let (Some(blks), false) = (sbbf_blks!(blocks, nblocks), hashes.is_null()) else {
+            return 0;
+        };
+        let salt512 = _mm512_broadcast_i32x8(_mm256_loadu_si256(SBBF_SALT.as_ptr().cast::<__m256i>()));
         let one512 = _mm512_set1_epi32(1);
-        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
+        let hashes_s = opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
             let h0 = hashes_s[i as usize];
@@ -191,8 +199,8 @@ unsafe extern "C" fn sbbf_probe_word_avx512(blocks: *const c_void, nblocks: u32,
                     1,
                 );
                 let mask2 = _mm512_sllv_epi32(one512, _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27));
-                let b0 = _mm256_loadu_si256(blocks.byte_add(block_offset(h0, nblocks)).cast::<__m256i>());
-                let b1 = _mm256_loadu_si256(blocks.byte_add(block_offset(h1, nblocks)).cast::<__m256i>());
+                let b0 = _mm256_loadu_si256(blks[block_of(h0, nblocks) as usize].as_ptr().cast::<__m256i>());
+                let b1 = _mm256_loadu_si256(blks[block_of(h1, nblocks) as usize].as_ptr().cast::<__m256i>());
                 let blk = _mm512_inserti64x4(_mm512_castsi256_si512(b0), b1, 1);
                 let missing = _mm512_andnot_si512(blk, mask2);
                 let lanes = u32::from(_mm512_test_epi32_mask(missing, missing));
@@ -202,7 +210,7 @@ unsafe extern "C" fn sbbf_probe_word_avx512(blocks: *const c_void, nblocks: u32,
             } else {
                 let hv = _mm512_set1_epi32(h0 as i32);
                 let mask2 = _mm512_sllv_epi32(one512, _mm512_srli_epi32(_mm512_mullo_epi32(hv, salt512), 27));
-                let blk = _mm256_loadu_si256(blocks.byte_add(block_offset(h0, nblocks)).cast::<__m256i>());
+                let blk = _mm256_loadu_si256(blks[block_of(h0, nblocks) as usize].as_ptr().cast::<__m256i>());
                 hit |= u64::from(_mm256_testc_si256(blk, _mm512_castsi512_si256(mask2)) != 0) << i;
                 m = rest;
             }
@@ -217,18 +225,20 @@ unsafe extern "C" fn sbbf_insert_neon(blocks: *mut c_void, nblocks: u32, hash: u
         vdupq_n_u32, vld1q_u8, vld1q_u32, vmulq_u32, vorrq_u32, vreinterpretq_s32_u32, vreinterpretq_u8_u32,
         vreinterpretq_u32_u8, vshlq_u32, vshrq_n_u32, vst1q_u8,
     };
-    if blocks.is_null() || nblocks == 0 {
-        return;
-    }
     unsafe {
+        let Some(blks) = sbbf_blks!(mut blocks, nblocks) else {
+            return;
+        };
         let hv = vdupq_n_u32(hash as u32);
         let one = vdupq_n_u32(1);
         let lo = vshlq_u32(one, vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, vld1q_u32(SBBF_SALT.as_ptr())), 27)));
         let hi =
-            vshlq_u32(one, vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, vld1q_u32(SBBF_SALT.as_ptr().add(4))), 27)));
-        let b = blocks.byte_add(block_offset(hash, nblocks)).cast::<u8>();
-        vst1q_u8(b, vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(b)), lo)));
-        vst1q_u8(b.add(16), vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(b.add(16))), hi)));
+            vshlq_u32(one, vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, vld1q_u32(SBBF_SALT[4..].as_ptr())), 27)));
+        if let Some(blk) = blks.get_mut(block_of(hash, nblocks) as usize) {
+            let (p0, p1) = blk.split_at_mut(16);
+            vst1q_u8(p0.as_mut_ptr(), vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(p0.as_ptr())), lo)));
+            vst1q_u8(p1.as_mut_ptr(), vreinterpretq_u8_u32(vorrq_u32(vreinterpretq_u32_u8(vld1q_u8(p1.as_ptr())), hi)));
+        }
     }
 }
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -238,25 +248,23 @@ unsafe extern "C" fn sbbf_probe_word_neon(blocks: *const c_void, nblocks: u32, h
         vbicq_u32, vdupq_n_u32, vld1q_u8, vld1q_u32, vmaxvq_u32, vmulq_u32, vorrq_u32, vreinterpretq_s32_u32,
         vreinterpretq_u32_u8, vshlq_u32, vshrq_n_u32,
     };
-    if blocks.is_null() || hashes.is_null() || nblocks == 0 {
-        return 0;
-    }
     let (mut hit, mut m) = (0u64, mask);
     unsafe {
-        let s0 = vld1q_u32(SBBF_SALT.as_ptr());
-        let s1 = vld1q_u32(SBBF_SALT.as_ptr().add(4));
-        let one = vdupq_n_u32(1);
-        let hashes_s = sift_pg_base::guard::opt_slice(hashes, 64 - mask.leading_zeros() as usize);
+        let (Some(blks), false) = (sbbf_blks!(blocks, nblocks), hashes.is_null()) else {
+            return 0;
+        };
+        let (s0, s1, one) = (vld1q_u32(SBBF_SALT.as_ptr()), vld1q_u32(SBBF_SALT[4..].as_ptr()), vdupq_n_u32(1));
+        let hashes_s = opt_slice(hashes, 64 - mask.leading_zeros() as usize);
         while m != 0 {
             let i = m.trailing_zeros();
             let h = hashes_s[i as usize];
             let hv = vdupq_n_u32(h as u32);
             let lo = vshlq_u32(one, vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, s0), 27)));
             let hi = vshlq_u32(one, vreinterpretq_s32_u32(vshrq_n_u32(vmulq_u32(hv, s1), 27)));
-            let b = blocks.byte_add(block_offset(h, nblocks)).cast::<u8>();
+            let (p0, p1) = blks[block_of(h, nblocks) as usize].split_at(16);
             let miss = vorrq_u32(
-                vbicq_u32(lo, vreinterpretq_u32_u8(vld1q_u8(b))),
-                vbicq_u32(hi, vreinterpretq_u32_u8(vld1q_u8(b.add(16)))),
+                vbicq_u32(lo, vreinterpretq_u32_u8(vld1q_u8(p0.as_ptr()))),
+                vbicq_u32(hi, vreinterpretq_u32_u8(vld1q_u8(p1.as_ptr()))),
             );
             hit |= u64::from(vmaxvq_u32(miss) == 0) << i;
             m &= m - 1;
@@ -289,7 +297,7 @@ pub static sift_sbbf_ops_neon: SiftSbbfOps = SiftSbbfOps { insert: sbbf_insert_n
 #[unsafe(no_mangle)]
 pub static sift_sbbf_ops_neon: SiftSbbfOps =
     SiftSbbfOps { insert: sift_sbbf_insert_scalar, probe_word: sbbf_probe_word_scalar };
-pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
+fn sbbf_ops_for(level: u32) -> &'static SiftSbbfOps {
     let snap = sift_simd::cpu_state().snapshot();
     #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
     if level >= SIFT_SIMD_NEON && snap.detected >= SIFT_SIMD_NEON {
@@ -307,11 +315,12 @@ pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
     let _ = (level, snap, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON);
     &sift_sbbf_ops_scalar
 }
+pub extern "C" fn sift_sbbf_ops_for(level: u32) -> *const SiftSbbfOps {
+    sbbf_ops_for(level)
+}
 #[inline]
 fn sbbf_active_ops() -> &'static SiftSbbfOps {
-    let level = sift_simd::cpu_state().active_level();
-    let ptr = sift_sbbf_ops_for(level);
-    unsafe { &*ptr }
+    sbbf_ops_for(sift_simd::cpu_state().active_level())
 }
 pub fn sift_sbbf_init() {}
 #[unsafe(no_mangle)]
@@ -320,10 +329,13 @@ pub unsafe extern "C" fn sift_sbbf_insert(blocks: *mut c_void, nblocks: u32, has
 }
 pub unsafe extern "C" fn sift_sbbf_insert_atomic(blocks: *mut c_void, nblocks: u32, hash: u64) {
     unsafe {
-        if blocks.is_null() || nblocks == 0 {
+        let Some(blks) = sbbf_blks!(mut blocks, nblocks) else {
             return;
-        }
-        let base = blocks.byte_add(block_offset(hash, nblocks)).cast::<u32>();
+        };
+        let Some(blk) = blks.get_mut(block_of(hash, nblocks) as usize) else {
+            return;
+        };
+        let base = blk.as_mut_ptr().cast::<u32>();
         for j in 0..8usize {
             let bit = bit_mask(hash, j);
             let atom = AtomicU32::from_ptr(base.add(j));
@@ -345,35 +357,29 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
     n: u16,
 ) -> u16 {
     unsafe {
-        if ops.is_null() || io_mask.is_null() || n == 0 {
+        let Some(ops_r) = ops.as_ref() else {
+            return 0;
+        };
+        if io_mask.is_null() || n == 0 {
             return 0;
         }
-        let probe_word = (&*ops).probe_word;
         let nw = usize::from(n).div_ceil(64);
         let (rem, mut left) = (usize::from(n) & 63, 0u32);
-        let io_s = sift_pg_base::guard::opt_slice_mut(io_mask, nw);
-        for (w, mask_slot) in io_s.iter_mut().enumerate() {
+        let io_s = opt_slice_mut(io_mask, nw);
+        let hashes_s = opt_slice(hashes, usize::from(n));
+        for (w, (mask_slot, chunk)) in io_s.iter_mut().zip(hashes_s.chunks(64)).enumerate() {
             let live = if w + 1 == nw && rem != 0 { *mask_slot & ((1u64 << rem) - 1) } else { *mask_slot };
-            let out = if live != 0 { probe_word(blocks, nblocks, hashes.add(w * 64), live) } else { 0 };
+            let out = if live != 0 { (ops_r.probe_word)(blocks, nblocks, chunk.as_ptr(), live) } else { 0 };
             *mask_slot = out;
             left += sift_simd::popcount_u64(out);
         }
         left as u16
     }
 }
-unsafe fn sbbf_probe_groups(
-    ops: &SiftSbbfOps,
-    blocks: *const c_void,
-    nblocks: u32,
-    hashes: *const u64,
-    nhashes: u32,
-    all: bool,
-) -> bool {
-    let total = nhashes as usize;
-    for from in (0..total).step_by(64) {
-        let len = (total - from).min(64);
-        let full = if len == 64 { u64::MAX } else { (1u64 << len) - 1 };
-        let hit = unsafe { (ops.probe_word)(blocks, nblocks, hashes.add(from), full) };
+unsafe fn sbbf_probe_groups(ops: &SiftSbbfOps, blocks: *const c_void, nblocks: u32, hashes: &[u64], all: bool) -> bool {
+    for chunk in hashes.chunks(64) {
+        let full = if chunk.len() == 64 { u64::MAX } else { (1u64 << chunk.len()) - 1 };
+        let hit = unsafe { (ops.probe_word)(blocks, nblocks, chunk.as_ptr(), full) };
         if if all { hit != full } else { hit != 0 } {
             return !all;
         }
@@ -381,10 +387,10 @@ unsafe fn sbbf_probe_groups(
     all
 }
 pub unsafe extern "C" fn sift_sbbf_probe_any(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
-    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, false) }
+    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, opt_slice(hashes, n as usize), false) }
 }
 pub unsafe extern "C" fn sift_sbbf_probe_all(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
-    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, hashes, n, true) }
+    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, opt_slice(hashes, n as usize), true) }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_nblocks(ndistinct: u32, bits_per_key: u32) -> u32 {
