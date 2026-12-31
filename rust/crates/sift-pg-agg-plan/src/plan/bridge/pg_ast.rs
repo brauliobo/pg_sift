@@ -300,11 +300,10 @@ impl PgAstRead for PgCteHost {
     }
     fn rte_info(&self, rte: PgPtr) -> PgRteInfo {
         let r = rte_fields(rte);
-        let ctename = if r.ctename.is_null() {
-            Default::default()
-        } else {
-            crate::plan::cte::leaf::small_cstr_ptr(r.ctename.cast())
-        };
+        // SAFETY: `r.ctename` is null or a live NUL-terminated CTE name string.
+        let ctename = crate::plan::cte::leaf::small_cstr_ref(unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.ctename.cast())
+        });
         PgRteInfo {
             kind: r.kind,
             jtype: r.jtype,
@@ -329,7 +328,9 @@ impl PgAstRead for PgCteHost {
     }
     fn cte_info(&self, cte: PgPtr) -> PgCteInfo {
         let c = cte_fields(cte);
-        let name = crate::plan::cte::leaf::small_cstr_ptr(c.name.cast());
+        // SAFETY: `c.name` is null or a live NUL-terminated CTE name string.
+        let name =
+            crate::plan::cte::leaf::small_cstr_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(c.name.cast()) });
         PgCteInfo { mat: c.mat, recursive: c.recursive, refcount: c.refcount, ctequery: from_ptr(c.ctequery), name }
     }
     fn var_info(&self, var: PgPtr) -> PgVarInfo {

@@ -128,7 +128,7 @@ fn compile_distinct_row(
     let mut n = 0usize;
     for &e in leaf::p_list_slice(args) {
         let col = if n == 0 { &mut g.arg } else { &mut g.xcol[n - 1] };
-        if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, ptr::from_mut(col).cast())?
+        if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, col)?
             || crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_DISTINCT, col.typid)? == 0
             || !{
                 let arg1 = expr_type_mod_coll(e)?.2;
@@ -360,7 +360,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg: *mut sift_abi::PgNode) ->
             let pvs = count_present_vars_impl(ap.root.cast(), unfiltered)?;
             for &y in leaf::p_list_slice(pvs) {
                 arg = y;
-                if cols_api::read_of_rs(ptr::from_mut(ap).cast(), arg, true, (&raw mut g.arg).cast())? {
+                if cols_api::read_of_rs(ptr::from_mut(ap).cast(), arg, true, &mut g.arg)? {
                     break;
                 }
             }
@@ -383,18 +383,18 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg: *mut sift_abi::PgNode) ->
         let p_raw = ptr::from_mut(ap).cast::<sift_abi::PgNode>();
         let arg_ok = list_len(u_args.cast()) == if two || string_agg { 2 } else { 1 }
             && (score
-                || ((cols_api::read_of_rs(p_raw, arg, !two, (&raw mut g.arg).cast())?
+                || ((cols_api::read_of_rs(p_raw, arg, !two, &mut g.arg)?
                     || cols_api::read_numeric_path_rs(p_raw, arg as usize as u64, (&raw mut g.arg).cast())?
                     || (derived_ok
-                        && (cols_api::derived_col_rs(p_raw, arg, false, (&raw mut g.arg).cast())?
-                            || cols_api::pg_derived_col_rs(p_raw, arg, false, (&raw mut g.arg).cast())?)))
+                        && (cols_api::derived_col_rs(p_raw, arg, false, &mut g.arg)?
+                            || cols_api::pg_derived_col_rs(p_raw, arg, false, &mut g.arg)?)))
                     && sift_agg_kind_takes_col((&raw const g).cast_mut().cast(), check_pavg)?))
             && !(agg_col_class(&g.arg) == SAGG_C_DATUM
                 && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid)));
         ap.in_filter_case = prev_fc;
         let arg2_ok = if arg_ok && two {
             let e1 = read::tle_expr(list_nth(u_args.cast(), 1)?.cast::<c_void>()).cast::<c_void>();
-            cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e1.cast(), false, (&raw mut g.arg2).cast())?
+            cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e1.cast(), false, &mut g.arg2)?
                 && agg_arg_cmp_type(g.arg2.typid)
         } else {
             true
@@ -608,7 +608,7 @@ fn compile_bin(ap: &mut CAggPlan, e: *mut sift_abi::PgNode, k: &mut CSiftAggCol)
         }
         shape.origin = if shape.origin_null { 0 } else { ok_c[3] as i64 };
         let arg1 = list_nth(crate::pg::node_ptr(f[3]), 1)?.cast::<c_void>();
-        let col_ok = cols_api::plan_column_rs(ptr::from_mut(ap).cast(), arg1.cast(), false, ptr::from_mut(k).cast())?;
+        let col_ok = cols_api::plan_column_rs(ptr::from_mut(ap).cast(), arg1.cast(), false, k)?;
         let kt = k.typid;
         shape.source_ok = col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
     }
@@ -640,7 +640,7 @@ pub fn affine_key(ap: &mut CAggPlan, e: u64) -> Result<bool, SiftError> {
     let base_ok = !v.is_null()
         && ap.spec.keys.count() > 0
         && gsets.is_null()
-        && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), v, false, (&raw mut base).cast())?;
+        && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), v, false, &mut base)?;
     let (k0_att, k0_der, k0_typ) = if ap.spec.keys.count() > 0 {
         let k0 = ap.spec.keys[0];
         (k0.attno, k0.derive, k0.typid)
@@ -698,19 +698,18 @@ pub fn compile_sort_key_impl(
     }
     let rel = plan_rel_impl(ap)?;
     let no_xseed = ap.xseed.is_null();
-    let k_raw = ptr::from_mut(k).cast::<sift_abi::PgNode>();
     let json_col =
         if no_xseed { crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e)? } else { None };
     let ok = if let Some(col) = json_col {
         *k = col;
         true
     } else {
-        cols_api::read_of_rs(p_raw, e, false, k_raw)?
+        cols_api::read_of_rs(p_raw, e, false, k)?
             || compile_bin(ap, e, k)?
-            || cols_api::derived_col_rs(p_raw, e, true, k_raw)?
-            || cols_api::pg_derived_col_rs(p_raw, e, true, k_raw)?
+            || cols_api::derived_col_rs(p_raw, e, true, k)?
+            || cols_api::pg_derived_col_rs(p_raw, e, true, k)?
             || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
-                && cols_api::plan_column_rs(p_raw, e, true, k_raw)?)
+                && cols_api::plan_column_rs(p_raw, e, true, k)?)
     };
     if ok {
         let cs = if value != source { source } else { e };

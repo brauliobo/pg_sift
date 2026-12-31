@@ -181,7 +181,6 @@ pub fn rows_path(
     dims_startup: f64,
     dims_total: f64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let p = ptr::from_mut(ap);
     let root = ap.root.cast::<c_void>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let sc = read::query_sort_clause(parse).cast::<c_void>();
@@ -206,9 +205,9 @@ pub fn rows_path(
     }
     let off = offset_rows(parse.cast());
     let (sz0, sz1, sz2, sz3) = topn_rows_sizing(k, offered, off, ap.spec.topk_ties, est_groups);
-    ap.spec.topn_desc =
-        (unsafe { pg_try_call(|| sift_agg_topn_desc(root.cast(), ap.spec.ntopk as i32)) }?.cast::<sift_abi::PgNode>())
-            .cast();
+    ap.spec.topn_desc = (unsafe { pg_try_call(|| sift_agg_topn_desc(root.cast(), ap.spec.ntopk as i32)) }?
+        .cast::<sift_abi::PgNode>())
+    .cast();
     let has_tests = !ap.tests.is_null() && dims.is_null();
     let ex_c =
         if has_tests { unsafe { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(ap)? } } else { 0.0 };
@@ -241,7 +240,8 @@ pub fn rows_path(
     // SAFETY: `ap.spec.ext` is null or a live `CSiftAggExt`.
     let not_unnest = unsafe { ap.spec.ext.as_ref() }.is_none_or(|x| !x.unnest);
     ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
-        let bscan = crate::plan::ir::emit_cost::plan_bound_scan(ptr::from_mut(ap).cast())?.cast_mut();
+        // SAFETY: `ap` is a live `CAggPlan`.
+        let bscan = unsafe { crate::plan::ir::emit_cost::plan_bound_scan(ptr::from_mut(ap).cast())? }.cast_mut();
         invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
             sift_agg_par_add_rows as *mut sift_abi::PgNode,
             root.cast(),

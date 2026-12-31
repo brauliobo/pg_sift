@@ -5,12 +5,12 @@ use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, FD_ALIAS_NAME, FD_APP_PLANS, FD_CSCAN_PLANS, FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY,
     FD_CTE_REFCOUNT, FD_CTESCAN_ID, FD_IDXOPT_HYPO, FD_IDXOPT_INDPRED, FD_IDXOPT_KEYS, FD_IDXOPT_NKEYCOLS,
     FD_IDXOPT_SORTOPFAM, FD_IDXOPT_UNIQUE, FD_MAPP_PLANS, FD_NL_PARAMS, FD_PINFO_LEVEL, FD_PINFO_PARENT,
-    FD_PINFO_PARSE, FD_PINFO_RTES, FD_PLAN_COST, FD_PLAN_EXTPARAM, FD_PLAN_INIT, FD_PLAN_LEFT, FD_PLAN_RIGHT,
-    FD_PLAN_ROWS, FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_HAS_DIST_ON,
-    FD_Q_HAS_SUBLINKS, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE,
-    FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST, FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES,
-    FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF,
-    FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS,
+    FD_PINFO_PARSE, FD_PLAN_COST, FD_PLAN_EXTPARAM, FD_PLAN_INIT, FD_PLAN_LEFT, FD_PLAN_RIGHT, FD_PLAN_ROWS,
+    FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_HAS_DIST_ON, FD_Q_HAS_SUBLINKS,
+    FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_Q_SCLAUSE,
+    FD_Q_SETOPS, FD_Q_TLIST, FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS,
+    FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SELF_REF, FD_RTE_SUBQUERY,
+    FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS, FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS,
     FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME,
     FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, NK_QUERY, NK_RTE, PG_BOOL_NOT,
     PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY,
@@ -31,6 +31,8 @@ use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::cte::projection_driver::run_prune_materialized_outputs;
 use sift_plan_ir::cte::scan_driver::run_move_readers;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -91,33 +93,40 @@ fn unique_route_cte_name(plain_q: *mut PgNode, alt_q: *mut PgNode) -> Option<Str
     None
 }
 
-fn shift_lifted_cte_levels(node: *mut PgNode, lifted: &[String], depth: i32) -> Result<(), SiftError> {
-    if node.is_null() {
+fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], depth: i32) -> Result<(), SiftError> {
+    let Some(node) = node else {
         return Ok(());
-    }
+    };
+    let node_p = node.as_ptr();
     pg::ast_check_stack()?;
-    let (_, k, _) = node_tags(node);
+    let (_, k, _) = node_tags(node_p);
     if k == NK_QUERY {
-        let kids = walk_children(node, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
+        let kids = walk_children(node_p, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
         for c in kids {
-            shift_lifted_cte_levels(c, lifted, depth + 1)?;
+            // SAFETY: children of a live `Query` are live PG nodes.
+            shift_lifted_cte_levels(unsafe { PgRef::from_raw(c) }, lifted, depth + 1)?;
         }
         return Ok(());
     }
     if k == NK_RTE {
-        if read::rte_kind(node) == PG_RTE_CTE && fd_get(node, FD_RTE_SELF_REF) == 0 {
-            let lvl = fd_get(node, FD_RTE_CTE_LVL) as i32;
+        if read::rte_kind(node_p) == PG_RTE_CTE && fd_get(node_p, FD_RTE_SELF_REF) == 0 {
+            let lvl = fd_get(node_p, FD_RTE_CTE_LVL) as i32;
             if lvl > depth
                 || (lvl == depth
-                    && lifted.iter().any(|s| crate::plan::cte::leaf::cstr_eq_str(fd_ptr(node, FD_RTE_CTENAME), s)))
+                    && lifted.iter().any(|s| {
+                        // SAFETY: `FD_RTE_CTENAME` is null or a live NUL-terminated CTE name string.
+                        let nm = unsafe { PgRef::from_raw(fd_ptr(node_p, FD_RTE_CTENAME).cast()) };
+                        crate::plan::cte::leaf::cstr_eq_str(nm, s)
+                    }))
             {
-                fd_set(node, FD_RTE_CTE_LVL, (lvl + 2) as u64);
+                fd_set(node_p, FD_RTE_CTE_LVL, (lvl + 2) as u64);
             }
         }
         return Ok(());
     }
-    for c in walk_children(node, false, 0)? {
-        shift_lifted_cte_levels(c, lifted, depth)?;
+    for c in walk_children(node_p, false, 0)? {
+        // SAFETY: children of a live expression node are live PG nodes.
+        shift_lifted_cte_levels(unsafe { PgRef::from_raw(c) }, lifted, depth)?;
     }
     Ok(())
 }
@@ -175,10 +184,14 @@ fn select_from(rte: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(query)
 }
 
-fn make_route_cte(route_name: &str, key_cte: *mut PgNode, threshold: i64) -> Result<*mut PgNode, SiftError> {
+fn make_route_cte(
+    route_name: &str,
+    key_cte: *mut PgNode,
+    key_name: &str,
+    threshold: i64,
+) -> Result<*mut PgNode, SiftError> {
     let key_q = fd_ptr(key_cte, FD_CTE_QUERY);
-    let key_name = cstr_string(fd_ptr(key_cte, FD_CTE_NAME));
-    let krte = make_cte_rte_from_query(&key_name, key_q, 2)?;
+    let krte = make_cte_rte_from_query(key_name, key_q, 2)?;
     let probe_q = select_from(krte)?;
     let c1 = make_int_const(INT4OID, true, 1)?;
     fd_set_ptr(probe_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(c1, 1, None, false)?)?);
@@ -324,10 +337,12 @@ fn build_adaptive_query(
             fd_set(cte, FD_CTE_REFCOUNT, (rc * 2).max(2) as u64);
         }
         lifted_ctes = p_lappend(lifted_ctes, cte)?;
-        lifted_names.push(cstr_string(fd_ptr(cte, FD_CTE_NAME)));
+        // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
+        lifted_names.push(cstr_string(unsafe { PgRef::from_raw(fd_ptr(cte, FD_CTE_NAME).cast()) }));
     }
     let key_cte = p_list_nth(lifted_ctes, key_idx as usize);
-    lifted_ctes = p_lappend(lifted_ctes, make_route_cte(&route_name, key_cte, threshold)?)?;
+    lifted_ctes =
+        p_lappend(lifted_ctes, make_route_cte(&route_name, key_cte, &lifted_names[key_idx as usize], threshold)?)?;
     let small_q = expressions::copy_node(PgPtr::new(plain_q))?.raw;
     let large_q = expressions::copy_node(PgPtr::new(alt_q))?.raw;
     for q in [small_q, large_q] {
@@ -339,7 +354,8 @@ fn build_adaptive_query(
         fd_set_ptr(q, FD_Q_LIMIT_CNT, ptr::null_mut::<PgNode>());
         fd_set_ptr(q, FD_Q_LIMIT_OFF, ptr::null_mut::<PgNode>());
         fd_set(q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT);
-        shift_lifted_cte_levels(q, &lifted_names, -1)?;
+        // SAFETY: `q` is a live copied `Query` node.
+        shift_lifted_cte_levels(unsafe { PgRef::from_raw(q) }, &lifted_names, -1)?;
         let mut host = PgCteHost;
         run_move_readers(&mut host, PgPtr::new(q))?;
     }
@@ -430,7 +446,8 @@ fn adaptive_ext(
         }
         2 => out[0] = fd_get(a, FD_PSTMT_TREE),
         3 => {
-            let cname = cstr_string(crate::pg::u64_const::<PgNode>(c));
+            // SAFETY: `c` is a live NUL-terminated CTE name string pointer.
+            let cname = cstr_string(unsafe { PgRef::from_raw(crate::pg::u64_const(c)) });
             let pname = format!("CTE {cname}");
             let subplans = fd_ptr(a, FD_PSTMT_SUBPLANS);
             let nsub = p_list_len(subplans) as i32;
@@ -439,7 +456,8 @@ fn adaptive_ext(
                     let pn = fd_ptr(sp, FD_SP_NAME);
                     let pid = fd_get(sp, FD_SP_PLAN_ID) as i32;
                     if !pn.is_null() && pid >= 1 && pid <= nsub {
-                        let s = cstr_string(pn);
+                        // SAFETY: `pn` is a live NUL-terminated subplan name string.
+                        let s = cstr_string(unsafe { PgRef::from_raw(pn.cast()) });
                         if s == pname || s == cname {
                             out[0] = u64_p(p_list_nth(subplans, (pid - 1) as usize));
                             out[1] = pid as i64 as u64;
@@ -534,56 +552,48 @@ pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn rel_for_rte_rs(root: *mut PgNode, rte: *mut PgNode) -> *mut PgNode {
-    if root.is_null() {
-        return ptr::null_mut();
-    }
-    let rtes = fd_ptr(root, FD_PINFO_RTES).cast::<*mut PgNode>();
-    // SAFETY: `root` is a live `PlannerInfo`.
-    let rels = unsafe { sift_pg_sys::pg_planner_rels(root.cast()) }.cast::<*mut PgNode>();
-    // SAFETY: `root` is a live `PlannerInfo`.
-    let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) } as usize;
-    if rtes.is_null() || rels.is_null() || sz <= 1 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `simple_rte_array` and `simple_rel_array` have `simple_rel_array_size` entries.
-    let (rte_slice, rel_slice) = unsafe { (crate::guard::opt_slice(rtes, sz), crate::guard::opt_slice(rels, sz)) };
-    for rti in 1..sz {
-        if rte_slice[rti] == rte && !rel_slice[rti].is_null() {
-            return rel_slice[rti];
+fn rel_for_rte_rs<'a>(
+    root: PgRef<'a, pg_sys::PlannerInfo>,
+    rte: PgRef<'_, pg_sys::RangeTblEntry>,
+) -> Option<PgRef<'a, pg_sys::RelOptInfo>> {
+    for rti in 1..(root.simple_rel_array_size().max(0) as u32) {
+        if root.rte(rti) == Some(rte) {
+            return root.rel(rti);
         }
     }
-    ptr::null_mut()
+    None
 }
 
 fn shadow_rel_for_rs(
     relid: u32,
-    root: *mut PgNode,
-    rel: *mut PgNode,
-    mcxt: *mut PgNode,
+    root: PgRef<'_, pg_sys::PlannerInfo>,
+    rel: PgRef<'_, pg_sys::RelOptInfo>,
+    mcxt: PgRef<'_, sift_abi::HostMemCtx>,
 ) -> Result<*mut PgNode, SiftError> {
-    let existing =
-        PROBE_ONCE.with(|p| {
-            p.borrow().probed.iter().find(|(id, _)| *id == relid).and_then(|(_, pr)| {
-                pr.shadows.iter().find(|&&(rt, rl, _)| rt == root && rl == rel).map(|&(_, _, sh)| sh)
-            })
-        });
+    let root_p: *mut PgNode = root.as_ptr().cast();
+    let rel_p: *mut PgNode = rel.as_ptr().cast();
+    let existing = PROBE_ONCE.with(|p| {
+        p.borrow().probed.iter().find(|(id, _)| *id == relid).and_then(|(_, pr)| {
+            pr.shadows.iter().find(|&&(rt, rl, _)| rt == root_p && rl == rel_p).map(|&(_, _, sh)| sh)
+        })
+    });
     let sizes = expressions::plan_sizes()?;
     let rel_sz = sizes & 0xffff;
     let idx_sz = (sizes >> 16) & 0xffff;
     if let Some(sh) = existing {
         let il = fd_ptr(sh, FD_REL_IDXLIST);
-        expressions::copy_bytes(sh, rel, rel_sz)?;
+        expressions::copy_bytes(sh, rel_p, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, il);
         return Ok(sh);
     }
     let sh = {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.cast()) };
+        // SAFETY: `mcxt` is the live planner memory context captured by `probe_once_begin_rs`.
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr().cast()) };
         let sh = expressions::alloc_zero(rel_sz)?;
-        expressions::copy_bytes(sh, rel, rel_sz)?;
+        expressions::copy_bytes(sh, rel_p, rel_sz)?;
         fd_set_ptr(sh, FD_REL_IDXLIST, ptr::null_mut::<PgNode>());
         let mut il = ptr::null_mut();
-        let idxs = read::relopt_indexlist(rel);
+        let idxs = read::relopt_indexlist(rel_p);
         for &idx in crate::plan::host::client::ptr_list_ptrs(idxs.cast_const()) {
             if fd_get(idx, FD_IDXOPT_UNIQUE) != 0
                 && fd_get(idx, FD_IDXOPT_NKEYCOLS) == 1
@@ -605,24 +615,29 @@ fn shadow_rel_for_rs(
     };
     PROBE_ONCE.with(|p| {
         if let Some((_, pr)) = p.borrow_mut().probed.iter_mut().find(|(id, _)| *id == relid) {
-            pr.shadows.push((root, rel, sh));
+            pr.shadows.push((root_p, rel_p, sh));
         }
     });
     Ok(sh)
 }
 
 pub fn probe_once_stats_hook_rs(
-    root: *mut PgNode,
-    rte: *mut PgNode,
+    root: Option<PgRef<'_, pg_sys::PlannerInfo>>,
+    rte: Option<PgRef<'_, pg_sys::RangeTblEntry>>,
     attnum: i16,
     stats: StatsSlot,
 ) -> Result<bool, SiftError> {
-    if rte.is_null() || stats.is_none() {
+    let Some(rte) = rte else {
+        return Ok(false);
+    };
+    if stats.is_none() {
         return Ok(false);
     }
-    let rk = read::rte_kind(rte);
-    let is_subq_or_cte =
-        (rk == PG_RTE_SUBQUERY && read::rte_inh(rte) == 0) || (rk == PG_RTE_CTE && read::rte_self_reference(rte) == 0);
+    let root_p: *mut PgNode = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+    let rte_p: *mut PgNode = rte.as_ptr().cast();
+    let rk = read::rte_kind(rte_p);
+    let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte_p) == 0)
+        || (rk == PG_RTE_CTE && read::rte_self_reference(rte_p) == 0);
     enum Action {
         Prev(*mut PgNode),
         Done,
@@ -635,10 +650,10 @@ pub fn probe_once_stats_hook_rs(
         }
         if is_subq_or_cte {
             st.subquery_vardata = stats;
-            st.subquery_root = root;
+            st.subquery_root = root_p;
             return Action::Done;
         }
-        let from_subq = stats == st.subquery_vardata && root != st.subquery_root;
+        let from_subq = stats == st.subquery_vardata && root_p != st.subquery_root;
         st.subquery_vardata = StatsSlot::NONE;
         st.subquery_root = ptr::null_mut();
         if from_subq || rk != PG_RTE_RELATION || attnum <= 0 {
@@ -648,20 +663,20 @@ pub fn probe_once_stats_hook_rs(
     });
     let mcxt = match action {
         Action::Prev(prev) => {
-            if stats.ask(prev, root, rte, attnum)? {
+            if stats.ask(prev, root_p, rte_p, attnum)? {
                 return Ok(true);
             }
             if is_subq_or_cte {
                 PROBE_ONCE.with(|p| {
                     let mut st = p.borrow_mut();
                     st.subquery_vardata = stats;
-                    st.subquery_root = root;
+                    st.subquery_root = root_p;
                 });
                 return Ok(false);
             }
             let (from_subq, mcxt) = PROBE_ONCE.with(|p| {
                 let mut st = p.borrow_mut();
-                let fs = stats == st.subquery_vardata && root != st.subquery_root;
+                let fs = stats == st.subquery_vardata && root_p != st.subquery_root;
                 st.subquery_vardata = StatsSlot::NONE;
                 st.subquery_root = ptr::null_mut();
                 (fs, st.mcxt)
@@ -674,11 +689,14 @@ pub fn probe_once_stats_hook_rs(
         Action::Done => return Ok(false),
         Action::Proceed(mcxt) => mcxt,
     };
-    let rel = rel_for_rte_rs(root, rte);
-    if rel.is_null() {
+    let Some(root) = root else {
         return Ok(false);
-    }
-    let indexes = read::relopt_indexlist(rel);
+    };
+    let Some(rel) = rel_for_rte_rs(root, rte) else {
+        return Ok(false);
+    };
+    let rel_p: *mut PgNode = rel.as_ptr().cast();
+    let indexes = read::relopt_indexlist(rel_p);
     let f_sortop = sift_pg_sys::pg_ap_field(FD_IDXOPT_SORTOPFAM);
     let f_indpred = sift_pg_sys::pg_ap_field(FD_IDXOPT_INDPRED);
     let has_ordered = crate::plan::host::client::ptr_list_ptrs(indexes.cast_const()).iter().any(|&idx| {
@@ -688,26 +706,34 @@ pub fn probe_once_stats_hook_rs(
     if !has_ordered {
         return Ok(false);
     }
-    let relid = read::rte_relid(rte) as u32;
+    let relid = read::rte_relid(rte_p) as u32;
     let is_first = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         if let Some((_, en)) = st.probed.iter().find(|(id, _)| *id == relid) {
-            en.first_rel == rel
+            en.first_rel == rel_p
         } else {
-            st.probed.push((relid, ProbedRelRs { first_rel: rel, shadows: Vec::new() }));
+            st.probed.push((relid, ProbedRelRs { first_rel: rel_p, shadows: Vec::new() }));
             true
         }
     });
     if is_first {
         return Ok(false);
     }
-    let sh = shadow_rel_for_rs(relid, root, rel, mcxt)?;
-    stats.answer(sh, rte, attnum)?;
+    // SAFETY: `mcxt` is the live planner memory context captured by `probe_once_begin_rs`.
+    let Some(mcxt_r) = (unsafe { PgRef::from_raw(mcxt.cast()) }) else {
+        return Ok(false);
+    };
+    let sh = shadow_rel_for_rs(relid, root, rel, mcxt_r)?;
+    stats.answer(sh, rte_p, attnum)?;
     Ok(true)
 }
 
 fn cte_name_used(ctes: *mut PgNode, name: &str) -> bool {
-    p_list_slice(ctes).iter().any(|&cte| crate::plan::cte::leaf::cstr_eq_str(fd_ptr(cte, FD_CTE_NAME), name))
+    p_list_slice(ctes).iter().any(|&cte| {
+        // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
+        let nm = unsafe { PgRef::from_raw(fd_ptr(cte, FD_CTE_NAME).cast()) };
+        crate::plan::cte::leaf::cstr_eq_str(nm, name)
+    })
 }
 
 pub fn probe_once_open_rs() -> bool {

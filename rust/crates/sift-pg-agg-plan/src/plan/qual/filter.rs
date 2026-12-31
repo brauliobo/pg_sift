@@ -128,7 +128,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut col = zero_col();
-        if !cols_api::plan_column_rs(p.cast(), v.cast(), false, (&raw mut col).cast())? || col.jmember != 0 {
+        if !cols_api::plan_column_rs(p.cast(), v.cast(), false, &mut col)? || col.jmember != 0 {
             return Ok(false);
         }
         let fam = u64::from(cols_api::plan_opfamily_rs(p.cast(), i32::from(col.attno))) as u32;

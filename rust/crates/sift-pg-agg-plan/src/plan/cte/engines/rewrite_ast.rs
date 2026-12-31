@@ -131,10 +131,14 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok(fd_get(crate::pg::node_ptr(node), FD_JOIN_RTI) as u32)
     }
     fn cte_matches(&self, cte: u64, rte: u64) -> Result<bool, Self::Error> {
-        Ok(crate::plan::cte::leaf::cstr_eq_u64(
-            fd_ptr(crate::pg::node_ptr(cte), FD_CTE_NAME),
-            fd_ptr(crate::pg::node_ptr(rte), FD_RTE_CTENAME),
-        ))
+        // SAFETY: `FD_CTE_NAME` and `FD_RTE_CTENAME` are null or live NUL-terminated CTE names.
+        let (a_r, b_r) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(crate::pg::node_ptr(cte), FD_CTE_NAME).cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(crate::pg::node_ptr(rte), FD_RTE_CTENAME).cast()),
+            )
+        };
+        Ok(crate::plan::cte::leaf::cstr_eq_ref(a_r, b_r))
     }
     fn cte_query(&self, cte: u64) -> Result<u64, Self::Error> {
         Ok(fd_get(crate::pg::node_ptr(cte), FD_CTE_QUERY))

@@ -567,12 +567,10 @@ pub fn planner_settings() -> Result<u64, SiftError> {
     Ok(snapshot::planner_settings().work_mem as u64)
 }
 pub fn plan_read_column(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
-    sift_agg_plan_read_column(
-        crate::pg::node_ptr(a0).cast(),
-        crate::pg::node_ptr(a1).cast(),
-        true,
-        crate::pg::node_ptr(a2).cast(),
-    )
+    // SAFETY: `a2` is a live writable `CSiftAggCol` pointer from the planner request.
+    sift_agg_plan_read_column(crate::pg::node_ptr(a0).cast(), crate::pg::node_ptr(a1).cast(), true, unsafe {
+        &mut *crate::pg::node_ptr(a2).cast()
+    })
     .map(u64::from)
 }
 pub fn generated_variables(a0: u64) -> Result<u64, SiftError> {

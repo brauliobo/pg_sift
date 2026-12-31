@@ -80,17 +80,21 @@ pub fn plan_has_repeated_lateral_work_rs(
     })?;
     Ok(eval_repeated_lateral_work(&events))
 }
-pub fn tuplestore_cost_rs(stmt: *mut sift_abi::PgNode, shared_names: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
-    let subplans = fd_ptr(stmt, FD_PSTMT_SUBPLANS);
+pub fn tuplestore_cost_rs(
+    stmt: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>,
+    shared_names: sift_pg_base::pg::borrow::PgListRef<'_, core::ffi::c_char>,
+) -> Result<f64, SiftError> {
+    let stmt_p = stmt.as_ptr();
+    let subplans = fd_ptr(stmt_p, FD_PSTMT_SUBPLANS);
     let nsub = p_list_len(subplans);
-    if nsub == 0 || shared_names.is_null() {
+    if nsub == 0 || shared_names.is_empty() {
         return Ok(0.0);
     }
-    let names: Vec<String> = p_list_slice(shared_names).iter().map(|&p| cstr_string(p)).collect();
-    let rtable = fd_ptr(stmt, FD_PSTMT_RTABLE);
+    let names: Vec<String> = shared_names.iter().map(cstr_string).collect();
+    let rtable = fd_ptr(stmt_p, FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut readers = vec![0i32; nsub];
-    stmt_walk(stmt, &mut |p, _| {
+    stmt_walk(stmt_p, &mut |p, _| {
         let (_, _, pk) = node_tags(p);
         if pk == 9 {
             let pid = fd_get(p, FD_CTESCAN_ID) as i32;
@@ -99,7 +103,8 @@ pub fn tuplestore_cost_rs(stmt: *mut sift_abi::PgNode, shared_names: *mut sift_a
                 let rte = p_list_nth(rtable, srid - 1);
                 let cn_ptr = fd_ptr(rte, FD_RTE_CTENAME);
                 if !cn_ptr.is_null() {
-                    let cn = cstr_string(cn_ptr);
+                    // SAFETY: `cn_ptr` is a live NUL-terminated CTE name string on `rte`.
+                    let cn = cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cn_ptr.cast()) });
                     for nm in &names {
                         if nm == &cn {
                             readers[(pid - 1) as usize] += 1;

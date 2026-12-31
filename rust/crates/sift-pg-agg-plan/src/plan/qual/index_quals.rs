@@ -520,10 +520,8 @@ pub fn ql_ext_dispatch(
         902 => {
             let mut col = zero_col();
             let inf = unsafe { (&*p_ptr).in_filter };
-            let ok = (cols_api::plan_column_rs(a_p, b_p, c != 0, (&raw mut col).cast())? && (col.jmember == 0 || inf))
-                || (inf
-                    && expr_type_mod_coll(b_p)?.0 == BOOLOID
-                    && cols_api::plan_expr_column_rs(a_p, b, (&raw mut col).cast())?);
+            let ok = (cols_api::plan_column_rs(a_p, b_p, c != 0, &mut col)? && (col.jmember == 0 || inf))
+                || (inf && expr_type_mod_coll(b_p)?.0 == BOOLOID && cols_api::plan_expr_column_rs(a_p, b, &mut col)?);
             out[0] = u64::from(ok);
             out[1] = u64::from(col.attno as u32) | (u64::from(col.typid) << 32);
             out[2] = u64::from(col.scale as u32) | (u64::from(col.jleaf as u32) << 32);
@@ -635,7 +633,7 @@ pub fn ql_ext_dispatch(
                     let pr =
                         crate::pg::node_ptr(make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?);
                     let mut col = zero_col();
-                    if !ap.in_filter || cols_api::plan_column_rs(a_p, pr, false, (&raw mut col).cast())? {
+                    if !ap.in_filter || cols_api::plan_column_rs(a_p, pr, false, &mut col)? {
                         let arg = if ap.in_filter {
                             idx_var_rs(pr, att - 1)?
                         } else {

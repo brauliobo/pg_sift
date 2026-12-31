@@ -345,12 +345,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
                 set::var_nulling(v, bms_make_singleton(oj as i32)?);
                 let mut col = zero_col();
-                if cols_api::read_of_rs(
-                    ptr::from_ref(ap).cast_mut().cast(),
-                    crate::pg::node_ptr(v),
-                    true,
-                    (&raw mut col).cast(),
-                )? {
+                if cols_api::read_of_rs(ptr::from_ref(ap).cast_mut().cast(), crate::pg::node_ptr(v), true, &mut col)? {
                     return Ok(v);
                 }
             }

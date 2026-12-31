@@ -224,10 +224,11 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             } else {
                 ptr::null_mut()
             };
-            let ok = cols_api::read_of_rs(p, a.sql.cast(), false, bc)?
+            // SAFETY: `bc` and `sc` are freshly allocated zeroed `CSiftAggCol` structs.
+            let ok = cols_api::read_of_rs(p, a.sql.cast(), false, unsafe { &mut *bc.cast() })?
                 && fd_get(bc, FD_SIFTAGGCOL_DERIVE) == 0
                 && fd_get(bc, FD_SIFTAGGCOL_TYPID) == 1082
-                && (sc.is_null() || cols_api::read_of_rs(p, a.statement.cast(), false, sc)?);
+                && (sc.is_null() || cols_api::read_of_rs(p, a.statement.cast(), false, unsafe { &mut *sc.cast() })?);
             if ok {
                 let h1 = invoke::bool_ptr_ptr(has_var, p, a.sql.cast())?;
                 let h2 = if !a.statement.is_null() { invoke::bool_ptr_ptr(has_var, p, a.statement.cast())? } else { 0 };

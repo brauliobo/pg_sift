@@ -281,7 +281,12 @@ impl CteHoistHost for PgCteHost {
             let ex = read::tle_expr(tle);
             let ti = expressions::expression_info(PgPtr::new(ex))?;
             let rname = fd_ptr(tle, FD_TE_RESNAME);
-            let cname = if !rname.is_null() { cstr_string(rname) } else { format!("c{}", read::tle_resno(tle) as i16) };
+            let cname = if !rname.is_null() {
+                // SAFETY: `rname` is a live NUL-terminated `TargetEntry.resname`.
+                cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rname.cast()) })
+            } else {
+                format!("c{}", read::tle_resno(tle) as i16)
+            };
             let s_node = with_cstr(&cname, |s| expressions::make_string(PgPtr::new(s)).map(|p: PgPtr| p.raw))?;
             cnames = p_lappend(cnames, s_node)?;
             ctypes = expressions::append_oid(PgPtr::new(ctypes), ti[0])?.raw;

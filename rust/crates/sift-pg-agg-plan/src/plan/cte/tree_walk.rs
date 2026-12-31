@@ -53,33 +53,8 @@ struct DeepWalkState<V> {
     target: u64,
     target_ast: u8,
     skip_const_list: bool,
-    tags_ptr: *const [u8; 3],
-    tags_len: usize,
-    layout: &'static sift_pg_sys::SiftPgLayout,
     rewrite_codes: &'static [u8; 1024],
     err: Option<SiftError>,
-}
-
-impl<V> DeepWalkState<V> {
-    #[inline(always)]
-    fn node_ast(&self, node: *const PgNode) -> (i32, u8) {
-        // SAFETY: `node` is a live PostgreSQL `Node` whose first field is `NodeTag` (`i32`).
-        let raw = unsafe { core::ptr::read_unaligned(node.cast::<i32>()) };
-        let idx = raw as usize;
-        let ast = if idx < self.tags_len {
-            // SAFETY: `idx < self.tags_len` and `self.tags_ptr` points to the static PG tag table.
-            unsafe { sift_pg_base::guard::opt_slice(self.tags_ptr, self.tags_len)[idx][0] }
-        } else {
-            0
-        };
-        (raw, ast)
-    }
-
-    #[inline(always)]
-    fn read_ptr(&self, node: *const PgNode, off: usize) -> *mut PgNode {
-        // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
-        unsafe { core::ptr::read_unaligned(node.cast::<u8>().add(off).cast::<*mut PgNode>()) }
-    }
 }
 
 /// # Safety
@@ -126,147 +101,46 @@ fn deep_expr_fallback(
     hit != 0
 }
 
-#[inline(always)]
-fn walk_list_rs<V: WalkVisitor>(list: *const PgNode, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
-    if list.is_null() {
+/// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
+/// using `host::client::try_visit_expr_children` with no `catch_unwind`
+/// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
+fn deep_walk_rs<V: WalkVisitor>(node: *mut PgNode, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
+    if node.is_null() {
         return false;
     }
-    // SAFETY: `list` is a live PostgreSQL `List` and `cx.layout` holds its field offsets.
-    let (len, elems) = unsafe {
-        let base = list.cast::<u8>();
-        let len = core::ptr::read_unaligned(base.add(cx.layout.list_length).cast::<i32>());
-        if len <= 0 {
-            return false;
-        }
-        let elems = core::ptr::read_unaligned(base.add(cx.layout.list_elements).cast::<*const *mut PgNode>());
-        (len as usize, elems)
-    };
-    for &item in unsafe { sift_pg_base::guard::opt_slice(elems, len) } {
-        if !item.is_null() && deep_walk_rs(item, depth, cx) {
-            return true;
-        }
+    let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node, false);
+    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node) {
+        return false;
     }
-    false
-}
-
-/// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
-/// reading direct `sift_pg_sys` compile-time struct offsets with no `catch_unwind`
-/// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
-fn deep_walk_rs<V: WalkVisitor>(mut node: *mut PgNode, mut depth: u32, cx: &mut DeepWalkState<V>) -> bool {
-    loop {
-        if node.is_null() {
-            return false;
-        }
-        let (raw_tag, ast) = cx.node_ast(node);
-        if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node) {
-            return false;
-        }
-        let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
-            true
-        } else if cx.target_ast != 0 {
-            ast == cx.target_ast
-        } else {
-            let idx = raw_tag as usize;
-            let code = if idx < 1024 {
-                // SAFETY: `idx < 1024 == cx.rewrite_codes.len()`.
-                cx.rewrite_codes[idx]
-            } else {
-                0
-            };
-            u64::from(if code == 0 { 99 } else { code }) == cx.target
-        };
-        if should_visit {
-            match cx.v.visit_tagged(node, ast) {
-                Ok(WalkCtrl::Stop) => return true,
-                Ok(WalkCtrl::Skip) => return false,
-                Ok(WalkCtrl::Recurse) => {}
-                Err(e) => {
-                    cx.err = Some(e);
-                    return true;
-                }
+    let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
+        true
+    } else if cx.target_ast != 0 {
+        ast == cx.target_ast
+    } else {
+        let idx = raw_tag as usize;
+        let code = if idx < 1024 { cx.rewrite_codes[idx] } else { 0 };
+        u64::from(if code == 0 { 99 } else { code }) == cx.target
+    };
+    if should_visit {
+        match cx.v.visit_tagged(node, ast) {
+            Ok(WalkCtrl::Stop) => return true,
+            Ok(WalkCtrl::Skip) => return false,
+            Ok(WalkCtrl::Recurse) => {}
+            Err(e) => {
+                cx.err = Some(e);
+                return true;
             }
         }
-        if depth <= 64 {
-            let next = depth + 1;
-            let l = cx.layout;
-            node = match ast {
-                2 | 6 | 7 | 8 | 32 | 41 | 43 | 52 | 53 | 54 | 55 | 56 | 57 | 60 | 61 | 62 | 64 => {
-                    return false;
-                }
-                20 => return walk_list_rs(node, next, cx),
-                9 | 38 | 39 => return walk_list_rs(cx.read_ptr(node, l.op_args), next, cx),
-                10 => return walk_list_rs(cx.read_ptr(node, l.func_args), next, cx),
-                12 => return walk_list_rs(cx.read_ptr(node, l.bool_args), next, cx),
-                14 => return walk_list_rs(cx.read_ptr(node, l.saop_args), next, cx),
-                18 => return walk_list_rs(cx.read_ptr(node, l.coalesce_args), next, cx),
-                22 => return walk_list_rs(cx.read_ptr(node, l.grouping_args), next, cx),
-                46 => return walk_list_rs(cx.read_ptr(node, l.array_elements), next, cx),
-                51 => return walk_list_rs(cx.read_ptr(node, l.row_args), next, cx),
-                19 => cx.read_ptr(node, l.tle_expr),
-                16 => cx.read_ptr(node, l.relabel_arg),
-                11 => cx.read_ptr(node, l.null_arg),
-                13 => cx.read_ptr(node, l.boolean_arg),
-                21 => cx.read_ptr(node, l.phv_expr),
-                25 => cx.read_ptr(node, l.cte_query),
-                33 => cx.read_ptr(node, l.coerceio_arg),
-                36 => cx.read_ptr(node, l.fieldselect_arg),
-                42 => cx.read_ptr(node, l.rinfo_clause),
-                50 => cx.read_ptr(node, l.collate_arg),
-                5 | 26 | 27 | 28 | 63 => {
-                    let Some((lists, nodes)) = crate::plan::host::client::extra_expr_children(node, ast) else {
-                        break;
-                    };
-                    if walk_list_rs(lists[0], next, cx)
-                        || walk_list_rs(lists[1], next, cx)
-                        || deep_walk_rs(nodes[0], next, cx)
-                    {
-                        return true;
-                    }
-                    nodes[1]
-                }
-                3 | 15 | 29 | 31 => {
-                    let (first_off, tail_off, first_is_list) = match ast {
-                        3 => (l.from_list, l.from_quals, true),
-                        29 => (l.winfunc_args, l.winfunc_aggfilter, true),
-                        15 => (l.sublink_test, l.sublink_select, false),
-                        _ => (l.casewhen_expr, l.casewhen_result, false),
-                    };
-                    let first = cx.read_ptr(node, first_off);
-                    let hit = if first_is_list { walk_list_rs(first, next, cx) } else { deep_walk_rs(first, next, cx) };
-                    if hit {
-                        return true;
-                    }
-                    cx.read_ptr(node, tail_off)
-                }
-                4 | 30 => {
-                    let (a_off, b_off, tail_off, b_is_list) = if ast == 4 {
-                        (l.join_left, l.join_right, l.join_quals, false)
-                    } else {
-                        (l.case_arg, l.case_args, l.case_defresult, true)
-                    };
-                    if deep_walk_rs(cx.read_ptr(node, a_off), next, cx) {
-                        return true;
-                    }
-                    let b = cx.read_ptr(node, b_off);
-                    if if b_is_list { walk_list_rs(b, next, cx) } else { deep_walk_rs(b, next, cx) } {
-                        return true;
-                    }
-                    cx.read_ptr(node, tail_off)
-                }
-                17 => {
-                    for off in [l.agg_directargs, l.agg_args, l.agg_order, l.agg_distinct] {
-                        if walk_list_rs(cx.read_ptr(node, off), next, cx) {
-                            return true;
-                        }
-                    }
-                    cx.read_ptr(node, l.agg_filter)
-                }
-                _ => break,
-            };
-            depth = next;
-            continue;
+    }
+    if depth <= 64 {
+        let next = depth + 1;
+        if let Ok(Some(hit)) =
+            crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(node, false, |child| {
+                Ok(deep_walk_rs(child, next, cx))
+            })
+        {
+            return hit;
         }
-        break;
     }
     let mut cb = |n: *mut PgNode| cx.v.visit(n);
     deep_expr_fallback(node, cx.skip_const_list, cx.target, &mut cb, &mut cx.err)
@@ -411,15 +285,11 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
         31 => 21, // PlaceHolderVar
         _ => 0,
     };
-    let (_, tags, _) = sift_pg_sys::pg_ap_tables();
     let mut cx = DeepWalkState {
         v: visitor,
         target,
         target_ast,
         skip_const_list,
-        tags_ptr: tags.as_ptr(),
-        tags_len: tags.len(),
-        layout: sift_pg_sys::pg_layout(),
         rewrite_codes: sift_pg_sys::pg_rewrite_codes(),
         err: None,
     };

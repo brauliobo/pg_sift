@@ -495,7 +495,10 @@ impl CteReadEvalHost for PgCteHost {
             stack_list: stack.raw,
             parents_top_first: parents_tf.raw,
             safe_queries: safe_queries.raw,
-            name_str: crate::plan::cte::leaf::cstr_string(name.raw),
+            // SAFETY: `name.raw` is null or a live NUL-terminated CTE name string.
+            name_str: crate::plan::cte::leaf::cstr_string(unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(name.raw.cast())
+            }),
             where_raises: where_raises_non_exact,
             is_jsonb_srf: Default::default(),
         }

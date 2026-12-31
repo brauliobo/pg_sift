@@ -47,60 +47,58 @@ pub fn node_tags(n: *mut sift_abi::PgNode) -> (u32, u8, u8) {
     (raw, ast, plan)
 }
 
-/// Compares two nullable NUL-terminated C string pointers without heap allocation.
+/// Compares two nullable NUL-terminated PG C string handles without heap allocation.
 #[inline]
-pub fn cstr_eq_u64(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> bool {
+pub fn cstr_eq_ref(
+    a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    b: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+) -> bool {
     if a == b {
         return true;
     }
-    let sa = if a.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-        unsafe { sift_pg_base::cstr::cstr_bytes(a.cast::<c_char>()) }
+    let bytes = |p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>| match p {
+        None => &[][..],
+        // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
+        Some(r) => unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) },
     };
-    let sb = if b.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: `b` is a valid NUL-terminated PG string pointer.
-        unsafe { sift_pg_base::cstr::cstr_bytes(b.cast::<c_char>()) }
-    };
-    sa == sb
+    bytes(a) == bytes(b)
 }
 
-/// Compares a nullable NUL-terminated C string pointer against a Rust `&str` without allocation.
+/// Compares a nullable NUL-terminated PG C string handle against a Rust `&str` without allocation.
 #[inline]
-pub fn cstr_eq_str(a: *mut sift_abi::PgNode, b: &str) -> bool {
-    if a.is_null() {
-        return b.is_empty();
+pub fn cstr_eq_str(a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>, b: &str) -> bool {
+    match a {
+        None => b.is_empty(),
+        // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
+        Some(r) => unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) == b.as_bytes() },
     }
-    // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-    unsafe { sift_pg_base::cstr::cstr_bytes(a.cast::<c_char>()) == b.as_bytes() }
 }
 
-/// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
+/// Reads a nullable C string address into a stack-backed `SmallStr` (zero heap alloc for PG names).
 #[inline]
 pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
-    small_cstr_ptr(crate::pg::u64_const::<PgNode>(p))
+    // SAFETY: `p` is 0 or a live NUL-terminated PG string pointer.
+    small_cstr_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::u64_const::<c_char>(p)) })
 }
 
-/// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
+/// Reads a nullable C string handle into a stack-backed `SmallStr` (zero heap alloc for PG names).
 #[inline]
-pub fn small_cstr_ptr(p: *const PgNode) -> sift_host::SmallStr {
-    if p.is_null() {
+pub fn small_cstr_ref(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> sift_host::SmallStr {
+    let Some(r) = p else {
         return sift_host::SmallStr::new();
-    }
-    // SAFETY: `p` is a valid NUL-terminated PG string pointer.
-    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p.cast::<c_char>()) };
+    };
+    // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(r.as_ptr().cast_const()) };
     sift_host::SmallStr::from_str_lossy_bytes(bytes)
 }
 
-/// Reads a nullable C string pointer into an owned Rust `String`.
-pub fn cstr_string(p: *const PgNode) -> String {
-    if p.is_null() {
+/// Reads a nullable C string handle into an owned Rust `String`.
+pub fn cstr_string(p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> String {
+    let Some(r) = p else {
         return String::new();
-    }
-    let cstr = unsafe { CStr::from_ptr(p.cast::<c_char>()) };
+    };
+    // SAFETY: `PgRef<'_, c_char>` borrows a live NUL-terminated PG C string.
+    let cstr = unsafe { CStr::from_ptr(r.as_ptr().cast_const()) };
     match cstr.to_str() {
         Ok(s) => s.to_owned(),
         Err(_) => cstr.to_string_lossy().into_owned(),
@@ -301,6 +299,9 @@ pub fn p_ptrs_to_list(ptrs: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
 }
 pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
     ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
+}
+pub fn p_i32s_to_bms(xs: &[i32]) -> Result<*mut PgNode, SiftError> {
+    xs.iter().try_fold(ptr::null_mut(), |bms, &x| p_bms_add(bms, x))
 }
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000

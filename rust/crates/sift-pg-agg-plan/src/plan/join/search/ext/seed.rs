@@ -471,7 +471,7 @@ pub(crate) fn handle_seed_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64
                 let mut col = CSiftAggCol::default();
                 let mut ok = false;
                 if varno == relid {
-                    ok = join_host::ext::plan_read_column(a.cast(), v.cast(), 0, (&raw mut col).cast())? != 0;
+                    ok = join_host::ext::plan_read_column(a.cast(), v.cast(), 0, &mut col)? != 0;
                 } else if !p1.relation.is_null() && varno == elem_relid {
                     ok = join_host::ext::unnest_column(a.cast(), v.cast(), (&raw mut col).cast())? != 0;
                 } else {

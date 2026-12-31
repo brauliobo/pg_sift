@@ -8,7 +8,7 @@ use crate::plan::cte::fold::folded_query_cached_rs;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     FD_Q_HAS_SRFS, FD_Q_JOINTREE, FD_Q_SETOPS, FD_RTR_RTI, NK_PARAM, NK_QUERY, NK_RTR, NK_SUBLINK, NK_SUBPLAN, NK_VAR,
-    fd_get, fd_ptr, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_list_free, p_u64s_to_list,
+    fd_get, fd_ptr, node_tags, p_bms_empty, p_bms_free, p_bms_member, p_list_free, p_u64s_to_list,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
@@ -16,7 +16,6 @@ use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::join::pg::u64_p;
 use core::cell::RefCell;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_plan_ir::cte::body_driver::{ColReachParams, run_col_reaches_rel};
@@ -72,10 +71,7 @@ impl PgAstHost for LeftHost<'_> {
                     out[0] = u64::from(run_target_series_nonempty_ex_rs(a, in_u64, b as u8, in_i32)?);
                 } else {
                     let oq = p_u64s_to_list(in_u64)?;
-                    let mut tr = ptr::null_mut::<PgNode>();
-                    for &x in in_i32 {
-                        tr = p_bms_add(tr, x)?;
-                    }
+                    let tr = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
                     let mut host = PgCteHost;
                     let ok =
                         run_series_nonempty_ex(&mut host, PgPtr::new(a_ptr), PgPtr::new(oq), b as u8, PgPtr::new(tr))?;

@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 !read::query_cte_list(parse).is_null(),
                 p4[2] != 0,
             ) {
-                fuse_plan_paths(sp)?;
+                fuse_plan_paths(&mut sp)?;
                 cpriv = crate::ile::host_spec::spec_pack_impl(spec)?.cast();
             }
             if !sp.ext.is_null() {

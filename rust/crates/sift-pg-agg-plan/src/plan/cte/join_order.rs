@@ -318,8 +318,9 @@ impl CteJoinOrderHost for PgCteHost {
         Ok(true)
     }
     fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32 {
-        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1)).cast::<sift_abi::PgNode>();
-        scan_origin_id_rs(rte)
+        let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1));
+        // SAFETY: `rtable` holds live `RangeTblEntry` nodes.
+        scan_origin_id_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()) })
     }
     fn origin_info(&self, origins: PgPtr, scan_id: i32) -> JoOriginInfo {
         if scan_id < 0 {

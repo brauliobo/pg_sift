@@ -30,7 +30,7 @@ struct PairCtx {
 }
 fn pair_source(p: *mut u8, n: *mut u8, out: &mut CSiftAggCol) -> Result<bool, SiftError> {
     if join_host::ext::result_type(0, 0, n.cast())?[3] != 0 {
-        return Ok(join_host::ext::pg_derived_col(p.cast(), n.cast(), ptr::from_mut(out).cast())? != 0);
+        return Ok(join_host::ext::pg_derived_col(p.cast(), n.cast(), out)? != 0);
     }
     let tag = pg_node_tag(n.cast())?;
     let p0 = join_host::structs::tail::aggregate_plan(p.cast())?;
@@ -52,7 +52,7 @@ fn pair_source(p: *mut u8, n: *mut u8, out: &mut CSiftAggCol) -> Result<bool, Si
     if tag != 1 {
         let relids = p_u64::<u8>(join_host::structs::relation(p_u64(p0[1]))?[1]);
         if bms_equal(pg_pull_varnos(p_u64(p0[0]), n.cast())?, relids.cast())?
-            && join_host::ext::read_of(p.cast(), n.cast(), ptr::from_mut(out).cast())? != 0
+            && join_host::ext::read_of(p.cast(), n.cast(), out)? != 0
             && out.src == 0
         {
             return Ok(true);
@@ -63,8 +63,8 @@ fn pair_source(p: *mut u8, n: *mut u8, out: &mut CSiftAggCol) -> Result<bool, Si
     if varlevelsup != 0 {
         return Ok(false);
     }
-    Ok(join_host::ext::plan_read_column(p.cast(), n.cast(), 1, ptr::from_mut(out).cast())? != 0
-        || join_host::ext::plan_doc_column(p.cast(), n.cast(), ptr::from_mut(out).cast())? != 0)
+    Ok(join_host::ext::plan_read_column(p.cast(), n.cast(), 1, out)? != 0
+        || join_host::ext::plan_doc_column(p.cast(), n.cast(), out)? != 0)
 }
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
     if n != 0 && pg_node_tag(p_u64(n))? == 1 {

@@ -58,7 +58,7 @@ pub fn sift_agg_plan_read_column(
     p: *mut sift_abi::PgNode,
     e: *mut sift_abi::PgNode,
     n: bool,
-    o: *mut sift_abi::PgNode,
+    o: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<bool, sift_host::SiftError> {
     plan_read_column_rs(p, e, n, o)
 }
@@ -71,7 +71,8 @@ pub unsafe extern "C" fn sift_agg_resolve_column(
     n: bool,
     o: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| resolve_column_rs(c, (e) as usize as u64, n, o))
+    // SAFETY: caller passes a live `CSiftAggCol` out pointer.
+    planner_entry(|| resolve_column_rs(c, (e) as usize as u64, n, unsafe { &mut *o.cast() }))
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut sift_abi::PgNode) {
     planner_entry(|| lateral_drop_unused_rs((q) as usize as u64))
@@ -466,7 +467,7 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = resolve_datum_col_rs(cx.cast(), (expr.cast_mut()) as usize as u64, numeric, column.cast())?;
+            *out = resolve_datum_col_rs(cx.cast(), (expr.cast_mut()) as usize as u64, numeric, &mut *column.cast())?;
             Ok(())
         })
     }
@@ -497,7 +498,13 @@ pub unsafe fn sift_cte_tuplestore_cost(
     s: *mut sift_abi::PgNode,
     sn: *mut sift_abi::PgNode,
 ) -> Result<f64, sift_host::SiftError> {
-    tuplestore_cost_rs(s, sn)
+    // SAFETY: caller passes live `PlannedStmt` and shared CTE name list pointers.
+    let (Some(stmt), shared) = (unsafe {
+        (sift_pg_base::pg::borrow::PgRef::from_raw(s), sift_pg_base::pg::borrow::PgListRef::from_raw(sn.cast()))
+    }) else {
+        return Ok(0.0);
+    };
+    tuplestore_cost_rs(stmt, shared)
 }
 pub unsafe fn sift_cte_wrap_rte_offset_zero(r: *mut sift_abi::PgNode) -> Result<(), sift_host::SiftError> {
     wrap_rte_offset_zero_rs(r.cast())

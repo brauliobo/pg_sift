@@ -48,7 +48,16 @@ pub unsafe extern "C" fn probe_once_relation_stats(
 ) -> bool {
     #[cfg(feature = "testing")]
     let rel = poison::set(stats);
-    let answered = planner_entry(|| probe_once_stats_hook_rs(root.cast(), rte, attnum, StatsSlot(stats)));
+    let answered = planner_entry(|| {
+        // SAFETY: PostgreSQL passes live `PlannerInfo` and `RangeTblEntry` pointers to `get_relation_stats_hook`.
+        let (root_r, rte_r) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(rte.cast()),
+            )
+        };
+        probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(stats))
+    });
     #[cfg(feature = "testing")]
     if !answered {
         poison::clear(stats, rel);

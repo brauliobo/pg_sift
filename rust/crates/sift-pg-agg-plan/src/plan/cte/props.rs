@@ -43,7 +43,8 @@ pub fn trunc_unit_year_or_finer_rs(n: *mut sift_abi::PgNode) -> Result<bool, Sif
     if ci.is_null != 0 || ci.ty as u32 != TEXTOID || ci.value == 0 {
         return Ok(false);
     }
-    let s = cstr_string(crate::pg::u64_const::<PgNode>(ci.value));
+    // SAFETY: `ci.value` is a live NUL-terminated string allocated by `pg::constant_value`.
+    let s = cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::u64_const(ci.value)) });
     pg::free(ci.value as *mut _)?;
     Ok(is_trunc_unit_year_or_finer(&s))
 }

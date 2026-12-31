@@ -45,7 +45,7 @@ use crate::plan::cte::leaf::{
     PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION, PG_SET_COMBINE_UNION, PG_SL_EXISTS, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_eq_str, cstr_string, fd_get, node_tags, p_bms_add,
     p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free, p_list_len,
-    p_list_make5, p_list_member_ptr, p_list_nth, p_list_slice, p_u64s_to_list, small_cstr_ptr,
+    p_list_make5, p_list_member_ptr, p_list_nth, p_list_slice, p_u64s_to_list, small_cstr_ref,
 };
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
@@ -356,12 +356,12 @@ impl PgAstHost for ReadHost {
                 out[0] = u64::from(independent_agg_branch_rs(a_ptr, stk, b_ptr, cte, c as u32, fl, fjl)?);
             }
             213 => {
-                let mut rr = ptr::null_mut::<PgNode>();
-                for &x in in_i32 {
-                    rr = p_bms_add(rr, x)?;
-                }
+                let rr = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
                 let rc = p_u64s_to_list(in_u64)?;
-                let cname = small_cstr_ptr(fd_ptr(b_ptr, FD_CTE_NAME));
+                // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
+                let cname = small_cstr_ref(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(b_ptr, FD_CTE_NAME).cast())
+                });
                 let ok = run_ref_in_reading(&mut h, PgPtr::new(a_ptr), &cname, PgPtr::new(rr), PgPtr::new(rc))?;
                 p_bms_free(rr);
                 p_list_free(rc);
@@ -624,8 +624,20 @@ impl PgAstHost for ReadHost {
                     _ => {}
                 }
             }
-            232 => out[0] = u64::from(cstr_eq_str(fd_ptr(a_ptr, FD_RTE_CTENAME), &self.name_str)),
-            233 => out[0] = u64::from(cstr_eq_str(fd_ptr(a_ptr, FD_CTE_NAME), &self.name_str)),
+            // SAFETY: `FD_RTE_CTENAME`/`FD_CTE_NAME` are null or live NUL-terminated CTE names.
+            232 => {
+                out[0] = u64::from(cstr_eq_str(
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(a_ptr, FD_RTE_CTENAME).cast()) },
+                    &self.name_str,
+                ))
+            }
+            // SAFETY: `FD_CTE_NAME` is null or a live NUL-terminated CTE name string.
+            233 => {
+                out[0] = u64::from(cstr_eq_str(
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(a_ptr, FD_CTE_NAME).cast()) },
+                    &self.name_str,
+                ))
+            }
             _ => {}
         }
         Ok(out)
@@ -687,7 +699,8 @@ fn run_try_one(
         owner,
         body,
         name_ptr,
-        name_str: cstr_string(name_ptr),
+        // SAFETY: `name_ptr` is null or a live NUL-terminated CTE name string on `cte`.
+        name_str: cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(name_ptr.cast()) }),
         raising,
         folded,
         safe_queries,

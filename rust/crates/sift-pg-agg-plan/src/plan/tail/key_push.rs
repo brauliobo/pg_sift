@@ -189,8 +189,7 @@ fn presence_qual(ap: &CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_ab
     )?;
     index_qual_impl(p, op)
 }
-fn filter_qual(ap: &CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let p = ptr::from_ref(ap).cast_mut();
+fn filter_qual(ap: &mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
         let vnos = throwing::varnos(ap.root.cast(), c, u64::MAX)?;
@@ -199,12 +198,13 @@ fn filter_qual(ap: &CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_abi:
         false
     };
     if on_elem {
-        return Ok(unsafe { crate::plan::unnest::elements_quals::elem_qual_inner(&mut *p.cast(), c, false) }?);
+        return Ok(unsafe { crate::plan::unnest::elements_quals::elem_qual_inner(ap, c, false) }?);
     }
     let pq = presence_qual(ap, c)?;
     if !pq.is_null() {
         return Ok(pq);
     }
+    let p = ptr::from_mut(ap);
     let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), (c) as usize as u64, true, true)?;
     index_qual_impl(p, jt)
 }
@@ -213,7 +213,7 @@ fn derived_qual(ap: &mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<*mut sift
         return Ok(ptr::null_mut());
     }
     let mut col = zero_col();
-    if !cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, false, (&raw mut col).cast())? {
+    if !cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, false, &mut col)? {
         return Ok(ptr::null_mut());
     }
     let slot = upsert_fcol_rs(&mut ap.spec, &col);

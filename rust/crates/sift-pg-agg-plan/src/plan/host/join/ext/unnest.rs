@@ -97,14 +97,14 @@ pub fn test_dim_keys_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftErr
 pub fn pg_derived_col(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::pg_derived_col_rs(a, b, false, value0)?))
 }
 pub fn read_of(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::read_of_rs(a, b, false, value0)?))
 }
@@ -112,14 +112,14 @@ pub fn plan_read_column(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
     value0: u64,
-    value1: *mut sift_abi::PgNode,
+    value1: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::plan_read_column_rs(a, b, value0 != 0, value1)?))
 }
 pub fn plan_doc_column(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::plan_doc_column_rs(a, crate::plan::join::pg::u64_p(b), value0)?))
 }

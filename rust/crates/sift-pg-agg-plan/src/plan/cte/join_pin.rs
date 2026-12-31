@@ -180,8 +180,18 @@ impl CteJoinPinHost for PgCteHost {
         let eref = client::read::rte_eref(rp);
         PinRteAliasInfo {
             alias_ptr: PgPtr::new(alias),
-            alias_name: if !alias.is_null() { cstr_string(fd_ptr(alias, FD_ALIAS_NAME)) } else { String::new() },
-            eref_aliasname: if !eref.is_null() { cstr_string(fd_ptr(eref, FD_ALIAS_NAME)) } else { String::new() },
+            alias_name: if !alias.is_null() {
+                // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
+                cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(alias, FD_ALIAS_NAME).cast()) })
+            } else {
+                String::new()
+            },
+            eref_aliasname: if !eref.is_null() {
+                // SAFETY: `FD_ALIAS_NAME` is null or a live NUL-terminated alias string.
+                cstr_string(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(fd_ptr(eref, FD_ALIAS_NAME).cast()) })
+            } else {
+                String::new()
+            },
         }
     }
     fn set_rte_origin_tag(&mut self, rte: PgPtr, name: &str) -> Result<(), SiftError> {
@@ -217,14 +227,9 @@ impl CteJoinPinHost for PgCteHost {
         run_cte_union_all(self, setops)
     }
 }
-pub fn scan_origin_id_rs(rte: *mut sift_abi::PgNode) -> i32 {
-    if rte.is_null() {
+pub fn scan_origin_id_rs(rte: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>) -> i32 {
+    let Some(nm) = rte.and_then(|r| r.alias()).and_then(|a| a.aliasname()).and_then(|s| s.to_str().ok()) else {
         return -1;
-    }
-    let al = fd_ptr(rte, FD_RTE_ALIAS);
-    if al.is_null() {
-        return -1;
-    }
-    let nm = cstr_string(fd_ptr(al, FD_ALIAS_NAME));
-    parse_scan_origin_id(&nm)
+    };
+    parse_scan_origin_id(nm)
 }

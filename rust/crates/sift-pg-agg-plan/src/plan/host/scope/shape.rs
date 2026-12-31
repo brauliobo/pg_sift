@@ -238,9 +238,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 24 => a.root = host_spec::ext_new_impl()?.cast(),
                 op @ (25 | 26) => {
                     let f = if op == 25 { plan_column_rs } else { plan_read_column_rs };
-                    a.action = u64::from(f(p0.cast(), p1.cast(), a.kind != 0, p2.cast())?);
+                    // SAFETY: `p2` points to a writable `CSiftAggCol` from the host request.
+                    a.action = u64::from(f(p0.cast(), p1.cast(), a.kind != 0, unsafe { &mut *p2.cast() })?);
                 }
-                27 => a.action = u64::from(plan_doc_column_rs(p0.cast(), (p1) as usize as u64, p2.cast())?),
+                // SAFETY: `p2` points to a writable `CSiftAggCol` from the host request.
+                27 => {
+                    a.action =
+                        u64::from(plan_doc_column_rs(p0.cast(), (p1) as usize as u64, unsafe { &mut *p2.cast() })?)
+                }
                 28 => a.action = u64::from(put_column(columns::column(plan_mut(p0.cast()), p1.cast())?, p2.cast())),
                 29 => {
                     a.root = (u2p(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
