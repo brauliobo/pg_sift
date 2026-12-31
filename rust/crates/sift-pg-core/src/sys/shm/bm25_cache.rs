@@ -1,6 +1,5 @@
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
+use core::ffi::c_void;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[inline]
@@ -15,180 +14,93 @@ fn order_to_score(order: u32) -> f32 {
     let bits = if (inverted & 0x8000_0000) != 0 { inverted & 0x7FFF_FFFF } else { !inverted };
     f32::from_bits(bits)
 }
-pub unsafe fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut u8) {
-    let o = score_order(score).to_be_bytes();
-    let k = key.to_be_bytes();
-    let r = root.to_be_bytes();
-    unsafe {
-        sift_pg_base::guard::copy_opt(o.as_ptr(), dst, 4);
-        sift_pg_base::guard::copy_opt(k.as_ptr(), dst.add(4), 8);
-        sift_pg_base::guard::copy_opt(r.as_ptr(), dst.add(12), 8);
-    }
+pub const HIT_BYTES: usize = 20;
+/// A hit as bytes that sort by falling score, then by key.
+pub fn hit_to_bytes(key: u64, root: u64, score: f32) -> [u8; HIT_BYTES] {
+    let mut raw = [0; HIT_BYTES];
+    raw[..4].copy_from_slice(&score_order(score).to_be_bytes());
+    raw[4..12].copy_from_slice(&key.to_be_bytes());
+    raw[12..].copy_from_slice(&root.to_be_bytes());
+    raw
 }
-pub unsafe fn sift_rs_hitspill_decode(src: *const u8, key: *mut u64, root: *mut u64, score: *mut f32) {
-    unsafe {
-        let mut o = [0u8; 4];
-        let mut k = [0u8; 8];
-        let mut r = [0u8; 8];
-        sift_pg_base::guard::copy_opt(src, o.as_mut_ptr(), 4);
-        sift_pg_base::guard::copy_opt(src.add(4), k.as_mut_ptr(), 8);
-        sift_pg_base::guard::copy_opt(src.add(12), r.as_mut_ptr(), 8);
-        *score = order_to_score(u32::from_be_bytes(o));
-        if !key.is_null() {
-            *key = u64::from_be_bytes(k);
-        }
-        if !root.is_null() {
-            *root = u64::from_be_bytes(r);
-        }
-    }
+/// The key, the root and the score of a hit.
+pub fn hit_from_bytes(raw: &[u8; HIT_BYTES]) -> (u64, u64, f32) {
+    let number = |bytes: &[u8]| bytes.iter().fold(0, |sum, &byte| sum << 8 | u64::from(byte));
+    (number(&raw[4..12]), number(&raw[12..]), order_to_score(number(&raw[..4]) as u32))
 }
 const SEMI_ENTRIES: usize = 16;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSemiSlot {
-    pub cx: *mut sift_abi::HostMemCtx,
+/// Which keys of which table a set holds, for one state of the table.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SemiKey {
     pub dim: u32,
     pub attno: i16,
-    pub _pad: u16,
-    pub quals: *const c_char,
+    pub quals: Box<[u8]>,
     pub xmax: u64,
+}
+impl SemiKey {
+    pub fn new(dim: u32, attno: i16, quals: &[u8], xmax: u64) -> Self {
+        Self { dim, attno, quals: quals.into(), xmax }
+    }
+}
+/// A kept set of keys. What it points to lives in `cx`.
+#[derive(Clone, Debug)]
+pub struct SemiSlot {
+    pub key: SemiKey,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub vis: *mut c_void,
-    pub nset: i32,
-    pub _pad2: u32,
-    pub set: *const i64,
+    pub set: *const [i64],
     pub used: u64,
 }
-impl Default for CSemiSlot {
-    fn default() -> Self {
-        Self {
-            cx: ptr::null_mut(),
-            dim: 0,
-            attno: 0,
-            _pad: 0,
-            quals: ptr::null(),
-            xmax: 0,
-            vis: ptr::null_mut(),
-            nset: 0,
-            _pad2: 0,
-            set: ptr::null(),
-            used: 0,
-        }
-    }
-}
 sift_pg_base::pg_backend_local! {
-    static SEMI_ENTS: RefCell<[CSemiSlot; SEMI_ENTRIES]> = RefCell::new([CSemiSlot::default(); SEMI_ENTRIES]);
+    static SEMI_ENTS: RefCell<[Option<SemiSlot>; SEMI_ENTRIES]> = const { RefCell::new([const { None }; SEMI_ENTRIES]) };
 }
 pub fn sift_rs_semi_oldest() -> u64 {
-    SEMI_ENTS.with(|cell| {
-        let ents = cell.borrow();
-        let mut oldest = u64::MAX;
-        for e in ents.iter() {
-            if !e.cx.is_null() && e.used < oldest {
-                oldest = e.used;
-            }
-        }
-        oldest
+    SEMI_ENTS.with(|slots| slots.borrow().iter().flatten().map(|slot| slot.used).min().unwrap_or(u64::MAX))
+}
+/// Forgets the set that was not used for the longest time. The caller deletes the context.
+pub fn sift_rs_semi_evict_one() -> Option<*mut sift_abi::HostMemCtx> {
+    SEMI_ENTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let oldest =
+            slots.iter_mut().filter(|slot| slot.is_some()).min_by_key(|slot| slot.as_ref().map(|slot| slot.used))?;
+        oldest.take().map(|slot| slot.cx)
     })
 }
-pub fn sift_rs_semi_evict_one() -> *mut c_void {
-    SEMI_ENTS
-        .with(|cell| {
-            let mut ents = cell.borrow_mut();
-            let mut victim: Option<usize> = None;
-            for (i, e) in ents.iter().enumerate() {
-                if !e.cx.is_null() && victim.is_none_or(|v| e.used < ents[v].used) {
-                    victim = Some(i);
-                }
-            }
-            if let Some(v) = victim {
-                let cx = ents[v].cx;
-                ents[v] = CSemiSlot::default();
-                cx
-            } else {
-                ptr::null_mut()
-            }
-        })
-        .cast()
-}
-pub struct SiftRsSemiFindArgs {
-    pub dim: u32,
-    pub attno: i16,
-    pub quals: *const c_char,
-    pub xmax: u64,
-    pub snap: *mut sift_abi::HostSnap,
-    pub vis_eq: unsafe fn(*const c_void, *mut sift_abi::HostSnap) -> bool,
-    pub tick: u64,
-    pub out_set: *mut *const i64,
-    pub out_nset: *mut i32,
-}
-impl core::fmt::Debug for SiftRsSemiFindArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsSemiFindArgs").finish_non_exhaustive()
-    }
-}
-pub unsafe fn sift_rs_semi_find(
-    SiftRsSemiFindArgs { dim, attno, quals, xmax, snap, vis_eq, tick, out_set, out_nset }: SiftRsSemiFindArgs,
-) -> bool {
-    unsafe {
-        if quals.is_null() {
-            return false;
-        }
-        let target_q = CStr::from_ptr(quals);
-        SEMI_ENTS.with(|cell| {
-            let mut ents = cell.borrow_mut();
-            for e in ents.iter_mut() {
-                if !e.cx.is_null()
-                    && e.dim == dim
-                    && e.attno == attno
-                    && e.xmax == xmax
-                    && vis_eq(e.vis, snap)
-                    && !e.quals.is_null()
-                    && CStr::from_ptr(e.quals) == target_q
-                {
-                    if tick != 0 {
-                        e.used = tick;
-                    }
-                    sift_pg_base::guard::write_opt(out_set, e.set);
-                    sift_pg_base::guard::write_opt(out_nset, e.nset);
-                    return true;
-                }
-            }
-            false
-        })
-    }
-}
-pub fn sift_rs_semi_insert(slot: &CSemiSlot) -> i32 {
-    let fresh = *slot;
-    SEMI_ENTS.with(|cell| {
-        let mut ents = cell.borrow_mut();
-        for (i, e) in ents.iter_mut().enumerate() {
-            if e.cx.is_null() {
-                *e = fresh;
-                return i as i32;
-            }
-        }
-        -1
+/// The set of `key` if `sees_same` holds for its `vis`. A `tick` marks it as used then.
+pub fn sift_rs_semi_find(
+    key: &SemiKey,
+    tick: Option<u64>,
+    sees_same: impl Fn(*const c_void) -> bool,
+) -> Option<*const [i64]> {
+    SEMI_ENTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let slot = slots.iter_mut().flatten().find(|slot| slot.key == *key && sees_same(slot.vis))?;
+        slot.used = tick.unwrap_or(slot.used);
+        Some(slot.set)
     })
 }
-pub fn sift_rs_semi_clear_slot(idx: i32) {
-    if (0..SEMI_ENTRIES as i32).contains(&idx) {
-        SEMI_ENTS.with(|cell| {
-            cell.borrow_mut()[idx as usize] = CSemiSlot::default();
-        });
-    }
+/// The place of the new set, or the set again when all places are taken.
+pub fn sift_rs_semi_insert(slot: SemiSlot) -> Result<usize, SemiSlot> {
+    SEMI_ENTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let Some(at) = slots.iter().position(Option::is_none) else { return Err(slot) };
+        slots[at] = Some(slot);
+        Ok(at)
+    })
 }
+pub fn sift_rs_semi_clear_slot(at: usize) {
+    SEMI_ENTS.with(|slots| slots.borrow_mut()[at] = None);
+}
+/// Which bytes of which file an object holds.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-struct SegKey {
-    spc_oid: u32,
-    db_oid: u32,
-    rel_number: u32,
-    generation: u64,
-    id: u64,
-    size: usize,
-    kind: i32,
+pub struct SegKey {
+    pub file: RelFileLocator,
+    pub generation: u64,
+    pub id: u64,
+    pub size: usize,
+    pub kind: i32,
 }
 struct SegEnt {
-    id_handle: u64,
     key: SegKey,
     obj: *mut c_void,
     pins: i32,
@@ -196,212 +108,129 @@ struct SegEnt {
     stale: bool,
     used: u64,
 }
+#[derive(Default)]
 struct SegCacheState {
-    next_id: u64,
+    last_id: u64,
     bytes: usize,
     by_id: HashMap<u64, SegEnt>,
     by_key: HashMap<SegKey, u64>,
     lru: VecDeque<u64>,
 }
 impl SegCacheState {
-    fn new() -> Self {
-        Self { next_id: 1, bytes: 0, by_id: HashMap::new(), by_key: HashMap::new(), lru: VecDeque::new() }
-    }
     fn remove_lru(&mut self, id: u64) {
-        if let Some(pos) = self.lru.iter().position(|&x| x == id) {
-            self.lru.remove(pos);
+        if let Some(at) = self.lru.iter().position(|&other| other == id) {
+            self.lru.remove(at);
         }
     }
-    fn drop_ent(&mut self, id: u64) -> *mut c_void {
+    fn drop_ent(&mut self, id: u64) -> Option<*mut c_void> {
         self.remove_lru(id);
-        let Some(e) = self.by_id.remove(&id) else {
-            return ptr::null_mut();
-        };
-        if !e.stale {
-            self.by_key.remove(&e.key);
+        let ent = self.by_id.remove(&id)?;
+        if !ent.stale {
+            self.by_key.remove(&ent.key);
         }
-        self.bytes = self.bytes.saturating_sub(e.key.size);
-        e.obj
+        self.bytes = self.bytes.saturating_sub(ent.key.size);
+        Some(ent.obj)
     }
 }
 sift_pg_base::pg_backend_local! {
-    static SEG_CACHE: RefCell<SegCacheState> = RefCell::new(SegCacheState::new());
+    static SEG_CACHE: RefCell<SegCacheState> = RefCell::default();
 }
-#[inline]
-fn make_seg_key(loc: RelFileLocator, generation: u64, id: u64, size: usize, kind: i32) -> SegKey {
-    SegKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, generation, id, size, kind }
+/// An object that stays in the cache until it is unpinned.
+#[derive(Copy, Clone, Debug)]
+pub struct Pinned {
+    /// Never 0.
+    pub handle: u64,
+    pub obj: *mut c_void,
+    pub ready: bool,
 }
-#[derive(Debug)]
-pub struct SiftRsSegcacheLookupPinArgs<'a0, 'a1> {
-    pub loc: *const RelFileLocator,
-    pub generation: u64,
-    pub id: u64,
-    pub size: usize,
-    pub kind: i32,
-    pub tick: u64,
-    pub out_obj: &'a0 mut *mut c_void,
-    pub out_ready: &'a1 mut bool,
+pub fn sift_rs_segcache_lookup_pin(key: &SegKey, tick: u64) -> Option<Pinned> {
+    SEG_CACHE.with(|cache| {
+        let cache = &mut *cache.borrow_mut();
+        let handle = *cache.by_key.get(key)?;
+        let ent = cache.by_id.get_mut(&handle)?;
+        ent.used = tick;
+        ent.pins += 1;
+        let (pinned, was_free) = (Pinned { handle, obj: ent.obj, ready: ent.ready }, ent.pins == 1);
+        if was_free {
+            cache.remove_lru(handle);
+        }
+        Some(pinned)
+    })
 }
-pub unsafe fn sift_rs_segcache_lookup_pin(
-    SiftRsSegcacheLookupPinArgs {
-        loc,
-        generation,
-        id,
-        size,
-        kind,
-        tick,
-        out_obj,
-        out_ready,
-    }: SiftRsSegcacheLookupPinArgs<'_, '_>,
-) -> u64 {
-    unsafe {
-        let key = make_seg_key(*loc, generation, id, size, kind);
-        SEG_CACHE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let Some(&hid) = st.by_key.get(&key) else {
-                return 0;
-            };
-            let was_zero = st.by_id.get(&hid).is_some_and(|e| e.pins == 0);
-            if was_zero {
-                st.remove_lru(hid);
-            }
-            if let Some(e) = st.by_id.get_mut(&hid) {
-                e.used = tick;
-                e.pins += 1;
-                *out_obj = e.obj;
-                *out_ready = e.ready;
-                return e.id_handle;
-            }
-            0
-        })
-    }
-}
-pub unsafe fn sift_rs_segcache_insert_pin(
-    loc: *const RelFileLocator,
-    generation: u64,
-    id: u64,
-    size: usize,
-    kind: i32,
-    obj: *mut c_void,
-    tick: u64,
-) -> u64 {
-    let key = make_seg_key(unsafe { *loc }, generation, id, size, kind);
-    SEG_CACHE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let hid = st.next_id;
-        st.next_id += 1;
-        st.bytes = st.bytes.saturating_add(size);
-        st.by_key.insert(key, hid);
-        st.by_id.insert(hid, SegEnt { id_handle: hid, key, obj, pins: 1, ready: false, stale: false, used: tick });
-        hid
+pub fn sift_rs_segcache_insert_pin(key: SegKey, obj: *mut c_void, tick: u64) -> Pinned {
+    SEG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.last_id += 1;
+        let handle = cache.last_id;
+        cache.bytes = cache.bytes.saturating_add(key.size);
+        cache.by_key.insert(key, handle);
+        cache.by_id.insert(handle, SegEnt { key, obj, pins: 1, ready: false, stale: false, used: tick });
+        Pinned { handle, obj, ready: false }
     })
 }
 pub fn sift_rs_segcache_ready(handle: u64) {
-    if handle == 0 {
-        return;
-    }
-    SEG_CACHE.with(|cell| {
-        if let Some(e) = cell.borrow_mut().by_id.get_mut(&handle) {
-            e.ready = true;
+    SEG_CACHE.with(|cache| {
+        if let Some(ent) = cache.borrow_mut().by_id.get_mut(&handle) {
+            ent.ready = true;
         }
     });
 }
-pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> *mut c_void {
-    SEG_CACHE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let drop_now = {
-            let Some(e) = st.by_id.get_mut(&handle) else {
-                return ptr::null_mut();
-            };
-            e.pins -= 1;
-            if e.pins > 0 {
-                return ptr::null_mut();
-            }
-            if e.stale || !e.ready {
-                true
-            } else {
-                e.used = tick;
-                false
-            }
-        };
-        if drop_now {
-            st.drop_ent(handle)
-        } else {
-            st.lru.push_back(handle);
-            ptr::null_mut()
+/// The object if the cache does not keep it. The caller frees it.
+pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> Option<*mut c_void> {
+    SEG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let ent = cache.by_id.get_mut(&handle)?;
+        ent.pins -= 1;
+        if ent.pins > 0 {
+            return None;
         }
+        if ent.stale || !ent.ready {
+            return cache.drop_ent(handle);
+        }
+        ent.used = tick;
+        cache.lru.push_back(handle);
+        None
     })
 }
-pub fn sift_rs_segcache_abort_new(handle: u64) -> *mut c_void {
-    SEG_CACHE.with(|cell| cell.borrow_mut().drop_ent(handle))
+pub fn sift_rs_segcache_abort_new(handle: u64) -> Option<*mut c_void> {
+    SEG_CACHE.with(|cache| cache.borrow_mut().drop_ent(handle))
 }
 pub fn sift_rs_segcache_oldest() -> u64 {
-    SEG_CACHE.with(|cell| {
-        let st = cell.borrow();
-        st.lru.front().and_then(|id| st.by_id.get(id)).map_or(u64::MAX, |e| e.used)
+    SEG_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        cache.lru.front().and_then(|id| cache.by_id.get(id)).map_or(u64::MAX, |ent| ent.used)
     })
 }
-pub fn sift_rs_segcache_evict_one() -> *mut c_void {
-    SEG_CACHE.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(&hid) = st.lru.front() else {
-            return ptr::null_mut();
-        };
-        st.drop_ent(hid)
+/// Removes the object that nobody used for the longest time. The caller frees it.
+pub fn sift_rs_segcache_evict_one() -> Option<*mut c_void> {
+    SEG_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let oldest = *cache.lru.front()?;
+        cache.drop_ent(oldest)
     })
 }
-pub unsafe fn sift_rs_segcache_has(
-    loc: *const RelFileLocator,
-    generation: u64,
-    id: u64,
-    size: usize,
-    kind: i32,
-) -> bool {
-    let key = make_seg_key(unsafe { *loc }, generation, id, size, kind);
-    SEG_CACHE.with(|cell| {
-        let st = cell.borrow();
-        st.by_key.get(&key).and_then(|hid| st.by_id.get(hid)).is_some_and(|e| e.ready)
+pub fn sift_rs_segcache_has(key: &SegKey) -> bool {
+    SEG_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        cache.by_key.get(key).and_then(|id| cache.by_id.get(id)).is_some_and(|ent| ent.ready)
     })
 }
-pub unsafe fn sift_rs_segcache_drop_file(loc: *const RelFileLocator, free_obj: unsafe fn(*mut c_void)) {
-    unsafe {
-        let target = *loc;
-        let to_free: Vec<*mut c_void> = SEG_CACHE.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let matching: Vec<u64> = st
-                .by_id
-                .values()
-                .filter(|e| {
-                    !e.stale
-                        && e.key.spc_oid == target.spc_oid
-                        && e.key.db_oid == target.db_oid
-                        && e.key.rel_number == target.rel_number
-                })
-                .map(|e| e.id_handle)
-                .collect();
-            let mut freed = Vec::new();
-            for hid in matching {
-                let pinned = st.by_id.get(&hid).is_some_and(|e| e.pins > 0);
-                if pinned {
-                    if let Some(e) = st.by_id.get_mut(&hid) {
-                        e.stale = true;
-                        let k = e.key;
-                        st.by_key.remove(&k);
-                    }
-                } else {
-                    let obj = st.drop_ent(hid);
-                    if !obj.is_null() {
-                        freed.push(obj);
-                    }
-                }
+/// Forgets a file. The caller frees the objects; those still in use come out of their last unpin.
+pub fn sift_rs_segcache_drop_file(file: RelFileLocator) -> Vec<*mut c_void> {
+    SEG_CACHE.with(|cache| {
+        let cache = &mut *cache.borrow_mut();
+        let mut unused = Vec::new();
+        for (&id, ent) in cache.by_id.iter_mut().filter(|(_, ent)| !ent.stale && ent.key.file == file) {
+            if ent.pins > 0 {
+                ent.stale = true;
+                cache.by_key.remove(&ent.key);
+            } else {
+                unused.push(id);
             }
-            freed
-        });
-        for obj in to_free {
-            free_obj(obj);
         }
-    }
+        unused.into_iter().filter_map(|id| cache.drop_ent(id)).collect()
+    })
 }
 pub fn sift_rs_segcache_bytes() -> usize {
-    SEG_CACHE.with(|cell| cell.borrow().bytes)
+    SEG_CACHE.with(|cache| cache.borrow().bytes)
 }

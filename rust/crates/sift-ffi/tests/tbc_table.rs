@@ -4,17 +4,6 @@ use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_decode;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_encode;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_drop_file;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_evict_one;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_has;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_insert_pin;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_oldest;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_ready;
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_unpin;
-use sift_pg_core::sys::shm::bm25_cache::{SiftRsSegcacheLookupPinArgs, sift_rs_segcache_lookup_pin};
 use sift_pg_core::sys::shm::bm25_eval_par::{
     CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
 };
@@ -29,7 +18,6 @@ use sift_pg_core::sys::shm::col_track::sift_rs_ioss_remove;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_swap_cur;
 use sift_pg_runtime::shm::lease::sift_lease_slot_count;
 use sift_pg_runtime::shm::tbl_vm_lease::sift_rs_vm_fractions;
-use sift_shm::RelFileLocator;
 
 #[test]
 fn shm_lease_slot_scaling() {
@@ -111,57 +99,6 @@ fn bm25_leaf_estimates_and_pg_caches() {
     assert!(unsafe { sift_rs_eval_field_avgs(2, 2, 2, sf.as_ptr(), wf.as_ptr(), avgs.as_mut_ptr()) });
     assert!((avgs[0] - 5.0).abs() < 1e-6);
     assert!((avgs[1] - 10.0).abs() < 1e-6);
-
-    // HitSpill big-endian round-trip and descending score order.
-    let mut b1 = [0u8; 20];
-    let mut b2 = [0u8; 20];
-    // SAFETY: 20-byte buffers.
-    unsafe {
-        sift_rs_hitspill_encode(10, 20, 3.25, b1.as_mut_ptr());
-        sift_rs_hitspill_encode(10, 20, 1.50, b2.as_mut_ptr());
-        assert!(b1 < b2);
-        let (mut k, mut r, mut s) = (0u64, 0u64, 0.0f32);
-        sift_rs_hitspill_decode(b1.as_ptr(), &mut k, &mut r, &mut s);
-        assert_eq!((k, r, s), (10, 20, 3.25));
-    }
-
-    // SegCache insert/pin/unpin/evict/drop_file lifecycle.
-    let loc = RelFileLocator { spc_oid: 1663, db_oid: 5, rel_number: 99999 };
-    let mut dummy = 42u64;
-    let obj_ptr = (&mut dummy as *mut u64).cast();
-    // SAFETY: `loc` is valid and `obj_ptr` is not freed by our dummy callback.
-    unsafe {
-        let h = sift_rs_segcache_insert_pin(&loc, 7, 1, 128, 1, obj_ptr, 100);
-        assert!(h > 0);
-        assert_eq!(sift_rs_segcache_bytes(), 128);
-        assert!(!sift_rs_segcache_has(&loc, 7, 1, 128, 1));
-        sift_rs_segcache_ready(h);
-        assert!(sift_rs_segcache_has(&loc, 7, 1, 128, 1));
-        let mut out_o = core::ptr::null_mut();
-        let mut out_r = false;
-        assert_eq!(
-            sift_rs_segcache_lookup_pin(SiftRsSegcacheLookupPinArgs {
-                loc: &loc,
-                generation: 7,
-                id: 1,
-                size: 128,
-                kind: 1,
-                tick: 101,
-                out_obj: &mut out_o,
-                out_ready: &mut out_r
-            }),
-            h
-        );
-        assert!(out_r);
-        assert_eq!(out_o, obj_ptr);
-        assert!(sift_rs_segcache_unpin(h, 102).is_null());
-        assert!(sift_rs_segcache_unpin(h, 103).is_null());
-        assert_eq!(sift_rs_segcache_oldest(), 103);
-        assert_eq!(sift_rs_segcache_evict_one(), obj_ptr);
-        assert_eq!(sift_rs_segcache_bytes(), 0);
-        unsafe fn nop_free(_: *mut core::ffi::c_void) {}
-        sift_rs_segcache_drop_file(&loc, nop_free);
-    }
 }
 
 #[test]
