@@ -173,7 +173,9 @@ pub struct HeapTidTracker {
     extra: HashSet<u64>,
     count: usize,
     cap: usize,
+    from: u32,
     cut: u32,
+    twice: Option<u64>,
     recheck: Vec<u64>,
     recheck_cap: usize,
 }
@@ -188,13 +190,23 @@ impl HeapTidTracker {
             extra: HashSet::new(),
             count: 0,
             cap,
+            from: 0,
             cut: u32::MAX,
+            twice: None,
             recheck: Vec::new(),
             recheck_cap,
         }
     }
 
     fn insert_tid(&mut self, tid: u64) {
+        let known = self.count;
+        self.add_tid(tid);
+        if self.count == known {
+            self.twice = Some(self.twice.map_or(tid, |first| first.min(tid)));
+        }
+    }
+
+    fn add_tid(&mut self, tid: u64) {
         let blk = (tid >> 16) as u32;
         let off = (tid & 0xFFFF) as u16;
         if off < 64 {
@@ -293,22 +305,39 @@ impl HeapTidTracker {
             if ((word >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let blk = (tid >> 16) as u32;
-            if blk >= self.cut {
-                continue;
-            }
-            if self.count >= self.cap {
-                self.apply_cut();
-                if blk >= self.cut {
-                    continue;
-                }
-            }
+            self.mark_live(tid);
+        }
+    }
+
+    /// Notes the address of a live row, if this pass keeps it.
+    pub fn mark_live(&mut self, tid: u64) {
+        let blk = (tid >> 16) as u32;
+        if self.count >= self.cap && (self.from..self.cut).contains(&blk) {
+            self.apply_cut();
+        }
+        if (self.from..self.cut).contains(&blk) {
             self.insert_tid(tid);
         }
     }
 
-    /// Finalizes the index pass before scanning the heap.
-    pub fn finish_index_pass(&mut self) {}
+    /// The least address noted for more than one live row.
+    pub const fn stored_twice(&self) -> Option<u64> {
+        self.twice
+    }
+
+    /// Makes room for the addresses that did not fit, and says whether there are any: the rows are then noted again.
+    pub fn next_pass(&mut self) -> bool {
+        if self.cut == u32::MAX {
+            return false;
+        }
+        self.from = self.cut;
+        self.cut = u32::MAX;
+        self.count = 0;
+        self.lo.clear();
+        self.hi.clear();
+        self.extra.clear();
+        true
+    }
 
     /// Checks one live heap TID against the kept set or queues it for recheck.
     pub fn check_heap_tid(&mut self, tid: u64) -> HeapTidAction {

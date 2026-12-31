@@ -1,0 +1,28 @@
+use sift_f2_part::f2_check::HeapTidTracker;
+
+fn least_twice(cap: usize, tids: &[u64]) -> (Option<u64>, usize) {
+    let mut tracker = HeapTidTracker::new(cap, 1);
+    for pass in 1.. {
+        tids.iter().for_each(|&tid| tracker.mark_live(tid));
+        if tracker.stored_twice().is_some() || !tracker.next_pass() {
+            return (tracker.stored_twice(), pass);
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn an_address_noted_twice_is_found_however_little_fits() {
+    let tid = |row: u64| (row / 200) << 16 | (row % 200 * 2 + 1);
+    let mut tids: Vec<u64> = (0..4000).map(|row| tid(row * 7919 % 4000)).collect();
+    for cap in [450, 1000, 10_000] {
+        let (twice, passes) = least_twice(cap, &tids);
+        assert_eq!((twice, passes > 1), (None, cap < 4000), "{cap}");
+    }
+    for row in [3999, 2100, 5] {
+        tids.push(tid(row));
+        for cap in [450, 1000, 10_000] {
+            assert_eq!(least_twice(cap, &tids).0, Some(tid(row)), "{cap}");
+        }
+    }
+}

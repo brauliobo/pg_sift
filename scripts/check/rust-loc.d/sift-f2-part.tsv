@@ -1,4 +1,5 @@
-10182
+10206
 +65	bug fix: packed parts with compressed sections and the readers of a derived list were refused
 +18	preagg_stored_read_cost in PostgreSQL cost units
 +1	bug fix: damage in a part header is reported for its index
++24	bug fix: sift.check reports rows that are stored twice

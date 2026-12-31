@@ -1,4 +1,5 @@
 use super::*;
+use crate::f2::manifest::core_f2_wrap::{sift_f2_pg_rel_is_derived, sift_f2_pg_rel_is_index};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
@@ -8,10 +9,12 @@ use crate::guard::{opt_slice, run_ffi};
 use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
+use core::ops::ControlFlow;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
+use sift_pg_base::pg::{Pg, TableRow, TableRows};
 use sift_pg_base::zero::FromZeros;
 unsafe fn run_key_units_impl(
     rel: *mut HostRel,
@@ -163,6 +166,9 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
         }
         run_res?;
         sift_rs_f2_check_objects(rel)?;
+        if !sift_f2_pg_rel_is_index(rel) && !sift_f2_pg_rel_is_derived(rel) {
+            check_addresses(&*rel)?;
+        }
         sift_mem_trim_os();
         let text = format!("parts={} granules={} rows={} exact\0", counts.parts, counts.granules, counts.rows);
         let out = pg_alloc_cur(text.len(), false)?;
@@ -220,6 +226,32 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_voi
         unsafe { (*tracker.cast::<HeapTidTracker>()).clear_recheck() };
     });
 }
+fn expect_stored_once(tracker: &HeapTidTracker) -> Result<(), SiftError> {
+    tracker.stored_twice().map_or(Ok(()), |tid| {
+        let (block, offset) = (tid >> 16, tid & 0xFFFF);
+        Err(corrupt_err(format!("The row at address ({block},{offset}) is stored more than once.")))
+    })
+}
+/// Reads the addresses of the rows as often as memory asks for, and takes each of them once.
+unsafe fn check_addresses(table: &HostRel) -> Result<(), SiftError> {
+    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2).clamp(64 * 1024, 256 << 20);
+    let mut tracker = HeapTidTracker::new(budget / size_of::<u64>(), 1);
+    loop {
+        // SAFETY: the caller has the table open and locked, and a snapshot is active.
+        let rows = unsafe { TableRows::new(table.as_ptr().cast(), ptr::null_mut()) };
+        let note = |_: Pg<'_>, row: TableRow<'_>| {
+            let (block, offset) = row.address();
+            tracker.mark_live(u64::from(block) << 16 | u64::from(offset));
+            ControlFlow::Continue(())
+        };
+        // SAFETY: `note` owns nothing.
+        unsafe { rows.scan(None, note) }?;
+        expect_stored_once(&tracker)?;
+        if !tracker.next_pass() {
+            return Ok(());
+        }
+    }
+}
 unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let (mut heap, mut snap, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0i64);
@@ -228,13 +260,25 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         let _close = HeapCloseGuard { heap: heap.cast(), snap, moves: moves.cast() };
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
         let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
-        let tr_ptr = (&raw mut tracker).cast();
-        sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr))?;
+        let scan_index = |tracker: &mut HeapTidTracker| -> Result<(), SiftError> {
+            let noted = ptr::from_mut(tracker).cast();
+            sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, noted))?;
+            expect_stored_once(tracker)
+        };
+        scan_index(&mut tracker)?;
         sift_mem_trim_os();
-        tracker.finish_index_pass();
         sift_f2s3_chk_test_bump(1, 1);
-        sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(
+            heap.cast(),
+            index,
+            snap,
+            (&raw mut tracker).cast(),
+            moves
+        ))?;
         sift_f2s3_chk_test_bump(2, 1);
+        while tracker.next_pass() {
+            scan_index(&mut tracker)?;
+        }
         Ok(())
     }
 }

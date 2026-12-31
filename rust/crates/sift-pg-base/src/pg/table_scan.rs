@@ -126,6 +126,14 @@ impl<'r> TableRow<'r> {
         Self { slot, borrow: PhantomData }
     }
 
+    /// The block and the offset where the row is stored.
+    #[inline]
+    pub fn address(self) -> (u32, u16) {
+        // SAFETY: the slot holds a row for the borrow.
+        let address = unsafe { (*self.slot).tts_tid };
+        (u32::from(address.ip_blkid.bi_hi) << 16 | u32::from(address.ip_blkid.bi_lo), address.ip_posid)
+    }
+
     /// The value of a column, or `None` for NULL. Raises an error for a column the table does not have.
     #[inline]
     pub fn value(self, _: Pg<'_>, attribute: i16) -> Option<RowValue<'r>> {

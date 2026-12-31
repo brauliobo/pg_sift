@@ -176,6 +176,39 @@ SELECT * FROM sift.check('orders_col', true);     -- also cross-checks every row
 
 Zero rows means sound. Passing `heapallindexed => true` compares index contents against the heap within `maintenance_work_mem`.
 
+**`The row at address (b,o) is stored more than once.`** A table names each row by its address (`ctid`), so two live rows at one address are one row stored twice. When such a row has a large value, the check may stop first at `Block N is named twice: as a wide value and as a wide value.` Release candidates of 6.0 up to rc22 could do that when a statement failed, was cancelled or timed out inside a savepoint or a PL/pgSQL `EXCEPTION` block, and its transaction then committed. Aggregates over a sequential scan count such a row twice. `VACUUM FULL` keeps both copies, and `DELETE` removes both. An index of a heap table is repaired by `REINDEX INDEX CONCURRENTLY`; it is checked with `heapallindexed => true`. In a table, take one copy of each such row, delete both, and insert it again, with all columns except generated ones:
+
+```sql
+BEGIN;
+LOCK TABLE orders IN ACCESS EXCLUSIVE MODE;
+SET LOCAL session_replication_role = replica;   -- no triggers, and no cascades to referring tables
+SET LOCAL enable_indexscan = off;               -- an index finds only one of the copies
+SET LOCAL enable_indexonlyscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE TEMP TABLE stored_twice ON COMMIT DROP AS
+    SELECT DISTINCT ON (ctid) ctid AS address, * FROM orders
+    WHERE ctid IN (SELECT ctid FROM orders GROUP BY ctid HAVING count(*) > 1)
+    ORDER BY ctid, num_nulls(customer, total);   -- one of the copies may lack its large values: keep the other
+DELETE FROM orders t USING stored_twice s WHERE t.ctid = s.address;
+INSERT INTO orders (id, customer, total) OVERRIDING SYSTEM VALUE SELECT id, customer, total FROM stored_twice;
+COMMIT;
+VACUUM FULL orders;      -- both copies can name the same pages of a large value; VACUUM alone leaves them in use and free
+SELECT * FROM sift.check('orders');
+```
+
+**Large values that became `NULL`.** In the same release candidates, a statement that failed, was cancelled or timed out inside a savepoint or an `EXCEPTION` block could also empty the large values (over about 8 kB) that the transaction had written before with `INSERT`, `INSERT ... SELECT` or `UPDATE`: after `COMMIT` they were stored as `NULL`, also in a `NOT NULL` column, and `sift.check` does not see it. In `NOT NULL` columns they are found with `num_nulls`, as the planner answers `IS NULL` from the constraint without reading the table. In `psql`, this counts such rows in every `sift_table` of the database:
+
+```sql
+SELECT format('SELECT %L AS "table", count(*) AS lost FROM %s WHERE num_nulls(%s) > 0',
+              c.oid::regclass, c.oid::regclass, string_agg(quote_ident(a.attname), ', '))
+FROM pg_class c JOIN pg_am m ON m.oid = c.relam JOIN pg_attribute a ON a.attrelid = c.oid
+WHERE m.amname = 'sift_table' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+  AND a.attnotnull AND a.attlen = -1
+GROUP BY c.oid \gexec
+```
+
+In a column that allows `NULL` nothing tells a lost value from one that was `NULL`. The table does not hold the value any more: take it from a backup or from the source of the data.
+
 ### 3.7 Companion Views
 
 - **`sift.workers`**: one row per relation with maintenance state, failures, and retry backoff (`relation, kind, running, failures, failures_total, last_ok, last_job, last_ms, due, next_retry, last_error`).

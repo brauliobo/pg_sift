@@ -1,5 +1,5 @@
 -- The rows a transaction holds back go to a hot partition in several batches. An error after some of them, in a savepoint that is rolled back, leaves the rest to a later flush: each row
--- is stored once. Its large values stay with it.
+-- is stored once. Its large values stay with it. sift.check finds rows that older versions stored twice, and the statements of docs/OPERATIONS.md keep one of each.
 CREATE EXTENSION IF NOT EXISTS pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
@@ -121,8 +121,81 @@ ROLLBACK TO s;
 COMMIT;
 SELECT count(*) AS rows, lost('timed') FROM timed;
 
-DROP TABLE once, tried, wide, unstored, timed, source;
+-- a column index of a heap table
+CREATE TABLE heaped (id int, pad text) WITH (autovacuum_enabled = false);
+INSERT INTO heaped VALUES (1, 'seed');
+CREATE INDEX heaped_idx ON heaped USING sift_col (id, pad);
+SELECT sift._test_f2_l0_hot_promote('heaped_idx', false) IS NOT NULL AS hot;
+BEGIN;
+INSERT INTO heaped VALUES (10, bytes_of(10, 78));
+INSERT INTO heaped VALUES (11, bytes_of(11, 78));
+INSERT INTO heaped VALUES (12, bytes_of(12, 78));
+INSERT INTO heaped VALUES (13, bytes_of(13, 78));
+INSERT INTO heaped VALUES (14, bytes_of(14, 78));
+SAVEPOINT s;
+SET LOCAL enable_seqscan = off;
+SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_rotate,stage_keep_stored';
+SELECT id FROM heaped WHERE id = 12;
+ROLLBACK TO s;
+COMMIT;
+SELECT problem, detail FROM sift.check('heaped_idx', true);
+REINDEX INDEX heaped_idx;
+SELECT count(*) AS problems FROM sift.check('heaped_idx', true);
+
+-- what older versions stored twice: found, however little memory the check has, and repaired
+CREATE TABLE owner (id int PRIMARY KEY);
+INSERT INTO owner VALUES (7);
+CREATE TABLE twice (id int PRIMARY KEY, num int GENERATED ALWAYS AS IDENTITY, owner int, pad text, half int GENERATED ALWAYS AS (id / 2) STORED)
+	USING sift_table WITH (autovacuum_enabled = false);
+CREATE TABLE refers (twice int REFERENCES twice ON DELETE CASCADE);
+CREATE FUNCTION no_trigger() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'a trigger fired'; END $$;
+INSERT INTO twice (id, owner, pad) SELECT g, 7, 'x' FROM generate_series(1000, 21000) g;
+SELECT sift._test_f2_l0_hot_promote('twice', false) IS NOT NULL AS hot;
+BEGIN;
+INSERT INTO twice (id, owner, pad) VALUES (10, 7, bytes_of(10, 300));
+INSERT INTO twice (id, owner, pad) VALUES (11, 7, bytes_of(11, 78));
+INSERT INTO twice (id, owner, pad) VALUES (12, 7, bytes_of(12, 78));
+INSERT INTO twice (id, owner, pad) VALUES (13, 7, bytes_of(13, 78));
+INSERT INTO twice (id, owner, pad) VALUES (14, 7, bytes_of(14, 78));
+INSERT INTO twice (id, owner, pad) VALUES (15, 7, bytes_of(15, 78));
+SAVEPOINT s;
+SET LOCAL enable_seqscan = off;
+SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_rotate,stage_keep_stored';
+SELECT id FROM twice WHERE id = 12;
+ROLLBACK TO s;
+COMMIT;
+ALTER TABLE twice ADD FOREIGN KEY (owner) REFERENCES owner;
+INSERT INTO refers VALUES (10), (11), (12), (13), (14), (15);
+CREATE TRIGGER no_trigger BEFORE INSERT OR DELETE ON twice FOR EACH ROW EXECUTE FUNCTION no_trigger();
+SET maintenance_work_mem = '64kB';
+SELECT problem, regexp_replace(detail, '\([0-9]+,[0-9]+\)', '(b,o)') AS detail FROM sift.check('twice');
+RESET maintenance_work_mem;
+SELECT problem, regexp_replace(detail, '\([0-9]+,[0-9]+\)', '(b,o)') AS detail FROM sift.check('twice');
+CREATE TEMP TABLE before AS SELECT DISTINCT ON (id) * FROM twice ORDER BY id, pad NULLS LAST;
+
+BEGIN;
+LOCK TABLE twice IN ACCESS EXCLUSIVE MODE;
+SET LOCAL session_replication_role = replica;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_indexonlyscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE TEMP TABLE stored_twice ON COMMIT DROP AS
+	SELECT DISTINCT ON (ctid) ctid AS address, * FROM twice
+	WHERE ctid IN (SELECT ctid FROM twice GROUP BY ctid HAVING count(*) > 1) ORDER BY ctid, num_nulls(owner, pad);
+SELECT id FROM stored_twice ORDER BY id;
+DELETE FROM twice t USING stored_twice s WHERE t.ctid = s.address;
+INSERT INTO twice (id, num, owner, pad) OVERRIDING SYSTEM VALUE SELECT id, num, owner, pad FROM stored_twice;
+COMMIT;
+
+SELECT count(*) AS problems FROM sift.check('twice', true);
+SELECT count(id) AS rows, count(DISTINCT id) AS ids FROM twice;
+SELECT count(*) AS differences FROM ((SELECT * FROM before EXCEPT ALL SELECT * FROM twice) UNION ALL (SELECT * FROM twice EXCEPT ALL SELECT * FROM before)) d;
+SELECT count(*) AS referring FROM refers;
+VACUUM FULL twice;
+SELECT count(*) AS problems FROM sift.check('twice', true);
+
+DROP TABLE once, tried, wide, unstored, timed, source, heaped, refers, twice, owner;
 DROP PROCEDURE hot_table(text);
-DROP FUNCTION state(regclass), found_rows(regclass, int), bytes_of(int, int), lost(regclass);
+DROP FUNCTION state(regclass), found_rows(regclass, int), bytes_of(int, int), no_trigger(), lost(regclass);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

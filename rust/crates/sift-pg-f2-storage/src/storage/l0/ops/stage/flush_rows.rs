@@ -4,6 +4,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 
+use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_alloc::BudgetVec;
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
@@ -143,7 +144,12 @@ unsafe fn store<T>(
         return written;
     }
     let runs = stage_subxid_runs(&rows.subxids()[..stored]);
-    rows.drop_first(stored);
+    // SAFETY: the name is a constant.
+    if unsafe { bl_dsm_fail(c"stage_keep_stored") } {
+        rows.clear_tag(SIFT_COLTAG_WIDE_BLOB, 0..rows.len());
+    } else {
+        rows.drop_first(stored);
+    }
     // SAFETY: the caller has the relation open.
     let noted = unsafe { sift_r3_sf_post_part_flushed_try(rel, compressed, &runs) };
     written.and_then(|written| noted.map(|()| written))
