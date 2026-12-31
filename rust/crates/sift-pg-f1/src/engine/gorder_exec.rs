@@ -1,6 +1,6 @@
 use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::engine::gorder::sift_rs_f1_gwalk_run;
-use crate::engine::pg::gorder::{SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC};
+use crate::engine::pg::gorder::{SiftF1GOrdKeepC, WalkShape, Winners};
 use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
@@ -9,20 +9,20 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 pub(crate) unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
-    sh: &SiftF1GWalkShapeC,
+    sh: &WalkShape<'_>,
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
     keep: Option<&mut SiftF1GOrdKeepC>,
-) -> Result<(bool, SiftF1GWinnersC), SiftError> {
+) -> Result<(bool, Winners), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let close_reader = keep.is_none();
         let Some((mut host, spec, reader)) = gorder_op::begin_walk(sh, heap, index, snap, keep)? else {
-            return Ok((false, SiftF1GWinnersC::default()));
+            return Ok((false, Winners::default()));
         };
         let result = sift_rs_f1_gwalk_run(&spec, &mut host);
-        gorder_op::end_walk(&host, reader, close_reader);
+        gorder_op::end_walk(host, reader, close_reader);
         result
     }
 }
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
                 let (sh, keep) = gorder_op::prepare_rows(cx, spec, index, keys, keep, nkeys)?;
                 let (ok, w) = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap, keep.as_mut())?;
                 answered = ok;
-                gorder_op::release_rows(rows, stats, &w, answered)
+                gorder_op::release_rows(rows, stats, &w, sh.keys.len(), answered)
             })();
             let dr = host_mcxt_delete(cx);
             r.and(dr)?;

@@ -1,11 +1,11 @@
-use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
-use crate::amscan::key_to_tid_d;
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
+use crate::common::key_to_tid;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg::gorder::{
-    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS, SiftF1GOrdKeepC,
-    SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID,
-    btree_strategy, gord_answered, int_key_type, walk_shape_init,
+    BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, RowReader, RowSlot, SIFT_CORDER_MAX_ROWS, SiftF1GOrdKeepC, SiftRowsKeepC,
+    TAG_CONST, TAG_OPER_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, WalkShape, Winners, btree_strategy, gord_answered,
+    int_key_type, walk_shape_init,
 };
 use crate::engine::pg::gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
@@ -43,7 +43,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut sift_abi::PgNode) -> R
     Ok(if lp.is_null() { -1 } else { unsafe { lp.offset_from((&*lay).leaf) as c_int } })
 }
 unsafe fn gwalk_rows_impl(
-    sh: &SiftF1GWalkShapeC,
+    sh: &WalkShape<'_>,
     index: *mut HostRel,
     indexqual: *mut sift_abi::PgList,
     sel: f64,
@@ -181,14 +181,12 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
 struct TopNSrc {
     cx: *mut HostMemCtx,
     heap: *mut HostRel,
-    snapshot: *mut HostSnap,
-    nkeys: usize,
-    typid: [u32; SIFT_TOURN_MAX_KEYS],
-    att: [i16; SIFT_TOURN_MAX_KEYS],
-    w: SiftF1GWinnersC,
+    /// The type and the heap column of each key.
+    keys: Vec<(u32, i16)>,
+    winners: Winners,
     fetched: u64,
-    fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
-    slot: *mut sift_abi::HostSlot,
+    reader: RowReader,
+    slot: RowSlot,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
     unsafe {
@@ -212,21 +210,12 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
     unsafe {
         pg_global::result(|| {
             let s = &*src.cast::<TopNSrc>();
-            let nk = s.w.nkeys as usize;
-            let wn = s.w.n as usize;
-            let tids = opt_slice(s.w.tid, wn);
-            let nuls = opt_slice(s.w.nul, wn * nk);
-            let vals = opt_slice(s.w.val, wn * nk);
-            for (i, &tid) in tids.iter().enumerate() {
-                let mut row = CSiftTopNWinRow::default();
-                row.tid = tid;
-                for j in 0..nk {
-                    let at = i * nk + j;
-                    let nul = nuls[at];
-                    row.nulls |= u8::from(nul) << j;
-                    if !nul {
-                        let rik = pg::int_key(s.typid[j], vals[at] as u64)?;
-                        row.key[j] = rik;
+            for (tid, values, nulls) in s.winners.rows(s.keys.len()) {
+                let mut row = CSiftTopNWinRow { tid, ..CSiftTopNWinRow::default() };
+                for (j, (&value, &null)) in values.iter().zip(nulls).enumerate() {
+                    row.nulls |= u8::from(null) << j;
+                    if !null {
+                        row.key[j] = pg::int_key(s.keys[j].0, value as u64)?;
                     }
                 }
                 let _ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false).try_run()?;
@@ -253,30 +242,25 @@ unsafe extern "C" fn topn_fetch_tramp(
             let val_sl = opt_slice_mut(values, n);
             let nul_sl = opt_slice_mut(isnull, n);
             for (idx, &a) in att_sl.iter().enumerate() {
-                let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
-                let Some(j) = found_j else { break };
+                let found = s.keys.iter().position(|&(typid, att)| att == a && typid != TEXTOID);
+                let Some(j) = found else { break };
                 let nul = ((w.nulls >> j) & 1) != 0;
                 nul_sl[idx] = nul;
-                val_sl[idx] = if nul { 0 } else { sift_abi::datum::from_int(s.typid[j], w.key[j]) as u64 };
+                val_sl[idx] = if nul { 0 } else { sift_abi::datum::from_int(s.keys[j].0, w.key[j]) as u64 };
                 keyed = idx + 1;
             }
             if keyed == n {
                 out = true;
                 return Ok(());
             }
-            let td = key_to_tid_d(w.tid);
-            let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
-            let rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?;
-            if !rf.b0 {
+            if !s.reader.read(&key_to_tid(w.tid), &s.slot)? {
                 out = false;
                 return Ok(());
             }
             s.fetched += 1;
-            for i in 0..n {
-                let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(att_sl[i]));
-                rg.try_call()?;
-                val_sl[i] = rg.u64s_0;
-                nul_sl[i] = rg.b0;
+            for ((&att, value), null) in att_sl.iter().zip(val_sl).zip(nul_sl) {
+                let read = s.slot.attribute(att)?;
+                (*value, *null) = (read.unwrap_or(0), read.is_none());
             }
             out = true;
             Ok(())
@@ -290,12 +274,10 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
             let Some(s) = sift_pg_base::guard::take_raw_box(src.cast::<TopNSrc>()) else {
                 return Ok(());
             };
-            let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: s.fetch, b0: true);
-            let mut rsl = pg_leaf!(RootPage; i32s_0: 7, p0: s.slot, b1: true);
-            let _ = rfe.try_call();
-            let _ = rsl.try_call();
-            table_close(s.heap, NO_LOCK)?;
-            mcxt_delete(s.cx);
+            let TopNSrc { cx, heap, reader, slot, .. } = *s;
+            drop((reader, slot));
+            table_close(heap, NO_LOCK)?;
+            mcxt_delete(cx);
             Ok(())
         });
     }
@@ -312,9 +294,8 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
     unsafe {
         pg_global::result(|| {
             let spec = &*spec_p;
-            let sh = SiftF1GWalkShapeC {
-                nkeys: spec.nkeys,
-                key: spec.key.as_ptr(),
+            let sh = WalkShape {
+                keys: &spec.key[..spec.nkeys as usize],
                 lead: 0,
                 collid: spec.collation[0],
                 desc: spec.order[0].desc,
@@ -333,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
             let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, heap, index, snap.cast(), None);
-            let Ok((true, w_out)) = gw_res else {
+            let Ok((true, winners)) = gw_res else {
                 let _ = table_close(heap, NO_LOCK);
                 let _ = index_close(index, NO_LOCK);
                 mcxt_delete(cx);
@@ -342,31 +323,12 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 return Ok(());
             };
             gord_answered(true);
-            let mut s = Box::new(TopNSrc {
-                cx,
-                heap,
-                snapshot: snap.cast(),
-                nkeys: spec.nkeys as usize,
-                typid: [0; SIFT_TOURN_MAX_KEYS],
-                att: [0; SIFT_TOURN_MAX_KEYS],
-                w: w_out,
-                fetched: w_out.fetched,
-                fetch: ptr::null_mut(),
-                slot: ptr::null_mut(),
-            });
-            let indkey_sl = opt_slice(im.indkey, im.natts as usize);
-            for j in 0..s.nkeys {
-                s.typid[j] = spec.key[j].typid;
-                s.att[j] = indkey_sl[(spec.key[j].attno - 1) as usize];
-            }
-            let mut rft = pg_leaf!(RootPage; i32s_0: 8, p0: heap);
-            let mut rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true);
-            rft.try_call()?;
-            rsl.try_call()?;
-            s.fetch = rft.p1.cast();
-            s.slot = rsl.p1.cast();
+            let indkey = opt_slice(im.indkey, im.natts as usize);
+            let keys = sh.keys.iter().map(|key| (key.typid, indkey[(key.attno - 1) as usize])).collect();
+            let (skipped, fetched) = (winners.skipped, winners.fetched);
+            let (reader, slot) = (RowReader::open(heap, snap.cast())?, RowSlot::for_table(heap)?);
+            let s = Box::new(TopNSrc { cx, heap, keys, winners, fetched, reader, slot });
             index_close(index, NO_LOCK)?;
-            let skipped = s.w.skipped;
             let raw = Box::into_raw(s);
             *dst = CSiftAggTopNSource {
                 ops: CSiftTournOps {

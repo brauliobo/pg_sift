@@ -23,7 +23,7 @@ pub(crate) use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMES
 use sift_abi::{HostMemCtx, HostRel, HostSlot};
 use sift_f1_col::engine::gorder::UnitColumns;
 use sift_host::SiftError;
-pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::{SIFT_CMP_GT, SIFT_TOURN_MAX_KEYS};
+pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::SIFT_CMP_GT;
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -44,32 +44,103 @@ pub(crate) fn gord_answered(yes: bool) {
     #[cfg(not(feature = "testing"))]
     let _ = yes;
 }
-#[repr(C)]
+/// The order that a scan asks for: its keys, the one that the index keeps, and how many rows.
 #[derive(Copy, Clone, Debug)]
-pub struct SiftF1GWalkShapeC {
-    pub nkeys: c_int,
-    pub key: *const CSiftAggCol,
-    pub lead: c_int,
-    pub collid: u32,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub rows: u64,
-    pub skip: u64,
-    pub clauses: *mut sift_abi::PgList,
-    pub relid: u32,
+pub(crate) struct WalkShape<'a> {
+    pub(crate) keys: &'a [CSiftAggCol],
+    pub(crate) lead: usize,
+    pub(crate) collid: u32,
+    pub(crate) desc: bool,
+    pub(crate) nulls_first: bool,
+    pub(crate) ties: bool,
+    pub(crate) rows: u64,
+    pub(crate) skip: u64,
+    pub(crate) clauses: *mut sift_abi::PgList,
+    pub(crate) relid: u32,
 }
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftF1GWinnersC {
-    pub nkeys: c_int,
-    pub n: u32,
-    pub room: u32,
-    pub skipped: u64,
-    pub val: *mut usize,
-    pub nul: *mut bool,
-    pub tid: *mut u64,
-    pub examined: u64,
-    pub fetched: u64,
+/// The first rows of an order. A value that is not in its datum lies in the memory context of the walk.
+#[derive(Default, Debug)]
+pub(crate) struct Winners {
+    pub(crate) values: Vec<usize>,
+    pub(crate) nulls: Vec<bool>,
+    pub(crate) tids: Vec<u64>,
+    pub(crate) skipped: u64,
+    pub(crate) examined: u64,
+    pub(crate) fetched: u64,
+}
+impl Winners {
+    /// The address of each row with its keys and which of them are null.
+    pub(crate) fn rows(&self, nkeys: usize) -> impl Iterator<Item = (u64, &[usize], &[bool])> {
+        let keys = self.values.chunks(nkeys).zip(self.nulls.chunks(nkeys));
+        self.tids.iter().zip(keys).map(|(&tid, (values, nulls))| (tid, values, nulls))
+    }
+}
+/// A slot for rows of a table. Dropping it gives it back.
+#[derive(Debug)]
+pub(crate) struct RowSlot(*mut HostSlot);
+impl RowSlot {
+    /// # Safety
+    /// `heap` is open and stays so, like the current context, until the slot is dropped.
+    pub(crate) unsafe fn for_table(heap: *mut HostRel) -> Result<Self, SiftError> {
+        let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run() }?;
+        Ok(Self(slot.p1.cast()))
+    }
+    /// A slot for values that no heap row holds.
+    ///
+    /// # Safety
+    /// As for `for_table`.
+    pub(crate) unsafe fn for_values(heap: *mut HostRel) -> Result<Self, SiftError> {
+        let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap, b0: true).try_run() }?;
+        Ok(Self(slot.p1.cast()))
+    }
+    /// The value of a column of the row in the slot, none when it is null.
+    pub(crate) fn attribute(&self, att: i16) -> Result<Option<u64>, SiftError> {
+        let value = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: self.0, i32s_2: i32::from(att)).try_run() }?;
+        Ok((!value.b0).then_some(value.u64s_0))
+    }
+    /// Stores a row whose columns are null but for those that `fill` sets. Only for a slot for values.
+    fn store(&self, fill: impl FnOnce(&mut [usize], &mut [bool])) -> Result<(), SiftError> {
+        unsafe {
+            let row = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0).try_run()?;
+            let columns = row.i32s_2 as usize;
+            let nulls = opt_slice_mut(row.p2.cast::<bool>(), columns);
+            nulls.fill(true);
+            fill(opt_slice_mut(row.p1.cast::<usize>(), columns), nulls);
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.0, b2: true).try_run()?;
+        }
+        Ok(())
+    }
+}
+impl Drop for RowSlot {
+    fn drop(&mut self) {
+        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.0, b1: true).try_run() };
+    }
+}
+/// Reads rows of a table by their address. Dropping it ends the reads.
+#[derive(Debug)]
+pub(crate) struct RowReader {
+    fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
+    snapshot: *mut sift_abi::HostSnap,
+}
+impl RowReader {
+    /// # Safety
+    /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
+    pub(crate) unsafe fn open(heap: *mut HostRel, snapshot: *mut sift_abi::HostSnap) -> Result<Self, SiftError> {
+        let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap).try_run() }?;
+        Ok(Self { fetch: fetch.p1.cast(), snapshot })
+    }
+    /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
+    pub(crate) fn read(&self, tid: &CItemPointerData, slot: &RowSlot) -> Result<bool, SiftError> {
+        let (block, offset) = (entry_block(tid), u32::from(tid.ip_posid));
+        let read =
+            pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot.0, u32s_0: block, u32s_1: offset);
+        Ok(unsafe { read.try_run() }?.b0)
+    }
+}
+impl Drop for RowReader {
+    fn drop(&mut self) {
+        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch, b0: true).try_run() };
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,12 +160,11 @@ pub(super) struct SiftStoreQualsC {
     pub clauses: *mut sift_abi::PgList,
     pub estate: *mut sift_abi::PgExecutorState,
 }
-pub(crate) struct WalkHost {
-    pub sh: SiftF1GWalkShapeC,
+pub(crate) struct WalkHost<'a> {
+    pub sh: WalkShape<'a>,
     pub lay: *const SiftSrcLayoutC,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub snapshot: *mut sift_abi::HostSnap,
     pub heap_att: i16,
     pub typid: u32,
     pub collid: u32,
@@ -111,10 +181,13 @@ pub(crate) struct WalkHost {
     pub uquals: bool,
     pub quals: *mut sift_abi::PgList,
     pub econtext: *mut sift_abi::PgExprContext,
-    pub uslot: *mut c_void,
-    pub slot: *mut sift_abi::HostSlot,
-    pub xslot: *mut c_void,
-    pub fetch: *mut sift_pg_base::sys::pg::IndexFetchTableData,
+    /// The row of a unit, made of stored values.
+    pub stored: RowSlot,
+    /// The row that was read to confirm an entry.
+    pub confirmed: RowSlot,
+    /// The row of an exact entry.
+    pub exact: RowSlot,
+    pub reader: RowReader,
     pub nblocks: u32,
 }
 #[inline]
@@ -231,7 +304,7 @@ pub(crate) unsafe fn pin_values(
     *att = vi.8 as i16;
     Ok(nel)
 }
-pub(crate) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
+pub(crate) unsafe fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, SiftError> {
     p.ucol.add(att, || {
         let leaf = unsafe { int_leaf(p.lay, p.index, att)? };
         if leaf < 0 {
@@ -242,11 +315,10 @@ pub(crate) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
     })
 }
 pub(crate) unsafe fn walk_shape_init(
-    sh: &SiftF1GWalkShapeC,
+    sh: &WalkShape<'_>,
     index: *mut HostRel,
 ) -> Result<Option<(*const SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
-    let sh_keys = unsafe { opt_slice(sh.key, sh.nkeys.max(0) as usize) };
-    let lead = &sh_keys[sh.lead as usize];
+    let lead = &sh.keys[sh.lead];
     let text = lead.typid == TEXTOID && sh.collid != 0;
     if sh.rows == 0 || sh.rows > u64::from(SIFT_CORDER_MAX_ROWS) || !(int_key_type(lead.typid) || text) {
         return Ok(None);
@@ -259,7 +331,7 @@ pub(crate) unsafe fn walk_shape_init(
     }
     let im = unsafe { rel_meta_info(index)? };
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
-    for k in sh_keys {
+    for k in sh.keys {
         if k.attno > im.natts
             || k.jleaf != 0
             || k.jmember != 0
@@ -280,8 +352,8 @@ pub(crate) unsafe fn walk_shape_init(
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
 }
-impl WalkHost {
-    pub(crate) unsafe fn prepare_quals(&mut self, grouped: c_int) -> Result<(), SiftError> {
+impl WalkHost<'_> {
+    pub(crate) fn prepare_quals(&mut self, grouped: c_int) -> Result<(), SiftError> {
         let sh = self.sh;
         let mut rest: *mut c_void = ptr::null_mut();
         for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
@@ -310,7 +382,8 @@ impl WalkHost {
         }
         Ok(())
     }
-    pub(crate) unsafe fn fetch_confirm(
+    /// Reads the row of an entry that may be stale: whether there is one, and whether it still has the key of the entry.
+    pub(crate) fn confirm(
         &self,
         entry: &CItemPointerData,
         isnull: bool,
@@ -318,123 +391,83 @@ impl WalkHost {
         check: bool,
         text: &[u8],
     ) -> Result<(bool, bool), SiftError> {
-        unsafe {
-            if !self.fetch_entry(entry, self.slot)? {
-                return Ok((false, false));
-            }
-            let rg = pg_leaf!(RootPage; i32s_0: 10, p0: self.slot, i32s_2: i32::from(self.heap_att)).try_run()?;
-            let hnull = rg.b0;
-            let ans = if hnull != isnull || hnull {
-                hnull == isnull
-            } else if self.collid != 0 {
-                let rt = pg::scan_datum_get_text_pp(rg.u64s_0)?;
-                rt.1 as usize == text.len() && crate::guard::opt_slice(rt.0.cast::<u8>(), text.len()) == text
-            } else if !check {
-                true
-            } else {
-                let rik = pg::int_key(self.typid, rg.u64s_0)?;
-                rik == key
-            };
-            Ok((true, ans))
+        if !self.read(entry, &self.confirmed)? {
+            return Ok((false, false));
         }
+        let holds = match self.confirmed.attribute(self.heap_att)? {
+            None => isnull,
+            Some(_) if isnull => false,
+            Some(value) if self.collid != 0 => unsafe {
+                let (data, len) = pg::scan_datum_get_text_pp(value)?;
+                opt_slice(data.cast::<u8>(), len as usize) == text
+            },
+            Some(_) if !check => true,
+            Some(value) => unsafe { pg::int_key(self.typid, value) }? == key,
+        };
+        Ok((true, holds))
     }
-    pub(crate) unsafe fn fetch_exact(&self, t: &CItemPointerData) -> Result<*mut HostSlot, SiftError> {
-        unsafe {
-            let found = self.fetch_entry(t, self.xslot.cast())?;
-            if !found {
-                let im = rel_meta_info(self.index)?;
-                let blk = entry_block(t);
-                return Err(SiftError::invariant(format!(
-                    "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
-                    t.ip_posid, im.oid
-                )));
-            }
-            Ok(self.xslot.cast())
+    /// The row of an entry that is known to be current.
+    pub(crate) fn exact_row(&self, t: &CItemPointerData) -> Result<&RowSlot, SiftError> {
+        if self.read(t, &self.exact)? {
+            return Ok(&self.exact);
         }
+        let index = unsafe { rel_meta_info(self.index) }?.oid;
+        Err(SiftError::invariant(format!(
+            "the heap holds no row at the address ({},{}) of an exact entry of index {index}",
+            entry_block(t),
+            t.ip_posid
+        )))
     }
-    pub(crate) unsafe fn eval_qual(&self, sp: *mut HostSlot) -> Result<bool, SiftError> {
-        let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals, p1: self.econtext, p2: if !sp.is_null() { sp } else { self.slot });
-        unsafe { r.try_call()? };
-        Ok(r.b0)
+    pub(crate) fn passes(&self, row: &RowSlot) -> Result<bool, SiftError> {
+        let test =
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals, p1: self.econtext, p2: row.0);
+        Ok(unsafe { test.try_run() }?.b0)
     }
-    pub(crate) unsafe fn fill_unit(
+    /// The row of a unit from the lead value and the stored value of each other column, none for null.
+    pub(crate) fn stored_row(
         &self,
-        lead_isnull: bool,
-        lead_val: usize,
-        uv_sl: &[i64],
-        ust_sl: &[u8],
-        m: usize,
-        kk: usize,
-    ) -> Result<*mut HostSlot, SiftError> {
-        unsafe {
-            let rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot).try_run()?;
-            let vals: *mut usize = rs.p1.cast();
-            let nulls: *mut bool = rs.p2.cast();
-            let natts = rs.i32s_2 as usize;
-            {
-                let vals_sl = opt_slice_mut(vals, natts);
-                let nulls_sl = opt_slice_mut(nulls, natts);
-                nulls_sl.fill(true);
-                let lead_idx = (self.heap_att - 1) as usize;
-                nulls_sl[lead_idx] = lead_isnull;
-                vals_sl[lead_idx] = lead_val;
-                for (c, uc) in self.ucol.as_slice().iter().enumerate() {
-                    let at = c * m + kk;
-                    let isn = ust_sl[at] == 2;
-                    let u_idx = (uc.att - 1) as usize;
-                    nulls_sl[u_idx] = isn;
-                    vals_sl[u_idx] = if isn { 0 } else { sift_abi::datum::from_int(uc.typid, uv_sl[at]) };
-                }
-                pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot, b2: true).try_run()?;
-                Ok(self.uslot.cast())
+        lead: Option<usize>,
+        value: impl Fn(usize) -> Option<i64>,
+    ) -> Result<&RowSlot, SiftError> {
+        self.stored.store(|values, nulls| {
+            let at = (self.heap_att - 1) as usize;
+            (nulls[at], values[at]) = (lead.is_none(), lead.unwrap_or(0));
+            for (c, column) in self.ucol.as_slice().iter().enumerate() {
+                let (at, value) = ((column.att - 1) as usize, value(c));
+                nulls[at] = value.is_none();
+                values[at] = value.map_or(0, |value| sift_abi::datum::from_int(column.typid, value));
             }
-        }
+        })?;
+        Ok(&self.stored)
     }
-    pub(crate) unsafe fn extract_keys(
+    /// Adds the keys of a row, copied into the current context.
+    pub(crate) fn push_keys(
         &self,
-        sp: *mut HostSlot,
-        val_sl: &mut [usize],
-        nul_sl: &mut [bool],
+        row: &RowSlot,
+        values: &mut Vec<usize>,
+        nulls: &mut Vec<bool>,
     ) -> Result<(), SiftError> {
-        let slot = if !sp.is_null() { sp } else { self.slot };
-        for j in 0..self.sh.nkeys as usize {
-            let rg = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(self.att[j])).try_run()? };
-            nul_sl[j] = rg.b0;
-            val_sl[j] = if rg.b0 {
-                0
-            } else {
-                let rc = unsafe {
-                    pg::f4_datum(
-                        rg.u64s_0,
-                        false,
-                        0.0,
-                        false,
-                        core::ptr::null_mut(),
-                        0,
-                        self.byval[j],
-                        i32::from(self.typlen[j]),
-                    )?
-                };
-                rc as usize
-            };
+        for j in 0..self.sh.keys.len() {
+            let value = row.attribute(self.att[j])?;
+            nulls.push(value.is_none());
+            values.push(match value {
+                None => 0,
+                Some(value) => {
+                    let (byval, len) = (self.byval[j], i32::from(self.typlen[j]));
+                    unsafe { pg::f4_datum(value, false, 0.0, false, ptr::null_mut(), 0, byval, len) }? as usize
+                }
+            });
         }
         Ok(())
     }
-    pub(crate) unsafe fn lead_datum(&self, key: i64, text: &[u8]) -> Result<usize, SiftError> {
+    pub(crate) fn lead_datum(&self, key: i64, text: &[u8]) -> Result<usize, SiftError> {
         if self.collid == 0 {
             return Ok(sift_abi::datum::from_int(self.typid, key));
         }
         Ok(unsafe { pg::f4_datum(0, false, 0.0, true, text.as_ptr().cast(), text.len() as u32, false, 0)? } as usize)
     }
-    unsafe fn fetch_entry(&self, t: &CItemPointerData, slot: *mut sift_abi::HostSlot) -> Result<bool, SiftError> {
-        let blk = entry_block(t);
-        if blk >= self.nblocks {
-            return Ok(false);
-        }
-        let rf = unsafe {
-            pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch, p1: self.snapshot, p2: slot, u32s_0: blk, u32s_1: u32::from(t.ip_posid)).try_run()?
-        };
-        Ok(rf.b0)
+    fn read(&self, t: &CItemPointerData, slot: &RowSlot) -> Result<bool, SiftError> {
+        Ok(entry_block(t) < self.nblocks && self.reader.read(t, slot)?)
     }
 }
 fn entry_block(t: &CItemPointerData) -> u32 {

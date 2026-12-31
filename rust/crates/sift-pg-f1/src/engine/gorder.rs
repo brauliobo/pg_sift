@@ -8,7 +8,7 @@ use crate::amscan::ord_merge_cut_group::{
 };
 use crate::common::host_out;
 use crate::consts::SIFT_GORD_EXACT;
-use crate::engine::pg::gorder::{SiftF1GWinnersC, WalkHost};
+use crate::engine::pg::gorder::{WalkHost, Winners};
 use crate::engine::sift_rs_eng_walk_budget_calc;
 use crate::scan::prune::sift_rs_col_zone_rows;
 use core::ffi::c_int;
@@ -17,10 +17,8 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
-use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 pub(crate) struct GWalkRunSpec {
     pub cx: *mut HostMemCtx,
     pub colsource: *mut crate::abi::src::SiftColSourceC,
@@ -32,7 +30,6 @@ pub(crate) struct GWalkRunSpec {
     pub ties: bool,
     pub is_text: bool,
     pub collid: u32,
-    pub nkeys: c_int,
     pub budget: u64,
     pub has_clauses: bool,
     pub relpages: f64,
@@ -118,7 +115,7 @@ impl CursorState {
         let st = unsafe { ordm_state_impl(self.m, &tid)? };
         Ok(Some(GRow { tid, key, isnull, exact: st == SIFT_GORD_EXACT, src }))
     }
-    unsafe fn skip(&mut self, host: &WalkHost, n: u64) -> Result<u64, SiftError> {
+    unsafe fn skip(&mut self, host: &WalkHost<'_>, n: u64) -> Result<u64, SiftError> {
         let lim = n.min(u64::from(u32::MAX)) as u32;
         let exact = host_out(0u32, |exact, eb| unsafe { sift_rs_ordm_skip(self.m, lim, exact, eb) })?;
         let mut np = 0u32;
@@ -132,7 +129,7 @@ impl CursorState {
                 unsafe { host_result!(sift_rs_ordm_pend_str(self.m, p, &mut slen, &mut str_p)) }?;
             }
             let text = unsafe { crate::guard::opt_slice(str_p.cast::<u8>(), slen as usize) };
-            let (got_fetch, ok) = unsafe { host.fetch_confirm(&tid, false, p.key, p.check, text)? };
+            let (got_fetch, ok) = host.confirm(&tid, false, p.key, p.check, text)?;
             if got_fetch {
                 self.fetched += 1;
             }
@@ -146,8 +143,8 @@ impl CursorState {
 }
 pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     sp: &GWalkRunSpec,
-    host: &mut WalkHost,
-) -> Result<(bool, SiftF1GWinnersC), SiftError> {
+    host: &mut WalkHost<'_>,
+) -> Result<(bool, Winners), SiftError> {
     unsafe {
         let bound = &host.bound;
         let has_bound = bound.has_lo || bound.has_hi || bound.npin > 0;
@@ -163,7 +160,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             sp.cx,
         )?;
         if m.is_null() {
-            return Ok((false, SiftF1GWinnersC::default()));
+            return Ok((false, Winners::default()));
         }
         host.prepare_quals(sift_ordm_group(&*m))?;
         let has_quals = !host.quals.is_null();
@@ -202,11 +199,11 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 &mut fb,
             );
             if !ok_b {
-                return Ok((false, SiftF1GWinnersC::default()));
+                return Ok((false, Winners::default()));
             }
             cur.fetches = fb;
         }
-        let nk = sp.nkeys as usize;
+        let nk = host.sh.keys.len();
         let mut skipped: u64 = 0;
         let mut win_val: Vec<usize> = Vec::new();
         let mut win_nul: Vec<bool> = Vec::new();
@@ -220,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let thrown = skipped + (win_tid.len() as u64) + (gn as u64) <= sp.skip;
             let need_row = has_quals || (!thrown && nk > 1);
             let use_units = need_row && gn >= GORD_VALUES_MIN && uquals && (thrown || host.ukeys);
-            let lead_val = if gr.isnull { 0 } else { host.lead_datum(gr.key, &gr.str_bytes)? };
+            let lead_val: usize = if gr.isnull { 0 } else { host.lead_datum(gr.key, &gr.str_bytes)? };
             let mut uv: Vec<i64> = Vec::new();
             let mut ust: Vec<u8> = Vec::new();
             let mut exact_cnt = 0usize;
@@ -252,8 +249,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 }
             }
             let mut kk = 0usize;
-            let mut tmp_val = [0usize; SIFT_AGG_MAX_KEYS];
-            let mut tmp_nul = [false; SIFT_AGG_MAX_KEYS];
             for e in &gr.ent {
                 if !e.exact {
                     if thrown {
@@ -266,29 +261,34 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     }
                     continue;
                 }
-                let mut slot = ptr::null_mut();
+                let mut row = None;
                 if use_units {
                     let idx_k = kk;
                     kk += 1;
                     if (0..nc).all(|c| ust[c * exact_cnt + idx_k] != 0) {
-                        slot = host.fill_unit(gr.isnull, lead_val, &uv, &ust, exact_cnt, idx_k)?;
+                        let lead = (!gr.isnull).then_some(lead_val);
+                        row = Some(host.stored_row(lead, |c| {
+                            let at = c * exact_cnt + idx_k;
+                            (ust[at] != 2).then(|| uv[at])
+                        })?);
                     }
                 }
-                if need_row && slot.is_null() {
-                    slot = host.fetch_exact(&e.tid)?;
+                if need_row && row.is_none() {
+                    row = Some(host.exact_row(&e.tid)?);
                     cur.fetched += 1;
                 }
-                if has_quals && !host.eval_qual(slot)? {
+                if let Some(row) = row
+                    && has_quals
+                    && !host.passes(row)?
+                {
                     continue;
                 }
                 if thrown {
                     skipped += 1;
                     continue;
                 }
-                if !slot.is_null() {
-                    host.extract_keys(slot, &mut tmp_val, &mut tmp_nul)?;
-                    win_val.extend_from_slice(&tmp_val[..nk]);
-                    win_nul.extend_from_slice(&tmp_nul[..nk]);
+                if let Some(row) = row {
+                    host.push_keys(row, &mut win_val, &mut win_nul)?;
                 } else {
                     win_val.push(lead_val);
                     win_nul.push(gr.isnull);
@@ -323,14 +323,14 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     gr.str_bytes.extend_from_slice(text);
                 }
                 if !row.exact {
-                    let (got_fetch, ok) = host.fetch_confirm(&row.tid, row.isnull, row.key, true, text)?;
+                    let (got_fetch, ok) = host.confirm(&row.tid, row.isnull, row.key, true, text)?;
                     if got_fetch {
                         cur.fetched += 1;
                     }
                     if !ok {
                         continue;
                     }
-                    if has_quals && !host.eval_qual(ptr::null_mut())? {
+                    if has_quals && !host.passes(&host.confirmed)? {
                         continue;
                     }
                 }
@@ -339,11 +339,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 } else {
                     let idx = gr.nheld;
                     gr.nheld += 1;
-                    let mut tv = [0usize; SIFT_AGG_MAX_KEYS];
-                    let mut tn = [false; SIFT_AGG_MAX_KEYS];
-                    host.extract_keys(ptr::null_mut(), &mut tv, &mut tn)?;
-                    gr.val.extend_from_slice(&tv[..nk]);
-                    gr.nul.extend_from_slice(&tn[..nk]);
+                    host.push_keys(&host.confirmed, &mut gr.val, &mut gr.nul)?;
                     idx
                 };
                 gr.ent.push(GEnt { tid: row.tid, src: row.src, exact: row.exact, at });
@@ -353,28 +349,8 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let _ = close_group(&mut cur, &mut gr)?;
         }
         let answered = !cur.over && (closed || !sift_ordm_short(&*cur.m));
-        let nwin = win_tid.len();
-        let (val_p, nul_p, tid_p) = if nwin > 0 {
-            let cx = McxtRef::from_raw(sp.cx);
-            (
-                cx.copy_slice(&win_val)?.leak().as_mut_ptr(),
-                cx.copy_slice(&win_nul)?.leak().as_mut_ptr(),
-                cx.copy_slice(&win_tid)?.leak().as_mut_ptr(),
-            )
-        } else {
-            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
-        };
-        let winners = SiftF1GWinnersC {
-            nkeys: sp.nkeys,
-            n: nwin as u32,
-            room: nwin as u32,
-            skipped,
-            val: val_p,
-            nul: nul_p,
-            tid: tid_p,
-            examined: cur.examined,
-            fetched: cur.fetched,
-        };
+        let (examined, fetched) = (cur.examined, cur.fetched);
+        let winners = Winners { values: win_val, nulls: win_nul, tids: win_tid, skipped, examined, fetched };
         Ok((answered, winners))
     }
 }
