@@ -119,7 +119,7 @@ pub use gateway::{
 #[cfg(feature = "host-pg")]
 pub use guard::{Pg, guard, guard_with};
 #[cfg(feature = "host-pg")]
-pub use heavy_lock::{HeavyLock, HeldLock, PartLock};
+pub use heavy_lock::{HeavyLock, HeldHeavyLock, PartLock};
 #[cfg(feature = "host-pg")]
 pub use list::{list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]

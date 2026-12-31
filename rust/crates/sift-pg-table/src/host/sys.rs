@@ -147,7 +147,7 @@ rs_unsafe fn sift_rs_r3_cache_create_context(
     out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_try fn sift_rs_r3_horizon_read_guard(
+rs_try fn sift_rs_r3_horizon_read_guard(
     index: *mut HostRel,
     out_guarded: *mut bool);
 rs_try fn sift_rs_r3_mem_init(

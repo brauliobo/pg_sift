@@ -29,12 +29,6 @@ sift_pg_base::pg_backend_local! {
     static WORKER_SLOTS_PTR: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static WORKER_REFUSED_PTR: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
 }
-unsafe extern "C" fn worker_slots_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), SIFT_MAINT_MAX_WORKERS * 8) };
-}
-unsafe extern "C" fn worker_refused_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), SIFT_NJOBS * 8) };
-}
 #[inline]
 unsafe fn mcxt_alloc_or_zero(cx: *mut sift_abi::HostMemCtx) -> usize {
     if cx.is_null() { 0 } else { unsafe { MemoryContextMemAllocated(cx, true) } }
@@ -326,7 +320,7 @@ pub(crate) fn wrk_slots() -> *mut u8 {
             &WORKER_SLOTS_PTR,
             c"sift_workers_2".as_ptr(),
             SIFT_MAINT_MAX_WORKERS * 8,
-            worker_slots_init,
+            queries::zero_init::<[u64; SIFT_MAINT_MAX_WORKERS], 8>,
             crate::ffi_ptr(&raw const WORKER_SLOTS_FALLBACK),
         )
     }
@@ -337,7 +331,7 @@ pub(crate) fn wrk_refused() -> *mut u8 {
             &WORKER_REFUSED_PTR,
             c"sift_refused_2".as_ptr(),
             SIFT_NJOBS * 8,
-            worker_refused_init,
+            queries::zero_init::<[u64; SIFT_NJOBS], 8>,
             crate::ffi_ptr(&raw const WORKER_REFUSED_FALLBACK),
         )
     }

@@ -30,7 +30,7 @@ use sift_f2_manifest::tree_tail::{PartDirTreeState, match_partdir_range};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftManifestScopeRef, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{BlockNo, SiftError};
-use sift_pg_base::pg::{HeldLock, LockMode, PartLock};
+use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 sift_pg_base::pg_backend_local! {
     static CURRENT_READ: Cell<*mut CSiftStructRead> = const { Cell::new(ptr::null_mut()) };
 }
@@ -481,7 +481,7 @@ pub fn lock_part_inner(
     rel: *mut sift_abi::HostRel,
     part_id: &mut u64,
     key: &BoundBytes,
-) -> Result<(SiftPartitionEntry, HeldLock), SiftError> {
+) -> Result<(SiftPartitionEntry, HeldHeavyLock), SiftError> {
     // SAFETY: the relation is open.
     let of = unsafe { &*rel };
     let mut lock = PartLock::Change.of(of, *part_id).hold(LockMode::EXCLUSIVE)?;

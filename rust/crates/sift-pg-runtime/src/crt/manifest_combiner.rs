@@ -53,7 +53,7 @@ pub const fn mc_queue_index(rel: &CRelFileLocator) -> usize {
     let key = ((rel.db_oid as u64) << 32) | (rel.spc_oid as u64);
     (sift_fmix64(sift_fold64(key, rel.rel_number as u64)) as usize) & (SIFT_MC_QUEUES - 1)
 }
-pub(crate) unsafe fn sift_rs_r3_mc_same_relation(lead: *const CCombHdr, other: *const CCombHdr) -> bool {
+pub(crate) unsafe extern "C" fn sift_rs_r3_mc_same_relation(lead: *const CCombHdr, other: *const CCombHdr) -> bool {
     unsafe {
         let a = &*lead.cast::<CMcSlotHdr>();
         let b = &*other.cast::<CMcSlotHdr>();

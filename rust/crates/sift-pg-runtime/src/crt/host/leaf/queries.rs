@@ -58,10 +58,9 @@ impl<T> ShmSlot<T> {
         self.ptr.get()
     }
 }
-unsafe extern "C" fn zero_aligned_init<T>(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        sift_pg_base::zero::zero_slice(type_align(128, ptr.cast()).cast::<T>(), 1);
-    }
+pub(super) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
+    // SAFETY: the new shared memory has room for a `T` after the first aligned address.
+    unsafe { sift_pg_base::zero::zero_slice(type_align(ALIGN, ptr.cast()).cast::<T>(), 1) };
 }
 sift_pg_base::pg_backend_local! {
     static EPOCHS_TBL: ShmSlot<u8> = const { ShmSlot::new() };
@@ -134,7 +133,7 @@ pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
                 let raw = sift_dsm_try_warm(
                     c"sift_shm_admit_1".as_ptr(),
                     mem::size_of::<CAdmitLedger>() + 128,
-                    zero_aligned_init::<CAdmitLedger>,
+                    zero_init::<CAdmitLedger, 128>,
                     false,
                 );
                 if raw.is_null() { ptr::null_mut() } else { type_align(128, raw.cast()).cast() }

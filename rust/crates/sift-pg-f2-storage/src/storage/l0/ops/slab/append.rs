@@ -5,7 +5,7 @@ use sift_f2_l0::rows::Rows;
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
 use sift_pg_base::pg::check_interrupts;
-use sift_pg_base::pg::{HeldLock, LockMode, PartLock};
+use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 
 use super::*;
@@ -55,7 +55,7 @@ pub(crate) unsafe fn slab_write_part(
 }
 /// A slab that takes more batches, with the partition it belongs to held.
 struct OpenSlab {
-    _lock: HeldLock,
+    _lock: HeldHeavyLock,
     entry: SiftPartitionEntry,
     tail: CSiftPartTailView,
     chain: SlabChain,

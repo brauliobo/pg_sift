@@ -58,17 +58,17 @@ impl HeavyLock {
     }
 
     /// Waits for the lock, and holds it until the result is dropped.
-    pub fn hold(self, mode: LockMode) -> Result<HeldLock, PgError> {
+    pub fn hold(self, mode: LockMode) -> Result<HeldHeavyLock, PgError> {
         self.acquire(mode).map(|()| self.adopt(mode))
     }
 
     /// Takes over a lock that this transaction holds already: drop gives it back.
-    pub const fn adopt(self, mode: LockMode) -> HeldLock {
-        HeldLock { lock: self, mode }
+    pub const fn adopt(self, mode: LockMode) -> HeldHeavyLock {
+        HeldHeavyLock { lock: self, mode }
     }
 
     /// Holds the lock until the result is dropped, or `None` when another session is in the way.
-    pub fn try_hold(self, mode: LockMode) -> Result<Option<HeldLock>, PgError> {
+    pub fn try_hold(self, mode: LockMode) -> Result<Option<HeldHeavyLock>, PgError> {
         Ok(self.try_acquire(mode)?.then(|| self.adopt(mode)))
     }
 
@@ -93,19 +93,19 @@ impl HeavyLock {
 /// A heavy lock that drop gives back.
 #[derive(Debug)]
 #[must_use]
-pub struct HeldLock {
+pub struct HeldHeavyLock {
     lock: HeavyLock,
     mode: LockMode,
 }
 
-impl HeldLock {
+impl HeldHeavyLock {
     /// Leaves the lock with the transaction, for a caller that releases it by name.
     pub fn keep(self) {
         core::mem::forget(self);
     }
 }
 
-impl Drop for HeldLock {
+impl Drop for HeldHeavyLock {
     fn drop(&mut self) {
         self.lock.release(self.mode);
     }

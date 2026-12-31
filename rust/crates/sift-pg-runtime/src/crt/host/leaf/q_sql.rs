@@ -3,13 +3,13 @@ use crate::abi::pg_types;
 use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
+use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage,
     pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version, sigdelset,
     sigfillset,
 };
 use crate::crt::host::shm_budget;
-use crate::crt::host::{par, pg};
 use crate::csys::{par_pool, sql_api, store_qual};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -26,7 +26,7 @@ sift_pg_base::pg_backend_local! {
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { par::sift_crt_par_lease_init(type_align(128, ptr.cast()).cast()) };
+    unsafe { crate::csys::par_pool::sift_rs_par_lease_init(type_align(128, ptr.cast()).cast()) };
 }
 pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
     unsafe {

@@ -36,15 +36,6 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn part_appends_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let base = (((ptr as usize) + 127) & !127) as *mut u8;
-        sift_pg_base::zero::zero_slice(base, SIFT_PART_APPEND_SLOTS * 128);
-    }
-}
-unsafe extern "C" fn mc_same_group(a: *const combiner::CCombHdr, b: *const combiner::CCombHdr) -> bool {
-    unsafe { crate::crt::manifest_combiner::sift_rs_r3_mc_same_relation(a, b) }
-}
 unsafe extern "C" fn mc_apply_batch(ctx: *mut c_void, batch: *const *mut combiner::CCombHdr, n: u32) {
     unsafe { manifest_combiner::publish_batch(ctx.cast(), batch, n) }
 }
@@ -137,7 +128,7 @@ pub(crate) unsafe fn mc_submit(
     used: usize,
 ) {
     let ops = combiner::CCombOps {
-        same_group: mc_same_group,
+        same_group: manifest_combiner::sift_rs_r3_mc_same_relation,
         apply: mc_apply_batch,
         max_batch: manifest_combiner::SIFT_MC_MAX_BATCH as u32,
         gather_spins: 0,
@@ -156,7 +147,7 @@ pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
             &PART_APPENDS_SHM,
             c"sift_part_appends".as_ptr(),
             SIFT_PART_APPEND_SLOTS,
-            part_appends_init,
+            queries::zero_init::<[[u8; 128]; SIFT_PART_APPEND_SLOTS], 128>,
             false,
         )
     }

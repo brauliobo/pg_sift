@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(index: *mut HostRel, pin: bool, err
 }
 /// # Safety
 /// `index` is an open relation, and the other pointers are writable.
-pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
+pub unsafe fn sift_rs_r3_horizon_read_guard(
     index: *mut HostRel,
     guarded: *mut bool,
     err: *mut SiftErrBuf,
@@ -138,27 +138,35 @@ unsafe fn settle(result: Result<(), PgError>, err: *mut SiftErrBuf) -> SiftStatu
         Err(error) => unsafe { sift_pg_base::guard::write_error(err, &error.into()) },
     }
 }
-macro_rules! entries {
-    ($(fn $name:ident($index:ident $(, $a:ident: $t:ty)*) $(-> $r:ty)? => $body:expr;)*) => {$(
-        /// # Safety
-        /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
-        pub unsafe extern "C" fn $name($index: *mut HostRel $(, $a: $t)*) $(-> $r)? {
-            // SAFETY: the caller upholds the same contract.
-            unsafe {
-                run($index, || {
-                    let $index = &*$index;
-                    $body
-                })
-            }
-        }
-    )*};
+/// # Safety
+/// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
+pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { run(index, || Ok(CFullTransactionId { value: oldest_needed(&*index)? })) }
 }
-entries! {
-    fn sift_horizon(index) -> CFullTransactionId => Ok(CFullTransactionId { value: oldest_needed(index)? });
-    fn sift_horizon_removable(index, xid: CFullTransactionId) -> bool => removable(index, xid.value);
-    fn sift_horizon_vacuum_read_begin(index) => read_begin(index, false);
-    fn sift_horizon_vacuum_read_pin(index) => read_begin(index, true);
-    fn sift_horizon_read_guard(index) -> bool => read_guard(index);
+/// # Safety
+/// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
+pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionId) -> bool {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { run(index, || removable(&*index, xid.value)) }
+}
+/// # Safety
+/// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
+pub unsafe extern "C" fn sift_horizon_vacuum_read_begin(index: *mut HostRel) {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { run(index, || read_begin(&*index, false)) }
+}
+/// # Safety
+/// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
+pub unsafe extern "C" fn sift_horizon_vacuum_read_pin(index: *mut HostRel) {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { run(index, || read_begin(&*index, true)) }
+}
+/// # Safety
+/// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
+pub unsafe extern "C" fn sift_horizon_read_guard(index: *mut HostRel) -> bool {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { run(index, || read_guard(&*index)) }
 }
 /// # Safety
 /// `index` is an open relation.

@@ -5,7 +5,7 @@ use crate::crt::pg_rs_call;
 use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, sift_rs_par_run};
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
-use crate::csys::par_pool::{CParLease, sift_rs_par_lease_init, sift_rs_par_pool_wait};
+use crate::csys::par_pool::{CParLease, sift_rs_par_pool_wait};
 use crate::runtime::shm_morsel::morsel_queue_sized;
 use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
@@ -72,9 +72,6 @@ pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
 #[inline]
 pub(crate) unsafe fn sift_par_host_try(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
     unsafe { pg::try_pg_err(err, f) }
-}
-pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
-    unsafe { sift_rs_par_lease_init(lease) };
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
