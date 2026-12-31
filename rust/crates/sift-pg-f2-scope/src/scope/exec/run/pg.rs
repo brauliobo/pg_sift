@@ -16,8 +16,12 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExprContext, PgList, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+pub use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
+
+pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
+    unsafe { pg_mcxt_create(parent.as_ptr().as_ref(), name) }
+}
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_sys::pg::{ExprState, FmgrInfo, PlanState};
@@ -41,32 +45,21 @@ pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateT
 }
 
 #[inline]
-pub unsafe fn pg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
-    call_host_init(ptr::null_mut(), |out, err| {
-        let cx = unsafe { sift_f2agg_mcxt_create(parent, name, err) };
+pub unsafe fn pg_mcxt_create<'a>(
+    parent: Option<&'a HostMemCtx>,
+    name: &'static core::ffi::CStr,
+) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
+    let parent = parent.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
+    let raw = call_host_init(ptr::null_mut(), |out, err| {
+        let cx = unsafe { sift_f2agg_mcxt_create(parent, name.as_ptr(), err) };
         if cx.is_null() {
             SiftStatus::ErrHostPropagate
         } else {
             *out = cx;
             SiftStatus::Ok
         }
-    })
-}
-
-pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
-    // SAFETY: the parent is borrowed for the owner's lifetime and nothing else manages the child.
-    unsafe { PgMemCtx::from_owned(pg_mcxt_create(parent.as_ptr(), name.as_ptr())?) }
-        .ok_or_else(|| SiftError::invariant("no memory context"))
-}
-
-#[inline]
-pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    let _ = unsafe { host_mcxt_reset(cx) };
-}
-
-#[inline]
-pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    let _ = unsafe { host_mcxt_delete(cx) };
+    })?;
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(raw) }.ok_or_else(|| SiftError::invariant("missing scope context"))
 }
 
 /// Frees a host-allocated pointer via `pfree` when dropped.

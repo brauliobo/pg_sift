@@ -279,10 +279,9 @@ pub(super) fn for_each_ent_month_cube(
     let ids = prep.ids.as_slice();
     let meta_ptr = core::ptr::from_ref(sc.meta());
     let mut reader = open_ent_dist_reader(sc)?;
-    let scratch_cx =
-        unsafe { crate::f2::scope::exec::run::pg::pg_mcxt_create(core::ptr::null_mut(), scratch_name.as_ptr())? };
-    let mut scratch_guard = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(scratch_cx) };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx) };
+    let mut scratch_cx = unsafe { crate::f2::scope::exec::run::pg::pg_mcxt_create(None, scratch_name)? };
+
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx.mcxt().as_ptr()) };
     let mut ret_err: Option<sift_host::SiftError> = None;
     if prep.dp.nedges == 0 {
         for (ei, &id) in ids.iter().enumerate() {
@@ -293,9 +292,7 @@ pub(super) fn for_each_ent_month_cube(
                 ret_err = Some(e);
                 break;
             }
-            if let Some(g) = scratch_guard.as_mut()
-                && let Err(e) = g.reset()
-            {
+            if let Err(e) = scratch_cx.reset() {
                 ret_err = Some(e);
                 break;
             }
@@ -336,9 +333,7 @@ pub(super) fn for_each_ent_month_cube(
                 ret_err = Some(e);
                 break;
             }
-            if let Some(g) = scratch_guard.as_mut()
-                && let Err(e) = g.reset()
-            {
+            if let Err(e) = scratch_cx.reset() {
                 ret_err = Some(e);
                 break;
             }

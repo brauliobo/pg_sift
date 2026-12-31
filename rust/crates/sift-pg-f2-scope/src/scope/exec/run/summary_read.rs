@@ -13,8 +13,8 @@ use crate::scope::exec::read::{AllKeys, read_merged, read_months};
 use crate::scope::exec::run::core::{KrRow, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
-    cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_l2_find,
-    scube_free, scube_none, state_tail,
+    cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_reset, scope_l2_find, scube_free, scube_none,
+    state_tail,
 };
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
@@ -258,8 +258,8 @@ pub unsafe fn list_cube_run(
             );
         }
         let dict: Vec<&[u8]> = base_dict.iter().map(Vec::as_slice).collect();
-        let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
+        let work_cx = pg_mcxt_create(None, c"sift scope list cube run")?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.mcxt().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
             let arm_set = build_lc_arm_set(sp, &reader, &setup, &flts);
@@ -312,7 +312,7 @@ pub unsafe fn list_cube_run(
             Ok(ok)
         })();
         drop(_mcxt);
-        pg_mcxt_delete(work_cx);
+        drop(work_cx);
         res
     }
 }

@@ -29,9 +29,8 @@ use crate::scope::exec::run::core::{
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
-    count_index_scan, css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    planned_key_map, reads_own_changes, rel_close, rel_open, release_relation, scope_open_summary, scube_free,
-    scube_none,
+    count_index_scan, css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, planned_key_map,
+    reads_own_changes, rel_close, rel_open, release_relation, scope_open_summary, scube_free, scube_none,
     start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::scope::store::open::{KeyCodes, OpenScope};
@@ -436,7 +435,7 @@ unsafe fn finish_run(
     st_ref: &mut PgCustomScanState,
     from_summary: bool,
     fallback: Option<&'static ::core::ffi::CStr>,
-    open_cx: Option<sift_pg_base::pg::PgMemCtx<'_>>,
+    open_cx: sift_pg_base::pg::PgMemCtx<'_>,
     period_cx: Option<sift_pg_base::pg::PgMemCtx<'_>>,
     mcxt: sift_pg_base::pg::PgMcxtGuard,
 ) {
@@ -474,14 +473,11 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
             || spec.month_utc
             || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, tz_is_utc());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
-        let open_cx_raw = pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr())?;
-        let open_cx = sift_pg_base::pg::PgMemCtx::from_owned(open_cx_raw);
-        let (period_cx_raw, period_cx) = if nperiods > 0 {
-            let raw = pg_mcxt_create(st.rcx, c"sift agg scope period".as_ptr())?;
-            (raw, sift_pg_base::pg::PgMemCtx::from_owned(raw))
-        } else {
-            (st.rcx, None)
-        };
+        let open_cx = pg_mcxt_create(st.rcx.as_ref(), c"sift agg scope open")?;
+        let open_cx_raw = open_cx.mcxt().as_ptr();
+        let mut period_cx =
+            if nperiods > 0 { Some(pg_mcxt_create(st.rcx.as_ref(), c"sift agg scope period")?) } else { None };
+        let period_cx_raw = period_cx.as_ref().map_or(st.rcx, |cx| cx.mcxt().as_ptr());
         let mut from_summary = months_exact;
         let mut fallback: Option<&'static ::core::ffi::CStr> = if !from_summary {
             Some(c"the months of the summary are those of UTC, not of the session time zone")
@@ -493,7 +489,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
             let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx_raw.as_ref());
             start_memory_tracking(st_ptr)?;
             if st.row_cx.is_null() {
-                st.row_cx = pg_mcxt_create(st.rcx, c"sift agg scope row".as_ptr())?;
+                st.row_cx = pg_mcxt_create(st.rcx.as_ref(), c"sift agg scope row")?.into_raw();
             }
             st.started = true;
             let cm = css_meta(st_ptr);
@@ -602,8 +598,12 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                                 break;
                             }
                         }
-                        if nperiods > 0 {
-                            pg_mcxt_reset(period_cx_raw);
+                        if let Some(cx) = period_cx.as_mut()
+                            && let Err(e) = cx.reset()
+                        {
+                            run_res = Err(e);
+                            from_summary = false;
+                            break;
                         }
                     }
                     let spec = &*spec_p;

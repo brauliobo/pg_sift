@@ -7,8 +7,8 @@ use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, 
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_ok, int_key_of};
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, eq2_coll, hash1_coll, list_nth, pg_mcxt_create, pg_mcxt_delete,
-    slot_col, state_tail, type_ops,
+    child_next, child_rescan, css_meta, datum_copy, eq2_coll, hash1_coll, list_nth, pg_mcxt_create, slot_col,
+    state_tail, type_ops,
 };
 use crate::scope::store::structs::ScopeHandle;
 use core::ffi::c_char;
@@ -198,8 +198,8 @@ pub fn list_cube_member_run(
             .max()
             .unwrap_or(0);
 
-        let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope member list cube run".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
+        let work_cx = pg_mcxt_create(None, c"sift scope member list cube run")?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.mcxt().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
             let Some(member_groups) = collect_member_groups(st_ref, sp, ndim_cols)? else {
                 return Ok(false);
@@ -295,7 +295,7 @@ pub fn list_cube_member_run(
             Ok(ok)
         })();
         drop(_mcxt);
-        pg_mcxt_delete(work_cx);
+        drop(work_cx);
         res
     }
 }

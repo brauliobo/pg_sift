@@ -3,8 +3,8 @@ use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, 
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::bucket_ok;
 use crate::scope::exec::run::pg::{
-    cstring_to_text, datum_copy, eq2_coll, eval_expr, hash1_coll, pg_mcxt_create, pg_mcxt_delete,
-    reset_expression_context, state_tail, two_slot_op,
+    cstring_to_text, datum_copy, eq2_coll, eval_expr, hash1_coll, pg_mcxt_create, reset_expression_context, state_tail,
+    two_slot_op,
 };
 use crate::shared::{CScopeSpec, SCOPE_LAYOUT_LC_STR};
 use core::ptr;
@@ -888,8 +888,8 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
 
         let bound = sp.key_given || sp.key_rel;
         let stride = setup.aggs.len().max(1);
-        let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube dim run".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
+        let work_cx = pg_mcxt_create(None, c"sift scope list cube dim run")?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.mcxt().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
             let arm_set = build_lc_arm_set(sp, reader, &setup, &flts);
@@ -949,7 +949,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
             Ok(ok)
         })();
         drop(_mcxt);
-        pg_mcxt_delete(work_cx);
+        drop(work_cx);
         res
     }
 }

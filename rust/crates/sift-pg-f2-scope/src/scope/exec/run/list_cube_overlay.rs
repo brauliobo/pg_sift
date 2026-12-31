@@ -29,7 +29,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
     let st_ptr = core::ptr::from_mut(st_ref);
     unsafe {
         use crate::scope::exec::run::core::bucket_ok;
-        use crate::scope::exec::run::pg::{pg_mcxt_create, pg_mcxt_delete, state_tail};
+        use crate::scope::exec::run::pg::{pg_mcxt_create, state_tail};
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         let eff_keys: Vec<i64> = if bound {
@@ -100,8 +100,8 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
         }
         let add_remap = extend_opt(&mut dict, add_dict.as_deref());
         let sub_remap = extend_opt(&mut dict, sub_dict.as_deref());
-        let work_cx = pg_mcxt_create(core::ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
+        let work_cx = pg_mcxt_create(None, c"sift scope list cube run")?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.mcxt().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
             let flts = super::summary_read::build_lc_filters(sp, &dict);
             let group_strs = &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)];
@@ -185,7 +185,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             Ok(true)
         })();
         drop(_mcxt);
-        pg_mcxt_delete(work_cx);
+        drop(work_cx);
         res
     }
 }

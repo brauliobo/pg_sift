@@ -283,7 +283,6 @@ pub unsafe fn sift_f2_scope_meta_topk_in_reach(
     }
 }
 
-<<<<<<< HEAD
 fn members_covered(base: Oid, summary: Oid, ord: i32, key: i64, members: &[i64]) -> Result<bool, SiftError> {
     let Some(base) = OpenRel::<sift_abi::HostRel>::existing(base, LockMode::ACCESS_SHARE)? else { return Ok(false) };
     let summary = if summary == 0 {
@@ -302,50 +301,6 @@ fn members_covered(base: Oid, summary: Oid, ord: i32, key: i64, members: &[i64])
             let owner = summary.as_ref().and_then(Option::as_deref).unwrap_or(&base);
             let live = live_members(table.as_deref().unwrap_or(&base), owner, ord, &snap, None, key)?;
             live.is_some_and(|live| subset_sorted_i64(&live, members))
-=======
-unsafe fn members_covered_impl(
-    base_oid: Oid,
-    summary_oid: Oid,
-    ord: i32,
-    key: i64,
-    vals: &[i64],
-) -> Result<bool, SiftError> {
-    unsafe {
-        let base = rel_open(base_oid, true, true)?;
-        let summary = if summary_oid != 0 {
-            match rel_open(summary_oid, false, true) {
-                Ok(s) => s,
-                Err(e) => {
-                    rel_close(base, true, false);
-                    return Err(e);
-                }
-            }
-        } else {
-            ptr::null_mut()
-        };
-        let mut ok = false;
-        let mut ret = Ok(());
-        if let Some(base_ref) = base.as_ref()
-            && (summary_oid == 0 || !summary.is_null())
-        {
-            let owner = if !summary.is_null() { summary } else { base };
-            let is_tbl = rel_info(base_ref).0;
-            let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
-            ret =
-                f2s_pg_live_key_members(base.cast(), owner.cast(), is_tbl, ord, ptr::null_mut(), ptr::null_mut(), key)
-                    .map(|opt| {
-                        if let Some((p, n)) = opt {
-                            live = p;
-                            nlive = n;
-                            got_live = true;
-                        }
-                    });
-            let _live_guard = PfreeGuard(live);
-            if ret.is_ok() && got_live {
-                let lsl = crate::guard::opt_slice(live, nlive as usize);
-                ok = subset_sorted_i64(lsl, vals);
-            }
->>>>>>> 2ac1e116b8c (scope: exec: borrow expression states, slots and dimension inputs during evaluation)
         }
     };
     [table, summary.flatten(), Some(base)].into_iter().flatten().for_each(OpenRel::keep_lock);
