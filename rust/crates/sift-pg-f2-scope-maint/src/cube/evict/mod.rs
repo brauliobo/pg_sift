@@ -28,7 +28,9 @@ use crate::f2::cube::dayblock::{
 use crate::f2::cube::extrema::mm_test;
 use crate::f2::cube::heap::{sift_mheap_remove, sift_mheap_set, sift_mheap_top};
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
-use crate::f2::cube::pool::{sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read};
+use crate::f2::cube::pool::{
+    sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read, sift_scpool_attach_budget,
+};
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;

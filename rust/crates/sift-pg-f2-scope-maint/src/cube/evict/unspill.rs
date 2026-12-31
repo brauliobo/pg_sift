@@ -92,7 +92,10 @@ unsafe fn spill_l2_months(
                 sift_rs_f2a_scpool_init_blk(v.spills, v.run_cx, lim, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS)
             };
             if status.is_ok() {
-                unsafe { *v.spills_open = true };
+                unsafe {
+                    sift_scpool_attach_budget(v.spills, *v.pool_budget_ptr);
+                    *v.spills_open = true;
+                }
             }
         }
     }
