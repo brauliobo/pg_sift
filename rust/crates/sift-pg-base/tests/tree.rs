@@ -22,9 +22,6 @@ macro_rules! not_called {
 }
 not_called! { expression_tree_walker_impl query_tree_walker_impl range_table_entry_walker_impl sift_guard }
 
-#[unsafe(no_mangle)]
-static mut sift_in_destructor: bool = false;
-
 fn link<T, U>(value: &T) -> *mut U {
     ptr::from_ref(value).cast_mut().cast()
 }
