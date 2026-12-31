@@ -261,7 +261,7 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
     for u in first..end {
         let vblock = r.first + (u as u64) * u64::from(SIFT_TBL_VBLOCKS_SB);
         crate::table::f2::leaf_fast::check_interrupts()?;
-        out.begin_superblock((vblock / u64::from(SIFT_SB_PAGES)) as u32)?;
+        out.begin_superblock(rel, (vblock / u64::from(SIFT_SB_PAGES)) as u32)?;
         let mut off = r.uoff[u];
         for n in 0..r.urows[u] {
             let rec_bytes = &rows[off..off + size_of::<CLoadRec>()];
@@ -278,11 +278,11 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
                 (n % SIFT_TBL_MAX_OFF + 1) as u16,
             );
             let row = RowSource::Tuple(TupleRef::from_ref(&tuple));
-            out.add(tid, row, r.vers.then_some((r.xid, rec_cid)))?;
+            out.add(rel, tid, row, r.vers.then_some((r.xid, rec_cid)))?;
             off += maxalign(rec_len as usize);
         }
     }
-    out.finish()?.ok_or_else(|| SiftError::invariant("a group of a load has rows"))
+    out.finish(rel)?.ok_or_else(|| SiftError::invariant("a group of a load has rows"))
 }
 pub(crate) fn ring_claim(rg: &CLoadRing) -> Option<(usize, c_int)> {
     let nslots = rg.nslots.max(0) as usize;

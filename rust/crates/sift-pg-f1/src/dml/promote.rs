@@ -110,15 +110,15 @@ impl SealedBuffer<'_> {
                 crate::table::f2::leaf_fast::check_interrupts()?;
                 let sb = vblock / SIFT_SB_PAGES;
                 if cur_sb.replace(sb) != Some(sb) {
-                    out.begin_superblock(sb)?;
+                    out.begin_superblock(self.rel, sb)?;
                 }
                 let tid = CItemPointerData::new(vblock, rec.off);
                 let stored =
                     RowSource::Stored { pages: &self.pages, rec, generation: self.seg.gen_id, key: tid_key(tid) };
-                out.add(tid, stored, Some((if fate == 0 { 0 } else { head.xmin }, head.cmin)))?;
+                out.add(self.rel, tid, stored, Some((if fate == 0 { 0 } else { head.xmin }, head.cmin)))?;
             }
         }
-        let written = out.finish()?;
+        let written = out.finish(self.rel)?;
         let _cx = out.enter();
         let rel_ptr = self.rel.as_ptr();
         let old = host::lane_extents(rel_ptr, ptr::from_ref(self.entry).cast_mut().cast())?;

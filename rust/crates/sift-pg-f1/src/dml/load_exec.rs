@@ -56,7 +56,7 @@ pub(crate) struct LoadState {
     rows: Vec<u8>,
     ring_len: usize,
     flat: Vec<u64>,
-    out: Option<Sealer>,
+    out: Option<Sealer<'static>>,
     segs: Vec<CSiftSegEntry>,
     rl: Option<LoadRingLeader>,
 }
@@ -91,9 +91,9 @@ impl LoadState {
         self.bytes = 0;
     }
     /// Writes the superblock that a load without workers has filled.
-    fn end_stream_unit(&mut self) -> Result<(), SiftError> {
+    fn end_stream_unit(&mut self, rel: &HostRel) -> Result<(), SiftError> {
         if let Some(out) = self.out.as_mut() {
-            out.flush()?;
+            out.flush(rel)?;
         }
         self.run.units += 1;
         self.n = 0;
@@ -102,9 +102,9 @@ impl LoadState {
         self.open &= self.run.units != self.maxunits;
         Ok(())
     }
-    fn end_stream_segment(&mut self) -> Result<(), SiftError> {
+    fn end_stream_segment(&mut self, rel: &HostRel) -> Result<(), SiftError> {
         if let Some(out) = self.out.as_mut() {
-            self.segs.extend(out.finish()?);
+            self.segs.extend(out.finish(rel)?);
         }
         Ok(())
     }
@@ -378,13 +378,10 @@ fn finish_pub_batch(
 fn flush_load_rs(ld: &mut LoadState, rel: &HostRel, parallel: bool) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;
     let pub_out: Option<(Vec<CSiftSegEntry>, bool)> = if ld.stream {
-        if let Some(out) = ld.out.as_mut() {
-            out.reopened(rel);
-        }
         if ld.n > 0 {
-            ld.end_stream_unit()?;
+            ld.end_stream_unit(rel)?;
         }
-        ld.end_stream_segment()?;
+        ld.end_stream_segment(rel)?;
         ld.open = false;
         Some((core::mem::take(&mut ld.segs), true))
     } else if ld.rl.is_some() {
@@ -506,8 +503,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     let mut out = None;
     if !refused && lg <= 1 && crate::table::f2::pg::try_lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)? {
         let spec = SealSpec { vers: !frozen, expect: 0, budget: load_budget() };
-        // SAFETY: `cxt` was just allocated above.
-        out = Some(Sealer::within(rel, st, unsafe { &*cxt.cast() }, spec)?);
+        out = Some(Sealer::for_load(rel, spec)?);
     }
     let mut run = CLoadRun::default();
     run.limit_kb = unit_kb;
@@ -560,15 +556,15 @@ pub(crate) fn load_row_rs(
         let mut pub_batch: Option<(Vec<CSiftSegEntry>, bool)> = None;
         if ld.stream {
             if ld.open && (ld.n >= LOAD_SB_ROWS || ld.bytes >= ld.unit_bytes()) {
-                ld.end_stream_unit()?;
+                ld.end_stream_unit(rel)?;
                 if ld.out.as_ref().is_some_and(Sealer::is_full) {
-                    ld.end_stream_segment()?;
+                    ld.end_stream_segment(rel)?;
                 }
             }
             if !ld.open {
                 load_reserve_run_rs(ld, rel, st, lg)?;
                 if ld.out.as_ref().is_some_and(Sealer::is_open) && ld.run.first != ld.seg_next {
-                    ld.end_stream_segment()?;
+                    ld.end_stream_segment(rel)?;
                 }
             }
             let vb = ld.run.first
@@ -577,11 +573,10 @@ pub(crate) fn load_row_rs(
             let tid = CItemPointerData::new(vb as u32, (ld.n % u64::from(SIFT_TBL_MAX_OFF) + 1) as u16);
             let version = if ld.run.vers { Some((crate::table::f2::pg::current_xid()? as u32, cid)) } else { None };
             let out = ld.out.as_mut().ok_or_else(|| SiftError::invariant("segment writer not initialized"))?;
-            out.reopened(rel);
             if ld.n == 0 {
-                out.begin_superblock((vb / u64::from(SIFT_SB_PAGES)) as u32)?;
+                out.begin_superblock(rel, (vb / u64::from(SIFT_SB_PAGES)) as u32)?;
             }
-            out.add(tid, RowSource::Values(row), version)?;
+            out.add(rel, tid, RowSource::Values(row), version)?;
         } else {
             loop {
                 if !ld.open {

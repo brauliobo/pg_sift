@@ -1,7 +1,7 @@
 //! Writes rows of a table into column segments.
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
-use crate::dml::c_prims::{mcxt_create_default, mcxt_create_small, mcxt_reset};
+use crate::dml::c_prims::{default_mcxt, small_mcxt};
 use crate::dml::core_fetch::rec_tuple;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::datum_io::row_in_rs;
@@ -16,9 +16,9 @@ use crate::store::entry::sift_store_new_gen;
 use crate::store::types::CSiftSegEntry;
 use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::f2::pg as host;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgTupleDesc};
+use sift_abi::{HostRel, HostWriteTarget, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
@@ -52,41 +52,38 @@ impl<'a> RowDatums<'a> {
 /// Turns rows of a table into rows of a column batch, in a memory context that is emptied after each.
 #[derive(Debug)]
 pub(crate) struct RowShredder {
-    layout: *const TableLayout,
-    desc: *mut PgTupleDesc,
-    cx: *mut HostMemCtx,
+    cx: PgMemCtx<'static>,
     values: Vec<usize>,
     nulls: Vec<bool>,
 }
 impl RowShredder {
-    /// The context of the rows belongs to `parent`.
-    pub(crate) fn new(rel: &HostRel, layout: &TableLayout, parent: &HostMemCtx) -> Result<Self, SiftError> {
-        let desc = crate::table::f2::leaf_fast::relation_desc(rel.as_ptr()).cast();
-        let natts = (crate::table::f2::leaf_fast::natts(desc)? as usize).max(1);
-        // SAFETY: `parent` is a live PostgreSQL memory context.
-        let cx = unsafe { mcxt_create_small(parent.as_ptr(), c"sift_table row") }?;
-        Ok(Self { layout, desc, cx, values: vec![0; natts], nulls: vec![false; natts] })
+    pub(crate) fn new(layout: &TableLayout) -> Result<Self, SiftError> {
+        let natts = layout.view().leaf.len() - 1;
+        Ok(Self { cx: small_mcxt(c"sift_table row")?, values: vec![0; natts.max(1)], nulls: vec![false; natts.max(1)] })
     }
     /// Shows the row `tid` to `each`. What it points to is gone when this returns.
     pub(crate) fn with_row(
         &mut self,
+        layout: &TableLayout,
+        desc: &PgTupleDesc,
         tid: CItemPointerData,
         source: RowSource<'_>,
         each: impl FnOnce(&mut SiftColRowC) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
-        let shown = self.show(tid, source, each);
-        // SAFETY: `self.cx` is owned by this `RowShredder`.
-        mcxt_reset(unsafe { self.cx.as_ref() })?;
+        let shown = self.show(layout, desc, tid, source, each);
+        self.cx.reset()?;
         shown
     }
     fn show(
         &mut self,
+        layout: &TableLayout,
+        desc: &PgTupleDesc,
         tid: CItemPointerData,
         source: RowSource<'_>,
         each: impl FnOnce(&mut SiftColRowC) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         // SAFETY: the context lives as long as its parent, which outlives this value.
-        let _cx = unsafe { PgMcxtGuard::switch(self.cx) };
+        let _cx = unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) };
         let stored = match source {
             RowSource::Stored { pages, rec, generation, key } => Some(rec_tuple(pages, &rec, generation, key)?),
             _ => None,
@@ -96,15 +93,17 @@ impl RowShredder {
             _ => stored.as_ref().map(|t| t.as_ref()),
         };
         if let Some(tuple) = tuple {
+            let natts = crate::table::f2::leaf_fast::natts(ptr::from_ref(desc).cast_mut())? as usize;
+            if natts > self.values.len() || natts + 1 != layout.view().leaf.len() {
+                return Err(SiftError::invariant("tuple descriptor does not match the writer layout"));
+            }
             let (values, nulls) = (self.values.as_mut_ptr().cast(), self.nulls.as_mut_ptr().cast());
-            crate::table::f2::tuple::deform_heap(tuple.as_ptr().cast(), self.desc, values, nulls)?;
+            crate::table::f2::tuple::deform_heap(tuple.as_ptr().cast(), ptr::from_ref(desc).cast_mut(), values, nulls)?;
         }
         let row = match source {
             RowSource::Values(row) => row,
             _ => RowDatums { values: &self.values, nulls: &self.nulls },
         };
-        // SAFETY: `self.layout` and `self.desc` stay live for the lifetime of this `RowShredder`.
-        let (layout, desc) = unsafe { (&*self.layout, &*self.desc) };
         each(&mut row_in_rs(layout.view(), desc, tid, row)?)
     }
 }
@@ -117,71 +116,91 @@ pub(crate) struct SealSpec {
     pub(crate) expect: u64,
     pub(crate) budget: usize,
 }
-#[derive(Copy, Clone, Debug)]
-struct SegmentWriter {
-    target: *mut HostWriteTarget,
-    writer: *mut ColSegWriter,
-}
-/// Gathers the rows of one superblock after the other and writes them into segments.
 #[derive(Debug)]
-pub(crate) struct Sealer {
-    rel: *mut HostRel,
-    layout: *const TableLayout,
+struct SegmentWriter {
+    target: NonNull<HostWriteTarget>,
+    writer: NonNull<ColSegWriter>,
+}
+impl SegmentWriter {
+    fn writer(&mut self) -> &mut ColSegWriter {
+        // SAFETY: this writer has a single owner until finish consumes it.
+        unsafe { self.writer.as_mut() }
+    }
+}
+#[derive(Debug)]
+enum WriterLayout<'a> {
+    Borrowed(&'a TableLayout),
+    // Allocated in the sealer context, independent of the relation cache.
+    Load(NonNull<TableLayout>),
+}
+impl WriterLayout<'_> {
+    fn get(&self) -> &TableLayout {
+        match self {
+            Self::Borrowed(layout) => layout,
+            // SAFETY: the load context owns this layout until the sealer is dropped.
+            Self::Load(layout) => unsafe { layout.as_ref() },
+        }
+    }
+}
+pub(super) fn descriptor(rel: &HostRel) -> &PgTupleDesc {
+    // SAFETY: the relation keeps its tuple descriptor live.
+    unsafe { &*crate::table::f2::leaf_fast::relation_desc(rel.as_ptr()).cast() }
+}
+/// Gathers rows in an owned context and writes them into segments.
+#[derive(Debug)]
+pub(crate) struct Sealer<'a> {
+    layout: WriterLayout<'a>,
     policy: Vec<SiftCcPolicyC>,
-    cx: *mut HostMemCtx,
     rows: RowShredder,
-    batch: *mut SiftColBatchC,
+    batch: NonNull<SiftColBatchC>,
     pending: bool,
     open: Option<SegmentWriter>,
     spec: SealSpec,
-    _own: Option<PgMemCtx<'static>>,
+    cx: PgMemCtx<'static>,
 }
-impl Sealer {
-    /// Frees all its memory when dropped.
-    pub(crate) fn new(rel: &HostRel, st: &F1TblRel, spec: SealSpec) -> Result<Self, SiftError> {
-        let cx = mcxt_create_default(None)?;
-        // SAFETY: the context was just created and is owned by the returned `Sealer`.
-        let (own, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), &*cx) };
-        Self::build(rel, st, cx_ref, spec).map(|sealer| Self { _own: own, ..sealer })
+impl Sealer<'static> {
+    /// A load can span several opens of the same table.
+    pub(super) fn for_load(rel: &HostRel, spec: SealSpec) -> Result<Self, SiftError> {
+        // SAFETY: the load registry is drained before the transaction context is released.
+        let _top = unsafe { PgMcxtGuard::switch(sift_pg_sys::pg::TopTransactionContext.cast()) };
+        let cx = default_mcxt()?;
+        drop(_top);
+        let paths = super::seg_layout::declared_paths_rs(rel, 0, None)?;
+        let layout = super::seg_layout::layout_build_rs(rel, cx.mcxt(), paths.as_deref())?;
+        let layout = WriterLayout::Load(NonNull::from_ref(layout));
+        Self::build(rel, layout, cx, spec)
     }
-    /// Leaves its memory to `parent`.
-    pub(crate) fn within(rel: &HostRel, st: &F1TblRel, parent: &HostMemCtx, spec: SealSpec) -> Result<Self, SiftError> {
-        let cx = mcxt_create_default(Some(parent))?;
-        // SAFETY: `cx` was just allocated under `parent`.
-        Self::build(rel, st, unsafe { &*cx }, spec)
+}
+impl<'a> Sealer<'a> {
+    pub(crate) fn new(rel: &HostRel, st: &'a F1TblRel, spec: SealSpec) -> Result<Self, SiftError> {
+        Self::build(rel, WriterLayout::Borrowed(layout_of_rs(rel, st)?), default_mcxt()?, spec)
     }
-    fn build(rel: &HostRel, st: &F1TblRel, cx: &HostMemCtx, spec: SealSpec) -> Result<Self, SiftError> {
-        let layout = layout_of_rs(rel, st)?;
-        // SAFETY: `cx` is a live memory context.
-        let _cx = unsafe { PgMcxtGuard::switch(cx.as_ptr()) };
-        let rows = RowShredder::new(rel, layout, cx)?;
-        Ok(Self {
-            rel: rel.as_ptr(),
-            layout,
-            policy: layout_policy_rs(rel, &layout.view())?,
-            cx: cx.as_ptr(),
-            rows,
-            batch: host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast(),
-            pending: false,
-            open: None,
-            spec,
-            _own: None,
-        })
-    }
-    /// Goes on with the same relation, opened again.
-    pub(crate) fn reopened(&mut self, rel: &HostRel) {
-        let rel_ptr = ptr::from_ref(rel).cast_mut();
-        self.rel = rel_ptr;
-        self.rows.desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr).cast();
+    fn build(
+        rel: &HostRel,
+        layout: WriterLayout<'a>,
+        cx: PgMemCtx<'static>,
+        spec: SealSpec,
+    ) -> Result<Self, SiftError> {
+        // SAFETY: the sealer keeps the context alive until all its fields are dropped.
+        let _cx = unsafe { PgMcxtGuard::switch(cx.mcxt().as_ptr()) };
+        let view = layout.get().view();
+        let rows = RowShredder::new(layout.get())?;
+        let policy = layout_policy_rs(rel, &view)?;
+        let raw = host::batch_create(cx.mcxt().as_ptr(), ptr::from_ref(view.schema.raw()).cast_mut().cast())?;
+        let batch = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("missing writer batch"))?;
+        Ok(Self { layout, policy, rows, batch, pending: false, open: None, spec, cx })
     }
     pub(crate) fn layout(&self) -> &TableLayout {
-        // SAFETY: the table state keeps its layout live for the lifetime of this `Sealer`.
-        unsafe { &*self.layout }
+        self.layout.get()
+    }
+    fn batch(&mut self) -> &mut SiftColBatchC {
+        // SAFETY: the batch belongs to this sealer and lives in its context.
+        unsafe { self.batch.as_mut() }
     }
     /// Makes the memory of the writer current until the guard goes.
     pub(crate) fn enter(&self) -> PgMcxtGuard {
         // SAFETY: the context goes with this value or its parent, after every guard of a caller.
-        unsafe { PgMcxtGuard::switch(self.cx) }
+        unsafe { PgMcxtGuard::switch(self.cx.mcxt().as_ptr()) }
     }
     pub(crate) const fn is_open(&self) -> bool {
         self.open.is_some()
@@ -189,74 +208,72 @@ impl Sealer {
     /// The open segment holds as many rows as it should.
     pub(crate) fn is_full(&self) -> bool {
         // SAFETY: the writer is open and nobody else uses it.
-        self.open.is_some_and(|open| unsafe { sift_colw_full(open.writer) })
+        self.open.as_ref().is_some_and(|open| unsafe { sift_colw_full(open.writer.as_ptr()) })
     }
-    pub(crate) fn begin_superblock(&mut self, sb: u32) -> Result<(), SiftError> {
-        self.flush()?;
-        // SAFETY: the sealer owns the batch.
-        cbatch_reset(unsafe { &mut *self.batch }, u64::from(sb))
+    pub(crate) fn begin_superblock(&mut self, rel: &HostRel, sb: u32) -> Result<(), SiftError> {
+        self.flush(rel)?;
+        cbatch_reset(self.batch(), u64::from(sb))
     }
     /// Adds the row `tid` to the superblock.
     pub(crate) fn add(
         &mut self,
+        rel: &HostRel,
         tid: CItemPointerData,
         source: RowSource<'_>,
         version: Option<RowVersion>,
     ) -> Result<(), SiftError> {
-        // SAFETY: `self.batch` is owned by `self` and lives in `self.cx`.
-        let batch = unsafe { &mut *self.batch };
+        let layout = self.layout.get();
+        // SAFETY: the batch is disjoint from the row scratch space.
+        let batch = unsafe { self.batch.as_mut() };
         self.pending = true;
-        self.rows.with_row(tid, source, |row| push(batch, row, version))
+        self.rows.with_row(layout, descriptor(rel), tid, source, |row| push(batch, row, version))
     }
     pub(crate) fn add_row(&mut self, row: &mut SiftColRowC) -> Result<(), SiftError> {
-        // SAFETY: `self.batch` is owned by `self` and lives in `self.cx`.
-        let batch = unsafe { &mut *self.batch };
         self.pending = true;
-        push(batch, row, None)
+        push(self.batch(), row, None)
     }
     /// Writes the rows of the superblock.
-    pub(crate) fn flush(&mut self) -> Result<(), SiftError> {
+    pub(crate) fn flush(&mut self, rel: &HostRel) -> Result<(), SiftError> {
         if !core::mem::take(&mut self.pending) {
             return Ok(());
         }
         let _cx = self.enter();
-        let open = match self.open {
-            Some(open) => open,
-            None => self.open_segment()?,
-        };
-        self.open = Some(open);
-        // SAFETY: both allocations belong to the active sealer.
-        unsafe { colw_add(&mut *open.writer, &*self.batch) }
+        if self.open.is_none() {
+            self.open = Some(self.open_segment(rel)?);
+        }
+        let open = self.open.as_mut().ok_or_else(|| SiftError::invariant("missing writer"))?;
+        // SAFETY: the batch and writer are distinct allocations in this context.
+        colw_add(open.writer(), unsafe { self.batch.as_ref() })
     }
-    fn open_segment(&self) -> Result<SegmentWriter, SiftError> {
-        // SAFETY: `self.rel` is open and `self.layout` owns a live `SiftColSchema`.
-        let (rel_ref, schema, generation) = unsafe {
-            let schema = self.layout().view().schema.raw();
-            (&*self.rel, schema, sift_store_new_gen(self.rel))
-        };
-        let target = host::write_begin(self.rel, 1)?;
-        host::write_expect(target.cast(), self.spec.expect)?;
+    fn open_segment(&self, rel: &HostRel) -> Result<SegmentWriter, SiftError> {
+        let schema = self.layout().view().schema.raw();
+        // SAFETY: the caller holds this relation open.
+        let generation = unsafe { sift_store_new_gen(rel.as_ptr()) };
+        let target =
+            NonNull::new(host::write_begin(rel.as_ptr(), 1)?).ok_or_else(|| SiftError::invariant("missing target"))?;
+        host::write_expect(target.as_ptr().cast(), self.spec.expect)?;
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
         // SAFETY: the open target, policy and context outlive the writer.
-        let writer = unsafe { colw_begin(format, &*target, schema, &self.policy, &*self.cx, generation, budget)? };
+        let writer =
+            colw_begin(format, unsafe { target.as_ref() }, schema, &self.policy, self.cx.mcxt(), generation, budget)?;
+        let writer = NonNull::new(writer).ok_or_else(|| SiftError::invariant("missing segment writer"))?;
+        let mut open = SegmentWriter { target, writer };
         let mut spec = SiftCPaggSpecC::new_zeroed();
-        pagg_spec(rel_ref, schema, &mut spec)?;
-        // SAFETY: this is the new writer returned above.
-        colw_set_preagg(unsafe { &mut *writer }, &spec)?;
-        Ok(SegmentWriter { target, writer })
+        pagg_spec(rel, schema, &mut spec)?;
+        colw_set_preagg(open.writer(), &spec)?;
+        Ok(open)
     }
     /// Writes what is pending and completes the open segment, when there is one.
-    pub(crate) fn finish(&mut self) -> Result<Option<CSiftSegEntry>, SiftError> {
-        self.flush()?;
-        let Some(open) = self.open.take() else {
+    pub(crate) fn finish(&mut self, rel: &HostRel) -> Result<Option<CSiftSegEntry>, SiftError> {
+        self.flush(rel)?;
+        let Some(mut open) = self.open.take() else {
             return Ok(None);
         };
         let _cx = self.enter();
         let mut seg = CSiftSegEntry::default();
-        // SAFETY: taking the writer out of the sealer grants exclusive access.
-        colw_finish(unsafe { &mut *open.writer }, &mut seg)?;
-        host::write_finish(open.target)?;
+        colw_finish(open.writer(), &mut seg)?;
+        host::write_finish(open.target.as_ptr())?;
         Ok(Some(seg))
     }
 }

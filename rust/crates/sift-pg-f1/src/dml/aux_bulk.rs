@@ -639,10 +639,10 @@ pub(crate) fn path_stats_rs(
         });
     }
     let wbufs = st.wbufs_copy();
-    let rcx = small_mcxt(c"sift_table path ovf")?;
+
     // SAFETY: `rel` is open.
     let pages = unsafe { f1_pages(rel_ptr) };
-    let mut rows = RowShredder::new(rel, l, rcx.mcxt())?;
+    let mut rows = RowShredder::new(l)?;
     let mut copy = [0u8; BLCKSZ];
     let mut povf = vec![false; nc.max(1)];
     let mut pjnull = vec![false; nc.max(1)];
@@ -661,35 +661,44 @@ pub(crate) fn path_stats_rs(
             povf.fill(false);
             pjnull.fill(false);
             let vblock = (seg.vbase + u64::from(p)) as u32;
-            scan_wbuf_page_rows(&mut rows, &pages, &copy, seg.gen_id, vblock, |row| {
-                // SAFETY: `row.val` and `row.elem` hold `nc` entries matching `lcols`.
-                let (vals, elems) = unsafe {
-                    let vp: *const SiftColValueC = row.val.cast();
-                    let ep: *const *const SiftColValueC = row.elem.cast();
-                    (opt_slice(vp, nc), opt_slice(ep, nc))
-                };
-                for (c, cd) in lcols.iter().enumerate() {
-                    // SAFETY: `cd.path` is null or a C string in the schema.
-                    if cd.attno == 0 || cd.path.is_null() || unsafe { *cd.path == 0 } {
-                        continue;
-                    }
-                    if cd.parent < 0 {
-                        let v = &vals[c];
-                        povf[c] |= v.overflow;
-                        pjnull[c] |= v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL;
-                    } else {
-                        let pv = &vals[cd.parent as usize];
-                        let cnt = if pv.isnull { 0 } else { pv.v };
-                        // SAFETY: `elems[c]` holds `cnt` element values for this array column.
-                        let arr = unsafe { opt_slice(elems[c], cnt) };
-                        for ev in arr {
-                            povf[c] |= ev.overflow;
-                            pjnull[c] |= ev.isnull && !ev.overflow && ev.tag == SIFT_COLTAG_JNULL;
+            scan_wbuf_page_rows(
+                &mut rows,
+                l,
+                crate::dml::seal::descriptor(rel),
+                &pages,
+                &copy,
+                seg.gen_id,
+                vblock,
+                |row| {
+                    // SAFETY: `row.val` and `row.elem` hold `nc` entries matching `lcols`.
+                    let (vals, elems) = unsafe {
+                        let vp: *const SiftColValueC = row.val.cast();
+                        let ep: *const *const SiftColValueC = row.elem.cast();
+                        (opt_slice(vp, nc), opt_slice(ep, nc))
+                    };
+                    for (c, cd) in lcols.iter().enumerate() {
+                        // SAFETY: `cd.path` is null or a C string in the schema.
+                        if cd.attno == 0 || cd.path.is_null() || unsafe { *cd.path == 0 } {
+                            continue;
+                        }
+                        if cd.parent < 0 {
+                            let v = &vals[c];
+                            povf[c] |= v.overflow;
+                            pjnull[c] |= v.isnull && !v.overflow && v.tag == SIFT_COLTAG_JNULL;
+                        } else {
+                            let pv = &vals[cd.parent as usize];
+                            let cnt = if pv.isnull { 0 } else { pv.v };
+                            // SAFETY: `elems[c]` holds `cnt` element values for this array column.
+                            let arr = unsafe { opt_slice(elems[c], cnt) };
+                            for ev in arr {
+                                povf[c] |= ev.overflow;
+                                pjnull[c] |= ev.isnull && !ev.overflow && ev.tag == SIFT_COLTAG_JNULL;
+                            }
                         }
                     }
-                }
-                Ok(())
-            })?;
+                    Ok(())
+                },
+            )?;
             sift_rs_f1_pwb_finish_page(st, seg.gen_id, p, nr, &povf[..nc], &pjnull[..nc], nc as c_int);
             sift_rs_f1_pwb_merge(st, seg.gen_id, &mut wovf[..nc], &mut wjnull[..nc], nc as c_int);
         }

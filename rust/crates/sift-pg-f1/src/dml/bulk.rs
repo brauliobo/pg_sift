@@ -1,7 +1,7 @@
 //! Copies rows of a table into new segments, in the order they come in.
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::core::batch::SiftColRowC;
-use crate::dml::c_prims::{mcxt_create_default, small_mcxt};
+use crate::dml::c_prims::mcxt_create_default;
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh, wbuf_page_rs};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gscan_exec::schema_of_rs;
@@ -32,7 +32,7 @@ use sift_table_f1::promote_gscan_engine::plan_bulk_copy_segments;
 use sift_table_f1::wbuf::page_recs;
 /// Writes the rows of a new table.
 pub(crate) struct BulkWriter<'r> {
-    out: Sealer,
+    out: Sealer<'r>,
     rel: &'r HostRel,
     st: &'r F1TblRel,
     plan: F1BulkPlan,
@@ -45,18 +45,18 @@ impl<'r> BulkWriter<'r> {
         let next_vblock = st.dir_next_vb();
         let mut out = Sealer::new(rel, st, spec)?;
         let plan = F1BulkPlan::new(next_vblock);
-        out.begin_superblock(plan.cur_sb)?;
+        out.begin_superblock(rel, plan.cur_sb)?;
         Ok(Self { out, rel, st, plan, segs: Vec::new() })
     }
     /// The address of the next row.
     fn next_tid(&mut self) -> Result<CItemPointerData, SiftError> {
         let (vblock, off, sb, switched) = self.plan.next_row();
         if switched {
-            self.out.flush()?;
+            self.out.flush(self.rel)?;
             if self.segs.len() < SIFT_DIR_POLICY_MAX as usize - 8 && self.out.is_full() {
-                self.segs.extend(self.out.finish()?);
+                self.segs.extend(self.out.finish(self.rel)?);
             }
-            self.out.begin_superblock(sb)?;
+            self.out.begin_superblock(self.rel, sb)?;
         }
         Ok(CItemPointerData::new(vblock, off))
     }
@@ -65,7 +65,7 @@ impl<'r> BulkWriter<'r> {
     }
     fn add(&mut self, source: RowSource<'_>) -> Result<(), SiftError> {
         let tid = self.next_tid()?;
-        self.out.add(tid, source, None)
+        self.out.add(self.rel, tid, source, None)
     }
     /// Copies the rows of `old` that `keep` keeps, without making tuples of the stored columns; false when the
     /// columns of the tables differ.
@@ -167,7 +167,7 @@ impl<'r> BulkWriter<'r> {
     }
     /// Writes the last segment and adds all of them to the directory.
     pub(crate) fn finish(mut self) -> Result<(), SiftError> {
-        self.segs.extend(self.out.finish()?);
+        self.segs.extend(self.out.finish(self.rel)?);
         if !self.segs.is_empty() {
             let next_vblock = self.plan.final_next_vblock();
             update_dir(self.rel.as_ptr(), self.segs.len(), |dir| {
@@ -191,6 +191,8 @@ pub(crate) fn seg_page_rs(
 /// Shows the live rows of a data page to `on_row`, as rows of a column batch.
 pub(crate) fn scan_wbuf_page_rows(
     rows: &mut RowShredder,
+    layout: &crate::dml::seg_layout::TableLayout,
+    desc: &sift_abi::PgTupleDesc,
     pages: &PgPages<'_>,
     page: &PageBytes,
     generation: u64,
@@ -201,7 +203,13 @@ pub(crate) fn scan_wbuf_page_rows(
         let rec = rec?;
         if !rec.is_dead() {
             let tid = CItemPointerData::new(vblock, rec.off);
-            rows.with_row(tid, RowSource::Stored { pages, rec, generation, key: tid_key(tid) }, &mut on_row)?;
+            rows.with_row(
+                layout,
+                desc,
+                tid,
+                RowSource::Stored { pages, rec, generation, key: tid_key(tid) },
+                &mut on_row,
+            )?;
         }
     }
     Ok(())
@@ -215,10 +223,10 @@ pub(crate) fn wbuf_batch(
     cx: &HostMemCtx,
 ) -> Result<*mut SiftColBatchC, SiftError> {
     let layout = layout_of_rs(rel, st)?;
-    let row_cx = small_mcxt(c"sift_table batch")?;
+
     // SAFETY: `rel` is open.
     let pages = unsafe { f1_pages(rel.as_ptr()) };
-    let mut rows = RowShredder::new(rel, layout, row_cx.mcxt())?;
+    let mut rows = RowShredder::new(layout)?;
     let batch: *mut SiftColBatchC =
         host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast();
     // SAFETY: this batch was just allocated in cx.
@@ -228,9 +236,16 @@ pub(crate) fn wbuf_batch(
         for p in 0..seg.npages {
             let vblock = (seg.vbase + u64::from(p)) as u32;
             if vblock / SIFT_SB_PAGES == sb && seg_page_rs(&pages, seg, p, &mut copy)? {
-                scan_wbuf_page_rows(&mut rows, &pages, &copy, seg.gen_id, vblock, |row| {
-                    host::batch_add(batch.cast(), ptr::from_mut(row).cast())
-                })?;
+                scan_wbuf_page_rows(
+                    &mut rows,
+                    layout,
+                    crate::dml::seal::descriptor(rel),
+                    &pages,
+                    &copy,
+                    seg.gen_id,
+                    vblock,
+                    |row| host::batch_add(batch.cast(), ptr::from_mut(row).cast()),
+                )?;
             }
         }
     }
