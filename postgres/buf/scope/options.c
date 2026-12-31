@@ -185,9 +185,7 @@ static void pg_store_fs_cleanup(void *a) {
 }
 static void pg_pair_drop_cb(void *a) {
 	sift_phase_visit(sift_resource_id(scope_pair_probe, drop_files_visits, count));
-	HOLD_INTERRUPTS();
 	FileSetDeleteAll(a);
-	RESUME_INTERRUPTS();
 }
 static bool pg_abs_find_cb(Relation base, const SiftPartitionEntry *e, void *a) { return sift_rs_f2b_abs_find_cb(base, e, a); }
 static bool w5b_delta_overlaps_cb(Relation r, const SiftPartitionEntry *e, const SiftPartTailView *t, uint64 v, void *a) { return sift_rs_f2b_delta_overlap_cb(r, e, t, v, a); }
@@ -714,20 +712,11 @@ PG_LEAF(SiftStatus sift_f2s_pg_gate_build_scan(SiftErrBuf *error), SIFT_F2_GATE(
 PG_LEAF(SiftStatus sift_f2s_pg_gate_scope_deltas(SiftErrBuf *error), SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);)
 PG_LEAF(SiftStatus sift_f2s_pg_memory_context_alloc_zero(void *p0, void *p1, void *p2, uint64 u1,
 														 SiftErrBuf *error),
-		MemoryContextCallback *cb = MemoryContextAllocZero((MemoryContext) p0, sizeof(*cb));
-		if (u1 != 0)
-			cb->func = f2b_br_mcxt_cb;
-			else
-			memcpy(&cb->func, &p1, sizeof(cb->func));
-			cb->arg = p2;
-		MemoryContextRegisterResetCallback((MemoryContext) p0, cb);)
-PG_LEAF(SiftStatus sift_f2s_pg_palloc_object(void *p0, void *p1, void *p2, uint64 u1, SiftErrBuf *error),
+		sift_on_reset((MemoryContext) p0, u1 != 0 ? f2b_br_mcxt_cb : (MemoryContextCallbackFunction) p1, p2);)
+PG_LEAF(SiftStatus sift_f2s_pg_file_set_init(void *p0, void *p2, uint64 u1, SiftErrBuf *error),
 		FileSet *fs = (FileSet *) p0;
-		MemoryContextCallback *cb = p1 != NULL ? (MemoryContextCallback *) p1
-											   : palloc_object(MemoryContextCallback);
 		FileSetInit(fs);
-		*cb = (MemoryContextCallback){.func = u1 != 0 ? pg_pair_drop_cb : pg_store_fs_cleanup, .arg = fs};
-		MemoryContextRegisterResetCallback(p2 != NULL ? (MemoryContext) p2 : CurrentMemoryContext, cb);)
+		sift_on_reset(p2 != NULL ? (MemoryContext) p2 : CurrentMemoryContext, u1 != 0 ? pg_pair_drop_cb : pg_store_fs_cleanup, fs);)
 PG_LEAF(SiftStatus sift_f2s_pg_manifest_any_partition(void *p0, void *p1, SiftErrBuf *error), (void) sift_manifest_any_partition((Relation) p0, pg_abs_find_cb, p1);)
 PG_LEAF(
 	SiftStatus sift_f2s_pg_struct_read_begin(void *p0, void *p1, void *p2, uint64 u1, uint64 u3, uint64 *out_u2, uint64 *out_u4, SiftErrBuf *error),

@@ -93,7 +93,7 @@ fn current() -> McxtRef<'static> {
 
 /// The guard fails, and so does the entry that ignored it.
 fn fails_after_a_kept_panic() -> Result<i64, PgError> {
-    kept::keep("in a callback".into());
+    kept::keep(SiftError::invalid("in a callback"));
     if failed(guard(|| ())) { Ok(1) } else { Err(SiftError::invalid("the guard did not fail").into()) }
 }
 
@@ -472,7 +472,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         24 => std::thread::scope(|scope| scope.spawn(|| i64::from(failed(guard(|| ())))).join()).unwrap_or(-1),
         25 => fails_after_a_kept_panic()?,
         26 => {
-            kept::keep("in a callback".into());
+            kept::keep(SiftError::invalid("in a callback"));
             calls.raise()?
         }
         28 => raise_after_a_handled_error(calls)?,

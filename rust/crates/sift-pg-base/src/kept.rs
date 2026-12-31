@@ -1,33 +1,35 @@
-//! Panics caught in callbacks whose signature has no error.
+//! Errors of callbacks whose signature has no error.
 //!
-//! [`ffi_catch_keep!`](crate::ffi_catch_keep) returns a fallback to the C caller and keeps the panic of its thread here.
+//! [`ffi_catch_keep!`](crate::ffi_catch_keep) returns a fallback to the C caller and keeps the panic of its thread here, and
+//! a callback that fails while its memory context is reset leaves its error here when the transaction goes on.
 //! Every guard above the callback then fails with it, until it is raised as a PostgreSQL error or the transaction aborts.
 
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::{SiftError, SiftErrorKind};
 
-/// Threads that keep a panic, so a guard reads its thread's slot only after one.
+/// Threads that keep an error, so a guard reads its thread's slot only after one.
 static KEEPERS: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     pub(crate) static LAST_PANIC: RefCell<String> = const { RefCell::new(String::new()) };
-    static KEPT: RefCell<Option<KeptPanic>> = const { RefCell::new(None) };
+    static KEPT: RefCell<Option<KeptError>> = const { RefCell::new(None) };
 }
 
-struct KeptPanic {
-    text: String,
+struct KeptError {
+    error: SiftError,
     reported: bool,
 }
 
-/// Keeps the first panic of this thread.
+/// Keeps the first error of this thread.
 #[cold]
 #[inline(never)]
-pub fn keep(text: String) {
+pub fn keep(error: SiftError) {
     KEPT.with_borrow_mut(|slot| {
         if slot.is_none() {
-            *slot = Some(KeptPanic { text, reported: false });
+            *slot = Some(KeptError { error, reported: false });
             KEEPERS.fetch_add(1, Ordering::Relaxed);
         }
     });
@@ -37,26 +39,26 @@ pub fn keep(text: String) {
 #[cold]
 #[inline(never)]
 pub fn keep_last() {
-    keep(crate::guard::last_panic());
+    keep(SiftError::new(SiftErrorKind::Panic { msg: crate::guard::last_panic() }));
 }
 
-fn log(text: &str) {
+fn log(error: &SiftError) {
     use std::io::Write;
-    let _ = writeln!(std::io::stderr(), "sift: panic in a callback that cannot fail: {text}");
+    let _ = writeln!(std::io::stderr(), "sift: error in a callback that cannot fail: {error}");
 }
 
-/// Takes the kept panic of this thread.
+/// Takes the kept error of this thread.
 #[inline]
-pub fn take() -> Option<String> {
+pub fn take() -> Option<SiftError> {
     if !any() {
         return None;
     }
-    take_kept().map(|kept| kept.text)
+    take_kept().map(|kept| kept.error)
 }
 
 #[cold]
 #[inline(never)]
-fn take_kept() -> Option<KeptPanic> {
+fn take_kept() -> Option<KeptError> {
     let kept = KEPT.with_borrow_mut(Option::take);
     if kept.is_some() {
         KEEPERS.fetch_sub(1, Ordering::Relaxed);
@@ -64,23 +66,23 @@ fn take_kept() -> Option<KeptPanic> {
     kept
 }
 
-/// Forgets the kept panic of this thread once its transaction ended, and logs it when no guard failed with it.
+/// Forgets the kept error of this thread once its transaction ended, and logs it when no guard failed with it.
 pub fn discard() {
     if any()
         && let Some(kept) = take_kept()
         && !kept.reported
     {
-        log(&kept.text);
+        log(&kept.error);
     }
 }
 
-/// Whether any thread keeps a panic: the one test that a guard makes when nothing went wrong.
+/// Whether any thread keeps an error: the one test that a guard makes when nothing went wrong.
 #[inline]
 pub(crate) fn any() -> bool {
     KEEPERS.load(Ordering::Relaxed) != 0
 }
 
-/// Returns `st`, or [`SiftStatus::ErrPanic`] while this thread keeps a panic. A PostgreSQL error or a cancel stays.
+/// Returns `st`, or the status of the error that this thread keeps. A PostgreSQL error or a cancel stays.
 #[inline]
 pub fn settle(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     if !any() {
@@ -99,10 +101,7 @@ fn settle_kept(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
     KEPT.with_borrow_mut(|slot| match slot {
         Some(kept) => {
             kept.reported = true;
-            if let Some(eb) = err {
-                eb.set(SiftStatus::ErrPanic, &kept.text, "", "");
-            }
-            SiftStatus::ErrPanic
+            err.map_or_else(|| kept.error.status(), |eb| crate::guard::write_to(eb, &kept.error))
         }
         None => st,
     })

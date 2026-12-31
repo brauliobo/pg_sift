@@ -19,7 +19,7 @@ use crate::host::{
 use crate::par::dist::sift_agg_par_dist_lean;
 use crate::par::dsm::{sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts};
 use crate::par::shared::ParHdr;
-use crate::par::units::{par_stream_rebalance, sift_agg_par_stream_units};
+use crate::par::units::{delete_units, par_stream_rebalance, sift_agg_par_stream_units};
 use crate::pg::externs::pfree;
 use crate::scan::stats::{CSiftAggParSummary, sift_rs_par_worker_to_summary};
 use core::ffi::{c_int, c_void};
@@ -323,8 +323,8 @@ pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError>
         let grant: *mut u8 = (*pn_ptr).owner.grant.as_mut_ptr().cast();
         c_try(|| sift_mem_commit(grant.cast(), (*pn_ptr).mcx, bgt))?;
         if !(*pn_ptr).staged_start.is_null() {
-            if let Some(clean_fn) = (*pn_ptr).cleanup.func {
-                c_try(|| clean_fn(pn_ptr.cast()))?;
+            if (*pn_ptr).streams {
+                c_try(|| delete_units(pn_ptr.cast()))?;
             }
             let (r, sd, ss) = ((*pn_ptr).plan.refs, (*pn_ptr).plan.staged_dead, (*pn_ptr).staged_start);
             c_try(|| {
@@ -583,7 +583,7 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
         if pn.plan.nstaged != 0 {
             sift_pg_base::guard::copy_opt(pn.plan.staged_dead, ss.add(ns + 1), pn.plan.nstaged as usize);
         }
-        h.streamed.store(pn.cleanup.func.is_some(), Ordering::Relaxed);
+        h.streamed.store(pn.streams, Ordering::Relaxed);
         h.n_parts.store(pn.plan.nrefs, Ordering::Relaxed);
         h.n_staged_dead.store(pn.plan.nstaged, Ordering::Relaxed);
         true

@@ -37,23 +37,23 @@ fn a_panic_in_a_callback_fails_every_guard_until_it_is_taken() {
     };
     assert!(panic_text(call()).is_some_and(|text| text.contains("callback panic")));
     assert!(panic_text(guard::call_host(|_| SiftStatus::Ok)).is_some());
-    assert!(kept::take().is_some_and(|text| text.contains("callback panic")));
+    assert!(kept::take().is_some_and(|error| error.to_string().contains("callback panic")));
     assert!(guard::call_host(|_| SiftStatus::Ok).is_ok());
 }
 
 #[test]
-fn the_first_panic_wins_and_a_host_error_stays() {
-    kept::keep("first".into());
-    kept::keep("second".into());
+fn the_first_error_wins_and_a_host_error_stays() {
+    kept::keep(SiftError::range("first"));
+    kept::keep(SiftError::invalid("second"));
     assert_eq!(kept::settle(SiftStatus::ErrHostPropagate, None), SiftStatus::ErrHostPropagate);
     assert_eq!(kept::settle(SiftStatus::ErrCanceled, None), SiftStatus::ErrCanceled);
-    assert_eq!(kept::settle(SiftStatus::ErrInvariant, None), SiftStatus::ErrPanic);
-    assert_eq!(kept::take().as_deref(), Some("first"));
+    assert_eq!(kept::settle(SiftStatus::ErrInvariant, None), SiftError::range("").status());
+    assert_eq!(kept::take(), Some(SiftError::range("first")));
 }
 
 #[test]
 fn a_panic_moves_from_a_worker_to_the_thread_that_waits_for_it() {
-    let text = std::thread::spawn(|| {
+    let error = std::thread::spawn(|| {
         guard::install_panic_hook();
         callback(true);
         kept::take()
@@ -62,7 +62,7 @@ fn a_panic_moves_from_a_worker_to_the_thread_that_waits_for_it() {
     .ok()
     .flatten();
     assert!(guard::call_host(|_| SiftStatus::Ok).is_ok());
-    kept::keep(text.unwrap_or_default());
+    kept::keep(error.expect("the worker keeps its panic"));
     assert!(panic_text(guard::call_host(|_| SiftStatus::Ok)).is_some_and(|t| t.contains("callback panic")));
     kept::discard();
     assert!(guard::call_host(|_| SiftStatus::Ok).is_ok());

@@ -18,6 +18,7 @@
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
 #include "postgres/ffi.h"
 #endif
+#include "postgres/reset.h"
 #define ULL(x)			((unsigned long long) (x))
 #define WBUF_LEN		(SIFT_MAX_TERM_BYTES + 1)
 #define sift_rs_analyzer_ts ((void *(*)(const SiftAnalyzer *a)) sift_vtbl_bm25_host[60])
@@ -145,35 +146,12 @@ void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) {
 	sift_pg_raise_status(NULL, st, err);
 }
 #endif
-typedef struct RsDropCb {
-	MemoryContextCallback cb;
-	void	   *ptr;
-	void		(*drop_fn) (void *);
-} RsDropCb;
-static void rs_drop_cb(void *arg)
-{
-	RsDropCb   *slot = (RsDropCb *) arg;
-	void	   *p = slot->ptr;
-	if (p != NULL) {
-		slot->ptr = NULL;
-		slot->drop_fn(p);
-	}
-}
-void * rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *))
-{
-	RsDropCb   *slot = MemoryContextAlloc(mcxt, sizeof(RsDropCb));
-	*slot = (RsDropCb) {.cb = {.func = rs_drop_cb, .arg = slot}, .ptr = ptr, .drop_fn = drop_fn};
-	MemoryContextRegisterResetCallback(mcxt, &slot->cb);
-	return slot;
-}
+void *rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *)) { return sift_rs_own(mcxt, ptr, drop_fn); }
 void rs_register_drop(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *)) { (void) rs_register_drop_handle(mcxt, ptr, drop_fn); }
-void rs_drop_handle_now(void *handle) {
-	if (handle != NULL)
-		rs_drop_cb(handle);
-}
+void rs_drop_handle_now(void *handle) { sift_rs_owned_drop(handle); }
 void rs_disarm_drop_handle(void *handle) {
 	if (handle != NULL)
-		((RsDropCb *) handle)->ptr = NULL;
+		((SiftRsOwned *) handle)->ptr = NULL;
 }
 SiftStatus sift_bm25_host_check_interrupts(SiftErrBuf *err) {
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
@@ -311,9 +289,7 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_regex, (int64 arg_i0, int64 *arg_i1, void *arg_p0
 		pg_regfree((regex_t *) arg_p0);
 		pfree(arg_p0);
 	} else if (sub == 4) {
-		MemoryContextCallback *cb = palloc0(sizeof(*cb));
-		*cb = (MemoryContextCallback) {.func = bm25_regex_free, .arg = arg_p0};
-		MemoryContextRegisterResetCallback(CurrentMemoryContext, cb);
+		sift_on_reset(CurrentMemoryContext, bm25_regex_free, arg_p0);
 	} else if (sub == 5)
 		(*arg_i1) = pg_mblen((const char *) arg_p0);
 } BM25_RUNTIME_END

@@ -8,6 +8,7 @@
 #include "bm25/query/query.h"
 #include "bm25/runs.h"
 #include "bm25/segment/segment.h"
+#include "postgres/reset.h"
 
 /* ---------- the heap (core/host.h): the embedded hosts leave it to the system ---------- */
 
@@ -134,12 +135,6 @@ typedef struct CacheList
 			   *tail;
 } CacheList;
 
-typedef struct Unpin
-{
-	MemoryContextCallback cb;
-	CacheEnt   *ent;
-} Unpin;
-
 int			sift_docdir_min_sb = 128;
 
 static CacheEnt *buckets[CACHE_BUCKETS];
@@ -211,7 +206,7 @@ ent_free(CacheEnt *e)
 static void
 ent_unpin(void *arg)
 {
-	CacheEnt   *e = ((Unpin *) arg)->ent;
+	CacheEnt   *e = arg;
 
 	sift_host_cache_lock();
 	list_remove(&pinned, e);
@@ -251,7 +246,6 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 {
 	Oid			rel = sr->index->rd_locator.relNumber;
 	CacheEnt   *e = NULL;
-	Unpin	   *u;
 	bool		ready = false;
 
 	*handle = NULL;
@@ -290,10 +284,7 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 		*obj = MemoryContextAllocAligned(mcxt, size, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE);
 		return false;
 	}
-	u = MemoryContextAlloc(mcxt, sizeof(Unpin));
-	u->cb = (MemoryContextCallback) {ent_unpin, u, NULL};
-	u->ent = e;
-	MemoryContextRegisterResetCallback(mcxt, &u->cb);
+	sift_on_reset(mcxt, ent_unpin, e);
 	*obj = e->obj;
 	*handle = e;
 	return ready;

@@ -1,27 +1,32 @@
-use core::{any::TypeId, cell::Cell, ffi::c_void, ptr};
+use core::sync::atomic::{AtomicBool, Ordering};
+use core::{any::TypeId, ffi::c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_types::PgMemoryContextCallback;
+use super::{McxtOps, McxtRef};
 
-use super::{McxtOps, McxtRef, externs::MemoryContextRegisterResetCallback};
-
-crate::pg_backend_local! {
-    static RESETTING: Cell<bool> = const { Cell::new(false) };
+unsafe extern "C" {
+    #[link_name = "sift_in_destructor"]
+    /// A `bool` of C that only the backend thread changes.
+    safe static IN_DESTRUCTOR: AtomicBool;
 }
 
-pub(super) fn in_reset_callback() -> bool {
-    RESETTING.get()
+pub(super) fn in_destructor() -> bool {
+    IN_DESTRUCTOR.load(Ordering::Relaxed)
 }
 
-/// Lets guards work again after a destructor that jumped out of a reset. Call when a transaction ends.
-pub fn forget_reset() {
-    RESETTING.set(false);
+/// Keeps the error in `err` of a callback that `sift_on_reset` ran, when its transaction goes on.
+#[unsafe(no_mangle)]
+extern "C" fn sift_rs_release_failed(status: SiftStatus, err: &SiftErrBuf, live: bool) {
+    let error = crate::guard::err_from_buf(status, err);
+    if live {
+        crate::kept::keep(error);
+    }
 }
 
 #[repr(C)]
 #[derive(Debug)]
 struct OwnedHeader {
-    callback: PgMemoryContextCallback,
     type_id: TypeId,
 }
 
@@ -56,22 +61,13 @@ struct OwnedState<T> {
 impl<'a, T: 'static> PgOwned<'a, T> {
     /// See [`McxtOps::own`].
     pub(super) fn new_in(cx: McxtRef<'a>, value: T) -> Result<Self, SiftError> {
-        let owned = cx.boxed(OwnedState {
-            header: OwnedHeader {
-                callback: PgMemoryContextCallback {
-                    func: Some(drop_value::<T>),
-                    arg: ptr::null_mut(),
-                    next: ptr::null_mut(),
-                },
-                type_id: TypeId::of::<T>(),
-            },
-            value: Some(value),
-        })?;
-        let owned = owned.into_raw();
+        let header = OwnedHeader { type_id: TypeId::of::<T>() };
+        let mut owned = cx.boxed(OwnedState { header, value: Some(value) })?;
+        let state = (&raw mut *owned).cast();
         // SAFETY: the chunk belongs to this context, which runs the callback before it frees it.
         unsafe {
-            (*owned).header.callback.arg = owned.cast();
-            MemoryContextRegisterResetCallback(cx.as_ptr(), owned.cast());
+            cx.on_reset(drop_in_context::<T, false>, state)?;
+            let owned = owned.into_raw();
             Ok(Self { value: &mut (*owned).value, state: owned })
         }
     }
@@ -121,9 +117,15 @@ impl<'a, T: 'static> PgOwned<'a, T> {
     }
 }
 
-unsafe extern "C" fn drop_value<T>(arg: *mut c_void) {
-    let outer = RESETTING.replace(true);
-    // SAFETY: PostgreSQL calls this once, before it frees the chunk, and all borrows have ended.
-    crate::ffi_catch_or!((), drop(unsafe { (*arg.cast::<OwnedState<T>>()).value.take() }));
-    RESETTING.set(outer);
+/// The callback of a context that drops an [`OwnedState<T>`], or a `Box<T>` when `BOXED`.
+pub(super) unsafe extern "C" fn drop_in_context<T, const BOXED: bool>(arg: *mut c_void) {
+    // SAFETY: PostgreSQL calls this once, all borrows have ended, and only this thread writes the flag.
+    unsafe {
+        if BOXED {
+            return crate::ffi_catch_or!((), crate::guard::drop_raw_box(arg.cast::<T>()));
+        }
+        let outer = IN_DESTRUCTOR.swap(true, Ordering::Relaxed);
+        crate::ffi_catch_keep!((), drop((*arg.cast::<OwnedState<T>>()).value.take()));
+        IN_DESTRUCTOR.store(outer, Ordering::Relaxed);
+    }
 }

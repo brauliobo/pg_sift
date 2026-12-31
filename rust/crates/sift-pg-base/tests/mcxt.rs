@@ -9,7 +9,6 @@ use core::{
     ptr,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::abi::pg_types::PgMemoryContextCallback;
 use sift_pg_base::pg::entry::{CallScope, FromPgSlice};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
 use std::{
@@ -17,6 +16,8 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
 };
+
+type Release = unsafe extern "C" fn(*mut c_void);
 
 struct Chunk {
     context: *mut HostMemCtx,
@@ -26,10 +27,10 @@ struct Chunk {
 
 thread_local! {
     static CHUNKS: RefCell<Vec<Chunk>> = const { RefCell::new(Vec::new()) };
-    static CALLBACKS: RefCell<Vec<(*mut HostMemCtx, *mut PgMemoryContextCallback)>> =
-        const { RefCell::new(Vec::new()) };
+    static CALLBACKS: RefCell<Vec<(*mut HostMemCtx, Release, *mut c_void)>> = const { RefCell::new(Vec::new()) };
     static FAIL_ALLOC: Cell<bool> = const { Cell::new(false) };
     static FAIL_TRY: Cell<bool> = const { Cell::new(false) };
+    static FAIL_REGISTER: Cell<bool> = const { Cell::new(false) };
     static DELETED: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -106,8 +107,20 @@ extern "C" fn sift_host_free(ptr: *mut u8) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn MemoryContextRegisterResetCallback(context: *mut HostMemCtx, callback: *mut PgMemoryContextCallback) {
-    CALLBACKS.with_borrow_mut(|all| all.push((context, callback)));
+static mut sift_in_destructor: bool = false;
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_mcxt_register_cb(
+    context: *mut HostMemCtx,
+    release: Release,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    if FAIL_REGISTER.replace(false) {
+        return fail(err);
+    }
+    CALLBACKS.with_borrow_mut(|all| all.push((context, release, arg)));
+    SiftStatus::Ok
 }
 
 /// Runs `body` as `sift_guard` does when no error is raised.
@@ -126,13 +139,13 @@ unsafe extern "C-unwind" fn sift_guard(
 extern "C" fn sift_host_pg_mcxt_reset(context: *mut HostMemCtx, _: *mut SiftErrBuf) -> SiftStatus {
     let pop = || {
         CALLBACKS.with_borrow_mut(|all| {
-            let at = all.iter().rposition(|(owner, _)| *owner == context)?;
-            Some(all.remove(at).1)
+            let at = all.iter().rposition(|(owner, ..)| *owner == context)?;
+            Some(all.remove(at))
         })
     };
-    while let Some(callback) = pop() {
+    while let Some((_, release, arg)) = pop() {
         // SAFETY: the callback stays live until the chunks below are released.
-        unsafe { (*callback).func.unwrap()((*callback).arg) };
+        unsafe { release(arg) };
     }
     CHUNKS.with_borrow_mut(|all| {
         all.retain(|chunk| {
@@ -395,6 +408,35 @@ fn owned_state_drops_once_with_its_context() {
     assert!(guard(|| ()).is_ok());
     drop(UsesGuard(Rc::clone(&refused)));
     assert_eq!(refused.get(), Some(true));
+}
+
+#[test]
+fn a_resource_is_not_taken_when_its_release_cannot_be_registered() {
+    unsafe extern "C" fn give_back(held: *mut c_void) {
+        // SAFETY: the counter outlives the context.
+        unsafe { (*held.cast::<Cell<i32>>()).update(|held| held - 1) }
+    }
+    let held = Cell::new(0);
+    let shared = Rc::new(());
+    with_context(|context| {
+        let take = || {
+            // SAFETY: as above.
+            unsafe { context.mcxt().on_reset(give_back, (&raw const held).cast_mut().cast()) }?;
+            held.set(held.get() + 1);
+            Ok::<_, sift_host::SiftError>(())
+        };
+        FAIL_REGISTER.set(true);
+        assert!(take().is_err());
+        assert_eq!(held.get(), 0);
+        FAIL_REGISTER.set(true);
+        assert!(context.mcxt().own(Rc::clone(&shared)).is_err());
+        assert_eq!(Rc::strong_count(&shared), 1);
+        take().unwrap();
+        assert_eq!(held.get(), 1);
+        context.reset().unwrap();
+        assert_eq!(held.get(), 0);
+    });
+    assert_eq!(held.get(), 0);
 }
 
 #[test]

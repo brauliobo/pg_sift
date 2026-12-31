@@ -7,4 +7,6 @@
 extern SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err);
 /* Raises the error as the innermost entry would and catches it, so that err has the report of it. */
 extern SiftStatus sift_status_report(Relation rel, SiftStatus st, SiftErrBuf *err);
+/* Set while a Rust destructor runs in a reset: it must not call PostgreSQL. */
+extern bool sift_in_destructor;
 #endif

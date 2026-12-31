@@ -1,7 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    FileSet, MemoryContextCallback, SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeCubeAcc,
-    SiftScopeSection, SiftScopeSpan, SiftScopeSpill, SiftSecInput, SiftSpool,
+    FileSet, SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeCubeAcc, SiftScopeSection, SiftScopeSpan,
+    SiftScopeSpill, SiftSecInput, SiftSpool,
 };
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
@@ -55,7 +55,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_buffile_write(p0: *mut HostBufFile, p1: *const c_void, u1: u64);
     pub(super) fn sift_f2s_pg_buf_file_read_exact(p0: *mut HostBufFile, p1: *mut c_void, u1: u64);
     pub(super) fn sift_f2s_pg_buf_file_export_file_set(p0: *mut sift_abi::HostBufFile, u1: u64);
-    pub(super) fn sift_f2s_pg_palloc_object(p0: *mut PgSharedFileSet, p1: *mut MemoryContextCallback, p2: *mut HostMemCtx, u1: u64);
+    pub(super) fn sift_f2s_pg_file_set_init(p0: *mut PgSharedFileSet, p2: *mut HostMemCtx, u1: u64);
     pub(super) fn sift_f2s_pg_file_set_create(p0: *mut PgSharedFileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_file_set_open(p0: *mut FileSet, p1: *const core::ffi::c_char, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_check_for_interrupts(i0: i64, i1: i64, p0: *mut c_void, u1: u64, u3: u64);

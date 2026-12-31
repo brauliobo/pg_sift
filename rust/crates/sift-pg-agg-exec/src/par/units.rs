@@ -1,6 +1,4 @@
-use crate::abi::par::{
-    CMemoryContextCallback, CSiftAggParNode, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT, SharedBytes,
-};
+use crate::abi::par::{CSiftAggParNode, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT, SharedBytes};
 use crate::abi::pg_leaves::{
     BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc, ordering_op_properties,
     palloc, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete,
@@ -13,7 +11,7 @@ use crate::par::exec_bridges::{sift_rs_par_reduce_unit_zones, sift_rs_par_sort_s
 use crate::par::node::{par_src_begin, sift_agg_par_leader_bytes, sift_agg_src_par};
 use crate::par::shared::{ParHdr, Shared};
 use crate::par::wordsink::SAGG_SRC_ATTR;
-use crate::pg::externs::{MemoryContextRegisterResetCallback, pfree};
+use crate::pg::externs::pfree;
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -21,6 +19,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek, sift_spool_write,
 };
@@ -201,17 +200,13 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
         });
     }
 }
-unsafe extern "C" fn delete_units_cb(arg: *mut c_void) {
+/// Deletes the files of the work units of a [`CSiftAggParNode`], if any.
+pub(super) unsafe extern "C" fn delete_units(node: *mut c_void) {
     unsafe {
-        pwt_pg_entry(|| {
-            phase_visit(7);
-            let u = (*arg.cast::<CSiftAggParNode>()).plan.refs.cast::<UnitsHdr>();
-            if !u.is_null() {
-                let fs = (*u).files.as_ptr().cast::<sift_abi::handles::FileSet>();
-                c_try(|| FileSetDeleteAll(fs))?;
-            }
-            Ok(())
-        });
+        phase_visit(7);
+        if let Some(units) = (*node.cast::<CSiftAggParNode>()).plan.refs.cast::<UnitsHdr>().as_ref() {
+            FileSetDeleteAll(units.files.as_ptr().cast());
+        }
     }
 }
 pub fn sift_agg_par_stream_size() -> usize {
@@ -288,10 +283,9 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             }
             let fs = (*u).files.as_ptr().cast::<sift_abi::handles::FileSet>();
             c_try(|| FileSetInit(fs))?;
-            if (*pn).cleanup.func.is_none() {
-                (*pn).cleanup =
-                    CMemoryContextCallback { func: Some(delete_units_cb), arg: pn.cast(), next: ptr::null_mut() };
-                c_try(|| MemoryContextRegisterResetCallback((*pn).mcx, (&raw mut (*pn).cleanup).cast()))?;
+            if !(*pn).streams {
+                McxtRef::from_raw((*pn).mcx).on_reset(delete_units, pn.cast())?;
+                (*pn).streams = true;
             }
             c_try(|| sift_spool_arena_init(ar, acap))?;
             w.refs = c_try(|| sift_spool_shared(ar, fs.cast(), c"refs".as_ptr()))?;

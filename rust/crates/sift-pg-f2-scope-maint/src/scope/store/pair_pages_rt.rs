@@ -93,7 +93,6 @@ struct PPages {
     smem: *const i64,
     soff: *const u64,
     sords: *const u32,
-    cb_raw: [u8; 24],
     mem: PCol,
     keys: PCol,
     ords: PCol,
@@ -561,7 +560,6 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         sift_pg_fileset_init_files(
             cx.cast(),
             p.sref.files.as_mut_ptr().cast(),
-            p.cb_raw.as_mut_ptr().cast(),
             &mut p.mem.file,
             &mut p.keys.file,
             &mut p.ords.file,

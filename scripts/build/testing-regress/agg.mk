@@ -285,6 +285,7 @@ TESTING_REGRESS += agg/pacer_foreground
 TESTING_REGRESS += agg/par/basic
 TESTING_REGRESS += agg/par/blob_chunks
 TESTING_REGRESS += agg/par/boundary_3vl_tz_parity
+TESTING_REGRESS += agg/par/cancel_at_end
 TESTING_REGRESS += agg/par/case_outputs
 TESTING_REGRESS += agg/par/dist_lean
 TESTING_REGRESS += agg/par/dist_sum_ceilings

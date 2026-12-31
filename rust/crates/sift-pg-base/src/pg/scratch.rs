@@ -1,5 +1,5 @@
 use core::{
-    ffi::CStr,
+    ffi::{CStr, c_void},
     marker::PhantomData,
     mem::ManuallyDrop,
     ops::{Deref, DerefMut},
@@ -12,7 +12,7 @@ use sift_pg_sys::pg;
 use super::{
     McxtRef, PgError, PgMcxtGuard, PgOwned, PgVec, checked_array_bytes, guard, mcxt_current, palloc_aligned_in_checked,
 };
-use crate::{c::sift_host_free, zero::FromZeros};
+use crate::{c::sift_host_free, callback::HostCallback, zero::FromZeros};
 
 /// Owner of one initialized palloc chunk that cannot outlive its context.
 ///
@@ -139,6 +139,15 @@ pub trait McxtOps<'a>: Sized {
         })?;
         // SAFETY: the new context lives as long as its parent, unless its user deletes it.
         Ok(unsafe { Self::from_raw(cx.cast()) })
+    }
+
+    /// Runs `release(arg)` when this context is reset or deleted. Register before you take what it gives back.
+    ///
+    /// # Safety
+    /// `release(arg)` is valid until then. An error that it raises is a warning, so it raises after it gave back everything.
+    unsafe fn on_reset(self, release: HostCallback, arg: *mut c_void) -> Result<(), SiftError> {
+        // SAFETY: the caller upholds the same contract.
+        unsafe { crate::host_result!(super::server::sift_host_mcxt_register_cb(self.mcxt().as_ptr(), release, arg)) }
     }
 
     /// Moves `value` into this context and drops it with the context.

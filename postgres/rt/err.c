@@ -236,36 +236,10 @@ void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *
 			 hint ? errhint("%s", hint) : default_hint ? errhint("%s", default_hint) : 0));
 	pg_unreachable();
 }
-static void sift_rs_owned_cb(void *arg)
-{
-	SiftRsOwned *slot = (SiftRsOwned *) arg;
-	void	   *p = slot->ptr;
-	if (p != NULL) {
-		slot->ptr = NULL;
-		slot->drop_fn(p);
-	}
-}
-SiftRsOwned * sift_rs_own(MemoryContext cx, void *ptr, void (*drop_fn) (void *))
-{
-	SiftRsOwned *slot = (SiftRsOwned *) MemoryContextAlloc(cx, sizeof(SiftRsOwned));
-	slot->ptr = ptr;
-	slot->drop_fn = drop_fn;
-	slot->cb.func = sift_rs_owned_cb;
-	slot->cb.arg = slot;
-	MemoryContextRegisterResetCallback(cx, &slot->cb);
-	return slot;
-}
-void sift_rs_owned_drop(SiftRsOwned *slot) {
-	if (slot != NULL)
-		sift_rs_owned_cb(slot);
-}
 SiftStatus sift_host_mcxt_register_cb(MemoryContext cx, MemoryContextCallbackFunction func, void *arg, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(*cb));
-		cb->func = func;
-		cb->arg = arg;
-		MemoryContextRegisterResetCallback(cx, cb);
+		sift_on_reset(cx, func, arg);
 	); }
 SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber attnum, Oid key_oid, Relation *cat_out) {
 	ScanKeyData key;

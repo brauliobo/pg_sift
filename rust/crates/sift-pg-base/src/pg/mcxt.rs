@@ -232,13 +232,8 @@ pub unsafe fn pg_own_box<T>(
     cx: *mut HostMemCtx,
     val: T,
 ) -> Result<(*mut T, *mut sift_abi::handles::SiftRsOwned), SiftError> {
-    unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
-        // SAFETY: `ptr` was allocated by `Box::into_raw` below and is owned by the PG callback slot;
-        // `ffi_catch_or!` prevents a panicking destructor from unwinding across `extern "C"`.
-        crate::ffi_catch_or!((), unsafe { crate::guard::drop_raw_box(ptr.cast::<T>()) });
-    }
     let cx = if cx.is_null() { unsafe { mcxt_current() } } else { cx };
     let raw = Box::into_raw(Box::new(val));
-    let slot = unsafe { register_owned_wrap(cx, raw.cast(), drop_box::<T>) }?;
+    let slot = unsafe { register_owned_wrap(cx, raw.cast(), super::owned::drop_in_context::<T, true>) }?;
     Ok((raw, slot))
 }

@@ -192,9 +192,7 @@ pub(crate) unsafe fn sift_pg_fileset_create_parts(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        sift_pg_base::guard::call_host(|err| {
-            access::sift_f2s_pg_palloc_object(fs, core::ptr::null_mut(), core::ptr::null_mut(), 0, err)
-        })?;
+        sift_pg_base::guard::call_host(|err| access::sift_f2s_pg_file_set_init(fs, core::ptr::null_mut(), 0, err))?;
         sift_pg_w6b_buffile_create_fs(fs, c"parts".as_ptr(), out)
     }
 }

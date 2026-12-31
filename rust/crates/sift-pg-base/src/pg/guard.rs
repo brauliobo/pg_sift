@@ -110,7 +110,7 @@ pub extern "C" fn sift_rs_wrong_thread() -> ! {
 /// `body(arg)` must be valid to call once.
 #[inline(never)]
 unsafe fn guard_raw(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8) -> Result<(), PgError> {
-    if super::owned::in_reset_callback() {
+    if super::owned::in_destructor() {
         return Err(sift_host::SiftError::invariant(
             "a destructor called PostgreSQL while its memory context was being reset",
         )

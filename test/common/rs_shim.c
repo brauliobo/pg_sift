@@ -303,40 +303,7 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 	pg_unreachable();
 }
 
-/* Handle ownership (MemoryContextCallback) */
-
-static void
-rs_owned_cb(void *arg)
-{
-	SiftRsOwned *slot = (SiftRsOwned *) arg;
-	void	   *p = slot->ptr;
-
-	if (p != NULL)
-	{
-		slot->ptr = NULL;
-		slot->drop_fn(p);
-	}
-}
-
-SiftRsOwned *
-sift_rs_own(MemoryContext cx, void *ptr, void (*drop_fn) (void *))
-{
-	SiftRsOwned *slot = (SiftRsOwned *) MemoryContextAlloc(cx, sizeof(SiftRsOwned));
-
-	slot->ptr = ptr;
-	slot->drop_fn = drop_fn;
-	slot->cb.func = rs_owned_cb;
-	slot->cb.arg = slot;
-	MemoryContextRegisterResetCallback(cx, &slot->cb);
-	return slot;
-}
-
-void
-sift_rs_owned_drop(SiftRsOwned *slot)
-{
-	if (slot != NULL)
-		rs_owned_cb(slot);
-}
+#include "postgres/rt/reset.c"
 
 /* Interrupts */
 
@@ -519,11 +486,7 @@ sift_host_mcxt_register_cb(MemoryContext cx, MemoryContextCallbackFunction func,
 
 	RS_SHIM_TRY(err, st)
 	{
-		MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(*cb));
-
-		cb->func = func;
-		cb->arg = arg;
-		MemoryContextRegisterResetCallback(cx, cb);
+		sift_on_reset(cx, func, arg);
 	}
 	RS_SHIM_CATCH();
 	return st;

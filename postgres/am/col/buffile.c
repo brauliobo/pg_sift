@@ -40,33 +40,15 @@ void sift_cpg_buffile_tell(BufFile *f, int *fileno, int64 *off) {
 	*off = (int64)o;
 }
 SiftStatus sift_cpg_buffile_read_maybe_eof(BufFile *f, void *dst, Size len, bool eof_ok, Size *got_out, SiftErrBuf *err) { CF_TRY(err, *got_out = BufFileReadMaybeEOF(f, dst, len, eof_ok)); }
-typedef struct CpgDropCb {
-	MemoryContextCallback cb;
-	void *ptr;
-	void (*drop_fn)(void *);
-} CpgDropCb;
-static void cpg_drop_tramp(void *arg) {
-	CpgDropCb *d = (CpgDropCb *)arg;
-	if (d->ptr != NULL) {
-		void *p = d->ptr;
-		d->ptr = NULL;
-		d->drop_fn(p);
-	}
-}
 SiftStatus sift_cpg_mcxt_register_drop(MemoryContext cx, void *ptr, void (*drop_fn)(void *), void **slot_out, SiftErrBuf *err) {
 	CF_TRY(err,
-		CpgDropCb *d = MemoryContextAlloc(cx ? cx : CurrentMemoryContext, sizeof(CpgDropCb));
-		d->ptr = ptr;
-		d->drop_fn = drop_fn;
-		d->cb.func = cpg_drop_tramp;
-		d->cb.arg = d;
-		MemoryContextRegisterResetCallback(cx ? cx : CurrentMemoryContext, &d->cb);
+		SiftRsOwned *slot = sift_rs_own(cx ? cx : CurrentMemoryContext, ptr, drop_fn);
 		if (slot_out != NULL)
-			*slot_out = d;
+			*slot_out = slot;
 	); }
 void sift_cpg_mcxt_disarm_drop(void *slot) {
 	if (slot != NULL)
-		((CpgDropCb *)slot)->ptr = NULL;
+		((SiftRsOwned *) slot)->ptr = NULL;
 }
 SiftStatus sift_cpg_lock_page(Relation rel, BlockNumber blk, LOCKMODE mode, SiftErrBuf *err) {
 	CF_TRY(err, LockPage(rel, blk, mode));

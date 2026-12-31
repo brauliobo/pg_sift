@@ -311,11 +311,6 @@ static void f2_price_fetches(PlannerInfo *root pg_attribute_unused(), Oid relid,
 SIFT_REL_INFO_HOOK(f2_cost, f2_price_fetches) void sift_tbl_f2_cost_hook_init(void) { f2_cost_install(); }
 static ExecutorStart_hook_type f2_pr_prev_exec_start, prev_epq_executor_start;
 static bool epq_xact_cb_armed;
-static void f2_reg_mcxt_cb(MemoryContext cx, MemoryContextCallbackFunction fn, void *arg) {
-	MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof(*cb));
-	*cb = (MemoryContextCallback) {.func = fn, .arg = arg};
-	MemoryContextRegisterResetCallback(cx, cb);
-}
 static ExecProcNodeMtd f2_swap_proc(PlanState *ps, ExecProcNodeMtd shim, bool *is_real_out) {
 	bool real = ps->ExecProcNodeReal != NULL;
 	ExecProcNodeMtd orig = real ? ps->ExecProcNodeReal : ps->ExecProcNode;
@@ -404,7 +399,7 @@ static bool f2_pr_walk_ps(PlanState *ps, void *est) {
 							bool is_real = false;
 							ExecProcNodeMtd orig = f2_swap_proc(&nd->ss.ps, f2_pr_par_first, &is_real);
 							sift_rs_f2_par_reg_add(&nd->ss.ps, p, (const void *) orig, is_real);
-							f2_reg_mcxt_cb(CurrentMemoryContext, sift_rs_f2_par_reg_gone, &nd->ss.ps);
+							sift_on_reset(CurrentMemoryContext, sift_rs_f2_par_reg_gone, &nd->ss.ps);
 						} else {
 							nd->ss.ss_currentScanDesc = sift_table_beginscan(rel, ((EState *) est)->es_snapshot, 0, NULL);
 							sift_tbl_f2_scan_set_prune(nd->ss.ss_currentScanDesc, p);
@@ -448,7 +443,7 @@ static void epq_xact_reset(void *arg pg_attribute_unused()) {
 }
 F2_LEAF(void, sift_f2_pg_epq_arm_xact, (void)) {
 	if (!epq_xact_cb_armed) {
-		f2_reg_mcxt_cb(TopTransactionContext, epq_xact_reset, NULL);
+		sift_on_reset(TopTransactionContext, epq_xact_reset, NULL);
 		epq_xact_cb_armed = true;
 	}
 }
@@ -485,7 +480,7 @@ static bool epq_walk_plan(PlanState *ps, void *arg pg_attribute_unused()) {
 			else
 				left = NULL;
 			sift_rs_epq_reg_add(ps, (const void *) mt_orig, left, (const void *) left_orig, sift_rs_epq_scope_alloc());
-			f2_reg_mcxt_cb(CurrentMemoryContext, sift_rs_epq_reg_gone, ps);
+			sift_on_reset(CurrentMemoryContext, sift_rs_epq_reg_gone, ps);
 		}
 	}
 	return planstate_tree_walker(ps, epq_walk_plan, arg);

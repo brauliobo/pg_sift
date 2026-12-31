@@ -480,13 +480,12 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
 pub(crate) unsafe fn sift_pg_fileset_init_files(
     cx: *mut sift_abi::HostMemCtx,
     fs: *mut sift_abi::PgSharedFileSet,
-    cb: *mut c_void,
     mem_out: *mut i32,
     keys_out: *mut i32,
     ords_out: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::access::sift_f2s_pg_palloc_object(fs, cb.cast(), cx, 1, err)
+        crate::scope::store::pg::access::sift_f2s_pg_file_set_init(fs, cx, 1, err)
     })?;
     let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
     let outs = [mem_out, keys_out, ords_out];

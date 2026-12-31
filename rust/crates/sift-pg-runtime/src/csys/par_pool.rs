@@ -50,7 +50,7 @@ struct PoolInner {
     ctx: usize,
     active_n: i32,
     finished_n: i32,
-    panicked: Option<String>,
+    panicked: Option<sift_host::SiftError>,
     idle_seconds: i32,
 }
 impl PoolInner {
@@ -361,8 +361,8 @@ fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
         guard.leased = 0;
         let panicked = guard.panicked.take();
         drop(guard);
-        if let Some(text) = panicked {
-            sift_pg_base::kept::keep(text);
+        if let Some(error) = panicked {
+            sift_pg_base::kept::keep(error);
         }
         lease_give(lease_shard, leased);
         sift_par_host_aux_workers(-leased);

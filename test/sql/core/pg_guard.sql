@@ -102,7 +102,7 @@ SELECT sift._test_guard(0) AS before \gset
 SELECT sift._test_guard(9);
 SELECT sift._test_guard(0) - :before AS dropped_with_context;
 
--- A destructor that raises in a reset stops the guards of its transaction, not of the next one.
+-- A destructor that raises in a reset is a warning, and its error fails the transaction that goes on, not the next one.
 SELECT sift._test_guard(29) AS guard_failed;
 SELECT sift._test_guard(2) AS usable;
 

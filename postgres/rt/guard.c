@@ -5,6 +5,8 @@
 #error "a Rust panic passes through sift_guard: compile this file with -fexceptions"
 #endif
 
+bool		sift_in_destructor = false;
+
 typedef struct BackendState
 {
 	sigjmp_buf *jump;
@@ -14,6 +16,7 @@ typedef struct BackendState
 	SiftFfiFrame *top;
 	uint32		interrupt_holdoff;
 	uint32		cancel_holdoff;
+	bool		in_destructor;
 	volatile bool returned;
 } BackendState;
 
@@ -28,6 +31,7 @@ static void restore_after_failure(BackendState *saved) {
 	sift_ffi_top = saved->top;
 	InterruptHoldoffCount = saved->interrupt_holdoff;
 	QueryCancelHoldoffCount = saved->cancel_holdoff;
+	sift_in_destructor = saved->in_destructor;
 }
 
 SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err) {
@@ -36,6 +40,7 @@ SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err) {
 		.jump = PG_exception_stack, .context = error_context_stack, .cx = CurrentMemoryContext,
 		.owner = CurrentResourceOwner, .top = sift_ffi_top,
 		.interrupt_holdoff = InterruptHoldoffCount, .cancel_holdoff = QueryCancelHoldoffCount,
+		.in_destructor = sift_in_destructor,
 	};
 	sift_ffi_check_backend();
 	PG_TRY();

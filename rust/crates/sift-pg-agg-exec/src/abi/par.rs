@@ -291,7 +291,6 @@ pub struct CMemoryContextCallback {
 #[derive(Debug)]
 pub struct CSiftAggParNode {
     pub owner: CSiftAggParOwner,
-    pub cleanup: CMemoryContextCallback,
     pub spec: *const CSiftAggSpec,
     pub desc: *mut sift_abi::PgTupleDesc,
     pub base: *const CSiftAggScanSrc,
@@ -302,7 +301,9 @@ pub struct CSiftAggParNode {
     pub alone: bool,
     pub force_alone: bool,
     pub lookup_valid: bool,
-    _pad1: [u8; 5],
+    /// The plan has units in files, which the context of the node deletes.
+    pub streams: bool,
+    _pad1: [u8; 4],
     pub lookup_rows: u64,
     pub snap: *mut sift_abi::HostSnap,
     pub mcx: *mut HostMemCtx,
