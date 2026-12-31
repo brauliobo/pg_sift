@@ -103,8 +103,8 @@ pub(crate) fn plan_unhydrated_tail_hash(
         Ok(Some((h, has_l0)))
     }
 }
-pub(crate) fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>, bool), SiftError> {
-    let (c_count, c_overflow) = unsafe {
+pub(crate) unsafe fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>, bool), SiftError> {
+    unsafe {
         let mut overflow = false;
         let count = super::types::sift_store_bitmap(
             bms.cast_mut().cast(),
@@ -112,26 +112,17 @@ pub(crate) fn extract_bms(bms: *const sift_abi::PgBitmapset) -> Result<(Vec<i32>
             JPATH_MAX_LEAF as c_int,
             &mut overflow,
         );
-        (count, overflow)
-    };
-    let cnt = c_count.max(0) as usize;
-    let mut out = vec![0i32; cnt];
-    if cnt > 0 {
-        unsafe {
-            let mut overflow = false;
-            let count = super::types::sift_store_bitmap(
-                bms.cast_mut().cast(),
-                out.as_mut_ptr(),
-                JPATH_MAX_LEAF as c_int,
-                &mut overflow,
-            );
-            (count, overflow)
-        };
+        let cnt = count.max(0) as usize;
+        let mut out = vec![0i32; cnt];
+        if cnt > 0 {
+            let mut ov2 = false;
+            super::types::sift_store_bitmap(bms.cast_mut().cast(), out.as_mut_ptr(), JPATH_MAX_LEAF as c_int, &mut ov2);
+        }
+        Ok((out, overflow))
     }
-    Ok((out, c_overflow))
 }
 
-pub(crate) fn jpath_make_key(
+pub(crate) unsafe fn jpath_make_key(
     rel: &sift_abi::HostRel,
     is_table: bool,
     store: *const CSiftF2Store,

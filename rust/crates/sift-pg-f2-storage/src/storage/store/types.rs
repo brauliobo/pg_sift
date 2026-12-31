@@ -512,14 +512,14 @@ impl StoreMcxtGuard {
     fn owned(cx: *mut sift_abi::HostMemCtx) -> Self {
         Self { cx, prev: None }
     }
-    pub(crate) fn new_allocset(
+    pub(crate) unsafe fn new_allocset(
         parent: *mut sift_abi::HostMemCtx,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
         let parent = context_or_current(parent);
         unsafe { pg_try(move || crate::host::sift_mem_allocset_create(parent, name.as_ptr()).cast()).map(Self::owned) }
     }
-    pub(crate) fn new_small(
+    pub(crate) unsafe fn new_small(
         parent: *mut sift_abi::HostMemCtx,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
@@ -542,7 +542,7 @@ impl Drop for StoreMcxtGuard {
     fn drop(&mut self) {
         self.restore();
         if !self.cx.is_null() {
-            let _ = super::op_dispatch::delete_context(self.cx);
+            let _ = unsafe { super::op_dispatch::delete_context(self.cx) };
         }
     }
 }
@@ -554,7 +554,7 @@ pub(crate) fn pg_alloc0(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*
 pub fn pg_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
 }
-pub(crate) fn pg_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn pg_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
     let cx = context_or_current(cx);
     let sz = bytes.max(1);
     unsafe {
@@ -564,7 +564,7 @@ pub(crate) fn pg_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Resu
         })
     }
 }
-pub fn pg_free(p: *mut c_void) {
+pub unsafe fn pg_free(p: *mut c_void) {
     if !p.is_null() {
         unsafe { crate::c::sift_host_free(p) };
     }

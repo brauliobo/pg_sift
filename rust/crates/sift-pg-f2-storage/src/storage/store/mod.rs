@@ -57,8 +57,13 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
         return;
     }
     let used = sift_cache_used_in_xact(tick);
-    let drop_ctx = if used { op_dispatch::adopt_in_xact } else { op_dispatch::delete_cache };
-    let _ = drop_ctx(ctx as *mut sift_abi::HostMemCtx);
+    let _ = unsafe {
+        if used {
+            op_dispatch::adopt_in_xact(ctx as *mut sift_abi::HostMemCtx)
+        } else {
+            op_dispatch::delete_cache(ctx as *mut sift_abi::HostMemCtx)
+        }
+    };
 }
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
@@ -155,7 +160,7 @@ fn ensure_registered_hook(
     }
     Ok(())
 }
-fn store_xact_keep(
+unsafe fn store_xact_keep(
     rel: &sift_abi::HostRel,
     relid: u32,
     s: *mut CSiftF2Store,
@@ -318,7 +323,7 @@ pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftE
     res
 }
 #[inline]
-pub(crate) fn leaf_is_path_impl(s: *const CSiftF2Store, leaf: c_int) -> bool {
+pub(crate) unsafe fn leaf_is_path_impl(s: *const CSiftF2Store, leaf: c_int) -> bool {
     if s.is_null() || leaf < 0 {
         return false;
     }
@@ -327,28 +332,28 @@ pub(crate) fn leaf_is_path_impl(s: *const CSiftF2Store, leaf: c_int) -> bool {
         !st.path_def.is_null() && !(*st.path_def.add(leaf as usize)).path.is_null()
     }
 }
-fn attr_pack_info(
+unsafe fn attr_pack_info(
     rel: *mut sift_abi::HostRel,
     att: *mut c_void,
     att_idx: c_int,
 ) -> Result<CStoreAttrPackInfo, SiftError> {
     let mut pi = CStoreAttrPackInfo::default();
-    op_dispatch::pack_info(rel, att, att_idx, (&raw mut pi).cast())?;
+    unsafe { op_dispatch::pack_info(rel, att, att_idx, (&raw mut pi).cast()) }?;
     Ok(pi)
 }
 fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
     c_int::from(classify_pack_kind(pi.is_num64, headerless, pi.is_bare_bytes, pi.atttypid, pi.attbyval, pi.attlen) as u8)
 }
-fn pack_cell_raw(
+unsafe fn pack_cell_raw(
     k: &CSiftF2Packer,
     d: u64,
     row_cx: *mut sift_abi::HostMemCtx,
     spill: bool,
     c: *mut CSiftCell,
 ) -> Result<(), SiftError> {
-    op_dispatch::pack(row_cx.cast(), c.cast(), k.kind, k.scale, k.len, d, spill)
+    unsafe { op_dispatch::pack(row_cx.cast(), c.cast(), k.kind, k.scale, k.len, d, spill) }
 }
-fn packers_build(rel: &sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
+unsafe fn packers_build(rel: &sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
     unsafe {
         let (cx, natts, headerless, att_first, relid) = {
             let st = &*store;
@@ -464,8 +469,8 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
     spill: bool,
     c: *mut CSiftCell,
 ) {
-    run_store(ptr::null_mut(), (), || {
-        let headerless = unsafe { (*store).headerless };
+    run_store(ptr::null_mut(), (), || unsafe {
+        let headerless = (*store).headerless;
         let pi = attr_pack_info(ptr::null_mut(), att, 0)?;
         let pk = CSiftF2Packer {
             kind: pack_kind_of(headerless, &pi),
@@ -572,7 +577,7 @@ pub unsafe fn sift_f2_store_pack_row(
 }
 pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
     run_store(ptr::null_mut(), SIFT_CELL_STR as i32, || {
-        let pi = attr_pack_info(ptr::null_mut(), att, 0)?;
+        let pi = unsafe { attr_pack_info(ptr::null_mut(), att, 0)? };
         if pi.is_num64 {
             Ok(SIFT_CELL_INT as i32)
         } else if pi.attbyval {
@@ -587,7 +592,7 @@ pub unsafe extern "C" fn sift_f2_kind_of_attribute(att: *mut c_void) -> c_int {
     })
 }
 pub unsafe extern "C" fn sift_f2_leaf_is_path(s: *const CSiftF2Store, leaf: c_int) -> bool {
-    leaf_is_path_impl(s, leaf)
+    unsafe { leaf_is_path_impl(s, leaf) }
 }
 pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut bool {
     unsafe {

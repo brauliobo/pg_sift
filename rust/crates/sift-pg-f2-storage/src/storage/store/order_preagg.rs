@@ -76,8 +76,9 @@ impl CubeMatch<'_> {
             return Ok(true);
         }
         let mut qbuf = [CQualInfo::default(); 64];
-        let (op_valid, op_count) =
-            crate::storage::store::op_dispatch_meta::quals(quals, qbuf.as_mut_ptr().cast(), qbuf.len() as c_int)?;
+        let (op_valid, op_count) = unsafe {
+            crate::storage::store::op_dispatch_meta::quals(quals, qbuf.as_mut_ptr().cast(), qbuf.len() as c_int)?
+        };
         if !op_valid {
             return Ok(false);
         }
@@ -314,7 +315,7 @@ impl CubeMatch<'_> {
         if sp.has_ext { self.cube_matches_unnest(cd, sp, elem_dims, fonly) } else { self.cube_matches_row(cd, sp) }
     }
 }
-fn cube_granule_coverage(
+unsafe fn cube_granule_coverage(
     rel: &sift_abi::HostRel,
     part: *const CSiftPart,
     pp: &CSiftPreaggPart,
@@ -324,13 +325,15 @@ fn cube_granule_coverage(
         return Ok(0.0);
     }
     let mut dir = vec![0u32; pp.ngranules as usize + 1];
-    let op_exists = crate::storage::store::op_dispatch_meta::read_preagg(
-        rel,
-        part.cast_mut(),
-        dir.as_mut_ptr().cast(),
-        u64::from(cd.gran_dir_off),
-        (u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64,
-    )?;
+    let op_exists = unsafe {
+        crate::storage::store::op_dispatch_meta::read_preagg(
+            rel,
+            part.cast_mut(),
+            dir.as_mut_ptr().cast(),
+            u64::from(cd.gran_dir_off),
+            (u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64,
+        )?
+    };
     if !op_exists {
         return Ok(0.0);
     }
@@ -477,16 +480,19 @@ impl PreaggPlan<'_> {
         }
     }
 }
-fn preagg_part_open(rel: &sift_abi::HostRel, part: *const CSiftPart) -> Result<*const CSiftPreaggPart, SiftError> {
+unsafe fn preagg_part_open(
+    rel: &sift_abi::HostRel,
+    part: *const CSiftPart,
+) -> Result<*const CSiftPreaggPart, SiftError> {
     if part.is_null() {
         return Ok(ptr::null());
     }
-    let po_preagg = crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())?;
+    let po_preagg = unsafe { crate::storage::store::op_dispatch_meta::open_preagg(rel, part.cast_mut())? };
     Ok(po_preagg.cast())
 }
-fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
+unsafe fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
     let (op_found, op_has_info) =
-        crate::storage::store::op_dispatch_meta::has_preagg(rel.as_ptr(), plan.cast_mut().cast())?;
+        unsafe { crate::storage::store::op_dispatch_meta::has_preagg(rel.as_ptr(), plan.cast_mut().cast())? };
     Ok(op_found || !op_has_info)
 }
 unsafe fn preagg_answered_impl(
@@ -588,7 +594,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::hand
         if scope_direct || spec.uses_scope_summary()? {
             let base = OpenRel::<sift_abi::HostRel>::open(sp.relid, LockMode::ACCESS_SHARE)?;
             let sum = OpenRel::<sift_abi::HostRel>::open(sp.route_summary_oid, LockMode::ACCESS_SHARE)?;
-            return crate::storage::store::op_dispatch_meta::stored_share(base.as_ptr(), sum.as_ptr());
+            return unsafe { crate::storage::store::op_dispatch_meta::stored_share(base.as_ptr(), sum.as_ptr()) };
         }
         let derived = if sp.derived_list_preagg != 0 { sp.derived_list_preagg } else { sp.derived_preagg };
         if derived == 0 {

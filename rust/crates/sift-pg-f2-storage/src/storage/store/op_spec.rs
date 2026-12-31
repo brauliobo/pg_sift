@@ -233,6 +233,6 @@ impl PreaggSpec<'_> {
         unsafe { pg_try(|| sift_f2_agg_range_prune(self.spec.relid, self.spec.vqual.cast_const().cast())) }
     }
 }
-pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
-    crate::storage::store::pg::pg_list_ptrs::<c_void>(list)
+pub(super) unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
+    unsafe { crate::storage::store::pg::pg_list_ptrs::<c_void>(list) }
 }

@@ -37,7 +37,7 @@ use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
     unsafe { sift_f2_entry_overlaps(e.cast(), arg.cast()) }
 }
-fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> {
+unsafe fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> {
     unsafe {
         let sr = &*s;
         let (o, cx, mut view) = (&*sr.o, sr.cx, sr.view);
@@ -61,7 +61,7 @@ fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> 
         Ok(view)
     }
 }
-fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError> {
+unsafe fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError> {
     unsafe {
         let sr = &*s;
         let v = &*sr.view;
@@ -111,7 +111,7 @@ fn store_part_wanted_impl(
         Ok(true)
     }
 }
-fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreScan, SiftError> {
+unsafe fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreScan, SiftError> {
     unsafe {
         let (oref, store, ncols, table) = {
             let oref = &*o;
@@ -200,7 +200,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
         Ok(s)
     }
 }
-fn morsel_part(s: *mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<*mut CSiftStorePart, SiftError> {
+unsafe fn morsel_part(s: *mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<*mut CSiftStorePart, SiftError> {
     unsafe {
         let m = &mut *(*s).morsel;
         if !m.part.is_null()
@@ -287,9 +287,9 @@ fn morsel_end(s: &mut CSiftStoreScan) {
         *(m as *mut CMorselPart) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-fn drain_run_and_pxs(s_ptr: *mut CSiftStoreScan) {
+unsafe fn drain_run_and_pxs(s_ptr: *mut CSiftStoreScan) {
     unsafe {
-        dlist_foreach_parts(s_ptr, part_close);
+        dlist_foreach_parts(s_ptr, |p| part_close(p));
         let s = &mut *s_ptr;
         if !s.pxs.is_null() {
             let pxs = s.pxs;
@@ -324,10 +324,10 @@ pub unsafe extern "C" fn sift_f2_store_part_phys(
     map: *const CSiftF2ColMap,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *const i16 {
-    run_store(ptr::null_mut(), ptr::null(), || store_part_phys_impl(store, map, cx))
+    run_store(ptr::null_mut(), ptr::null(), || unsafe { store_part_phys_impl(store, map, cx) })
 }
 pub unsafe extern "C" fn sift_store_granule_answered(p: *mut CSiftStorePart, g: u32) -> bool {
-    run_store(ptr::null_mut(), false, || store_granule_answered_impl(p, g))
+    run_store(ptr::null_mut(), false, || unsafe { store_granule_answered_impl(p, g) })
 }
 pub unsafe fn sift_f2_store_zones_exclude(
     rel: *mut sift_abi::HostRel,
@@ -380,7 +380,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
     }
 }
 pub unsafe fn sift_f2_store_part_next(p: *mut CSiftStorePart, b: *mut CScanBatchView) -> bool {
-    run_store(ptr::null_mut(), false, || store_part_next_impl(p, b))
+    run_store(ptr::null_mut(), false, || unsafe { store_part_next_impl(p, b) })
 }
 pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool) -> *mut sift_abi::PgList {
     unsafe {
@@ -423,7 +423,7 @@ pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool)
     }
 }
 pub unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut CSiftStoreScan {
-    run_store(ptr::null_mut(), ptr::null_mut(), || store_scan_open_impl(o))
+    run_store(ptr::null_mut(), ptr::null_mut(), || unsafe { store_scan_open_impl(o) })
 }
 pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
     unsafe {
