@@ -45,7 +45,7 @@ pub const WJB_KEY: c_int = 1;
 /// Must be called on a PostgreSQL backend thread.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
+pub fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
     let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
     // SAFETY: `s` is valid writable storage for `StringInfoData`.
     unsafe { host_result!(sift_cpg_strinfo_init((&raw mut s).cast()))? };
@@ -72,7 +72,7 @@ pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftEr
 /// Must be called on a PostgreSQL backend thread.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn try_open_rel_op(relid: u32, lockmode: c_int) -> Result<*mut c_void, SiftError> {
+pub fn try_open_rel_op(relid: u32, lockmode: c_int) -> Result<*mut c_void, SiftError> {
     host_out(ptr::null_mut(), |out, eb| unsafe {
         access::sift_cm_try_open(u64::from(relid), i64::from(lockmode), out, eb)
     })
@@ -120,19 +120,16 @@ pub unsafe fn rel_index_oids(rel: *mut sift_abi::HostRel) -> Result<(*mut u32, u
 /// `index` must be a valid open PostgreSQL index `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, SiftError> {
+pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, SiftError> {
     let major = host_out(0u64, |out, eb| unsafe { access::sift_cm_major(index.as_ptr().cast(), out, eb) })?;
     // SAFETY: resolves static ops table for format major.
     host_out(ptr::null(), |out, eb| unsafe { crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb) })
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> null pointer).
-///
-/// # Safety
-/// `fcinfo` must be a valid PostgreSQL call pointer.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Result<*mut c_char, SiftError> {
+pub fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Result<*mut c_char, SiftError> {
     if fcinfo.args().is_null(argno as usize) {
         return Ok(ptr::null_mut());
     }
@@ -141,12 +138,9 @@ pub unsafe fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Res
 }
 
 /// Reads an optional `i32` PG function argument (`NULL` -> `0`).
-///
-/// # Safety
-/// `fcinfo` must be a valid PostgreSQL `FunctionCallInfo`.
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]
-pub unsafe fn arg_i32_or_zero(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> i64 {
+pub fn arg_i32_or_zero(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> i64 {
     if fcinfo.args().is_null(argno as usize) { 0 } else { i64::from(fcinfo.args().value::<i32>(argno as usize)) }
 }
 
@@ -201,4 +195,15 @@ pub(crate) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, s
 pub unsafe fn write_fn_table(dst: *mut *mut c_void, src: &[*const c_void]) {
     // SAFETY: caller guarantees `dst` has capacity for `src.len()` pointers.
     unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().cast::<*mut c_void>(), dst, src.len()) };
+}
+
+/// Runs `f` inside `catch_unwind`, writing any error into `err`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn run_err(
+    err: &mut sift_abi::SiftErrBuf,
+    f: impl FnOnce() -> Result<(), SiftError>,
+) -> sift_abi::SiftStatus {
+    // SAFETY: `err` is a valid, aligned, exclusively borrowed `SiftErrBuf`.
+    unsafe { crate::guard::run_ffi(err, f) }
 }

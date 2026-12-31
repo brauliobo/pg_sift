@@ -403,9 +403,9 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
     }
 }
 pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_follow_owner_try(heapoid)) }
+    host_result!(sift_ks_follow_owner_try(heapoid))
 }
 pub unsafe fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_ks_follow_names_try(heapoid)) }
+    host_result!(sift_ks_follow_names_try(heapoid))
 }
 const _: Option<(c_char, c_int)> = None;

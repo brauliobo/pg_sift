@@ -1,22 +1,19 @@
-use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
+use crate::host::sys::{
+    sift_names_renamed_option, sift_names_renamed_options, sift_rs_names_before_clear, sift_rs_names_before_get,
+    sift_rs_names_before_set,
+};
+use crate::host::types::{SiftNameChange, SiftNameKind};
 use crate::leaves::access;
 use crate::names;
-use crate::{
-    host::sys::sift_names_renamed_option, host::sys::sift_names_renamed_options, host::types::SiftNameChange,
-    host::types::SiftNameKind,
-};
-use crate::{
-    host::sys::sift_rs_names_before_clear, host::sys::sift_rs_names_before_get, host::sys::sift_rs_names_before_set,
-};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
+use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::RelFields;
-const LOCK_SHARE_UPDATE_EXCLUSIVE: i64 = 4;
-const LOCK_ACCESS_EXCLUSIVE: i64 = 8;
+use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+use std::ffi::CString;
+
 const SQL_REFERRING_INDEXES: &CStr = c"SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') WHERE c.relkind IN ('i', 'I') AND EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid";
 const SQL_DDL_COMMANDS: &CStr = c"SELECT objid FROM pg_catalog.pg_event_trigger_ddl_commands() WHERE classid = 'pg_catalog.pg_class'::pg_catalog.regclass";
 const SQL_TABLE_OPT_UPDATE: &CStr =
@@ -28,98 +25,130 @@ const SQL_COL_PROJECTIONS: &CStr = c"UPDATE sift.projections p SET leaves = sift
 const SQL_COL_TABLE_PATHS: &CStr = c"UPDATE sift.table_paths SET spec = sift._names_option('paths', spec, $2, $3), attname = $3 WHERE relid::pg_catalog.oid = $1 AND attname = $2";
 const SQL_COL_TABLE_OPTS: &CStr = c"UPDATE sift.table_option_values SET value = sift._names_option(name, value, $2, $3) WHERE rel::pg_catalog.oid = $1 AND sift._names_option(name, value, $2, $3) IS DISTINCT FROM value";
 const SQL_COL_TTL: &CStr = c"UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2";
+
+#[derive(Clone, Debug)]
+struct NameChange {
+    kind: SiftNameKind,
+    relid: u32,
+    from_schema: Option<CString>,
+    from: Option<CString>,
+    to_schema: Option<CString>,
+    to: Option<CString>,
+}
+
+impl NameChange {
+    fn as_c(&self) -> SiftNameChange {
+        let ptr = |s: &Option<CString>| s.as_deref().map_or(ptr::null(), CStr::as_ptr);
+        SiftNameChange {
+            kind: self.kind,
+            relid: self.relid,
+            from_schema: ptr(&self.from_schema),
+            from: ptr(&self.from),
+            to_schema: ptr(&self.to_schema),
+            to: ptr(&self.to),
+        }
+    }
+
+    fn from_cstr(&self) -> &CStr {
+        self.from.as_deref().unwrap_or(c"")
+    }
+
+    fn to_cstr(&self) -> &CStr {
+        self.to.as_deref().unwrap_or(c"")
+    }
+
+    fn from_schema_cstr(&self) -> &CStr {
+        self.from_schema.as_deref().unwrap_or(c"")
+    }
+
+    fn to_schema_cstr(&self) -> &CStr {
+        self.to_schema.as_deref().unwrap_or(c"")
+    }
+}
+
+unsafe fn opt_cstring(p: *const c_char) -> Option<CString> {
+    // SAFETY: caller guarantees `p` is null or a valid NUL-terminated C string.
+    (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_owned())
+}
+
 fn spi_oids(sql: &CStr, err_msg: &CStr) -> Result<Vec<u32>, SiftError> {
+    let (mut ptr, mut n) = (ptr::null_mut(), 0i64);
+    // SAFETY: `sql` and `err_msg` are static C strings; `ptr` has `n` OIDs.
     unsafe {
-        let (c_p2, c_i0) = {
-            let mut c_p2 = Default::default();
-            let mut c_i0 = Default::default();
-            host_result!(access::sift_cm_names_spi_oids(
-                sql.as_ptr() as *mut _,
-                err_msg.as_ptr() as *mut _,
-                &mut c_p2,
-                &mut c_i0
-            ))
-            .map(|()| (c_p2, c_i0))
-        }?;
-        let n = c_i0.max(0) as usize;
-        let sl = crate::guard::opt_slice::<'_, _>(c_p2.cast::<u32>(), n);
-        Ok(sl.to_vec())
+        host_result!(access::sift_cm_names_spi_oids(
+            sql.as_ptr().cast_mut().cast(),
+            err_msg.as_ptr().cast_mut().cast(),
+            &mut ptr,
+            &mut n
+        ))?;
+        let oids: *const u32 = ptr.cast();
+        Ok(opt_slice(oids, n.max(0) as usize).to_vec())
     }
 }
+
 fn catalog_exists(name: &CStr) -> Result<bool, SiftError> {
-    unsafe {
-        host_out(Default::default(), |c_res, eb| {
-            access::sift_cm_names_catalog_exists(name.as_ptr() as *mut _, c_res, eb)
-        })
-    }
+    // SAFETY: `name` is a static C string.
+    host_out(false, |c_res, eb| unsafe {
+        access::sift_cm_names_catalog_exists(name.as_ptr().cast_mut().cast(), c_res, eb)
+    })
 }
-fn update_oid_text_text(sql: &CStr, relid: u32, a: *const c_char, b: *const c_char) -> Result<(), SiftError> {
+
+fn update_oid_text_text(sql: &CStr, relid: u32, a: &CStr, b: &CStr) -> Result<(), SiftError> {
+    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
     unsafe {
         host_result!(access::sift_cm_names_update_oid_text_text(
             u64::from(relid),
-            a as *mut _,
-            b as *mut _,
-            sql.as_ptr() as *mut _
+            a.as_ptr().cast_mut().cast(),
+            b.as_ptr().cast_mut().cast(),
+            sql.as_ptr().cast_mut().cast()
         ))
     }
 }
-fn update_text_oid_text(sql: &CStr, a: *const c_char, relid: u32, b: *const c_char) -> Result<(), SiftError> {
+
+fn update_text_oid_text(sql: &CStr, a: &CStr, relid: u32, b: &CStr) -> Result<(), SiftError> {
+    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
     unsafe {
         host_result!(access::sift_cm_names_update_text_oid_text(
-            a as *mut _,
+            a.as_ptr().cast_mut().cast(),
             u64::from(relid),
-            b as *mut _,
-            sql.as_ptr() as *mut _
+            b.as_ptr().cast_mut().cast(),
+            sql.as_ptr().cast_mut().cast()
         ))
     }
 }
-fn update_text_text(sql: &CStr, a: *const c_char, b: *const c_char) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_names_update_text_text(a as *mut _, b as *mut _, sql.as_ptr() as *mut _)) }
-}
-fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftError> {
-    let mut rel = ptr::null_mut();
-    crate::guard::call_host(|eb| unsafe {
-        if is_index {
-            crate::pg_prim::sift_cpg_index_open(oid, lock as i32, &mut rel, eb)
-        } else {
-            crate::pg_prim::sift_cpg_table_open(oid, lock as i32, &mut rel, eb)
-        }
-    })?;
-    Ok(rel.cast())
-}
-fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(), SiftError> {
+
+fn update_text_text(sql: &CStr, a: &CStr, b: &CStr) -> Result<(), SiftError> {
+    // SAFETY: `sql`, `a`, and `b` are valid NUL-terminated C strings.
     unsafe {
-        if is_index {
-            crate::pg_prim::sift_cpg_index_close(rel, lock as i32)
-        } else {
-            crate::pg_prim::sift_cpg_table_close(rel, lock as i32)
-        }
+        host_result!(access::sift_cm_names_update_text_text(
+            a.as_ptr().cast_mut().cast(),
+            b.as_ptr().cast_mut().cast(),
+            sql.as_ptr().cast_mut().cast()
+        ))
     }
-    Ok(())
 }
+
 fn cci() -> Result<(), SiftError> {
-    unsafe { crate::ks::sift_ks_advance_command() }
+    crate::ks::sift_ks_advance_command()
 }
-fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_result!(access::sift_cm_names_set_options(index.cast(), renamed)) }
-}
-fn capture_derived(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<Option<(u32, u32)>, SiftError> {
-    let (c_b0, c_u0, c_u1) = unsafe {
-        let mut c_b0 = Default::default();
-        let mut c_u0 = Default::default();
-        let mut c_u1 = Default::default();
+
+fn capture_derived(heap: &HostRel, index: &HostRel) -> Result<Option<(u32, u32)>, SiftError> {
+    let (mut found, mut bhash, mut shash) = (false, 0u64, 0u64);
+    // SAFETY: `heap` and `index` are open relations.
+    unsafe {
         host_result!(access::sift_cm_names_capture_identity(
             heap.as_ptr().cast(),
             index.as_ptr().cast(),
-            &mut c_b0,
-            &mut c_u0,
-            &mut c_u1
-        ))
-        .map(|()| (c_b0, c_u0, c_u1))
-    }?;
-    Ok(c_b0.then_some((c_u0 as u32, c_u1 as u32)))
+            &mut found,
+            &mut bhash,
+            &mut shash
+        ))?;
+    }
+    Ok(found.then_some((bhash as u32, shash as u32)))
 }
+
 fn rekey_derived(heap: &HostRel, index: &HostRel, bhash: u32, shash: u32) -> Result<(), SiftError> {
+    // SAFETY: `heap` and `index` are open relations.
     unsafe {
         host_result!(access::sift_cm_names_rekey(
             heap.as_ptr().cast(),
@@ -129,221 +158,217 @@ fn rekey_derived(heap: &HostRel, index: &HostRel, bhash: u32, shash: u32) -> Res
         ))
     }
 }
-fn follow_attribute(indexoid: u32, pos: i32, ch: &SiftNameChange) -> Result<(), SiftError> {
-    unsafe {
-        let index = open_rel(true, indexoid, LOCK_ACCESS_EXCLUSIVE)?;
-        let built = (*index.cast::<sift_abi::HostRel>()).kind() == b'i';
-        let renamed = sift_names_renamed_options(index.cast(), ch);
-        close_rel(true, index.cast(), LOCK_NO)?;
-        host_result!(access::sift_cm_names_rename_attribute(u64::from(indexoid), i64::from(pos), ch.to as *mut _))?;
-        let index2 = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
-        set_options(index2.cast(), renamed.cast())?;
-        if built {
-            names::sift_cm_names_rekey_attribute(index2, i64::from(pos + 1), ch.from as *mut _, ch.to as *mut _)?;
-        }
-        cci()?;
-        close_rel(true, index2.cast(), LOCK_NO)
-    }
-}
+
 fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
-    unsafe {
-        let mut am = Default::default();
-        let mut derived = Default::default();
-        host_result!(access::sift_cm_derived_am(u64::from(oid), &mut am, &mut derived)).map(|()| (am, derived))
-    }
+    let (mut am, mut derived) = (0u64, false);
+    // SAFETY: `oid` is a plain relation OID.
+    unsafe { host_result!(access::sift_cm_derived_am(u64::from(oid), &mut am, &mut derived))? };
+    Ok((am, derived))
 }
-fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), SiftError> {
+
+fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), SiftError> {
+    let ch_c = ch.as_c();
+    let index = OpenRel::index(indexoid, LockMode::ACCESS_EXCLUSIVE)?;
+    let built = index.kind() == b'i';
+    // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
+    let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
+    index.keep_lock();
+    // SAFETY: `ch.to_cstr()` is a valid NUL-terminated C string.
     unsafe {
-        let heap = open_rel(false, heapoid, LOCK_NO)?;
-        let (oids, count) = {
-            let mut oids = Default::default();
-            let mut count = Default::default();
-            host_result!(access::sift_cm_index_oids(heap, &mut oids, &mut count)).map(|()| (oids, count))
-        }?;
-        let colam = crate::am::tramps::sift_col_am_oid();
-        let indexes = {
-            let ptr: *const u32 = oids.cast();
-            crate::guard::opt_slice(ptr, count.max(0) as usize)
+        host_result!(access::sift_cm_names_rename_attribute(
+            u64::from(indexoid),
+            i64::from(pos),
+            ch.to_cstr().as_ptr().cast_mut().cast()
+        ))?;
+    }
+    let index2 = OpenRel::index(indexoid, LockMode::ACCESS_SHARE)?;
+    // SAFETY: `index2` is open and `renamed` was allocated in the current context by `sift_names_renamed_options`.
+    unsafe { host_result!(access::sift_cm_names_set_options(index2.as_ptr().cast(), renamed.cast()))? };
+    if built {
+        names::sift_cm_names_rekey_attribute(&index2, i64::from(pos + 1), ch.from_cstr(), ch.to_cstr())?;
+    }
+    cci()?;
+    index2.keep_lock();
+    Ok(())
+}
+
+fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftError> {
+    let ch_c = ch.as_c();
+    let heap = OpenRel::table(heapoid, LockMode::NO_LOCK)?;
+    let (indexes, colam) = {
+        let (mut oids, mut count) = (ptr::null_mut(), 0i64);
+        // SAFETY: `heap` is an open table relation; `sift_col_am_oid` returns the cached AM OID.
+        unsafe {
+            host_result!(access::sift_cm_index_oids(heap.as_ptr().cast(), &mut oids, &mut count))?;
+            let oids_p: *const u32 = oids.cast();
+            (opt_slice(oids_p, count.max(0) as usize).to_vec(), crate::am::tramps::sift_col_am_oid())
         }
-        .to_vec();
-        let mut derived: Vec<(u32, u32, u32)> = Vec::new();
-        for &indexoid in &indexes {
-            let (_, am_b0) = derived_am(indexoid)?;
-            if !am_b0 {
-                continue;
-            }
-            let index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
-            if let Some((bhash, shash)) =
-                capture_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>())?
-            {
-                derived.push((indexoid, bhash, shash));
-            }
-            let renamed = sift_names_renamed_options(index.cast(), ch);
+    };
+    let mut derived: Vec<(u32, u32, u32)> = Vec::new();
+    for &indexoid in &indexes {
+        if !derived_am(indexoid)?.1 {
+            continue;
+        }
+        let index = OpenRel::index(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+        if let Some((bhash, shash)) = capture_derived(&heap, &index)? {
+            derived.push((indexoid, bhash, shash));
+        }
+        // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
+        unsafe {
+            let renamed = sift_names_renamed_options(index.as_ptr(), &ch_c);
             if !renamed.is_null() {
-                set_options(index.cast(), renamed.cast())?;
+                host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))?;
             }
-            close_rel(true, index.cast(), LOCK_NO)?;
         }
-        for &indexoid in &indexes {
-            let (am_u1, _) = derived_am(indexoid)?;
-            if (am_u1 as u32) != colam {
-                continue;
-            }
-            let (pc_p1, pc_i1) = {
-                let mut pc_p1 = Default::default();
-                let mut pc_i1 = Default::default();
+        index.keep_lock();
+    }
+    for &indexoid in &indexes {
+        if (derived_am(indexoid)?.0 as u32) != colam {
+            continue;
+        }
+        let positions = {
+            let (mut ptr, mut n) = (ptr::null_mut(), 0i64);
+            // SAFETY: `ch.to_cstr()` is a valid NUL-terminated C string.
+            unsafe {
                 host_result!(access::sift_cm_names_positions(
                     u64::from(indexoid),
                     i64::from(attno),
-                    ch.to as *mut _,
-                    &mut pc_p1,
-                    &mut pc_i1
-                ))
-                .map(|()| (pc_p1, pc_i1))
-            }?;
-            let np = pc_i1.max(0) as usize;
-            let positions = (crate::guard::opt_slice::<'_, _>(pc_p1.cast::<c_int>(), np)).to_vec();
-            for pos in positions {
-                follow_attribute(indexoid, pos, ch)?;
+                    ch.to_cstr().as_ptr().cast_mut().cast(),
+                    &mut ptr,
+                    &mut n
+                ))?;
+                let pos_p: *const c_int = ptr.cast();
+                opt_slice(pos_p, n.max(0) as usize).to_vec()
             }
+        };
+        for pos in positions {
+            follow_attribute(indexoid, pos, ch)?;
         }
-        if !derived.is_empty() {
-            cci()?;
-            for (oid, bhash, shash) in derived {
-                let index = open_rel(true, oid, LOCK_NO)?;
-                rekey_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>(), bhash, shash)?;
-                close_rel(true, index.cast(), LOCK_NO)?;
-            }
-        }
-        close_rel(false, heap.cast(), LOCK_NO)
     }
-}
-fn follow_references(ch: &SiftNameChange) -> Result<(), SiftError> {
-    unsafe {
-        let oids = spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")?;
-        for indexoid in oids {
-            let index = open_rel(true, indexoid, LOCK_ACCESS_SHARE)?;
-            let named = !sift_names_renamed_options(index.cast(), ch).is_null();
-            close_rel(true, index.cast(), LOCK_ACCESS_SHARE)?;
-            if !named {
-                continue;
-            }
-            let mut index = open_rel(true, indexoid, LOCK_SHARE_UPDATE_EXCLUSIVE)?;
-            let renamed = sift_names_renamed_options(index.cast(), ch);
-            if !renamed.is_null() {
-                let (_, is_derived) = derived_am(indexoid)?;
-                let (mut heap, mut identity) = (ptr::null_mut(), None);
-                if is_derived {
-                    let info = crate::am::relation_access::cm_rel_info(index.cast());
-                    heap = open_rel(false, info.heap_oid, LOCK_ACCESS_SHARE)?;
-                    identity =
-                        capture_derived(&*heap.cast::<sift_abi::HostRel>(), &*index.cast::<sift_abi::HostRel>())?;
-                }
-                set_options(index.cast(), renamed.cast())?;
-                if let Some((bhash, shash)) = identity {
-                    cci()?;
-                    close_rel(true, index.cast(), LOCK_NO)?;
-                    index = open_rel(true, indexoid, LOCK_NO)?;
-                    rekey_derived(
-                        &*heap.cast::<sift_abi::HostRel>(),
-                        &*index.cast::<sift_abi::HostRel>(),
-                        bhash,
-                        shash,
-                    )?;
-                }
-                if !heap.is_null() {
-                    close_rel(false, heap.cast(), LOCK_ACCESS_SHARE)?;
-                }
-            }
-            close_rel(true, index.cast(), LOCK_NO)?;
+    if !derived.is_empty() {
+        cci()?;
+        for (oid, bhash, shash) in derived {
+            let index = OpenRel::index(oid, LockMode::NO_LOCK)?;
+            rekey_derived(&heap, &index, bhash, shash)?;
+            index.keep_lock();
         }
-        Ok(())
     }
+    heap.keep_lock();
+    Ok(())
 }
-fn follow_table_options(ch: &SiftNameChange) -> Result<(), SiftError> {
-    unsafe {
-        if !catalog_exists(c"table_option_values")? {
-            return Ok(());
+
+fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
+    let ch_c = ch.as_c();
+    for indexoid in spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")? {
+        let named = {
+            let index = OpenRel::index(indexoid, LockMode::ACCESS_SHARE)?;
+            // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
+            !unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) }.is_null()
+        };
+        if !named {
+            continue;
         }
-        let (c_p0, c_p1, c_p2, c_i0) = {
-            let mut c_p0 = Default::default();
-            let mut c_p1 = Default::default();
-            let mut c_p2 = Default::default();
-            let mut c_i0 = Default::default();
-            host_result!(access::sift_cm_names_table_options(&mut c_p0, &mut c_p1, &mut c_p2, &mut c_i0))
-                .map(|()| (c_p0, c_p1, c_p2, c_i0))
-        }?;
-        let n = c_i0.max(0) as usize;
-        let (rels, names, vals) = (
-            crate::guard::opt_slice::<'_, _>(c_p0.cast::<u32>(), n).to_vec(),
-            crate::guard::opt_slice::<'_, _>(c_p1.cast::<*const c_char>(), n).to_vec(),
-            crate::guard::opt_slice::<'_, _>(c_p2.cast::<*const c_char>(), n).to_vec(),
-        );
-        for i in 0..n {
-            let text = sift_names_renamed_option(names[i], vals[i], rels[i], ch);
-            if !text.is_null() {
-                update_text_oid_text(SQL_TABLE_OPT_UPDATE, text, rels[i], names[i])?;
+        let mut index = OpenRel::index(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+        // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
+        let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
+        if !renamed.is_null() {
+            let is_derived = derived_am(indexoid)?.1;
+            let (mut heap, mut identity) = (None, None);
+            if is_derived {
+                // SAFETY: `index` is open.
+                let heap_oid = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid;
+                let h = OpenRel::table(heap_oid, LockMode::ACCESS_SHARE)?;
+                identity = capture_derived(&h, &index)?;
+                heap = Some(h);
+            }
+            // SAFETY: `index` is open and `renamed` was returned by `sift_names_renamed_options`.
+            unsafe { host_result!(access::sift_cm_names_set_options(index.as_ptr().cast(), renamed.cast()))? };
+            if let (Some((bhash, shash)), Some(h)) = (identity, &heap) {
+                cci()?;
+                index.keep_lock();
+                index = OpenRel::index(indexoid, LockMode::NO_LOCK)?;
+                rekey_derived(h, &index, bhash, shash)?;
             }
         }
-        Ok(())
+        index.keep_lock();
     }
+    Ok(())
 }
-fn follow_catalogs_column(heapoid: u32, ch: &SiftNameChange) -> Result<(), SiftError> {
-    let tables: [(&CStr, &CStr); 5] = [
+
+fn follow_table_options(ch: &NameChange) -> Result<(), SiftError> {
+    if !catalog_exists(c"table_option_values")? {
+        return Ok(());
+    }
+    let ch_c = ch.as_c();
+    // SAFETY: `sift_cm_names_table_options` returns parallel arrays of length `n` in the current context.
+    let rows: Vec<(u32, CString, CString)> = unsafe {
+        let (mut p0, mut p1, mut p2, mut n) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i64);
+        host_result!(access::sift_cm_names_table_options(&mut p0, &mut p1, &mut p2, &mut n))?;
+        let n = n.max(0) as usize;
+        let rel_p: *const u32 = p0.cast();
+        let name_p: *const *const c_char = p1.cast();
+        let val_p: *const *const c_char = p2.cast();
+        let rels = opt_slice(rel_p, n);
+        let names = opt_slice(name_p, n);
+        let vals = opt_slice(val_p, n);
+        (0..n)
+            .map(|i| (rels[i], opt_cstring(names[i]).unwrap_or_default(), opt_cstring(vals[i]).unwrap_or_default()))
+            .collect()
+    };
+    for (rel, name, val) in &rows {
+        // SAFETY: `name`, `val`, and `ch_c` are valid NUL-terminated C strings.
+        let rewritten = unsafe { opt_cstring(sift_names_renamed_option(name.as_ptr(), val.as_ptr(), *rel, &ch_c)) };
+        if let Some(text) = rewritten {
+            update_text_oid_text(SQL_TABLE_OPT_UPDATE, &text, *rel, name)?;
+        }
+    }
+    Ok(())
+}
+
+fn follow_catalogs_column(heapoid: u32, ch: &NameChange) -> Result<(), SiftError> {
+    const TABLES: [(&CStr, &CStr); 5] = [
         (c"scope_follows", SQL_COL_SCOPE_FOLLOWS),
         (c"projections", SQL_COL_PROJECTIONS),
         (c"table_paths", SQL_COL_TABLE_PATHS),
         (c"table_option_values", SQL_COL_TABLE_OPTS),
         (c"ttl_policies", SQL_COL_TTL),
     ];
-    for (cat, sql) in tables {
+    for (cat, sql) in TABLES {
         if catalog_exists(cat)? {
-            update_oid_text_text(sql, heapoid, ch.from, ch.to)?;
+            update_oid_text_text(sql, heapoid, ch.from_cstr(), ch.to_cstr())?;
         }
     }
     Ok(())
 }
-fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, SiftError> {
+
+unsafe fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<NameChange>, SiftError> {
+    // SAFETY: caller guarantees `stmt` is a valid DDL command `Node *`.
     unsafe {
-        let (st_i0, st_p1, st_p2, st_p3, st_u1) = {
-            let mut st_i0 = Default::default();
-            let mut st_p1 = Default::default();
-            let mut st_p2 = Default::default();
-            let mut st_p3 = Default::default();
-            let mut st_u1 = Default::default();
-            host_result!(access::sift_cm_names_change_info(
-                stmt,
-                u64::from(relid),
-                &mut st_i0,
-                &mut st_p1,
-                &mut st_p2,
-                &mut st_p3,
-                &mut st_u1
-            ))
-            .map(|()| (st_i0, st_p1, st_p2, st_p3, st_u1))
-        }?;
-        let schema = st_p1.cast::<c_char>();
-        let mut ch = SiftNameChange {
-            kind: SiftNameKind::Column,
-            relid,
-            from_schema: schema,
-            from: ptr::null(),
-            to_schema: schema,
-            to: ptr::null(),
-        };
-        match st_i0 {
-            2..=4 => {
-                ch.kind = match st_i0 {
+        let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =
+            (0i64, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u64);
+        host_result!(access::sift_cm_names_change_info(
+            stmt,
+            u64::from(relid),
+            &mut st_i0,
+            &mut st_p1,
+            &mut st_p2,
+            &mut st_p3,
+            &mut st_u1
+        ))?;
+        let schema = opt_cstring(st_p1.cast());
+        let ch = match st_i0 {
+            2..=4 => NameChange {
+                kind: match st_i0 {
                     2 => SiftNameKind::Column,
                     3 => SiftNameKind::Table,
-                    _ => {
-                        ch.relid = st_u1 as u32;
-                        SiftNameKind::Index
-                    }
-                };
-                ch.from = st_p2.cast();
-                ch.to = st_p3.cast();
-            }
+                    _ => SiftNameKind::Index,
+                },
+                relid: if st_i0 == 4 { st_u1 as u32 } else { relid },
+                from_schema: schema.clone(),
+                from: opt_cstring(st_p2.cast()),
+                to_schema: schema,
+                to: opt_cstring(st_p3.cast()),
+            },
             5 => {
                 let (mut bschema, mut bname) = (ptr::null_mut(), ptr::null_mut());
                 if !sift_rs_names_before_get(relid, &mut bschema, &mut bname) {
@@ -351,69 +376,71 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
                         "sift: the schema of table {relid} before SET SCHEMA is not known"
                     )));
                 }
-                ch.kind = SiftNameKind::Table;
-                ch.from_schema = bschema;
-                ch.from = bname;
-                ch.to = bname;
-                ch.to_schema = st_p3.cast();
+                let name = opt_cstring(bname);
+                NameChange {
+                    kind: SiftNameKind::Table,
+                    relid,
+                    from_schema: opt_cstring(bschema),
+                    from: name.clone(),
+                    to_schema: opt_cstring(st_p3.cast()),
+                    to: name,
+                }
             }
             _ => return Ok(None),
-        }
+        };
         Ok(Some(ch))
     }
 }
-pub unsafe fn sift_rs_col_names_before(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
+
+pub fn sift_rs_col_names_before(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
+    // SAFETY: `fcinfo` is a valid event trigger call.
     unsafe {
-        let (mut c_p1, mut c_p2) = (ptr::null_mut(), ptr::null_mut());
-        let mut c_u0 = 0u64;
-        (host_result!(access::sift_cm_names_before_ddl(fcinfo.as_ptr().cast(), &mut c_u0, &mut c_p1, &mut c_p2)))?;
+        let (mut c_u0, mut c_p1, mut c_p2) = (0u64, ptr::null_mut(), ptr::null_mut());
+        host_result!(access::sift_cm_names_before_ddl(fcinfo.as_ptr().cast(), &mut c_u0, &mut c_p1, &mut c_p2))?;
         sift_rs_names_before_clear();
         let relid = c_u0 as u32;
         if relid != 0 {
             sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast());
         }
-        Ok(())
     }
+    Ok(())
 }
+
 pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+    // SAFETY: C event-trigger caller guarantees `stmt` and `eb` are valid for this call.
     unsafe {
-        let _f = || {
-            let mut st_i0 = 0i64;
-            let (mut st_p1, mut st_p2, mut st_p3) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            let mut st_u1 = 0u64;
+        crate::guard::run_ffi(eb, || {
+            let (mut st_i0, mut st_p1, mut st_p2, mut st_p3, mut st_u1) =
+                (0i64, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u64);
             host_result!(access::sift_cm_names_change_info(
                 stmt, 0, &mut st_i0, &mut st_p1, &mut st_p2, &mut st_p3, &mut st_u1
             ))?;
             if st_i0 == 1 {
-                let ch = SiftNameChange {
+                let ch = NameChange {
                     kind: SiftNameKind::Schema,
                     relid: 0,
-                    from_schema: st_p2.cast(),
-                    from: ptr::null(),
-                    to_schema: st_p3.cast(),
-                    to: ptr::null(),
+                    from_schema: opt_cstring(st_p2.cast()),
+                    from: None,
+                    to_schema: opt_cstring(st_p3.cast()),
+                    to: None,
                 };
                 follow_references(&ch)?;
                 follow_table_options(&ch)?;
                 if catalog_exists(c"projections")? {
-                    update_text_text(SQL_SCHEMA_PROJECTIONS, ch.from_schema, ch.to_schema)?;
+                    update_text_text(SQL_SCHEMA_PROJECTIONS, ch.from_schema_cstr(), ch.to_schema_cstr())?;
                 }
                 return Ok(());
             }
-            let relids = spi_oids(SQL_DDL_COMMANDS, c"sift: pg_event_trigger_ddl_commands failed")?;
-            for relid in relids {
-                let Some(ch) = change_of(stmt, relid)? else {
-                    return Ok(());
-                };
+            for relid in spi_oids(SQL_DDL_COMMANDS, c"sift: pg_event_trigger_ddl_commands failed")? {
+                let Some(ch) = change_of(stmt, relid)? else { return Ok(()) };
                 if ch.kind == SiftNameKind::Column {
                     let (mut inh_i1, mut inh_p0) = (0i64, ptr::null_mut());
                     host_result!(access::sift_cm_names_inheritors(u64::from(relid), &mut inh_p0, &mut inh_i1))?;
-                    let nc = inh_i1.max(0) as usize;
-                    let children = (crate::guard::opt_slice::<'_, _>(inh_p0.cast::<u32>(), nc)).to_vec();
-                    for child in children {
-                        let mut cc = ch;
+                    let inh_p: *const u32 = inh_p0.cast();
+                    for child in opt_slice(inh_p, inh_i1.max(0) as usize).to_vec() {
+                        let mut cc = ch.clone();
                         cc.relid = child;
-                        let attno = crate::pg_prim::sift_cpg_get_attnum(child, ch.to);
+                        let attno = crate::pg_prim::sift_cpg_get_attnum(child, cc.to_cstr().as_ptr());
                         follow_column(child, attno, &cc)?;
                         follow_table_options(&cc)?;
                         follow_catalogs_column(child, &cc)?;
@@ -425,14 +452,16 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mu
                         if catalog_exists(c"projections")? {
                             let (mut q_p4, mut q_p5) = (ptr::null_mut(), ptr::null_mut());
                             host_result!(access::sift_cm_names_qualified_names(
-                                ch.from_schema as *mut _,
-                                ch.from as *mut _,
-                                ch.to_schema as *mut _,
-                                ch.to as *mut _,
+                                ch.from_schema_cstr().as_ptr().cast_mut().cast(),
+                                ch.from_cstr().as_ptr().cast_mut().cast(),
+                                ch.to_schema_cstr().as_ptr().cast_mut().cast(),
+                                ch.to_cstr().as_ptr().cast_mut().cast(),
                                 &mut q_p4,
                                 &mut q_p5
                             ))?;
-                            update_oid_text_text(SQL_TABLE_PROJECTIONS, ch.relid, q_p4.cast(), q_p5.cast())?;
+                            if let (Some(q4), Some(q5)) = (opt_cstring(q_p4.cast()), opt_cstring(q_p5.cast())) {
+                                update_oid_text_text(SQL_TABLE_PROJECTIONS, ch.relid, &q4, &q5)?;
+                            }
                         }
                     }
                     follow_references(&ch)?;
@@ -440,7 +469,6 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(stmt: *mut c_void, eb: *mu
                 }
             }
             Ok(())
-        };
-        crate::guard::run_ffi(eb, _f)
+        })
     }
 }

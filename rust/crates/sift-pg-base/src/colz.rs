@@ -376,16 +376,16 @@ pub fn sift_colz_cctx_release() {
             }
             (cctx, cctx_work, dctx_work)
         });
-        if !cctx_work.is_null() {
-            // SAFETY: `cctx_work` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(cctx_work) };
-        } else if !cctx.is_null() {
-            // SAFETY: `cctx` without `cctx_work` was created by `ZSTD_createCCtx`.
-            unsafe { ZSTD_freeCCtx(cctx) };
-        }
-        if !dctx_work.is_null() {
-            // SAFETY: `dctx_work` was allocated via `sift_host_alloc`.
-            unsafe { sift_host_free(dctx_work) };
+        // SAFETY: `cctx_work`/`dctx_work` came from `sift_host_alloc`; `cctx` without `cctx_work` came from `ZSTD_createCCtx`.
+        unsafe {
+            if !cctx_work.is_null() {
+                sift_host_free(cctx_work);
+            } else if !cctx.is_null() {
+                ZSTD_freeCCtx(cctx);
+            }
+            if !dctx_work.is_null() {
+                sift_host_free(dctx_work);
+            }
         }
     }
 }
@@ -439,18 +439,15 @@ pub unsafe extern "C" fn sift_colz_compress(
         if alg == c_int::from(SIFT_CC_ALG_ZSTD) {
             let zl = if level != 0 { level } else { 3 };
             let capped = n > 65_536 && zl > 3;
-            let mut cp = unsafe { ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0) };
-            if capped {
-                if cp.chain_log > 16 {
-                    cp.chain_log = 16;
+            // SAFETY: caller guarantees `src[..n]` is readable and `dst[..cap]` is writable.
+            unsafe {
+                let mut cp = ZSTD_getCParams(if capped { zl.min(12) } else { zl }, n as u64, 0);
+                if capped {
+                    cp.chain_log = cp.chain_log.min(16);
+                    cp.hash_log = cp.hash_log.min(16);
                 }
-                if cp.hash_log > 16 {
-                    cp.hash_log = 16;
-                }
-            }
-            let cx = unsafe { zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(cp)) };
-            let r = unsafe {
-                if !cx.is_null()
+                let cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(cp));
+                let r = if !cx.is_null()
                     && capped
                     && ZSTD_isError(ZSTD_CCtx_reset(cx, ZSTD_RESET_SESSION_AND_PARAMETERS)) == 0
                     && ZSTD_isError(ZSTD_CCtx_setCParams(cx, cp)) == 0
@@ -460,9 +457,9 @@ pub unsafe extern "C" fn sift_colz_compress(
                     ZSTD_compressCCtx(cx, dst.cast(), cap, src.cast(), n, zl)
                 } else {
                     ZSTD_compress(dst.cast(), cap, src.cast(), n, zl)
-                }
-            };
-            return if unsafe { ZSTD_isError(r) } != 0 { 0 } else { r };
+                };
+                return if ZSTD_isError(r) != 0 { 0 } else { r };
+            }
         }
         0
     }

@@ -1,6 +1,5 @@
 use crate::am::relation_access::{
-    EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_r3_raise_err_try,
+    EXCLUSIVE_LOCK, cm_rel_info, sift_cpg_pfree, sift_cpg_rel_name, sift_r3_raise_err_try,
 };
 use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
@@ -11,16 +10,21 @@ pub use crate::ks_catalog::{
 };
 use crate::pg_prim::{sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlock_page};
 use crate::pg_rs_call;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{KsNeed, SiftCDict, SiftCcPolicy, SiftDirSnapshot};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::RelFields;
+use sift_host::SiftError;
+use sift_pg_base::guard::{host_out, opt_slice};
+use sift_pg_base::host_result;
+use sift_pg_base::pg::{RelFields, guard};
 use sift_pg_core::sys::root::extent::SiftExtent as CSiftExtent;
 use sift_pg_sys::pg::CreateComments;
+
 pub(super) const SIFT_KEYSTORE_MERGE_LOCK_BLKNO: u32 = 6;
+
 #[repr(C)]
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(crate) struct KsRelation {
     pub owner: u32,
     pub namespace_oid: u32,
@@ -29,6 +33,7 @@ pub(crate) struct KsRelation {
     pub is_store: bool,
     pub found: bool,
 }
+
 unsafe extern "C" {
     pub fn sift_ks_cache_register();
     pub fn sift_ks_cache_resync_commit(mcxt: *mut HostMemCtx) -> bool;
@@ -53,6 +58,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_ks_wait_lock(eb: *mut SiftErrBuf) -> SiftStatus;
 }
+
 sift_pg_base::pg_status! {
     pub fn sift_ks_open_rel_try(store: u32, lock: i32, rel_out: *mut *mut HostRel, view_cx_out: *mut *mut HostMemCtx);
     pub fn sift_ks_close_rel_try(rel: *mut HostRel, view_cx: *mut HostMemCtx);
@@ -89,22 +95,50 @@ sift_pg_base::pg_status! {
     pub fn sift_ks_drop_candidates(stores: *mut *mut u32, n: *mut i32);
     pub(crate) fn sift_ks_relation(oid: u32, out: *mut KsRelation);
 }
+
 #[inline]
-pub unsafe fn sift_ks_advance_command() -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_sys::pg::CommandCounterIncrement()) }
+pub fn sift_ks_advance_command() -> Result<(), SiftError> {
+    // SAFETY: `CommandCounterIncrement` is safe on the backend thread inside a PG guard.
+    guard(|| unsafe { sift_pg_sys::pg::CommandCounterIncrement() }).map_err(Into::into)
 }
+
 #[inline]
-pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| CreateComments(oid, sift_pg_base::abi::consts::RELATION_RELATION_ID, 0, text))
-    }
+pub(super) fn ks_comment(oid: u32, text: &CStr) -> Result<(), SiftError> {
+    // SAFETY: `text` is a valid NUL-terminated C string; called inside a PG guard.
+    guard(|| unsafe { CreateComments(oid, sift_pg_base::abi::consts::RELATION_RELATION_ID, 0, text.as_ptr()) })
+        .map_err(Into::into)
 }
-pub(super) unsafe extern "C" fn vs_noop_6(_a: *mut c_void, _b: *mut c_void, _c: bool, _d: bool, _e: bool, _f: bool) {}
-pub(super) unsafe extern "C" fn vs_noop_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) {}
-pub(super) unsafe extern "C" fn vs_false_2(_a: *mut c_void, _b: *mut c_void) -> bool {
+
+#[inline]
+pub(crate) fn ks_lock_catalog(oid: u32) -> Result<(), SiftError> {
+    // SAFETY: `oid` is a plain relation OID.
+    unsafe { host_result!(sift_ks_lock_catalog(oid)) }
+}
+
+#[inline]
+pub(crate) fn ks_depend(oid: u32, parent: u32, kind: u8) -> Result<(), SiftError> {
+    // SAFETY: `oid`, `parent`, and `kind` are plain values.
+    unsafe { host_result!(sift_ks_depend(oid, parent, kind)) }
+}
+
+#[inline]
+pub(crate) fn ks_drop_relation(oid: u32) -> Result<(), SiftError> {
+    // SAFETY: `oid` is a plain relation OID.
+    unsafe { host_result!(sift_ks_drop_relation(oid)) }
+}
+
+#[inline]
+pub(crate) fn ks_change_owner(oid: u32, owner: u32) -> Result<(), SiftError> {
+    // SAFETY: `oid` and `owner` are plain OIDs.
+    unsafe { host_result!(sift_ks_change_owner(oid, owner)) }
+}
+
+pub(super) extern "C" fn vs_noop_6(_a: *mut c_void, _b: *mut c_void, _c: bool, _d: bool, _e: bool, _f: bool) {}
+pub(super) extern "C" fn vs_noop_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) {}
+pub(super) extern "C" fn vs_false_2(_a: *mut c_void, _b: *mut c_void) -> bool {
     false
 }
-pub(super) unsafe extern "C" fn vs_false_5(
+pub(super) extern "C" fn vs_false_5(
     _a: *mut c_void,
     _b: *mut c_void,
     _c: *mut c_void,
@@ -113,11 +147,12 @@ pub(super) unsafe extern "C" fn vs_false_5(
 ) -> bool {
     false
 }
-pub(super) unsafe extern "C" fn vs_false_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) -> bool {
+pub(super) extern "C" fn vs_false_3(_a: *mut c_void, _b: *mut c_void, _c: *mut c_void) -> bool {
     false
 }
 pub(super) unsafe extern "C" fn vs_refuse_5(r: *mut c_void, _a: *mut c_void, _b: u32, _c: u32, _d: *mut c_void) {
-    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6(
     r: *mut c_void,
@@ -127,10 +162,12 @@ pub(super) unsafe extern "C" fn vs_refuse_6(
     _d: *mut c_void,
     _e: u32,
 ) {
-    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_4(r: *mut c_void, _a: *mut c_void, _b: u32, _c: bool) {
-    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_6i(
     r: *mut c_void,
@@ -140,10 +177,12 @@ pub(super) unsafe extern "C" fn vs_refuse_6i(
     _d: u32,
     _e: *mut c_void,
 ) {
-    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_1(r: *mut c_void) {
-    unsafe { vs_refuse_rel(&*r.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*r.cast::<HostRel>()) };
 }
 pub(super) unsafe extern "C" fn vs_refuse_ibld(
     t: *mut c_void,
@@ -158,9 +197,11 @@ pub(super) unsafe extern "C" fn vs_refuse_ibld(
     _cs: *mut c_void,
     _sc: *mut c_void,
 ) -> f64 {
-    unsafe { vs_refuse_rel(&*t.cast::<sift_abi::HostRel>()) };
+    // SAFETY: PostgreSQL table AM callbacks pass a valid `Relation` with no Rust `Drop` frames on the stack.
+    unsafe { vs_refuse_rel(&*t.cast::<HostRel>()) };
     0.0
 }
+
 pub unsafe fn sift_ks_own_view(
     cx: *mut HostMemCtx,
     ptr_v: *mut c_void,
@@ -168,8 +209,10 @@ pub unsafe fn sift_ks_own_view(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut slot = ptr::null_mut();
+    // SAFETY: caller guarantees `cx`, `ptr_v`, and `drop_fn` are valid.
     unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
 }
+
 pub unsafe fn sift_ks_rel_info(
     rel: &HostRel,
     oid_out: &mut u32,
@@ -177,33 +220,34 @@ pub unsafe fn sift_ks_rel_info(
     name_buf: *mut u8,
     name_cap: usize,
 ) {
+    // SAFETY: `rel` is an open relation; caller guarantees `name_buf` is writable for `name_cap` bytes.
     unsafe {
         let info = cm_rel_info(rel.as_ptr());
         *oid_out = rel.oid();
         *file_out = info.file_number;
         if name_cap > 0 {
-            let nm = sift_cpg_rel_name(rel.as_ptr());
-            let len = sift_pg_base::cstr::cstr_bytes(nm).len().min(name_cap - 1);
-            sift_pg_base::guard::copy_opt(nm.cast::<u8>(), name_buf, len);
-            name_buf.add(len).write(0);
+            let src = sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(rel.as_ptr()));
+            let dst = sift_pg_base::guard::opt_slice_mut(name_buf, name_cap);
+            let len = src.len().min(name_cap - 1);
+            dst[..len].copy_from_slice(&src[..len]);
+            dst[len] = 0;
         }
     }
 }
-pub unsafe fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+
+pub fn sift_ks_finish_layout_try(rel: &HostRel) -> Result<(), SiftError> {
+    // SAFETY: `rel` is a valid open relation.
     unsafe { sift_rs_ks_finish_layout(rel.as_ptr()) }
 }
-pub unsafe fn sift_ks_dir_read_try(
-    rel: &HostRel,
-    empty: bool,
-    out: &mut CDirSnapView,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+
+pub fn sift_ks_dir_read_try(rel: &HostRel, empty: bool, out: &mut CDirSnapView, err: &mut SiftErrBuf) -> SiftStatus {
     let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
         (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-    let st = if empty {
-        unsafe { sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err) }
-    } else {
-        unsafe {
+    // SAFETY: `rel` is a valid open relation and all out-pointers are valid locals.
+    let st = unsafe {
+        if empty {
+            sift_ks_empty_dir(&mut snap, &mut segs, &mut nsegs, &mut ver, err)
+        } else {
             crate::pg_prim::sift_cpg_dir_read(
                 rel.as_ptr(),
                 (&raw mut snap).cast(),
@@ -220,11 +264,14 @@ pub unsafe fn sift_ks_dir_read_try(
     }
     st
 }
+
 pub unsafe fn sift_ks_dir_free(snap: *mut sift_abi::HostSnap) {
     if !snap.is_null() {
+        // SAFETY: caller transfers ownership of `snap` returned by `sift_ks_dir_read_try`.
         unsafe { sift_cpg_dir_free(snap.cast()) };
     }
 }
+
 #[derive(Debug)]
 pub struct SiftKsWriteRunTryArgs<'a0> {
     pub rel: *mut HostRel,
@@ -240,10 +287,13 @@ pub struct SiftKsWriteRunTryArgs<'a0> {
     pub meta_flag: u32,
     pub err: &'a0 mut SiftErrBuf,
 }
+
 pub unsafe fn sift_ks_write_run_try(args: SiftKsWriteRunTryArgs<'_>) -> SiftStatus {
     let err = args.err as *mut SiftErrBuf;
+    // SAFETY: caller guarantees all pointers in `args` are valid for this call.
     unsafe { crate::guard::run_ffi(err, || ks_write_run_inner(args)) }
 }
+
 unsafe fn ks_write_run_inner(
     SiftKsWriteRunTryArgs {
         rel,
@@ -259,12 +309,11 @@ unsafe fn ks_write_run_inner(
         meta_flag,
         err: _,
     }: SiftKsWriteRunTryArgs<'_>,
-) -> Result<(), sift_host::SiftError> {
-    use sift_pg_base::guard::host_out;
-    use sift_pg_base::host_result;
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `rel`, `dict`, `pol`, `vhead_bytes`, and `old[..nold]` are valid.
     unsafe {
         let mut out = crate::common::init_strinfo()?;
-        let res = (|| -> Result<(), sift_host::SiftError> {
+        let res = (|| -> Result<(), SiftError> {
             let wt = host_out(ptr::null_mut(), |o, eb| {
                 crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, o, eb)
             })?;
@@ -286,25 +335,20 @@ unsafe fn ks_write_run_inner(
                 )
             })?;
             host_result!(crate::pg_prim::sift_cpg_wt_finish(wt))?;
-            let (mut rel_ext, mut nrel, mut old_gens) = (ptr::null_mut(), 0i32, [0u64; 4]);
+            let (mut ext_buf, mut nrel, mut old_gens) = (Vec::new(), 0i32, [0u64; 4]);
+            let mut cur = true;
             if nold > 0 {
-                let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
-                rel_ext = host_out(ptr::null_mut(), |o, eb| {
-                    sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, o, eb)
-                })?;
-                for i in 0..nold as usize {
-                    old_gens[i] = (*old.add(i)).generation;
+                ext_buf.resize((nold as usize) * 33, CSiftExtent { start: 0, nblocks: 0 });
+                for (dst, entry) in old_gens.iter_mut().zip(opt_slice(old, nold as usize)) {
+                    *dst = entry.generation;
                 }
                 host_result!(crate::host::f1::sift_rs_ks_collect_old_extents(
                     rel,
                     old,
                     nold,
-                    rel_ext.cast(),
+                    ext_buf.as_mut_ptr().cast(),
                     &mut nrel,
                 ))?;
-            }
-            let mut cur = true;
-            if nold > 0 {
                 let _xid = host_out(0u32, |o, eb| crate::pg_prim::sift_cpg_cur_xid(o, eb))?;
                 host_result!(sift_ks_lock_extend_try(rel))?;
                 let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
@@ -321,7 +365,7 @@ unsafe fn ks_write_run_inner(
             let pub_res = if cur {
                 host_result!(sift_ks_publish_segment(
                     rel,
-                    rel_ext.cast(),
+                    if ext_buf.is_empty() { ptr::null_mut() } else { ext_buf.as_mut_ptr() },
                     nrel,
                     old_gens.as_ptr(),
                     nold,
@@ -344,13 +388,19 @@ unsafe fn ks_write_run_inner(
         res
     }
 }
-pub unsafe fn sift_ks_unlock_merge_lock(rel: &HostRel) {
+
+pub fn sift_ks_unlock_merge_lock(rel: &HostRel) {
+    // SAFETY: `rel` is a valid open relation.
     unsafe { sift_cpg_unlock_page(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
-pub unsafe fn sift_ks_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
+
+pub fn sift_ks_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
+    // SAFETY: `err` is a valid `SiftErrBuf`.
     unsafe { sift_cpg_check_interrupts(err) }
 }
+
 pub(super) unsafe fn vs_refuse_rel(rel: &HostRel) {
+    // SAFETY: called only from PostgreSQL table AM callbacks with no Rust `Drop` frames on the stack.
     unsafe {
         pg_rs_call(rel.as_ptr(), |eb| {
             let nm = rel.name();
@@ -360,6 +410,7 @@ pub(super) unsafe fn vs_refuse_rel(rel: &HostRel) {
         });
     }
 }
+
 sift_pg_base::pg_extern! {
     pub fn sift_ks_read_run_try(rel: *mut HostRel, e: *const CSiftSegEntry, view_cx: *mut HostMemCtx, head: *mut [u8; VRUN_HEAD_SIZE], header: *mut [u32; CDICT_HEADER_U32S], dict: *mut *mut SiftCDict, info: *mut CDictInfo, admitted: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 }

@@ -455,7 +455,9 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
         *out = 0;
         *isnull = false;
         if (40..=46).contains(&id) {
-            return crate::guard::run_ffi(err, || crate::names::names_sql_dispatch(id, &*fcinfo, out, isnull));
+            return crate::guard::run_ffi(err, || {
+                crate::names::names_sql_dispatch(id, &*fcinfo, &mut *out, &mut *isnull)
+            });
         }
         if id == 7 {
             *isnull = true;
