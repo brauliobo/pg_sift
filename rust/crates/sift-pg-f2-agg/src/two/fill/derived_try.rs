@@ -143,13 +143,12 @@ unsafe fn bind_payload(
             && derived.as_ref().is_none_or(|d| ctx.layout_outputs == dlh_out_attnum(&d.hdr))
             && sift_preagg_bind_same_layout(&ctx.layout, pp);
         if same_layout {
-            let ppr = &*pp;
             let mut cand = ctx.derived_cubes;
             while let Some(c) = cand.as_mut() {
                 c.pp = pp;
                 c.record = record;
                 c.derived = derived;
-                let cd = &ppr.cube[c.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+                let cd = &(*pp).cube[c.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
                 sift_agg_preagg_rebind_list_dicts(cd, c.dict.as_mut_ptr(), derived.cast::<c_void>());
                 cand = c.next;
             }
