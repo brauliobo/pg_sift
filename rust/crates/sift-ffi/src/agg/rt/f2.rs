@@ -24,28 +24,10 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_agg_preagg_has_elem_distinct: crate::f2::agg::two::preagg::sift_agg_preagg_has_elem_distinct,
     sift_derived_plan_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_plan_base_oid,
     sift_derived_predicate_ok: crate::f2::preagg::pdl::derived_run::sift_derived_predicate_ok,
-    sift_rs_scope_spec_pack_extra: {
-        unsafe extern "C" fn sift_rs_scope_spec_pack_extra(
-            a0: *const core::ffi::c_void,
-            a1: *mut i32,
-            a2: core::ffi::c_int,
-        ) -> core::ffi::c_int {
-            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_extra(a0.cast(), a1, a2) }
-        }
-        sift_rs_scope_spec_pack_extra
-    },
-    sift_rs_scope_spec_pack_prim: {
-        unsafe extern "C" fn sift_rs_scope_spec_pack_prim(
-            a0: *const core::ffi::c_void,
-            a1: *mut i32,
-            a2: core::ffi::c_int,
-        ) -> core::ffi::c_int {
-            unsafe { crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_pack_prim(a0.cast(), a1, a2) }
-        }
-        sift_rs_scope_spec_pack_prim
-    },
+    scope_spec_ints: crate::f2::scope::exec::spec_pack::scope_spec_ints,
+    scope_spec_extra_ints: crate::f2::scope::exec::spec_pack::scope_spec_extra_ints,
     sift_rs_scope_spec_unpack_extra_body: {
-        unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
+        unsafe fn sift_rs_scope_spec_unpack_extra_body(
             a0: *const i32,
             a1: core::ffi::c_int,
             a2: core::ffi::c_int,
@@ -75,7 +57,7 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_rs_scope_spec_unpack_extra_counts: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_extra_counts,
     sift_rs_scope_spec_unpack_prim_body: crate::f2::scope::exec::spec_pack::sift_rs_scope_spec_unpack_prim_body,
     sift_rs_scope_spec_unpack_prim_hdr: {
-        unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
+        unsafe fn sift_rs_scope_spec_unpack_prim_hdr(
             a0: *const i32,
             a1: core::ffi::c_int,
             a2: *mut core::ffi::c_void,

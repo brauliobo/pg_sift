@@ -33,7 +33,8 @@ fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
         SpecCodecError::BodyTooShort => c"corrupt packed scope spec".as_ptr(),
     }
 }
-fn build_primary_vec(s: &CScopeSpec) -> Vec<i32> {
+/// The integers of `s` that every plan carries.
+pub fn scope_spec_ints(s: &CScopeSpec) -> Vec<i32> {
     let h = ScopeSpecHeader {
         relid: s.relid,
         ord: s.ord,
@@ -149,7 +150,8 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
     extra.cover_scope_ord = s.cover_scope_ord;
     extra.cover_key = s.cover_key;
 }
-fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
+/// The integers of `s` that only its extended forms carry.
+pub fn scope_spec_extra_ints(s: &CScopeSpec) -> Vec<i32> {
     let (kr, td, lk, lg) = unsafe {
         (
             opt_slice(s.key_rel_groups, s.nkey_rel_groups.max(0) as usize),
@@ -178,22 +180,7 @@ fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
     fill_extra_scalars(&mut extra, s);
     pack_spec_extra(&extra, s.nperiods)
 }
-#[inline]
-unsafe fn write_i32_vec(v: &[i32], dst: *mut i32, cap: c_int) -> c_int {
-    if !dst.is_null() && cap > 0 {
-        let out = unsafe { opt_slice_mut(dst, cap as usize) };
-        let n = v.len().min(out.len());
-        out[..n].copy_from_slice(&v[..n]);
-    }
-    v.len() as i32
-}
-pub unsafe extern "C" fn sift_rs_scope_spec_pack_prim(s: *const CScopeSpec, dst: *mut i32, cap: c_int) -> c_int {
-    unsafe { s.as_ref().map_or(0, |r| write_i32_vec(&build_primary_vec(r), dst, cap)) }
-}
-pub unsafe extern "C" fn sift_rs_scope_spec_pack_extra(s: *const CScopeSpec, dst: *mut i32, cap: c_int) -> c_int {
-    unsafe { s.as_ref().map_or(0, |r| write_i32_vec(&build_extra_vec(r), dst, cap)) }
-}
-pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
+pub unsafe fn sift_rs_scope_spec_unpack_prim_hdr(
     ints: *const i32,
     n_ints: c_int,
     s: *mut CScopeSpec,
@@ -252,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_hdr(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
+pub unsafe fn sift_rs_scope_spec_unpack_prim_body(
     ints: *const i32,
     n_ints: c_int,
     col_buf: *mut c_int,
@@ -284,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_prim_body(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
+pub unsafe fn sift_rs_scope_spec_unpack_extra_counts(
     ints: *const i32,
     n_ints: c_int,
     quals_len: c_int,
@@ -307,7 +294,7 @@ pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_counts(
         ptr::null()
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_spec_unpack_extra_body(
+pub unsafe fn sift_rs_scope_spec_unpack_extra_body(
     ints: *const i32,
     n_ints: c_int,
     quals_len: c_int,

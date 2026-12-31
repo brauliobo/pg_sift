@@ -8,9 +8,10 @@ use super::{
 use crate::hooks::sift_rs_win_validate_rolling_frame;
 use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::hooks::{
-    sift_rs_scope_spec_pack_extra, sift_rs_scope_spec_pack_prim, sift_rs_scope_spec_unpack_extra_body,
+    scope_spec_extra_ints, scope_spec_ints, sift_rs_scope_spec_unpack_extra_body,
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
 };
+use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
 };
@@ -324,20 +325,9 @@ fn scope_list_to_i32(il: *const sift_abi::PgNode) -> Vec<i32> {
 }
 pub(super) fn scope_spec_pack_rs(s: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let np = sift_rs_scope_spec_pack_prim(s.cast(), ptr::null_mut(), 0) as usize;
-        let mut pv = vec![0i32; np];
-        if np > 0 {
-            sift_rs_scope_spec_pack_prim(s.cast(), pv.as_mut_ptr(), np as c_int);
-        }
-        let ints = scope_i32_to_list(&pv)?;
-        let ne = sift_rs_scope_spec_pack_extra(s.cast(), ptr::null_mut(), 0) as usize;
-        let eints = if ne > 0 {
-            let mut ev = vec![0i32; ne];
-            sift_rs_scope_spec_pack_extra(s.cast(), ev.as_mut_ptr(), ne as c_int);
-            scope_i32_to_list(&ev)?
-        } else {
-            ptr::null_mut()
-        };
+        let spec = s.cast::<CScopeSpec>().as_ref().ok_or_else(|| SiftError::invariant("a plan packs no scope spec"))?;
+        let ints = scope_i32_to_list(&scope_spec_ints(spec))?;
+        let eints = scope_i32_to_list(&scope_spec_extra_ints(spec))?;
         backend::win_scope::range_win::periods(s.cast_mut(), ints, eints)
     }
 }

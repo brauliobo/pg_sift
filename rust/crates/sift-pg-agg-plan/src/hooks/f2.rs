@@ -9,12 +9,12 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
     [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
     [unsafe extern "C" ] unsafe fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgList, require_leakproof: bool) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_pack_extra(s: *const core::ffi::c_void, dst: *mut i32, cap: core::ffi::c_int) -> core::ffi::c_int;
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_pack_prim(s: *const core::ffi::c_void, dst: *mut i32, cap: core::ffi::c_int) -> core::ffi::c_int;
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_unpack_extra_body(ints: *const i32, n_ints: core::ffi::c_int, quals_len: core::ffi::c_int, s: *mut core::ffi::c_void, kr_buf: *mut core::ffi::c_void, td_buf: *mut core::ffi::c_void, ps_buf: *mut core::ffi::c_void, lk_buf: *mut core::ffi::c_void, lg_buf: *mut core::ffi::c_void);
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_unpack_extra_counts(ints: *const i32, n_ints: core::ffi::c_int, quals_len: core::ffi::c_int, nperiods: core::ffi::c_int, counts_out: *mut core::ffi::c_int) -> *const core::ffi::c_char;
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_unpack_prim_body(ints: *const i32, n_ints: core::ffi::c_int, col_buf: *mut core::ffi::c_int, bound_buf: *mut core::ffi::c_int, agg_buf: *mut sift_pg_agg_abi::agg::CSiftAggCall);
-    [unsafe extern "C" ] unsafe fn sift_rs_scope_spec_unpack_prim_hdr(ints: *const i32, n_ints: core::ffi::c_int, s: *mut core::ffi::c_void, counts_out: *mut core::ffi::c_int) -> *const core::ffi::c_char;
+    [] safe fn scope_spec_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;
+    [] safe fn scope_spec_extra_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;
+    [unsafe ] unsafe fn sift_rs_scope_spec_unpack_extra_body(ints: *const i32, n_ints: core::ffi::c_int, quals_len: core::ffi::c_int, s: *mut core::ffi::c_void, kr_buf: *mut core::ffi::c_void, td_buf: *mut core::ffi::c_void, ps_buf: *mut core::ffi::c_void, lk_buf: *mut core::ffi::c_void, lg_buf: *mut core::ffi::c_void);
+    [unsafe ] unsafe fn sift_rs_scope_spec_unpack_extra_counts(ints: *const i32, n_ints: core::ffi::c_int, quals_len: core::ffi::c_int, nperiods: core::ffi::c_int, counts_out: *mut core::ffi::c_int) -> *const core::ffi::c_char;
+    [unsafe ] unsafe fn sift_rs_scope_spec_unpack_prim_body(ints: *const i32, n_ints: core::ffi::c_int, col_buf: *mut core::ffi::c_int, bound_buf: *mut core::ffi::c_int, agg_buf: *mut sift_pg_agg_abi::agg::CSiftAggCall);
+    [unsafe ] unsafe fn sift_rs_scope_spec_unpack_prim_hdr(ints: *const i32, n_ints: core::ffi::c_int, s: *mut core::ffi::c_void, counts_out: *mut core::ffi::c_int) -> *const core::ffi::c_char;
     [unsafe ] unsafe fn caches_sift_cache_adopt_in(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostMemCtx);
     [unsafe ] unsafe fn caches_sift_cache_commit() -> bool;
     [unsafe ] unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize;
