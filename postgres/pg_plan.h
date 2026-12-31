@@ -153,7 +153,6 @@ extern void sift_ap_set_without_agg(bool value);
 extern SiftStatus sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftErrBuf *err);
 extern uint64 sift_ap_rel_flags(const RelOptInfo *p);
 extern uint64 sift_ap_row_kind(const RowCompareExpr *p);
-extern uint64 sift_ap_float_value(Float *p);
 extern uint64 sift_ap_disabled(const Path *p);
 extern uint64 sift_ap_descending(const PathKey *p);
 extern uint64 sift_ap_scan_flags(const CustomScan *p);
@@ -736,7 +735,6 @@ typedef struct ApSortCost
 extern SiftStatus sift_ap_sort_cost(void *root, double input, double rows, int64 width, double comparison, int64 memory, double limit, ApSortCost *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_disabled_sort_cost(double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_unique_path(void *root, void *rel, void *path, void *info, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_float_node(double value, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_boolean_node(uint64 value, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_upper_rel(void *root, uint64 kind, void *relids, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_placeholder_eval(void *root, void *var, void **out, SiftErrBuf *err);

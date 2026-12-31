@@ -89,10 +89,6 @@ pub fn path_pathtarget_fields(
     let par = fd_ptr(n.cast(), FD_PATH_PARENT);
     Ok((ptg, pk, par))
 }
-pub fn joinpath_outerjoinpath(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(fd_get(n.cast(), FD_JOINPATH_OUTERJOINPATH))
-}
 pub fn custompath_custom_paths_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     let n = a as *const sift_abi::PgNode;
     let out = fd_batch(
@@ -172,12 +168,4 @@ pub fn scan_scanrelid(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let pt = node_tags(n.cast(), false).2;
     Ok(if matches!(pt, 7 | 17..=20 | 25..=27 | 31) { fd_get(n.cast(), FD_SCAN_SCANRELID) } else { 0 })
-}
-pub fn joinpathextradata_sjinfo(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let n = a as *const sift_abi::PgNode;
-    Ok(fd_ptr(n, FD_JOINPATHEXTRADATA_SJINFO))
-}
-pub fn joinpathextradata_restrictlist(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let n = a as *const sift_abi::PgNode;
-    Ok(fd_get(n, FD_JOINPATHEXTRADATA_RESTRICTLIST))
 }

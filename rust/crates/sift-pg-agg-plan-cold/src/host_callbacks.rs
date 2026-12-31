@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<410> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<409> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -264,7 +264,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<410> = sift_pg_base
     crate::plan::rewrites::partition::sift_agg_top_attno_of as *const (),
     crate::plan::unnest::cells::two_dead::sift_agg_two_classify_mapping_dim as *const (),
     crate::plan::unnest::cells::two_map::sift_agg_two_ext_plan_f2 as *const (),
-    crate::plan::scope::union::exec::sift_agg_union_semi_probe_paths as *const (),
+    crate::plan::scope::union::paths::sift_agg_union_semi_probe_paths as *const (),
     crate::plan::unnest::jsonb::sift_agg_unnest_array_rte as *const (),
     crate::plan::unnest::jsonb_seed::sift_agg_unnest_column as *const (),
     crate::plan::unnest::path_filter::sift_agg_unnest_path_bounds as *const (),
@@ -364,7 +364,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<410> = sift_pg_base
     crate::plan::scope::route_plan::sift_rs_scope_route_cx_gone as *const (),
     crate::plan::star::probe::sift_rs_star_dict_hash_bytes as *const (),
     crate::plan::scope::union::sift_rs_union_ix_cache_inval_cb as *const (),
-    crate::plan::scope::union::exec::sift_rs_union_probe_cb as *const (),
     crate::plan::scope::keymap::sift_scope_key_code as *const (),
     crate::plan::scope::keymap::sift_scope_key_datum as *const (),
     crate::plan::scope::keymap::sift_scope_key_eq_init as *const (),

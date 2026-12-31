@@ -441,20 +441,6 @@ pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(inspect::boolean_value(n.cast()))
 }
-pub fn restrictinfo_left_relids_fields(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
-    let n = a as *const PgNode;
-    let lr = fd_get(n, FD_RESTRICTINFO_LEFT_RELIDS);
-    let rr = fd_get(n, FD_RESTRICTINFO_RIGHT_RELIDS);
-    Ok((lr, rr))
-}
-pub fn placeholdervar_phrels(a: *mut PgNode) -> Result<u64, SiftError> {
-    let n = a as *const PgNode;
-    Ok(fd_get(n, FD_PLACEHOLDERVAR_PHRELS))
-}
-pub fn float_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    Ok(inspect::float_value(n.cast()))
-}
 pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
     Ok(match kind {
         1 | 2 => {
@@ -615,9 +601,6 @@ pub fn type_element(a: u64) -> Result<u64, SiftError> {
 }
 pub fn relid_has_rls(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(safety::relid_has_rls_impl(a as u32)?))
-}
-pub fn strip_zero_interval(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 50)
 }
 pub fn btree_family(a: u64) -> Result<u64, SiftError> {
     pg::btree_family(a as u32)

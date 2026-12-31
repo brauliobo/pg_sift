@@ -226,6 +226,10 @@ pub fn set_rows(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) {
     // SAFETY: the relation is live, and nothing else holds a reference to its fields.
     unsafe { (*raw(rel)).rows = rows }
 }
+pub fn set_path_rows(path: PgRef<'_, sys::Path>, rows: f64) {
+    // SAFETY: the path is live, and nothing else holds a reference to its fields.
+    unsafe { (*raw(path)).rows = rows }
+}
 pub fn set_subroot(rel: PgRef<'_, sys::RelOptInfo>, subroot: Root<'_>) {
     // SAFETY: the relation is live, and the planner states of one statement live equally long.
     unsafe { (*raw(rel)).subroot = raw(subroot) }

@@ -9,6 +9,7 @@ use sift_pg_sys::pg::{
     TupleTableSlotOps,
 };
 
+use super::borrow::{PgListRef, PgRef};
 use super::executor::{Executor, ScanNode};
 use super::{McxtOps, PgError, PgOwned, entry, guard};
 
@@ -73,10 +74,12 @@ pub trait CustomNode: Sized + 'static {
     /// `ancestors` are the plans above the node, which name the parameters that they pass down.
     fn explain(
         &mut self,
-        node: &PgCustomScanState,
-        ancestors: Option<&List>,
-        out: &PgExplainState,
-    ) -> Result<(), PgError>;
+        _node: &PgCustomScanState,
+        _ancestors: Option<&List>,
+        _out: &PgExplainState,
+    ) -> Result<(), PgError> {
+        Ok(())
+    }
 }
 
 #[repr(C)]
@@ -226,6 +229,23 @@ impl<'a> ChosenPath<'a> {
         })
     }
 
+    /// The private data of the path.
+    #[inline]
+    pub fn private(&self) -> PgListRef<'a, Node> {
+        // SAFETY: the planner keeps the path and what it refers to until the plan is complete.
+        unsafe { PgListRef::from_raw(self.path().custom_private) }
+    }
+
+    /// The plan of a path below this one.
+    #[inline]
+    pub fn child(&self, index: usize) -> Option<PgRef<'a, Plan>> {
+        // SAFETY: the planner made these plans, and each begins with a `Plan`.
+        unsafe {
+            let plan = PgListRef::<Node>::from_raw(self.plans).get(index)?;
+            PgRef::from_raw(plan.as_ptr().cast())
+        }
+    }
+
     /// Makes a change of the relation `oid` invalidate the plan.
     pub fn depends_on(&self, oid: pg::Oid) -> Result<(), PgError> {
         // SAFETY: as in `scan`.
@@ -304,7 +324,7 @@ unsafe extern "C-unwind" fn begin<N: CustomNode>(css: *mut CustomScanState, _est
 
 unsafe extern "C-unwind" fn exec<N: CustomNode>(css: *mut CustomScanState) -> *mut TupleTableSlot {
     // SAFETY: the node is live, and an error passes a frame without values that need `Drop`.
-    unsafe { pg::ExecScan(&raw mut (*css).ss, Some(next::<N>), Some(accept)) }
+    unsafe { pg::ExecScan(&raw mut (*css).ss, Some(next::<N>), Some(recheck::<N>)) }
 }
 
 unsafe extern "C-unwind" fn next<N: CustomNode>(ss: *mut ScanState) -> *mut TupleTableSlot {
@@ -324,8 +344,32 @@ unsafe extern "C-unwind" fn next<N: CustomNode>(ss: *mut ScanState) -> *mut Tupl
     }
 }
 
-extern "C-unwind" fn accept(_: *mut ScanState, _: *mut TupleTableSlot) -> bool {
-    true
+/// Runs when an update checks a row again that another transaction has changed, with the new row in `slot`.
+/// A join has no table of its own: it gives its next row, from children that read the new rows.
+unsafe extern "C-unwind" fn recheck<N: CustomNode>(ss: *mut ScanState, slot: *mut TupleTableSlot) -> bool {
+    // SAFETY: as in `next`; both slots have the columns of the scan.
+    unsafe {
+        if (*(*ss).ps.plan.cast::<pg::Scan>()).scanrelid != 0 {
+            return true;
+        }
+        let row = next::<N>(ss);
+        if !row.is_null() && row != slot {
+            pg::ExecCopySlot(slot, row);
+        }
+        !row.is_null()
+    }
+}
+
+/// The plans below the node, that of `start_outer` last.
+///
+/// # Safety
+/// The node is live.
+unsafe fn children(css: *mut CustomScanState) -> impl Iterator<Item = *mut PlanState> {
+    // SAFETY: the caller upholds it.
+    unsafe {
+        let outer = (*css).ss.ps.lefttree;
+        pg::foreach::<PlanState>((*css).custom_ps).chain((!outer.is_null()).then_some(outer))
+    }
 }
 
 unsafe extern "C-unwind" fn rescan<N: CustomNode>(css: *mut CustomScanState) {
@@ -335,7 +379,7 @@ unsafe extern "C-unwind" fn rescan<N: CustomNode>(css: *mut CustomScanState) {
             running(&mut owned::<N>(node)?)?.rescan(node)?;
             guard(|| {
                 let changed = (*css).ss.ps.chgParam;
-                for child in pg::foreach::<PlanState>((*css).custom_ps) {
+                for child in children(css) {
                     if !changed.is_null() {
                         pg::UpdateChangedParamSet(child, changed);
                     }
@@ -356,7 +400,7 @@ unsafe extern "C-unwind" fn end<N: CustomNode>(css: *mut CustomScanState) {
             if let Some(state) = owned::<N>(node)?.and_then(PgOwned::take) {
                 state.end(node)?;
             }
-            guard(|| pg::foreach::<PlanState>((*css).custom_ps).for_each(|child| pg::ExecEndNode(child)))
+            guard(|| children(css).for_each(|child| pg::ExecEndNode(child)))
         });
     }
 }

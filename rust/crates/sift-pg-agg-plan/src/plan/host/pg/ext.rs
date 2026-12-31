@@ -367,7 +367,6 @@ pg_call!(sort_cost, sift_ap_sort_cost, (root:Ptr, input:f64, rows:f64, width:i64
 pg_call!(disabled_sort_cost, sift_ap_disabled_sort_cost, (), f64);
 pg_call!(unique_path, sift_ap_unique_path, (root:Ptr, rel:Ptr, path:Ptr, info:Ptr), Ptr);
 pg_call!(boolean_node, sift_ap_boolean_node, (value:u64), Ptr);
-pg_call!(float_node, sift_ap_float_node, (value:f64), Ptr);
 pg_call!(join_callback, sift_ap_join_callback, (index:u64), Ptr);
 pg_action!(left_join_paths, sift_ap_left_join_paths, (planner:Ptr, left_rel:Ptr, right_rel:Ptr, info:Ptr, ids:Ptr));
 pg_action!(materialize_paths, sift_ap_materialize_paths, (planner:Ptr, join_rel:Ptr, inner_rel:Ptr, extra:Ptr, kind:u64, paths:Ptr, count:i64));
@@ -448,7 +447,6 @@ pub(crate) struct ApMinimalTuple {
     pub(crate) len: *mut c_void,
 }
 pg_call!(minimal_tuple, sift_ap_minimal_tuple, (slot:Ptr), ApMinimalTuple);
-pg_call!(result_count, sift_ap_result_count, (state:Ptr), u64);
 pg_call!(scope_shell, sift_ap_scope_shell, (shell:Ptr, state:Ptr, write:i64), Ptr);
 
 #[repr(C)]

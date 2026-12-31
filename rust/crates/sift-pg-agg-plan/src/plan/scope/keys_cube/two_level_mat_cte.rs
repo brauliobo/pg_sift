@@ -11,9 +11,9 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, raw, rte_fetch, strip_relabel, tag};
 use crate::plan::scope::plan_path::fact_attno;
-use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
-use core::ptr;
+use crate::plan::scope::union::find_union_scope;
 use sift_host::SiftError;
+use sift_scope_plan::union_probe::UnionProbeMemoEntry;
 
 pub(super) const ST_SUBLINK: u64 = 8;
 const ST_LIST: u64 = 28;
@@ -198,56 +198,51 @@ pub(super) fn extract_mat_cte_sublinks_ex(
 
 /// Match a `MATERIALIZED` member CTE whose `WHERE` clause intersects two scope
 /// `IN` sublinks (one matching `cand`'s single-leg scope `ord` and the other
-/// matching a sibling scope cover probe via `sift_agg_scope_match_union_probe`).
-pub(super) unsafe fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Result<bool, SiftError> {
-    unsafe {
-        if pl.pairs.is_none() {
-            return Ok(false);
-        }
-        let p_rti = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
-        let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root.as_ptr().cast(), p_rti, false)?
-        else {
-            return Ok(false);
-        };
-        if sublinks.len() != 2 {
-            return Ok(false);
-        }
-        let (legs, nlegs) = open_legs(pl, ord)?;
-        if nlegs != 1 || !single_pairs(pl, ord)? {
-            return Ok(false);
-        }
-        let mut matched: Option<(*mut sift_abi::PgNode, u32, i32, i64)> = None;
-        for idx in 0..2 {
-            let primary_sub = sublinks[idx];
-            let cover_sub = sublinks[1 - idx];
-            if !match_single_leg_subquery(primary_sub, legs[0])? {
-                continue;
-            }
-            let (mut cix, mut ckt) = (0u32, 0u32);
-            let (mut cord, mut ckey) = (0i32, 0i64);
-            if sift_agg_scope_match_union_probe(cover_sub, &mut cix, &mut cord, &mut ckey, &mut ckt, ptr::null_mut()) {
-                matched = Some((primary_sub, cix, cord, ckey));
-                break;
-            }
-        }
-        let Some((primary_sub, cix, cord, ckey)) = matched else {
-            return Ok(false);
-        };
-        if !bind_leg(pl, &legs[0], ord)? {
-            return Ok(false);
-        }
-        pl.pairs_query = primary_sub.cast();
-        pl.pairs_member_att = cand_d_att;
-        pl.once = true;
-        pl.spec.has_cover_probe = true;
-        pl.spec.has_member_subset = true;
-        pl.spec.cover_scope_ix = cix;
-        pl.spec.cover_scope_ord = cord;
-        pl.spec.cover_key = ckey;
-        let fk = fact_attno(pl, pl.layout.member_col)?;
-        if !joined_by_member(pl, fk)? {
-            return Ok(false);
-        }
-        Ok(true)
+/// matching a sibling scope cover probe via `find_union_scope`).
+pub(super) fn try_match_twoscope_mat_cte(pl: &mut ScopePlan<'_>, ord: i32) -> Result<bool, SiftError> {
+    if pl.pairs.is_none() {
+        return Ok(false);
     }
+    let p_rti = scope_pg::relation_base(raw(pl.pairs))?.0 as i32;
+    let Some((cand_d_att, _, sublinks)) = extract_mat_cte_sublinks_ex(pl.root.as_ptr().cast(), p_rti, false)? else {
+        return Ok(false);
+    };
+    if sublinks.len() != 2 {
+        return Ok(false);
+    }
+    let (legs, nlegs) = open_legs(pl, ord)?;
+    if nlegs != 1 || !single_pairs(pl, ord)? {
+        return Ok(false);
+    }
+    let mut matched: Option<(*mut sift_abi::PgNode, UnionProbeMemoEntry)> = None;
+    for idx in 0..2 {
+        let primary_sub = sublinks[idx];
+        let cover_sub = sublinks[1 - idx];
+        if !match_single_leg_subquery(primary_sub, legs[0])? {
+            continue;
+        }
+        if let Some(cover) = find_union_scope(cover_sub)? {
+            matched = Some((primary_sub, cover));
+            break;
+        }
+    }
+    let Some((primary_sub, cover)) = matched else {
+        return Ok(false);
+    };
+    if !bind_leg(pl, &legs[0], ord)? {
+        return Ok(false);
+    }
+    pl.pairs_query = primary_sub.cast();
+    pl.pairs_member_att = cand_d_att;
+    pl.once = true;
+    pl.spec.has_cover_probe = true;
+    pl.spec.has_member_subset = true;
+    pl.spec.cover_scope_ix = cover.scope_ix;
+    pl.spec.cover_scope_ord = cover.scope_ord;
+    pl.spec.cover_key = cover.target_key;
+    let fk = fact_attno(pl, pl.layout.member_col)?;
+    if !joined_by_member(pl, fk)? {
+        return Ok(false);
+    }
+    Ok(true)
 }

@@ -1,4 +1,30 @@
-use sift_scope_plan::union_probe::sorted_subset_with_dirty;
+use sift_scope_plan::union_probe::{UnionProbePlan, sorted_subset_with_dirty as covers};
+
+fn sorted_subset_with_dirty(live: &[i64], cover: &[i64], changed: &[i64], mut dirty: impl FnMut(i64) -> bool) -> bool {
+    covers(live, cover, changed, |member| Ok::<_, ()>(dirty(member))).unwrap()
+}
+
+#[test]
+fn sorted_subset_stops_at_an_error() {
+    assert_eq!(covers(&[1, 2], &[1], &[2], |member| Err(member)), Err(2));
+    assert_eq!(covers(&[1, 2], &[], &[2], |member| Err(member)), Ok(false));
+}
+
+#[test]
+fn a_probe_plan_survives_its_list() {
+    let plan = UnionProbePlan {
+        scope_ix: u32::MAX,
+        scope_ord: 3,
+        target_key: i64::MIN + 7,
+        probe_rows: 1234.5,
+        member_rows: 1e300,
+        via_key: Some(-1),
+    };
+    for plan in [plan, UnionProbePlan { target_key: 0xFFFF_FFFF, via_key: None, ..plan }] {
+        assert_eq!(UnionProbePlan::from_words(&plan.to_words()), Some(plan));
+    }
+    assert_eq!(UnionProbePlan::from_words(&[1, 2]), None);
+}
 
 #[test]
 fn sorted_subset_exact_proper_and_missing() {

@@ -223,9 +223,6 @@ pub fn boolean_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
 pub fn relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::relation_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE, u64::from(3 == 4))
 }
-pub fn float_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::float_node(f64::from_bits(a))
-}
 pub fn cat_ap_relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::relation_open(a, sift_pg_base::pg::LockMode::ACCESS_SHARE, u64::from(4 == 4))
 }
@@ -366,12 +363,4 @@ pub fn unique_path(
     value2: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::unique_path(a, value0, value1, value2)
-}
-pub fn set_reloptinfo_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_RELOPTINFO_ROWS, value0);
-    Ok(())
-}
-pub fn set_path_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_PATH_ROWS, value0);
-    Ok(())
 }

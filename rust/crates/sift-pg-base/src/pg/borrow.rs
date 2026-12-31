@@ -364,6 +364,10 @@ impl<'a> PgSet<'a> {
         self.words().zip(other.words()).any(|(a, b)| a & b != 0)
     }
 
+    pub fn is_subset(self, other: PgSet<'_>) -> bool {
+        self.words().enumerate().all(|(index, word)| word & !other.word(index).unwrap_or(0) == 0)
+    }
+
     pub fn is_empty(self) -> bool {
         self.iter().next().is_none()
     }

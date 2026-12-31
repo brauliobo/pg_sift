@@ -1,249 +1,200 @@
+use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeUnionProbe;
-use crate::plan::common::write_opt;
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, get_atttype, index_close, index_open, scope_pg_call, table_close, table_open,
 };
-use crate::plan::scope::union::{
-    union_collect_scope_ix, union_find_rev_idx, union_init_qual, union_match_precheck, union_open_scope_ix,
-    union_probe_pair, union_probe_twohop, union_try_match_ix,
-};
-use core::cell::RefCell;
+use crate::plan::scope::union::members::KeyMembers;
+use crate::plan::scope::union::node::sets_answer;
+use crate::plan::scope::union::{union_find_rev_idx, union_open_scope_ix, union_probe_pair, union_probe_twohop};
 use core::ptr;
-use sift_scope_plan::union_probe::{ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry};
-sift_pg_base::pg_backend_local! {
-    static SCOPE_IX_CACHE_TLS: RefCell<ScopeIndexOidCache> = RefCell::new(ScopeIndexOidCache::new());
-    static UNION_MEMO_TLS: RefCell<UnionProbeMemoCache> = RefCell::new(UnionProbeMemoCache::new());
-}
-pub fn union_ix_cache_inval() {
-    SCOPE_IX_CACHE_TLS.with(|c| c.borrow_mut().invalidate());
-}
-unsafe fn write_union_match_outs(
-    e: &UnionProbeMemoEntry,
-    scope_ix_out: &mut u32,
-    scope_ord_out: &mut i32,
-    key_out: &mut i64,
-    key_type_out: &mut u32,
-    via_rel_out: *mut u32,
-) {
-    unsafe {
-        *scope_ix_out = e.scope_ix;
-        *scope_ord_out = e.scope_ord;
-        *key_out = e.target_key;
-        *key_type_out = e.key_type;
-        write_opt(via_rel_out, e.via_rel);
+use sift_abi::{HostMemCtx, HostSnap, PgExprContext};
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+
+/// The live members of a key from which reading the whole set of the other scope is worth it.
+const SET_MIN_LIVE: usize = 32;
+
+/// Opens the relations of a scope with two lists of members. `None` when it is not such a scope or has lost an index.
+pub(crate) fn open_probe(
+    scope_ix: u32,
+    scope_ord: i32,
+    target_key: i64,
+) -> Result<Option<CSiftScopeUnionProbe>, SiftError> {
+    let index = union_open_scope_ix(scope_ix)?;
+    if index.is_null() {
+        return Ok(None);
     }
+    let mut p = CSiftScopeUnionProbe { scope_ix, scope_ord, target_key, ..Default::default() };
+    let count = crate::plan::pb::core::scope_legs_rs(index.cast(), scope_ord, p.legs.as_mut_ptr().cast())?;
+    index_close(index.cast(), PG_LOCK_ACCESS_SHARE)?;
+    let [direct, via] = p.legs;
+    if count != 2 || direct.btree == 0 || via.btree == 0 || via.via_rel == 0 {
+        return Ok(None);
+    }
+    let via_index = union_find_rev_idx(via.via_rel, via.via_member, via.via_pred.cast())?;
+    if via_index == 0 {
+        return Ok(None);
+    }
+    p.leg0_rel = table_open(direct.rel, PG_LOCK_ACCESS_SHARE)?;
+    p.leg0_idx = index_open(direct.btree, PG_LOCK_ACCESS_SHARE)?;
+    p.leg1_rel = table_open(via.rel, PG_LOCK_ACCESS_SHARE)?;
+    p.leg1_idx = index_open(via.btree, PG_LOCK_ACCESS_SHARE)?;
+    p.via_rel = table_open(via.via_rel, PG_LOCK_ACCESS_SHARE)?;
+    p.via_idx = index_open(via_index, PG_LOCK_ACCESS_SHARE)?;
+    if !via.via_pred.is_null() {
+        p.via_pred_state = crate::plan::scope::pg::exec::init_qual(via.via_pred.cast())?.cast();
+    }
+    (p.l0_mtype, p.l0_ktype) = (get_atttype(direct.rel, direct.member)?, get_atttype(direct.rel, direct.key)?);
+    (p.l1_vtype, p.l1_ktype) = (get_atttype(via.rel, via.member)?, get_atttype(via.rel, via.key)?);
+    p.via_mtype = get_atttype(via.via_rel, via.via_member)?;
+    p.via_vtype = get_atttype(via.via_rel, via.via_join)?;
+    (p.leg0_ok, p.leg1_ok) = (true, true);
+    Ok(Some(p))
 }
-pub unsafe fn sift_agg_scope_match_union_probe(
-    subq: *const sift_abi::PgNode,
-    scope_ix_out: &mut u32,
-    scope_ord_out: &mut i32,
-    key_out: &mut i64,
-    key_type_out: &mut u32,
-    via_rel_out: *mut u32,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let Some((scope_am, has_memo, plan, inval, cid)) = union_match_precheck(subq)? else {
-                return Ok(false);
-            };
-            let subq_addr = subq as usize;
-            if has_memo && let Some(e) = UNION_MEMO_TLS.with(|c| c.borrow_mut().get(plan, subq_addr, inval, cid)) {
-                if e.matched {
-                    write_union_match_outs(&e, scope_ix_out, scope_ord_out, key_out, key_type_out, via_rel_out);
-                    return Ok(true);
-                }
-                return Ok(false);
-            }
-            let cached: Option<Vec<u32>> = SCOPE_IX_CACHE_TLS.with(|c| c.borrow().get(scope_am).map(|s| s.to_vec()));
-            let oids = match cached {
-                Some(v) => v,
-                None => {
-                    let v = union_collect_scope_ix(scope_am)?;
-                    SCOPE_IX_CACHE_TLS.with(|c| c.borrow_mut().set(scope_am, &v));
-                    v
-                }
-            };
-            let mut entry = UnionProbeMemoEntry {
-                inval,
-                cid,
-                matched: false,
-                scope_ix: 0,
-                scope_ord: 0,
-                target_key: 0,
-                key_type: 0,
-                via_rel: 0,
-            };
-            for &ix_oid in &oids {
-                if let Some((ord, key, kt, via_rel)) = union_try_match_ix(subq, scope_am, ix_oid)? {
-                    entry.scope_ix = ix_oid;
-                    entry.scope_ord = ord;
-                    entry.target_key = key;
-                    entry.key_type = kt;
-                    entry.via_rel = via_rel;
-                    entry.matched = true;
-                    break;
-                }
-            }
-            if has_memo {
-                UNION_MEMO_TLS.with(|c| c.borrow_mut().put(plan, subq_addr, entry));
-            }
-            if entry.matched {
-                write_union_match_outs(&entry, scope_ix_out, scope_ord_out, key_out, key_type_out, via_rel_out);
-                return Ok(true);
-            }
-            Ok(false)
-        })
+
+pub(crate) fn close_probe(p: &mut CSiftScopeUnionProbe) -> Result<(), SiftError> {
+    for index in [&mut p.via_idx, &mut p.leg1_idx, &mut p.leg0_idx] {
+        index_close(core::mem::replace(index, ptr::null_mut()), PG_LOCK_ACCESS_SHARE)?;
     }
-}
-fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::SiftError> {
-    for idx in [p.via_idx, p.leg1_idx, p.leg0_idx] {
-        index_close(idx.cast(), PG_LOCK_ACCESS_SHARE)?;
+    for table in [&mut p.via_rel, &mut p.leg1_rel, &mut p.leg0_rel] {
+        table_close(core::mem::replace(table, ptr::null_mut()), PG_LOCK_ACCESS_SHARE)?;
     }
-    for rel in [p.via_rel, p.leg1_rel, p.leg0_rel] {
-        table_close(rel.cast(), PG_LOCK_ACCESS_SHARE)?;
-    }
-    p.via_idx = ptr::null_mut();
-    p.via_rel = ptr::null_mut();
-    p.leg1_idx = ptr::null_mut();
-    p.leg1_rel = ptr::null_mut();
-    p.leg0_idx = ptr::null_mut();
-    p.leg0_rel = ptr::null_mut();
-    p.leg0_ok = false;
-    p.leg1_ok = false;
+    (p.leg0_ok, p.leg1_ok) = (false, false);
     Ok(())
 }
-pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
-    unsafe {
-        scope_pg_call((), || {
-            let Some(p) = pr.as_mut() else {
-                return Ok(());
-            };
-            close_probe_handles(p)
-        });
-    }
+
+/// Whether `via_key` of the second path belongs to the key of the scope.
+pub(crate) fn has_via_key(p: &CSiftScopeUnionProbe, via_key: i64, snapshot: *mut HostSnap) -> Result<bool, SiftError> {
+    let (leg, key) = (&p.legs[1], p.target_key);
+    Ok(p.leg1_ok
+        && union_probe_pair(
+            p.leg1_rel,
+            p.leg1_idx.cast(),
+            leg.member,
+            via_key,
+            p.l1_vtype,
+            leg.key,
+            key,
+            p.l1_ktype,
+            snapshot,
+        )?)
 }
+
+pub(crate) fn has_member(
+    p: &CSiftScopeUnionProbe,
+    member: i64,
+    expressions: *mut PgExprContext,
+    snapshot: *mut HostSnap,
+) -> Result<bool, SiftError> {
+    let (leg, key) = (&p.legs[0], p.target_key);
+    let direct = p.leg0_ok
+        && union_probe_pair(
+            p.leg0_rel,
+            p.leg0_idx.cast(),
+            leg.member,
+            member,
+            p.l0_mtype,
+            leg.key,
+            key,
+            p.l0_ktype,
+            snapshot,
+        )?;
+    Ok(direct || (p.leg1_ok && union_probe_twohop(p, member, expressions, snapshot)?))
+}
+
+/// Whether every one of the sorted `live` is a member of the key.
+fn covers_sorted(
+    p: &CSiftScopeUnionProbe,
+    live: &[i64],
+    expressions: *mut PgExprContext,
+    snapshot: *mut HostSnap,
+    memory: McxtRef<'_>,
+) -> Result<bool, SiftError> {
+    let probe = |member| has_member(p, member, expressions, snapshot);
+    if live.len() > SET_MIN_LIVE && p.leg0_ok && sets_answer(snapshot)? {
+        let index = union_open_scope_ix(p.scope_ix)?;
+        if !index.is_null() {
+            let members = match KeyMembers::recall(p, index, snapshot.cast(), memory)? {
+                Some(members) => members,
+                None => KeyMembers::load(p, index, snapshot.cast(), memory)?,
+            };
+            index_close(index.cast(), PG_LOCK_ACCESS_SHARE)?;
+            return members.cover(live, probe);
+        }
+    }
+    for &member in live {
+        if !probe(member)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// # Safety
+/// `pr` is null or a probe that `sift_agg_scope_union_probe_open` filled.
+pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
+    // SAFETY: the caller upholds it.
+    unsafe { scope_pg_call((), || pr.as_mut().map_or(Ok(()), close_probe)) }
+}
+
+/// # Safety
+/// `pr` is null or writable.
 pub unsafe fn sift_agg_scope_union_probe_open(
     pr: *mut CSiftScopeUnionProbe,
     scope_ix: u32,
     scope_ord: i32,
     target_key: i64,
 ) -> bool {
+    // SAFETY: the caller upholds it.
     unsafe {
         scope_pg_call(false, || {
-            if pr.is_null() {
+            let (Some(probe), Some(opened)) = (pr.as_mut(), open_probe(scope_ix, scope_ord, target_key)?) else {
                 return Ok(false);
-            }
-            *pr = CSiftScopeUnionProbe::default();
-            let p = &mut *pr;
-            p.scope_ix = scope_ix;
-            p.scope_ord = scope_ord;
-            p.target_key = target_key;
-            let ix = union_open_scope_ix(scope_ix)?;
-            if ix.is_null() {
-                return Ok(false);
-            }
-            let nlegs =
-                crate::plan::pb::core::scope_legs_rs(ix.cast(), scope_ord, p.legs.as_mut_ptr().cast()).unwrap_or(0);
-            index_close(ix.cast(), PG_LOCK_ACCESS_SHARE)?;
-            if nlegs != 2 || p.legs[0].btree == 0 || p.legs[1].btree == 0 || p.legs[1].via_rel == 0 {
-                return Ok(false);
-            }
-            p.leg0_rel = table_open(p.legs[0].rel, PG_LOCK_ACCESS_SHARE)?.cast();
-            p.leg0_idx = index_open(p.legs[0].btree, PG_LOCK_ACCESS_SHARE)?.cast();
-            p.leg1_rel = table_open(p.legs[1].rel, PG_LOCK_ACCESS_SHARE)?.cast();
-            p.leg1_idx = index_open(p.legs[1].btree, PG_LOCK_ACCESS_SHARE)?.cast();
-            p.via_rel = table_open(p.legs[1].via_rel, PG_LOCK_ACCESS_SHARE)?.cast();
-            let via_oid = union_find_rev_idx(p.legs[1].via_rel, p.legs[1].via_member, p.legs[1].via_pred.cast())?;
-            p.via_idx = if via_oid != 0 { index_open(via_oid, PG_LOCK_ACCESS_SHARE)?.cast() } else { ptr::null_mut() };
-            p.via_pred_state = if !p.legs[1].via_pred.is_null() {
-                union_init_qual(p.legs[1].via_pred.cast())?.cast()
-            } else {
-                ptr::null_mut()
             };
-            p.l0_mtype = get_atttype(p.legs[0].rel, p.legs[0].member)?;
-            p.l0_ktype = get_atttype(p.legs[0].rel, p.legs[0].key)?;
-            p.l1_vtype = get_atttype(p.legs[1].rel, p.legs[1].member)?;
-            p.l1_ktype = get_atttype(p.legs[1].rel, p.legs[1].key)?;
-            p.via_mtype = get_atttype(p.legs[1].via_rel, p.legs[1].via_member)?;
-            p.via_vtype = get_atttype(p.legs[1].via_rel, p.legs[1].via_join)?;
-            p.leg0_ok = !p.leg0_idx.is_null();
-            p.leg1_ok = !p.leg1_idx.is_null() && !p.via_idx.is_null();
-            if !p.leg0_ok || !p.leg1_ok {
-                close_probe_handles(p)?;
-                return Ok(false);
-            }
+            *probe = opened;
             Ok(true)
         })
     }
 }
+
+/// # Safety
+/// As for `sift_agg_scope_union_probe_close`, with a live snapshot.
 pub unsafe fn sift_agg_scope_union_probe_has_via_key(
     pr: *const CSiftScopeUnionProbe,
     via_key: i64,
-    snap: *mut sift_abi::HostSnap,
+    snap: *mut HostSnap,
 ) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let Some(p) = pr.as_ref() else {
-                return Ok(false);
-            };
-            if p.leg1_ok {
-                return union_probe_pair(
-                    p.leg1_rel.cast(),
-                    p.leg1_idx.cast(),
-                    p.legs[1].member,
-                    via_key,
-                    p.l1_vtype,
-                    p.legs[1].key,
-                    p.target_key,
-                    p.l1_ktype,
-                    snap,
-                );
-            }
-            Ok(false)
-        })
-    }
+    // SAFETY: the caller upholds it.
+    unsafe { scope_pg_call(false, || pr.as_ref().map_or(Ok(false), |probe| has_via_key(probe, via_key, snap))) }
 }
+
+/// # Safety
+/// As for `sift_agg_scope_union_probe_has_via_key`, with a live expression context or null.
 pub unsafe fn sift_agg_scope_union_probe_has_member(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
-    econtext: *mut sift_abi::PgExprContext,
-    snap: *mut sift_abi::HostSnap,
+    econtext: *mut PgExprContext,
+    snap: *mut HostSnap,
 ) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let Some(p) = pr.as_ref() else {
-                return Ok(false);
-            };
-            if p.leg0_ok
-                && union_probe_pair(
-                    p.leg0_rel.cast(),
-                    p.leg0_idx.cast(),
-                    p.legs[0].member,
-                    member,
-                    p.l0_mtype,
-                    p.legs[0].key,
-                    p.target_key,
-                    p.l0_ktype,
-                    snap,
-                )?
-            {
-                return Ok(true);
-            }
-            if p.leg1_ok {
-                return union_probe_twohop(pr, member, econtext, snap);
-            }
-            Ok(false)
-        })
-    }
+    // SAFETY: the caller upholds it.
+    unsafe { scope_pg_call(false, || pr.as_ref().map_or(Ok(false), |probe| has_member(probe, member, econtext, snap))) }
 }
+
+/// # Safety
+/// As for `sift_agg_scope_union_probe_has_member`; `live` has `nlive` sorted members.
 pub unsafe fn sift_agg_scope_union_probe_covers_sorted(
     pr: *const CSiftScopeUnionProbe,
     live: *const i64,
     nlive: i32,
-    econtext: *mut sift_abi::PgExprContext,
-    snap: *mut sift_abi::HostSnap,
+    econtext: *mut PgExprContext,
+    snap: *mut HostSnap,
 ) -> bool {
+    // SAFETY: the caller upholds it, and the current memory outlives the call.
     unsafe {
-        scope_pg_call(false, || crate::plan::scope::union::exec::probe_covers_sorted(pr, live, nlive, econtext, snap))
+        scope_pg_call(false, || {
+            let live = opt_slice(live, nlive.max(0) as usize);
+            let memory = McxtRef::from_raw(ptr::null_mut::<HostMemCtx>());
+            pr.as_ref().map_or(Ok(live.is_empty()), |probe| covers_sorted(probe, live, econtext, snap, memory))
+        })
     }
 }

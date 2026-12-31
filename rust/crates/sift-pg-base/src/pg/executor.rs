@@ -51,6 +51,16 @@ pub trait Slot {
     /// Each value that `fill` sets must be of the type of its column, with its null mark taken away, and what it
     /// points to must live until the slot is cleared.
     unsafe fn store(&self, fill: impl FnOnce(&[Cell<Datum>], &[Cell<bool>])) -> Result<(), PgError>;
+    /// Stores the values of `row`, which stay where they are. The columns that only this slot has become nulls.
+    ///
+    /// # Safety
+    /// This slot must have the columns of `row` first, and `row` must keep its values until this slot is cleared.
+    unsafe fn store_columns_of(&self, row: &Self) -> Result<(), PgError>;
+    /// Sets the value of column `index` in the row that `store` or `store_columns_of` has stored.
+    ///
+    /// # Safety
+    /// The value must be of the type of the column, and what it points to must live until the slot is cleared.
+    unsafe fn set(&self, index: usize, value: Datum);
 }
 
 #[inline]
@@ -155,6 +165,30 @@ impl Slot for HostSlot {
             pg::ExecStoreVirtualTuple(slot(self));
         })
     }
+
+    unsafe fn store_columns_of(&self, row: &Self) -> Result<(), PgError> {
+        if self.column_count() < row.column_count() {
+            return Err(SiftError::invariant("a slot has fewer columns than the row it takes").into());
+        }
+        // SAFETY: both slots are live, the row has all these columns, and the caller vouches for the values.
+        unsafe {
+            guard(|| pg::slot_getsomeattrs(slot(row), row.column_count() as i32))?;
+            let (from, from_nulls) = cells(row);
+            self.store(|values, nulls| {
+                values.iter().zip(from).for_each(|(to, from)| to.set(from.get()));
+                nulls.iter().zip(from_nulls).for_each(|(to, from)| to.set(from.get()));
+            })
+        }
+    }
+
+    #[inline]
+    unsafe fn set(&self, index: usize, value: Datum) {
+        let (values, nulls) = cells(self);
+        if let (Some(to), Some(null)) = (values.get(index), nulls.get(index)) {
+            to.set(value);
+            null.set(false);
+        }
+    }
 }
 
 pub trait Executor {
@@ -227,6 +261,27 @@ impl ExprScope for PgExprContext {
     }
 }
 
+/// A plan below a node, which PostgreSQL ends after the node.
+#[derive(Debug)]
+pub struct Child(NonNull<PlanState>);
+
+impl Child {
+    /// The next row, which the child keeps until it is asked for another one. `None` at the end.
+    pub fn next(&self) -> Result<Option<&HostSlot>, PgError> {
+        // SAFETY: the child is live as long as its node; a null or empty slot tells the end.
+        unsafe {
+            let row = guard(|| {
+                let child = self.0.as_ptr();
+                if !(*child).chgParam.is_null() {
+                    pg::ExecReScan(child);
+                }
+                (*child).ExecProcNode.map_or(ptr::null_mut(), |next| next(child))
+            })?;
+            Ok(handle::<HostSlot, _>(row).filter(|row| !row.is_empty()))
+        }
+    }
+}
+
 /// The node of a custom scan.
 pub trait ScanNode {
     fn plan(&self) -> &CustomScan;
@@ -240,7 +295,9 @@ pub trait ScanNode {
     fn table(&self) -> Option<&HostRel>;
     /// Starts the plan at `index` in `custom_plans`, also after `begin`. EXPLAIN shows it, and it is rescanned
     /// and ended with this node.
-    fn start_child(&self, index: usize, flags: i32) -> Result<NonNull<PlanState>, PgError>;
+    fn start_child(&self, index: usize, flags: i32) -> Result<Child, PgError>;
+    /// Starts the outer plan of the node, which EXPLAIN shows like the outer side of a join.
+    fn start_outer(&self, flags: i32) -> Result<Child, PgError>;
 }
 
 #[inline]
@@ -304,7 +361,7 @@ impl ScanNode for PgCustomScanState {
         parts(self).table
     }
 
-    fn start_child(&self, index: usize, flags: i32) -> Result<NonNull<PlanState>, PgError> {
+    fn start_child(&self, index: usize, flags: i32) -> Result<Child, PgError> {
         let (css, estate) = (scan(self), executor(self.executor()?));
         let child = self.executor()?.memory().switch(|| {
             // SAFETY: the index is checked against the plans, and the guard catches an error of the child.
@@ -318,7 +375,20 @@ impl ScanNode for PgCustomScanState {
                 child
             })
         })?;
-        NonNull::new(child).ok_or_else(|| missing("child plan at this position"))
+        NonNull::new(child).map(Child).ok_or_else(|| missing("child plan at this position"))
+    }
+
+    fn start_outer(&self, flags: i32) -> Result<Child, PgError> {
+        let (css, estate) = (scan(self), executor(self.executor()?));
+        let child = self.executor()?.memory().switch(|| {
+            // SAFETY: the node and its plan are live, and the guard catches an error of the child.
+            guard(|| unsafe {
+                let child = pg::ExecInitNode((*(*css).ss.ps.plan).lefttree, estate, flags);
+                (*css).ss.ps.lefttree = child;
+                child
+            })
+        })?;
+        NonNull::new(child).map(Child).ok_or_else(|| missing("outer plan"))
     }
 }
 

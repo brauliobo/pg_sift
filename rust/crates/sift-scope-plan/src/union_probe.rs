@@ -195,12 +195,12 @@ pub fn member_lookup(members: &[i64], changed: &[i64], member: i64) -> Membershi
 /// in sorted `live` is covered by sorted `cover` given sorted `changed` members:
 /// - if `m` is in `changed`, `check_dirty(m)` must return `true`;
 /// - otherwise, `m` must be present in `cover` (if absent, returns `false` immediately).
-pub fn sorted_subset_with_dirty(
+pub fn sorted_subset_with_dirty<E>(
     live: &[i64],
     cover: &[i64],
     changed: &[i64],
-    mut check_dirty: impl FnMut(i64) -> bool,
-) -> bool {
+    mut check_dirty: impl FnMut(i64) -> Result<bool, E>,
+) -> Result<bool, E> {
     let mut ci = 0usize;
     let mut di = 0usize;
     let mut prev: Option<i64> = None;
@@ -211,8 +211,8 @@ pub fn sorted_subset_with_dirty(
         prev = Some(m);
         di += changed[di..].iter().take_while(|&&v| v < m).count();
         if di < changed.len() && changed[di] == m {
-            if !check_dirty(m) {
-                return false;
+            if !check_dirty(m)? {
+                return Ok(false);
             }
             continue;
         }
@@ -220,9 +220,68 @@ pub fn sorted_subset_with_dirty(
         if ci < cover.len() && cover[ci] == m {
             continue;
         }
-        return false;
+        return Ok(false);
     }
-    true
+    Ok(true)
+}
+
+/// What the plan of a union semi-probe tells its execution.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct UnionProbePlan {
+    pub scope_ix: u32,
+    pub scope_ord: i32,
+    pub target_key: i64,
+    pub probe_rows: f64,
+    pub member_rows: f64,
+    /// A key of the second path. When it belongs to `target_key`, every row of the outer side matches.
+    pub via_key: Option<i64>,
+}
+
+const fn halves(value: u64) -> [i32; 2] {
+    [(value >> 32) as i32, value as i32]
+}
+
+const fn whole(high: i32, low: i32) -> u64 {
+    (high as u32 as u64) << 32 | low as u32 as u64
+}
+
+impl UnionProbePlan {
+    /// The plan as the integers of a list, which PostgreSQL can copy.
+    pub fn to_words(&self) -> [i32; 11] {
+        let [key_high, key_low] = halves(self.target_key as u64);
+        let [probe_high, probe_low] = halves(self.probe_rows.to_bits());
+        let [member_high, member_low] = halves(self.member_rows.to_bits());
+        let [via_high, via_low] = halves(self.via_key.unwrap_or(0) as u64);
+        [
+            self.scope_ix as i32,
+            self.scope_ord,
+            key_high,
+            key_low,
+            probe_high,
+            probe_low,
+            member_high,
+            member_low,
+            self.via_key.is_some() as i32,
+            via_high,
+            via_low,
+        ]
+    }
+
+    pub fn from_words(words: &[i32]) -> Option<Self> {
+        let &[ix, ord, key_high, key_low, probe_high, probe_low, member_high, member_low, has_via, via_high, via_low] =
+            words
+        else {
+            return None;
+        };
+        Some(Self {
+            scope_ix: ix as u32,
+            scope_ord: ord,
+            target_key: whole(key_high, key_low) as i64,
+            probe_rows: f64::from_bits(whole(probe_high, probe_low)),
+            member_rows: f64::from_bits(whole(member_high, member_low)),
+            via_key: (has_via != 0).then_some(whole(via_high, via_low) as i64),
+        })
+    }
 }
 
 /// Per-backend cache of `sift_scope` index OIDs (`union_semi_probe.c::ScopeIndexCache`).

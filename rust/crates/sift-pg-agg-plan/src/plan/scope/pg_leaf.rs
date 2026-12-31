@@ -15,8 +15,6 @@ pub const PG_LOCK_NO_LOCK: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMo
 pub const PG_LOCK_ACCESS_SHARE: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::ACCESS_SHARE;
 unsafe extern "C" {
     pub static sift_agg_scope_path_methods: c_void;
-    pub static sift_agg_scope_union_path_methods: c_void;
-    pub static sift_agg_scope_union_semi_probe_methods: c_void;
 }
 #[inline]
 pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, SiftError>) -> R {

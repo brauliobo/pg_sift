@@ -12,10 +12,10 @@ use core::ptr::NonNull;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
-use sift_pg_base::pg::executor::{Executor, Explain, ExprScope, ScanNode, Slot};
+use sift_pg_base::pg::executor::{Child, Executor, Explain, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
-use sift_pg_sys::pg::{self, PlanState, TupleTableSlot};
+use sift_pg_sys::pg::{self, TupleTableSlot};
 use std::ffi::CString;
 
 #[unsafe(no_mangle)]
@@ -322,7 +322,7 @@ pub(crate) struct ScopeScan {
     first: SourcePlan,
     key: *mut PgNode,
     key_type: u32,
-    child: NonNull<PlanState>,
+    child: Child,
     workers: i32,
     serial_why: Option<&'static CStr>,
     run: Option<Run>,
@@ -601,9 +601,7 @@ impl ScopeScan {
 
     /// The next row of the join.
     fn next_of_join<'n>(&self, node: &'n PgCustomScanState) -> Result<Option<&'n HostSlot>, SiftError> {
-        let row = exec::next_slot(self.child.as_ptr().cast())?.cast::<HostSlot>();
-        // SAFETY: the child returned null or a slot of its own, which lives until its next row.
-        let Some(row) = (unsafe { row.as_ref() }).filter(|row| !row.is_empty()) else {
+        let Some(row) = self.child.next()? else {
             return Ok(None);
         };
         let slot = node.slot()?;

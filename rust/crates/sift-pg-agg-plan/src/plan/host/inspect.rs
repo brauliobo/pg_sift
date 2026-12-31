@@ -39,9 +39,6 @@ unsafe extern "C" {
     fn sift_ap_row_kind(p: *const c_void) -> u64;
 }
 unsafe extern "C" {
-    fn sift_ap_float_value(p: *const c_void) -> u64;
-}
-unsafe extern "C" {
     fn sift_ap_disabled(p: *const c_void) -> u64;
 }
 unsafe extern "C" {
@@ -154,9 +151,6 @@ pub(crate) fn rel_flags(p: *const sift_abi::PgNode) -> u64 {
 }
 pub(crate) fn row_kind(p: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_ap_row_kind(p.cast()) }
-}
-pub(crate) fn float_value(p: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_ap_float_value(p.cast()) }
 }
 pub(crate) fn disabled(p: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_ap_disabled(p.cast()) }

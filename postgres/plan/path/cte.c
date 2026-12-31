@@ -70,13 +70,11 @@ extern SiftStatus sift_rs_cte_test_unmapped(void *plan, void *stmt, bool *out, S
 #define sift_rs_pl_rest_plan_path ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[350])
 #define sift_rs_pl_rest_order_pathlist ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[349])
 extern SiftStatus sift_ap_try_fn(uint32 sig, void *fn, const uint64 *a, int na, uint64 *out, SiftErrBuf *err);
-#define sift_rs_scope_plan_path ((SiftStatus (*)(void *root, void *rel, void *best, void *tlist, void *clauses, void *custom_plans, void **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[359])
-#define sift_rs_union_probe_cb ((SiftStatus (*)(uint32 op, void *a, void *b, void *c, void *d, void *e, void *f, int g, void **out_ptr, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[364])
+#define sift_rs_scope_plan_path ((SiftStatus (*)(void *root, void *rel, void *best, void *tlist, void *clauses, void *custom_plans, void **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[360])
 extern const CustomPathMethods sift_agg_scope_path_methods;
-extern const CustomPathMethods sift_agg_scope_union_path_methods;
-#define sift_rs_join_cscan_plan ((SiftStatus (*)(uint32 kind, PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[345])
-#define sift_rs_join_cscan_exec ((SiftStatus (*)(uint32 kind, uint32 op, void *node, void *a, void *b, int flags, uint64 *out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[344])
-#define sift_rs_join_cb_dispatch ((SiftStatus (*)(uint32 kind, void *ctx, void *a, void *b, uint64 *out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[343])
+#define sift_rs_join_cscan_plan ((SiftStatus (*)(uint32 kind, PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans, Plan **out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[346])
+#define sift_rs_join_cscan_exec ((SiftStatus (*)(uint32 kind, uint32 op, void *node, void *a, void *b, int flags, uint64 *out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[345])
+#define sift_rs_join_cb_dispatch ((SiftStatus (*)(uint32 kind, void *ctx, void *a, void *b, uint64 *out, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[344])
 extern const CustomPathMethods sift_agg_join_path_methods;
 extern const CustomPathMethods sift_agg_asof_path_methods;
 extern const CustomPathMethods sift_agg_batch_agg_path_methods;
@@ -349,24 +347,6 @@ static Plan * ap_scope_plan_path(PlannerInfo *r, RelOptInfo *rl, CustomPath *b, 
 }
 const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", ap_scope_plan_path, NULL};
 static bool ap_sc_recheck(ScanState *ss pg_attribute_unused(), TupleTableSlot *slot pg_attribute_unused()) { return true; }
-static Plan * ap_union_plan(PlannerInfo *r, RelOptInfo *rl, CustomPath *b, List *tl, List *cl, List *cp) {
-	void	   *plan = NULL;
-	SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(0, r, rl, b, tl, cl, cp, 0, &plan, &_sift_eb));
-	return plan;
-}
-static TupleTableSlot * ap_union_exec(CustomScanState *node)
-{
-	void	   *slot = NULL;
-	SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(2, node, NULL, NULL, NULL, NULL, NULL, 0, &slot, &_sift_eb));
-	return slot;
-}
-static void ap_union_begin(CustomScanState *n, EState *e, int f) { SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(1, n, e, NULL, NULL, NULL, NULL, f, NULL, &_sift_eb)); }
-static void ap_union_end(CustomScanState *n) { SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(3, n, NULL, NULL, NULL, NULL, NULL, 0, NULL, &_sift_eb)); }
-static void ap_union_rescan(CustomScanState *n) { SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(4, n, NULL, NULL, NULL, NULL, NULL, 0, NULL, &_sift_eb)); }
-static const CustomExecMethods ap_union_exec_methods = {.CustomName = "Sift Scope Union Semi-Probe", .BeginCustomScan = ap_union_begin, .ExecCustomScan = ap_union_exec, .EndCustomScan = ap_union_end, .ReScanCustomScan = ap_union_rescan};
-SIFT_CSCAN_CREATE_STATE(ap_union_create_state, ApScopeScanState, ap_union_exec_methods, NULL)
-const CustomPathMethods sift_agg_scope_union_path_methods = {"Sift Scope Union Semi-Probe", ap_union_plan, NULL};
-const CustomScanMethods sift_agg_scope_union_semi_probe_methods = {"Sift Scope Union Semi-Probe", ap_union_create_state};
 static uint64 ap_jpg_call_rs(uint32 mode, uint32 kind, uint32 op, void *a, void *b, void *c, int flags) {
 	uint64		out = 0;
 	if (mode == 0)
@@ -637,7 +617,6 @@ SiftStatus sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *e
 	*out = RINFO_IS_PUSHED_DOWN((RestrictInfo *) info, (Relids) ids);
 	return SIFT_STATUS_OK;
 }
-AP_PG_CALL(sift_ap_float_node, (double value, void **out, SiftErrBuf *err), *out=makeFloat(psprintf("%.0f",value)))
 static uint64 ap_hybrid_plan(void *fn_ptr, void *x0, void *x1, int x2, void *x3) {
 #if PG_VERSION_NUM >= 190000
 			return SIFT_U64_PTR(fn_ptr != NULL ? ((void *(*) (void *, void *, int, void *)) fn_ptr)(x0, x1, (int) x2, x3) : (void *) sift_hybrid_plan_base((Query *) x0, (const char *) x1, (int) x2, (ParamListInfo) x3, NULL));

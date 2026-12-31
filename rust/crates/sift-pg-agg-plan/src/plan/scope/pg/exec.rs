@@ -168,9 +168,6 @@ pub fn current_context() -> Result<*mut sift_abi::PgNode, SiftError> {
     let settings = snapshot::planner_settings();
     Ok(settings.current_context.cast())
 }
-pub fn allocate(context: *mut sift_abi::PgNode, bytes: u64, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if zero { pg::context_zero(context, bytes) } else { pg::context_alloc(context, bytes) }
-}
 pub fn clear_spec_relation(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     fd_set(a, FD_SIFTAGGSPEC_RELID, 0);
     fd_set(a, FD_SIFTAGGSPEC_IS_TABLE, 0);
@@ -198,16 +195,6 @@ pub fn evaluate(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<(u
     let v = pg::eval_switch(a, b)?;
     Ok((v.value, v.is_null, v.ty))
 }
-pub fn scan_state(
-    a: *mut sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let cps = fd_ptr(a, FD_CUSTOMSCANSTATE_CUSTOM_PS);
-    let pi = fd_ptr(a, FD_PLANSTATE_PS_PROJINFO);
-    let ec = fd_ptr(a, FD_PLANSTATE_PS_EXPRCONTEXT);
-    let pt = fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-    let sl = fd_ptr(a, FD_SCANSTATE_SS_SCANTUPLESLOT);
-    Ok((sl, cps, pi, pt))
-}
 pub fn slot_desc(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut out = ptr::null_mut::<sift_abi::PgNode>();
 
@@ -216,17 +203,6 @@ pub fn slot_desc(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
         out = ap.desc.cast();
     }
     Ok(out.cast())
-}
-pub fn slot_cells(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    if a.is_null() {
-        out[0] = 1;
-    } else {
-        let ap = pg::slot_info(a, 0)?;
-        out = [ap.is_null, ap.natts, (ap.values) as usize as u64, (ap.nulls) as usize as u64];
-    }
-    Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn publish_union_memo(
     a: *mut sift_abi::PgNode,
@@ -242,35 +218,6 @@ pub fn open_union_memo(a: *mut sift_abi::PgNode) -> Result<(*mut sift_abi::PgNod
     let ap = union_memo(a, 4, [])?;
     Ok((ap.scope.cast(), ap.state.cast()))
 }
-pub fn set_child_state(a: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_CUSTOMSCANSTATE_CUSTOM_PS, 0 as *mut sift_abi::PgNode);
-    if value1 != 0 {
-        fd_set(a, FD_PLANSTATE_LEFTTREE, value1);
-    }
-    Ok(())
-}
-pub fn result_count(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let mut out = [0u64; 4];
-
-    if !a.is_null() {
-        let ap = pg::slot_info(a, 0)?;
-        out[0] = (ap.desc) as usize as u64;
-    }
-    if !value0.is_null() {
-        let ap = pg::result_count(value0)?;
-        out[1] = ap;
-    }
-    Ok(out[1])
-}
-pub fn set_expression_tuples(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_SCANTUPLE, value0);
-    fd_set_ptr(a, FD_EXPRCONTEXT_ECXT_OUTERTUPLE, value1);
-    Ok(())
-}
 pub fn set_aggspec_relid(a: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftError> {
     fd_set(a, FD_SIFTAGGSPEC_RELID, value1);
     Ok(())
@@ -281,9 +228,6 @@ pub fn pgstat_count_index_scan(a: *mut sift_abi::PgNode) -> Result<(), SiftError
 }
 pub fn init_expr(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::init_expr(a, b)
-}
-pub fn explainstate_analyze(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(fd_get(a, FD_EXPLAINSTATE_ANALYZE))
 }
 pub fn explain_text(
     a: *mut sift_abi::PgNode,
@@ -324,13 +268,6 @@ pub fn delete_context(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn spec_index_qual(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a, FD_SIFTAGGSPEC_INDEXQUAL))
 }
-pub fn init_node(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
-    Ok((pg::init_node(a, b, value0 as i64)?) as usize as u64)
-}
-pub fn set_child_states(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_CUSTOMSCANSTATE_CUSTOM_PS, value0);
-    Ok(())
-}
 pub fn init_expression(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok((pg::init_expr(a, b)?) as usize as u64)
 }
@@ -356,37 +293,11 @@ pub fn set_aggspec_scope_weights(a: *mut sift_abi::PgNode, value1: *mut sift_abi
     fd_set_ptr(a, FD_SIFTAGGSPEC_SCOPE_WEIGHTS, value1);
     Ok(())
 }
-pub fn context_alloc(a: *mut sift_abi::PgNode, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::context_alloc(a, value0)
-}
 pub fn context_zero(a: *mut sift_abi::PgNode, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::context_zero(a, value0)
 }
 pub fn runtime_keys(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
     pg::runtime_keys(a, b, value0 as i64)?;
-    Ok(())
-}
-pub fn clear_tuple(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::clear_tuple(a)?;
-    Ok(())
-}
-pub fn store_virtual(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::store_virtual(a)
-}
-pub fn end_node(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::end_node(a)?;
-    Ok(())
-}
-pub fn explain_label(
-    a: *mut sift_abi::PgNode,
-    value0: *const sift_abi::PgNode,
-    value1: *const sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    pg::explain_text(a, value0.cast_mut(), value1.cast_mut())?;
-    Ok(())
-}
-pub fn explain_count(a: *mut sift_abi::PgNode, value0: *const sift_abi::PgNode, value1: u64) -> Result<(), SiftError> {
-    pg::explain_integer(a, value0.cast_mut(), value1 as i64)?;
     Ok(())
 }
 pub fn explain_scan(
@@ -447,29 +358,4 @@ pub fn release_union_memo(
     value2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     Ok(union_memo(a, 3, [value0, value1, value2 as usize as u64])?.action)
-}
-pub fn shared_shell(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::scope_shell(a, value1, i64::from(value0 != 0))
-}
-pub fn next_slot(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::proc_node(a)?.slot)
-}
-pub fn deform_slot(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::slot_info(a, 1)?;
-    Ok(())
-}
-pub fn copy_slot(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    (pg::copy_slot(a, value0)?);
-    Ok(())
-}
-pub fn project(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::project(a)
-}
-pub fn rescan(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::rescan(a)?;
-    Ok(())
 }

@@ -260,8 +260,6 @@ AP_PG_CALL(sift_ap_slot_attr, (void *slot, int64 att, ApEvalValue *out, SiftErrB
 		   out->ty = 0)
 AP_PG_CALL(sift_ap_minimal_tuple, (void *slot, ApMinimalTuple *out, SiftErrBuf *err), bool free_tuple = false;
 		   MinimalTuple mt = ExecFetchSlotMinimalTuple(slot, &free_tuple); *out = (ApMinimalTuple){mt, mt->t_len})
-AP_PG_CALL(sift_ap_result_count, (void *state, uint64 *out, SiftErrBuf *err),
-	*out=ExecGetResultType(state)->natts)
 AP_PG_CALL(sift_ap_scope_shell, (void *shell, void *state, int64 write, void **out, SiftErrBuf *err),
 		   ApScopeShell *sh = shell;
 		   if (write) sh->rs = state; *out = sh->rs)

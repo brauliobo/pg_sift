@@ -15,9 +15,8 @@ use crate::plan::scope::pg_leaf::{
 };
 use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::route_plan::route_keys_eval;
-use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
+use crate::plan::scope::union::find_union_scope;
 use core::cmp::Ordering;
-use core::ptr;
 use sift_host::SiftError;
 use sift_host::pg_consts::JOIN_SEMI;
 use sift_pg_base::pg::ast::list_iter_oid;
@@ -393,65 +392,60 @@ pub fn resolve_semi(
     Ok(CSiftScopeSemi { base: u2p(base), rels: rels.cast(), folded, folded_att })
 }
 pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        if pl.folded == 0 || pl.folded_member_att == 0 {
-            return Ok(true);
-        }
-        let crel = rel_at(pl.root.as_ptr().cast(), pl.folded as i32)?;
-        if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel.is_null() || scope_pg::relation_shape(crel)?.3 == 0
-        {
+    if pl.folded == 0 || pl.folded_member_att == 0 {
+        return Ok(true);
+    }
+    let crel = rel_at(pl.root.as_ptr().cast(), pl.folded as i32)?;
+    if pl.spec.has_member_rel || pl.spec.has_cover_probe || crel.is_null() || scope_pg::relation_shape(crel)?.3 == 0 {
+        return Ok(false);
+    }
+    let crte = rte_fetch(pl.root.as_ptr().cast(), pl.folded)?;
+    let r0 = scope_pg::range_entry(crte)?;
+    let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
+        let subroot = crate::pg::node_ptr(scope_pg::relation_size(crel)?[3]);
+        let sub = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(r0.1) };
+        let te = if !sub.is_null() {
+            let tl = crate::pg::node_ptr(scope_pg::query_shape(sub)?[3]);
+            cat::tle_by_resno(tl, pl.folded_member_att as u64)?
+        } else {
+            core::ptr::null_mut()
+        };
+        if te.is_null() {
             return Ok(false);
         }
-        let crte = rte_fetch(pl.root.as_ptr().cast(), pl.folded)?;
-        let r0 = scope_pg::range_entry(crte)?;
-        let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
-            let subroot = crate::pg::node_ptr(scope_pg::relation_size(crel)?[3]);
-            let sub = if !subroot.is_null() { scope_pg::planner_query(subroot)?.0 } else { crate::pg::node_ptr(r0.1) };
-            let te = if !sub.is_null() {
-                let tl = crate::pg::node_ptr(scope_pg::query_shape(sub)?[3]);
-                cat::tle_by_resno(tl, pl.folded_member_att as u64)?
-            } else {
-                core::ptr::null_mut()
-            };
-            if te.is_null() {
-                return Ok(false);
+        let br = scope_pg::relation_base(crel)?.1;
+        if br == 0 && pl.folded_member_att == 1 {
+            if let Some(cover) = find_union_scope(sub)? {
+                pl.spec.has_cover_probe = true;
+                pl.spec.has_member_subset = true;
+                pl.spec.cover_scope_ix = cover.scope_ix;
+                pl.spec.cover_scope_ord = cover.scope_ord;
+                pl.spec.cover_key = cover.target_key;
+                return Ok(true);
             }
-            let br = scope_pg::relation_base(crel)?.1;
-            if br == 0 && pl.folded_member_att == 1 {
-                let (mut cix, mut ckt) = (0u32, 0u32);
-                let (mut cord, mut ckey) = (0i32, 0i64);
-                if sift_agg_scope_match_union_probe(sub, &mut cix, &mut cord, &mut ckey, &mut ckt, ptr::null_mut()) {
-                    pl.spec.has_cover_probe = true;
-                    pl.spec.has_member_subset = true;
-                    pl.spec.cover_scope_ix = cix;
-                    pl.spec.cover_scope_ord = cord;
-                    pl.spec.cover_key = ckey;
-                    return Ok(true);
-                }
-            }
-            let te_expr = nodes::target_entry_fields((te) as usize as u64)?.0;
-            expr_type_mod_coll(te_expr)?
-        } else {
-            let cr_oid = scope_pg::range_relation(crte)?.0;
-            let r = cat::tail::attribute_layout(cr_oid, pl.folded_member_att as u64)?;
-            (r.0 as u32, r.1 as i64 as i32, r.2 as u32)
-        };
-        let pt = cat::empty_target()?;
-        let mv = cat::make_var(
-            u64::from(pl.folded),
-            u64::from(mt),
-            mtm as i64 as u64,
-            u64::from(mco),
-            pl.folded_member_att as u64,
-        )?;
-        let _ = cat::add_column(pt, mv)?;
-        let _ = cat::cost_target(pl.root.as_ptr().cast(), pt)?;
-        let c_ch = scope_pg::relation_shape(crel)?.3;
-        pl.member_cover_path = cat::project_path(pl.root.as_ptr().cast(), crel, c_ch, pt)?.cast();
-        pl.spec.has_member_rel = true;
-        pl.spec.has_member_subset = true;
-        Ok(true)
-    }
+        }
+        let te_expr = nodes::target_entry_fields((te) as usize as u64)?.0;
+        expr_type_mod_coll(te_expr)?
+    } else {
+        let cr_oid = scope_pg::range_relation(crte)?.0;
+        let r = cat::tail::attribute_layout(cr_oid, pl.folded_member_att as u64)?;
+        (r.0 as u32, r.1 as i64 as i32, r.2 as u32)
+    };
+    let pt = cat::empty_target()?;
+    let mv = cat::make_var(
+        u64::from(pl.folded),
+        u64::from(mt),
+        mtm as i64 as u64,
+        u64::from(mco),
+        pl.folded_member_att as u64,
+    )?;
+    let _ = cat::add_column(pt, mv)?;
+    let _ = cat::cost_target(pl.root.as_ptr().cast(), pt)?;
+    let c_ch = scope_pg::relation_shape(crel)?.3;
+    pl.member_cover_path = cat::project_path(pl.root.as_ptr().cast(), crel, c_ch, pt)?.cast();
+    pl.spec.has_member_rel = true;
+    pl.spec.has_member_subset = true;
+    Ok(true)
 }
 pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     for join in list_ptrs(scope_pg::planner_join_info(root as *mut sift_abi::PgNode)?.1) {

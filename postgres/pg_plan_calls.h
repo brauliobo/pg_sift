@@ -246,7 +246,6 @@ typedef struct ApMinimalTuple
 	uint64 len;
 } ApMinimalTuple;
 extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_result_count(void *state, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_scope_exec(ApScopeExec *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_join_exec(ApJoinExec *a, SiftErrBuf *err);

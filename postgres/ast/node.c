@@ -220,7 +220,6 @@ SiftStatus sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftE
 }
 uint64 sift_ap_rel_flags(const RelOptInfo *p) { return ((uint64) IS_DUMMY_REL((RelOptInfo *) p) | ((uint64) IS_SIMPLE_REL((const RelOptInfo *) p) << 1)); }
 uint64 sift_ap_row_kind(const RowCompareExpr *p) { return ROWCMP_KIND(p); }
-uint64 sift_ap_float_value(Float *p) { return ap_f64_u64(floatVal(p)); }
 uint64 sift_ap_disabled(const Path *p) { return sift_path_disabled(p); }
 uint64 sift_ap_descending(const PathKey *p) { return sift_pathkey_descending(p); }
 uint64 sift_ap_scan_flags(const CustomScan *p) {

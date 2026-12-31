@@ -919,6 +919,7 @@ ReturnSetInfo
 RowCompareExpr
 RowExclusiveLock
 RowExpr
+SETOP_UNION
 SK_ISNULL
 SK_ROW_HEADER
 SK_SEARCHARRAY

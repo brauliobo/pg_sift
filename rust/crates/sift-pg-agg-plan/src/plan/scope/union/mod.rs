@@ -1,79 +1,77 @@
-use sift_pg_base::pg::ast::list_iter_oid;
-#[cfg(feature = "host-pg")]
-pub mod exec;
+use crate::abi::consts::BTREE_AM_OID;
 use crate::guard;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
-use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::match_two_paths;
-use crate::plan::scope::matching::{key_clause, pred_implied, scope_quals};
+use crate::plan::scope::matching::{key_clause, scope_quals};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq, expr_type_mod_coll,
-    guc_snapshot, lappend, list_first, list_free, list_len, list_make1, list_nth, rel_at, rte_fetch, scope_pg_call,
-    sift_agg_scope_union_path_methods, sift_agg_scope_union_semi_probe_methods, tag, u2p,
-};
-use crate::plan::scope::union_probe::{
-    sift_agg_scope_match_union_probe, sift_agg_scope_union_probe_close, sift_agg_scope_union_probe_has_member,
-    sift_agg_scope_union_probe_has_via_key, sift_agg_scope_union_probe_open, union_ix_cache_inval,
-};
-use core::ffi::c_int;
+use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, expr_eq, list_free, list_len, tag, u2p};
+use core::cell::RefCell;
 use core::ptr;
-use sift_abi::ffi::CSiftConnStamp;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_col_api::SIFT_SCOPE_JOURNALS;
+use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_oid;
 use sift_scope_plan::union_probe::{
-    Membership, check_union_probe_cost, estimate_union_probe_rows, find_index_attno, i64_eq_func, i64_fits_type,
-    member_lookup, orient_union_semi_join, plan_pair_probe, probes_before_load,
+    ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry, find_index_attno, i64_eq_func, i64_fits_type,
+    plan_pair_probe,
 };
-const OID_OID: u32 = 26;
-use crate::abi::consts::BTREE_AM_OID;
+#[cfg(feature = "host-pg")]
+pub(super) mod members;
+#[cfg(feature = "host-pg")]
+pub(super) mod node;
+#[cfg(feature = "host-pg")]
+pub mod paths;
 const DEPEND_REL_ID: u64 = 2608;
 const OPCLASS_REL_ID: u64 = 2616;
 const OPFAMILY_REL_ID: u64 = 2753;
 const RELATION_REL_ID: u64 = 1259;
-const UNION_MEMO_N: usize = 8;
-/// C-ABI mirror of `UnionMemberMemo` in `agg_plan_pg_scope.c`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct CUnionMemberMemo {
-    cx: *mut sift_abi::HostMemCtx,
-    used: u64,
-    index: u32,
-    ord: i32,
-    key: i64,
-    legs: [CSiftScopeLeg; 2],
-    stamp: [CSiftConnStamp; SIFT_SCOPE_JOURNALS],
-    n: u32,
-    members: *mut i64,
-}
-#[derive(Debug)]
-pub struct UnionSemiProbeRt {
-    outer_ps: *mut sift_abi::PgNode,
-    outer_expr_state: u64,
-    probe: CSiftScopeUnionProbe,
-    scope_ix: *mut sift_abi::PgNode,
-    outer_natts: usize,
-    has_inner_col: bool,
-    members: *mut i64,
-    nmembers: u32,
-    changed: CSiftConnKeys,
-    load_after: u64,
-    probed: u64,
-    recalled: bool,
-    last_valid: bool,
-    last_member: i64,
-    last_hit: bool,
-    has_via_key: bool,
-    via_key: i64,
-    via_checked: bool,
-    via_pass_all: bool,
+sift_pg_base::pg_backend_local! {
+    static SCOPE_INDEXES: RefCell<ScopeIndexOidCache> = RefCell::new(ScopeIndexOidCache::new());
+    static MATCHES: RefCell<UnionProbeMemoCache> = RefCell::new(UnionProbeMemoCache::new());
 }
 pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
-    union_ix_cache_inval();
+    SCOPE_INDEXES.with(|indexes| indexes.borrow_mut().invalidate());
+}
+/// The scope with two lists of members whose union `query` selects.
+pub(crate) fn find_union_scope(query: *mut sift_abi::PgNode) -> Result<Option<UnionProbeMemoEntry>, SiftError> {
+    let Some((scope_am, has_memo, plan, inval, cid)) = union_match_precheck(query)? else {
+        return Ok(None);
+    };
+    let address = query as usize;
+    if has_memo && let Some(known) = MATCHES.with(|memo| memo.borrow_mut().get(plan, address, inval, cid)) {
+        return Ok(known.matched.then_some(known));
+    }
+    let cached = SCOPE_INDEXES.with(|indexes| indexes.borrow().get(scope_am).map(<[u32]>::to_vec));
+    let indexes = match cached {
+        Some(indexes) => indexes,
+        None => {
+            let indexes = union_collect_scope_ix(scope_am)?;
+            SCOPE_INDEXES.with(|cache| cache.borrow_mut().set(scope_am, &indexes));
+            indexes
+        }
+    };
+    let mut found = UnionProbeMemoEntry {
+        inval,
+        cid,
+        matched: false,
+        scope_ix: 0,
+        scope_ord: 0,
+        target_key: 0,
+        key_type: 0,
+        via_rel: 0,
+    };
+    for scope_ix in indexes {
+        if let Some((scope_ord, target_key, key_type, via_rel)) = union_try_match_ix(query, scope_am, scope_ix)? {
+            found = UnionProbeMemoEntry { matched: true, scope_ix, scope_ord, target_key, key_type, via_rel, ..found };
+            break;
+        }
+    }
+    if has_memo {
+        MATCHES.with(|memo| memo.borrow_mut().put(plan, address, found));
+    }
+    Ok(found.matched.then_some(found))
 }
 #[inline]
 fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
@@ -88,7 +86,6 @@ fn datum_to_i64(val: u64, typid: u32) -> Option<i64> {
 fn i64_to_datum(v: i64, typid: u32) -> u64 {
     if matches!(typid, OID_INT2 | OID_INT4 | OID_INT8) { sift_abi::datum::from_int(typid, v) as u64 } else { 0 }
 }
-/* ---- Direct helpers called by `scope_union_probe.rs` ---- */
 pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ix = cat::rel_misc_try_index_open(u64::from(scope_ix))?;
     if ix.is_null() {
@@ -128,9 +125,6 @@ pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut sift_abi::
     let _ = cat::relation_close(rel)?;
     Ok(best)
 }
-pub fn union_init_qual(pred: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::scope::pg::exec::init_qual(pred)?)
-}
 pub fn union_probe_pair(
     heap: *mut HostRel,
     idx: *mut sift_abi::PgNode,
@@ -169,13 +163,12 @@ pub fn union_probe_pair(
     Ok(found != 0)
 }
 pub fn union_probe_twohop(
-    pr: *const CSiftScopeUnionProbe,
+    p: &CSiftScopeUnionProbe,
     member: i64,
     econtext: *mut sift_abi::PgExprContext,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let p = &*pr;
         if p.via_idx.is_null() {
             return Ok(false);
         }
@@ -350,159 +343,4 @@ pub fn union_try_match_ix(
     }
     let _ = cat::relation_close(ix)?;
     Ok(out)
-}
-fn is_rel_var(expr: u64, rti: i32, attno: i16) -> Result<bool, SiftError> {
-    if expr == 0 || tag(expr)? != 1 {
-        return Ok(false);
-    }
-    let v = scope_pg::variable(expr, 0)?;
-    Ok(v[0] == rti as u64 && v[1] as i16 == attno && v[2] == 0)
-}
-fn same_var_expr(a: u64, b: u64) -> Result<bool, SiftError> {
-    if a == b {
-        return Ok(true);
-    }
-    if a == 0 || b == 0 || tag(a)? != 1 || tag(b)? != 1 {
-        return Ok(false);
-    }
-    Ok(scope_pg::variable(a, 0)? == scope_pg::variable(b, 0)?)
-}
-fn outer_matches_via_member(
-    root: *mut sift_abi::PgNode,
-    bm_rel: *mut sift_abi::PgNode,
-    out_relids: u64,
-    outer_expr: u64,
-    rti: i32,
-    via_member: i16,
-) -> Result<bool, SiftError> {
-    if is_rel_var(outer_expr, rti, via_member)? {
-        return Ok(true);
-    }
-    let jinfo = scope_pg::relation_shape(bm_rel)?.2;
-    for ri in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
-        let (cl, _pc, req_relids, _sl) = nodes::restrict_info_fields(ri)?;
-        if !bms_is_subset(req_relids, out_relids)? || tag(cl)? != 3 {
-            continue;
-        }
-        let op = nodes::op_expr_fields(cl)?;
-        if list_len(op.0)? != 2 {
-            continue;
-        }
-        let (l, r) = (list_first(op.0)?, list_nth(op.0, 1)?);
-        let other = if is_rel_var(l, rti, via_member)? {
-            r
-        } else if is_rel_var(r, rti, via_member)? {
-            l
-        } else {
-            continue;
-        };
-        let ty = expr_type_mod_coll(other)?.0;
-        let eq_fn = i64_eq_func(ty);
-        if eq_fn != 0 && nodes::operator_info(op.1)? as u32 == eq_fn && same_var_expr(other, outer_expr)? {
-            return Ok(true);
-        }
-    }
-    let ecs = scope_pg::planner_join_info(root)?.0;
-    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
-        let e0 = scope_pg::equivalence(ec, 0)?;
-        if (e0[0] & 5) != 0 || !bms_is_member(rti, e0[2])? {
-            continue;
-        }
-        let mems = scope_pg::equivalence(ec, 1)?[1];
-        let (mut has_via, mut has_out) = (false, false);
-        for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
-            let em_ex = scope_pg::equivalence(mem, 2)?[0];
-            if !has_via && is_rel_var(em_ex, rti, via_member)? {
-                has_via = true;
-            }
-            if !has_out && same_var_expr(em_ex, outer_expr)? {
-                has_out = true;
-            }
-            if has_via && has_out {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-fn rti_in_span(pool: &[u32], off: u32, len: u32, rti: u32) -> bool {
-    let start = off as usize;
-    let end = start.saturating_add(len as usize).min(pool.len());
-    start < end && pool[start..end].contains(&rti)
-}
-pub fn find_outer_via_const(
-    root: *mut sift_abi::PgNode,
-    probe_outer: *mut sift_abi::PgNode,
-    outer_expr: u64,
-    scope_ix: u32,
-    scope_ord: i32,
-    via_rel: u32,
-) -> Result<Option<i64>, SiftError> {
-    if via_rel == 0 || scope_ix == 0 {
-        return Ok(None);
-    }
-    let out_relids = scope_pg::relation_shape(probe_outer)?.1;
-    let sz = ((scope_pg::planner_limits(root)?.0 >> 33) & 0xFFFF_FFFF) as i32;
-    if sz <= 1 {
-        return Ok(None);
-    }
-    let mut cands = Vec::new();
-    for rti in unsafe { sift_pg_base::pg::ast::bms_iter(out_relids as *const _) } {
-        if rti > 0 && rti < sz {
-            let rel = rel_at(root, rti)?;
-            if !rel.is_null() && scope_pg::range_relation(rte_fetch(root, rti as u32)?)?.0 as u32 == via_rel {
-                cands.push((rti, rel));
-            }
-        }
-    }
-    if cands.is_empty() {
-        return Ok(None);
-    }
-    let ix = union_open_scope_ix(scope_ix)?;
-    if ix.is_null() {
-        return Ok(None);
-    }
-    let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-    let nlegs = summary::scope_legs(ix, scope_ord as u64, legs.as_mut_ptr().cast())? as i32;
-    let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
-    if nlegs != 2 || legs[1].via_rel != via_rel {
-        return Ok(None);
-    }
-    let (pool, sjs) = crate::plan::scope::dim_compose::pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
-    for (rti, bm_rel) in cands {
-        let rti_u = rti as u32;
-        let nullable = sjs.iter().any(|sj| {
-            sj.jointype != 4
-                && (rti_in_span(&pool, sj.min_lh.off, sj.min_lh.len, rti_u)
-                    || rti_in_span(&pool, sj.syn_lh.off, sj.syn_lh.len, rti_u)
-                    || rti_in_span(&pool, sj.min_rh.off, sj.min_rh.len, rti_u)
-                    || rti_in_span(&pool, sj.syn_rh.off, sj.syn_rh.len, rti_u))
-        });
-        if nullable || !outer_matches_via_member(root, bm_rel, out_relids, outer_expr, rti, legs[1].via_member)? {
-            continue;
-        }
-        let bris = scope_pg::relation_base(bm_rel)?.1;
-        let mut clauses = 0u64;
-        let mut via_key = None;
-        for item in crate::plan::scope::pg_leaf::list_ptrs(bris) {
-            let cl = nodes::restrict_info_fields(item)?.0;
-            clauses = if clauses == 0 { list_make1(cl)? } else { lappend(clauses, cl)? };
-            let mut kexpr = 0u64;
-            if via_key.is_none() && key_clause(cl, rti, legs[1].via_join, &mut kexpr)? && kexpr != 0 && tag(kexpr)? == 2
-            {
-                let kc = scope_pg::constant(kexpr, 0)?;
-                if kc[0] == 0 {
-                    via_key = datum_to_i64(kc[2], kc[1] as u32);
-                }
-            }
-        }
-        let Some(vk) = via_key else {
-            continue;
-        };
-        if !legs[1].via_pred.is_null() && !pred_implied(legs[1].via_pred.cast(), clauses, rti)? {
-            continue;
-        }
-        return Ok(Some(vk));
-    }
-    Ok(None)
 }

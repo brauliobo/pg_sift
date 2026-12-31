@@ -480,9 +480,6 @@ pub fn bms_intersect(a: u64, b: *mut sift_abi::PgNode) -> Result<u64, SiftError>
 pub fn bms_equal(a: u64, b: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
     Ok(ap_host::bitmap(a as *const _).equals(ap_host::bitmap(b.cast_const())))
 }
-pub fn bms_membership(b: *mut sift_abi::PgBitmapset) -> u64 {
-    ap_host::bitmap(b.cast_const()).membership()
-}
 pub fn query_features(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     Ok((
         read::query_has_aggs(a)

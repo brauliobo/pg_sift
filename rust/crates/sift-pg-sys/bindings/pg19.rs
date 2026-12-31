@@ -2923,7 +2923,9 @@ pub struct CommonTableExpr {
     pub ctecoltypmods: *mut List,
     pub ctecolcollations: *mut List,
 }
-impl SetOperation {}
+impl SetOperation {
+    pub const SETOP_UNION: SetOperation = SetOperation(1);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SetOperation(pub ::core::ffi::c_uint);
