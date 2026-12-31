@@ -296,7 +296,7 @@ SELECT sift._test_guard(46) AS built_values;
 CREATE TABLE kind_heap (id int);
 CREATE INDEX kind_btree ON kind_heap (id);
 CREATE INDEX kind_text ON kind_heap USING sift (id);
-CREATE INDEX kind_column ON kind_heap USING sift_col (id);
+CREATE INDEX kind_column ON kind_heap USING sift_col (id) WITH (track_changes = 'off');
 CREATE TABLE kind_ours (id int) USING sift_table;
 CREATE VIEW kind_view AS SELECT id FROM kind_heap;
 CREATE TABLE kind_parts (id int) PARTITION BY RANGE (id);
