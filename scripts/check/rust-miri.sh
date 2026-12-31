@@ -16,7 +16,11 @@ targets=(keytab_pack_filter plan_support alloc relopts format_api par_path_cost_
 	vacuum_phases standby_shrink_block scan_plan_unwrap granule_algo fuse_plan_quiet_custom run_cache_catalog
 	step_acct_and_ux rawkey_behavior refusal_tracker_tests plan_tail_join shm_ops_and_backend
 	dim_lookup_plan slot_math path_shred_tests sbbf table_engines cost_tests row_state scope_plan_ops_behavior)
-for test in rust/crates/sift-pg-base/tests/*.rs; do test=${test##*/}; targets+=("${test%.rs}"); done
+for test in rust/crates/sift-pg-base/tests/*.rs; do
+	test=${test##*/}; test=${test%.rs}
+	# handles writes through a zero-size opaque UnsafeCell reference, which Tree Borrows allows and Stacked Borrows rejects
+	[[ ${1:-} == stacked && $test == handles ]] || targets+=("$test")
+done
 tests=()
 for target in ${targets[@]+"${targets[@]}"}; do tests+=(--test "$target"); done
 for lib in rust/crates/*/src/lib.rs; do
