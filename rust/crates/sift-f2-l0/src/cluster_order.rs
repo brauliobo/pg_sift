@@ -1,6 +1,7 @@
 //! Pure-Rust space-filling curve (Hilbert / Morton) and snake row clustering
 //! algorithms for Format 2 L0 rowbufs.
 
+use crate::rowbuf::cmp_f8;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 
@@ -26,12 +27,31 @@ pub enum ClusterKind {
     Morton,
 }
 
+/// Pre-sliced numeric column values for hoisting out of clustering inner loops.
+#[derive(Debug)]
+pub enum AxisValues<'a> {
+    Int { nulls: &'a [bool], vals: &'a [i64] },
+    Float { nulls: &'a [bool], vals: &'a [f64] },
+    Other,
+}
+
 /// Pure host abstraction for comparing row cells and groups during clustering.
 pub trait ClusterRows {
     fn same_cell(&self, col: usize, r1: c_int, r2: c_int) -> bool;
     fn cell_cmp(&self, col: usize, r1: c_int, r2: c_int) -> Ordering;
     fn same_group(&self, r1: c_int, r2: c_int) -> bool;
     fn tid_cmp(&self, r1: c_int, r2: c_int) -> Ordering;
+    #[inline]
+    fn axis_values(&self, _col: usize) -> AxisValues<'_> {
+        AxisValues::Other
+    }
+}
+
+#[inline]
+fn cmp_axis<T: Copy>(nulls: &[bool], vals: &[T], r1: c_int, r2: c_int, cmp: impl Fn(T, T) -> Ordering) -> Ordering {
+    let (a, b) = (r1 as usize, r2 as usize);
+    let (n1, n2) = (nulls[a], nulls[b]);
+    if n1 | n2 { n1.cmp(&n2) } else { cmp(vals[a], vals[b]) }
 }
 
 #[derive(Debug)]
@@ -45,6 +65,7 @@ pub struct ClusterOrderPlan<'a> {
 }
 
 impl ClusterOrderPlan<'_> {
+    #[inline]
     fn snake_cmp<R: ClusterRows>(&self, rows: &R, r1: c_int, r2: c_int) -> Ordering {
         for k in 0..self.ncols {
             let ord = rows.cell_cmp(self.cols[k], r1, r2);
@@ -55,10 +76,12 @@ impl ClusterOrderPlan<'_> {
         rows.tid_cmp(r1, r2)
     }
 
+    #[inline]
     fn hilbert_cmp<R: ClusterRows>(&self, rows: &R, r1: c_int, r2: c_int) -> Ordering {
         self.hilbert[r1 as usize].cmp(&self.hilbert[r2 as usize]).then_with(|| rows.tid_cmp(r1, r2))
     }
 
+    #[inline]
     fn morton_cmp<R: ClusterRows>(&self, rows: &R, r1: c_int, r2: c_int) -> Ordering {
         self.morton[r1 as usize].cmp(&self.morton[r2 as usize]).then_with(|| rows.tid_cmp(r1, r2))
     }
@@ -82,35 +105,32 @@ impl ClusterOrderPlan<'_> {
         }
     }
 
-    fn morton_axis_cmp<R: ClusterRows>(&self, rows: &R, axis: usize, r1: c_int, r2: c_int) -> Ordering {
-        rows.cell_cmp(self.cols[axis], r1, r2).then_with(|| self.morton_cmp(rows, r1, r2))
-    }
-
-    fn morton_nth<R: ClusterRows>(
+    #[inline]
+    fn morton_nth_by<R: ClusterRows>(
         &self,
         rows: &R,
         perm: &mut [c_int],
         mut lo: usize,
         mut hi: usize,
         target: usize,
-        axis: usize,
+        cell_cmp: impl Fn(c_int, c_int) -> Ordering,
     ) {
+        let cmp = |r1: c_int, r2: c_int| cell_cmp(r1, r2).then_with(|| self.morton_cmp(rows, r1, r2));
         while hi - lo > 1 {
             let mid = lo + (hi - lo) / 2;
-            if self.morton_axis_cmp(rows, axis, perm[mid], perm[lo]) == Ordering::Less {
+            if cmp(perm[mid], perm[lo]) == Ordering::Less {
                 perm.swap(lo, mid);
             }
-            if self.morton_axis_cmp(rows, axis, perm[hi - 1], perm[lo]) == Ordering::Less {
+            if cmp(perm[hi - 1], perm[lo]) == Ordering::Less {
                 perm.swap(lo, hi - 1);
             }
-            if self.morton_axis_cmp(rows, axis, perm[hi - 1], perm[mid]) == Ordering::Less {
+            if cmp(perm[hi - 1], perm[mid]) == Ordering::Less {
                 perm.swap(mid, hi - 1);
             }
             let piv = perm[mid];
-            let (mut lt, mut i) = (lo, lo);
-            let mut gt = hi - 1;
+            let (mut lt, mut i, mut gt) = (lo, lo, hi - 1);
             while i <= gt {
-                match self.morton_axis_cmp(rows, axis, perm[i], piv) {
+                match cmp(perm[i], piv) {
                     Ordering::Less => {
                         perm.swap(lt, i);
                         lt += 1;
@@ -133,6 +153,27 @@ impl ClusterOrderPlan<'_> {
             } else {
                 return;
             }
+        }
+    }
+
+    fn morton_nth<R: ClusterRows>(
+        &self,
+        rows: &R,
+        perm: &mut [c_int],
+        lo: usize,
+        hi: usize,
+        target: usize,
+        axis: usize,
+    ) {
+        let col = self.cols[axis];
+        match rows.axis_values(col) {
+            AxisValues::Int { nulls, vals } => {
+                self.morton_nth_by(rows, perm, lo, hi, target, |a, b| cmp_axis(nulls, vals, a, b, |x, y| x.cmp(&y)));
+            }
+            AxisValues::Float { nulls, vals } => {
+                self.morton_nth_by(rows, perm, lo, hi, target, |a, b| cmp_axis(nulls, vals, a, b, cmp_f8));
+            }
+            AxisValues::Other => self.morton_nth_by(rows, perm, lo, hi, target, |a, b| rows.cell_cmp(col, a, b)),
         }
     }
 
@@ -171,6 +212,7 @@ impl ClusterOrderPlan<'_> {
     }
 }
 
+#[inline]
 pub fn sample_rank_scaled_val(is_null: bool, v: i64, sample: &[i64], max_rank: u32) -> u32 {
     if is_null || sample.is_empty() {
         return max_rank;
@@ -198,6 +240,7 @@ pub fn sample_rank_scaled_val(is_null: bool, v: i64, sample: &[i64], max_rank: u
     base.min(max_rank as u64) as u32
 }
 
+#[inline]
 pub fn hilbert_pos(mut x: u32, mut y: u32) -> u32 {
     let (mut d, mut s) = (0u64, SIFT_CLUSTER_RANKS / 2);
     while s > 0 {

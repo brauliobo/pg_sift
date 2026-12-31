@@ -83,30 +83,68 @@ fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
         bytes(r1).cmp(bytes(r2))
     }
 }
-#[inline]
-fn row_cmp_ord(rb: &SiftRowBuf, cols: &[u16], flags: &[u8; SIFT_KEY_ORDER_MAX], r1: usize, r2: usize) -> Ordering {
-    unsafe {
-        let n = rb.n as usize;
-        let nulls = raw_slice(rb.isnull, rb.ncols as usize);
-        for (k, &col) in cols.iter().enumerate() {
-            let c = usize::from(col);
-            let (n1, n2) = {
-                let np = raw_slice(nulls[c], n);
-                (np[r1], np[r2])
+enum SortCol<'a> {
+    Int(&'a [bool], &'a [i64]),
+    Float(&'a [bool], &'a [f64]),
+    Str(&'a [bool], &'a [*const c_char], &'a [u32]),
+}
+
+struct SortPlan<'a> {
+    cols: Vec<(SortCol<'a>, u8)>,
+    tids: &'a [u64],
+}
+
+impl<'a> SortPlan<'a> {
+    fn new(rb: &'a SiftRowBuf, sort_cols: &[u16], flags: &[u8; SIFT_KEY_ORDER_MAX]) -> Self {
+        unsafe {
+            let ncols = rb.ncols as usize;
+            let n = rb.n as usize;
+            let kinds = raw_slice(rb.kinds, ncols);
+            let nulls = raw_slice(rb.isnull, ncols);
+            let ints = raw_slice(rb.i, ncols);
+            let floats = raw_slice(rb.f, ncols);
+            let strs = raw_slice(rb.s, ncols);
+            let slens = raw_slice(rb.slen, ncols);
+            let mut cols = Vec::with_capacity(sort_cols.len());
+            for (k, &col) in sort_cols.iter().enumerate() {
+                let c = usize::from(col);
+                let nu = raw_slice(nulls[c], n);
+                let sc = if kinds[c] == SIFT_CELL_INT {
+                    SortCol::Int(nu, raw_slice(ints[c], n))
+                } else if kinds[c] == SIFT_CELL_F8 {
+                    SortCol::Float(nu, raw_slice(floats[c], n))
+                } else {
+                    SortCol::Str(nu, raw_slice(strs[c], n), raw_slice(slens[c], n))
+                };
+                cols.push((sc, flags[k]));
+            }
+            Self { cols, tids: raw_slice(rb.tid, n) }
+        }
+    }
+
+    #[inline]
+    fn cmp_rows(&self, r1: usize, r2: usize) -> Ordering {
+        for &(ref col, fl) in &self.cols {
+            let (n1, n2) = match col {
+                SortCol::Int(nu, _) | SortCol::Float(nu, _) | SortCol::Str(nu, _, _) => (nu[r1], nu[r2]),
             };
-            let fl = flags[k];
-            let ord = if n1 || n2 {
+            let ord = if n1 | n2 {
                 cmp_nulls(n1, n2, fl)
             } else {
-                let raw = cmp_val_ord(rb, c, r1, r2);
+                let raw = match col {
+                    SortCol::Int(_, v) => v[r1].cmp(&v[r2]),
+                    SortCol::Float(_, v) => cmp_f8(v[r1], v[r2]),
+                    SortCol::Str(_, s, l) => unsafe {
+                        raw_slice(s[r1].cast::<u8>(), l[r1] as usize).cmp(raw_slice(s[r2].cast::<u8>(), l[r2] as usize))
+                    },
+                };
                 if (fl & (SIFT_KEY_DESC as u8)) != 0 { raw.reverse() } else { raw }
             };
             if ord != Ordering::Equal {
                 return ord;
             }
         }
-        let tids = raw_slice(rb.tid, n);
-        tids[r1].cmp(&tids[r2])
+        self.tids[r1].cmp(&self.tids[r2])
     }
 }
 #[inline]
@@ -133,19 +171,16 @@ pub unsafe fn sift_rowbuf_sort_perm(rb: *const SiftRowBuf, spec: *const SiftPart
         let n = r.n as usize;
         let nsort = sp.nsort.max(0) as usize;
         let (cols, perm_out) = (raw_slice(sp.sort_cols, nsort), raw_slice_mut(perm, n));
-        let cmp_rows = |a: usize, b: usize| row_cmp_ord(r, cols, &sp.sort_flags, a, b);
-        if let Some(&lead_u16) = cols.first() {
-            let lead = usize::from(lead_u16);
-            let ncols = r.ncols as usize;
-            let lead_int = if raw_slice(r.kinds, ncols)[lead] == SIFT_CELL_INT {
-                Some((raw_slice(raw_slice(r.isnull, ncols)[lead], n), raw_slice(raw_slice(r.i, ncols)[lead], n)))
-            } else {
-                None
-            };
-            if let Some((nu, iv)) = lead_int {
-                build_int_keyed_perm(nu, iv, sp.sort_flags[0], cmp_rows, perm_out);
-                return;
-            }
+        if cols.is_empty() {
+            let tids = raw_slice(r.tid, n);
+            build_generic_perm(|a, b| tids[a].cmp(&tids[b]), perm_out);
+            return;
+        }
+        let plan = SortPlan::new(r, cols, &sp.sort_flags);
+        let cmp_rows = |a: usize, b: usize| plan.cmp_rows(a, b);
+        if let Some((SortCol::Int(nu, iv), fl)) = plan.cols.first() {
+            build_int_keyed_perm(nu, iv, *fl, cmp_rows, perm_out);
+            return;
         }
         build_generic_perm(cmp_rows, perm_out);
     }
@@ -162,8 +197,16 @@ pub unsafe extern "C" fn sift_rowbuf_sort(rb: *mut SiftRowBuf, spec: *const Sift
         let n = r.n as usize;
         let nsort = sp.nsort.max(0) as usize;
         let cols = raw_slice(sp.sort_cols, nsort);
-        if is_already_ordered(n, |a, b| row_cmp_ord(r, cols, &sp.sort_flags, a, b)) {
-            return false;
+        if cols.is_empty() {
+            let tids = raw_slice(r.tid, n);
+            if is_already_ordered(n, |a, b| tids[a].cmp(&tids[b])) {
+                return false;
+            }
+        } else {
+            let plan = SortPlan::new(r, cols, &sp.sort_flags);
+            if is_already_ordered(n, |a, b| plan.cmp_rows(a, b)) {
+                return false;
+            }
         }
         let mut perm: Vec<c_int> = vec![0; n];
         sift_rowbuf_sort_perm(rb, spec, perm.as_mut_ptr());

@@ -9,13 +9,14 @@ use sift_codec::f8_key;
 use sift_host::SiftError;
 
 use crate::cluster_order::{
-    ClusterKind, ClusterOrderPlan, ClusterRows, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS, SIFT_CLUSTER_MAX_NDV,
-    SIFT_CLUSTER_MIN_ROWS, SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE, SIFT_CLUSTER_MORTON_MIN_NDV,
-    SIFT_CLUSTER_MORTON_SAMPLE, SIFT_CLUSTER_MORTON3_MAX, SIFT_CLUSTER_PROBES, SIFT_CLUSTER_PRUNE_WEIGHT,
-    SIFT_CLUSTER_RANKS, SIFT_CLUSTER_REPROBE, SIFT_CLUSTER_SAMPLE, compute_group_stats, hilbert_pos, morton_positions,
-    perm_change_flags, sample_rank_scaled_val,
+    AxisValues, ClusterKind, ClusterOrderPlan, ClusterRows, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS,
+    SIFT_CLUSTER_MAX_NDV, SIFT_CLUSTER_MIN_ROWS, SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE,
+    SIFT_CLUSTER_MORTON_MIN_NDV, SIFT_CLUSTER_MORTON_SAMPLE, SIFT_CLUSTER_MORTON3_MAX, SIFT_CLUSTER_PROBES,
+    SIFT_CLUSTER_PRUNE_WEIGHT, SIFT_CLUSTER_RANKS, SIFT_CLUSTER_REPROBE, SIFT_CLUSTER_SAMPLE, compute_group_stats,
+    hilbert_pos, morton_positions, perm_change_flags, sample_rank_scaled_val,
 };
 use crate::rows::cell::Value;
+use crate::rows::column::Values;
 use crate::rows::layout::Kind;
 use crate::rows::table::Rows;
 
@@ -122,6 +123,15 @@ impl<H> ClusterRows for Clusterer<'_, H> {
         let tids = self.rows.tids();
         tids[r1 as usize].cmp(&tids[r2 as usize])
     }
+    #[inline]
+    fn axis_values(&self, col: usize) -> AxisValues<'_> {
+        let column = self.rows.column(col);
+        match column.values() {
+            Values::Int(vals) => AxisValues::Int { nulls: column.nulls(), vals },
+            Values::Float(vals) => AxisValues::Float { nulls: column.nulls(), vals },
+            Values::Text(_) => AxisValues::Other,
+        }
+    }
 }
 
 impl<H: ClusterHost> Clusterer<'_, H> {
@@ -198,22 +208,25 @@ impl<H: ClusterHost> Clusterer<'_, H> {
         best_cols(varied, |a, b| !b.is_time && (a.is_time || a.ndv > b.ndv))
     }
 
-    fn rank_key(&self, col: usize, row: usize) -> Option<i64> {
-        match self.rows.cell(col, row).value? {
-            Value::Int(value) => Some(value),
-            Value::Float(value) => Some(f8_key(value)),
-            Value::Text(_) => None,
-        }
-    }
-
     /// Where each value of a column stands among a sample of it, from 0 to `max_rank`.
     fn ranks(&self, col: usize, sample: usize, max_rank: u32) -> Result<impl Iterator<Item = u32> + '_, SiftError> {
+        let column = self.rows.column(col);
+        let (nulls, values) = (column.nulls(), column.values());
+        let key_at = move |row: usize| -> Option<i64> {
+            if nulls[row] {
+                return None;
+            }
+            match values {
+                Values::Int(vals) => Some(vals[row]),
+                Values::Float(vals) => Some(f8_key(vals[row])),
+                Values::Text(_) => None,
+            }
+        };
         let sampled = self.sample_rows(sample);
-        let mut sample =
-            BudgetVec::collect(self.rows.budget(), sample, sampled.filter_map(|row| self.rank_key(col, row)))?;
+        let mut sample = BudgetVec::collect(self.rows.budget(), sample, sampled.filter_map(key_at))?;
         sample.sort_unstable();
         Ok((0..self.rows.len()).map(move |row| {
-            let key = self.rank_key(col, row);
+            let key = key_at(row);
             sample_rank_scaled_val(key.is_none(), key.unwrap_or(0), &sample, max_rank)
         }))
     }

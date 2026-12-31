@@ -11,19 +11,20 @@ use crate::f2::storage::l0::rowbuf::{
     CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_chunk_put_tids_try,
 };
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
-use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_f2_l0::cluster_order::{
+    AxisValues, ClusterOrderPlan, ClusterRows, compute_group_stats, hilbert_pos, perm_change_flags,
+    sample_rank_scaled_val,
+};
 pub(super) use sift_f2_l0::cluster_order::{
     ClusterKind, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS, SIFT_CLUSTER_MAX_NDV, SIFT_CLUSTER_MIN_ROWS,
     SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE, SIFT_CLUSTER_MORTON_MIN_NDV, SIFT_CLUSTER_MORTON_SAMPLE,
     SIFT_CLUSTER_MORTON3_MAX, SIFT_CLUSTER_PROBES, SIFT_CLUSTER_PRUNE_WEIGHT, SIFT_CLUSTER_RANKS, SIFT_CLUSTER_REPROBE,
     SIFT_CLUSTER_SAMPLE,
 };
-use sift_f2_l0::cluster_order::{
-    ClusterOrderPlan, ClusterRows, compute_group_stats, hilbert_pos, perm_change_flags, sample_rank_scaled_val,
-};
+use sift_f2_l0::rowbuf::cmp_f8;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
@@ -39,72 +40,103 @@ pub(super) struct ClusterPlan<'a> {
 }
 
 #[inline]
-fn cmp_val(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> c_int {
-    unsafe { sift_rowbuf_cmp_val(core::ptr::from_ref(rb).cast(), c as i32, r1, r2) }
-}
-
-#[inline]
 unsafe fn column<T>(rb: &CRowBuf, cols: *const *mut T, c: usize) -> &[T] {
     unsafe { opt_slice(opt_slice(cols, rb.ncols as usize)[c], rb.n as usize) }
 }
 
-#[inline]
-fn same_cell(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> bool {
-    cell_cmp(rb, c, r1, r2) == Ordering::Equal
+enum ColSlice<'a> {
+    Int(&'a [bool], &'a [i64]),
+    Float(&'a [bool], &'a [f64]),
+    Str(&'a [bool], &'a [*const c_char], &'a [u32]),
 }
 
-#[inline]
-fn cell_cmp(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> Ordering {
-    let nulls = unsafe { column(rb, rb.isnull, c) };
-    let (n1, n2) = (nulls[r1 as usize], nulls[r2 as usize]);
-    if n1 || n2 {
-        return n1.cmp(&n2);
-    }
-    cmp_val(rb, c, r1, r2).cmp(&0)
-}
-
-fn same_group(rb: &CRowBuf, spec: &CSiftPartSpec, r1: c_int, r2: c_int) -> bool {
-    for &col in unsafe { opt_slice(spec.sort_cols, spec.nsort as usize) } {
-        let col = usize::from(col);
-        if !same_cell(rb, col, r1, r2) {
-            return false;
+impl ColSlice<'_> {
+    #[inline]
+    fn cmp_at(&self, r1: c_int, r2: c_int) -> Ordering {
+        let (a, b) = (r1 as usize, r2 as usize);
+        match *self {
+            ColSlice::Int(nu, v) => {
+                let (n1, n2) = (nu[a], nu[b]);
+                if n1 | n2 { n1.cmp(&n2) } else { v[a].cmp(&v[b]) }
+            }
+            ColSlice::Float(nu, v) => {
+                let (n1, n2) = (nu[a], nu[b]);
+                if n1 | n2 { n1.cmp(&n2) } else { cmp_f8(v[a], v[b]) }
+            }
+            ColSlice::Str(nu, s, l) => {
+                let (n1, n2) = (nu[a], nu[b]);
+                if n1 | n2 {
+                    n1.cmp(&n2)
+                } else {
+                    unsafe {
+                        opt_slice(s[a].cast::<u8>(), l[a] as usize).cmp(opt_slice(s[b].cast::<u8>(), l[b] as usize))
+                    }
+                }
+            }
         }
     }
-    true
-}
-
-#[inline]
-fn tid_cmp(rb: &CRowBuf, r1: c_int, r2: c_int) -> Ordering {
-    let tids = unsafe { opt_slice(rb.tid, rb.n as usize) };
-    tids[r1 as usize].cmp(&tids[r2 as usize])
 }
 
 struct RowBufView<'a> {
-    rb: &'a CRowBuf,
-    spec: &'a CSiftPartSpec,
+    cols: Vec<ColSlice<'a>>,
+    sort_cols: &'a [u16],
+    tids: &'a [u64],
+}
+
+impl<'a> RowBufView<'a> {
+    fn new(rb: &'a CRowBuf, spec: &'a CSiftPartSpec) -> Self {
+        unsafe {
+            let ncols = rb.ncols as usize;
+            let kinds = opt_slice(rb.kinds, ncols);
+            let mut cols = Vec::with_capacity(ncols);
+            for (c, &kind) in kinds.iter().enumerate() {
+                let nu = column(rb, rb.isnull, c);
+                cols.push(if kind == SIFT_CELL_INT as i32 {
+                    ColSlice::Int(nu, column(rb, rb.i, c))
+                } else if kind == SIFT_CELL_F8 as i32 {
+                    ColSlice::Float(nu, column(rb, rb.f, c))
+                } else {
+                    ColSlice::Str(nu, column(rb, rb.s, c), column(rb, rb.slen, c))
+                });
+            }
+            Self {
+                cols,
+                sort_cols: opt_slice(spec.sort_cols, spec.nsort as usize),
+                tids: opt_slice(rb.tid, rb.n as usize),
+            }
+        }
+    }
 }
 
 impl ClusterRows for RowBufView<'_> {
     #[inline]
     fn same_cell(&self, col: usize, r1: c_int, r2: c_int) -> bool {
-        same_cell(self.rb, col, r1, r2)
+        self.cols[col].cmp_at(r1, r2) == Ordering::Equal
     }
     #[inline]
     fn cell_cmp(&self, col: usize, r1: c_int, r2: c_int) -> Ordering {
-        cell_cmp(self.rb, col, r1, r2)
+        self.cols[col].cmp_at(r1, r2)
     }
     #[inline]
     fn same_group(&self, r1: c_int, r2: c_int) -> bool {
-        same_group(self.rb, self.spec, r1, r2)
+        self.sort_cols.iter().all(|&col| self.same_cell(usize::from(col), r1, r2))
     }
     #[inline]
     fn tid_cmp(&self, r1: c_int, r2: c_int) -> Ordering {
-        tid_cmp(self.rb, r1, r2)
+        self.tids[r1 as usize].cmp(&self.tids[r2 as usize])
+    }
+    #[inline]
+    fn axis_values(&self, col: usize) -> AxisValues<'_> {
+        match self.cols[col] {
+            ColSlice::Int(nulls, vals) => AxisValues::Int { nulls, vals },
+            ColSlice::Float(nulls, vals) => AxisValues::Float { nulls, vals },
+            ColSlice::Str(..) => AxisValues::Other,
+        }
     }
 }
 
 pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) {
-    let view = RowBufView { rb: p.rb, spec: p.spec };
+    let view = RowBufView::new(p.rb, p.spec);
     let plan =
         ClusterOrderPlan { kind: p.kind, ncols: p.ncols, g0: p.g0, cols: p.cols, hilbert: p.hilbert, morton: p.morton };
     plan.order_rows(&view, perm, limit);
@@ -201,32 +233,62 @@ pub(super) fn low_cardinality_cols(
 }
 
 #[inline]
-fn cell_rank_key(rb: &CRowBuf, c: usize, r: usize) -> i64 {
+fn numeric_col(rb: &CRowBuf, c: usize) -> AxisValues<'_> {
     unsafe {
-        if opt_slice(rb.kinds, rb.ncols as usize)[c] == SIFT_CELL_INT as i32 {
-            column(rb, rb.i, c)[r]
+        let kind = opt_slice(rb.kinds, rb.ncols as usize)[c];
+        if kind == SIFT_CELL_INT as i32 {
+            AxisValues::Int { nulls: column(rb, rb.isnull, c), vals: column(rb, rb.i, c) }
+        } else if kind == SIFT_CELL_F8 as i32 {
+            AxisValues::Float { nulls: column(rb, rb.isnull, c), vals: column(rb, rb.f, c) }
         } else {
-            col_f8_key(column(rb, rb.f, c)[r])
+            AxisValues::Other
         }
     }
 }
 
 fn sample_column(rb: &CRowBuf, c: usize, sn: usize) -> Vec<i64> {
     let mut sample = Vec::with_capacity(sn);
-    for i in 0..sn {
-        let r = ((i as u64) * (rb.n as u64) / (sn as u64)) as usize;
-        if !unsafe { column(rb, rb.isnull, c)[r] } {
-            sample.push(cell_rank_key(rb, c, r));
+    let n = rb.n as u64;
+    let sn64 = sn as u64;
+    match numeric_col(rb, c) {
+        AxisValues::Int { nulls, vals } => {
+            for i in 0..sn {
+                let r = ((i as u64) * n / sn64) as usize;
+                if !nulls[r] {
+                    sample.push(vals[r]);
+                }
+            }
         }
+        AxisValues::Float { nulls, vals } => {
+            for i in 0..sn {
+                let r = ((i as u64) * n / sn64) as usize;
+                if !nulls[r] {
+                    sample.push(col_f8_key(vals[r]));
+                }
+            }
+        }
+        AxisValues::Other => {}
     }
     sample.sort_unstable();
     sample
 }
 
-fn sample_rank_scaled(rb: &CRowBuf, c: usize, r: usize, sample: &[i64], max_rank: u32) -> u32 {
-    let is_null = unsafe { column(rb, rb.isnull, c)[r] };
-    let v = if is_null { 0 } else { cell_rank_key(rb, c, r) };
-    sample_rank_scaled_val(is_null, v, sample, max_rank)
+fn fill_column_ranks(rb: &CRowBuf, c: usize, sample: &[i64], max_rank: u32, dst: &mut [u32]) {
+    match numeric_col(rb, c) {
+        AxisValues::Int { nulls, vals } => {
+            for (r, d) in dst.iter_mut().enumerate() {
+                let is_null = nulls[r];
+                *d = sample_rank_scaled_val(is_null, if is_null { 0 } else { vals[r] }, sample, max_rank);
+            }
+        }
+        AxisValues::Float { nulls, vals } => {
+            for (r, d) in dst.iter_mut().enumerate() {
+                let is_null = nulls[r];
+                *d = sample_rank_scaled_val(is_null, if is_null { 0 } else { col_f8_key(vals[r]) }, sample, max_rank);
+            }
+        }
+        AxisValues::Other => dst.fill(max_rank),
+    }
 }
 
 pub(super) fn curve_cols(rb: &CRowBuf, spec: &CSiftPartSpec, cols: &mut [usize; SIFT_CLUSTER_MAX_COLS]) -> bool {
@@ -260,12 +322,12 @@ pub(super) fn curve_positions(rb: &CRowBuf, cols: &[usize]) -> Vec<u32> {
     let mut xy = vec![0u32; n];
     for (k, &col) in cols.iter().enumerate().take(2) {
         let sample = sample_column(rb, col, sn);
-        for r in 0..n {
-            let rk = sample_rank_scaled(rb, col, r, &sample, SIFT_CLUSTER_RANKS - 1);
-            if k == 0 {
-                xy[r] = rk;
-            } else {
-                pos[r] = hilbert_pos(xy[r], rk);
+        if k == 0 {
+            fill_column_ranks(rb, col, &sample, SIFT_CLUSTER_RANKS - 1, &mut xy);
+        } else {
+            fill_column_ranks(rb, col, &sample, SIFT_CLUSTER_RANKS - 1, &mut pos);
+            for (p, &x) in pos.iter_mut().zip(&xy) {
+                *p = hilbert_pos(x, *p);
             }
         }
     }
@@ -335,10 +397,7 @@ pub(super) fn morton_positions(rb: &CRowBuf, cols: &[usize], max_rank: u32) -> (
     let mut ranks = vec![0u32; n * ncols];
     for (k, &col) in cols.iter().enumerate() {
         let sample = sample_column(rb, col, sn);
-        let dst = &mut ranks[k * n..(k + 1) * n];
-        for (r, d) in dst.iter_mut().enumerate().take(n) {
-            *d = sample_rank_scaled(rb, col, r, &sample, max_rank);
-        }
+        fill_column_ranks(rb, col, &sample, max_rank, &mut ranks[k * n..(k + 1) * n]);
     }
     let pos = sift_f2_l0::cluster_order::morton_positions(&ranks, n, ncols).collect::<Vec<_>>();
     (pos, ranks)
@@ -359,11 +418,12 @@ pub(super) fn measure_pruning(
         return 1.0;
     }
     let mut sum = 0.0f64;
-    for g in 0..ng {
-        let lo = g * g0;
-        let hi = (lo + g0).min(n);
-        for (k, &c) in cols.iter().enumerate() {
-            let rk = &ranks[k * n..(k + 1) * n];
+    for (k, &c) in cols.iter().enumerate() {
+        let nulls = unsafe { column(rb, rb.isnull, c) };
+        let rk = &ranks[k * n..(k + 1) * n];
+        for g in 0..ng {
+            let lo = g * g0;
+            let hi = (lo + g0).min(n);
             let mut rmin = max_rank;
             let (mut rmax, mut any) = (0u32, false);
             for i in lo..hi {
@@ -371,7 +431,7 @@ pub(super) fn measure_pruning(
                     Some(pm) => pm[i] as usize,
                     None => i,
                 };
-                if unsafe { column(rb, rb.isnull, c)[r] } {
+                if nulls[r] {
                     continue;
                 }
                 if !any {
@@ -482,7 +542,8 @@ pub(super) fn measure_cols(
 }
 
 pub(super) fn group_stats(rb: &CRowBuf, spec: &CSiftPartSpec) -> (usize, usize, usize, usize) {
-    compute_group_stats(rb.n as usize, |a, b| same_group(rb, spec, a, b))
+    let view = RowBufView::new(rb, spec);
+    compute_group_stats(rb.n as usize, |a, b| view.same_group(a, b))
 }
 
 pub(super) fn perm_apply(rb: &mut CRowBuf, perm: &[c_int], g0: usize, cross_out: *mut bool) -> bool {
