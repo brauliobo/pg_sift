@@ -591,7 +591,6 @@ SiftStatus sift_cm_shred_ctx_create(bool small, void *parent, bool cached, void 
 									: sift_mem_allocset_create(parent ? parent : CurrentMemoryContext,
 															   cached ? "sift cache shred" : "sift shred")));
 }
-SiftStatus sift_cm_shred_held_int(uint64 len, SiftErrBuf *eb) { CF_TRY(eb, SIFT_FAIL_CORRUPT("sift: a kept jsonb value of %u bytes is not one", (uint32) len)); }
 typedef struct Flip7DictKey {
 	Oid spc_oid, db_oid;
 	RelFileNumber rel_number;

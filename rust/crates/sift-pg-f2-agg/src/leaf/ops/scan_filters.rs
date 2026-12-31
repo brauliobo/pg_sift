@@ -95,20 +95,6 @@ pub(crate) fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
     };
 }
 
-pub(crate) unsafe fn sf_json_held_int(
-    pay: *const c_char,
-    plen: u32,
-    cx: *mut HostMemCtx,
-) -> Result<Option<i64>, SiftError> {
-    let mut a = leaf::preaggregate::ShredHeldInt { arg0: pay.cast_mut(), oid1: plen, ..Default::default() };
-    let res = {
-        let _old_mcxt = unsafe { PgMcxtGuard::switch(cx) };
-        pg_try(|eb| unsafe { a.call(eb) })
-    };
-    res?;
-    Ok(a.flag0.then_some(a.number0))
-}
-
 pub(crate) unsafe fn sf_json_exception_read(
     typid: u32,
     jcast: bool,

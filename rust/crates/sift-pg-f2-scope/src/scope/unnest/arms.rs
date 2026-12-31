@@ -391,7 +391,7 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
                 continue;
             }
             if !FORMAT1 {
-                xtest_open_inner(ui);
+                xtest_open_inner(ui)?;
                 maps[i] = u_pg_map_begin(ui)?;
             }
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {

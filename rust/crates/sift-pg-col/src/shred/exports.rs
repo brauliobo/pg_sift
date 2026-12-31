@@ -5,10 +5,8 @@ use crate::shred::abi::{CSiftShred, CSiftShredDoc};
 use crate::shred::abi::{CSiftShredLimits, SIFT_SHRED_SKIP};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_pg_base::guard::{opt_slice, write_opt};
-use sift_shred::jsonb::shred_held_int as rs_shred_held_int;
-
+use sift_shred::jsonb::{kept_jsonb_len, shred_held_int};
 pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
     // SAFETY: C caller guarantees `sh` is null or a valid live `CSiftShred`.
     if let Some(sh) = unsafe { sh.as_mut() } {
@@ -64,29 +62,14 @@ pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g:
         }
     }
 }
-
-pub fn shred_held_int(payload: &[u8]) -> Result<Option<i64>, ()> {
-    if !(8..=PG_MAX_ALLOC_SIZE).contains(&payload.len()) {
-        return Err(());
-    }
-    rs_shred_held_int(Some(payload)).map_err(|_| ())
-}
-
-pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut i64) -> c_int {
+/// # Safety
+/// `payload` is null or `len` readable bytes, when such an allocation can exist.
+pub unsafe fn kept_jsonb_int(payload: *const c_char, len: u32) -> Result<Option<i64>, sift_host::SiftError> {
     if payload.is_null() {
-        return 0;
+        return Ok(None);
     }
-    // SAFETY: caller guarantees `payload` has `len` readable bytes and `out` is null or writable.
-    unsafe {
-        match shred_held_int(opt_slice(payload.cast::<u8>(), len as usize)) {
-            Ok(Some(v)) => {
-                write_opt(out, v);
-                1
-            }
-            Ok(None) => 0,
-            Err(()) => -1,
-        }
-    }
+    let len = kept_jsonb_len(len)?;
+    shred_held_int(Some(unsafe { opt_slice(payload.cast::<u8>(), len) }))
 }
 
 #[cfg(not(feature = "host-pg"))]

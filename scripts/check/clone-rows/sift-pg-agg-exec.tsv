@@ -6,8 +6,6 @@
 16	block	par_fill_int_src
 12	block	run_framed_rows_bounded
 14	block	sift_rs_par_pin_fold_accs
-1	const	BIN_PRED_IS_NULL
-1	const	BIN_PRED_NOT_NULL
 1	const	BT_GREATER_STRAT
 1	const	BT_LESS_STRAT
 1	const	CAL_DATE_TS_END
@@ -64,11 +62,6 @@
 1	const	SPO_LT
 1	const	SSC_INT
 1	const	STATS_MISSES
-1	const	STWO_PRED_EQ
-1	const	STWO_PRED_GE
-1	const	STWO_PRED_GT
-1	const	STWO_PRED_LE
-1	const	STWO_PRED_LT
 1	const	SVD_NUM_EXPR
 1	const	SWX_MAX
 1	const	SWX_STDDEV_POP

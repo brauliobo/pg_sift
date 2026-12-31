@@ -641,6 +641,7 @@
 6	fn	var_info
 9	fn	var_info
 3	fn	vec_valid_at
+1	fn	vec_valid_opt
 16	fn	verify_lmap_not_null_filter
 9	fn	view_value_datum
 8	fn	vqual_param_array_ok

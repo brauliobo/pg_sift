@@ -13,8 +13,8 @@ use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
 use sift_host::SiftError;
+use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::abi::consts_shared::SSC_STR;
-use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
@@ -122,7 +122,7 @@ pub(crate) unsafe fn parse_quals_ctx(
                         && d.kind == UN_COLK_SCALAR
                         && d.store == UN_COLS_STR
                         && d.r#type == UN_COLT_TEXT
-                        && pg_try_call(|| sift_text_bytes_equal(qi.i2 as u32))?
+                        && equal_by_bytes(qi.i2 as u32)?
                         && u_pg_text_strategy(qi.oid)? == c_int::from(UN_BT_EQUAL_STRAT)
                     {
                         let vp = pg_alloc_slice::<SiftColValue>(ptr::null_mut(), 1, true)?;

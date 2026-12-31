@@ -31,14 +31,12 @@ unsafe extern "C" {
 pub use crate::abi::externs::MemoryContextDelete;
 pub use crate::host::sift_agg_unnest_path_bounds;
 pub use crate::host::sift_r3_pg_list_append_in;
-pub use crate::host::sift_text_bytes_equal;
 pub use crate::host::{sift_agg_elem_eval_cols, sift_agg_elem_eval_pg, sift_f2_agg_dict_resolve_cached};
 pub use crate::host::{sift_agg_elem_null_cast_raises, sift_agg_key_generic, sift_agg_key_takes_nan};
 pub use crate::host::{
     sift_agg_genkeys_bytes, sift_agg_gsink_emit, sift_agg_pgexpr_vec_type, sift_agg_pin_fold_words,
     sift_agg_scope_router, sift_agg_star_add_key_filters, sift_agg_star_joins_none, sift_agg_star_scan_end,
-    sift_agg_vec_of_gen, sift_f2_def_top_key, sift_par_unnest_batch, sift_shred_held_int, sift_un_late_row_gate,
-    sift_un_pair_buf_free,
+    sift_agg_vec_of_gen, sift_f2_def_top_key, sift_par_unnest_batch, sift_un_late_row_gate, sift_un_pair_buf_free,
 };
 pub use crate::pg::externs::{FreeErrorData, MemoryContextReset, sift_f2agg_mcxt_create};
 pub(crate) use sift_pg_agg_exec::abi::entry::sift_agg_group_fold_rec;

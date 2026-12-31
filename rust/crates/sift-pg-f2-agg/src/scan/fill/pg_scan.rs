@@ -2,11 +2,10 @@ pub(crate) use crate::leaf::ops::{
     mem_jb_array_layout_from_lengths, mem_jb_make_array_length_expr, mem_jb_not_array_payload, mem_jb_numeric_int,
     mem_jb_numeric_match_val, mem_jb_payload_member, mem_jb_test_key, scan_open_bq, scan_tid_mask,
     sf_json_array_length, sf_json_array_length_raise, sf_json_exception_raise, sf_json_exception_read,
-    sf_json_float_int, sf_json_float_int_raise, sf_json_held_int, sflt_late_jexpr_raise, sflt_pull_var_attnos,
-    sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta,
-    sift_pg_sf_bind_gates, sift_pg_sf_quals_read, sift_pg_sf_stat_op, sift_pg_topn_phase_and_cap,
-    sift_pg_zones_or_and_ranges, sift_pg_zones_unpack_clause, src_fetch_tid_attrs, src_index_par_plan,
-    zones_init_input,
+    sf_json_float_int, sf_json_float_int_raise, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_mem_fetch_jsonb,
+    sift_pg_mem_init_info, sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta, sift_pg_sf_bind_gates,
+    sift_pg_sf_quals_read, sift_pg_sf_stat_op, sift_pg_topn_phase_and_cap, sift_pg_zones_or_and_ranges,
+    sift_pg_zones_unpack_clause, src_fetch_tid_attrs, src_index_par_plan, zones_init_input,
 };
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::{c_char, c_int, c_void};

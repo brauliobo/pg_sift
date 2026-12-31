@@ -601,7 +601,7 @@ unsafe fn open_run_with_router(
         }
         if u.format1.is_null() {
             u.ps.router = router;
-            xtest_open_inner(u);
+            xtest_open_inner(u)?;
         } else {
             restrict_source(u, ScanKeys { first: keys, n: nkeys }, true)?;
         }

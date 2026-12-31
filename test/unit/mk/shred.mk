@@ -5,10 +5,6 @@ FX_col/shred/spec = $(SIMD_FX)
 TESTS += col/shred/dec
 LIB_col/shred/dec = col/shred/dec.c
 
-TESTS += col/shred/held_int
-AUTOSTUB += col/shred/held_int
-LIB_col/shred/held_int = postgres/am/col/granule.c
-
 TESTS += col/shred/dyn_jsonb
 AUTOSTUB += col/shred/dyn_jsonb
 XFLAGS_col/shred/dyn_jsonb = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function

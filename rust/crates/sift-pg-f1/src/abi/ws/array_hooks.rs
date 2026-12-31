@@ -1,4 +1,3 @@
-pub use crate::col::shred::host_b::sift_shred_held_int;
 pub(crate) use crate::leaf::predicate_hooks::{
     agg_in_vec_fill, agg_json_exc_raise_try, agg_json_exc_read_try, att_opfamily_try, col_rel_first_att,
     collation_is_det_try, const_val, cstring_to_text_datum_try, cube_offer_try, deconstruct_text_array_try,

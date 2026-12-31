@@ -17,6 +17,7 @@ use sift_abi::SiftStatus;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
 use sift_f2_agg::unnest::exec::{count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask};
 use sift_host::SiftError;
+use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -163,7 +164,7 @@ pub(crate) unsafe fn pre_vet_add(
         } else if d.store == UN_COLS_STR
             && d.r#type == UN_COLT_TEXT
             && uc_cls == UN_CLS_TEXT
-            && sift_text_bytes_equal(pred.collid)
+            && equal_by_bytes(pred.collid)?
         {
             SPK_STR
         } else {

@@ -341,9 +341,8 @@ unsafe fn put_exception(
         let mlen = varlena_size(m.cast());
         let col = &s.r#in.col[i];
         if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
-            let mut out_v = 0i64;
-            if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
-                ptr::write_unaligned(s.data[i].cast::<i64>().add(r), out_v);
+            if let Some(held) = crate::col::shred::exports::kept_jsonb_int(m.cast(), mlen)? {
+                ptr::write_unaligned(s.data[i].cast::<i64>().add(r), held);
                 opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
             }
             return Ok(());
@@ -485,7 +484,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         let m = exception_member(s, i, s.tag[r])?;
                         if !m.is_null() {
                             let mlen = varlena_size(m);
-                            let v = sift_f1_num_match_payload(s.r#in.col[i].numeric_match, m.cast(), mlen);
+                            let v = sift_f1_num_match_payload(s.r#in.col[i].numeric_match, m.cast(), mlen)?;
                             ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
                             opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }

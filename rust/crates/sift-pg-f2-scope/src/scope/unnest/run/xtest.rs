@@ -14,6 +14,8 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::exec::XTestExecPlan;
 use sift_f2_agg::unnest::exec::active_elem_range;
+use sift_host::SiftError;
+use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
@@ -90,25 +92,27 @@ fn map_int_cmp_op(fid: u32) -> Option<u32> {
         _ => None,
     }
 }
-unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> Option<ParsedConj> {
+unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> Result<Option<ParsedConj>, SiftError> {
     unsafe {
-        let (fid, ni, vi, ci, c_node) = unpack_elem_var_const(q)?;
+        let Some((fid, ni, vi, ci, c_node)) = unpack_elem_var_const(q) else {
+            return Ok(None);
+        };
         let (col, el) = (vi.i2 - UN_VATT_ELEM, &*st.el);
         if col < 0 || col >= el.ncols || (!allow_kind && el.col_kind[col as usize]) {
-            return None;
+            return Ok(None);
         }
         if fid == F_TEXTEQ || fid == F_TEXTNE {
             if vi.oid != UN_OID_TEXT
                 || ci.oid != UN_OID_TEXT
-                || !sift_text_bytes_equal(ni.i2 as u32)
+                || !equal_by_bytes(ni.i2 as u32)?
                 || st.etype[col as usize] != SVEC_STRVIEW
             {
-                return None;
+                return Ok(None);
             }
             let (mut sp, mut slen) = (ptr::null(), 0u32);
             let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
             u_pg_const_extract(c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin);
-            return Some(ParsedConj {
+            return Ok(Some(ParsedConj {
                 vcol: col,
                 kcol: -1,
                 op: if fid == F_TEXTEQ { SCMP_EQ as u32 } else { SCMP_NE as u32 },
@@ -116,9 +120,11 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
                 sv: sp,
                 slen,
                 ival: 0,
-            });
+            }));
         }
-        let op = map_int_cmp_op(fid)?;
+        let Some(op) = map_int_cmp_op(fid) else {
+            return Ok(None);
+        };
         if st.etype[col as usize] == SVEC_I64 && vi.oid == ci.oid {
             let ival = match ci.oid {
                 UN_OID_BOOL => i64::from(ci.val != 0),
@@ -126,9 +132,9 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
                 UN_OID_INT4 => i64::from(ci.val as i32),
                 _ => ci.val as i64,
             };
-            return Some(ParsedConj { vcol: col, kcol: -1, op, is_text: false, sv: ptr::null(), slen: 0, ival });
+            return Ok(Some(ParsedConj { vcol: col, kcol: -1, op, is_text: false, sv: ptr::null(), slen: 0, ival }));
         }
-        None
+        Ok(None)
     }
 }
 unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
@@ -149,40 +155,40 @@ unsafe fn parse_jnull_kind(q: *const c_void, st: &CUnStream) -> Option<c_int> {
         Some(col)
     }
 }
-unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj> {
+unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Result<Option<ParsedConj>, SiftError> {
     unsafe {
-        if let Some(cj) = parse_elem_cmp(q, st, true) {
-            return Some(cj);
+        if let Some(cj) = parse_elem_cmp(q, st, true)? {
+            return Ok(Some(cj));
         }
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(q, false, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
             let (a, b) = (sift_r3_pg_list_nth(ni.p1.cast(), 0), sift_r3_pg_list_nth(ni.p1.cast(), 1));
-            if let Some(mut cj) = parse_elem_cmp(a, st, false) {
+            if let Some(mut cj) = parse_elem_cmp(a, st, false)? {
                 if cj.op == SCMP_NE as u32 {
                     if let Some(kc) = parse_jnull_kind(b, st) {
                         cj.kcol = kc;
-                        return Some(cj);
+                        return Ok(Some(cj));
                     }
                 }
             }
-            if let Some(mut cj) = parse_elem_cmp(b, st, false) {
+            if let Some(mut cj) = parse_elem_cmp(b, st, false)? {
                 if cj.op == SCMP_NE as u32 {
                     if let Some(kc) = parse_jnull_kind(a, st) {
                         cj.kcol = kc;
-                        return Some(cj);
+                        return Ok(Some(cj));
                     }
                 }
             }
         }
-        None
+        Ok(None)
     }
 }
-pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
+pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
     unsafe {
         let x = &*u.x;
         if u.ntests == 0 || x.test_quals.is_null() {
-            return;
+            return Ok(());
         }
         let nt = u.ntests as usize;
         let rs = sift_rs_xtest_new(u.ntests);
@@ -208,7 +214,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                         break;
                     }
                     for q in q_it {
-                        let Some(cj) = parse_conjunct(q, &u.st[s_idx]) else {
+                        let Some(cj) = parse_conjunct(q, &u.st[s_idx])? else {
                             ok = false;
                             break;
                         };
@@ -235,7 +241,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
             if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
                 for quals in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
                     for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-                        if let Some(cj) = parse_conjunct(q, &u.st[s_idx]) {
+                        if let Some(cj) = parse_conjunct(q, &u.st[s_idx])? {
                             let vc = cj.vcol as usize;
                             if cj.is_text && !promoted[s_idx][vc] {
                                 promoted[s_idx][vc] = true;
@@ -255,10 +261,11 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
         }
         if sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref()) == 0 {
             drop(xt);
-            return;
+            return Ok(());
         }
         sift_rs_xtest_finalize(xt.rs.cast::<XTestEngine>().as_mut());
         u.xtest = Box::into_raw(xt).cast();
+        Ok(())
     }
 }
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {

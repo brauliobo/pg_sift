@@ -293,7 +293,6 @@ pub use sift_pg_agg_exec::unnest::plan::{
 };
 pub use sift_pg_agg_exec::unnest::tail::sift_un_emit_derive_ins;
 pub use sift_pg_agg_exec::vexpr::expr_str::sift_vx_strview;
-pub use sift_pg_agg_exec::vexpr::host::sift_text_bytes_equal;
 pub use sift_pg_agg_exec::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge, write_err_buf};
 pub use sift_pg_agg_plan::plan::cte::leaf::{
     p_bms_add, p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid,
@@ -365,7 +364,6 @@ pub use sift_pg_col::gran::tramps_b::{
 pub use sift_pg_col::scope::tramps::{
     sift_scope_hop_journal, sift_scope_journal_index, sift_scope_pairs_multiset, sift_scope_time_leaf,
 };
-pub use sift_pg_col::shred::host_b::sift_shred_held_int;
 pub use sift_pg_table::cd::api_io::{sift_col_delta_part_att_bloom, sift_col_delta_read_captured_chain};
 pub use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find};
 pub use sift_pg_table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};

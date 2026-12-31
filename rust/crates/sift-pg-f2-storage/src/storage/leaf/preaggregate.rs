@@ -237,7 +237,6 @@ leaf_request!(CountCompressed, sift_pg_f2store_f2_stat,);
 leaf_request!(PlanCacheGetPlan, sift_pg_f2store_plan_cache_get_plan, out arg0: *mut sift_abi::HostRel);
 leaf_request!(F2TidSet, sift_pg_f2store_f2_tid_set, in arg0: *mut sift_abi::HostRel, in arg1: *mut sift_abi::HostSnap, in arg2: *mut sift_abi::HostSlot, in value0: u64, out flag0: bool);
 leaf_request!(AggCellsVqualDictVar, sift_pg_f2store_agg_cells_vqual_dict_var, out arg0: *mut sift_abi::PgNode);
-leaf_request!(ShredHeldInt, sift_pg_f2store_shred_held_int, in arg0: *mut core::ffi::c_char, out number0: i64, in oid1: u32, out flag0: bool);
 leaf_request!(ArrayLayoutFromLengths, sift_pg_f2store_array_layout_from_lengths, in arg0: *mut i64, in arg1: *mut bool, in arg2: *mut sift_abi::ffi::CSiftArrayLayout, in oid1: u32);
 leaf_request!(EmitPgPairs(emit, key), sift_pg_f2store_un_emit_pg_pairs, in emit: *mut c_void, in key: i32);
 leaf_request!(EmitArithmeticPairs(emit, count, key), sift_pg_f2store_un_emit_arith_pairs, in emit: *mut c_void, in count: u32, in key: i32);

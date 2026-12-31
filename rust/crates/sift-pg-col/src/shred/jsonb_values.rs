@@ -459,18 +459,6 @@ pub unsafe extern "C" fn sift_col_shred_row(
     // SAFETY: C caller guarantees all pointers are valid for this call.
     unsafe { sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, ptr::null_mut()) };
 }
-
-pub unsafe extern "C" fn sift_shred_held_int(p: *const c_char, len: u32, out: *mut i64) -> bool {
-    // SAFETY: C caller guarantees `p` is null or valid for `len` bytes, and `out` is null or writable.
-    unsafe {
-        let rc = crate::shred::exports::sift_rs_shred_held_int(p, len, out);
-        if rc < 0 {
-            pg_global::call(|eb| values::sift_cm_shred_held_int(u64::from(len), eb));
-        }
-        rc > 0
-    }
-}
-
 unsafe extern "C" {
     pub fn sift_r3_arr_iter_end(it: *mut c_void);
     #[cfg(feature = "testing")]

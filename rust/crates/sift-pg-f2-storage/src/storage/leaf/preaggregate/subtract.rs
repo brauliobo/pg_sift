@@ -33,7 +33,6 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_agg_bq_filter(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_derived_eval(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_refuse_nan(p_0: *mut c_void, p_1: *mut c_void);
-    pub(super) fn sift_pg_f2store_shred_held_int(p_0: *mut core::ffi::c_char, i_0: *mut i64, w_1: u32, b_0: *mut bool);
     pub(super) fn sift_pg_f2store_array_layout_from_lengths(p_0: *mut i64, p_1: *mut bool, p_2: *mut sift_abi::ffi::CSiftArrayLayout, w_1: u32);
     pub fn sift_pg_f2store_agg_pipe_filter_raising(p_0: *mut *mut c_void, p_1: *mut c_void, p_2: *mut c_void);
     pub fn sift_pg_f2store_agg_pipe_run_gated(p_0: *mut c_void, p_1: *mut *mut sift_abi::handles::SiftVec, p_2: *mut c_void, p_3: *mut c_void);

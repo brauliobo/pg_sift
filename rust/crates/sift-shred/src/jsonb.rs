@@ -463,18 +463,28 @@ impl<'a> Iterator for JsonbObjectIter<'a> {
     }
 }
 
-/// Validates a stored 4-byte varlena JSONB payload and extracts an exact `i64`
-/// if it is a raw scalar numeric integer (`sift_shred_held_int` in `src/col/shred/pg.c`).
+fn not_a_kept_jsonb(len: usize) -> SiftError {
+    SiftError::corrupt_data(format!("sift: a kept jsonb value of {len} bytes is not one"))
+}
+
+/// The length of a kept jsonb value, refused when no allocation of a header and a root has it.
+pub fn kept_jsonb_len(len: u32) -> Result<usize, SiftError> {
+    let len = len as usize;
+    if (8..=PG_MAX_ALLOC_SIZE).contains(&len) { Ok(len) } else { Err(not_a_kept_jsonb(len)) }
+}
+
+/// The integer that a kept jsonb value holds: a varlena with a 4-byte header, or no value at all.
 pub fn shred_held_int(payload: Option<&[u8]>) -> Result<Option<i64>, SiftError> {
     let Some(bytes) = payload else {
         return Ok(None);
     };
-    if bytes.len() < 8 || bytes.len() > PG_MAX_ALLOC_SIZE {
-        return Err(SiftError::corrupt_data(format!("sift: a kept jsonb value of {} bytes is not one", bytes.len())));
-    }
-    let hdr = read_u32_le(bytes, 0).ok_or_else(|| SiftError::corrupt_data("truncated varlena header"))?;
-    if (hdr & 0x03) != 0 || (hdr >> 2) as usize != bytes.len() {
-        return Err(SiftError::corrupt_data(format!("sift: a kept jsonb value of {} bytes is not one", bytes.len())));
+    held_scalar_int(bytes).map_err(|_| not_a_kept_jsonb(bytes.len()))
+}
+
+fn held_scalar_int(bytes: &[u8]) -> Result<Option<i64>, SiftError> {
+    let hdr = read_u32_le(bytes, 0).ok_or_else(|| not_a_kept_jsonb(bytes.len()))?;
+    if bytes.len() < 8 || (hdr & 0x03) != 0 || (hdr >> 2) as usize != bytes.len() {
+        return Err(not_a_kept_jsonb(bytes.len()));
     }
     let container = JsonbContainer::parse(&bytes[4..])?;
     if !container.is_scalar() {

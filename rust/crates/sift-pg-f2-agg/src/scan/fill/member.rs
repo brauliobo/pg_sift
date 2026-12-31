@@ -4,7 +4,7 @@ use crate::common::{call_eb, host_alloc_in, host_realloc_ptr, result_to_status};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
     mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val, mem_jb_payload_member, mem_jb_test_key,
-    sf_json_array_length, sf_json_exception_read, sf_json_float_int, sf_json_held_int, sift_f2e_pg_varlena_bytes,
+    sf_json_array_length, sf_json_exception_read, sf_json_float_int, sift_f2e_pg_varlena_bytes,
     sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
@@ -23,6 +23,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_col::shred::exports::kept_jsonb_int;
 use sift_pg_f2_storage::storage::leaf;
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
@@ -432,7 +433,7 @@ pub(super) unsafe fn finish_member_cell(s: *mut CAggScan, c: &CAggCol, m: Cell, 
             }
             let mut equal = value.kind == CellKind::Float && value.f == wanted as f64;
             if value.kind == CellKind::Jsonb {
-                equal = sf_json_held_int(value.pay, value.plen, (*s).batch_cx)?.is_some_and(|number| number == wanted);
+                equal = kept_jsonb_int(value.pay, value.plen)?.is_some_and(|number| number == wanted);
             }
             return Ok(Cell::int(i64::from(equal)));
         }

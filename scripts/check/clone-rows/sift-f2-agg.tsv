@@ -200,12 +200,6 @@
 1	const	STWO_AGG_FACT_COUNT
 1	const	STWO_AGG_FACT_NONNULL
 1	const	STWO_KEY_NONE
-1	const	STWO_PRED_EQ
-1	const	STWO_PRED_GE
-1	const	STWO_PRED_GT
-1	const	STWO_PRED_LE
-1	const	STWO_PRED_LT
-1	const	STWO_PRED_NE
 1	const	TEXT_EQ_OP
 1	const	TWO_AGGA_SUM_F64_ROW
 1	const	TWO_COLK_SCALAR
@@ -312,6 +306,8 @@
 15	fn	accumulate_dim_group_exact
 15	fn	active_elem_span
 4	fn	agg_class_vec_type
+2	fn	bits
+5	fn	clear
 5	fn	complement_cmp_op
 7	fn	contains
 9	fn	cov_insert_one
@@ -323,6 +319,7 @@
 38	fn	fold_pf_cells_ex
 3	fn	get_bit
 7	fn	grow
+3	fn	has_bit
 2	fn	has_kinds
 4	fn	holds
 4	fn	invalidate
@@ -341,6 +338,8 @@
 4	fn	popcount_mask_rows
 9	fn	pull_vec_cell_size
 4	fn	put
+9	fn	roll_up
+3	fn	same
 4	fn	same_spec
 3	fn	sort_ios_type_ok
 5	fn	spine_key_hash

@@ -155,14 +155,15 @@ pub unsafe extern "C" fn sift_ht_init_ex(
 pub unsafe extern "C" fn sift_ht_init(ht: *mut CSiftSaltedHT, min_slots: u32) {
     unsafe { sift_ht_init_ex(ht, min_slots, false, 0, SIFT_HT_NO_EXT) };
 }
+/// Whether texts are equal under a collation only when their bytes are.
+pub fn equal_by_bytes(collid: u32) -> Result<bool, SiftError> {
+    Ok(collid != 0 && pg_coll_det(collid)?)
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_text_bytes_equal(collid: u32) -> bool {
-    if collid == 0 {
-        return false;
-    }
     let mut ok = false;
     pg_run_void(|| {
-        ok = pg_coll_det(collid)?;
+        ok = equal_by_bytes(collid)?;
         Ok(())
     });
     ok

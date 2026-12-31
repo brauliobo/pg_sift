@@ -11,7 +11,7 @@ pub static sift_vtbl_col_host: sift_pg_base::FnTable<8> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<89> = sift_pg_base::FnTable([
+pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<88> = sift_pg_base::FnTable([
     crate::gran::chunk_api::sift_array_layout_from_lengths as *const (),
     crate::gran::tramps::sift_cfilt_compile as *const (),
     crate::gran::tramps::sift_cfstr_bits_live as *const (),
@@ -88,7 +88,6 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<89> = sift_pg_base::FnTa
     crate::scope::tramps::sift_scope_journal_drop_unused as *const (),
     crate::scope::declaration::sift_scope_relation as *const (),
     crate::shred::pg::sift_shred_array_elem_ok as *const (),
-    crate::shred::jsonb_values::sift_shred_held_int as *const (),
     crate::fold_driver::sift_srcfold_arms as *const (),
     crate::fold_driver::sift_srcfold_batch as *const (),
     crate::fold_driver::sift_srcfold_count_chunk as *const (),

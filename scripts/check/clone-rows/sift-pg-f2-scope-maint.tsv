@@ -118,6 +118,7 @@
 135	fn	coalesce_carried_runs
 11	fn	col_ints
 12	fn	collect_base_part_cb
+2	fn	columns
 2	fn	comp_dim
 24	fn	cow_decode_block
 12	fn	cow_spans_mut
@@ -274,7 +275,7 @@
 22	fn	sift_f2b_hook_map_slab_check_exact
 7	fn	sift_f2b_hook_px_slot_state
 12	fn	sift_f2s_absorb
-54	fn	sift_f2s_added_rows
+55	fn	sift_f2s_added_rows
 13	fn	sift_f2s_build_pairs
 16	fn	sift_f2s_cfg_options
 12	fn	sift_f2s_commit_scopes
@@ -407,7 +408,7 @@
 7	fn	sift_rs_f2b_cow_dead_bytes
 21	fn	sift_rs_f2b_filter_live_replaced
 4	fn	sift_rs_f2b_lineage_eval_folded
-21	fn	sift_rs_f2b_rowset_to_cache_entry
+22	fn	sift_rs_f2b_rowset_to_cache_entry
 27	fn	sift_rs_test_preagg_index_part
 14	fn	sift_scope_am_plan_impact
 32	fn	sift_scope_apply_repair

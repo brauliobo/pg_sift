@@ -1,4 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_col::shred::exports::kept_jsonb_int;
 mod abi;
 pub mod member;
 mod member_map;
@@ -11,8 +12,8 @@ use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::scan::fill::pg_scan::{
-    sf_json_exception_raise, sf_json_exception_read, sf_json_held_int, sift_f2e_pg_varlena_bytes,
-    sift_pg_sf_bind_gates, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    sf_json_exception_raise, sf_json_exception_read, sift_f2e_pg_varlena_bytes, sift_pg_sf_bind_gates,
+    sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
@@ -151,7 +152,7 @@ unsafe fn fill_exceptions_impl(
                     continue;
                 }
                 sr.read_again[i >> 6] |= 1u64 << (i & 63);
-                if let Some(iv) = sf_json_held_int(xpays[i], xplens[i], batch_cx)? {
+                if let Some(iv) = kept_jsonb_int(xpays[i], xplens[i])? {
                     ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }

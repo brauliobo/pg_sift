@@ -451,7 +451,7 @@ pub struct SiftF1SrcElemsC {
 mod array_hooks;
 mod column_hooks;
 mod plan_hooks;
-pub use array_hooks::*;
+pub(crate) use array_hooks::*;
 pub use plan_hooks::*;
 impl SiftStrViewC {
     #[inline]

@@ -26,7 +26,9 @@ pub use dyn_jsonb::{
     DynBuilder, DynConfig, DynPart, DynStats, DynTypeTag, DynValue, DynZone, dyn_bloom_i64, dyn_bloom_str,
 };
 pub use hash::{sift_fib64, sift_fmix64, sift_term_hash64};
-pub use jsonb::{JsonbContainer, JsonbValueRef, PgNumeric, PgNumericSpecial, cmp_jsonb_key, shred_held_int};
+pub use jsonb::{
+    JsonbContainer, JsonbValueRef, PgNumeric, PgNumericSpecial, cmp_jsonb_key, kept_jsonb_len, shred_held_int,
+};
 pub use like_needle::{LikeNeedle, LikeShape, LikeVerdict, fold_ascii, has_high_byte, parse_like_shape};
 pub use path::{SpecLimits, parse_spec_with_limits};
 pub use schema::{ShredNode, ShredSpec, ShredType, ovf_flags};

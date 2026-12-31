@@ -270,7 +270,6 @@ typedef struct SiftShredDec
 #define sift_shred_array_elem_ok ((bool (*)(Oid elem)) sift_vtbl_col_host_pg[75])
 typedef struct SiftShredRecheck SiftShredRecheck;
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);
-#define sift_shred_held_int ((bool (*)(const char *payload, uint32 len, int64 *out)) sift_vtbl_col_host_pg[76])
 #define SIFT_DYN_BLOB_THRESHOLD		4096
 typedef enum SiftDynTypeTag
 {
