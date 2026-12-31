@@ -371,7 +371,7 @@ rs_unsafe fn sift_facet_scan_column(
     visit: FacetVisit<'_>,
 );
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_tbl_read_rules(rel: *mut sift_abi::HostRel) -> (bool, Option<FetchOrder>);
+rs_unsafe fn sift_tbl_read_rules(rel: &sift_abi::HostRel) -> (bool, Option<FetchOrder>);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;
 #[cfg(feature = "host-pg")]
@@ -628,7 +628,7 @@ c_unsafe fn sift_try_open_index(indexoid: u32, lock: c_int) -> *mut sift_abi::Ho
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) -> bool;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_pacer_note_foreground(usecs: i64);
+rs_safe fn sift_pacer_note_foreground(usecs: i64);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize;
 #[cfg(feature = "host-pg")]

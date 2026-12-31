@@ -21,7 +21,7 @@ use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::pg::externs::sift_tbl_is_table;
-use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, McxtOps, McxtRef, OpenRel, PgError, guard};
 use sift_pg_base::sys::pg::{self, AttrNumber, RelationData};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
@@ -35,7 +35,7 @@ const COUNTED_VALUE_BYTES: usize = 272;
 struct FacetColumn<'a> {
     table: &'a HostRel,
     /// The index that has the column, unless the table stores it.
-    index: Option<OpenRel>,
+    index: Option<OpenRel<IndexRel>>,
     store: FacetStore,
     context: PhantomData<McxtRef<'a>>,
 }
@@ -80,7 +80,7 @@ impl<'a> FacetColumn<'a> {
             return Ok(store.map(|store| of(None, store)));
         }
         for id in indexes_of(table)? {
-            let index = OpenRel::index(id, LockMode::ACCESS_SHARE)?;
+            let index = OpenRel::<IndexRel>::open(id, LockMode::ACCESS_SHARE)?;
             // SAFETY: the index is open.
             if let Some(store) = guard(|| unsafe { sift_facet_column_of_index(index.as_ptr(), attribute) })? {
                 return Ok(Some(of(Some(index), store)));
@@ -92,7 +92,7 @@ impl<'a> FacetColumn<'a> {
     fn scan(&self, matches: &Matches<'_>, visit: FacetVisit<'_>) -> Result<(), PgError> {
         // SAFETY: the column and the matches are open.
         guard(|| unsafe {
-            let (table, index) = (self.table.as_ptr(), self.index.as_deref().map_or(ptr::null_mut(), HostRel::as_ptr));
+            let (table, index) = (self.table.as_ptr(), self.index.as_deref().map_or(ptr::null_mut(), |r| r.as_ptr()));
             sift_facet_scan_column(table, index, &self.store, matches.rows.as_ptr(), visit);
         })
     }

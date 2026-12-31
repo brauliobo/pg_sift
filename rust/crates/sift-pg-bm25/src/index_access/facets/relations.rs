@@ -7,18 +7,18 @@ use crate::index_access::sqlstate::{
 };
 use crate::text_index::open_named;
 use sift_abi::HostRel;
-use sift_pg_base::pg::{LockMode, OpenRel, PgError, RelFields, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgError, RelFields, TableRel, guard};
 use sift_pg_base::sys::pg;
 
 /// The open relations of one search for facets, which this value owns.
 pub(super) struct Relations {
-    index: OpenRel,
-    values: OpenRel,
-    table: OpenRel,
+    index: OpenRel<IndexRel>,
+    values: OpenRel<IndexRel>,
+    table: OpenRel<TableRel>,
 }
 
 struct FacetIndex {
-    relation: OpenRel,
+    relation: OpenRel<IndexRel>,
     info: Bm25aIndexInfo,
 }
 
@@ -71,7 +71,7 @@ impl Relations {
             // SAFETY: the index is open.
             guard(|| unsafe { sift_quarantine_require(index.relation.as_ptr(), c"sift.facets".as_ptr()) })?;
         }
-        let table = OpenRel::table(index.info.heap_relid, LockMode::ACCESS_SHARE)?;
+        let table = OpenRel::<TableRel>::open(index.info.heap_relid, LockMode::ACCESS_SHARE)?;
         values.require_values_of(&index)?;
         // SAFETY: the table is open.
         guard(|| unsafe {
@@ -106,6 +106,8 @@ impl Relations {
 
     /// Keeps the locks until the end of the transaction.
     pub(super) fn close(self) {
-        [self.table, self.values, self.index].into_iter().for_each(OpenRel::keep_lock);
+        self.table.keep_lock();
+        self.values.keep_lock();
+        self.index.keep_lock();
     }
 }

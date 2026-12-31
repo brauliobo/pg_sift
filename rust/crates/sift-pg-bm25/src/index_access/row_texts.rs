@@ -14,7 +14,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::pg::server::sift_vis_nblocks;
-use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, PgSlice, RelFields, guard};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, PgSlice, RelFields, TableRel, guard};
 use sift_pg_base::sys::pg::{self, IndexFetchTableData, TupleTableSlot};
 
 const SNAPSHOT_DOCS: u32 = 256;
@@ -25,7 +25,7 @@ pub(crate) const KNOB_NO_HEAP_POSITIONS: i32 = 1;
 
 /// What reads one row of the indexed table.
 struct Source {
-    table: OpenRel,
+    table: OpenRel<TableRel>,
     slot: *mut TupleTableSlot,
     fetch: *mut IndexFetchTableData,
 }
@@ -105,9 +105,9 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     let Some((_, table)) = row_analyzer(index)? else {
         return Ok(false);
     };
-    let relation = OpenRel::table(table, LockMode::ACCESS_SHARE)?;
+    let relation = OpenRel::<TableRel>::open(table, LockMode::ACCESS_SHARE)?;
     // SAFETY: the table is open.
-    let (stages, _) = guard(|| unsafe { sift_tbl_read_rules(relation.as_ptr()) })?;
+    let (stages, _) = guard(|| unsafe { sift_tbl_read_rules(&relation) })?;
     drop(relation);
     Ok(stages && other_writers(table, false)?)
 }
@@ -160,7 +160,7 @@ impl<'a> RowTexts<'a> {
         };
         #[cfg(feature = "testing")]
         crate::index_access::test_gate::Gate::RowTexts.wait()?;
-        let table = OpenRel::table(table, LockMode::ACCESS_SHARE)?;
+        let table = OpenRel::<TableRel>::open(table, LockMode::ACCESS_SHARE)?;
         // SAFETY: the table is open, and every part is made in `cx`.
         let (slot, fetch, blocks, stages, order) = cx.switch(|| {
             guard(|| unsafe {
@@ -168,7 +168,7 @@ impl<'a> RowTexts<'a> {
                 let slot = pg::table_slot_create(relation.cast(), ptr::null_mut());
                 let fetch = pg::table_index_fetch_begin(relation.cast());
                 let blocks = sift_vis_nblocks(relation);
-                let (stages, order) = sift_tbl_read_rules(relation);
+                let (stages, order) = sift_tbl_read_rules(&table);
                 (slot, fetch, blocks, waits_for_writers && stages, order.filter(|_| windowed))
             })
         })?;

@@ -3,7 +3,7 @@ use crate::index_access::check_interrupts;
 use core::ffi::c_void;
 use sift_bm25::toast::{Compression, decode};
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, OpenRel, PgError, guard};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, TableRel, guard};
 use sift_pg_base::sys::pg::{self, Oid, ToastCompressionId, varatt_external, varatt_indirect, vartag_external};
 
 const FETCH_BYTES: usize = 8192;
@@ -145,7 +145,7 @@ impl Packing {
 
 /// Reads an external value a block at a time.
 struct Chunks {
-    table: OpenRel,
+    table: OpenRel<TableRel>,
     external: External,
     fetched: usize,
     chunk: Vec<u32>,
@@ -155,7 +155,7 @@ struct Chunks {
 
 impl Chunks {
     fn open(external: External) -> Result<Self, PgError> {
-        let table = OpenRel::table(external.table, LockMode::ACCESS_SHARE)?;
+        let table = OpenRel::<TableRel>::open(external.table, LockMode::ACCESS_SHARE)?;
         Ok(Self { table, external, fetched: 0, chunk: vec![0; 1 + FETCH_BYTES / HEADER], at: 0, end: 0 })
     }
 

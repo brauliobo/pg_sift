@@ -570,8 +570,8 @@ BM25_REQUEST_BEGIN(bm25_pg_range_field, Bm25PgRangeField)
 		SiftBuildRanges *rg = sh ? &sh->ranges : NULL;
 
 		int sub = (int) a->action, idx = (int) a->index;
-		if (sub == 6 && (idx < 0 || idx >= sh->nparticipants || a->field < 0 || a->field >= sh->unique_partitions))
-			elog(ERROR, "no part %d of the unique keys of participant %d", (int) a->field, idx);
+		SIFT_INVARIANT(sub != 6 || (idx >= 0 && idx < sh->nparticipants && a->field >= 0 && a->field < sh->unique_partitions),
+			"no part %d of the unique keys of participant %d", (int) a->field, idx);
 		if (sub == 1 || sub == 2 || sub == 6) {
 			SiftSpoolRef *slot = sub == 1 ? &rg->starts : sub == 2 ? &rg->fst : pk_slot(sh, idx, (int) a->field);
 			if (a->flag)

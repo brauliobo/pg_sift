@@ -185,9 +185,8 @@ pub(crate) fn build_progress_end_rs(index: &HostRel, docs: u64, segments: usize,
     write_count(&mut docs_text, docs);
     write_duration(&mut time, micros);
     write_bytes(&mut size, u64::from(index.blocks()?) * 8192);
-    let format = format!("Format {SIFT_FORMAT_MAJOR}.{SIFT_FORMAT_MINOR}");
     notice(&format!(
-        "sift index \"{}\": built {docs_text} docs in {time} ({size}, {segments} segments, {format})",
+        "sift index \"{}\": built {docs_text} docs in {time} ({size}, {segments} segments, Format {SIFT_FORMAT_MAJOR}.{SIFT_FORMAT_MINOR})",
         index.name()
     ))
 }

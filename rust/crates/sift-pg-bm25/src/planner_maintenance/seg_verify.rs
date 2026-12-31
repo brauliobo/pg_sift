@@ -351,7 +351,7 @@ impl HeapCheck<'_> {
 
 fn table_of(index: &TextIndex) -> Result<OpenRel, SiftError> {
     let table = index.indexed_table().ok_or_else(|| SiftError::invariant("an index without a table"))?;
-    Ok(OpenRel::any(table, LockMode::ACCESS_SHARE)?)
+    Ok(OpenRel::open(table, LockMode::ACCESS_SHARE)?)
 }
 
 fn verify_heap(index: &TextIndex, snapshot: &HostSnap, held: HeldRows) -> Result<(), SiftError> {

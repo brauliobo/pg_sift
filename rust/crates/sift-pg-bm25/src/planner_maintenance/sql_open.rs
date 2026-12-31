@@ -14,14 +14,14 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, RELKIND_INDEX, SIFT_MAINT_LOCK_BLKNO};
 use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::externs::sift_tbl_is_table;
-use sift_pg_base::pg::{LockMode, OpenRel, RelFields, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, guard};
 use sift_pg_sys::pg;
 
 /// Opens the index that a function of SQL reports on. `instead` is the function for columnar indexes.
-pub(super) fn open_inspected(oid: u32, instead: Option<&str>) -> Result<OpenRel, SiftError> {
+pub(super) fn open_inspected(oid: u32, instead: Option<&str>) -> Result<OpenRel<IndexRel>, SiftError> {
     // SAFETY: the functions take no pointers.
     guard(|| unsafe { require_inspect_access(super::pg_syms::bm25a_rel_must_exist(oid)) })?;
-    let index = OpenRel::index(oid, LockMode::ACCESS_SHARE)?;
+    let index = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
     if TextIndex::of(&index)?.is_some() {
         // SAFETY: the index is open.
         guard(|| unsafe {
@@ -97,7 +97,7 @@ pub(crate) fn maintenance_busy(index: &HostRel) -> Result<bool, SiftError> {
 
 /// Opens the text index that the first argument of a test function names.
 #[cfg(feature = "testing")]
-pub(super) fn test_index(call: &HostCallInfo, exclusive: bool) -> Result<OpenRel, SiftError> {
+pub(super) fn test_index(call: &HostCallInfo, exclusive: bool) -> Result<OpenRel<IndexRel>, SiftError> {
     let lock = if exclusive { LockMode::ROW_EXCLUSIVE } else { LockMode::ACCESS_SHARE };
     let index = text_index::open_named(host::arg(call, 0) as u32, lock)?;
     if TextIndex::of(&index)?.is_none() {

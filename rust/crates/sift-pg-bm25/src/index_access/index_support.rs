@@ -76,7 +76,7 @@ pub(crate) unsafe fn match_selectivity_rs(
             if !serves_any(&[oid], analyzer)? {
                 continue;
             }
-            let index = OpenRel::index(oid, LockMode::ACCESS_SHARE)?;
+            let index = OpenRel::<sift_pg_base::pg::IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
             if index.kind() != RELKIND_HAS_STORAGE_I as u8 {
                 continue;
             }
@@ -302,7 +302,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
     if !relation.valid {
         return Ok(());
     }
-    let table = OpenRel::any(relation.oid as u32, LockMode::ACCESS_SHARE)?;
+    let table = OpenRel::open(relation.oid as u32, LockMode::ACCESS_SHARE)?;
     let mut count = 0;
     for oid in indexes_of(&table)? {
         let Some(index) = OpenRel::existing(oid, LockMode::ACCESS_SHARE)? else { continue };

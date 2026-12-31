@@ -224,7 +224,7 @@ pub extern "C" fn sift_pacer_record_foreground(usecs: i64) {
     feed_foreground(my_db_id(), usecs, now_ts());
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_note_foreground(usecs: i64) {
+pub fn sift_pacer_note_foreground(usecs: i64) {
     let fire = PACER_LOC.with(|l| {
         let mut loc = l.borrow_mut();
         loc.fg_scans = loc.fg_scans.wrapping_add(1);
