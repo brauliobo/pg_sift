@@ -25,8 +25,8 @@ use sift_plan_ir::cte::hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all};
 use sift_plan_ir::cte::scope_driver::{CteScopeHost, DimInputLeaves, DimQueryCheckItems, ScopeSublinkInfo};
 use sift_plan_ir::pg_ast::PgPtr;
-fn leader_only_expr_walk(node: *mut PgNode) -> Result<bool, SiftError> {
-    walk_expr(node, true, &mut |n| {
+fn leader_only_expr_walk(node: PgPtr) -> Result<bool, SiftError> {
+    walk_expr(node.node(), true, &mut |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_QUERY || k == NK_SUBLINK {
             return Ok(WalkCtrl::Skip);
@@ -87,7 +87,7 @@ impl CteScopeHost for PgCteHost {
                 Ok(WalkCtrl::Recurse)
             })
         } else {
-            leader_only_expr_walk(node.node())
+            leader_only_expr_walk(node)
         }
     }
     fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> PgPtr {

@@ -175,8 +175,9 @@ pub fn compile_fact(
     )?)
 }
 pub fn cte_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(unsafe { sift_cte_series_nonempty((a).cast(), core::ptr::null_mut()) }.map(u64::from)?)
+    // SAFETY: `a` is null or a live PG node.
+    sift_cte_series_nonempty(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a) }, None).map(u64::from)
 }
 pub fn cte_func_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    func_series_nonempty(a).map(u64::from)
+    func_series_nonempty(sift_plan_ir::pg_ast::PgPtr::new(a)).map(u64::from)
 }

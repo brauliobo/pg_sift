@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::join_pin::scan_origin_id_rs;
 use crate::plan::cte::leaf::fd_ptr;
@@ -37,10 +38,12 @@ fn jo_jtype(jt: u64) -> u8 {
         _ => 6,
     }
 }
-fn quiet_plan_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(checks::node_quiet(fd_ptr(p, FD_PLAN_QUAL))? != 0 && checks::node_quiet(fd_ptr(p, FD_PLAN_TLIST))? != 0)
+fn quiet_plan_rs(p: PgPtr) -> Result<bool, SiftError> {
+    Ok(checks::node_quiet(fd_ptr(p.node(), FD_PLAN_QUAL))? != 0
+        && checks::node_quiet(fd_ptr(p.node(), FD_PLAN_TLIST))? != 0)
 }
-fn quiet_sort_rs(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn quiet_sort_rs(plan: PgPtr) -> Result<bool, SiftError> {
+    let plan = plan.node();
     let (_, _, pk) = node_tags(plan);
     let sort = if pk == 6 { fd_addr(plan, FD_ISORT_SORT) } else { plan };
     let ncols = fd_get(sort, FD_SORT_NCOLS) as usize;
@@ -59,9 +62,10 @@ fn quiet_sort_rs(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             return Ok(false);
         }
     }
-    quiet_plan_rs(sort)
+    quiet_plan_rs(PgPtr::new(sort))
 }
-fn expr_nonnull_rs(n: *mut sift_abi::PgNode, input: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+fn expr_nonnull_rs(n: PgPtr, input: PgPtr) -> Result<bool, SiftError> {
+    let n = n.node();
     if n.is_null() {
         return Ok(false);
     }
@@ -71,40 +75,45 @@ fn expr_nonnull_rs(n: *mut sift_abi::PgNode, input: *mut sift_abi::PgNode) -> Re
         return Ok(read::const_isnull(n) == 0);
     }
     if k == NK_RELABEL {
-        return expr_nonnull_rs(fd_ptr(n, FD_RELABEL_ARG), input);
+        return expr_nonnull_rs(PgPtr::new(fd_ptr(n, FD_RELABEL_ARG)), input);
     }
     if k == NK_COALESCE {
         for &arg in p_list_slice(fd_ptr(n, FD_COALESCE_ARGS)) {
-            if expr_nonnull_rs(arg, input)? {
+            if expr_nonnull_rs(PgPtr::new(arg), input)? {
                 return Ok(true);
             }
         }
         return Ok(false);
     }
     if k == NK_VAR && !input.is_null() {
+        let input_p = input.node();
         let att = read::var_attno(n) as i16;
         let te = if att > 0 {
-            expressions::target_by_resno(PgPtr::new(fd_ptr(input, FD_PLAN_TLIST).cast::<PgNode>()), att as i64 as u64)?
-                .cast::<sift_abi::PgNode>()
+            expressions::target_by_resno(
+                PgPtr::new(fd_ptr(input_p, FD_PLAN_TLIST).cast::<PgNode>()),
+                att as i64 as u64,
+            )?
+            .node()
+            .cast::<sift_abi::PgNode>()
         } else {
             ptr::null_mut()
         };
         if !te.is_null() {
-            let (_, _, ipk) = node_tags(input);
+            let (_, _, ipk) = node_tags(input_p);
             let child = if ipk == 5 && quiet_sort_rs(input)? {
-                fd_ptr(input, FD_PLAN_LEFT)
-            } else if ipk == 7 && fd_get(input, FD_PLAN_QUAL) == 0 && quiet_plan_rs(input)? {
-                fd_ptr(input, FD_SUBQ_SUBPLAN)
+                fd_ptr(input_p, FD_PLAN_LEFT)
+            } else if ipk == 7 && fd_get(input_p, FD_PLAN_QUAL) == 0 && quiet_plan_rs(input)? {
+                fd_ptr(input_p, FD_SUBQ_SUBPLAN)
             } else {
                 ptr::null_mut()
             };
-            return expr_nonnull_rs(read::tle_expr(te).cast(), child);
+            return expr_nonnull_rs(PgPtr::new(read::tle_expr(te).cast()), PgPtr::new(child));
         }
     }
     Ok(false)
 }
-fn collect_subplans_rs(expr: *mut PgNode, ids: &mut BTreeSet<i32>) -> Result<(), SiftError> {
-    walk_expr(expr, true, &mut |n| {
+fn collect_subplans_rs(expr: PgPtr, ids: &mut BTreeSet<i32>) -> Result<(), SiftError> {
+    walk_expr(expr.node(), true, &mut |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_SUBPLAN {
             ids.insert(fd_get(n, FD_SP_PLAN_ID) as i32);
@@ -263,7 +272,7 @@ impl CteJoinOrderHost for PgCteHost {
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
         for &cl in p_list_slice(client::fd_ptr(merge.cast(), FD_MJ_CLAUSES)) {
             let lhs = p_list_nth(read::op_args(cl).cast(), 0).cast::<sift_abi::PgNode>();
-            if !expr_nonnull_rs(lhs, outer.cast())? {
+            if !expr_nonnull_rs(PgPtr::new(lhs), outer)? {
                 return Ok(false);
             }
         }
@@ -286,8 +295,8 @@ impl CteJoinOrderHost for PgCteHost {
     fn plan_subplan_ids(&mut self, plan: PgPtr, include_initplan: bool) -> Result<Vec<i32>, SiftError> {
         let p = plan.cast::<sift_abi::PgNode>();
         let mut ids = BTreeSet::new();
-        collect_subplans_rs(fd_ptr(p, FD_PLAN_QUAL), &mut ids)?;
-        collect_subplans_rs(fd_ptr(p, FD_PLAN_TLIST), &mut ids)?;
+        collect_subplans_rs(PgPtr::new(fd_ptr(p, FD_PLAN_QUAL)), &mut ids)?;
+        collect_subplans_rs(PgPtr::new(fd_ptr(p, FD_PLAN_TLIST)), &mut ids)?;
         if include_initplan {
             for &sp in p_list_slice(fd_ptr(p, FD_PLAN_INIT)) {
                 ids.insert(fd_get(sp, FD_SP_PLAN_ID) as i32);
@@ -295,9 +304,9 @@ impl CteJoinOrderHost for PgCteHost {
         }
         let (_, _, pk) = node_tags(p);
         if pk == 20 {
-            collect_subplans_rs(fd_ptr(p, FD_CSCAN_EXPRS), &mut ids)?;
+            collect_subplans_rs(PgPtr::new(fd_ptr(p, FD_CSCAN_EXPRS)), &mut ids)?;
         } else if matches!(pk, 1..=3) {
-            collect_subplans_rs(fd_ptr(p, FD_PJOIN_QUAL), &mut ids)?;
+            collect_subplans_rs(PgPtr::new(fd_ptr(p, FD_PJOIN_QUAL)), &mut ids)?;
         }
         Ok(ids.into_iter().collect())
     }
@@ -348,10 +357,10 @@ impl CteJoinOrderHost for PgCteHost {
             .collect()
     }
     fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_plan_rs(plan.cast())
+        quiet_plan_rs(plan)
     }
     fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_sort_rs(plan.cast())
+        quiet_sort_rs(plan)
     }
     fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::rte_raises(rte)? != 0)

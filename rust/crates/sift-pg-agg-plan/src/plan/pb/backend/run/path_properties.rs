@@ -345,9 +345,12 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         2 => u64::from(sift_agg_having_filter_push(q.cast())?),
         3 => u64::from(sift_agg_distinct_key_presence(q.cast())?),
         4 => u64::from(sift_agg_cte_lineage_rewrite(q.cast())?),
-        5 => unsafe { pg_try_call(|| u64::from(sift_agg_inline_laterals(q.cast()))) }?,
-        6 => unsafe { pg_try_call(|| u64::from(sift_agg_inline_mappings(q.cast()))) }?,
-        7 => unsafe { pg_try_call(|| u64::from(sift_agg_place_dimension_unnests(q.cast()))) }?,
+        // SAFETY: `q` is null or a live `Query`.
+        5 => u64::from(sift_agg_inline_laterals(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
+        // SAFETY: `q` is null or a live `Query`.
+        6 => u64::from(sift_agg_inline_mappings(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
+        // SAFETY: `q` is null or a live `Query`.
+        7 => u64::from(sift_agg_place_dimension_unnests(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
         8 => u64::from(sift_agg_flat_decorrelate(q.cast())?),
         9 => u64::from(sift_agg_mark_join_unnest(q.cast(), true)?),
         10 => u64::from(exists_lookup_rewrite_impl(q)?),
@@ -364,7 +367,8 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         19 => u64::from(sift_agg_key_push(q.cast())?),
         20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(q)?),
         22 => crate::plan::host::invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut sift_abi::PgNode, q)?,
-        99 => unsafe { pg_try_call(|| u64::from(sift_cte_prune_materialized_outputs(q.cast()))) }?,
+        // SAFETY: `q` is null or a live `Query`.
+        99 => u64::from(sift_cte_prune_materialized_outputs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),
         _ => 0,
     };
     Ok(changed != 0)
@@ -373,7 +377,8 @@ pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> 
     crate::ile::safety::outer_refs_node_impl(node, 0)
 }
 pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_cte_planner_replaces(node.cast(), core::ptr::null_mut()) }.map(u64::from)? != 0)
+    // SAFETY: `node` is null or a live PG node.
+    sift_cte_planner_replaces(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(node) })
 }
 pub(crate) fn sort_expression(
     clause: *mut sift_abi::PgNode,
@@ -385,7 +390,8 @@ pub(crate) fn window_vars(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::
     Ok(pull_vars(node, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)?)
 }
 pub(crate) fn safe_quals(quals: *mut sift_abi::PgNode, flags: u8) -> Result<bool, SiftError> {
-    Ok(unsafe { sift_cte_quals_ec_safe(quals.cast(), flags) }.map(u64::from)? != 0)
+    // SAFETY: `quals` is null or a live qual list.
+    sift_cte_quals_ec_safe(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(quals) }, flags)
 }
 pub(crate) fn and_clauses(quals: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::ast_ands_implicit(quals)?)
@@ -403,9 +409,10 @@ pub(crate) fn folded_query(
     cache: *mut sift_abi::PgNode,
     query: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (sift_cte_folded_query_cached(cache.cast(), query.cast())).cast::<sift_abi::PgNode>())
-    }?)
+    // SAFETY: `cache` and `query` are null or live PG nodes.
+    let (c_r, q_r) =
+        unsafe { (sift_pg_base::pg::borrow::PgRef::from_raw(cache), sift_pg_base::pg::borrow::PgRef::from_raw(query)) };
+    sift_cte_folded_query_cached(c_r, q_r)
 }
 pub(crate) fn window_target(list: *mut sift_abi::PgNode, resno: i16) -> sift_plan_ir::cte::window_driver::WinTleInfo {
     use sift_plan_ir::cte::window_driver::WinTleInfo;

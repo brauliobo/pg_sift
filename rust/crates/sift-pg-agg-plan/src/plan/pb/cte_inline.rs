@@ -52,14 +52,7 @@ pub fn mark_cte_impl(
         };
         let bc = pb_slice_ro::<i32>(info.bc.cast(), info.count);
         let be = pb_slice_ro::<i32>(info.be.cast(), info.count);
-        let max_copies = sift_rs_cte_copy_cap(
-            info.copies,
-            bc.as_ptr(),
-            be.as_ptr(),
-            info.count as u32,
-            CTE_MAX_COPIES,
-            CTE_MAX_NESTED_COPIES,
-        );
+        let max_copies = sift_rs_cte_copy_cap(info.copies, bc, be, CTE_MAX_COPIES, CTE_MAX_NESTED_COPIES);
         let pagg = plain_agg_cte_body(info.body.cast());
         let gf = query::guc_flags();
         let explain_ref = (gf.flags & (1 << 8)) != 0;

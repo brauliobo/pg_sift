@@ -356,10 +356,14 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok((ty.into(), tm, coll.into()))
     }
     fn expr_win_isolates_key(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
-        Ok(unsafe {
-            sift_agg_window_isolates_key(crate::pg::node_ptr(a).cast(), (b) as u32, crate::pg::node_ptr(c).cast())
-        }
-        .map(u64::from)?)
+        // SAFETY: `a` and `c` are 0 or live PG nodes.
+        let (a_r, c_r) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)),
+                sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(c)),
+            )
+        };
+        sift_agg_window_isolates_key(a_r, b as u32, c_r).map(u64::from)
     }
     fn pg_list_set_nth(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
         Ok({

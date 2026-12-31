@@ -91,7 +91,10 @@ pub(super) fn plan_cte_alt_rs(
     let pruned_only_cand = postgres.is_null()
         && found == 0
         && !union_collapsed
-        && unsafe { crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt) };
+        && crate::plan::cte::exports::sift_cte_prune_materialized_outputs(
+            // SAFETY: `alt` is a live copied `Query`.
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(alt) },
+        )?;
     let mut rewrites = cte_rewrite_rs(alt, found, scope_keys, union_collapsed)?;
     let only_pruned = pruned_only_cand && !rewrites.0 && !rewrites.1 && !rewrites.2 && !rewrites.3 && !rewrites.4;
     let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?);
@@ -370,7 +373,12 @@ pub(super) fn plan_lateral_share_alt_rs(
     let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
     let plain_q =
         if plain.is_null() && !join_origins.is_null() { pg_copy_object(lat.cast())? } else { ptr::null_mut() };
-    let lw = backend::cte_gsets::cte_dependencies::local_walk(lat, memo, join_origins.cast_mut())?;
+    // SAFETY: `lat` is a live `Query`.
+    let lw = backend::cte_gsets::cte_dependencies::local_walk(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(lat) },
+        memo,
+        join_origins.cast_mut(),
+    )?;
     cte_inline_ctes_rs(lat, lw, false, false)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi.flags & 256) == 0 {

@@ -255,7 +255,11 @@ pub(crate) fn cte_prepare_variant_guard(
     let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let q = pg_copy_object(parse)?;
     if has_cte {
-        backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
+        // SAFETY: `q` is a live copied `Query`.
+        backend::cte_gsets::cte_dependencies::prepare_filters(
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) },
+            w,
+        )?;
         cte_inline_ctes_rs(q, w, false, mark_dimensions)?;
     }
     Ok((q, guard))

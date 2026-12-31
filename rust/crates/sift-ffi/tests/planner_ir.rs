@@ -48,7 +48,7 @@ fn rank_sort_fuse_cost_refusal_and_jsonb_ffi() {
         }));
         let bc = [2i32];
         let be = [2i32];
-        assert_eq!(sift_rs_cte_copy_cap(2, bc.as_ptr(), be.as_ptr(), 1, 8, 8), 4);
+        assert_eq!(sift_rs_cte_copy_cap(2, &bc, &be, 8, 8), 4);
 
         // 3. Fuse union keys, time windows, arm eligibility, cohort planning.
         let a_lo = [10i64, 50];

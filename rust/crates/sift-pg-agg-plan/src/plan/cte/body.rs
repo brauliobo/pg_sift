@@ -194,7 +194,7 @@ impl CteBodyHost for PgCteHost {
 
     fn cols_read(&mut self, q: PgPtr, rti: u32, all: bool, used: PgPtr) -> Result<(bool, BTreeSet<i32>), SiftError> {
         let (members, all) = child_cols_read(q.cast(), rti, all, used.cast(), ptr::null_mut(), false)?;
-        let cols = take_members(self, members, |member| member as i32);
+        let cols = take_members(self, PgPtr::new(members), |member| member as i32);
         Ok((all, cols))
     }
 
@@ -283,7 +283,7 @@ impl CteBodyHost for PgCteHost {
             let fid = read::func_id(p) as u32;
             let args = read::func_args(p).cast::<PgNode>();
             if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
-                && trunc_unit_year_or_finer_rs(p_list_nth(args, 0))?
+                && trunc_unit_year_or_finer_rs(PgPtr::new(p_list_nth(args, 0)))?
             {
                 out.kind = 4;
                 out.val = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ { 14 } else { 0 };
@@ -421,10 +421,10 @@ impl CteBodyHost for PgCteHost {
 }
 pub(crate) fn take_members<C: FromIterator<T>, T>(
     host: &impl PgAstRead,
-    members: *mut PgNode,
+    members: PgPtr,
     convert: impl Fn(u32) -> T,
 ) -> C {
-    let taken = host.bms_members(PgPtr::new(members)).into_iter().map(convert).collect();
-    p_bms_free(members.cast());
+    let taken = host.bms_members(members).into_iter().map(convert).collect();
+    p_bms_free(members.node());
     taken
 }

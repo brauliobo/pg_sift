@@ -683,11 +683,10 @@ pub fn base_lead_att(
     join_key_share(a, b, lead, [value0, value1, value6])
 }
 pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let mut f: *mut PgNode = ptr::null_mut();
-    let ok = crate::pg::node_ptr(unsafe {
-        pg_try_call(|| u64::from(ext::sift_cte_fold_consts(crate::pg::node_ptr(a).cast(), (&raw mut f).cast())))
-    }?);
-    Ok((ok, f))
+    // SAFETY: `a` is 0 or a live PG expression node.
+    let (ok, f) =
+        ext::sift_cte_fold_consts(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?;
+    Ok((crate::pg::node_ptr(u64::from(ok)), f))
 }
 pub fn doc_present_var(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut iv = 0;

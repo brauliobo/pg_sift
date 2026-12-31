@@ -36,7 +36,8 @@ use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::props_driver::{CtePropsHost, SeriesSafeStep, is_trunc_unit_year_or_finer};
 use sift_plan_ir::cte::props_series::{CtePropsSeriesHost, DateTruncArg, SeriesConstInfo, SeriesFnArgs};
 use sift_plan_ir::pg_ast::PgPtr;
-pub fn trunc_unit_year_or_finer_rs(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn trunc_unit_year_or_finer_rs(n: PgPtr) -> Result<bool, SiftError> {
+    let n = n.node();
     if n.is_null() || node_tags(n).1 != NK_CONST {
         return Ok(false);
     }
@@ -151,7 +152,7 @@ impl CtePropsSeriesHost for PgCteHost {
         let args = read::func_args(p).cast::<sift_abi::PgNode>();
         if (fid != F_DATE_TRUNC_TEXT_TIMESTAMP && fid != F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
             || p_list_len(args) != 2
-            || !trunc_unit_year_or_finer_rs(p_list_nth(args, 0).cast())?
+            || !trunc_unit_year_or_finer_rs(PgPtr::new(p_list_nth(args, 0)))?
         {
             return Ok(DateTruncArg::default());
         }

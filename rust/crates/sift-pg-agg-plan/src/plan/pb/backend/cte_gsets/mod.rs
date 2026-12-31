@@ -12,10 +12,10 @@ use crate::ile::safety::agg_aggref_raises;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{
     sift_cte_collect_deferred_fences, sift_cte_hit_deferred_fences, sift_cte_hoist_in_body_and_deps,
-    sift_cte_needs_materialization, sift_cte_prepare_filters, sift_cte_prepare_safe_queries,
-    sift_cte_readers_raise_alike, sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key,
-    sift_cte_swapped_join_order, sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost,
-    sift_cte_wrap_deferred_fences, sift_cte_wrap_rte_offset_zero,
+    sift_cte_needs_materialization, sift_cte_prepare_safe_queries, sift_cte_readers_raise_alike,
+    sift_cte_restore_deferred_fences, sift_cte_same_join_order, sift_cte_scope_key, sift_cte_swapped_join_order,
+    sift_cte_tag_deferred_fences, sift_cte_tag_join_inputs, sift_cte_tuplestore_cost, sift_cte_wrap_deferred_fences,
+    sift_cte_wrap_rte_offset_zero,
 };
 use crate::plan::cte::scan;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, struct_size};
@@ -156,8 +156,11 @@ pub(crate) fn init_walk(
     let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
     if uc != 0 && !km.is_null() {
         let _ = pg::free_list(km)?;
-        let nkm =
-            unsafe { pg_try_call(|| (sift_cte_prepare_filters(query.cast(), false)).cast::<sift_abi::PgNode>()) }?;
+        // SAFETY: `query` is null or a live `Query`.
+        let nkm = crate::plan::cte::exports::prepare_filters_impl(
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(query) },
+            false,
+        )?;
         fd_set_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED, nkm);
     }
     let ap = crate::plan::host::operations::ApPlanHooks { query: query.cast(), sql: w.cast(), ..Default::default() };
@@ -244,7 +247,7 @@ pub(crate) fn inline_cte(
         ptr::null_mut::<sift_abi::PgNode>(),
         ptr::null_mut::<sift_abi::PgNode>(),
     );
-    let (mut sh, mut sk, mut le, mut fwr, mut ns) = (false, false, false, false, false);
+    let (mut sh, mut sk, mut le, mut ns) = (false, false, false, false);
     let mut copies: c_int = 0;
     let rcnt_i = rcnt as i64;
     if w_so == 0
@@ -254,35 +257,41 @@ pub(crate) fn inline_cte(
         && !(rcnt_i > 1 && pagg)
         && b_ct == 1
         && b_rm == 0
-        && unsafe { pg_try_call(|| u64::from(sift_cte_needs_materialization(body.cast(), r_dp.cast(), rcnt_i > 1))) }?
-            == 0
+        && !sift_cte_needs_materialization(
+            // SAFETY: `body` and `r_dp` are null or live PG nodes.
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(body) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r_dp) },
+            rcnt_i > 1,
+        )?
         && (r_sc != 0 || r_map != 0)
         && rcnt_i <= mc
     {
         let _oc = scan::enter_proof_cx_rs(wk)?;
         let g0 = snapshot::planner_settings();
         let scope_on = (g0.flags & (1 << 2)) != 0;
-        if !(scope_on
+        let prep_res = if !(scope_on
             && sift_plan_ir::cte::scope_driver::run_cte_dimension_candidate(
                 &mut crate::plan::bridge::pg_ast::PgCteHost,
                 crate::plan::bridge::pg_ast::from_ptr(cte),
                 crate::plan::bridge::pg_ast::from_ptr(w_top),
             )? != 0)
-            && unsafe {
-                pg_try_call(|| {
-                    u64::from(sift_cte_prepare_safe_queries(
-                        w_top.cast(),
-                        q.cast(),
-                        body.cast(),
-                        r_dp.cast(),
-                        (r_rzb) != 0,
-                        w_sq.cast(),
-                        (&raw mut es).cast(),
-                        (&raw mut fwr).cast(),
-                    ))
-                })
-            }? != 0
         {
+            // SAFETY: planner query and dependency pointers are null or live PG nodes.
+            let (t_r, q_r, b_r, d_r, sq_r) = unsafe {
+                (
+                    sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(q),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(body),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(r_dp),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(w_sq),
+                )
+            };
+            sift_cte_prepare_safe_queries(t_r, q_r, b_r, d_r, r_rzb != 0, sq_r)?
+        } else {
+            None
+        };
+        if let Some((es_new, fwr)) = prep_res {
+            es = es_new;
             let ub = w_uc != 0
                 || (!b_so.is_null()
                     && sift_plan_ir::cte::read_eval_driver::run_cte_union_all(
@@ -321,17 +330,18 @@ pub(crate) fn inline_cte(
     if !sh && r_sc == 0 {
         let _oc = scan::enter_proof_cx_rs(wk)?;
         let fc = fd_ptr(wk, FD_CTEWALK_FOLDED_CACHE);
-        sk = unsafe {
-            pg_try_call(|| {
-                u64::from(sift_cte_scope_key(
-                    cte.cast(),
-                    q.cast(),
-                    w_top.cast(),
-                    (fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES)).cast(),
-                    fc.cast(),
-                ))
-            })
-        }? != 0;
+        let sq = fd_ptr(wk, FD_CTEWALK_SAFE_QUERIES);
+        // SAFETY: CTE/query/cache pointers are null or live PG nodes.
+        let (c_r, q_r, t_r, sq_r, fc_r) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgRef::from_raw(cte),
+                sift_pg_base::pg::borrow::PgRef::from_raw(q),
+                sift_pg_base::pg::borrow::PgRef::from_raw(w_top),
+                sift_pg_base::pg::borrow::PgRef::from_raw(sq),
+                sift_pg_base::pg::borrow::PgRef::from_raw(fc),
+            )
+        };
+        sk = sift_cte_scope_key(c_r, q_r, t_r, sq_r, fc_r)?;
     }
     let mat = w_so == 0
         && !sh

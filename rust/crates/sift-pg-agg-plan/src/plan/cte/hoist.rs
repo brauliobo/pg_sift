@@ -40,13 +40,13 @@ pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
 }
 fn outer_ref_walk(
     host: &mut PgCteHost,
-    node: *mut sift_abi::PgNode,
+    node: PgPtr,
     owner: PgPtr,
     target: PgPtr,
     depth: i32,
 ) -> Result<bool, SiftError> {
     let qf = if !owner.is_null() { QTW_EXAMINE_RTES_BEFORE } else { 0 };
-    crate::plan::cte::tree::walk_with_depth(node.cast::<PgNode>(), depth, qf, &mut |n, d| {
+    crate::plan::cte::tree::walk_with_depth(node.node(), depth, qf, &mut |n, d| {
         let (_, k, _) = node_tags(n.cast());
         if (k == NK_VAR && (read::var_levelsup(n) as i32) > d)
             || (k == NK_PHV && (fd_get(n, FD_PHV_LVLSUP) as i32) > d)
@@ -65,8 +65,12 @@ fn outer_ref_walk(
         Ok(WalkCtrl::Recurse)
     })
 }
-pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
-    if rte.is_null() || fd_get(rte, FD_RTE_SEC_QUALS) != 0 {
+pub fn wrap_rte_offset_zero_rs(rte: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>) -> Result<(), SiftError> {
+    let Some(rte) = rte else {
+        return Ok(());
+    };
+    let rte = rte.as_ptr();
+    if fd_get(rte, FD_RTE_SEC_QUALS) != 0 {
         return Ok(());
     }
     let rk = read::rte_kind(rte);
@@ -118,12 +122,18 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     fd_set_ptr(rte, FD_RTE_COLCOLLS, ptr::null_mut::<PgNode>());
     Ok(())
 }
-pub fn hit_deferred_fences_rs(stmt: *mut PgNode, n_fences: i32) -> Result<*mut PgNode, SiftError> {
-    if stmt.is_null() || n_fences <= 0 {
+pub fn hit_deferred_fences_rs(
+    stmt: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    n_fences: i32,
+) -> Result<*mut PgNode, SiftError> {
+    let Some(stmt) = stmt else {
+        return Ok(ptr::null_mut());
+    };
+    if n_fences <= 0 {
         return Ok(ptr::null_mut());
     }
     let mut hits = ptr::null_mut::<PgNode>();
-    stmt_walk(stmt, &mut |p, _| {
+    stmt_walk(stmt.as_ptr(), &mut |p, _| {
         let (_, _, pk) = node_tags(p);
         if pk == 28 {
             let fns = fd_ptr(p, FD_FSCAN_FUNCS);
@@ -147,12 +157,12 @@ pub fn hit_deferred_fences_rs(stmt: *mut PgNode, n_fences: i32) -> Result<*mut P
 impl CteHoistHost for PgCteHost {
     fn collect_sublinks_in_query(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
-        fn visit(n: *mut PgNode, out: &mut Vec<PgPtr>) -> Result<(), SiftError> {
-            walk_expr(n, true, &mut |x| {
+        fn visit(n: PgPtr, out: &mut Vec<PgPtr>) -> Result<(), SiftError> {
+            walk_expr(n.node(), true, &mut |x| {
                 let (_, k, _) = node_tags(x);
                 if k == NK_SUBLINK {
                     out.push(PgPtr::new(x));
-                    visit(fd_ptr(x, FD_SL_TESTEXPR), out)?;
+                    visit(PgPtr::new(fd_ptr(x, FD_SL_TESTEXPR)), out)?;
                     return Ok(WalkCtrl::Skip);
                 }
                 Ok(if k == NK_QUERY { WalkCtrl::Skip } else { WalkCtrl::Recurse })
@@ -164,7 +174,7 @@ impl CteHoistHost for PgCteHost {
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
-                visit(x, &mut out)?;
+                visit(PgPtr::new(x), &mut out)?;
                 Ok(WalkCtrl::Skip)
             },
         )?;
@@ -357,7 +367,7 @@ impl CteHoistHost for PgCteHost {
         run_cte_inlined(self, cte)
     }
     fn outer_ref_check(&mut self, sub: PgPtr, owner: PgPtr, target: PgPtr) -> Result<bool, SiftError> {
-        outer_ref_walk(self, sub.cast(), owner, target, -1)
+        outer_ref_walk(self, sub, owner, target, -1)
     }
     fn rel_unnullable_in_from(&mut self, jt: PgPtr, rti: u32) -> Result<bool, SiftError> {
         Ok(run_rel_unnullable_in_from(self, jt, rti))
@@ -381,7 +391,8 @@ impl CteHoistHost for PgCteHost {
         Ok(checks::drop_restated(sl.cast(), owner_ctes.cast())? != 0)
     }
     fn wrap_rte_offset_zero(&mut self, rte: PgPtr) -> Result<(), SiftError> {
-        wrap_rte_offset_zero_rs(rte.node())
+        // SAFETY: `rte` is a live `RangeTblEntry` from the planner query.
+        wrap_rte_offset_zero_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte.node()) })
     }
     fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {
         Ok(Vec::new())

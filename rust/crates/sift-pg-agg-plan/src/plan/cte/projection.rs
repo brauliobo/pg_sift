@@ -155,7 +155,7 @@ impl CteProjectionHost for PgCteHost {
     }
     fn cols_read(&mut self, q: PgPtr, rti: u32) -> Result<(bool, BTreeSet<i16>), SiftError> {
         let (members, all) = child_cols_read(q.cast(), rti, true, ptr::null_mut(), ptr::null_mut(), false)?;
-        let cols = crate::plan::cte::body::take_members(self, members, |member| member as i16);
+        let cols = crate::plan::cte::body::take_members(self, PgPtr::new(members), |member| member as i16);
         Ok((all, cols))
     }
     fn expr_prunable_mat_cte(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
@@ -176,18 +176,18 @@ impl CteProjectionHost for PgCteHost {
         let mut sublinks = Vec::new();
         let mut joins = Vec::new();
         fn visit_node(
-            n: *mut PgNode,
+            n: PgPtr,
             sublinks: &mut Vec<(bool, PgPtr, PgPtr)>,
             joins: &mut Vec<PgPtr>,
         ) -> Result<(), SiftError> {
-            walk_expr(n, true, &mut |x| {
+            walk_expr(n.node(), true, &mut |x| {
                 let (_, k, _) = node_tags(x);
                 if k == NK_SUBLINK {
                     let is_any = fd_get(x, FD_SL_TYPE) == PG_SL_ANY;
                     let sub = PgPtr::new(fd_ptr(x, FD_SL_SUBSELECT));
                     let test = PgPtr::new(fd_ptr(x, FD_SL_TESTEXPR));
                     sublinks.push((is_any, sub, test));
-                    visit_node(test.node(), sublinks, joins)?;
+                    visit_node(test, sublinks, joins)?;
                     return Ok(WalkCtrl::Skip);
                 }
                 if k == NK_JOIN {
@@ -205,7 +205,7 @@ impl CteProjectionHost for PgCteHost {
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {
-                visit_node(x, &mut sublinks, &mut joins)?;
+                visit_node(PgPtr::new(x), &mut sublinks, &mut joins)?;
                 Ok(WalkCtrl::Skip)
             },
         )?;

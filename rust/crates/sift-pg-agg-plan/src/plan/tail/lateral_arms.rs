@@ -144,12 +144,13 @@ fn lu_ext_dispatch(
     short_ctx: *mut sift_abi::PgNode,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
-    a: *mut sift_abi::PgNode,
+    a_opt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
     b: u64,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
 ) -> Result<[u64; 4], SiftError> {
+    let a = a_opt.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let mut out = [0u64; 4];
     match op {
         200 => {
@@ -313,7 +314,10 @@ fn lu_ext_dispatch(
             for &m in in_i32 {
                 r = bms_add_member(r.cast(), m)?.cast();
             }
-            out[0] = u64::from(sift_agg_lateral_raising_ok(a.cast(), (c as u32 as u64) as u32, r.cast())?);
+            // SAFETY: `r` is a freshly built live `Bitmapset`.
+            out[0] = u64::from(sift_agg_lateral_raising_ok(a_opt, (c as u32 as u64) as u32, unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(r)
+            })?);
             bms_free(r.cast())?;
         }
         208 => {
@@ -431,7 +435,9 @@ fn lu_ext_dispatch(
 }
 fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
     let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
-        lu_ext_dispatch(ptr::null_mut(), ptr::null_mut(), None, op, crate::pg::node_ptr(a), b, c, u, i)
+        // SAFETY: `a` is 0 or a live PG node from the dispatch entry.
+        let a_r = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) };
+        lu_ext_dispatch(ptr::null_mut(), ptr::null_mut(), None, op, a_r, b, c, u, i)
     });
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, &handles, &mut out)?;
@@ -464,7 +470,8 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
             let in_short_cell = in_short.as_mut().map(core::cell::Cell::from_mut);
             let init_s = in_short_cell.map_or(0, |c| c.get() as u32 as u64);
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
-                lu_ext_dispatch(fn_ptr.cast(), ctx.cast(), in_short_cell, op, crate::pg::node_ptr(a), b, c, u, i)
+                let a_r = sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a));
+                lu_ext_dispatch(fn_ptr.cast(), ctx.cast(), in_short_cell, op, a_r, b, c, u, i)
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];
