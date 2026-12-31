@@ -217,8 +217,11 @@ pub fn param_ids(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, S
         pg_try_call(|| (crate::plan::pb::backend::sift_range::pull_paramids(expr.cast())).cast::<sift_abi::PgNode>())
     }?)
 }
-pub(crate) fn append_bytes(buf: *mut sift_abi::PgNode, bytes: &[u8]) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| appendBinaryStringInfo(buf.cast(), bytes.as_ptr().cast(), bytes.len() as i32)) }?;
+pub(crate) fn append_bytes(
+    buf: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::StringInfoData>,
+    bytes: &[u8],
+) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| appendBinaryStringInfo(buf.as_ptr().cast(), bytes.as_ptr().cast(), bytes.len() as i32)) }?;
     Ok(())
 }
 pub(crate) fn array_column_stats(

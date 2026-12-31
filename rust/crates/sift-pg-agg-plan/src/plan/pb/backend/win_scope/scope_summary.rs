@@ -272,10 +272,12 @@ pub(crate) fn member_rollup(sp: *mut sift_abi::PgNode) {
 pub(crate) fn index_legs(oid: u64) -> Result<(bool, *mut sift_abi::PgNode, usize), sift_host::SiftError> {
     let io_a = pg::index_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     let buf = pg::alloc(192 * 8)?;
-    let mut cnt = 0i64;
-    let has_ss = collect_legs_buf(io_a, buf.cast(), &mut cnt)?;
+    let out_p: *mut [u64; 3] = buf.cast();
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };
+    let mut cnt = 0usize;
+    let has_ss = collect_legs_buf(io_a, out, &mut cnt)?;
     pg::index_close(io_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    Ok((has_ss, buf, cnt as usize))
+    Ok((has_ss, buf, cnt))
 }
 pub(crate) fn has_subclass(oid: u64) -> Result<bool, sift_host::SiftError> {
     Ok(pg::has_subclass(oid)? != 0)

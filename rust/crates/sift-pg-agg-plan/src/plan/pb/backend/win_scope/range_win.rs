@@ -84,16 +84,18 @@ pub(crate) fn range_relation(oid: u64) -> Result<(*mut sift_abi::PgNode, usize),
     let hp = pg::relation_open(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE, 0)?;
     let ixs = unsafe { sift_scope_read_indexes(hp.cast()) }.map(|p| p.cast::<sift_abi::PgNode>())?;
     let buf = pg::alloc(192 * 8)?;
-    let mut cnt = 0i64;
+    let out_p: *mut [u64; 3] = buf.cast();
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(out_p, 64) };
+    let mut cnt = 0usize;
     for ix_oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixs.cast()) } {
         let ir_a = pg::relation_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE, 1)?;
         if !ir_a.is_null() {
-            let _ = collect_legs_buf(ir_a, buf.cast(), &mut cnt)?;
+            let _ = collect_legs_buf(ir_a, out, &mut cnt)?;
             pg::relation_close(ir_a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         }
     }
     pg::relation_close(hp, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-    Ok((buf, cnt as usize))
+    Ok((buf, cnt))
 }
 pub(crate) fn window_target(
     sa: *mut sift_abi::PgNode,

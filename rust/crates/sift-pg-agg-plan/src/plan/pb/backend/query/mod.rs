@@ -118,13 +118,13 @@ pub fn map_pb_tag(p: *const sift_abi::PgNode) -> u64 {
     }
     PB_PLAN_MAP.get(plan as usize).copied().map_or(0, u64::from)
 }
-pub fn guc_snapshot(p0: *mut sift_abi::PgNode) {
+pub fn guc_snapshot() -> SiftRsPbCostParams {
     let g0 = snapshot::planner_settings();
     let g6 = snapshot::path_settings();
     let g8 = snapshot::scan_settings();
     let wm = (g0.work_mem.max(64) as u64) * 1024;
     let hm = ((wm as f64) * g8.hash_multiplier) as u64;
-    let params = SiftRsPbCostParams {
+    SiftRsPbCostParams {
         seq_page_cost: g0.seq_cost,
         random_page_cost: g0.random_cost,
         cpu_tuple_cost: g0.tuple_cost,
@@ -138,8 +138,7 @@ pub fn guc_snapshot(p0: *mut sift_abi::PgNode) {
         hash_mem_bytes: hm,
         max_parallel_workers: g0.max_workers as i32,
         granule_rows: g6.granule_rows as u32,
-    };
-    unsafe { *p0.cast::<SiftRsPbCostParams>() = params };
+    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GucFlags {

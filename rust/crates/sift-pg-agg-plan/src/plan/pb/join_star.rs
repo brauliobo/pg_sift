@@ -315,7 +315,7 @@ pub(super) fn tests_contains_quals_rs(
     let mut tv = [0u8; 3];
     let c = truth_under(clause, &mut tv)?;
     let passes = truth_passes_mask(tv);
-    backend::jstar_fuse::join_inputs::join_passes(p, c.cast_mut(), rest_out, passes)
+    backend::jstar_fuse::join_inputs::join_passes(p, c.cast_mut(), unsafe { &mut *rest_out }, passes)
 }
 pub(super) fn star_lazy_rewrite_ios_mut(
     node: *mut sift_abi::PgNode,

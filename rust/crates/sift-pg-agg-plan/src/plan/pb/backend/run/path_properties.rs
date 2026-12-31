@@ -176,17 +176,13 @@ pub(crate) fn explain_row(
     op_d(1, 4, ap)?;
     Ok(())
 }
-pub(crate) fn clear_memo(
-    context: *mut sift_abi::PgNode,
-    slot: *mut sift_abi::PgNode,
-    stride: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn clear_memo(context: sift_pg_base::pg::McxtRef<'_>, slot: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {
-            sift_cache_delete_context(context.cast());
+            sift_cache_delete_context(context.as_ptr().cast());
         })
     }?;
-    unsafe { sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride).fill(0) };
+    slot.fill(0);
     Ok(())
 }
 pub(crate) fn cached_specs(rel: u32, text: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -302,14 +298,16 @@ pub(crate) fn memo_matches(slot: *mut sift_abi::PgNode, context: *mut sift_abi::
     Ok(op_d(2, 8, ap)?.action != 0)
 }
 pub(crate) fn parallel_workers(
-    rel: *mut sift_abi::HostRelOptInfo,
-    index: *mut sift_abi::PgNode,
+    rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    index: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::IndexOptInfo>,
     limit: i32,
 ) -> Result<i32, SiftError> {
-    let p0 = fd_get(rel.cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
-    let p1 = fd_get(index, FD_INDEXOPTINFO_PAGES) as u32 as f64;
+    let p0 = fd_get(rel.as_ptr().cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
+    let p1 = fd_get(index.as_ptr().cast(), FD_INDEXOPTINFO_PAGES) as u32 as f64;
     Ok(unsafe {
-        pg_try_call(|| (compute_parallel_worker(rel.cast(), -1.0f64, p1.max(p0), (limit as u64) as i32)) as i64 as u64)
+        pg_try_call(|| {
+            (compute_parallel_worker(rel.as_ptr().cast(), -1.0f64, p1.max(p0), (limit as u64) as i32)) as i64 as u64
+        })
     }? as i32)
 }
 pub(crate) fn partial_path(
@@ -519,8 +517,8 @@ pub(crate) fn tuple_count(store: *mut sift_abi::PgNode) -> Result<u64, SiftError
 pub(crate) fn new_specs() -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
 }
-pub(crate) fn scope_pairs(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { pg_try_call(|| sift_scope_am_pairs(index.cast()) as *mut sift_abi::PgNode) }
+pub(crate) fn scope_pairs(index: &sift_abi::HostRel) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe { pg_try_call(|| sift_scope_am_pairs(index.as_ptr().cast()) as *mut sift_abi::PgNode) }
 }
 pub(crate) fn column_scope(index: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { pg_try_call(|| sift_col_options_scope(index.cast()) as *mut sift_abi::PgNode) }
@@ -536,8 +534,11 @@ pub(crate) fn register_cache(kind: *mut sift_abi::PgNode) -> Result<(), SiftErro
     }?;
     Ok(())
 }
-pub(crate) fn secured(root: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(rel_secured(root.cast(), rel.cast()))) }? != 0)
+pub(crate) fn secured(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+) -> Result<bool, SiftError> {
+    Ok(unsafe { pg_try_call(|| u64::from(rel_secured(root.as_ptr().cast(), rel.as_ptr().cast()))) }? != 0)
 }
 pub(crate) fn has_score(root: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     Ok(!unsafe { pg_try_call(|| (score_exprs(root.cast(), rel.cast())).cast::<sift_abi::PgNode>()) }?.is_null())

@@ -85,23 +85,7 @@ pub struct CSiftFilterReg {
     pub rs: *mut SiftRsFilterReg,
 }
 pub fn snapshot_cost_params() -> SiftRsPbCostParams {
-    let mut out = SiftRsPbCostParams {
-        seq_page_cost: 0.0,
-        random_page_cost: 0.0,
-        cpu_tuple_cost: 0.0,
-        cpu_index_tuple_cost: 0.0,
-        cpu_operator_cost: 0.0,
-        parallel_setup_cost: 0.0,
-        parallel_tuple_cost: 0.0,
-        effective_cache_pages: 0.0,
-        shared_buffers_pages: 0.0,
-        work_mem_bytes: 0,
-        hash_mem_bytes: 0,
-        max_parallel_workers: 0,
-        granule_rows: 0,
-    };
-    let _a = query::guc_snapshot((&raw mut out).cast());
-    out
+    query::guc_snapshot()
 }
 pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     let p = snapshot_cost_params();
@@ -532,7 +516,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
     let scope_am = cat.scope_am as u32;
     let tbl_am = cat.table_am as u32;
     let text_ptr: *const c_char = if relam == scope_am {
-        let pair_text = backend::run::path_properties::scope_pairs(index.cast())?;
+        let pair_text = backend::run::path_properties::scope_pairs(unsafe { &*index })?;
         let pairs = pair_text.cast::<c_char>();
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());

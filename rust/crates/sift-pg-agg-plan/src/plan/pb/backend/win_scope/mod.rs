@@ -74,7 +74,7 @@ pub fn scope_tbl_oid(sp: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ra = pg::planner_rte(rt.cast(), relid)?;
     Ok(fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID))
 }
-pub fn collect_legs_buf(ix: *mut sift_abi::PgNode, out: *mut u64, cnt: &mut i64) -> Result<bool, SiftError> {
+pub fn collect_legs_buf(ix: *mut sift_abi::PgNode, out: &mut [[u64; 3]], cnt: &mut usize) -> Result<bool, SiftError> {
     let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<sift_abi::PgNode>()) }?;
     if ss.is_null() {
         return Ok(false);
@@ -82,22 +82,20 @@ pub fn collect_legs_buf(ix: *mut sift_abi::PgNode, out: *mut u64, cnt: &mut i64)
     let nsp = fd_get(ss, FD_SIFTSCOPESPECS_N) as i64;
     let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
     for o in 0..nsp {
-        let n = unsafe { pg_try_call(|| sift_scope_legs(ix.cast(), o as i32, leg_buf.as_mut_ptr().cast()) as i64) }?;
-        for l in 0..n {
-            if *cnt >= 64 {
-                break;
+        unsafe {
+            let n = pg_try_call(|| sift_scope_legs(ix.cast(), o as i32, leg_buf.as_mut_ptr().cast()) as i64)?;
+            for l in 0..n {
+                if *cnt >= out.len() {
+                    break;
+                }
+                let lg = leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48).cast::<sift_abi::PgNode>();
+                out[*cnt] = [
+                    fd_get(lg, FD_SIFTSCOPELEG_REL),
+                    fd_get(lg, FD_SIFTSCOPELEG_VIA_REL),
+                    fd_get(lg, FD_SIFTSCOPELEG_KEY),
+                ];
+                *cnt += 1;
             }
-            let lg = unsafe { leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48) }.cast::<sift_abi::PgNode>();
-            let rel = fd_get(lg, FD_SIFTSCOPELEG_REL);
-            let vrel = fd_get(lg, FD_SIFTSCOPELEG_VIA_REL);
-            let key = fd_get(lg, FD_SIFTSCOPELEG_KEY);
-            let c = *cnt as usize;
-            unsafe {
-                *out.add(c * 3) = rel;
-                *out.add(c * 3 + 1) = vrel;
-                *out.add(c * 3 + 2) = key;
-            }
-            *cnt += 1;
         }
     }
     Ok(true)

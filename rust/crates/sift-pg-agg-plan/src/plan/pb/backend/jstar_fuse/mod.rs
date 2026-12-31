@@ -46,14 +46,17 @@ pub fn make_null_test(arg: *mut sift_abi::PgNode, ntt: u64) -> Result<*mut sift_
 pub fn member_flags(
     p: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
-    rs: *mut *mut sift_abi::PgNode,
+    rs: &mut *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { *rs = ptr::null_mut() };
+    *rs = ptr::null_mut();
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms =
-        crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_unnest_path_members as *mut sift_abi::PgNode, c, rs.cast())?;
+    let ms = crate::plan::host::invoke::ptr_ptr_ptr(
+        sift_agg_unnest_path_members as *mut sift_abi::PgNode,
+        c,
+        (rs as *mut *mut sift_abi::PgNode).cast(),
+    )?;
     let mut fl = ptr::null_mut();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
         let q =

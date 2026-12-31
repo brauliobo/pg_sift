@@ -156,7 +156,10 @@ pub fn cut_desc_rs(buf: *mut u8, a: *const sift_abi::PgNode) -> Result<(), SiftE
     } else {
         return Ok(());
     };
-    backend::run::append_bytes(buf.cast(), s.as_bytes())
+    if let Some(buf_ref) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(buf.cast()) } {
+        backend::run::append_bytes(buf_ref, s.as_bytes())?;
+    }
+    Ok(())
 }
 pub fn hybrid_par_shape_ok_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -171,7 +174,13 @@ pub fn hybrid_par_shape_ok_rs(
     let ri = query::rel_info(rel.cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
-    let secured = backend::run::path_properties::secured(root.cast(), rel)?;
+    let secured = if let (Some(r), Some(l)) = unsafe {
+        (sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()), sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast()))
+    } {
+        backend::run::path_properties::secured(r, l)?
+    } else {
+        false
+    };
     let (rtekind, relkind, inh, tablesample, security_quals) =
         (rti.kind, rti.relkind, (rti.flags & 1) != 0, rti.sample, rti.security_quals);
     let (reloptkind, lateral_relids, indexlist) = (ri.kind, ri.lateral_relids, ri.indexes);
@@ -244,7 +253,15 @@ pub fn hybrid_par_add_partial_rs(
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let nworkers = backend::run::path_properties::parallel_workers(rel, text_ix.cast(), max_par)?;
+    let (Some(rel_ref), Some(ix_ref)) = (unsafe {
+        (
+            sift_pg_base::pg::borrow::PgRef::from_raw(rel.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(text_ix.cast()),
+        )
+    }) else {
+        return Ok(());
+    };
+    let nworkers = backend::run::path_properties::parallel_workers(rel_ref, ix_ref, max_par)?;
     if nworkers <= 0 {
         return Ok(());
     }
@@ -390,14 +407,21 @@ pub fn scope_memo_evict_oldest_rs(ctx: *mut sift_abi::PgNode) -> Result<bool, Si
         return Ok(false);
     }
     let (context, _) = query::node_fields::memo_slot(slot.cast());
-    backend::run::path_properties::clear_memo(context.cast(), slot.cast(), stride)?;
+    let (cx_ref, slot_bytes) = unsafe {
+        use sift_pg_base::pg::McxtOps as _;
+        (
+            sift_pg_base::pg::McxtRef::from_raw(context.cast()),
+            sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride),
+        )
+    };
+    backend::run::path_properties::clear_memo(cx_ref, slot_bytes)?;
     Ok(true)
 }
-pub fn scope_memo_register_rs(registered: *mut bool, kind: *const sift_abi::PgNode) -> Result<(), SiftError> {
-    if unsafe { *registered } {
+pub fn scope_memo_register_rs(registered: &mut bool, kind: *const sift_abi::PgNode) -> Result<(), SiftError> {
+    if *registered {
         return Ok(());
     }
     backend::run::path_properties::register_cache(kind.cast_mut())?;
-    unsafe { *registered = true };
+    *registered = true;
     Ok(())
 }

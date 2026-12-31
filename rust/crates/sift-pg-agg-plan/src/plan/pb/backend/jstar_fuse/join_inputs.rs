@@ -113,15 +113,15 @@ pub(crate) fn coercion(n: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, bool
 pub(crate) fn join_passes(
     p: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
-    rs: *mut *mut sift_abi::PgNode,
+    rs: &mut *mut sift_abi::PgNode,
     ps: u32,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let fl = member_flags(p, c, rs)?;
     if ps == 1 || fl.is_null() {
         return Ok(fl);
     }
-    if unsafe { !(*rs).is_null() } {
-        unsafe { *rs = ptr::null_mut() };
+    if !(*rs).is_null() {
+        *rs = ptr::null_mut();
         return Ok(ptr::null_mut());
     }
     let dc = crate::plan::host::invoke::ptr_ptr(sift_agg_unnest_path_doc as *mut sift_abi::PgNode, c)?;

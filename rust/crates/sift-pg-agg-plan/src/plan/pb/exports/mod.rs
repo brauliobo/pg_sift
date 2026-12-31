@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut sift_abi::PgNode
     (planner_entry(|| misc_plan::export_scope_memo_evict(ctx.cast()))) != 0
 }
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) {
-    planner_entry(|| crate::plan::pb::misc::scope_memo_register_rs(reg.cast(), k.cast_const().cast()))
+    planner_entry(|| crate::plan::pb::misc::scope_memo_register_rs(unsafe { &mut *reg.cast() }, k.cast_const().cast()))
 }
 pub fn sift_agg_union_day_shifts(
     e: *mut sift_abi::PgNode,
