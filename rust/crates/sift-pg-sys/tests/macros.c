@@ -76,6 +76,8 @@ C(bool, VARATT_IS_SHORT, (const void *p), VARATT_IS_SHORT(p))
 C(bool, VARATT_IS_EXTERNAL, (const void *p), VARATT_IS_EXTERNAL(p))
 C(uint32, VARTAG_EXTERNAL, (const void *p), VARTAG_EXTERNAL(p))
 C(Size, VARSIZE, (const void *p), VARSIZE(p))
+extern void c_SET_VARSIZE(void *p, Size size);
+void c_SET_VARSIZE(void *p, Size size) { SET_VARSIZE(p, size); }
 C(Size, VARSIZE_ANY, (const void *p), VARSIZE_ANY(p))
 C(Size, VARSIZE_ANY_EXHDR, (const void *p), VARSIZE_ANY_EXHDR(p))
 C(const void *, VARDATA_ANY, (const void *p), VARDATA_ANY(p))

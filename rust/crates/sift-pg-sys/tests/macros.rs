@@ -27,7 +27,7 @@ c! {
     DatumGetPointer(Datum) -> *mut c_void; fetch_att(*const c_void, bool, c_int) -> Datum;
     VARATT_IS_SHORT(*const c_void) -> bool; VARATT_IS_EXTERNAL(*const c_void) -> bool; VARTAG_EXTERNAL(*const c_void) -> u32;
     VARSIZE(*const c_void) -> usize; VARSIZE_ANY(*const c_void) -> usize; VARSIZE_ANY_EXHDR(*const c_void) -> usize;
-    VARDATA_ANY(*const c_void) -> *const c_char;
+    VARDATA_ANY(*const c_void) -> *const c_char; SET_VARSIZE(*mut c_void, usize);
     ItemPointerSet(*mut ItemPointerData, BlockNumber, OffsetNumber); ItemIdGetLength(*const ItemIdData) -> u32;
     ItemIdIsNormal(*const ItemIdData) -> bool; PageGetMaxOffsetNumber(*const c_char) -> OffsetNumber;
     PageGetItemId(*mut c_char, OffsetNumber) -> ItemId; PageGetItem(*mut c_char, *const ItemIdData) -> *mut c_void;
@@ -110,6 +110,19 @@ fn datums() {
                 assert_eq!(fetch_att(at, by_value, length), c::fetch_att(at, by_value, length), "{word:#x} {length}");
             }
         }
+    }
+}
+
+#[test]
+fn varlena_size_is_stored() {
+    for size in [4, 5, 127, 128, 0xffff, 0x3fff_ffff] {
+        let (mut ours, mut theirs) = (Aligned([0xa5_u8; 16]), Aligned([0xa5_u8; 16]));
+        unsafe {
+            SET_VARSIZE(ours.0.as_mut_ptr().cast(), size);
+            c::SET_VARSIZE(theirs.0.as_mut_ptr().cast(), size);
+            assert_eq!(VARSIZE(ours.0.as_ptr().cast()), size);
+        }
+        assert_eq!(ours.0, theirs.0, "{size}");
     }
 }
 
