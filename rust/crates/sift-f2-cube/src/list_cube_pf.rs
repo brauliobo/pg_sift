@@ -9,8 +9,12 @@ use sift_host::{Host, SiftError};
 
 use crate::le;
 use crate::list_cube::{
-    SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL, SLC_KEY_ENTRY_SIZE, SiftScopeListCubeKeyEntry,
-    append_key_payload, bsearch_key_dir, decompress_key_slice, fold_val_sample,
+    SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL, SiftScopeListCubeKeyEntry, SlcRangeSource,
+    append_key_payload, bsearch_key_dir, fold_val_sample,
+};
+use crate::list_cube_io::{
+    decode_pf_blob_members, kdir_end_off, open_trailer_hdr, read_and_decompress_key_slice, read_decoded_vec,
+    read_key_entry_at,
 };
 
 pub const SIFT_SLC_VER_V2: u16 = 2;
@@ -468,29 +472,18 @@ impl PfBuilder {
 }
 
 #[derive(Debug)]
-pub struct PfReader<'a> {
-    bytes: &'a [u8],
+pub struct PfReader {
     pub groups: Vec<SiftScopeListCubePfGroup>,
     pub nkeys: u32,
-    key_dir_off: usize,
-    payload_off: usize,
-    end_off: usize,
+    key_dir_off: u64,
+    payload_off: u64,
+    end_off: u64,
 }
 
-impl<'a> PfReader<'a> {
-    pub fn open(bytes: &'a [u8]) -> Result<Self, SiftError> {
-        if bytes.len() < 8 + SLPF_HDR_SIZE {
-            return Err(SiftError::corrupt_data("truncated SLPF trailer"));
-        }
-        let end_off = bytes.len() - 8;
-        let pf_off = le::u64_at(bytes, end_off) as usize;
-        if pf_off + SLPF_HDR_SIZE > end_off {
-            return Err(SiftError::corrupt_data("invalid SLPF trailer offset"));
-        }
-        let magic = le::u32_at(bytes, pf_off);
-        let ver = le::u16_at(bytes, pf_off + 4);
-        let ngroups = le::u16_at(bytes, pf_off + 6);
-        let nkeys = le::u32_at(bytes, pf_off + 8);
+impl PfReader {
+    pub fn open(source: &impl SlcRangeSource, end_with_footer: u64) -> Result<Self, SiftError> {
+        let (pf_off, end_off, h) = open_trailer_hdr::<SLPF_HDR_SIZE>(source, end_with_footer)?;
+        let (magic, ver, ngroups, nkeys) = (le::u32_at(&h, 0), le::u16_at(&h, 4), le::u16_at(&h, 6), le::u32_at(&h, 8));
         if magic != SIFT_SLPF_MAGIC
             || ver != SIFT_SLPF_VER
             || ngroups == 0
@@ -498,63 +491,40 @@ impl<'a> PfReader<'a> {
         {
             return Err(SiftError::corrupt_data("invalid SLPF header"));
         }
-        let groups_off = pf_off + SLPF_HDR_SIZE;
-        let key_dir_off = groups_off + usize::from(ngroups) * SLPF_GROUP_SIZE;
-        let payload_off = key_dir_off + (nkeys as usize) * SLC_KEY_ENTRY_SIZE;
-        if payload_off > end_off {
-            return Err(SiftError::corrupt_data("SLPF offsets exceed section length"));
-        }
-        let mut groups = Vec::with_capacity(usize::from(ngroups));
-        for g in 0..usize::from(ngroups) {
-            let at = groups_off + g * SLPF_GROUP_SIZE;
-            groups.push(SiftScopeListCubePfGroup::decode(&bytes[at..at + SLPF_GROUP_SIZE])?);
-        }
-        Ok(Self { bytes, groups, nkeys, key_dir_off, payload_off, end_off })
+        let groups_off = pf_off + SLPF_HDR_SIZE as u64;
+        let key_dir_off = groups_off + (usize::from(ngroups) * SLPF_GROUP_SIZE) as u64;
+        let payload_off = kdir_end_off(key_dir_off, nkeys, end_off)?;
+        let groups = read_decoded_vec(
+            source,
+            groups_off,
+            usize::from(ngroups),
+            SLPF_GROUP_SIZE,
+            SiftScopeListCubePfGroup::decode,
+        )?;
+        Ok(Self { groups, nkeys, key_dir_off, payload_off, end_off })
     }
 
-    pub(crate) fn key_entry(&self, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
-        if idx >= self.nkeys {
-            return Err(SiftError::corrupt_data("SLPF key index out of range"));
-        }
-        let at = self.key_dir_off + (idx as usize) * SLC_KEY_ENTRY_SIZE;
-        SiftScopeListCubeKeyEntry::decode(&self.bytes[at..at + SLC_KEY_ENTRY_SIZE])
+    pub(crate) fn key_entry(
+        &self,
+        source: &impl SlcRangeSource,
+        idx: u32,
+    ) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
+        read_key_entry_at(source, self.key_dir_off, self.nkeys, idx)
     }
 
     pub fn read_key(
         &self,
+        source: &impl SlcRangeSource,
         scope_key: i64,
         host: Option<&dyn Host>,
     ) -> Result<Option<SiftScopeListCubePfKey>, SiftError> {
-        let Some(ke) = bsearch_key_dir(self.nkeys, scope_key, |idx| self.key_entry(idx))? else {
+        let Some(ke) = bsearch_key_dir(self.nkeys, scope_key, |idx| self.key_entry(source, idx))? else {
             return Ok(None);
         };
-        let start = self
-            .payload_off
-            .checked_add(ke.off as usize)
-            .ok_or_else(|| SiftError::corrupt_data("SLPF payload offset overflow"))?;
-        let end = start
-            .checked_add(ke.comp_len as usize)
-            .ok_or_else(|| SiftError::corrupt_data("SLPF payload end overflow"))?;
-        if end > self.end_off {
-            return Err(SiftError::corrupt_data("SLPF payload out of bounds"));
-        }
-        let mut scratch = Vec::new();
-        let raw = decompress_key_slice(self.bytes, start, end, &ke, host, &mut scratch)?;
-        if raw.len() < 4 {
-            return Err(SiftError::corrupt_data("truncated SLPF member count"));
-        }
-        let nmembers = le::u32_at(raw, 0) as usize;
-        let mut off = 4usize;
-        let mem_end = off
-            .checked_add(nmembers.saturating_mul(8))
-            .ok_or_else(|| SiftError::corrupt_data("SLPF member array overflow"))?;
-        if mem_end > raw.len() {
-            return Err(SiftError::corrupt_data("truncated SLPF members"));
-        }
-        let members: Vec<_> = (0..nmembers).map(|i| le::i64_at(raw, off + i * 8)).collect();
-        off = mem_end;
+        let raw = read_and_decompress_key_slice(source, self.payload_off, self.end_off, &ke, host)?;
+        let (members, mut off) = decode_pf_blob_members(&raw)?;
         let cells: Vec<_> =
-            (0..ke.ncells).map(|_| SiftScopeListCubePfCell::decode(raw, &mut off)).collect::<Result<_, _>>()?;
+            (0..ke.ncells).map(|_| SiftScopeListCubePfCell::decode(&raw, &mut off)).collect::<Result<_, _>>()?;
         Ok(Some(SiftScopeListCubePfKey { members, cells }))
     }
 }

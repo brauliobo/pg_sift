@@ -16,6 +16,7 @@ use crate::list_cube::{
     SIFT_SLC_MAX_STR, SIFT_SLC_MAX_STRINGS, SIFT_SLC_MAX_VAL, SiftScopeListCubeCell, SiftScopeListCubeGroup,
     SiftScopeListCubeKeyEntry, SlcCellAcc, SlcDict, append_key_payload, fold_slc_cell, fold_val_sample, remap_str_ids,
 };
+use crate::list_cube_io::decode_pf_blob_members;
 use crate::list_cube_pf::{
     PfLocalGroup, SIFT_SLC_VER_V2, SiftScopeListCubePfCell, SiftScopeListCubePfGroup, SlcPfCellAcc,
     build_pf_cell_fields, encode_pf_members, fold_pf_cell, pf_fold_fact_acc, pf_group_fact_elems, pf_masks_for_nstr,
@@ -276,21 +277,6 @@ fn append_dim_trailer(
     }
     out.extend_from_slice(pf_payload);
     out.extend_from_slice(&slcd_off.to_le_bytes());
-}
-
-fn decode_pf_blob_members(raw: &[u8]) -> Result<(Vec<i64>, usize), SiftError> {
-    if raw.len() < 4 {
-        return Err(SiftError::corrupt_data("truncated SLCD pf blob"));
-    }
-    let nmembers = le::u32_at(raw, 0) as usize;
-    let mem_end = 4usize
-        .checked_add(nmembers.saturating_mul(8))
-        .ok_or_else(|| SiftError::corrupt_data("SLCD pf members overflow"))?;
-    if mem_end > raw.len() {
-        return Err(SiftError::corrupt_data("truncated SLCD pf members"));
-    }
-    let members = (0..nmembers).map(|i| le::i64_at(raw, 4 + i * 8)).collect();
-    Ok((members, mem_end))
 }
 
 fn flush_dim_run<K: Copy + Eq + Hash + Ord, V>(

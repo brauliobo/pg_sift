@@ -16,7 +16,7 @@ use sift_f2_agg::scope::exec::{
     ListCubeExecTable, SLC_FLT_IS_NOT_NULL, SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL, lc_passes_where,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell};
+use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell, SlcRangeSource};
 use sift_f2_cube::list_cube_dim::{SLCD_DIM_INT_NULL, SLCD_KIND_INT};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell;
 use sift_f2_cube::shape::{scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first};
@@ -40,7 +40,12 @@ pub(super) struct LcRunSetup {
 }
 
 #[inline]
-pub(super) fn next_lc_scope_key(reader: &ListCubeReader<'_>, bound: bool, keys: &[i64], ki: usize) -> Option<i64> {
+pub(super) fn next_lc_scope_key<S: SlcRangeSource>(
+    reader: &ListCubeReader<S>,
+    bound: bool,
+    keys: &[i64],
+    ki: usize,
+) -> Option<i64> {
     if bound { Some(keys[ki]) } else { reader.key_entry(ki as u32).ok().map(|ke| ke.scope_key) }
 }
 
@@ -77,9 +82,9 @@ pub(super) fn to_lc_cell(c: SiftScopeListCubeCell) -> LcCellC {
     }
 }
 
-pub(super) fn build_lc_arm_plans(
+pub(super) fn build_lc_arm_plans<S: SlcRangeSource>(
     sp: &CScopeSpec,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     gi: usize,
     pf_str_mask: u8,
     rollup_arms: &[(u8, u8, u8)],
@@ -132,9 +137,9 @@ pub(super) fn build_lc_arm_plans(
     (arms, check_sub_overlap, skip_null_sub_dist_fact_base, arm_plans)
 }
 
-pub(super) fn prepare_lc_run(
+pub(super) fn prepare_lc_run<S: SlcRangeSource>(
     sp: &CScopeSpec,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
     inexact: &mut bool,
     fallback: &mut *const c_char,
@@ -485,9 +490,9 @@ impl<'a> DimValMapper<'a> {
     }
 }
 
-pub(super) fn list_cube_dim_run(
+pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
     keys: &[i64],
     clean: bool,
@@ -534,10 +539,12 @@ pub(super) fn list_cube_dim_run(
         else {
             return Ok(false);
         };
-        let (Ok(dict), Ok(dim_dict)) = (reader.read_dict(), reader.read_dim_dict()) else {
+        let (Ok(dict_owned), Ok(dim_dict_owned)) = (reader.read_dict(), reader.read_dim_dict()) else {
             st.inexact = true;
             return Ok(false);
         };
+        let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();
+        let dim_dict: Vec<&[u8]> = dim_dict_owned.iter().map(Vec::as_slice).collect();
         if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
             st.inexact = true;
             st.fallback = c"list cube derived dim state not initialized".as_ptr();

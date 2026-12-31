@@ -350,6 +350,7 @@ TESTING_REGRESS += col/f2/scope_list_cube_full_twolevel_shape
 TESTING_REGRESS += col/f2/scope_list_cube_member_subset_and_dims
 TESTING_REGRESS += col/f2/scope_list_cube_overall_month_subnull
 TESTING_REGRESS += col/f2/scope_list_cube_periods_lookup_twoscope
+TESTING_REGRESS += col/f2/scope_list_cube_range_read_buffers
 TESTING_REGRESS += col/f2/scope_list_cube_scale_and_opt_lookup
 TESTING_REGRESS += col/f2/scope_list_cube_twolevel_full_unlock
 TESTING_REGRESS += col/f2/scope_live

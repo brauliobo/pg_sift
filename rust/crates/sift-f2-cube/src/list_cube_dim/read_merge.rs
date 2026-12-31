@@ -9,76 +9,59 @@ use sift_host::{Host, SiftError};
 use super::{
     DimElemKey, DimPfKey, SIFT_SLCD_MAGIC, SIFT_SLCD_VER, SLCD_DESC_SIZE, SLCD_ELEM_CELL_SIZE, SLCD_HDR_SIZE,
     SLCD_KIND_INT, SLCD_MAX_DIMS, SiftScopeListCubeDimDesc, SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfCell,
-    SiftScopeListCubeDimPfKey, append_dim_trailer, decode_pf_blob_members, dim_is_complete, encode_dim_elem_key_cells,
-    encode_dim_pf_key_cells,
+    SiftScopeListCubeDimPfKey, append_dim_trailer, dim_is_complete, encode_dim_elem_key_cells, encode_dim_pf_key_cells,
 };
 use crate::le;
 use crate::list_cube::{
-    ListCubeReader, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_STRINGS, SIFT_SLC_MAX_VAL, SLC_KEY_ENTRY_SIZE,
-    SiftScopeListCubeGroup, SiftScopeListCubeKeyEntry, SlcDict, append_key_payload, bsearch_key_dir,
-    decompress_key_slice, fold_slc_cell,
+    ListCubeReader, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_STRINGS, SIFT_SLC_MAX_VAL, SiftScopeListCubeGroup,
+    SiftScopeListCubeKeyEntry, SlcDict, SlcRangeSource, append_key_payload, bsearch_key_dir, fold_slc_cell,
+};
+use crate::list_cube_io::{
+    decode_pf_blob_members, kdir_end_off, open_trailer_hdr, read_and_decompress_key_slice, read_decoded_vec,
+    read_dict_from_source, read_key_entry_at,
 };
 use crate::list_cube_merge::remap_lazy;
 use crate::list_cube_pf::fold_pf_cell;
 
 #[derive(Debug)]
-pub(crate) struct DimReader<'a> {
-    bytes: &'a [u8],
+pub(crate) struct DimReader {
     pub(crate) section_off: u64,
     pub(crate) dims: Vec<SiftScopeListCubeDimDesc>,
     nstrings: u32,
-    dict_off: usize,
+    dict_off: u64,
     dict_bytes: u64,
     n_elem_keys: u32,
-    elem_kdir_off: usize,
-    elem_payload_off: usize,
+    elem_kdir_off: u64,
+    elem_payload_off: u64,
     n_pf_keys: u32,
-    pf_kdir_off: usize,
-    pf_payload_off: usize,
+    pf_kdir_off: u64,
+    pf_payload_off: u64,
+    end_off: u64,
 }
 
-impl<'a> DimReader<'a> {
-    pub(crate) fn open(bytes: &'a [u8]) -> Result<Self, SiftError> {
-        if bytes.len() < 8 + SLCD_HDR_SIZE {
-            return Err(SiftError::corrupt_data("truncated SLCD trailer"));
-        }
-        let sec_len = bytes.len() - 8;
-        let slcd_off = le::u64_at(bytes, sec_len);
-        if slcd_off as usize + SLCD_HDR_SIZE > sec_len {
-            return Err(SiftError::corrupt_data("SLCD trailer offset out of range"));
-        }
-        let h = &bytes[slcd_off as usize..];
-        let (magic, ver, ndims) = (le::u32_at(h, 0), le::u16_at(h, 4), le::u16_at(h, 6));
-        let (nstrings, n_elem_keys, n_pf_keys) = (le::u32_at(h, 8), le::u32_at(h, 12), le::u32_at(h, 16));
-        let (dict_bytes, elem_payload_len) = (le::u64_at(h, 20), le::u64_at(h, 28));
+impl DimReader {
+    pub(crate) fn open(source: &impl SlcRangeSource) -> Result<Self, SiftError> {
+        let (slcd_off, sec_len, h) = open_trailer_hdr::<SLCD_HDR_SIZE>(source, source.len())?;
+        let (magic, ver, ndims) = (le::u32_at(&h, 0), le::u16_at(&h, 4), le::u16_at(&h, 6));
+        let (nstrings, n_elem_keys, n_pf_keys) = (le::u32_at(&h, 8), le::u32_at(&h, 12), le::u32_at(&h, 16));
+        let (dict_bytes, elem_payload_len) = (le::u64_at(&h, 20), le::u64_at(&h, 28));
         if magic != SIFT_SLCD_MAGIC || ver != SIFT_SLCD_VER || ndims == 0 || usize::from(ndims) > SLCD_MAX_DIMS {
             return Err(SiftError::corrupt_data("invalid SLCD header"));
         }
-        let dims_off = slcd_off as usize + SLCD_HDR_SIZE;
-        let dict_off = dims_off + usize::from(ndims) * SLCD_DESC_SIZE;
+        let dims_off = slcd_off + SLCD_HDR_SIZE as u64;
+        let dict_off = dims_off + (usize::from(ndims) * SLCD_DESC_SIZE) as u64;
         let elem_kdir_off = dict_off
-            .checked_add((nstrings as usize + 1) * 4)
-            .and_then(|v| v.checked_add(dict_bytes as usize))
+            .checked_add((u64::from(nstrings) + 1) * 4)
+            .and_then(|v| v.checked_add(dict_bytes))
             .ok_or_else(|| SiftError::corrupt_data("SLCD dict offset overflow"))?;
-        let elem_payload_off = elem_kdir_off
-            .checked_add((n_elem_keys as usize) * SLC_KEY_ENTRY_SIZE)
-            .ok_or_else(|| SiftError::corrupt_data("SLCD elem kdir overflow"))?;
+        let elem_payload_off = kdir_end_off(elem_kdir_off, n_elem_keys, sec_len)?;
         let pf_kdir_off = elem_payload_off
-            .checked_add(elem_payload_len as usize)
+            .checked_add(elem_payload_len)
             .ok_or_else(|| SiftError::corrupt_data("SLCD elem payload overflow"))?;
-        let pf_payload_off = pf_kdir_off
-            .checked_add((n_pf_keys as usize) * SLC_KEY_ENTRY_SIZE)
-            .ok_or_else(|| SiftError::corrupt_data("SLCD pf kdir overflow"))?;
-        if pf_payload_off > sec_len {
-            return Err(SiftError::corrupt_data("SLCD offsets exceed section length"));
-        }
-        let mut dims = Vec::with_capacity(usize::from(ndims));
-        for d in 0..usize::from(ndims) {
-            let at = dims_off + d * SLCD_DESC_SIZE;
-            dims.push(SiftScopeListCubeDimDesc::decode(&bytes[at..at + SLCD_DESC_SIZE])?);
-        }
+        let pf_payload_off = kdir_end_off(pf_kdir_off, n_pf_keys, sec_len)?;
+        let dims =
+            read_decoded_vec(source, dims_off, usize::from(ndims), SLCD_DESC_SIZE, SiftScopeListCubeDimDesc::decode)?;
         Ok(Self {
-            bytes: &bytes[..sec_len],
             section_off: slcd_off,
             dims,
             nstrings,
@@ -90,59 +73,22 @@ impl<'a> DimReader<'a> {
             n_pf_keys,
             pf_kdir_off,
             pf_payload_off,
+            end_off: sec_len,
         })
     }
 
-    pub(crate) fn read_dict(&self) -> Result<Vec<&'a [u8]>, SiftError> {
-        let n = self.nstrings as usize;
-        let data_start = self.dict_off + (n + 1) * 4;
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            let s0 = le::u32_at(self.bytes, self.dict_off + i * 4) as usize;
-            let s1 = le::u32_at(self.bytes, self.dict_off + (i + 1) * 4) as usize;
-            if s0 > s1 || s1 as u64 > self.dict_bytes {
-                return Err(SiftError::corrupt_data("invalid SLCD dict offset range"));
-            }
-            out.push(&self.bytes[data_start + s0..data_start + s1]);
-        }
-        Ok(out)
-    }
-
-    fn key_entry_in(&self, kdir_off: usize, nkeys: u32, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
-        if idx >= nkeys {
-            return Err(SiftError::corrupt_data("SLCD key index out of range"));
-        }
-        let at = kdir_off + (idx as usize) * SLC_KEY_ENTRY_SIZE;
-        SiftScopeListCubeKeyEntry::decode(&self.bytes[at..at + SLC_KEY_ENTRY_SIZE])
-    }
-
-    fn decompress_entry<'b>(
-        &'b self,
-        payload_off: usize,
-        limit: usize,
-        ke: &SiftScopeListCubeKeyEntry,
-        host: Option<&dyn Host>,
-        scratch: &'b mut Vec<u8>,
-    ) -> Result<&'b [u8], SiftError> {
-        let start = payload_off
-            .checked_add(ke.off as usize)
-            .ok_or_else(|| SiftError::corrupt_data("SLCD payload offset overflow"))?;
-        let end = start
-            .checked_add(ke.comp_len as usize)
-            .ok_or_else(|| SiftError::corrupt_data("SLCD payload end overflow"))?;
-        if end > limit {
-            return Err(SiftError::corrupt_data("SLCD key exceeds section"));
-        }
-        decompress_key_slice(self.bytes, start, end, ke, host, scratch)
+    pub(crate) fn read_dict(&self, source: &impl SlcRangeSource) -> Result<Vec<Vec<u8>>, SiftError> {
+        read_dict_from_source(source, self.dict_off, self.nstrings, self.dict_bytes)
     }
 
     pub(crate) fn read_elem_key(
         &self,
+        source: &impl SlcRangeSource,
         scope_key: i64,
         host: Option<&dyn Host>,
     ) -> Result<Vec<SiftScopeListCubeDimElemCell>, SiftError> {
         let Some(ke) = bsearch_key_dir(self.n_elem_keys, scope_key, |idx| {
-            self.key_entry_in(self.elem_kdir_off, self.n_elem_keys, idx)
+            read_key_entry_at(source, self.elem_kdir_off, self.n_elem_keys, idx)
         })?
         else {
             return Ok(Vec::new());
@@ -153,8 +99,7 @@ impl<'a> DimReader<'a> {
         if ke.raw_len as usize != (ke.ncells as usize) * SLCD_ELEM_CELL_SIZE {
             return Err(SiftError::corrupt_data("SLCD elem key length mismatch"));
         }
-        let mut scratch = Vec::new();
-        let raw = self.decompress_entry(self.elem_payload_off, self.pf_kdir_off, &ke, host, &mut scratch)?;
+        let raw = read_and_decompress_key_slice(source, self.elem_payload_off, self.pf_kdir_off, &ke, host)?;
         (0..ke.ncells as usize)
             .map(|c| SiftScopeListCubeDimElemCell::decode(&raw[c * SLCD_ELEM_CELL_SIZE..(c + 1) * SLCD_ELEM_CELL_SIZE]))
             .collect()
@@ -162,39 +107,40 @@ impl<'a> DimReader<'a> {
 
     pub(crate) fn read_pf_key(
         &self,
+        source: &impl SlcRangeSource,
         scope_key: i64,
         host: Option<&dyn Host>,
     ) -> Result<Option<SiftScopeListCubeDimPfKey>, SiftError> {
-        let Some(ke) =
-            bsearch_key_dir(self.n_pf_keys, scope_key, |idx| self.key_entry_in(self.pf_kdir_off, self.n_pf_keys, idx))?
+        let Some(ke) = bsearch_key_dir(self.n_pf_keys, scope_key, |idx| {
+            read_key_entry_at(source, self.pf_kdir_off, self.n_pf_keys, idx)
+        })?
         else {
             return Ok(None);
         };
-        let mut scratch = Vec::new();
-        let raw = self.decompress_entry(self.pf_payload_off, self.bytes.len(), &ke, host, &mut scratch)?;
-        let (members, mut off) = decode_pf_blob_members(raw)?;
+        let raw = read_and_decompress_key_slice(source, self.pf_payload_off, self.end_off, &ke, host)?;
+        let (members, mut off) = decode_pf_blob_members(&raw)?;
         let mut cells = Vec::with_capacity(ke.ncells as usize);
         for _ in 0..ke.ncells {
-            cells.push(SiftScopeListCubeDimPfCell::decode(raw, &mut off)?);
+            cells.push(SiftScopeListCubeDimPfCell::decode(&raw, &mut off)?);
         }
         Ok(Some(SiftScopeListCubeDimPfKey { members, cells }))
     }
 }
 
-struct DimMergeCtx<'a, 'b> {
+struct DimMergeCtx<'b> {
     out_dims: Vec<SiftScopeListCubeDimDesc>,
     dim_uni: SlcDict,
-    dim_dicts: Vec<Vec<&'a [u8]>>,
+    dim_dicts: Vec<Vec<Vec<u8>>>,
     dim_smaps: Vec<Vec<i32>>,
     out_groups: &'b [SiftScopeListCubeGroup],
     src_to_out: &'b [Vec<Option<u8>>],
-    reader_dicts: &'b [Vec<&'b [u8]>],
+    reader_dicts: &'b [Vec<Vec<u8>>],
     reader_smaps: &'b mut [Vec<i32>],
     unified: &'b mut SlcDict,
     dict_limit: usize,
 }
 
-impl<'a, 'b> DimMergeCtx<'a, 'b> {
+impl DimMergeCtx<'_> {
     fn remap_cell(
         &mut self,
         ri: usize,
@@ -221,7 +167,7 @@ impl<'a, 'b> DimMergeCtx<'a, 'b> {
             }
             if self.dim_smaps[ri][idx] == -1 {
                 self.dim_smaps[ri][idx] =
-                    self.dim_uni.intern(self.dim_dicts[ri][idx], SIFT_SLC_MAX_STRINGS).unwrap_or(-2);
+                    self.dim_uni.intern(&self.dim_dicts[ri][idx], SIFT_SLC_MAX_STRINGS).unwrap_or(-2);
             }
             if self.dim_smaps[ri][idx] < 0 {
                 self.out_dims[pos].complete = 0;
@@ -236,38 +182,39 @@ impl<'a, 'b> DimMergeCtx<'a, 'b> {
     }
 }
 
-fn stream_merge_dim_table<K: Copy + Eq + Hash + Ord, V>(
-    readers: &[&DimReader<'_>],
-    ctx: &mut DimMergeCtx<'_, '_>,
-    nkeys_of: impl Fn(&DimReader<'_>) -> u32,
-    key_at: impl Fn(&DimReader<'_>, u32) -> Result<i64, SiftError>,
+fn stream_merge_dim_table<S: SlcRangeSource, K: Copy + Eq + Hash + Ord, V>(
+    readers: &[(&DimReader, &S)],
+    ctx: &mut DimMergeCtx<'_>,
+    nkeys_of: impl Fn(&DimReader) -> u32,
+    key_at: impl Fn(&DimReader, &S, u32) -> Result<i64, SiftError>,
     host: Option<&dyn Host>,
     mut fold_reader: impl FnMut(
-        &mut DimMergeCtx<'_, '_>,
+        &mut DimMergeCtx<'_>,
         usize,
-        &DimReader<'_>,
+        &DimReader,
+        &S,
         i64,
         &mut HashMap<K, V>,
     ) -> Result<(), SiftError>,
-    mut keep_key: impl FnMut(&DimMergeCtx<'_, '_>, &K) -> bool,
+    mut keep_key: impl FnMut(&DimMergeCtx<'_>, &K) -> bool,
     mut encode: impl FnMut(&[(K, V)], &mut Vec<u8>),
 ) -> Result<(Vec<SiftScopeListCubeKeyEntry>, Vec<u8>), SiftError> {
     let mut pos = vec![0u32; readers.len()];
     let mut cur: Vec<Option<i64>> = readers
         .iter()
-        .map(|r| if nkeys_of(r) > 0 { key_at(r, 0).map(Some) } else { Ok(None) })
+        .map(|&(r, s)| if nkeys_of(r) > 0 { key_at(r, s, 0).map(Some) } else { Ok(None) })
         .collect::<Result<_, _>>()?;
     let (mut kdir, mut payload, mut raw) = (Vec::new(), Vec::new(), Vec::new());
     let mut cells: HashMap<K, V> = HashMap::new();
     while let Some(min_sk) = cur.iter().copied().flatten().min() {
         cells.clear();
-        for (ri, dr) in readers.iter().enumerate() {
+        for (ri, &(dr, src)) in readers.iter().enumerate() {
             if cur[ri] != Some(min_sk) {
                 continue;
             }
-            fold_reader(ctx, ri, dr, min_sk, &mut cells)?;
+            fold_reader(ctx, ri, dr, src, min_sk, &mut cells)?;
             pos[ri] += 1;
-            cur[ri] = if pos[ri] < nkeys_of(dr) { Some(key_at(dr, pos[ri])?) } else { None };
+            cur[ri] = if pos[ri] < nkeys_of(dr) { Some(key_at(dr, src, pos[ri])?) } else { None };
         }
         let mut entries: Vec<(K, V)> = cells.drain().filter(|(k, _)| keep_key(ctx, k)).collect();
         if !entries.is_empty() {
@@ -281,27 +228,29 @@ fn stream_merge_dim_table<K: Copy + Eq + Hash + Ord, V>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn merge_dim_trailers(
-    readers: &[ListCubeReader<'_>],
+pub(crate) fn merge_dim_trailers<S: SlcRangeSource>(
+    readers: &[ListCubeReader<S>],
     out_groups: &[SiftScopeListCubeGroup],
     src_to_out: &[Vec<Option<u8>>],
-    reader_dicts: &[Vec<&[u8]>],
+    reader_dicts: &[Vec<Vec<u8>>],
     reader_smaps: &mut [Vec<i32>],
     unified: &mut SlcDict,
     dict_limit: usize,
     host: Option<&dyn Host>,
     out: &mut Vec<u8>,
 ) -> Result<(), SiftError> {
-    let Some(dim_readers): Option<Vec<&DimReader<'_>>> = readers.iter().map(|r| r.dim.as_ref()).collect() else {
+    let Some(dim_readers): Option<Vec<(&DimReader, &S)>> =
+        readers.iter().map(|r| r.dim.as_ref().map(|d| (d, r.source()))).collect()
+    else {
         return Ok(());
     };
     if dim_readers.is_empty() {
         return Ok(());
     }
     let mut out_dims = Vec::new();
-    for &desc0 in &dim_readers[0].dims {
+    for &desc0 in &dim_readers[0].0.dims {
         let mut combined = desc0;
-        let all_have = dim_readers[1..].iter().all(|dr| {
+        let all_have = dim_readers[1..].iter().all(|&(dr, _)| {
             dr.dims
                 .iter()
                 .find(|d| d.dim_idx == desc0.dim_idx && d.dim_kind == desc0.dim_kind && d.leaf == desc0.leaf)
@@ -322,8 +271,8 @@ pub(crate) fn merge_dim_trailers(
 
     let mut dim_dicts = Vec::with_capacity(dim_readers.len());
     let mut dim_smaps = Vec::with_capacity(dim_readers.len());
-    for dr in &dim_readers {
-        let d = dr.read_dict()?;
+    for &(dr, src) in &dim_readers {
+        let d = dr.read_dict(src)?;
         dim_smaps.push(vec![-1i32; d.len()]);
         dim_dicts.push(d);
     }
@@ -344,10 +293,10 @@ pub(crate) fn merge_dim_trailers(
         &dim_readers,
         &mut ctx,
         |r| r.n_elem_keys,
-        |r, i| r.key_entry_in(r.elem_kdir_off, r.n_elem_keys, i).map(|ke| ke.scope_key),
+        |r, src, i| read_key_entry_at(src, r.elem_kdir_off, r.n_elem_keys, i).map(|ke| ke.scope_key),
         host,
-        |ctx, ri, dr, min_sk, cells| {
-            for dc in dr.read_elem_key(min_sk, host)? {
+        |ctx, ri, dr, src, min_sk, cells| {
+            for dc in dr.read_elem_key(src, min_sk, host)? {
                 let c = &dc.cell;
                 if let Some((group_idx, nval, dim_val, str_id)) =
                     ctx.remap_cell(ri, c.group_idx, dc.dim_idx, dc.dim_val, &c.str_id)
@@ -367,10 +316,10 @@ pub(crate) fn merge_dim_trailers(
         &dim_readers,
         &mut ctx,
         |r| r.n_pf_keys,
-        |r, i| r.key_entry_in(r.pf_kdir_off, r.n_pf_keys, i).map(|ke| ke.scope_key),
+        |r, src, i| read_key_entry_at(src, r.pf_kdir_off, r.n_pf_keys, i).map(|ke| ke.scope_key),
         host,
-        |ctx, ri, dr, min_sk, cells| {
-            let Some(pk) = dr.read_pf_key(min_sk, host)? else {
+        |ctx, ri, dr, src, min_sk, cells| {
+            let Some(pk) = dr.read_pf_key(src, min_sk, host)? else {
                 return Ok(());
             };
             for dc in &pk.cells {

@@ -26,7 +26,6 @@ use sift_f2_agg::scope::exec::{
 use sift_f2_agg::scope::exec_ext::window_to_span;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::list_cube::ListCubeReader;
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
@@ -186,14 +185,9 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         }
         let clean = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc);
-        let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc) else {
+        let Some(reader) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_open(sc, false) else {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
-            return Ok(false);
-        };
-        let Ok(reader) = ListCubeReader::open(&raw) else {
-            st.inexact = true;
-            st.fallback = c"list cube section is corrupt".as_ptr();
             return Ok(false);
         };
         if sp.ngroup_dims > 0 {
@@ -224,7 +218,7 @@ pub unsafe fn list_cube_run(
                 st_ptr,
                 sc,
                 &reader,
-                base_dict,
+                &base_dict,
                 keys,
                 bound,
                 need_elem,
@@ -237,7 +231,7 @@ pub unsafe fn list_cube_run(
                 &aggs,
             );
         }
-        let dict = base_dict;
+        let dict: Vec<&[u8]> = base_dict.iter().map(Vec::as_slice).collect();
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {

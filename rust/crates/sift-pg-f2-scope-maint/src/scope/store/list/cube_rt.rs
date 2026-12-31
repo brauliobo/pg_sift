@@ -4,7 +4,6 @@ use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sif
 use crate::host::{
     sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate,
     sift_rs_slc_builder_new, sift_rs_slc_builder_set_day_bucketed, sift_rs_slc_builder_set_group_bins,
-    sift_rs_slc_read_header,
 };
 use crate::scope::store::cfg::rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_predicate_filter, sift_f2b_hook_cfg_predicate_want,
@@ -33,7 +32,7 @@ use crate::scope::store::scan_rt::{
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::scope::store::types::CScopeCursor;
-use crate::shared::{CListCubeGroup, CListCubeHdr};
+use crate::shared::CListCubeGroup;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -662,50 +661,69 @@ pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const ScopeHandle) -> bool 
             && !(p.meta_dual_excl && !p.meta_excl_covered)
     }
 }
-pub fn sift_f2b_hook_list_cube_read_raw(sc: &ScopeHandle, member: bool) -> Option<Vec<u8>> {
+#[derive(Copy, Clone, Debug)]
+pub struct ScopeSectionSlcSource {
+    sec: crate::cube::abi::SiftScopeSectionC,
+}
+
+impl sift_f2_cube::list_cube::SlcRangeSource for ScopeSectionSlcSource {
+    #[inline]
+    fn len(&self) -> u64 {
+        self.sec.len
+    }
+
+    #[inline]
+    fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+        if dst.is_empty() {
+            return Ok(());
+        }
+        let end = off
+            .checked_add(dst.len() as u64)
+            .ok_or_else(|| sift_host::SiftError::corrupt_data("SLC range offset overflow"))?;
+        if end > self.sec.len {
+            return Err(sift_host::SiftError::corrupt_data("SLC range out of bounds"));
+        }
+        crate::scope::store::section_read_bytes(ptr::from_ref(&self.sec).cast(), off, dst)
+    }
+}
+
+pub fn sift_f2b_hook_list_cube_open(
+    sc: &ScopeHandle,
+    member: bool,
+) -> Option<sift_f2_cube::list_cube::ListCubeReader<ScopeSectionSlcSource>> {
     let (flag, sec) = if member {
-        (SIFT_SMETA_MEMBER_LIST_CUBE, &sc.meta.member_list_cube)
+        (SIFT_SMETA_MEMBER_LIST_CUBE, sc.meta.member_list_cube)
     } else {
-        (SIFT_SMETA_LIST_CUBE, &sc.meta.list_cube)
+        (SIFT_SMETA_LIST_CUBE, sc.meta.list_cube)
     };
     if (sc.meta.hdr.flags & flag) == 0 || sec.len == 0 {
         return None;
     }
-    let mut raw = vec![0u8; sec.len as usize];
-    crate::scope::store::section_read_bytes(ptr::from_ref(sec).cast(), 0, &mut raw).ok()?;
-    Some(raw)
+    sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource { sec }).ok()
 }
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,
     out_ptr: *mut CSiftF2ScopeLayout,
 ) -> Result<(), sift_host::SiftError> {
-    let (ok, has_mlc, out, raw, lch, lcg) = unsafe {
+    let (reader_opt, has_mlc, out) = unsafe {
         let (meta, out) = (&*meta_ptr, &mut *out_ptr);
         out.nlist_cubes = 0;
         if (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || meta.list_cube.len == 0 {
             return Ok(());
         }
-        let mut raw = vec![0u8; meta.list_cube.len as usize];
-        crate::scope::store::section_read_bytes((&raw const meta.list_cube).cast(), 0, &mut raw)?;
-        let mut lch = CListCubeHdr::default();
-        let mut lcg = [CListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let ok =
-            sift_rs_slc_read_header(opt_slice(raw.as_ptr(), raw.len()), raw.len() as u64, &mut lch, lcg.as_mut_ptr());
+        let reader_opt =
+            sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource { sec: meta.list_cube }).ok();
         let has_mlc = (meta.hdr.flags & SIFT_SMETA_MEMBER_LIST_CUBE) != 0 && meta.member_list_cube.len > 0;
-        (ok, has_mlc, out, raw, lch, lcg)
+        (reader_opt, has_mlc, out)
     };
-    let _ = raw;
-    if ok {
-        let n = usize::from(lch.ngroups).min(4);
-        let has_pf = lch.version == sift_f2_cube::list_cube_pf::SIFT_SLC_VER_V2
-            && (lch.flags & sift_f2_cube::list_cube_pf::SIFT_SLC_FLAG_DAY_BUCKET) != 0
-            && (lch.flags & sift_f2_cube::list_cube_pf::SIFT_SLC_FLAG_PER_FACT) != 0;
-        let has_dim = lch.version == sift_f2_cube::list_cube_pf::SIFT_SLC_VER_V2
-            && (lch.flags & sift_f2_cube::list_cube_dim::SIFT_SLC_FLAG_DIM) != 0;
+    if let Some(reader) = reader_opt {
+        let n = reader.groups.len().min(4);
+        let has_pf = reader.is_day_bucketed() && reader.has_per_fact();
+        let has_dim = reader.has_dim();
         let extra_bits =
             if has_pf { 4u8 } else { 0u8 } | if has_dim { 8u8 } else { 0u8 } | if has_mlc { 16u8 } else { 0u8 };
         out.nlist_cubes = n as u8;
-        for (dst, src) in out.list_cubes.iter_mut().zip(lcg.iter()).take(n) {
+        for (dst, src) in out.list_cubes.iter_mut().zip(reader.groups.iter()).take(n) {
             dst.parent_leaf = src.parent_leaf;
             dst.nstr = src.nstr;
             dst.nval = src.nval;

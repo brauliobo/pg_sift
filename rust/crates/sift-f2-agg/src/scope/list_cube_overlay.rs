@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
-use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell};
+use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell, SlcRangeSource};
 use sift_f2_cube::list_cube_pf::{SIFT_SLC_PF_BINS, SiftScopeListCubePfCell};
 use sift_host::{Host, SiftError};
 
@@ -424,14 +424,70 @@ pub fn extend_dict<'a>(unified: &mut Vec<&'a [u8]>, extra: &[&'a [u8]]) -> Vec<i
     remap
 }
 
+struct OverlayFoldCtx<'a> {
+    tab: OverlayLcTable,
+    overlay: &'a OverlayMemberMask<'a>,
+    params: &'a OverlayFoldParams<'a>,
+    host: Option<&'a dyn Host>,
+    need_minmax: bool,
+}
+
+impl OverlayFoldCtx<'_> {
+    fn fold_source<S: SlcRangeSource>(
+        &mut self,
+        rdr: &ListCubeReader<S>,
+        sk: i64,
+        gi: u8,
+        remap: Option<&[i32]>,
+        subtract: bool,
+        is_base: bool,
+    ) -> bool {
+        if self.params.need_elem {
+            let Ok(cells) = rdr.read_key(sk, self.host) else { return false };
+            if !self.tab.fold_elem_cells(
+                sk,
+                &cells,
+                gi,
+                self.params,
+                remap,
+                subtract,
+                self.need_minmax,
+                !self.params.need_pf,
+            ) {
+                return false;
+            }
+        }
+        if self.params.need_pf {
+            let Ok(pf_opt) = rdr.read_pf_key(sk, self.host) else { return false };
+            if let Some(pk) = pf_opt
+                && !self.tab.fold_pf_cells(
+                    sk,
+                    &pk.members,
+                    &pk.cells,
+                    gi,
+                    self.params,
+                    remap,
+                    subtract,
+                    is_base,
+                    self.need_minmax,
+                    self.overlay,
+                )
+            {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// Folds `base_reader` plus optional `add_reader` / `sub_reader` delta overlays
 /// over `keys`. Returns `Ok(None)` when the overlay cannot produce an exact
 /// result (caller falls back to raw scan).
 #[allow(clippy::too_many_arguments)]
-pub fn fold_list_cube_with_overlay<'a>(
-    base_reader: &ListCubeReader<'a>,
-    add_reader: Option<&ListCubeReader<'a>>,
-    sub_reader: Option<&ListCubeReader<'a>>,
+pub fn fold_list_cube_with_overlay<B: SlcRangeSource, O: SlcRangeSource>(
+    base_reader: &ListCubeReader<B>,
+    add_reader: Option<&ListCubeReader<O>>,
+    sub_reader: Option<&ListCubeReader<O>>,
     add_remap: Option<&[i32]>,
     sub_remap: Option<&[i32]>,
     overlay: &OverlayMemberMask<'_>,
@@ -441,60 +497,27 @@ pub fn fold_list_cube_with_overlay<'a>(
     keys_read: &mut u64,
     mut check_interrupts: impl FnMut() -> Result<(), SiftError>,
 ) -> Result<Option<OverlayLcResult>, SiftError> {
-    let need_minmax = params.aggs.iter().any(|a| a.kind == SAGG_MIN || a.kind == SAGG_MAX);
     let want_dist_mem = params.need_pf && params.aggs.iter().any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
-    let mut tab = OverlayLcTable::new(params.aggs.len());
-    let sources: [(Option<&ListCubeReader<'a>>, u8, Option<&[i32]>, bool, bool); 3] = [
-        (Some(base_reader), params.lc_group_idx, None, false, true),
-        (add_reader, 0, add_remap, false, false),
-        (sub_reader, 0, sub_remap, true, false),
-    ];
-
+    let mut ctx = OverlayFoldCtx {
+        tab: OverlayLcTable::new(params.aggs.len()),
+        overlay,
+        params,
+        host,
+        need_minmax: params.aggs.iter().any(|a| a.kind == SAGG_MIN || a.kind == SAGG_MAX),
+    };
     for &sk in keys {
         check_interrupts()?;
         *keys_read += 1;
-
-        if params.need_elem {
-            for &(rdr_opt, gi, remap, subtract, _) in &sources {
-                let Some(rdr) = rdr_opt else {
-                    continue;
-                };
-                let Ok(cells) = rdr.read_key(sk, host) else {
-                    return Ok(None);
-                };
-                if !tab.fold_elem_cells(sk, &cells, gi, params, remap, subtract, need_minmax, !params.need_pf) {
-                    return Ok(None);
-                }
-            }
+        if !ctx.fold_source(base_reader, sk, params.lc_group_idx, None, false, true) {
+            return Ok(None);
         }
-
-        if params.need_pf {
-            for &(rdr_opt, gi, remap, subtract, is_base) in &sources {
-                let Some(rdr) = rdr_opt else {
-                    continue;
-                };
-                let Ok(pf_opt) = rdr.read_pf_key(sk, host) else {
-                    return Ok(None);
-                };
-                if let Some(pk) = pf_opt
-                    && !tab.fold_pf_cells(
-                        sk,
-                        &pk.members,
-                        &pk.cells,
-                        gi,
-                        params,
-                        remap,
-                        subtract,
-                        is_base,
-                        need_minmax,
-                        overlay,
-                    )
-                {
-                    return Ok(None);
-                }
+        for (rdr_opt, remap, sub) in [(add_reader, add_remap, false), (sub_reader, sub_remap, true)] {
+            if let Some(rdr) = rdr_opt
+                && !ctx.fold_source(rdr, sk, 0, remap, sub, false)
+            {
+                return Ok(None);
             }
         }
     }
-
-    Ok(tab.finish(want_dist_mem))
+    Ok(ctx.tab.finish(want_dist_mem))
 }

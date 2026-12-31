@@ -48,6 +48,7 @@ pub mod host_abi_types;
 pub mod l1_dayindex;
 pub mod list_cube;
 pub mod list_cube_dim;
+mod list_cube_io;
 mod list_cube_merge;
 pub mod list_cube_pf;
 mod list_cube_spill;

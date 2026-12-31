@@ -5,15 +5,15 @@ use sift_f2_agg::scope::exec::{LcAggAccC, LcAggDescC, LcGroupKeyC};
 use sift_f2_agg::scope::list_cube_overlay::{
     OverlayFoldParams, OverlayMemberMask, extend_dict, fold_list_cube_with_overlay,
 };
-use sift_f2_cube::list_cube::ListCubeReader;
+use sift_f2_cube::list_cube::{ListCubeReader, SlcRangeSource};
 use sift_host::SiftError;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn run_list_cube_overlay<'a>(
+pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
-    reader: &ListCubeReader<'a>,
-    base_dict: Vec<&'a [u8]>,
+    reader: &ListCubeReader<S>,
+    base_dict: &[Vec<u8>],
     keys: &[i64],
     bound: bool,
     need_elem: bool,
@@ -81,25 +81,23 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
             },
             None => None,
         };
-        let mut dict = base_dict;
-        let add_remap = if let Some(ref ar) = add_reader {
-            let Ok(ad) = ar.read_dict() else {
-                st.inexact = true;
-                return Ok(false);
-            };
-            Some(extend_dict(&mut dict, &ad))
-        } else {
-            None
+        let mut dict: Vec<&[u8]> = base_dict.iter().map(Vec::as_slice).collect();
+        let read_opt_dict = |r: Option<&ListCubeReader<&[u8]>>| -> Option<Option<Vec<Vec<u8>>>> {
+            r.map(|rdr| rdr.read_dict()).transpose().ok()
         };
-        let sub_remap = if let Some(ref sr) = sub_reader {
-            let Ok(sd) = sr.read_dict() else {
-                st.inexact = true;
-                return Ok(false);
-            };
-            Some(extend_dict(&mut dict, &sd))
-        } else {
-            None
+        let (Some(add_dict), Some(sub_dict)) = (read_opt_dict(add_reader.as_ref()), read_opt_dict(sub_reader.as_ref()))
+        else {
+            st.inexact = true;
+            return Ok(false);
         };
+        fn extend_opt<'a>(dict: &mut Vec<&'a [u8]>, d: Option<&'a [Vec<u8>]>) -> Option<Vec<i32>> {
+            d.map(|v| {
+                let refs: Vec<&'a [u8]> = v.iter().map(Vec::as_slice).collect();
+                extend_dict(dict, &refs)
+            })
+        }
+        let add_remap = extend_opt(&mut dict, add_dict.as_deref());
+        let sub_remap = extend_opt(&mut dict, sub_dict.as_deref());
         let work_cx = pg_mcxt_create(core::ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {

@@ -6,8 +6,10 @@ const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 pub use crate::scope::store::list::cube_overlay::ListCubeDeltaOverlay;
 use crate::scope::store::list::cube_overlay::sift_f2b_hook_list_cube_overlay;
 use crate::scope::store::list::cube_rt::{
-    sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean, sift_f2b_hook_list_cube_read_raw,
+    ScopeSectionSlcSource, sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
+    sift_f2b_hook_list_cube_open,
 };
+use sift_f2_cube::list_cube::ListCubeReader;
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut sift_abi::HostIndexScan,
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -30,11 +32,11 @@ pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> b
     }
     unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
 }
-pub unsafe fn sift_f2_scope_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
-    unsafe { sc.cast::<ScopeHandle>().as_ref() }.and_then(|sc| sift_f2b_hook_list_cube_read_raw(sc, false))
-}
-pub unsafe fn sift_f2_scope_member_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
-    unsafe { sc.cast::<ScopeHandle>().as_ref() }.and_then(|sc| sift_f2b_hook_list_cube_read_raw(sc, true))
+pub unsafe fn sift_f2_scope_list_cube_open(
+    sc: *const sift_abi::HostScope,
+    member: bool,
+) -> Option<ListCubeReader<ScopeSectionSlcSource>> {
+    unsafe { sc.cast::<ScopeHandle>().as_ref() }.and_then(|sc| sift_f2b_hook_list_cube_open(sc, member))
 }
 pub unsafe fn sift_f2_scope_list_cube_overlay(
     sc: *const sift_abi::HostScope,

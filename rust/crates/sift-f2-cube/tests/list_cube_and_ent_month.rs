@@ -3,7 +3,7 @@ mod common;
 use common::TestLz4Host;
 use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SLC_CELL_SIZE, SLC_GROUP_SIZE, SLC_HDR_SIZE, SLC_KEY_ENTRY_SIZE,
-    SiftScopeListCubeGroup, merge_list_cubes,
+    SiftScopeListCubeGroup, SlcRangeSource, merge_list_cubes,
 };
 
 #[test]
@@ -58,12 +58,12 @@ fn slc1_list_cube_build_read_invalidate_and_merge() {
     assert_eq!(reader.groups[0].complete, 1);
     assert_eq!(reader.groups[1].complete, 0); // ANDed across sources!
     let dict = reader.read_dict().unwrap();
-    assert!(dict.contains(&b"breakfast".as_slice()));
-    assert!(dict.contains(&b"spa".as_slice()));
+    assert!(dict.iter().any(|s| s.as_slice() == b"breakfast"));
+    assert!(dict.iter().any(|s| s.as_slice() == b"spa"));
 
     let cells_100 = reader.read_key(100, Some(&host)).unwrap();
     assert_eq!(cells_100.len(), 2); // breakfast + pool for group 0 (group 1 dropped)
-    let bf_id = dict.iter().position(|&s| s == b"breakfast").unwrap() as i32;
+    let bf_id = dict.iter().position(|s| s == b"breakfast").unwrap() as i32;
     let bf_cell = cells_100.iter().find(|c| c.str_id[0] == bf_id).unwrap();
     assert_eq!(bf_cell.elem_count, 21); // 20 from src1 + 1 from src2
     assert_eq!(bf_cell.val_count[0], 21);
@@ -361,7 +361,7 @@ fn slc2_dim_trailer_roundtrip_spill_and_merge() {
     assert!(r1.has_per_fact());
     assert!(r1.has_dim());
     assert_eq!(r1.dim_descs().unwrap().len(), 2);
-    assert_eq!(r1.read_dim_dict().unwrap(), vec![b"alpha".as_slice()]);
+    assert_eq!(r1.read_dim_dict().unwrap(), vec![b"alpha".to_vec()]);
     assert_eq!(r1.read_dim_elem_key(10, Some(&host)).unwrap().len(), 4);
     let pf = r1.read_dim_pf_key(10, Some(&host)).unwrap().unwrap();
     assert_eq!(pf.members, vec![1, 2]);
@@ -388,4 +388,71 @@ fn slc2_dim_trailer_roundtrip_spill_and_merge() {
     assert_eq!(rm.read_dim_dict().unwrap().len(), 2);
     let mpf = rm.read_dim_pf_key(10, Some(&host)).unwrap().unwrap();
     assert_eq!(mpf.members, vec![1, 2, 3]);
+}
+
+#[test]
+fn slc_range_source_reads_only_requested_key() {
+    use core::cell::Cell;
+    use sift_f2_cube::list_cube_dim::{SLCD_KIND_INT, SiftScopeListCubeDimDesc, SlcDimVal};
+    struct CountingSlice<'a> {
+        buf: &'a [u8],
+        bytes_read: Cell<u64>,
+    }
+    impl SlcRangeSource for &CountingSlice<'_> {
+        fn len(&self) -> u64 {
+            self.buf.len() as u64
+        }
+        fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+            self.bytes_read.set(self.bytes_read.get() + dst.len() as u64);
+            self.buf.read_at(off, dst)
+        }
+    }
+
+    let host = TestLz4Host::default();
+    let g = SiftScopeListCubeGroup {
+        parent_leaf: 1,
+        nstr: 2,
+        nval: 1,
+        complete: 1,
+        str_leaf: [2, 3, 0],
+        val_leaf: [4, 0],
+        val_is_float: [1, 0],
+    };
+    let dims = [SiftScopeListCubeDimDesc { dim_idx: 0, dim_kind: SLCD_KIND_INT, complete: 1, pad: 0, leaf: 5 }];
+    let mut b = ListCubeBuilder::new(&[g]);
+    b.set_day_bucketed(true);
+    b.set_group_bins(0, 0, [6.0, 8.0]);
+    b.configure_dims(&dims);
+    for sk in 1..=40i64 {
+        for day in 1..=30i32 {
+            let cat = format!("C{}", (sk + i64::from(day)) % 6);
+            let sub = format!("S{}", (sk * 3 + i64::from(day)) % 4);
+            b.add_fact_with_dims(
+                0,
+                sk,
+                sk * 10 + i64::from(day % 2),
+                day,
+                &[[Some(cat.as_bytes()), Some(sub.as_bytes()), None]],
+                &[[Some(5.0 + f64::from(day % 5)), None]],
+                &[(0, SlcDimVal::Int(Some(100 + i64::from(day % 3))))],
+            );
+        }
+    }
+    let raw = b.finish(Some(&host)).unwrap().unwrap();
+    let src = CountingSlice { buf: &raw, bytes_read: Cell::new(0) };
+    let r = ListCubeReader::open_source(&src).unwrap();
+    assert!(src.bytes_read.get() < 512, "open_source read {} bytes", src.bytes_read.get());
+    let _dict = r.read_dict().unwrap();
+    let _dim_dict = r.read_dim_dict().unwrap();
+    let cells = r.read_key(17, Some(&host)).unwrap();
+    let pf = r.read_pf_key(17, Some(&host)).unwrap().unwrap();
+    let de = r.read_dim_elem_key(17, Some(&host)).unwrap();
+    let dp = r.read_dim_pf_key(17, Some(&host)).unwrap().unwrap();
+    assert!(!cells.is_empty() && !pf.cells.is_empty() && !de.is_empty() && !dp.cells.is_empty());
+    assert!(
+        src.bytes_read.get() * 10 < raw.len() as u64,
+        "1-key read touched {} bytes out of {} total",
+        src.bytes_read.get(),
+        raw.len()
+    );
 }

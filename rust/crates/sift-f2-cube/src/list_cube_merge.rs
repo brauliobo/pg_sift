@@ -15,7 +15,7 @@ use crate::list_cube_pf::{
 
 pub(crate) fn remap_lazy(
     src: &[i32; SIFT_SLC_MAX_STR],
-    dict: &[&[u8]],
+    dict: &[Vec<u8>],
     smap: &mut [i32],
     uni: &mut SlcDict,
     dict_limit: usize,
@@ -31,7 +31,7 @@ pub(crate) fn remap_lazy(
                 return None;
             }
             if smap[idx] == -1 {
-                smap[idx] = uni.intern(dict[idx], dict_limit).unwrap_or(-2);
+                smap[idx] = uni.intern(&dict[idx], dict_limit).unwrap_or(-2);
             }
             if smap[idx] < 0 {
                 return None;
@@ -114,7 +114,7 @@ pub fn merge_list_cubes(sources: &[&[u8]], host: Option<&dyn Host>) -> Result<Op
 
     let dict_limit = SIFT_SLC_MAX_STRINGS * SIFT_SLC_MAX_GROUPS;
     let mut unified = SlcDict::default();
-    let mut reader_dicts: Vec<Vec<&[u8]>> = Vec::with_capacity(readers.len());
+    let mut reader_dicts: Vec<Vec<Vec<u8>>> = Vec::with_capacity(readers.len());
     let mut reader_smaps: Vec<Vec<i32>> = Vec::with_capacity(readers.len());
     for r in &readers {
         let dict = r.read_dict()?;
@@ -189,7 +189,7 @@ pub fn merge_list_cubes(sources: &[&[u8]], host: Option<&dyn Host>) -> Result<Op
         let mut pf_cur: Vec<Option<i64>> = readers
             .iter()
             .map(|r| match r.pf {
-                Some(ref pf) if pf.nkeys > 0 => pf.key_entry(0).map(|ke| Some(ke.scope_key)),
+                Some(ref pf) if pf.nkeys > 0 => pf.key_entry(r.source(), 0).map(|ke| Some(ke.scope_key)),
                 _ => Ok(None),
             })
             .collect::<Result<_, _>>()?;
@@ -207,7 +207,8 @@ pub fn merge_list_cubes(sources: &[&[u8]], host: Option<&dyn Host>) -> Result<Op
                     pf_cur[ri] = None;
                     continue;
                 };
-                if let Some(pk) = pf.read_key(min_sk, host)? {
+                let src = readers[ri].source();
+                if let Some(pk) = pf.read_key(src, min_sk, host)? {
                     for cell in &pk.cells {
                         let Some(out_gi) = src_to_out[ri].get(usize::from(cell.group_idx)).copied().flatten() else {
                             continue;
@@ -238,7 +239,7 @@ pub fn merge_list_cubes(sources: &[&[u8]], host: Option<&dyn Host>) -> Result<Op
                     }
                 }
                 pf_pos[ri] += 1;
-                pf_cur[ri] = if pf_pos[ri] < pf.nkeys { Some(pf.key_entry(pf_pos[ri])?.scope_key) } else { None };
+                pf_cur[ri] = if pf_pos[ri] < pf.nkeys { Some(pf.key_entry(src, pf_pos[ri])?.scope_key) } else { None };
             }
             if !pf_key_cells.is_empty() {
                 let mut entries: Vec<(SlcPfCellKey, SlcPfCellAcc)> =

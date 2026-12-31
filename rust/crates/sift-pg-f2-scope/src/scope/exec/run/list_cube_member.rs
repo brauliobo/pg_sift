@@ -20,7 +20,7 @@ use sift_f2_agg::scope::exec::{
 };
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_KEY, SCOPE_COL_LOOKUP, SCOPE_COL_MONTH, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
-use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell};
+use sift_f2_cube::list_cube::{ListCubeReader, SiftScopeListCubeCell, SlcRangeSource};
 use sift_f2_cube::shape::{scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first};
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
@@ -86,9 +86,9 @@ fn resolve_time_bounds(w: &ScopeMonthWindowC, is_day: bool) -> Result<(i32, i32)
     Ok((w.first, w.last))
 }
 
-fn validate_pf_plan(
+fn validate_pf_plan<S: SlcRangeSource>(
     sp: &crate::shared::CScopeSpec,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     rollup_arms: &[(u8, u8)],
     aggs: &[LcAggDescC],
 ) -> Result<(u8, Option<usize>), *const c_char> {
@@ -154,9 +154,9 @@ fn validate_pf_plan(
     Ok((pf_mask, val_nn_vidx))
 }
 
-fn prepare_member_plan(
+fn prepare_member_plan<S: SlcRangeSource>(
     sp: &crate::shared::CScopeSpec,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
 ) -> Result<MemberLcPlan, *const c_char> {
     let gi = usize::from(sp.lc_group_idx);
@@ -199,9 +199,9 @@ fn remap_filter_for_arm(
     out
 }
 
-fn build_member_arm_plans(
+fn build_member_arm_plans<S: SlcRangeSource>(
     sp: &crate::shared::CScopeSpec,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     flts: &[LcFilterDescC],
     plan: &MemberLcPlan,
 ) -> Vec<MemberArmPlan> {
@@ -227,9 +227,9 @@ fn build_member_arm_plans(
         .collect()
 }
 
-fn fold_member_cells(
+fn fold_member_cells<S: SlcRangeSource>(
     tab: &mut ListCubeExecTable,
-    reader: &ListCubeReader<'_>,
+    reader: &ListCubeReader<S>,
     mid: i64,
     w: &ScopeMonthWindowC,
     sp: &crate::shared::CScopeSpec,
@@ -336,20 +336,18 @@ pub fn list_cube_member_run(
         if !crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc) {
             return fail(st, c"member list cube requires clean summary".as_ptr());
         }
-        let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_member_list_cube_read_raw(sc) else {
+        let Some(reader) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_open(sc, true) else {
             return fail(st, ERR_MLC_MISSING.as_ptr());
-        };
-        let Ok(reader) = ListCubeReader::open(&raw) else {
-            return fail(st, c"member list cube section is corrupt".as_ptr());
         };
         let plan = match prepare_member_plan(sp, &reader, w) {
             Ok(p) => p,
             Err(msg) => return fail(st, msg),
         };
-        let Ok(dict) = reader.read_dict() else {
+        let Ok(dict_owned) = reader.read_dict() else {
             st.inexact = true;
             return Ok(false);
         };
+        let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();
 
         let spec_v = SpecView::new(sp);
         let ndim_cols = spec_v
