@@ -399,7 +399,7 @@ pub fn input_init_table(a2: *mut sift_abi::PgNode, a3: *mut sift_abi::PgNode) ->
     Ok(())
 }
 pub fn input_bind(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(sift_agg_input_bind as *mut sift_abi::PgNode, a0, a1)?;
+    unsafe { sift_agg_input_bind(a0.cast(), a1.cast()) };
     Ok(())
 }
 pub fn estate_es_param_list_info(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -415,7 +415,7 @@ pub fn star_shape_of(
     a2: u64,
     a3: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_int_u64_ptr(sift_star_shape_of as *mut sift_abi::PgNode, a0.cast_mut(), a1, a2, a3)?;
+    unsafe { crate::plan::scope::scan_shell::shape_of_impl(&*a0.cast_mut().cast(), a1 as usize, a2, a3.cast()) }?;
     Ok(())
 }
 pub fn star_dim_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {

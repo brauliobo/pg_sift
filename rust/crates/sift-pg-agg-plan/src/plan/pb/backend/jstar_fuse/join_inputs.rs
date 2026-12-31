@@ -181,11 +181,7 @@ pub(crate) fn residuals(
     if pt0.is_null() {
         return Ok(None);
     }
-    let pt = crate::plan::host::invoke::ptr_ptr_ptr(
-        sift_agg_unnest_path_members as *mut sift_abi::PgNode,
-        c,
-        (&raw mut rs).cast(),
-    )?;
+    let pt = crate::plan::unnest::path::unnest_path_members_inner(c, (&raw mut rs).cast())?;
     let op0 = list_node(pt.cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);

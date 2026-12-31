@@ -274,13 +274,7 @@ pub fn card_scope_rows(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode
     {
         let mut ex = false;
         Ok([
-            invoke::f64_ptr_ptr_u32_ptr(
-                sift_card_scope_rows as *mut sift_abi::PgNode,
-                a,
-                g(0),
-                (g(1)) as usize as u64,
-                (&raw mut ex).cast(),
-            )?,
+            unsafe { sift_card_scope_rows(a.cast(), g(0).cast(), g(1) as usize as u32, &raw mut ex) }.to_bits(),
             0,
             0,
             0,
@@ -330,7 +324,7 @@ pub fn set_aggscansrc_router_fields(
 pub fn star_dim_try(a: *mut sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     {
-        let d = invoke::ptr_ptr_int(sift_agg_star_dim_try as *mut sift_abi::PgNode, a, g(0))?;
+        let d = unsafe { sift_agg_star_dim_try(a.cast(), g(0) as i32) }.cast_mut().cast::<sift_abi::PgNode>();
         if d.is_null() {
             return Ok([0; 4]);
         }

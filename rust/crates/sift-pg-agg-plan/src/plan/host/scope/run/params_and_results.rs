@@ -198,14 +198,8 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             Ok(true)
         }
         10 if a.kind == 11 => {
-            let mut col = [0u64; 16];
-            crate::plan::host::invoke::bool_u32_i32_ptr(
-                sift_agg_vec_type as *mut sift_abi::PgNode,
-                a.value,
-                a.flags,
-                col.as_mut_ptr().cast(),
-            )?;
-            a.kind = fd_get(col.as_ptr().cast(), FD_SIFTAGGINCOL_SCALE) as i64;
+            let layout = sift_agg_vexpr::agg_root::agg_vec_type_decode(a.value as u32, a.flags as i32);
+            a.kind = layout.map_or(0, |(_, _, scale)| i64::from(scale));
             Ok(true)
         }
         11 if a.kind == 3 => {

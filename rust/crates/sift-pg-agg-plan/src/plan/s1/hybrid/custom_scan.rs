@@ -50,7 +50,7 @@ pub fn planner_settings(
         };
         let oex = fd_get(field_pointer(a2, FD_RELOPTINFO_RELTARGET), FD_PATHTARGET_EXPRS);
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut sift_abi::PgNode, sp)?;
+        let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.cast()) });
         let nk = fd_get(sp, FD_SIFTAGGSPEC_NKEYS);
         let ns = fd_get(sp, FD_SIFTAGGSPEC_NSETS);
         let lk = fd_get(sp, FD_SIFTAGGSPEC_LOCK_K);
@@ -94,7 +94,7 @@ pub fn hyb_plan_hyb_scratch_ptrs(
 
     out[0] = {
         let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-        let cd = invoke::u32_ptr(sift_agg_par_count_distinct as *mut sift_abi::PgNode, sp)? != 0;
+        let cd = u64::from(unsafe { sift_agg_par_count_distinct(sp.cast()) }) != 0;
         let nw =
             invoke::int_int_bool_bool(sift_agg_par_fit_workers as *mut sift_abi::PgNode, a4, 0, u64::from(cd))? as i64;
         out[1] = if nw > 0 { u64::from(crate::plan::host::inlines::sift_agg_par_two_stage_cap(nw as u32)) } else { 0 };

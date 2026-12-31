@@ -248,48 +248,42 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
     found
 }
 /* ---- Unnest planner rules shells ---- */
-pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f64) -> bool {
-    unsafe {
-        let mut ok = false;
-        crate::plan::bridge::support::pg_call(|| {
-            let Some(cn) = PgRef::<pg_sys::Node>::from_raw(n.cast())
-                .map(strip_relabel_node)
-                .and_then(PgRef::cast::<pg_sys::Const>)
-            else {
-                return Ok(());
-            };
-            if cn.constisnull() {
-                return Ok(());
-            }
-            let typ = cn.consttype();
-            let val = cn.constvalue();
-            let v = match typ {
-                INT2OID => f64::from(val as i16),
-                INT4OID => f64::from(val as i32),
-                INT8OID => {
-                    ok = sift_rs_two_i64_exact_f64(val as i64, out);
-                    return Ok(());
-                }
-                FLOAT4OID => sift_f4_datum_wide(val),
-                FLOAT8OID => f64::from_bits(const_int_value(cn)),
-                NUMERICOID => {
-                    let (mut ok_v, mut bits) = (val as u64, 0);
-                    planner::call_host(|e| planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e))?;
-                    if ok_v == 0 {
-                        return Ok(());
-                    }
-                    f64::from_bits(bits)
-                }
-                _ => return Ok(()),
-            };
-            if v.is_finite() {
-                *out = v;
-                ok = true;
-            }
-            Ok(())
-        });
-        ok
+/// The finite value of the numeric constant `n`, when a double holds it.
+pub fn two_const_double(n: *mut sift_abi::PgNode) -> Result<Option<f64>, sift_host::SiftError> {
+    let n = sift_strip_relabel_const(n);
+    if n.is_null() || node_kind(n) != 2 {
+        return Ok(None);
     }
+    let mut c = [0u64; 4];
+    let _ = const_fields(n, c.as_mut_ptr().cast());
+    if c[0] != 0 {
+        return Ok(None);
+    }
+    let typ = c[1] as u32;
+    let val = c[2] as usize;
+    let v = match typ {
+        INT2OID => f64::from(val as i16),
+        INT4OID => f64::from(val as i32),
+        INT8OID => {
+            let mut exact = 0.0;
+            // SAFETY: the result is a local.
+            let ok = unsafe { sift_rs_two_i64_exact_f64(val as i64, &raw mut exact) };
+            return Ok(ok.then_some(exact));
+        }
+        FLOAT4OID => sift_f4_datum_wide(val),
+        FLOAT8OID => f64::from_bits(c[3]),
+        NUMERICOID => {
+            let (mut ok_v, mut bits) = (c[2], 0);
+            // SAFETY: the value is that of a numeric constant, the results are locals.
+            planner::call_host(|e| unsafe { planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e) })?;
+            if ok_v == 0 {
+                return Ok(None);
+            }
+            f64::from_bits(bits)
+        }
+        _ => return Ok(None),
+    };
+    Ok(v.is_finite().then_some(v))
 }
 pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) -> *const c_void {
     let mut ref_var: *const pg_sys::Var = ptr::null();
@@ -355,77 +349,75 @@ pub unsafe extern "C" fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, 
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_table_elems_seed(
+/// # Safety
+/// The pointers are live: a plan, the element record to fill, its range table entry and the list of names.
+pub unsafe fn table_elems_seed(
     p: *const c_void,
     e: *mut CSiftAggXElem,
     rte: *const CSiftAggElemRte,
     names: *mut *mut c_void,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut ok = false;
-        crate::plan::bridge::support::pg_call(|| {
-            let r = &*rte;
-            let Some(var) = PgRef::<pg_sys::Node>::from_raw(r.base.cast()).and_then(PgRef::cast::<pg_sys::Var>) else {
-                return Ok(());
-            };
-            let (varattno, vartype) = (var.varattno(), var.vartype());
-            let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
-            let natts = pi[7] as i64;
-            if varattno <= 0 || i64::from(varattno) > natts {
-                return Ok(());
-            }
-            let kind = sift_rs_table_elems_seed_kind(r.r#fn, !r.key.is_null(), vartype == JSONBOID);
-            if kind == 0 {
-                return Ok(());
-            }
-            let xe = &mut *e;
-            xe.attno = c_int::from(varattno);
-            xe.group_leaf = -1;
-            xe.col_leaf[0] = -1;
-            xe.ncols = 0;
-            if kind == 1 {
-                xe.col_type[0] = r.elem;
-                xe.ncols = 1;
-                ok = true;
-                return Ok(());
-            }
-            if kind == 2 {
-                let mut ncols = 0;
-                for (c, (t, snode)) in sift_pg_base::pg::ast::list_iter_oid(r.types.cast())
-                    .zip(PgListRef::<pg_sys::Node>::from_raw(r.names.cast()).iter())
-                    .enumerate()
-                {
-                    if !sift_agg_table_elem_type(t) {
-                        return Ok(());
-                    }
-                    xe.col_leaf[c] = -1;
-                    xe.col_type[c] = t;
-                    let sval = snode.and_then(PgRef::cast::<pg_sys::String>).and_then(PgRef::sval).unwrap_or(c"");
-                    let list = PgListRef::from_raw((*names).cast());
-                    *names = planner::lappend_str(list, sval)?.cast();
-                    ncols = (c + 1) as i32;
+        let r = &*rte;
+        if node_kind(r.base.cast()) != 1 {
+            return Ok(false);
+        }
+        let mut vi = [0u64; 6];
+        let _ = var_fields(r.base.cast(), vi.as_mut_ptr().cast());
+        let varattno = vi[1] as i64 as i16;
+        let vartype = vi[3] as u32;
+        let mut pi = [0u64; 11];
+        let _ = agg_plan_seed_fields(p.cast(), pi.as_mut_ptr().cast());
+        let natts = pi[7] as i64;
+        if varattno <= 0 || i64::from(varattno) > natts {
+            return Ok(false);
+        }
+        let kind = sift_rs_table_elems_seed_kind(r.r#fn, !r.key.is_null(), vartype == JSONBOID);
+        if kind == 0 {
+            return Ok(false);
+        }
+        let xe = &mut *e;
+        xe.attno = c_int::from(varattno);
+        xe.group_leaf = -1;
+        xe.col_leaf[0] = -1;
+        xe.ncols = 0;
+        if kind == 1 {
+            xe.col_type[0] = r.elem;
+            xe.ncols = 1;
+            return Ok(true);
+        }
+        if kind == 2 {
+            let mut ncols = 0;
+            for (c, (t, snode)) in sift_pg_base::pg::ast::list_iter_oid(r.types.cast())
+                .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r.names.cast()))
+                .enumerate()
+            {
+                if !sift_agg_table_elem_type(t) {
+                    return Ok(false);
                 }
-                xe.ncols = ncols;
-                ok = true;
-                return Ok(());
+                xe.col_leaf[c] = -1;
+                xe.col_type[c] = t;
+                let sptr = crate::pg::node_ptr(string_value(snode));
+                let list = *names;
+                *names = planner::lappend_str(list.cast(), sptr.cast())?.cast();
+                ncols = (c + 1) as i32;
             }
-            if kind == 3 {
-                xe.col_type[0] = TEXTOID;
-                xe.ncols = 1;
-                let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
-                *names = planner::lappend_str(PgListRef::NIL, lbl)?.cast();
-                ok = true;
-                return Ok(());
-            }
-            if kind == 5 {
-                xe.col_leaf[1] = -1;
-                xe.col_type[0] = TEXTOID;
-                xe.col_type[1] = FLOAT8OID;
-                xe.ncols = 2;
-            }
-            ok = true;
-            Ok(())
-        });
-        ok
+            xe.ncols = ncols;
+            return Ok(true);
+        }
+        if kind == 3 {
+            xe.col_type[0] = TEXTOID;
+            xe.ncols = 1;
+            let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
+            *names = planner::lappend_str(ptr::null_mut(), lbl.as_ptr())?.cast();
+            return Ok(true);
+        }
+        if kind == 5 {
+            xe.col_leaf[1] = -1;
+            xe.col_type[0] = TEXTOID;
+            xe.col_type[1] = FLOAT8OID;
+            xe.ncols = 2;
+        }
+        Ok(true)
     }
 }

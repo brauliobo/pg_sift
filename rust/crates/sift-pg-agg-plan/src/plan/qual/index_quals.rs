@@ -30,8 +30,6 @@ use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::key_push::{implied_qual_impl, tests_bool_qual_impl};
-use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
-use crate::plan::unnest::plan::sift_agg_quals_in_order;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_C_TEXT;
@@ -239,7 +237,7 @@ fn ql_ext_tail(
                 } else {
                     ptr::null_mut()
                 };
-                if invoke::bool_ptr_ptr(sift_agg_unnest_test_ri as *mut PgNode, a_p, b_p)? != 0
+                if unsafe { crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), b_p) }?
                     || (!indpred.is_null() && catalog::implied(list_make1(cl)?, indpred)? != 0)
                 {
                     out[0] = 1;
@@ -716,7 +714,7 @@ pub fn ql_ext_dispatch(
                 if !pc
                     && bms_is_empty(rf[2])
                     && bms_equal(rf[3], r0[1])?
-                    && invoke::bool_ptr_ptr(sift_agg_unnest_test_ri as *mut PgNode, a_p, ri)? == 0
+                    && !unsafe { crate::plan::unnest::exists::plan::unnest_test_ri_inner(&*a_p.cast(), ri) }?
                 {
                     fq = (lappend(fq.cast(), copy_object(crate::pg::node_ptr(rf[0]))?)?).cast();
                 }
@@ -730,7 +728,7 @@ pub fn ql_ext_dispatch(
             if gt && crate::ile::safety::planned_expr_may_raise_after_impl(root.cast(), cl.cast(), ptr::null_mut())? {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
-                let ord = invoke::ptr_ptr_ptr(sift_agg_quals_in_order as *mut PgNode, root.cast(), bri)?;
+                let ord = crate::plan::unnest::plan::quals_in_order_inner(root.cast(), bri.cast())?;
                 let (mut tx, mut rs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
                 for ri in unsafe { list_iter_ptr::<PgNode>(ord.cast()) } {
                     let mut br = 0u64;

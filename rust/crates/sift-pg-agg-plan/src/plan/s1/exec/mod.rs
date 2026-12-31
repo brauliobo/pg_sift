@@ -40,7 +40,7 @@ use crate::plan::pb::exports::join::{
     sift_star_lazy_match_const_col, sift_star_lazy_match_index_keys_at, sift_star_lazy_resolve_ios_var,
     sift_star_lazy_rewrite_ios_expr, sift_star_lazy_set_index,
 };
-use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_shape_of, sift_star_take_row};
+use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_take_row};
 use crate::plan::star::exec::sift_star_dim_add;
 use core::ffi::{CStr, c_void};
 use sift_host::SiftError;

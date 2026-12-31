@@ -121,7 +121,6 @@ use crate::hooks::{
 };
 use crate::ile::host_spec::{sift_agg_spec_of_source, sift_agg_spec_renames};
 use crate::pg::externs::get_opclass_family;
-use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::pb::exports::sift_agg_group_exprs_of;
 use crate::plan::qual::exports::sift_agg_rel_leaves;

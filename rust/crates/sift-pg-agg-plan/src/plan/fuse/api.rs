@@ -156,30 +156,29 @@ pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
     }
     raises
 }
-pub unsafe extern "C" fn sift_agg_fuse_plan_paths(spec: *mut CSiftAggSpec) {
+/// Notes in `spec` which fused paths can run its plan.
+pub fn fuse_plan_paths(spec: &mut CSiftAggSpec) -> Result<(), sift_host::SiftError> {
     let mut flags = 0u8;
+    let cx = CFuseCtx { spec, ..CFuseCtx::default() };
+    // SAFETY: the specification, the context and the result are live for the call.
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx { spec: spec.cast_const(), ..CFuseCtx::default() };
-            sift_pg_base::guard::run_ffi(eb, || {
-                fuse_run_op(
-                    2,
-                    0,
-                    0,
-                    false,
-                    false,
-                    spec.cast_const(),
-                    ptr::null(),
-                    ptr::null(),
-                    &cx,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut flags,
-                )
-            })
-        });
-        (&mut *spec).fuse_paths_flags = flags;
-    }
+        fuse_run_op(
+            2,
+            0,
+            0,
+            false,
+            false,
+            spec,
+            ptr::null(),
+            ptr::null(),
+            &cx,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut flags,
+        )
+    }?;
+    spec.fuse_paths_flags = flags;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     spec: *const CSiftAggSpec,

@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::sift_gtopk_row_bytes;
-use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_pgexpr_item, sift_agg_topn_desc};
+use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_topn_desc};
 use crate::ile::host_spec;
 use crate::plan::abi::rewrite::{
     CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL,
@@ -14,9 +14,7 @@ use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
-use crate::plan::ir::emit_cost::sift_agg_plan_bound_scan;
 use crate::plan::rewrites::path_build::make_path_impl;
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INT4OID;
@@ -215,11 +213,8 @@ pub fn rows_path(
             (invoke::ptr_ptr_int(sift_agg_topn_desc as *mut sift_abi::PgNode, root.cast(), ap.spec.ntopk as u64)?)
                 .cast();
         let has_tests = !ap.tests.is_null() && dims.is_null();
-        let ex_c = if has_tests {
-            f64::from_bits(invoke::f64_ptr(sift_agg_unnest_exists_cost as *mut sift_abi::PgNode, p.cast())?)
-        } else {
-            0.0
-        };
+        let ex_c =
+            if has_tests { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(&mut *p.cast())? } else { 0.0 };
         let roc = rows_order_cost(ap, sz0, sz1, fed, sz2)?;
         let sec = sort_exprs_cost(root.cast(), fed)?;
         let fc_unit = crate::plan::pb::read::sift_agg_fetch_cost(ap.is_table);
@@ -248,7 +243,7 @@ pub fn rows_path(
         let has_morsels = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
         let not_unnest = ap.spec.ext.is_null() || !((*ap.spec.ext).unnest);
         ap.spec.serial_because = if k != SIFT_AGG_ROWS_ALL && has_morsels && order == spks.cast() && not_unnest {
-            let bscan = invoke::ptr_ptr(sift_agg_plan_bound_scan as *mut sift_abi::PgNode, p.cast())?;
+            let bscan = crate::plan::ir::emit_cost::plan_bound_scan(p.cast())?.cast_mut();
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(
                 sift_agg_par_add_rows as *mut sift_abi::PgNode,
                 root.cast(),
@@ -354,12 +349,7 @@ pub fn rows_scan_target(
         let d = &sp.derive[i];
         if d.kind == SVD_PG_EXPR {
             let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
-            let _ = invoke::void_ptr_ptr_ptr(
-                sift_agg_pgexpr_item as *mut sift_abi::PgNode,
-                spec as *mut sift_abi::PgNode,
-                ptr::from_ref(d) as *mut sift_abi::PgNode,
-                (&raw mut it).cast(),
-            )?;
+            crate::plan::expr::compile::pgexpr_item_at_pub(spec, d.aux as c_int, (&raw mut it).cast())?;
             for k in 0..it.nin as usize {
                 rows_target_add(rel, ix.cast(), it.col[k], unsafe { &mut *(&raw mut exprs).cast() })?;
             }

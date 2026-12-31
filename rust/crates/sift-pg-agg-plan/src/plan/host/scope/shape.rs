@@ -35,7 +35,7 @@ use crate::plan::pb::refuse;
 use crate::plan::qual::exports::{sift_agg_doc_chain, sift_agg_json_member, sift_agg_json_text_unambiguous};
 use crate::plan::qual::filter::{guarded_qual_impl, sift_agg_doc_present_var};
 use crate::plan::qual::scan_bounds::{
-    sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, sift_agg_table_elems_seed, sift_agg_two_const_double,
+    sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, table_elems_seed, two_const_double,
 };
 use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::spill::ht::genkey_supported;
@@ -173,13 +173,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         .cast()
             }
             3 => {
-                let mut d = 0.0f64;
-                a.action = crate::plan::host::invoke::bool_ptr_ptr(
-                    sift_agg_two_const_double as *mut PgNode,
-                    a.root.cast(),
-                    (&raw mut d).cast(),
-                )?;
-                a.rows = d;
+                let value = two_const_double(a.root.cast())?;
+                a.action = u64::from(value.is_some());
+                a.rows = value.unwrap_or_default();
             }
             4 => a.action = (crate::plan::pb::card_prune::export_const_array_len(a.root.cast())? as u32) as i64 as u64,
             5 => {
@@ -290,15 +286,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         pg_try_call(|| u64::from(sift_agg_elems_seed(p0.cast(), p1.cast(), p2.cast(), k, p3.cast())))
                     }?;
                 }
-                51 => {
-                    a.action = crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr(
-                        sift_agg_table_elems_seed as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                        p2.cast(),
-                        p3.cast(),
-                    )?
-                }
+                51 => a.action = u64::from(unsafe { table_elems_seed(p0.cast(), p1.cast(), p2.cast(), p3.cast()) }?),
                 52 => a.root = (sift_agg_distinct_tests(p0.cast())?.cast::<sift_abi::PgNode>()).cast(),
                 54 => a.root = single_rel_query_impl(p0.cast(), p1.cast(), u64_p(p2), p3.cast())?.cast(),
                 58 => a.action = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((a.type_id) as u32))) }?,

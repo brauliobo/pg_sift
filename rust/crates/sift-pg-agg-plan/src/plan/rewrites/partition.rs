@@ -11,7 +11,7 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
-use crate::plan::fuse::api::{fuse_plan_ok_impl, sift_agg_fuse_plan_paths};
+use crate::plan::fuse::api::{fuse_plan_ok_impl, fuse_plan_paths};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
@@ -298,8 +298,7 @@ fn pt_ext_dispatch(
                     ap.spec.may_raise = false;
                 }
                 if ok && !ap.spec.may_raise {
-                    let _ =
-                        invoke::void_ptr(sift_agg_fuse_plan_paths as *mut sift_abi::PgNode, (&raw mut ap.spec).cast())?;
+                    fuse_plan_paths(&mut ap.spec)?;
                 }
                 out[0] = u64::from(ok);
                 if ok {

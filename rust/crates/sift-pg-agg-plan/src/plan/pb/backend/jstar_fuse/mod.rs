@@ -27,7 +27,7 @@ use crate::plan::pb::exports::join::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
 use crate::plan::rewrites::plan::sift_agg_scan_paths;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
-use crate::plan::unnest::path::{sift_agg_unnest_path_doc, sift_agg_unnest_path_members};
+use crate::plan::unnest::path::sift_agg_unnest_path_doc;
 use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::pipe::PIPE_SERIES_DIM;
@@ -52,11 +52,7 @@ pub fn member_flags(
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = crate::plan::host::invoke::ptr_ptr_ptr(
-        sift_agg_unnest_path_members as *mut sift_abi::PgNode,
-        c,
-        (rs as *mut *mut sift_abi::PgNode).cast(),
-    )?;
+    let ms = crate::plan::unnest::path::unnest_path_members_inner(c, rs.cast())?;
     let mut fl = ptr::null_mut();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
         let q =

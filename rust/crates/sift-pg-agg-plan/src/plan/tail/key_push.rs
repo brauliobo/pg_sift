@@ -26,7 +26,6 @@ use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::plan::upsert_fcol_rs;
 use crate::plan::tail::rows_out::placeholder_values_impl;
-use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -200,7 +199,7 @@ fn filter_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift_a
         false
     };
     if on_elem {
-        return Ok(invoke::ptr_ptr_ptr(sift_agg_unnest_elem_qual as *mut sift_abi::PgNode, p.cast(), c)?);
+        return Ok(unsafe { crate::plan::unnest::elements_quals::elem_qual_inner(&mut *p.cast(), c, false) }?);
     }
     let pq = presence_qual(p, c)?;
     if !pq.is_null() {

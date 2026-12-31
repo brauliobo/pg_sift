@@ -17,7 +17,7 @@ use sift_planner::analytical_plan::is_pg_count_agg;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use crate::hooks::{sift_agg_pgexpr_item, sift_agg_preagg_has_elem_distinct};
+use crate::hooks::sift_agg_preagg_has_elem_distinct;
 use crate::plan::abi::rewrite::{
     CAggPlan, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
     QTW_IGNORE_RT_SUBQUERIES, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_NESTLOOP as TAG_NESTLOOP,
@@ -441,12 +441,7 @@ pub fn col_only_elem_slot0_impl(sp: &CSiftAggSpec, col: &CSiftAggCol, reject_emp
         return col_only_elem_slot0_impl(sp, &d.src, reject_empty);
     }
     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-    let _ = invoke::void_ptr_ptr_ptr(
-        sift_agg_pgexpr_item as *mut sift_abi::PgNode,
-        core::ptr::from_ref(sp) as *mut sift_abi::PgNode,
-        core::ptr::from_ref(d) as *mut sift_abi::PgNode,
-        (&raw mut it).cast(),
-    )?;
+    crate::plan::expr::compile::pgexpr_item_at_pub(spec, d.aux as core::ffi::c_int, (&raw mut it).cast())?;
     if reject_empty && it.nin == 0 {
         return Ok(false);
     }

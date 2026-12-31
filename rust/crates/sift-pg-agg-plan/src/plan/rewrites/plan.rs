@@ -19,7 +19,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE};
 use crate::plan::cte::cols_api;
-use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
+use crate::plan::fuse::api::fuse_plan_paths;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 !read::query_cte_list(parse).is_null(),
                 p4[2] != 0,
             ) {
-                let _ = invoke::void_ptr(sift_agg_fuse_plan_paths as *mut sift_abi::PgNode, spec.cast())?;
+                fuse_plan_paths(sp)?;
                 cpriv = crate::ile::host_spec::spec_pack_impl(spec)?.cast();
             }
             if !sp.ext.is_null() {

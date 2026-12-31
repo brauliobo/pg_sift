@@ -199,18 +199,19 @@ pub(crate) fn write_payload(
     let pp = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_P)) + (k as u64) * 8;
     let pl = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_LEN)) + (k as u64) * 4;
     let pn = p2u(fd_addr(sr, FD_SIFTSTARROW_PAY_NULL)) + (k as u64);
-    crate::plan::host::invoke::void_ptr_u64_bool_bool_bool_ptr_ptr_ptr_ptr(
-        sift_star_put_cell as *mut sift_abi::PgNode,
-        crate::pg::node_ptr(c),
-        sa.value,
-        sa.is_null,
-        0,
-        0,
-        crate::pg::node_ptr(pi),
-        crate::pg::node_ptr(pp),
-        crate::pg::node_ptr(pl),
-        crate::pg::node_ptr(pn),
-    )?;
+    unsafe {
+        crate::plan::scope::scan_shell::put_cell_impl(
+            &*crate::pg::node_ptr(c).cast(),
+            sa.value as usize,
+            sa.is_null != 0,
+            false,
+            false,
+            crate::pg::node_ptr(pi).cast(),
+            crate::pg::node_ptr(pp).cast(),
+            crate::pg::node_ptr(pl).cast(),
+            crate::pg::node_ptr(pn).cast(),
+        )
+    }?;
     Ok(())
 }
 pub(crate) fn copy_tid(slot: *mut sift_abi::PgNode, dest: *mut sift_abi::PgNode) -> Result<(), SiftError> {

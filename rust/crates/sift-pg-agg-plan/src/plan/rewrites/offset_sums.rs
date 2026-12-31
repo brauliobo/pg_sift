@@ -13,7 +13,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
-use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
+use crate::plan::ir::extract_grain::{date_trunc_source, date_trunc_unit};
 use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_derive_rs};
 use crate::plan::s1::exports::sift_vn_derive_of;
 use core::ffi::{c_int, c_void};
@@ -229,15 +229,15 @@ fn rw_ext_dispatch(
             }
         }
         609 => {
-            let mut us = 0i64;
-            out[0] = if c == 0 {
-                invoke::bool_ptr_ptr(sift_agg_date_trunc_unit as *mut PgNode, a_p, (&raw mut us).cast())?
+            let (found, stride) = if c == 0 {
+                (1, date_trunc_unit(a_p)?)
             } else {
-                let s = strip_zero_interval(a_p).map(|e| e.cast_mut())?;
-                (invoke::ptr_ptr_ptr(sift_agg_date_trunc_source as *mut PgNode, s, (&raw mut us).cast())?) as usize
-                    as u64
+                let source = date_trunc_source(strip_zero_interval(a_p)?)?;
+                (source.map_or(0, |(node, _)| crate::pg::p2u(node)), source.map(|(_, stride)| stride))
             };
-            out[1] = us as u64;
+            if let Some(stride) = stride {
+                (out[0], out[1]) = (found, stride as u64);
+            }
         }
         610 => {
             let enc = snapshot::planner_constants().encoding;

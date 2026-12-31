@@ -12,7 +12,6 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::scope::col_keys::sift_keymap_type;
-use crate::plan::scope::dim_compose::dimension_groups::sift_agg_scope_expr_hashable_det;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::InitMaterializedSRF;
@@ -76,10 +75,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
     if sub == 6 && a.kind == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 46 | 50) {
         a.action = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),
-            33 => crate::plan::host::invoke::bool_ptr(
-                sift_agg_scope_expr_hashable_det as *mut sift_abi::PgNode,
-                p0.cast(),
-            )?,
+            33 => u64::from(crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det(p0.cast())?),
             37 => u64::from(crate::ile::safety::rel_security_ok_impl(p0.cast(), p1.cast())?),
             40 => u64::from(crate::ile::safety::planned_dim_may_raise_impl(p0.cast(), p1.cast())?),
             41 => u64::from(crate::ile::safety::planned_query_may_raise_impl(p0.cast())?),

@@ -31,7 +31,6 @@ use crate::plan::host::externs::{
 use crate::plan::node::datum::sift_agg_result_put;
 use crate::plan::order::bsort_cursor::{sift_bsort_begin_raw, sift_bsort_begin_tuple, sift_bsort_next_raw};
 use crate::plan::scope::route_plan::sift_agg_route_keys;
-use crate::plan::scope::scan_shell::sift_star_put_cell;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
     CreateExprContext, ExecDropSingleTupleTableSlot, FreeExprContext, FunctionCall2Coll, GetActiveSnapshot,

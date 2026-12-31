@@ -47,10 +47,9 @@ pub use crate::plan::cte::exports::{
     sift_agg_lateral_raising_ok, sift_agg_plan_index, sift_agg_plan_json_vars, sift_agg_plan_table,
     sift_agg_window_isolates_key, sift_cte_cols_read, sift_cte_join_needs_deferred_fence,
 };
-pub use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
 pub use crate::plan::host::rewrite::set;
 pub use crate::plan::ir::emit_cost::sift_agg_plan_bound_scan;
-pub use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
+pub use crate::plan::ir::extract_grain::sift_agg_date_trunc_source;
 pub use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
 pub use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
 pub use crate::plan::node::explain::sift_agg_deparse_planning;

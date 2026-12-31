@@ -54,11 +54,7 @@ pub fn card_col_stats(
     let mn = fd_get(cs, FD_SIFTCOLCARDSTATS_MIN_I64);
     let mx = fd_get(cs, FD_SIFTCOLCARDSTATS_MAX_I64);
     let ov = fd_get(cs, FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO);
-    let mean = if tot > 0 {
-        f64::from_bits(crate::plan::host::invoke::f64_ptr(sift_card_mean as *mut sift_abi::PgNode, cs.cast_mut())?)
-    } else {
-        0.0
-    };
+    let mean = if tot > 0 { unsafe { sift_card_mean(cs.cast()) } } else { 0.0 };
     Ok(Some((fl, tot, nl, mn as i64, mx as i64, mean, f64::from_bits(ov))))
 }
 pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {

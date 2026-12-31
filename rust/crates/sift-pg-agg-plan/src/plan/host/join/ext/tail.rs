@@ -131,14 +131,15 @@ pub fn unnest_tests_beside(
     value1: *mut sift_abi::PgNode,
     value2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_unnest_tests_beside as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-    )?;
+    unsafe {
+        crate::plan::unnest::exists::plan::unnest_tests_beside_inner(
+            &mut *a.cast(),
+            &*b.cast(),
+            value0.cast(),
+            value1.cast(),
+            value2.cast(),
+        )
+    }?;
     Ok(0)
 }
 pub fn unnest_exists_seed(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

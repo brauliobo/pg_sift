@@ -31,7 +31,6 @@ use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
-use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
@@ -39,8 +38,6 @@ use crate::plan::rewrites::plan::index_owned_impl;
 use crate::plan::rewrites::plan_compile::{compile_sort_key_impl, plan_rel_impl};
 use crate::plan::tail::rows_out::rows_outputs_impl;
 use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
-use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
-use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
 use core::ptr;
 use sift_cost::plan_cost::{RowsIndexWalkCostArgs, rows_index_walk_cost, rows_limit_skip_check, rows_served_asks};
@@ -147,13 +144,13 @@ fn rows_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
     let seeded = ap.xseed.is_null()
         && rows_tests_ok(ap)
-        && invoke::bool_ptr_ptr(sift_agg_unnest_exists_seed as *mut sift_abi::PgNode, p.cast(), ptr::null_mut())? != 0;
+        && unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(&mut *p.cast(), ptr::null_mut()) }?;
     if seeded {
         ap.spec.ext = ap.xseed;
     }
     let mut ok = compile_quals_impl(p)?;
     if ok && seeded {
-        ok = invoke::bool_ptr(sift_agg_unnest_ready as *mut sift_abi::PgNode, p.cast())? != 0;
+        ok = unsafe { crate::plan::unnest::plan::unnest_ready_inner(&mut *p.cast()) }?;
     }
     if !ok {
         cols_api::single_refused_rs(p.cast())?;
@@ -259,7 +256,7 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
         && rows_served(p)?
         && (!crate::plan::qual::jsonb::eval::json_type_clash((&raw const ap.spec))?
             || agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut()))
-        && (invoke::bool_ptr(sift_agg_json_cast_order_ok as *mut sift_abi::PgNode, p.cast())? != 0
+        && (crate::plan::order::jsonb::json_cast_order_ok_impl(p.cast())?
             || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
 }
 pub fn rows_index_price_impl(
