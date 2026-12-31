@@ -10,18 +10,17 @@ use crate::lock::ovf::{
 use crate::lock::row::CSiftRowLockResult;
 use crate::lock::tier1_settle::{
     GetCurrentSubTransactionId, LW_EXCLUSIVE, Outside, ROWS_TBL, SETTLE_WINDOW, SIFT_MOVED_PARTITIONS_TID,
-    SIFT_ROWLOCK_STAGED_CAP, SpillSettleArg, TransactionIdIsCurrentTransactionId, in_database_cb, in_relation_cb,
-    is_idle, key_of, last_locker_in_cb, provide_outside, reap_prepared, resolve_updater, settle_batch, settle_one,
-    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel,
-    sift_esc_note_tier1_acquire, sift_esc_note_tier1_release, sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask,
-    sift_hold_asks, sift_hold_conflict, sift_hold_done, sift_hold_drop, sift_hold_held_mode, sift_hold_mode,
-    sift_hold_set_mode, sift_mx_free, sift_mx_has, sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock,
-    sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try, sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key,
-    sift_r3_t1_spin_backoff, sift_r3_t1_stripe_of, sift_r3_t1_top_fxid_at, sift_rowlock_range_bounds,
-    sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs, sift_touched_add, sift_touched_add_by,
-    sift_touched_at, sift_touched_forget, sift_touched_remove, sift_touched_staged_count, sift_touched_sub_of,
-    sift_touched_trim, sift_xact_touch, slot_for_write, spill_settle_cb, stripe_unlock, tier1_if_exists, tier1_ready,
-    unheld, updater_of,
+    SIFT_ROWLOCK_STAGED_CAP, SpillSettleArg, TransactionIdIsCurrentTransactionId, is_idle, key_of, provide_outside,
+    reap_prepared, resolve_updater, settle_batch, settle_one, sift_ask_committed, sift_ask_gone, sift_ask_must,
+    sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire, sift_esc_note_tier1_release,
+    sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask, sift_hold_asks, sift_hold_conflict, sift_hold_done,
+    sift_hold_drop, sift_hold_held_mode, sift_hold_mode, sift_hold_set_mode, sift_mx_free, sift_mx_has,
+    sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock, sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try,
+    sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key, sift_r3_t1_spin_backoff, sift_r3_t1_stripe_of,
+    sift_r3_t1_top_fxid_at, sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs,
+    sift_touched_add, sift_touched_add_by, sift_touched_at, sift_touched_forget, sift_touched_remove,
+    sift_touched_staged_count, sift_touched_sub_of, sift_touched_trim, sift_xact_touch, slot_for_write,
+    spill_settle_cb, stripe_unlock, tier1_if_exists, tier1_ready, unheld, updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
 use core::ffi::c_int;
@@ -31,7 +30,8 @@ use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD, SIFT_ROWLOCK_DELETED,
-    SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN, rowlock_stage_range, spec_flushed, spec_stage,
+    SIFT_ROWLOCK_LAST_LOCKER, SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN, rowlock_stage_range, spec_flushed,
+    spec_stage,
 };
 pub unsafe fn tbl_rowlock_acquire_impl(
     rel: *mut sift_abi::HostRel,
@@ -242,7 +242,7 @@ pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev
                 }
             }
             if let Some(i) = drop_idx {
-                sift_hold_drop(e, i);
+                sift_hold_drop(&mut *e, i);
             } else if let Some(i) = set_idx {
                 sift_hold_set_mode(&mut *e, i, prev_mode);
             }
@@ -424,41 +424,31 @@ pub fn sift_tbl_rowlock_unlock(si: c_int) {
     }
 }
 pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut sift_abi::HostRel) {
-    let mut loc = sift_r3_t1_rel_loc(rel);
-    unsafe {
-        crate::common::tbl_pg_void(rel, || {
-            tier1_if_exists()?;
-            sweep_all(last_locker_in_cb, (&raw mut loc).cast());
-            Ok(())
+    let loc = sift_r3_t1_rel_loc(rel);
+    let clear = || {
+        tier1_if_exists()?;
+        sweep_all(&mut |entry| {
+            (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && is_idle(entry) && entry.key.locator == loc
         });
-    }
+        Ok(())
+    };
+    unsafe { crate::common::tbl_pg_void(rel, clear) };
 }
 pub fn sift_tbl_rowlock_is_escalated(rel: *mut sift_abi::HostRel) -> bool {
     let loc = sift_r3_t1_rel_loc(rel);
     sift_esc_rel_is_escalated(&loc)
 }
 pub fn sift_tbl_rowlock_forget_rel(loc: &RelFileLocator) -> Result<(), sift_host::SiftError> {
-    forget(Dropped::Rel(loc))
-}
-enum Dropped<'a> {
-    Rel(&'a RelFileLocator),
-    Db(u32),
-}
-fn forget(dropped: Dropped<'_>) -> Result<(), sift_host::SiftError> {
-    if tier1_if_exists()?.is_null() {
-        return Ok(());
+    if !tier1_if_exists()?.is_null() {
+        sift_esc_drop_rel(loc);
+        sweep_all(&mut |entry| entry.key.locator == *loc);
     }
-    unsafe {
-        match dropped {
-            Dropped::Rel(loc) => {
-                sift_esc_drop_rel(loc);
-                sweep_all(in_relation_cb, ptr::from_ref(loc) as *mut _);
-            }
-            Dropped::Db(mut db) => {
-                sift_esc_drop_db(db);
-                sweep_all(in_database_cb, (&raw mut db).cast());
-            }
-        }
+    Ok(())
+}
+fn forget_db(db: u32) -> Result<(), sift_host::SiftError> {
+    if !tier1_if_exists()?.is_null() {
+        sift_esc_drop_db(db);
+        sweep_all(&mut |entry| entry.key.locator.db_oid == db);
     }
     Ok(())
 }
@@ -472,7 +462,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
     warn_if_kept(sift_tbl_rowlock_forget_rel(unsafe { &*loc }));
 }
 pub extern "C" fn sift_tbl_rowlock_drop_db(db: u32) {
-    warn_if_kept(forget(Dropped::Db(db)));
+    warn_if_kept(forget_db(db));
 }
 pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
     let rows = ROWS_TBL.get();

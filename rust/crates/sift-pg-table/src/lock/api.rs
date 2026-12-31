@@ -273,21 +273,6 @@ pub unsafe fn sift_tbl_rowlock_probe_staged(rel: *mut HostRel, tid: u64, xmin: &
         })
     }
 }
-struct VacMxCollect {
-    loc: RelFileLocator,
-    refs: Vec<(RowLockKey, u32)>,
-}
-unsafe extern "C" fn vac_collect_ovf_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe {
-        let c = &mut *arg.cast::<VacMxCollect>();
-        let entry = &*e;
-        let mx = entry.overflow_mxid;
-        if mx != 0 && entry.key.locator == c.loc {
-            c.refs.push((entry.key, mx));
-        }
-        false
-    }
-}
 pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut HostRel, oldest_mxact: u32) -> u32 {
     unsafe {
         tbl_pg_val(rel, || {
@@ -296,17 +281,22 @@ pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut HostRel, oldest_mxact: u32)
             if rows.is_null() {
                 return Ok(floor);
             }
-            let mut col = VacMxCollect { loc: sift_r3_t1_rel_loc(rel), refs: Vec::new() };
+            let (loc, mut refs) = (sift_r3_t1_rel_loc(rel), Vec::new());
             for si in 0..SIFT_ROWLOCK_PARTITIONS as i32 {
                 sift_pg_base::pg::check_interrupts()?;
-                col.refs.clear();
+                refs.clear();
                 if sift_r3_t1_stripe_empty(rows.cast(), si) {
                     continue;
                 }
                 sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-                sift_rowlock_sweep(rows, si, vac_collect_ovf_cb, (&raw mut col).cast());
+                sift_rowlock_sweep(rows, si, &mut |entry| {
+                    if entry.overflow_mxid != 0 && entry.key.locator == loc {
+                        refs.push((entry.key, entry.overflow_mxid));
+                    }
+                    false
+                });
                 sift_tbl_rowlock_unlock(si);
-                for &(key, mx) in &col.refs {
+                for &(key, mx) in &refs {
                     let mut members =
                         CSiftMxMembers { mx: 0, n: 0, members: ptr::null_mut(), running: ptr::null_mut() };
                     let r = sift_r3_t1_mx_read_try(&mut members, mx);

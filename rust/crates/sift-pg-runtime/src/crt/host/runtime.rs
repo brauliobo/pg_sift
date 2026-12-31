@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(index: *mut Host
 pub(crate) use crate::crt::host::leaf::q_rt::reg_hor_cbs as sift_r3_host_register_horizon_cbs;
 #[inline]
 pub unsafe fn sift_r3_host_current_subxid() -> u32 {
-    unsafe { u64::from(super::pg_syms::GetCurrentSubTransactionId()) as u32 }
+    u64::from(super::pg_syms::GetCurrentSubTransactionId()) as u32
 }
 #[inline]
 pub(crate) fn sift_r3_host_proc_needs_read_guard() -> bool {

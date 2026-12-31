@@ -9,7 +9,7 @@ use crate::lock::ovf_hash::{
 pub use crate::lock::ovf_hash::{
     CSiftRowLockChunk, CSiftRowLockCount, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_CHUNK_ENTRIES,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_table_am::lock_ovf::{
@@ -579,11 +579,11 @@ fn note_kept(e: &RowLockEntry, oldest: &mut u64) {
         *oldest = e.updater_fxid;
     }
 }
+/// Takes the entries out of the stripe for which `drop_entry` says so; it may change those that stay.
 pub unsafe fn sift_rowlock_sweep(
     t: *mut crate::leaf::lock::CSiftRowLockTable,
     si: c_int,
-    drop_fn: unsafe extern "C" fn(*mut RowLockEntry, *mut c_void) -> bool,
-    arg: *mut c_void,
+    drop_entry: &mut dyn FnMut(&mut RowLockEntry) -> bool,
 ) {
     let area = OVF_AREA.get();
     let mut oldest = 0u64;
@@ -596,7 +596,7 @@ pub unsafe fn sift_rowlock_sweep(
                 break;
             }
             let e = v.entries.add(i);
-            if drop_fn(e, arg) {
+            if drop_entry(&mut *e) {
                 dropped = true;
                 sift_rowlock_remove_tagged_deferred(t, si, e, v.tags.add(i));
             } else {
@@ -624,7 +624,7 @@ pub unsafe fn sift_rowlock_sweep(
                     }
                     let idx = j as usize;
                     let e = (&raw mut (*c).entries).cast::<RowLockEntry>().add(idx);
-                    if drop_fn(e, arg) {
+                    if drop_entry(&mut *e) {
                         dropped = true;
                         let tg = (&raw mut (*c).tags).cast::<u8>().add(idx);
                         sift_rowlock_remove_tagged_deferred(t, si, e, tg);
@@ -692,20 +692,6 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
         *out_chunks_out = chunks_out;
     }
 }
-struct FlagCount {
-    flag: u16,
-    n: i64,
-}
-unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe {
-        let c = &mut *(arg.cast::<FlagCount>());
-        let entry = &*e;
-        if (entry.flags & c.flag) != 0 {
-            c.n += 1;
-        }
-    }
-    false
-}
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
     let Some(layout) = (unsafe {
         sift_pg_base::view::opt_mut(crate::common::tbl_pg_ptr(ptr::null_mut(), crate::lock::esc::sift_lock_shm_find))
@@ -713,13 +699,16 @@ pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
         return 0;
     };
     let rows = &raw mut layout.rows;
-    let mut fc = FlagCount { flag, n: 0 };
+    let mut n = 0i64;
     for si in 0..256 {
         unsafe {
             sift_rowlock_stripe_acquire(rows, si, 0);
-            sift_rowlock_sweep(rows, si, count_flag_cb, (&raw mut fc).cast());
+            sift_rowlock_sweep(rows, si, &mut |entry| {
+                n += i64::from((entry.flags & flag) != 0);
+                false
+            });
             sift_r3_ovf_stripe_lwlock(rows, si, 0, false);
         }
     }
-    fc.n
+    n
 }

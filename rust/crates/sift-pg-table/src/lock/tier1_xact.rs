@@ -11,9 +11,9 @@ use crate::lock::ovf::{
 use crate::lock::tier1::sift_rowlock_release_tier1;
 use crate::lock::tier1_settle::{
     LW_EXCLUSIVE, ROWS_TBL, SETTLE_WINDOW, SIFT_ROWLOCK_PARTITIONS, SpillSettleArg,
-    TransactionIdIsCurrentTransactionId, XACT_EVENT_PRE_PREPARE, abort_sweep_cb, reclaimable_cb, settle_batch,
-    settle_one, sift_esc_note_tier1_release, sift_esc_prepared, sift_esc_subxact_event, sift_esc_xact_end,
-    sift_hold_drop, sift_hold_mode, sift_hold_set_mode, sift_lock_2pc_mark_prepared, sift_lock_2pc_prepare_row,
+    TransactionIdIsCurrentTransactionId, XACT_EVENT_PRE_PREPARE, abort_sweep, reclaimable, settle_batch, settle_one,
+    sift_esc_note_tier1_release, sift_esc_prepared, sift_esc_subxact_event, sift_esc_xact_end, sift_hold_drop,
+    sift_hold_mode, sift_hold_set_mode, sift_lock_2pc_mark_prepared, sift_lock_2pc_prepare_row,
     sift_r3_t1_oldest_needed, sift_r3_t1_point_prepare_rows, sift_r3_t1_stripe_cond_acquire, sift_r3_t1_stripe_empty,
     sift_r3_t1_stripe_of, sift_r3_t1_xact_xmin, sift_rowlock_spill_has_runs, sift_rowlock_spill_merge_batches,
     sift_rowlock_spill_reset, sift_touched_at, sift_touched_count, sift_touched_promote, sift_touched_remove,
@@ -33,18 +33,19 @@ unsafe extern "C" fn spill_prepare_cb(recs: *const CSiftTouched, n: u32, _arg: *
         }
     }
 }
-pub unsafe fn sweep_all(fn_cb: unsafe extern "C" fn(*mut RowLockEntry, *mut c_void) -> bool, arg: *mut c_void) {
+pub fn sweep_all(drop_entry: &mut dyn FnMut(&mut RowLockEntry) -> bool) {
     let rows = ROWS_TBL.get();
     if rows.is_null() {
         return;
     }
     for si in 0..(SIFT_ROWLOCK_PARTITIONS as i32) {
+        // SAFETY: a table that is not null stays mapped for the life of the backend.
         unsafe {
             if sift_r3_t1_stripe_empty(rows, si) {
                 continue;
             }
             sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
-            sift_rowlock_sweep(rows, si, fn_cb, arg);
+            sift_rowlock_sweep(rows, si, drop_entry);
             stripe_unlock(rows, si);
         }
     }
@@ -79,7 +80,7 @@ unsafe fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
                 } else {
                     let m = sift_hold_mode(&*e, same).max(sift_hold_mode(&*e, i));
                     sift_hold_set_mode(&mut *e, same, m);
-                    sift_hold_drop(e, i);
+                    sift_hold_drop(&mut *e, i);
                 }
                 break;
             }
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                 if !sift_rowlock_spill_merge_batches(ptr::null(), 0, 0, !commit, spill_settle_cb, (&raw mut a).cast())
                     && !commit
                 {
-                    sweep_all(abort_sweep_cb, ptr::null_mut());
+                    sweep_all(&mut abort_sweep);
                 }
             }
         }
@@ -157,7 +158,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                     if kept >= o.horizon || !sift_r3_t1_stripe_cond_acquire(rows, si) {
                         continue;
                     }
-                    sift_rowlock_sweep(rows, si, reclaimable_cb, (&raw mut o).cast());
+                    sift_rowlock_sweep(rows, si, &mut |entry| reclaimable(entry, &mut o));
                     stripe_unlock(rows, si);
                 }
             }

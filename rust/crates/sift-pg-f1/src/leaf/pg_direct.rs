@@ -123,7 +123,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) relam(rel: *mut HostRel) -> u64 => u64::from(pg_sys::pg_pg_class_am(pg_sys::pg_relation_class(rel.cast())) == 2);
     pub(crate) relpersistence(ptr: *mut HostRel) -> u64 => relation_uses_local_buffers(ptr);
     pub(crate) indisvalid(ptr: *mut HostRel) -> u64 => u64::from(pg_sys::pg_pg_index_isvalid(pg_sys::pg_relation_index(ptr.cast())));
-    pub(crate) transaction_id_is_current_transaction_id(xid: u64) -> u64 => u64::from(pg_externs::TransactionIdIsCurrentTransactionId(xid as u32));
     pub(crate) get_top_transaction_id_if_any() -> u64 => pg_externs::GetTopTransactionIdIfAny() as u64;
     pub(crate) get_current_statement_start_timestamp() -> u64 => sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64;
     pub(crate) isnull(ptr: *mut HostCallInfo) -> () => pg_sys::pg_set_fcinfo_isnull(ptr.cast(), true);

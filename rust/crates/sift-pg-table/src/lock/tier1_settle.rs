@@ -109,15 +109,12 @@ pub fn sift_hold_set_mode(e: &mut RowLockEntry, idx: c_int, m: c_int) {
     e.holder_modes = (e.holder_modes & !(3u32 << shift)) | ((m as u32) << shift);
 }
 #[inline]
-pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
-    unsafe {
-        let entry = &mut *e;
-        entry.nholders -= 1;
-        let last = usize::from(entry.nholders);
-        entry.holders[idx as usize] = entry.holders[last];
-        let m = sift_hold_mode(entry, last as i32);
-        sift_hold_set_mode(entry, idx, m);
-    }
+pub fn sift_hold_drop(entry: &mut RowLockEntry, idx: c_int) {
+    entry.nholders -= 1;
+    let last = usize::from(entry.nholders);
+    entry.holders[idx as usize] = entry.holders[last];
+    let m = sift_hold_mode(entry, last as i32);
+    sift_hold_set_mode(entry, idx, m);
 }
 #[inline]
 pub fn sift_hold_asks(o: &CSiftHoldOutside) -> bool {
@@ -225,73 +222,49 @@ unsafe fn table_idle_slot(rows: *mut crate::leaf::lock::CSiftRowLockTable, si: c
     }
 }
 unsafe extern "C" {
-    pub fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;
+    pub safe fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;
 }
-pub(super) unsafe extern "C" fn reclaimable_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe {
-        let (entry, o) = (&mut *e, &mut *arg.cast::<Outside>());
-        if (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && entry.overflow_mxid != 0 {
-            let after_swept = o.swept == 0 || sift_pg_mxid_precedes(o.swept, entry.overflow_mxid);
-            let before_want = o.wants_mx == 0 || sift_pg_mxid_precedes(entry.overflow_mxid, o.wants_mx);
-            if after_swept && before_want {
-                o.wants_mx = entry.overflow_mxid;
-            }
-        }
-        if false {
+pub(super) fn reclaimable(entry: &mut RowLockEntry, o: &mut Outside) -> bool {
+    if (entry.flags & SIFT_ROWLOCK_PREPARE_HELD) != 0 && entry.overflow_mxid != 0 {
+        let after_swept = o.swept == 0 || sift_pg_mxid_precedes(o.swept, entry.overflow_mxid);
+        let before_want = o.wants_mx == 0 || sift_pg_mxid_precedes(entry.overflow_mxid, o.wants_mx);
+        if after_swept && before_want {
             o.wants_mx = entry.overflow_mxid;
         }
-        reap_prepared(entry, &o.seen, o.ask);
-        if (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 {
-            return false;
-        }
-        ((entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(entry) && entry.updater_fxid < o.horizon)
-            || is_idle(entry)
     }
+    unsafe { reap_prepared(entry, &o.seen, o.ask) };
+    (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) == 0
+        && (((entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(entry) && entry.updater_fxid < o.horizon)
+            || is_idle(entry))
 }
-unsafe extern "C" fn track_oldest_committed_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe {
-        let (entry, oldest) = (&*e, &mut *arg.cast::<*mut RowLockEntry>());
-        if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && unheld(entry) {
-            let older = if (*oldest).is_null() { true } else { entry.updater_fxid < (**oldest).updater_fxid };
-            if older {
-                *oldest = e;
-            }
-        }
-        if false {
-            *oldest = e;
-        }
-        false
-    }
-}
-pub unsafe extern "C" fn in_relation_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    let (entry, loc) = unsafe { (&*e, &*arg.cast::<RelFileLocator>()) };
-    entry.key.locator == *loc
-}
-pub unsafe extern "C" fn in_database_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    let entry = unsafe { &*e };
-    entry.key.locator.db_oid == unsafe { arg.cast::<u32>().read_unaligned() }
-}
-pub unsafe extern "C" fn last_locker_in_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bool {
-    unsafe {
-        let entry = &*e;
-        (entry.flags & SIFT_ROWLOCK_LAST_LOCKER) != 0 && is_idle(entry) && in_relation_cb(e, arg)
-    }
-}
-pub(super) unsafe extern "C" fn abort_sweep_cb(e: *mut RowLockEntry, _arg: *mut c_void) -> bool {
+pub(super) fn abort_sweep(entry: &mut RowLockEntry) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-        unsafe {
-            let entry = &mut *e;
-            for i in (0..c_int::from(entry.nholders)).rev() {
-                if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
-                    sift_hold_drop(entry, i);
-                }
+        for i in (0..c_int::from(entry.nholders)).rev() {
+            if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
+                sift_hold_drop(entry, i);
             }
-            if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
-                resolve_updater(entry, false);
-            }
-            is_idle(entry)
         }
+        if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
+            resolve_updater(entry, false);
+        }
+        is_idle(entry)
     })
+}
+/// The entry of the oldest committed update that no locker holds, or null.
+unsafe fn oldest_committed(rows: *mut crate::leaf::lock::CSiftRowLockTable, si: c_int) -> *mut RowLockEntry {
+    let (mut oldest, mut oldest_fxid): (*mut RowLockEntry, u64) = (ptr::null_mut(), u64::MAX);
+    unsafe {
+        sift_rowlock_sweep(rows, si, &mut |entry| {
+            if (entry.flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0
+                && unheld(entry)
+                && (oldest.is_null() || entry.updater_fxid < oldest_fxid)
+            {
+                (oldest, oldest_fxid) = (ptr::from_mut(entry), entry.updater_fxid);
+            }
+            false
+        });
+    }
+    oldest
 }
 pub fn provide_outside(
     rows: *mut crate::leaf::lock::CSiftRowLockTable,
@@ -330,7 +303,7 @@ pub unsafe fn slot_for_write(
                 o.wants_horizon = true;
                 return ptr::null_mut();
             }
-            sift_rowlock_sweep(rows, si, reclaimable_cb, core::ptr::from_mut(o).cast());
+            sift_rowlock_sweep(rows, si, &mut |entry| reclaimable(entry, o));
         }
         if !sift_rowlock_has_room(rows, si) && o.wants_mx != 0 {
             return ptr::null_mut();
@@ -349,7 +322,7 @@ pub unsafe fn slot_for_write(
             }
         }
         if !sift_rowlock_has_room(rows, si) {
-            sift_rowlock_sweep(rows, si, track_oldest_committed_cb, (&raw mut oldest).cast());
+            oldest = oldest_committed(rows, si);
         }
         if !sift_rowlock_has_room(rows, si) && !oldest.is_null() {
             sift_rowlock_reset(rows, si, oldest, k);
@@ -405,7 +378,7 @@ unsafe fn settle_locked(
             let nholders = (&*e).nholders;
             for i in (0..c_int::from(nholders)).rev() {
                 if (&*e).holders[i as usize].xid == t.xid {
-                    sift_hold_drop(e, i);
+                    sift_hold_drop(&mut *e, i);
                 }
             }
             let entry = &mut *e;

@@ -227,7 +227,7 @@ pub fn conflicting_xid(loc: &RelFileLocator, part_id: u64, want: CSiftEscModes) 
 pub fn sift_esc_find_conflicting_xid(loc: &RelFileLocator, part_id: u64, mode: c_int) -> u32 {
     conflicting_xid(&*loc, part_id, intent_modes(mode))
 }
-pub unsafe fn sift_esc_drop_rel(loc: *const RelFileLocator) {
+pub fn sift_esc_drop_rel(loc: &RelFileLocator) {
     let shm = ESC.with(|c| c.borrow().shm);
     unsafe { sift_esc_dir_drop(shm, loc, 0) };
 }

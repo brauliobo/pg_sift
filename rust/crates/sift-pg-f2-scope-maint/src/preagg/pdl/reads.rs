@@ -69,7 +69,7 @@ pg_read_fn!(sift_pdl_worker_number() -> i32 => pge::ParallelWorkerNumber);
 pg_read_fn!(sift_pdl_current_context() -> *mut HostMemCtx => sift_pg_base::pg::mcxt::mcxt_current());
 pg_read_fn!(sift_pdl_invalidations() -> u64 => sift_pg_sys::pg::SharedInvalidMessageCounter);
 pg_read_fn!(sift_pdl_command_id() -> u32 => pge::GetCurrentCommandId(false));
-pg_read_fn!(sift_pdl_subxid() -> u32 => pge::GetCurrentSubTransactionId());
+pub(super) use pge::GetCurrentSubTransactionId as sift_pdl_subxid;
 pg_read_fn!(sift_pdl_wal_bytes() -> u64 => pge::pgWalUsage.wal_bytes);
 read!(sift_pdl_refresh_threshold() -> i32);
 read!(sift_pdl_refresh_scale() -> u64);

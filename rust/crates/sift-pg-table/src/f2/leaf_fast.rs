@@ -501,7 +501,7 @@ pub fn timestamp() -> Result<u64, SiftError> {
     Ok(GetCurrentTimestamp() as u64)
 }
 pub fn subtransaction() -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(GetCurrentSubTransactionId())) }
+    Ok(u64::from(GetCurrentSubTransactionId()))
 }
 pub fn register_callbacks(register: i64, xact: *mut c_void, subxact: *mut c_void) -> Result<(), SiftError> {
     unsafe {

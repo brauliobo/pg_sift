@@ -272,7 +272,7 @@ fn pin_splits(ri: usize, wait_policy: c_int, waited: &mut bool) -> Result<c_int,
     }
     let r = take_page(dbid, relid, SIFT_F2_SPLIT_LOCK_BLKNO, SHARE_LOCK, wait_policy, waited)?;
     if r == TM_OK {
-        let sub = unsafe { GetCurrentSubTransactionId() };
+        let sub = GetCurrentSubTransactionId();
         ESC.with(|c| {
             let mut st = c.borrow_mut();
             note_transition(&mut st, ri);

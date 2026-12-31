@@ -79,7 +79,7 @@ unsafe extern "C" {
     pub fn get_element_type(typid: u32) -> u32;
     pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
     pub fn GetSessionUserId() -> u32;
-    pub fn GetCurrentSubTransactionId() -> u32;
+    pub safe fn GetCurrentSubTransactionId() -> u32;
     pub safe fn GetCurrentTimestamp() -> i64;
     pub fn GetCurrentCommandId(used: bool) -> u32;
     pub fn RecoveryInProgress() -> bool;
@@ -102,7 +102,7 @@ unsafe extern "C" {
     pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
     pub fn TransactionIdIsInProgress(xid: u32) -> bool;
-    pub fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
+    pub safe fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
     pub fn smgrGetPendingDeletes(for_commit: bool, ptr: *mut *mut CRelFileLocator) -> c_int;
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

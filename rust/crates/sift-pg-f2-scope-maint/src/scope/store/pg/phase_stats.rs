@@ -341,7 +341,7 @@ pub(crate) fn sift_pg_w6a_top_fxid() -> u64 {
     }
 }
 pub(crate) fn sift_pg_w6a_cur_subxid() -> u32 {
-    unsafe { sift_pg_base::pg::externs::GetCurrentSubTransactionId() }
+    sift_pg_base::pg::externs::GetCurrentSubTransactionId()
 }
 pub(crate) fn sift_pg_w6b_par_worker_num() -> i32 {
     unsafe { sift_pg_base::pg::externs::ParallelWorkerNumber }

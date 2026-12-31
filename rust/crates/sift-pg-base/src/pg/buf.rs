@@ -158,9 +158,6 @@ pub use externs::XLogSetRecordFlags as xlog_set_record_flags;
 pub use externs::GetCurrentCommandId as current_command_id;
 
 /// Returns the current `SubTransactionId` via `GetCurrentSubTransactionId()`.
-///
-/// # Safety
-/// Must be called inside a PostgreSQL transaction.
 pub use externs::GetCurrentSubTransactionId as current_subxid;
 
 /// Returns `true` if `xid` committed via `TransactionIdDidCommit()`.

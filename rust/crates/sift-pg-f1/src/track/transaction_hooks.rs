@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_r3_trk_stmt_cid() -> Result<u32, SiftError> {
 }
 #[inline]
 pub(crate) fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
-    unsafe { pg::transaction_id_is_current_transaction_id(u64::from(xid)) != 0 }
+    sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(xid)
 }
 #[inline]
 pub(crate) fn sift_r3_trk_xid_state(xid: u32) -> c_int {
