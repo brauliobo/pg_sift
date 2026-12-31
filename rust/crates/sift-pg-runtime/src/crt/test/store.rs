@@ -4,8 +4,8 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::ct_ereport;
     pub(crate) use crate::crt::test::ct_err;
     pub(crate) use crate::crt::test::ct_err_code;
+    pub(crate) use crate::crt::test::f1_store::TestWriteTxn;
     pub(crate) use crate::crt::test::f1_store::alloc_many_rs;
-    pub(crate) use crate::crt::test::f1_store::close_rel;
     pub(crate) use crate::crt::test::f1_store::find_segment_rs;
     pub(crate) use crate::crt::test::f1_store::maint_lock;
     pub(crate) use crate::crt::test::f1_store::maint_unlock;
@@ -17,7 +17,6 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::f1_store::seg_write_rs;
     pub(crate) use crate::crt::test::f1_store::sleep_ms_rs;
     pub(crate) use crate::crt::test::f1_store::sweep_rs;
-    pub(crate) use crate::crt::test::f1_store::wt_finish_ct;
     pub(crate) use crate::crt::test::f1_store::wt_open_ct;
     pub(crate) use crate::crt::test::fc_bool;
     pub(crate) use crate::crt::test::fc_i32;
@@ -58,6 +57,7 @@ pub(super) mod prelude {
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
+    pub(crate) use sift_abi::{HostCallInfo, HostRel};
 }
 pub(super) use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS};
 pub(super) use crate::abi::engine::SIFT_META_SIZE;
@@ -81,18 +81,18 @@ pub(super) unsafe extern "C" fn put_floor_xmin_cb(meta: *mut c_void, _arg: *mut 
         true
     })
 }
-pub(super) fn truncate_tail_rs(index: *mut sift_abi::HostRel) -> CtResult<i64> {
+pub(super) fn truncate_tail_rs(index: &HostRel) -> CtResult<i64> {
     let mut before = 0u32;
-    sift_pg_base::host_result!(rel_nblocks(index, &mut before))?;
+    sift_pg_base::host_result!(rel_nblocks(index.as_ptr(), &mut before))?;
     maint_lock(index, true)?;
-    let res = unsafe { sift_rs_f1_maint_truncate(index, PG_ELEVEL_NOTICE) };
+    let res = unsafe { sift_rs_f1_maint_truncate(index.as_ptr(), PG_ELEVEL_NOTICE) };
     maint_unlock(index, true);
     res?;
     let mut after = 0u32;
-    sift_pg_base::host_result!(rel_nblocks(index, &mut after))?;
+    sift_pg_base::host_result!(rel_nblocks(index.as_ptr(), &mut after))?;
     Ok(i64::from(before) - i64::from(after))
 }
-pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         96 => {
             let idx = open_store(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK)?;
@@ -100,22 +100,21 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let cnt = fc_i32(fc, 2)?;
             let rel = fc_i32(fc, 3)?;
             if nb <= 0 || cnt < 0 {
-                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
                 return Err(ct_err_code(
                     ERRCODE_INVALID_PARAMETER_VALUE,
                     &format!("invalid allocation: {nb} blocks, {cnt} times"),
                     None,
                 ));
             }
-            let r = alloc_many_rs(idx.cast(), nb as u32, cnt, rel);
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            let r = alloc_many_rs(&idx, nb as u32, cnt, rel);
+            idx.close()?;
             r.map(|v| Some(u64::from(v)))
         }
         97 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
             let mut n = 0;
-            let res = unsafe { sift_rs_f1_recycle(idx.cast(), &mut n) };
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            let res = unsafe { sift_rs_f1_recycle(idx.as_ptr(), &mut n) };
+            idx.close()?;
             res.map(|()| Some(n as u64))
         }
         98 => {
@@ -123,21 +122,21 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let mode = if standby { PG_ACCESS_SHARE_LOCK } else { PG_ROW_EXCLUSIVE_LOCK };
             let oid = fc_oid(fc, 0)?;
             let idx = open_store(oid, mode)?;
-            let ea = unsafe { pg_leaf!(TestRelation; n0: 2, p0: idx).try_run()? };
+            let ea = unsafe { pg_leaf!(TestRelation; n0: 2, p0: idx.as_ptr()).try_run()? };
             if ea.b0 {
-                close_rel(idx.cast(), mode)?;
+                idx.close()?;
                 unsafe { pg_leaf!(TestRelation; n1: oid, n0: 18).try_call()? };
                 return Ok(Some(0));
             }
             if !standby {
-                maint_lock(idx.cast(), true)?;
+                maint_lock(&idx, true)?;
             }
-            let vres = unsafe { pg_leaf!(TestRelation; n0: 19, p0: idx).try_call() };
+            let vres = unsafe { pg_leaf!(TestRelation; n0: 19, p0: idx.as_ptr()).try_call() };
             let mut n = 0i64;
             let r = vres.and_then(|()| {
                 let mut orph = ptr::null_mut();
                 unsafe {
-                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(idx.cast(), ptr::null_mut(), &mut orph,))?;
+                    sift_pg_base::host_result!(sift_rs_r3_store_orphans(idx.as_ptr(), ptr::null_mut(), &mut orph,))?;
                 }
                 let mut ba = StoreBitmap::default();
                 ba.n0 = 1;
@@ -149,52 +148,48 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 Ok(())
             });
             if !standby {
-                maint_unlock(idx.cast(), true);
+                maint_unlock(&idx, true);
             }
-            close_rel(idx.cast(), mode)?;
+            idx.close()?;
             r.map(|()| Some(n as u64))
         }
         99 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let r = sweep_rs(idx.cast());
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            let r = sweep_rs(&idx);
+            idx.close()?;
             r.map(|v| Some(v as u64))
         }
         100 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let r = truncate_tail_rs(idx.cast());
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            let r = truncate_tail_rs(&idx);
+            idx.close()?;
             r.map(|v| Some(v as u64))
         }
         101 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_EXCLUSIVE_LOCK, None)?;
             let before = sift_store_space_written();
-            maint_lock(idx.cast(), true)?;
+            maint_lock(&idx, true)?;
             let cap = sift_vacuum_rewrite_cap();
             let mut freed = 0u32;
-            let res = unsafe { sift_rs_f1_space_budget(idx.cast(), PG_ELEVEL_DEBUG2 as i32, cap, &mut freed) };
+            let res = unsafe { sift_rs_f1_space_budget(idx.as_ptr(), PG_ELEVEL_DEBUG2 as i32, cap, &mut freed) };
             let written = sift_store_space_written().wrapping_sub(before);
-            maint_unlock(idx.cast(), true);
-            close_rel(idx.cast(), PG_ACCESS_EXCLUSIVE_LOCK)?;
+            maint_unlock(&idx, true);
+            idx.close()?;
             res.map(|()| Some(written))
         }
         102 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
             let mut snap = ptr::null_mut();
-            if let Err(e) = sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap)) {
-                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
-                return Err(e);
-            }
+            sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap))?;
             let mut fs = CFreeStats::default();
-            if let Err(e) = sift_pg_base::host_result!(store_free_stats_rs(idx.cast(), &mut fs)) {
+            if let Err(e) = sift_pg_base::host_result!(store_free_stats_rs(idx.as_ptr(), &mut fs)) {
                 unsafe { sift_dir_free(snap) };
-                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
                 return Err(e);
             }
             let mut nb = 0u32;
-            let _ = sift_pg_base::host_result!(rel_nblocks(idx.cast(), &mut nb));
-            let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx).try_run()? };
+            let _ = sift_pg_base::host_result!(rel_nblocks(idx.as_ptr(), &mut nb));
+            let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx.as_ptr()).try_run()? };
             let s = unsafe { &*snap };
             let flh = s.meta_u32(48);
             let rows: [(&str, i64); 11] = [
@@ -214,14 +209,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 srf_put(fc, &[text_datum(k)?, v as u64], &[false; 2])?;
             }
             unsafe { sift_dir_free(snap) };
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
+            idx.close()?;
             Ok(Some(0))
         }
         103 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let mut snap = ptr::null_mut();
-            let res = sift_pg_base::host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap));
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
+            let res = sift_pg_base::host_result!(dir_read_rs(idx.as_ptr(), true, ptr::null(), &mut snap));
+            idx.close()?;
             res?;
             let f = unsafe { (*snap).meta_u32(20) & SIFT_META_FAILURES_MASK };
             unsafe { sift_dir_free(snap) };
@@ -230,8 +225,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         104 => run_meta_note(fc).map(|()| Some(0)),
         105 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-            let res = sift_pg_base::host_result!(meta_update_rs(idx.cast(), put_floor_xmin_cb, ptr::null_mut(),));
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            let res = sift_pg_base::host_result!(meta_update_rs(idx.as_ptr(), put_floor_xmin_cb, ptr::null_mut(),));
+            idx.close()?;
             res.map(|()| Some(0))
         }
         106 => Ok(Some(SIFT_META_SIZE as u64)),
@@ -242,14 +237,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         108 => {
             let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             srf_init(fc)?;
-            let (mb, _) = match read_buf_mode_ct(idx.cast(), SIFT_METAPAGE_BLKNO, 0, PG_BUF_SHARE) {
-                Ok(v) => v,
-                Err(e) => {
-                    let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
-                    return Err(e);
-                }
-            };
-            let res = freelist_walk_rs(idx.cast(), mb, |blk, exts| {
+            let (mb, _) = read_buf_mode_ct(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_SHARE)?;
+            let res = freelist_walk_rs(idx.as_ptr(), mb, |blk, exts| {
                 for e in exts {
                     srf_put(
                         fc,
@@ -260,19 +249,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 Ok(true)
             });
             unsafe { UnlockReleaseBuffer(mb) };
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
+            idx.close()?;
             res.map(|()| Some(0))
         }
         109 => {
             let idx = open_store(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK)?;
             let blk = fc_i64(fc, 1)? as u32;
-            let (buf, p) = match read_buf_mode_ct(idx.cast(), blk, 0, PG_BUF_SHARE) {
-                Ok(v) => v,
-                Err(e) => {
-                    let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
-                    return Err(e);
-                }
-            };
+            let (buf, p) = read_buf_mode_ct(&idx, blk, 0, PG_BUF_SHARE)?;
             let info = buf_page_info(buf);
             let (pt, g, lo, hi) = unsafe {
                 let lo = ptr::read_unaligned(p.add(12).cast::<u16>());
@@ -285,7 +268,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                 }
             };
             unsafe { UnlockReleaseBuffer(buf) };
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
+            idx.close()?;
             res_row(fc, &[u64::from(pt), g, u64::from(lo), u64::from(hi)], &[false; 4]).map(Some)
         }
         110 => {
@@ -295,25 +278,18 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let val = fc_i64(fc, 3)?;
             let width = fc_i32(fc, 4)?;
             if off < 0 || !(1..=8).contains(&width) || off + width > SIFT_BLCKSZ as i32 {
-                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
                 return Err(ct_err("invalid poke"));
             }
-            let (buf, p) = match read_buf_mode_ct(idx.cast(), blk, 0, PG_BUF_EXCL) {
-                Ok(v) => v,
-                Err(e) => {
-                    let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
-                    return Err(e);
-                }
-            };
+            let (buf, p) = read_buf_mode_ct(&idx, blk, 0, PG_BUF_EXCL)?;
             unsafe {
                 sift_pg_base::guard::copy_opt(val.to_le_bytes().as_ptr(), p.add(off as usize), width as usize);
                 MarkBufferDirty(buf);
                 UnlockReleaseBuffer(buf);
             }
             if blk == SIFT_METAPAGE_BLKNO {
-                unsafe { pg_leaf!(TestRelation; n0: 21, p0: idx).try_call()? };
+                unsafe { pg_leaf!(TestRelation; n0: 21, p0: idx.as_ptr()).try_call()? };
             }
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+            idx.close()?;
             unsafe { pg_leaf!(TestRelation; n0: 22).try_call()? };
             Ok(Some(0))
         }
@@ -336,18 +312,18 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         113 => {
             let first = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
             let other = open_index(fc_oid(fc, 1)?, PG_ACCESS_SHARE_LOCK, None)?;
-            let mut a = unsafe { pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other).try_run()? };
+            let mut a = unsafe { pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other.as_ptr()).try_run()? };
             a.n1 = 5;
-            a.p0 = first;
+            a.p0 = first.as_ptr().cast();
             unsafe { a.try_call()? };
             a.n1 = 8;
-            a.p0 = other;
+            a.p0 = other.as_ptr().cast();
             unsafe { a.try_call()? };
             a.n1 = 6;
-            a.p0 = first;
+            a.p0 = first.as_ptr().cast();
             unsafe { a.try_call()? };
-            close_rel(other.cast(), PG_ACCESS_SHARE_LOCK)?;
-            close_rel(first.cast(), PG_ACCESS_SHARE_LOCK)?;
+            other.close()?;
+            first.close()?;
             Ok(Some(0))
         }
         114 => run_live_clear(fc, false).map(Some),
@@ -374,20 +350,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
         _ => Err(ct_err("unknown store_ops test id")),
     }
 }
-pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
+pub(super) fn run_meta_note(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
     let mode = fc_text(fc, 1)?;
-    let (buf, _) = match read_buf_mode_ct(idx.cast(), SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL) {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
-            return Err(e);
-        }
-    };
+    let (buf, _) = read_buf_mode_ct(&idx, SIFT_METAPAGE_BLKNO, 0, PG_BUF_EXCL)?;
     let mut xs = CSiftXlog::default();
     let mut page = ptr::null_mut();
     let res = (|| -> CtResult<()> {
-        sift_pg_base::host_result!(xlog_start(idx.cast(), &mut xs))?;
+        sift_pg_base::host_result!(xlog_start(idx.as_ptr(), &mut xs))?;
         sift_pg_base::host_result!(xlog_register(&mut xs, buf, 0, &mut page))?;
         unsafe {
             let m = page.add(SIFT_PAGE_DATA_OFFSET);
@@ -435,16 +405,13 @@ pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
     })();
     unsafe { UnlockReleaseBuffer(buf) };
     if res.is_ok() && mode == "expired" {
-        if let Err(e) = unsafe { pg_leaf!(TestRelation; n0: 20, p0: idx).try_call() } {
-            let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
-            return Err(e);
-        }
+        unsafe { pg_leaf!(TestRelation; n0: 20, p0: idx.as_ptr()).try_call()? };
     }
-    close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
+    idx.close()?;
     res
 }
 pub(super) use crate::f1::store::host::xlog_abort as xlog_abort_safe;
-pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
+pub(super) fn run_raise_extending(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
     let kind = fc_text(fc, 1)?;
     let ext_first = fc_bool(fc, 2)?;
@@ -453,14 +420,14 @@ pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<(
     a.n1 = 4;
     unsafe { a.try_call()? };
     a.n1 = 5;
-    a.p0 = idx;
+    a.p0 = idx.as_ptr().cast();
     unsafe { a.try_call()? };
     let r: CtResult<()> = (|| {
         if ext_first {
             let mut nb = 0u32;
-            sift_pg_base::host_result!(rel_nblocks(idx.cast(), &mut nb))?;
+            sift_pg_base::host_result!(rel_nblocks(idx.as_ptr(), &mut nb))?;
             let mut ea = StoreWal::default();
-            ea.p0 = idx.cast();
+            ea.p0 = idx.as_ptr().cast();
             ea.n0 = 6;
             ea.n1 = nb + 1;
             unsafe { ea.try_call()? };
@@ -471,8 +438,8 @@ pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<(
         match kind.as_str() {
             "index" | "data" | "scope" | "other_data" | "other_index" => {
                 (da.p0, da.n2) = match kind.as_str() {
-                    "index" => (idx, 0),
-                    "data" => (idx, 1),
+                    "index" => (idx.as_ptr().cast(), 0),
+                    "data" => (idx.as_ptr().cast(), 1),
                     "scope" => (ptr::null_mut(), 1),
                     "other_data" => (ptr::null_mut(), 2),
                     _ => (ptr::null_mut(), 3),
@@ -499,11 +466,10 @@ pub(super) fn run_raise_extending(fc: *mut sift_abi::HostCallInfo) -> CtResult<(
         Ok(())
     })();
     a.n1 = 6;
-    a.p0 = idx;
+    a.p0 = idx.as_ptr().cast();
     let _ = unsafe { a.try_call() };
     a.n1 = 2;
     a.p0 = ectx.as_mut_ptr().cast();
     let _ = unsafe { a.try_call() };
-    let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
     r
 }

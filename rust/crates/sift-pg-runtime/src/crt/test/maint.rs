@@ -8,9 +8,10 @@ use crate::crt::test::{
 use crate::maint::runtime::{enqueue, sift_maint_table};
 use crate::maint::table::Table;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::HostCallInfo;
 use sift_host::pg_consts::{
     SIFT_MK_DERIVED_REFRESH, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH, SIFT_MSTEP_BUSY,
     SIFT_MSTEP_FAILED, SIFT_MSTEP_MORE,
@@ -49,11 +50,11 @@ pub fn sift_maint_enq_name(res: u32) -> *const c_char {
 fn queue() -> CtResult<Table> {
     sift_maint_table().ok_or_else(|| ct_err("the maintenance queue is unavailable"))
 }
-fn kind_arg(fc: *mut sift_abi::HostCallInfo, i: u32) -> CtResult<u32> {
+fn kind_arg(fc: &HostCallInfo, i: u32) -> CtResult<u32> {
     let kind = fc_i32(fc, i)?;
     if (0..SIFT_MK_N as i32).contains(&kind) { Ok(kind as u32) } else { Err(ct_err("invalid kind of maintenance")) }
 }
-fn request(fc: *mut sift_abi::HostCallInfo, kind: u32) -> CtResult<CMaintReq> {
+fn request(fc: &HostCallInfo, kind: u32) -> CtResult<CMaintReq> {
     Ok(CMaintReq { db: my_db_id()?, rel: fc_oid(fc, 0)?, kind, tier: SIFT_MAINT_TIER_DEFAULT, ..CMaintReq::default() })
 }
 fn enqueue_named(req: &CMaintReq) -> CtResult<Option<u64>> {
@@ -103,10 +104,10 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
         });
     }
 }
-pub(crate) fn run_pg_worker_main(main_arg: *mut c_void) -> CtResult<()> {
-    unsafe { pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg.expose_provenance() as u64).try_call() }
+pub(crate) fn run_pg_worker_main(main_arg: u64) -> CtResult<()> {
+    unsafe { pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg).try_call() }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     match id {
         23 => {
             unsafe { pg_leaf!(TestMaintenance; n0: 0, i1: fc_i64(fc, 1)?, i0: i64::from(fc_i32(fc, 0)?)).try_call()? };

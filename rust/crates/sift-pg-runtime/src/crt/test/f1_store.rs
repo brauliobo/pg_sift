@@ -22,10 +22,10 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
     pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
     pub(crate) use crate::f1::store::host::{
-        CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK,
-        ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free,
-        check_page_rs, lock_page, page_init, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
-        rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
+        CSiftXlog, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK, ReadBufOpArgs,
+        SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free, check_page_rs, lock_page,
+        page_init, page_set_used, raise_damage_index, read_buf_op, rel_name_string, rel_nblocks, unlock_page,
+        xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
@@ -38,10 +38,11 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::tomb::runtime::sift_tomb_find_seg;
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
-    pub(crate) use core::ptr;
+    pub(crate) use core::ops::Deref;
+    pub(crate) use core::ptr::{self, NonNull};
     pub(crate) use core::sync::atomic::Ordering;
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
+    pub(crate) use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC, SiftSegKind};
     pub(crate) use std::ffi::CString;
 }
@@ -73,22 +74,56 @@ pub(crate) struct AheadPieces {
     pub(super) off: [u64; AHEAD_PIECES],
     pub(super) len: [u32; AHEAD_PIECES],
 }
-pub(crate) fn maint_lock(idx: *mut sift_abi::HostRel, excl: bool) -> CtResult<()> {
-    sift_pg_base::guard::call_host(|eb| lock_page(idx, SIFT_MAINT_LOCK_BLKNO, excl, eb))
+pub(crate) struct TestRel {
+    rel: NonNull<HostRel>,
+    mode: i64,
 }
-pub(crate) fn maint_unlock(idx: *mut sift_abi::HostRel, excl: bool) {
-    unlock_page(idx, SIFT_MAINT_LOCK_BLKNO, excl);
+impl Deref for TestRel {
+    type Target = HostRel;
+    #[inline]
+    fn deref(&self) -> &HostRel {
+        // SAFETY: `TestRel` keeps the relation open until `close` or `Drop`.
+        unsafe { self.rel.as_ref() }
+    }
 }
-pub(crate) fn read_buf_mode_ct(
-    rel: *mut sift_abi::HostRel,
-    blk: u32,
-    strategy: i64,
-    lock: u32,
-) -> CtResult<(i32, *mut u8)> {
+impl Drop for TestRel {
+    fn drop(&mut self) {
+        let _ = unsafe { pg_leaf!(TestRelation; n0: 1, p0: self.rel.as_ptr(), i0: self.mode).try_call() };
+    }
+}
+impl TestRel {
+    pub(crate) fn close(self) -> CtResult<()> {
+        let (rel, mode) = (self.rel.as_ptr(), self.mode);
+        core::mem::forget(self);
+        unsafe { pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode).try_call() }
+    }
+    pub(crate) fn into_raw(self) -> *mut HostRel {
+        let rel = self.rel.as_ptr();
+        core::mem::forget(self);
+        rel
+    }
+}
+pub(crate) struct TestWriteTxn(NonNull<c_void>);
+impl TestWriteTxn {
+    #[inline]
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+    pub(crate) fn finish(self) -> CtResult<()> {
+        unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 9, p0: self.0.as_ptr()).try_call() }
+    }
+}
+pub(crate) fn maint_lock(idx: &HostRel, excl: bool) -> CtResult<()> {
+    sift_pg_base::guard::call_host(|eb| lock_page(idx.as_ptr(), SIFT_MAINT_LOCK_BLKNO, excl, eb))
+}
+pub(crate) fn maint_unlock(idx: &HostRel, excl: bool) {
+    unlock_page(idx.as_ptr(), SIFT_MAINT_LOCK_BLKNO, excl);
+}
+pub(crate) fn read_buf_mode_ct(rel: &HostRel, blk: u32, strategy: i64, lock: u32) -> CtResult<(i32, *mut u8)> {
     sift_pg_base::guard::host_out((INVALID_BUFFER, ptr::null_mut()), |out, eb| {
         let mut cond = false;
         read_buf_op(ReadBufOpArgs {
-            rel,
+            rel: rel.as_ptr(),
             blk,
             read_kind: strategy,
             old_buf: INVALID_BUFFER,
@@ -100,22 +135,19 @@ pub(crate) fn read_buf_mode_ct(
         })
     })
 }
-pub(crate) fn wt_open_ct(rel: *mut sift_abi::HostRel, mode: u32) -> CtResult<*mut c_void> {
-    let a = unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel).try_run()? };
-    Ok(a.p1)
+pub(crate) fn wt_open_ct(rel: &HostRel, mode: u32) -> CtResult<TestWriteTxn> {
+    let a = unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 11, n1: mode, p0: rel.as_ptr()).try_run()? };
+    NonNull::new(a.p1).map(TestWriteTxn).ok_or_else(|| ct_err("write transaction open returned null"))
 }
-pub(crate) fn wt_finish_ct(wt: *mut c_void) -> CtResult<()> {
-    unsafe { pg_leaf!(crate::f1::store::host::StoreLock; n0: 9, p0: wt).try_call() }
-}
-fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) -> CtResult<*mut c_void> {
+fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) -> CtResult<TestRel> {
     let cw = want.map(|s| CString::new(s).unwrap_or_default());
     let mut a = pg_leaf!(TestRelation; n1: relid, n0: 0, i0: mode, b0: true);
     a.p1 = cw.as_ref().map_or(ptr::null_mut(), |c| crate::ffi_ptr(c.as_ptr()));
     unsafe { a.try_call()? };
+    let rel = TestRel { rel: NonNull::new(a.p0.cast()).ok_or_else(|| ct_err("relation open returned null"))?, mode };
     let ok = a.n2 == RELKIND_INDEX || (allow_table && a.n2 == RELKIND_RELATION);
     if !ok {
-        let name = rel_name_string(a.p0.cast());
-        let _ = close_rel(a.p0.cast(), mode);
+        let name = rel_name_string(rel.as_ptr());
         let msg = if allow_table {
             format!("\"{name}\" is not an index or a table")
         } else {
@@ -123,26 +155,19 @@ fn open_checked(relid: u32, mode: i64, want: Option<&str>, allow_table: bool) ->
         };
         return Err(ct_err_code(ERRCODE_WRONG_OBJECT_TYPE, &msg, None));
     }
-    Ok(a.p0)
+    Ok(rel)
 }
-pub(crate) fn open_index(relid: u32, mode: i64, want: Option<&str>) -> CtResult<*mut c_void> {
+pub(crate) fn open_index(relid: u32, mode: i64, want: Option<&str>) -> CtResult<TestRel> {
     open_checked(relid, mode, want, false)
 }
-pub(crate) fn open_store(relid: u32, mode: i64) -> CtResult<*mut c_void> {
+pub(crate) fn open_store(relid: u32, mode: i64) -> CtResult<TestRel> {
     open_checked(relid, mode, None, true)
 }
-pub(crate) fn close_rel(rel: *mut sift_abi::HostRel, mode: i64) -> CtResult<()> {
-    unsafe { pg_leaf!(TestRelation; n0: 1, p0: rel, i0: mode).try_call() }
-}
-pub unsafe extern "C" fn sift_test_open_index_am(
-    relid: u32,
-    mode: c_int,
-    want: *const c_char,
-) -> *mut sift_abi::HostRel {
+pub unsafe extern "C" fn sift_test_open_index_am(relid: u32, mode: c_int, want: *const c_char) -> *mut HostRel {
     unsafe {
         let w = if want.is_null() { None } else { Some(CStr::from_ptr(want).to_string_lossy().into_owned()) };
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = open_index(relid, i64::from(mode), w.as_deref())?.cast();
+            *out = open_index(relid, i64::from(mode), w.as_deref())?.into_raw();
             Ok(())
         })
     }
@@ -190,15 +215,15 @@ pub(super) fn aligned_pos(mut pos: u64, align: u32) -> u64 {
 }
 
 pub(crate) fn write_test_segment_rs(
-    wt: *mut c_void,
+    wt: &TestWriteTxn,
     generation: u64,
     payload: u64,
     seed: u64,
     piece: u32,
     align: u32,
-    entry: &'_ mut CSiftSegEntry,
+    entry: &mut CSiftSegEntry,
 ) -> CtResult<()> {
-    let a = unsafe { pg_leaf!(TestRelation; n0: 4, p0: wt, u0: generation).try_run()? };
+    let a = unsafe { pg_leaf!(TestRelation; n0: 4, p0: wt.as_ptr(), u0: generation).try_run()? };
     let sw = a.p1;
     let mut buf = vec![0u8; (piece as usize).max(MAX_RANDOM_PIECE)];
     let mut rng = seed;
@@ -244,7 +269,7 @@ pub(crate) fn write_test_segment_rs(
         }
     }
     page_set_used(&mut page, 132 + n * size_of::<CSiftExtent>());
-    let pa = unsafe { pg_leaf!(TestRelation; n0: 9, p1: page.as_mut_ptr(), p0: wt).try_run()? };
+    let pa = unsafe { pg_leaf!(TestRelation; n0: 9, p1: page.as_mut_ptr(), p0: wt.as_ptr()).try_run()? };
     *entry = CSiftSegEntry {
         generation,
         kind: SiftSegKind::Immutable as u8,
@@ -255,17 +280,17 @@ pub(crate) fn write_test_segment_rs(
     };
     Ok(())
 }
-pub(crate) fn find_segment_rs(index: *mut sift_abi::HostRel, generation: u64) -> CtResult<Option<TestSegRs>> {
+pub(crate) fn find_segment_rs(index: &HostRel, generation: u64) -> CtResult<Option<TestSegRs>> {
     unsafe {
         let mut snap = ptr::null_mut();
-        sift_pg_base::host_result!(dir_read_rs(index, true, ptr::null(), &mut snap))?;
+        sift_pg_base::host_result!(dir_read_rs(index.as_ptr(), true, ptr::null(), &mut snap))?;
         let hit = ((*snap).segs_slice()).iter().copied().find(|s| s.generation == generation);
         sift_dir_free(snap);
         let Some(s) = hit else {
             return Ok(None);
         };
         let (buf, p) = read_buf_mode_ct(index, s.header_blk, 0, PG_BUF_SHARE)?;
-        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation)) {
+        if let Err(e) = sift_pg_base::host_result!(check_page_rs(index.as_ptr(), buf, SIFT_PT_SEGHEADER, generation)) {
             UnlockReleaseBuffer(buf);
             return Err(e);
         }
@@ -297,31 +322,27 @@ pub(crate) fn find_segment_rs(index: *mut sift_abi::HostRel, generation: u64) ->
         Ok(Some(seg))
     }
 }
-pub(super) fn mismatch_err(index: *mut sift_abi::HostRel, seg: &TestSegRs, off: u64) -> sift_host::SiftError {
-    let rname = rel_name_string(index);
+pub(super) fn mismatch_err(index: &HostRel, seg: &TestSegRs, off: u64) -> sift_host::SiftError {
+    let rname = rel_name_string(index.as_ptr());
     let msg = format!("sift test segment {} of \"{rname}\" differs at offset {off}", seg.generation);
-    match sift_pg_base::guard::call_host(|eb| raise_damage_index(index, &msg, None, None, eb)) {
+    match sift_pg_base::guard::call_host(|eb| raise_damage_index(index.as_ptr(), &msg, None, None, eb)) {
         Err(e) => e,
         Ok(()) => sift_host::SiftError::corrupt_index(msg),
     }
 }
-pub(crate) fn ahead_next_cb(arg: *mut AheadPieces, off: *mut u64, len: *mut u64) -> bool {
-    let p = unsafe { &mut *(arg) };
+pub(crate) fn ahead_next_cb(p: &mut AheadPieces) -> Option<(u64, u64)> {
     if p.next == AHEAD_PIECES {
-        return false;
+        return None;
     }
-    unsafe {
-        *off = p.off[p.next];
-        *len = u64::from(p.len[p.next]);
-    }
+    let out = (p.off[p.next], u64::from(p.len[p.next]));
     p.next += 1;
-    true
+    Some(out)
 }
-pub(crate) fn read_segment_rs(index: *mut sift_abi::HostRel, seg: &TestSegRs, mode: i32) -> CtResult<u64> {
+pub(crate) fn read_segment_rs(index: &HostRel, seg: &TestSegRs, mode: i32) -> CtResult<u64> {
     let mut sr_buf = [0u8; 256];
     let sr = sr_buf.as_mut_ptr().cast::<u8>();
     unsafe {
-        pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index, p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?
+        pg_leaf!(TestRelation; n0: 12, p2: seg.extents.as_ptr().cast_mut(), p1: index.as_ptr(), p0: sr, i0: seg.extents.len() as i64, u0: seg.generation).try_call()?
     };
     let sr_get = |off: u64, len: usize, scratch: *mut u8| -> CtResult<*const u8> {
         let ga = unsafe { pg_leaf!(TestRelation; n0: 14, p1: scratch, p0: sr, u1: len as u64, u0: off).try_run()? };
