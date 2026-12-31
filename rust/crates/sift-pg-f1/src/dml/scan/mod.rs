@@ -226,7 +226,7 @@ impl SiftTblScan {
         unsafe { &*self.snapshot() }
     }
     #[inline]
-    pub(super) fn gscan_mut(&mut self) -> Result<&mut GscanState, SiftError> {
+    pub(super) fn gscan_mut(&mut self) -> Result<&mut GscanState<'_>, SiftError> {
         self.g.as_mut().map(ScanOwner::get_mut).ok_or_else(|| SiftError::invariant("missing group scan"))
     }
     #[inline]

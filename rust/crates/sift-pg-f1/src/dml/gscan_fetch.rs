@@ -1,16 +1,13 @@
-use crate::dml::c_prims::{MemoryContextMemAllocated, sift_dir_version, small_mcxt};
+use crate::dml::c_prims::{sift_dir_version, small_mcxt};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::{
     CachedGscan, fcache_drain_if_invalid, fcache_evict_slot, fcache_find, fcache_fit, fcache_install,
     fcache_sweep_dropped, gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put,
 };
-use crate::dml::gscan_exec::{
-    GscanState, ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs,
-};
+use crate::dml::gscan_exec::{ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs};
 use crate::dml::leaf::{SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::host::sift_cache_scan_bytes;
-use crate::scan::source::ops::sift_col_unit_bytes;
 use crate::store::types::CSiftSegEntry;
 use crate::table::col::api::SiftColSchema;
 use sift_abi::HostRel;
@@ -18,16 +15,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 unsafe extern "C" {
     static TransactionXmin: u32;
-}
-fn gscan_mem_bytes(gs: &GscanState) -> u64 {
-    // SAFETY: `gs.cxt` is a live memory context and each `s.src` is a live column source.
-    unsafe {
-        let mut total = MemoryContextMemAllocated(gs.cxt, true) as u64;
-        for s in &gs.sources {
-            total += sift_col_unit_bytes(s.src) as u64;
-        }
-        total
-    }
 }
 pub(crate) fn schema_of_rs<'a>(
     rel: &HostRel,
@@ -67,7 +54,7 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
     if let Some(existing) = fcache_find(st, sb) {
         return Ok(existing);
     }
-    let pick = fcache_fit(st, sift_cache_scan_bytes() as u64, true, gscan_mem_bytes)?;
+    let pick = fcache_fit(st, sift_cache_scan_bytes() as u64, true, |scan| scan.memory_bytes())?;
     fcache_evict_slot(st, pick)?;
     // SAFETY: `st.cxt` is the table's relcache memory context; `desc` and `st.dir` are live.
     let g = unsafe {
@@ -79,7 +66,7 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
 }
 pub(crate) fn fetch_trim_rs(st: &F1TblRel) -> Result<(), SiftError> {
     fcache_sweep_dropped(st, true);
-    let _ = fcache_fit(st, sift_cache_scan_bytes() as u64, false, gscan_mem_bytes)?;
+    let _ = fcache_fit(st, sift_cache_scan_bytes() as u64, false, |scan| scan.memory_bytes())?;
     Ok(())
 }
 pub(crate) fn group_locate_rs(

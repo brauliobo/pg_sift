@@ -144,7 +144,8 @@ fn rdr_wide_read_rs(
     b_data_sl[n..n + SIFT_SRC_PAD].fill(0);
     t.wseq += 1;
     t.dict[leaf] = SiftSrcDictC {
-        id: (0x7000_0000_0000_0000usize + t.wseq as usize) as *const c_void,
+        // Identity only. The next window can reuse the same buffer addresses.
+        id: ptr::without_provenance(0x7000_0000_0000_0000usize + t.wseq as usize),
         n: nd,
         off,
         bytes: bytes.cast(),

@@ -38,7 +38,7 @@ fn snap_any() -> &'static HostSnap {
     unsafe { &*(&raw const SnapshotAnyData).cast::<HostSnap>() }
 }
 fn gscan_block_rows<T>(
-    g: &mut GscanState,
+    g: &mut GscanState<'_>,
     vblock: u32,
     mask: Option<&[u64]>,
     mut build: impl FnMut(u64, u32, u32, HeapTuple) -> T,

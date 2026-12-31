@@ -104,7 +104,7 @@ fn drop_cached_gscan(st: &F1TblRel, g: CachedGscan) -> Result<(), SiftError> {
 pub(crate) fn fcache_sweep_dropped(st: &F1TblRel, all: bool) {
     let to_free = with_gcache(st, |gc| gc.sweep_dropped_scans(|g| all || g.borrow().get().refs == 0));
     for g in to_free {
-        let cxt = g.borrow().get().cxt;
+        let cxt = g.borrow().get().context().as_ptr();
         // SAFETY: retired scans are unpinned or the transaction has released all slots.
         unsafe { sift_cache_delete_context(cxt) };
     }
@@ -131,7 +131,7 @@ pub(crate) fn fcache_fit(
     st: &F1TblRel,
     budget: u64,
     begin: bool,
-    mut slot_bytes: impl FnMut(&GscanState) -> u64,
+    mut slot_bytes: impl FnMut(&GscanState<'_>) -> u64,
 ) -> Result<usize, SiftError> {
     loop {
         let bytes = with_gcache(st, |gc| {

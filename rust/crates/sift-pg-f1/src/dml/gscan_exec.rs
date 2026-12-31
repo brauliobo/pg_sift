@@ -24,7 +24,7 @@ use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, HostTableState, PgTupleDesc};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_col::host::types::{SiftColSegmentC, SiftColVecC};
@@ -51,46 +51,46 @@ struct VisArg {
     rel: *mut HostRel,
     ss: CSiftTblScanState,
 }
-pub(crate) struct GroupSrc {
-    pub(crate) src: *mut SiftColSourceC,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) leaf: Vec<c_int>,
-    pub(crate) exc: c_int,
+struct GroupSrc<'a> {
+    src: *mut SiftColSourceC,
+    schema: F1SchemaView<'a>,
+    leaf: Vec<c_int>,
+    exc: c_int,
 }
 pub(crate) struct UnitTids {
-    pub(crate) src: usize,
-    pub(crate) ordinal: u32,
-    pub(crate) n: u32,
-    pub(crate) tid: Vec<CItemPointerData>,
-    pub(crate) ord: Vec<u32>,
-    pub(crate) ix: *mut crate::scan::read::SiftColUnitIndexC,
-    pub(crate) live: Vec<u64>,
+    src: usize,
+    ordinal: u32,
+    n: u32,
+    tid: Vec<CItemPointerData>,
+    ord: Vec<u32>,
+    ix: *mut crate::scan::read::SiftColUnitIndexC,
+    live: Vec<u64>,
     pub(crate) xmin: Vec<u32>,
     pub(crate) cmin: Vec<u32>,
 }
-pub(crate) struct GscanState {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) st: *mut HostTableState,
-    pub(crate) desc: *mut PgTupleDesc,
-    pub(crate) snapshot: *mut HostSnap,
-    pub(crate) cxt: *mut HostMemCtx,
-    pub(crate) rowcxt: *mut HostMemCtx,
-    pub(crate) unitcxt: *mut HostMemCtx,
-    pub(crate) wincxt: *mut HostMemCtx,
+pub(crate) struct GscanState<'a> {
+    rel: &'a HostRel,
+    st: &'a F1TblRel,
+    desc: &'a PgTupleDesc,
+    snapshot: Option<&'a HostSnap>,
+    cxt: &'a HostMemCtx,
+    rowcxt: &'a HostMemCtx,
+    unitcxt: &'a HostMemCtx,
+    wincxt: &'a HostMemCtx,
     nav: F1GScanNav,
     _vis_arg: Box<VisArg>,
-    pub(crate) sources: Vec<GroupSrc>,
-    pub(crate) cur: usize,
-    pub(crate) unit: CSiftColUnitRaw,
-    pub(crate) vec: Vec<CSiftColVecRaw>,
-    pub(crate) vwin: Vec<bool>,
+    sources: Vec<GroupSrc<'a>>,
+    cur: usize,
+    unit: CSiftColUnitRaw,
+    vec: Vec<CSiftColVecRaw>,
+    vwin: Vec<bool>,
     pub(crate) token: u32,
-    pub(crate) win_token: u32,
-    pub(crate) win_lo: u32,
-    pub(crate) win_n: u32,
-    pub(crate) win_rows: u32,
-    pub(crate) natts: usize,
-    pub(crate) values: Vec<u64>,
+    win_token: u32,
+    win_lo: u32,
+    win_n: u32,
+    win_rows: u32,
+    natts: usize,
+    values: Vec<u64>,
     isnull: Vec<bool>,
     pub(crate) cu: Vec<UnitTids>,
     cache_sb: u32,
@@ -144,17 +144,15 @@ unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c
         tbl_pg_val(v.rel, || filter_page_vers_rs(&*v.rel, &v.ss, blk, &mut *om.cast(), false))
     }
 }
-fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, SiftError> {
+fn ensure_window_rs(g: &mut GscanState<'_>, pos: u32, col: usize) -> Result<u32, SiftError> {
     let windowed = if g.vec[col].n == u32::MAX {
         crate::dml::stor_direct::col_leaf_windowed(col as i64, (&raw const g.unit).cast())? != 0
     } else {
         g.vwin[col]
     };
     if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
-        // SAFETY: `g.wincxt` is owned by `g`.
-        mcxt_reset(unsafe { g.wincxt.as_ref() })?;
-        // SAFETY: `g.sources[g.cur].schema` is a live `SiftColSchema`.
-        let ncols = schema_ncols(unsafe { &*g.sources[g.cur].schema });
+        mcxt_reset(Some(g.wincxt))?;
+        let ncols = g.sources[g.cur].schema.cols().len();
         for c in 0..ncols {
             if g.vwin[c] {
                 g.vec[c].n = u32::MAX;
@@ -171,13 +169,13 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
                 col as i64,
                 (&raw const g.unit).cast(),
                 (&raw mut rd).cast(),
-                g.wincxt.cast(),
+                g.wincxt.as_ptr().cast(),
                 u64::from(g.win_lo),
                 u64::from(g.win_n),
             )?;
         } else {
             // SAFETY: `g.unitcxt` is owned by `g` and outlives this call.
-            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.as_ptr()) };
             let r = crate::dml::stor_direct::col_read(
                 col as i64,
                 (&raw const g.unit).cast(),
@@ -192,14 +190,14 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
     }
     Ok(if windowed { pos - g.win_lo } else { pos })
 }
-fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), SiftError> {
-    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, g.desc)?;
+fn fill_attr_rs(g: &mut GscanState<'_>, pos: u32, a: usize) -> Result<(u64, bool), SiftError> {
+    let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, ptr::from_ref(g.desc).cast_mut())?;
     if ai.dropped != 0 {
         return Ok((0, true));
     }
     let leaf = g.sources[g.cur].leaf[a];
     if leaf < 0 {
-        let m = crate::table::f2::pg::missing_attr(g.desc, a as i32)?;
+        let m = crate::table::f2::pg::missing_attr(ptr::from_ref(g.desc).cast_mut(), a as i32)?;
         return Ok((m.datum as u64, m.is_null));
     }
     let leaf_u = leaf as usize;
@@ -229,18 +227,17 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
         }
         return Ok((0, true));
     }
-    // SAFETY: `g.sources[g.cur].schema` and `g.desc` are live and `leaf_u < ncols`.
-    let (def, desc) = unsafe { (&F1SchemaView::from_ref(&*g.sources[g.cur].schema).cols()[leaf_u], &*g.desc) };
+    let (def, desc) = (&g.sources[g.cur].schema.cols()[leaf_u], g.desc);
     let d = crate::dml::datum_io::value_out_rs(desc, a as c_int, def, vec_c, at)?;
     Ok((d, false))
 }
 pub(crate) fn row_tuple_rs(
-    g: &mut GscanState,
+    g: &mut GscanState<'_>,
     pos: u32,
     tid: CItemPointerData,
 ) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     // SAFETY: `g.rowcxt` is owned by `g`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt.as_ptr()) };
     let fill_res = (|| -> Result<(), SiftError> {
         for a in 1..=g.natts {
             let (val, isn) = fill_attr_rs(g, pos, a)?;
@@ -251,27 +248,26 @@ pub(crate) fn row_tuple_rs(
     })();
     drop(_old_mcxt);
     fill_res?;
-    let relid = tbl_q(Q_REL_OID, g.rel.cast(), ptr::null(), 0);
+    let relid = tbl_q(Q_REL_OID, g.rel.as_ptr().cast(), ptr::null(), 0);
     let tup = crate::table::f2::tuple::form_index_tuple(
-        g.desc,
+        ptr::from_ref(g.desc).cast_mut(),
         g.values.as_mut_ptr().cast(),
         g.isnull.as_mut_ptr().cast(),
         tid,
         relid as u32,
     )?;
-    // SAFETY: `g.rowcxt` is owned by `g`.
-    mcxt_reset(unsafe { g.rowcxt.as_ref() })?;
+    mcxt_reset(Some(g.rowcxt))?;
     // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
     unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
 }
-fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
+fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
     if g.cache_sb == sb {
         return Ok(());
     }
     g.cu.clear();
     g.cache_sb = u32::MAX;
     // SAFETY: `g.cxt` is owned by `g`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.cxt.as_ptr()) };
     let res = (|| -> Result<(), SiftError> {
         for s in 0..g.sources.len() {
             let src = g.sources[s].src;
@@ -332,7 +328,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
     g.serial += 1;
     Ok(())
 }
-pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), SiftError> {
+pub(crate) fn unit_load_rs(g: &mut GscanState<'_>, k: usize, sb: u32) -> Result<(), SiftError> {
     if g.rd_unit == k as c_int && g.rd_serial == g.serial {
         return Ok(());
     }
@@ -347,14 +343,13 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
             return Err(unit_gone(ordinal, sb));
         }
     }
-    // SAFETY: `g.unitcxt` is owned by `g`.
-    mcxt_reset(unsafe { g.unitcxt.as_ref() })?;
+    mcxt_reset(Some(g.unitcxt))?;
     g.forget_columns();
     g.rd_unit = k as c_int;
     g.rd_serial = g.serial;
     Ok(())
 }
-pub(crate) fn find_tid_rs(g: &mut GscanState, tid: CItemPointerData) -> Result<Option<(usize, u32)>, SiftError> {
+pub(crate) fn find_tid_rs(g: &mut GscanState<'_>, tid: CItemPointerData) -> Result<Option<(usize, u32)>, SiftError> {
     let vb = tid.block();
     let sb = vb / SIFT_SB_PAGES;
     cache_sb_rs(g, sb)?;
@@ -381,7 +376,10 @@ pub(crate) fn find_tid_rs(g: &mut GscanState, tid: CItemPointerData) -> Result<O
     Ok(None)
 }
 /* ---- Public Rust API for F1 scan/core/slot modules ---- */
-pub(crate) fn gscan_begin_rs(
+/// # Safety
+/// The backend must keep the relation, descriptor, snapshot and table state live
+/// through the last slot read. The directory includes its trailing segment entries.
+pub(crate) unsafe fn gscan_begin_rs(
     rel: &HostRel,
     desc: &PgTupleDesc,
     st: &F1TblRel,
@@ -456,13 +454,13 @@ pub(crate) fn gscan_begin_rs(
         // SAFETY: `cxt` is the owning context of this `GscanState`.
         let small = |name| unsafe { mcxt_create_small(cxt.cast(), name) };
         let rowcxt = small(c"sift_table group row")?;
-        let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast();
+        let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?.cast::<HostMemCtx>();
         let wincxt =
             if point { small(c"sift_table group window")? } else { crate::table::f2::pg::window_context(cxt)?.cast() };
         let natts = crate::table::f2::leaf_fast::natts(desc_ptr)? as usize;
         let win_rows =
             sift_rs_f1_gscan_win_rows(point, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64, natts as c_int);
-        let mut schemas: Vec<*const SiftColSchema> = Vec::new();
+        let mut schemas: Vec<&SiftColSchema> = Vec::new();
         let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_segs.len().max(1)];
         let mut ncols = 0usize;
         for (i, s) in own_segs.iter().enumerate() {
@@ -472,8 +470,8 @@ pub(crate) fn gscan_begin_rs(
             let sc_ref = schema_of_rs(rel, st, s)?;
             let sc: *const SiftColSchema = sc_ref;
             layouts[i] = sc.cast();
-            if !schemas.contains(&sc) {
-                schemas.push(sc);
+            if !schemas.iter().any(|other| ptr::eq(*other, sc_ref)) {
+                schemas.push(sc_ref);
             }
             ncols = ncols.max(schema_ncols(sc_ref));
         }
@@ -482,7 +480,7 @@ pub(crate) fn gscan_begin_rs(
         for &sc in &schemas {
             let src = crate::dml::stor_direct::col_open_table(
                 rel_ptr,
-                sc.cast(),
+                ptr::from_ref(sc).cast(),
                 own.cast(),
                 layouts.as_mut_ptr().cast(),
                 (&raw const vis).cast(),
@@ -490,22 +488,24 @@ pub(crate) fn gscan_begin_rs(
                 u64::from(sbs),
             )?;
             // SAFETY: `sc` is a live `SiftColSchema`.
-            let sv = unsafe { F1SchemaView::from_ref(&*sc) };
+            let sv = unsafe { F1SchemaView::from_ref(sc) };
             let cols = sv.cols();
             let atts: Vec<c_int> = cols.iter().map(|d| i32::from(d.attno)).collect();
             // SAFETY: `d.path` is null or a valid C string in `sc`.
             let hp: Vec<bool> = cols.iter().map(|d| !d.path.is_null() && unsafe { *d.path != 0 }).collect();
             let mut leaf = vec![-1; natts + 1];
             let exc = sift_rs_f1_gscan_src_map(natts as c_int, &atts, &hp, cols.len() as c_int, &mut leaf);
-            sources.push(GroupSrc { src, schema: sc, leaf, exc });
+            sources.push(GroupSrc { src, schema: sv, leaf, exc });
         }
         let nav = F1GScanNav::new(sources.len() as c_int);
+        // SAFETY: these contexts were just created for the scan and are deleted together.
+        let (cxt, rowcxt, unitcxt, wincxt) = unsafe { (&*cxt.cast::<HostMemCtx>(), &*rowcxt, &*unitcxt, &*wincxt) };
         let gs = GscanState {
-            rel: rel_ptr,
-            st: st_raw,
-            desc: desc_ptr,
-            snapshot: snap_ptr,
-            cxt: cxt.cast(),
+            rel,
+            st,
+            desc,
+            snapshot,
+            cxt,
             rowcxt,
             unitcxt,
             wincxt,
@@ -545,29 +545,46 @@ pub(crate) fn gscan_begin_rs(
             cm: Vec::new(),
         };
         // SAFETY: the new context owns the scan until the owner and its last slot release it.
-        let raw = box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, gs)?;
-        ptr::NonNull::new(raw).map(ScanOwner).ok_or_else(|| SiftError::invariant("missing group scan"))
+        let raw = box_in_mcxt(Some(cxt), gs)?;
+        ptr::NonNull::new(raw.cast()).map(ScanOwner).ok_or_else(|| SiftError::invariant("missing group scan"))
     })();
     drop(_old_mcxt);
     res
 }
-pub(crate) fn gscan_park_rs(gs: &GscanState) -> Result<(), SiftError> {
+impl GscanState<'_> {
+    pub(crate) fn memory_bytes(&self) -> u64 {
+        // SAFETY: `self.cxt` is a live memory context and each `s.src` is a live column source.
+        unsafe {
+            let mut total = crate::dml::c_prims::MemoryContextMemAllocated(self.cxt.as_ptr(), true) as u64;
+            for s in &self.sources {
+                total += crate::scan::source::ops::sift_col_unit_bytes(s.src) as u64;
+            }
+            total
+        }
+    }
+    pub(crate) fn context(&self) -> &HostMemCtx {
+        self.cxt
+    }
+}
+pub(crate) fn gscan_park_rs(gs: &GscanState<'_>) -> Result<(), SiftError> {
     for s in &gs.sources {
         crate::dml::stor_direct::col_close(s.src)?;
     }
     Ok(())
 }
+// The memory context owns the allocation. Only its owner and slot pins can borrow it.
+enum ScanStorage {}
 /// The only scan or cache entry allowed to end this context-owned scan.
 #[repr(transparent)]
-pub(crate) struct ScanOwner(ptr::NonNull<GscanState>);
+pub(crate) struct ScanOwner(ptr::NonNull<ScanStorage>);
 impl ScanOwner {
-    pub(crate) fn get(&self) -> &GscanState {
+    pub(crate) fn get(&self) -> &GscanState<'_> {
         // SAFETY: end consumes the owner before deleting its context.
-        unsafe { self.0.as_ref() }
+        unsafe { self.0.cast::<GscanState<'_>>().as_ref() }
     }
-    pub(crate) fn get_mut(&mut self) -> &mut GscanState {
+    pub(crate) fn get_mut(&mut self) -> &mut GscanState<'_> {
         // SAFETY: the backend serializes owner access and lazy slot reads.
-        unsafe { self.0.as_mut() }
+        unsafe { self.0.cast::<GscanState<'_>>().as_mut() }
     }
     pub(crate) fn end(mut self) -> Result<Option<Self>, SiftError> {
         let gs = self.get_mut();
@@ -577,13 +594,13 @@ impl ScanOwner {
             return Ok(Some(self));
         }
         // SAFETY: no slot or owner can borrow the scan again.
-        unsafe { mcxt_delete(gs.cxt)? };
+        unsafe { mcxt_delete(gs.cxt.as_ptr())? };
         Ok(None)
     }
 }
 /// One reference held between storing a lazy row and clearing its slot.
 #[repr(transparent)]
-pub(crate) struct ScanPin(ptr::NonNull<GscanState>);
+pub(crate) struct ScanPin(ptr::NonNull<ScanStorage>);
 impl ScanOwner {
     pub(crate) fn pin(&mut self) -> ScanPin {
         self.get_mut().refs += 1;
@@ -593,22 +610,25 @@ impl ScanOwner {
 impl Drop for ScanPin {
     fn drop(&mut self) {
         // SAFETY: the slot keeps this scan live. The cache sweeps its own retired scans.
-        let gs = unsafe { self.0.as_mut() };
+        let gs = unsafe { self.0.cast::<GscanState<'_>>().as_mut() };
         gs.refs -= 1;
         if gs.refs == 0 && gs.ended && !gs.cached {
             // SAFETY: this was the last slot and the owner has already ended the scan.
-            let _ = unsafe { mcxt_delete(gs.cxt) };
+            let _ = unsafe { mcxt_delete(gs.cxt.as_ptr()) };
         }
     }
 }
-pub(crate) fn gscan_range_rs(gs: &mut GscanState, sb_lo: u32, sb_hi: u32) {
+pub(crate) fn gscan_range_rs(gs: &mut GscanState<'_>, sb_lo: u32, sb_hi: u32) {
     gs.rd_unit = -1;
     gs.nav.set_range(sb_lo, sb_hi);
 }
-pub(crate) fn gscan_plain_rs(gs: &GscanState) -> bool {
+pub(crate) fn gscan_plain_rs(gs: &GscanState<'_>) -> bool {
     gs.plain
 }
-pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: Option<&sift_pg_sys::pg::Bitmapset>) -> Result<(), SiftError> {
+pub(crate) fn gscan_want_rs(
+    gs: &mut GscanState<'_>,
+    want: Option<&sift_pg_sys::pg::Bitmapset>,
+) -> Result<(), SiftError> {
     gs.want = want
         .map(|attrs| {
             let raw = ptr::from_ref(attrs).cast_mut().cast();
@@ -619,11 +639,11 @@ pub(crate) fn gscan_want_rs(gs: &mut GscanState, want: Option<&sift_pg_sys::pg::
         .transpose()?;
     Ok(())
 }
-pub(crate) fn gscan_cursor_rs(gs: &GscanState) -> (u32, CItemPointerData, u32) {
+pub(crate) fn gscan_cursor_rs(gs: &GscanState<'_>) -> (u32, CItemPointerData, u32) {
     let idx = gs.nav.last_row_idx() as usize;
     (gs.token, gs.tids[idx], gs.ord[idx])
 }
-pub(crate) fn gscan_tuple_rs(gs: &mut GscanState) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
+pub(crate) fn gscan_tuple_rs(gs: &mut GscanState<'_>) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     let idx = gs.nav.last_row_idx() as usize;
     let (pos, tid) = (gs.ord[idx], gs.tids[idx]);
     row_tuple_rs(gs, pos, tid)
@@ -638,7 +658,7 @@ pub(crate) fn gscan_fill_rs(
     isn_sl: &mut [bool],
 ) -> Result<bool, SiftError> {
     // SAFETY: the slot pin keeps the scan live during this backend call.
-    let gs = unsafe { pin.0.as_mut() };
+    let gs = unsafe { pin.0.cast::<GscanState<'_>>().as_mut() };
     if gs.token != token {
         return Ok(false);
     }
@@ -658,7 +678,7 @@ pub(crate) fn gscan_fill_rs(
     Ok(true)
 }
 pub(crate) fn gscan_block_rs(
-    gs: &mut GscanState,
+    gs: &mut GscanState<'_>,
     vblock: u32,
     offmask: Option<&[u64]>,
     mut out_tups: Option<&mut Vec<crate::dml::heap_tuple::HeapTuple>>,
@@ -713,7 +733,7 @@ fn unit_gone(ordinal: u32, sb: u32) -> SiftError {
         Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
     )
 }
-impl GscanState {
+impl GscanState<'_> {
     fn navigate<T>(
         &mut self,
         step: impl FnOnce(&mut F1GScanNav, &mut Self) -> Result<T, SiftError>,
@@ -730,15 +750,14 @@ impl GscanState {
         if forward { self.navigate(F1GScanNav::step_next) } else { self.navigate(F1GScanNav::step_prev) }
     }
     fn forget_columns(&mut self) {
-        // SAFETY: `self.sources[self.cur].schema` is a live `SiftColSchema`.
-        let ncols = schema_ncols(unsafe { &*self.sources[self.cur].schema });
+        let ncols = self.sources[self.cur].schema.cols().len();
         for v in &mut self.vec[..ncols] {
             v.n = u32::MAX;
         }
     }
     fn select_unit(&mut self) -> Result<u32, SiftError> {
         // SAFETY: `self.unitcxt` is owned by `self`.
-        let _cxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.unitcxt) };
+        let _cxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.unitcxt.as_ptr()) };
         let mut sel = CSiftColSelRaw::default();
         crate::dml::stor_direct::col_sel_all((&raw const self.unit).cast(), (&raw mut sel).cast())?;
         self.tids.resize(sel.count.max(1) as usize, CItemPointerData::new(0, 0));
@@ -766,7 +785,7 @@ impl GscanState {
         crate::dml::stor_direct::cseg_close(self.useg)
     }
 }
-impl F1GScanNavHost for GscanState {
+impl F1GScanNavHost for GscanState<'_> {
     type Err = SiftError;
     type Row = CSiftTblRowVer;
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), SiftError> {
@@ -781,8 +800,7 @@ impl F1GScanNavHost for GscanState {
         self.cur = src as usize;
         self.rd_unit = -1;
         self.token = self.token.wrapping_add(1);
-        // SAFETY: `self.unitcxt` is owned by `self`.
-        mcxt_reset(unsafe { self.unitcxt.as_ref() })?;
+        mcxt_reset(Some(self.unitcxt))?;
         self.xm.clear();
         self.cm.clear();
         self.usum = VerSum::default();
@@ -790,8 +808,7 @@ impl F1GScanNavHost for GscanState {
         // SAFETY: `self.unit` was populated by `col_next`.
         if unsafe { sift_col_unit_ref((&raw const self.unit).cast(), &mut self.useg, &mut self.uu) } {
             self.usum = crate::dml::stor_direct::cseg_ver_sum(self.useg, self.uu)?;
-            // SAFETY: the scan holds its table and its snapshot.
-            state = unsafe { unit_inserts(&*self.rel, self.snapshot.as_ref(), &self.usum) }?;
+            state = unit_inserts(self.rel, self.snapshot, &self.usum)?;
         }
         self.hidden = state == VerState::None;
         self.forget_columns();
@@ -803,9 +820,7 @@ impl F1GScanNavHost for GscanState {
         }
         let n = self.select_unit()?;
         let lo = u64::from(self.unit.sb) * SB_KEYS;
-        // SAFETY: the scan holds its table, and nothing else uses the state now.
-        let deleted =
-            unsafe { F1Table::with_state(&*self.rel, F1TblRel::from_host(self.st)) }.log().any(lo, lo + SB_KEYS - 1)?;
+        let deleted = F1Table::with_state(self.rel, self.st).log().any(lo, lo + SB_KEYS - 1)?;
         self.plain = !deleted && state == VerState::All;
         Ok(n)
     }

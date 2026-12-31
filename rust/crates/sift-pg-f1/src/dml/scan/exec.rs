@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_tbl_scan_rescan(
 pub(crate) fn ensure_scan_gscan_rs<'a>(
     s: &'a mut SiftTblScan,
     snap_override: Option<&HostSnap>,
-) -> Result<&'a mut GscanState, SiftError> {
+) -> Result<&'a mut GscanState<'a>, SiftError> {
     if s.g.is_some() {
         return s.gscan_mut();
     }
