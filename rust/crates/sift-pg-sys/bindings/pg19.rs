@@ -1048,6 +1048,7 @@ impl NodeTag {
     pub const T_CoerceViaIO: NodeTag = NodeTag(28);
     pub const T_CaseExpr: NodeTag = NodeTag(32);
     pub const T_CaseWhen: NodeTag = NodeTag(33);
+    pub const T_CaseTestExpr: NodeTag = NodeTag(34);
     pub const T_ArrayExpr: NodeTag = NodeTag(35);
     pub const T_RowExpr: NodeTag = NodeTag(36);
     pub const T_RowCompareExpr: NodeTag = NodeTag(37);
@@ -2233,6 +2234,14 @@ pub struct CaseWhen {
     pub expr: *mut Expr,
     pub result: *mut Expr,
     pub location: ParseLoc,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct CaseTestExpr {
+    pub xpr: Expr,
+    pub typeId: Oid,
+    pub typeMod: int32,
+    pub collation: Oid,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6650,6 +6659,7 @@ unsafe extern "C-unwind" {
     pub fn strip_implicit_coercions(node: *mut Node) -> *mut Node;
     pub fn expression_returns_set(clause: *mut Node) -> bool;
     pub fn exprCollation(expr: *const Node) -> Oid;
+    pub fn exprInputCollation(expr: *const Node) -> Oid;
     pub fn fix_opfuncids(node: *mut Node);
     pub fn set_opfuncid(opexpr: *mut OpExpr);
     pub fn set_sa_opfuncid(opexpr: *mut ScalarArrayOpExpr);
@@ -6763,6 +6773,7 @@ unsafe extern "C-unwind" {
     pub fn contain_volatile_functions(clause: *mut Node) -> bool;
     pub fn eval_const_expressions(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
     pub fn estimate_expression_value(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
+    pub fn evaluate_expr(expr: *mut Expr, result_type: Oid, result_typmod: int32, result_collation: Oid) -> *mut Expr;
     pub fn predicate_implied_by(predicate_list: *mut List, clause_list: *mut List, weak: bool) -> bool;
     pub fn get_sortgroupclause_tle(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut TargetEntry;
     pub fn get_sortgroupclause_expr(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut Node;
@@ -7268,6 +7279,7 @@ unsafe extern "C-unwind" {
     pub fn numeric_is_nan(num: Numeric) -> bool;
     pub fn numeric_is_inf(num: Numeric) -> bool;
     pub fn int64_to_numeric(val: int64) -> Numeric;
+    pub fn compareJsonbContainers(a: *mut JsonbContainer, b: *mut JsonbContainer) -> ::core::ffi::c_int;
     pub fn datum_to_json(val: Datum, tcategory: JsonTypeCategory, outfuncoid: Oid) -> Datum;
     pub fn escape_json(buf: StringInfo, str_: *const ::core::ffi::c_char);
     pub fn op_in_opfamily(opno: Oid, opfamily: Oid) -> bool;
@@ -7598,6 +7610,7 @@ pub const PROGRESS_SCAN_BLOCKS_DONE: i32 = 16;
 pub const PROGRESS_SCAN_BLOCKS_TOTAL: i32 = 15;
 pub const PROPARALLEL_SAFE: ::core::ffi::c_char = 115;
 pub const PROVOLATILE_IMMUTABLE: ::core::ffi::c_char = 105;
+pub const PROVOLATILE_STABLE: ::core::ffi::c_char = 115;
 pub const PROVOLATILE_VOLATILE: ::core::ffi::c_char = 118;
 pub const PVC_INCLUDE_AGGREGATES: i32 = 1;
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 16;
@@ -7762,6 +7775,7 @@ layout!(RelabelType, 40, 8, [xpr 0, arg 8, resulttype 16, resulttypmod 20, resul
 layout!(CoerceViaIO, 32, 8, [xpr 0, arg 8, resulttype 16, resultcollid 20, coerceformat 24, location 28]);
 layout!(CaseExpr, 48, 8, [xpr 0, casetype 4, casecollid 8, arg 16, args 24, defresult 32, location 40]);
 layout!(CaseWhen, 32, 8, [xpr 0, expr 8, result 16, location 24]);
+layout!(CaseTestExpr, 16, 4, [xpr 0, typeId 4, typeMod 8, collation 12]);
 layout!(ArrayExpr, 40, 8, [xpr 0, array_typeid 4, array_collid 8, element_typeid 12, elements 16, multidims 24, list_start 28, list_end 32, location 36]);
 layout!(RowExpr, 40, 8, [xpr 0, args 8, row_typeid 16, row_format 20, colnames 24, location 32]);
 layout!(RowCompareExpr, 48, 8, [xpr 0, cmptype 4, opnos 8, opfamilies 16, inputcollids 24, largs 32, rargs 40]);
@@ -7960,4 +7974,4 @@ layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);

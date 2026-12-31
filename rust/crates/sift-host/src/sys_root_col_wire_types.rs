@@ -20,7 +20,7 @@ pub struct ItemPointerData {
 
 /// C-ABI `Interval` (`datatype/timestamp.h`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PgInterval {
     pub time: i64,
     pub day: i32,

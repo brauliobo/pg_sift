@@ -6,18 +6,12 @@ use sift_pg_base::{
         borrow::{PgIntList, PgListRef, PgOidList, PgRef},
         nodes::OperatorKind,
     },
-    sys::{Const, FuncExpr, Node, OpExpr, RowCompareExpr, SiftPgLayout, Var},
+    sys::{Node, SiftPgLayout, pg},
 };
 
 const LIST: i32 = 1;
 const INT_LIST: i32 = 2;
 const OID_LIST: i32 = 3;
-const CONST: i32 = 4;
-const FUNC: i32 = 5;
-const DISTINCT: i32 = 6;
-const ROW_COMPARE: i32 = 7;
-const OP: i32 = 8;
-const NULL_IF: i32 = 9;
 
 #[repr(C)]
 struct List<T> {
@@ -29,35 +23,18 @@ struct List<T> {
 #[repr(C, align(8))]
 struct Cell<T>(T);
 
-/// One struct with a field of each kind stands in for every node type.
-#[repr(C)]
-struct AnyNode {
-    tag: i32,
-    oid: u32,
-    list: *const List<*const AnyNode>,
-}
-
 #[unsafe(no_mangle)]
 static sift_pg_layout: SiftPgLayout = SiftPgLayout {
     list_length: offset_of!(List<i32>, len),
     list_elements: offset_of!(List<i32>, cells),
     size_listcell: size_of::<Cell<i32>>(),
+    bitmap_nwords: offset_of!(pg::Bitmapset, nwords),
+    bitmap_words: offset_of!(pg::Bitmapset, words),
     t_list: LIST,
     t_intlist: INT_LIST,
     t_oidlist: OID_LIST,
-    t_const: CONST,
-    t_funcexpr: FUNC,
-    t_distinctexpr: DISTINCT,
-    t_rowcompareexpr: ROW_COMPARE,
-    t_opexpr: OP,
-    t_nullifexpr: NULL_IF,
     t_relabeltype: 92,
     t_var: 99,
-    const_type: offset_of!(AnyNode, oid),
-    func_id: offset_of!(AnyNode, oid),
-    func_args: offset_of!(AnyNode, list),
-    op_no: offset_of!(AnyNode, oid),
-    rowcmp_opnos: offset_of!(AnyNode, list),
     // SAFETY: layout fields are integer offsets and constants.
     ..unsafe { core::mem::zeroed() }
 };
@@ -66,18 +43,32 @@ fn list<T>(tag: i32, cells: &[Cell<T>]) -> List<T> {
     List { tag, len: cells.len() as i32, cells: cells.as_ptr() }
 }
 
-fn leaf(tag: i32, oid: u32) -> AnyNode {
-    AnyNode { tag, oid, list: ptr::null() }
+fn tagged(tag: i32) -> pg::Node {
+    pg::Node { type_: pg::NodeTag(tag as _) }
 }
 
-fn node(value: &AnyNode) -> PgRef<'_, Node> {
-    // SAFETY: the test layout describes AnyNode and everything it points to is borrowed.
+/// A node with every field but its tag zero.
+fn blank<T: pg::TaggedNode>(tag: pg::NodeTag) -> T {
+    // SAFETY: the node structs are plain C structs that are valid when zero, and start with their tag.
+    unsafe {
+        let mut node = core::mem::MaybeUninit::<T>::zeroed();
+        node.as_mut_ptr().cast::<pg::Node>().write(pg::Node { type_: tag });
+        node.assume_init()
+    }
+}
+
+fn operator(tag: pg::NodeTag, opno: u32) -> pg::OpExpr {
+    pg::OpExpr { opno, ..blank(tag) }
+}
+
+fn node<T>(value: &T) -> PgRef<'_, Node> {
+    // SAFETY: every value here starts with a tag, and everything it points to is borrowed.
     unsafe { PgRef::from_raw(ptr::from_ref(value).cast()) }.unwrap()
 }
 
 #[test]
 fn nullable_nodes_preserve_list_positions() {
-    let nodes = [leaf(11, 0), leaf(13, 0)];
+    let nodes = [tagged(11), tagged(13)];
     let cells = [Cell(ptr::from_ref(&nodes[0])), Cell(ptr::null()), Cell(ptr::from_ref(&nodes[1]))];
     let header = list(LIST, &cells);
     // SAFETY: the test layout describes the immutable cells and node headers.
@@ -98,34 +89,49 @@ fn nil_lists_are_empty() {
 
 #[test]
 fn fields_are_read_only_through_the_right_tag() {
-    let arg = leaf(CONST, 23);
+    let arg = pg::Const { consttype: 23, ..blank(pg::NodeTag::T_Const) };
     let cells = [Cell(ptr::from_ref(&arg)), Cell(ptr::null())];
     let args = list(LIST, &cells);
-    let call = AnyNode { tag: FUNC, oid: 938, list: &raw const args };
-    let func = node(&call).cast::<FuncExpr>().unwrap();
+    let call =
+        pg::FuncExpr { funcid: 938, args: ptr::from_ref(&args).cast_mut().cast(), ..blank(pg::NodeTag::T_FuncExpr) };
+    let func = node(&call).cast::<pg::FuncExpr>().unwrap();
     assert_eq!((func.funcid(), func.args().len()), (938, 2));
-    assert_eq!(func.args().get(0).and_then(PgRef::cast::<Const>).map(PgRef::<Const>::consttype), Some(23));
+    let first = func.args().get(0).and_then(PgRef::cast::<pg::Const>).unwrap();
+    assert_eq!((first.consttype(), first.value()), (23, Some(0)));
     assert!(func.args().get(1).is_none());
-    assert!(node(&call).cast::<Var>().is_none() && node(&arg).cast::<FuncExpr>().is_none());
+    assert!(node(&call).cast::<pg::Var>().is_none() && node(&arg).cast::<pg::FuncExpr>().is_none());
 }
 
 #[test]
 fn operator_nodes_keep_their_meaning() {
-    let distinct = leaf(DISTINCT, 96);
-    assert!(node(&distinct).cast::<OpExpr>().is_none());
-    let read = |n: &AnyNode| node(n).operator().map(|(kind, call)| (kind, call.opno()));
+    use pg::NodeTag;
+    let distinct = operator(NodeTag::T_DistinctExpr, 96);
+    assert!(node(&distinct).cast::<pg::OpExpr>().is_none());
+    let read = |n: &pg::OpExpr| node(n).operator().map(|(kind, call)| (kind, call.opno()));
     assert_eq!(read(&distinct), Some((OperatorKind::Distinct, 96)));
-    assert_eq!(read(&leaf(NULL_IF, 97)), Some((OperatorKind::NullIf, 97)));
-    assert_eq!(read(&leaf(OP, 98)), Some((OperatorKind::Call, 98)));
-    assert!(node(&leaf(CONST, 96)).operator().is_none());
+    assert_eq!(read(&operator(NodeTag::T_NullIfExpr, 97)), Some((OperatorKind::NullIf, 97)));
+    assert_eq!(read(&operator(NodeTag::T_OpExpr, 98)), Some((OperatorKind::Call, 98)));
+    assert!(node(&tagged(NodeTag::T_Const.0 as i32)).operator().is_none());
+}
+
+#[test]
+fn sets_give_their_members_in_order() {
+    #[repr(C)]
+    struct Set(pg::NodeTag, i32, [u64; 2]);
+    let words = Set(pg::NodeTag::T_Bitmapset, 2, [1 | 1 << 63, 1 << 6]);
+    let set = pg::Var { varnullingrels: ptr::from_ref(&words).cast_mut().cast(), ..blank(pg::NodeTag::T_Var) };
+    let members = |var: &pg::Var| node(var).cast::<pg::Var>().unwrap().varnullingrels().iter().collect::<Vec<_>>();
+    assert_eq!(members(&set), [0, 63, 70]);
+    assert!(members(&blank(pg::NodeTag::T_Var)).is_empty());
 }
 
 #[test]
 fn cell_kinds_follow_the_list_tag() {
     let oids = [Cell(16_u32), Cell(u32::MAX)];
     let oids = list(OID_LIST, &oids);
-    let compare = AnyNode { tag: ROW_COMPARE, oid: 0, list: (&raw const oids).cast() };
-    let opnos = node(&compare).cast::<RowCompareExpr>().unwrap().opnos();
+    let compare =
+        pg::RowCompareExpr { opnos: ptr::from_ref(&oids).cast_mut().cast(), ..blank(pg::NodeTag::T_RowCompareExpr) };
+    let opnos = node(&compare).cast::<pg::RowCompareExpr>().unwrap().opnos();
     assert_eq!(opnos.iter().collect::<Vec<_>>(), [16, u32::MAX]);
     let ints = [Cell(-1), Cell(7)];
     let ints = list(INT_LIST, &ints);

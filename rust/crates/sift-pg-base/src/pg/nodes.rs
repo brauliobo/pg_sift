@@ -1,18 +1,14 @@
 //! Checked access to borrowed PostgreSQL nodes. A field is named after the C field in snake case.
 
-use super::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
-use sift_pg_sys::{
-    Const, FuncExpr, Node, OpExpr, RowCompareExpr, Var, pg_const_type, pg_func_args, pg_func_id, pg_layout, pg_op_args,
-    pg_op_no, pg_rowcmp_opnos,
-};
+use core::ffi::c_char;
 
-/// PostgreSQL node type identified by one `NodeTag`.
-///
-/// # Safety
-/// A live node whose tag equals `tag()` must be a complete `Self`.
-pub unsafe trait PgTagged {
-    fn tag() -> i32;
-}
+use super::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
+use sift_pg_sys::pg::{
+    Aggref, BoolExpr, BoolExprType, BoolTestType, BooleanTest, CaseExpr, CaseTestExpr, CaseWhen, CoalesceExpr,
+    CoerceViaIO, CoercionForm, Const, Datum, FuncExpr, NodeTag, NullTest, NullTestType, OpExpr, Param, ParamKind,
+    RelabelType, RowCompareExpr, SortGroupClause, TaggedNode, TargetEntry, Var,
+};
+use sift_pg_sys::{Node, pg_bitmap_words, pg_layout};
 
 /// Kinds of [`PgRef::operator`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,11 +34,16 @@ macro_rules! tagged_list {
 }
 
 impl<'a> PgRef<'a, Node> {
+    #[inline(always)]
+    pub fn node_tag(self) -> NodeTag {
+        NodeTag(self.tag() as _)
+    }
+
     /// `None` when the node has another tag.
     #[inline(always)]
-    pub fn cast<T: PgTagged>(self) -> Option<PgRef<'a, T>> {
+    pub fn cast<T: TaggedNode>(self) -> Option<PgRef<'a, T>> {
         // SAFETY: the tag identifies a complete T.
-        (self.tag() == T::tag()).then(|| unsafe { self.retype() })
+        (self.node_tag() == T::TAG).then(|| unsafe { self.retype() })
     }
 
     tagged_list!(list, NodeList, t_list);
@@ -52,11 +53,10 @@ impl<'a> PgRef<'a, Node> {
     /// An operator call and its meaning, which only the tag tells: the three kinds share one struct.
     #[inline]
     pub fn operator(self) -> Option<(OperatorKind, PgRef<'a, OpExpr>)> {
-        let layout = pg_layout();
-        let kind = match self.tag() {
-            tag if tag == layout.t_opexpr => OperatorKind::Call,
-            tag if tag == layout.t_distinctexpr => OperatorKind::Distinct,
-            tag if tag == layout.t_nullifexpr => OperatorKind::NullIf,
+        let kind = match self.node_tag() {
+            NodeTag::T_OpExpr => OperatorKind::Call,
+            NodeTag::T_DistinctExpr => OperatorKind::Distinct,
+            NodeTag::T_NullIfExpr => OperatorKind::NullIf,
             _ => return None,
         };
         // SAFETY: the three tags identify the same struct.
@@ -64,46 +64,101 @@ impl<'a> PgRef<'a, Node> {
     }
 }
 
-macro_rules! node {
-    ($ty:ident($tag:ident) { $($kind:ident $(($t:ty))? $name:ident = $getter:ident;)* }) => {
-        // SAFETY: PostgreSQL gives this tag only to this struct.
-        unsafe impl PgTagged for $ty {
-            #[inline(always)]
-            fn tag() -> i32 {
-                pg_layout().$tag
-            }
-        }
+impl<'a> PgRef<'a, Const> {
+    /// `None` for NULL. A value passed by reference is a pointer that stays readable for `'a`.
+    #[inline(always)]
+    pub fn value(self) -> Option<Datum> {
+        (!self.constisnull()).then(|| self.constvalue())
+    }
+}
 
+macro_rules! node {
+    ($ty:ident { $($kind:ident $(($t:ty))? $name:ident $(= $field:ident)?;)* }) => {
         impl<'a> PgRef<'a, $ty> {
-            $(field!($kind $(($t))? $name $getter);)*
+            $(field!($kind $(($t))? $name $($field)?);)*
         }
     };
 }
 
 macro_rules! field {
-    (value($t:ty) $name:ident $getter:ident) => {
-        field!(@read $name $getter $t, |value| value);
+    ($kind:ident $(($t:ty))? $name:ident) => {
+        field!($kind $(($t))? $name $name);
     };
-    (list $name:ident $getter:ident) => {
-        field!(@read $name $getter NodeList<'a>, |list| PgListRef::from_raw(list));
+    (value($t:ty) $name:ident $field:ident) => {
+        field!(@read $name $field $t, |value| value);
     };
-    (oids $name:ident $getter:ident) => {
-        field!(@read $name $getter PgOidList<'a>, |list| PgOidList::from_raw(list));
+    (node $name:ident $field:ident) => {
+        field!(@read $name $field Option<PgRef<'a, Node>>, |node| PgRef::from_raw(node.cast()));
     };
-    (@read $name:ident $getter:ident $result:ty, |$raw:ident| $read:expr) => {
+    (list $name:ident $field:ident) => {
+        field!(@read $name $field NodeList<'a>, |list| PgListRef::from_raw(list.cast()));
+    };
+    (oids $name:ident $field:ident) => {
+        field!(@read $name $field PgOidList<'a>, |list| PgOidList::from_raw(list.cast()));
+    };
+    (set $name:ident $field:ident) => {
+        field!(@read $name $field PgSetRef<'a>, |set| PgSetRef(pg_bitmap_words(set.cast())));
+    };
+    (@read $name:ident $field:ident $result:ty, |$raw:ident| $read:expr) => {
         #[inline(always)]
         pub fn $name(self) -> $result {
             // SAFETY: the borrow covers this field and what it points to, declared with this type.
             unsafe {
-                let $raw = $getter(self.as_ptr());
+                let $raw = (*self.as_ptr()).$field;
                 $read
             }
         }
     };
 }
 
-node! { Var(t_var) {} }
-node! { Const(t_const) { value(u32) consttype = pg_const_type; } }
-node! { FuncExpr(t_funcexpr) { value(u32) funcid = pg_func_id; list args = pg_func_args; } }
-node! { OpExpr(t_opexpr) { value(u32) opno = pg_op_no; list args = pg_op_args; } }
-node! { RowCompareExpr(t_rowcompareexpr) { oids opnos = pg_rowcmp_opnos; } }
+/// Borrowed `Bitmapset`. NULL is empty.
+#[derive(Clone, Copy, Debug)]
+pub struct PgSetRef<'a>(&'a [usize]);
+
+impl<'a> PgSetRef<'a> {
+    pub fn iter(self) -> impl Iterator<Item = u32> + 'a {
+        self.0.iter().enumerate().flat_map(|(at, &word)| {
+            let mut rest = word;
+            core::iter::from_fn(move || {
+                let bit = rest.trailing_zeros();
+                rest &= rest.checked_sub(1)?;
+                Some(at as u32 * usize::BITS + bit)
+            })
+        })
+    }
+}
+
+node! { Var {
+    value(i32) varno; value(i16) varattno; value(u32) vartype; value(i32) vartypmod; value(u32) varcollid;
+    set varnullingrels; value(u32) varlevelsup;
+} }
+node! { Const {
+    value(u32) consttype; value(i32) consttypmod; value(u32) constcollid; value(i32) constlen; value(Datum) constvalue;
+    value(bool) constisnull; value(bool) constbyval;
+} }
+node! { Param { value(ParamKind) paramkind; value(i32) paramid; value(u32) paramtype; value(i32) paramtypmod; value(u32) paramcollid; } }
+node! { FuncExpr {
+    value(u32) funcid; value(u32) funcresulttype; value(bool) funcretset; value(bool) funcvariadic;
+    value(u32) funccollid; value(u32) inputcollid; list args;
+} }
+node! { OpExpr {
+    value(u32) opno; value(u32) opfuncid; value(u32) opresulttype; value(bool) opretset; value(u32) opcollid;
+    value(u32) inputcollid; list args;
+} }
+node! { BoolExpr { value(BoolExprType) boolop; list args; } }
+node! { NullTest { node arg; value(NullTestType) nulltesttype; value(bool) argisrow; } }
+node! { BooleanTest { node arg; value(BoolTestType) booltesttype; } }
+node! { CaseExpr { value(u32) casetype; value(u32) casecollid; node arg; list args; node defresult; } }
+node! { CaseWhen { node expr; node result; } }
+node! { CaseTestExpr { value(u32) type_id = typeId; value(i32) type_mod = typeMod; value(u32) collation; } }
+node! { CoalesceExpr { value(u32) coalescetype; value(u32) coalescecollid; list args; } }
+node! { CoerceViaIO { node arg; value(u32) resulttype; value(u32) resultcollid; value(CoercionForm) coerceformat; } }
+node! { RelabelType { node arg; value(u32) resulttype; value(i32) resulttypmod; value(u32) resultcollid; } }
+node! { RowCompareExpr { oids opnos; } }
+node! { Aggref {
+    value(u32) aggfnoid; value(u32) aggtype; value(u32) aggcollid; value(u32) inputcollid; list aggdirectargs; list args;
+    list aggorder; list aggdistinct; node aggfilter; value(bool) aggstar; value(bool) aggvariadic; value(c_char) aggkind;
+    value(u32) agglevelsup;
+} }
+node! { TargetEntry { node expr; value(u32) ressortgroupref; value(bool) resjunk; } }
+node! { SortGroupClause { value(u32) tle_sort_group_ref = tleSortGroupRef; value(u32) eqop; value(u32) sortop; value(bool) nulls_first; } }

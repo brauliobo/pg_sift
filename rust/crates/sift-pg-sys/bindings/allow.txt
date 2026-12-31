@@ -116,6 +116,7 @@ CacheMemoryContext
 CacheRegisterSyscacheCallback
 Cardinality
 CaseExpr
+CaseTestExpr
 CaseWhen
 ChangeVarNodes
 CheckForSerializableConflictIn
@@ -630,6 +631,7 @@ PROGRESS_SCAN_BLOCKS_DONE
 PROGRESS_SCAN_BLOCKS_TOTAL
 PROPARALLEL_SAFE
 PROVOLATILE_IMMUTABLE
+PROVOLATILE_STABLE
 PROVOLATILE_VOLATILE
 PVC_INCLUDE_AGGREGATES
 PVC_INCLUDE_PLACEHOLDERS
@@ -1092,6 +1094,7 @@ clamp_row_est
 clause_selectivity
 clauselist_selectivity
 cluster
+compareJsonbContainers
 compute_bitmap_pages
 compute_parallel_worker
 construct_array
@@ -1186,7 +1189,9 @@ estimate_array_length
 estimate_expression_value
 estimate_num_groups
 eval_const_expressions
+evaluate_expr
 exprCollation
+exprInputCollation
 exprType
 exprTypmod
 expression_returns_set

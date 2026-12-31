@@ -79,6 +79,14 @@ pub unsafe fn VARSIZE(datum: *const c_void) -> usize {
 }
 
 /// # Safety
+/// `datum` must address an aligned allocation of `size` bytes, at least the four-byte header.
+#[inline(always)]
+pub unsafe fn SET_VARSIZE(datum: *mut c_void, size: usize) {
+    // SAFETY: the caller owns the header.
+    unsafe { datum.cast::<u32>().write((size as u32) << 2) }
+}
+
+/// # Safety
 /// `datum` must address a live varlena.
 #[inline(always)]
 pub unsafe fn VARSIZE_ANY_EXHDR(datum: *const c_void) -> usize {

@@ -573,6 +573,11 @@ AT(CaseWhen, xpr, 0)
 AT(CaseWhen, expr, 8)
 AT(CaseWhen, result, 16)
 AT(CaseWhen, location, 24)
+SIZE(CaseTestExpr, 16)
+AT(CaseTestExpr, xpr, 0)
+AT(CaseTestExpr, typeId, 4)
+AT(CaseTestExpr, typeMod, 8)
+AT(CaseTestExpr, collation, 12)
 SIZE(ArrayExpr, 32)
 AT(ArrayExpr, xpr, 0)
 AT(ArrayExpr, array_typeid, 4)
@@ -2458,6 +2463,7 @@ VALUE(T_RelabelType, 27)
 VALUE(T_CoerceViaIO, 28)
 VALUE(T_CaseExpr, 32)
 VALUE(T_CaseWhen, 33)
+VALUE(T_CaseTestExpr, 34)
 VALUE(T_ArrayExpr, 35)
 VALUE(T_RowExpr, 36)
 VALUE(T_RowCompareExpr, 37)
@@ -3181,6 +3187,9 @@ VALUE(PROPARALLEL_SAFE, 115)
 #endif
 #ifdef PROVOLATILE_IMMUTABLE
 VALUE(PROVOLATILE_IMMUTABLE, 105)
+#endif
+#ifdef PROVOLATILE_STABLE
+VALUE(PROVOLATILE_STABLE, 115)
 #endif
 #ifdef PROVOLATILE_VOLATILE
 VALUE(PROVOLATILE_VOLATILE, 118)
