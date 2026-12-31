@@ -1,19 +1,14 @@
 use crate::c::{sift_host_free, sift_host_interrupt_pending};
 use crate::hooks::{sift_host_alloc_huge, sift_host_realloc_huge};
-use crate::plan::bridge::shells::{
-    gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set,
-    spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop, spill_free as sift_agg2_spill_free,
-    spill_get as sift_agg2_spill_get, spill_put as sift_agg2_spill_put,
-};
-use crate::plan::spill::host::{
-    SIFT_SPILL_MAX_PARTS, SIFT_SPILL_MIN_PARTS, next_pow2_u64, sift_spill_nparts_of, spill_part_of,
-};
+use crate::plan::bridge::shells::{gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set};
+use crate::plan::spill::host::{SIFT_SPILL_MAX_PARTS, SIFT_SPILL_MIN_PARTS, next_pow2_u64, spill_part_of};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
+use sift_pg_agg_exec::spill::set::SpillPartitions;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::check_interrupts;
 pub use sift_plan_ir::join_grace_abi_types::{
@@ -83,58 +78,32 @@ impl Default for GjTab {
     }
 }
 #[derive(Debug)]
-pub struct GjScan {
-    pub buf: *mut u8,
-    pub cap: u32,
-}
-impl Default for GjScan {
-    fn default() -> Self {
-        Self { buf: ptr::null_mut(), cap: 0 }
-    }
-}
-#[derive(Debug)]
 pub struct GjFrame {
     pub level: u32,
-    pub bset: *mut sift_abi::PgNode,
-    pub pset: *mut sift_abi::PgNode,
-    pub nparts: u32,
+    pub bset: SpillPartitions,
+    pub pset: SpillPartitions,
     pub next_part: u32,
     pub part: u32,
     pub step: GjStep,
     pub t: GjTab,
-    pub bsc: GjScan,
-    pub psc: GjScan,
     pub bits: *mut sift_abi::PgNode,
     pub ord: u64,
     pub bord: u32,
-    pub bhash: u64,
-    pub bh: GjRecHdr,
-    pub bkey: *const u8,
-    pub bpay: *const u8,
-    pub pending: bool,
     pub beof: bool,
 }
-impl Default for GjFrame {
-    fn default() -> Self {
+impl GjFrame {
+    pub fn new(level: u32, bset: SpillPartitions, pset: SpillPartitions) -> Self {
         Self {
-            level: 0,
-            bset: ptr::null_mut(),
-            pset: ptr::null_mut(),
-            nparts: 0,
+            level,
+            bset,
+            pset,
             next_part: 0,
             part: 0,
             step: GjStep::Parts,
             t: GjTab::default(),
-            bsc: GjScan::default(),
-            psc: GjScan::default(),
             bits: ptr::null_mut(),
             ord: 0,
             bord: 0,
-            bhash: 0,
-            bh: GjRecHdr::default(),
-            bkey: ptr::null(),
-            bpay: ptr::null(),
-            pending: false,
             beof: false,
         }
     }
@@ -182,10 +151,9 @@ pub struct GraceJoin {
     pub level: u32,
     pub cursor: GjCursor,
     pub tab: GjTab,
-    pub bset: *mut sift_abi::PgNode,
-    pub pset: *mut sift_abi::PgNode,
-    pub null_bset: *mut sift_abi::PgNode,
-    pub null_sc: GjScan,
+    pub bset: Option<SpillPartitions>,
+    pub pset: Option<SpillPartitions>,
+    pub null_bset: Option<SpillPartitions>,
     pub null_tail_started: bool,
     pub res_bord: u32,
     pub res_tail_done: bool,
@@ -366,21 +334,10 @@ impl GjTab {
         }
     }
 }
-impl GjScan {
-    pub unsafe fn free(&mut self) {
-        if !self.buf.is_null() {
-            unsafe { sift_host_free(self.buf) };
-            self.buf = ptr::null_mut();
-        }
-        self.cap = 0;
-    }
-}
 impl GjFrame {
     pub unsafe fn free_part(&mut self) {
         unsafe {
             self.t.free_all();
-            self.bsc.free();
-            self.psc.free();
             if !self.bits.is_null() {
                 sift_agg2_gj_bits_close(self.bits);
                 self.bits = ptr::null_mut();
@@ -388,11 +345,9 @@ impl GjFrame {
         }
     }
     pub unsafe fn part_done(&mut self) {
-        unsafe {
-            self.free_part();
-            sift_agg2_spill_drop(self.bset, self.part);
-            sift_agg2_spill_drop(self.pset, self.part);
-        }
+        unsafe { self.free_part() };
+        self.bset.drop_part(self.part);
+        self.pset.drop_part(self.part);
         self.step = GjStep::Parts;
     }
 }
@@ -409,8 +364,8 @@ impl GraceJoin {
         n.min(cap)
     }
     pub unsafe fn put_rec(
-        &mut self,
-        s: *mut sift_abi::PgNode,
+        record: &mut Vec<u8>,
+        set: &mut SpillPartitions,
         part: u32,
         hash: u64,
         key: *const u8,
@@ -418,39 +373,33 @@ impl GraceJoin {
         payload: *const u8,
         plen: u32,
     ) -> Result<(), SiftError> {
+        record.clear();
+        record.reserve(8 + klen as usize + plen as usize);
+        record.extend_from_slice(&klen.to_ne_bytes());
+        record.extend_from_slice(&plen.to_ne_bytes());
         unsafe {
-            self.rec.clear();
-            self.rec.reserve(8 + klen as usize + plen as usize);
-            self.rec.extend_from_slice(&klen.to_ne_bytes());
-            self.rec.extend_from_slice(&plen.to_ne_bytes());
-            if klen > 0 {
-                self.rec.extend_from_slice(crate::guard::opt_slice(key, klen as usize));
-            }
-            if plen > 0 {
-                self.rec.extend_from_slice(crate::guard::opt_slice(payload, plen as usize));
-            }
-            sift_agg2_spill_put(s, part, hash, self.rec.as_ptr(), self.rec.len() as u32)
+            record.extend_from_slice(opt_slice(key, klen as usize));
+            record.extend_from_slice(opt_slice(payload, plen as usize));
         }
+        set.put(part, hash, record)
     }
-    pub unsafe fn next_rec(
-        s: *mut sift_abi::PgNode,
-        part: u32,
-        sc: &mut GjScan,
-    ) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftError> {
-        unsafe {
-            check_interrupt()?;
-            let Some((hash, _len)) = spill_get_next(s, part, &mut sc.buf, &mut sc.cap)? else {
-                return Ok(None);
-            };
-            let mut kb = [0u8; 4];
-            let mut pb = [0u8; 4];
-            sift_pg_base::guard::copy_opt(sc.buf, kb.as_mut_ptr(), 4);
-            sift_pg_base::guard::copy_opt(sc.buf.add(4), pb.as_mut_ptr(), 4);
-            let h = GjRecHdr { klen: u32::from_ne_bytes(kb), plen: u32::from_ne_bytes(pb) };
-            let key = sc.buf.add(8);
-            let pay = key.add(h.klen as usize);
-            Ok(Some((hash, h, key, pay)))
-        }
+    /// The key and the payload of a record.
+    pub fn split_rec(record: &[u8]) -> Result<(&[u8], &[u8]), SiftError> {
+        let split = || {
+            let (klen, rest) = record.split_first_chunk()?;
+            let (plen, rest) = rest.split_first_chunk()?;
+            let (key, payload) = rest.split_at_checked(u32::from_ne_bytes(*klen) as usize)?;
+            Some((key, payload.get(..u32::from_ne_bytes(*plen) as usize)?))
+        };
+        split().ok_or_else(|| SiftError::invariant("hash join: a spilled row is too short"))
+    }
+    /// The next record of the partition that `set` reads. The pointers are valid until the call after this.
+    pub fn next_rec(set: &mut SpillPartitions) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftError> {
+        check_interrupt()?;
+        let Some((hash, record)) = set.next()? else { return Ok(None) };
+        let (key, payload) = Self::split_rec(record)?;
+        let header = GjRecHdr { klen: key.len() as u32, plen: payload.len() as u32 };
+        Ok(Some((hash, header, key.as_ptr(), payload.as_ptr())))
     }
     pub unsafe fn probe_step(&mut self, pair_out: *mut CSiftJoinPair) -> Result<c_int, SiftError> {
         unsafe {
@@ -522,24 +471,6 @@ impl GraceJoin {
             self.tab.free_all();
             for f in &mut self.frames {
                 f.free_part();
-                if f.level > 0 {
-                    sift_agg2_spill_free(f.bset);
-                    sift_agg2_spill_free(f.pset);
-                }
-            }
-            self.frames.clear();
-            if !self.bset.is_null() {
-                sift_agg2_spill_free(self.bset);
-                self.bset = ptr::null_mut();
-            }
-            if !self.pset.is_null() {
-                sift_agg2_spill_free(self.pset);
-                self.pset = ptr::null_mut();
-            }
-            self.null_sc.free();
-            if !self.null_bset.is_null() {
-                sift_agg2_spill_free(self.null_bset);
-                self.null_bset = ptr::null_mut();
             }
         }
     }
@@ -567,10 +498,9 @@ pub fn sift_rs_gjoin_create(
         level: 0,
         cursor: GjCursor::default(),
         tab,
-        bset: ptr::null_mut(),
-        pset: ptr::null_mut(),
-        null_bset: ptr::null_mut(),
-        null_sc: GjScan::default(),
+        bset: None,
+        pset: None,
+        null_bset: None,
         null_tail_started: false,
         res_bord: 0,
         res_tail_done: false,
@@ -607,19 +537,20 @@ pub unsafe fn sift_rs_gjoin_build(
             }
             gj_check_row(0, plen)?;
             j.st.build_rows += 1;
-            if j.null_bset.is_null() {
-                j.null_bset = sift_agg2_spill_create(j.cx, 2)?;
-            }
-            return j.put_rec(j.null_bset, 0, 0, ptr::null(), 0, payload, plen);
+            let nulls = match &mut j.null_bset {
+                Some(nulls) => nulls,
+                none => none.insert(SpillPartitions::new(2)?),
+            };
+            return GraceJoin::put_rec(&mut j.rec, nulls, 0, 0, ptr::null(), 0, payload, plen);
         }
         gj_check_row(klen, plen)?;
         j.st.build_rows += 1;
         let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         loop {
-            if !j.bset.is_null() {
-                let part = spill_part_of(hash, sift_spill_nparts_of(j.bset.cast()));
+            if let Some(bset) = &mut j.bset {
+                let part = spill_part_of(hash, bset.nparts());
                 if part != j.resident {
-                    return j.put_rec(j.bset, part, hash, key, klen, payload, plen);
+                    return GraceJoin::put_rec(&mut j.rec, bset, part, hash, key, klen, payload, plen);
                 }
             }
             if j.level < SIFT_GJOIN_MAX_LEVEL
@@ -641,10 +572,7 @@ pub unsafe fn sift_rs_gjoin_build_done(h: *mut GraceJoinHandle) -> Result<(), Si
         let handle = &mut *h;
         let j = handle.inner.as_mut();
         j.probing = true;
-        if !j.bset.is_null() {
-            let nparts = sift_spill_nparts_of(j.bset.cast());
-            j.pset = sift_agg2_spill_create(j.cx, nparts)?;
-        }
+        j.pset = j.bset.as_ref().map(|bset| SpillPartitions::new(bset.nparts())).transpose()?;
         Ok(())
     }
 }
@@ -668,25 +596,15 @@ pub unsafe fn sift_rs_gjoin_probe(
         }
         gj_check_row(klen, plen)?;
         let hash = gj_hash(j.level, opt_slice(key, klen as usize));
-        if !j.pset.is_null() {
-            let part = spill_part_of(hash, sift_spill_nparts_of(j.pset.cast()));
+        if let Some(pset) = &mut j.pset {
+            let part = spill_part_of(hash, pset.nparts());
             if part != j.resident {
-                return j.put_rec(j.pset, part, hash, key, klen, payload, plen);
+                return GraceJoin::put_rec(&mut j.rec, pset, part, hash, key, klen, payload, plen);
             }
         }
         let tab_ptr = ptr::addr_of_mut!(j.tab);
         j.cursor_start(tab_ptr, hash, key, klen, payload, plen, ptr::null_mut(), 0)
     }
-}
-pub unsafe fn spill_get_next(
-    set: *mut sift_abi::PgNode,
-    part: u32,
-    buf: &mut *mut u8,
-    cap: &mut u32,
-) -> Result<Option<(u64, u32)>, SiftError> {
-    let (mut hash, mut len) = (0u64, 0u32);
-    let got = unsafe { sift_agg2_spill_get(set, part, &mut hash, buf, cap, &mut len) }?;
-    Ok(got.then_some((hash, len)))
 }
 pub fn gj_tab_bytes(t: &GjTab) -> u64 {
     u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes

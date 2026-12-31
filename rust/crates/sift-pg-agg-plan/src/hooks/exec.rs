@@ -44,18 +44,6 @@ pub unsafe fn sift_agg_first_stats(
 ) -> *const sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_stats(a0.cast()) }
 }
-pub unsafe fn sift_spill_nparts_of(a0: *const sift_abi::PgNode) -> u32 {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_nparts_of(a0.cast()) }
-}
-pub unsafe fn sift_spill_part_bytes(a0: *const sift_abi::PgNode, a1: u32) -> u64 {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_part_bytes(a0.cast(), a1) }
-}
-pub unsafe fn sift_spill_part_records(a0: *const sift_abi::PgNode, a1: u32) -> u64 {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_part_records(a0.cast(), a1) }
-}
-pub unsafe fn sift_spill_total_bytes(a0: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_spill_total_bytes(a0.cast()) }
-}
 pub unsafe fn sift_agg_first_free(a0: *mut sift_abi::PgNode) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::first_exec::sift_agg_first_free(a0.cast()) }
 }

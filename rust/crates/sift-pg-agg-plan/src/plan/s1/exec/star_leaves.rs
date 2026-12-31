@@ -6,6 +6,8 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_agg_abi::plan_star::CSiftStarShape;
+use sift_pg_agg_exec::spill::set::SpillPartitions;
 pub fn index_open(a0: u64) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 
@@ -224,17 +226,6 @@ pub fn scan_end(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<
     r.state;
     Ok(())
 }
-pub fn starradix_parts_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let ps = fd_get(a0, FD_SIFTSTARRADIX_PARTS);
-        let nn = fd_get(a0, FD_SIFTSTARRADIX_NNULL);
-        out[1] = u64::from(ps != 0);
-        nn
-    };
-    Ok((out[0], out[1]))
-}
 pub fn shared_dim_open(
     a0: *const sift_abi::PgNode,
     a1: *const sift_abi::PgNode,
@@ -281,51 +272,6 @@ pub fn subplan_is_quiet(run: *mut sift_abi::PgNode, dim: u64) -> Result<u64, Sif
     let quiet = u64::from(crate::plan::fuse::exec_safety::subplan_is_quiet(planned.cast(), plan.cast())?);
     Ok(u64::from(quiet == 0))
 }
-pub fn star_radix_load(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-) -> Result<(u64, u64), SiftError> {
-    let mut ok = false;
-    let r = unsafe {
-        sift_rs_star_radix_load(
-            a0.cast(),
-            a1 as u32,
-            a2.cast(),
-            a3.cast(),
-            (a4 & 1) != 0,
-            (a4 & 2) != 0,
-            (a4 & 4) != 0,
-            &raw mut ok,
-        )
-    }?;
-    Ok((u64::from(r), u64::from(ok)))
-}
-pub fn star_radix_fit(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    a5: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
-    let mut ok = false;
-    let r = unsafe {
-        sift_rs_star_radix_fit(
-            a0.cast(),
-            a1 as u32,
-            &*a2.cast(),
-            &mut *a3.cast(),
-            star_join_parts() as u32,
-            a4 != 0,
-            a5.cast(),
-            &raw mut ok,
-        )
-    }?;
-    Ok((u64::from(r), u64::from(ok)))
-}
 pub fn heap_live_rows(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a0], i = [2]);
@@ -351,14 +297,15 @@ pub fn aggstarrun_css_fields(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi:
     let css = fd_ptr(a0, FD_SIFTAGGSTARRUN_CSS);
     Ok(fd_ptr(css, FD_CUSTOMSCANSTATE_CUSTOM_PS))
 }
-pub fn s1_cb(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: u64,
-    a3: *mut sift_abi::PgNode,
+pub fn stream_null_keys(
+    nulls: &mut SpillPartitions,
+    cx: *mut sift_abi::HostMemCtx,
+    shape: &CSiftStarShape,
+    dim: usize,
+    pipe: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let cb = unsafe { sift_ap_s1_cb(4) };
-    unsafe { sift_star_radix_stream_nulls(a0.cast(), a1.cast(), a2 as i32, cb, a3) }
+    unsafe { sift_star_radix_stream_nulls(nulls, cx, shape, dim as i32, cb, pipe) }
 }
 pub fn star_intersect_pushes(
     a0: *mut sift_abi::PgNode,
@@ -481,10 +428,6 @@ pub fn found_flat_map(a0: u64, a1: *mut sift_abi::PgNode) -> Result<*mut sift_ab
 pub fn star_dim_add(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, a0, a1)?)
 }
-pub fn star_radix_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { sift_star_radix_free(a0.cast()) };
-    Ok(())
-}
 pub fn found_open(
     a0: *const sift_abi::PgNode,
     a1: *const sift_abi::PgNode,
@@ -531,9 +474,6 @@ pub fn star_take_row(
 pub fn add_dimension_row(dim: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, dim, row)? != 0)
 }
-pub fn star_radix_spill_dim(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> {
-    unsafe { sift_rs_star_radix_spill_dim(&mut *a0.cast(), &*a1.cast(), a2 as u32) }
-}
 pub fn star_dim_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_free as *mut sift_abi::PgNode, a0)?;
     Ok(())
@@ -558,14 +498,6 @@ pub fn star_run_aggstarrun_ps_fields(run: *mut sift_abi::PgNode, dim: u64) -> Re
 pub fn mem_used(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::u64_ptr(sift_mem_used as *mut sift_abi::PgNode, a0)?;
     Ok(())
-}
-pub fn star_radix_put(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: u64,
-) -> Result<(), SiftError> {
-    unsafe { sift_rs_star_radix_put(a0.cast(), &*a1.cast(), a2.cast(), a3 != 0) }
 }
 pub fn star_dense_shape(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_star_dense_shape(a0)))

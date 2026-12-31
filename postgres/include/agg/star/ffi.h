@@ -543,22 +543,6 @@ extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, Memo
 #include "executor/executor.h"
 #include "access/genam.h"
 #include "utils/sortsupport.h"
-typedef struct SiftStarRadix
-{
-	MemoryContext cx;
-	SiftSpillSet *parts;		/* radix-partitioned non-NULL-key rows (nparts partitions) */
-	SiftSpillSet *nulls;		/* 1-partition spill set for NULL-key rows of preserved dims */
-	uint32		nparts;
-	uint32		nnull;
-	uint64		nrows;
-	uint64		bytes;
-	uint8	   *scan_buf;
-	uint32		scan_cap;
-	SiftBytes	rec;
-	bool		has_pending;
-	SiftStarRow pend_row;
-	MemoryContext pend_cx;
-} SiftStarRadix;
 typedef void (*SiftStarUnmatchedFn) (void *ctx, int d, const SiftStarDim *batch);
 extern bool sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out);
 extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out);
@@ -645,7 +629,7 @@ struct SiftAggStarRun
 	uint32		built;
 	bool		shared[SIFT_STAR_MAX_DIMS];	/* the table is the statement's, shared with the other nodes that join the same relation (agg/join/ffi.h): not this node's to free */
 	uint32		nshared;		/* the tables another node had read */
-	SiftStarRadix *radix[SIFT_STAR_MAX_DIMS];
+	void	   *radix[SIFT_STAR_MAX_DIMS];
 	int			deferred;
 	bool		pair_empty;
 	uint32		passes;

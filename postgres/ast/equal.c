@@ -554,11 +554,7 @@ NODE_READ(sift_ast_scalar_collation(const ScalarArrayOpExpr *node),
 #include "agg/two/ffi.h"
 #include "col/hll.h"
 #include "postgres/pg_exec_group.h"
-static inline uint32 sift_spill_part_of(uint64 hash, uint32 nparts) { return (uint32) (hash >> 32) & (nparts - 1); }
-static inline uint32 sift_spill_level_part(uint64 hash, uint32 level, uint32 nparts) {
-	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
-	return sift_spill_part_of(mixed, nparts);
-}
+#define sift_rs_two_hash_spill ((SiftStatus (*)(R3TwoHash *h, bool is_cell, uint64 hash, const void *record, Size len, SiftErrBuf *err)) sift_vtbl_agg_exec_host_pg[170])
 static uint64 th_keys_hash(const R3TwoHash *h, ExprState **keys, FmgrInfo *fns, Datum *out, bool *isnull)
 {
 	uint64 hash = 0;
@@ -749,7 +745,7 @@ SiftStatus sift_pg_th_spill_row(void *ptr0, void *ptr1, SiftErrBuf *err)
 		}
 		for (int k = 0; k < h->nkeys; k++)
 			datumSerialize(r->key[k], r->isnull[k], h->key_byval[k], h->key_len[k], &at);
-		sift_spill_put(h->spill, sift_spill_level_part(r->hash, 0, h->nparts), r->hash, h->record, sz);
+		SIFT_RS_CALL(NULL, sift_rs_two_hash_spill(h, false, r->hash, h->record, sz, &_sift_eb));
 	); }
 SiftStatus sift_pg_th_put_cell(void *ptr0, void *ptr1, SiftErrBuf *err) {
 	SiftStatus st;
@@ -760,11 +756,7 @@ SiftStatus sift_pg_th_put_cell(void *ptr0, void *ptr1, SiftErrBuf *err) {
 		if (th_can_match(h, h->probe_null)) {
 			bool sf = false;
 			MinimalTuple mt = ExecFetchSlotMinimalTuple(ptr1, &sf);
-			MemoryContextSwitchTo(h->cx);
-			if (!h->cell_spill)
-				h->cell_spill = sift_spill_create(h->cx, h->nparts);
-			sift_spill_put(h->cell_spill, sift_spill_level_part(h->probe_hash, 0, h->nparts), h->probe_hash,
-						   mt, mt->t_len);
+			SIFT_RS_CALL(NULL, sift_rs_two_hash_spill(h, true, h->probe_hash, mt, mt->t_len, &_sift_eb));
 			if (sf)
 				pfree(mt);
 		}
@@ -797,19 +789,21 @@ SiftStatus sift_pg_th_save_row(void *ptr0, void *ptr1, void *ptr2, uint64 value0
 	MemoryContextSwitchTo(saved_cx);
 	return st;
 }
-SiftStatus sift_pg_th_restore_row(void *ptr0, void *ptr1, uint64 value0, SiftErrBuf *err)
+SiftStatus sift_pg_th_restore_row(void *ptr0, void *ptr1, const uint8 *record, uint64 value0, SiftErrBuf *err)
 {
 	SiftStatus st;
 	MemoryContext volatile saved_cx = CurrentMemoryContext;
 	SIFT_HOST_TRY(err, st) {
 		R3TwoHash *h = ptr0;
 		R3HashRow *dst = ptr1;
-		Size tlen = ((MinimalTuple)h->buf)->t_len;
-		char *at = (char *)h->buf + tlen;
+		uint32 tlen;
+		char *at;
+		memcpy(&tlen, record + offsetof(MinimalTupleData, t_len), sizeof(tlen));
+		at = (char *)record + tlen;
 		{
 			MemoryContextSwitchTo(h->rows_cx);
 			dst->tuple = palloc(tlen);
-			memcpy(dst->tuple, h->buf, tlen);
+			memcpy(dst->tuple, record, tlen);
 			dst->key = palloc_array(Datum, h->nkeys);
 			dst->isnull = palloc_array(bool, h->nkeys);
 		} {

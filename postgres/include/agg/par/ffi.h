@@ -270,7 +270,7 @@ typedef struct SiftTsShape
 	int			ncols;
 	SiftParGroupSpec gs;
 } SiftTsShape;
-#define sift_tseries_batch ((bool (*)(const SiftTsShape *sh, const SiftParCol *col, const uint64 *active, uint32 nact, int n, SiftArena *a, SiftErr *err, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[197])
+#define sift_tseries_batch ((bool (*)(const SiftTsShape *sh, const SiftParCol *col, const uint64 *active, uint32 nact, int n, SiftArena *a, SiftErr *err, SiftParGroupBatch *out)) sift_vtbl_agg_exec_host_pg[192])
 typedef struct SiftAggPinRun SiftAggPinRun;
 typedef struct SiftAggPinCol
 {
@@ -363,7 +363,7 @@ typedef struct SiftUnSlot
 	uint64	   *ebits;
 	MemoryContext strings;
 } SiftUnSlot;
-#define sift_un_slot_pairs ((void (*)(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftParWords *halt)) sift_vtbl_agg_exec_host_pg[209])
+#define sift_un_slot_pairs ((void (*)(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftParWords *halt)) sift_vtbl_agg_exec_host_pg[204])
 #define sift_par_unnest_shape ((bool (*)(const SiftAggSpec *spec, SiftParWordShape *sh)) sift_vtbl_agg_exec_host_pg[149])
 typedef struct SiftParUnnest SiftParUnnest;
 #define sift_par_unnest_new ((SiftParUnnest *(*)(MemoryContext cx, const SiftParWordShape *sh, const SiftAggPipe *pipe, bool left, int nthreads, int ncols, int nel, uint32 eused)) sift_vtbl_agg_exec_host_pg[148])

@@ -20,7 +20,7 @@ use crate::ile::util::sift_agg_rel_open;
 use crate::plan::bridge::shells::{
     sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
 };
-use crate::plan::bridge::shells_spill::{sift_star_radix_free, sift_star_radix_stream_nulls};
+use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
 use crate::plan::dim::plan::sift_dimcache_try;
 use crate::plan::expr::lower::{
     sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table,
@@ -43,9 +43,6 @@ use crate::plan::pb::exports::join::{
 };
 use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_shape_of, sift_star_take_row};
 use crate::plan::star::exec::sift_star_dim_add;
-use crate::plan::star::radix::{
-    sift_rs_star_radix_fit, sift_rs_star_radix_load, sift_rs_star_radix_put, sift_rs_star_radix_spill_dim,
-};
 use core::ffi::{CStr, c_void};
 use sift_host::SiftError;
 pub fn fake_agg_state(a0: *mut PgNode) -> Result<u64, SiftError> {

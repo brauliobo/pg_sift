@@ -12,13 +12,15 @@ use crate::plan::bridge::support::{
 };
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
-use crate::plan::star::radix::{CSiftStarRadix, sift_rs_star_radix_get};
+use crate::plan::star::radix::decode_row;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
+use sift_pg_agg_exec::spill::set::SpillPartitions;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
@@ -70,38 +72,10 @@ pub unsafe fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
     }
 }
 /* ---- Star Radix Store shells ---- */
-pub unsafe fn sift_star_radix_new(cx: *mut sift_abi::PgNode) -> Result<*mut CSiftStarRadix, SiftError> {
-    let rx = pg_alloc_in(cx.cast(), size_of::<CSiftStarRadix>(), true)?.cast::<CSiftStarRadix>();
-    unsafe {
-        let radix = &mut *rx;
-        radix.cx = cx.cast();
-        radix.nparts = 1;
-    }
-    Ok(rx)
-}
-pub unsafe fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
-    if rx.is_null() {
-        return;
-    }
-    unsafe {
-        let radix = &mut *rx;
-        for spill in [radix.parts, radix.nulls] {
-            if !spill.is_null() {
-                spill_free(spill.cast());
-            }
-        }
-        sift_pg_base::guard::free_opt(radix.scan_buf);
-        if !radix.pend_cx.is_null() {
-            pg_mcxt_delete(radix.pend_cx);
-        }
-        sift_bytes_free((&raw mut radix.rec).cast());
-        sift_host_free(rx);
-    }
-}
-
 pub unsafe fn sift_star_radix_stream_nulls(
-    rx: *mut CSiftStarRadix,
-    sh: *const CSiftStarShape,
+    nulls: &mut SpillPartitions,
+    cx: *mut HostMemCtx,
+    sh: &CSiftStarShape,
     d: c_int,
     emit: *const sift_abi::PgNode,
     ctx: *mut sift_abi::PgNode,
@@ -111,15 +85,18 @@ pub unsafe fn sift_star_radix_stream_nulls(
         let cx =
             planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(radix.cx), c"sift agg star NULL keys")?;
         let outer = sift_pg_base::pg::mcxt_current();
-        let nulls = radix.nulls;
         let res = (|| -> Result<(), SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            spill_rewind(nulls.cast(), 0)?;
+            nulls.read(0)?;
             let mut batch: CSiftStarDim = FromZeros::new_zeroed();
-            let mut row: CSiftStarRow = FromZeros::new_zeroed();
+            let mut row = FromZeros::new_zeroed();
             sift_star_dim_init(&mut batch, sh);
             loop {
-                let more = sift_rs_star_radix_get(rx, nulls.cast(), 0, sh, &mut row)?;
+                let record = nulls.next()?;
+                if let Some((_, record)) = record {
+                    decode_row(record, sh, &mut row)?;
+                }
+                let more = record.is_some();
                 if more && sift_star_dim_add(&mut batch, &row) {
                     continue;
                 }

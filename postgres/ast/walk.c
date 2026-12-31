@@ -274,7 +274,7 @@ static const ApFieldDesc ap_fds[] = {
 	FD(SiftAggSplitQuals, has_machine), FD(SiftAggRel, relid), FD(SiftAggRel, table), FD(SiftAggRel, index),
 	FD(SiftAggRel, colrel), FD(SiftAggRel, ops), FD(SiftAggRel, notnull), FD(SiftAggRel, numeric_paths),
 	FD(SiftAggRel, int_casts), FD(Sort, collations), FD(Sort, nullsFirst), FDS(Unique, numCols),
-	FD(Unique, uniqColIdx), FD(PlanState, initPlan), FD(SiftStarRadix, parts), FD(SiftStarRadix, nnull),
+	FD(Unique, uniqColIdx), FD(PlanState, initPlan), FD0, FD0,
 	FD(SiftAggPipe, held), FDS(SiftAggState, nsources), FD(SiftAggState, sources), FD(SiftAggExec, item),
 	FD(SiftRsOwned, ptr), FD(EState, es_plannedstmt), FD(EState, es_param_exec_vals), FD(AggGen, spec),
 	FD(AggGen, cx), FD(AggGen, tmp), FD(AggGen, as), FD(AggGen, sorted), FD(AggGenAgg, ref), FD(AggGenAgg, rbyval),

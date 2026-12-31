@@ -19,6 +19,7 @@ use crate::plan::star::host::key_filters::star_try_scope_probe;
 use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_next};
 use crate::plan::star::probe::sift_star_dim_splits;
+use crate::plan::star::radix::{RadixPass, RadixSlot, StarRadix};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -56,7 +57,7 @@ pub struct CSiftAggStarRun {
     pub built: u32,
     pub shared: [bool; SIFT_STAR_MAX_DIMS],
     pub nshared: u32,
-    pub radix: [*mut c_void; SIFT_STAR_MAX_DIMS],
+    pub radix: [RadixSlot; SIFT_STAR_MAX_DIMS],
     pub deferred: c_int,
     pub pair_empty: bool,
     pub passes: u32,
@@ -91,11 +92,10 @@ pub fn star_streams_nulls(r: &CSiftAggStarRun, d: usize) -> Result<bool, SiftErr
         || r.pass[d].part != 0
         || r.pass[d].chunk_more
         || r.pass[d].in_keys
-        || r.radix[d].is_null()
     {
         return Ok(false);
     }
-    Ok(star_leaves::starradix_parts_fields(r.radix[d].cast())?.0 > 0)
+    Ok(r.radix[d].has_nulls())
 }
 pub fn star_free_dim(r: &mut CSiftAggStarRun, d: usize) -> Result<(), SiftError> {
     if r.have[d] && !r.kept[d] && !r.shared[d] {
@@ -112,40 +112,24 @@ pub unsafe fn star_fill_shape(x: *const CSiftAggExt, d: usize, budget: u64) -> R
     let _ = star_leaves::star_shape_of(x.cast(), d as u64, budget, (&raw mut sh).cast())?;
     Ok(sh)
 }
-#[inline]
 unsafe fn star_radix_load_checked(
-    rx: *mut sift_abi::PgNode,
-    part: u32,
+    r: &mut CSiftAggStarRun,
+    d: usize,
     sh: &CSiftStarShape,
-    dim: *mut CSiftStarDim,
-    fl: u64,
-    chunk_more: &mut bool,
+    from_start: bool,
 ) -> Result<(), SiftError> {
-    let ld = star_leaves::star_radix_load(
-        rx,
-        u64::from(part),
-        (sh as *const CSiftStarShape) as *mut sift_abi::PgNode,
-        dim.cast(),
-        fl,
-    )?;
-    *chunk_more = ld.1 != 0;
-    if ld.0 == 0 {
-        return Err(SiftError::limit(
-            "the keys of a dimension of a star join do not fit work_mem",
-            "Increase work_mem.",
-        ));
+    let (in_keys, part) = (r.pass[d].in_keys, r.pass[d].part);
+    let pass = RadixPass { chunked: !in_keys, from_start, in_keys };
+    let fits;
+    (fits, r.pass[d].chunk_more) = unsafe { star_radix_of(&mut r.radix[d])?.load(part, sh, &mut r.dim[d], pass) }?;
+    if fits {
+        Ok(())
+    } else {
+        Err(SiftError::limit("the keys of a dimension of a star join do not fit work_mem", "Increase work_mem."))
     }
-    Ok(())
 }
-#[inline]
-fn star_radix_put_row<T>(
-    radix: *mut sift_abi::PgNode,
-    rd_buf: &[T],
-    row_ptr: *mut sift_abi::PgNode,
-    is_null: u64,
-) -> Result<(), SiftError> {
-    let _ = star_leaves::star_radix_put(radix, rd_buf.as_ptr() as *mut sift_abi::PgNode, row_ptr, is_null)?;
-    Ok(())
+fn star_radix_of(slot: &mut RadixSlot) -> Result<&mut StarRadix, SiftError> {
+    slot.get().ok_or_else(|| SiftError::invariant("star join: a dimension without partitions"))
 }
 pub fn star_skip_dim(r_u64: *mut sift_abi::PgNode, d: usize) -> Result<(), SiftError> {
     unsafe {
@@ -293,30 +277,20 @@ fn star_load_radix(r_u64: *mut sift_abi::PgNode, d: usize, budget: u64, pass: u3
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
-        let rx = r.radix[d];
         let mut sh = star_fill_shape(r.x, d, budget)?;
         if r.pass[d].chunk > 0 || r.pass[d].in_keys {
             if r.pass[d].in_keys {
                 sh.budget = star_in_keys_budget_impl(r_u64, d)?;
             }
             sh.mode = star_pass_mode(x.dim[d].mode, r.pass[d].keyed, r.pass[d].in_keys);
-            let fl = u64::from(!r.pass[d].in_keys)
-                | (u64::from(r.pass[d].in_keys) << 1)
-                | (u64::from(r.pass[d].in_keys) << 2);
-            star_radix_load_checked(rx.cast(), r.pass[d].part, &sh, &raw mut r.dim[d], fl, &mut r.pass[d].chunk_more)?;
-            return Ok(());
+            return star_radix_load_checked(r, d, &sh, r.pass[d].in_keys);
         }
         sh.mode = x.dim[d].mode;
-        let fit = star_leaves::star_radix_fit(
-            rx.cast(),
-            u64::from(r.pass[d].part),
-            (&raw const sh) as *mut sift_abi::PgNode,
-            (&raw mut r.dim[d]).cast(),
-            u64::from(r.pass[d].part == 0 && pass == 0),
-            (&raw mut r.pass[d].nparts).cast(),
-        )?;
-        r.pass[d].chunk_more = fit.1 != 0;
-        if fit.0 != 0 {
+        let (max_parts, split) = (star_leaves::star_run_star_join_parts()? as u32, r.pass[d].part == 0 && pass == 0);
+        let (part, dim, nparts) = (r.pass[d].part, &mut r.dim[d], &mut r.pass[d].nparts);
+        let fits = star_radix_of(&mut r.radix[d])?.load_split(part, &sh, dim, max_parts, split, nparts)?;
+        r.pass[d].chunk_more = false;
+        if fits {
             return Ok(());
         }
         let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
@@ -331,8 +305,7 @@ fn star_load_radix(r_u64: *mut sift_abi::PgNode, d: usize, budget: u64, pass: u3
             sh.budget = star_in_keys_budget_impl(r_u64, d)?;
         }
         sh.mode = star_pass_mode(m, r.pass[d].keyed, r.pass[d].in_keys);
-        let fl = u64::from(!r.pass[d].in_keys) | 2u64 | (u64::from(r.pass[d].in_keys) << 2);
-        star_radix_load_checked(rx.cast(), r.pass[d].part, &sh, &raw mut r.dim[d], fl, &mut r.pass[d].chunk_more)
+        star_radix_load_checked(r, d, &sh, true)
     }
 }
 fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {

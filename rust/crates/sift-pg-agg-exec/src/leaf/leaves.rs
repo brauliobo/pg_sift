@@ -26,7 +26,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_dist_callback_sum(ptr0: *mut sift_abi::acc::Acc, ptr1: *const sift_abi::handles::SiftAggCall, value1: u64);
     pub(super) fn sift_pg_mem(ptr0: *mut u8, value0: u64, value1: u64);
     pub(super) fn sift_pg_th_save_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut u8, ptr2: *mut sift_abi::handles::R3HashRow, value0: u64);
-    pub(super) fn sift_pg_th_restore_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::handles::R3HashRow, value0: u64);
+    pub(super) fn sift_pg_th_restore_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::handles::R3HashRow, ptr2: *const u8, value0: u64);
     pub(super) fn sift_pg_first_same_held(ptr0: *mut sift_abi::handles::FirstPgState, ptr1: *const sift_abi::handles::SiftAggFirstKeys, ptr2: *mut sift_abi::HostSlot, ptr3: *mut sift_pg_base::sys::pg::MinimalTupleData, value0: *mut u64);
     pub(super) fn sift_pg_first_tstore_get(ptr0: *mut sift_abi::handles::FirstPgState, ptr1: *mut sift_pg_base::sys::pg::Tuplestorestate, ptr2: *mut *mut sift_abi::HostSlot, value0: *mut u64);
     pub(super) fn sift_pg_gtopk_sort_put(num0: i64, ptr0: *mut sift_pg_base::sys::pg::Tuplesortstate, ptr1: *mut sift_abi::HostSlot, ptr2: *const u64, ptr3: *const bool);

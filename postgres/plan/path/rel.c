@@ -166,12 +166,10 @@ SiftStatus sift_pg_plan_agg_star_fit_raw_push(void *p_0, void *p_1, void *p_2, v
 	SIFT_LEAF_TRY((*u_0) = sift_agg_star_fit_raw_push(p_0, p_1, (int) i_1, *(const SiftStarPush *) p_2, p_3));
 }
 SiftStatus sift_pg_plan_agg_star_fit_push(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_star_fit_push(p_0, p_1, (int) i_1, p_2)); }
-SiftStatus sift_pg_plan_spill_get(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_spill_get(p_0, (uint32) (*u_0), p_1, p_2, p_3, p_4)); }
 SiftStatus sift_pg_plan_rs_own(void *p_0, void *p_1, void *p_3, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_rs_own(p_0, p_1, (void (*) (void *)) p_3))); }
 SiftStatus sift_pg_plan_expression_tree_mutator(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) expression_tree_mutator(p_0, plan_length_vars_cb, p_2))); }
 SiftStatus sift_pg_plan_hybrid_b_emit(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_hybrid_b_emit(p_0, (SiftHybridSink) p_1, p_2)); }
 SiftStatus sift_pg_plan_sift_asof_retain(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftAsofRetain) p_0) (p_1, u_0)); }
-SiftStatus sift_pg_plan_spill_put(void *p_0, void *p_1, uint64 u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_spill_put(p_0, (uint32) u_0, u_1, p_1, (uint32) u_2)); }
 SiftStatus sift_pg_plan_sift_star_unmatched_fn(void *p_0, void *p_1, void *p_2, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((SiftStarUnmatchedFn) p_0) (p_1, (int) i_1, p_2)); }
 SiftStatus sift_pg_plan_agg_unnest_array_rte(void *p_0, void *p_1, void *p_2, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_agg_unnest_array_rte(p_0, p_1);

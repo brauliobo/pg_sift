@@ -561,7 +561,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_vacuum_rewrite_budget ((uint64 (*)(bool aggressive)) sift_vtbl_runtime_maint[54])
 #define sift_vacuum_rewrite_cap ((uint64 (*)(void)) sift_vtbl_runtime_maint[55])
 #define sift_vacuum_say_deferred ((void (*)(int message_level, uint64 written)) sift_vtbl_runtime_maint[56])
-#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[213])
+#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[208])
 #define sift_vis_begin ((void (*)(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uint32 dir_version)) sift_vtbl_runtime_csys[18])
 #define sift_vis_count ((void (*)(Relation heap, BlockNumber nblocks, BlockNumber *visible, BlockNumber *clean)) sift_vtbl_runtime_csys[19])
 #define sift_vis_end ((void (*)(SiftVis *v)) sift_vtbl_runtime_csys[15])

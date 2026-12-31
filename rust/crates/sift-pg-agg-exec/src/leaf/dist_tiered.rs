@@ -149,10 +149,7 @@ unsafe fn ensure_fused_spill(
             }
         };
         let has_gk = set.nk > 0 && !(*g).gkeys.is_null();
-        let rs = sift_rs_fused_spill_create((*g).cx, avail, (*g).exec_budget, if has_gk { set } else { ptr::null() });
-        if rs.is_null() {
-            return Err(sift_host::SiftError::oom("out of memory creating fused spill", String::new()));
-        }
+        let rs = sift_rs_fused_spill_create((*g).cx, avail, (*g).exec_budget, if has_gk { set } else { ptr::null() })?;
         let wrap = Box::into_raw(Box::new(FusedSpillWrap { cx: (*g).cx, own: ptr::null_mut(), rs }));
         (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), fused_spill_wrap_drop)?.cast();
         *slot_p = wrap.cast();
@@ -168,14 +165,8 @@ unsafe fn fused_spill_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &*fs;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
-        let mut ci = false;
-        let st = crate::distinct::fused_spill::fused_spill_put(w.rs.cast(), gkey, gkey_len, val, mask, &mut ci);
-        drop(_old_mcxt);
-        if st.is_ok() && ci {
-            crate::abi::pg_leaves::check_interrupts()?;
-        }
-        st
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
+        crate::distinct::fused_spill::fused_spill_put(w.rs.cast(), gkey, gkey_len, val, mask)
     }
 }
 unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, mask: u64) {

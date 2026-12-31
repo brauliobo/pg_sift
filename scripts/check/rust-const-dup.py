@@ -106,7 +106,6 @@ ALLOW = {name: (values, reason) for reason, names in {
         "OPEN_OPS": (40000.0, 7000.0),
         "PAR_MIN_GAIN": (0.15, 0.78),
         "SPILL_PARTS": (256, 16),
-        "SPILL_STAGE_BYTES": (32768, 8192),
     },
 }.items() for name, values in names.items()}
 

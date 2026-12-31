@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::distinct::exact::{
     CSiftDistinctFullStats, DIST_MIN_BUDGET, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, RsDistinct,
     SIFT_DIST_CACHE_BYTES, dist_group_bytes, dist_unpack,
@@ -6,41 +5,9 @@ use crate::distinct::exact::{
 use crate::host::{sift_bsort_end, sift_bsort_spilled_bytes, sift_rs_bsort_next_raw};
 use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::order_bsort::CSiftBlockSort;
-use crate::spill::set::{sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-#[derive(Debug)]
-pub struct SpillReadBuf {
-    pub ptr: *mut u8,
-    pub cap: u32,
-}
-impl SpillReadBuf {
-    pub fn new() -> Self {
-        Self { ptr: ptr::null_mut(), cap: 0 }
-    }
-    pub unsafe fn next_rec(
-        &mut self,
-        spill: *mut crate::spill::set::RsSpillSet,
-        part: u32,
-    ) -> Result<Option<(u64, &[u8])>, sift_host::SiftError> {
-        unsafe {
-            let (mut tag, mut len, mut found, mut _ci) = (0u64, 0u32, false, false);
-            spill_get(spill, part, &mut tag, &mut self.ptr, &mut self.cap, &mut len, &mut found, &mut _ci)?;
-            if !found {
-                return Ok(None);
-            }
-            Ok(Some((tag, crate::guard::opt_slice(self.ptr, len as usize))))
-        }
-    }
-}
-impl Drop for SpillReadBuf {
-    fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe { sift_host_free(self.ptr) };
-        }
-    }
-}
 #[derive(Debug)]
 pub struct BsortGuard(pub *mut CSiftBlockSort);
 impl BsortGuard {
@@ -96,10 +63,7 @@ pub(crate) unsafe fn distinct_add(
 }
 pub unsafe fn sift_rs_distinct_reset(p: *mut RsDistinct) {
     let d = unsafe { &mut *p };
-    if !d.spill.is_null() {
-        unsafe { sift_rs_spill_drop(d.spill.cast()) };
-        d.spill = ptr::null_mut();
-    }
+    d.spill = None;
     d.resident = DIST_NO_PART;
     for c in &mut d.cache {
         *c = CSiftDistCache { hash: 0, tag: 0, len1: 0, bytes: [0; SIFT_DIST_CACHE_BYTES] };

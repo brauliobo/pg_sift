@@ -270,50 +270,11 @@ pub unsafe fn sift_r3_th_probe_eval(h: *mut CTwoHash, cell: *mut u8) -> Result<b
 pub unsafe fn sift_r3_th_spill_row(h: *mut CTwoHash, r: *const HashRow) -> Result<(), sift_host::SiftError> {
     unsafe { crate::guard::call_host(|eb| super::leaves::sift_pg_th_spill_row(h.cast(), r.cast(), eb)) }
 }
-pub unsafe fn sift_r3_th_spill_create(cx: *mut HostMemCtx, nparts: u32) -> Result<*mut u8, sift_host::SiftError> {
-    unsafe { super::direct::try_pg(|| crate::abi::handles::sift_spill_create(cx, nparts).cast()) }
-}
 pub unsafe fn sift_r3_th_put_cell_pg(h: *mut CTwoHash, cell: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe { crate::guard::call_host(|eb| super::leaves::sift_pg_th_put_cell(h.cast(), cell.cast(), eb)) }
 }
 pub unsafe fn sift_r3_th_close_pg(h: *mut CTwoHash) {
     unsafe { super::direct::sift_leaf_close_hash(h.cast()) };
-}
-pub unsafe fn sift_r3_th_spill_rewind(
-    sp: *mut crate::abi::handles::CSiftSpillSet,
-    p: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { (*sp).rewind(p) }
-}
-pub unsafe fn sift_r3_th_spill_get(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    p: u32,
-    buf_io: *mut *mut u8,
-    cap_io: *mut u32,
-) -> Result<Option<(u64, u32)>, sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let (mut hash, mut len) = (0, 0);
-            let got = crate::abi::handles::sift_spill_get_in(sp.cast(), p, &mut hash, buf_io, cap_io, &mut len);
-            got.then_some((hash, len))
-        })
-    }
-}
-pub unsafe fn sift_r3_th_spill_put_raw(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    p: u32,
-    hash: u64,
-    data: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            super::direct::sift_spill_put(sp.cast(), p, hash, data, len);
-        })
-    }
-}
-pub unsafe fn sift_r3_th_spill_drop(sp: *mut sift_abi::handles::SiftAggSpec, p: u32) {
-    unsafe { crate::abi::handles::sift_spill_drop(sp.cast(), p) };
 }
 pub fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
     let mixed = if level == 0 {
@@ -331,9 +292,14 @@ pub fn sift_r3_th_spill_level_part(hash: u64, level: u32, nparts: u32) -> u32 {
 pub unsafe fn sift_r3_th_restore_spilled_row(
     h: *mut CTwoHash,
     hash: u64,
+    record: &[u8],
     dst_row: *mut HashRow,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::guard::call_host(|eb| super::leaves::sift_pg_th_restore_row(h.cast(), dst_row.cast(), hash, eb)) }
+    unsafe {
+        crate::guard::call_host(|eb| {
+            super::leaves::sift_pg_th_restore_row(h.cast(), dst_row.cast(), record.as_ptr(), hash, eb)
+        })
+    }
 }
 pub unsafe fn sift_r3_th_store_min_tup(buf: *const u8, slot: *mut HostSlot) {
     unsafe { super::direct::sift_leaf_store(buf, slot) };

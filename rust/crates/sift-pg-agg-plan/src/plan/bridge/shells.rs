@@ -42,57 +42,6 @@ pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
-pub unsafe fn spill_create(cx: *mut HostMemCtx, nparts: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_agg_exec::abi::handles::sift_spill_create(cx.cast(), nparts).cast())
-    }
-}
-pub unsafe fn spill_put(
-    s: *mut sift_abi::PgNode,
-    part: u32,
-    tag: u64,
-    bytes: *const u8,
-    len: u32,
-) -> Result<(), SiftError> {
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_spill_put(s, bytes as *mut sift_abi::PgNode, u64::from(part), tag, u64::from(len), e)
-    })
-}
-pub unsafe fn spill_rewind(s: *mut sift_abi::PgNode, part: u32) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_agg_exec::abi::handles::sift_spill_rewind(s.cast(), part);
-        })
-    }
-}
-pub unsafe fn spill_get(
-    s: *mut sift_abi::PgNode,
-    part: u32,
-    tag: *mut u64,
-    buf: *mut *mut u8,
-    cap: *mut u32,
-    len: *mut u32,
-) -> Result<bool, SiftError> {
-    let mut v = u64::from(part);
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_spill_get(s, tag.cast(), buf.cast(), cap.cast(), len.cast(), &raw mut v, e)
-    })?;
-    Ok(v != 0)
-}
-pub unsafe fn spill_drop(s: *mut sift_abi::PgNode, part: u32) {
-    let _ = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_agg_exec::abi::handles::sift_spill_drop(s.cast(), part);
-        })
-    };
-}
-pub unsafe fn spill_free(s: *mut sift_abi::PgNode) {
-    let _ = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_agg_exec::abi::handles::sift_spill_free(s.cast());
-        })
-    };
-}
 pub unsafe fn gj_bits_open(cx: *mut HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(cx.cast())) }
 }

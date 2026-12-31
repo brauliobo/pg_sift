@@ -3,6 +3,7 @@ use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::host::s1_pg_call;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
+use crate::plan::star::radix::StarRadix;
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
 use crate::plan::star::run::{
     CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim, star_dim_split,
@@ -229,12 +230,9 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                 if (last || star_dim_split(r, d)) && star_streams_nulls(r, d)? {
                     let b = star_dim_budget_impl(ru.cast(), d)?;
                     let sh = crate::plan::star::run::star_fill_shape(r.x, d, b)?;
-                    let _ = star_leaves::s1_cb(
-                        r.radix[d].cast(),
-                        (&raw const sh) as *mut sift_abi::PgNode,
-                        d as u64,
-                        p.cast(),
-                    )?;
+                    if let Some(nulls) = r.radix[d].get().and_then(StarRadix::nulls) {
+                        star_leaves::stream_null_keys(nulls, r.cx.cast(), &sh, d, p.cast())?;
+                    }
                 }
             }
             let _ = star_leaves::pipe_finish(p.cast())?;
@@ -380,11 +378,7 @@ pub unsafe fn sift_agg_star_close(r: *mut CSiftAggStarRun) {
                 star_free_dim(r, d)?;
                 r.dc[d] = ptr::null_mut();
                 r.found[d] = ptr::null_mut();
-                if !r.radix[d].is_null() {
-                    had_radix = true;
-                    let _ = star_leaves::star_radix_free(r.radix[d].cast())?;
-                    r.radix[d] = ptr::null_mut();
-                }
+                had_radix |= r.radix[d].close();
                 r.pass[d] = StarPassDim {
                     part: 0,
                     nparts: 1,

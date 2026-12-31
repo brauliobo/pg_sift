@@ -1,312 +1,234 @@
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
 use crate::leaf::{
-    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_drop, sift_r3_th_spill_get,
-    sift_r3_th_spill_level_part, sift_r3_th_spill_put_raw, sift_r3_th_spill_rewind, sift_r3_th_store_min_tup,
+    sift_r3_th_call_emit, sift_r3_th_restore_spilled_row, sift_r3_th_spill_level_part, sift_r3_th_store_min_tup,
 };
+use crate::spill::set::SpillPartitions;
 use crate::two::hash::{
-    CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset, sift_r3_th_spill_create,
-    sift_r3_th_store_slot, sift_spill_free, sift_spill_nparts_of, sift_spill_part_bytes, sift_spill_part_records,
+    CTwoHash, HashRow, TWO_HASH_MAX_LEVEL, build_buckets, sift_r3_mcxt_reset, sift_r3_th_store_slot, take_spill_set,
     two_hash_next, two_hash_probe, two_spill_nparts,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::check_interrupts;
 
 type TwoPairFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
 
-unsafe fn load_spilled_chunk(
-    h: &mut CTwoHash,
-    sp: *mut sift_abi::handles::SiftAggSpec,
+struct SpilledJoin<'a> {
+    h: &'a mut CTwoHash,
+    cell_slot: *mut HostSlot,
+    none_slot: *mut HostSlot,
+    emit: TwoPairFn,
+    arg: *mut c_void,
+    /// The record that a slot points to. Words, because PostgreSQL reads a tuple at an aligned place.
+    tuple: Vec<u64>,
+}
+
+fn copy_to_words(words: &mut Vec<u64>, bytes: &[u8]) {
+    words.clear();
+    words.extend(bytes.chunks(size_of::<u64>()).map(|chunk| {
+        let mut word = [0; size_of::<u64>()];
+        word[..chunk.len()].copy_from_slice(chunk);
+        u64::from_ne_bytes(word)
+    }));
+}
+
+fn repartition(
+    from: &mut SpillPartitions,
     part: u32,
-    pending: &mut bool,
-    pending_hash: &mut u64,
-    pending_len: &mut u32,
-) -> Result<bool, SiftError> {
-    let mut cap = 64i64;
-    unsafe {
-        h.row = pg_alloc_bytes(h.rows_cx, (cap as usize) * size_of::<HashRow>(), 8, false)?.cast();
-        h.nrows = 0;
-        h.bytes = 0;
-        h.bucket = ptr::null_mut();
-        loop {
-            let (hash, len) = if *pending {
-                *pending = false;
-                (*pending_hash, *pending_len)
-            } else if let Some(v) = spill_next_rec(sp, part, &mut h.buf, &mut h.buf_cap)? {
-                v
-            } else {
-                break;
-            };
-            let bytes = size_of::<HashRow>()
-                + (len as usize)
-                + (h.nkeys as usize) * (size_of::<u64>() + size_of::<bool>())
-                + 4 * size_of::<i64>();
-            let grow = if h.nrows == cap { (cap as usize) * size_of::<HashRow>() } else { 0 };
-            if h.nrows > 0 && (h.bytes + bytes + grow) as u64 > h.budget {
-                *pending = true;
-                *pending_hash = hash;
-                *pending_len = len;
-                break;
-            }
-            if h.nrows == cap {
-                cap *= 2;
-                h.row = pg_realloc_bytes(h.row.cast(), (cap as usize) * size_of::<HashRow>())?.cast();
-            }
-            let dst = h.row.add(h.nrows as usize);
-            sift_r3_th_restore_spilled_row(h, hash, dst)?;
-            h.nrows += 1;
-            h.bytes += bytes;
+    to: &mut SpillPartitions,
+    level: u32,
+    wanted: impl Fn(u32) -> bool,
+) -> Result<(), SiftError> {
+    from.read(part)?;
+    while let Some((hash, record)) = from.next()? {
+        let sub = sift_r3_th_spill_level_part(hash, level + 1, to.nparts());
+        if wanted(sub) {
+            to.put(sub, hash, record)?;
         }
-        if h.nrows > 0 {
-            build_buckets(h)?;
+    }
+    from.drop_part(part);
+    Ok(())
+}
+
+impl SpilledJoin<'_> {
+    fn key_bytes(&self) -> usize {
+        self.h.nkeys as usize * (size_of::<u64>() + size_of::<bool>()) + 4 * size_of::<i64>()
+    }
+
+    fn memory_of(&self, rows: &SpillPartitions, part: u32) -> u64 {
+        rows.bytes(part) + rows.records(part) * (size_of::<HashRow>() + self.key_bytes()) as u64
+    }
+
+    unsafe fn store(&mut self, record: &[u8], slot: *mut HostSlot) {
+        copy_to_words(&mut self.tuple, record);
+        unsafe { sift_r3_th_store_min_tup(self.tuple.as_ptr().cast(), slot) };
+    }
+
+    unsafe fn emit(&self, cell: *mut HostSlot, row: *mut HostSlot) -> Result<(), SiftError> {
+        unsafe { sift_r3_th_call_emit(self.emit, self.arg.cast(), cell.cast(), row.cast()) }
+    }
+
+    /// Loads the rows of the spine that come next and fit the budget. False when there are no more.
+    unsafe fn load_chunk(&mut self, rows: &mut SpillPartitions) -> Result<bool, SiftError> {
+        let (per_row, mut cap) = (size_of::<HashRow>() + self.key_bytes(), 64i64);
+        let h = &mut *self.h;
+        unsafe {
+            h.row = pg_alloc_bytes(h.rows_cx, cap as usize * size_of::<HashRow>(), 8, false)?.cast();
+            (h.nrows, h.bytes, h.bucket) = (0, 0, ptr::null_mut());
+            while let Some((hash, record)) = rows.next()? {
+                let bytes = per_row + record.len();
+                let grow = if h.nrows == cap { cap as usize * size_of::<HashRow>() } else { 0 };
+                if h.nrows > 0 && (h.bytes + bytes + grow) as u64 > h.budget {
+                    rows.unread();
+                    break;
+                }
+                if h.nrows == cap {
+                    cap *= 2;
+                    h.row = pg_realloc_bytes(h.row.cast(), cap as usize * size_of::<HashRow>())?.cast();
+                }
+                sift_r3_th_restore_spilled_row(h, hash, record, h.row.add(h.nrows as usize))?;
+                h.nrows += 1;
+                h.bytes += bytes;
+            }
+            if h.nrows > 0 {
+                build_buckets(h)?;
+            }
         }
         Ok(h.nrows > 0)
     }
-}
 
-unsafe fn spill_next_rec(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    p: u32,
-    buf: &mut *mut u8,
-    cap: &mut u32,
-) -> Result<Option<(u64, u32)>, SiftError> {
-    unsafe { sift_r3_th_spill_get(sp, p, buf, cap) }
-}
-
-unsafe fn repartition_stream(
-    src_sp: *mut c_void,
-    dst_sp: *mut c_void,
-    p: u32,
-    level: u32,
-    nsub: u32,
-    buf: &mut *mut u8,
-    cap: &mut u32,
-    filter_sp: *const c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_th_spill_rewind(src_sp.cast(), p)?;
-        while let Some((hash, len)) = spill_next_rec(src_sp.cast(), p, buf, cap)? {
-            let q = sift_r3_th_spill_level_part(hash, level + 1, nsub);
-            if filter_sp.is_null() || sift_spill_part_records(filter_sp.cast(), q) > 0 {
-                sift_r3_th_spill_put_raw(dst_sp.cast(), q, hash, *buf, len)?;
+    unsafe fn emit_unmatched_part(&mut self, rows: &mut SpillPartitions, part: u32) -> Result<(), SiftError> {
+        if self.h.left {
+            rows.read(part)?;
+            while let Some((_, record)) = rows.next()? {
+                unsafe {
+                    self.store(record, self.h.slot);
+                    self.emit(self.none_slot, self.h.slot)?;
+                }
             }
         }
-        sift_r3_th_spill_drop(src_sp.cast(), p);
+        rows.drop_part(part);
+        Ok(())
     }
-    Ok(())
-}
 
-#[inline]
-unsafe fn part_est_bytes(h: &CTwoHash, sp: *const sift_abi::handles::SiftAggSpec, p: u32) -> u64 {
-    unsafe {
-        let n = sift_spill_part_records(sp, p);
-        let per = (size_of::<HashRow>()
-            + (h.nkeys as usize) * (size_of::<u64>() + size_of::<bool>())
-            + 4 * size_of::<i64>()) as u64;
-        sift_spill_part_bytes(sp, p) + n * per
+    unsafe fn emit_unmatched_chunk(&mut self) -> Result<(), SiftError> {
+        for i in 0..self.h.nrows {
+            unsafe {
+                let row = &*self.h.row.add(i as usize);
+                if !row.matched {
+                    let slot = sift_r3_th_store_slot(self.h, row.tuple.cast());
+                    self.emit(self.none_slot, slot.cast())?;
+                }
+            }
+        }
+        Ok(())
     }
-}
 
-unsafe fn emit_unmatched_spilled(
-    h: &mut CTwoHash,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    p: u32,
-    none_slot: *mut c_void,
-    emit: TwoPairFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    if !h.left {
-        return Ok(());
+    unsafe fn join_part(
+        &mut self,
+        rows: &mut SpillPartitions,
+        cells: &mut SpillPartitions,
+        part: u32,
+    ) -> Result<(), SiftError> {
+        unsafe {
+            rows.read(part)?;
+            while self.load_chunk(rows)? {
+                cells.read(part)?;
+                while let Some((_, record)) = cells.next()? {
+                    check_interrupts()?;
+                    self.store(record, self.cell_slot);
+                    two_hash_probe(self.h, self.cell_slot.cast())?;
+                    loop {
+                        let row = two_hash_next(self.h)?;
+                        if row.is_null() {
+                            break;
+                        }
+                        self.emit(self.cell_slot, row.cast())?;
+                    }
+                }
+                if self.h.left {
+                    self.emit_unmatched_chunk()?;
+                }
+                sift_r3_mcxt_reset(self.h.rows_cx);
+                (self.h.row, self.h.bucket) = (ptr::null_mut(), ptr::null_mut());
+                (self.h.nrows, self.h.bytes) = (0, 0);
+            }
+        }
+        rows.drop_part(part);
+        cells.drop_part(part);
+        Ok(())
     }
-    unsafe {
-        sift_r3_th_spill_rewind(sp.cast(), p)?;
-        while spill_next_rec(sp, p, &mut h.buf, &mut h.buf_cap)?.is_some() {
-            sift_r3_th_store_min_tup(h.buf, h.slot.cast());
-            sift_r3_th_call_emit(emit, arg.cast(), none_slot.cast(), h.slot.cast())?;
+
+    unsafe fn split_part(
+        &mut self,
+        rows: &mut SpillPartitions,
+        cells: &mut SpillPartitions,
+        part: u32,
+        level: u32,
+        memory: u64,
+    ) -> Result<(), SiftError> {
+        let nparts = two_spill_nparts(memory, self.h.budget);
+        let (mut sub_rows, mut sub_cells) = (SpillPartitions::new(nparts)?, SpillPartitions::new(nparts)?);
+        repartition(rows, part, &mut sub_rows, level, |_| true)?;
+        repartition(cells, part, &mut sub_cells, level, |sub| sub_rows.records(sub) > 0)?;
+        let mut filled = (0..nparts).filter(|&sub| sub_rows.records(sub) > 0);
+        unsafe {
+            match (filled.next(), filled.next()) {
+                (None, _) => Ok(()),
+                (Some(only), None) if sub_cells.records(only) == 0 => self.emit_unmatched_part(&mut sub_rows, only),
+                (Some(only), None) => self.join_part(&mut sub_rows, &mut sub_cells, only),
+                _ => self.join_set(&mut sub_rows, Some(&mut sub_cells), level + 1),
+            }
         }
     }
-    Ok(())
-}
 
-unsafe fn join_spilled_part_chunks(
-    h: &mut CTwoHash,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    cell_sp: *mut c_void,
-    p: u32,
-    cell_slot: *mut c_void,
-    none_slot: *mut c_void,
-    emit: TwoPairFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    let (mut pending, mut pending_hash, mut pending_len) = (false, 0u64, 0u32);
-    unsafe {
-        sift_r3_th_spill_rewind(sp.cast(), p)?;
-        while load_spilled_chunk(h, sp, p, &mut pending, &mut pending_hash, &mut pending_len)? {
-            sift_r3_th_spill_rewind(cell_sp.cast(), p)?;
-            while spill_next_rec(cell_sp.cast(), p, &mut h.cell_buf, &mut h.cell_cap)?.is_some() {
-                check_interrupts()?;
-                sift_r3_th_store_min_tup(h.cell_buf, cell_slot.cast());
-                two_hash_probe(h, cell_slot.cast())?;
-                loop {
-                    let sr = two_hash_next(h)?;
-                    if sr.is_null() {
-                        break;
-                    }
-                    sift_r3_th_call_emit(emit, arg.cast(), cell_slot.cast(), sr.cast())?;
-                }
-            }
-            if h.left {
-                for i in 0..h.nrows {
-                    let r = &*h.row.add(i as usize);
-                    if !r.matched {
-                        let s = sift_r3_th_store_slot(h, r.tuple.cast());
-                        sift_r3_th_call_emit(emit, arg.cast(), none_slot.cast(), s)?;
-                    }
-                }
-            }
-            sift_r3_mcxt_reset(h.rows_cx);
-            h.row = ptr::null_mut();
-            h.nrows = 0;
-            h.bucket = ptr::null_mut();
-            h.bytes = 0;
-        }
-        sift_r3_th_spill_drop(sp, p);
-        sift_r3_th_spill_drop(cell_sp.cast(), p);
-    }
-    Ok(())
-}
-
-unsafe fn repartition_spilled_part(
-    h: &mut CTwoHash,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    cell_sp: *mut c_void,
-    p: u32,
-    level: u32,
-    est: u64,
-    cell_slot: *mut c_void,
-    none_slot: *mut c_void,
-    emit: TwoPairFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    let nsub = two_spill_nparts(est, h.budget);
-    unsafe {
-        let sp_sub = sift_r3_th_spill_create(h.cx, nsub)?;
-        let cell_sub = match sift_r3_th_spill_create(h.cx, nsub) {
-            Ok(p) => p,
-            Err(e) => {
-                sift_spill_free(sp_sub.cast());
-                return Err(e);
-            }
-        };
-        let res = (|| -> Result<(), SiftError> {
-            repartition_stream(sp.cast(), sp_sub.cast(), p, level, nsub, &mut h.buf, &mut h.buf_cap, ptr::null())?;
-            let (mut nonempty, mut only_q) = (0u32, 0u32);
-            for q in 0..nsub {
-                if sift_spill_part_records(sp_sub.cast(), q) > 0 {
-                    nonempty += 1;
-                    only_q = q;
-                }
-            }
-            repartition_stream(
-                cell_sp,
-                cell_sub.cast(),
-                p,
-                level,
-                nsub,
-                &mut h.cell_buf,
-                &mut h.cell_cap,
-                sp_sub.cast_const().cast(),
-            )?;
-            if nonempty <= 1 {
-                if nonempty == 1 {
-                    if sift_spill_part_records(cell_sub.cast(), only_q) == 0 {
-                        emit_unmatched_spilled(h, sp_sub.cast(), only_q, none_slot, emit, arg)?;
-                        sift_r3_th_spill_drop(sp_sub.cast(), only_q);
-                    } else {
-                        join_spilled_part_chunks(
-                            h,
-                            sp_sub.cast(),
-                            cell_sub.cast(),
-                            only_q,
-                            cell_slot,
-                            none_slot,
-                            emit,
-                            arg,
-                        )?;
-                    }
-                }
-            } else {
-                join_spilled_set(h, sp_sub.cast(), cell_sub.cast(), level + 1, cell_slot, none_slot, emit, arg)?;
-            }
-            Ok(())
-        })();
-        sift_spill_free(sp_sub.cast());
-        sift_spill_free(cell_sub.cast());
-        res
-    }
-}
-
-unsafe fn join_spilled_set(
-    h: &mut CTwoHash,
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    cell_sp: *mut c_void,
-    level: u32,
-    cell_slot: *mut c_void,
-    none_slot: *mut c_void,
-    emit: TwoPairFn,
-    arg: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let nparts = sift_spill_nparts_of(sp);
-        for p in 0..nparts {
+    unsafe fn join_set(
+        &mut self,
+        rows: &mut SpillPartitions,
+        mut cells: Option<&mut SpillPartitions>,
+        level: u32,
+    ) -> Result<(), SiftError> {
+        for part in 0..rows.nparts() {
             check_interrupts()?;
-            let nsp = sift_spill_part_records(sp, p);
-            let ncell = if !cell_sp.is_null() { sift_spill_part_records(cell_sp.cast(), p) } else { 0 };
-            if nsp == 0 {
-                sift_r3_th_spill_drop(sp, p);
-                if !cell_sp.is_null() {
-                    sift_r3_th_spill_drop(cell_sp.cast(), p);
+            let nrows = rows.records(part);
+            match &mut cells {
+                Some(cells) if nrows > 0 && cells.records(part) > 0 => {
+                    let memory = self.memory_of(rows, part);
+                    unsafe {
+                        if level < TWO_HASH_MAX_LEVEL && nrows > 1 && memory > self.h.budget {
+                            self.split_part(rows, cells, part, level, memory)?;
+                        } else {
+                            self.join_part(rows, cells, part)?;
+                        }
+                    }
                 }
-                continue;
-            }
-            if ncell == 0 {
-                emit_unmatched_spilled(h, sp, p, none_slot, emit, arg)?;
-                sift_r3_th_spill_drop(sp, p);
-                if !cell_sp.is_null() {
-                    sift_r3_th_spill_drop(cell_sp.cast(), p);
-                }
-                continue;
-            }
-            if level < TWO_HASH_MAX_LEVEL && nsp > 1 {
-                let est = part_est_bytes(h, sp, p);
-                if est > h.budget {
-                    repartition_spilled_part(h, sp, cell_sp, p, level, est, cell_slot, none_slot, emit, arg)?;
-                    continue;
+                _ => {
+                    unsafe { self.emit_unmatched_part(rows, part)? };
+                    if let Some(cells) = &mut cells {
+                        cells.drop_part(part);
+                    }
                 }
             }
-            join_spilled_part_chunks(h, sp, cell_sp, p, cell_slot, none_slot, emit, arg)?;
         }
+        Ok(())
     }
-    Ok(())
 }
 
 pub unsafe extern "C" fn sift_rs_two_hash_join_spilled(
-    h_ptr: *mut CTwoHash,
-    cell_slot: *mut sift_abi::HostSlot,
-    none_slot: *mut sift_abi::HostSlot,
+    h: *mut CTwoHash,
+    cell_slot: *mut HostSlot,
+    none_slot: *mut HostSlot,
     emit: TwoPairFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let h = &mut *h_ptr;
-        let (sp, csp) = (h.spill, h.cell_spill);
-        crate::common::status(
-            join_spilled_set(h, sp.cast(), csp.cast(), 0, cell_slot.cast(), none_slot.cast(), emit, arg),
-            &mut *err,
-        )
+        let h = &mut *h;
+        let (rows, mut cells) = (take_spill_set(h.spill), take_spill_set(h.cell_spill));
+        let mut join = SpilledJoin { h, cell_slot, none_slot, emit, arg, tuple: Vec::new() };
+        crate::common::status(rows.map_or(Ok(()), |mut rows| join.join_set(&mut rows, cells.as_mut(), 0)), err)
     }
 }

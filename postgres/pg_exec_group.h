@@ -52,12 +52,8 @@ typedef struct R3TwoHash {
 	Size		bytes;
 	uint64		budget;
 	MemoryContext cx, rows_cx, eval_cx, probe_cx;
-	SiftSpillSet *spill, *cell_spill;
+	void	   *spill, *cell_spill;
 	uint32		nparts;
-	uint8	   *buf;
-	uint32		buf_cap;
-	uint8	   *cell_buf;
-	uint32		cell_cap;
 	uint8	   *record;
 	Size		record_cap;
 	Datum	   *keys;

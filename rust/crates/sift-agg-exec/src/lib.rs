@@ -25,6 +25,7 @@ pub mod sip;
 pub mod source;
 pub mod spec;
 pub mod spec_abi_types;
+pub mod spill_records;
 pub mod spill_rows_wire_types;
 pub mod star_lazy_index;
 pub mod sweep_plan;

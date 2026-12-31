@@ -88,8 +88,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_shm_register_before_exit();
     pub(crate) fn sift_pg_plan_sift_damage_other_data(arg0: *mut PgNode, number1: i64, value0: u64, value1: u64, value2: *mut u64);
     pub(crate) fn sift_pg_plan_sift_plan_count();
-    pub(crate) fn sift_pg_plan_spill_get(arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut PgNode, value0: *mut u64);
-    pub(crate) fn sift_pg_plan_spill_put(arg0: *mut PgNode, arg1: *mut PgNode, value0: u64, value1: u64, value2: u64);
     pub(crate) fn sift_pg_plan_strip_disable_cost(arg0: *mut PgNode, value0: *mut u64);
     pub(crate) fn sift_pg_plan_text_datum_get_cstring(value0: *mut u64);
     pub(crate) fn sift_pg_plan_text_datum_get_cstring_7_0(arg0: *mut *mut PgNode, value0: u64);

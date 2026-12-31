@@ -15,10 +15,6 @@ use crate::par::wordsink::{
 };
 use crate::pg::externs::{InterruptPending, MemoryContextReset, pfree, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::set::{
-    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_nparts_of,
-    sift_rs_spill_part_bytes, sift_rs_spill_part_records, sift_rs_spill_total_bytes, spill_rewind,
-};
 use crate::win::carry::{
     CSiftAggBatch, CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_drop, sift_rs_win_carry_put,
     sift_rs_win_carry_take, sift_rs_win_carry_type_ok,
@@ -45,65 +41,6 @@ fn check_interrupts() -> Result<(), SiftError> {
         }
     }
     Ok(())
-}
-/* ---- SiftSpillSet (layout shared with C `sift_spill_put`/`sift_spill_get`) ---- */
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftSpillSet {
-    pub cx: *mut HostMemCtx,
-    pub own: *mut c_void,
-    pub rs: *mut crate::spill::set::RsSpillSet,
-}
-unsafe extern "C" fn spill_drop_cb(p: *mut c_void) {
-    unsafe { sift_rs_spill_drop(p.cast()) }
-}
-pub unsafe extern "C" fn sift_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut CSiftSpillSet {
-    unsafe {
-        pwt_pg_entry(|| {
-            invariant_check(nparts >= 2 && (nparts & (nparts - 1)) == 0, "spill: partition count is no power of two")?;
-            let s = mcxt_alloc0(cx, size_of::<CSiftSpillSet>())?.cast::<CSiftSpillSet>();
-            (*s).cx = cx;
-            (*s).rs = sift_rs_spill_create(cx, nparts);
-            (*s).own = c_try(|| sift_rs_own(cx, (*s).rs.cast(), spill_drop_cb))?;
-            Ok(s)
-        })
-    }
-}
-pub unsafe fn sift_spill_nparts_of(s: *const CSiftSpillSet) -> u32 {
-    unsafe { sift_rs_spill_nparts_of((*s).rs) }
-}
-pub unsafe fn sift_spill_part_records(s: *const CSiftSpillSet, part: u32) -> u64 {
-    unsafe { sift_rs_spill_part_records((*s).rs, part) }
-}
-pub unsafe fn sift_spill_part_bytes(s: *const CSiftSpillSet, part: u32) -> u64 {
-    unsafe { sift_rs_spill_part_bytes((*s).rs, part) }
-}
-pub unsafe fn sift_spill_total_bytes(s: *const CSiftSpillSet) -> u64 {
-    unsafe { sift_rs_spill_total_bytes((*s).rs) }
-}
-pub unsafe extern "C" fn sift_spill_drop(s: *mut CSiftSpillSet, part: u32) {
-    unsafe { sift_rs_spill_drop_part((*s).rs, part) };
-}
-pub unsafe extern "C" fn sift_spill_rewind(s: *mut CSiftSpillSet, part: u32) {
-    unsafe { pwt_pg_entry(|| (*s).rewind(part)) }
-}
-impl CSiftSpillSet {
-    pub(crate) unsafe fn rewind(&mut self, part: u32) -> Result<(), SiftError> {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) };
-        let result = unsafe { spill_rewind(self.rs, part) };
-        drop(_old_mcxt);
-        result
-    }
-}
-pub unsafe extern "C" fn sift_spill_free(s: *mut CSiftSpillSet) {
-    unsafe {
-        pwt_pg_entry(|| {
-            c_try(|| {
-                sift_rs_owned_drop((*s).own.cast());
-                pfree(s.cast());
-            })
-        });
-    }
 }
 /* ---- SiftWinCarry ---- */
 #[repr(C)]
@@ -426,26 +363,6 @@ pub unsafe extern "C" fn sift_agg_pipe_cells(
     acc: *const sift_abi::acc::Acc,
 ) {
     pwt_pg_entry(|| unsafe { pipe_cells(p, fact, bs, acc) });
-}
-pub unsafe fn sift_spill_get_in(
-    s: *mut CSiftSpillSet,
-    part: u32,
-    tag: &mut u64,
-    buf: *mut *mut u8,
-    cap: *mut u32,
-    len: &mut u32,
-) -> bool {
-    sift_pg_base::pg_extern! {
-        fn sift_spill_get(s: *mut sift_abi::handles::SiftSpillSet, part: u32, tag: *mut u64, buf: *mut *mut u8, cap: *mut u32, len: *mut u32) -> bool;
-    }
-    unsafe {
-        pwt_pg_entry(|| {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
-            let res = c_try(|| sift_spill_get(s.cast(), part, tag, buf, cap, len));
-            drop(_old_mcxt);
-            res
-        })
-    }
 }
 pub unsafe fn sift_win_carry_open(
     cx: *mut HostMemCtx,

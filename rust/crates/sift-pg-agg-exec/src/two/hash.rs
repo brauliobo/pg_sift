@@ -1,13 +1,13 @@
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
+use crate::spill::set::SpillPartitions;
 pub use crate::spill::set::sift_spill_nparts;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::handles::SiftSpillSet;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::check_interrupts;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, check_interrupts};
 pub const TWO_HASH_MAX_LEVEL: u32 = 4;
 pub use crate::consts::SIFT_SPILL_MIN_PARTS;
 #[repr(C)]
@@ -48,10 +48,6 @@ pub struct CTwoHash {
     pub spill: *mut c_void,
     pub cell_spill: *mut c_void,
     pub nparts: u32,
-    pub buf: *mut u8,
-    pub buf_cap: u32,
-    pub cell_buf: *mut u8,
-    pub cell_cap: u32,
     pub record: *mut u8,
     pub record_cap: usize,
     pub keys: *mut u64,
@@ -67,25 +63,9 @@ pub use crate::common::sift_r3_mcxt_reset;
 pub use crate::leaf::{
     sift_r3_th_close_pg, sift_r3_th_eval_match, sift_r3_th_eval_spine_row, sift_r3_th_exec_proc_node,
     sift_r3_th_finish_eval, sift_r3_th_init_pg, sift_r3_th_plan_rows, sift_r3_th_probe_eval, sift_r3_th_put_cell_pg,
-    sift_r3_th_row_equals_probe, sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_create, sift_r3_th_spill_row,
+    sift_r3_th_row_equals_probe, sift_r3_th_save_row_in_rows_cx, sift_r3_th_spill_level_part, sift_r3_th_spill_row,
     sift_r3_th_store_slot,
 };
-#[inline]
-pub unsafe fn sift_spill_nparts_of(sp: *const sift_abi::handles::SiftAggSpec) -> u32 {
-    unsafe { crate::abi::handles::sift_spill_nparts_of(sp.cast()) }
-}
-#[inline]
-pub unsafe fn sift_spill_part_records(sp: *const sift_abi::handles::SiftAggSpec, p: u32) -> u64 {
-    unsafe { crate::abi::handles::sift_spill_part_records(sp.cast(), p) }
-}
-#[inline]
-pub unsafe fn sift_spill_part_bytes(sp: *const sift_abi::handles::SiftAggSpec, p: u32) -> u64 {
-    unsafe { crate::abi::handles::sift_spill_part_bytes(sp.cast(), p) }
-}
-#[inline]
-pub unsafe fn sift_spill_free(sp: *mut SiftSpillSet) {
-    unsafe { crate::abi::handles::sift_spill_free(sp.cast()) };
-}
 #[inline]
 pub fn two_spill_nparts(expect: u64, budget: u64) -> u32 {
     let n = sift_spill_nparts(expect, budget).max(SIFT_SPILL_MIN_PARTS);
@@ -116,6 +96,34 @@ pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
     h.at = -1;
     Ok(())
 }
+unsafe fn new_spill_set(h: &CTwoHash) -> Result<*mut c_void, SiftError> {
+    let cx = unsafe { McxtRef::from_raw(h.cx) };
+    Ok(cx.own(SpillPartitions::new(h.nparts)?)?.as_opaque())
+}
+/// Moves the records out of the hash. `None` when it has none, or gave them away before.
+pub(super) unsafe fn take_spill_set(set: *mut c_void) -> Option<SpillPartitions> {
+    unsafe { PgOwned::<SpillPartitions>::from_opaque(set) }.ok()?.take()
+}
+/// Writes the record of a cell or of a row of the spine to the partition of its hash.
+pub unsafe extern "C" fn sift_rs_two_hash_spill(
+    h: *mut CTwoHash,
+    is_cell: bool,
+    hash: u64,
+    record: *const u8,
+    len: usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let put = || unsafe {
+        let h = &mut *h;
+        if is_cell && h.cell_spill.is_null() {
+            h.cell_spill = new_spill_set(h)?;
+        }
+        let set = PgOwned::<SpillPartitions>::from_opaque(if is_cell { h.cell_spill } else { h.spill })?;
+        let set = set.into_mut().ok_or_else(|| SiftError::invariant("a hash join spills after its end"))?;
+        set.put(sift_r3_th_spill_level_part(hash, 0, h.nparts), hash, crate::guard::opt_slice(record, len))
+    };
+    unsafe { crate::common::status(put(), err) }
+}
 unsafe fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
@@ -126,7 +134,7 @@ unsafe fn spill_begin(
         let plan_rows = sift_r3_th_plan_rows(ps).max(0.0);
         let expect = ((h.bytes as u64) * 2).max((plan_rows * (row_bytes as f64)).min((u64::MAX / 2) as f64) as u64);
         h.nparts = two_spill_nparts(expect, budget);
-        h.spill = sift_r3_th_spill_create(h.cx, h.nparts)?.cast();
+        h.spill = new_spill_set(h)?;
         for i in 0..h.nrows {
             (sift_r3_th_spill_row(h, h.row.add(i as usize)))?;
         }
@@ -350,18 +358,7 @@ pub unsafe fn sift_two_hash_row_at(
 pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
     unsafe {
         let h = &mut *h_ptr;
-        if !h.spill.is_null() {
-            sift_spill_free(h.spill.cast());
-        }
-        if !h.cell_spill.is_null() {
-            sift_spill_free(h.cell_spill.cast());
-        }
-        if !h.buf.is_null() {
-            sift_host_free(h.buf);
-        }
-        if !h.cell_buf.is_null() {
-            sift_host_free(h.cell_buf);
-        }
+        drop([take_spill_set(h.spill), take_spill_set(h.cell_spill)]);
         if !h.record.is_null() {
             sift_host_free(h.record);
         }

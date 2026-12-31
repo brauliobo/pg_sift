@@ -13,7 +13,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a T {
     unsafe { &crate::guard::opt_slice(ptr.add(index), 1)[0] }

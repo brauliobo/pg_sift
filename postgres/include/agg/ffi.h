@@ -438,7 +438,7 @@ extern void sift_agg_test_item_gate(void);
 #endif
 #define SIFT_GATHER_NONE	UINT32_MAX
 #define sift_gather_width ((size_t (*)(SiftVecType t)) sift_vtbl_agg_exec_host_pg[108])
-#define sift_vec_gather ((void (*)(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)) sift_vtbl_agg_exec_host_pg[210])
+#define sift_vec_gather ((void (*)(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)) sift_vtbl_agg_exec_host_pg[205])
 static inline Node *
 sift_cscan_create_state(Size size, const CustomExecMethods *methods, const CustomScan *cscan, const TupleTableSlotOps *slot_ops)
 {
@@ -460,13 +460,6 @@ sift_cscan_rescan(CustomScanState *node)
 	sift_agg_rescan_propagate(node);
 	ExecScanReScan(&node->ss);
 }
-typedef struct SiftSpillSet SiftSpillSet;
-#define sift_spill_create ((SiftSpillSet *(*)(MemoryContext cx, uint32 nparts)) sift_vtbl_agg_exec_host_pg[172])
-extern void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len);
-#define sift_spill_rewind ((void (*)(SiftSpillSet *s, uint32 part)) sift_vtbl_agg_exec_host_pg[175])
-extern bool sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len);
-extern void sift_spill_drop(SiftSpillSet *s, uint32 part);
-#define sift_spill_free ((void (*)(SiftSpillSet *s)) sift_vtbl_agg_exec_host_pg[174])
 typedef struct SiftAggVet
 {
 	Relation	heap;
@@ -570,7 +563,7 @@ typedef enum SiftStat
 	SIFT_STAT_COUNT
 } SiftStat;
 extern int64 sift_stat_v[SIFT_STAT_COUNT];
-#define sift_stats_share ((void (*)(SiftStat s, int64 n)) sift_vtbl_agg_exec_host_pg[177])
+#define sift_stats_share ((void (*)(SiftStat s, int64 n)) sift_vtbl_agg_exec_host_pg[172])
 static inline void
 sift_stat_add(SiftStat s, int64 n)
 {

@@ -3,15 +3,12 @@ use crate::host::{sift_bsort_bytes_cmp, sift_rs_bsort_begin_raw, sift_rs_bsort_f
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_consts::SIFT_AMEM_COUNT;
 use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
-use crate::spill::set::{
-    sift_rs_spill_create, sift_rs_spill_drop, sift_rs_spill_drop_part, sift_rs_spill_mem_bytes,
-    sift_rs_spill_nparts_of, sift_rs_spill_part_records, sift_rs_spill_total_bytes, sift_rs_spill_total_records,
-    spill_flush, spill_put, spill_rewind,
-};
+use crate::spill::set::SpillPartitions;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::hash::fmix64;
+use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 const FS_MIN_BUDGET: u64 = 32 * 1024;
@@ -57,7 +54,7 @@ struct PendingEmit {
 #[derive(Debug)]
 pub struct RsFusedSpill {
     cx: *mut HostMemCtx,
-    spill: *mut crate::spill::set::RsSpillSet,
+    spill: Option<SpillPartitions>,
     exec_budget: *mut CSiftAggBudget,
     reserved: u64,
     key_set: *const CAggSet,
@@ -73,10 +70,6 @@ pub struct RsFusedSpill {
 impl Drop for RsFusedSpill {
     fn drop(&mut self) {
         unsafe {
-            if !self.spill.is_null() {
-                sift_rs_spill_drop(self.spill.cast());
-                self.spill = ptr::null_mut();
-            }
             if !self.exec_budget.is_null() && self.reserved > 0 {
                 let b = &mut *self.exec_budget;
                 let rel = self.reserved;
@@ -91,7 +84,7 @@ impl Drop for RsFusedSpill {
 impl RsFusedSpill {
     #[inline]
     fn mem_bytes(&self) -> u64 {
-        let spill_b = if self.spill.is_null() { 0 } else { unsafe { sift_rs_spill_mem_bytes(self.spill) } };
+        let spill_b = self.spill.as_ref().map_or(0, SpillPartitions::memory);
         (size_of::<Self>() as u64) + spill_b + (self.scratch.capacity() as u64)
     }
     fn sync_budget(&mut self, extra: u64) {
@@ -132,7 +125,7 @@ impl RsFusedSpill {
         let h = self.group_hash_of(gkey) ^ fmix64(val ^ 0x9e37_79b9_7f4a_7c15);
         fmix64(h)
     }
-    fn gkey_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, sift_host::SiftError> {
+    fn gkey_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
         unsafe { group_key_equal(self.key_set, a, b) }
     }
 }
@@ -141,9 +134,8 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
     budget: u64,
     exec_budget: *mut CSiftAggBudget,
     key_set: *const CAggSet,
-) -> *mut RsFusedSpill {
-    let nparts = fs_nparts(budget.max(FS_MIN_BUDGET));
-    let spill = unsafe { sift_rs_spill_create(cx, nparts) };
+) -> Result<*mut RsFusedSpill, SiftError> {
+    let spill = Some(SpillPartitions::new(fs_nparts(budget.max(FS_MIN_BUDGET)))?);
     let mut fs = Box::new(RsFusedSpill {
         cx,
         spill,
@@ -160,7 +152,7 @@ pub(crate) unsafe fn sift_rs_fused_spill_create(
         emit_pos: 0,
     });
     fs.sync_budget(0);
-    Box::into_raw(fs)
+    Ok(Box::into_raw(fs))
 }
 pub unsafe fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
@@ -171,25 +163,22 @@ pub(crate) unsafe fn fused_spill_put(
     gkey_len: u32,
     val: u64,
     mask: u64,
-    check_int: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if mask == 0 {
-            *check_int = false;
             return Ok(());
         }
         let fs = &mut *p.cast::<RsFusedSpill>();
         let gkey = if gkey_len > 0 { crate::guard::opt_slice(gkey_ptr, gkey_len as usize) } else { &[] };
         let h = fs.pair_hash(gkey, val);
-        let nparts = sift_rs_spill_nparts_of(fs.spill);
-        let part = spill_part_of(h, nparts);
-        let rlen = FS_REC_HDR + gkey.len();
+        let spill =
+            fs.spill.as_mut().ok_or_else(|| SiftError::invariant("distinct: a row after the last partition"))?;
         fs.scratch.clear();
-        fs.scratch.reserve(rlen.max(256));
+        fs.scratch.reserve((FS_REC_HDR + gkey.len()).max(256));
         fs.scratch.extend_from_slice(&val.to_ne_bytes());
         fs.scratch.extend_from_slice(&mask.to_ne_bytes());
         fs.scratch.extend_from_slice(gkey);
-        spill_put(fs.spill.cast(), part, h, fs.scratch.as_ptr(), rlen as u32, check_int)?;
+        spill.put(spill_part_of(h, spill.nparts()), h, &fs.scratch)?;
         fs.sync_budget(0);
         Ok(())
     }
@@ -199,7 +188,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
     part: u32,
     budget: u64,
     nparts_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let fs = &mut *p.cast::<RsFusedSpill>();
         fs.emits.clear();
@@ -210,38 +199,35 @@ pub(crate) unsafe fn fused_spill_finish_part(
                 return Ok(());
             }
             fs.finished = true;
-            spill_flush(fs.spill.cast())?;
+            if let Some(spill) = &mut fs.spill {
+                spill.flush()?;
+                *nparts_out = spill.nparts();
+                fs.spilled_records = spill.total_records();
+                fs.spilled_bytes = spill.total_bytes();
+            }
             fs.sync_budget(0);
-            *nparts_out = sift_rs_spill_nparts_of(fs.spill);
-            fs.spilled_records = sift_rs_spill_total_records(fs.spill);
-            fs.spilled_bytes = sift_rs_spill_total_bytes(fs.spill.cast());
         }
-        let nparts = sift_rs_spill_nparts_of(fs.spill);
+        let Some(mut spill) = fs.spill.take() else { return Ok(()) };
+        let nparts = spill.nparts();
         if part >= nparts {
-            sift_rs_spill_drop(fs.spill.cast());
-            fs.spill = ptr::null_mut();
+            drop(spill);
             fs.sync_budget(0);
             return Ok(());
         }
-        let records = sift_rs_spill_part_records(fs.spill.cast(), part);
-        if records == 0 {
+        if spill.records(part) == 0 {
+            fs.spill = Some(spill);
             return Ok(());
         }
         let open_bufs = u64::from(nparts - part) * 8192;
         let room = if budget > open_bufs + FS_MIN_BUDGET { budget - open_bufs } else { FS_MIN_BUDGET };
         let lim = room.min(PG_MAX_ALLOC_SIZE as u64);
-        spill_rewind(fs.spill.cast(), part)?;
-        let mut buf = crate::distinct::exports::SpillReadBuf::new();
+        spill.read(part)?;
         let mut cap = 256usize;
         let mut tab: Vec<Option<MergeRec>> = vec![None; cap];
         let mut nent = 0usize;
         let mut arena_bytes = 0u64;
         let mut overflow = false;
-        loop {
-            let (tag, rec) = match buf.next_rec(fs.spill, part)? {
-                Some(v) => v,
-                None => break,
-            };
+        while let Some((tag, rec)) = spill.next()? {
             let val = read_u64_ne(&rec[0..8]);
             let mask = read_u64_ne(&rec[8..16]);
             let gkey = &rec[FS_REC_HDR..];
@@ -291,14 +277,14 @@ pub(crate) unsafe fn fused_spill_finish_part(
             nent += 1;
         }
         if !overflow {
-            fs.sync_budget((cap as u64) * 40 + arena_bytes);
-            sift_rs_spill_drop_part(fs.spill.cast(), part);
+            fs.sync_budget(spill.memory() + (cap as u64) * 40 + arena_bytes);
+            spill.drop_part(part);
             for item in tab.into_iter().flatten() {
                 fs.emits.push(PendingEmit { gkey: item.gkey, mask: item.mask });
             }
         } else {
             drop(tab);
-            spill_rewind(fs.spill.cast(), part)?;
+            spill.read(part)?;
             let mut sort_raw = ptr::null_mut();
             host_result!(sift_rs_bsort_begin_raw(
                 fs.cx.cast(),
@@ -312,11 +298,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
             ))?;
             let sort = crate::distinct::exports::BsortGuard(sort_raw);
             let mut scratch: Vec<u8> = Vec::new();
-            loop {
-                let rec = match buf.next_rec(fs.spill, part)? {
-                    Some((_, r)) => r,
-                    None => break,
-                };
+            while let Some((_, rec)) = spill.next()? {
                 let val = u64::from_ne_bytes([rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7]]);
                 let gkey = &rec[FS_REC_HDR..];
                 let gh = fs.group_hash_of(gkey);
@@ -327,7 +309,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
                 scratch.extend_from_slice(gkey);
                 sift_pg_base::host_result!(sift_rs_bsort_put_bytes(sort.0, scratch.as_ptr(), scratch.len() as u32))?;
             }
-            sift_rs_spill_drop_part(fs.spill.cast(), part);
+            spill.drop_part(part);
             host_result!(sift_rs_bsort_finish(sort.0))?;
             let mut cur_key: Option<(u64, u64)> = None;
             let mut run_groups: Vec<(Vec<u8>, u64)> = Vec::new();
@@ -363,6 +345,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
             }
             fs.spilled_bytes += sort.spilled_bytes();
         }
+        fs.spill = Some(spill);
         fs.passes += 1;
         fs.sync_budget(0);
         Ok(())

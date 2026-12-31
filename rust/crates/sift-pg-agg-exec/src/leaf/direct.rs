@@ -1,10 +1,8 @@
 use crate::pg::externs::CurrentMemoryContext;
 use core::ffi::c_int;
-use sift_abi::handles::SiftSpillSet;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
     pub(super) fn PrefetchBuffer(reln: *mut sift_abi::HostRel, forknum: c_int, blocknum: u32);
-    pub(super) fn sift_spill_put(s: *mut SiftSpillSet, part: u32, tag: u64, bytes: *const u8, len: u32);
 }
 unsafe extern "C" {
     pub(super) fn sift_leaf_spill_limit() -> u64;

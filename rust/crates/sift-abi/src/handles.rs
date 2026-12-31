@@ -455,7 +455,6 @@ opaque_handle!(
     SiftShredRecheck,
     SiftSkipQuery,
     SiftSkipReader,
-    SiftSpillSet,
     SiftSpool,
     SiftSpoolArena,
     SiftSrcBound,
