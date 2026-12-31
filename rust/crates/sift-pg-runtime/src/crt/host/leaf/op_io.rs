@@ -182,17 +182,10 @@ pub(crate) unsafe fn wt_shared_take(
         let mut ba_u3: u64 = 0;
         let ba_ret = pg::sift_crt_pg_reserve_below(wt.index.cast(), a_u0, a_u1, 0, 0, &mut ba_u3)?;
         let (start, got) = (ba_ret as u32, ba_u3 as u32);
-        let owner = wt.index;
-        wt_push_extent(
-            owner.cast(),
-            &mut wt.taken,
-            &mut wt.ntaken,
-            &mut wt.maxtaken,
-            CSiftExtent { start, nblocks: got },
-        )?;
+        wt_push_extent(a_p0, &mut wt.taken, &mut wt.ntaken, &mut wt.maxtaken, CSiftExtent { start, nblocks: got })?;
         #[cfg(feature = "testing")]
         if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
-            let page = entry::sift_alloc_page(owner.cast(), wire::SiftPageType::Free as u32, 0);
+            let page = entry::sift_alloc_page(wt.index, wire::SiftPageType::Free as u32, 0);
             UnlockReleaseBuffer(page);
         }
         Ok((start, got))
