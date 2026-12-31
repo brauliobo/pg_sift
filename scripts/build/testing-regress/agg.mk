@@ -293,6 +293,7 @@ TESTING_REGRESS += agg/par/dist_tail
 TESTING_REGRESS += agg/par/dist_wide_key
 TESTING_REGRESS += agg/par/distinct_dict
 TESTING_REGRESS += agg/par/distinct_dict_robust
+TESTING_REGRESS += agg/par/group_dict
 TESTING_REGRESS += agg/par/group_nulls
 TESTING_REGRESS += agg/par/hybrid_bm25_f2
 TESTING_REGRESS += agg/par/hybrid_dist_tail
