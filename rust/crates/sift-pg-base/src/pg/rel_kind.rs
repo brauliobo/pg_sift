@@ -7,7 +7,7 @@ use sift_abi::HostRel;
 use sift_host::sift_abi_types::CSiftCatalog;
 
 use super::externs::sift_catalog;
-use super::rel::RelInfo;
+use super::rel::RelFacts;
 use super::{PgError, RelFields, SqlState, guard};
 
 /// A reference type for relations of one kind.
@@ -17,7 +17,7 @@ use super::{PgError, RelFields, SqlState, guard};
 /// type promises as long as it stays open.
 pub unsafe trait RelKind {
     /// Completes `relation "x"` in the error for a relation of another kind.
-    const WRONG: &'static str;
+    fn wrong() -> &'static str;
 
     fn holds(rel: &HostRel) -> Result<bool, PgError>;
 }
@@ -25,7 +25,9 @@ pub unsafe trait RelKind {
 /// Any relation.
 // SAFETY: the type itself, which promises nothing more.
 unsafe impl RelKind for HostRel {
-    const WRONG: &'static str = "is not open";
+    fn wrong() -> &'static str {
+        "is not open"
+    }
 
     fn holds(_: &HostRel) -> Result<bool, PgError> {
         Ok(true)
@@ -39,7 +41,9 @@ pub struct IndexRel(HostRel);
 
 // SAFETY: transparent, and an open relation does not stop to be an index.
 unsafe impl RelKind for IndexRel {
-    const WRONG: &'static str = "is not an index";
+    fn wrong() -> &'static str {
+        "is not an index"
+    }
 
     fn holds(rel: &HostRel) -> Result<bool, PgError> {
         Ok(rel.indexed_table().is_some())
@@ -53,7 +57,9 @@ pub struct TableRel(HostRel);
 
 // SAFETY: transparent, and an open relation does not change its kind to one without rows.
 unsafe impl RelKind for TableRel {
-    const WRONG: &'static str = "is not a table";
+    fn wrong() -> &'static str {
+        "is not a table"
+    }
 
     fn holds(rel: &HostRel) -> Result<bool, PgError> {
         Ok(matches!(rel.kind(), b'r' | b't' | b'm'))
@@ -64,7 +70,7 @@ unsafe impl RelKind for TableRel {
 pub trait AccessMethod: 'static {
     /// The narrowest kind that every relation of this method has.
     type Kind: RelKind;
-    const WRONG: &'static str;
+    fn wrong() -> &'static str;
 
     fn oid(catalog: &CSiftCatalog) -> u32;
 }
@@ -81,11 +87,13 @@ pub struct Ours<A: AccessMethod> {
 
 // SAFETY: transparent, and PostgreSQL does not change the access method of a relation that is in use.
 unsafe impl<A: AccessMethod> RelKind for Ours<A> {
-    const WRONG: &'static str = A::WRONG;
+    fn wrong() -> &'static str {
+        A::wrong()
+    }
 
     fn holds(rel: &HostRel) -> Result<bool, PgError> {
         let method = A::oid(&catalog()?);
-        Ok(method != 0 && RelInfo::of(rel).method == method && rel.kind() != b'I' && A::Kind::holds(rel)?)
+        Ok(method != 0 && RelFacts::of(rel).method == method && rel.kind() != b'I' && A::Kind::holds(rel)?)
     }
 }
 
@@ -103,7 +111,9 @@ macro_rules! access_methods {
 
         impl AccessMethod for $name {
             type Kind = $kind;
-            const WRONG: &'static str = $wrong;
+            fn wrong() -> &'static str {
+                $wrong
+            }
 
             fn oid(catalog: &CSiftCatalog) -> u32 {
                 catalog.$oid
@@ -156,7 +166,7 @@ pub(super) fn narrow<R: RelKind>(rel: &HostRel) -> Result<&R, PgError> {
         // SAFETY: `R` is transparent over `HostRel`, and the relation is what `R` promises.
         return Ok(unsafe { &*core::ptr::from_ref(rel).cast() });
     }
-    Err(PgError::new(SqlState::new(b"42809"), format!("relation \"{}\" {}", rel.name(), R::WRONG)))
+    Err(PgError::new(SqlState::new(b"42809"), format!("relation \"{}\" {}", rel.name(), R::wrong())))
 }
 
 fn catalog() -> Result<CSiftCatalog, PgError> {

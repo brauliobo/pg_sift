@@ -27,7 +27,7 @@ pub trait RelFields {
 }
 
 /// What an open relation says about itself, copied.
-pub(super) struct RelInfo {
+pub(super) struct RelFacts {
     oid: u32,
     kind: u8,
     pub(super) method: u32,
@@ -36,7 +36,7 @@ pub(super) struct RelInfo {
     table: Option<u32>,
 }
 
-impl RelInfo {
+impl RelFacts {
     #[inline(always)]
     pub(super) fn of(rel: &HostRel) -> Self {
         // SAFETY: a `&HostRel` is an open relation. It has its row of pg_class, only an index has a row of pg_index, and
@@ -59,22 +59,22 @@ impl RelInfo {
 impl RelFields for HostRel {
     #[inline]
     fn oid(&self) -> u32 {
-        RelInfo::of(self).oid
+        RelFacts::of(self).oid
     }
 
     #[inline]
     fn kind(&self) -> u8 {
-        RelInfo::of(self).kind
+        RelFacts::of(self).kind
     }
 
     fn name(&self) -> String {
-        let name = RelInfo::of(self).name.data.map(|c| c as u8);
+        let name = RelFacts::of(self).name.data.map(|c| c as u8);
         String::from_utf8_lossy(name.split(|&c| c == 0).next().unwrap_or_default()).into_owned()
     }
 
     #[inline]
     fn locator(&self) -> CRelFileLocator {
-        let at = RelInfo::of(self).at;
+        let at = RelFacts::of(self).at;
         CRelFileLocator { spc_oid: at.spcOid, db_oid: at.dbOid, rel_number: at.relNumber }
     }
 
@@ -86,7 +86,7 @@ impl RelFields for HostRel {
 
     #[inline]
     fn indexed_table(&self) -> Option<u32> {
-        RelInfo::of(self).table
+        RelFacts::of(self).table
     }
 
     fn blocks(&self) -> Result<u32, PgError> {
