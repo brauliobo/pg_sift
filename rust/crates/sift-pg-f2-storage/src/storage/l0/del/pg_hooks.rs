@@ -20,11 +20,9 @@ use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
 use crate::f2::storage::common::{err_from_buf, scope_alloc};
 use crate::f2::storage::l0::del::bulk_orch::api::CDelCommitEdit;
 use crate::f2::storage::l0::del::pg::{
-    MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner, write_chain_pages_inner,
+    SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner, write_chain_pages_inner,
 };
-use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
-};
+use crate::f2::storage::l0::del::{CPartTailViewBuf, CPartitionEntryBuf, SIFT_PEND_DEL_SETTLED};
 use crate::f2::storage::l0::ops::sift_r3_l0_lock_range;
 use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use core::ffi::{c_char, c_int, c_void};
@@ -36,75 +34,14 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::host_result;
-/* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
-pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut XLogReaderState) {
+use sift_pg_base::pg::wal::WalRecord;
+pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
+    // SAFETY: PostgreSQL passes the reader at the record to replay.
     unsafe {
+        let record = WalRecord::new(r.cast());
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-            let res = pd_xlog_redo_inner(r_ptr.cast());
-            unit_to_status(res, eb)
+            unit_to_status(crate::f2::storage::l0::del::pend_xlog::pd_redo(record), eb)
         });
-    }
-}
-fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
-    let cbuf = std::ffi::CString::new(msg).unwrap_or_default();
-    let mut r = WriteDeletes::new(9, 0, cbuf.as_ptr());
-    unsafe { r.pending_result() }
-}
-unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let info = DeleteMetadata::run(8, 4, r_ptr);
-        let data = info.state.cast::<u8>();
-        let len = info.oid as usize;
-        if len < size_of::<CXlPdAppend>() {
-            return pd_xlog_damage(&format!("sift pend_del append record of {len} bytes"));
-        }
-        let recs_ptr = data.cast::<CXlPdAppend>();
-        let first_is_new = recs_ptr.read_unaligned().is_new;
-        let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
-        if npages > MAX_GENERIC_XLOG_PAGES {
-            return pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages"));
-        }
-        let hdr_bytes = npages * size_of::<CXlPdAppend>();
-        if len < hdr_bytes {
-            return pd_xlog_damage(&format!("sift pend_del append batch short ({len} < {hdr_bytes})"));
-        }
-        let mut recs = Vec::with_capacity(npages);
-        let mut total_held: usize = 0;
-        for i in 0..npages {
-            let rec = recs_ptr.add(i).read_unaligned();
-            let held = rec.held as usize;
-            if held > SIFT_PEND_DEL_CAP {
-                return pd_xlog_damage(&format!("sift pend_del append held {held} exceeds cap"));
-            }
-            total_held += held;
-            recs.push(rec);
-        }
-        let legacy = total_held > 0 && len != hdr_bytes;
-        let expect_len = if legacy { hdr_bytes + total_held * size_of::<CPendDelRec>() } else { hdr_bytes };
-        if len != expect_len {
-            return pd_xlog_damage(&format!("sift pend_del append record length {len} mismatches held {total_held}"));
-        }
-        let mut enc_buf: Vec<CPendDelRec> = Vec::new();
-        let mut enc_off: usize = 0;
-        if legacy && total_held > 0 {
-            enc_buf.reserve_exact(total_held);
-            let raw_enc = data.add(hdr_bytes).cast::<CPendDelRec>();
-            for k in 0..total_held {
-                enc_buf.push(raw_enc.add(k).read_unaligned());
-            }
-        }
-        for (i, rec) in recs.iter().enumerate() {
-            let page_ptr = if enc_buf.is_empty() { ptr::null_mut() } else { enc_buf.as_mut_ptr().add(enc_off).cast() };
-            let mut br = WriteDeletes {
-                oid: i as u32,
-                snapshot: crate::host::input_ptr(core::ptr::from_ref(rec)),
-                page: page_ptr,
-                ..WriteDeletes::new(8, i32::from(legacy), r_ptr)
-            };
-            br.pending_result()?;
-            enc_off += rec.held as usize;
-        }
-        Ok(())
     }
 }
 /* ---- Hook replacements matching `del_ops_ffi/{mod,pend,bulk_orch,slab_flush}` ---- */

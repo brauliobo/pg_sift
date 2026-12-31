@@ -172,7 +172,7 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
     sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try,
     sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try,
-    sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
+    sift_r3_l0_xlog_append_try,
 };
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {

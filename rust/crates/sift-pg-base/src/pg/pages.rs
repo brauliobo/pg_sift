@@ -32,8 +32,12 @@ const fn fork_number(fork: Fork) -> ForkNumber {
 pub struct BufferPin(Buffer, PhantomData<*mut ()>);
 
 impl BufferPin {
-    const fn new(buffer: Buffer) -> Self {
+    pub(super) const fn new(buffer: Buffer) -> Self {
         Self(buffer, PhantomData)
+    }
+
+    pub(super) const fn buffer(&self) -> Buffer {
+        self.0
     }
 
     fn lock(&self, mode: BufferLockMode) -> Result<(), SiftError> {
@@ -279,7 +283,7 @@ impl Drop for Stream<'_> {
 }
 
 /// A buffer locked for changes until dropped.
-struct Exclusive(BufferPin);
+pub(super) struct Exclusive(pub(super) BufferPin);
 
 impl Drop for Exclusive {
     fn drop(&mut self) {

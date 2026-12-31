@@ -1,6 +1,5 @@
-use super::{CSiftPartTailView, check_c_interrupts, page_mut, page_ref};
+use super::{CSiftPartTailView, check_c_interrupts, page_ref};
 use crate::c::CAbiHost;
-use crate::guard::opt_slice;
 use crate::manifest::fsm::tree::read_list_page_copy;
 use crate::manifest::rt::walk::bw_emit_blk_inner;
 use core::ffi::{CStr, c_char, c_void};
@@ -12,7 +11,6 @@ use sift_f2_manifest::block_walk_ops::{
     walk_partlist_chain_blks,
 };
 use sift_f2_manifest::inspect::{f2_build_phase_name, f2_codec_class, io_stream_mode_policy, vm_xlog_identify};
-use sift_f2_manifest::vm_page::{vm_page_filter_set, vm_page_redo_set_payload};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
@@ -235,38 +233,6 @@ pub extern "C" fn sift_rs_vm_identify(info: u8) -> *const c_char {
         Some("PART_TAIL_SET") => c"PART_TAIL_SET".as_ptr(),
         Some("CDDIR_APPEND") => c"CDDIR_APPEND".as_ptr(),
         _ => ptr::null(),
-    }
-}
-pub(crate) unsafe fn sift_rs_vm_filter_set(
-    page: *const u8,
-    word_idx: *const u16,
-    bit_or: *const u64,
-    nwords: i32,
-    idx_dst: &mut [u16],
-    bits_dst: &mut [u64],
-) -> (i32, bool) {
-    unsafe {
-        let n = nwords.max(0) as usize;
-        let Ok(buf) = page_ref(page, "sift_rs_vm_filter_set") else {
-            return (0, false);
-        };
-        let (f_idx, f_bits, blank) = vm_page_filter_set(buf, opt_slice(word_idx, n), opt_slice(bit_or, n));
-        let cnt = f_idx.len().min(idx_dst.len()).min(bits_dst.len());
-        idx_dst[..cnt].copy_from_slice(&f_idx[..cnt]);
-        bits_dst[..cnt].copy_from_slice(&f_bits[..cnt]);
-        (cnt as i32, blank)
-    }
-}
-pub(crate) unsafe fn sift_rs_vm_redo_set(page: *mut u8, nwords: u16, payload: *const u8, payload_len: usize) -> i32 {
-    let (buf, bytes) = unsafe {
-        let Ok(buf) = page_mut(page, "sift_rs_vm_redo_set") else {
-            return i32::from(u16::MAX) + 1;
-        };
-        (buf, opt_slice(payload, payload_len))
-    };
-    match vm_page_redo_set_payload(buf, usize::from(nwords), bytes) {
-        Ok(()) => 0,
-        Err(bad) => i32::from(bad) + 1,
     }
 }
 

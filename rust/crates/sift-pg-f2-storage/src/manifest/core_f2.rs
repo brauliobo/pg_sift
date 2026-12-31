@@ -89,26 +89,6 @@ unsafe extern "C" {
         info: u8,
         flags: u32,
     );
-    pub fn sift_cf2_redo_record(
-        r: *mut sift_abi::handles::XLogReaderState,
-        data: *mut *const c_void,
-        len: *mut u32,
-    ) -> bool;
-    pub fn sift_cf2_redo_will_init(r: *mut sift_abi::handles::XLogReaderState) -> bool;
-    pub fn sift_cf2_redo_block(
-        r: *mut sift_abi::handles::XLogReaderState,
-        data: *mut *const c_void,
-        len: *mut u32,
-    ) -> bool;
-    pub fn sift_cf2_redo_read(r: *mut sift_abi::handles::XLogReaderState, mode: u32, buf: *mut i32) -> bool;
-    pub fn sift_cf2_redo_conflict(mode: u32, locator: *const c_void);
-    pub fn sift_cf2_redo_dirty(r: *mut sift_abi::handles::XLogReaderState, mode: u32, buffer: i32);
-    pub fn sift_cf2_redo_is(r: *mut sift_abi::handles::XLogReaderState, mode: u32) -> bool;
-    pub fn sift_cf2_rt_xlog_desc_append(
-        buf: *mut u8,
-        s: *const c_char,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
     pub fn sift_blk_share_now(buf: i32) -> bool;
     pub fn sift_f2_maintenance_busy(rel: *mut HostRel) -> bool;
     pub fn sift_vm_rmgr_active() -> bool;

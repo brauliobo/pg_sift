@@ -31,10 +31,9 @@ pub mod watch;
 pub mod xlog;
 pub use delta_events as api_ext;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_cd: sift_pg_base::FnTable<13> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_cd: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
     api::sift_cddir_chain_entries_cov as *const (),
-    api::sift_cddir_xlog_append_redo as *const (),
-    api::sift_col_delta_append_redo as *const (),
+    xlog::sift_col_delta_append_redo as *const (),
     api::sift_partition_check as *const (),
     api::sift_rs_cdview_append as *const (),
     api_io::sift_col_delta_data_head as *const (),
@@ -43,6 +42,5 @@ pub static sift_vtbl_table_cd: sift_pg_base::FnTable<13> = sift_pg_base::FnTable
     api_io::sift_col_delta_load_part_map_view as *const (),
     api_io::sift_col_delta_part_att_bloom as *const (),
     api_io::sift_col_delta_read_captured_chain as *const (),
-    xlog::sift_cddir_xlog_append_desc as *const (),
     xlog::sift_col_delta_append_desc as *const (),
 ]);

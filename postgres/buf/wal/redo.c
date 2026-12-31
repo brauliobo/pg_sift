@@ -43,7 +43,6 @@ uint32		sift_cf2_rt_blk_holdoff(Buffer buf);
 void	   *sift_cf2_rt_wide_lru_op(uint32 op, const void *key, void *entry, uint32 *bytes_io, void **data_io);
 void		sift_cf2_rt_proc_info(int *max_slots, int *my_slot);
 void		sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, uint32 l0, const void *d1, uint32 l1, uint8 rmid, uint8 info, uint32 flags);
-SiftStatus	sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s, SiftErrBuf *err);
 uint32 sift_crc32c(const void *d, Size n) { return sift_rs_f2_crc32c((const uint8_t *) d, n); }
 void sift_col_delta_part_map_free(SiftColDeltaPartMap *m) { SIFT_RS_CALL(NULL, sift_rs_col_delta_part_map_free(m, &_sift_eb)); }
 void sift_uncommitted_guard_track_part(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 id) { SIFT_RS_CALL(NULL, sift_rs_uncommitted_guard_track_part(g, d, id, &_sift_eb)); }
@@ -242,46 +241,10 @@ void sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, 
 	}
 	END_CRIT_SECTION();
 }
-bool sift_cf2_redo_record(XLogReaderState *r, const void **data, uint32 *len);
-bool sift_cf2_redo_will_init(XLogReaderState *r);
-bool sift_cf2_redo_block(XLogReaderState *r, const void **data, uint32 *len);
-bool sift_cf2_redo_read(XLogReaderState *r, uint32 mode, Buffer *buf);
-void sift_cf2_redo_conflict(uint32 mode, const RelFileLocator *locator);
-void sift_cf2_redo_dirty(XLogReaderState *r, uint32 mode, Buffer buffer);
-bool sift_cf2_redo_is(XLogReaderState *r, uint32 mode);
-bool sift_cf2_redo_record(XLogReaderState *r, const void **data, uint32 *len) {
-	*data = XLogRecGetData(r);
-	*len = XLogRecGetDataLen(r);
-	return XLogRecHasBlockRef(r, 0);
-}
-bool sift_cf2_redo_will_init(XLogReaderState *r) { return (XLogRecGetBlock(r, 0)->flags & BKPBLOCK_WILL_INIT) != 0; }
-bool sift_cf2_redo_block(XLogReaderState *r, const void **data, uint32 *len) {
-	Size		blen = 0;
-	*data = XLogRecGetBlockData(r, 0, &blen);
-	*len = (uint32) blen;
-	return *data != NULL;
-}
-bool sift_cf2_redo_read(XLogReaderState *r, uint32 mode, Buffer *buf) {
-	return (mode == 0 ? XLogReadBufferForRedo(r, 0, buf) : XLogReadBufferForRedoExtended(r, 0, mode == 1 ? RBM_ZERO_AND_LOCK : RBM_ZERO_ON_ERROR, false, buf)) == BLK_NEEDS_REDO;
-}
-void sift_cf2_redo_conflict(uint32 mode, const RelFileLocator *locator) {
-	if (InHotStandby && TransactionIdIsNormal(mode))
-		ResolveRecoveryConflictWithSnapshot(mode, false, *locator);
-}
-void sift_cf2_redo_dirty(XLogReaderState *r, uint32 mode, Buffer buffer)
-{
-	Page		page = BufferGetPage(buffer);
-	if (mode & 1U)
-		PageInit(page, BLCKSZ, mode >> 1);
-	PageSetLSN(page, r->EndRecPtr);
-	MarkBufferDirty(buffer);
-}
-bool sift_cf2_redo_is(XLogReaderState *r, uint32 mode) { return (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == mode; }
-SiftStatus sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s, SiftErrBuf *err) { SIFT_LEAF_TRY(appendStringInfoString(buf, s)); }
 static void vm_redo(XLogReaderState *r)
 {
 	uint8		info = XLogRecGetInfo(r) & ~XLR_INFO_MASK;
-	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE)
+	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE || info == SIFT_XLOG_CDDIR_APPEND)
 		sift_col_delta_append_redo(r);
 	else if (info == SIFT_XLOG_L0_APPEND)
 		sift_l0_xlog_redo(r);
@@ -289,24 +252,18 @@ static void vm_redo(XLogReaderState *r)
 		sift_pd_xlog_redo(r);
 	else if (info == SIFT_XLOG_STRUCT_REUSE)
 		sift_fsm_struct_reuse_redo(r);
-	else if (info == SIFT_XLOG_CDDIR_APPEND)
-		sift_cddir_xlog_append_redo(r);
 	else
 		sift_rs_cf2_vm_redo(r);
 }
 static void vm_desc(StringInfo buf, XLogReaderState *r)
 {
 	uint8		info = XLogRecGetInfo(r) & ~XLR_INFO_MASK;
-	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE)
+	if (info == SIFT_XLOG_CD_APPEND || info == SIFT_XLOG_CD_APPEND_ONE || info == SIFT_XLOG_CDDIR_APPEND)
 		sift_col_delta_append_desc(buf, r);
 	else if (info == SIFT_XLOG_L0_APPEND)
 		sift_l0_xlog_desc(buf, r);
-	else if (info == SIFT_XLOG_PD_APPEND)
-		sift_pd_xlog_desc(buf, r);
 	else if (info == SIFT_XLOG_STRUCT_REUSE)
 		appendStringInfoString(buf, "structural page reuse barrier");
-	else if (info == SIFT_XLOG_CDDIR_APPEND)
-		sift_cddir_xlog_append_desc(buf, r);
 	else
 		sift_rs_cf2_vm_desc(buf, r);
 }

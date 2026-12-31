@@ -575,15 +575,13 @@ fn vm_vac_col_am_wal_and_utility() {
     hdr_bytes[8..12].copy_from_slice(&42u32.to_le_bytes());
     hdr_bytes[12..16].copy_from_slice(&4u32.to_le_bytes());
     hdr_bytes[16..20].copy_from_slice(&0u32.to_le_bytes());
-    let mut desc_buf: [c_char; 128] = [0; 128];
+    assert!(sift_rs_tbl_wal_validate(0x00, &hdr_bytes));
+    assert!(!sift_rs_tbl_wal_validate(0x00, &hdr_bytes[..23]));
+    assert_eq!(sift_rs_tbl_wal_desc(0x00, &hdr_bytes), "rel 1663/10/42 new 4 old 0 bytes");
+    assert_eq!(sift_rs_tbl_wal_desc(0x00, &hdr_bytes[..23]), "invalid: 23 bytes");
     // SAFETY: valid buffers.
     unsafe {
         assert_eq!(CStr::from_ptr(sift_rs_tbl_wal_identify(0x10)), c"UPDATE");
-        assert!(sift_rs_tbl_wal_validate(0x00, hdr_bytes.as_ptr(), 24));
-        let dlen =
-            sift_rs_tbl_wal_desc(0x00, opt_slice(hdr_bytes.as_ptr(), 24), 24, desc_buf.as_mut_ptr(), desc_buf.len());
-        assert!(dlen > 0);
-        assert_eq!(CStr::from_ptr(desc_buf.as_ptr()), c"rel 1663/10/42 new 4 old 0 bytes");
         assert_eq!(sift_rs_tbl_wal_check_size(c"t".as_ptr(), 100, 50, &mut eb), SiftStatus::Ok);
     }
 

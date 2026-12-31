@@ -45,7 +45,9 @@ AttrNumber
 BAS_BULKREAD
 BAS_VACUUM
 BITOID
+BKPBLOCK_WILL_INIT
 BLCKSZ
+BLK_NEEDS_REDO
 BMS_MULTIPLE
 BMS_SINGLETON
 BOOLOID
@@ -191,6 +193,8 @@ DT_NOBEGIN
 DT_NOEND
 DataDir
 DateADT
+DecodedBkpBlock
+DecodedXLogRecord
 DefElem
 DefineCustomBoolVariable
 DefineCustomIntVariable
@@ -408,6 +412,7 @@ HeapTuple
 HeapTupleData
 HeapTupleHeaderData
 HistoricSnapshotActive
+HotStandbyState
 INDEXRELID
 INDEX_ATTR_BITMAP_IDENTITY_KEY
 INDEX_MAX_KEYS
@@ -735,6 +740,7 @@ QueryEnvironment
 RANGE_EMPTY
 RBM_NORMAL
 RBM_ZERO_AND_LOCK
+RBM_ZERO_ON_ERROR
 READ_STREAM_FULL
 READ_STREAM_MAINTENANCE
 READ_STREAM_SEQUENTIAL
@@ -825,6 +831,7 @@ ReleaseSysCache
 Relids
 ReplicationKind
 ResetLatch
+ResolveRecoveryConflictWithSnapshot
 ResourceOwner
 ResourceOwnerData
 ResourceOwnerDelete
@@ -868,6 +875,7 @@ SPI_finish
 SQLValueFunction
 SS_make_initplan_from_plan
 SS_make_initplan_output_param
+STANDBY_SNAPSHOT_PENDING
 STATISTIC_KIND_CORRELATION
 STATISTIC_KIND_HISTOGRAM
 STATRELATTINH
@@ -1099,8 +1107,10 @@ XIDOID
 XLR_INFO_MASK
 XLogBeginInsert
 XLogInsert
+XLogReadBufferForRedoExtended
 XLogReaderState
 XLogRecordBuffer
+XLogRedoAction
 XLogRegisterBufData
 XLogRegisterBuffer
 XLogRegisterData
@@ -1680,6 +1690,7 @@ smgr_bulk_start_rel
 standard_ExecutorFinish
 standard_ExecutorStart
 standard_planner
+standbyState
 stringToNode
 stringToQualifiedNameList
 string_hash

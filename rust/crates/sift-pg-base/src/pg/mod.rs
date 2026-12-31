@@ -75,6 +75,8 @@ pub mod vacuum;
 #[cfg(feature = "host-pg")]
 pub mod vec;
 #[cfg(feature = "host-pg")]
+pub mod wal;
+#[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 #[cfg(feature = "host-pg")]
 pub use caught::{OnRelation, PgError};

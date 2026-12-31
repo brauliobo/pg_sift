@@ -546,25 +546,6 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 				}
 				END_CRIT_SECTION();
 			}
-			else if (s == 2) {
-				XLogReaderState *xr = BL_M(XLogReaderState, r->relation);
-				Buffer		buf = InvalidBuffer;
-				Size		bl = 0;
-				r->count = (r->result_code ? XLogReadBufferForRedoExtended(xr, 0, RBM_ZERO_AND_LOCK, false, &buf) : XLogReadBufferForRedo(xr, 0, &buf)) == BLK_NEEDS_REDO;
-				r->detail = (int) buf;
-				r->rows = BufferIsValid(buf) ? BufferGetPage(buf) : NULL;
-				r->page = r->count && !r->ordinal ? XLogRecGetBlockData(xr, 0, &bl) : NULL;
-				r->value = bl;
-			}
-			else
-				s == 1
-					? (void) (*r = (StageRows){.value = BL_M(XLogReaderState, r->relation)->EndRecPtr,
-												 .relation = r->relation, .rows = XLogRecGetData(BL_M(XLogReaderState, r->relation)),
-												 .oid = XLogRecGetDataLen(BL_M(XLogReaderState, r->relation)),
-												 .kind = k, .mode = s, .result_code = XLogRecHasBlockRef(BL_M(XLogReaderState, r->relation), 0)})
-				: s == 3 ? (PageSetLSN(BufferGetPage((Buffer) r->result_code), r->value),
-							MarkBufferDirty((Buffer) r->result_code))
-						 : appendStringInfoString(BL_M(StringInfoData, r->relation), BL_C(char, r->rows));
 		}
 		else if (k == 1) {
 			if (s == 6) {

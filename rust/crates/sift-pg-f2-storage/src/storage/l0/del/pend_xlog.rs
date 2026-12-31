@@ -1,5 +1,7 @@
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::build::bl::page_mut;
+use crate::f2::storage::l0::del::SIFT_PEND_DEL_CAP;
+use crate::f2::storage::l0::del::pg::MAX_GENERIC_XLOG_PAGES;
 use crate::f2::storage::l0::del::{
     CXlPdAppend, PD_MAX_RECS, SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_PLAIN,
     sift_r3_del_xid_to_fxid,
@@ -8,7 +10,10 @@ use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid};
 use core::ffi::c_int;
 use sift_abi::xid::fxid_older;
 use sift_f2_l0::pend_del::{NewPendDelPage, PendDelAppend};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::wal::{RedoRead, WalRecord, describe};
+use sift_pg_base::wal_record;
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
     if n <= 1 {
@@ -117,4 +122,73 @@ pub unsafe fn sift_r3_pd_apply(
         let encoded = opt_slice(enc.cast::<u8>(), usize::from((*rec).held) * size_of::<CPendDelRec>());
         pd_append(&*rec, encoded).ready(page_mut(page.cast())).map(|ready| ready.apply())
     }
+}
+impl CXlPdAppend {
+    /// `data` holds at least the record.
+    fn parse(data: &[u8]) -> Self {
+        wal_record!(data, CXlPdAppend { gen_id, min_xid, max_xid, prev_blk, part_id, take, held, add_flags, is_new })
+    }
+    const fn encoded_bytes(&self) -> usize {
+        self.held as usize * size_of::<CPendDelRec>()
+    }
+    pub(crate) fn describe(data: &[u8]) -> String {
+        describe::<Self>(data, |data| {
+            let rec = Self::parse(data);
+            let (part, new, take, held) = (rec.part_id, rec.is_new, rec.take, rec.held);
+            format!("part {part} new {new} take {take} held {held} flags 0x{:04X}", rec.add_flags)
+        })
+    }
+}
+/// The appends of a record, one for each page, and the deletes behind them in a record of the old form.
+fn pd_parse(data: &[u8]) -> Result<(Vec<CXlPdAppend>, &[u8]), SiftError> {
+    let len = data.len();
+    if len < size_of::<CXlPdAppend>() {
+        return Err(SiftError::corrupt_other_data(format!("sift pend_del append record of {len} bytes")));
+    }
+    let npages = usize::from(CXlPdAppend::parse(data).is_new).max(1);
+    if npages > MAX_GENERIC_XLOG_PAGES {
+        return Err(SiftError::corrupt_other_data(format!("sift pend_del append batch of {npages} pages")));
+    }
+    let header = npages * size_of::<CXlPdAppend>();
+    let Some((appends, encoded)) = data.split_at_checked(header) else {
+        return Err(SiftError::corrupt_other_data(format!("sift pend_del append batch short ({len} < {header})")));
+    };
+    let recs: Vec<_> = appends.chunks_exact(size_of::<CXlPdAppend>()).map(CXlPdAppend::parse).collect();
+    if let Some(rec) = recs.iter().find(|rec| usize::from(rec.held) > SIFT_PEND_DEL_CAP) {
+        return Err(SiftError::corrupt_other_data(format!("sift pend_del append held {} exceeds cap", rec.held)));
+    }
+    if !encoded.is_empty() && encoded.len() != recs.iter().map(CXlPdAppend::encoded_bytes).sum::<usize>() {
+        let held: usize = recs.iter().map(|rec| usize::from(rec.held)).sum();
+        return Err(SiftError::corrupt_other_data(format!(
+            "sift pend_del append record length {len} mismatches held {held}"
+        )));
+    }
+    Ok((recs, encoded))
+}
+pub(crate) fn pd_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
+    let (recs, mut old) = pd_parse(record.data())?;
+    let legacy = !old.is_empty();
+    for (id, rec) in (0u8..).zip(&recs) {
+        if !legacy && !record.has_block(id) {
+            return Err(SiftError::corrupt_other_data(format!("sift pend_del append record missing block {id}")));
+        }
+        let of_page = old.split_off(..if legacy { rec.encoded_bytes() } else { 0 }).unwrap_or_default();
+        let mut block = record.redo(id, if rec.is_new != 0 { RedoRead::New } else { RedoRead::Content })?;
+        let Some(mut page) = block.page() else { continue };
+        let encoded = match rec.held {
+            0 => &[],
+            _ if legacy => of_page,
+            _ => record.block_data(id).unwrap_or_default(),
+        };
+        if encoded.len() != rec.encoded_bytes() {
+            return Err(SiftError::corrupt_other_data(format!(
+                "sift pend_del append block {id} data length {} mismatches held {}",
+                encoded.len(),
+                rec.held
+            )));
+        }
+        pd_append(rec, encoded).ready(&mut page)?.apply();
+        page.finish();
+    }
+    Ok(())
 }

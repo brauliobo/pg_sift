@@ -516,11 +516,6 @@ Datum sift_test_tbl_hot_probes(PG_FUNCTION_ARGS) {
 }
 Datum sift_test_tbl_ovf_piece(PG_FUNCTION_ARGS) { PG_RETURN_INT32((int32) test_sql_i64(7, fcinfo, InvalidOid, PG_GETARG_INT32(0), PG_GETARG_INT32(1))); }
 #endif
-void sift_table_pg_record(XLogReaderState *record, uint8 *info, const char **data, uint32 *len) {
-	*info = XLogRecGetInfo(record);
-	*data = XLogRecGetData(record);
-	*len = XLogRecGetDataLen(record);
-}
 XLogReaderState * sift_table_pg_buffer_record(XLogRecordBuffer *buf) { return buf->record; }
 SiftStatus sift_table_pg_lock_index_heap(RangeVar *rangevar, LOCKMODE in_mode, LOCKMODE in_mode2, Oid *out_value, SiftErrBuf *err)
 {

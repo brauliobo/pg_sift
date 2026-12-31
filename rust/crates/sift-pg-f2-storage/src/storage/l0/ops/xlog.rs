@@ -1,10 +1,12 @@
 use crate::f2::storage::build::bl::{page_mut, slab_append};
 use crate::f2::storage::build::du::buf_page_and_blk;
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
-use crate::f2::storage::l0::ops::{
-    CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
-};
-use core::ffi::{c_char, c_int, c_void};
+use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_L0_COMPACT_HDR, sift_r3_l0_xlog_append_try};
+use core::ffi::{c_char, c_int};
+use sift_host::SiftError;
+use sift_pg_base::pg::wal::{RedoRead, WalRecord, describe};
+use sift_pg_base::wal_record;
 
 pub unsafe fn sift_r3_l0_xlog_append(
     rel: *mut sift_abi::HostRel,
@@ -41,11 +43,55 @@ pub unsafe fn sift_r3_l0_xlog_append(
         sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)
     }
 }
-pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_l0_xlog_redo_try(r) }?;
+/// `data` holds at least the record.
+fn parse(data: &[u8]) -> CXlL0Append {
+    wal_record!(
+        data,
+        CXlL0Append {
+            part_gen,
+            fxid,
+            prev_blk,
+            part_id,
+            chain_rows,
+            chain_pages,
+            page_flags,
+            batch_bytes,
+            is_new,
+            seal,
+            pad
+        }
+    )
+}
+pub fn l0_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
+    let data = record.data();
+    let len = data.len();
+    if len < size_of::<CXlL0Append>() {
+        return Err(corrupt_err(format!("sift L0 append record of {len} bytes")));
+    }
+    let (rec, old_batch) = (parse(data), &data[size_of::<CXlL0Append>()..]);
+    let bytes = usize::from(rec.batch_bytes);
+    let legacy = !old_batch.is_empty();
+    if bytes < SIFT_L0_COMPACT_HDR || (legacy && old_batch.len() != bytes) {
+        return Err(corrupt_err(format!("sift L0 append record length {len} mismatches batch {bytes}")));
+    }
+    if !legacy && !record.has_block(0) {
+        return Err(corrupt_err("sift L0 append record missing block reference"));
+    }
+    let mut block = record.redo(0, if rec.is_new != 0 { RedoRead::New } else { RedoRead::Content })?;
+    let Some(mut page) = block.page() else { return Ok(()) };
+    let batch = if legacy { old_batch } else { record.block_data(0).unwrap_or_default() };
+    if batch.len() != bytes {
+        let held = batch.len();
+        return Err(corrupt_err(format!("sift L0 append block data length {held} mismatches batch {bytes}")));
+    }
+    slab_append(&rec, batch).ready(&mut page)?.apply();
+    page.finish();
     Ok(())
 }
-pub unsafe fn sift_r3_l0_xlog_desc(buf: *mut u8, r: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
-    Ok(())
+pub fn l0_describe(data: &[u8]) -> String {
+    describe::<CXlL0Append>(data, |data| {
+        let rec = parse(data);
+        let (part, new, seal, bytes) = (rec.part_id, rec.is_new, rec.seal, rec.batch_bytes);
+        format!("part {part} new {new} seal {seal} bytes {bytes} chain_rows {}", rec.chain_rows)
+    })
 }

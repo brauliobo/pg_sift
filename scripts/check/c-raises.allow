@@ -193,8 +193,6 @@ sift_cb_raise_ed
 sift_cd_pg_locate_gate
 sift_cd_pg_moved_gate
 sift_cd_pg_xid_status
-sift_cf2_redo_conflict
-sift_cf2_redo_read
 sift_cf2_rt_register_alloc_cbs
 sift_cf2_rt_swept_cache_register
 sift_cf2_rt_wide_lru_op
@@ -679,7 +677,6 @@ sift_pwt_unpack
 sift_quarantine_main
 sift_quarantine_plan_init
 sift_r3_bytes_to_bits
-sift_r3_cdxl_rec_info
 sift_r3_cfilt_shm_ensure
 sift_r3_count_nonzero_u8
 sift_r3_f1_limit_get

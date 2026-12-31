@@ -29,7 +29,6 @@ opaque!(
     CTESearchClause,
     ClusterStmt,
     DIR,
-    DecodedXLogRecord,
     DomainConstraintCache,
     EPQState,
     ErrorSaveContext,
@@ -1697,6 +1696,7 @@ pub struct BufferAccessStrategyType(pub ::core::ffi::c_uint);
 impl ReadBufferMode {
     pub const RBM_NORMAL: ReadBufferMode = ReadBufferMode(0);
     pub const RBM_ZERO_AND_LOCK: ReadBufferMode = ReadBufferMode(1);
+    pub const RBM_ZERO_ON_ERROR: ReadBufferMode = ReadBufferMode(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -1745,6 +1745,16 @@ pub type RmgrId = uint8;
 pub type pg_crc32c = uint32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct XLogRecord {
+    pub xl_tot_len: uint32,
+    pub xl_xid: TransactionId,
+    pub xl_prev: XLogRecPtr,
+    pub xl_info: uint8,
+    pub xl_rmid: RmgrId,
+    pub xl_crc: pg_crc32c,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct WALOpenSegment {
     pub ws_file: ::core::ffi::c_int,
     pub ws_segno: XLogSegNo,
@@ -1775,6 +1785,43 @@ pub struct XLogReaderRoutine {
     pub page_read: XLogPageReadCB,
     pub segment_open: WALSegmentOpenCB,
     pub segment_close: WALSegmentCloseCB,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct DecodedBkpBlock {
+    pub in_use: bool,
+    pub rlocator: RelFileLocator,
+    pub forknum: ForkNumber,
+    pub blkno: BlockNumber,
+    pub prefetch_buffer: Buffer,
+    pub flags: uint8,
+    pub has_image: bool,
+    pub apply_image: bool,
+    pub bkp_image: *mut ::core::ffi::c_char,
+    pub hole_offset: uint16,
+    pub hole_length: uint16,
+    pub bimg_len: uint16,
+    pub bimg_info: uint8,
+    pub has_data: bool,
+    pub data: *mut ::core::ffi::c_char,
+    pub data_len: uint16,
+    pub data_bufsz: uint16,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct DecodedXLogRecord {
+    pub size: usize,
+    pub oversized: bool,
+    pub next: *mut DecodedXLogRecord,
+    pub lsn: XLogRecPtr,
+    pub next_lsn: XLogRecPtr,
+    pub header: XLogRecord,
+    pub record_origin: RepOriginId,
+    pub toplevel_xid: TransactionId,
+    pub main_data: *mut ::core::ffi::c_char,
+    pub main_data_len: uint32,
+    pub max_block_id: ::core::ffi::c_int,
+    pub blocks: __IncompleteArrayField<DecodedBkpBlock>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4927,6 +4974,18 @@ pub struct JoinPathExtraData {
     pub semifactors: SemiAntiJoinFactors,
     pub param_source_rels: Relids,
 }
+impl HotStandbyState {
+    pub const STANDBY_SNAPSHOT_PENDING: HotStandbyState = HotStandbyState(2);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct HotStandbyState(pub ::core::ffi::c_uint);
+impl XLogRedoAction {
+    pub const BLK_NEEDS_REDO: XLogRedoAction = XLogRedoAction(0);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct XLogRedoAction(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct JoinCostWorkspace {
@@ -6426,6 +6485,14 @@ unsafe extern "C-unwind" {
     pub fn is_dummy_rel(rel: *mut RelOptInfo) -> bool;
     pub fn visibilitymap_get_status(rel: Relation, heapBlk: BlockNumber, vmbuf: *mut Buffer) -> uint8;
     pub fn visibilitymap_count(rel: Relation, all_visible: *mut BlockNumber, all_frozen: *mut BlockNumber);
+    pub static mut standbyState: HotStandbyState;
+    pub fn XLogReadBufferForRedoExtended(
+        record: *mut XLogReaderState,
+        block_id: uint8,
+        mode: ReadBufferMode,
+        get_cleanup_lock: bool,
+        buf: *mut Buffer,
+    ) -> XLogRedoAction;
     pub fn make_const(pstate: *mut ParseState, aconst: *mut A_Const) -> *mut Const;
     pub fn BuildIndexInfo(index: Relation) -> *mut IndexInfo;
     pub fn IndexGetRelation(indexId: Oid, missing_ok: bool) -> Oid;
@@ -7250,6 +7317,11 @@ unsafe extern "C-unwind" {
     pub fn CheckForSerializableConflictOut(relation: Relation, xid: TransactionId, snapshot: Snapshot);
     pub fn CheckForSerializableConflictIn(relation: Relation, tid: ItemPointer, blkno: BlockNumber);
     pub static mut max_standby_streaming_delay: ::core::ffi::c_int;
+    pub fn ResolveRecoveryConflictWithSnapshot(
+        snapshotConflictHorizon: TransactionId,
+        isCatalogRel: bool,
+        locator: RelFileLocator,
+    );
     pub fn LogAccessExclusiveLock(dbOid: Oid, relOid: Oid);
     pub fn TransactionIdIsInProgress(xid: TransactionId) -> bool;
     pub fn GetOldestNonRemovableTransactionId(rel: Relation) -> TransactionId;
@@ -7598,6 +7670,7 @@ pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
 pub const AccessShareLock: i32 = 1;
 pub const BITOID: Oid = 1560;
+pub const BKPBLOCK_WILL_INIT: i32 = 64;
 pub const BLCKSZ: i32 = 8192;
 pub const BOOLOID: Oid = 16;
 pub const BPCHAROID: Oid = 1042;
@@ -7937,9 +8010,12 @@ layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
 layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);
 layout!(pg_tm, 56, 8, [tm_sec 0, tm_min 4, tm_hour 8, tm_mday 12, tm_mon 16, tm_year 20, tm_wday 24, tm_yday 28, tm_isdst 32, tm_gmtoff 40, tm_zone 48]);
 layout!(Interval, 16, 8, [time 0, day 8, month 12]);
+layout!(XLogRecord, 24, 8, [xl_tot_len 0, xl_xid 4, xl_prev 8, xl_info 16, xl_rmid 17, xl_crc 20]);
 layout!(WALOpenSegment, 24, 8, [ws_file 0, ws_segno 8, ws_tli 16]);
 layout!(WALSegmentContext, 1028, 4, [ws_dir 0, ws_segsize 1024]);
 layout!(XLogReaderRoutine, 24, 8, [page_read 0, segment_open 8, segment_close 16]);
+layout!(DecodedBkpBlock, 64, 8, [in_use 0, rlocator 4, forknum 16, blkno 20, prefetch_buffer 24, flags 28, has_image 29, apply_image 30, bkp_image 32, hole_offset 40, hole_length 42, bimg_len 44, bimg_info 46, has_data 47, data 48, data_len 56, data_bufsz 58]);
+layout!(DecodedXLogRecord, 88, 8, [size 0, oversized 8, next 16, lsn 24, next_lsn 32, header 40, record_origin 64, toplevel_xid 68, main_data 72, main_data_len 80, max_block_id 84, blocks 88]);
 layout!(XLogReaderState, 1320, 8, [routine 0, system_identifier 24, private_data 32, ReadRecPtr 40, EndRecPtr 48, abortedRecPtr 56, missingContrecPtr 64, overwrittenRecPtr 72, DecodeRecPtr 80, NextRecPtr 88, PrevRecPtr 96, record 104, decode_buffer 112, decode_buffer_size 120, free_decode_buffer 128, decode_buffer_head 136, decode_buffer_tail 144, decode_queue_head 152, decode_queue_tail 160, readBuf 168, readLen 176, segcxt 180, seg 1208, segoff 1232, latestPagePtr 1240, latestPageTLI 1248, currRecPtr 1256, currTLI 1264, currTLIValidUntil 1272, nextTLI 1280, readRecordBuf 1288, readRecordBufSize 1296, errormsg_buf 1304, errormsg_deferred 1312, nonblocking 1313]);
 layout!(FormData_pg_class, 144, 4, [oid 0, relname 4, relnamespace 68, reltype 72, reloftype 76, relowner 80, relam 84, relfilenode 88, reltablespace 92, relpages 96, reltuples 100, relallvisible 104, relallfrozen 108, reltoastrelid 112, relhasindex 116, relisshared 117, relpersistence 118, relkind 119, relnatts 120, relchecks 122, relhasrules 124, relhastriggers 125, relhassubclass 126, relrowsecurity 127, relforcerowsecurity 128, relispopulated 129, relreplident 130, relispartition 131, relrewrite 132, relfrozenxid 136, relminmxid 140]);
 layout!(FormData_pg_index, 48, 4, [indexrelid 0, indrelid 4, indnatts 8, indnkeyatts 10, indisunique 12, indnullsnotdistinct 13, indisprimary 14, indisexclusion 15, indimmediate 16, indisclustered 17, indisvalid 18, indcheckxmin 19, indisready 20, indislive 21, indisreplident 22, indkey 24]);

@@ -2,12 +2,9 @@ use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
-use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit, sift_rs_l0_apply_page};
-use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
 use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ShardShm};
-use crate::f2::storage::l0::ops::{
-    CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK, SIFT_L0_COMPACT_HDR,
-};
+use crate::f2::storage::l0::ops::{CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
 use crate::f2::storage::root::stor::{PartitionTier, StoreLayout};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -18,7 +15,6 @@ use sift_f2_l0::rows::RowKey;
 use sift_f2_l0::staged::PartRange;
 use sift_host::SiftError;
 use sift_pg_table::types::CSiftManifestRoute;
-use std::ffi::CString;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug, PartialEq)]
 pub struct DirFlushStamp {
@@ -76,79 +72,6 @@ pub unsafe fn sift_r3_l0_xlog_append_try(
         ..StageRows::new(0, 0, rel)
     };
     unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        (|| -> Result<(), SiftError> {
-            let mut r1 = StageRows::new(0, 1, xr);
-            r1.append_result()?;
-            let len = r1.oid as usize;
-            let rec_sz = size_of::<CXlL0Append>();
-            if len < rec_sz {
-                return Err(corrupt_err(format!("sift L0 append record of {len} bytes")));
-            }
-            let rec = &*r1.rows.cast::<CXlL0Append>();
-            let bb = usize::from(rec.batch_bytes);
-            let legacy = len != rec_sz;
-            if rec.batch_bytes < SIFT_L0_COMPACT_HDR as u16 || (legacy && len != rec_sz + bb) {
-                return Err(corrupt_err(format!("sift L0 append record length {len} mismatches batch {bb}")));
-            }
-            if !legacy && r1.result_code == 0 {
-                return Err(corrupt_err("sift L0 append record missing block reference".to_owned()));
-            }
-            let mut r2 = StageRows { mode: 2, result_code: i32::from(rec.is_new), ..Default::default() };
-            r2.ordinal = i32::from(legacy);
-            r2.relation = xr.cast();
-            r2.append_result()?;
-            let buf = r2.detail;
-            let step_res = (|| -> Result<(), SiftError> {
-                if r2.count != 0 {
-                    let batch = if legacy {
-                        r1.rows.byte_add(rec_sz).cast::<c_char>()
-                    } else {
-                        if r2.page.is_null() || r2.value as usize != bb {
-                            return Err(corrupt_err(format!(
-                                "sift L0 append block data length {} mismatches batch {bb}",
-                                r2.value
-                            )));
-                        }
-                        r2.page.cast::<c_char>()
-                    };
-                    sift_rs_l0_apply_page(r2.rows.cast(), r1.rows, batch);
-                    let mut r3 = StageRows { mode: 3, result_code: buf, value: r1.value, ..Default::default() };
-                    r3.append_result()?;
-                }
-                Ok(())
-            })();
-            if buf > 0 {
-                crate::f2::storage::build::du::unlock_release_buf(buf);
-            }
-            step_res
-        })()
-    }
-}
-pub unsafe fn sift_r3_l0_xlog_desc_try(buf: *mut u8, xr: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        (|| -> Result<(), SiftError> {
-            let mut r1 = StageRows::new(0, 1, xr);
-            r1.append_result()?;
-            let len = r1.oid as usize;
-            let msg = if len < size_of::<CXlL0Append>() {
-                format!("short record of {len} bytes")
-            } else {
-                let rec = &*r1.rows.cast::<CXlL0Append>();
-                format!(
-                    "part {} new {} seal {} bytes {} chain_rows {}",
-                    rec.part_id, rec.is_new, rec.seal, rec.batch_bytes, rec.chain_rows
-                )
-            };
-            if let Ok(cs) = CString::new(msg) {
-                let mut r2 = StageRows { rows: crate::host::input_ptr(cs.as_ptr()), ..StageRows::new(0, 4, buf) };
-                r2.append_result()?;
-            }
-            Ok(())
-        })()
-    }
 }
 pub unsafe fn sift_r3_l0_stage_row_source_try(rel: *mut HostRel, out: *mut c_int) -> Result<(), SiftError> {
     let mut r = StageRows::new(1, 0, rel);

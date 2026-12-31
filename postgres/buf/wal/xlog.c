@@ -267,17 +267,6 @@ du_write_pd_batch(Relation rel, DuPdWrite *volatile w, const SiftMetaNew *meta, 
 	PG_END_TRY();
 }
 
-void
-sift_pd_xlog_desc(StringInfo buf, XLogReaderState *r) {
-	if (XLogRecGetDataLen(r) < sizeof(SiftXlPdAppend))
-		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
-	else {
-		SiftXlPdAppend rec;
-		memcpy(&rec, XLogRecGetData(r), sizeof(rec));
-		appendStringInfo(buf, "part %u new %u take %u held %u flags 0x%04X", rec.part_id, rec.is_new, rec.take, rec.held, rec.add_flags);
-	}
-}
-
 static void
 du_filter_drop(void *entry) {
 	sift_cache_delete_context(*(MemoryContext *) ((FilterEntry *) entry)->filter);
@@ -526,8 +515,6 @@ sift_pg_f2_du_fast_pg(uint32 op, DeleteMetadata *r) {
 			};
 		else if (k == 3)
 			DU_M(IndexInfo, r->relation)->ii_AmCache = r->state;
-		else
-			*r = (DeleteMetadata) {.relation = r->relation, .state = XLogRecGetData(DU_M(XLogReaderState, r->relation)), .oid = XLogRecGetDataLen(DU_M(XLogReaderState, r->relation)), .value = DU_M(XLogReaderState, r->relation)->EndRecPtr};
 	}
 }
 
@@ -650,29 +637,6 @@ du_op_del(uint32 op, WriteDeletes *r) {
 			sift_pd_apply(pg, DU_C(SiftXlPdAppend, r->page), DU_C(SiftPendDelRec, r->records));
 			r->source = pg;
 		}
-		else if (k == 8) {
-			XLogReaderState *xr = DU_M(XLogReaderState, r->relation);
-			const SiftXlPdAppend *rec = DU_C(SiftXlPdAppend, r->snapshot);
-			uint8		bi = (uint8) r->oid;
-			Buffer		buf;
-			XLogRedoAction act;
-			if (r->mode == 0 && !XLogRecHasBlockRef(xr, bi))
-				SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append record missing block %u", bi));
-			act = rec->is_new ? XLogReadBufferForRedoExtended(xr, bi, RBM_ZERO_AND_LOCK, false, &buf) : XLogReadBufferForRedo(xr, bi, &buf);
-			if (act == BLK_NEEDS_REDO) {
-				Size		blen = 0;
-				const char *bd = rec->held == 0 ? NULL : r->mode != 0 ? (const char *) r->page : XLogRecGetBlockData(xr, bi, &blen);
-				if (rec->held > 0 && r->mode == 0 && (bd == NULL || blen != (Size) rec->held * sizeof(SiftPendDelRec)))
-					SIFT_DAMAGE_OTHER_DATA(errmsg("sift pend_del append block %u data length %zu mismatches held %u", bi, blen, rec->held));
-				sift_pd_apply(BufferGetPage(buf), rec, (const SiftPendDelRec *) bd);
-				PageSetLSN(BufferGetPage(buf), xr->EndRecPtr);
-				MarkBufferDirty(buf);
-			}
-			if (BufferIsValid(buf))
-				UnlockReleaseBuffer(buf);
-		}
-		else if (k == 9)
-			SIFT_DAMAGE_OTHER_DATA(errmsg("%s", DU_C(char, r->relation)));
 		else if (k == 10)
 			r->mode = r->result_code ? sift_f2_maint_wake(rel, SIFT_MK_PEND_DEL_FOLD, r->value, DU_C(uint8, r->snapshot)) : sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, r->value, DU_C(uint8, r->snapshot));
 		else if (k == 11)

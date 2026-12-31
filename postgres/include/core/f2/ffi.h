@@ -551,10 +551,7 @@ struct XLogReaderState;
 extern void sift_l0_xlog_redo(struct XLogReaderState *r);
 extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 #define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[246])
-extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
-extern void sift_cddir_xlog_append_redo(struct XLogReaderState *r);
-extern void sift_cddir_xlog_append_desc(StringInfo buf, struct XLogReaderState *r);
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"
 extern void sift_vm_redo_test(XLogReaderState *r);

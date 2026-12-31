@@ -4,14 +4,12 @@ use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tb
 use crate::host_helpers::cstr_bytes;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::fmt::Write;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::handles::{HeapTupleData, MinimalTupleData};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::c::sift_host_stringinfo_append;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::wal::{WalRecord, WalText};
 use sift_table_am::wal::{
     SIFT_TBL_CHANGE_HDR_SIZE, SIFT_TBL_LOG_MAX_BYTES, TblChangeHeader, TblWalOp, check_log_size_limit,
 };
@@ -43,44 +41,24 @@ pub fn sift_rs_tbl_wal_action(info: u8) -> c_int {
         None => -1,
     }
 }
-pub unsafe fn sift_rs_tbl_wal_validate(info: u8, data: *const u8, len: u32) -> bool {
-    if TblWalOp::from_info(info).is_none() || data.is_null() || (len as usize) < SIFT_TBL_CHANGE_HDR_SIZE {
-        return false;
-    }
-    let bytes = unsafe { opt_slice(data, SIFT_TBL_CHANGE_HDR_SIZE) };
-    let Ok(hdr) = TblChangeHeader::decode(bytes) else {
-        return false;
-    };
-    (hdr.newlen as u64) + (hdr.oldlen as u64) == (len as usize - SIFT_TBL_CHANGE_HDR_SIZE) as u64
+/// The header of a change, when the record is one and has the bytes that its header says.
+fn change_header(info: u8, data: &[u8]) -> Option<TblChangeHeader> {
+    TblWalOp::from_info(info)?;
+    let (header, rows) = data.split_at_checked(SIFT_TBL_CHANGE_HDR_SIZE)?;
+    let header = TblChangeHeader::decode(header).ok()?;
+    (u64::from(header.newlen) + u64::from(header.oldlen) == rows.len() as u64).then_some(header)
 }
-pub unsafe fn sift_rs_tbl_wal_desc(info: u8, data: &[u8], len: u32, dst: *mut c_char, cap: usize) -> usize {
-    unsafe {
-        if dst.is_null() || cap == 0 {
-            return 0;
-        }
-        let mut text = String::with_capacity(80);
-        let bytes = data;
-        let valid = TblWalOp::from_info(info).is_some()
-            && bytes.len() >= SIFT_TBL_CHANGE_HDR_SIZE
-            && TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE]).ok().is_some_and(|hdr| {
-                u64::from(hdr.newlen) + u64::from(hdr.oldlen) == (bytes.len() - SIFT_TBL_CHANGE_HDR_SIZE) as u64
-            });
-        if valid {
-            if let Ok(hdr) = TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE]) {
-                let _ = write!(
-                    text,
-                    "rel {}/{}/{} new {} old {} bytes",
-                    hdr.rlocator.spc_oid, hdr.rlocator.db_oid, hdr.rlocator.rel_number, hdr.newlen, hdr.oldlen
-                );
-            }
-        } else {
-            let _ = write!(text, "invalid: {len} bytes");
-        }
-        let copy_len = text.len().min(cap - 1);
-        sift_pg_base::guard::copy_opt(text.as_ptr(), dst.cast::<u8>(), copy_len);
-        dst.add(copy_len).write(0);
-        copy_len
-    }
+pub fn sift_rs_tbl_wal_validate(info: u8, data: &[u8]) -> bool {
+    change_header(info, data).is_some()
+}
+pub fn sift_rs_tbl_wal_desc(info: u8, data: &[u8]) -> String {
+    change_header(info, data).map_or_else(
+        || format!("invalid: {} bytes", data.len()),
+        |hdr| {
+            let rel = &hdr.rlocator;
+            format!("rel {}/{}/{} new {} old {} bytes", rel.spc_oid, rel.db_oid, rel.rel_number, hdr.newlen, hdr.oldlen)
+        },
+    )
 }
 fn check_size_impl(name: &str, newlen: u64, oldlen: u64) -> Result<(), SiftError> {
     if check_log_size_limit(newlen, oldlen).is_err() {
@@ -219,16 +197,10 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(
     buf: *mut sift_abi::ffi::CStringInfoData,
     record: *mut sift_abi::handles::XLogReaderState,
 ) {
-    let (_info, _data, _len) = unsafe { record_info(record.cast()) };
-    let _tmp: [c_char; 128] = [0; 128];
+    // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     unsafe {
-        let (info, data, len) = record_info(record.cast());
-        let mut tmp: [c_char; 128] = [0; 128];
-        {
-            let n = sift_rs_tbl_wal_desc(info, opt_slice(data, len as usize), len, tmp.as_mut_ptr(), tmp.len());
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = sift_host_stringinfo_append(buf, tmp.as_ptr().cast(), n, &mut eb);
-        }
+        let (mut text, record) = (WalText::new(buf.cast()), WalRecord::new(record.cast()));
+        tbl_pg_void(ptr::null_mut(), || text.push(&sift_rs_tbl_wal_desc(record.op(), record.data())));
     }
 }
 pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
@@ -237,9 +209,10 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
 ) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let (info, data, len) = record_info(sift_table_pg_buffer_record(buf).cast());
-            if !sift_rs_tbl_wal_validate(info, data, len) {
-                crate::f2::pg::damaged_change(buf, len)?;
+            let record = WalRecord::new(sift_table_pg_buffer_record(buf).cast());
+            let info = record.op();
+            if !sift_rs_tbl_wal_validate(info, record.data()) {
+                crate::f2::pg::damaged_change(buf, record.data().len() as u32)?;
                 return Ok(());
             }
             let action = sift_rs_tbl_wal_action(info);
@@ -249,13 +222,5 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_decode(
     };
 }
 sift_pg_base::pg_extern! {
-    fn sift_table_pg_record(record: *mut sift_abi::handles::XLogReaderState, info: *mut u8, data: *mut *const u8, len: *mut u32);
     fn sift_table_pg_buffer_record(buf: *mut sift_abi::handles::XLogRecordBuffer) -> *mut sift_abi::handles::XLogReaderState;
-}
-unsafe fn record_info(record: *mut c_void) -> (u8, *const u8, u32) {
-    let mut info = 0;
-    let mut data = ptr::null();
-    let mut len = 0;
-    unsafe { sift_table_pg_record(record.cast(), &mut info, &mut data, &mut len) };
-    (info, data, len)
 }

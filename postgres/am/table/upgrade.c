@@ -784,14 +784,6 @@ static Page f2_cdxl_edit(PGAlignedBlock *copy, Buffer b) {
 	return (Page) copy->data;
 }
 static void f2_cdxl_put(Buffer b, const PGAlignedBlock *copy) { memcpy(BufferGetPage(b), copy->data, BLCKSZ); }
-static void f2_cdxl_redo_finish(Buffer b, XLogRecPtr lsn) {
-	PageSetLSN(BufferGetPage(b), lsn);
-	MarkBufferDirty(b);
-}
-static void f2_cdxl_unlock_if(Buffer b) {
-	if (BufferIsValid(b))
-		UnlockReleaseBuffer(b);
-}
 F2_LEAF(SiftStatus, sift_r3_cdxl_append_try, (Relation rel, Buffer buf, Buffer dbuf, const SiftColDeltaBatch *b, const CSiftXlCdAppend *rec, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Page page = BufferGetPage(buf);
 		PGAlignedBlock edited, dedited;
@@ -811,29 +803,6 @@ F2_LEAF(SiftStatus, sift_r3_cdxl_append_try, (Relation rel, Buffer buf, Buffer d
 			f2_cdxl_wal_finish(buf, REGBUF_STANDARD, dbuf, info);
 		}
 		END_CRIT_SECTION();
-	); }
-F2_LEAF(void, sift_r3_cdxl_rec_info, (XLogReaderState *r, bool *is_single, const uint8 **data, uint32 *len)) {
-	*is_single = (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == SIFT_XLOG_CD_APPEND_ONE;
-	*data = (const uint8 *) XLogRecGetData(r);
-	*len = XLogRecGetDataLen(r);
-}
-F2_LEAF(SiftStatus, sift_r3_cdxl_redo_apply_try, (XLogReaderState *r, bool single, uint64 xid, const uint8 *srec, const SiftColDeltaBatch *bin, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		SiftColDeltaBatch b = single ? (SiftColDeltaBatch) {0} : *bin;
-		Buffer buf, dbuf = InvalidBuffer;
-		if (single)
-			sift_col_delta_batch_add(&b, FullTransactionIdFromU64(xid), srec);
-		if (XLogReadBufferForRedo(r, 0, &buf) == BLK_NEEDS_REDO) {
-			sift_rs_cdxl_apply(BufferGetPage(buf), NULL, &b);
-			f2_cdxl_redo_finish(buf, r->EndRecPtr);
-		}
-		if (XLogRecHasBlockRef(r, 1) && XLogReadBufferForRedo(r, 1, &dbuf) == BLK_NEEDS_REDO) {
-			sift_cddir_page_widen_last(BufferGetPage(dbuf), &b);
-			f2_cdxl_redo_finish(dbuf, r->EndRecPtr);
-		}
-		f2_cdxl_unlock_if(dbuf);
-		f2_cdxl_unlock_if(buf);
-		if (single)
-			sift_col_delta_batch_free(&b);
 	); }
 F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_append_try,
 		(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec, const SiftXlCddirNewHdr *nh,
@@ -864,21 +833,4 @@ F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_append_try,
 		}
 		END_CRIT_SECTION();
 	); }
-F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_redo_apply_try, (XLogReaderState *r, const SiftXlCddirAppend *rec, const SiftXlCddirNewHdr *nh, const SiftColDeltaDirEntry *ents, const SiftCdCoverage *cov, uint32 ncov, SiftErrBuf *err)) {
-	SIFT_LEAF_TRY(
-		bool is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0, has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
-		Buffer dbuf = InvalidBuffer, tbuf = InvalidBuffer;
-		BlockNumber dblk;
-		XLogRedoAction act = is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &dbuf) : XLogReadBufferForRedo(r, 0, &dbuf);
-		XLogRecGetBlockTag(r, 0, NULL, NULL, &dblk);
-		if (act == BLK_NEEDS_REDO) {
-			sift_rs_cddir_apply_both(BufferGetPage(dbuf), dblk, NULL, rec, nh, ents, cov, ncov);
-			f2_cdxl_redo_finish(dbuf, r->EndRecPtr);
-		}
-		if (has_tail && XLogRecHasBlockRef(r, 1) && XLogReadBufferForRedo(r, 1, &tbuf) == BLK_NEEDS_REDO) {
-			sift_rs_cddir_apply_tail(BufferGetPage(tbuf), dblk, rec->prev_total_delta_pages + rec->nentries, rec);
-			f2_cdxl_redo_finish(tbuf, r->EndRecPtr);
-		}
-		f2_cdxl_unlock_if(tbuf);
-		f2_cdxl_unlock_if(dbuf);
-	); }
+

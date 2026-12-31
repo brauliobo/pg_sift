@@ -8,9 +8,6 @@ use sift_f2_manifest::io::{
     SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek, max_block_no,
 };
 use sift_f2_manifest::meta::{meta_seal_buf, page_seal_buf, page_sum_ok_buf};
-use sift_f2_manifest::vm_page::{
-    vm_page_bits, vm_page_clear_block, vm_page_clear_words, vm_page_nonzero_words, vm_page_or_words,
-};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 pub fn sift_rs_ios_seek_range(pagestart: &[u64], nextents: u32, first_lpage: u64) -> u32 {
@@ -170,50 +167,6 @@ pub unsafe fn sift_rs_block_walk_mark_pool(
 ) {
     if let Some(seen) = unsafe { pool_seen.as_mut() } {
         mark_pool_seen(pool_lo, pool_span, start, nblocks, seen);
-    }
-}
-pub(crate) unsafe fn sift_rs_vm_page_nonzero_words(page: *const u8) -> i32 {
-    let Ok(buf) = (unsafe { page_ref(page, "sift_rs_vm_page_nonzero_words") }) else {
-        return 0;
-    };
-    vm_page_nonzero_words(buf) as i32
-}
-pub(crate) unsafe fn sift_rs_vm_page_or(page: *mut u8, word_idx: *const u16, bit_or: *const u64, nwords: i32) {
-    unsafe {
-        if nwords <= 0 || word_idx.is_null() || bit_or.is_null() {
-            return;
-        }
-        let Ok(buf) = page_mut(page, "sift_rs_vm_page_or") else {
-            return;
-        };
-        let (idx, bits) = (
-            sift_pg_base::guard::opt_slice(word_idx, nwords.max(0) as usize),
-            sift_pg_base::guard::opt_slice(bit_or, nwords.max(0) as usize),
-        );
-        vm_page_or_words(buf, idx, bits);
-    }
-}
-pub(crate) unsafe fn sift_rs_vm_page_bits(page: *const u8, vblock: u32) -> u8 {
-    let Ok(buf) = (unsafe { page_ref(page, "sift_rs_vm_page_bits") }) else {
-        return 0;
-    };
-    vm_page_bits(buf, vblock)
-}
-pub(crate) unsafe fn sift_rs_vm_page_clear(page: *mut u8, vblock: u32, flags: u8) {
-    if let Ok(buf) = unsafe { page_mut(page, "sift_rs_vm_page_clear") } {
-        vm_page_clear_block(buf, vblock, flags);
-    }
-}
-pub(crate) unsafe fn sift_rs_vm_page_clear_words(page: *mut u8, words: *const u64, nwords: usize) -> bool {
-    unsafe {
-        if words.is_null() || nwords == 0 {
-            return false;
-        }
-        let Ok(buf) = page_mut(page, "sift_rs_vm_page_clear_words") else {
-            return false;
-        };
-        let slice = sift_pg_base::guard::opt_slice(words, nwords);
-        vm_page_clear_words(buf, slice)
     }
 }
 pub(crate) fn sift_f2_block_label(kind: u32) -> *const c_char {

@@ -1,18 +1,24 @@
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
-use crate::f2::storage::l0::ops::xlog::{sift_r3_l0_xlog_desc, sift_r3_l0_xlog_redo};
+use crate::f2::storage::l0::ops::xlog::{l0_describe, l0_redo};
 use core::ffi::{c_char, c_void};
 use sift_abi::handles::*;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::wal::{WalRecord, WalText};
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
-    unsafe { pg_global::result(|| sift_r3_l0_xlog_redo(r.cast())) };
+    // SAFETY: PostgreSQL passes the reader at the record to replay; only plain values are alive when the error is raised.
+    unsafe { pg_global::result(|| l0_redo(WalRecord::new(r.cast()))) };
 }
 pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoData, r: *mut XLogReaderState) {
-    unsafe { pg_global::result(|| sift_r3_l0_xlog_desc(buf.cast(), r.cast())) };
+    // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
+    unsafe {
+        let (mut text, record) = (WalText::new(buf.cast()), WalRecord::new(r.cast()));
+        pg_global::result(|| text.push(&l0_describe(record.data())));
+    }
 }
 pub unsafe fn sift_l0_slab_flush_at(
     rel: *mut sift_abi::HostRel,

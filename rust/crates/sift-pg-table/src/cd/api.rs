@@ -16,8 +16,7 @@ use crate::cd::disk::sift_rs_cddir_cov_page_init_payload;
 use crate::cd::maint::sift_rs_cddir_chain_read_full;
 use crate::cd::xlog::{
     CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr, sift_rs_cddir_xlog_append,
-    sift_rs_cddir_xlog_append_redo, sift_rs_col_delta_append_redo, sift_rs_col_delta_sorted_gens,
-    sift_rs_col_delta_xlog_append,
+    sift_rs_col_delta_sorted_gens, sift_rs_col_delta_xlog_append,
 };
 use crate::common::rs_out;
 use crate::leaf::cd_fold::{
@@ -106,9 +105,6 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
 ) {
     unsafe { crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_xlog_append(r.cast(), b, db, bt)) };
 }
-pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut sift_abi::handles::XLogReaderState) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r.cast())) };
-}
 pub unsafe fn sift_cddir_xlog_append(
     r: *mut c_void,
     bufs: (c_int, c_int),
@@ -120,9 +116,6 @@ pub unsafe fn sift_cddir_xlog_append(
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || sift_rs_cddir_xlog_append(r.cast(), bufs, rec, nh, e, cov_slice))
     };
-}
-pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut sift_abi::handles::XLogReaderState) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r.cast())) };
 }
 pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
     unsafe { crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| sift_rs_col_delta_sorted_gens(p, n, o)) }
