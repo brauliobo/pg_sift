@@ -6,7 +6,6 @@ use crate::scope::store::Phase;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::sift_pg_store_is_table;
 use crate::scope::store::delta::api::{sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending};
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::ent_rt::sift_f2s_decode_cols;
 use crate::scope::store::mem_repl_rt::sift_f2s_replacements;
 use crate::scope::store::over::core::{sift_f2s_pend_need_mask, span_empty};
@@ -21,7 +20,7 @@ use crate::scope::store::over::rowset::{sift_rs_f2b_entry_meets_span, sift_rs_f2
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CPlanSnapshot, CScopeRowsFull, reset_parts_gcx, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
+    CPlanSnapshot, CScopeRowsFull, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
     sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain,
     sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel,
     sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached,
@@ -64,7 +63,7 @@ pub(crate) unsafe fn added_part_granule(
     if ngone > 0 && nlive == 0 {
         return true;
     }
-    let gcx = unsafe { crate::pg_result_val((*p_ptr).rel, || reset_parts_gcx(p_ptr)) };
+    let gcx = unsafe { crate::pg_result_val((*p_ptr).rel, || (*p_ptr).granule_cx()) };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
     unsafe {
@@ -105,7 +104,7 @@ pub(crate) unsafe fn added_part_granule(
         return false;
     }
     *checked = true;
-    let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).gcx) };
+    let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let sc = unsafe { &*(*p_ptr).sc };
     let mut selected: CScopeRowsFull = FromZeros::new_zeroed();
     selected.want_extra =
@@ -389,7 +388,7 @@ unsafe fn overlay_open_inner(
                         continue;
                     }
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
-                    let gcx = reset_parts_gcx(p_ptr)?;
+                    let gcx = (*p_ptr).granule_cx()?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                     let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers);
                     drop(_mcxt);
@@ -449,7 +448,7 @@ unsafe fn overlay_open_inner(
                 }
             }
         }
-        let p_cx = sift_pg_mcxt_of(p_ptr);
+        let p_cx = (*p_ptr).cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         let mut a = p.added;
         let mut aok = true;

@@ -35,7 +35,6 @@ use super::absorb::{
 use super::ent_batch::sift_rs_f2b_member_mask;
 use super::hooks_exec2::sift_rs_f2b_absorb_fresh_rows;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
@@ -449,7 +448,7 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
         // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
         unsafe { decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits)? };
         if p.moved.is_null() {
-            let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
+            let pcx = unsafe { (*p_ptr).cx };
             let mut mv = ptr::null_mut();
             sift_pg_base::guard::call_host(|err| unsafe {
                 mv = sift_host_alloc(pcx, ptr::null_mut(), size_of::<SiftScopeAbsorbedC>(), 0, true, err);
@@ -469,7 +468,7 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         Phase::PartsMeta.visit();
-        let pcx = sift_pg_mcxt_of(p_ptr);
+        let pcx = (*p_ptr).cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let meta = &*meta_ptr;
         let mut a_raw: *mut u8 = ptr::null_mut();

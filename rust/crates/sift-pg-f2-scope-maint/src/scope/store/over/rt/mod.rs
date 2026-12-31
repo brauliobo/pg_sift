@@ -10,7 +10,6 @@ use crate::scope::store::delta::api::{
     sift_f2s_px_may_hit, sift_f2s_rowset_index, sift_f2s_rowset_run_sink, sift_f2s_rowset_sink, sift_f2s_sink_one,
     sift_f2s_slot_pending,
 };
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_slab;
 use crate::scope::store::ent_rt::{sift_f2s_owns, sift_f2s_owns_any};
 use crate::scope::store::list::decode_rt::{sift_f2s_leaf_path_exact, sift_f2s_list_part_exact, sift_f2s_list_slab};
@@ -60,7 +59,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
     let s = unsafe { &mut *s_ptr };
     if s.tix.is_null() {
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr)) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).cx) };
         let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
             crate::pg_try_fn((*p_ptr).rel, || {
@@ -108,7 +107,7 @@ pub(crate) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                         &mut dead,
                         &mut ndead,
                     )?;
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).cx);
                     let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
                     drop(_mcxt);
                     sift_pg_base::guard::free_opt(dead);

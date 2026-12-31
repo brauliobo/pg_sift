@@ -2,20 +2,19 @@ use super::*;
 use crate::scope::store::structs::CScopeEntity;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn stride_rows(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32) -> *const CScopeRowsFull {
+pub(super) unsafe fn stride_rows(
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
+    g: u32,
+) -> Result<CScopeRowsFull, sift_host::SiftError> {
     unsafe {
-        let slot_idx = s_ptr.offset_from((*p_ptr).s) as i32;
-        let (dec_slot, dec_g, dec_rows) =
-            ((&raw mut (*p_ptr).dec_slot), (&raw mut (*p_ptr).dec_g), (&raw mut (*p_ptr).dec_rows));
-        if *dec_slot != slot_idx || *dec_g != g {
-            with_reset_child_cx(p_ptr, &raw mut (*p_ptr).dcx2, c"sift scope stride granule", || {
-                *dec_rows = sift_pg_base::zero::FromZeros::new_zeroed();
-                decode_sel(p_ptr, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, 0, dec_rows);
-            });
-            *dec_slot = slot_idx;
-            *dec_g = g;
-        }
-        dec_rows
+        let p = &*p_ptr;
+        let slot = s_ptr.offset_from(p.s) as i32;
+        p.stride_rows.get(p, c"sift scope stride granule", (slot, g), || {
+            let mut r: CScopeRowsFull = FromZeros::new_zeroed();
+            decode_sel(p_ptr, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, 0, &mut r);
+            r
+        })
     }
 }
 unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const CTimeStride) -> u32 {
@@ -29,8 +28,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
         sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut time_col);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0i32);
         crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
-            let cx = ensure_parts_cx(p_ptr, &raw mut (*p_ptr).scx, c"sift scope strides")?;
-            sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
+            let cx = p.scx.reset(p, c"sift scope strides")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res: Result<(), sift_host::SiftError> = (|| {
                 if time_col == sc.time_leaf + 1 {
@@ -38,7 +36,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
                     n = sift_pg_w5a_part_read_tstride(p.rel, part, g, &mut st)?;
                 }
                 if st.is_null() {
-                    let r = &*stride_rows(p_ptr, s, g);
+                    let r = stride_rows(p_ptr, s, g)?;
                     st = crate::f2::scope::store::common::host_palloc(
                         SIFT_GRANULE_STRIDES * size_of::<CTimeStride>(),
                         false,
@@ -80,8 +78,8 @@ unsafe extern "C" fn ent_scan_stride(
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let mut dead = ptr::null();
         let nd = sift_f2s_granule_excl(p_ptr, s, g, &mut dead);
-        let r = &*stride_rows(p_ptr, s, g);
         crate::pg_result_val((*p_ptr).rel, || {
+            let r = stride_rows(p_ptr, s, g)?;
             sift_rs_f2b_ent_scan_stride(
                 gidx,
                 stride,
@@ -128,19 +126,16 @@ pub(crate) unsafe extern "C" fn ent_dead_rows(
 ) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let (p, dcx_slot, dr_slot) = (&*p_ptr, (&raw mut (*p_ptr).dcx), (&raw mut (*p_ptr).dead_rows));
-        if (*dr_slot).is_null() {
-            let p_cx = sift_pg_mcxt_of(p_ptr);
+        let p = &*p_ptr;
+        if p.dead_rows.get().is_null() {
             let last = &*p.s.add((p.n - 1) as usize);
             let tot = (last.base + last.ng) as usize;
             crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
-                sift_pg_base::guard::call_host(|eb| {
-                    sift_pg_mcxt_create(p_cx, c"sift scope dead rows".as_ptr(), false, dcx_slot.cast(), eb)
-                })?;
+                let cx = p.dcx.get(p, c"sift scope dead rows")?;
                 let mut arr = ptr::null_mut();
                 sift_pg_base::guard::call_host(|eb| {
                     arr = sift_host_alloc(
-                        (*dcx_slot).cast(),
+                        cx,
                         ptr::null_mut(),
                         tot.max(1) * size_of::<*mut CScopeRowsFull>(),
                         0,
@@ -149,18 +144,18 @@ pub(crate) unsafe extern "C" fn ent_dead_rows(
                     );
                     if arr.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
                 })?;
-                *dr_slot = arr.cast();
+                p.dead_rows.set(arr.cast());
                 Ok(())
             });
         }
-        let entry = (*dr_slot).add(gidx as usize);
+        let entry = p.dead_rows.get().add(gidx as usize);
         if (*entry).is_null() {
             let mut g = 0u32;
             let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
             let mut ords = ptr::null();
             let nd = sift_f2s_granule_gone(p_ptr, s, g, &mut ords);
             let few = nd * 8 < u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
-            let gcx = crate::pg_result_val(p.rel, || reset_parts_gcx(p_ptr));
+            let gcx = crate::pg_result_val(p.rel, || p.granule_cx());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let mut all: CScopeRowsFull = FromZeros::new_zeroed();
             all.want_filter = p.meta_excl_covered;
@@ -177,9 +172,8 @@ pub(crate) unsafe extern "C" fn ent_dead_rows(
             drop(_mcxt);
             let sc = &*p.sc;
             let mut gathered = ptr::null_mut();
-            let dcx = (*dcx_slot).cast();
             crate::pg_result(p.rel, || {
-                let _dcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dcx);
+                let _dcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.dcx.get(p, c"sift scope dead rows")?);
                 sift_rs_f2b_gather_dead_rows(
                     (&raw const all).cast(),
                     opt_slice(ords, nd as usize),
@@ -210,7 +204,7 @@ unsafe extern "C" fn ent_granule_rows(
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let mut ords = ptr::null();
         let nd = sift_f2s_granule_gone(p_ptr, s, g, &mut ords);
-        with_reset_gcx(p_ptr, || {
+        with_reset_gcx(&*p_ptr, || {
             (*r_ptr).want_extra = 0;
             *dead = ptr::null();
             if !(*r_ptr).span.is_null() && sc.time_leaf >= 0 {
@@ -251,7 +245,7 @@ unsafe extern "C" fn ent_granule_cube(
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         *map = ptr::null();
         let mut r: CScopeRowsFull = FromZeros::new_zeroed();
-        with_reset_gcx(p_ptr, || decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, &mut r));
+        with_reset_gcx(&*p_ptr, || decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, 0, &mut r));
         let mut sel = vec![0u32; r.n.max(1) as usize];
         let nsel = sift_rs_f2b_select_granule_cube_rows(
             r.n,
@@ -307,7 +301,7 @@ unsafe extern "C" fn ent_scan_ring(
             let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
             let mut gone = ptr::null();
             let ng = sift_f2s_granule_excl(p_ptr, s, g, &mut gone);
-            with_reset_gcx(p_ptr, || {
+            with_reset_gcx(&*p_ptr, || {
                 let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                 r.want_extra = 1u8 << (ring - 1);
                 decode_sel(p_ptr, s, g, ptr::null(), 0, if impure { SIFT_F2S_NEED_MEMBER } else { 0 }, 0, &mut r);

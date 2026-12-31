@@ -8,7 +8,7 @@ use crate::scope::store::dims::p1::{CSiftDimCand, CSiftScopeDimPlan};
 use crate::scope::store::over::core::CSiftF2sSink;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
-use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_of, sift_pg_w5a_store_time_cols};
+use crate::scope::store::pg::phase_stats::sift_pg_w5a_store_time_cols;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::slot_abi::CScopeRowsFull;
 use crate::scope::store::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_pg_over_slot_part(
     unsafe {
         let sl = &mut *s;
         if sl.part.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p).cx);
             let mut pt = ptr::null_mut();
             let st = sift_pg_part_open_desc((*p).rel, (&raw const sl.d).cast(), sl.part_id as u32, &mut pt);
             drop(_mcxt);

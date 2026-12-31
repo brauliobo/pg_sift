@@ -1,4 +1,5 @@
 use super::caches::CSiftScopeSpan;
+use super::scratch::{GranuleCache, HeaderBatch, MemberRows, ScopeCx};
 use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{CCachedSlabRef, CChainStamp, CScopeRowsFull, CSiftZone};
 use super::types::{CGenMap, CManifestRead};
@@ -11,7 +12,8 @@ use crate::scope::store::cfg::structs::{CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::shared::{CSiftPartTailView, CXidCache};
-use core::ffi::{c_char, c_void};
+use core::cell::Cell;
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
@@ -148,15 +150,13 @@ pub struct CScopeParts {
     pub(crate) any_dirty: bool,
     pub(crate) bridged: bool,
     pub(crate) bridge_rows: u32,
-    pub(crate) gcx: *mut HostMemCtx,
-    pub(crate) xcx: *mut HostMemCtx,
-    pub(crate) scx: *mut HostMemCtx,
-    pub(crate) dcx: *mut HostMemCtx,
-    pub(crate) dead_rows: *mut *mut CScopeRowsFull,
-    pub(crate) dcx2: *mut HostMemCtx,
-    pub(crate) dec_rows: CScopeRowsFull,
-    pub(crate) dec_slot: i32,
-    pub(crate) dec_g: u32,
+    pub(crate) cx: *mut HostMemCtx,
+    pub(crate) gcx: ScopeCx,
+    pub(crate) xcx: ScopeCx,
+    pub(crate) scx: ScopeCx,
+    pub(crate) dcx: ScopeCx,
+    pub(crate) dead_rows: Cell<*mut *mut CScopeRowsFull>,
+    pub(crate) stride_rows: GranuleCache<(i32, u32), CScopeRowsFull>,
     pub(crate) gen_map: CGenMap,
     pub(crate) gen_map_n: i32,
     pub(crate) snap: *mut sift_abi::HostSnap,
@@ -186,22 +186,10 @@ pub struct CScopeParts {
     pub(crate) months: SiftScopeMonthTableC,
     pub(crate) days: SiftScopeDayTableC,
     pub(crate) cube_live: bool,
-    pub(crate) last_cx: *mut HostMemCtx,
-    pub(crate) last_gidx: u32,
-    pub(crate) has_last_gidx: bool,
-    pub(crate) last_view: i32,
-    pub(crate) last_rows: CScopeRowsFull,
-    pub(crate) mem_cx: *mut HostMemCtx,
-    pub(crate) mem_gidx: u32,
-    pub(crate) has_mem_gidx: bool,
-    pub(crate) mem_n: u32,
-    pub(crate) mem_vals: *const i64,
-    pub(crate) mem_nulls: *const u8,
-    pub(crate) batch_cx: *mut HostMemCtx,
-    pub(crate) batch_slot: i32,
-    pub(crate) batch_g0: u32,
-    pub(crate) batch_g1: u32,
-    pub(crate) batch_headers: *mut c_char,
+    pub(crate) last_rows: GranuleCache<(u32, i32), CScopeRowsFull>,
+    pub(crate) member_rows: GranuleCache<u32, MemberRows>,
+    pub(crate) batch_cx: ScopeCx,
+    pub(crate) batch: Cell<HeaderBatch>,
     pub(crate) batch_mem: *mut CMemTracker,
     pub(crate) build: *mut crate::cube::abi::RustScopeBuild,
     pub(crate) meta_dual_excl: bool,
@@ -223,11 +211,11 @@ pub struct CScopeParts {
     pub(crate) xc: CXidCache,
     pub(crate) added: *mut CScopeRowSet,
     pub(crate) gone: *mut CScopeRowSet,
-    pub(crate) gone_cx: *mut HostMemCtx,
+    pub(crate) gone_cx: ScopeCx,
     pub(crate) gone_span: CSiftScopeSpan,
     pub(crate) gone_loaded: CSiftScopeSpan,
     pub(crate) gone_many: bool,
-    pub(crate) cd_cx: *mut HostMemCtx,
+    pub(crate) cd_cx: ScopeCx,
     pub(crate) cd_slot: *mut CScopeSlot,
     pub(crate) cd: *mut CSiftColDeltaPartMap,
     pub(crate) live_overlay: bool,
@@ -250,6 +238,12 @@ pub struct CScopeParts {
     pub(crate) lazy_loaded: *mut bool,
     pub(crate) slot_order: *mut i32,
     pub(crate) lazy_extra_rows: u64,
+}
+impl CScopeParts {
+    /// The emptied context for what is read of one granule at a time.
+    pub(crate) fn granule_cx(&self) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+        self.gcx.reset(self, c"sift scope granule")
+    }
 }
 impl core::fmt::Debug for CScopeParts {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

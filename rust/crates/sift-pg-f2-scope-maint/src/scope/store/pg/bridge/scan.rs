@@ -4,7 +4,6 @@ use crate::scope::store::added_rows::CSiftF2ScopeAdded;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::over::core::CSiftF2ScopeCell;
-use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_create, sift_pg_mcxt_of};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::types::{CGenMap, CScopeGranSource};
@@ -41,33 +40,6 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
             );
         })
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_over_cx_ensure(
-    p: *mut crate::scope::store::structs::CScopeParts,
-    slot: *mut *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-    out: *mut *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if (*slot).is_null() {
-            let mut cx = ptr::null_mut();
-            sift_pg_base::guard::call_host(|err| sift_pg_mcxt_create(sift_pg_mcxt_of(p), name, false, &mut cx, err))?;
-            *slot = cx;
-        }
-        *out = *slot;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_pg_over_gcx_reset(
-    p: *mut crate::scope::store::structs::CScopeParts,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    let mut cx = ptr::null_mut();
-    unsafe { sift_pg_over_cx_ensure(p, (&raw mut (*p).gcx), c"sift scope granule".as_ptr(), &mut cx)? };
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::access::sift_f2s_pg_memory_context_reset(cx, err)
-    })?;
-    Ok(cx)
 }
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */
 pub(crate) unsafe fn sift_pg_scan_parts_new(

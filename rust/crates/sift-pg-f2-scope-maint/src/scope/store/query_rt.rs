@@ -8,18 +8,16 @@ use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeReadMas
 use crate::f2::cube::cube::{sift_rs_f2a_scube_add_row, sift_scube_free};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP};
-use crate::scope::store::delta::rt::{
-    sift_host_pg_mcxt_reset, sift_pg_mcxt_of, sift_pg_over_pairs_get, sift_pg_over_slot_part,
-};
+use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_pairs_get, sift_pg_over_slot_part};
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners};
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind, sift_pg_over_cx_ensure,
-    sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset,
-    sift_pg_over_granule_gone, sift_pg_over_key_runs, sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array,
-    sift_pg_over_prime_slots, sift_pg_over_read_mask, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
-    sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
-    sift_pg_over_slot_of, sift_pg_part_dict_code, sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule,
-    sift_pg_preagg_gran_step, sift_pg_preagg_ngranules, sift_pg_xs_add_gone,
+    sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind, sift_pg_over_decode_rows,
+    sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_granule_gone, sift_pg_over_key_runs,
+    sift_pg_over_owns_any_fkeys, sift_pg_over_pairs_array, sift_pg_over_prime_slots, sift_pg_over_read_mask,
+    sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv,
+    sift_pg_over_slot_excl, sift_pg_over_slot_gdir, sift_pg_over_slot_of, sift_pg_part_dict_code,
+    sift_pg_part_swap_read_page, sift_pg_pdel_may_hit_granule, sift_pg_preagg_gran_step, sift_pg_preagg_ngranules,
+    sift_pg_xs_add_gone,
 };
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -98,7 +96,7 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let cx = sift_pg_mcxt_of(owner);
+        let cx = (*owner).cx;
         let p = sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, zero, err);
         if p.is_null() {
             return SiftStatus::ErrOom;
@@ -248,7 +246,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
     if (s.d.ext_flags & SIFT_PART_EXT_SLAB) != 0 {
         return Ok(());
     }
-    let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
+    let pcx = unsafe { (*p_ptr).cx };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
     let mut ok = false;
     let st = unsafe {
@@ -312,7 +310,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
         }
         k.mask = SiftScopeReadMaskC { n: 0, want: ptr::null_mut(), kept: 0 };
         k.span = *sp;
-        let pcx = sift_pg_mcxt_of(p_ptr);
+        let pcx = (*p_ptr).cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let st = sift_pg_over_read_mask(p_ptr, sp, &mut k.mask);
         drop(_mcxt);
@@ -465,7 +463,7 @@ unsafe fn alloc_map_dispatch(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let mut md = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        let pcx = sift_pg_mcxt_of(p_ptr);
+        let pcx = (*p_ptr).cx;
         md = super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err);
         if md.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;

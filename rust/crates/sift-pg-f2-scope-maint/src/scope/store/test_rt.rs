@@ -527,6 +527,7 @@ unsafe fn meta_linear(
         let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?;
         let parts = chunk.cast::<CScopeParts>();
+        (*parts).cx = cx;
         let bridge = BridgeRead::of(parts);
         let mut entries: Vec<crate::shared::CSiftPartitionEntry> = new_zeroed_vec(n);
         let mut tails: Vec<crate::shared::CSiftPartTailView> = new_zeroed_vec(n);

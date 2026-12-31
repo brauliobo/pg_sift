@@ -86,14 +86,13 @@ pub(crate) unsafe fn sift_f2s_parts_new(
             p.need = crate::f2::cube::delta::need_all_mask();
             p.s = s_raw.cast();
             p.cap = nparts;
+            p.cx = sift_pg_mcxt_of(p_ptr);
             p.rel = rel;
             p.store = store;
             p.heap = heap;
             p.sc = sc.cast();
             p.snap = snap;
             p.pm = pm;
-            (*p_ptr).dec_slot = -1;
-            (*p_ptr).batch_slot = -1;
             for cached in &mut (*p_ptr).xcache {
                 cached.slot = -1;
             }
@@ -111,7 +110,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
             p.pm = sift_f2s_object_pairs(p_ptr);
         }
         if p.pm.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).cx);
             let sc = &*p.sc;
             let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
             let mut out_pm = ptr::null_mut();
@@ -328,6 +327,8 @@ pub(crate) unsafe fn decode_sel(
         let want_extra = r_ptr_ref.want_extra;
         let mask = if r_ptr_ref.has_need { r_ptr_ref.need } else { p.need };
         let em_needed = sift_f2s_em_needed(&*p_ptr);
+        let gidx = s.base.wrapping_add(g.wrapping_sub(s.phys_first));
+        let held_members = p.member_rows.held(gidx).filter(|held| !held.members.is_null());
         let din = F2bDecodeSelInC {
             need,
             dflags,
@@ -335,13 +336,13 @@ pub(crate) unsafe fn decode_sel(
             g,
             phys_first: s.phys_first,
             base: s.base,
-            mem_gidx: (*p_ptr).mem_gidx,
+            mem_gidx: gidx,
             dset_filter_meas: ph.dset_filter_meas as i16,
             ndsets: ph.shape.ndsets,
             has_at: !at.is_null(),
             r_want_filter: r_ptr_ref.want_filter,
             em_needed,
-            has_mem_gidx: (*p_ptr).has_mem_gidx,
+            has_mem_gidx: held_members.is_some(),
             has_pm: !p.pm.is_null(),
             has_mem_codec: !ph.mem.is_null(),
             pad: [0; 3],
@@ -372,9 +373,8 @@ pub(crate) unsafe fn decode_sel(
         r.want_extra = want_extra;
         r.want_filter = dp.want_filter;
         r.dset_filter_meas_p1 = dp.dset_p1;
-        if dp.reuse {
-            r.member = (*p_ptr).mem_vals;
-            r.member_null = (*p_ptr).mem_nulls;
+        if let (true, Some(held)) = (dp.reuse, held_members) {
+            (r.member, r.member_null) = (held.members, held.nulls);
         }
         if excl_phys >= 0 {
             let mut enl = ptr::null();

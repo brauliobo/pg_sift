@@ -4,9 +4,7 @@ use super::hooks_exec2::sift_rs_f2b_match_member_batch;
 use super::mem_replace::{sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_release};
 use super::ops_api::{sift_f2s_mem_bytes, sift_f2s_mem_hold, sift_f2s_mem_release};
 use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
-use super::slot_abi::{
-    CScopeRowsFull, reset_parts_gcx, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols, slot_part_open,
-};
+use super::slot_abi::{CScopeRowsFull, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols, slot_part_open};
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::structs::CScopeParts;
 use crate::f2::cube::abi::SiftScopeCubeAccC;
@@ -278,7 +276,7 @@ unsafe fn members_cubes_scan_inner(
                                     }
                                     let mut gn = ptr::null();
                                     let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
-                                    let gcx = reset_parts_gcx(p_ptr)?;
+                                    let gcx = p.granule_cx()?;
                                     let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                                     sift_f2s_decode_cols(p_ptr, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, &mut r);

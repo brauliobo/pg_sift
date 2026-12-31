@@ -200,33 +200,6 @@ pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
 pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_time_i64;
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
-pub(crate) unsafe fn ensure_parts_cx(
-    p: *mut CScopeParts,
-    slot: *mut *mut sift_abi::HostMemCtx,
-    name: &'static core::ffi::CStr,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    if unsafe { *slot }.is_null() {
-        let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        sift_pg_base::guard::call_host(|err| unsafe {
-            super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot, err)
-        })?;
-    }
-    Ok(unsafe { *slot })
-}
-pub(crate) unsafe fn reset_parts_gcx(p: *mut CScopeParts) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    let gcx_slot = unsafe { &mut (*p).gcx };
-    if gcx_slot.is_null() {
-        let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        sift_pg_base::guard::call_host(|err| unsafe {
-            super::pg_leaf::sift_pg_mcxt_create(parent, c"sift scope granule".as_ptr(), false, gcx_slot, err)
-        })?;
-    } else {
-        sift_pg_base::guard::call_host(|err| unsafe {
-            crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(*gcx_slot, err)
-        })?;
-    }
-    Ok(*gcx_slot)
-}
 pub(crate) unsafe fn slot_part_open(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -236,7 +209,7 @@ pub(crate) unsafe fn slot_part_open(
         let mut part = core::ptr::null_mut();
         unsafe {
             let rel = (*p_ptr).rel;
-            let mcxt = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
+            let mcxt = (*p_ptr).cx;
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                 sift_pg_w5a_part_open_desc(rel, &s.d, s.part_id as u32, &mut part)

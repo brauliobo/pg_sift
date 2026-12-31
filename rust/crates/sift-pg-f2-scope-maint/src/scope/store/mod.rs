@@ -73,6 +73,7 @@ pub mod route_rt;
 pub(crate) mod rt;
 pub mod scan_rt;
 pub mod scan_storage;
+pub(crate) mod scratch;
 pub mod sibling;
 pub mod sibling_preagg;
 pub mod sibling_preagg_rt;

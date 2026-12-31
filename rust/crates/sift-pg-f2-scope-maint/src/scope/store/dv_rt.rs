@@ -2,10 +2,9 @@ use super::caches::CSiftScopeSpan;
 use super::hot_cache::CSiftScopeNeedMask;
 use super::query_rt::{
     SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, ZoneNnullPrefix, rmask_want, rmask_want_span,
-    sift_pg_over_cx_ensure, sift_pg_over_decode_rows, sift_pg_over_dv_meta_excludes, sift_pg_over_gcx_reset,
-    sift_pg_over_overlay_cap, sift_pg_over_rowset_append_rows, sift_pg_over_rowset_finish,
-    sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl, sift_pg_over_slot_gdir,
-    sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
+    sift_pg_over_decode_rows, sift_pg_over_dv_meta_excludes, sift_pg_over_overlay_cap, sift_pg_over_rowset_append_rows,
+    sift_pg_over_rowset_finish, sift_pg_over_rowset_new_room, sift_pg_over_slot_dv, sift_pg_over_slot_excl,
+    sift_pg_over_slot_gdir, sift_pg_part_swap_read_page, sift_pg_xs_add_gone,
 };
 use super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
@@ -15,7 +14,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
 use crate::f2::cube::topk::{sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths};
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::sift_rs_f2b_keys_mask;
 use crate::scope::store::over::dv::{sift_rs_f2b_dv_entry_rows, sift_rs_f2b_slot_dirty};
 use core::ffi::c_void;
@@ -138,7 +137,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
             ..Default::default()
         };
         if nmissing > 0 {
-            let gcx = sift_pg_over_gcx_reset(p_ptr)?;
+            let gcx = p.granule_cx()?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let st = sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r);
             drop(_mcxt);
@@ -226,12 +225,10 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &mut *p_ptr;
-        let mut gone_cx = ptr::null_mut();
-        sift_pg_over_cx_ensure(p_ptr, &mut p.gone_cx, c"sift scope gone rows".as_ptr(), &mut gone_cx)?;
         p.gone_read = false;
         p.gone = ptr::null_mut();
         p.gone_many = false;
-        sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(gone_cx, err))?;
+        p.gone_cx.reset(p, c"sift scope gone rows")?;
         *nparts = p.n;
         *max_out = sift_pg_over_overlay_cap(p_ptr);
         if !p.meta.is_null() && (p.nfkeys > 0 || !p.gone_span.all) {
@@ -367,7 +364,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     old_cx: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let gone_cx = (*p_ptr).gone_cx;
+        let gone_cx = (*p_ptr).gone_cx.get(&*p_ptr, c"sift scope gone rows")?;
         *old_cx = Some(sift_pg_base::pg::PgMcxtGuard::switch(gone_cx));
         *(rowset) = sift_pg_over_rowset_new_room(p_ptr, total)?;
         let pg = crate::f2::scope::store::common::host_palloc(SIFT_PART_READ_PAGE_SIZE, true)?;
@@ -392,7 +389,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
         let s_ptr = p.s.add(slot_idx as usize);
         let mut part = ptr::null_mut();
         sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
-        let gcx = sift_pg_over_gcx_reset(p_ptr)?;
+        let gcx = p.granule_cx()?;
         let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
         let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);

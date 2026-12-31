@@ -10,13 +10,12 @@ pub(super) use super::ent_rt::{
 };
 pub(super) use super::members_scan_rt::{sift_f2s_member_cube, sift_f2s_members_cubes};
 pub(super) use super::ops_api::{sift_f2s_member_mask, sift_f2s_span_rows};
-pub(super) use super::pg_leaf::sift_pg_mcxt_create;
 pub(super) use super::route_reader::sift_rs_f2b_i64_in_sorted;
+pub(super) use super::scratch::MemberRows;
 pub(super) use super::sibling_preagg_rt::sift_f2s_part_preagg;
 pub(super) use super::slot_abi::{
-    CScopeGranCube, CScopeGranHead, CScopeRowsFull, CScopeZone, CSiftZone, CTimeStride, ensure_parts_cx,
-    reset_parts_gcx, scale_time_i64, sift_pg_w5a_part_read_tstride, sift_pg_w5a_store_time_cols,
-    sift_pg_w5a_tstride_build, slot_part_open,
+    CScopeGranCube, CScopeGranHead, CScopeRowsFull, CScopeZone, CSiftZone, CTimeStride, scale_time_i64,
+    sift_pg_w5a_part_read_tstride, sift_pg_w5a_store_time_cols, sift_pg_w5a_tstride_build, slot_part_open,
 };
 pub(super) use super::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_preagg_single_day, sift_f2s_slot_gdesc, sift_f2s_slot_zone,
@@ -34,7 +33,6 @@ pub(super) use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_primary_key,
 };
 pub(super) use crate::scope::store::delta::api::{sift_f2s_gone_cube, sift_f2s_slot_dirty};
-pub(super) use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 pub(super) use crate::scope::store::dims::ent_slot::{
     sift_rs_f2b_dedup_nonnull_i64, sift_rs_f2b_mark_dead_flags, sift_rs_f2b_tail_ring_topk,
 };
@@ -94,30 +92,11 @@ unsafe fn sift_sday_add_rows(
 ) {
     unsafe { crate::f2::cube::api_io::sift_sday_add_rows(t.cast(), shape, r.cast(), sel.cast(), n, map.cast(), cuts) }
 }
-pub(super) unsafe fn with_reset_gcx<R>(p_ptr: *mut CScopeParts, f: impl FnOnce() -> R) -> R {
+pub(super) unsafe fn with_reset_gcx<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
-        let gcx = crate::pg_result_val((*p_ptr).rel, || reset_parts_gcx(p_ptr));
+        let gcx = crate::pg_result_val(p.rel, || p.granule_cx());
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-        let res = f();
-        drop(_mcxt_old);
-        res
-    }
-}
-pub(super) unsafe fn with_reset_child_cx(
-    p_ptr: *mut CScopeParts,
-    slot: *mut *mut sift_abi::HostMemCtx,
-    name: &'static core::ffi::CStr,
-    f: impl FnOnce(),
-) {
-    unsafe {
-        let cx = crate::pg_result_val((*p_ptr).rel, || {
-            let cx = ensure_parts_cx(p_ptr, slot, name)?;
-            sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
-            Ok(cx)
-        });
-        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        f();
-        drop(_mcxt_old);
+        f()
     }
 }
 #[inline]
@@ -167,7 +146,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         let sc = &*p.sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let p_cx = sift_pg_mcxt_of(p_ptr);
+        let p_cx = (*p_ptr).cx;
         let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         #[cfg(feature = "testing")]
         if !p.build.is_null() && !p.pm.is_null() && !super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) {
@@ -202,21 +181,16 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
             && !sift_f2s_view_counts_cells(p_ptr.cast(), s.cast())
             && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p);
         if !used_preagg {
-            let (has_last, last_g, last_v) =
-                ((&raw mut (*p_ptr).has_last_gidx), (&raw mut (*p_ptr).last_gidx), (&raw mut (*p_ptr).last_view));
-            let last_r = (&raw mut (*p_ptr).last_rows);
-            if !*has_last || *last_g != gidx || *last_v != p.view {
-                with_reset_child_cx(p_ptr, &raw mut (*p_ptr).last_cx, c"sift scope last granule", || {
-                    *last_r = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*last_r).want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
-                    (*last_r).want_filter = p.excl_leaf >= 0;
-                    decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, last_r);
-                });
-                *last_g = gidx;
-                *last_v = p.view;
-                *has_last = true;
-            }
-            let n = (*last_r).n;
+            let last = crate::pg_result_val(p.rel, || {
+                p.last_rows.get(p, c"sift scope last granule", (gidx, p.view), || {
+                    let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
+                    r.want_extra = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
+                    r.want_filter = p.excl_leaf >= 0;
+                    decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_ALL, DEC_BATCH | DEC_REUSE_MEMBER, &mut r);
+                    r
+                })
+            });
+            let (last_r, n) = (&raw const last, last.n);
             sift_scube_add_rows(all_p, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
             if sc.time_leaf >= 0 {
                 sift_smonth_add_rows(months_p, sc.shape, last_r, ptr::null(), n, ptr::null(), sc.bin_cut.as_ptr());
@@ -232,7 +206,7 @@ unsafe extern "C" fn src_rows(arg: *mut c_void, gidx: u32, r: *mut CScopeRowsFul
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        with_reset_gcx(p_ptr, || {
+        with_reset_gcx(&*p_ptr, || {
             decode_sel(
                 p_ptr,
                 s,
@@ -253,14 +227,12 @@ unsafe extern "C" fn src_tail_ring(arg: *mut c_void, gidx: u32, ring: u32, max: 
             let p_ptr = arg.cast::<CScopeParts>();
             let mut g = 0u32;
             let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-            with_reset_gcx(p_ptr, || {
+            with_reset_gcx(&*p_ptr, || {
                 let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
                 r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
-                let has_last = (*p_ptr).has_last_gidx;
-                let last_g = (*p_ptr).last_gidx;
-                let last_r = &(*p_ptr).last_rows;
-                if has_last && last_g == gidx && (ring == 0 || (last_r.want_extra & (1u8 << (ring - 1))) != 0) {
-                    r = *last_r;
+                let last = (*p_ptr).last_rows.held((gidx, (*p_ptr).view));
+                if let Some(last) = last.filter(|last| ring == 0 || last.want_extra & (1u8 << (ring - 1)) != 0) {
+                    r = last;
                 } else {
                     decode_sel(p_ptr, s, g, ptr::null(), 0, if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 }, 0, &mut r);
                 }
@@ -296,31 +268,14 @@ unsafe fn src_runs_inner(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> Res
             *out = CEntHome { entity_id: z.lo_bits as i64, home: key };
             return Ok(1);
         }
-        let has_m = (&raw mut (*p_ptr).has_mem_gidx);
-        let mem_g = (&raw mut (*p_ptr).mem_gidx);
-        if !*has_m || *mem_g != gidx {
+        let held = p.member_rows.get(p, c"sift scope member", gidx, || {
             let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
-            with_reset_child_cx(p_ptr, &raw mut (*p_ptr).mem_cx, c"sift scope member", || {
-                decode_sel(
-                    p_ptr,
-                    s,
-                    g,
-                    ptr::null(),
-                    0,
-                    SIFT_F2S_NEED_MEMBER,
-                    if !p.build.is_null() { DEC_BATCH } else { 0 },
-                    &mut r,
-                );
-            });
-            *has_m = !r.member.is_null();
-            *mem_g = gidx;
-            (*p_ptr).mem_n = r.n;
-            (*p_ptr).mem_vals = r.member;
-            (*p_ptr).mem_nulls = r.member_null;
-        }
-        let mem_n = (*p_ptr).mem_n;
-        let mut m_buf = vec![0i64; mem_n.max(1) as usize];
-        let n = sift_rs_f2b_dedup_nonnull_i64((*p_ptr).mem_vals, (*p_ptr).mem_nulls, mem_n, m_buf.as_mut_ptr());
+            let batch = if p.build.is_null() { 0 } else { DEC_BATCH };
+            decode_sel(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER, batch, &mut r);
+            MemberRows { n: r.n, members: r.member, nulls: r.member_null }
+        })?;
+        let mut m_buf = vec![0i64; held.n.max(1) as usize];
+        let n = sift_rs_f2b_dedup_nonnull_i64(held.members, held.nulls, held.n, m_buf.as_mut_ptr());
         let out_s = sift_pg_base::guard::opt_slice_mut(out, n as usize);
         for i in 0..n as usize {
             let (mut key, mut multi) = (0i64, false);

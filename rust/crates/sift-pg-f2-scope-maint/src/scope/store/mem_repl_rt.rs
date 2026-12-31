@@ -203,7 +203,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
         let p = &mut *p_ptr;
         let limit = sift_f2_scope_store::hooks_exec2::replacement_row_limit(cap, eligible);
         let mut rem = limit;
-        let owner = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
+        let owner = (*p_ptr).cx;
         let mut mt: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         let mut ok = true;
         let mut read = vec![false; p.mr.n.max(1) as usize];
@@ -236,7 +236,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                 count_replaced_partitions(1);
                 read[k as usize] = true;
             }
-            let cd_cx = super::slot_abi::ensure_parts_cx(p_ptr, &raw mut (*p_ptr).cd_cx, c"sift scope column delta")?;
+            let cd_cx = (*p_ptr).cd_cx.get(&*p_ptr, c"sift scope column delta")?;
             let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
             Phase::ReplacePart.visit();
             let sc = &*p.sc;
@@ -319,7 +319,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                             continue;
                         }
                         let gd = &*super::slot_meta_rt::sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
-                        let gcx = super::slot_abi::reset_parts_gcx(p_ptr)?;
+                        let gcx = (*p_ptr).granule_cx()?;
                         let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
                             let msg = std::ffi::CString::new(format!("Granule {} has {} rows.", g, gd.nrows))
@@ -392,7 +392,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                 }
             }
             drop(_mcxt_old);
-            crate::call_host_ptr(|eb| crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb))?;
+            (*p_ptr).cd_cx.reset(&*p_ptr, c"sift scope column delta")?;
         }
         if !ok {
             record_replace_fallback(

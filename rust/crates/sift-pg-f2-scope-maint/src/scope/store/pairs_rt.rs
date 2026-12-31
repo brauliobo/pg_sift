@@ -21,7 +21,7 @@ use crate::host::{
     sift_pin_cache_pin, sift_pin_cache_victim,
 };
 use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
-use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of};
+use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
 use crate::scope::store::pg::{
     sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
     sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
     pm_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rdr = sift_pg_mcxt_of(p_ptr);
+        let rdr = (*p_ptr).cx;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rdr);
         let rs = object_pairs_in_rdr(p_ptr, rdr, pm_out);
         drop(_mcxt);

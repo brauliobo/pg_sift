@@ -1,8 +1,9 @@
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
 use super::pair_pages_rt::CPairProbe;
+use super::scratch::HeaderBatch;
 use super::slot_abi::{
-    CGranViewWrap, CScopeRowsFull, ensure_parts_cx, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
-    sift_pg_w5a_corrupt, sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_part_granule_fits, sift_pg_w5a_part_granule_hdrlen,
+    CGranViewWrap, CScopeRowsFull, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_corrupt,
+    sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_part_granule_fits, sift_pg_w5a_part_granule_hdrlen,
     sift_pg_w5a_part_granule_head_ok, sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_ranges,
     sift_pg_w5a_part_read_section, sift_pg_w5a_part_section, sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
@@ -17,7 +18,6 @@ use crate::scope::store::Phase;
 use crate::scope::store::cfg::api::sift_f2s_predicate_want;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView};
 use crate::scope::store::delta::api::sift_f2s_slot_dirty;
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
 use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_f2s_slot_of_gen(p_ptr: *mut CScopeParts, part_gen: u64
         let gm_ptr = (&raw mut (*p_ptr).gen_map);
         let gm_n_ptr = (&raw mut (*p_ptr).gen_map_n);
         if *gm_n_ptr != n {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).cx);
             if (*gm_ptr).gen_arr.is_null() || ((n as u32) * 2) > (*gm_ptr).mask + 1 {
                 sift_f2s_gen_map_init(gm_ptr, (n.max(1) as u32) * 2);
                 *gm_n_ptr = 0;
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
         if !(*s_full).exc_read {
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-            let (rel, mcxt) = ((*p_ptr).rel, sift_pg_mcxt_of(p_ptr));
+            let (rel, mcxt) = ((*p_ptr).rel, (*p_ptr).cx);
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                 sift_pg_w5a_part_read_section(rel, part, SEC_VARIANT_EXC, &mut raw, &mut len)
@@ -212,13 +212,12 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
             batch.len() as u32
         });
         crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
-            let cx = ensure_parts_cx(p_ptr, &raw mut (*p_ptr).batch_cx, c"sift scope batch headers")?;
-            sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
+            p.batch.set(HeaderBatch { slot: 0, first: 0, end: 0, headers: ptr::null_mut() });
+            let cx = p.batch_cx.reset(p, c"sift scope batch headers")?;
             let Ok(n) = count else {
                 return sift_pg_w5a_corrupt(p.rel, c"Granule of the scope base lies outside its section.".as_ptr());
             };
             let hdrs = sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize))?;
-            (*p_ptr).batch_headers = hdrs;
             sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs)?;
             #[cfg(feature = "testing")]
             {
@@ -229,9 +228,8 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
                     super::pg_leaf::span(&format!("read {pid} {generation} {} -1 {} {}", g as usize + i, r.off, r.len));
                 }
             }
-            (*p_ptr).batch_slot = s_ptr.offset_from(p.s) as i32;
-            (*p_ptr).batch_g0 = g;
-            (*p_ptr).batch_g1 = g + n;
+            let slot = s_ptr.offset_from(p.s) as i32;
+            p.batch.set(HeaderBatch { slot, first: g, end: g + n, headers: hdrs });
             Ok(())
         });
     }
@@ -247,15 +245,13 @@ pub(crate) unsafe fn sift_f2s_build_view(
         let hdrlen = sift_pg_w5a_part_granule_hdrlen(s.part);
         Phase::BuildView.visit();
         let slot_idx = s_ptr.offset_from(p.s) as i32;
-        let (bslot, bg0, bg1) = ((*p_ptr).batch_slot, (*p_ptr).batch_g0, (*p_ptr).batch_g1);
-        if bslot != slot_idx || g < bg0 || g >= bg1 {
+        if !p.batch.get().covers(slot_idx, g) {
             read_headers(p_ptr, s_ptr, g, hdrlen);
         }
         let gd = *sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
         *gd_out = gd;
-        let bg0_now = (*p_ptr).batch_g0;
-        let hdrs = (*p_ptr).batch_headers;
-        let rec = hdrs.add(((g - bg0_now) as usize) * (hdrlen as usize));
+        let batch = p.batch.get();
+        let rec = batch.headers.add(((g - batch.first) as usize) * (hdrlen as usize));
         let mut gv: CGranuleView = FromZeros::new_zeroed();
         crate::pg_try_fn(p.rel, || {
             if !sift_pg_w5a_part_granule_head_ok(s.part, rec, &gd) {

@@ -8,7 +8,6 @@ use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, CRowBuf, sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs,
     sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::dims::ent_slot::{
     sift_rs_f2b_decode_arr_flags_cells, sift_rs_f2b_decode_arr_flags_coded, sift_rs_f2b_decode_dict_coded,
     sift_rs_f2b_decode_int_dim, sift_rs_f2b_decode_key_exists, sift_rs_f2b_dim_slab_arr_exact,
@@ -86,7 +85,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
     unsafe {
         let p = &mut *p_ptr;
         if p.dim_plan.is_null() && !p.meta.is_null() {
-            let cx = sift_pg_mcxt_of(p_ptr);
+            let cx = (*p_ptr).cx;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
             {
