@@ -5,7 +5,7 @@ use crate::abi::pg_leaves::{
     DirectFunctionCall1Coll, DirectFunctionCall2Coll, c_try, ereport_err, exprType, int8_numeric, int64_to_numeric,
     lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_zeroed, node_fields, node_tag, numeric_abs,
     numeric_div, numeric_int8, numeric_is_inf, numeric_is_nan, numeric_lt, numeric_mul, numeric_round, numeric_scale,
-    numeric_sqrt, palloc, palloc0, pwt_pg_entry, u64_p,
+    numeric_sqrt, palloc, pwt_pg_entry, u64_p,
 };
 use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
 use crate::abi::win_topn::{CSiftWinShape, CSiftWinShapeFunc};
@@ -30,7 +30,9 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{DATEOID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 const SIFT_WINX_MAX_OFFSET: i64 = 4096;
@@ -225,11 +227,10 @@ unsafe fn func_of(
     wf: *const sift_pg_base::sys::pg::WindowFunc,
     w: &mut CSiftAggWinx,
     f: usize,
+    fs: &mut CSiftWinxFunc,
     shape: &mut CSiftWinShapeFunc,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let fs = &mut *(w.spec.func.add(f) as *mut CSiftWinxFunc);
-        *fs = FromZeros::new_zeroed();
         fs.filter = -1;
         *w.arg_slot.add(f) = -1;
         *w.arg_typid.add(f) = 0;
@@ -289,6 +290,7 @@ pub unsafe fn sift_agg_winx_spec(
         pwt_pg_entry(|| {
             let nf = list_len(funcs) as usize;
             let mut shape_vec = vec![CSiftWinShapeFunc::default(); nf];
+            let mut wfuncs = vec![CSiftWinxFunc::new_zeroed(); nf];
             let mut s = CSiftWinShape {
                 nfuncs: nf as i32,
                 _pad0: 0,
@@ -300,21 +302,20 @@ pub unsafe fn sift_agg_winx_spec(
             };
             let out = &mut *out;
             *out = FromZeros::new_zeroed();
-            out.spec.func = palloc0(nf.max(1) * size_of::<CSiftWinxFunc>())?.cast();
             out.arg_slot = palloc(nf.max(1) * size_of::<c_int>())?.cast();
             out.arg_typid = palloc(nf.max(1) * size_of::<u32>())?.cast();
             out.res_typid = palloc(nf.max(1) * size_of::<u32>())?.cast();
-            out.spec.nfuncs = nf as i32;
             out.spec.range_frame = range;
             for (f, wf) in list_iter_ptr::<u8>(funcs.cast()).take(nf).enumerate() {
                 if node_fields(9, wf)?[6] != 0 {
                     s.topk = true;
                 }
-                if !func_of(inp, wf.cast(), out, f, &mut shape_vec[f])? {
+                if !func_of(inp, wf.cast(), out, f, &mut wfuncs[f], &mut shape_vec[f])? {
                     return Ok(false);
                 }
             }
             s.func = shape_vec.as_ptr();
+            out.spec.funcs = CountedArray::from_slice(McxtRef::from_raw(ptr::null_mut()).alloc_slice(&wfuncs)?)?;
             out.spec.max_pending = sift_winx_max_pending(&out.spec, (work_mem as u64) * 1024 / 4);
             Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32) && sift_winx_lead_fits(&out.spec))
         })
@@ -369,7 +370,7 @@ pub unsafe fn sift_agg_winx_datum(w: *const CSiftAggWinx, f: c_int, v: *const CS
         pwt_pg_entry(|| {
             let fu = f as usize;
             let w = &*w;
-            let fs = &*w.spec.func.add(fu);
+            let fs = &w.spec.funcs[fu];
             let val = &*v;
             let numeric_arg = fs.arg_type == SVEC_NUM64 || fs.arg_type == SVEC_NUM128;
             if val.nan {
@@ -458,7 +459,7 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
             out_b.n = u32::from(fd.b.n);
             out_b.tag = fd.b.tag;
             out_b.mask = fd.b.mask;
-            let (np, no, nf) = (s.n_part.max(0) as usize, s.n_ord.max(0) as usize, s.nfuncs.max(0) as usize);
+            let (np, no, nf) = (s.n_part.max(0) as usize, s.n_ord.max(0) as usize, s.funcs.len());
             for (dst, &sl) in opt_slice_mut(out_b.part, np).iter_mut().zip(opt_slice(fd.part_slot, np)) {
                 *dst = fd.b.col.add(sl as usize);
             }
@@ -467,11 +468,10 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
             }
             let out_args = opt_slice_mut(out_b.arg, nf);
             let arg_slots = opt_slice(w.arg_slot, nf);
-            let funcs = opt_slice(s.func, nf);
             for f in 0..nf {
                 let aslot = arg_slots[f];
                 out_args[f] = if aslot >= 0 { fd.b.col.add(aslot as usize) } else { ptr::null() };
-                let fi = funcs[f].filter;
+                let fi = s.funcs[f].filter;
                 if fi >= 0 {
                     let fiu = fi as usize;
                     let ve = fd.filters.byte_add(fiu * 41616);

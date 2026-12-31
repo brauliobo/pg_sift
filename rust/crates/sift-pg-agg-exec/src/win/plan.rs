@@ -214,7 +214,7 @@ unsafe fn window_finish(p: &mut WinPlan, pathkeys: *mut u8, rows: f64) -> Result
             return Ok(false);
         }
         let order_free = if !spec.winx.is_null() {
-            sift_agg_winx_order_free(&raw const (*spec.winx).spec)
+            sift_agg_winx_order_free(&(*spec.winx).spec)
         } else {
             crate::abi::bridges::sift_rs_win_order_free(&raw const spec.win)
         };

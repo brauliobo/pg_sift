@@ -4,95 +4,93 @@ use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
-pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
-    unsafe {
-        let funcs = (crate::guard::opt_slice(s.func, s.nfuncs.max(0) as usize)).to_vec();
-        let nfuncs = funcs.len();
-        let mut cell_of_func = vec![-1i32; nfuncs];
-        let (mut ncells, mut has_lead, mut max_lead) = (0usize, false, 0u32);
-        let mut fs = Vec::with_capacity(nfuncs);
-        for (f, fn_spec) in funcs.iter().enumerate() {
-            let mut state = WinxState::default();
-            if winx_has_cell(fn_spec.kind) {
-                cell_of_func[f] = ncells as i32;
-                ncells += 1;
-            }
-            if fn_spec.kind == SWX_LAG && fn_spec.offset > 0 {
-                state.ring = vec![WinxCell::default(); fn_spec.offset as usize];
-            }
-            if fn_spec.kind == SWX_LEAD {
-                has_lead = true;
-                max_lead = max_lead.max(fn_spec.offset);
-            }
-            fs.push(state);
+pub(crate) fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
+    let funcs = s.funcs.to_vec();
+    let nfuncs = funcs.len();
+    let mut cell_of_func = vec![-1i32; nfuncs];
+    let (mut ncells, mut has_lead, mut max_lead) = (0usize, false, 0u32);
+    let mut fs = Vec::with_capacity(nfuncs);
+    for (f, fn_spec) in funcs.iter().enumerate() {
+        let mut state = WinxState::default();
+        if winx_has_cell(fn_spec.kind) {
+            cell_of_func[f] = ncells as i32;
+            ncells += 1;
         }
-        let max_pending = s.max_pending.min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
-        if has_lead && !sift_winx_lead_fits(s) {
-            return Err(SiftError::limit(
-                "window: LEAD looks more rows ahead than work_mem holds",
-                "Raise work_mem or use a smaller LEAD offset.",
-            ));
+        if fn_spec.kind == SWX_LAG && fn_spec.offset > 0 {
+            state.ring = vec![WinxCell::default(); fn_spec.offset as usize];
         }
-        let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };
-        let mut w = Box::new(RsWinx {
-            n_part: s.n_part as usize,
-            n_ord: s.n_ord as usize,
-            range_frame: s.range_frame,
-            max_pending,
-            funcs,
-            st: CSiftWinxStats::default(),
-            batch_part: vec![ptr::null(); s.n_part as usize],
-            batch_ord: vec![ptr::null(); s.n_ord as usize],
-            batch_arg: vec![ptr::null(); nfuncs],
-            batch_filter: vec![ptr::null(); s.nfilters as usize],
-            batch: CSiftWinxBatch {
-                n: 0,
-                part: ptr::null_mut(),
-                ord: ptr::null_mut(),
-                arg: ptr::null_mut(),
-                filter: ptr::null_mut(),
-                tag: ptr::null(),
-                mask: ptr::null(),
-            },
-            pos: 0,
-            eof: false,
-            have_prev: false,
-            prev_part: vec![WinxKey::default(); s.n_part as usize],
-            prev_ord: vec![WinxKey::default(); s.n_ord as usize],
-            part_idx: 0,
-            rank: 0,
-            dense: 0,
-            fs,
-            ncells,
-            cell_of_func,
-            has_lead,
-            ptag: Vec::new(),
-            pnum: Vec::new(),
-            pcells: Vec::new(),
-            npend: 0,
-            pnext: 0,
-            spill_rewound: false,
-            pspill: None,
-            nspilled: 0,
-            lcap,
-            lhead: 0,
-            lcount: 0,
-            ltag: vec![0; lcap],
-            lres: vec![CSiftWinxVal::default(); lcap * nfuncs],
-            lcells: vec![WinxCell::default(); lcap * ncells.max(1)],
-            cells: vec![WinxCell::default(); ncells.max(1)],
-            res: vec![CSiftWinxVal::default(); nfuncs],
-            emit_ready: false,
-            emit_tag: 0,
-            emit_buf: vec![CSiftWinxVal::default(); nfuncs],
-            need_int_check: false,
-        });
-        w.batch.part = w.batch_part.as_mut_ptr();
-        w.batch.ord = w.batch_ord.as_mut_ptr();
-        w.batch.arg = w.batch_arg.as_mut_ptr();
-        w.batch.filter = w.batch_filter.as_mut_ptr();
-        Ok(w)
+        if fn_spec.kind == SWX_LEAD {
+            has_lead = true;
+            max_lead = max_lead.max(fn_spec.offset);
+        }
+        fs.push(state);
     }
+    let max_pending = s.max_pending.min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
+    if has_lead && !sift_winx_lead_fits(s) {
+        return Err(SiftError::limit(
+            "window: LEAD looks more rows ahead than work_mem holds",
+            "Raise work_mem or use a smaller LEAD offset.",
+        ));
+    }
+    let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };
+    let mut w = Box::new(RsWinx {
+        n_part: s.n_part as usize,
+        n_ord: s.n_ord as usize,
+        range_frame: s.range_frame,
+        max_pending,
+        funcs,
+        st: CSiftWinxStats::default(),
+        batch_part: vec![ptr::null(); s.n_part as usize],
+        batch_ord: vec![ptr::null(); s.n_ord as usize],
+        batch_arg: vec![ptr::null(); nfuncs],
+        batch_filter: vec![ptr::null(); s.nfilters as usize],
+        batch: CSiftWinxBatch {
+            n: 0,
+            part: ptr::null_mut(),
+            ord: ptr::null_mut(),
+            arg: ptr::null_mut(),
+            filter: ptr::null_mut(),
+            tag: ptr::null(),
+            mask: ptr::null(),
+        },
+        pos: 0,
+        eof: false,
+        have_prev: false,
+        prev_part: vec![WinxKey::default(); s.n_part as usize],
+        prev_ord: vec![WinxKey::default(); s.n_ord as usize],
+        part_idx: 0,
+        rank: 0,
+        dense: 0,
+        fs,
+        ncells,
+        cell_of_func,
+        has_lead,
+        ptag: Vec::new(),
+        pnum: Vec::new(),
+        pcells: Vec::new(),
+        npend: 0,
+        pnext: 0,
+        spill_rewound: false,
+        pspill: None,
+        nspilled: 0,
+        lcap,
+        lhead: 0,
+        lcount: 0,
+        ltag: vec![0; lcap],
+        lres: vec![CSiftWinxVal::default(); lcap * nfuncs],
+        lcells: vec![WinxCell::default(); lcap * ncells.max(1)],
+        cells: vec![WinxCell::default(); ncells.max(1)],
+        res: vec![CSiftWinxVal::default(); nfuncs],
+        emit_ready: false,
+        emit_tag: 0,
+        emit_buf: vec![CSiftWinxVal::default(); nfuncs],
+        need_int_check: false,
+    });
+    w.batch.part = w.batch_part.as_mut_ptr();
+    w.batch.ord = w.batch_ord.as_mut_ptr();
+    w.batch.arg = w.batch_arg.as_mut_ptr();
+    w.batch.filter = w.batch_filter.as_mut_ptr();
+    Ok(w)
 }
 pub unsafe fn sift_rs_winx_drop(p: *mut RsWinx) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };

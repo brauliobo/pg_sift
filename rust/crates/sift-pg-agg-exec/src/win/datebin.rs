@@ -13,6 +13,7 @@ use sift_agg_exec::win_datebin_calc::{
     calendar_date_timestamp, timestamp_to_calendar_date, ts_finite, validate_datebin_stride,
 };
 pub use sift_agg_exec::win_datebin_wire_types::{CSiftNumAvg, CSiftWinxStats, SWX_RANK, SWX_ROW_NUMBER};
+use sift_pg_base::abi::counted::CountedArray;
 /// C-ABI mirror of `SiftWinxVal` (`src/agg/engine.h`, size 144, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
@@ -42,17 +43,15 @@ pub struct CSiftWinxFunc {
     pub def_f: f64,
 }
 sift_pg_base::from_zeros!(CSiftWinxFunc);
-/// C-ABI mirror of `SiftWinxSpec` (`src/agg/engine.h`, size 40).
+/// The functions of a window and the frame they share.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinxSpec {
     pub n_part: c_int,
     pub n_ord: c_int,
-    pub nfuncs: c_int,
     pub nfilters: c_int,
     pub range_frame: bool,
-    pub _pad: [u8; 7],
-    pub func: *const CSiftWinxFunc,
+    pub funcs: CountedArray<CSiftWinxFunc>,
     pub max_pending: u64,
 }
 /// C-ABI mirror of `SiftWinxBatch` (`src/agg/engine.h`, size 56).

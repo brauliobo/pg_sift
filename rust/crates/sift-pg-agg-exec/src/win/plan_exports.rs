@@ -29,19 +29,9 @@ pub unsafe fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32
     let entries: Vec<WinZoneEntry> = raw.iter().map(|z| WinZoneEntry { max: z.max, has_null: z.has_null }).collect();
     win_tail_tie_first(&entries)
 }
-pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
-    unsafe {
-        if s.is_null() {
-            return false;
-        }
-        let sp = &*s;
-        if sp.nfuncs <= 0 || sp.func.is_null() {
-            return true;
-        }
-        let funcs = crate::guard::opt_slice(sp.func, sp.nfuncs.max(0) as usize);
-        let kinds: Vec<u32> = funcs.iter().map(|f| f.kind).collect();
-        winx_order_free(sp.range_frame, &kinds)
-    }
+pub fn sift_agg_winx_order_free(spec: &CSiftWinxSpec) -> bool {
+    let kinds: Vec<u32> = spec.funcs.iter().map(|f| f.kind).collect();
+    kinds.is_empty() || winx_order_free(spec.range_frame, &kinds)
 }
 /* ---- Window & Winx planning bridges ---- */
 pub unsafe fn sift_rs_winx_kind_by_name(name: *const c_char, kind_out: *mut u32) -> bool {
