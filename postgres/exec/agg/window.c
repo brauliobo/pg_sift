@@ -710,22 +710,6 @@ SiftStatus sift_pg_gpu(int64 num0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_T
 			ResetLatch(MyLatch);
 		CHECK_FOR_INTERRUPTS();
 	); }
-SiftStatus sift_pg_win_cb(uint64 value1, uint64 value2, uint64 value3, uint64 value4, uint64 *value5, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		double va, vb, r;
-		{
-			memcpy(&va, &value3, sizeof(va));
-			memcpy(&vb, &value4, sizeof(vb));
-			r = sift_f8_add(sift_nan_op(value1 != 0, value2 != 0), va, vb);
-			memcpy(&(*value5), &r, sizeof(r));
-		}
-	); }
-SiftStatus sift_pg_dist_callback_sum(void *ptr0, void *ptr1, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		double d;
-		{
-			memcpy(&d, &value1, sizeof(d));
-			group_sum_f64(ptr0, d, sift_agg_nan_op(ptr1));
-		}
-	); }
 SiftStatus sift_pg_mem(void *ptr0, uint64 value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (value0 == 0)
 			sift_mem_init_slice(&((SiftAggGroup *)ptr0)->mt, value1 != 0 ? "agg_group" : "agg_group_nospill",

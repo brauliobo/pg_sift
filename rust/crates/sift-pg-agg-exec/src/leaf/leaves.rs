@@ -21,8 +21,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_rw_fifo(ptr0: *mut u8, ptr1: *mut u8, ptr2: *mut u8, ptr3: *mut u8, ptr4: *mut bool, ptr5: *mut *mut sift_abi::HostSlot, value0: u64, value1: *mut u64);
     pub(super) fn sift_pg_vet_fetch(ptr0: *mut sift_abi::handles::SiftAggVet, value0: u64, value1: u64, value2: *mut u64, value3: *mut u64);
     pub(super) fn sift_pg_gpu(num0: i64, value1: u64);
-    pub(super) fn sift_pg_win_cb(value1: u64, value2: u64, value3: u64, value4: u64, value5: *mut u64);
-    pub(super) fn sift_pg_dist_callback_sum(ptr0: *mut sift_abi::acc::Acc, ptr1: *const sift_abi::handles::SiftAggCall, value1: u64);
     pub(super) fn sift_pg_mem(ptr0: *mut u8, value0: u64, value1: u64);
     pub(super) fn sift_pg_th_save_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut u8, ptr2: *mut sift_abi::handles::R3HashRow, value0: u64);
     pub(super) fn sift_pg_th_restore_row(ptr0: *mut sift_abi::handles::R3TwoHash, ptr1: *mut sift_abi::handles::R3HashRow, ptr2: *const u8, value0: u64);

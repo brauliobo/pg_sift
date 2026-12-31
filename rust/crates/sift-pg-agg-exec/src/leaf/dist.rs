@@ -320,9 +320,15 @@ unsafe fn try_value_visit_one(
         sift_pg_base::guard::copy_opt(valp.add(1), (&raw mut x).cast::<u8>(), size_of::<i64>());
         if agg_class_of_oid((*a).arg.typid) == SAGG_C_F64 {
             let d = f64::from_bits(x as u64);
-            crate::guard::call_host(|eb| {
-                super::leaves::sift_pg_dist_callback_sum(acc.cast(), a.cast(), d.to_bits(), eb)
-            })?;
+            let nan = crate::host::nan_rule(crate::abi::inline::sift_agg_nan_op(&*a) as usize);
+            if crate::abi::inline::agg_exact_float() {
+                let sum = nan
+                    .add((*acc).row_sum(), d)
+                    .ok_or_else(|| crate::abi::inline::fold_error(sift_abi::acc::FoldErr::FloatOverflow))?;
+                (*acc).set_f64(sum);
+            } else {
+                (*acc).add_f64(d, nan);
+            }
         } else {
             let s = ((i128::from((*acc).v1)) << 64) | i128::from((*acc).v0);
             let sum = s.wrapping_add(i128::from(x));

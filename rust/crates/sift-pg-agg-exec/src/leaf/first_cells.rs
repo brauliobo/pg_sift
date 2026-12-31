@@ -383,20 +383,10 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     va: f64,
     vb: f64,
 ) -> Result<f64, sift_host::SiftError> {
-    let mut sum_bits = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_win_cb(
-                u64::from(is_avg),
-                u64::from(is_f4),
-                va.to_bits(),
-                vb.to_bits(),
-                &mut sum_bits,
-                eb,
-            )
-        })?;
-    }
-    Ok(f64::from_bits(sum_bits))
+    let op = 2 * usize::from(is_avg) + usize::from(is_f4);
+    crate::host::nan_rule(op)
+        .add(va, vb)
+        .ok_or_else(|| crate::abi::inline::fold_error(sift_abi::acc::FoldErr::FloatOverflow))
 }
 pub(crate) unsafe fn create_allocset(
     parent: *mut HostMemCtx,
