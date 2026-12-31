@@ -15,6 +15,7 @@ use crate::dml::maint_load::{
     unit_versions_final,
 };
 use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec, seg_is_unfrozen, tbl_col_format_rs};
+use crate::dml::segment::OpenSegment;
 use crate::host::sift_maint_inputs;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::store::dir_edit::update_dir;
@@ -105,13 +106,11 @@ pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int,
 fn with_cseg_in<T>(
     rel: &HostRel,
     e: &CSiftSegEntry,
-    cx: *mut HostMemCtx,
-    f: impl FnOnce(*mut SiftColSegmentC) -> Result<T, SiftError>,
+    cx: &HostMemCtx,
+    f: impl FnOnce(&mut SiftColSegmentC) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let seg = crate::dml::stor_direct::cseg_open(rel.as_ptr().cast(), ptr::from_ref(e).cast(), cx)?;
-    let r = f(seg);
-    let _ = crate::dml::stor_direct::cseg_close(seg);
-    r
+    let mut seg = OpenSegment::open(rel, e, Some(cx))?;
+    f(seg.as_mut())
 }
 pub(crate) fn group_bulkdelete_rs(
     rel: &HostRel,
@@ -135,11 +134,11 @@ pub(crate) fn group_bulkdelete_rs(
         if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < sb_lo || e.sb_lo > sb_hi {
             continue;
         }
-        let cx_ptr = segcx.mcxt().as_ptr();
+        let cx_ref = segcx.mcxt();
         // SAFETY: `segcx` is our dedicated window memory context.
-        let _in_seg = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr) };
-        with_cseg_in(rel, &e, cx_ptr, |seg| {
-            crate::dml::stor_direct::cseg_bulkdelete(seg, cb, state, (&raw mut stats).cast())?;
+        let _in_seg = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+        with_cseg_in(rel, &e, cx_ref, |seg| {
+            crate::dml::stor_direct::cseg_bulkdelete(ptr::from_mut(seg), cb, state, (&raw mut stats).cast())?;
             Ok(())
         })?;
         drop(_in_seg);
@@ -160,27 +159,26 @@ pub(crate) fn freeze_groups_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Res
             continue;
         }
         let cx = default_mcxt()?;
-        let cx_ptr = cx.mcxt().as_ptr();
+        let cx_ref = cx.mcxt();
         // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr) };
-        let fin = with_cseg_in(rel, e, cx_ptr, |seg| {
-            // SAFETY: `seg` is open until `with_cseg_in` closes it.
-            let vr = crate::dml::stor_direct::version_range(unsafe { &mut *seg })?;
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+        let fin = with_cseg_in(rel, e, cx_ref, |seg| {
+            let vr = crate::dml::stor_direct::version_range(seg)?;
             let mut fin = xid_precedes(vr.high as u32, oldest);
-            // SAFETY: `seg` is open until `with_cseg_in` closes it.
-            let units = seg_units(unsafe { &*seg });
+            let seg_ptr = ptr::from_mut(seg);
+            let nunits = seg_units(seg).len();
             let mut m = CF1XidFinal { oldest, ..Default::default() };
-            for (u_idx, unit) in units.iter().enumerate() {
+            for u_idx in 0..nunits {
                 if !fin {
                     break;
                 }
+                let nrows = seg_units(seg)[u_idx].nrows;
                 let u = u_idx as u32;
-                let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
-                let dirty = crate::table::f2::pg::segment_dirty(seg.cast(), u)?;
-                let nrows = unit.nrows;
+                let sum = crate::dml::stor_direct::cseg_ver_sum(seg_ptr, u)?;
+                let dirty = crate::table::f2::pg::segment_dirty(seg_ptr.cast(), u)?;
                 let mut has_live = !dirty;
                 if !has_live {
-                    crate::dml::stor_direct::cseg_live(seg, live.as_mut_ptr().cast(), u64::from(u))?;
+                    crate::dml::stor_direct::cseg_live(seg_ptr, live.as_mut_ptr().cast(), u64::from(u))?;
                     let nw = (nrows as usize + 63) / 64;
                     has_live = live[..nw].iter().any(|&w| w != 0);
                 }
@@ -227,9 +225,9 @@ pub(crate) fn aborted_runs_rs(
     sb_hi: &mut u32,
 ) -> Result<bool, SiftError> {
     let cx = default_mcxt()?;
-    let cx_ptr = cx.mcxt().as_ptr();
+    let cx_ref = cx.mcxt();
     // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
     let segs = st.dir_segs_copy();
     let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
     let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
@@ -239,19 +237,19 @@ pub(crate) fn aborted_runs_rs(
     while done && (scan.seg as usize) < segs.len() {
         let e = &segs[scan.seg as usize];
         if seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved) {
-            with_cseg_in(rel, e, cx_ptr, |seg| {
-                // SAFETY: `seg` is open inside `with_cseg_in`.
-                let units = seg_units(unsafe { &*seg });
-                while (scan.unit as usize) < units.len() {
+            with_cseg_in(rel, e, cx_ref, |seg| {
+                let seg_ptr = ptr::from_mut(seg);
+                let nunits = seg_units(seg).len();
+                while (scan.unit as usize) < nunits {
                     let u = scan.unit;
                     scan.unit += 1;
-                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
+                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg_ptr, u)?;
                     if sum.any {
-                        let nrows = units[u as usize].nrows;
+                        let nrows = seg_units(seg)[u as usize].nrows;
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
                         let aborted = unit_aborted_runs(&xm[..nrows as usize], &live)?;
                         if !aborted.is_empty() {
-                            crate::dml::stor_direct::cseg_unit_keys(seg, keys.as_mut_ptr().cast(), u64::from(u))?;
+                            crate::dml::stor_direct::cseg_unit_keys(seg_ptr, keys.as_mut_ptr().cast(), u64::from(u))?;
                             for run in aborted {
                                 if runs.n == runs.cap {
                                     let new_cap = (runs.cap * 2).max(64);
@@ -272,7 +270,7 @@ pub(crate) fn aborted_runs_rs(
                                 dst[runs.n as usize] = run.map(|i| keys[i]);
                                 runs.n += 1;
                             }
-                            let usb = crate::table::f2::pg::unit_sb(seg.cast(), u)?;
+                            let usb = crate::table::f2::pg::unit_sb(seg_ptr.cast(), u)?;
                             *sb_lo = (*sb_lo).min(usb);
                             *sb_hi = (*sb_hi).max(usb);
                         }
@@ -306,19 +304,19 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
         }
         if seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved) {
             let cx = default_mcxt()?;
-            let cx_ptr = cx.mcxt().as_ptr();
+            let cx_ref = cx.mcxt();
             // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
-            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr) };
-            with_cseg_in(rel, &e, cx_ptr, |seg| {
-                // SAFETY: `seg` is open inside `with_cseg_in`.
-                let units = seg_units(unsafe { &*seg });
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
+            with_cseg_in(rel, &e, cx_ref, |seg| {
+                let seg_ptr = ptr::from_mut(seg);
+                let units = seg_units(seg);
                 for (u_idx, unit) in units.iter().enumerate() {
                     let u = u_idx as u32;
-                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
-                    crate::dml::stor_direct::cseg_live(seg, live.as_mut_ptr().cast(), u64::from(u))?;
+                    let sum = crate::dml::stor_direct::cseg_ver_sum(seg_ptr, u)?;
+                    crate::dml::stor_direct::cseg_live(seg_ptr, live.as_mut_ptr().cast(), u64::from(u))?;
                     if sum.any {
                         crate::dml::stor_direct::cseg_ver_unit(
-                            seg,
+                            seg_ptr,
                             xm.as_mut_ptr().cast(),
                             cm.as_mut_ptr().cast(),
                             u64::from(u),
@@ -330,7 +328,9 @@ pub(crate) fn group_live_rows_rs(rel: &HostRel, st: &F1TblRel) -> Result<f64, Si
                 Ok(())
             })?;
         } else {
-            total += with_cseg_in(rel, &e, segcx.mcxt().as_ptr(), crate::dml::stor_direct::cseg_live_rows)? as f64;
+            total +=
+                with_cseg_in(rel, &e, segcx.mcxt(), |seg| crate::dml::stor_direct::cseg_live_rows(ptr::from_mut(seg)))?
+                    as f64;
             segcx.reset()?;
         }
     }
@@ -370,7 +370,8 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
             if gscan_schema_of_rs(rel, st, e)?.hash != l_hash {
                 continue;
             }
-            let lr = with_cseg_in(rel, e, segcx.mcxt().as_ptr(), crate::dml::stor_direct::cseg_live_rows)?;
+            let lr =
+                with_cseg_in(rel, e, segcx.mcxt(), |seg| crate::dml::stor_direct::cseg_live_rows(ptr::from_mut(seg)))?;
             let dead = e.ndocs.saturating_sub(lr);
             segcx.reset()?;
             if sift_rs_f1_freeze_dead_better(dead, e.ndocs, dead_pct, bd, bdocs) {
@@ -432,12 +433,18 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     Ok(0)
 }
 fn unit_versions(
-    seg: *mut SiftColSegmentC,
+    seg: &mut SiftColSegmentC,
     unit: u32,
     xmin: &mut [u32],
     cmin: &mut [u32],
     live: &mut [u64],
 ) -> Result<(), SiftError> {
-    crate::dml::stor_direct::cseg_ver_unit(seg, xmin.as_mut_ptr().cast(), cmin.as_mut_ptr().cast(), u64::from(unit))?;
-    crate::dml::stor_direct::cseg_live(seg, live.as_mut_ptr().cast(), u64::from(unit))
+    let seg_ptr = ptr::from_mut(seg);
+    crate::dml::stor_direct::cseg_ver_unit(
+        seg_ptr,
+        xmin.as_mut_ptr().cast(),
+        cmin.as_mut_ptr().cast(),
+        u64::from(unit),
+    )?;
+    crate::dml::stor_direct::cseg_live(seg_ptr, live.as_mut_ptr().cast(), u64::from(unit))
 }

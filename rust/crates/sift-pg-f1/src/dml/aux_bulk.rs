@@ -18,6 +18,7 @@ use crate::dml::leaf::{
 use crate::dml::mvcc::sift_rs_f1_tbl_key_ooo_pct;
 use crate::dml::seal::RowShredder;
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs, seg_is_unfrozen};
+use crate::dml::segment::OpenSegment;
 use crate::dml::vac_exec::maintain_rs;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
 use crate::seg::zone_prune::sift_col_leaf_stats_init;
@@ -28,9 +29,7 @@ use crate::table::common::{
     TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{
-    Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR, list_free, tbl_q, tbl_q_cstr,
-};
+use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, list_free, tbl_q, tbl_q_cstr};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -55,19 +54,19 @@ pub(crate) fn pls_cache_drop(key: usize) {
 }
 use crate::dml::core::st_opts;
 /* ---- Verify ---- */
-struct TblVerifyRs {
-    rel: *mut sift_abi::HostRel,
+struct TblVerifyRs<'a> {
+    rel: &'a sift_abi::HostRel,
     segs: Vec<CSiftSegEntry>,
     cur_seg: CSiftSegEntry,
     live: i64,
 }
 unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
-    let tv = unsafe { &mut *arg.cast::<TblVerifyRs>() };
+    let tv = unsafe { &mut *arg.cast::<TblVerifyRs<'_>>() };
     let rel = tv.rel;
     unsafe {
-        tbl_pg_void(rel, || {
-            let st = tbl_rel(&*rel)?;
-            refresh(&*rel, st)?;
+        tbl_pg_void(rel.as_ptr(), || {
+            let st = tbl_rel(rel)?;
+            refresh(rel, st)?;
             tv.segs.clear();
             tv.segs.extend(st.dir_segs_copy().into_iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE));
             Ok(())
@@ -76,18 +75,15 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
 }
 unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
     unsafe {
-        let tv = &mut *arg.cast::<TblVerifyRs>();
+        let tv = &mut *arg.cast::<TblVerifyRs<'_>>();
         let rel = tv.rel;
-        tbl_pg_void(rel, || {
-            crate::table::f2::pg::lock_page(rel, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
+        tbl_pg_void(rel.as_ptr(), || {
+            crate::table::f2::pg::lock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
-                let s =
-                    crate::dml::stor_direct::cseg_open(rel.cast(), (&raw const tv.cur_seg).cast(), ptr::null_mut())?;
-                let v = crate::dml::stor_direct::cseg_verify(s)? as i64;
-                crate::dml::stor_direct::cseg_close(s)?;
-                Ok(v)
+                let seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
+                Ok(crate::dml::stor_direct::cseg_verify(seg.as_ptr())? as i64)
             })();
-            let _ = crate::table::f2::pg::unlock_page(rel, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
+            let _ = crate::table::f2::pg::unlock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
             tv.live += res?;
             Ok(())
         });
@@ -97,7 +93,7 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
     let ck_ptr = ck.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast());
     let rel_ptr = rel.as_ptr();
     unsafe {
-        let mut tv = TblVerifyRs { rel: rel_ptr, segs: Vec::new(), cur_seg: CSiftSegEntry::default(), live: 0 };
+        let mut tv = TblVerifyRs { rel, segs: Vec::new(), cur_seg: CSiftSegEntry::default(), live: 0 };
         let ts = crate::table::f2::pg::transaction_snapshot()?;
         let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
         let mut errctx = [0u64; 25];
@@ -151,7 +147,7 @@ pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     }
 }
 /* ---- Key Order ---- */
-fn split_key_order_names(spec: &core::ffi::CStr) -> Result<(*mut c_void, usize), SiftError> {
+fn split_key_order_names(spec: &core::ffi::CStr) -> Result<Vec<*const c_char>, SiftError> {
     let sp_s = spec.to_string_lossy();
     let parsed = crate::table::f2::pg::split_names(spec.as_ptr().cast_mut())?;
     let names = parsed.names;
@@ -163,14 +159,14 @@ fn split_key_order_names(spec: &core::ffi::CStr) -> Result<(*mut c_void, usize),
             Some("For example 'tenant_id, created_at'."),
         ));
     }
-    let len = tbl_q(Q_UTIL_LIST_LEN, names.cast(), ptr::null(), 0) as usize;
-    Ok((names.cast(), len))
+    // SAFETY: `names` is a PostgreSQL `List` of `char *` column names returned by `split_names`.
+    Ok(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.cast()) }.map(|p| p.cast_const()).collect())
 }
 pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     let rel_ptr = rel.as_ptr();
     let sp_s = spec.to_string_lossy();
-    let (names, n) = split_key_order_names(spec)?;
-    if n == 0 {
+    let names = split_key_order_names(spec)?;
+    if names.is_empty() {
         return Err(raise_pg_err(
             TABLE_ERR_INVALID_PARAM,
             &format!("key_order is a list of column names: \"{sp_s}\""),
@@ -179,7 +175,7 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
         ));
     }
     let key_max = crate::table::am::col_opts::opt_limit(c"tbl_key_order_cols", SIFT_TBL_KEY_MAX as i64) as usize;
-    if n > key_max {
+    if names.len() > key_max {
         return Err(raise_pg_err(
             TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("key_order has more than {key_max} columns"),
@@ -190,10 +186,9 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
     let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
-    let mut seen: Vec<i16> = Vec::with_capacity(n);
+    let mut seen: Vec<i16> = Vec::with_capacity(names.len());
     let mut out = String::new();
-    for i in 0..n {
-        let nm_p = tbl_q(Q_UTIL_LIST_NTH_PTR, names.cast(), ptr::null(), i as i64) as *const c_char;
+    for nm_p in names {
         let nm = unsafe { cstr_str(nm_p) };
         let att = crate::table::f2::pg::attnum(nm_p.cast(), relid)?;
         if att <= 0 {
@@ -249,11 +244,10 @@ pub(crate) fn key_order_rs(
     if spec_cs.to_bytes().is_empty() {
         return Ok(0);
     }
-    let (names, len) = split_key_order_names(spec_cs)?;
+    let names = split_key_order_names(spec_cs)?;
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
     let mut n = 0usize;
-    for i in 0..len {
-        let nm_p = tbl_q(Q_UTIL_LIST_NTH_PTR, names.cast(), ptr::null(), i as i64) as *mut u8;
+    for nm_p in names {
         let an = crate::table::f2::pg::attnum(nm_p.cast(), relid)?;
         if an > 0 && n < SIFT_TBL_KEY_MAX {
             att_out[n] = an;
@@ -403,36 +397,26 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                         let mut nl = [false; 12];
                         v[0] = e.generation as usize;
                         if e.kind == SIFT_SEG_IMMUTABLE {
-                            let s =
-                                crate::dml::stor_direct::cseg_open(rel.cast(), (&raw const e).cast(), ptr::null_mut())?;
-                            let step: Result<(), SiftError> = (|| {
-                                let unf = seg_is_unfrozen(
-                                    u32::from(e.kind),
-                                    u32::from(e.flags),
-                                    u32::from(e.format),
-                                    e.reserved,
-                                );
-                                v[1] = text_datum("columns")?;
-                                v[2] = e.ndocs as usize;
-                                v[3] = e.bytes as usize;
-                                v[4] = e.sb_lo as usize;
-                                v[5] = e.sb_hi as usize;
-                                v[6] = rd_at::<u32>(s, col_off::SEG_NSB) as usize;
-                                let live = crate::dml::stor_direct::cseg_live_rows(s)?;
-                                v[7] = e.ndocs.saturating_sub(live) as usize;
-                                v[8] = usize::from(e.format);
-                                v[9] = usize::from(unf);
-                                if unf {
-                                    let vr = crate::dml::stor_direct::version_range(&mut *s)?;
-                                    v[10] = vr.low as usize;
-                                    v[11] = vr.high as usize;
-                                }
-                                nl[10] = !unf;
-                                nl[11] = !unf;
-                                Ok(())
-                            })();
-                            let _ = crate::dml::stor_direct::cseg_close(s);
-                            step?;
+                            let mut seg = OpenSegment::open(&*rel, &e, None)?;
+                            let unf =
+                                seg_is_unfrozen(u32::from(e.kind), u32::from(e.flags), u32::from(e.format), e.reserved);
+                            v[1] = text_datum("columns")?;
+                            v[2] = e.ndocs as usize;
+                            v[3] = e.bytes as usize;
+                            v[4] = e.sb_lo as usize;
+                            v[5] = e.sb_hi as usize;
+                            v[6] = seg.get().nsb as usize;
+                            let live = crate::dml::stor_direct::cseg_live_rows(seg.as_ptr())?;
+                            v[7] = e.ndocs.saturating_sub(live) as usize;
+                            v[8] = usize::from(e.format);
+                            v[9] = usize::from(unf);
+                            if unf {
+                                let vr = crate::dml::stor_direct::version_range(seg.as_mut())?;
+                                v[10] = vr.low as usize;
+                                v[11] = vr.high as usize;
+                            }
+                            nl[10] = !unf;
+                            nl[11] = !unf;
                         } else {
                             let kind_str = if (u32::from(e.flags) & SIFT_TBL_SEG_TOMB as u32) != 0 {
                                 "tombstones"

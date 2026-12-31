@@ -197,13 +197,16 @@ impl Sealer {
         source: RowSource<'_>,
         version: Option<RowVersion>,
     ) -> Result<(), SiftError> {
-        let batch = self.batch;
+        // SAFETY: `self.batch` is owned by `self` and lives in `self.cx`.
+        let batch = unsafe { &mut *self.batch };
         self.pending = true;
         self.rows.with_row(tid, source, |row| push(batch, row, version))
     }
     pub(crate) fn add_row(&mut self, row: &mut SiftColRowC) -> Result<(), SiftError> {
+        // SAFETY: `self.batch` is owned by `self` and lives in `self.cx`.
+        let batch = unsafe { &mut *self.batch };
         self.pending = true;
-        push(self.batch, row, None)
+        push(batch, row, None)
     }
     /// Writes the rows of the superblock.
     pub(crate) fn flush(&mut self) -> Result<(), SiftError> {
@@ -255,10 +258,10 @@ impl Sealer {
         Ok(Some(seg))
     }
 }
-fn push(batch: *mut SiftColBatchC, row: &mut SiftColRowC, version: Option<RowVersion>) -> Result<(), SiftError> {
-    let row = ptr::from_mut(row).cast();
+fn push(batch: &mut SiftColBatchC, row: &mut SiftColRowC, version: Option<RowVersion>) -> Result<(), SiftError> {
+    let (batch, row) = (ptr::from_mut(batch).cast(), ptr::from_mut(row).cast());
     match version {
-        Some((xmin, cmin)) => host::batch_version(batch.cast(), row, xmin, cmin),
-        None => host::batch_add(batch.cast(), row),
+        Some((xmin, cmin)) => host::batch_version(batch, row, xmin, cmin),
+        None => host::batch_add(batch, row),
     }
 }

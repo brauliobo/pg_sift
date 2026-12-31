@@ -36,8 +36,7 @@ fn is_unfrozen(s: &CSiftSegEntry) -> bool {
 }
 fn read_group(rel: &HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftError> {
     let cx = small_mcxt(c"sift_table versions")?;
-    // SAFETY: `rel` is open, `cx` is new, and the segment closes before `cx` is dropped.
-    let mut seg = unsafe { OpenSegment::open(rel.as_ptr(), entry, cx.mcxt().as_ptr())? };
+    let mut seg = OpenSegment::open(rel, entry, Some(cx.mcxt()))?;
     let sbs: Vec<u32> = seg.units().iter().map(|u| u.id).collect();
     let sums = (0..sbs.len() as u32).map(|u| seg.version_summary(u)).collect::<Result<_, _>>()?;
     Ok(F1VerGroup { gen_id: entry.generation, sbs, sums })
@@ -91,8 +90,9 @@ impl SegmentVersions {
     fn segment(&mut self, group: usize) -> Result<&mut OpenSegment, SiftError> {
         if self.open.as_ref().is_none_or(|(g, _)| *g != group) {
             self.open = None;
-            // SAFETY: the relation stays open as long as the context of this value.
-            let seg = unsafe { OpenSegment::open(self.rel, &self.groups[group].entry, self.cxt) }?;
+            // SAFETY: the relation and context stay live for the lifetime of this value.
+            let seg =
+                OpenSegment::open(unsafe { &*self.rel }, &self.groups[group].entry, unsafe { self.cxt.as_ref() })?;
             return Ok(&mut self.open.insert((group, seg)).1);
         }
         self.open.as_mut().map(|(_, seg)| seg).ok_or_else(|| SiftError::invariant("no open segment"))

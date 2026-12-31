@@ -69,7 +69,7 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
         refresh(rel, st)?;
         if let Some((_, e)) = st.find_open_wbuf() {
             if e.generation == gen_id {
-                let (b, _) = extend_wbuf_rs(rel_ptr, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
+                let (b, _) = extend_wbuf_rs(rel, e.generation, e.header_blk, SIFT_TBL_PAGE_OVFDATA, !wide)?;
                 *slot = b;
             }
         }

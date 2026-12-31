@@ -139,7 +139,6 @@ pub mod dir_off {
     pub const SEGS: usize = 736;
 }
 pub(crate) mod col_off {
-    pub const SEG_NSB: usize = 312;
     pub const LEAF_STATS_SIZE: usize = 264;
 }
 pub mod scan_off {

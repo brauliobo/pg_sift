@@ -418,11 +418,11 @@ pub(crate) fn close_wbuf(rel: &HostRel, st: &F1TblRel, minpages: u32) -> Result<
     Ok(())
 }
 fn lock_buf_page_meta(
-    rel: *mut HostRel,
+    rel: &HostRel,
     blk: u32,
     lock_mode: c_int,
 ) -> Result<(c_int, Result<(*mut c_void, crate::table::f2::leaf_fast::PageMeta), SiftError>), SiftError> {
-    let buf = crate::table::f2::pg::read_locked(rel, blk, lock_mode)?;
+    let buf = crate::table::f2::pg::read_locked(rel.as_ptr(), blk, lock_mode)?;
     let res = (|| -> Result<(*mut c_void, crate::table::f2::leaf_fast::PageMeta), SiftError> {
         let page = crate::table::f2::pg::buffer_page(buf)?.page;
         let meta = crate::table::f2::leaf_fast::page_meta(page.cast())?;
@@ -431,7 +431,7 @@ fn lock_buf_page_meta(
     Ok((buf, res))
 }
 fn open_wbuf_tail(
-    rel: *mut HostRel,
+    rel: &HostRel,
     act_gen: u64,
     hdr_blk: u32,
     want_vblock: bool,
@@ -455,16 +455,17 @@ fn open_wbuf_tail(
     open_res
 }
 pub(super) fn extend_wbuf_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     act_gen: u64,
     hdr_blk: u32,
     flags: u16,
     want_vblock: bool,
 ) -> Result<(u32, u32), SiftError> {
+    let rel_ptr = rel.as_ptr();
     let Some((tail, _)) = open_wbuf_tail(rel, act_gen, hdr_blk, want_vblock)? else {
         return Ok((INVALID_BLOCK_NUMBER, 0));
     };
-    let lock_res = crate::table::f2::pg::lane_tail(rel, tail, act_gen)?;
+    let lock_res = crate::table::f2::pg::lane_tail(rel_ptr, tail, act_gen)?;
     let cur = lock_res.buffer;
     if cur == 0 {
         return Ok((INVALID_BLOCK_NUMBER, 0));
@@ -481,7 +482,8 @@ pub(super) fn extend_wbuf_rs(
     let mut lk = WbLink { flags, vblock: 0, header };
     let cb = if want_vblock { link_wb_cb as *mut u8 } else { link_tail_cb as *mut u8 };
     let cb_arg = if want_vblock { (&raw mut lk).cast() } else { ptr::null_mut() };
-    let next_buf = crate::table::f2::pg::lane_grow(rel, cb.cast(), cb_arg, hdr_blk, act_gen, lane as i32, cur)?.buffer;
+    let next_buf =
+        crate::table::f2::pg::lane_grow(rel_ptr, cb.cast(), cb_arg, hdr_blk, act_gen, lane as i32, cur)?.buffer;
     let blk = crate::table::f2::pg::buffer_page(next_buf)?.block;
     // SAFETY: `next_buf` was pinned and locked by `lane_grow`.
     unsafe { UnlockReleaseBuffer(next_buf) };
@@ -511,7 +513,7 @@ pub(crate) fn append(
                 refresh(rel, st)?;
                 let act = st.find_open_wbuf();
                 if let Some((_, e)) = act {
-                    let (blk, _) = extend_wbuf_rs(rel_ptr, e.generation, e.header_blk, 0, true)?;
+                    let (blk, _) = extend_wbuf_rs(rel, e.generation, e.header_blk, 0, true)?;
                     if blk != INVALID_BLOCK_NUMBER {
                         st.set_target(e.generation, blk, OVF_PAYLOAD as usize);
                         break;
@@ -545,7 +547,7 @@ pub(crate) fn append(
                 ptr::from_mut(upd).cast(),
             )?;
         }
-        let (buf, page_res) = lock_buf_page_meta(rel_ptr, cur_blk, BUFFER_LOCK_EXCLUSIVE)?;
+        let (buf, page_res) = lock_buf_page_meta(rel, cur_blk, BUFFER_LOCK_EXCLUSIVE)?;
         let put_res = (|| -> Result<Option<u64>, SiftError> {
             let (page, pm) = page_res?;
             let (is_new, ptype, pgen, pused) = (pm.is_new != 0, pm.kind as u16, pm.generation, pm.used as u32);

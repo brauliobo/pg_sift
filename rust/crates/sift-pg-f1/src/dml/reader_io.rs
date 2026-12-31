@@ -166,8 +166,8 @@ fn rdr_wide_read_rs(
     };
     Ok(())
 }
-fn prep_src_buf(cxt: *mut HostMemCtx, lbuf: &mut SiftSrcLeafBufC, n: u64) -> Result<SiftSrcBufC, SiftError> {
-    crate::dml::stor_direct::srcsel_leaf_buf(cxt, ptr::from_mut(lbuf).cast(), n)?;
+fn prep_src_buf(cxt: &HostMemCtx, lbuf: &mut SiftSrcLeafBufC, n: u64) -> Result<SiftSrcBufC, SiftError> {
+    crate::dml::stor_direct::srcsel_leaf_buf(cxt.as_ptr(), ptr::from_mut(lbuf).cast(), n)?;
     Ok(SiftSrcBufC { data: lbuf.data, isnull: lbuf.isnull, ovf: lbuf.ovf })
 }
 pub(crate) unsafe fn unit_part_col<'a>(unit: &SiftSrcUnitC, leaf: c_int) -> Option<(&'a mut TblPartRs, c_int)> {
@@ -178,11 +178,16 @@ pub(crate) unsafe fn unit_part_col<'a>(unit: &SiftSrcUnitC, leaf: c_int) -> Opti
 }
 fn srcsel_read_col(
     sel: &mut SiftSrcSelC,
-    unit: *mut crate::abi::ws::SiftColUnitC,
+    unit: &mut crate::dml::c_prims::CSiftColUnitRaw,
     col: c_int,
 ) -> Result<CSiftColVecRaw, SiftError> {
     let mut v = CSiftColVecRaw::default();
-    crate::dml::stor_direct::srcsel_read(i64::from(col), ptr::from_mut(sel).cast(), unit, (&raw mut v).cast())?;
+    crate::dml::stor_direct::srcsel_read(
+        i64::from(col),
+        ptr::from_mut(sel).cast(),
+        ptr::from_mut(unit).cast(),
+        (&raw mut v).cast(),
+    )?;
     Ok(v)
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
@@ -206,7 +211,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 let esz = sift_src_vtype_size[lf.vtype as usize];
                 if !lf.path.is_null() || lf.parent >= 0 {
                     let nw = n.div_ceil(64);
-                    let sb = prep_src_buf(t.cxt, &mut t.buf[lf_i], n as u64)?;
+                    let sb = prep_src_buf(&*t.cxt, &mut t.buf[lf_i], n as u64)?;
                     opt_slice_mut(sb.data, (n + SIFT_SRC_PAD) * esz).fill(0);
                     opt_slice_mut(sb.isnull, n).fill(1);
                     let ovf_sl = opt_slice_mut(sb.ovf, nw);
@@ -241,7 +246,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 if lf.wide {
                     return rdr_wide_read_rs(t, lf_i, None, None, n, d, isn, vec_r);
                 }
-                let sb = prep_src_buf(t.cxt, &mut t.buf[lf_i], n as u64)?;
+                let sb = prep_src_buf(&*t.cxt, &mut t.buf[lf_i], n as u64)?;
                 let data_bytes = opt_slice_mut(sb.data, (n + SIFT_SRC_PAD) * esz);
                 data_bytes.fill(0);
                 *vec_r = SiftSrcVecC { data: sb.data.cast_const(), n: n as i64, ..Default::default() };
@@ -294,10 +299,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 return Ok(());
             }
             if cstr_str(lf.name.as_ptr()) == "#present" {
-                let v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
+                let v = srcsel_read_col(&mut t.sel, &mut p.unit, col)?;
                 let vc = &*(&raw const v).cast::<SiftColVecC>();
                 let vn = v.n as usize;
-                let sb = prep_src_buf(t.cxt, &mut t.buf[lf_i], vn as u64)?;
+                let sb = prep_src_buf(&*t.cxt, &mut t.buf[lf_i], vn as u64)?;
                 let b_data_p: *mut i64 = sb.data.cast();
                 let b_data_sl = opt_slice_mut(b_data_p, vn + SIFT_SRC_PAD);
                 let b_isn_sl = opt_slice_mut(sb.isnull, vn);
@@ -318,7 +323,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
             }
             if !lf.wide && !t.sel.compact {
                 let lane_n = crate::dml::stor_direct::col_lane_n(i64::from(col), (&raw mut p.unit).cast())?;
-                let mut sbuf = prep_src_buf(t.cxt, &mut t.buf[lf_i], lane_n)?;
+                let mut sbuf = prep_src_buf(&*t.cxt, &mut t.buf[lf_i], lane_n)?;
                 crate::dml::stor_direct::srcsel_read_lane(
                     i64::from(col),
                     (&raw mut t.sel).cast(),
@@ -330,12 +335,12 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 )?;
                 return Ok(());
             }
-            let mut v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
+            let mut v = srcsel_read_col(&mut t.sel, &mut p.unit, col)?;
             let vc = &*(&raw const v).cast::<SiftColVecC>();
             if lf.wide && !(t.raw[lf_i] && !vc.dict.is_null()) {
                 return rdr_wide_read_rs(t, lf_i, Some(p), Some(vc), v.n as usize, 0, false, vec_r);
             }
-            let mut sbuf = prep_src_buf(t.cxt, &mut t.buf[lf_i], u64::from(v.n))?;
+            let mut sbuf = prep_src_buf(&*t.cxt, &mut t.buf[lf_i], u64::from(v.n))?;
             crate::dml::stor_direct::srcsel_fill(
                 (&raw mut t.sel).cast(),
                 ptr::from_ref(lf).cast(),

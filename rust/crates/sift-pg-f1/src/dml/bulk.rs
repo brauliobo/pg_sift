@@ -99,8 +99,7 @@ impl<'r> BulkWriter<'r> {
             }
             if target.kinds && u32::from(seg.format) < SIFT_COL_FORMAT_KINDS as u32 {
                 let _cx = self.out.enter();
-                // SAFETY: `old` is open.
-                if cseg_kinds_exact(unsafe { OpenSegment::open(old.as_ptr(), seg, ptr::null_mut())? }.as_ptr())? == 0 {
+                if cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_ptr())? == 0 {
                     return Ok(false);
                 }
             }
@@ -114,9 +113,9 @@ impl<'r> BulkWriter<'r> {
         keep: &mut impl FnMut(&CSiftTblRowVer) -> Result<bool, SiftError>,
     ) -> Result<(), SiftError> {
         let cx = mcxt_create_default(ptr::null_mut())?;
-        // SAFETY: the context is new and outlives the segment and the batch; `old` is open.
-        let (_own, _cx, seg) =
-            unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx), OpenSegment::open(old.as_ptr(), seg, cx)?) };
+        // SAFETY: the context is new and outlives the segment and the batch.
+        let (_own, _cx, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx), &*cx) };
+        let seg = OpenSegment::open(old, seg, Some(cx_ref))?;
         let batch: *mut SiftColBatchC = host::batch_create(cx, seg.get().schema.cast_mut().cast())?.cast();
         for unit in 0..seg.get().nsb {
             cseg_decode_unit(seg.as_ptr(), batch.cast(), u64::from(unit))?;
