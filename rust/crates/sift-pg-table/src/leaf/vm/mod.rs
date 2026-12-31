@@ -49,6 +49,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::{SIFT_CDLA_KNOWN, SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_shm::RelFileLocator;
+use sift_table_am::vm_plan::SIFT_VM_WORDS_PER_PAGE;
 use sift_table_am::vm_sweep::SIFT_VM_LOCK_SLOTS;
 const SIFT_PAGE_HEADER_SIZE: usize = 24;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
@@ -428,37 +429,36 @@ pub unsafe fn vmc_clear_one_try(
     }
     Ok(())
 }
-pub(crate) struct VmClearRangesCtx {
+/// Clears ranges of the visibility map and keeps the page of the map that it changed last pinned.
+pub(crate) struct VmClear {
     rel: *mut HostRel,
     vmbuf: c_int,
 }
-pub unsafe fn vmc_clear_ranges_begin_try(
-    rel: *mut HostRel,
-    ctx_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 4, ..Default::default() })?;
-    let ctx = Box::into_raw(Box::new(VmClearRangesCtx { rel, vmbuf: 0 }));
-    *ctx_out = ctx.cast();
-    Ok(())
+impl VmClear {
+    /// # Safety
+    /// `rel` stays open while the value lives.
+    pub(crate) unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
+        vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 4, ..Default::default() })?;
+        Ok(Self { rel, vmbuf: 0 })
+    }
+    /// Clears the bits of the page that holds block `base`. False when the map ends before that page.
+    pub(crate) fn page(&mut self, base: u64, words: &[u64; SIFT_VM_WORDS_PER_PAGE]) -> Result<bool, SiftError> {
+        let mut io = CSiftF2PgIo {
+            p0: self.rel.cast(),
+            p1: (&raw mut self.vmbuf).cast(),
+            cp0: words.as_ptr().cast(),
+            u0: base,
+            a: 5,
+            ..Default::default()
+        };
+        vm_op(&mut io)?;
+        Ok(io.b0)
+    }
 }
-pub unsafe fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) -> bool {
-    let c = unsafe { &mut *arg.cast::<VmClearRangesCtx>() };
-    let mut io = CSiftF2PgIo {
-        p0: c.rel.cast(),
-        p1: (&raw mut c.vmbuf).cast(),
-        cp0: words.cast(),
-        u0: base,
-        a: 5,
-        ..Default::default()
-    };
-    vm_op(&mut io).is_ok() && io.b0
-}
-pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
-    let Some(mut c) = (unsafe { sift_pg_base::guard::take_raw_box(arg) }) else {
-        return;
-    };
-    if c.vmbuf != 0 {
-        let _ = vm_op(&mut CSiftF2PgIo { p0: c.rel.cast(), p1: (&raw mut c.vmbuf).cast(), a: 6, ..Default::default() });
+impl Drop for VmClear {
+    fn drop(&mut self) {
+        let vmbuf = (&raw mut self.vmbuf).cast();
+        let _ = vm_op(&mut CSiftF2PgIo { p0: self.rel.cast(), p1: vmbuf, a: 6, ..Default::default() });
     }
 }
 fn orphan_attach() -> bool {

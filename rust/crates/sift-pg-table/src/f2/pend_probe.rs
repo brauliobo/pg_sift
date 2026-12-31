@@ -1,5 +1,6 @@
 use crate::common::cstr_str;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_am::cache_util_engine::{
     classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen, vm_clear_ranges_page_batches,
@@ -31,24 +32,18 @@ pub fn sift_rs_f2_vm_clear_stripes(ranges: &[CClearRange]) -> u32 {
     let pairs: Vec<(u32, u32)> = rs.iter().map(|r| (r.lo, r.hi)).collect();
     vm_clear_ranges_stripe_mask(&pairs)
 }
-pub unsafe fn sift_rs_f2_vm_clear_pages(
+/// Calls `clear` for every page of the map that `ranges` touch, until it returns false because the map ends.
+pub fn sift_rs_f2_vm_clear_pages(
     ranges: &[CClearRange],
-    apply_cb: Option<unsafe fn(*mut c_void, u64, *const u64) -> bool>,
-    ctx: *mut c_void,
-) {
-    unsafe {
-        let rs = ranges;
-        let pairs: Vec<(u32, u32)> = rs.iter().map(|r| (r.lo, r.hi)).collect();
-        let batches = vm_clear_ranges_page_batches(&pairs);
-        if let Some(cb) = apply_cb {
-            for (base, words) in batches {
-                let _: [u64; SIFT_VM_WORDS_PER_PAGE] = words;
-                if !cb(ctx, base, words.as_ptr()) {
-                    break;
-                }
-            }
+    mut clear: impl FnMut(u64, &[u64; SIFT_VM_WORDS_PER_PAGE]) -> Result<bool, SiftError>,
+) -> Result<(), SiftError> {
+    let pairs: Vec<(u32, u32)> = ranges.iter().map(|r| (r.lo, r.hi)).collect();
+    for (base, words) in vm_clear_ranges_page_batches(&pairs) {
+        if !clear(base, &words)? {
+            break;
         }
     }
+    Ok(())
 }
 pub unsafe fn classify_idx_opt_raw(
     name: *const c_char,

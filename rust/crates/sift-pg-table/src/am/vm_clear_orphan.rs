@@ -32,8 +32,8 @@ pub struct CSiftVmOrphanSeen {
     pub made: u64,
 }
 use crate::leaf::vm::{
-    vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb, vmc_clear_ranges_begin_try,
-    vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db, vmo_relid, vmo_visit,
+    VmClear, vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_lock_stripe_try, vmo_ensure, vmo_my_db, vmo_relid,
+    vmo_visit,
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
@@ -181,11 +181,10 @@ pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut sift_abi::HostRel, ranges: *mut
                     vm_lock_writer(rel, s)?;
                 }
             }
-            let mut ctx = ptr::null_mut();
-            vmc_clear_ranges_begin_try(rel, &mut ctx)?;
-            sift_rs_f2_vm_clear_pages(opt_slice(ranges.cast(), merged.max(0) as usize), Some(vmc_clear_page_cb), ctx);
-            vmc_clear_ranges_end(ctx.cast());
-            Ok(())
+            let mut map = VmClear::begin(rel)?;
+            sift_rs_f2_vm_clear_pages(opt_slice(ranges.cast(), merged.max(0) as usize), |base, words| {
+                map.page(base, words)
+            })
         });
     }
 }
