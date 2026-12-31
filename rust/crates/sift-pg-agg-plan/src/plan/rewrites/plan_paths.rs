@@ -383,7 +383,7 @@ pub fn add_join_path_impl(
         {
             ap.spec.may_raise = false;
         } else {
-            let (fuse_ok, dr) = crate::plan::fuse::api::fuse_plan_ok_impl(root.cast(), &raw const ap.spec)?;
+            let (fuse_ok, dr) = crate::plan::fuse::api::fuse_plan_ok_impl(ap.inputs().planner, &ap.spec)?;
             ap.spec.date_range_raises = dr;
             ap.spec.may_raise = !fuse_ok;
         }

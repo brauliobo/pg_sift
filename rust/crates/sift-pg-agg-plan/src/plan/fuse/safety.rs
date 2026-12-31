@@ -7,8 +7,7 @@ use sift_host::SiftError;
 use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT, FS_AGG_VAR_SAMP,
     FS_OID_FLOAT4, FS_OID_FLOAT8, FS_SDB_OK, FS_SVD_ARITH, FS_SVD_NUM_EXPR, FS_SVD_PG_EXPR, FuseAggIr, FuseColIr,
-    FuseElemIr, FuseSafetyHost, FuseSourceBoundsOut, FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok,
-    fuse_run_const_params, fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
+    FuseElemIr, FuseSafetyHost, FuseSourceBoundsOut, FuseSpecSummary,
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -66,13 +65,15 @@ const fn agg_from_c(a: &CSiftAggCall) -> FuseAggIr {
         kind: a.kind,
     }
 }
-struct PgFuseHost {
-    ctx: *const api::CFuseCtx,
-    spec: *const CSiftAggSpec,
-    root: *const HostPlannerInfo,
-    fact_spec: *const CSiftAggSpec,
+pub(super) struct PgFuseHost<'a> {
+    pub(super) ctx: &'a api::CFuseCtx,
+    pub(super) spec: Option<&'a CSiftAggSpec>,
+    pub(super) fact_spec: Option<&'a CSiftAggSpec>,
 }
-impl PgFuseHost {
+impl PgFuseHost<'_> {
+    fn spec(&self) -> Result<&CSiftAggSpec, SiftError> {
+        self.spec.ok_or_else(|| SiftError::invariant("missing aggregate specification for fusion"))
+    }
     fn raises(
         &self,
         kind: i64,
@@ -102,8 +103,12 @@ impl PgFuseHost {
         let [raises, _] = self.raises(i64::from(kind), root.cast(), node, false)?;
         Ok(raises)
     }
-    fn plan_ok(&self, root: *const HostPlannerInfo) -> Result<(bool, bool), SiftError> {
-        let s = unsafe { &*self.spec };
+    pub(super) fn plan_ok(
+        &self,
+        root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    ) -> Result<(bool, bool), SiftError> {
+        let s = self.spec()?;
+        let root: *const HostPlannerInfo = root.map_or(core::ptr::null(), |r| r.as_ptr().cast());
         let mut date_raises = false;
         if s.affine
             || self.expr_bad(1, root, s.vqual.cast())?
@@ -170,8 +175,8 @@ impl PgFuseHost {
         }
         Ok((true, date_raises))
     }
-    fn group_order_raises(&self) -> Result<bool, SiftError> {
-        let s = unsafe { &*self.spec };
+    pub(super) fn group_order_raises(&self) -> Result<bool, SiftError> {
+        let s = self.spec()?;
         if s.nord <= 0 {
             return Ok(false);
         }
@@ -186,7 +191,7 @@ impl PgFuseHost {
             let mut user_compared = false;
             unsafe {
                 sift_pg_base::host_result!(api::sift_fuse_ordering(
-                    (&raw const s.ord_expr) as *mut *const sift_abi::PgList,
+                    &mut s.ord_expr.cast_const().cast(),
                     &mut (i as i64),
                     &mut user_compared,
                     operators.as_mut_ptr(),
@@ -200,10 +205,10 @@ impl PgFuseHost {
         Ok(false)
     }
 }
-impl FuseSafetyHost for PgFuseHost {
+impl FuseSafetyHost for PgFuseHost<'_> {
     fn spec_summary(&mut self, check_arm: bool) -> Result<FuseSpecSummary, SiftError> {
-        let s = unsafe { &*self.spec };
-        let (plan_ok, plan_dr) = if check_arm { (true, false) } else { self.plan_ok(core::ptr::null())? };
+        let s = self.spec()?;
+        let (plan_ok, plan_dr) = if check_arm { (true, false) } else { self.plan_ok(None)? };
         let group_order_bad = self.group_order_raises()?;
         let has_ext = !s.ext.is_null();
         let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
@@ -262,7 +267,7 @@ impl FuseSafetyHost for PgFuseHost {
         })
     }
     fn spec_cols(&mut self, rcol_only: bool) -> Result<Vec<FuseColIr>, SiftError> {
-        let s = unsafe { &*self.spec };
+        let s = self.spec()?;
         let mut out = Vec::new();
         if rcol_only {
             if !s.ext.is_null() {
@@ -314,12 +319,12 @@ impl FuseSafetyHost for PgFuseHost {
         Ok(out)
     }
     fn spec_aggs(&mut self) -> Result<Vec<FuseAggIr>, SiftError> {
-        let s = unsafe { &*self.spec };
+        let s = self.spec()?;
         let aggs = &*s.calls;
         Ok(aggs.iter().map(agg_from_c).collect())
     }
     fn spec_elems(&mut self) -> Result<Vec<FuseElemIr>, SiftError> {
-        let s = unsafe { &*self.spec };
+        let s = self.spec()?;
         if s.ext.is_null() {
             return Ok(Vec::new());
         }
@@ -365,10 +370,9 @@ impl FuseSafetyHost for PgFuseHost {
         Ok(unconditional)
     }
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
-        if self.spec.is_null() || self.fact_spec.is_null() {
+        let (Some(s), Some(fs)) = (self.spec, self.fact_spec) else {
             return Ok(None);
-        }
-        let (s, fs) = unsafe { (&*self.spec, &*self.fact_spec) };
+        };
         if !s.parts.is_empty() || s.ext.is_null() || fs.ext.is_null() {
             return Ok(None);
         }
@@ -474,93 +478,5 @@ impl FuseSafetyHost for PgFuseHost {
             }
         }
         Ok((arm_ext, init_ext, init_set))
-    }
-}
-pub(super) unsafe fn fuse_run_op(
-    mode: u8,
-    arg0: u32,
-    arg1: c_int,
-    b0: bool,
-    b1: bool,
-    spec: *const CSiftAggSpec,
-    root: *const HostPlannerInfo,
-    fact_spec: *const CSiftAggSpec,
-    ctx: *const api::CFuseCtx,
-    bool_out: *mut bool,
-    bool2_out: *mut bool,
-    u8_out: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if mode == 5 {
-            let ans = fuse_cursor_exec_check(
-                (arg0 & 1) != 0,
-                (arg0 & 2) != 0,
-                (arg0 & 4) != 0,
-                (arg0 & 8) != 0,
-                (arg0 & 16) != 0,
-                (arg0 & 32) != 0,
-                (arg0 & 64) != 0,
-            );
-            if let Some(o) = bool_out.as_mut() {
-                *o = ans;
-            }
-            return Ok(());
-        }
-        let mut host = PgFuseHost { ctx, spec, root, fact_spec };
-        match mode {
-            0 => {
-                let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-                if let Some(o) = bool2_out.as_mut() {
-                    *o = skip_kids;
-                }
-            }
-            1 => {
-                let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-            }
-            2 => {
-                let flags = fuse_run_plan_paths(&mut host)?;
-                if let Some(o) = u8_out.as_mut() {
-                    *o = flags;
-                }
-            }
-            3 => {
-                let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-                if let Some(o) = u8_out.as_mut() {
-                    *o = mask;
-                }
-            }
-            4 => {
-                let ok = fuse_run_const_params(&mut host, b0, b1)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-            }
-            6 => {
-                let (ok, dr) = host.plan_ok(host.root)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-                if let Some(o) = bool2_out.as_mut() {
-                    *o = dr;
-                }
-            }
-            7 => {
-                let raises = host.group_order_raises()?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 }

@@ -308,8 +308,7 @@ fn pt_ext_dispatch(
                 ap.spec.date_range_raises = false;
                 ap.spec.fuse_paths_flags = 0;
                 if ok {
-                    let (quiet, range_raises) =
-                        fuse_plan_ok_impl(super::node_ptr(ap.inputs().planner).cast(), &raw const ap.spec)?;
+                    let (quiet, range_raises) = fuse_plan_ok_impl(ap.inputs().planner, &ap.spec)?;
                     ap.spec.may_raise = !quiet;
                     ap.spec.date_range_raises = range_raises;
                 } else {
