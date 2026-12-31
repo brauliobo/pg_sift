@@ -144,9 +144,11 @@ impl F1IndexBuild {
             unsafe { sift_rs_scope_resolve(&*heap, &*index, true, SIFT_JOURNAL_EMPTY) }?;
         }
         if unsafe { sift_col_track_on(index) } {
-            check_host_st(unsafe { sift_rs_col_log_create(index, &mut eb2) }, &eb2)?;
-            sift_rs_col_track_install(heap, index, self.concurrent)?;
-            unsafe { conn_build_impl(heap, index)? };
+            unsafe {
+                check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
+                sift_rs_col_track_install(heap, index, self.concurrent)?;
+                conn_build_impl(heap, index)?;
+            }
         } else {
             unsafe { pg::col_track_reconcile(index.cast()) }?;
         }

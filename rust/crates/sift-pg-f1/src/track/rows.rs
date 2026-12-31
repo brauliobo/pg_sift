@@ -1,12 +1,16 @@
-use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
-use crate::track::{
-    INVALID_OID, TrackTriggerEventC, oid_is_valid, sift_r3_trk_index_close, sift_r3_trk_index_get_relation,
-    sift_r3_trk_index_open, sift_r3_trk_table_close,
+use super::row_changes::{
+    rows_finish_row_trigger, rows_index_live, rows_orphan_fired, rows_quarantine_skips, rows_register_hooks,
+    rows_stmt_superseded, rows_table_open, rows_test_no_supersede, rows_test_no_track, rows_trigger_index,
+    rows_trigger_protocol_err, trk_index_open,
 };
+use super::transaction_hooks::sift_r3_trk_index_get_relation;
+use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
+use crate::root::am::sift_col_ends_rows;
+use crate::track::{INVALID_OID, TrackTriggerEventC, oid_is_valid};
+use core::cell::RefCell;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::HostCallInfo;
 use sift_host::SiftError;
-use sift_pg_base::backend_cell::PgBackendRaw;
 struct RowMemoState {
     trigger: u32,
     index: u32,
@@ -19,124 +23,113 @@ impl RowMemoState {
         Self { trigger: INVALID_OID, index: INVALID_OID, index_hash: [0, 0], live: false, hooked: false }
     }
 }
-static ROW_MEMO: PgBackendRaw<RowMemoState> = PgBackendRaw::new(RowMemoState::new());
-use super::transaction_hooks::{
-    sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired, sift_r3_rows_quarantine_skips,
-    sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded, sift_r3_rows_table_open, sift_r3_rows_test_no_supersede,
-    sift_r3_rows_test_no_track, sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
-};
-use crate::root::am::sift_col_ends_rows;
-unsafe extern "C" {
-    fn sift_col_f1_unpack_trigger(fcinfo: *mut core::ffi::c_void, ev: *mut TrackTriggerEventC);
+sift_pg_base::pg_backend_local! {
+    static ROW_MEMO: RefCell<RowMemoState> = const { RefCell::new(RowMemoState::new()) };
 }
-pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut core::ffi::c_void) -> u64 {
-    unsafe {
-        let mut ev = TrackTriggerEventC::default();
-        sift_col_f1_unpack_trigger(fcinfo, &raw mut ev);
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_f1_track_old_rows(&raw const ev, eb));
-    }
-    0
+pub extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
+    ROW_MEMO.with(|cell| {
+        let mut m = cell.borrow_mut();
+        let slot = usize::from(is_indexrelid);
+        if hashvalue == 0 || hashvalue == m.index_hash[slot] {
+            m.trigger = INVALID_OID;
+        }
+    });
 }
-pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
-    let m = unsafe { &mut *ROW_MEMO.as_ptr() };
-    let slot = usize::from(is_indexrelid);
-    if hashvalue == 0 || hashvalue == m.index_hash[slot] {
-        m.trigger = INVALID_OID;
-    }
+fn tg_rel(ev: &TrackTriggerEventC) -> Result<&sift_abi::HostRel, SiftError> {
+    ev.tg_relation().ok_or_else(|| SiftError::invalid("null trigger relation"))
 }
 fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
-    unsafe {
-        if sift_r3_rows_test_no_track() {
-            return Ok(());
+    if rows_test_no_track() {
+        return Ok(());
+    }
+    let (hooked, cur_trigger) = ROW_MEMO.with(|cell| {
+        let m = cell.borrow();
+        (m.hooked, m.trigger)
+    });
+    if !hooked {
+        rows_register_hooks()?;
+        ROW_MEMO.with(|cell| cell.borrow_mut().hooked = true);
+    }
+    if cur_trigger != ev.tg_oid {
+        let (idx, hash, live) = rows_trigger_index(ev.tg_oid)?;
+        if !oid_is_valid(idx) {
+            rows_orphan_fired()?;
         }
-        let m = &mut *ROW_MEMO.as_ptr();
-        if !m.hooked {
-            sift_r3_rows_register_hooks()?;
-            m.hooked = true;
-        }
-        if m.trigger != ev.tg_oid {
-            let (idx, hash, live) = sift_r3_rows_trigger_index(ev.tg_oid)?;
+        ROW_MEMO.with(|cell| {
+            let mut m = cell.borrow_mut();
             m.index = idx;
             m.index_hash = hash;
             m.live = live;
-            if !oid_is_valid(idx) {
-                sift_r3_rows_orphan_fired()?;
-            }
             m.trigger = ev.tg_oid;
-        }
-        if !m.live {
-            return Ok(());
-        }
-        let index = sift_r3_trk_index_open(m.index, ROW_EXCLUSIVE_LOCK)?;
-        let body_res: Result<(), SiftError> = (|| {
-            if sift_r3_rows_quarantine_skips(index) {
-                return Ok(());
-            }
-            sift_r3_rows_finish_row_trigger(
-                index,
-                ev.tg_relation,
-                ev.tg_trigtuple,
-                ev.hot_new,
-                ev.trig_is_heap_only,
-                ev.trig_blk,
-                ev.trig_off,
-            )
-        })();
-        sift_r3_trk_index_close(index, 0);
-        body_res
+        });
+    }
+    let (live, index_oid) = ROW_MEMO.with(|cell| {
+        let m = cell.borrow();
+        (m.live, m.index)
+    });
+    if !live {
+        return Ok(());
+    }
+    let index = trk_index_open(index_oid, ROW_EXCLUSIVE_LOCK)?;
+    if rows_quarantine_skips(index.rel()) {
+        return Ok(());
+    }
+    let tg_rel = tg_rel(ev)?;
+    rows_finish_row_trigger(
+        index.rel(),
+        tg_rel,
+        ev.tg_trigtuple(),
+        ev.hot_new,
+        ev.trig_is_heap_only,
+        ev.trig_blk,
+        ev.trig_off,
+    )
+}
+fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
+    if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
+        return track_row_impl(ev);
+    }
+    if !ev.called_as_trigger || !ev.fired_after || ev.fired_for_row || !ev.has_oldtable {
+        return rows_trigger_protocol_err();
+    }
+    let (indexoid, _, _) = rows_trigger_index(ev.tg_oid)?;
+    if !oid_is_valid(indexoid) {
+        rows_orphan_fired()?;
+    }
+    if !rows_index_live(indexoid)? {
+        return Ok(());
+    }
+    let heapoid = sift_r3_trk_index_get_relation(indexoid)?;
+    if heapoid != ev.tg_relid && !unsafe { sift_col_ends_rows(heapoid) } {
+        return Ok(());
+    }
+    let index = trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK)?;
+    if rows_quarantine_skips(index.rel()) || rows_test_no_track() {
+        return Ok(());
+    }
+    let tg_rel = tg_rel(ev)?;
+    let opened_heap = if heapoid == ev.tg_relid { None } else { Some(rows_table_open(heapoid, ROW_EXCLUSIVE_LOCK)?) };
+    let heap = opened_heap.as_ref().map_or(tg_rel, |h| h.rel());
+    let mut superseded = rows_stmt_superseded(index.rel(), heap, tg_rel, ev.tg_updatedcols(), ev.fired_by_update)?;
+    if rows_test_no_supersede() {
+        superseded = false;
+    }
+    unsafe {
+        crate::leaf::pg::col_track_old_keys(
+            index.rel().as_ptr().cast(),
+            heap.as_ptr().cast(),
+            tg_rel.as_ptr().cast(),
+            ev.tg_oldtable().cast(),
+            !superseded,
+        )
     }
 }
-pub unsafe fn sift_rs_col_f1_track_old_rows(ev: *const TrackTriggerEventC, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut HostCallInfo) -> u64 {
     unsafe {
-        crate::guard::run_ffi(eb, || {
-            let ev = &*ev;
-            if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
-                return track_row_impl(ev);
-            }
-            if !ev.called_as_trigger || !ev.fired_after || ev.fired_for_row || !ev.has_oldtable {
-                return sift_r3_rows_trigger_protocol_err();
-            }
-            let (indexoid, _, _) = sift_r3_rows_trigger_index(ev.tg_oid)?;
-            if !oid_is_valid(indexoid) {
-                sift_r3_rows_orphan_fired()?;
-            }
-            if !sift_r3_rows_index_live(indexoid)? {
-                return Ok(());
-            }
-            let heapoid = sift_r3_trk_index_get_relation(indexoid)?;
-            if heapoid != ev.tg_relid && !sift_col_ends_rows(heapoid) {
-                return Ok(());
-            }
-            let index = sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK)?;
-            let (mut heap, mut opened_heap) = (ptr::null_mut(), false);
-            let body_res: Result<(), SiftError> = (|| {
-                if sift_r3_rows_quarantine_skips(index) || sift_r3_rows_test_no_track() {
-                    return Ok(());
-                }
-                if heapoid == ev.tg_relid {
-                    heap = ev.tg_relation.cast();
-                } else {
-                    heap = sift_r3_rows_table_open(heapoid, ROW_EXCLUSIVE_LOCK)?;
-                    opened_heap = true;
-                }
-                let mut superseded =
-                    sift_r3_rows_stmt_superseded(index, heap, ev.tg_relation, ev.tg_updatedcols, ev.fired_by_update)?;
-                if sift_r3_rows_test_no_supersede() {
-                    superseded = false;
-                }
-                crate::leaf::pg::col_track_old_keys(
-                    index.cast(),
-                    heap.cast(),
-                    ev.tg_relation.cast(),
-                    ev.tg_oldtable.cast(),
-                    !superseded,
-                )
-            })();
-            if opened_heap {
-                sift_r3_trk_table_close(heap, 0);
-            }
-            sift_r3_trk_index_close(index, 0);
-            body_res
-        })
+        let ev = TrackTriggerEventC::unpack(fcinfo);
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            crate::guard::run_ffi(eb, || track_old_rows_impl(&ev))
+        });
     }
+    0
 }

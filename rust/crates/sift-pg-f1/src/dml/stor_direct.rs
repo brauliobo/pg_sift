@@ -110,7 +110,6 @@ stor_fns! {
         sift_pg_base::guard::result_out(0i64, |output| sift_rs_cseg_bulkdelete(seg, cb, cbstate, stats, output)).map(|out| out as u64);
     pub cseg_live(seg: *mut sift_pg_col::host::types::SiftColSegmentC, bits: *mut u64, u: u64) -> () => cseg_live_impl(seg, u as u32, bits);
     pub cseg_unit_keys(seg: *mut sift_pg_col::host::types::SiftColSegmentC, keys: *mut u64, u: u64) -> () => sift_rs_cseg_unit_keys(seg, u as u32, keys);
-    pub col_track_rechain(relid: u64) -> () => sift_rs_col_track_rechain(relid as u32);
     pub col_key_attr(heap: *mut sift_abi::HostRel, attno: i16, schema: *const sift_abi::handles::SiftColSchema, column: *const crate::table::col::api::SiftColDef) -> bool =>
         sift_pg_base::guard::result_out(false, |output| sift_rs_col_key_attr(heap, attno, schema.cast(), column, output));
     pub cseg_preagg_bytes(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_preagg_bytes(seg, out));
@@ -132,6 +131,10 @@ stor_fns! {
     pub cbatch_row(b: *const crate::core::SiftColBatchC, row: *mut crate::core::batch::SiftColRowC, r: u64) -> () => { sift_cbatch_row(b, r as u32, row); Ok(()) };
     pub col_drop_batches(src: *mut crate::abi::src::SiftColSourceC, sb_lo: u64, sb_hi: u64) -> () => { sift_col_drop_batches(src, sb_lo as u32, sb_hi as u32); Ok(()) };
     pub f1_unit_rows(unit: *mut crate::abi::ws::SiftColUnitC) -> u64 => sift_pg_base::guard::result_out(-1i32, |out| sift_rs_f1_unit_rows(unit, out)).map(|out| i64::from(out) as u64);
+}
+
+pub fn col_track_rechain(relid: u64) -> Result<(), SiftError> {
+    sift_rs_col_track_rechain(relid as u32)
 }
 
 pub fn alloc_directory(count: i64) -> Result<*mut u8, SiftError> {

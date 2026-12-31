@@ -1,17 +1,25 @@
-use crate::guard::opt_slice;
-use crate::track::{
-    INVALID_OID, INVALID_XID, TrackTriggerC, oid_is_valid, sift_r3_trk_now_us, sift_r3_trk_recovery_in_progress,
-    xid_is_valid,
+use super::orphan_queue::{
+    drop_ask_orphans, drop_cci, drop_clean_heap_orphans, drop_cond_lock_delete, drop_delete_trigger,
+    drop_finish_concurrent, drop_finish_keystore, drop_init_callbacks, drop_list_orphans, drop_on_dropping,
+    drop_rel_exists, drop_stmt_start_ts, drop_test_gate_and_mutant, drop_top_xid, drop_top_xid_if_any, drop_track_func,
+    drop_worker_enter, drop_xact_is_pre_end,
 };
+use super::orphan_worker::{
+    drop_convert_impl, drop_worker_drop_one, drop_worker_leave, drop_worker_list_orphans_tx, drop_worker_nap,
+    drop_worker_wait_xids,
+};
+use super::transaction_hooks::{sift_r3_trk_now_us, sift_r3_trk_recovery_in_progress};
+use crate::abi::consts::XACT_EVENT_ABORT;
+use crate::pg::externs::sift_catalog_write_ok;
+use crate::track::{INVALID_OID, INVALID_XID, oid_is_valid, xid_is_valid};
+use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::backend_cell::PgBackendRaw;
 use std::collections::HashSet;
 const ORPHAN_RETRY_MAX_US: i64 = 30 * 1_000_000;
 const ORPHAN_NAP_START_MS: i32 = 25;
 const ORPHAN_NAP_CAP_MS: i32 = 250;
-use crate::abi::consts::XACT_EVENT_ABORT;
 struct DropState {
     loaded_stmt: i64,
     concurrent_index: u32,
@@ -22,228 +30,196 @@ impl DropState {
         Self { loaded_stmt: 0, concurrent_index: INVALID_OID, concurrent_heap: INVALID_OID }
     }
 }
-static DROP_ST: PgBackendRaw<DropState> = PgBackendRaw::new(DropState::new());
-use super::transaction_hooks::{
-    sift_r3_drop_ask_orphans, sift_r3_drop_cci, sift_r3_drop_clean_heap_orphans, sift_r3_drop_cond_lock_delete,
-    sift_r3_drop_convert_impl, sift_r3_drop_delete_trigger, sift_r3_drop_finish_concurrent,
-    sift_r3_drop_finish_keystore, sift_r3_drop_init_callbacks, sift_r3_drop_list_orphans, sift_r3_drop_on_dropping,
-    sift_r3_drop_rel_exists, sift_r3_drop_stmt_start_ts, sift_r3_drop_test_gate_and_mutant, sift_r3_drop_top_xid,
-    sift_r3_drop_top_xid_if_any, sift_r3_drop_track_func, sift_r3_drop_worker_check_done, sift_r3_drop_worker_drop_one,
-    sift_r3_drop_worker_enter, sift_r3_drop_worker_leave, sift_r3_drop_worker_list_orphans_tx, sift_r3_drop_worker_nap,
-    sift_r3_drop_worker_take_work, sift_r3_drop_worker_wait_xids, sift_r3_drop_xact_is_pre_end,
-};
-use crate::pg::externs::sift_catalog_write_ok;
-pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
-    unsafe {
-        if sift_r3_trk_recovery_in_progress() {
-            return Ok(true);
-        }
-        let funcoid = sift_r3_drop_track_func(true)?;
-        if !oid_is_valid(funcoid) {
-            return Ok(true);
-        }
-        let (arr, n) = sift_r3_drop_list_orphans(funcoid, heapoid)?;
-        if n <= 0 || arr.is_null() {
-            crate::c::sift_host_free(arr);
-            return Ok(true);
-        }
-        let oids: Vec<u32> = crate::guard::opt_slice(arr, n.max(0) as usize).iter().map(|t| t.oid).collect();
-        crate::c::sift_host_free(arr);
-        let clean = sift_r3_drop_clean_heap_orphans(heapoid, funcoid, &oids)?;
-        if !clean {
-            sift_r3_drop_ask_orphans(INVALID_XID)?;
-        }
-        Ok(clean)
-    }
+sift_pg_base::pg_backend_local! {
+    static DROP_ST: RefCell<DropState> = const { RefCell::new(DropState::new()) };
 }
-unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC> {
-    let out = unsafe { opt_slice(arr, n.max(0) as usize) }.to_vec();
-    unsafe { crate::c::sift_host_free(arr) };
-    out
+pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
+    if sift_r3_trk_recovery_in_progress() {
+        return Ok(true);
+    }
+    let funcoid = drop_track_func(true)?;
+    if !oid_is_valid(funcoid) {
+        return Ok(true);
+    }
+    let list = drop_list_orphans(funcoid, heapoid)?;
+    if list.is_empty() {
+        return Ok(true);
+    }
+    let oids: Vec<u32> = list.iter().map(|t| t.oid).collect();
+    let clean = drop_clean_heap_orphans(heapoid, funcoid, &oids)?;
+    if !clean {
+        drop_ask_orphans(INVALID_XID)?;
+    }
+    Ok(clean)
 }
 fn remove_orphans_impl(funcoid: u32) -> Result<(), SiftError> {
-    unsafe {
-        let (arr, n) = sift_r3_drop_list_orphans(funcoid, INVALID_OID)?;
-        let list = take_triggers(arr, n);
-        if !sift_catalog_write_ok() {
-            if !list.is_empty() {
-                sift_r3_drop_ask_orphans(sift_r3_drop_top_xid()?)?;
-            }
-            return Ok(());
+    let list = drop_list_orphans(funcoid, INVALID_OID)?;
+    if !unsafe { sift_catalog_write_ok() } {
+        if !list.is_empty() {
+            drop_ask_orphans(drop_top_xid()?)?;
         }
-        let mut later = false;
-        for t in &list {
-            if !sift_r3_drop_cond_lock_delete(t.relid, t.oid, funcoid)? {
-                later = true;
-            }
-        }
-        sift_r3_drop_cci()?;
-        if later {
-            sift_r3_drop_ask_orphans(sift_r3_drop_top_xid()?)?;
-        }
-        Ok(())
+        return Ok(());
     }
+    let mut later = false;
+    for t in &list {
+        if !drop_cond_lock_delete(t.relid, t.oid, funcoid)? {
+            later = true;
+        }
+    }
+    drop_cci()?;
+    if later {
+        drop_ask_orphans(drop_top_xid()?)?;
+    }
+    Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
-    let st = unsafe { &*DROP_ST.as_ptr() };
-    oid_is_valid(st.concurrent_index)
+pub extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
+    DROP_ST.with(|cell| oid_is_valid(cell.borrow().concurrent_index))
 }
-pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32) -> Result<(), SiftError> {
-    unsafe { sift_r3_drop_delete_trigger(trigger) }
+pub fn sift_rs_col_track_delete_trigger(trigger: u32) -> Result<(), SiftError> {
+    drop_delete_trigger(trigger)
 }
-pub unsafe fn sift_rs_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) -> Result<(), SiftError> {
-    unsafe {
-        sift_r3_drop_on_dropping(indexoid, heapoid, concurrent)?;
-        if concurrent {
-            let st = &mut *DROP_ST.as_ptr();
+pub fn sift_rs_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) -> Result<(), SiftError> {
+    drop_on_dropping(indexoid, heapoid, concurrent)?;
+    if concurrent {
+        DROP_ST.with(|cell| {
+            let mut st = cell.borrow_mut();
             st.concurrent_index = indexoid;
             st.concurrent_heap = heapoid;
-        }
-        Ok(())
+        });
     }
+    Ok(())
 }
-pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
+pub fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
     if sift_r3_trk_recovery_in_progress() {
         return Ok(());
     }
-    unsafe { sift_r3_drop_ask_orphans(INVALID_XID) }
+    drop_ask_orphans(INVALID_XID)
 }
 pub fn sift_rs_col_track_clean_orphans(heapoid: u32, out_clean: &mut bool) -> Result<(), SiftError> {
     *out_clean = clean_orphans_impl(heapoid)?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(eb, || {
-            let st = &mut *DROP_ST.as_ptr();
-            if event == XACT_EVENT_ABORT {
-                st.concurrent_index = INVALID_OID;
-                st.concurrent_heap = INVALID_OID;
-            }
-            if st.loaded_stmt != 0 && sift_r3_drop_stmt_start_ts() != st.loaded_stmt {
-                st.loaded_stmt = 0;
-            }
-            if !sift_r3_drop_xact_is_pre_end(event) || sift_r3_trk_recovery_in_progress() {
-                return Ok(());
-            }
-            if oid_is_valid(st.concurrent_index) && !sift_r3_drop_rel_exists(st.concurrent_index)? {
-                sift_r3_drop_finish_concurrent(st.concurrent_heap)?;
-                st.concurrent_index = INVALID_OID;
-                st.concurrent_heap = INVALID_OID;
-            }
-            let deleted = sift_r3_drop_finish_keystore()?;
-            let loading = st.loaded_stmt != 0 && xid_is_valid(sift_r3_drop_top_xid_if_any());
-            let funcoid = if deleted || loading { sift_r3_drop_track_func(true)? } else { INVALID_OID };
-            if (!deleted && !loading) || !oid_is_valid(funcoid) {
-                return Ok(());
-            }
-            if !deleted {
-                let (arr, n) = sift_r3_drop_list_orphans(funcoid, INVALID_OID)?;
-                crate::c::sift_host_free(arr);
-                if n == 0 {
-                    return Ok(());
-                }
-            }
-            if sift_r3_drop_test_gate_and_mutant()? {
-                return Ok(());
-            }
-            remove_orphans_impl(funcoid)?;
-            sift_r3_drop_cci()
-        })
-    }
-}
-pub unsafe fn sift_rs_col_track_init() -> Result<(), SiftError> {
-    unsafe {
-        let (in_xact, stmt_ts) = sift_r3_drop_init_callbacks()?;
-        if in_xact {
-            (*DROP_ST.as_ptr()).loaded_stmt = stmt_ts;
+fn gone_xact_impl(event: c_int) -> Result<(), SiftError> {
+    let (conc_idx, conc_heap, loaded_stmt) = DROP_ST.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if event == XACT_EVENT_ABORT {
+            st.concurrent_index = INVALID_OID;
+            st.concurrent_heap = INVALID_OID;
         }
-        Ok(())
+        if st.loaded_stmt != 0 && drop_stmt_start_ts() != st.loaded_stmt {
+            st.loaded_stmt = 0;
+        }
+        (st.concurrent_index, st.concurrent_heap, st.loaded_stmt)
+    });
+    if !drop_xact_is_pre_end(event) || sift_r3_trk_recovery_in_progress() {
+        return Ok(());
+    }
+    if oid_is_valid(conc_idx) && !drop_rel_exists(conc_idx)? {
+        drop_finish_concurrent(conc_heap)?;
+        DROP_ST.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.concurrent_index = INVALID_OID;
+            st.concurrent_heap = INVALID_OID;
+        });
+    }
+    let deleted = drop_finish_keystore()?;
+    let loading = loaded_stmt != 0 && xid_is_valid(drop_top_xid_if_any());
+    let funcoid = if deleted || loading { drop_track_func(true)? } else { INVALID_OID };
+    if (!deleted && !loading) || !oid_is_valid(funcoid) {
+        return Ok(());
+    }
+    if !deleted && drop_list_orphans(funcoid, INVALID_OID)?.is_empty() {
+        return Ok(());
+    }
+    if drop_test_gate_and_mutant()? {
+        return Ok(());
+    }
+    remove_orphans_impl(funcoid)?;
+    drop_cci()
+}
+pub unsafe extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(eb, || gone_xact_impl(event)) }
+}
+pub fn sift_rs_col_track_init() -> Result<(), SiftError> {
+    let (in_xact, stmt_ts) = drop_init_callbacks()?;
+    if in_xact {
+        DROP_ST.with(|cell| cell.borrow_mut().loaded_stmt = stmt_ts);
+    }
+    Ok(())
+}
+struct WorkerLeaveGuard;
+impl Drop for WorkerLeaveGuard {
+    fn drop(&mut self) {
+        let _ = drop_worker_leave();
     }
 }
-pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
-    unsafe {
-        let Some((funcoid, slot)) = sift_r3_drop_worker_enter(xid)? else {
-            return Ok(());
-        };
-        let res: Result<(), SiftError> = (|| {
-            let mut pending = [0u32; 9];
-            let mut npending = 0usize;
-            if xid_is_valid(xid) {
-                pending[0] = xid;
-                npending = 1;
-            }
-            let mut deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
-            let mut nap_ms = ORPHAN_NAP_START_MS;
-            let (mut first, mut last_seq) = (true, 0u64);
-            loop {
-                let mut seen_seq = 0u64;
-                if !slot.is_null() {
-                    let mut take_n: c_int = 0;
-                    let mut new_work = false;
-                    sift_r3_drop_worker_take_work(
-                        slot,
-                        first,
-                        &mut last_seq,
-                        &mut seen_seq,
-                        pending.as_mut_ptr().add(npending),
-                        (pending.len() - npending) as i32,
-                        &mut take_n,
-                        &mut new_work,
-                    );
-                    npending += take_n.max(0) as usize;
-                    first = false;
-                    if new_work {
-                        nap_ms = ORPHAN_NAP_START_MS;
-                        deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
-                    }
-                }
-                if npending > 0 {
-                    sift_r3_drop_worker_wait_xids(&pending[..npending])?;
-                    npending = 0;
-                    nap_ms = ORPHAN_NAP_START_MS;
-                    deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
-                }
-                let (arr, n) = sift_r3_drop_worker_list_orphans_tx(funcoid)?;
-                let orphans = take_triggers(arr, n);
-                let mut busy = HashSet::new();
-                let mut all = true;
-                for t in &orphans {
-                    if busy.contains(&t.relid) {
-                        continue;
-                    }
-                    if !sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid)? {
-                        busy.insert(t.relid);
-                        all = false;
-                    }
-                }
-                let now = sift_r3_trk_now_us();
-                if !slot.is_null() {
-                    let (done, rerun) = sift_r3_drop_worker_check_done(slot, seen_seq, all, now >= deadline)?;
-                    if done {
-                        break;
-                    }
-                    if rerun {
-                        nap_ms = ORPHAN_NAP_START_MS;
-                        deadline = now + ORPHAN_RETRY_MAX_US;
-                        continue;
-                    }
-                } else if all || now >= deadline {
-                    break;
-                }
-                sift_r3_drop_worker_nap(nap_ms)?;
-                nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
-            }
-            Ok(())
-        })();
-        let _ = sift_r3_drop_worker_leave();
-        res
+pub fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
+    let Some((funcoid, slot)) = drop_worker_enter(xid)? else {
+        return Ok(());
+    };
+    let _leave = WorkerLeaveGuard;
+    let mut pending = [0u32; 9];
+    let mut npending = 0usize;
+    if xid_is_valid(xid) {
+        pending[0] = xid;
+        npending = 1;
     }
+    let mut deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
+    let mut nap_ms = ORPHAN_NAP_START_MS;
+    let (mut first, mut last_seq) = (true, 0u64);
+    loop {
+        let mut seen_seq = 0u64;
+        if let Some(ref s) = slot {
+            let (seq, taken, new_work) = s.take_work(first, &mut last_seq, &mut pending[npending..]);
+            seen_seq = seq;
+            npending += taken;
+            first = false;
+            if new_work {
+                nap_ms = ORPHAN_NAP_START_MS;
+                deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
+            }
+        }
+        if npending > 0 {
+            drop_worker_wait_xids(&pending[..npending])?;
+            npending = 0;
+            nap_ms = ORPHAN_NAP_START_MS;
+            deadline = sift_r3_trk_now_us() + ORPHAN_RETRY_MAX_US;
+        }
+        let orphans = drop_worker_list_orphans_tx(funcoid)?;
+        let mut busy = HashSet::new();
+        let mut all = true;
+        for t in &orphans {
+            if busy.contains(&t.relid) {
+                continue;
+            }
+            if !drop_worker_drop_one(t.oid, t.relid, funcoid)? {
+                busy.insert(t.relid);
+                all = false;
+            }
+        }
+        let now = sift_r3_trk_now_us();
+        if let Some(ref s) = slot {
+            let (done, rerun) = s.check_done(seen_seq, all, now >= deadline)?;
+            if done {
+                break;
+            }
+            if rerun {
+                nap_ms = ORPHAN_NAP_START_MS;
+                deadline = now + ORPHAN_RETRY_MAX_US;
+                continue;
+            }
+        } else if all || now >= deadline {
+            break;
+        }
+        drop_worker_nap(nap_ms)?;
+        nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
+    }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_col_track_convert(out_n: *mut c_int, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            *out_n = sift_r3_drop_convert_impl()?;
+            sift_pg_base::guard::write_opt(out_n, drop_convert_impl()?);
             Ok(())
         })
     }
