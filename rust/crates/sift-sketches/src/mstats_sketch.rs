@@ -113,7 +113,7 @@ pub fn ss_ht_remove(ht: &mut [u8; SS_HT_LEN], ss: &[SsSlot; SS_CAP], old_val: u6
     let mut cur = (pos + 1) & SS_HT_MASK;
     while ht[cur] != 0 {
         let entry = ht[cur];
-        let home = ss_bucket(ss[(entry - 1) as usize].val);
+        let home = ss_bucket(ss[(entry.wrapping_sub(1) as usize) & (SS_CAP - 1)].val);
         let dist_cur = cur.wrapping_sub(home) & SS_HT_MASK;
         let dist_hole = hole.wrapping_sub(home) & SS_HT_MASK;
         if dist_hole < dist_cur {
@@ -134,20 +134,8 @@ pub fn ss_ht_insert(ht: &mut [u8; SS_HT_LEN], val: u64, slot: usize) {
     ht[pos] = (slot + 1) as u8;
 }
 
-pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
-    let mut pos = ss_bucket(val);
-    loop {
-        let e = a.ss_ht[pos];
-        if e == 0 {
-            break;
-        }
-        let idx = (e - 1) as usize;
-        if a.ss[idx].val == val {
-            a.ss[idx].count += repeat;
-            return;
-        }
-        pos = (pos + 1) & SS_HT_MASK;
-    }
+#[cold]
+fn ss_add_miss(a: &mut MColAcc, val: u64, repeat: u64, pos: usize) {
     if a.n_ss < SS_CAP {
         let slot = a.n_ss;
         a.ss[slot] = SsSlot { val, count: repeat, err: 0 };
@@ -172,4 +160,22 @@ pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
         a.ss[min_idx].count += repeat;
         ss_ht_insert(&mut a.ss_ht, val, min_idx);
     }
+}
+
+#[inline]
+pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
+    let mut pos = ss_bucket(val);
+    loop {
+        let e = a.ss_ht[pos];
+        if e == 0 {
+            break;
+        }
+        let idx = (e.wrapping_sub(1) as usize) & (SS_CAP - 1);
+        if a.ss[idx].val == val {
+            a.ss[idx].count += repeat;
+            return;
+        }
+        pos = (pos + 1) & SS_HT_MASK;
+    }
+    ss_add_miss(a, val, repeat, pos);
 }
