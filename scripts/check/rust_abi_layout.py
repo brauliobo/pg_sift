@@ -87,7 +87,7 @@ def _scan_layout_file(rel, raw_bytes):
                 if name not in imp_cache:
                     imp_cache[name] = bool(re.search(rf"^\s*(?:pub(?:\([^)]*\))? )?use [^;]*\b{name}\b", text, re.M))
             held = tuple((name, imp_cache[name]) for name in names)
-        items.append((m[2], rel, line + 1, m[1], shape_s, held))
+        items.append((m[2], rel, line + 1, m[1], shape_s, held, m[0].lstrip().startswith("pub")))
     return aliases, items
 
 
@@ -97,8 +97,8 @@ def scan(rust_dir, use_cache=True):
     types, aliases = defaultdict(list), set()
     for f_aliases, f_items in map_files("rust-abi-layout", TOOL_FILES, items, _scan_layout_file, use_cache=use_cache):
         aliases.update(f_aliases)
-        for name, rel, line, kind, shape, held in f_items:
-            types[name].append((rel, line, kind, shape, held))
+        for name, rel, line, kind, shape, held, public in f_items:
+            types[name].append((rel, line, kind, shape, held, public))
     return types, aliases
 
 
@@ -106,15 +106,15 @@ def check_layout(rust_dir, use_cache=True):
     (types, aliases), findings, seen = scan(rust_dir, use_cache=use_cache), [], set()
     crate = lambda file: file.split("/")[2]
     for outer, items in types.items():
-        for file, _, kind, shape, held in items:
+        for file, _, kind, shape, held, _ in items:
             if kind == "enum" or not re.search(r"\bC\b", shape):
                 continue
             for name, imported in held:
                 aliased = (crate(file), name) in aliases # the name may stand for another type: only a struct of this file is sure
                 near = [t for t in types.get(name, ()) if (t[0] == file if aliased else crate(t[0]) == crate(file))]
                 if not near and imported and not aliased and len(types.get(name, ())) == 1:
-                    near = types[name]
-                for at, line, inner_kind, inner_shape, _ in near:
+                    near = [t for t in types[name] if t[5]]
+                for at, line, inner_kind, inner_shape, *_ in near:
                     if inner_kind == "enum" or inner_shape or (at, line) in seen:
                         continue
                     seen.add((at, line))
@@ -142,7 +142,8 @@ def layout_selftest(folder):
         "b/src/lib.rs": "use a::Users as _;\npub struct Far { a: u8, b: u64 }\ntype Users = u64;",
         "d/src/api.rs": "pub type Slot = *const u8;\n#[repr(C)]\nstruct Module { create: Slot }",
         "d/src/cache.rs": "struct Slot { used: bool, unit: u32 }",
-        "c/src/lib.rs": "use b::Far;\n#[repr(C)]\nstruct Holds { far: Option<Far>, users: Users }",
+        "c/src/lib.rs": "use b::Far;\nuse pg::Handle;\n#[repr(C)]\nstruct Holds { far: Option<Far>, users: Users, handle: Handle }",
+        "e/src/lib.rs": "struct Handle { used: bool, unit: u32 }",
     }.items():
         path = folder / "crates" / name
         path.parent.mkdir(parents=True, exist_ok=True)
