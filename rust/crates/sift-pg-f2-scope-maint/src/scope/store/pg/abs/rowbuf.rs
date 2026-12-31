@@ -75,17 +75,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             let cur_p0 = (sift_pg_base::pg::mcxt::mcxt_current() as *mut u8).cast();
             let mcxt = cur_p0;
             let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
-            crate::host::sift_cdi_patch_granule(
-                gm,
-                ncols,
-                parent,
-                views,
-                tid,
-                rb_n,
-                mcxt,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            crate::host::sift_cdi_patch_granule(gm, ncols, parent, views, tid, rb_n, mcxt, None, ptr::null_mut());
         })?;
         let want_s = sift_pg_base::guard::opt_slice(want, rb_ncols as usize);
         let i_s = sift_pg_base::guard::opt_slice_mut(rb.i, rb_ncols as usize);

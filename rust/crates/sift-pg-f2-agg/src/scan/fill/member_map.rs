@@ -21,7 +21,6 @@ use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
-use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_EL_MAP_ELEM_VALUE_DECODES: c_int = 5;
 unsafe fn map_layout_for(
@@ -74,33 +73,19 @@ unsafe fn map_layout_for(
 #[inline]
 unsafe fn load_elems_batch(b: *const F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::pg::error::pg_try(|eb| {
-            leaf::preaggregate::load_elems(
-                crate::common::host_arg(b),
-                elems.as_mut_ptr().cast(),
-                elems.len() as *mut c_void,
-                leaf,
-                eb,
-            )
-        })
+        match (*b).load_elems {
+            Some(f) => sift_pg_base::pg::pg_try_call(|| f((*b).load_ctx, leaf, elems.as_ptr(), elems.len() as c_int)),
+            None => Ok(()),
+        }
     }
 }
-unsafe fn ensure_deferred_leaf(
-    b: *const F2ScanBatch,
-    views: *const CColView,
-    mut leaf: c_int,
-) -> Result<(), SiftError> {
+unsafe fn ensure_deferred_leaf(b: *const F2ScanBatch, views: *const CColView, leaf: c_int) -> Result<(), SiftError> {
     unsafe {
-        if (*views.add(leaf as usize)).isnull.is_null() && !b.is_null() && (*b).load_leaves.is_some() {
-            sift_pg_base::pg::error::pg_try(|eb| {
-                leaf::preaggregate::load_leaves(
-                    crate::common::host_arg(b),
-                    (&raw mut leaf).cast(),
-                    ptr::null_mut(),
-                    1,
-                    eb,
-                )
-            })?;
+        if (*views.add(leaf as usize)).isnull.is_null()
+            && !b.is_null()
+            && let Some(f) = (*b).load_leaves
+        {
+            sift_pg_base::pg::pg_try_call(|| f((*b).load_ctx, &raw const leaf, 1, ptr::null(), (*b).n))?;
         }
         Ok(())
     }

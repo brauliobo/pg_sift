@@ -228,7 +228,9 @@ pub struct F2JsonbOpsC {
     pub flags_a: [bool; 5],
     pub paths_fns: [*const c_void; 4],
     pub flags_b: [bool; 12],
-    pub tail_fns: [*const c_void; 11],
+    pub tail_fns_a: [*const c_void; 7],
+    pub two_scope_eligible: Option<sift_pg_agg_exec::abi::win_topn::TwoScopeEligibleFn>,
+    pub tail_fns_b: [*const c_void; 3],
 }
 unsafe impl Sync for F2JsonbOpsC {}
 
@@ -244,7 +246,7 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_pg_f2_storage::storage::store::jsonb::sift_f2_jsonb_float8_paths_bounded as *const _,
     ],
     flags_b: [true; 12],
-    tail_fns: [
+    tail_fns_a: [
         sift_pg_f2_storage::storage::store::jsonb::sift_f2_jsonb_path_declared as *const _,
         sift_pg_f2_scope::scope::unnest::run::sift_agg_unnest_run::<false> as *const _,
         sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms::<false> as *const _,
@@ -252,7 +254,9 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_agg_unnest_two_level_multi as *const _,
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,
         crate::two::core::comp::two_preagg_gran_set_new as *const _,
-        sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible as *const _,
+    ],
+    two_scope_eligible: Some(sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible),
+    tail_fns_b: [
         sift_two_stream_specs as *const _,
         sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const _,
         (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT2_PARTICIPANTS).cast(),
@@ -266,7 +270,7 @@ pub static f1_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
     flags_a: [true, true, false, false, true],
     paths_fns: [ptr::null(); 4],
     flags_b: [true, true, true, true, true, true, false, false, false, true, true, true],
-    tail_fns: [
+    tail_fns_a: [
         sift_pg_f2_scope::scope::unnest::format1::sift_rs_f1_jb_path_declared as *const _,
         sift_pg_f2_scope::scope::unnest::run::sift_agg_unnest_run::<true> as *const _,
         sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms::<true> as *const _,
@@ -274,7 +278,9 @@ pub static f1_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         ptr::null(),
         ptr::null(),
         ptr::null(),
-        ptr::null(),
+    ],
+    two_scope_eligible: None,
+    tail_fns_b: [
         ptr::null(),
         ptr::null(),
         (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT1_PARTICIPANTS).cast(),

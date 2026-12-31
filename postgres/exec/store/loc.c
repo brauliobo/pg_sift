@@ -173,18 +173,6 @@ SiftStatus sift_pg_f2store_derived_scalar_datum(void *p_0, void *p_1, void *p_2,
 	); }
 SiftStatus sift_pg_f2store_agg_derived_eval(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_derived_eval((SiftAggDerived *) p_0, (SiftBatchSel *) p_1)); }
 SiftStatus sift_pg_f2store_agg_refuse_nan(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_refuse_nan((const SiftVec *) p_0, (const SiftBatchSel *) p_1)); }
-SiftStatus sift_pg_f2store_load_leaves(void *p_0, void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftF2Batch *) p_0)
-					  ->load_leaves(((const SiftF2Batch *) p_0)->load_ctx, (const int *) p_1, s_1,
-									(const uint64 *) p_2, ((const SiftF2Batch *) p_0)->n));
-}
-SiftStatus sift_pg_f2store_load_elems(void *p_0, void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		((const SiftF2Batch *) p_0)
-			->load_elems(((const SiftF2Batch *) p_0)->load_ctx, s_1, (const uint16 *) p_1, (int) (uintptr_t) p_2));
-}
-SiftStatus sift_pg_f2store_leaf_zone(void *p_0, void *p_1, void *p_2, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((const SiftF2Batch *) p_0)
-									   ->leaf_zone(((const SiftF2Batch *) p_0)->load_ctx, s_1, (SiftZone *) p_1,
-												   (uint32 *) p_2)));
-}
 SiftStatus sift_pg_f2store_shred_held_int(void *p_0, int64 *i_0, uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_shred_held_int((const char *) p_0, w_1, i_0))); }
 SiftStatus sift_pg_f2store_array_layout_from_lengths(void *p_0, void *p_1, void *p_2, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (sift_array_layout_from_lengths((const int64 *) p_0, (const bool *) p_1, w_1,
 														 (SiftArrayLayout *) p_2)));

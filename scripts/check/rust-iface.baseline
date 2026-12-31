@@ -103,10 +103,10 @@ sift-pg-f2-scope-maint extern_c 585
 sift-pg-f2-scope-maint many_args 507
 sift-pg-f2-scope-maint out_param 1566
 sift-pg-f2-scope-maint raw_ptr 5162
-sift-pg-f2-storage extern_c 920
+sift-pg-f2-storage extern_c 918
 sift-pg-f2-storage many_args 557
 sift-pg-f2-storage out_param 1368
-sift-pg-f2-storage raw_ptr 7478
+sift-pg-f2-storage raw_ptr 7474
 sift-pg-f2-storage-maint extern_c 69
 sift-pg-f2-storage-maint many_args 17
 sift-pg-f2-storage-maint out_param 16
@@ -115,7 +115,7 @@ sift-pg-runtime extern_c 672
 sift-pg-runtime many_args 21
 sift-pg-runtime out_param 100
 sift-pg-runtime raw_ptr 1578
-sift-pg-table extern_c 338
+sift-pg-table extern_c 336
 sift-pg-table many_args 30
 sift-pg-table out_param 296
 sift-pg-table raw_ptr 2125

@@ -38,7 +38,6 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
-use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
@@ -561,15 +560,9 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         } else {
             ptr::null()
         };
-        sift_pg_base::pg::error::pg_try(|eb| {
-            leaf::preaggregate::load_leaves(
-                crate::common::host_arg(sr.cur_batch),
-                leaves.as_mut_ptr().cast(),
-                load_mask.cast_mut(),
-                nl as c_int,
-                eb,
-            )
-        })?;
+        if let Some(f) = b.load_leaves {
+            sift_pg_base::pg::pg_try_call(|| f(b.load_ctx, leaves.as_ptr(), nl as c_int, load_mask, b.n))?;
+        }
         if count_payload {
             sift_pg_sf_stat_op(0, SIFT_EL_PAYLOAD_GRANULE_DECODES, nl as u64, 0);
         }

@@ -301,7 +301,7 @@ pub(crate) unsafe fn scan_slab_impl(
                 part: ptr::null(),
                 n: rbn as c_int,
                 batch_flags: 0,
-                _tail: [0; 4],
+                ..CScanBatchView::default()
             };
             super::op_dispatch_ops::scan_call_sink(s, &raw mut batch)?;
         }

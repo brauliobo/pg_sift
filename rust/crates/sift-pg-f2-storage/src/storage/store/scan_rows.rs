@@ -313,16 +313,6 @@ fn write_batch(
     n: usize,
     deferred: bool,
 ) {
-    let tail = if deferred {
-        [
-            store_deferred_load_leaves as *const () as usize as u64,
-            store_deferred_load_elems as *const () as usize as u64,
-            store_deferred_leaf_zone as *const () as usize as u64,
-            p as usize as u64,
-        ]
-    } else {
-        [0; 4]
-    };
     unsafe {
         b.write(CScanBatchView {
             views: r.views,
@@ -333,7 +323,16 @@ fn write_batch(
             part: (*p).d,
             n: n as i32,
             batch_flags: 0,
-            _tail: tail,
+            deferred: if deferred {
+                crate::f2::storage::build::scan::types::DeferredLoadTail {
+                    load_leaves: Some(store_deferred_load_leaves),
+                    load_elems: Some(store_deferred_load_elems),
+                    leaf_zone: Some(store_deferred_leaf_zone),
+                    load_ctx: p.cast(),
+                }
+            } else {
+                crate::f2::storage::build::scan::types::DeferredLoadTail::default()
+            },
         });
     }
 }

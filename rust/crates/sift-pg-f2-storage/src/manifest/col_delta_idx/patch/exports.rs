@@ -114,7 +114,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     tids: *mut u64,
     n: c_int,
     cx: *mut HostMemCtx,
-    load_leaves: *const c_void,
+    load_leaves: Option<crate::manifest::fm_entry::LoadLeavesFn>,
     load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -123,7 +123,9 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
         }
         let nc = ncols.max(0) as usize;
         let has_children = !parent.is_null() && opt_slice(parent, nc).iter().any(|&pc| pc >= 0);
-        if !load_leaves.is_null() && has_children {
+        if let Some(load_leaves) = load_leaves
+            && has_children
+        {
             let mut extra = vec![0i32; nc];
             let nextra = sift_cdi_gran_group_leaves(gm, parent, ncols, opt_slice_mut(extra.as_mut_ptr(), nc), ncols);
             if nextra > 0 {

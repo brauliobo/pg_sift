@@ -519,7 +519,7 @@ pub unsafe fn sift_cdi_map_patch(
             tids,
             n,
             cx,
-            ptr::null(),
+            None,
             ptr::null_mut(),
         )?;
         Ok(gran_remaps(gm))

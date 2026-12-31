@@ -90,7 +90,7 @@ pub(super) fn scan_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> Result<(), 
     if unsafe { sift_cfstr_memo_open(cx) } { Ok(()) } else { Err(SiftError::oom("out of memory", String::new())) }
 }
 pub(super) fn scan_call_sink<T>(s: *mut sift_abi::HostF2Scan, batch: *mut T) -> Result<(), SiftError> {
-    unsafe { pg_try(move || sift_f2_call_sink(s, batch.cast())) }
+    unsafe { pg_try(move || crate::host::sift_f2_call_sink(s, batch.cast())) }
 }
 pub(super) fn scan_dv_mask64<T>(
     dg: *const T,
@@ -748,18 +748,18 @@ pub(super) fn scan_emit_batch(
                 part: info.part,
                 n,
                 batch_flags: if has_cdi { super::types::SIFT_BATCH_HAS_COL_DELTA } else { 0 },
-                _tail: if def {
-                    [
-                        super::sparse_run::sift_rs_scan_deferred_load_leaves as *const () as usize as u64,
-                        sift_f2_deferred_load_elems as *const () as usize as u64,
-                        sift_f2_deferred_leaf_zone as *const () as usize as u64,
-                        dctx as usize as u64,
-                    ]
+                deferred: if def {
+                    super::types::DeferredLoadTail {
+                        load_leaves: Some(super::sparse_run::sift_rs_scan_deferred_load_leaves),
+                        load_elems: Some(sift_f2_deferred_load_elems),
+                        leaf_zone: Some(sift_f2_deferred_leaf_zone),
+                        load_ctx: dctx.cast(),
+                    }
                 } else {
-                    [0; 4]
+                    super::types::DeferredLoadTail::default()
                 },
             };
-            sift_f2_call_sink(s, (&raw const batch).cast());
+            crate::host::sift_f2_call_sink(s, (&raw const batch).cast());
         })
     }
 }

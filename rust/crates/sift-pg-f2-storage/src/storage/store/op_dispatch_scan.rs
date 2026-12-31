@@ -273,7 +273,7 @@ pub(super) fn patch_granule(
     attrs: *mut c_void,
     views: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
-    load: *mut c_void,
+    load: Option<crate::manifest::fm_entry::LoadLeavesFn>,
     ncols: c_int,
     nrows: c_int,
     callback_arg: *mut c_void,

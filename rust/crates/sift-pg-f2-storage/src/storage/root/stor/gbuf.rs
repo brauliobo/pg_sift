@@ -359,7 +359,7 @@ pub unsafe fn sift_f2_pin_untrack_xact(pin: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_pin_gone_cb(arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_r3_pin_gone_cb(arg: *mut c_void) {
     let pin = arg.cast::<CSiftF2PartPin>();
     unsafe {
         sift_f2_pin_untrack_xact(arg);
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_r3_pin_gone_cb(arg: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
     unsafe {
         sift_f2_gbuf_untrack_xact(arg);
         let gb = &mut *arg.cast::<GbufFull>();
@@ -411,7 +411,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             let pin = &mut *pin_ptr;
             let _g = stor_globals();
             dlist_init_h(&raw mut pin.holds as *mut DListHead);
-            stor_mcxt_reg_cb(cx, (sift_r3_pin_gone_cb as *mut u8).cast(), pin_ptr.cast(), (&raw mut pin.gone).cast())?;
+            stor_mcxt_reg_cb(cx, sift_r3_pin_gone_cb, pin_ptr.cast(), (&raw mut pin.gone).cast())?;
             sift_f2d_rel_locator(rel, &raw mut pin.locator);
             pin.part_gen = (*d).part_gen;
             pin.part_id = part_id;
@@ -482,7 +482,7 @@ pub unsafe fn sift_r3_gb_rel_key_info(
         *shash_out = if store.is_null() { 0 } else { stor_store_info(store, 0).oid };
     }
 }
-pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
+pub fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r =
         StoreLayout { kind: 8, mode: 11, result_code: SIFT_CACHE_CLS_PIN, count: i32::from(hit), ..Default::default() };
     unsafe { r.inspect() };
@@ -513,7 +513,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         pin.lru_tick.set(sift_cache_tick());
         pin.cx = pin_cx;
         dlist_init_h(&raw mut pin.holds as *mut DListHead);
-        stor_mcxt_reg_cb(pin_cx, (sift_r3_pin_gone_cb as *mut u8).cast(), pin_ptr.cast(), (&raw mut pin.gone).cast())?;
+        stor_mcxt_reg_cb(pin_cx, sift_r3_pin_gone_cb, pin_ptr.cast(), (&raw mut pin.gone).cast())?;
         pin.desc.header_blk = l0_head;
         (*(&raw mut pin.desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ext_flags = SIFT_PART_EXT_SLAB;
         pin.desc.dv_blk = INVALID_BLOCK_NUMBER;
@@ -524,7 +524,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         gb.refcnt = 1;
         gb.cx = cx;
         pin_slot_attach(pin_ptr.cast(), &raw mut gb.pin_slot, (&raw mut gb.pin).cast());
-        stor_mcxt_reg_cb(cx, (sift_r3_gbuf_gone_cb as *mut u8).cast(), gb_ptr.cast(), ptr::null_mut())?;
+        stor_mcxt_reg_cb(cx, sift_r3_gbuf_gone_cb, gb_ptr.cast(), ptr::null_mut())?;
         gb.gid = 0;
         gb.nrows = 1;
         gb.ncols = ncols;
@@ -533,11 +533,11 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_gb_count_dv_full_load() {
+pub fn sift_r3_gb_count_dv_full_load() {
     let mut r = StoreLayout { kind: 6, mode: 6, ..Default::default() };
     unsafe { r.inspect() };
 }
-pub unsafe fn sift_r3_gb_count_dv_v2_neg_hit() {
+pub fn sift_r3_gb_count_dv_v2_neg_hit() {
     let mut r = StoreLayout { kind: 6, mode: 6, result_code: 1, ..Default::default() };
     unsafe { r.inspect() };
 }
@@ -580,7 +580,7 @@ unsafe fn gbuf_make_inner(
             pin_slot_attach(pin_ptr.cast(), &raw mut gb.pin_slot, (&raw mut gb.pin).cast());
             pin.refcnt.set(pin.refcnt.get() + 1);
             pin.ext_holds += 1;
-            stor_mcxt_reg_cb(cx, (sift_r3_gbuf_gone_cb as *mut u8).cast(), gb_ptr.cast(), ptr::null_mut())?;
+            stor_mcxt_reg_cb(cx, sift_r3_gbuf_gone_cb, gb_ptr.cast(), ptr::null_mut())?;
             gb.gid = g;
             let part = pin.part;
             let gdir = pin.gdir;

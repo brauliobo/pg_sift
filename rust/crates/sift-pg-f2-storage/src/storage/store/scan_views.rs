@@ -424,7 +424,7 @@ fn resolve_phys_leaf(map: *const CSiftF2ColMap, ncols: c_int, leaf: c_int) -> c_
         leaf
     }
 }
-unsafe extern "C" fn load_group_leaves_cb(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
+unsafe fn load_group_leaves_cb(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
     unsafe {
         let p = ctx.cast::<CSiftStorePart>();
         run_store(ptr::null_mut(), (), || {
@@ -496,7 +496,7 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
             (*s.store).leaf_attno.cast(),
             r.views.cast(),
             r.gcx,
-            (load_group_leaves_cb as *const ()).cast_mut().cast(),
+            Some(load_group_leaves_cb),
             (*s.store).ncols,
             c_int::from((*r.gb).nrows),
             p.cast(),
@@ -505,7 +505,7 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
         res
     }
 }
-pub(crate) unsafe extern "C" fn store_deferred_load_leaves(
+pub(crate) unsafe fn store_deferred_load_leaves(
     ctx: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
@@ -550,12 +550,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_leaves(
         });
     }
 }
-pub(crate) unsafe extern "C" fn store_deferred_load_elems(
-    ctx: *mut c_void,
-    leaf: c_int,
-    elems: *const u16,
-    nelems: c_int,
-) {
+pub(crate) unsafe fn store_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int) {
     let p = ctx.cast::<CSiftStorePart>();
     run_store(ptr::null_mut(), (), || {
         let (s, o, r) = unsafe { (&*(*p).s, &*(*(*p).s).o, &*(*p).r) };
@@ -587,7 +582,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_elems(
         res
     });
 }
-pub(crate) unsafe extern "C" fn store_deferred_leaf_zone(
+pub(crate) unsafe fn store_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
     zone_out: *mut SiftZone,

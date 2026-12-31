@@ -18,9 +18,9 @@ use std::collections::HashMap;
 const INITIAL_RUN_CAP: usize = 8;
 #[derive(Copy, Clone, Debug)]
 pub struct CForeignHostOps {
-    pub shared_cx: unsafe extern "C" fn() -> *mut HostMemCtx,
-    pub resync_cx: unsafe extern "C" fn(),
-    pub reset_cx: unsafe extern "C" fn(),
+    pub shared_cx: unsafe fn() -> *mut HostMemCtx,
+    pub resync_cx: unsafe fn(),
+    pub reset_cx: unsafe fn(),
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
 }
 impl From<&CSiftColDeltaEntryHdr> for ForeignEntryHdr {

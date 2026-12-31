@@ -122,9 +122,9 @@ pub struct F2ScanBatch {
     pub part: *const c_void,
     pub n: c_int,
     pub batch_flags: u32,
-    pub load_leaves: Option<unsafe extern "C" fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
-    pub load_elems: Option<unsafe extern "C" fn(*mut c_void, c_int, *const u16, c_int)>,
-    pub leaf_zone: Option<unsafe extern "C" fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
+    pub load_leaves: Option<unsafe fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
+    pub load_elems: Option<unsafe fn(*mut c_void, c_int, *const u16, c_int)>,
+    pub leaf_zone: Option<unsafe fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
     pub load_ctx: *mut c_void,
 }
 #[repr(C)]

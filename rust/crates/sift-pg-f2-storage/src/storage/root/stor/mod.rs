@@ -374,14 +374,14 @@ pub(crate) unsafe fn stor_mcxt_create(
     Ok(r.result.cast())
 }
 #[inline]
-pub(crate) unsafe fn stor_mcxt_reg_cb(
+pub(crate) unsafe fn stor_mcxt_reg_cb<T>(
     cx: *mut HostMemCtx,
-    func: *mut c_void,
-    arg: *mut c_void,
+    func: unsafe extern "C" fn(*mut T),
+    arg: *mut T,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess { context: func.cast(), ..StorageAccess::new(3, 0, cx) };
-    r.result = arg;
+    let mut r = StorageAccess { context: (func as *const c_void).cast_mut().cast(), ..StorageAccess::new(3, 0, cx) };
+    r.result = arg.cast();
     r.source = slot.cast();
     call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })
 }

@@ -330,12 +330,12 @@ pub(super) unsafe fn inspect_path(
                     && !ops.is_null()
                     && !(*ops).jsonb.is_null()
                     && !(*(*ops).jsonb).two_scope_level.is_null()
-                    && !(*(*ops).jsonb).two_scope_eligible.is_null()
                     && {
                         let rt = &*is_r.route.cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>();
-                        if !rt.keys.is_null() && rt.summary_oid != 0 {
-                            let f: unsafe fn(*const CSiftAggSpec) -> bool =
-                                crate::abi::pg_leaves::fn_ptr((*(*ops).jsonb).two_scope_eligible.cast());
+                        if !rt.keys.is_null()
+                            && rt.summary_oid != 0
+                            && let Some(f) = (*(*ops).jsonb).two_scope_eligible
+                        {
                             c_try(|| f(is))?
                         } else {
                             false

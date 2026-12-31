@@ -196,6 +196,14 @@ pub struct CGranuleWindow {
 pub use crate::abi::sift_types::CSiftF2Spans;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+pub struct DeferredLoadTail {
+    pub load_leaves: Option<unsafe fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
+    pub load_elems: Option<unsafe fn(*mut c_void, c_int, *const u16, c_int)>,
+    pub leaf_zone: Option<unsafe fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
+    pub load_ctx: *mut c_void,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScanBatchView {
     pub views: *mut CColView,
     pub tid: *const u64,
@@ -205,7 +213,7 @@ pub struct CScanBatchView {
     pub part: *const CSiftPartDesc,
     pub n: c_int,
     pub batch_flags: u32,
-    pub _tail: [u64; 4],
+    pub deferred: DeferredLoadTail,
 }
 pub use crate::host::CSiftF2GranOffer;
 pub use sift_f2_part::build_scan_wire_types::{CConjunctInit, CSiftUniqHit};

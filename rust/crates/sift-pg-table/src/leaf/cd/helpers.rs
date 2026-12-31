@@ -53,7 +53,7 @@ unsafe fn touched_host_txn_cx() -> Result<*mut HostMemCtx, SiftError> {
         Ok(cx)
     }
 }
-unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
+unsafe fn foreign_host_shared_cx() -> *mut HostMemCtx {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
         cx = unsafe { sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast() };
@@ -61,13 +61,13 @@ unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
     }
     cx.cast()
 }
-unsafe extern "C" fn foreign_host_resync_cx() {
+unsafe fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
         unsafe { sift_cache_resync_context(cx.cast()) };
     }
 }
-unsafe extern "C" fn foreign_host_reset_cx() {
+unsafe fn foreign_host_reset_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
         let bytes = unsafe { crate::leaf::cd_mcxt_allocated(cx.cast()) };

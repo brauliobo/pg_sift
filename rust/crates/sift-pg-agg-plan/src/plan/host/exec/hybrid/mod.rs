@@ -397,19 +397,18 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let nblk = unsafe { pg_try_call(|| (sift_vis_nblocks(p3.cast())) as u64) }?;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?;
-                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast()) };
-                let ist = crate::plan::host::invoke::ptr_ptr_ptr(
-                    sift_state_open as *mut sift_abi::PgNode,
-                    a.slot.cast(),
-                    tmp,
-                )?;
                 let mut len: usize = 0;
-                let dir = fd_ptr(ist, FD_SIFTINDEXSTATE_DIR);
-                let blob = crate::plan::host::invoke::ptr_ptr_ptr(
-                    sift_dir_export as *mut sift_abi::PgNode,
-                    dir,
-                    (&raw mut len).cast(),
-                )?;
+                let (ist, blob, _mcxt): (_, *mut sift_abi::PgNode, _) = unsafe {
+                    let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
+                    let ist = crate::plan::host::invoke::ptr_ptr_ptr(
+                        sift_state_open as *mut sift_abi::PgNode,
+                        a.slot.cast(),
+                        tmp,
+                    )?;
+                    let dir = fd_ptr(ist, FD_SIFTINDEXSTATE_DIR);
+                    let b = pg_try_call(|| sift_dir_export(dir.cast(), &raw mut len))?.cast();
+                    (ist, b, mcxt)
+                };
                 let sh_p = if a.flags == 2 { fd_ptr(par.cast_const().cast(), FD_SIFTPAR_SH) } else { p2.cast() };
                 fd_set_ptr(par.cast(), FD_SIFTPAR_SH, sh_p);
                 fd_set_ptr(par.cast(), FD_SIFTPAR_AREA, dsa);

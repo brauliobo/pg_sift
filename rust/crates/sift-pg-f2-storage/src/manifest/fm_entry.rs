@@ -229,6 +229,7 @@ pub unsafe fn sift_cdi_schema_parent(schema: *const CSiftColSchema, cx: *mut Hos
     out
 }
 
+pub type LoadLeavesFn = unsafe fn(*mut c_void, *const c_int, c_int);
 pub(crate) unsafe fn sift_cdi_patch_granule_att(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
@@ -238,7 +239,7 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
     tids: *mut u64,
     n: c_int,
     cx: *mut HostMemCtx,
-    load_leaves: *const c_void,
+    load_leaves: Option<LoadLeavesFn>,
     load_ctx: *mut c_void,
 ) {
     unsafe {
@@ -255,7 +256,7 @@ pub unsafe fn sift_cdi_patch_granule(
     tids: *mut u64,
     n: c_int,
     cx: *mut HostMemCtx,
-    load_leaves: *const c_void,
+    load_leaves: Option<LoadLeavesFn>,
     load_ctx: *mut c_void,
 ) {
     unsafe {

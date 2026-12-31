@@ -138,10 +138,6 @@ pub(super) unsafe fn sift_f2_prefetch_window(
     };
 }
 #[inline]
-pub(super) unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const c_void) {
-    unsafe { crate::host::sift_f2_call_sink(s, b.cast()) };
-}
-#[inline]
 pub(super) unsafe fn sift_f2_call_part_sink(
     s: *mut sift_abi::HostF2Scan,
     d: *const c_void,
@@ -266,10 +262,10 @@ pub(super) unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, 
 pub(super) unsafe fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
-    zone_out: *mut c_void,
+    zone_out: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
     nrows_out: *mut u32,
 ) -> bool {
-    unsafe { crate::host::sift_f2_deferred_leaf_zone(ctx, leaf, zone_out.cast(), nrows_out) }
+    unsafe { crate::host::sift_f2_deferred_leaf_zone(ctx, leaf, zone_out, nrows_out) }
 }
 #[inline]
 pub(super) unsafe fn sift_f2_scan_stride_begin(
@@ -691,8 +687,8 @@ pub(super) fn scan_cdi_patch_granule(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let cb =
-                if has_group_cb { super::sparse_run::sift_rs_scan_group_load_leaves as *const u8 } else { ptr::null() };
+            let cb: Option<crate::manifest::fm_entry::LoadLeavesFn> =
+                has_group_cb.then_some(super::sparse_run::sift_rs_scan_group_load_leaves);
             let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx);
             crate::f2::manifest::fm_entry::sift_cdi_patch_granule(
                 gm.cast(),
@@ -702,7 +698,7 @@ pub(super) fn scan_cdi_patch_granule(
                 tids,
                 n,
                 cx,
-                cb.cast(),
+                cb,
                 gl.cast(),
             );
         })

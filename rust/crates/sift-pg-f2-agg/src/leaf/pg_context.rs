@@ -376,7 +376,7 @@ pub unsafe fn sift_f2as_pg_cdi_patch_granule(
 ) {
     let _ = unsafe {
         try_pg_err(err, || {
-            sift_cdi_patch_granule(gm, ncols, parent, views.cast(), tid, n, cx, ptr::null_mut(), ptr::null_mut());
+            sift_cdi_patch_granule(gm, ncols, parent, views.cast(), tid, n, cx, None, ptr::null_mut());
         })
     };
 }

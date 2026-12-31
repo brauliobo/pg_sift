@@ -45,19 +45,14 @@ unsafe fn pred_zone_all_true(
         if !sift_agg_filter_pred_zone_leaf(s.spec.cast(), s.first, s.defs, -1, pred.cast(), &mut leaf) {
             return Ok(false);
         }
+        let b = &*batch.as_ptr();
+        let Some(f) = b.leaf_zone else {
+            return Ok(false);
+        };
         let mut z = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
         let mut nrows = 0u32;
-        let mut matched = false;
-        sift_pg_base::pg::error::pg_try(|eb| {
-            leaf::preaggregate::leaf_zone(
-                crate::common::host_arg(batch.as_ptr()),
-                ptr::addr_of_mut!(z).cast(),
-                ptr::addr_of_mut!(nrows),
-                leaf,
-                &mut matched,
-                eb,
-            )
-        })?;
+        let matched =
+            sift_pg_base::pg::pg_try_call(|| f(b.load_ctx, leaf, ptr::addr_of_mut!(z), ptr::addr_of_mut!(nrows)))?;
         if !matched {
             return Ok(false);
         }

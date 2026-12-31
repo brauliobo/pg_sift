@@ -133,7 +133,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
             part: info.part,
             n,
             batch_flags: 0,
-            _tail: [0; 4],
+            ..CScanBatchView::default()
         };
         op_dispatch_ops::scan_call_sink(s, &raw mut batch)
     }

@@ -236,12 +236,10 @@ rust/crates/sift-pg-f2-storage/src/manifest/col_delta_batch.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_overlay/map.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_overlay/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/build/granule_hooks.rs	2
-rust/crates/sift-pg-f2-storage/src/storage/build/scan/op_dispatch_ops.rs	4
 rust/crates/sift-pg-f2-storage/src/storage/l0/ops/pg/slab.rs	3
 rust/crates/sift-pg-f2-storage/src/storage/l0/uniq/pg_ops.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/leaf/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/root/maint/sql.rs	1
-rust/crates/sift-pg-f2-storage/src/storage/store/scan_rows.rs	4
 rust/crates/sift-pg-table/src/f2/leaf_fast.rs	6
 rust/crates/sift-pg-table/src/f2/page_sample.rs	7
 rust/crates/sift-pg-table/src/leaf/am/ops.rs	1

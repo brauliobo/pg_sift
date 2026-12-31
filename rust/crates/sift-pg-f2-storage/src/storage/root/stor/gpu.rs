@@ -154,8 +154,7 @@ pub unsafe fn sift_r3_gpu_plan_cx_create(
         let res = (|| -> Result<(), SiftError> {
             let pcx = stor_mcxt_create(mcxt, c"sift gpu plan".as_ptr(), 0)?;
             let lcx = stor_mcxt_create(pcx, c"sift gpu chunks".as_ptr(), 0)?;
-            let cb_fn = crate::host::sift_rs_gpu_f2_drop_priv as *mut u8;
-            stor_mcxt_reg_cb(mcxt, cb_fn.cast(), priv_ptr, ptr::null_mut())?;
+            stor_mcxt_reg_cb(mcxt, crate::host::sift_rs_gpu_f2_drop_priv, priv_ptr.cast(), ptr::null_mut())?;
             {
                 *plan_cx_out = pcx;
                 *load_cx_out = lcx;

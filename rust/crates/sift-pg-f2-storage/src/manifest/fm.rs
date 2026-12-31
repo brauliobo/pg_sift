@@ -325,16 +325,12 @@ pub(crate) unsafe fn sift_r3_register_pm_hold_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
-    load_leaves: *const c_void,
+    load_leaves: crate::manifest::fm_entry::LoadLeavesFn,
     load_ctx: *mut c_void,
     leaves: *const c_int,
     nleaves: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    type LoadLeavesFn = unsafe extern "C" fn(*mut c_void, *const c_int, c_int);
-    unsafe {
-        let f: LoadLeavesFn = *(&raw const load_leaves).cast();
-        sift_pg_base::pg::pg_try_call(|| f(load_ctx, leaves, nleaves))
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| load_leaves(load_ctx, leaves, nleaves)) }
 }
 
 #[inline]
