@@ -23,3 +23,4 @@ TESTING_REGRESS += quarantine/track
 TESTING_REGRESS += quarantine/track_meta
 TESTING_REGRESS += quarantine/txstate
 TESTING_REGRESS += quarantine/unpersisted_cap
+TESTING_REGRESS += quarantine/unreadable_pages

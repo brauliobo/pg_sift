@@ -17,3 +17,4 @@ col/deleted_rows
 col/f1/net_sums_nan
 quarantine/persist
 quarantine/error_mode
+quarantine/unreadable_pages
