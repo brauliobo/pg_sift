@@ -2,10 +2,12 @@ use crate::abi::F1SchemaView;
 use crate::core::wide::SiftW128C;
 use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
+#[cfg(feature = "host-pg")]
+use crate::pagg::types::SiftCHistDimC;
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_KEYGROUP_CAL_GROUPS,
     SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS,
-    SiftCHistDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupC, SiftCRollupNeedC,
+    SiftCPaggRollupC, SiftCPaggSpecC, SiftCRollupC, SiftCRollupNeedC,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::runs::SiftCPaggColC;
