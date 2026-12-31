@@ -1,5 +1,5 @@
 use crate::abi::vec::CSiftStrView;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::test::leaves::{
     check_attribute, check_bind, check_connect, check_disconnect, check_divide, check_estate, check_execute,
@@ -194,32 +194,32 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                 let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());
                 for (i, &att) in want.iter().enumerate() {
                     let v = &*b.col.add(i);
-                    let valid = ((*v.valid.add(r >> 6)) >> (r & 63)) & 1 != 0;
-                    let nan = !v.nan.is_null() && ((*v.nan.add(r >> 6)) >> (r & 63)) & 1 != 0;
+                    let valid = ((*v.valid_mut_ptr().add(r >> 6)) >> (r & 63)) & 1 != 0;
+                    let nan = !v.nan_ptr().is_null() && ((*v.nan_ptr().add(r >> 6)) >> (r & 63)) & 1 != 0;
                     if nan {
                         row_strs.push(Some("NaN".to_owned()));
                     } else if !valid {
                         row_strs.push(None);
                     } else {
                         let sa = &*schema.atts.add((att - 1) as usize);
-                        let s = match v.r#type {
+                        let s = match v.ty() {
                             SVEC_BOOL => {
-                                let bv = *v.data.cast::<u8>().add(r) != 0;
+                                let bv = *v.data_mut_ptr().cast::<u8>().add(r) != 0;
                                 if bv { "true" } else { "false" }.to_owned()
                             }
                             SVEC_STRVIEW => {
-                                let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(r);
                                 String::from_utf8_lossy(sv.as_bytes()).into_owned()
                             }
                             _ => {
-                                let d = match v.r#type {
+                                let d = match v.ty() {
                                     SVEC_I32 => {
-                                        let x = core::ptr::read_unaligned(v.data.cast::<i32>().add(r));
+                                        let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r));
                                         if sa.typid == INT2OID { (x as i16) as u64 } else { x as u64 }
                                     }
-                                    SVEC_I64 => core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64,
+                                    SVEC_I64 => core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)) as u64,
                                     SVEC_F64 => {
-                                        let fv = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
+                                        let fv = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r));
                                         if sa.typid == FLOAT4OID {
                                             sift_pg_base::pg::float4::datum(fv) as u64
                                         } else {
@@ -227,10 +227,10 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                                         }
                                     }
                                     SVEC_NUM64 => {
-                                        let iv = core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
+                                        let iv = core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r));
                                         check_divide(iv, i32::from(v.scale))?
                                     }
-                                    _ => core::ptr::read_unaligned(v.data.cast::<u64>().add(r)),
+                                    _ => core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)),
                                 };
                                 pg_datum_fmt(4, d, 0.0, outfns[i] as i32)?
                             }
@@ -254,7 +254,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                         if fnulls[i] {
                             fstrs.push(None);
                         } else {
-                            let s = if { (*b.col.add(i)).r#type } == SVEC_BOOL {
+                            let s = if { (*b.col.add(i)).ty() } == SVEC_BOOL {
                                 if fvals[i] != 0 { "true" } else { "false" }.to_owned()
                             } else {
                                 pg_datum_fmt(4, fvals[i], 0.0, outfns[i] as i32)?
@@ -424,10 +424,17 @@ fn filter_ids(
     let masks = &input.mask[..input.nmasks as usize];
     let mut vecs = Vec::with_capacity(cols.len());
     for col in cols {
-        let mut v = CSiftVec::empty_typed(col.r#type);
-        v.data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
-        v.valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
-        v.scale = col.scale;
+        let data = pg_palloc_aligned((VEC_LEN + VEC_PAD) * 8, VEC_ALIGN, true)?.cast();
+        let valid = pg_palloc_aligned(VEC_WORDS * 8, VEC_ALIGN, true)?.cast();
+        let mut v = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data,
+                valid,
+                r#type: col.r#type,
+                scale: col.scale,
+                ..CSiftVec::empty_typed(col.r#type).parts()
+            })
+        }?;
         if col.r#type == SVEC_DATUM {
             v.typid = col.typid;
             v.typlen = -1;
@@ -443,8 +450,10 @@ fn filter_ids(
     for chunk in rows.chunks(VEC_LEN) {
         let attr = |row, key: i16| check_attribute(row, input.keys[key as usize - 1].into(), desc);
         for (v, col) in vecs.iter_mut().zip(cols) {
-            v.len = chunk.len() as u16;
-            let valid = unsafe { crate::guard::opt_slice_mut(v.valid, VEC_WORDS) };
+            let valid = unsafe {
+                *v = CSiftVec::from_parts(CSiftVecParts { len: chunk.len() as u16, ..v.parts() })?;
+                crate::guard::opt_slice_mut(v.valid_mut_ptr(), VEC_WORDS)
+            };
             valid.fill(0);
             for (r, &row) in chunk.iter().enumerate() {
                 let Some(d) = attr(row, col.attno)? else {
@@ -462,9 +471,9 @@ fn filter_ids(
                 };
                 unsafe {
                     if col.r#type == SVEC_I32 {
-                        core::ptr::write_unaligned(v.data.cast::<i32>().add(r), value as i32);
+                        core::ptr::write_unaligned(v.data_mut_ptr().cast::<i32>().add(r), value as i32);
                     } else {
-                        core::ptr::write_unaligned(v.data.cast::<u64>().add(r), value);
+                        core::ptr::write_unaligned(v.data_mut_ptr().cast::<u64>().add(r), value);
                     }
                 }
             }

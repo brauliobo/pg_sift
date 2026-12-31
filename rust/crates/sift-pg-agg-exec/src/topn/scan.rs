@@ -30,20 +30,20 @@ pub unsafe fn scan_batch(
         let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
         for k in 0..nku {
             let v = &*kv_ptrs[k];
-            let valid = (!v.valid.is_null()).then(|| crate::guard::opt_slice(v.valid, nwords));
+            let valid = (!v.valid_mut_ptr().is_null()).then(|| crate::guard::opt_slice(v.valid_mut_ptr(), nwords));
             let data = if ktyps[k] == FLOAT8OID {
                 TopnColData::F64({
-                    let ptr: *const f64 = v.data.cast();
+                    let ptr: *const f64 = v.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, nu)
                 })
-            } else if v.r#type == VEC_I32 {
+            } else if v.ty() == VEC_I32 {
                 TopnColData::I32({
-                    let ptr: *const i32 = v.data.cast();
+                    let ptr: *const i32 = v.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, nu)
                 })
             } else {
                 TopnColData::I64({
-                    let ptr: *const i64 = v.data.cast();
+                    let ptr: *const i64 = v.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, nu)
                 })
             };

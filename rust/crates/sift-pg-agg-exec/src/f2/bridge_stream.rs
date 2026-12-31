@@ -1,7 +1,7 @@
 use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
 use crate::pg::externs::work_mem;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -227,7 +227,7 @@ pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
     let idx = i as usize;
     unsafe {
         let p = &*p_raw.cast::<CSiftF2Pull>();
-        (*p.vec.add(idx)).nan = ptr::null();
+        (*p.vec.add(idx)).clear_nan();
         let nan_p = *p.nan.add(idx);
         if !nan_p.is_null() {
             sift_pg_base::guard::opt_slice_mut(nan_p, VEC_WORDS).fill(0);
@@ -246,7 +246,10 @@ pub unsafe fn sift_f2_pull_put_nan(p_raw: *mut CSiftF2Pull, i: c_int, j: u32, is
         }
         if isnull && tag == SIFT_COLTAG_UNSURE {
             *nan_p.add(word) |= bit;
-            (*p.vec.add(idx)).nan = nan_p;
+            let v = &mut *p.vec.add(idx);
+            if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() }) {
+                *v = next;
+            }
         } else {
             *nan_p.add(word) &= !bit;
         }

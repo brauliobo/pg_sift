@@ -100,14 +100,14 @@ pub unsafe fn sift_lock_set_rows(
         let nw = n.div_ceil(64);
         let (vals, in_mask, out_mask) = (
             {
-                let ptr: *const i64 = vec.data.cast();
+                let ptr: *const i64 = vec.data_mut_ptr().cast();
                 crate::guard::opt_slice(ptr, n)
             },
             crate::guard::opt_slice(mask, nw),
             crate::guard::opt_slice_mut(out, nw),
         );
         let valid_opt =
-            if !vec.all_valid && !vec.valid.is_null() { Some(crate::guard::opt_slice(vec.valid, nw)) } else { None };
+            if !vec.all_valid && !vec.valid_mut_ptr().is_null() { Some(crate::guard::opt_slice(vec.valid_mut_ptr(), nw)) } else { None };
         let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
         let mut kept = 0u16;
         for w in 0..nw {

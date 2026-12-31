@@ -64,19 +64,19 @@ struct AggAsofState {
 fn vec_int_slice<'a>(v: &'a CSiftVec, n: usize, words: usize) -> (IntColSlice<'a>, Option<&'a [u64]>) {
     unsafe {
         let col = {
-            match v.r#type {
+            match v.ty() {
                 SVEC_I32 => IntColSlice::I32({
-                    let ptr: *const i32 = v.data.cast();
+                    let ptr: *const i32 = v.data_mut_ptr().cast();
                     opt_slice(ptr, n)
                 }),
-                SVEC_BOOL => IntColSlice::Bool(opt_slice(v.data.cast::<u8>(), n)),
+                SVEC_BOOL => IntColSlice::Bool(opt_slice(v.data_mut_ptr().cast::<u8>(), n)),
                 _ => IntColSlice::I64({
-                    let ptr: *const i64 = v.data.cast();
+                    let ptr: *const i64 = v.data_mut_ptr().cast();
                     opt_slice(ptr, n)
                 }),
             }
         };
-        let valid = if v.all_valid || v.valid.is_null() { None } else { Some(opt_slice(v.valid, words)) };
+        let valid = if v.all_valid || v.valid_mut_ptr().is_null() { None } else { Some(opt_slice(v.valid_mut_ptr(), words)) };
         (col, valid)
     }
 }
@@ -135,7 +135,7 @@ fn dim_values(f: &DimFeed, row: u32, values: &mut [u64], nulls: &mut [bool], ret
         )?;
         values[i] = d.0;
         nulls[i] = d.1 != 0;
-        if retain && !nulls[i] && v.r#type == SVEC_DATUM {
+        if retain && !nulls[i] && v.ty() == SVEC_DATUM {
             let ti = join_host::complex::type_layout(u64::from(f.col[i].typid))?;
             values[i] = join_host::copy_datum(values[i], ti.1, ti.0)?;
         }

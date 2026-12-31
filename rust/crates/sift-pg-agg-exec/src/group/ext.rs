@@ -324,7 +324,7 @@ pub unsafe fn fold_row(
             _ => {
                 let bytes = match SvecSlice::selected(v, ru) {
                     Some(SvecSlice::Dict32(codes)) => {
-                        let dict = DictView::new(&*v.dict.cast::<CSiftGranuleDict>());
+                        let dict = DictView::new(&*v.dict_ptr().cast::<CSiftGranuleDict>());
                         dict.entry(codes[0] as usize)
                     }
                     Some(SvecSlice::StrView(views)) => views[0].as_bytes(),

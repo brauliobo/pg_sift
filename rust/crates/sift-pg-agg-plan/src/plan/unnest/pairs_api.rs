@@ -2,7 +2,7 @@ use crate::plan::consts::SIFT_GATHER_NONE;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 pub unsafe fn sift_rs_un_bs_set_all(bs: *mut CSiftBatchSel, m: u32) {
     unsafe {
@@ -47,8 +47,8 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
 ) {
     unsafe {
         let s = &*src;
-        let gd = &*s.dict.cast::<CSiftGranuleDict>();
-        let codes = crate::guard::opt_slice::<u32>(s.data.cast(), s.len as usize);
+        let gd = &*s.dict_ptr().cast::<CSiftGranuleDict>();
+        let codes = s.u32s().unwrap_or(&[]);
         let dst = crate::guard::opt_slice_mut::<CSiftStrView>(out_data.cast(), n as usize);
         let valid = crate::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS);
         valid.fill(0);
@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
                 dst[i] = CSiftStrView::empty();
             }
         }
-        *out = CSiftVec {
+        *out = CSiftVec::from_parts(CSiftVecParts {
             data: out_data.cast(),
             valid: out_valid,
             sel: ptr::null_mut(),
@@ -76,7 +76,8 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
             typid: 0,
             typlen: 0,
             typbyval: false,
-        };
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
     }
 }
 pub unsafe fn sift_rs_un_emit_row_numbers(
@@ -92,7 +93,7 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
             *row = i64::from(idx);
         }
         sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(u64::MAX);
-        *outv = CSiftVec {
+        *outv = CSiftVec::from_parts(CSiftVecParts {
             data: out_data.cast(),
             valid: out_valid,
             sel: ptr::null_mut(),
@@ -106,6 +107,7 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
             typid: 0,
             typlen: 0,
             typbyval: false,
-        };
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
     }
 }

@@ -19,8 +19,8 @@ macro_rules! vector_types {
         impl SvecPtr {
             #[inline]
             pub fn from_vec(v: &CSiftVec) -> Option<Self> {
-                match v.r#type {
-                    $($tag => Some(Self::$variant(v.data.cast::<$ty>())),)+
+                match v.ty() {
+                    $($tag => Some(Self::$variant(v.data_mut_ptr().cast::<$ty>())),)+
                     _ => None,
                 }
             }
@@ -63,9 +63,9 @@ macro_rules! vector_types {
             /// The lane at `row` must be initialized.
             #[inline]
             pub(crate) unsafe fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
-                match v.r#type {
+                match v.ty() {
                     $($tag => {
-                        let p = v.data.cast::<$ty>().cast_const();
+                        let p = v.data_mut_ptr().cast::<$ty>().cast_const();
                         // SAFETY: The caller provides an initialized lane at this row.
                         valid(p, 1).then(|| Self::$variant(unsafe { opt_slice(p.wrapping_add(row), 1) }))
                     },)+

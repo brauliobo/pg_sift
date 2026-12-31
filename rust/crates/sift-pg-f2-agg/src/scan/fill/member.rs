@@ -479,25 +479,25 @@ pub(super) unsafe fn put_cell(s: *mut CAggScan, c: &mut CAggCol, i: usize, m: &C
                 };
                 nval = n;
             }
-            core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), nval);
+            core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<i64>().add(i), nval);
             set_valid(c, i);
             return Ok(true);
         }
         let direct = match m.kind {
             CellKind::Jsonb if c.typid == JSONBOID => {
-                core::ptr::write_unaligned(c.vec.data.cast::<usize>().add(i), m.pay as usize);
+                core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<usize>().add(i), m.pay as usize);
                 true
             }
             CellKind::Float if c.cls == SAGG_C_F64 => {
-                core::ptr::write_unaligned(c.vec.data.cast::<f64>().add(i), m.f);
+                core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<f64>().add(i), m.f);
                 true
             }
             CellKind::Text => {
-                *c.vec.data.cast::<CSiftStrView>().add(i) = m.str_view;
+                *c.vec.data_mut_ptr().cast::<CSiftStrView>().add(i) = m.str_view;
                 true
             }
             CellKind::Int => {
-                core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), m.i);
+                core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<i64>().add(i), m.i);
                 true
             }
             _ => false,
@@ -529,11 +529,11 @@ pub(super) unsafe fn put_cell(s: *mut CAggScan, c: &mut CAggCol, i: usize, m: &C
             return Ok(res != SAGG_JX_RAISES as i32);
         }
         if c.typid == TEXTOID {
-            *c.vec.data.cast::<CSiftStrView>().add(i) = sv;
+            *c.vec.data_mut_ptr().cast::<CSiftStrView>().add(i) = sv;
         } else if c.cls == SAGG_C_F64 {
-            core::ptr::write_unaligned(c.vec.data.cast::<f64>().add(i), fv);
+            core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<f64>().add(i), fv);
         } else {
-            core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), iv);
+            core::ptr::write_unaligned(c.vec.data_mut_ptr().cast::<i64>().add(i), iv);
         }
         set_valid(c, i);
         Ok(true)

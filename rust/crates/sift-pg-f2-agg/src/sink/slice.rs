@@ -174,10 +174,10 @@ pub unsafe fn sift_f2_pull_fill_jtype(p: *mut c_void, i: c_int, tags: *const u8,
         let spec = pull_spec(p);
         let jbase = opt_slice(spec.col, idx + 1)[idx].jbase;
         let mut valid = [0u64; VEC_WORDS];
-        let dst_ptr: *mut CSiftStrView = v.data.cast();
+        let dst_ptr: *mut CSiftStrView = v.data_mut_ptr().cast();
         let (tags_sl, src_valid_sl, dst_sl) = (
             opt_slice(tags, usize::from(off) + usize::from(cnt)),
-            if v.all_valid { &[][..] } else { opt_slice(v.valid.cast_const(), VEC_WORDS) },
+            if v.all_valid { &[][..] } else { opt_slice(v.valid_mut_ptr().cast_const(), VEC_WORDS) },
             opt_slice_mut(dst_ptr, usize::from(cnt)),
         );
         let all = fill_jtype_slice(tags_sl, src_valid_sl, v.all_valid, off, cnt, jbase, &mut valid, |j, name| {
@@ -187,13 +187,18 @@ pub unsafe fn sift_f2_pull_fill_jtype(p: *mut c_void, i: c_int, tags: *const u8,
             };
         });
         sift_pg_base::guard::copy_opt(valid.as_ptr(), p_valid, VEC_WORDS);
-        v.r#type = SVEC_STRVIEW;
-        v.dict = ptr::null();
-        v.valid = if all { ptr::null_mut() } else { p_valid };
-        v.all_valid = all;
-        v.len = cnt;
-        v.dense = true;
-        v.sel = ptr::null_mut();
+        if let Ok(next) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            r#type: SVEC_STRVIEW,
+            dict: ptr::null(),
+            valid: if all { ptr::null_mut() } else { p_valid },
+            all_valid: all,
+            len: cnt,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..v.parts()
+        }) {
+            *v = next;
+        }
     }
 }
 pub(crate) unsafe fn pull_put_cell_impl(
@@ -265,7 +270,7 @@ unsafe fn granule_nans(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Res
         let has_nan = !opt_slice(pf::<*const *mut u64>(p, OFF_NAN), idx + 1)[idx].is_null();
         let (all_valid, v_valid) = {
             let v = &opt_slice(pf::<*const CSiftVec>(p, OFF_VEC), idx + 1)[idx];
-            (v.all_valid, v.valid)
+            (v.all_valid, v.valid_mut_ptr())
         };
         if !has_nan || all_valid {
             return Ok(());
@@ -292,7 +297,7 @@ unsafe fn fill_slab_col(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Re
         let vec_arr = pf::<*mut CSiftVec>(p, OFF_VEC);
         let (v_type, v_data) = {
             let v = &opt_slice(vec_arr, idx + 1)[idx];
-            (v.r#type, v.data)
+            (v.ty(), v.data_mut_ptr())
         };
         let p_valid = opt_slice(pf::<*const *mut u64>(p, OFF_VALID), idx + 1)[idx];
         let is_bools = !opt_slice(pf::<*const *mut i64>(p, OFF_BOOLS), idx + 1)[idx].is_null();
@@ -325,11 +330,14 @@ unsafe fn fill_slab_col(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt: u16) -> Re
             sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag);
         }
         let v = &mut opt_slice_mut(vec_arr, idx + 1)[idx];
-        v.valid = if nulls { p_valid } else { ptr::null_mut() };
-        v.all_valid = !nulls;
-        v.len = cnt;
-        v.dense = true;
-        v.sel = ptr::null_mut();
+        *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            valid: if nulls { p_valid } else { ptr::null_mut() },
+            all_valid: !nulls,
+            len: cnt,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..v.parts()
+        })?;
         Ok(())
     }
 }
@@ -371,14 +379,17 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             let mut has_exc = false;
             {
                 let v = &mut opt_slice_mut(vec_arr, ncols)[idx];
-                v.valid = valid_sl[idx];
+                *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                    valid: valid_sl[idx],
+                    ..v.parts()
+                })?;
                 if !cur_on_sl[idx] {
                     let ct = if col_spec.jtype {
                         sift_f2_pull_jtype_raw(p.cast(), col_spec.leaf)
                     } else if !bool_buf.is_null() {
                         SVEC_I64
                     } else {
-                        v.r#type
+                        v.ty()
                     };
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, eb);
@@ -401,33 +412,42 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     Ok(())
                 };
                 if col_spec.jtype {
-                    let mut b = *v;
-                    b.r#type = sift_f2_pull_jtype_raw(p.cast(), col_spec.leaf);
+                    let mut b = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        r#type: sift_f2_pull_jtype_raw(p.cast(), col_spec.leaf),
+                        ..v.parts()
+                    })?;
                     decode_into(&mut b)?;
-                    v.valid = b.valid;
-                    v.all_valid = b.all_valid;
+                    *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        valid: b.valid_mut_ptr(),
+                        all_valid: b.all_valid,
+                        ..v.parts()
+                    })?;
                     has_exc = false;
                 } else if bool_buf.is_null() {
                     decode_into(v)?;
                 } else {
-                    let mut b = *v;
-                    b.r#type = SVEC_I64;
-                    b.data = bool_buf.cast();
+                    let mut b = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        r#type: SVEC_I64,
+                        data: bool_buf.cast(),
+                        ..v.parts()
+                    })?;
                     decode_into(&mut b)?;
                     let cnt_u = usize::from(cnt);
                     let b_valid_sl =
-                        if b.all_valid { &[][..] } else { opt_slice(b.valid.cast_const(), cnt_u.div_ceil(64)) };
+                        if b.all_valid { &[][..] } else { opt_slice(b.valid_mut_ptr().cast_const(), cnt_u.div_ceil(64)) };
                     let bool_sl = opt_slice(bool_buf.cast_const(), cnt_u);
-                    let sv_ptr: *mut MaybeUninit<CSiftStrView> = v.data.cast();
+                    let sv_ptr: *mut MaybeUninit<CSiftStrView> = v.data_mut_ptr().cast();
                     let sv_sl = opt_slice_mut(sv_ptr, cnt_u);
                     for j in 0..cnt_u {
                         let valid_j = b.all_valid || ((b_valid_sl[j >> 6] >> (j & 63)) & 1) != 0;
                         sv_sl[j].write(if valid_j { bool_text(bool_sl[j]) } else { EMPTY_STRVIEW });
                     }
-                    opt_slice_mut(v.data.add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD).fill(0);
-                    b.r#type = v.r#type;
-                    b.data = v.data;
-                    *v = b;
+                    opt_slice_mut(v.data_mut_ptr().add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD).fill(0);
+                    *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        r#type: v.ty(),
+                        data: v.data_mut_ptr(),
+                        ..b.parts()
+                    })?;
                 }
             }
             if has_exc {

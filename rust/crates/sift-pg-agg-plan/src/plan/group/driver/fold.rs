@@ -28,33 +28,33 @@ pub unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
         return true;
     }
     let nw = (r >> 6) + 1;
-    let bits = unsafe { opt_slice(v.valid, nw) };
+    let bits = unsafe { opt_slice(v.valid_mut_ptr(), nw) };
     row_is_valid(false, Some(bits), r)
 }
 #[inline]
 fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    if v.nan.is_null() {
+    if v.nan_ptr().is_null() {
         return false;
     }
     let nw = (r >> 6) + 1;
-    let bits = unsafe { opt_slice(v.nan, nw) };
+    let bits = unsafe { opt_slice(v.nan_ptr(), nw) };
     row_is_valid(false, Some(bits), r)
 }
 #[inline]
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
-        match cmp.r#type {
-            SVEC_BOOL => ord_u64_of_i64(i64::from(*initialized_slot(cmp.data.cast::<u8>(), r) != 0)),
+        match cmp.ty() {
+            SVEC_BOOL => ord_u64_of_i64(i64::from(*initialized_slot(cmp.data_mut_ptr().cast::<u8>(), r) != 0)),
             SVEC_I32 => {
-                let v = core::ptr::read_unaligned(cmp.data.cast::<i32>().add(r));
+                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))
             }
             SVEC_F64 => {
-                let v = core::ptr::read_unaligned(cmp.data.cast::<f64>().add(r));
+                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<f64>().add(r));
                 ord_u64_of_f64(v)
             }
             _ => {
-                let v = core::ptr::read_unaligned(cmp.data.cast::<i64>().add(r));
+                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i64>().add(r));
                 ord_u64_of_i64(v)
             }
         }
@@ -62,13 +62,13 @@ fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
 }
 fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError> {
     unsafe {
-        let res = match v.r#type {
+        let res = match v.ty() {
             SVEC_NUM256 => {
-                let limbs = initialized_slot(v.data.cast::<[u64; 4]>(), r);
+                let limbs = initialized_slot(v.data_mut_ptr().cast::<[u64; 4]>(), r);
                 acc.add_wide([limbs[0], limbs[1], limbs[2]])
             }
             SVEC_NUM128 => {
-                let s = *initialized_slot(v.data.cast::<sift_abi::ffi::CSiftI128>(), r);
+                let s = *initialized_slot(v.data_mut_ptr().cast::<sift_abi::ffi::CSiftI128>(), r);
                 acc.add_wide_int((i128::from(s.hi) << 64) | i128::from(s.lo))
             }
             _ => acc.add_wide_int(i128::from(vec_int_at(v, r))),
@@ -98,7 +98,7 @@ fn for_each_set_row(
 }
 unsafe fn wide_batch_inner(acc: &mut Acc, v: &CSiftVec, mk: *const u64, n_raw: u16) -> Result<(), SiftError> {
     unsafe {
-        if v.r#type == SVEC_NUM64 {
+        if v.ty() == SVEC_NUM64 {
             let mask = opt_slice(mk, usize::from(n_raw).div_ceil(64));
             return acc.add_wide_int(sum_i64(v.values(usize::from(n_raw)), Some(mask))).or_else(raise_fold_err);
         }
@@ -175,8 +175,8 @@ pub unsafe fn fold_row_inner(
         match call.kind {
             SAGG_COUNT => acc.n += 1,
             SAGG_SUM | SAGG_AVG => {
-                if v.r#type == SVEC_F64 {
-                    let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u));
+                if v.ty() == SVEC_F64 {
+                    let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r_u));
                     let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));
                     if exact_float() {
                         let Some(sum) = nan.add(acc.row_sum(), x) else {
@@ -195,8 +195,8 @@ pub unsafe fn fold_row_inner(
             }
             SAGG_MIN | SAGG_MAX => {
                 let is_min = call.kind == SAGG_MIN;
-                if v.r#type == SVEC_F64 {
-                    acc.offer_f64(is_min, core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u)));
+                if v.ty() == SVEC_F64 {
+                    acc.offer_f64(is_min, core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r_u)));
                 } else {
                     acc.offer_int(is_min, vec_int_at(v, r_u));
                 }
@@ -251,8 +251,8 @@ pub unsafe fn plain_batch_inner(
                 continue;
             }
             let v = &*v_ptr;
-            if !v.nan.is_null() && agg_takes_nan(a.kind, a.nxcols) {
-                let (ns, ms) = (opt_slice(v.nan, nw), opt_slice(mk, nw));
+            if !v.nan_ptr().is_null() && agg_takes_nan(a.kind, a.nxcols) {
+                let (ns, ms) = (opt_slice(v.nan_ptr(), nw), opt_slice(mk, nw));
                 let nan_rows = count_nan_rows(ns, ms, n_raw);
                 (&mut *acc_ptr).add_nan_rows(is_sum_wide(a.kind, a.arg.derive, a.arg.typid), nan_rows);
             }
@@ -273,7 +273,7 @@ pub unsafe fn plain_batch_inner(
                 sift_pg_base::host_result!(sift_rs_group_ext_plain(g.cast(), a_ptr.cast(), acc_ptr, v_ptr, mk, n_raw))?;
                 continue;
             }
-            if v.r#type == SVEC_STRVIEW {
+            if v.ty() == SVEC_STRVIEW {
                 let mks = opt_slice(mk, nw);
                 for_each_set_row(mks, n_raw, |r| {
                     if vec_valid_at(v, r) {
@@ -286,7 +286,7 @@ pub unsafe fn plain_batch_inner(
             let mut m = [0u64; VEC_WORDS];
             if !v.all_valid {
                 m[..nw].copy_from_slice(opt_slice(mk, nw));
-                cnt = mask_and(&mut m, opt_slice(v.valid, nw), usize::from(n_raw)) as u16;
+                cnt = mask_and(&mut m, opt_slice(v.valid_mut_ptr(), nw), usize::from(n_raw)) as u16;
                 mk = m.as_ptr();
             }
             if cnt == 0 {
@@ -298,17 +298,17 @@ pub unsafe fn plain_batch_inner(
             match a.kind {
                 SAGG_COUNT => acc_c.n += i64::from(cnt),
                 SAGG_SUM | SAGG_AVG => {
-                    if v.r#type == SVEC_F64 {
+                    if v.ty() == SVEC_F64 {
                         sum_f64_batch_inner(
                             acc_c,
-                            v.data.cast::<f64>(),
+                            v.data_mut_ptr().cast::<f64>(),
                             mk,
                             n_raw,
                             agg_nan_op_index(a.kind, a.arg.typid),
                         )?;
                     } else if is_sum_wide(a.kind, a.arg.derive, a.arg.typid) {
                         wide_batch_inner(acc_c, v, mk, n_raw)?;
-                    } else if v.r#type == SVEC_I32 {
+                    } else if v.ty() == SVEC_I32 {
                         acc_c.add_int(i128::from(sum_i32(v.values(rows), mask)));
                     } else {
                         let sum = sum_i64(v.values(rows), mask);
@@ -319,12 +319,12 @@ pub unsafe fn plain_batch_inner(
                 }
                 SAGG_MIN | SAGG_MAX => {
                     let is_min = a.kind == SAGG_MIN;
-                    if v.r#type == SVEC_F64 {
+                    if v.ty() == SVEC_F64 {
                         if let Some((lo, hi)) = minmax_f64(v.values(rows), mask) {
                             acc_c.offer_f64(is_min, if is_min { lo } else { hi });
                         }
                     } else {
-                        let found = if v.r#type == SVEC_I32 {
+                        let found = if v.ty() == SVEC_I32 {
                             minmax_i32(v.values(rows), mask).map(|(lo, hi)| (i64::from(lo), i64::from(hi)))
                         } else {
                             minmax_i64(v.values(rows), mask)

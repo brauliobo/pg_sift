@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_rs_pull_payload(
             let idx = i as usize;
             let v = &opt_slice(pf::<*const CSiftVec>(pull, OFF_VEC), idx + 1)[idx];
             let r = usize::from(row);
-            if v.valid.is_null() || ((opt_slice(v.valid.cast_const(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0 {
+            if v.valid_mut_ptr().is_null() || ((opt_slice(v.valid_mut_ptr().cast_const(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0 {
                 return ptr::null();
             }
             let slice_off = pf::<u16>(pull, OFF_SLICE_OFF);

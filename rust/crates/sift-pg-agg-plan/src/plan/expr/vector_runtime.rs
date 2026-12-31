@@ -21,7 +21,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::shred::{SiftLikeShape, SiftLikeVerdict};
@@ -86,19 +86,19 @@ pub unsafe extern "C" fn vx_ext_num_arith(
             let active = sift_rs_vx_before_fail(live.as_mut_ptr(), chk, &*f, nw as c_int);
             let act_s = opt_slice(active, nw);
             let x = {
-                let ptr: *const usize = (*a).data.cast();
+                let ptr: *const usize = (*a).data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
             let y = if b.is_null() {
                 &[][..]
             } else {
                 {
-                    let ptr: *const usize = (*b).data.cast();
+                    let ptr: *const usize = (*b).data_mut_ptr().cast();
                     opt_slice(ptr, n as usize)
                 }
             };
             let out = {
-                let ptr: *mut usize = (*d).data.cast();
+                let ptr: *mut usize = (*d).data_mut_ptr().cast();
                 opt_slice_mut(ptr, n as usize)
             };
             let mut host_err: *mut sift_abi::PgErrorData;
@@ -139,10 +139,10 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
             let nw = words_for_rows(n);
             let chk_s = opt_slice(chk, nw);
             let out = {
-                let ptr: *mut usize = (*d).data.cast();
+                let ptr: *mut usize = (*d).data_mut_ptr().cast();
                 opt_slice_mut(ptr, n as usize)
             };
-            let nan_ptr = (*a).nan;
+            let nan_ptr = (*a).nan_ptr();
             let (mut nan_d, mut have_nan) = (0usize, false);
             let mut text = [0u8; 64];
             let mut host_err = ptr::null_mut();
@@ -161,17 +161,17 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
                         out[row] = nan_d;
                     } else {
                         let st = if from == SVEC_I32 {
-                            let v = *(*a).data.cast::<i32>().add(row);
+                            let v = *(*a).data_mut_ptr().cast::<i32>().add(row);
                             sift_row_int4(bcx.cast(), v, &mut out[row], &mut host_err, eb)
                         } else if from == SVEC_I64 {
-                            let v = *(*a).data.cast::<i64>().add(row);
+                            let v = *(*a).data_mut_ptr().cast::<i64>().add(row);
                             sift_row_int8(bcx.cast(), v, &mut out[row], &mut host_err, eb)
                         } else {
                             let w128 = if from == SVEC_NUM64 {
-                                let v = *(*a).data.cast::<i64>().add(row);
+                                let v = *(*a).data_mut_ptr().cast::<i64>().add(row);
                                 SiftW128C { lo: v as u64, hi: if v < 0 { -1 } else { 0 } }
                             } else {
-                                let v = *(*a).data.cast::<CSiftI128>().add(row);
+                                let v = *(*a).data_mut_ptr().cast::<CSiftI128>().add(row);
                                 SiftW128C { lo: v.lo, hi: v.hi }
                             };
                             sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());
@@ -199,11 +199,11 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let l = {
-                let ptr: *const usize = (*a).data.cast();
+                let ptr: *const usize = (*a).data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
             let r = {
-                let ptr: *const usize = (*b).data.cast();
+                let ptr: *const usize = (*b).data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
             let act_s = opt_slice(act, nw);
@@ -267,14 +267,14 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             }
             let nw = words_for_rows(n);
             let av = {
-                let ptr: *const CSiftStrView = (*a).data.cast();
+                let ptr: *const CSiftStrView = (*a).data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
             let bv = if bk {
                 &[][..]
             } else {
                 {
-                    let ptr: *const CSiftStrView = (*b).data.cast();
+                    let ptr: *const CSiftStrView = (*b).data_mut_ptr().cast();
                     opt_slice(ptr, n as usize)
                 }
             };
@@ -327,7 +327,7 @@ unsafe fn ext_own_reg(
 ) -> *mut CSiftVec {
     unsafe {
         let d = regs.add(reg);
-        *d = CSiftVec {
+        *d = CSiftVec::from_parts(CSiftVecParts {
             data: bufs.add(reg * rb).cast(),
             valid: (*valid.add(reg)).as_mut_ptr(),
             sel: ptr::null_mut(),
@@ -341,7 +341,8 @@ unsafe fn ext_own_reg(
             typid: 0,
             typlen: 0,
             typbyval: false,
-        };
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
         *own.add(reg) = true;
         d
     }
@@ -393,7 +394,7 @@ unsafe fn run_str_match(
         let (av, act_s, mv_s, mk_s) = {
             (
                 {
-                    let ptr: *const CSiftStrView = a.data.cast();
+                    let ptr: *const CSiftStrView = a.data_mut_ptr().cast();
                     opt_slice(ptr, n as usize)
                 },
                 opt_slice(act, nw),
@@ -525,23 +526,23 @@ pub unsafe extern "C" fn vx_ext_op_run(
             } else if op_r.op == VEXPR_JSONB_TEXT {
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 let b = *regs.add(op_r.b as usize);
-                let docs_ptr = if a.data == (*d).data && size_of::<CSiftStrView>() > size_of::<usize>() {
-                    sift_pg_base::guard::copy_opt(a.data.cast::<u8>(), scratch, (n as usize) * size_of::<usize>());
+                let docs_ptr = if a.data_mut_ptr() == (*d).data_mut_ptr() && size_of::<CSiftStrView>() > size_of::<usize>() {
+                    sift_pg_base::guard::copy_opt(a.data_mut_ptr().cast::<u8>(), scratch, (n as usize) * size_of::<usize>());
                     scratch.cast::<usize>().cast_const()
                 } else {
-                    a.data.cast::<usize>().cast_const()
+                    a.data_mut_ptr().cast::<usize>().cast_const()
                 };
                 let docs = opt_slice(docs_ptr, n as usize);
                 let keys = {
-                    let ptr: *const CSiftStrView = b.data.cast();
+                    let ptr: *const CSiftStrView = b.data_mut_ptr().cast();
                     opt_slice(ptr, n as usize)
                 };
                 let out = {
-                    let ptr: *mut CSiftStrView = (*d).data.cast();
+                    let ptr: *mut CSiftStrView = (*d).data_mut_ptr().cast();
                     opt_slice_mut(ptr, n as usize)
                 };
                 let act_s = opt_slice(active, nw);
-                let dv = opt_slice_mut((*d).valid, nw);
+                let dv = opt_slice_mut((*d).valid_mut_ptr(), nw);
                 (*d).all_valid = false;
                 let mut host_err: *mut sift_abi::PgErrorData;
                 let mut ret = SiftStatus::Ok;

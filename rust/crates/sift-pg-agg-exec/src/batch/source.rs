@@ -26,9 +26,9 @@ pub unsafe fn sift_rs_agg_vexpr_ts_bounds(
                 continue;
             }
             let v = &*b.col.add(i);
-            let data = v.data.cast::<i64>();
+            let data = v.data_mut_ptr().cast::<i64>();
             for r in 0..n {
-                let valid = if v.all_valid { true } else { (((*v.valid.add(r >> 6)) >> (r & 63)) & 1) != 0 };
+                let valid = if v.all_valid { true } else { (((*v.valid_mut_ptr().add(r >> 6)) >> (r & 63)) & 1) != 0 };
                 if valid {
                     let x = *data.add(r);
                     if x < lo {

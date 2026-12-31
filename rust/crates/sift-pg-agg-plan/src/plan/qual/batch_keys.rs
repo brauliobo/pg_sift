@@ -37,7 +37,7 @@ pub unsafe fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: *const boo
 pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
-        let is_dict = vec_r.r#type == SVEC_DICT32;
+        let is_dict = vec_r.ty() == SVEC_DICT32;
         let mut left = 0u16;
         for w in 0..words {
             let mut bits = sel.mask[w];
@@ -50,13 +50,13 @@ pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, s
                     continue;
                 }
                 let holds = if is_dict {
-                    let d = &*vec_r.dict.cast::<CSiftGranuleDict>();
-                    let c = core::ptr::read_unaligned(vec_r.data.cast::<u32>().add(row)) as usize;
+                    let d = &*vec_r.dict_ptr().cast::<CSiftGranuleDict>();
+                    let c = core::ptr::read_unaligned(vec_r.data_mut_ptr().cast::<u32>().add(row)) as usize;
                     let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
                     sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                 } else {
                     {
-                        let sv = initialized_slot(vec_r.data.cast::<CSiftStrView>(), row);
+                        let sv = initialized_slot(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row);
                         let bytes = sv.as_bytes();
                         sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                     }

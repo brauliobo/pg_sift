@@ -614,10 +614,10 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(u: *mut c_void, b: *const c_void
         let w = words.max(0) as usize;
         let (mask, dv) = (sift_pg_base::guard::opt_slice_mut(view.bs_mask, w), &*view.date_vec);
         let n = w * 64;
-        let is_i32 = dv.r#type == SVEC_I32;
+        let is_i32 = dv.ty() == SVEC_I32;
         let d32 = if is_i32 {
             {
-                let ptr: *const i32 = dv.data.cast();
+                let ptr: *const i32 = dv.data_mut_ptr().cast();
                 sift_pg_base::guard::opt_slice(ptr, n)
             }
         } else {
@@ -625,14 +625,14 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(u: *mut c_void, b: *const c_void
         };
         let d64 = if !is_i32 {
             {
-                let ptr: *const i64 = dv.data.cast();
+                let ptr: *const i64 = dv.data_mut_ptr().cast();
                 sift_pg_base::guard::opt_slice(ptr, n)
             }
         } else {
             &[]
         };
         let dvalid =
-            if dv.all_valid || dv.valid.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(dv.valid, w)) };
+            if dv.all_valid || dv.valid_mut_ptr().is_null() { None } else { Some(sift_pg_base::guard::opt_slice(dv.valid_mut_ptr(), w)) };
         let nm = view.nmonths as usize;
         let (lo, hi) =
             (sift_pg_base::guard::opt_slice(view.day_lo, nm), sift_pg_base::guard::opt_slice(view.day_hi, nm));

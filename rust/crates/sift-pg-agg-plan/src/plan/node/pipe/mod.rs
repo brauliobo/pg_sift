@@ -23,7 +23,7 @@ use sift_agg_vexpr::pipe::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeBatch};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch {
@@ -275,7 +275,7 @@ impl PipeHost for PipeBridge {
         unsafe {
             let batch = &mut *(b as *mut CSiftAggPipeBatch);
             let bs = &mut *batch.bs;
-            let row_ptr = opt_slice(batch.vec, p.nslots as usize)[slot].data.cast::<i64>();
+            let row_ptr = opt_slice(batch.vec, p.nslots as usize)[slot].data_mut_ptr().cast::<i64>();
             let rows = opt_slice(row_ptr, bs.n_raw as usize);
             let seen = opt_slice_mut(p.semi_seen, VEC_WORDS);
             let (active, all) = semi_once_filter(&mut bs.mask, bs.n_raw, rows, seen);
@@ -538,7 +538,7 @@ impl PipeHost for PipeBridge {
                 let data_ptr = data[s];
                 let w = sift_gather_width(ty);
                 sift_pg_base::guard::opt_slice_mut(data_ptr.cast::<u8>(), VEC_LEN * w).fill(0);
-                vectors[s] = CSiftVec {
+                vectors[s] = CSiftVec::from_parts(CSiftVecParts {
                     data: data_ptr.cast(),
                     valid,
                     nan: ptr::null_mut(),
@@ -552,7 +552,8 @@ impl PipeHost for PipeBridge {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                };
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(ty));
             }
             sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, nb, dim_row, m);
             let own = &mut (&mut *nb).own;

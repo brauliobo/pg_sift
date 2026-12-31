@@ -14,7 +14,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::common::vec_takes_nan;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
@@ -96,7 +96,7 @@ pub(crate) unsafe fn setup_pipe(
         let nfact = nbin + sr.nbins + c_int::from(!sr.rows.is_null());
         let mut types = vec![0u32; nfact.max(1) as usize];
         for i in 0..(sr.ncols.max(0) as usize) {
-            types[i] = (*sr.cols.add(i)).vec.r#type;
+            types[i] = (*sr.cols.add(i)).vec.ty();
         }
         for k in 0..(sr.nderived.max(0) as usize) {
             types[sr.ncols as usize + k] = sift_agg_derive_vec_type(spec, (*sr.derived.add(k)).d.cast());
@@ -106,8 +106,11 @@ pub(crate) unsafe fn setup_pipe(
         }
         if !sr.rows.is_null() {
             types[(nfact - 1) as usize] = SVEC_I64;
-            sr.tidvec.data =
-                host_alloc_in(ptr::null_mut(), VEC_LEN * size_of::<u64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false).cast();
+            sr.tidvec = CSiftVec::from_parts(CSiftVecParts {
+                data: host_alloc_in(ptr::null_mut(), VEC_LEN * size_of::<u64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)
+                    .cast(),
+                ..sr.tidvec.parts()
+            })?;
         }
         let mut pipe: *mut c_void = crate::common::host_arg(sr.spec);
         pg_try(|eb| {

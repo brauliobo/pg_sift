@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
@@ -63,7 +63,7 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
             };
             let vp = fr.vec.add(c);
             *vp = crate::common::make_sift_vec(
-                (*vp).data.cast(),
+                (*vp).data_mut_ptr().cast(),
                 fr.valid.add(c * VEC_WORDS),
                 0,
                 false,
@@ -90,9 +90,9 @@ pub unsafe fn sift_agg_preagg_fcols_put(
             }
             {
                 let vp = fr.vec.add(c);
-                *(*vp).valid.add(ru >> 6) |= 1u64 << (ru & 63);
+                *(*vp).valid_mut_ptr().add(ru >> 6) |= 1u64 << (ru & 63);
                 let du = d as usize;
-                if (*vp).r#type == SVEC_UUID {
+                if (*vp).ty() == SVEC_UUID {
                     let gd = &(*dict.add(du)).d;
                     let code = dict_code(gr.keys[du], gd)?;
                     let off = *gd.off.add(code as usize) as usize;
@@ -104,7 +104,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     let lo = u64::from_be_bytes([
                         bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
                     ]);
-                    *(*vp).data.cast::<[u64; 2]>().add(ru) = [hi, lo];
+                    *(*vp).data_mut_ptr().cast::<[u64; 2]>().add(ru) = [hi, lo];
                 } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {
                     let key = gr.keys[du];
                     let day = if !(SIFT_TS_MIN_VALID..SIFT_TS_END_VALID).contains(&key) {
@@ -112,7 +112,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     } else {
                         pag_floor_div(key, SIFT_DATEBIN_DAY)
                     };
-                    *(*vp).data.cast::<i64>().add(ru) = day;
+                    *(*vp).data_mut_ptr().cast::<i64>().add(ru) = day;
                 } else {
                     sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32)?;
                 }
@@ -141,15 +141,15 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
             let mut fc = CFcolInfo::default();
             crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
             let vp = fr.vec.add(c);
-            sift_pg_base::guard::opt_slice_mut((*vp).valid, VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut((*vp).valid_mut_ptr(), VEC_WORDS).fill(0);
             crate::abi_readers::star_gather_col(
                 *dims.add(fc.dim as usize),
                 fc.slot,
-                (*vp).r#type == SVEC_STRVIEW,
+                (*vp).ty() == SVEC_STRVIEW,
                 (*dim_rows.add(fc.dim as usize)).as_ptr(),
                 n,
-                (*vp).data,
-                (*vp).valid,
+                (*vp).data_mut_ptr(),
+                (*vp).valid_mut_ptr(),
             );
         }
     }
@@ -185,7 +185,10 @@ pub(crate) unsafe fn cells_to(
         let argvec = if eval_mask != 0 {
             let fr = &mut *f;
             for c in 0..(fr.nfcols as usize) {
-                (*fr.vec.add(c)).len = n;
+                let v = &mut *fr.vec.add(c);
+                if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n, ..v.parts() }) {
+                    *v = next;
+                }
             }
             fr.argvec as *const *mut CSiftVec
         } else {
@@ -221,7 +224,10 @@ pub unsafe fn sift_agg_preagg_dist_to(
         let argvec = if eval_mask != 0 {
             let fr = &mut *f;
             for c in 0..(fr.nfcols as usize) {
-                (*fr.vec.add(c)).len = n;
+                let v = &mut *fr.vec.add(c);
+                if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n, ..v.parts() }) {
+                    *v = next;
+                }
             }
             fr.argvec
         } else {

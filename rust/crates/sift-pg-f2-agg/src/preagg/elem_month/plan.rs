@@ -385,7 +385,7 @@ unsafe fn range_gather(
     rows: Range<usize>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        Ok(match SvecMut::from_raw(v.r#type, v.data, rows.end)? {
+        Ok(match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), rows.end)? {
             SvecMut::StrView(xs) => {
                 let value = star_gather_str_one(dim.cast(), pay, dr);
                 xs[rows].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));

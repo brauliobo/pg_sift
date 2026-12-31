@@ -1,5 +1,5 @@
 use crate::c::sift_host_alloc;
-pub use crate::shared::exec_abi_vec::CSiftVec;
+pub use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_abi::agg::{

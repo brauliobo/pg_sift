@@ -90,7 +90,7 @@ pub(crate) unsafe fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Resul
         let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
         let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         elem_vecs(u, 0, es0, &mut ev)?;
-        if ev[0].r#type == SVEC_DICT32 {
+        if ev[0].ty() == SVEC_DICT32 {
             let mut dk = ptr::null();
             dict_elem_keep(u, b, &ev, &mut dk)?;
             if !dk.is_null() {
@@ -98,7 +98,7 @@ pub(crate) unsafe fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Resul
             }
         }
         for c in 0..(u.nel.max(0) as usize) {
-            if ev[c].r#type == SVEC_DICT32 {
+            if ev[c].ty() == SVEC_DICT32 {
                 unnest_materialize_dict_inner(u, 0, c as i32, es0, es0.elem_lo, es0.elem_hi, &mut ev[c])?;
             }
         }

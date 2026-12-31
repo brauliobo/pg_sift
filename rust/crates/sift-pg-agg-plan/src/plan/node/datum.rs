@@ -112,22 +112,22 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = usize::from(r);
-        match v.r#type {
+        match v.ty() {
             SVEC_BOOL | SVEC_I32 | SVEC_I64 => integer_datum(v.int_at(idx), typid, scale),
             SVEC_F64 => {
-                let x = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
+                let x = ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(idx));
                 if typid == FLOAT4OID { Ok(sift_pg_base::pg::float4::datum(x)) } else { Ok(x.to_bits() as usize) }
             }
             SVEC_NUM64 => {
-                let x = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
+                let x = ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(idx));
                 numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
             }
             SVEC_NUM128 => {
-                let x = *initialized_slot(v.data.cast::<CSiftI128>(), idx);
+                let x = *initialized_slot(v.data_mut_ptr().cast::<CSiftI128>(), idx);
                 numeric_scaled(x.lo, x.hi, scale)
             }
             SVEC_STRVIEW => {
-                let sv = initialized_slot(v.data.cast::<CSiftStrView>(), idx);
+                let sv = initialized_slot(v.data_mut_ptr().cast::<CSiftStrView>(), idx);
                 let bytes = sv.as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
@@ -145,7 +145,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 }
             }
             SVEC_UUID => {
-                let u = *initialized_slot(v.data.cast::<CSiftUuid16>(), idx);
+                let u = *initialized_slot(v.data_mut_ptr().cast::<CSiftUuid16>(), idx);
                 let out = pg_alloc_cx(ptr::null_mut(), 16, 4, false)?.cast::<u8>();
                 let mut raw = [0u8; 16];
                 raw[..8].copy_from_slice(&u.hi.to_be_bytes());
@@ -154,15 +154,15 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 Ok(out as usize)
             }
             SVEC_INTERVAL => {
-                let iv = *initialized_slot(v.data.cast::<CSiftInterval16>(), idx);
+                let iv = *initialized_slot(v.data_mut_ptr().cast::<CSiftInterval16>(), idx);
                 let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
                 ptr::write_unaligned(out, iv);
                 Ok(out as usize)
             }
-            SVEC_DATUM => Ok(ptr::read_unaligned(v.data.cast::<usize>().add(idx))),
+            SVEC_DATUM => Ok(ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(idx))),
             SVEC_DICT32 => {
-                let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
+                let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+                let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
                 let bytes = DictView::new(d).entry(code);
                 cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
             }
@@ -282,9 +282,9 @@ pub unsafe extern "C" fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *const CSif
             // SAFETY: caller guarantees `v` and `bs` are valid.
             let (vec, sel) = (&*v, &*bs);
             let nw = usize::from(sel.n_raw).div_ceil(64);
-            if !vec.nan.is_null() {
+            if !vec.nan_ptr().is_null() {
                 // SAFETY: `vec.nan` has at least `nw` words.
-                let nan = sift_pg_base::guard::opt_slice(vec.nan, nw);
+                let nan = sift_pg_base::guard::opt_slice(vec.nan_ptr(), nw);
                 if mask_has_nan_overlap(nan, &sel.mask[..nw], sel.n_raw) {
                     return Err(SiftError::unsupported(
                         "a numeric NaN cannot be used by this aggregate on the stored values",
@@ -342,28 +342,28 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
             let vec = &mut *v;
             let bt = base_type(typid)?;
             let idx = n as usize;
-            match vec.r#type {
+            match vec.ty() {
                 SVEC_STRVIEW => {
                     let cp = datum_copy_cur(d, false, -1)?;
-                    result_put_res(TEXTOID, vec.data.cast(), n as u16, cp)?;
+                    result_put_res(TEXTOID, vec.data_mut_ptr().cast(), n as u16, cp)?;
                 }
                 SVEC_I32 => {
                     let val = if bt == INT2OID { i32::from(d as i16) } else { d as i32 };
-                    ptr::write_unaligned(vec.data.cast::<i32>().add(idx), val);
+                    ptr::write_unaligned(vec.data_mut_ptr().cast::<i32>().add(idx), val);
                 }
                 SVEC_F64 => {
                     let val = if bt == FLOAT4OID { f4_datum_wide(d) } else { f64::from_bits(d as u64) };
-                    ptr::write_unaligned(vec.data.cast::<f64>().add(idx), val);
+                    ptr::write_unaligned(vec.data_mut_ptr().cast::<f64>().add(idx), val);
                 }
                 SVEC_BOOL => {
-                    output_slots(vec.data.cast::<u8>(), idx + 1)[idx].write(u8::from((d & 0xff) != 0));
+                    output_slots(vec.data_mut_ptr().cast::<u8>(), idx + 1)[idx].write(u8::from((d & 0xff) != 0));
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
-                    ptr::write_unaligned(vec.data.cast::<usize>().add(idx), cp);
+                    ptr::write_unaligned(vec.data_mut_ptr().cast::<usize>().add(idx), cp);
                 }
                 _ => {
-                    ptr::write_unaligned(vec.data.cast::<i64>().add(idx), d as i64);
+                    ptr::write_unaligned(vec.data_mut_ptr().cast::<i64>().add(idx), d as i64);
                 }
             }
             VecViewMut::with_len(vec, idx + 1).set_valid(idx, true);

@@ -9,7 +9,7 @@ use core::cell::RefCell;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 
@@ -233,8 +233,8 @@ pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue)
     unsafe {
         let nu = n as usize;
         let vr = &mut *v;
-        SvecMut::from_raw(vr.r#type, vr.data, nu + 1)?.write_key(nu, val.words)?;
-        *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
+        SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?.write_key(nu, val.words)?;
+        *vr.valid_mut_ptr().add(nu >> 6) |= 1u64 << (n & 63);
     }
     Ok(())
 }
@@ -272,11 +272,14 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         }
         let mut val = CTwoKeyValue::default();
         let mut valid = [0u64; 1];
-        let mut tmp_vec = *v;
-        tmp_vec.data = ptr::from_mut(&mut val).cast();
-        tmp_vec.valid = valid.as_mut_ptr();
-        tmp_vec.len = 1;
-        tmp_vec.all_valid = false;
+        let mut tmp_vec = CSiftVec::from_parts(CSiftVecParts {
+            data: ptr::from_mut(&mut val).cast(),
+            valid: valid.as_mut_ptr(),
+            len: 1,
+            all_valid: false,
+            ..(*v).parts()
+        })
+        .unwrap_or(*v);
         let mut isnull = false;
         let gcx = ctx.gcx;
         eval_two_jexpr(ctx, o, grp, jidx, gcx, &raw mut tmp_vec, 0, typid, &mut isnull)?;
@@ -444,7 +447,7 @@ impl PeriodRowCache {
                     let i = m.trailing_zeros() as usize;
                     m &= m - 1;
                     let pay = ctx.rpay[i];
-                    if ctx.rvec[i].r#type == TWO_SVEC_STRVIEW {
+                    if ctx.rvec[i].ty() == TWO_SVEC_STRVIEW {
                         if let Some(sv) = crate::preagg::elem_month::star_gather_str_one(rdim, pay, dr) {
                             ptr::write_unaligned(
                                 ptr::from_mut(&mut self.vals[i]).cast::<sift_pg_agg_exec::CSiftStrView>(),
@@ -467,7 +470,7 @@ impl PeriodRowCache {
                 let i = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
-                SvecMut::from_raw(v.r#type, v.data, nu + 1)?.write_key(nu, self.vals[i].words)?;
+                SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?.write_key(nu, self.vals[i].words)?;
                 *ctx.rvalid[i].add(nu >> 6) |= bit;
             }
         }

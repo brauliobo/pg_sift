@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_datebin_batch(
     unsafe {
         let db = &*b;
         let (sel, v) = (&*bs, &*in_v);
-        if db.stride_status == SDB_OK && !db.date_source && !db.out_date && v.r#type != SVEC_I32 {
+        if db.stride_status == SDB_OK && !db.date_source && !db.out_date && v.ty() != SVEC_I32 {
             return sift_datebin_batch_run(b, bs, in_v, out, err_row);
         }
         let n_words = usize::from(sel.n_raw).div_ceil(64);

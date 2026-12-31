@@ -330,7 +330,7 @@ unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
         Some(SvecSlice::I64(xs)) => hash_i64(&CAbiHost, xs[0]),
         Some(SvecSlice::StrView(xs)) => hash_bytes(&CAbiHost, unsafe { xs[0].as_bytes() }),
         Some(SvecSlice::Dict32(codes)) => {
-            let dict = unsafe { &*v.dict.cast::<CSiftGranuleDict>() };
+            let dict = unsafe { &*v.dict_ptr().cast::<CSiftGranuleDict>() };
             if dict.bytes.is_null() {
                 return hash_bytes(&CAbiHost, &[]);
             }
@@ -382,8 +382,8 @@ pub unsafe fn sift_approx_fold_vec_plain(ga: *mut c_void, acc: *mut Acc, v: *con
         let nwords = (n as usize).div_ceil(64);
         for w in 0..nwords {
             let mut bits = if mk.is_null() { u64::MAX } else { *mk.add(w) };
-            if !vec.all_valid && !vec.valid.is_null() {
-                bits &= *vec.valid.add(w);
+            if !vec.all_valid && !vec.valid_mut_ptr().is_null() {
+                bits &= *vec.valid_mut_ptr().add(w);
             }
             if (w + 1) * 64 > n as usize {
                 bits &= (1u64 << (n & 63)) - 1;

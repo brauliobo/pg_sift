@@ -291,16 +291,16 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 true
             } else if !v_ptr.is_null() {
                 let v = &*v_ptr;
-                v.nan.is_null()
+                v.nan_ptr().is_null()
                     && (kind == SAGG_COUNT
                         || ((kind == SAGG_SUM || kind == SAGG_AVG)
                             && !sum_wide
-                            && (v.r#type == SVEC_I32
-                                || v.r#type == SVEC_I64
-                                || v.r#type == SVEC_NUM64
-                                || (v.r#type == SVEC_F64 && !exact_float)))
+                            && (v.ty() == SVEC_I32
+                                || v.ty() == SVEC_I64
+                                || v.ty() == SVEC_NUM64
+                                || (v.ty() == SVEC_F64 && !exact_float)))
                         || ((kind == SAGG_MIN || kind == SAGG_MAX)
-                            && (v.r#type == SVEC_I64 || v.r#type == SVEC_NUM64 || v.r#type == SVEC_F64)))
+                            && (v.ty() == SVEC_I64 || v.ty() == SVEC_NUM64 || v.ty() == SVEC_F64)))
             } else {
                 false
             };
@@ -325,7 +325,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 set.last_n = n;
                 mapped = true;
             }
-            let v_is_f64 = !v_ptr.is_null() && (*v_ptr).r#type == SVEC_F64;
+            let v_is_f64 = !v_ptr.is_null() && (*v_ptr).ty() == SVEC_F64;
             if use_gid && (ng * 2 <= usize::from(n) || v_is_f64) {
                 let gid_by_row = gid_by_row_buf.as_ptr();
                 let uniq = &uniq_buf[..ng];
@@ -334,7 +334,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 let vbits = if kind == SAGG_COUNT_STAR || (*v_ptr).all_valid {
                     ptr::null()
                 } else {
-                    (*v_ptr).valid.cast_const()
+                    (*v_ptr).valid_mut_ptr().cast_const()
                 };
                 let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if fc == 0 && vbits.is_null() {
                     (gsel, all_cnt, n)
@@ -377,7 +377,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     }
                 } else if kind == SAGG_SUM || kind == SAGG_AVG {
                     let v = &*v_ptr;
-                    if v.r#type == SVEC_F64 {
+                    if v.ty() == SVEC_F64 {
                         let acc = |bg: usize| set_slot_ext(set, uniq[bg]).add(off).cast::<Acc>();
                         let try_ok = try_fast_f64_sum(
                             &gid_by_row_buf,
@@ -405,7 +405,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 } else {
                     let is_min = kind == SAGG_MIN;
                     let v = &*v_ptr;
-                    let is_f64 = v.r#type == SVEC_F64;
+                    let is_f64 = v.ty() == SVEC_F64;
                     if mm_fclause != fc || mm_vec != v_ptr {
                         gid_compute_minmax(
                             v,

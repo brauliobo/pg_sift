@@ -260,9 +260,9 @@ unsafe fn fill_memo_key(
 #[inline]
 fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
     unsafe {
-        match vec.r#type {
-            SVEC_I32 => i64::from(ptr::read_unaligned(vec.data.cast::<i32>().add(r))),
-            SVEC_I64 => ptr::read_unaligned(vec.data.cast::<i64>().add(r)),
+        match vec.ty() {
+            SVEC_I32 => i64::from(ptr::read_unaligned(vec.data_mut_ptr().cast::<i32>().add(r))),
+            SVEC_I64 => ptr::read_unaligned(vec.data_mut_ptr().cast::<i64>().add(r)),
             _ => 0,
         }
     }
@@ -270,14 +270,14 @@ fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
 #[inline]
 fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
     unsafe {
-        if vec.r#type == SVEC_DICT32 {
-            let gd = &*vec.dict.cast::<CSiftGranuleDict>();
-            let code = ptr::read_unaligned(vec.data.cast::<u32>().add(r)) as usize;
+        if vec.ty() == SVEC_DICT32 {
+            let gd = &*vec.dict_ptr().cast::<CSiftGranuleDict>();
+            let code = ptr::read_unaligned(vec.data_mut_ptr().cast::<u32>().add(r)) as usize;
             let start = *gd.off.add(code);
             let end = *gd.off.add(code + 1);
             strview_make(gd.bytes.add(start as usize), end - start)
         } else {
-            *vec.data.cast::<CSiftStrView>().add(r)
+            *vec.data_mut_ptr().cast::<CSiftStrView>().add(r)
         }
     }
 }
@@ -375,9 +375,9 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                 if u32::from(view.key_cls[k]) == SSC_STR {
                     let sv = vec_str_at(kv, r as usize);
                     svals[k] = sv;
-                    let kh = if kv.r#type == SVEC_DICT32 {
-                        let code = ptr::read_unaligned(kv.data.cast::<u32>().add(r as usize));
-                        sift_star_dict_hash(kv.dict.cast(), code)
+                    let kh = if kv.ty() == SVEC_DICT32 {
+                        let code = ptr::read_unaligned(kv.data_mut_ptr().cast::<u32>().add(r as usize));
+                        sift_star_dict_hash(kv.dict_ptr().cast(), code)
                     } else {
                         let b = sv.as_bytes();
                         star_hash_bytes64(b)

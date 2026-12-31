@@ -22,7 +22,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -422,25 +422,26 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                 let sv = &*bq.src[i];
                 let ctype = inp_ref.col[i].r#type;
                 let cscale = inp_ref.col[i].scale;
-                bq.col[i] = *sv;
-                if sv.r#type != SVEC_DICT32 {
-                    bq.col[i].r#type = ctype;
+                let mut parts = sv.parts();
+                if sv.ty() != SVEC_DICT32 {
+                    parts.r#type = ctype;
                 }
-                bq.col[i].scale = cscale;
-                if ctype == SVEC_I32 && sv.r#type != SVEC_I32 {
+                parts.scale = cscale;
+                if ctype == SVEC_I32 && sv.ty() != SVEC_I32 {
                     let n = usize::from(bs.n_raw);
                     if n > 0 {
                         let (src_s, dst_s) = (
                             {
-                                let ptr: *const i64 = sv.data.cast();
+                                let ptr: *const i64 = sv.data_mut_ptr().cast();
                                 crate::guard::opt_slice(ptr, n)
                             },
                             crate::guard::opt_slice_mut(bq.narrow[i], n),
                         );
                         qual_narrow_i64_to_i32(src_s, dst_s);
                     }
-                    bq.col[i].data = bq.narrow[i].cast();
+                    parts.data = bq.narrow[i].cast();
                 }
+                bq.col[i] = CSiftVec::from_parts(parts)?;
             }
             let left = vexpr_filter_call(bq.vexpr_ctx, bq.vx_ptr, &bq.col, &bs.mask, &mut out, bs.n_raw)?;
             let words = usize::from(bs.n_raw).div_ceil(64);
@@ -471,8 +472,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             } else {
                 let sl = st.slot as usize;
                 let ctype = (&*bq.in_ptr).col[sl].r#type;
-                bq.col[sl] = *bq.src[sl];
-                bq.col[sl].r#type = ctype;
+                bq.col[sl] = CSiftVec::from_parts(CSiftVecParts { r#type: ctype, ..(*bq.src[sl]).parts() })?;
                 let _ = vexpr_filter_call(bq.vexpr_ctx, st.vx_ptr, &bq.col, &heads.mask, &mut pass, bs.n_raw)?;
             }
             let n = usize::from(bs.n_raw);

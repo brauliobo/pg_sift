@@ -9,7 +9,7 @@ use core::ptr;
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::DIST_SRC_ZONE_CONST;
 use sift_host::SiftError;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 
 pub(crate) struct FusedDistGroup {
     pub(super) mode: u8,
@@ -44,12 +44,18 @@ impl FusedDistGroup {
         let words = if vtype == TWO_SVEC_STRVIEW { TWO_VEC_LEN * 2 } else { TWO_VEC_LEN };
         let mut data = vec![0u64; words];
         let mut valid = Box::new([0u64; TWO_VEC_WORDS]);
-        let mut vec: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
-        vec.data = data.as_mut_ptr().cast();
-        vec.valid = valid.as_mut_ptr();
-        vec.r#type = vtype;
-        vec.dense = true;
-        vec.all_valid = false;
+        // SAFETY: `data` and `valid` are heap-allocated inside `Self` with `len = 0`.
+        let vec = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: data.as_mut_ptr().cast(),
+                valid: valid.as_mut_ptr(),
+                r#type: vtype,
+                dense: true,
+                all_valid: false,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(vtype))
+        };
         Self {
             mode,
             d,
@@ -86,12 +92,18 @@ impl FusedDistGroup {
             self._data.resize(words, 0);
         }
         self.valid.fill(0);
-        self.vec = sift_pg_base::zero::FromZeros::new_zeroed();
-        self.vec.data = self._data.as_mut_ptr().cast();
-        self.vec.valid = self.valid.as_mut_ptr();
-        self.vec.r#type = vtype;
-        self.vec.dense = true;
-        self.vec.all_valid = false;
+        // SAFETY: `self._data` and `self.valid` are owned by `self` with `len = 0`.
+        self.vec = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: self._data.as_mut_ptr().cast(),
+                valid: self.valid.as_mut_ptr(),
+                r#type: vtype,
+                dense: true,
+                all_valid: false,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(vtype))
+        };
         self.mode = mode;
         self.d = d;
         self.is_str = is_str;
@@ -136,9 +148,9 @@ impl FusedDistGroup {
         }
         unsafe {
             if self.vtype == TWO_SVEC_I64 {
-                core::ptr::write_unaligned(self.vec.data.cast::<i64>().add(n as usize), self.cur_val);
+                core::ptr::write_unaligned(self.vec.data_mut_ptr().cast::<i64>().add(n as usize), self.cur_val);
             } else if self.vtype == TWO_SVEC_I32 {
-                core::ptr::write_unaligned(self.vec.data.cast::<i32>().add(n as usize), self.cur_val as i32);
+                core::ptr::write_unaligned(self.vec.data_mut_ptr().cast::<i32>().add(n as usize), self.cur_val as i32);
             } else {
                 sift_agg_preagg_dict_str_vec(&raw mut self.vec, self.dict, self.cur_val, n)?;
             }

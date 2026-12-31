@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         let fclause = spec.calls[j as usize].fclause;
         let fbits = if fclause > 0 && g.filters_active { sift_fmasks_bits(g.fmasks, fclause - 1) } else { ptr::null() };
         let v = &*(*argvec.add(j as usize));
-        let kd = &*v.dict.cast::<CSiftKeyDict>();
+        let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
         let src_bytes = *kd.d.off.add(kd.d.n as usize);
         let slot_idx = (*g.dslot.add(j as usize)) as usize;
         let (ndist, cx, ht_gen) = (g.ndist() as usize, g.cx, set.ht.gen_id());
@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             pairs.ht_gen = ht_gen;
         }
         let rows = g.sel[..usize::from(n)].last().map_or(0, |&r| usize::from(r) + 1);
-        let codes = match SvecSlice::from_raw(v.r#type, v.data, rows) {
+        let codes = match SvecSlice::from_raw(v.ty(), v.data_mut_ptr(), rows) {
             Some(SvecSlice::Dict32(codes)) => codes,
             _ => &[],
         };

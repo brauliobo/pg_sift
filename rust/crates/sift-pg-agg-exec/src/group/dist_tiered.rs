@@ -152,7 +152,7 @@ pub unsafe fn row_takes_value(
             return false;
         }
         if !vec_is_valid(v, usize::from(r)) {
-            if !v.nan.is_null() && ((*v.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
+            if !v.nan_ptr().is_null() && ((*v.nan_ptr().add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
                 nan_row(g, set, k, j);
             }
             return false;
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
             let s = (*g).slots[k];
             let acc = (*ht).state_ptr(s).add(agg_off).cast::<Acc>();
             if !vec_is_valid(v, usize::from(r)) {
-                if !v.nan.is_null() && ((*v.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
+                if !v.nan_ptr().is_null() && ((*v.nan_ptr().add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
                     sift_r3_dt_tiered_add_nan(&mut *acc);
                 }
                 continue;

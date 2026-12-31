@@ -23,7 +23,7 @@ use sift_f2_agg::scan::{
 };
 use sift_pg_agg_exec::f2_bridge_stream::{CSiftF2Pull, sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 #[repr(C)]
@@ -84,7 +84,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
             let is_bools = !bools_sl[idx].is_null();
             let (v_type, v_data) = {
                 let v = &opt_slice(vec_arr, ncols)[idx];
-                (v.r#type, v.data)
+                (v.ty(), v.data_mut_ptr())
             };
             let valid_words = opt_slice_mut(p_valid, VEC_WORDS);
             valid_words.fill(0);
@@ -121,11 +121,14 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 }
             }
             let v = &mut opt_slice_mut(vec_arr, ncols)[idx];
-            v.valid = if nulls { p_valid } else { ptr::null_mut() };
-            v.all_valid = !nulls;
-            v.len = cnt;
-            v.dense = true;
-            v.sel = ptr::null_mut();
+            *v = CSiftVec::from_parts(CSiftVecParts {
+                valid: if nulls { p_valid } else { ptr::null_mut() },
+                all_valid: !nulls,
+                len: cnt,
+                dense: true,
+                sel: ptr::null_mut(),
+                ..v.parts()
+            })?;
         }
         Ok(())
     }

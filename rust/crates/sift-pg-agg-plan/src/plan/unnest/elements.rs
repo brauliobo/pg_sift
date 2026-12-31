@@ -40,7 +40,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
-use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::ast::list_iter_ptr;
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
 fn call_sides(
@@ -354,17 +354,18 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
     n: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftVec {
-    let empty = CSiftVec {
+    let base_parts = CSiftVecParts {
         data: data.cast_mut(),
         valid: valid.cast_mut(),
         r#type: vtype,
-        ..crate::plan::group::genkeys::EMPTY_KEY_VECTOR
+        ..Default::default()
     };
+    let empty = CSiftVec::empty_typed(vtype);
     pg_call_ret(empty, || unsafe {
         let e = &*e_ptr;
-        let mut v = empty;
+        let mut parts = base_parts;
         if e.col_valid_type[c as usize] != 0 {
-            v.data = (mcxt_alloc_aligned(
+            parts.data = (mcxt_alloc_aligned(
                 cx,
                 (n.max(1) as usize) * size_of::<CSiftStrView>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
@@ -373,12 +374,12 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
             .cast();
         }
         if vtype == SVEC_DATUM {
-            v.typid = e.col_type[c as usize];
-            let (len, byval, _) = get_typlenbyvalalign(v.typid)?;
-            v.typlen = len;
-            v.typbyval = byval;
+            parts.typid = e.col_type[c as usize];
+            let (len, byval, _) = get_typlenbyvalalign(parts.typid)?;
+            parts.typlen = len;
+            parts.typbyval = byval;
         }
-        Ok(v)
+        CSiftVec::from_parts(parts)
     })
 }
 pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> Result<bool, SiftError> {

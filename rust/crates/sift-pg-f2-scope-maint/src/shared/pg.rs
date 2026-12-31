@@ -5,7 +5,7 @@ pub use sift_pg_agg_exec::abi::spec::{
     CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggScanStats, CSiftAggSpec,
     CSiftAggXDim, CSiftAggXElem, CSiftAggXTest,
 };
-pub use sift_pg_agg_exec::abi::vec::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
+pub use sift_pg_agg_exec::abi::vec::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 pub use sift_pg_agg_exec::abi::win_topn::CSiftSpoolRef;
 pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 pub use sift_pg_agg_exec::filter::eval::{CSiftClause, CSiftInSet, CSiftPred, CSiftPredStr, CSiftPredValue};

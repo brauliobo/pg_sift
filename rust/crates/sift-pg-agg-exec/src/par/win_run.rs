@@ -22,7 +22,7 @@ use crate::par::win_slots::{
 };
 use crate::par::winpart::{CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift_par_win_func_ok, sift_par_win_run};
 use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop, work_mem};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::unnest::leaf::CSiftAggWindowSpec;
@@ -236,28 +236,28 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
             }
             out.n = m;
             out.tag = s.tag.as_ptr();
-            s.part = CSiftVec {
+            s.part = CSiftVec::from_parts(CSiftVecParts {
                 data: s.zero.as_mut_ptr().cast(),
                 len: m,
                 all_valid: true,
                 dense: true,
                 r#type: SVEC_I64,
-                ..sift_pg_base::zero::FromZeros::new_zeroed()
-            };
+                ..Default::default()
+            })?;
             *out.part = &raw const s.part;
             let n_ord = s.win.n_ord.max(0) as usize;
             let s_ord = opt_slice_mut(s.ord, n_ord);
             let s_peer = opt_slice_mut(s.peer, n_ord);
             let out_ord = opt_slice_mut(out.ord, n_ord);
             for k in 0..n_ord {
-                s_ord[k] = CSiftVec {
+                s_ord[k] = CSiftVec::from_parts(CSiftVecParts {
                     data: s_peer[k].as_mut_ptr().cast(),
                     len: m,
                     all_valid: true,
                     dense: true,
                     r#type: SVEC_I64,
-                    ..sift_pg_base::zero::FromZeros::new_zeroed()
-                };
+                    ..Default::default()
+                })?;
                 out_ord[k] = &raw const s_ord[k];
             }
             let n_funcs = s.win.n_funcs.max(0) as usize;
@@ -268,15 +268,15 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                 if c >= 0 {
                     let cu = c as usize;
                     let hn = sift_rs_par_win_seal_col(s.state[cu], m, s.valid[cu].as_mut_ptr(), s.nan[cu].as_mut_ptr());
-                    s.vec[cu] = CSiftVec {
+                    s.vec[cu] = CSiftVec::from_parts(CSiftVecParts {
                         data: s.buf[cu].cast(),
                         valid: s.valid[cu].as_mut_ptr(),
                         nan: if hn { s.nan[cu].as_mut_ptr() } else { ptr::null_mut() },
                         len: m,
                         dense: true,
                         r#type: s.vtype[cu],
-                        ..sift_pg_base::zero::FromZeros::new_zeroed()
-                    };
+                        ..Default::default()
+                    })?;
                     out_arg[f] = &raw const s.vec[cu];
                 }
             }

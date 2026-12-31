@@ -17,7 +17,7 @@ use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
@@ -331,8 +331,8 @@ pub(crate) unsafe fn fill_member_impl(
         } else {
             SVEC_I64
         };
-        cr.vec = CSiftVec {
-            data: cr.vec.data,
+        cr.vec = CSiftVec::from_parts(CSiftVecParts {
+            data: cr.vec.data_mut_ptr(),
             valid: cr.valid.as_mut_ptr(),
             sel: ptr::null_mut(),
             len: n as u16,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn fill_member_impl(
             typid: if cr.typid == JSONBOID { JSONBOID } else { 0 },
             typlen: if cr.typid == JSONBOID { -1 } else { 0 },
             typbyval: false,
-        };
+        })?;
         Ok(raises)
     }
 }

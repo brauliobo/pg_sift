@@ -155,7 +155,7 @@ pub(crate) unsafe fn put_dict_vals(
     row: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        match SvecMut::from_raw(v.r#type, v.data, row + vals.len())? {
+        match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), row + vals.len())? {
             SvecMut::I64(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val)),
             SvecMut::I32(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val as i32)),
             SvecMut::StrView(xs) => {

@@ -28,7 +28,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
 use sift_pg_agg_exec::gather::sift_gather_width;
@@ -505,13 +505,14 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 if crate::common::err_failed(err) {
                     return false;
                 }
-                state_m.ev[c] = CSiftVec {
+                state_m.ev[c] = CSiftVec::from_parts(CSiftVecParts {
                     data: data.cast(),
                     valid: valid.cast(),
                     dense: true,
                     r#type: etype,
-                    ..sift_pg_base::zero::FromZeros::new_zeroed()
-                };
+                    ..Default::default()
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(etype));
             }
             (&*run_r.pipe, state_m.range_dim)
         };
@@ -541,13 +542,17 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 state_m.rpay[i] = pay;
                 state_m.rvalid[i] = rval.cast();
                 let rv = &mut state_m.rvec[i];
-                rv.data = data.cast();
-                rv.valid = rval.cast();
-                rv.dense = true;
-                rv.r#type = vt;
+                *rv = CSiftVec::from_parts(CSiftVecParts {
+                    data: data.cast(),
+                    valid: rval.cast(),
+                    dense: true,
+                    r#type: vt,
+                    ..rv.parts()
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(vt));
                 state_m.keyvec[i] = rv;
             } else {
-                let ev_is_i64 = (&*state).ev[c as usize].r#type == SVEC_I64;
+                let ev_is_i64 = (&*state).ev[c as usize].ty() == SVEC_I64;
                 if agg_class_i32(ktypid) && ev_is_i64 {
                     let _ =
                         crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(ctx.cast(), i as c_int, ktypid, err);
@@ -580,9 +585,14 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         }
         let vmem = {
             let state_m = &mut *state;
-            state_m.dv.data = dv_data.cast();
-            state_m.dv.all_valid = true;
-            state_m.dv.dense = true;
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                data: dv_data.cast(),
+                all_valid: true,
+                dense: true,
+                ..state_m.dv.parts()
+            }) {
+                state_m.dv = v;
+            }
             state_m.argvec = argvec.cast();
             state_m.acc = acc.cast();
             state_m.pcx = pcx;

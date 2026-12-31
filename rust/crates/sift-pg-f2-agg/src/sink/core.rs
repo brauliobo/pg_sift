@@ -20,7 +20,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
-use sift_pg_agg_exec::{CSiftVec, SVEC_STRVIEW};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_STRVIEW};
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
@@ -115,7 +115,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
             let data = host_alloc_in(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
             let val = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
             *valid_arr.add(i) = val;
-            *vec_arr.add(i) = CSiftVec {
+            *vec_arr.add(i) = CSiftVec::from_parts(CSiftVecParts {
                 data: data.cast(),
                 valid: val,
                 nan: ptr::null(),
@@ -129,7 +129,8 @@ unsafe fn pull_vectors(p: *mut c_void) {
                 typid: 0,
                 typlen: 0,
                 typbyval: false,
-            };
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(cs.vec_type));
             if cs.nan {
                 *nan_arr.add(i) = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
             }
@@ -266,7 +267,7 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void) -> Result<(), sift_
         zero_slice(pull_field::<*mut *mut u8>(p, OFF_XTAG), nc);
         let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
         for i in 0..spec.ncols.max(0) as usize {
-            (*vec_arr.add(i)).dict = ptr::null();
+            (*vec_arr.add(i)).clear_dict();
         }
         Ok(())
     }

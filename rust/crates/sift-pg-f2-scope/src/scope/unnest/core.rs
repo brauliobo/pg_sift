@@ -150,8 +150,8 @@ pub fn sift_rs_xtest_plan(ptr: Option<&XTestEngine>, k: i32) -> XTestExecPlan {
 fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {
     unsafe {
         let vvec = &evs[cj.vcol];
-        if cj.is_text && vvec.r#type == SVEC_DICT32 && !vvec.dict.is_null() {
-            let d = &*vvec.dict.cast::<CSiftGranuleDict>();
+        if cj.is_text && vvec.ty() == SVEC_DICT32 && !vvec.dict_ptr().is_null() {
+            let d = &*vvec.dict_ptr().cast::<CSiftGranuleDict>();
             if d.n == 0 {
                 cj.prepare_dict(0, &[0], &[], d.gcx_gen);
             } else if !d.off.is_null() {
@@ -173,25 +173,25 @@ fn eval_conj_base_ffi<'a>(
     unsafe {
         let nwords = cnt.div_ceil(64);
         let vvec = &ev[cj.vcol];
-        let vvalid = if vvec.all_valid || vvec.valid.is_null() {
+        let vvalid = if vvec.all_valid || vvec.valid_mut_ptr().is_null() {
             None
         } else {
-            Some(opt_slice(vvec.valid.add(abs_at / 64), nwords))
+            Some(opt_slice(vvec.valid_mut_ptr().add(abs_at / 64), nwords))
         };
-        let dict = if cj.is_text && vvec.r#type == SVEC_DICT32 && !vvec.dict.is_null() {
-            Some(&*vvec.dict.cast::<CSiftGranuleDict>())
+        let dict = if cj.is_text && vvec.ty() == SVEC_DICT32 && !vvec.dict_ptr().is_null() {
+            Some(&*vvec.dict_ptr().cast::<CSiftGranuleDict>())
         } else {
             None
         };
         if let Some(d) = dict {
             let codes = {
-                let ptr = vvec.data.cast::<u32>().add(abs_at);
+                let ptr = vvec.data_mut_ptr().cast::<u32>().add(abs_at);
                 opt_slice(ptr, cnt)
             };
             cj.eval_dict_chunk(codes, d.n, vvalid, &mut bits[..nwords]);
         } else if cj.is_text {
             let svs = {
-                let ptr = vvec.data.cast::<CSiftStrView>().add(abs_at);
+                let ptr = vvec.data_mut_ptr().cast::<CSiftStrView>().add(abs_at);
                 opt_slice(ptr, cnt)
             };
             let target = cj.str_val.as_slice();
@@ -216,7 +216,7 @@ fn eval_conj_base_ffi<'a>(
             let _ = SCMP_NE;
         } else {
             let vals = {
-                let ptr = vvec.data.cast::<i64>().add(abs_at);
+                let ptr = vvec.data_mut_ptr().cast::<i64>().add(abs_at);
                 sift_pg_base::guard::opt_slice(ptr, cnt)
             };
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
@@ -232,13 +232,13 @@ fn apply_kcol_jnull(kcol: Option<usize>, ev: &[CSiftVec], abs_at: usize, cnt: us
         let nwords = cnt.div_ceil(64);
         let kvec = &ev[kcol];
         let kinds = {
-            let ptr = kvec.data.cast::<i64>().add(abs_at);
+            let ptr = kvec.data_mut_ptr().cast::<i64>().add(abs_at);
             sift_pg_base::guard::opt_slice(ptr, cnt)
         };
-        let kvalid = if kvec.all_valid || kvec.valid.is_null() {
+        let kvalid = if kvec.all_valid || kvec.valid_mut_ptr().is_null() {
             None
         } else {
-            Some(opt_slice(kvec.valid.add(abs_at / 64), nwords))
+            Some(opt_slice(kvec.valid_mut_ptr().add(abs_at / 64), nwords))
         };
         or_jnull_chunk(kinds, kvalid, &mut bits[..nwords]);
     }
@@ -312,8 +312,8 @@ pub unsafe fn sift_rs_xtest_eval_item(
                 prepare_conj_dict(cj, evs);
                 let vvec = &evs[cj.vcol];
                 if cj.is_text
-                    && vvec.r#type == SVEC_DICT32
-                    && !vvec.dict.is_null()
+                    && vvec.ty() == SVEC_DICT32
+                    && !vvec.dict_ptr().is_null()
                     && cj.op == (SCMP_EQ as u32)
                     && cj.nmatch == 0
                 {

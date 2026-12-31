@@ -5,7 +5,7 @@ use crate::host::{
     sift_agg_gate_reads, sift_gather_width, sift_mem_used, sift_un_derive_clear, sift_un_emit_derive_ins,
     sift_un_fn_late,
 };
-use crate::shared::{CSiftVec, SIFT_AGG_MAX_DERIVE};
+use crate::shared::{CSiftVec, CSiftVecParts, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -20,7 +20,7 @@ pub(crate) unsafe fn emit_pairs_inner(
     m: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !elems.is_null() && { (*elems).r#type } == SVEC_DICT32 {
+        if !elems.is_null() && { (*elems).ty() } == SVEC_DICT32 {
             let mut handled = false;
             dict_emit_pairs_inner(u, fact, elems, m, &mut handled)?;
             if handled {
@@ -138,10 +138,12 @@ unsafe fn heap_next_chunk(
             let w = sift_gather_width(st.etype[0]);
             let dp = pg_alloc_rs(u.ccx, ptr::null_mut(), 0, VEC_LEN * w + UN_VEC_PAD, UN_VEC_ALIGN, true)?;
             let vp = pg_alloc_rs(u.ccx, ptr::null_mut(), 0, (VEC_WORDS + 1) * size_of::<u64>(), 0, true)?;
-            ev[0] = FromZeros::new_zeroed();
-            ev[0].r#type = st.etype[0];
-            ev[0].data = dp.cast();
-            ev[0].valid = vp.cast();
+            ev[0] = CSiftVec::from_parts(CSiftVecParts {
+                r#type: st.etype[0],
+                data: dp.cast(),
+                valid: vp.cast(),
+                ..Default::default()
+            })?;
         }
         let mut n = 0u32;
         u_pg_heap_next(u, h, ev.as_mut_ptr(), &mut n)?;
@@ -162,7 +164,7 @@ unsafe fn heap_chunks(
     unsafe {
         *kept_out = 0;
         for c in 0..(u.nel as usize) {
-            ev[c].r#type = u.st[0].etype[c];
+            ev[c] = CSiftVec::from_parts(CSiftVecParts { r#type: u.st[0].etype[c], ..ev[c].parts() })?;
         }
         let catch_err = !u.stream_rejected.is_null() || { sift_un_fn_late(u.x) };
         let mut h = CUHeapIter { st: ptr::null(), it: ptr::null_mut(), done: true, _pad: [0; 7] };
@@ -463,14 +465,14 @@ unsafe fn heap_flags(
                     &mut cell_f[k][c],
                 )?;
                 valid[k][c] = u64::from(ok_v);
-                let mut ov = CSiftVec::default();
-                ov.data =
-                    if t == UN_OID_FLOAT8 { (&raw mut cell_f[k][c]).cast() } else { (&raw mut cell_i[k][c]).cast() };
-                ov.valid = &raw mut valid[k][c];
-                ov.len = 1;
-                ov.dense = true;
-                ov.r#type = if t == UN_OID_FLOAT8 { SVEC_F64 } else { SVEC_I64 };
-                outer[k][c] = ov;
+                outer[k][c] = CSiftVec::from_parts(CSiftVecParts {
+                    data: if t == UN_OID_FLOAT8 { (&raw mut cell_f[k][c]).cast() } else { (&raw mut cell_i[k][c]).cast() },
+                    valid: &raw mut valid[k][c],
+                    len: 1,
+                    dense: true,
+                    r#type: if t == UN_OID_FLOAT8 { SVEC_F64 } else { SVEC_I64 },
+                    ..Default::default()
+                })?;
             }
         }
         for s in 0..(u.nst.max(0) as usize) {
@@ -582,8 +584,10 @@ pub(crate) unsafe fn emit_test_heap_row_inner(u: &mut CUnRun, tid: u64, row: u32
             let mut none: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
             let el0 = &*u.st[0].el;
             for c in 0..(u.nel.max(0) as usize) {
-                none[c].r#type = u.st[0].etype[c];
-                if none[c].r#type == SVEC_DATUM {
+                none[c] = CSiftVec::empty_typed(u.st[0].etype[c]);
+                none[c].dense = false;
+                none[c].typbyval = false;
+                if none[c].ty() == SVEC_DATUM {
                     none[c].typid = el0.col_type[c];
                     let mut al: core::ffi::c_char = 0;
                     st = u_pg_type_meta(none[c].typid, &mut none[c].typlen, &mut none[c].typbyval, &mut al);

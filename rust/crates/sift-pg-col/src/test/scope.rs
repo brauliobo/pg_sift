@@ -478,19 +478,19 @@ pub unsafe extern "C" fn sift_test_par_count_rows(
             if !bs.all_active && ((bs.mask.get(r >> 6).copied().unwrap_or(0) >> (r & 63)) & 1) == 0 {
                 continue;
             }
-            let slot = if !k.all_valid && ((*k.valid.add(r >> 6) >> (r & 63)) & 1) == 0 {
+            let slot = if !k.all_valid && ((*k.valid_mut_ptr().add(r >> 6) >> (r & 63)) & 1) == 0 {
                 63
             } else {
-                k.data.cast::<i64>().add(r).read_unaligned() as usize
+                k.data_mut_ptr().cast::<i64>().add(r).read_unaligned() as usize
             };
             if let Some(cnt) = p.n.get_mut(slot) {
                 *cnt += 1;
             }
             if !a1.is_null() {
                 let v1 = &*a1;
-                if v1.all_valid || ((*v1.valid.add(r >> 6) >> (r & 63)) & 1) != 0 {
+                if v1.all_valid || ((*v1.valid_mut_ptr().add(r >> 6) >> (r & 63)) & 1) != 0 {
                     if let Some(sum) = p.sum.get_mut(slot) {
-                        *sum += v1.data.cast::<i64>().add(r).read_unaligned();
+                        *sum += v1.data_mut_ptr().cast::<i64>().add(r).read_unaligned();
                     }
                 }
             }

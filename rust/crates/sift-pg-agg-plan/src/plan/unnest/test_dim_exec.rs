@@ -6,7 +6,7 @@ use crate::hooks::{
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, SAGG_J_INNER_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS, SIFT_VEC_ALIGN,
-    SIFT_VEC_PAD, batch_sel_zero, sift_vec_dense, sift_vec_zero, xdim_key_is_col,
+    SIFT_VEC_PAD, batch_sel_zero, sift_vec_zero, xdim_key_is_col,
 };
 use crate::plan::star::probe::{sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::plan::unnest::host::{
@@ -26,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftVxOut};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_vec::VEC_LEN;
 #[repr(C)]
 struct DimTestPred {
@@ -335,14 +335,17 @@ pub unsafe fn dim_test_bind_inner(
 #[inline]
 fn slice_vec(dst: &mut CSiftVec, src: &CSiftVec, at: u32, cnt: u32) {
     unsafe {
-        *dst = *src;
-        if !dst.data.is_null() {
-            dst.data = dst.data.byte_add(at as usize * sift_gather_width(dst.r#type)).cast();
+        let mut parts = src.parts();
+        if !parts.data.is_null() {
+            parts.data = parts.data.byte_add(at as usize * sift_gather_width(parts.r#type)).cast();
         }
-        if !dst.valid.is_null() {
-            dst.valid = dst.valid.add((at / 64) as usize);
+        if !parts.valid.is_null() {
+            parts.valid = parts.valid.add((at / 64) as usize);
         }
-        dst.len = cnt as u16;
+        parts.len = cnt as u16;
+        if let Ok(v) = CSiftVec::from_parts(parts) {
+            *dst = v;
+        }
     }
 }
 unsafe fn gather_star_col(
@@ -358,11 +361,20 @@ unsafe fn gather_star_col(
     pvalid: *mut u64,
     out: &mut CSiftVec,
 ) {
-    *out = sift_vec_dense(pdata.cast(), pvalid, cnt as u16, ptype);
-    out.typid = typid;
-    out.typlen = typlen;
-    out.typbyval = typbyval;
     unsafe {
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            data: pdata.cast(),
+            valid: pvalid,
+            len: cnt as u16,
+            r#type: ptype,
+            dense: true,
+            typid,
+            typlen,
+            typbyval,
+            ..Default::default()
+        }) {
+            *out = v;
+        }
         if dim.is_null() || ((*dim).nrows == 0 && (*dim).lazy.is_null()) || matches.is_null() {
             sift_pg_base::guard::opt_slice_mut(pvalid, SIFT_VEC_WORDS).fill(0);
             return;

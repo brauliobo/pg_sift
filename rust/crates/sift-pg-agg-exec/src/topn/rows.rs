@@ -274,7 +274,7 @@ pub unsafe fn sift_rs_agg_rows_update(
         let tk0 = (*(*r_ptr).spec).topk_item[0];
         let k0 = &*kvecs[tk0.pos as usize];
         let k0_view = crate::views::VecView::with_len(k0, n_raw);
-        let coded = (*r_ptr).by_code && k0.r#type == SVEC_DICT32;
+        let coded = (*r_ptr).by_code && k0.ty() == SVEC_DICT32;
         let tmp = (*r_ptr).tmp;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<(), SiftError> {

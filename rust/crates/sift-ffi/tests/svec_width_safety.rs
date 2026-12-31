@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_agg_exec::abi::vec::CSiftBatchSel;
 use sift_pg_agg_exec::win::datebin::sift_datebin_batch;
 use sift_pg_agg_exec::win::tseries::CSiftDateBin;
-use sift_pg_agg_exec::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_NUM256};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_BOOL, SVEC_I32, SVEC_NUM256};
 use sift_pg_agg_plan::plan::join::lookup_found::{CSiftAggFound, CSiftConnKeys, sift_agg_found_apply};
 use sift_pg_agg_plan::plan::par::window::{sift_rs_par_win_elem_size, sift_rs_par_win_vec_cell};
 use sift_pg_base::zero::FromZeros;
@@ -17,13 +17,17 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
 
     // 1. SVEC_BOOL 1-byte vector in sift_rs_par_win_vec_cell.
     let mut bool_buf = [0u8, 1, 0, 1];
-    let bool_vec = CSiftVec {
-        data: bool_buf.as_mut_ptr(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_BOOL,
-        ..CSiftVec::default()
+    // SAFETY: `bool_vec` covers 4 valid 1-byte lanes.
+    let bool_vec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: bool_buf.as_mut_ptr(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_BOOL,
+            ..Default::default()
+        })
+        .unwrap()
     };
     let mut is_null = 1u8;
     // SAFETY: `bool_vec` covers 4 valid 1-byte lanes.
@@ -36,13 +40,17 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
 
     // 2. SVEC_I32 4-byte DATE source in sift_datebin_batch.
     let mut days = [0i32, 1, 2, 10];
-    let date_vec = CSiftVec {
-        data: days.as_mut_ptr().cast(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I32,
-        ..CSiftVec::default()
+    // SAFETY: `days` covers 4 `i32` lanes.
+    let date_vec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: days.as_mut_ptr().cast(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I32,
+            ..Default::default()
+        })
+        .unwrap()
     };
     let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
     bs.n_raw = 4;
@@ -60,13 +68,17 @@ fn narrow_svec_datebin_par_win_and_found_apply() {
 
     // 3. SVEC_BOOL flag + SVEC_I32 key in sift_agg_found_apply.
     let mut keys = [10i32, 20, 30, 40];
-    let key_vec = CSiftVec {
-        data: keys.as_mut_ptr().cast(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I32,
-        ..CSiftVec::default()
+    // SAFETY: `keys` covers 4 `i32` lanes.
+    let key_vec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: keys.as_mut_ptr().cast(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I32,
+            ..Default::default()
+        })
+        .unwrap()
     };
     let mut present_keys = [30i64];
     let empty_keys =
@@ -91,13 +103,17 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     use sift_pg_f2_agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
 
     let mut bool_buf = [0xAAu8; 16];
-    let mut bvec = CSiftVec {
-        data: bool_buf.as_mut_ptr(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_BOOL,
-        ..CSiftVec::default()
+    // SAFETY: `bool_buf` covers 4 1-byte lanes.
+    let mut bvec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: bool_buf.as_mut_ptr(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_BOOL,
+            ..Default::default()
+        })
+        .unwrap()
     };
     // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
     unsafe {
@@ -110,13 +126,17 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     assert_eq!(&bool_buf[4..], &[0xAA; 12]);
 
     let mut d32_buf = [0xDEAD_BEEFu32; 4];
-    let mut dvec = CSiftVec {
-        data: d32_buf.as_mut_ptr().cast(),
-        len: 2,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_DICT32,
-        ..CSiftVec::default()
+    // SAFETY: `d32_buf` covers 2 `u32` lanes.
+    let mut dvec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: d32_buf.as_mut_ptr().cast(),
+            len: 2,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_DICT32,
+            ..Default::default()
+        })
+        .unwrap()
     };
     // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
     unsafe {
@@ -136,7 +156,9 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
     for (data, tag) in
         [(base, u32::MAX), (base, SVEC_NUM256), (ptr::null_mut(), SVEC_I32), (base.wrapping_add(1), SVEC_I32)]
     {
-        let mut v = CSiftVec { data, len: 1, r#type: tag, ..CSiftVec::default() };
+        // SAFETY: `len = 0` forms no slice; every layout is rejected before storage is touched.
+        let mut v =
+            unsafe { CSiftVec::from_parts(CSiftVecParts { data, len: 0, r#type: tag, ..Default::default() }) }.unwrap();
         // SAFETY: every layout is rejected before the vector storage is touched.
         assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, ptr::null(), 7, 0) }.is_err());
     }
@@ -163,7 +185,16 @@ fn preagg_text_codes_outside_the_dictionary_are_corruption() {
     };
     let empty = CSiftKeyDict::zero();
     let mut lanes = [CSiftStrView::empty(); 2];
-    let mut v = CSiftVec { data: lanes.as_mut_ptr().cast(), len: 2, r#type: SVEC_STRVIEW, ..CSiftVec::default() };
+    // SAFETY: `lanes` covers 2 `CSiftStrView` lanes.
+    let mut v = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: lanes.as_mut_ptr().cast(),
+            len: 2,
+            r#type: SVEC_STRVIEW,
+            ..Default::default()
+        })
+        .unwrap()
+    };
     // SAFETY: `v` covers two text lanes, and every dictionary outlives the calls.
     unsafe {
         for (keys, code) in [(&raw const dict, 2), (&raw const dict, -1), (&raw const empty, 0), (ptr::null(), 0)] {

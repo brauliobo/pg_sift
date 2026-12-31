@@ -26,7 +26,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
 use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_agg::scan::SIFT_COLTAG_JNULL;
 use sift_host::SiftError;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::f2_bridge_stream::{CSiftF2Pull, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -510,10 +510,11 @@ unsafe fn own_valid(p: *mut CSiftF2Pull, i: usize, cnt: u16) {
             opt_slice_mut(pv.cast::<u8>(), VEC_WORDS * size_of::<u64>()).fill(0xff);
         } else {
             let words = usize::from(cnt).div_ceil(64);
-            sift_pg_base::guard::copy_opt(v.valid, pv, words);
+            sift_pg_base::guard::copy_opt(v.valid_mut_ptr(), pv, words);
         }
-        v.valid = pv;
-        v.all_valid = false;
+        if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { valid: pv, all_valid: false, ..v.parts() }) {
+            *v = next;
+        }
     }
 }
 #[inline]
@@ -534,38 +535,35 @@ unsafe fn put_patch(
     cell: &CSiftCell,
 ) -> Result<(), SiftError> {
     let idx = col as usize;
-    let cs = unsafe { opt_slice(pspec(p).col, idx + 1)[idx] };
-    let (v_type, v_data, v_valid) = unsafe {
-        let v = &opt_slice(pf::<*const CSiftVec>(p, OFF_VEC), idx + 1)[idx];
-        (v.r#type, v.data, v.valid)
-    };
     let ju = usize::from(j);
-    if cs.jtype {
-        let xtag_slot = unsafe { &mut opt_slice_mut(pf::<*mut *mut u8>(p, OFF_XTAG), idx + 1)[idx] };
-        if xtag_slot.is_null() {
-            let gcx = unsafe { pf::<*mut HostMemCtx>(p, OFF_GCX) };
-            let n = unsafe { pf::<u32>(p, OFF_N) }.max(1) as usize;
-            let buf = unsafe { host_alloc_in(gcx, n, 1, false) };
-            *xtag_slot = buf;
-            let gv = unsafe { p.byte_add(OFF_GV).cast() };
-            call_eb(|eb| unsafe {
-                sift_f2as_pg_gran_read(gv, cs.leaf, 2, buf.cast(), ptr::null_mut(), 0, eb);
-            })?;
-        }
-        let tag_idx = usize::from(unsafe { pf::<u16>(p, OFF_SLICE_OFF) }) + ju;
-        unsafe {
+    // SAFETY: `p` is a live `CSiftF2Pull` with `col < spec.ncols` and `j` within the current slice.
+    unsafe {
+        let cs = opt_slice(pspec(p).col, idx + 1)[idx];
+        let v = &opt_slice(pf::<*const CSiftVec>(p, OFF_VEC), idx + 1)[idx];
+        let (v_type, v_data, v_valid) = (v.ty(), v.data_mut_ptr(), v.valid_mut_ptr());
+        if cs.jtype {
+            let xtag_slot = &mut opt_slice_mut(pf::<*mut *mut u8>(p, OFF_XTAG), idx + 1)[idx];
+            if xtag_slot.is_null() {
+                let gcx = pf::<*mut HostMemCtx>(p, OFF_GCX);
+                let n = pf::<u32>(p, OFF_N).max(1) as usize;
+                let buf = host_alloc_in(gcx, n, 1, false);
+                *xtag_slot = buf;
+                let gv = p.byte_add(OFF_GV).cast();
+                call_eb(|eb| {
+                    sift_f2as_pg_gran_read(gv, cs.leaf, 2, buf.cast(), ptr::null_mut(), 0, eb);
+                })?;
+            }
+            let tag_idx = usize::from(pf::<u16>(p, OFF_SLICE_OFF)) + ju;
             opt_slice_mut(*xtag_slot, tag_idx + 1)[tag_idx] = tag;
             set_valid_bit(v_valid, ju, !isnull);
+            return Ok(());
         }
-        return Ok(());
-    }
-    unsafe { sift_f2_pull_put_nan(p, col, u32::from(j), isnull, tag) };
-    let nan_ptr = unsafe { opt_slice(pf::<*const *mut u64>(p, OFF_NAN), idx + 1)[idx] };
-    if tag != 0 && tag != SIFT_COLTAG_JNULL && !(!nan_ptr.is_null() && tag == SIFT_COLTAG_UNSURE) {
-        unsafe { pull_unholdable_impl(p.cast()) }?;
-    }
-    let is_bools = unsafe { !opt_slice(pf::<*const *mut i64>(p, OFF_BOOLS), idx + 1)[idx].is_null() };
-    unsafe {
+        sift_f2_pull_put_nan(p, col, u32::from(j), isnull, tag);
+        let nan_ptr = opt_slice(pf::<*const *mut u64>(p, OFF_NAN), idx + 1)[idx];
+        if tag != 0 && tag != SIFT_COLTAG_JNULL && !(!nan_ptr.is_null() && tag == SIFT_COLTAG_UNSURE) {
+            pull_unholdable_impl(p.cast())?;
+        }
+        let is_bools = !opt_slice(pf::<*const *mut i64>(p, OFF_BOOLS), idx + 1)[idx].is_null();
         pull_put_cell_impl(p, v_type, v_data, u32::from(j), cell, is_bools)?;
         set_valid_bit(v_valid, ju, !isnull);
     }
@@ -596,7 +594,7 @@ unsafe extern "C" fn patch_col_grp_cb(
         let idx = c.col as usize;
         let needs_own = {
             let v = &opt_slice(pf::<*const CSiftVec>(c.p, OFF_VEC), idx + 1)[idx];
-            v.all_valid || v.valid != opt_slice(pf::<*const *mut u64>(c.p, OFF_VALID), idx + 1)[idx]
+            v.all_valid || v.valid_mut_ptr() != opt_slice(pf::<*const *mut u64>(c.p, OFF_VALID), idx + 1)[idx]
         };
         if needs_own {
             own_valid(c.p, idx, c.cnt);
@@ -661,7 +659,7 @@ pub(crate) unsafe fn pull_patch_col(p: *mut CSiftF2Pull, i: c_int, off: u16, cnt
             let pd = &*pt;
             let needs_own = {
                 let v = &opt_slice(vec_arr, idx + 1)[idx];
-                v.all_valid || v.valid != opt_slice(valid_arr, idx + 1)[idx]
+                v.all_valid || v.valid_mut_ptr() != opt_slice(valid_arr, idx + 1)[idx]
             };
             if needs_own {
                 own_valid(p, idx, cnt);

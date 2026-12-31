@@ -22,7 +22,7 @@ use sift_f2_agg::map_preagg::contract_emit::{
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell_masked, elem_raw_budget,
 };
 use sift_f2_agg::map_preagg::emit_cost::{map_match_fraction, map_read_spec_agg_masks, map_time_fraction};
-use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 pub(crate) use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -59,28 +59,33 @@ pub(crate) unsafe fn sift_agg_map_dim_emit_prep(m: *mut CMapPreagg, n: u32) {
     unsafe {
         let mr = &mut *m;
         let em = &(*mr.u).em;
+        let set_len = |v: &mut CSiftVec| {
+            if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n as u16, ..v.parts() }) {
+                *v = next;
+            }
+        };
         let dc = &mut mr.dim_ctx;
         for i in 0..(dc.nattr.max(0) as usize) {
-            (**em.out.add(dc.attr[i].slot as usize)).len = n as u16;
+            set_len(&mut **em.out.add(dc.attr[i].slot as usize));
         }
         if dc.month_shifted {
             if dc.month_in_jexpr {
-                dc.shift_vec.len = n as u16;
+                set_len(&mut dc.shift_vec);
             } else {
-                (**em.out.add(dc.month_date_slot as usize)).len = n as u16;
+                set_len(&mut **em.out.add(dc.month_date_slot as usize));
             }
         }
         let mut mask = dc.ldim_pay_used;
         while mask != 0 {
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            dc.lvec[p].len = n as u16;
+            set_len(&mut dc.lvec[p]);
         }
         let mut mask = dc.kdim_pay_used;
         while mask != 0 {
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            dc.kvec[p].len = n as u16;
+            set_len(&mut dc.kvec[p]);
         }
     }
 }
@@ -98,7 +103,9 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
         let keyvecs = sift_pg_base::guard::opt_slice_mut(mr.keyvec, nkeys);
         for (i, k) in spec.keys.iter().enumerate() {
             let slot_vec = if mr.rpay[i] >= 0 {
-                mr.rvec[i].len = n as u16;
+                if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n as u16, ..mr.rvec[i].parts() }) {
+                    mr.rvec[i] = next;
+                }
                 ptr::addr_of_mut!(mr.rvec[i])
             } else if mr.dim_ctx.month_shifted && mr.dim_ctx.month_in_jexpr && i as i32 == mr.month_key_idx {
                 ptr::addr_of_mut!(mr.dim_ctx.shift_vec)

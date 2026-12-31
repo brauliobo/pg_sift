@@ -66,7 +66,7 @@ use sift_pg_agg_exec::par::keytab::{
 };
 use sift_pg_agg_exec::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
 use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather};
-use sift_pg_agg_exec::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_NUM256};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_NUM256};
 use sift_vec::VEC_WORDS;
 
 #[test]
@@ -78,20 +78,24 @@ fn gather_width_and_rows() {
     assert_eq!(sift_gather_width(SVEC_NUM256), 32);
 
     let mut src_vals = [10i64, 20, 30, 40];
-    let src = CSiftVec {
-        data: src_vals.as_mut_ptr().cast(),
-        valid: ptr::null_mut(),
-        sel: ptr::null_mut(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I64,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 20,
-        typlen: 8,
-        typbyval: true,
+    // SAFETY: `src_vals` outlives `src` and covers 4 `i64` lanes.
+    let src = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: src_vals.as_mut_ptr().cast(),
+            valid: ptr::null_mut(),
+            sel: ptr::null_mut(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I64,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 20,
+            typlen: 8,
+            typbyval: true,
+        })
+        .unwrap()
     };
     let idx = [3u32, u32::MAX, 1, 0];
     let mut out_vals = [0i64; 4];
@@ -103,7 +107,7 @@ fn gather_width_and_rows() {
     }
     assert_eq!(out_vals, [40, 0, 20, 10]);
     assert_eq!(out_valid[0], 0b1101);
-    assert_eq!(out.len, 4);
+    assert_eq!(out.len(), 4);
 }
 
 #[test]

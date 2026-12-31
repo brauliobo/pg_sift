@@ -17,10 +17,16 @@ fn scalar_lanes_end_at_canary() {
     ] {
         assert_eq!(width(tag), Some(size));
         let mut buf = Buffer([0xa5; 80]);
-        let v = CSiftVec { data: buf.0.as_mut_ptr(), r#type: tag, len: 3, ..CSiftVec::default() };
         // SAFETY: The aligned buffer contains three initialized lanes followed by a canary.
         unsafe {
-            let mut dst = SvecMut::from_raw(tag, v.data, 3).unwrap();
+            let v = CSiftVec::from_parts(CSiftVecParts {
+                data: buf.0.as_mut_ptr(),
+                r#type: tag,
+                len: 3,
+                ..Default::default()
+            })
+            .unwrap();
+            let mut dst = SvecMut::from_raw(tag, v.data_mut_ptr(), 3).unwrap();
             assert_eq!(dst.write_scalar(0, 0), Ok(()));
             assert_eq!(dst.write_key(2, [bits, u64::MAX]), Ok(()));
             assert!(dst.write_scalar(3, bits).is_err());

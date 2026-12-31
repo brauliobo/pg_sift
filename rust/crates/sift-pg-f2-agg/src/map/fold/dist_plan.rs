@@ -431,7 +431,11 @@ pub(super) unsafe fn prepare_dist_group(
             let zp = dz[j].add(or.g as usize);
             zval = zone_const(&*zp, gd_nrows)?;
         }
-        mr.dv.r#type = vtypes[j];
+        mr.dv = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            r#type: vtypes[j],
+            ..mr.dv.parts()
+        })
+        .ok()?;
         let ndist = map_group_dist_aggs(
             j,
             dist_modes,

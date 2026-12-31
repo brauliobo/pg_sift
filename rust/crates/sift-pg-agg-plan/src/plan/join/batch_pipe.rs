@@ -16,7 +16,7 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 use sift_pg_base::guard;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 /// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
@@ -248,19 +248,22 @@ pub fn pipe_batch_init(
         b.typlen[c] = attlen;
         b.typbyval[c] = attbyval;
         b.data[c] = (join_host::aligned(cx, (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64)?).cast();
-        let vptr = unsafe { b.valid.add(c * SIFT_VEC_WORDS) };
-        b.col[c] = CSiftVec {
-            data: b.data[c].cast(),
-            valid: vptr,
-            len: 0,
-            all_valid: false,
-            dense: true,
-            r#type: vt,
-            typid: if vt == SVEC_DATUM { typid } else { 0 },
-            typlen: attlen,
-            typbyval: attbyval,
-            ..sift_pg_base::zero::FromZeros::new_zeroed()
-        };
+        // SAFETY: `b.data[c]` and `vptr` are freshly allocated in `cx`; `len = 0`.
+        b.col[c] = unsafe {
+            let vptr = b.valid.add(c * SIFT_VEC_WORDS);
+            CSiftVec::from_parts(CSiftVecParts {
+                data: b.data[c].cast(),
+                valid: vptr,
+                len: 0,
+                all_valid: false,
+                dense: true,
+                r#type: vt,
+                typid: if vt == SVEC_DATUM { typid } else { 0 },
+                typlen: attlen,
+                typbyval: attbyval,
+                ..Default::default()
+            })
+        }?;
     }
     Ok(())
 }
@@ -326,10 +329,10 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut sift_abi::PgNod
         for c in 0..b.ncols.max(0) as usize {
             let (is_null, val) = (nulls[c], vals[c] as u64);
             if !is_null {
-                crate::guard::opt_slice_mut(b.col[c].valid, SIFT_VEC_WORDS)[ri >> 6] |= 1u64 << (ri & 63);
+                crate::guard::opt_slice_mut(b.col[c].valid_mut_ptr(), SIFT_VEC_WORDS)[ri >> 6] |= 1u64 << (ri & 63);
                 batch_put_value(
-                    b.col[c].r#type,
-                    b.col[c].data.cast(),
+                    b.col[c].ty(),
+                    b.col[c].data_mut_ptr().cast(),
                     r,
                     val,
                     b.typid[c],
@@ -574,10 +577,10 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
                 sift_pg_base::guard::opt_slice_mut(batch.valid, batch.ncols.max(0) as usize * SIFT_VEC_WORDS).fill(0);
             }
             for c in 0..batch.ncols as usize {
-                batch.col[c].len = 0;
+                batch.col[c].truncate(0);
                 batch.col[c].all_valid = false;
                 batch.col[c].dense = true;
-                batch.col[c].sel = ptr::null_mut();
+                batch.col[c].clear_sel();
             }
             mcxt_reset(batch.batch_cx)?;
             Ok(())
@@ -612,10 +615,15 @@ pub unsafe fn sift_pipe_batch_finalize(b: &mut CSiftPipeBatch) {
         sel.all_active = active == n;
         sel.has_sel = false;
         for c in 0..batch.ncols as usize {
-            batch.col[c].len = n;
-            batch.col[c].dense = true;
-            batch.col[c].sel = ptr::null_mut();
-            batch.col[c].all_valid = false;
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                len: n,
+                dense: true,
+                sel: ptr::null_mut(),
+                all_valid: false,
+                ..batch.col[c].parts()
+            }) {
+                batch.col[c] = v;
+            }
         }
     }
 }

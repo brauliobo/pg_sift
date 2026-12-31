@@ -122,13 +122,13 @@ pub(crate) unsafe fn u_pg_heap_next(
             break;
         }
         if !it.flag1 {
-            unsafe { *ev0.valid.add((n >> 6) as usize) |= 1u64 << (n & 63) };
+            unsafe { *ev0.valid_mut_ptr().add((n >> 6) as usize) |= 1u64 << (n & 63) };
             if is_str {
                 let dt = call_host_init(leaf::primitives::PgDetoastDatumPacked::new(3, it.value0), |r, e| unsafe {
                     r.call(e)
                 })?;
                 unsafe {
-                    *ev0.data.cast::<CSiftStrView>().add(n as usize) =
+                    *ev0.data_mut_ptr().cast::<CSiftStrView>().add(n as usize) =
                         crate::host::sift_vx_strview(dt.arg0.cast(), dt.oid0);
                 }
             } else {
@@ -139,7 +139,7 @@ pub(crate) unsafe fn u_pg_heap_next(
                 } else {
                     it.value0 as i64
                 };
-                unsafe { ev0.data.cast::<i64>().add(n as usize).write_unaligned(v) };
+                unsafe { ev0.data_mut_ptr().cast::<i64>().add(n as usize).write_unaligned(v) };
             }
         }
         n += 1;

@@ -45,7 +45,7 @@ pub(crate) unsafe fn host_alloc_typed<T>(cx: *mut HostMemCtx, n: usize, align: u
     unsafe { host_alloc_in(cx, n * core::mem::size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
-pub(crate) const fn make_sift_vec(
+pub(crate) fn make_sift_vec(
     data: *mut u8,
     valid: *mut u64,
     len: u16,
@@ -54,20 +54,24 @@ pub(crate) const fn make_sift_vec(
     r#type: u32,
     dict: *const c_void,
 ) -> sift_pg_agg_exec::CSiftVec {
-    sift_pg_agg_exec::CSiftVec {
-        data: data.cast(),
-        valid,
-        sel: ptr::null_mut(),
-        len,
-        all_valid,
-        dense,
-        r#type,
-        scale: 0,
-        nan: ptr::null(),
-        dict,
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
+    // SAFETY: caller provides backing buffers valid for `len` lanes of `r#type`.
+    unsafe {
+        sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            data: data.cast(),
+            valid,
+            sel: ptr::null_mut(),
+            len,
+            all_valid,
+            dense,
+            r#type,
+            scale: 0,
+            nan: ptr::null(),
+            dict,
+            typid: 0,
+            typlen: 0,
+            typbyval: false,
+        })
+        .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(r#type))
     }
 }
 pub(crate) unsafe fn ensure_u32_buf(pcx: *mut HostMemCtx, buf: *mut *mut u32, cap: *mut u32, need: u32) -> bool {

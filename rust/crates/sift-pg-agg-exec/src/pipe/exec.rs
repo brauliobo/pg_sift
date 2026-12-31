@@ -12,7 +12,7 @@ use crate::host::{
     sift_agg_type_native, sift_agg_vec_fclause, sift_rs_pipe_run_pure, sift_series_expand, sift_series_in,
 };
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::join_series::CSiftSeriesIn;
 use crate::shared::plan::node_pipe::CPipePgArgs;
 use crate::views::{PipeView, SelView};
@@ -116,7 +116,7 @@ pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
             if m > 0 {
                 check_interrupts()?;
                 sift_agg_pipe_pairs_of(p, nb, b, (*p).nfact, (*p).series_row, m);
-                *nb.vec.add(s) = CSiftVec {
+                *nb.vec.add(s) = CSiftVec::from_parts(CSiftVecParts {
                     data: (*nb.data.add(s)).cast(),
                     valid: valid_ptr,
                     nan: ptr::null_mut(),
@@ -130,7 +130,7 @@ pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                };
+                })?;
                 a.ptr_c = sc.nb.cast::<c_void>();
             }
             Ok(())
@@ -241,7 +241,7 @@ fn init_null_joined_vec(
         opt_slice_mut(valid_ptr, VEC_WORDS).fill(0);
         let data_s = opt_slice(b.data, nslots);
         let vec_s = opt_slice_mut(b.vec, nslots);
-        vec_s[s] = CSiftVec {
+        vec_s[s] = CSiftVec::from_parts(CSiftVecParts {
             data: data_s[s].cast(),
             valid: valid_ptr,
             nan: ptr::null_mut(),
@@ -255,7 +255,7 @@ fn init_null_joined_vec(
             typid: restype,
             typlen: pv.slot_typlens()[s],
             typbyval: pv.slot_typbyvals()[s],
-        };
+        })?;
         Ok(())
     }
 }

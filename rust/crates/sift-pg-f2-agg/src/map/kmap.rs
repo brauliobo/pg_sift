@@ -363,18 +363,18 @@ fn inj_check_cell(
     for (i, &ki) in kidx.iter().enumerate() {
         parts[i] = unsafe {
             let v: &CSiftVec = &*keyvecs[ki];
-            let ok = v.all_valid || ((opt_slice(v.valid, (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0;
+            let ok = v.all_valid || ((opt_slice(v.valid_mut_ptr(), (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0;
             if !ok {
                 KeyPart::Null
-            } else if v.r#type == SVEC_STRVIEW {
-                let svp: *const CSiftStrView = v.data.cast();
+            } else if v.ty() == SVEC_STRVIEW {
+                let svp: *const CSiftStrView = v.data_mut_ptr().cast();
                 KeyPart::Bytes(opt_slice(svp, r + 1)[r].as_bytes())
-            } else if v.r#type == SVEC_I32 {
-                KeyPart::Word(i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64)
-            } else if v.r#type == SVEC_BOOL {
-                KeyPart::Word(u64::from(opt_slice(v.data.cast::<u8>(), r + 1)[r] != 0))
+            } else if v.ty() == SVEC_I32 {
+                KeyPart::Word(i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64)
+            } else if v.ty() == SVEC_BOOL {
+                KeyPart::Word(u64::from(opt_slice(v.data_mut_ptr().cast::<u8>(), r + 1)[r] != 0))
             } else {
-                KeyPart::Word(core::ptr::read_unaligned(v.data.cast::<u64>().add(r)))
+                KeyPart::Word(core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)))
             }
         };
     }
@@ -477,7 +477,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     return_on_error!(err, false);
                     let keyvecs = opt_slice(mr.keyvec, SIFT_AGG_MAX_KEYS);
                     for &ki in &kidx[..nk] {
-                        if (*keyvecs[ki]).r#type == SVEC_DATUM {
+                        if (*keyvecs[ki]).ty() == SVEC_DATUM {
                             ok = false;
                             break;
                         }

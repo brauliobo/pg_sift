@@ -21,7 +21,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
-use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_agg_abi::vector::{CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::batch_agg::{
@@ -123,16 +123,19 @@ fn setup_col(
     if pl.need_buf {
         ce.data = join_host::aligned(cx, (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64)?;
         ce.valid = join_host::context_zero(cx, (SIFT_VEC_WORDS * size_of::<u64>()) as u64)?.cast();
-        ce.vec = CSiftVec {
-            data: ce.data.cast(),
-            valid: ce.valid,
-            dense: true,
-            r#type: ce.vtype,
-            typid: if ce.vtype == SVEC_DATUM { typid } else { 0 },
-            typlen: ce.typlen,
-            typbyval: ce.typbyval,
-            ..FromZeros::new_zeroed()
-        };
+        // SAFETY: `ce.data` and `ce.valid` are freshly allocated in `cx`; `len = 0`.
+        ce.vec = unsafe {
+            CSiftVec::from_parts(CSiftVecParts {
+                data: ce.data.cast(),
+                valid: ce.valid,
+                dense: true,
+                r#type: ce.vtype,
+                typid: if ce.vtype == SVEC_DATUM { typid } else { 0 },
+                typlen: ce.typlen,
+                typbyval: ce.typbyval,
+                ..Default::default()
+            })
+        }?;
     }
     if is_agg {
         st.aggs[idx] = ce;
@@ -162,15 +165,17 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
         let nrows;
         if ce.direct_resno > 0 && !ce.is_count_filt && !src_ptr.is_null() {
             let src = &*src_ptr;
-            if src.r#type == ce.vtype {
+            if src.ty() == ce.vtype {
                 if ce.filter_idx < 0 {
                     return Ok(src_ptr.cast_mut());
                 }
-                ce.vec = *src;
-                ce.vec.valid = ce.valid;
-                ce.vec.all_valid = false;
+                ce.vec = CSiftVec::from_parts(CSiftVecParts {
+                    valid: ce.valid,
+                    all_valid: false,
+                    ..src.parts()
+                })?;
                 {
-                    let sv = if src.all_valid || src.valid.is_null() { &[] } else { opt_slice(src.valid, nwords) };
+                    let sv = if src.all_valid || src.valid_mut_ptr().is_null() { &[] } else { opt_slice(src.valid_mut_ptr(), nwords) };
                     let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
                     if let Some(am) = mask_opt {
                         bagg_mask_direct_valid(n, src.all_valid, sv, am, dv);
@@ -180,13 +185,16 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
             }
         }
         if rc != BAGG_EVAL_DONE_VEC && rc != BAGG_EVAL_USE_SRC {
-            ce.vec.data = ce.data.cast();
-            ce.vec.valid = ce.valid;
-            ce.vec.len = n;
-            ce.vec.all_valid = false;
-            ce.vec.dense = true;
-            ce.vec.sel = ptr::null_mut();
-            ce.vec.r#type = ce.vtype;
+            ce.vec = CSiftVec::from_parts(CSiftVecParts {
+                data: ce.data.cast(),
+                valid: ce.valid,
+                len: n,
+                all_valid: false,
+                dense: true,
+                sel: ptr::null_mut(),
+                r#type: ce.vtype,
+                ..ce.vec.parts()
+            })?;
             let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
             if ce.is_count_filt {
                 let d64 = {

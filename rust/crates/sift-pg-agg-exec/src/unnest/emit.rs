@@ -1,6 +1,6 @@
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
 use crate::common::{make_strview, set_err};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::emit::{
@@ -51,17 +51,17 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
         for c in 0..nin_u {
             let v = &*vecs[c];
             all_v[c] = v.all_valid;
-            if !v.all_valid && !v.valid.is_null() {
-                valid_s[c] = Some(crate::guard::opt_slice(v.valid, words));
+            if !v.all_valid && !v.valid_mut_ptr().is_null() {
+                valid_s[c] = Some(crate::guard::opt_slice(v.valid_mut_ptr(), words));
             }
             if f64_s[c] {
                 f64_d[c] = Some({
-                    let ptr: *const f64 = v.data.cast();
+                    let ptr: *const f64 = v.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, m_u)
                 });
             } else {
                 i64_d[c] = Some({
-                    let ptr: *const i64 = v.data.cast();
+                    let ptr: *const i64 = v.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, m_u)
                 });
             }
@@ -331,21 +331,7 @@ unsafe fn flush_pair_buf_inner(
             return SiftStatus::Ok;
         }
         let (m, nel) = (buf.n, buf.nel);
-        let mut vecs = [CSiftVec {
-            data: core::ptr::null_mut(),
-            valid: core::ptr::null_mut(),
-            sel: core::ptr::null_mut(),
-            len: 0,
-            all_valid: false,
-            dense: true,
-            r#type: 0,
-            scale: 0,
-            dict: core::ptr::null(),
-            nan: core::ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        }; 16];
+        let mut vecs = [CSiftVec::empty_typed(0); 16];
         for (c, vec) in vecs.iter_mut().enumerate().take(nel) {
             if buf.types[c] == UNNEST_VEC_STRVIEW {
                 let dst = {
@@ -358,7 +344,7 @@ unsafe fn flush_pair_buf_inner(
                     }
                 }
             }
-            *vec = CSiftVec {
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
                 data: buf.data[c].as_mut_ptr().cast(),
                 valid: buf.valid[c].as_mut_ptr(),
                 sel: core::ptr::null_mut(),
@@ -372,7 +358,9 @@ unsafe fn flush_pair_buf_inner(
                 typid: if buf.types[c] == UNNEST_VEC_DATUM { buf.typids[c] } else { 0 },
                 typlen: buf.typlen[c],
                 typbyval: buf.typbyval[c],
-            };
+            }) {
+                *vec = v;
+            }
         }
         let st = flush_fn(cb_ctx, buf.pidx.as_ptr(), buf.eidx.as_ptr(), vecs.as_ptr(), m as u32, err);
         buf.clear();
@@ -405,23 +393,23 @@ unsafe fn push_pair_buf_inner(
         let mut str_slices = [&[][..]; 16];
         for c in 0..nel {
             let src = &evs[c];
-            let v = src.all_valid || (!src.valid.is_null() && (((*src.valid.add(ku >> 6)) >> (ku & 63)) & 1) != 0);
+            let v = src.all_valid || (!src.valid_mut_ptr().is_null() && (((*src.valid_mut_ptr().add(ku >> 6)) >> (ku & 63)) & 1) != 0);
             if !v {
                 continue;
             }
             col_valid[c] = true;
             if buf.types[c] == UNNEST_VEC_STRVIEW {
-                let sv = &*src.data.cast::<CSiftStrView>().add(ku);
+                let sv = &*src.data_mut_ptr().cast::<CSiftStrView>().add(ku);
                 str_slices[c] = sv.as_bytes();
             } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
-                let orig = core::ptr::read_unaligned(src.data.cast::<u64>().add(ku));
+                let orig = core::ptr::read_unaligned(src.data_mut_ptr().cast::<u64>().add(ku));
                 let mut cp = 0u64;
                 crate::guard::call_host(|__eb| copy_fn(cb_ctx, c as c_int, orig, &mut cp, __eb))?;
                 copied_datums[c] = cp.to_ne_bytes();
                 copied_mask |= 1u32 << c;
             } else {
                 let w = buf.widths[c];
-                raw_cells[c] = crate::guard::opt_slice(src.data.cast::<u8>().add(ku * w), w);
+                raw_cells[c] = crate::guard::opt_slice(src.data_mut_ptr().cast::<u8>().add(ku * w), w);
             }
         }
         for c in 0..nel {

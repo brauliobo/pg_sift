@@ -5,7 +5,7 @@
 use core::ffi::c_char;
 use core::ptr;
 
-use sift_pg_agg_exec::{CSiftVec, SVEC_I32, SVEC_I64};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;
 use sift_pg_agg_plan::plan::join::par::{
@@ -145,22 +145,27 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
 fn series_matching() {
     let mut lo_vals = [1i32, 10, 5];
     let mut hi_vals = [3i32, 8, 5];
-    let lo_v = CSiftVec {
-        data: lo_vals.as_mut_ptr().cast(),
-        valid: ptr::null_mut(),
-        sel: ptr::null_mut(),
-        len: 3,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I32,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 23,
-        typlen: 4,
-        typbyval: true,
+    // SAFETY: `lo_vals` and `hi_vals` outlive `lo_v` and `hi_v` and cover 3 `i32` lanes.
+    let (lo_v, hi_v) = unsafe {
+        let lo_v = CSiftVec::from_parts(CSiftVecParts {
+            data: lo_vals.as_mut_ptr().cast(),
+            valid: ptr::null_mut(),
+            sel: ptr::null_mut(),
+            len: 3,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I32,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 23,
+            typlen: 4,
+            typbyval: true,
+        })
+        .unwrap();
+        let hi_v = CSiftVec::from_parts(CSiftVecParts { data: hi_vals.as_mut_ptr().cast(), ..lo_v.parts() }).unwrap();
+        (lo_v, hi_v)
     };
-    let hi_v = CSiftVec { data: hi_vals.as_mut_ptr().cast(), ..lo_v };
     let active = [0b111u64];
     let mut sin = sift_series_in(23, 1, true);
     sin.lo = &lo_v;

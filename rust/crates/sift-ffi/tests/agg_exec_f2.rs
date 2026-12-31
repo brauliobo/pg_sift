@@ -33,7 +33,7 @@ use sift_pg_agg_exec::win::tseries::{
     CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt, sift_datebin_row, sift_winvar_f64_add, sift_winvar_f64_final,
     sift_winvar_int_add, sift_winvar_int_final,
 };
-use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, SVEC_I64};
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts, SVEC_I64};
 use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
 
 /// # Safety
@@ -259,7 +259,7 @@ fn sip_exact_and_bloom_probe() {
         assert_eq!(st.granules_pruned, 1);
 
         let mut data = [5i64, 10, 15, 20, 25, 30];
-        let kv = CSiftVec {
+        let kv = CSiftVec::from_parts(CSiftVecParts {
             data: data.as_mut_ptr().cast(),
             valid: ptr::null_mut(),
             sel: ptr::null_mut(),
@@ -273,7 +273,8 @@ fn sip_exact_and_bloom_probe() {
             typid: 0,
             typlen: 0,
             typbyval: true,
-        };
+        })
+        .unwrap();
         let mut mask = [0b11_1111u64];
         let kept = sift_sip_probe_vec(sip, &kv, mask.as_mut_ptr(), &mut st);
         assert_eq!(kept, 3);
@@ -288,20 +289,24 @@ fn group_lock_rows_and_compact() {
     ls.v[0] = 7;
     ls.v[1] = 42;
     let mut data = [1i64, 7, 9, 42];
-    let k0 = CSiftVec {
-        data: data.as_mut_ptr().cast(),
-        valid: ptr::null_mut(),
-        sel: ptr::null_mut(),
-        len: 4,
-        all_valid: true,
-        dense: true,
-        r#type: SVEC_I64,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: true,
+    // SAFETY: `data` outlives `k0` and covers 4 `i64` lanes.
+    let k0 = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: data.as_mut_ptr().cast(),
+            valid: ptr::null_mut(),
+            sel: ptr::null_mut(),
+            len: 4,
+            all_valid: true,
+            dense: true,
+            r#type: SVEC_I64,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 0,
+            typlen: 0,
+            typbyval: true,
+        })
+        .unwrap()
     };
     let mask = [0b1111u64];
     let mut out = [0u64];

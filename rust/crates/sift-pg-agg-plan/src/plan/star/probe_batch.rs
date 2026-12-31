@@ -181,10 +181,10 @@ fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     let mut codes = 0usize;
     for k in 0..(d.shape.nkeys as usize) {
         let v = unsafe { &*p.key[k] };
-        if !v.nan.is_null() || !matches!(v.r#type, SVEC_DICT32 | SVEC_STRVIEW | SVEC_I32 | SVEC_I64 | SVEC_BOOL) {
+        if !v.nan_ptr().is_null() || !matches!(v.ty(), SVEC_DICT32 | SVEC_STRVIEW | SVEC_I32 | SVEC_I64 | SVEC_BOOL) {
             return false;
         }
-        if v.r#type == SVEC_DICT32 {
+        if v.ty() == SVEC_DICT32 {
             codes += 1;
         }
     }
@@ -434,10 +434,10 @@ unsafe fn probe_memo<const N: usize, const W: usize>(d: &CSiftStarDim, p: &CSift
                 all_valid = false;
             }
             cols[k] = MemoColMeta {
-                data: v.data.cast_const().cast::<u8>(),
-                valid: v.valid.cast_const(),
-                dict: v.dict.cast::<CSiftGranuleDict>(),
-                vtype: v.r#type,
+                data: v.data_mut_ptr().cast_const().cast::<u8>(),
+                valid: v.valid_mut_ptr().cast_const(),
+                dict: v.dict_ptr().cast::<CSiftGranuleDict>(),
+                vtype: v.ty(),
                 is_str: d.shape.kcls[k] == SSC_STR,
                 d2ts: ((d.shape.date_to_ts_mask >> k) & 1) != 0,
                 all_valid: v.all_valid,
@@ -453,8 +453,8 @@ unsafe fn probe_memo<const N: usize, const W: usize>(d: &CSiftStarDim, p: &CSift
 unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
         let v = &*p.key[0];
-        let gd = &*v.dict.cast::<CSiftGranuleDict>();
-        let codes = v.data.cast::<u32>();
+        let gd = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+        let codes = v.data_mut_ptr().cast::<u32>();
         let null_safe = (d.shape.null_safe & 1) != 0;
         let dim_addr = ptr::from_ref(d) as usize;
         let (head_addr, bytes_addr) = (d.head as usize, gd.bytes as usize);
@@ -524,11 +524,11 @@ unsafe fn probe_single_int<T: Copy>(
 ) -> u32 {
     unsafe {
         let v = &*p.key[0];
-        let dp = v.data.cast::<T>();
+        let dp = v.data_mut_ptr().cast::<T>();
         let n = usize::from(p.n);
         let mut hits = 0u32;
         let all_active = p.active.is_null();
-        let all_valid = v.all_valid || v.valid.is_null();
+        let all_valid = v.all_valid || v.valid_mut_ptr().is_null();
         if all_active && all_valid {
             for r in 0..n {
                 let row = sift_star_probe_i64(d, to_i64(*dp.add(r)), true);
@@ -555,8 +555,8 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
     unsafe {
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
             let v = &*p.key[0];
-            if v.nan.is_null() && matches!(v.r#type, SVEC_I32 | SVEC_I64) && d.shape.kcls[0] != SSC_STR {
-                return if v.r#type == SVEC_I32 {
+            if v.nan_ptr().is_null() && matches!(v.ty(), SVEC_I32 | SVEC_I64) && d.shape.kcls[0] != SSC_STR {
+                return if v.ty() == SVEC_I32 {
                     probe_single_int::<i32>(d, p, match_out, i64::from)
                 } else {
                     probe_single_int::<i64>(d, p, match_out, |x| x)
@@ -566,8 +566,8 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
         if !star_period(d.shape.mode) && !d.dense {
             if d.shape.nkeys == 1 && d.shape.kcls[0] == SSC_STR {
                 let v0 = &*p.key[0];
-                if v0.r#type == SVEC_DICT32 && v0.nan.is_null() && !v0.dict.is_null() {
-                    let gd = &*v0.dict.cast::<CSiftGranuleDict>();
+                if v0.ty() == SVEC_DICT32 && v0.nan_ptr().is_null() && !v0.dict_ptr().is_null() {
+                    let gd = &*v0.dict_ptr().cast::<CSiftGranuleDict>();
                     if gd.gcx_gen != 0 && (gd.n as usize) <= DICT_CACHE_MAX {
                         return probe_dict_single(d, p, match_out);
                     }
@@ -576,7 +576,7 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
             return if probe_memo_eligible(d, p) {
                 {
                     let n = d.shape.nkeys as usize;
-                    let strings = p.key[..n].iter().any(|&v| (*v).r#type == SVEC_STRVIEW);
+                    let strings = p.key[..n].iter().any(|&v| (*v).ty() == SVEC_STRVIEW);
                     match (n, strings) {
                         (2, false) => probe_memo::<2, 1>(d, p, match_out),
                         (3, false) => probe_memo::<3, 1>(d, p, match_out),

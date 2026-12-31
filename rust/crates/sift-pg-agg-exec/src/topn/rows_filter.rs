@@ -74,7 +74,7 @@ pub unsafe fn simd_filter_key0(
             }
             return true;
         }
-        if !r.simd_key0 || !matches!(k0.r#type, SVEC_I32 | SVEC_I64 | SVEC_F64) {
+        if !r.simd_key0 || !matches!(k0.ty(), SVEC_I32 | SVEC_I64 | SVEC_F64) {
             return false;
         }
         let (mut worst, mut worst_null) = (0u64, false);
@@ -112,10 +112,10 @@ pub unsafe fn simd_filter_key0(
             CmpOp::Le
         };
         let rows = usize::from(bs.n_raw);
-        if k0.r#type == SVEC_I32 {
+        if k0.ty() == SVEC_I32 {
             let c = if typid == INT2OID { i32::from(worst as i16) } else { worst as i32 };
             cmp_i32(&mut keep, k0.values(rows), op, c);
-        } else if k0.r#type == SVEC_I64 {
+        } else if k0.ty() == SVEC_I64 {
             cmp_i64(&mut keep, k0.values(rows), op, bound_value(typid, worst));
         } else {
             let c = if typid == FLOAT4OID { sift_r3_rows_datum_f4_wide(worst) } else { f64::from_bits(worst) };

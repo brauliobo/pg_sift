@@ -22,7 +22,12 @@ pub(crate) unsafe fn prep_batch_rs(m: *mut CMapPreagg, n: u32, eval_derives: boo
         mr.keep.fill(0);
         let nel = (*mr.u).nel.max(0) as usize;
         for c in 0..nel {
-            mr.ev[c].len = n as u16;
+            if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                len: n as u16,
+                ..mr.ev[c].parts()
+            }) {
+                mr.ev[c] = v;
+            }
         }
         if !mr.eev.is_null()
             && !(mr.pb.bin_direct && mr.pb.where_bin_mask != 0x3F)
@@ -55,13 +60,16 @@ pub(crate) unsafe fn prep_batch_rs(m: *mut CMapPreagg, n: u32, eval_derives: boo
         let em_ncols = em.ncols.max(0) as usize;
         for c in 0..em_nel {
             if *em.eused.add(c) {
-                let mut v = mr.ev[c];
-                v.sel = ptr::null_mut();
-                v.len = n as u16;
-                v.all_valid = false;
-                v.dense = true;
-                v.nan = ptr::null();
-                **em.out.add(em_ncols + c) = v;
+                if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                    sel: ptr::null_mut(),
+                    len: n as u16,
+                    all_valid: false,
+                    dense: true,
+                    nan: ptr::null(),
+                    ..mr.ev[c].parts()
+                }) {
+                    **em.out.add(em_ncols + c) = v;
+                }
             }
         }
         let batch = &mut *bs;
@@ -129,7 +137,12 @@ pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg, ndist: c_int, n: u32, er
             let d0 = *mr.dist_aggs as usize;
             let apply_filter =
                 !mr.pb.bin_direct && !(!mr.pb.dist_nn_meas.is_null() && *mr.pb.dist_nn_meas.add(d0) >= 0);
-            mr.dv.len = n as u16;
+            if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                len: n as u16,
+                ..mr.dv.parts()
+            }) {
+                mr.dv = v;
+            }
             for i in 0..(ndist as usize) {
                 *mr.argvec.add(*mr.dist_aggs.add(i) as usize) = ptr::addr_of_mut!(mr.dv);
             }

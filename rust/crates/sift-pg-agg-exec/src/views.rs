@@ -84,7 +84,7 @@ impl<'a> VecView<'a> {
     /// valid for `raw.len` elements of `raw.r#type`.
     #[inline]
     pub unsafe fn new(raw: &'a CSiftVec) -> Self {
-        Self { raw, len: usize::from(raw.len) }
+        Self { raw, len: raw.len() }
     }
 
     /// Creates a view with an explicit logical length `len`.
@@ -114,29 +114,29 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub const fn ty(&self) -> u32 {
-        self.raw.r#type
+        self.raw.ty()
     }
 
     #[inline]
     pub const fn all_valid(&self) -> bool {
-        self.raw.all_valid || self.raw.valid.is_null()
+        self.raw.all_valid || self.raw.valid_mut_ptr().is_null()
     }
 
     #[inline]
     pub fn valid(&self) -> Option<&'a [u64]> {
-        if self.raw.all_valid || self.raw.valid.is_null() || self.len == 0 {
+        if self.raw.all_valid || self.raw.valid_mut_ptr().is_null() || self.len == 0 {
             None
         } else {
-            Some(unsafe { opt_slice(self.raw.valid, self.len.div_ceil(64)) })
+            Some(unsafe { opt_slice(self.raw.valid_mut_ptr(), self.len.div_ceil(64)) })
         }
     }
 
     #[inline]
     pub fn valid_raw(&self) -> Option<&'a [u64]> {
-        if self.raw.valid.is_null() || self.len == 0 {
+        if self.raw.valid_mut_ptr().is_null() || self.len == 0 {
             None
         } else {
-            Some(unsafe { opt_slice(self.raw.valid, self.len.div_ceil(64)) })
+            Some(unsafe { opt_slice(self.raw.valid_mut_ptr(), self.len.div_ceil(64)) })
         }
     }
 
@@ -158,10 +158,10 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn nan(&self) -> Option<&'a [u64]> {
-        if self.raw.nan.is_null() || self.len == 0 {
+        if self.raw.nan_ptr().is_null() || self.len == 0 {
             None
         } else {
-            Some(unsafe { opt_slice(self.raw.nan, self.len.div_ceil(64)) })
+            Some(unsafe { opt_slice(self.raw.nan_ptr(), self.len.div_ceil(64)) })
         }
     }
 
@@ -179,7 +179,7 @@ impl<'a> VecView<'a> {
     pub fn slice<T: Copy>(&self) -> &'a [T] {
         unsafe {
             {
-                let ptr: *const T = self.raw.data.cast();
+                let ptr: *const T = self.raw.data_mut_ptr().cast();
                 opt_slice(ptr, self.len)
             }
         }
@@ -242,16 +242,16 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn dict(&self) -> Option<DictView<'a>> {
-        if self.raw.dict.is_null() {
+        if self.raw.dict_ptr().is_null() {
             None
         } else {
-            Some(unsafe { DictView::new(&*self.raw.dict.cast::<CSiftGranuleDict>()) })
+            Some(unsafe { DictView::new(&*self.raw.dict_ptr().cast::<CSiftGranuleDict>()) })
         }
     }
 
     #[inline]
     pub fn int_at(&self, r: usize) -> i64 {
-        match self.raw.r#type {
+        match self.raw.ty() {
             SVEC_I32 => i64::from(self.i32s()[r]),
             SVEC_BOOL => i64::from(self.u8s()[r]),
             _ => self.i64s()[r],
@@ -260,7 +260,7 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn str_at(&self, r: usize) -> &'a [u8] {
-        if self.raw.r#type == SVEC_DICT32 {
+        if self.raw.ty() == SVEC_DICT32 {
             let code = self.u32s()[r] as usize;
             self.dict().map_or(&[], |d| d.entry(code))
         } else {
@@ -285,7 +285,7 @@ impl<'a> VecViewMut<'a> {
     /// `raw.len` elements of `raw.r#type`.
     #[inline]
     pub unsafe fn new(raw: &'a mut CSiftVec) -> Self {
-        let len = usize::from(raw.len);
+        let len = raw.len();
         Self { raw, len }
     }
 
@@ -328,7 +328,7 @@ impl<'a> VecViewMut<'a> {
     pub fn slice_mut<T: Copy>(&mut self) -> &mut [T] {
         unsafe {
             {
-                let ptr: *mut T = self.raw.data.cast();
+                let ptr: *mut T = self.raw.data_mut_ptr().cast();
                 opt_slice_mut(ptr, self.len)
             }
         }
@@ -356,10 +356,10 @@ impl<'a> VecViewMut<'a> {
 
     #[inline]
     pub fn valid_mut(&mut self) -> Option<&mut [u64]> {
-        if self.raw.valid.is_null() || self.len == 0 {
+        if self.raw.valid_mut_ptr().is_null() || self.len == 0 {
             None
         } else {
-            Some(unsafe { opt_slice_mut(self.raw.valid, self.len.div_ceil(64)) })
+            Some(unsafe { opt_slice_mut(self.raw.valid_mut_ptr(), self.len.div_ceil(64)) })
         }
     }
 

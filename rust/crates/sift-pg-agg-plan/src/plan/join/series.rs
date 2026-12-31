@@ -18,10 +18,10 @@ unsafe fn value_at(v: *const CSiftVec, r: u32) -> Option<i64> {
         if !vec.valid_at(r as usize) {
             return None;
         }
-        Some(if vec.r#type == SVEC_I32 {
-            i64::from(core::ptr::read_unaligned(vec.data.cast::<i32>().add(r as usize)))
+        Some(if vec.ty() == SVEC_I32 {
+            i64::from(core::ptr::read_unaligned(vec.data_mut_ptr().cast::<i32>().add(r as usize)))
         } else {
-            core::ptr::read_unaligned(vec.data.cast::<i64>().add(r as usize))
+            core::ptr::read_unaligned(vec.data_mut_ptr().cast::<i64>().add(r as usize))
         })
     }
 }

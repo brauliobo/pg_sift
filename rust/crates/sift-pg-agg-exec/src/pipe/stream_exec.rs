@@ -14,7 +14,7 @@ use crate::pipe::sql_host::{
 };
 use crate::pipe::stream_plan::StreamPlanCxRs;
 use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, sift_stream_free};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::bridge_ast::PgAstBridge;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::shared::plan::node_stream::{CStreamAggSpec, CStreamBinSpec, CStreamValSpec};
@@ -135,9 +135,11 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(p: *mut c_void, out: *mut CSif
                 let mut ra = SiftCoreBArgs { u0: 2, u1: u64::from(st), ..SiftCoreBArgs::default() };
                 stream_raise_date_bin(&mut ra)?;
             }
-            *fd.binvec.add(k) = *src_v;
-            (*fd.binvec.add(k)).data = (*fd.binout.add(k)).cast();
-            (*fd.binvec.add(k)).r#type = SVEC_I64;
+            *fd.binvec.add(k) = CSiftVec::from_parts(CSiftVecParts {
+                data: (*fd.binout.add(k)).cast(),
+                r#type: SVEC_I64,
+                ..(*src_v).parts()
+            })?;
             *fd.keyvec.add(key_i) = fd.binvec.add(k);
         }
         let nfilters = sp.nfilters.max(0) as usize;

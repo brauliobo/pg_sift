@@ -113,7 +113,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             if d < 0 {
                 return Ok(false);
             }
-            let ev_ty = (*ev.add(c)).r#type;
+            let ev_ty = (*ev.add(c)).ty();
             ev1[c] = crate::common::make_sift_vec(
                 ptr::addr_of_mut!(buf1[c]).cast(),
                 ptr::addr_of_mut!(valid1[c]),

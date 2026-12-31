@@ -15,7 +15,7 @@ use crate::f2::scope::exec::run::pg::{
 };
 use crate::host::agg_class_of_oid;
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use crate::shared::{CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -161,38 +161,38 @@ fn vec_type_of(typid: Oid) -> u32 {
 #[inline]
 fn put_int_vec(v: &mut CSiftVec, val: i64) {
     unsafe {
-        match v.r#type {
-            SVEC_I32 => v.data.cast::<i32>().write_unaligned(val as i32),
-            SVEC_BOOL => *v.data.cast::<u8>() = u8::from(val != 0),
-            _ => v.data.cast::<i64>().write_unaligned(val),
+        match v.ty() {
+            SVEC_I32 => v.data_mut_ptr().cast::<i32>().write_unaligned(val as i32),
+            SVEC_BOOL => *v.data_mut_ptr().cast::<u8>() = u8::from(val != 0),
+            _ => v.data_mut_ptr().cast::<i64>().write_unaligned(val),
         }
-        *v.valid |= 1;
+        *v.valid_mut_ptr() |= 1;
     }
 }
 
 #[inline]
 fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
     unsafe {
-        match v.r#type {
+        match v.ty() {
             SVEC_I32 => {
                 let x = if typid == INT2OID { i32::from(d as i16) } else { d as i32 };
-                v.data.cast::<i32>().write_unaligned(x);
+                v.data_mut_ptr().cast::<i32>().write_unaligned(x);
             }
-            SVEC_I64 => v.data.cast::<i64>().write_unaligned(d as i64),
+            SVEC_I64 => v.data_mut_ptr().cast::<i64>().write_unaligned(d as i64),
             SVEC_F64 => {
                 let f = if typid == FLOAT4OID { f64::from(f32::from_bits(d as u32)) } else { f64::from_bits(d as u64) };
-                v.data.cast::<f64>().write_unaligned(f);
+                v.data_mut_ptr().cast::<f64>().write_unaligned(f);
             }
-            SVEC_BOOL => *v.data.cast::<u8>() = u8::from(d != 0),
+            SVEC_BOOL => *v.data_mut_ptr().cast::<u8>() = u8::from(d != 0),
             SVEC_STRVIEW => {
                 let mut len = 0u32;
                 let p =
                     crate::f2::scope::exec::run::pg::sift_f2e_pg_varlena_bytes(d as *const core::ffi::c_char, &mut len);
-                *v.data.cast::<CSiftStrView>() = strview_from_bytes(p.cast(), len);
+                *v.data_mut_ptr().cast::<CSiftStrView>() = strview_from_bytes(p.cast(), len);
             }
-            _ => *v.data.cast::<Datum>() = d,
+            _ => *v.data_mut_ptr().cast::<Datum>() = d,
         }
-        *v.valid |= 1;
+        *v.valid_mut_ptr() |= 1;
     }
 }
 
@@ -246,17 +246,17 @@ unsafe fn put_rdim_payload_vec(rdim: *const CSiftStarDim, dr: u32, pay_idx: i32,
         match star_gather_one(rdim, pay_idx, dr) {
             StarPayVal::Null => {}
             StarPayVal::Str(sv) => {
-                *v.data.cast::<CSiftStrView>() = sv;
-                *v.valid |= 1;
+                *v.data_mut_ptr().cast::<CSiftStrView>() = sv;
+                *v.valid_mut_ptr() |= 1;
             }
             StarPayVal::Bits(val) => {
-                match v.r#type {
-                    SVEC_I32 => v.data.cast::<i32>().write_unaligned(val as i32),
-                    SVEC_BOOL => *v.data.cast::<u8>() = u8::from(val != 0),
-                    SVEC_F64 => v.data.cast::<f64>().write_unaligned(f64::from_bits(val)),
-                    _ => v.data.cast::<i64>().write_unaligned(val as i64),
+                match v.ty() {
+                    SVEC_I32 => v.data_mut_ptr().cast::<i32>().write_unaligned(val as i32),
+                    SVEC_BOOL => *v.data_mut_ptr().cast::<u8>() = u8::from(val != 0),
+                    SVEC_F64 => v.data_mut_ptr().cast::<f64>().write_unaligned(f64::from_bits(val)),
+                    _ => v.data_mut_ptr().cast::<i64>().write_unaligned(val as i64),
                 }
-                *v.valid |= 1;
+                *v.valid_mut_ptr() |= 1;
             }
         }
     }
@@ -343,8 +343,8 @@ unsafe fn emit_one_target(
             for i in 0..nkeys {
                 let kp = &ext.keys[i];
                 let ktype = outer.keys[i].typid;
-                *kv_buf[i].valid = 0;
-                kv_buf[i].len = 1;
+                *kv_buf[i].valid_mut_ptr() = 0;
+                kv_buf[i] = CSiftVec::from_parts(CSiftVecParts { len: 1, ..kv_buf[i].parts() })?;
                 if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
                     spine_key_value(
                         spine_cx.cast(),
@@ -361,8 +361,8 @@ unsafe fn emit_one_target(
                 } else if kp.kind == STWO_KEY_RDIM_PAY {
                     put_rdim_payload_vec(tp.rdim, g.period_row + 1, kp.idx, &mut kv_buf[i]);
                 } else if kp.kind == STWO_KEY_MONTH {
-                    kv_buf[i].data.cast::<i32>().write_unaligned(month_first_day(g.month_bucket));
-                    *kv_buf[i].valid = 1;
+                    kv_buf[i].data_mut_ptr().cast::<i32>().write_unaligned(month_first_day(g.month_bucket));
+                    *kv_buf[i].valid_mut_ptr() = 1;
                 } else if kp.kind == STWO_KEY_ATTR {
                     let d = tp.kbind[i].dim;
                     put_dim_val(sc, d, g.dim_keys[d as usize], &mut kv_buf[i])?;
@@ -401,18 +401,18 @@ unsafe fn emit_one_target(
                     dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 { !0u64 } else { (1u64 << (bn & 63)) - 1 };
                 }
                 let arg_typid = outer.calls[j].arg.typid;
-                dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 { SVEC_I32 } else { SVEC_I64 };
+                let dv_ty = if agg_class_of_oid(arg_typid) == SAGG_C_I32 { SVEC_I32 } else { SVEC_I64 };
+                *dv = CSiftVec::from_parts(CSiftVecParts { r#type: dv_ty, len: bn as u16, ..dv.parts() })?;
                 argvec[j] = dv as *mut CSiftVec;
                 for i in 0..nkeys {
-                    kv_buf[i].len = bn as u16;
+                    kv_buf[i] = CSiftVec::from_parts(CSiftVecParts { len: bn as u16, ..kv_buf[i].parts() })?;
                     sift_rs_two_scope_replicate_key_row0(&mut kv_buf[i], bn as u32);
                 }
-                dv.len = bn as u16;
                 for (idx, &id) in ids.iter().enumerate().take(bn) {
-                    if dv.r#type == SVEC_I32 {
-                        dv.data.cast::<i32>().add(idx).write_unaligned(id as i32);
+                    if dv.ty() == SVEC_I32 {
+                        dv.data_mut_ptr().cast::<i32>().add(idx).write_unaligned(id as i32);
                     } else {
-                        dv.data.cast::<i64>().add(idx).write_unaligned(id);
+                        dv.data_mut_ptr().cast::<i64>().add(idx).write_unaligned(id);
                     }
                 }
                 let res = fold_distinct_batch(
@@ -480,7 +480,7 @@ pub unsafe fn two_scope_emit_groups(
             } else {
                 (0, false)
             };
-            kv_buf[i] = CSiftVec {
+            kv_buf[i] = CSiftVec::from_parts(CSiftVecParts {
                 data: pg_alloc_aligned(SIFT_VEC_LEN * elem_sz + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast(),
                 valid: pg_alloc((SIFT_VEC_WORDS + 1) * size_of::<u64>(), true)?.cast(),
                 sel: ptr::null_mut(),
@@ -494,7 +494,7 @@ pub unsafe fn two_scope_emit_groups(
                 typid: if vt == SVEC_DATUM { typid } else { 0 },
                 typlen,
                 typbyval: vt == SVEC_DATUM && typbyval,
-            };
+            })?;
             if ext.keys[i].kind == STWO_KEY_SPINE && !spine_hash.is_null() {
                 let ex_node = list_nth(ext.outer_inputs, ext.keys[i].idx);
                 spine_expr[i] = init_expr(ptr::null_mut(), ex_node.cast())?.0;
@@ -504,9 +504,12 @@ pub unsafe fn two_scope_emit_groups(
         let mut dv = CSiftVec::default();
         let mut argvec: Vec<*mut CSiftVec> = Vec::new();
         if tp.need_dist_ent {
-            dv.data = pg_alloc_aligned(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
-            dv.all_valid = true;
-            dv.dense = true;
+            dv = CSiftVec::from_parts(CSiftVecParts {
+                data: pg_alloc_aligned(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast(),
+                all_valid: true,
+                dense: true,
+                ..Default::default()
+            })?;
             argvec.resize(outer.vectors().max(1), ptr::null_mut());
         }
         let mut probe_slot = ptr::null_mut();

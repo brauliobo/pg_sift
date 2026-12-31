@@ -25,7 +25,7 @@ use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_plan_ir::rawkey::RawKeysCore;
@@ -97,30 +97,30 @@ unsafe fn key_datum_image(g: &RsAggGenKeys, k: usize, d_ptr: *const usize) -> Op
 fn key_raw_bytes(g: &RsAggGenKeys, k: usize, v: &CSiftVec, r: u16) -> Option<(*const u8, u32)> {
     unsafe {
         let idx = usize::from(r);
-        if v.r#type == SVEC_DATUM {
-            return key_datum_image(g, k, v.data.cast::<usize>().add(idx));
+        if v.ty() == SVEC_DATUM {
+            return key_datum_image(g, k, v.data_mut_ptr().cast::<usize>().add(idx));
         }
-        if v.r#type == SVEC_STRVIEW {
-            let sv = initialized_slot(v.data.cast::<CSiftStrView>(), idx);
+        if v.ty() == SVEC_STRVIEW {
+            let sv = initialized_slot(v.data_mut_ptr().cast::<CSiftStrView>(), idx);
             let bs = sv.as_bytes();
             return Some((bs.as_ptr(), bs.len() as u32));
         }
-        if v.r#type == SVEC_DICT32 {
-            let d = &*v.dict.cast::<CSiftGranuleDict>();
-            let c = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
+        if v.ty() == SVEC_DICT32 {
+            let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+            let c = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
             let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
             return Some((bytes.as_ptr(), bytes.len() as u32));
         }
-        let sz = vec_cell_size(v.r#type);
-        Some((v.data.cast::<u8>().add(idx * (sz as usize)), sz))
+        let sz = vec_cell_size(v.ty());
+        Some((v.data_mut_ptr().cast::<u8>().add(idx * (sz as usize)), sz))
     }
 }
 fn key_native_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert: bool) -> Result<u32, SiftError> {
     unsafe {
         let scale = if g.scale[k] == i32::from(SIFT_AGG_SCALE_DATUM) { i32::from(v.scale) } else { g.scale[k] };
-        let vt = v.r#type as usize;
+        let vt = v.ty() as usize;
         let Some((raw_p, raw_len)) = key_raw_bytes(g, k, v, r) else {
-            let d = ptr::read_unaligned(v.data.cast::<usize>().add(usize::from(r)));
+            let d = ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(usize::from(r)));
             return if insert { genkey_intern_res(g.agen[k].cast(), d) } else { genkey_find_res(g.agen[k], d) };
         };
         if !insert {
@@ -186,8 +186,8 @@ fn key_row_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert: bo
         }
         return Ok(g.nan_code[k]);
     }
-    if v.r#type == SVEC_DICT32 {
-        let c = unsafe { ptr::read_unaligned(v.data.cast::<u32>().add(usize::from(r))) } as usize;
+    if v.ty() == SVEC_DICT32 {
+        let c = unsafe { ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(usize::from(r))) } as usize;
         if g.dict_seen[c] != g.epoch {
             g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
             g.dict_seen[c] = g.epoch;
@@ -323,8 +323,8 @@ pub fn genkeys_apply_res(
             let v = &*kv_ptr;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
             let res: Result<(), SiftError> = (|| {
-                if v.r#type == SVEC_DICT32 {
-                    let dn = (*v.dict.cast::<CSiftGranuleDict>()).n;
+                if v.ty() == SVEC_DICT32 {
+                    let dn = (*v.dict_ptr().cast::<CSiftGranuleDict>()).n;
                     if dn > g.dict_cap {
                         g.dict_cap = dn.max(g.dict_cap.saturating_mul(2));
                         g.dict_seen.resize(g.dict_cap as usize, 0);
@@ -356,7 +356,7 @@ pub fn genkeys_apply_res(
             })();
             drop(_old_mcxt);
             res?;
-            g.vec[i] = CSiftVec {
+            g.vec[i] = CSiftVec::from_parts(CSiftVecParts {
                 data: g.codes[i].cast(),
                 valid: g.valid[i].as_mut_ptr(),
                 sel: ptr::null_mut(),
@@ -370,7 +370,7 @@ pub fn genkeys_apply_res(
                 typid: 0,
                 typlen: 0,
                 typbyval: false,
-            };
+            })?;
             g.out[i] = &raw const g.vec[i];
         }
         sift_r3_mcxt_reset(g.scratch);
@@ -497,7 +497,7 @@ pub fn genkeys_slice_res(
                 let len = match key_raw_bytes(g, k, v, r as u16) {
                     Some((_, l)) => u64::from(l),
                     None => {
-                        let d = ptr::read_unaligned(v.data.cast::<usize>().add(r as usize));
+                        let d = ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(r as usize));
                         toast_raw_size(d)? as u64
                     }
                 };
@@ -634,21 +634,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
         sift_pg_base::pg::externs::sift_rs_owned_drop(owned);
     }
 }
-pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
-    data: ptr::null_mut(),
-    valid: ptr::null_mut(),
-    sel: ptr::null_mut(),
-    len: 0,
-    all_valid: false,
-    dense: false,
-    r#type: SVEC_I64,
-    scale: 0,
-    dict: ptr::null(),
-    nan: ptr::null(),
-    typid: 0,
-    typlen: 0,
-    typbyval: false,
-};
+pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec::empty_typed(SVEC_I64);
 pub unsafe fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
     unsafe { &raw const (&*g).spec }
 }

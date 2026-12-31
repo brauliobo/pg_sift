@@ -97,7 +97,7 @@ unsafe fn bind_dims(
         let mut elem_vtypes = [0u32; TWO_XELEM_COLS];
         for c in 0..nel {
             elem_leaves[c] = sift_derived_list_elem_leaf(ctx.u, ctx.ext, o, pb.derived, c as i32);
-            elem_vtypes[c] = ctx.ev[c].r#type;
+            elem_vtypes[c] = ctx.ev[c].ty();
         }
         let ext_opt = ctx.ext.as_ref();
         let inp = BindDimsInput {

@@ -6,7 +6,7 @@ use crate::f2::scope::unnest::core::{
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
-use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
+use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec, CSiftVecParts};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
@@ -379,7 +379,7 @@ pub(crate) unsafe fn xtest_materialize_rem(
             let nchild = u.st[s].nchild.max(0) as usize;
             for pc in 0..nchild {
                 let c = u.st[s].child_slot[pc] as usize;
-                if ev[s][c].r#type == SVEC_DICT32 {
+                if ev[s][c].ty() == SVEC_DICT32 {
                     unnest_materialize_dict_inner(u, s as i32, c as i32, es, lo, hi, &mut ev[s][c])?;
                 }
             }
@@ -421,7 +421,7 @@ pub(crate) unsafe fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
                 if u.doc_slot[k] >= 0 {
                     let doc = &*b.col.add(u.doc_slot[k] as usize);
                     for w in 0..words {
-                        let dv = if doc.all_valid { !0u64 } else { *doc.valid.add(w) };
+                        let dv = if doc.all_valid { !0u64 } else { *doc.valid_mut_ptr().add(w) };
                         u.known[k][w] = u.held[w] & dv;
                     }
                 }
@@ -457,14 +457,14 @@ pub(crate) unsafe fn decide_tests(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
                         *fd.add(w * 64 + bit) = ((yw >> bit) & 1) as i64;
                     }
                 }
-                u.flagv[k] = CSiftVec {
+                u.flagv[k] = CSiftVec::from_parts(CSiftVecParts {
                     r#type: SVEC_I64,
                     data: fd.cast(),
                     valid: fv_ptr,
                     len: b.n,
                     dense: true,
                     ..Default::default()
-                };
+                })?;
             }
         }
         Ok(())

@@ -113,38 +113,38 @@ pub(crate) unsafe fn vector(
 ) -> Result<bool, SiftError> {
     let r = row as usize;
     unsafe {
-        if !v.nan.is_null() && (*v.nan.add(r >> 6) >> (r & 63)) & 1 != 0 {
+        if !v.nan_ptr().is_null() && (*v.nan_ptr().add(r >> 6) >> (r & 63)) & 1 != 0 {
             append(k, &[3])?;
         } else if !v.valid_at(r) {
             append(k, &[0])?;
         } else {
-            match v.r#type {
-                SVEC_I32 => integer(k, i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r))))?,
-                SVEC_BOOL => integer(k, i64::from(*v.data.cast::<u8>().add(r)))?,
-                SVEC_I64 | SVEC_NUM64 => integer(k, ptr::read_unaligned(v.data.cast::<i64>().add(r)))?,
-                SVEC_F64 => integer(k, canon_f64_bits(ptr::read_unaligned(v.data.cast::<f64>().add(r))) as i64)?,
+            match v.ty() {
+                SVEC_I32 => integer(k, i64::from(ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))))?,
+                SVEC_BOOL => integer(k, i64::from(*v.data_mut_ptr().cast::<u8>().add(r)))?,
+                SVEC_I64 | SVEC_NUM64 => integer(k, ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)))?,
+                SVEC_F64 => integer(k, canon_f64_bits(ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r))) as i64)?,
                 SVEC_NUM128 => {
-                    let val = *v.data.cast::<CSiftI128>().add(r);
+                    let val = *v.data_mut_ptr().cast::<CSiftI128>().add(r);
                     let mut tmp = [0; 16];
                     tmp[..8].copy_from_slice(&val.lo.to_ne_bytes());
                     tmp[8..].copy_from_slice(&val.hi.to_ne_bytes());
                     fixed16(k, &tmp)?;
                 }
                 SVEC_UUID => {
-                    let val = *v.data.cast::<CSiftUuid16>().add(r);
+                    let val = *v.data_mut_ptr().cast::<CSiftUuid16>().add(r);
                     let mut tmp = [0; 16];
                     tmp[..8].copy_from_slice(&val.hi.to_be_bytes());
                     tmp[8..].copy_from_slice(&val.lo.to_be_bytes());
                     fixed16(k, &tmp)?;
                 }
                 SVEC_DICT32 => {
-                    let dict = &*v.dict.cast::<CSiftGranuleDict>();
-                    let code = ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
+                    let dict = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+                    let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(r)) as usize;
                     let off = *dict.off.add(code);
                     bytes(k, dict.bytes.add(off as usize).cast(), *dict.off.add(code + 1) - off)?;
                 }
                 SVEC_STRVIEW => {
-                    let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                    let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(r);
                     let p = if sv.len <= 12 {
                         ptr::addr_of!(sv.prefix).cast()
                     } else if !slab.is_null() {

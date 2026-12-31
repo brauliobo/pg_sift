@@ -261,7 +261,7 @@ pub(super) unsafe fn reach_sink_group(pipe: *mut CSiftAggPipe, batch: *mut CSift
                 f(p.sink_arg.cast(), b.bs, p.keyvec, p.argvec);
             } else {
                 if !p.rows.is_null() {
-                    let addrs = (*b.vec.add((p.nfact - 1) as usize)).data.cast::<u64>();
+                    let addrs = (*b.vec.add((p.nfact - 1) as usize)).data_mut_ptr().cast::<u64>();
                     crate::abi::entry::sift_agg_rows_update(p.rows.cast(), b.bs, p.keyvec, addrs);
                 }
                 if !p.group.is_null() {

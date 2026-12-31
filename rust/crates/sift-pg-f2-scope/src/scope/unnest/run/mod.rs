@@ -30,7 +30,7 @@ use crate::host::{
     sift_unnest_expand,
 };
 use crate::shared::CSiftAggBudget;
-use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
+use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -80,14 +80,14 @@ pub(crate) unsafe fn elem_vecs(
             if es.child_type[pc] == SVEC_DICT32 && !es.child_dict[pc].is_null() {
                 u.elem_kdict[s][c].d = *es.child_dict[pc];
                 u.elem_kdict[s][c].gen_id = 0;
-                ev[c] = CSiftVec {
+                ev[c] = CSiftVec::from_parts(CSiftVecParts {
                     r#type: SVEC_DICT32,
                     data: es.child_data[pc] as *mut _,
                     valid: es.child_valid[pc].cast_mut(),
                     len: es.n_elems.min(u32::from(u16::MAX)) as u16,
                     dict: (&raw const u.elem_kdict[s][c].d).cast(),
                     ..Default::default()
-                };
+                })?;
             } else {
                 u_pg_elem_col_vec(
                     st.el,
@@ -118,14 +118,14 @@ pub(crate) unsafe fn elem_vecs(
                     validity[(e >> 6) as usize] |= 1u64 << (e & 63);
                 }
             }
-            ev[ord_slot as usize] = CSiftVec {
+            ev[ord_slot as usize] = CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_I64,
                 data: ord.cast(),
                 valid,
                 len: es.n_elems.min(u32::from(u16::MAX)) as u16,
                 dense: true,
                 ..Default::default()
-            };
+            })?;
         }
         Ok(())
     }
@@ -140,7 +140,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
     v: &mut CSiftVec,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if v.r#type != SVEC_DICT32 || v.dict.is_null() {
+        if v.ty() != SVEC_DICT32 || v.dict_ptr().is_null() {
             return Ok(());
         }
         if u.mat_cx.is_null() {
@@ -156,7 +156,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         }
         let (su, cu) = (s as usize, c as usize);
         if u.mat[su][cu].dict_sv.is_null() || u.mat[su][cu].out.is_null() {
-            let dn = (*v.dict.cast::<SiftGranuleDict>()).n;
+            let dn = (*v.dict_ptr().cast::<SiftGranuleDict>()).n;
             let need_sv = if u.mat[su][cu].dict_sv.is_null() {
                 u64::from(dn.max(1)) * (size_of::<crate::shared::CSiftStrView>() as u64)
             } else {
@@ -181,7 +181,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         }
         if u.mat[su][cu].dict_sv.is_null() {
             u.mat[su][cu].dict_sv = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
-                sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), out, err)
+                sift_r3_granule_dict_views(v.dict_ptr().cast(), u.mat_cx.cast(), out, err)
             })?
             .cast();
         }
@@ -212,9 +212,12 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             return Ok(());
         }
         if lo >= m.lo && hi <= m.hi {
-            v.r#type = SVEC_STRVIEW;
-            v.data = m.out.cast();
-            v.dict = ptr::null();
+            *v = CSiftVec::from_parts(CSiftVecParts {
+                r#type: SVEC_STRVIEW,
+                data: m.out.cast(),
+                dict: ptr::null(),
+                ..v.parts()
+            })?;
             return Ok(());
         }
         let mut mat_span = |a: u32, b_end: u32| {
@@ -236,9 +239,12 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             mat_span(lo.max(m.hi), hi);
             m.hi = hi;
         }
-        v.r#type = SVEC_STRVIEW;
-        v.data = m.out.cast();
-        v.dict = ptr::null();
+        *v = CSiftVec::from_parts(CSiftVecParts {
+            r#type: SVEC_STRVIEW,
+            data: m.out.cast(),
+            dict: ptr::null(),
+            ..v.parts()
+        })?;
         Ok(())
     }
 }
@@ -315,14 +321,14 @@ pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> 
         let words = (n as usize).div_ceil(64);
         (*u.stats).batches += 1;
         if !u.rows.is_null() {
-            u.tidv = CSiftVec {
+            u.tidv = CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_I64,
                 data: b.tid as *mut _,
                 len: n,
                 all_valid: true,
                 dense: true,
                 ..Default::default()
-            };
+            })?;
         }
         if u.row_slot >= 0 {
             sift_agg_pipe_semi_reset(u.pipe);
@@ -462,7 +468,7 @@ pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> 
                     if let Some((lo, hi)) = active_elem_span(np, offs, &amask, dv) {
                         let mut ev_eval = ev;
                         for c in 0..(u.nel.max(0) as usize) {
-                            if ev_eval[c].r#type == SVEC_DICT32 {
+                            if ev_eval[c].ty() == SVEC_DICT32 {
                                 unnest_materialize_dict_inner(u, 0, c as c_int, es0, lo, hi, &mut ev_eval[c])?;
                             }
                         }

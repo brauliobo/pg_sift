@@ -1,9 +1,10 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::{
-    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_UUID,
+    SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
+    SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
-use sift_abi::ffi::{CSiftI128, CSiftInterval16};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_scope_plan::decl::{ScopeDecl, ScopeRelDecl};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
@@ -20,20 +21,9 @@ pub struct CSiftBatchSel {
     pub has_sel: bool,
 }
 sift_pg_base::from_zeros!(CSiftBatchSel);
-/// Scalar metadata carried alongside [`CSiftVec`] buffers.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftVecMeta {
-    pub all_valid: bool,
-    pub dense: bool,
-    pub scale: i16,
-    pub typid: u32,
-    pub typlen: i16,
-    pub typbyval: bool,
-}
-/// C-ABI mirror of `SiftVec` (`include/agg/vec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftVec {
+/// Raw C-ABI field values passed to [`CSiftVec::from_parts`].
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftVecParts {
     pub data: *mut u8,
     pub valid: *mut u64,
     pub sel: *mut u16,
@@ -44,6 +34,44 @@ pub struct CSiftVec {
     pub scale: i16,
     pub dict: *const c_void,
     pub nan: *const u64,
+    pub typid: u32,
+    pub typlen: i16,
+    pub typbyval: bool,
+}
+impl Default for CSiftVecParts {
+    #[inline]
+    fn default() -> Self {
+        Self {
+            data: ptr::null_mut(),
+            valid: ptr::null_mut(),
+            sel: ptr::null_mut(),
+            len: 0,
+            all_valid: false,
+            dense: false,
+            r#type: 0,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 0,
+            typlen: 0,
+            typbyval: false,
+        }
+    }
+}
+/// C-ABI mirror of `SiftVec` (`include/agg/vec.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftVec {
+    data: *mut u8,
+    valid: *mut u64,
+    sel: *mut u16,
+    len: u16,
+    pub all_valid: bool,
+    pub dense: bool,
+    r#type: u32,
+    pub scale: i16,
+    dict: *const c_void,
+    nan: *const u64,
     pub typid: u32,
     pub typlen: i16,
     pub typbyval: bool,
@@ -78,43 +106,87 @@ impl CSiftVec {
         }
     }
 
-    /// Constructs a [`CSiftVec`] from its C-ABI buffers and logical element count.
+    /// Validates and constructs a [`CSiftVec`] from raw C-ABI fields.
+    ///
+    /// Refuses any non-empty vector whose tag is unknown, whose `data` pointer is null or
+    /// misaligned for `r#type`, or whose non-null `valid`/`nan`/`sel` bitmap/index pointer is
+    /// misaligned.
     ///
     /// # Safety
-    /// - When `len > 0` and `data` is non-null, `data` must point to at least `len` initialized
-    ///   elements of the lane type tagged by `ty`, properly aligned for that type, and remain
-    ///   valid for as long as this vector or any copy of it is read.
-    /// - When `len > 0` and `valid` (or `nan`) is non-null, it must point to at least
-    ///   `usize::from(len).div_ceil(64)` readable `u64` words for the same lifetime.
-    /// - When `len > 0` and `sel` is non-null, `sel` must point to at least `len` readable `u16`
+    /// - When `p.len > 0`, `p.data` must point to at least `p.len` initialized elements of the
+    ///   lane type tagged by `p.r#type` and remain valid for as long as this vector or any copy
+    ///   of it is read.
+    /// - When `p.len > 0` and `p.valid` (or `p.nan`) is non-null, it must point to at least
+    ///   `usize::from(p.len).div_ceil(64)` readable `u64` words for the same lifetime.
+    /// - When `p.len > 0` and `p.sel` is non-null, it must point to at least `p.len` readable `u16`
     ///   indices for the same lifetime.
-    /// - When `dict` is non-null, it must point to a valid granule dictionary for the same lifetime.
+    /// - When `p.dict` is non-null, it must point to a valid granule dictionary for the same
+    ///   lifetime.
     #[inline]
-    #[allow(clippy::too_many_arguments)]
-    pub const unsafe fn from_parts(
-        ty: u32,
-        len: u16,
-        data: *mut u8,
-        valid: *mut u64,
-        sel: *mut u16,
-        nan: *const u64,
-        dict: *const c_void,
-        meta: CSiftVecMeta,
-    ) -> Self {
-        Self {
-            data,
-            valid,
-            sel,
-            len,
-            all_valid: meta.all_valid,
-            dense: meta.dense,
-            r#type: ty,
-            scale: meta.scale,
-            dict,
-            nan,
-            typid: meta.typid,
-            typlen: meta.typlen,
-            typbyval: meta.typbyval,
+    pub unsafe fn from_parts(p: CSiftVecParts) -> Result<Self, SiftError> {
+        if p.len > 0 {
+            let align = match p.r#type {
+                SVEC_BOOL | SVEC_UUID => 1,
+                SVEC_I32 | SVEC_DICT32 => 4,
+                SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_INTERVAL | SVEC_DATUM
+                | SVEC_NUM256 => 8,
+                _ => return Err(SiftError::invariant(format!("invalid CSiftVec type {} with len {}", p.r#type, p.len))),
+            };
+            if p.data.is_null() && p.valid.is_null() {
+                return Err(SiftError::invariant(format!(
+                    "CSiftVec with len {} has neither data nor valid buffer",
+                    p.len
+                )));
+            }
+            if !p.data.is_null() && !(p.data as usize).is_multiple_of(align) {
+                return Err(SiftError::invariant(format!(
+                    "misaligned CSiftVec data pointer for type {} with len {}",
+                    p.r#type, p.len
+                )));
+            }
+            if !p.valid.is_null() && !p.valid.is_aligned() {
+                return Err(SiftError::invariant(format!("misaligned CSiftVec valid bitmap with len {}", p.len)));
+            }
+            if !p.nan.is_null() && !p.nan.is_aligned() {
+                return Err(SiftError::invariant(format!("misaligned CSiftVec nan bitmap with len {}", p.len)));
+            }
+            if !p.sel.is_null() && !p.sel.is_aligned() {
+                return Err(SiftError::invariant(format!("misaligned CSiftVec sel array with len {}", p.len)));
+            }
+        }
+        Ok(Self {
+            data: p.data,
+            valid: p.valid,
+            sel: p.sel,
+            len: p.len,
+            all_valid: p.all_valid,
+            dense: p.dense,
+            r#type: p.r#type,
+            scale: p.scale,
+            dict: p.dict,
+            nan: p.nan,
+            typid: p.typid,
+            typlen: p.typlen,
+            typbyval: p.typbyval,
+        })
+    }
+
+    #[inline]
+    pub const fn parts(&self) -> CSiftVecParts {
+        CSiftVecParts {
+            data: self.data,
+            valid: self.valid,
+            sel: self.sel,
+            len: self.len,
+            all_valid: self.all_valid,
+            dense: self.dense,
+            r#type: self.r#type,
+            scale: self.scale,
+            dict: self.dict,
+            nan: self.nan,
+            typid: self.typid,
+            typlen: self.typlen,
+            typbyval: self.typbyval,
         }
     }
 
@@ -123,40 +195,16 @@ impl CSiftVec {
         self.len as usize
     }
     #[inline]
-    pub const fn len_raw(&self) -> u16 {
-        self.len
-    }
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-    #[inline]
     pub const fn ty(&self) -> u32 {
         self.r#type
-    }
-    #[inline]
-    pub const fn data_ptr(&self) -> *const u8 {
-        self.data
     }
     #[inline]
     pub const fn data_mut_ptr(&self) -> *mut u8 {
         self.data
     }
     #[inline]
-    pub const fn valid_ptr(&self) -> *const u64 {
-        self.valid
-    }
-    #[inline]
     pub const fn valid_mut_ptr(&self) -> *mut u64 {
         self.valid
-    }
-    #[inline]
-    pub const fn sel_ptr(&self) -> *const u16 {
-        self.sel
-    }
-    #[inline]
-    pub const fn sel_mut_ptr(&self) -> *mut u16 {
-        self.sel
     }
     #[inline]
     pub const fn nan_ptr(&self) -> *const u64 {
@@ -169,110 +217,34 @@ impl CSiftVec {
 
     #[inline]
     fn slice_at<T>(&self, ptr: *const T, len: usize) -> &[T] {
-        // SAFETY: `from_parts` guarantees the backing buffer is null or valid for `len` elements of `T`.
+        // SAFETY: `from_parts` guarantees `ptr` is aligned and valid for `len` elements of `T`.
         unsafe { opt_slice(ptr, len) }
     }
 
     #[inline]
+    fn data_slice<T>(&self) -> Option<&[T]> {
+        (self.len == 0 || !self.data.is_null()).then(|| self.slice_at(self.data.cast(), self.len()))
+    }
+
+    #[inline]
     pub fn valid_words(&self) -> Option<&[u64]> {
-        if self.all_valid || self.valid.is_null() || self.len == 0 {
-            None
-        } else {
-            Some(self.slice_at(self.valid, usize::from(self.len).div_ceil(64)))
-        }
-    }
-
-    #[inline]
-    pub fn valid_words_raw(&self) -> Option<&[u64]> {
-        if self.valid.is_null() || self.len == 0 {
-            None
-        } else {
-            Some(self.slice_at(self.valid, usize::from(self.len).div_ceil(64)))
-        }
-    }
-
-    #[inline]
-    pub fn nan_words(&self) -> Option<&[u64]> {
-        if self.nan.is_null() || self.len == 0 {
-            None
-        } else {
-            Some(self.slice_at(self.nan, usize::from(self.len).div_ceil(64)))
-        }
-    }
-
-    #[inline]
-    pub fn sel_slice(&self) -> Option<&[u16]> {
-        if self.sel.is_null() || self.len == 0 { None } else { Some(self.slice_at(self.sel, self.len())) }
-    }
-
-    #[inline]
-    pub fn is_valid(&self, r: usize) -> bool {
-        match self.valid_words() {
-            None => true,
-            Some(words) => words.get(r >> 6).is_some_and(|&w| ((w >> (r & 63)) & 1) != 0),
-        }
-    }
-
-    #[inline]
-    pub fn is_nan(&self, r: usize) -> bool {
-        self.nan_words().is_some_and(|words| words.get(r >> 6).is_some_and(|&w| ((w >> (r & 63)) & 1) != 0))
-    }
-
-    #[inline]
-    pub fn bools(&self) -> Option<&[u8]> {
-        (self.r#type == SVEC_BOOL).then(|| self.slice_at(self.data, self.len()))
+        (!self.all_valid && !self.valid.is_null() && self.len > 0)
+            .then(|| self.slice_at(self.valid, usize::from(self.len).div_ceil(64)))
     }
 
     #[inline]
     pub fn i32s(&self) -> Option<&[i32]> {
-        (self.r#type == SVEC_I32).then(|| self.slice_at(self.data.cast(), self.len()))
+        (self.r#type == SVEC_I32).then(|| self.data_slice()).flatten()
     }
 
     #[inline]
     pub fn u32s(&self) -> Option<&[u32]> {
-        (self.r#type == SVEC_DICT32).then(|| self.slice_at(self.data.cast(), self.len()))
+        (self.r#type == SVEC_DICT32).then(|| self.data_slice()).flatten()
     }
 
     #[inline]
     pub fn i64s(&self) -> Option<&[i64]> {
-        matches!(self.r#type, SVEC_I64 | SVEC_NUM64).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn f64s(&self) -> Option<&[f64]> {
-        (self.r#type == SVEC_F64).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn u64s(&self) -> Option<&[u64]> {
-        matches!(self.r#type, SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_DATUM)
-            .then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn uuids(&self) -> Option<&[[u8; 16]]> {
-        (self.r#type == SVEC_UUID).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn i128s(&self) -> Option<&[CSiftI128]> {
-        (self.r#type == SVEC_NUM128).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn intervals(&self) -> Option<&[CSiftInterval16]> {
-        (self.r#type == SVEC_INTERVAL).then(|| self.slice_at(self.data.cast(), self.len()))
-    }
-
-    #[inline]
-    pub fn int_value_at(&self, r: usize) -> Option<i64> {
-        match self.r#type {
-            SVEC_BOOL => self.bools()?.get(r).map(|&v| i64::from(v)),
-            SVEC_I32 => self.i32s()?.get(r).map(|&v| i64::from(v)),
-            SVEC_I64 | SVEC_NUM64 => self.i64s()?.get(r).copied(),
-            SVEC_DATUM => self.u64s()?.get(r).map(|&v| v as i64),
-            _ => None,
-        }
+        matches!(self.r#type, SVEC_I64 | SVEC_NUM64).then(|| self.data_slice()).flatten()
     }
 
     #[inline]
@@ -320,6 +292,26 @@ impl CSiftVec {
         }
     }
 }
+#[cfg(feature = "host-pg")]
+const _: () = {
+    use core::mem::{align_of, offset_of, size_of};
+    use super::f2_gp::SiftVec;
+    assert!(size_of::<SiftVec>() == size_of::<CSiftVec>());
+    assert!(align_of::<SiftVec>() == align_of::<CSiftVec>());
+    assert!(offset_of!(SiftVec, data) == offset_of!(CSiftVec, data));
+    assert!(offset_of!(SiftVec, valid) == offset_of!(CSiftVec, valid));
+    assert!(offset_of!(SiftVec, sel) == offset_of!(CSiftVec, sel));
+    assert!(offset_of!(SiftVec, len) == offset_of!(CSiftVec, len));
+    assert!(offset_of!(SiftVec, all_valid) == offset_of!(CSiftVec, all_valid));
+    assert!(offset_of!(SiftVec, dense) == offset_of!(CSiftVec, dense));
+    assert!(offset_of!(SiftVec, vtype) == offset_of!(CSiftVec, r#type));
+    assert!(offset_of!(SiftVec, scale) == offset_of!(CSiftVec, scale));
+    assert!(offset_of!(SiftVec, dict) == offset_of!(CSiftVec, dict));
+    assert!(offset_of!(SiftVec, nan) == offset_of!(CSiftVec, nan));
+    assert!(offset_of!(SiftVec, typid) == offset_of!(CSiftVec, typid));
+    assert!(offset_of!(SiftVec, typlen) == offset_of!(CSiftVec, typlen));
+    assert!(offset_of!(SiftVec, typbyval) == offset_of!(CSiftVec, typbyval));
+};
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfPlan` (`src/col/f2/prefetch/prefetch.h`, size 32).
 #[repr(C)]

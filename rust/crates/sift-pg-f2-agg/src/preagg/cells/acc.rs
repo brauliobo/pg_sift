@@ -18,7 +18,7 @@ use sift_f2_agg::preagg::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::vec::make_strview;
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
 #[inline]
@@ -191,7 +191,7 @@ pub(crate) unsafe fn put_image(
         return Err(SiftError::invariant("invalid preaggregate dictionary entry"));
     }
     unsafe {
-        let mut dst = SvecMut::from_raw(v.r#type, v.data, row + 1)?;
+        let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), row + 1)?;
         let i = code as usize;
         let offsets = opt_slice(dict.off, i + 2);
         let (start, end) = (offsets[i], offsets[i + 1]);
@@ -229,21 +229,24 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
             } else {
                 ptr::null()
             };
-            let vp = kb_vecs[i].write(CSiftVec {
-                data: kb_datas[i].cast(),
-                valid: ptr::null_mut(),
-                sel: ptr::null_mut(),
-                len: 0,
-                all_valid: false,
-                dense: true,
-                r#type: kt,
-                scale: key_scales[i] as i16,
-                nan: ptr::null(),
-                dict,
-                typid: 0,
-                typlen: 0,
-                typbyval: false,
-            });
+            let vp = kb_vecs[i].write(
+                CSiftVec::from_parts(CSiftVecParts {
+                    data: kb_datas[i].cast(),
+                    valid: ptr::null_mut(),
+                    sel: ptr::null_mut(),
+                    len: 0,
+                    all_valid: false,
+                    dense: true,
+                    r#type: kt,
+                    scale: key_scales[i] as i16,
+                    nan: ptr::null(),
+                    dict,
+                    typid: 0,
+                    typlen: 0,
+                    typbyval: false,
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(kt)),
+            );
             kb_vps[i].write(vp);
         }
     }
@@ -313,9 +316,12 @@ unsafe fn kb_finish(
         for i in 0..nkeys {
             let vp = &mut kb_vecs[i];
             let any_null = any_nulls[i];
-            vp.len = n;
-            vp.all_valid = !any_null;
-            vp.valid = if any_null { kb_valids[i].as_mut_ptr() } else { ptr::null_mut() };
+            *vp = CSiftVec::from_parts(CSiftVecParts {
+                len: n,
+                all_valid: !any_null,
+                valid: if any_null { kb_valids[i].as_mut_ptr() } else { ptr::null_mut() },
+                ..vp.parts()
+            })?;
             if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32) {
                 sift_f2e_pg_cells_kb_bin_key(pa.cast(), pb, i as i32, vp)?;
             }
@@ -448,7 +454,13 @@ pub(super) unsafe fn dist_flush(
         let keys = kb_finish(pa, pb, v)?;
         let n = *v.kb_n as u16;
         let dv = &mut *v.dvec;
-        (dv.len, dv.all_valid, dv.valid, dv.dense) = (n, true, ptr::null_mut(), true);
+        *dv = CSiftVec::from_parts(CSiftVecParts {
+            len: n,
+            all_valid: true,
+            valid: ptr::null_mut(),
+            dense: true,
+            ..dv.parts()
+        })?;
         let fc = if v.eval_fclause_mask != 0 { v.fc } else { ptr::null_mut() };
         sift_agg_preagg_dist_to(v.group, fc, pb, j, keys, v.dvec, n)?;
         kb_reset(v, pb);

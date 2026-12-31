@@ -59,7 +59,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
                     return;
                 }
-                *mr.ev[c].valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
+                *mr.ev[c].valid_mut_ptr().add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
             }
         }
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
@@ -111,7 +111,7 @@ pub(crate) unsafe fn map_bin_value_rs(
         let mr = &mut *m;
         let v = &mut mr.ev[mr.pb.bcol as usize];
         let cut = (*cd).bin_cut;
-        if v.r#type == SVEC_F64 {
+        if v.ty() == SVEC_F64 {
             let val = match b {
                 0 => f64::NEG_INFINITY,
                 1 => cut[0],
@@ -119,7 +119,7 @@ pub(crate) unsafe fn map_bin_value_rs(
                 3 => cut[1],
                 _ => f64::INFINITY,
             };
-            core::ptr::write_unaligned(v.data.cast::<f64>().add(n as usize), val);
+            core::ptr::write_unaligned(v.data_mut_ptr().cast::<f64>().add(n as usize), val);
         } else {
             let c0 = cut[0] as i64;
             let c1 = cut[1] as i64;
@@ -130,9 +130,9 @@ pub(crate) unsafe fn map_bin_value_rs(
                 3 => c1,
                 _ => c1.wrapping_add(1),
             };
-            core::ptr::write_unaligned(v.data.cast::<i64>().add(n as usize), val);
+            core::ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(n as usize), val);
         }
-        *v.valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
+        *v.valid_mut_ptr().add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
     }
 }
 #[cfg(feature = "host-pg")]

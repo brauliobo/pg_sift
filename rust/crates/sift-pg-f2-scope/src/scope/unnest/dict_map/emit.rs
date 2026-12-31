@@ -6,7 +6,7 @@ use crate::host::{
     sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
     sift_rs_pipe_run_pure, sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
 };
-use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
+use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec, CSiftVecParts};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -82,12 +82,14 @@ pub(crate) unsafe fn dict_elem_keep(
                 sv_s[c] = dsv;
                 sv_valid_s[c >> 6] |= 1u64 << (c & 63);
             }
-            let mut dv = CSiftVec::default();
-            dv.r#type = SVEC_STRVIEW;
-            dv.data = sv.cast();
-            dv.valid = sv_valid;
-            dv.len = nent.min(usize::from(u16::MAX)) as u16;
-            dv.dense = true;
+            let dv = CSiftVec::from_parts(CSiftVecParts {
+                r#type: SVEC_STRVIEW,
+                data: sv.cast(),
+                valid: sv_valid,
+                len: nent.min(usize::from(u16::MAX)) as u16,
+                dense: true,
+                ..Default::default()
+            })?;
             u_pg_elem_eval(u.eev, &dv, 0, nent as u32, ptr::null(), dm.dict_keep)?;
             dm.keep_gen = dref.gcx_gen;
         }
@@ -132,27 +134,33 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
             }
         }
         let out0 = &mut *opt_slice(u.em.out, slot0 + 1)[slot0];
-        *out0 = FromZeros::new_zeroed();
-        out0.data = dst.cast();
-        out0.valid = valid;
-        out0.len = m as u16;
-        out0.all_valid = all_valid;
-        out0.dense = true;
-        out0.r#type = SVEC_STRVIEW;
+        *out0 = CSiftVec::from_parts(CSiftVecParts {
+            data: dst.cast(),
+            valid,
+            len: m as u16,
+            all_valid,
+            dense: true,
+            r#type: SVEC_STRVIEW,
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
     }
 }
 fn bind_elem0_dict(u: &mut CUnRun, dm: &mut UnDictMapState, elem0: &CSiftVec, m: u32, all_valid: bool) {
     let slot0 = u.ncols as usize;
     unsafe {
         let out0 = &mut *opt_slice(u.em.out, slot0 + 1)[slot0];
-        *out0 = FromZeros::new_zeroed();
-        out0.data = dm.codes_out.as_mut_ptr().cast();
-        out0.valid = if all_valid { ptr::null_mut() } else { opt_slice(u.em.out_valid, slot0 + 1)[slot0] };
-        out0.len = m as u16;
-        out0.all_valid = all_valid;
-        out0.dense = true;
-        out0.r#type = SVEC_DICT32;
-        out0.dict = elem0.dict;
+        *out0 = CSiftVec::from_parts(CSiftVecParts {
+            data: dm.codes_out.as_mut_ptr().cast(),
+            valid: if all_valid { ptr::null_mut() } else { opt_slice(u.em.out_valid, slot0 + 1)[slot0] },
+            len: m as u16,
+            all_valid,
+            dense: true,
+            r#type: SVEC_DICT32,
+            dict: elem0.dict_ptr(),
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_DICT32));
     }
 }
 unsafe fn resolve_2key_matches(
@@ -180,11 +188,11 @@ unsafe fn resolve_2key_matches(
             dn,
             !dd.dim_kexpr.is_null(),
             dd.kexpr_valid,
-            av.r#type,
+            av.ty(),
             av.all_valid,
-            av.valid,
-            av.data.cast_const().cast(),
-            u32::from(av.len),
+            av.valid_mut_ptr(),
+            av.data_mut_ptr().cast_const().cast(),
+            av.len() as u32,
             dd.pair_ht,
             &mut dd.pair_used,
             dd.match_buf.as_mut_ptr(),
@@ -217,25 +225,42 @@ unsafe fn resolve_2key_matches(
                     );
                 }
             }
-            let mut va = CSiftVec::default();
-            va.r#type = SVEC_I64;
-            va.data = ma.as_mut_ptr().cast();
-            va.len = nuniq as u16;
-            va.all_valid = true;
-            va.dense = true;
-            let mut ve = CSiftVec { len: nuniq as u16, all_valid: true, dense: true, ..Default::default() };
-            if dd.dim_kexpr.is_null() {
-                ve.r#type = SVEC_STRVIEW;
-                ve.data = ms.as_mut_ptr().cast();
-            } else {
-                ve.r#type = dd.dim_ktype;
-                ve.data = if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast() } else { mk.as_mut_ptr().cast() };
-                if dd.dim_ktype == SVEC_DATUM {
-                    ve.typid = (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
+            let va = CSiftVec::from_parts(CSiftVecParts {
+                r#type: SVEC_I64,
+                data: ma.as_mut_ptr().cast(),
+                len: nuniq as u16,
+                all_valid: true,
+                dense: true,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+            let ve_parts = if dd.dim_kexpr.is_null() {
+                CSiftVecParts {
+                    r#type: SVEC_STRVIEW,
+                    data: ms.as_mut_ptr().cast(),
+                    len: nuniq as u16,
+                    all_valid: true,
+                    dense: true,
+                    ..Default::default()
                 }
-                ve.typlen = dd.dim_ktyplen;
-                ve.typbyval = dd.dim_ktypbyval;
-            }
+            } else {
+                CSiftVecParts {
+                    r#type: dd.dim_ktype,
+                    data: if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast() } else { mk.as_mut_ptr().cast() },
+                    len: nuniq as u16,
+                    all_valid: true,
+                    dense: true,
+                    typid: if dd.dim_ktype == SVEC_DATUM {
+                        (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
+                    } else {
+                        0
+                    },
+                    typlen: dd.dim_ktyplen,
+                    typbyval: dd.dim_ktypbyval,
+                    ..Default::default()
+                }
+            };
+            let ve = CSiftVec::from_parts(ve_parts).unwrap_or_else(|_| CSiftVec::empty_typed(ve_parts.r#type));
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = nuniq as u16;
             pr.active = active.as_ptr();
@@ -292,7 +317,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             return Ok(());
         }
         let (dm, elem0) = (&mut *u.dict_map.cast::<UnDictMapState>(), &*elems);
-        if !dm.batch_active || elem0.r#type != SVEC_DICT32 {
+        if !dm.batch_active || elem0.ty() != SVEC_DICT32 {
             return Ok(());
         }
         let dn = (&*dm.dict).n;
@@ -325,7 +350,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         for i in 0..em_ncols {
             if dm.fact_need[i] {
                 let out_i = gather_fact_col(u, fact, i, m);
-                if nan_refused[i] && sift_rs_mask_has_nan((&*out_i).nan, u.obs.mask.as_ptr(), u.obs.n_raw) {
+                if nan_refused[i] && sift_rs_mask_has_nan((&*out_i).nan_ptr(), u.obs.mask.as_ptr(), u.obs.n_raw) {
                     return Err(crate::err_of_hint(
                         SiftStatus::ErrUnsupported,
                         "a numeric NaN cannot be used by this aggregate on the stored values",
@@ -335,7 +360,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             }
         }
         if u.eused[0] && dm.need_elem0_sv {
-            if !elem0.dict.is_null() {
+            if !elem0.dict_ptr().is_null() {
                 bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
             } else {
                 gather_elem0_sv(u, dm, m);
@@ -390,16 +415,18 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                     ovalid,
                 );
                 let ov = &mut opt_slice_mut(u.em.outv, len)[slot];
-                *ov = FromZeros::new_zeroed();
-                ov.data = odata.cast();
-                ov.valid = ovalid;
-                ov.len = m as u16;
-                ov.all_valid = av;
-                ov.dense = true;
-                ov.r#type = dr.vtype;
-                ov.typid = (&*dr.pg.cast::<CSiftAggPgExprHdr>()).restype;
-                ov.typlen = dr.typlen;
-                ov.typbyval = dr.typbyval;
+                *ov = CSiftVec::from_parts(CSiftVecParts {
+                    data: odata.cast(),
+                    valid: ovalid,
+                    len: m as u16,
+                    all_valid: av,
+                    dense: true,
+                    r#type: dr.vtype,
+                    typid: (&*dr.pg.cast::<CSiftAggPgExprHdr>()).restype,
+                    typlen: dr.typlen,
+                    typbyval: dr.typbyval,
+                    ..Default::default()
+                })?;
                 opt_slice_mut(u.em.out, len)[slot] = ov;
             }
         }
@@ -489,7 +516,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
             }
         }
         if any_multi && u.eused[0] && !dm.need_elem0_sv {
-            if !elem0.dict.is_null() {
+            if !elem0.dict_ptr().is_null() {
                 bind_elem0_dict(u, dm, elem0, m, elem0_all_valid);
             } else {
                 gather_elem0_sv(u, dm, m);

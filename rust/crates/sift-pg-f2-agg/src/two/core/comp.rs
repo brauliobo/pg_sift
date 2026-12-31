@@ -405,7 +405,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         if ext.filter_ecol >= 0 {
             let fe = ext.filter_ecol as usize;
             let f_phys = offer_leaf(offer, inner_elem.col_leaf[fe]);
-            let is_str = ctx.ev[fe].r#type == TWO_SVEC_STRVIEW;
+            let is_str = ctx.ev[fe].ty() == TWO_SVEC_STRVIEW;
             let f_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
             let has_enum = is_str
                 && (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0

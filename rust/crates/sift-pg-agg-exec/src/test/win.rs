@@ -2,7 +2,7 @@ use crate::consts::{
     SIFT_WIN_NO_LIMIT, SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD,
     SWIN_MAX, SWIN_MIN, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
 };
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::pg::{
     TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_string, form_tuple, init_srf, make_text_array, pg_cur_mcxt,
     pg_datum_fmt, pg_raise, pg_work_mem_kb, read_bool_arr, read_f64_arr, read_i64_arr, read_text_arr, srf_put,
@@ -109,18 +109,40 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
                 }
                 s.tag[i] = r as u64;
             }
-            s.pv.len = n as u16;
-            s.ov.len = n as u16;
-            s.av.len = n as u16;
-            s.afv.len = n as u16;
-            s.pv.data = if s.keys_i32 { s.p32.as_mut_ptr().cast() } else { s.p64.as_mut_ptr().cast() };
-            s.ov.data = if s.keys_i32 { s.o32.as_mut_ptr().cast() } else { s.o64.as_mut_ptr().cast() };
-            s.av.data = s.a64.as_mut_ptr().cast();
-            s.afv.data = s.f64v.as_mut_ptr().cast();
-            s.pv.valid = s.pvalid.as_mut_ptr();
-            s.ov.valid = s.ovalid.as_mut_ptr();
-            s.av.valid = s.avalid.as_mut_ptr();
-            s.afv.valid = s.afvalid.as_mut_ptr();
+            let p_data = if s.keys_i32 { s.p32.as_mut_ptr().cast() } else { s.p64.as_mut_ptr().cast() };
+            let o_data = if s.keys_i32 { s.o32.as_mut_ptr().cast() } else { s.o64.as_mut_ptr().cast() };
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                len: n as u16,
+                data: p_data,
+                valid: s.pvalid.as_mut_ptr(),
+                ..s.pv.parts()
+            }) {
+                s.pv = v;
+            }
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                len: n as u16,
+                data: o_data,
+                valid: s.ovalid.as_mut_ptr(),
+                ..s.ov.parts()
+            }) {
+                s.ov = v;
+            }
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                len: n as u16,
+                data: s.a64.as_mut_ptr().cast(),
+                valid: s.avalid.as_mut_ptr(),
+                ..s.av.parts()
+            }) {
+                s.av = v;
+            }
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                len: n as u16,
+                data: s.f64v.as_mut_ptr().cast(),
+                valid: s.afvalid.as_mut_ptr(),
+                ..s.afv.parts()
+            }) {
+                s.afv = v;
+            }
             let b = &mut *out;
             b.n = n as u16;
             *b.part = &s.pv;

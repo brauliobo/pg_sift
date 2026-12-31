@@ -10,7 +10,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
-use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 pub(crate) use sift_pg_base::abi::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -336,10 +336,15 @@ pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: 
 #[inline]
 pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: usize, n: usize) {
     unsafe {
-        sift_pg_base::guard::copy_opt(tid.add(off), (*s).tidvec.data.cast::<u64>(), n);
-        (*s).tidvec.len = n as u16;
-        (*s).tidvec.all_valid = true;
-        (*s).tidvec.dense = true;
-        (*s).tidvec.r#type = sift_abi::agg::SVEC_I64;
+        sift_pg_base::guard::copy_opt(tid.add(off), (*s).tidvec.data_mut_ptr().cast::<u64>(), n);
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            len: n as u16,
+            all_valid: true,
+            dense: true,
+            r#type: sift_abi::agg::SVEC_I64,
+            ..(*s).tidvec.parts()
+        }) {
+            (*s).tidvec = v;
+        }
     }
 }

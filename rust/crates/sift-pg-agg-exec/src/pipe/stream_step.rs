@@ -115,7 +115,7 @@ fn batch_row(
             return Ok(());
         }
         let v0 = VecView::with_len(&*v0_ptr, usize::from(b.n));
-        let vn = v0.raw().r#type == SVEC_F64 || !v0.is_valid(r);
+        let vn = v0.raw().ty() == SVEC_F64 || !v0.is_valid(r);
         out.val_null = vn;
         out.val = if vn { 0 } else { v0.read_scalar_lane(r)? };
     }
@@ -235,7 +235,7 @@ fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) -> Resul
                     sv.n_nan += 1;
                 } else if !v.is_valid(r) {
                     continue;
-                } else if v.raw().r#type == SVEC_F64 {
+                } else if v.raw().ty() == SVEC_F64 {
                     fold_f64(sv, f64::from_bits(v.read_scalar_lane(r)? as u64));
                 } else {
                     fold_i64(sv, v.read_scalar_lane(r)?);

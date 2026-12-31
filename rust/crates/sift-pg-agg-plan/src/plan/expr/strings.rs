@@ -15,12 +15,12 @@ use sift_vec::{STRVIEW_INLINE_MAX, VEC_WORDS};
 /// # Safety
 /// `v` holds a string view for `row`.
 unsafe fn view_at(v: &CSiftVec, row: usize) -> CSiftStrView {
-    unsafe { *v.data.cast::<CSiftStrView>().add(row) }
+    unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) }
 }
 /// # Safety
 /// `v` has room for a string view at `row`.
 unsafe fn set_view(v: &CSiftVec, row: usize, view: CSiftStrView) {
-    unsafe { *v.data.cast::<CSiftStrView>().add(row) = view };
+    unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) = view };
 }
 /// A view of the two parts joined and passed through `edit`; bytes that do not fit the view are allocated in `cx`.
 fn join(cx: *mut HostMemCtx, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Result<CSiftStrView, SiftError> {
@@ -144,10 +144,10 @@ pub(super) fn copy_valid(d: &mut CSiftVec, all: &[&CSiftVec], n: u16) -> [u64; V
     }
     d.all_valid = all.iter().all(|v| v.all_valid);
     if d.all_valid {
-        d.valid = ptr::null_mut();
-    } else if !d.valid.is_null() {
+        d.clear_valid();
+    } else if !d.valid_mut_ptr().is_null() {
         // SAFETY: the register that owns `d` has a validity word for each 64 rows.
-        unsafe { d.valid.copy_from_nonoverlapping(valid.as_ptr(), words_for_rows(n)) };
+        unsafe { d.valid_mut_ptr().copy_from_nonoverlapping(valid.as_ptr(), words_for_rows(n)) };
     }
     valid
 }

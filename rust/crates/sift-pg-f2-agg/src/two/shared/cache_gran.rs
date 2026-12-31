@@ -348,7 +348,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
             let (key, kind) = resolve_key_kind(ctx, i);
-            let kv_type = (&*ctx.keyvec[i]).r#type as u8;
+            let kv_type = (&*ctx.keyvec[i]).ty() as u8;
             if (kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH) && !f.has_const_month {
                 f.shared_dim[i] = two_preagg_shared_dim_get(
                     ctx,

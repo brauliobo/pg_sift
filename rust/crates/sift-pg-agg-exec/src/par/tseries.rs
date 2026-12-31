@@ -1,7 +1,7 @@
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::consts::SIFT_ARENA_ALIGN;
 use crate::group::cmp::CSiftArena;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::consts::SDB_OK;
 use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
@@ -103,7 +103,7 @@ unsafe fn bin_column(
             tseries_valid_from_isnull(&isnull_all[at..at + cnt], valid);
             let mut err_row = 0u32;
             let st = {
-                let in_vec = CSiftVec {
+                let Ok(in_vec) = CSiftVec::from_parts(CSiftVecParts {
                     data: c.v.add(at).cast::<u8>().cast_mut(),
                     valid: valid_p,
                     sel: ptr::null_mut(),
@@ -117,6 +117,8 @@ unsafe fn bin_column(
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
+                }) else {
+                    return ptr::null();
                 };
                 sift_datebin_batch(&k.bin, bs, &in_vec, bins_p.add(at), &mut err_row)
             };

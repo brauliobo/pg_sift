@@ -151,7 +151,7 @@ fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
         return true;
     }
     let idx = (row >> 6) as usize;
-    unsafe { ((guard::opt_slice(v.valid, idx + 1)[idx] >> (row & 63)) & 1) != 0 }
+    unsafe { ((guard::opt_slice(v.valid_mut_ptr(), idx + 1)[idx] >> (row & 63)) & 1) != 0 }
 }
 fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
     unsafe { v.int_at(row as usize) }
@@ -176,7 +176,7 @@ fn row_weight(w: *const CSiftScopeWeights, member: *const CSiftVec, row: u16) ->
             return Ok(0);
         }
         let cnt = (*weight_entry(w, dr[0])?).count;
-        if !wt.byval && mv.r#type != SVEC_DATUM {
+        if !wt.byval && mv.ty() != SVEC_DATUM {
             pg_free(crate::pg::node_ptr(dr[0]))?;
         }
         Ok(cnt)
@@ -197,18 +197,18 @@ pub fn scan_weigh_rows(
         let n_raw = bsel.n_raw as usize;
         let w_sl = guard::opt_slice_mut(weight, n_raw);
         let a_mask = &mut active.mask;
-        if !wt.sorted.is_null() && (mv.r#type == SVEC_I64 || mv.r#type == SVEC_I32) {
+        if !wt.sorted.is_null() && (mv.ty() == SVEC_I64 || mv.ty() == SVEC_I32) {
             let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
-            let mv_valid = if mv.all_valid { &[] } else { guard::opt_slice(mv.valid, (n_raw + 63) / 64) };
-            let (na, mx) = if mv.r#type == SVEC_I64 {
+            let mv_valid = if mv.all_valid { &[] } else { guard::opt_slice(mv.valid_mut_ptr(), (n_raw + 63) / 64) };
+            let (na, mx) = if mv.ty() == SVEC_I64 {
                 let vals = {
-                    let ptr: *const i64 = mv.data.cast();
+                    let ptr: *const i64 = mv.data_mut_ptr().cast();
                     guard::opt_slice(ptr, n_raw)
                 };
                 weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, vals, &[], w_sl, a_mask)
             } else {
                 let vals = {
-                    let ptr: *const i32 = mv.data.cast();
+                    let ptr: *const i32 = mv.data_mut_ptr().cast();
                     guard::opt_slice(ptr, n_raw)
                 };
                 weigh_rows_sorted(sorted, bsel.n_raw, &bsel.mask, mv.all_valid, mv_valid, &[], vals, w_sl, a_mask)
@@ -271,7 +271,7 @@ fn scale_agg_cell(
             return Ok(());
         }
         let vec_r = &*v;
-        if vec_r.r#type == SVEC_F64 {
+        if vec_r.ty() == SVEC_F64 {
             let mut cols = [0i64; 3];
             let fold_fsum = |op: u64, ptr: *const i64| {
                 crate::plan::scope::pg::exec::host_operation(

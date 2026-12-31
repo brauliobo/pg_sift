@@ -317,7 +317,7 @@ unsafe fn build_kvecs(
                 }
                 _ => fill_kvec_col(groups, gidx, n, k, &mut kvalid[k], &mut av, data.cast::<i64>(), 0, Ok)?,
             }
-            kvecs[k] = CSiftVec {
+            kvecs[k] = CSiftVec::from_parts(crate::shared::CSiftVecParts {
                 data: data.cast(),
                 valid: if av { ptr::null_mut() } else { kvalid[k].as_mut_ptr() },
                 sel: ptr::null_mut(),
@@ -331,7 +331,7 @@ unsafe fn build_kvecs(
                 typid: if vt == SVEC_DATUM { t } else { 0 },
                 typlen: if vt == SVEC_DATUM { -1 } else { 0 },
                 typbyval: false,
-            };
+            })?;
             kptrs[k] = (&raw mut kvecs[k]).cast();
         }
         Ok(())
@@ -463,12 +463,14 @@ pub(crate) unsafe fn two_outer_emit_table(
                     n += 1;
                 }
                 if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
-                    let mut dv = CSiftVec::default();
-                    dv.data = if is_i32 { dbuf_i32.as_mut_ptr().cast() } else { dbuf_i64.as_mut_ptr().cast() };
-                    dv.len = n as u16;
-                    dv.all_valid = true;
-                    dv.dense = true;
-                    dv.r#type = dvt;
+                    let mut dv = CSiftVec::from_parts(crate::shared::CSiftVecParts {
+                        data: if is_i32 { dbuf_i32.as_mut_ptr().cast() } else { dbuf_i64.as_mut_ptr().cast() },
+                        len: n as u16,
+                        all_valid: true,
+                        dense: true,
+                        r#type: dvt,
+                        ..Default::default()
+                    })?;
                     sc.merge_into(
                         p,
                         fold,

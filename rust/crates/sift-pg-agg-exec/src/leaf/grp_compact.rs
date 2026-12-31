@@ -258,7 +258,7 @@ unsafe fn compact_state_fold_rs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (a_r, v_r) = (&*a, &*v);
-        if v_r.r#type == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
+        if v_r.ty() == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
             return host_result!(sift_rs_group_fold_row(g, a, state.cast(), v, ptr::null(), r));
         }
         if vec_is_valid(v_r, usize::from(r)) {

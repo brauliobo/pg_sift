@@ -8,6 +8,7 @@ use crate::host::{
 };
 use crate::shared::{
     CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn, CSiftVec,
+    CSiftVecParts,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -360,37 +361,42 @@ fn read_src_cell(
             _ => return (false, 0, 0.0, empty),
         };
         let wi = idx >> 6;
-        let valid = v.all_valid || v.valid.is_null() || ((opt_slice(v.valid, wi + 1)[wi] >> (idx & 63)) & 1) != 0;
+        let valid = v.all_valid || v.valid_mut_ptr().is_null() || ((opt_slice(v.valid_mut_ptr(), wi + 1)[wi] >> (idx & 63)) & 1) != 0;
         if !valid {
             return (false, 0, 0.0, empty);
         }
-        if v.r#type == SVEC_DICT32 {
-            let d = &*v.dict.cast::<CSiftGranuleDict>();
-            let code = v.data.cast::<u8>().byte_add(idx * 4).cast::<u32>().read_unaligned() as usize;
+        if v.ty() == SVEC_DICT32 {
+            let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+            let code = v.data_mut_ptr().cast::<u8>().byte_add(idx * 4).cast::<u32>().read_unaligned() as usize;
             let doff = opt_slice(d.off, code + 2);
             let off0 = doff[code] as usize;
             let off1 = doff[code + 1] as usize;
             let ptr = d.bytes.cast::<u8>().byte_add(off0);
             return (true, 0, 0.0, CSiftStrRef { p: ptr, len: (off1 - off0) as u32 });
         }
-        read_typed_cell(v.data, v.r#type, idx)
+        read_typed_cell(v.data_mut_ptr(), v.ty(), idx)
     }
 }
 fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_valid: bool) -> bool {
-    w.dkey_v[k] = CSiftVec {
-        data: if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() },
-        valid: w.dkey_valid[k].as_mut_ptr(),
-        sel: ptr::null_mut(),
-        len: m as u16,
-        all_valid,
-        dense: true,
-        r#type: if is_str { SVEC_STRVIEW } else { SVEC_I64 },
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
+    let ty = if is_str { SVEC_STRVIEW } else { SVEC_I64 };
+    // SAFETY: `w.dkey_s[k]` / `w.dkey_i[k]` and `w.dkey_valid[k]` live inside `w` for `m` lanes.
+    w.dkey_v[k] = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() },
+            valid: w.dkey_valid[k].as_mut_ptr(),
+            sel: ptr::null_mut(),
+            len: m as u16,
+            all_valid,
+            dense: true,
+            r#type: ty,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: 0,
+            typlen: 0,
+            typbyval: false,
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
     };
     true
 }

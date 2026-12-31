@@ -241,7 +241,12 @@ unsafe fn flush_direct_batch(
         return true;
     }
     unsafe {
-        mr.dv.len = n as u16;
+        if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            len: n as u16,
+            ..mr.dv.parts()
+        }) {
+            mr.dv = v;
+        }
         for &agg in aggs {
             *mr.argvec.add(agg as usize) = ptr::addr_of_mut!(mr.dv);
         }
@@ -490,7 +495,7 @@ impl DistDirectCtx<'_> {
             if err_failed(self.err) {
                 return false;
             }
-            let vtype = self.mr.dv.r#type;
+            let vtype = self.mr.dv.ty();
             let fast_fused = if (vtype == SVEC_I64 || vtype == SVEC_I32) && self.rc.nk > 0 {
                 single_fused_group(&*self.g, aggs)
             } else {

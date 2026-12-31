@@ -61,12 +61,12 @@ pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {
 pub(crate) fn two_stream_word(v: &CSiftVec, typid: u32, r: u16) -> i64 {
     unsafe {
         let ru = r as usize;
-        let val = if v.r#type == SVEC_I64 {
-            v.data.cast::<i64>().add(ru).read_unaligned()
-        } else if v.r#type == SVEC_I32 {
-            i64::from(v.data.cast::<i32>().add(ru).read_unaligned())
+        let val = if v.ty() == SVEC_I64 {
+            v.data_mut_ptr().cast::<i64>().add(ru).read_unaligned()
+        } else if v.ty() == SVEC_I32 {
+            i64::from(v.data_mut_ptr().cast::<i32>().add(ru).read_unaligned())
         } else {
-            i64::from(*v.data.cast::<u8>().add(ru))
+            i64::from(*v.data_mut_ptr().cast::<u8>().add(ru))
         };
         match typid {
             UN_OID_INT2 => i64::from(val as i16),
@@ -94,7 +94,7 @@ pub(crate) unsafe fn two_stream_key(
 ) -> usize {
     unsafe {
         if ((coded >> k) & 1) != 0 {
-            let code = *(*v).data.cast::<i64>().add(row as usize);
+            let code = *(*v).data_mut_ptr().cast::<i64>().add(row as usize);
             return sift_agg_genkeys_datum(codes.cast(), k as c_int, code);
         }
         sift_agg_native_datum(v, row, typid, 0)

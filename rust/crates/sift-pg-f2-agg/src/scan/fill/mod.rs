@@ -35,7 +35,7 @@ use sift_f2_agg::scan::fill_engine::{
 };
 use sift_f2_agg::scan::fill_vec::{fill_key_presence_i64, pack_valid_and_nan_bits, widen_scores_f32_to_f64};
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
 use sift_pg_f2_storage::storage::leaf;
@@ -54,14 +54,19 @@ unsafe fn fill_typed_vec<T: Copy>(
     unsafe {
         {
             let cr = &mut *c;
-            cr.vec.r#type = vtype;
             if can_borrow {
-                cr.vec.data = src.cast::<u8>().cast_mut();
+                cr.vec = CSiftVec::from_parts(CSiftVecParts {
+                    r#type: vtype,
+                    data: src.cast::<u8>().cast_mut(),
+                    ..cr.vec.parts()
+                })?;
                 return Ok(());
             }
+            cr.vec = CSiftVec::from_parts(CSiftVecParts { r#type: vtype, len: 0, ..cr.vec.parts() })?;
         }
         let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-        (&mut *c).vec.data = buf.cast();
+        let cr = &mut *c;
+        cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), ..cr.vec.parts() })?;
         sift_pg_base::guard::copy_opt(src, buf.cast::<T>(), n);
         Ok(())
     }
@@ -148,7 +153,7 @@ unsafe fn fill_exceptions_impl(
                 }
                 sr.read_again[i >> 6] |= 1u64 << (i & 63);
                 if let Some(iv) = sf_json_held_int(xpays[i], xplens[i], batch_cx)? {
-                    ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
+                    ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }
             }
@@ -156,7 +161,7 @@ unsafe fn fill_exceptions_impl(
         }
         let mut raises = ptr::null_mut();
         let text_out = if cr.cls == SAGG_C_TEXT {
-            let dst: *mut CSiftStrView = cr.vec.data.cast();
+            let dst: *mut CSiftStrView = cr.vec.data_mut_ptr().cast();
             opt_slice_mut(dst, n)
         } else {
             &mut []
@@ -190,9 +195,9 @@ unsafe fn fill_exceptions_impl(
                     *slot = sv;
                 }
             } else if cr.cls == SAGG_C_F64 {
-                ptr::write_unaligned(cr.vec.data.cast::<f64>().add(i), fv);
+                ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<f64>().add(i), fv);
             } else {
-                ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
+                ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
             }
             cr.valid[i >> 6] |= 1u64 << (i & 63);
         }
@@ -240,7 +245,7 @@ unsafe fn fill_col_impl(
         if bad_num {
             return Err(SiftError::invariant("a numeric read as a scaled integer holds no number outside its typmod"));
         }
-        cr.vec.dict = ptr::null();
+        cr.vec.clear_dict();
         match cr.cls {
             SAGG_C_F64 => {
                 fill_typed_vec(s, c, cv.f.add(off), n, SVEC_F64, can_borrow)?;
@@ -250,7 +255,11 @@ unsafe fn fill_col_impl(
                     let dict = &*cv.dict;
                     let dgen = if dict.part { part_gen } else { 0 };
                     cr.kdict = CSiftKeyDict { d: *dict, gen_id: dgen };
-                    cr.vec.dict = ptr::addr_of!(cr.kdict).cast();
+                    cr.vec = CSiftVec::from_parts(CSiftVecParts {
+                        dict: ptr::addr_of!(cr.kdict).cast(),
+                        len: 0,
+                        ..cr.vec.parts()
+                    })?;
                     let (dg, dd, ds) = dict_batch_stat_flags(cr.dict_caps);
                     let sm = c_int::from(dg) | (c_int::from(dd) << 1) | (c_int::from(ds) << 2);
                     if sm != 0 {
@@ -258,9 +267,13 @@ unsafe fn fill_col_impl(
                     }
                     fill_typed_vec(s, c, cv.dcode.add(off), n, SVEC_DICT32, can_borrow)?;
                 } else {
-                    cr.vec.r#type = SVEC_STRVIEW;
                     let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-                    cr.vec.data = buf.cast();
+                    cr.vec = CSiftVec::from_parts(CSiftVecParts {
+                        r#type: SVEC_STRVIEW,
+                        data: buf.cast(),
+                        len: 0,
+                        ..cr.vec.parts()
+                    })?;
                     let out_ptr: *mut CSiftStrView = buf.cast();
                     let out = opt_slice_mut(out_ptr, n);
                     if cv.kind == SIFT_CELL_INT {
@@ -295,12 +308,15 @@ unsafe fn fill_col_impl(
                 fill_typed_vec(s, c, cv.i.add(off), n, SVEC_I64, can_borrow)?;
             }
         }
-        cr.vec.valid = if valid_bits { cr.valid.as_mut_ptr() } else { ptr::null_mut() };
-        cr.vec.nan = if nans { cr.nan.as_mut_ptr() } else { ptr::null_mut() };
-        cr.vec.all_valid = !valid_bits;
-        cr.vec.len = n as u16;
-        cr.vec.dense = true;
-        cr.vec.sel = ptr::null_mut();
+        cr.vec = CSiftVec::from_parts(CSiftVecParts {
+            valid: if valid_bits { cr.valid.as_mut_ptr() } else { ptr::null_mut() },
+            nan: if nans { cr.nan.as_mut_ptr() } else { ptr::null_mut() },
+            all_valid: !valid_bits,
+            len: n as u16,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..cr.vec.parts()
+        })?;
         Ok(())
     }
 }
@@ -311,23 +327,28 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
             let isnull = opt_slice(cv.isnull.add(off), n);
             let tag = if cv.tag.is_null() { None } else { Some(opt_slice(cv.tag.add(off), n)) };
             let out = {
-                let ptr: *mut i64 = c.vec.data.cast();
+                let ptr: *mut i64 = c.vec.data_mut_ptr().cast();
                 opt_slice_mut(ptr, n)
             };
             fill_key_presence_i64(keyp, isnull, tag, SIFT_COLTAG_NONE, out);
-            c.vec.r#type = SVEC_I64;
-            c.vec.valid = ptr::null_mut();
-            c.vec.nan = ptr::null_mut();
-            c.vec.all_valid = true;
-            c.vec.len = n as u16;
-            c.vec.dense = true;
-            c.vec.sel = ptr::null_mut();
+            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                r#type: SVEC_I64,
+                valid: ptr::null_mut(),
+                nan: ptr::null(),
+                all_valid: true,
+                len: n as u16,
+                dense: true,
+                sel: ptr::null_mut(),
+                ..c.vec.parts()
+            }) {
+                c.vec = v;
+            }
             return;
         }
         let nw = n.div_ceil(64).min(VEC_WORDS);
         c.valid[..nw].fill(0);
         let out = {
-            let ptr: *mut CSiftStrView = c.vec.data.cast();
+            let ptr: *mut CSiftStrView = c.vec.data_mut_ptr().cast();
             opt_slice_mut(ptr, n)
         };
         let isnull = opt_slice(cv.isnull.add(off), n);
@@ -343,13 +364,18 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
                 all = false;
             }
         }
-        c.vec.r#type = SVEC_STRVIEW;
-        c.vec.valid = if all { ptr::null_mut() } else { c.valid.as_mut_ptr() };
-        c.vec.nan = ptr::null_mut();
-        c.vec.all_valid = all;
-        c.vec.len = n as u16;
-        c.vec.dense = true;
-        c.vec.sel = ptr::null_mut();
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            r#type: SVEC_STRVIEW,
+            valid: if all { ptr::null_mut() } else { c.valid.as_mut_ptr() },
+            nan: ptr::null(),
+            all_valid: all,
+            len: n as u16,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..c.vec.parts()
+        }) {
+            c.vec = v;
+        }
     }
 }
 #[inline]
@@ -455,10 +481,13 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan) -> Result<(), SiftError> 
                 c.stage = prev_stage;
             }
             prev_stage = c.stage;
-            c.vec.r#type = agg_class_vec_type(c.cls);
-            c.vec.typid = if c.cls == SAGG_C_DATUM { c.typid } else { 0 };
-            c.vec.typlen = c.typlen;
-            c.vec.typbyval = c.typbyval;
+            c.vec = CSiftVec::from_parts(CSiftVecParts {
+                r#type: agg_class_vec_type(c.cls),
+                typid: if c.cls == SAGG_C_DATUM { c.typid } else { 0 },
+                typlen: c.typlen,
+                typbyval: c.typbyval,
+                ..c.vec.parts()
+            })?;
             any_only |= col_only_gated(c.gates, c.fcol_used, c.ungated, c.jmember, c.json, c.jtype);
             any_gated |= !c.lane && c.stage == SAGG_STAGE_ARG && c.gates != 0 && !c.ungated;
         }
@@ -578,25 +607,28 @@ pub(crate) unsafe fn fill_one_col_impl(
         let (nu, offu) = (n as usize, off as usize);
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
             let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-            cr.vec.data = buf.cast();
             let dst_ptr: *mut f64 = buf.cast();
             widen_scores_f32_to_f64(opt_slice(score.add(offu), nu), opt_slice_mut(dst_ptr, nu));
-            cr.vec.r#type = SVEC_F64;
-            cr.vec.valid = ptr::null_mut();
-            cr.vec.nan = ptr::null_mut();
-            cr.vec.all_valid = true;
-            cr.vec.len = nu as u16;
-            cr.vec.dense = true;
-            cr.vec.sel = ptr::null_mut();
+            cr.vec = CSiftVec::from_parts(CSiftVecParts {
+                data: buf.cast(),
+                r#type: SVEC_F64,
+                valid: ptr::null_mut(),
+                nan: ptr::null(),
+                all_valid: true,
+                len: nu as u16,
+                dense: true,
+                sel: ptr::null_mut(),
+                ..cr.vec.parts()
+            })?;
         } else if cr.jtype {
             let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-            cr.vec.data = buf.cast();
+            cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
             if let Some(cv) = opt_slice(views, (cr.leaf as usize) + 1).last() {
                 fill_type_impl(cr, cv, offu, nu);
             }
         } else if cr.cls == SAGG_C_DATUM && cr.jmember == 0 {
             let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-            cr.vec.data = buf.cast();
+            cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
             if let Some(head) = opt_slice(views, (cr.leaf as usize) + 1).last() {
                 let words = opt_slice(mask, nu.div_ceil(64));
                 call_eb(|eb| sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, eb))?;
@@ -604,7 +636,7 @@ pub(crate) unsafe fn fill_one_col_impl(
         } else {
             let rows = if cr.jmember > 0 {
                 let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
-                cr.vec.data = buf.cast();
+                cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
                 fill_member_impl(s, c, views, tid, off, n, mask)?
             } else if let Some(cv) = opt_slice(views, (cr.leaf as usize) + 1).last() {
                 let dgen = sift_agg_dict_gen(sr.host, part_gen);

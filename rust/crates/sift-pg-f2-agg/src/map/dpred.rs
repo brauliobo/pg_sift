@@ -61,7 +61,7 @@ unsafe fn f2as_gather_pay(
             let v = &opt_slice(vec_p, p + 1)[p];
             let valid = dr != 0 && !dim.rows().pay_null(p, (dr - 1) as usize);
             let bits = if valid { dim.rows().pay_bits(p, (dr - 1) as usize) } else { 0 };
-            let mut dst = SvecMut::from_raw(v.r#type, v.data, nu + 1)?;
+            let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?;
             if let SvecMut::StrView(xs) = dst {
                 xs[nu].write(if valid {
                     make_strview(dim.arena.add(bits as usize), dim.rows().pay_len(p, (dr - 1) as usize))
@@ -69,7 +69,7 @@ unsafe fn f2as_gather_pay(
                     make_strview(ptr::null(), 0)
                 });
             } else {
-                let val = if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
+                let val = if valid && v.ty() == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
                     dim.arena.add(bits as usize) as u64
                 } else {
                     bits
@@ -98,7 +98,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(m: *mut c_void, grp: *const CSiftPreaggG
         let nword = (n >> 6) as usize;
         let nbit = 1u64 << (n & 63);
         let put_scalar = |v: &sift_pg_agg_exec::CSiftVec, bits: u64| {
-            SvecMut::from_raw(v.r#type, v.data, nu + 1)?.write_scalar(nu, bits)
+            SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?.write_scalar(nu, bits)
         };
         for i in 0..nattr {
             let req_idx = state.dim_ctx.attr[i].req_idx as usize;

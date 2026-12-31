@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                         let sptr = dict.bytes.add(off0 as usize);
                         *slot = vstr_make_inline(sptr, off1 - off0);
                     }
-                    let v0 = CSiftVec {
+                    let v0 = CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                         data: sv0.cast(),
                         valid: valid0,
                         len: cnt as u16,
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                         dense: true,
                         r#type: SVEC_STRVIEW,
                         ..Default::default()
-                    };
+                    })?;
                     ptr::write(outv_arr.add(slot0), v0);
                     let keep_sl = sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1);
                     keep_sl.fill(0);
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     for &ki in kidx.iter().take(nk) {
                         let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
                         let vp = sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
-                        if (&*vp).r#type == SVEC_DATUM {
+                        if (&*vp).ty() == SVEC_DATUM {
                             inj = false;
                             break;
                         }
@@ -369,14 +369,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                     let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
                                     let v = &*sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
                                     let ok = v.all_valid
-                                        || ((sift_pg_base::guard::opt_slice(v.valid, (r >> 6) + 1)[r >> 6]
+                                        || ((sift_pg_base::guard::opt_slice(v.valid_mut_ptr(), (r >> 6) + 1)[r >> 6]
                                             >> (r & 63))
                                             & 1)
                                             != 0;
                                     if !ok {
                                         row_cells.push(InjKeyCell::Null);
-                                    } else if v.r#type == SVEC_STRVIEW {
-                                        let sv_p: *const CSiftStrView = v.data.cast();
+                                    } else if v.ty() == SVEC_STRVIEW {
+                                        let sv_p: *const CSiftStrView = v.data_mut_ptr().cast();
                                         let sv = sift_pg_base::guard::opt_slice(sv_p, r + 1)[r];
                                         let ptr_b = vstr_bytes_inline(&sv);
                                         let bytes = if sv.len == 0 {
@@ -386,14 +386,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                         };
                                         row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
                                     } else {
-                                        let val = if v.r#type == SVEC_F64 {
-                                            distinct_f64_bits(core::ptr::read_unaligned(v.data.cast::<f64>().add(r)))
-                                        } else if v.r#type == SVEC_I32 {
-                                            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64
-                                        } else if v.r#type == SVEC_BOOL {
-                                            u64::from(*v.data.cast::<u8>().add(r))
+                                        let val = if v.ty() == SVEC_F64 {
+                                            distinct_f64_bits(core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r)))
+                                        } else if v.ty() == SVEC_I32 {
+                                            i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64
+                                        } else if v.ty() == SVEC_BOOL {
+                                            u64::from(*v.data_mut_ptr().cast::<u8>().add(r))
                                         } else {
-                                            core::ptr::read_unaligned(v.data.cast::<u64>().add(r))
+                                            core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r))
                                         };
                                         row_cells.push(InjKeyCell::Scalar(val));
                                     }

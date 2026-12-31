@@ -329,7 +329,7 @@ pub(crate) unsafe fn wide_batch_build(
         let mut all_valid = true;
         for (i, &ki) in kidx_s.iter().enumerate() {
             let kv = &*(*keyvec.add(ki as usize));
-            if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
+            if kv.ty() == SVEC_DICT32 || kv.ty() == SVEC_STRVIEW {
                 all_fixed = false;
             }
             if !kv.all_valid {
@@ -532,9 +532,9 @@ pub(crate) unsafe fn wide_dict_upsert(
         let mut has_dict = false;
         for (i, &ki) in kidx_s.iter().enumerate() {
             let kv = &*(*keyvec.add(ki as usize));
-            if kv.r#type == SVEC_DICT32 {
+            if kv.ty() == SVEC_DICT32 {
                 has_dict = true;
-            } else if kv.r#type == SVEC_STRVIEW {
+            } else if kv.ty() == SVEC_STRVIEW {
                 return Ok(());
             }
             kviews[i] = Some(VecView::with_len(kv, max_row));
@@ -560,7 +560,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                 if let Some(vv) = kv_opt
                     && vv.ty() == SVEC_DICT32
                 {
-                    let kd = &*vv.raw().dict.cast::<CSiftKeyDict>();
+                    let kd = &*vv.raw().dict_ptr().cast::<CSiftKeyDict>();
                     let dbytes = vv.dict().map_or(0, |d| d.bytes().len() as u32);
                     if kd.gen_id == 0 || dc.dgen[i] != kd.gen_id || dc.dn[i] != kd.d.n || dc.dbytes[i] != dbytes {
                         reset = true;
@@ -586,7 +586,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                 if let Some(vv) = kv_opt
                     && vv.ty() == SVEC_DICT32
                 {
-                    let kd = &*vv.raw().dict.cast::<CSiftKeyDict>();
+                    let kd = &*vv.raw().dict_ptr().cast::<CSiftKeyDict>();
                     dc.dgen[i] = kd.gen_id;
                     dc.dn[i] = kd.d.n;
                     dc.dbytes[i] = vv.dict().map_or(0, |d| d.bytes().len() as u32);
@@ -669,8 +669,8 @@ pub(crate) unsafe fn str_batch_upsert(
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let views = v_ref.data.cast::<CSiftStrView>();
-        let valid = if v_ref.all_valid { ptr::null() } else { v_ref.valid.cast_const() };
+        let views = v_ref.data_mut_ptr().cast::<CSiftStrView>();
+        let valid = if v_ref.all_valid { ptr::null() } else { v_ref.valid_mut_ptr().cast_const() };
         let gen0 = (*ht).gen_id();
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();

@@ -51,7 +51,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
         let mut ktypes = [0u32; TWO_MAX_KEYS];
         let mut colls = [0u32; TWO_MAX_KEYS];
         for (i, k) in spec.keys[..nk].iter().enumerate() {
-            ktypes[i] = (&*ctx.keyvec[i]).r#type;
+            ktypes[i] = (&*ctx.keyvec[i]).ty();
             colls[i] = k.collid;
         }
         if !can_worker_reduce_keys(&ktypes[..nk], &colls[..nk], TWO_PG_DEFAULT_COLL, TWO_PG_C_COLL) {
@@ -94,7 +94,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             if can_reduce {
                 let nk = outer.keys.count().clamp(0, TWO_MAX_KEYS as c_int) as usize;
                 for i in 0..nk {
-                    key_type[i] = (&*cr.keyvec[i]).r#type as u8;
+                    key_type[i] = (&*cr.keyvec[i]).ty() as u8;
                 }
             }
             let mut bx = Box::new(TwoPreaggBatchBox {

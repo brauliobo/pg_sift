@@ -8,7 +8,7 @@ use crate::hooks::{
 use crate::plan::abi::unnest::{
     CSiftUnArith, CSiftUnPairBuf, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE, SIFT_AGG_MAX_COLS,
     SIFT_UN_BATCH, SIFT_UN_FN_EXISTS, SIFT_UN_FN_GROUPS, SIFT_UN_FN_JOIN, SVD_PG_EXPR, batch_sel_zero, col_is_flag,
-    sift_vec_dense,
+    CSiftVecParts,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
@@ -62,7 +62,14 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
                 err: __err,
             })
         })?;
-        crate::guard::opt_slice_mut(em.outv, nslots)[slot] = sift_vec_dense(data.cast(), valid, m as u16, SVEC_F64);
+        crate::guard::opt_slice_mut(em.outv, nslots)[slot] = CSiftVec::from_parts(CSiftVecParts {
+            data: data.cast(),
+            valid,
+            len: m as u16,
+            r#type: SVEC_F64,
+            dense: true,
+            ..Default::default()
+        })?;
         Ok(())
     }
 }

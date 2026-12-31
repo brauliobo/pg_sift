@@ -337,7 +337,7 @@ pub unsafe fn sift_rs_un_pairs_gather(
             }
             let s = nc + c;
             let ev = &*elems.add(c);
-            if ev.r#type == SVEC_DICT32 && !ev.dict.is_null() && *pipe_types.add(s) == SVEC_STRVIEW {
+            if ev.ty() == SVEC_DICT32 && !ev.dict_ptr().is_null() && *pipe_types.add(s) == SVEC_STRVIEW {
                 sift_rs_un_gather_dict_strview(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);
             } else {
                 sift_vec_gather(*out.add(s), *out_valid.add(s), *out_data.add(s), ev, eidx, m);

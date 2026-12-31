@@ -16,7 +16,7 @@ pub use sift_pg_agg_abi::exec_unnest_leaf::{CPgInterval, CSiftAggLeaves};
 pub use sift_pg_agg_abi::exec_unnest_plan::{CSiftUnDeriveIns, CSiftUnEmit};
 pub use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 pub use sift_pg_agg_abi::plan_star::CSiftStarDim;
-pub use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
+pub use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 pub use sift_plan_ir::unnest_abi_consts::*;
 /* ---- Unnest / Sift constants (verified against C headers) ---- */
@@ -330,15 +330,6 @@ pub fn unnest_class(typid: u32) -> u32 {
 pub fn sift_vec_zero() -> CSiftVec {
     let mut v = CSiftVec::default();
     v.dense = true;
-    v
-}
-#[inline]
-pub fn sift_vec_dense(data: *mut u8, valid: *mut u64, len: u16, ty: u32) -> CSiftVec {
-    let mut v = sift_vec_zero();
-    v.data = data;
-    v.valid = valid;
-    v.len = len;
-    v.r#type = ty;
     v
 }
 #[inline]

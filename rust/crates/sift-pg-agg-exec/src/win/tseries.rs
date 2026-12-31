@@ -48,10 +48,10 @@ pub unsafe fn sift_datebin_batch_run(
         let nw = n_raw.div_ceil(64);
         let (xs, valid, dst) = {
             let xs = {
-                let ptr: *const i64 = iv.data.cast();
+                let ptr: *const i64 = iv.data_mut_ptr().cast();
                 opt_slice(ptr, n_raw)
             };
-            let valid = (!iv.all_valid && !iv.valid.is_null()).then(|| opt_slice(iv.valid, nw));
+            let valid = (!iv.all_valid && !iv.valid_mut_ptr().is_null()).then(|| opt_slice(iv.valid_mut_ptr(), nw));
             let dst = opt_slice_mut(out, n_raw);
             (xs, valid, dst)
         };

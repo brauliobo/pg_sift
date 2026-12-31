@@ -4,7 +4,7 @@ use crate::consts::{
     SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
     SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
 };
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::leaves::{check_eval, check_free, check_zone};
 use crate::test::pg::{
     TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists, pg_numeric_is_nan, pg_palloc_aligned,
@@ -370,7 +370,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         ];
         for idx in 0..9 {
             let data = pg_palloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
-            vecs[idx] = CSiftVec {
+            vecs[idx] = CSiftVec::from_parts(CSiftVecParts {
                 data: data.cast(),
                 valid: valid[idx].as_mut_ptr(),
                 sel: ptr::null_mut(),
@@ -389,7 +389,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                 },
                 typlen: 8,
                 typbyval: true,
-            };
+            })?;
             let put_i64 = |v: &[i64], nl: &[bool], i: usize| -> bool {
                 if !nl[i] {
                     core::ptr::write_unaligned(data.cast::<i64>().add(i), v[i]);
@@ -453,7 +453,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                 };
                 if is_nan {
                     nan[idx][i >> 6] |= 1u64 << (i & 63);
-                    vecs[idx].nan = nan[idx].as_ptr();
+                    vecs[idx] = CSiftVec::from_parts(CSiftVecParts { nan: nan[idx].as_ptr(), ..vecs[idx].parts() })?;
                 }
                 if !is_null {
                     valid[idx][i >> 6] |= 1u64 << (i & 63);
@@ -524,26 +524,26 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
                     }
                 } else {
                     let ov = &*vout.vec;
-                    let ok_v = ov.all_valid || ((*ov.valid.add(i >> 6)) >> (i & 63)) & 1 != 0;
+                    let ok_v = ov.all_valid || ((*ov.valid_mut_ptr().add(i >> 6)) >> (i & 63)) & 1 != 0;
                     rnulls[1] = !ok_v;
                     if ok_v {
-                        let txt = match ov.r#type {
-                            SVEC_I32 => core::ptr::read_unaligned(ov.data.cast::<i32>().add(i)).to_string(),
+                        let txt = match ov.ty() {
+                            SVEC_I32 => core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i32>().add(i)).to_string(),
                             SVEC_I64 if ts_kind != 0 => {
-                                let ts = core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)) as u64;
+                                let ts = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i)) as u64;
                                 pg_datum_fmt(ts_kind, ts, 0.0, 0)?
                             }
-                            SVEC_I64 => core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)).to_string(),
+                            SVEC_I64 => core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i)).to_string(),
                             SVEC_NUM64 => {
-                                let v = core::ptr::read_unaligned(ov.data.cast::<i64>().add(i));
+                                let v = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<i64>().add(i));
                                 fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)
                             }
                             SVEC_NUM128 => {
-                                let v = *ov.data.cast::<CSiftI128>().add(i);
+                                let v = *ov.data_mut_ptr().cast::<CSiftI128>().add(i);
                                 fmt_vx_i128(v.lo, v.hi, ov.scale)
                             }
                             _ => {
-                                let fv = core::ptr::read_unaligned(ov.data.cast::<f64>().add(i));
+                                let fv = core::ptr::read_unaligned(ov.data_mut_ptr().cast::<f64>().add(i));
                                 pg_datum_fmt(3, 0, fv, 0)?
                             }
                         };

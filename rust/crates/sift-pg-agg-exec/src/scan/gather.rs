@@ -1,7 +1,7 @@
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
 };
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_vec_gather(
             return;
         }
         let s = &*src;
-        let w = sift_gather_width(s.r#type);
+        let w = sift_gather_width(s.ty());
         let n_usize = n as usize;
         let valid_out = crate::guard::opt_slice_mut(out_valid, VEC_WORDS);
         valid_out[n_usize.div_ceil(64)..].fill(0);
@@ -46,25 +46,27 @@ pub unsafe extern "C" fn sift_vec_gather(
         } else {
             valid_out[..n_usize.div_ceil(64)].fill(0);
         }
-        *out = CSiftVec {
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
             data: out_data.cast(),
             valid: out_valid,
             sel: ptr::null_mut(),
             len: n as u16,
             all_valid: false,
             dense: true,
-            r#type: s.r#type,
+            r#type: s.ty(),
             scale: s.scale,
-            dict: s.dict,
+            dict: s.dict_ptr(),
             nan: ptr::null(),
             typid: s.typid,
             typlen: s.typlen,
             typbyval: s.typbyval,
-        };
+        }) {
+            *out = v;
+        }
     }
 }
 unsafe fn gather<const W: usize>(s: &CSiftVec, indices: &[u32], dst: *mut u8, valid: &mut [u64]) {
-    let from = s.data.cast::<[u8; W]>();
+    let from = s.data_mut_ptr().cast::<[u8; W]>();
     let mut dst = dst.cast::<[u8; W]>();
     for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
         let mut bits = 0;
@@ -96,8 +98,8 @@ pub unsafe fn sift_vec_gather_nan(
             return;
         }
         let (s, o) = (&*src, &mut *out);
-        o.nan = ptr::null();
-        if s.nan.is_null() || out_nan.is_null() {
+        o.clear_nan();
+        if s.nan_ptr().is_null() || out_nan.is_null() {
             return;
         }
         let n_usize = n as usize;
@@ -108,11 +110,13 @@ pub unsafe fn sift_vec_gather_nan(
             for (i, &src_r) in indices.iter().enumerate() {
                 if src_r != SIFT_GATHER_NONE {
                     let r = src_r as usize;
-                    let bit = ((*s.nan.add(r >> 6)) >> (r & 63)) & 1;
+                    let bit = ((*s.nan_ptr().add(r >> 6)) >> (r & 63)) & 1;
                     nan_out[i >> 6] |= bit << (i & 63);
                 }
             }
         }
-        o.nan = out_nan;
+        if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { nan: out_nan, ..o.parts() }) {
+            *o = next;
+        }
     }
 }

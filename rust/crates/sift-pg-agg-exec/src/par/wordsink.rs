@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_par_words_sink(
                         } else {
                             let bytes = match v.typed_lane(r) {
                                 Some(SvecSlice::Dict32(codes)) => {
-                                    let d = &*v.raw().dict.cast::<CSiftGranuleDict>();
+                                    let d = &*v.raw().dict_ptr().cast::<CSiftGranuleDict>();
                                     let code = codes[0] as usize;
                                     let o0 = *d.off.add(code) as usize;
                                     let o1 = *d.off.add(code + 1) as usize;

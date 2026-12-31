@@ -236,10 +236,10 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
             return;
         }
         let nwords = (n as usize).div_ceil(64);
-        if vec.valid.is_null() {
+        if vec.valid_mut_ptr().is_null() {
             return;
         }
-        let valid = sift_pg_base::guard::opt_slice_mut(vec.valid, nwords);
+        let valid = sift_pg_base::guard::opt_slice_mut(vec.valid_mut_ptr(), nwords);
         if (valid[0] & 1) == 0 {
             valid.fill(0);
             return;
@@ -247,18 +247,18 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
         for (w, slot) in valid.iter_mut().enumerate() {
             *slot = if w + 1 < nwords || (n & 63) == 0 { !0u64 } else { (1u64 << (n & 63)) - 1 };
         }
-        if vec.data.is_null() || n <= 1 {
+        if vec.data_mut_ptr().is_null() || n <= 1 {
             return;
         }
         let count = n as usize;
         {
-            match vec.r#type {
-                SVEC_I32 => splat_first::<i32>(vec.data, count),
-                SVEC_BOOL => splat_first::<u8>(vec.data, count),
-                SVEC_F64 => splat_first::<f64>(vec.data, count),
-                SVEC_STRVIEW => splat_first::<[u64; 2]>(vec.data, count),
-                SVEC_DATUM => splat_first::<usize>(vec.data, count),
-                _ => splat_first::<i64>(vec.data, count),
+            match vec.ty() {
+                SVEC_I32 => splat_first::<i32>(vec.data_mut_ptr(), count),
+                SVEC_BOOL => splat_first::<u8>(vec.data_mut_ptr(), count),
+                SVEC_F64 => splat_first::<f64>(vec.data_mut_ptr(), count),
+                SVEC_STRVIEW => splat_first::<[u64; 2]>(vec.data_mut_ptr(), count),
+                SVEC_DATUM => splat_first::<usize>(vec.data_mut_ptr(), count),
+                _ => splat_first::<i64>(vec.data_mut_ptr(), count),
             }
         }
     }

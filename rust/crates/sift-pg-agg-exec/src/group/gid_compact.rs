@@ -62,22 +62,22 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
             let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if v.all_valid {
                 (gsel, all_cnt, n)
             } else {
-                if v.valid.cast_const() != cached_valid {
-                    cached_nv = gid_compact_sel(gsel, n, v.valid, ptr::null(), &mut sel_v_buf);
+                if v.valid_mut_ptr().cast_const() != cached_valid {
+                    cached_nv = gid_compact_sel(gsel, n, v.valid_mut_ptr(), ptr::null(), &mut sel_v_buf);
                     if cached_nv > 0 {
                         cnt_buf[..ng].fill(0);
                         fold_groups(cnt_buf.as_mut_ptr(), gid_by_row, sel_v_buf.as_ptr(), cached_nv, |count, _| {
                             count + 1
                         });
                     }
-                    cached_valid = v.valid.cast_const();
+                    cached_valid = v.valid_mut_ptr().cast_const();
                 }
                 (sel_v_buf.as_ptr(), &cnt_buf[..ng], cached_nv)
             };
             if nv == 0 {
                 continue;
             }
-            if v.r#type == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
+            if v.ty() == SVEC_F64 && (kind == SAGG_SUM || kind == SAGG_AVG) {
                 let acc = |bg: usize| uniq[bg].add(wo_u).cast::<Acc>();
                 let try_ok = !exact_float
                     && try_fast_f64_sum(
@@ -147,9 +147,9 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                         }
                     }
                 }
-            } else if (kind == SAGG_MIN || kind == SAGG_MAX) && (v.r#type == SVEC_F64 || v.r#type == SVEC_I64) {
+            } else if (kind == SAGG_MIN || kind == SAGG_MAX) && (v.ty() == SVEC_F64 || v.ty() == SVEC_I64) {
                 let is_min = kind == SAGG_MIN;
-                let is_f64 = v.r#type == SVEC_F64;
+                let is_f64 = v.ty() == SVEC_F64;
                 if mm_vec != v_ptr {
                     gid_compute_minmax(
                         v,

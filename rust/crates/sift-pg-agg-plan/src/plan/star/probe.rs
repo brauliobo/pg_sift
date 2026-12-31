@@ -225,7 +225,7 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let v = &*v_ptr;
-        let nan = !v.nan.is_null() && (((*v.nan.add((r >> 6) as usize)) >> (r & 63)) & 1) != 0;
+        let nan = !v.nan_ptr().is_null() && (((*v.nan_ptr().add((r >> 6) as usize)) >> (r & 63)) & 1) != 0;
         c.wire = ptr::null_mut();
         if nan {
             c.isnull = false;
@@ -239,22 +239,22 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
             return;
         }
         let idx = r as usize;
-        match v.r#type {
+        match v.ty() {
             SVEC_DICT32 => {
-                let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
+                let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
+                let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
                 let off = *d.off.add(code);
                 c.p = d.bytes.add(off as usize);
                 c.len = *d.off.add(code + 1) - off;
             }
             SVEC_STRVIEW => {
-                let sv = &*v.data.cast::<CSiftStrView>().add(idx);
+                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
                 let bytes = sv.as_bytes();
                 c.p = bytes.as_ptr().cast();
                 c.len = sv.len;
             }
             SVEC_UUID => {
-                let u = *v.data.cast::<CSiftUuid16>().add(idx);
+                let u = *v.data_mut_ptr().cast::<CSiftUuid16>().add(idx);
                 c.uuid[..8].copy_from_slice(&u.hi.to_be_bytes());
                 c.uuid[8..].copy_from_slice(&u.lo.to_be_bytes());
                 c.p = c.uuid.as_ptr().cast();
@@ -267,23 +267,23 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
                 if v.typid == NUMERICOID {
                     sift_agg2_probe_numeric_wire(v_ptr, r, false, &mut c.p, &mut c.len, &mut c.wire);
                 } else {
-                    c.p = *v.data.cast::<*const c_char>().add(idx);
+                    c.p = *v.data_mut_ptr().cast::<*const c_char>().add(idx);
                     c.len = v.typlen as u32;
                 }
             }
             SVEC_F64 => {
-                let f = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
+                let f = ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(idx));
                 c.i = sift_distinct_f64_bits(f) as i64;
             }
             SVEC_I32 => {
-                let iv = ptr::read_unaligned(v.data.cast::<i32>().add(idx));
+                let iv = ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(idx));
                 c.i = if date_to_ts { star_date_to_ts_key(iv) } else { i64::from(iv) };
             }
             SVEC_BOOL => {
-                c.i = i64::from(*v.data.cast::<u8>().add(idx));
+                c.i = i64::from(*v.data_mut_ptr().cast::<u8>().add(idx));
             }
             _ => {
-                let iv = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
+                let iv = ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(idx));
                 c.i = if date_to_ts { star_date_to_ts_key(iv as i32) } else { iv };
             }
         }
@@ -363,9 +363,9 @@ unsafe fn hash_probe_cell(v_ptr: *const CSiftVec, r: u32, cls: u32, c: &ProbeCel
     unsafe {
         if cls == SSC_STR {
             let vec = &*v_ptr;
-            if vec.r#type == SVEC_DICT32 {
-                let code = ptr::read_unaligned(vec.data.cast::<u32>().add(r as usize));
-                sift_star_dict_hash(vec.dict.cast(), code)
+            if vec.ty() == SVEC_DICT32 {
+                let code = ptr::read_unaligned(vec.data_mut_ptr().cast::<u32>().add(r as usize));
+                sift_star_dict_hash(vec.dict_ptr().cast(), code)
             } else if c.len == 0 {
                 star_hash_bytes64(&[])
             } else {

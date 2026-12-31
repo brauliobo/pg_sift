@@ -259,9 +259,9 @@ pub unsafe extern "C" fn sift_vexpr_eval(
             match act {
                 VX_ACT_EXT_ARITH_I16 => {
                     vx_ext_arith_i16(
-                        d.data.cast::<i32>(),
-                        run.src_a.data.cast::<i32>(),
-                        run.src_b.data.cast::<i32>(),
+                        d.data_mut_ptr().cast::<i32>(),
+                        run.src_a.data_mut_ptr().cast::<i32>(),
+                        run.src_b.data_mut_ptr().cast::<i32>(),
                         op.imm.imm_i64 as i32,
                         (op.flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from(op.op),
@@ -272,9 +272,9 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                 }
                 VX_ACT_EXT_ARITH_F32 => {
                     vx_ext_arith_f32(
-                        d.data.cast::<f64>(),
-                        run.src_a.data.cast::<f64>(),
-                        run.src_b.data.cast::<f64>(),
+                        d.data_mut_ptr().cast::<f64>(),
+                        run.src_a.data_mut_ptr().cast::<f64>(),
+                        run.src_b.data_mut_ptr().cast::<f64>(),
                         op.imm.imm_f64,
                         (op.flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from(op.op),
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                             run.cal_src.cast::<i64>()
                         };
                         let row = vcal_date_trunc_impl(
-                            d.data.cast::<i64>(),
+                            d.data_mut_ptr().cast::<i64>(),
                             src,
                             n,
                             c_int::from(op.aux),
@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     } else {
                         let mut special = [0u64; VEC_WORDS];
                         vcal_extract_impl(
-                            d.data.cast(),
+                            d.data_mut_ptr().cast(),
                             run.cal_src,
                             is_date,
                             n,

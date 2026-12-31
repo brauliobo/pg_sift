@@ -167,17 +167,17 @@ impl RsWinx {
             }
             match arg_type {
                 SVEC_F64 => {
-                    let bits = core::ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits();
+                    let bits = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r)).to_bits();
                     WinxCell::from_i128(i128::from(bits))
                 }
                 SVEC_NUM128 => {
-                    let p = &*v.data.cast::<CSiftI128>().add(r);
+                    let p = &*v.data_mut_ptr().cast::<CSiftI128>().add(r);
                     let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
                     WinxCell::from_i128(x)
                 }
-                SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data.cast::<u8>().add(r) != 0)),
-                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))),
-                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data.cast::<i64>().add(r)))),
+                SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data_mut_ptr().cast::<u8>().add(r) != 0)),
+                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r)))),
+                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)))),
             }
         }
     }
@@ -324,7 +324,7 @@ impl RsWinx {
                 let is_min = fn_spec.kind == SWX_MIN;
                 match fn_spec.arg_type {
                     SVEC_F64 => {
-                        let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
+                        let x = core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r));
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_f64_add(&raw mut s.vf, x) {
                                 return Err(range_error("value out of range: overflow"));
@@ -342,7 +342,7 @@ impl RsWinx {
                         }
                     }
                     SVEC_NUM128 => {
-                        let p = &*v.data.cast::<CSiftI128>().add(r);
+                        let p = &*v.data_mut_ptr().cast::<CSiftI128>().add(r);
                         let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
                         if s.n == 0 || if is_min { x < s.ext } else { x > s.ext } {
                             s.ext = x;

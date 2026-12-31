@@ -11,7 +11,7 @@ pub use sift_pg_base::abi::agg_types::{
     CSiftProjPartSpec, CSiftProjSpec, SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState,
 };
 pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
-pub use sift_pg_col::host::types::agg::CSiftVec;
+pub use sift_pg_col::host::types::agg::{CSiftVec, CSiftVecParts};
 pub use sift_pg_col::host::types::card::{
     SiftCardEst, SiftCardJoint, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot,
     SiftCardStatsView, SiftCardZone, SiftColCardStats, SiftSampleGranule,

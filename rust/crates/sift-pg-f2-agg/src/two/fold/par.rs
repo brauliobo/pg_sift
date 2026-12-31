@@ -37,11 +37,10 @@ use sift_f2_agg::two_preagg::worker_pool::{
     RawAggAcc, RawTwoKey, ReducedCell, TwoParWorkerState, compute_native_keys_mask,
 };
 use sift_host::SiftError;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub const TWO_FOLD_GRANULES: usize = 32;
 #[repr(C)]
@@ -462,7 +461,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
 }
 unsafe fn native_attr(v: &CSiftVec, dict: *const CSiftKeyDict, value: i64, out: &mut CTwoKeyValue) -> bool {
     unsafe {
-        if v.r#type == TWO_SVEC_STRVIEW {
+        if v.ty() == TWO_SVEC_STRVIEW {
             let dr = &*dict;
             let offs = opt_slice(dr.d.off, dr.d.n as usize + 1);
             let idx = usize::try_from(value).ok();
@@ -471,9 +470,9 @@ unsafe fn native_attr(v: &CSiftVec, dict: *const CSiftKeyDict, value: i64, out: 
             };
             let o_bytes = dr.d.bytes.cast::<u8>().add(o0 as usize);
             *out = vstr_make(o_bytes, o1 - o0);
-        } else if v.r#type == TWO_SVEC_I32 {
+        } else if v.ty() == TWO_SVEC_I32 {
             out.words[0] = u64::from(value as u32);
-        } else if v.r#type == TWO_SVEC_BOOL {
+        } else if v.ty() == TWO_SVEC_BOOL {
             out.words[0] = u64::from(value != 0);
         } else {
             out.words[0] = value as u64;
@@ -522,10 +521,12 @@ fn project_native(
                     return Ok(false);
                 };
                 let mut ok = 0u64;
-                let mut tmp: CSiftVec = FromZeros::new_zeroed();
-                tmp.data = core::ptr::from_mut(dst).cast();
-                tmp.valid = &raw mut ok;
-                tmp.r#type = v.r#type;
+                let mut tmp = CSiftVec::from_parts(CSiftVecParts {
+                    data: core::ptr::from_mut(dst).cast(),
+                    valid: &raw mut ok,
+                    r#type: v.ty(),
+                    ..Default::default()
+                })?;
                 let du = kp.dim as usize;
                 let Some(lrow) = lookup_sl.get(c as usize).map(|r| r[du]) else {
                     return Ok(false);
@@ -544,7 +545,7 @@ fn project_native(
             if kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH {
                 let mut val = 0i64;
                 if two_preagg_cal_key(pb, grp, ctx.ext, f.has_const_month, f.const_month, ptr::null(), &mut val) {
-                    dst.words[0] = if v.r#type == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
+                    dst.words[0] = if v.ty() == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
                     valid |= 1u32 << (i as u32);
                 }
                 continue;

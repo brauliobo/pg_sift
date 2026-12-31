@@ -11,7 +11,7 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let argvecs = opt_slice_mut(fr.argvec, nvec);
         for (c, v) in vecs.iter_mut().enumerate() {
             let data = alloc(SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?;
-            v.data = data.cast();
+            *v = CSiftVec::from_parts(CSiftVecParts { data: data.cast(), ..v.parts() })?;
             argvecs[fvec + c] = ptr::from_mut(v);
         }
         let clause_ok = opt_slice_mut(fr.clause_ok, nflt);

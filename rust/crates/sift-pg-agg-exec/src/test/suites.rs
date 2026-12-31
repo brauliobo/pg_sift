@@ -3,7 +3,7 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::SIFT_HT_NO_EXT;
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftStrView};
 use crate::hash::table::sift_ht_destroy;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::test::leaves::{check_group, check_workers};
 use crate::test::pg::{
     TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, pg_check_interrupts,
@@ -623,7 +623,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         let mut kvalid = [0u64; SIFT_VEC_WORDS];
         let mut avalid = [0u64; SIFT_VEC_WORDS];
         let mut anan = [0u64; SIFT_VEC_WORDS];
-        let mut kv = CSiftVec {
+        let mut kv = CSiftVec::from_parts(CSiftVecParts {
             data: kdata.cast(),
             valid: kvalid.as_mut_ptr(),
             sel: ptr::null_mut(),
@@ -637,8 +637,8 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             typid: INT4OID,
             typlen: 4,
             typbyval: true,
-        };
-        let mut av = CSiftVec {
+        })?;
+        let mut av = CSiftVec::from_parts(CSiftVecParts {
             data: adata.cast(),
             valid: avalid.as_mut_ptr(),
             sel: ptr::null_mut(),
@@ -652,7 +652,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             typid: INT8OID,
             typlen: 8,
             typbyval: true,
-        };
+        })?;
         let keyvec = [&mut kv as *mut CSiftVec];
         let mut argvec = vec![&mut av as *mut CSiftVec; 2 * naggs];
         for at in (0..vals.len()).step_by(batch) {
@@ -673,8 +673,8 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
                     avalid[r >> 6] |= 1u64 << (r & 63);
                 }
             }
-            (*keyvec[0]).len = m as u16;
-            (*argvec[0]).len = m as u16;
+            *keyvec[0] = CSiftVec::from_parts(CSiftVecParts { len: m as u16, ..(*keyvec[0]).parts() })?;
+            *argvec[0] = CSiftVec::from_parts(CSiftVecParts { len: m as u16, ..(*argvec[0]).parts() })?;
             for j in 0..naggs {
                 sift_agg_group_update_dist_cells(g.cast(), j as c_int, &bs, keyvec.as_ptr(), argvec.as_ptr(), false);
             }

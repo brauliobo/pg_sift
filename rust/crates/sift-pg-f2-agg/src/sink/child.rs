@@ -20,7 +20,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::CSiftF2Pull;
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_plan::plan::unnest::cursor::sift_unnest_int_cells;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf};
@@ -155,7 +155,7 @@ unsafe fn decode_child_vec(p: *mut CSiftF2Pull, g: c_int, c: c_int, vtype: u32) 
         };
         let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
-        let mut tmp = CSiftVec {
+        let mut tmp = CSiftVec::from_parts(CSiftVecParts {
             data: tmp_data.cast(),
             valid: tv.as_mut_ptr(),
             nan: ptr::null(),
@@ -169,7 +169,7 @@ unsafe fn decode_child_vec(p: *mut CSiftF2Pull, g: c_int, c: c_int, vtype: u32) 
             typid: 0,
             typlen: 0,
             typbyval: false,
-        };
+        })?;
         if nruns > 0 {
             let ncur_ptr = pf_mut::<c_int>(p, OFF_NCHILD_CUR);
             let cur_idx = *ncur_ptr;
@@ -198,7 +198,7 @@ unsafe fn decode_child_vec(p: *mut CSiftF2Pull, g: c_int, c: c_int, vtype: u32) 
                         poison_parents_from_exc(offs, lay.n_parents, em, n as u32, pm);
                     }
                     sift_pg_base::guard::copy_opt(
-                        tmp.data.cast::<u8>(),
+                        tmp.data_mut_ptr().cast::<u8>(),
                         out_data.add((at as usize) * es),
                         usize::from(cnt) * es,
                     );

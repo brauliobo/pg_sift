@@ -19,7 +19,7 @@ use crate::par::winpart::SIFT_ERR_SERIAL;
 use crate::par::wordsink::{
     CSiftParWordShape, SAGG_SRC_ATTR, SIFT_ERR_ARENA_FULL, SIFT_PAR_GROUP_MAX_SUM, sift_par_word_shape,
 };
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::unnest_cursor::CSiftUnnestIn;
 use crate::spill::rows_abi::SIFT_VEC_PAD;
@@ -433,13 +433,15 @@ pub unsafe fn sift_rs_par_ts_fill(
                 if bsr.n_active == 0 {
                     continue;
                 }
-                let mut inv = CSiftVec {
+                let Ok(inv) = CSiftVec::from_parts(CSiftVecParts {
                     data: c.v.add(at).cast::<u8>().cast_mut(),
-                    valid: valid,
+                    valid,
                     len: cnt as u16,
+                    r#type: SVEC_I64,
                     ..Default::default()
+                }) else {
+                    return false;
                 };
-                inv.r#type = SVEC_I64;
                 let mut err_row = 0u32;
                 if sift_datebin_batch(&sh.key[j].bin, bs, &inv, bins.add(at), &mut err_row) != SDB_OK {
                     sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, c"a bin that raises is the scan's".as_ptr());

@@ -40,21 +40,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIZEOF_SIFT_I256: usize = 32;
 pub(crate) struct SyncVec(pub CSiftVec);
 unsafe impl Sync for SyncVec {}
-pub(crate) static NO_VEC: SyncVec = SyncVec(CSiftVec {
-    data: ptr::null_mut(),
-    valid: ptr::null_mut(),
-    sel: ptr::null_mut(),
-    len: 0,
-    all_valid: false,
-    dense: false,
-    r#type: 0,
-    scale: 0,
-    nan: ptr::null(),
-    dict: ptr::null(),
-    typid: 0,
-    typlen: 0,
-    typbyval: false,
-});
+pub(crate) static NO_VEC: SyncVec = SyncVec(CSiftVec::empty_typed(0));
 #[inline]
 pub(crate) unsafe fn sift_agg_xdim_key_col(xd: *const sift_abi::handles::SiftAggXDim, k: c_int) -> CSiftAggCol {
     unsafe { sift_pg_agg_plan::ile::host_spec::sift_agg_xdim_key_col(xd.cast(), k) }

@@ -13,7 +13,7 @@ use crate::host::{
     sift_genkey_intern, sift_genkey_new, sift_mem_allocset_create,
 };
 use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -151,7 +151,7 @@ unsafe fn part_key_value(
             if *nc == 0 {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
-                    let nan_d = if v.r#type == SVEC_F64 {
+                    let nan_d = if v.ty() == SVEC_F64 {
                         VecView::new(v).read_scalar_lane(r)? as u64
                     } else {
                         c_try(|| sift_agg_numeric_nan())? as u64
@@ -171,7 +171,7 @@ unsafe fn part_key_value(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
         let res = (|| -> Result<i64, SiftError> {
             let slot = *g.spec.part_slot.add(k) as usize;
-            let gt = genkey_type(v.r#type, g.spec.typid[slot])?;
+            let gt = genkey_type(v.ty(), g.spec.typid[slot])?;
             let d = c_try(|| sift_agg_native_datum(v, r as u16, gt, i32::from(v.scale)))?;
             let code = c_try(|| sift_genkey_intern(gk, d))?;
             Ok(i64::from(code))
@@ -282,7 +282,7 @@ fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftErr
         let mut cell = [ptr::null::<c_char>(); SIFT_AGG_MAX_COLS];
         for (c, v) in opt_slice(b.col, g.spec.ncols.max(0) as usize).iter().enumerate() {
             state[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
-            cell[c] = v.data.cast::<c_char>().add(r * g.esz[c]);
+            cell[c] = v.data_mut_ptr().cast::<c_char>().add(r * g.esz[c]);
         }
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
         sift_win_spill_put(g.sp, tag, state.as_ptr(), cell.as_ptr())
@@ -310,7 +310,7 @@ unsafe fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
         for (c, v) in opt_slice(b.col, g.spec.ncols.max(0) as usize).iter().enumerate() {
             states[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
             if states[c] == SIFT_CELL_STATE_VALUE && g.spec.vtype[c] == SVEC_DATUM && !g.typbyval[c] {
-                let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
+                let d_in = ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r));
                 let tl = i32::from(g.typlen[c]);
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.data_cx);
                 let cp = datum_copy_try(d_in, false, tl);
@@ -319,7 +319,7 @@ unsafe fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 cells[c] = (&raw const copied[c]).cast();
                 extra_datum += c_try(|| datumGetSize(copied[c], false, tl))? as u64;
             } else {
-                cells[c] = v.data.cast::<u8>().add(r * g.esz[c]);
+                cells[c] = v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]);
             }
         }
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
@@ -399,26 +399,26 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
                     &raw mut ovecs[c],
                 );
             }
-            ovecs[nc] = CSiftVec {
+            ovecs[nc] = CSiftVec::from_parts(CSiftVecParts {
                 data: g.opart.as_mut_ptr().cast(),
                 len: m as u16,
                 all_valid: true,
                 dense: true,
                 r#type: SVEC_I64,
-                ..FromZeros::new_zeroed()
-            };
+                ..Default::default()
+            })?;
             if !g.sp.is_null() {
                 let np = g.spec.n_part as usize;
                 let opeers = opt_slice_mut(g.opeer, np + no);
                 for k in 0..no {
-                    ovecs[nc + 1 + k] = CSiftVec {
+                    ovecs[nc + 1 + k] = CSiftVec::from_parts(CSiftVecParts {
                         data: opeers[np + k].as_mut_ptr().cast(),
                         len: m as u16,
                         all_valid: true,
                         dense: true,
                         r#type: SVEC_I64,
-                        ..FromZeros::new_zeroed()
-                    };
+                        ..Default::default()
+                    })?;
                 }
             }
             *out = CSiftAggBatch {

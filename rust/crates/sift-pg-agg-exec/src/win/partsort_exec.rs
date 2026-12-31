@@ -4,7 +4,7 @@ use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, S
 use crate::c::sift_host_free;
 use crate::common::pg_alloc_bytes;
 use crate::leaf::{create_allocset, datum_column};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::views::VecView;
 use crate::win::partsort::{
@@ -128,7 +128,7 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
         for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc).iter().enumerate() {
             let vv = VecView::with_len(v, r + 1);
             state[c] = vec_state_at(&vv, r);
-            cell[c] = v.data.cast::<u8>().add(r * ps.col[c].esz);
+            cell[c] = v.data_mut_ptr().cast::<u8>().add(r * ps.col[c].esz);
         }
         let tag = if !ps.ib.tag.is_null() { *ps.ib.tag.add(r) } else { 0 };
         sift_r3_ps_spill_put(ps.sp.cast(), tag, state.as_ptr(), cell.as_ptr())
@@ -242,7 +242,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
                 ps.bytes += sift_r3_datum_size(copied, byval, typlen)? as u64;
                 continue;
             }
-            sift_pg_base::guard::copy_opt(v.data.cast::<u8>().add(r * esz), data.add(idx * esz), esz);
+            sift_pg_base::guard::copy_opt(v.data_mut_ptr().cast::<u8>().add(r * esz), data.add(idx * esz), esz);
             if ct == SVEC_STRVIEW {
                 let sv = &mut *data.cast::<CSiftStrView>().add(idx);
                 if sv.len > 12 {
@@ -410,14 +410,19 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
                 has_nan = true;
             }
         }
-        let mut v = CSiftVec { data: (*ps.obuf.add(c)).cast(), valid: valid.as_mut_ptr(), ..Default::default() };
-        v.nan = if has_nan { nan.as_mut_ptr() } else { ptr::null_mut() };
-        v.len = m;
-        v.all_valid = false;
-        v.dense = true;
-        v.r#type = ps.col[c].r#type;
-        v.scale = ps.spec.scale[c];
-        *ps.ovec.add(c) = v;
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            data: (*ps.obuf.add(c)).cast(),
+            valid: valid.as_mut_ptr(),
+            nan: if has_nan { nan.as_mut_ptr() } else { ptr::null_mut() },
+            len: m,
+            all_valid: false,
+            dense: true,
+            r#type: ps.col[c].r#type,
+            scale: ps.spec.scale[c],
+            ..Default::default()
+        }) {
+            *ps.ovec.add(c) = v;
+        }
     }
 }
 
@@ -431,16 +436,17 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
         } else {
             out.copy_from_slice(opt_slice(peers, mu));
         }
-        let mut v = CSiftVec {
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
             data: out_ptr.cast(),
             valid: ptr::null_mut(),
             len: m,
             all_valid: true,
             dense: true,
+            r#type: SVEC_I64,
             ..Default::default()
-        };
-        v.r#type = SVEC_I64;
-        *ps.ovec.add(slot) = v;
+        }) {
+            *ps.ovec.add(slot) = v;
+        }
     }
 }
 

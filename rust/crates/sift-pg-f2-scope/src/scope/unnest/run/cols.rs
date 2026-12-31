@@ -3,7 +3,7 @@ use crate::f2::scope::unnest::format1::column_index;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
 use crate::host::{sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows};
-use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
+use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
@@ -63,12 +63,15 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
         }
         {
             let fv = &mut opt_slice_mut(u.fv, nc)[i];
-            *fv = FromZeros::new_zeroed();
-            fv.data = dst.cast();
-            fv.len = b.n;
-            fv.all_valid = true;
-            fv.dense = true;
-            fv.r#type = SVEC_I64;
+            *fv = CSiftVec::from_parts(CSiftVecParts {
+                data: dst.cast(),
+                len: b.n,
+                all_valid: true,
+                dense: true,
+                r#type: SVEC_I64,
+                ..Default::default()
+            })
+            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
         }
     }
 }

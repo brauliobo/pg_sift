@@ -107,25 +107,25 @@ unsafe fn eval_cmp_rows(
         let op = cmp_to_simd_op(cmp.op);
         for at in (lo - (lo % 64)..hi).step_by(VEC_LEN) {
             let cnt = (VEC_LEN as u32).min(hi - at);
-            let a = ev.data.cast::<u8>().add((at as usize) * 8);
+            let a = ev.data_mut_ptr().cast::<u8>().add((at as usize) * 8);
             let mut g = CSiftVec::default();
             let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
             sift_vec_gather(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt);
             let mut bits = [0u64; VEC_WORDS];
             let rows = cnt as usize;
-            if ev.r#type == SVEC_F64 {
+            if ev.ty() == SVEC_F64 {
                 cmp_pairs_f64(&mut bits, opt_slice(a.cast(), rows), g.values(rows), op);
             } else {
                 cmp_pairs_i64(&mut bits, opt_slice(a.cast(), rows), g.values(rows), op);
             }
             let words = (cnt as usize).div_ceil(64);
             let base_w = (at / 64) as usize;
-            if ev.valid.is_null() {
+            if ev.valid_mut_ptr().is_null() {
                 for w in 0..words {
                     out[base_w + w] = bits[w] & buf.gvalid[w];
                 }
             } else {
-                let e_valid = crate::guard::opt_slice(ev.valid.add(base_w), words);
+                let e_valid = crate::guard::opt_slice(ev.valid_mut_ptr().add(base_w), words);
                 for w in 0..words {
                     out[base_w + w] = bits[w] & buf.gvalid[w] & e_valid[w];
                 }
@@ -252,18 +252,15 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
             let stream_ncols = stream_elem.ncols.max(0) as usize;
             let mut ev = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
             for (e, dst) in ev.iter_mut().enumerate().take(stream_ncols) {
-                let v = {
-                    let mut v = *st_in.ev.add(e);
-                    if !v.data.is_null() {
-                        let w = sift_gather_width(v.r#type);
-                        v.data = v.data.byte_add((base as usize) * w);
-                    }
-                    if !v.valid.is_null() {
-                        v.valid = v.valid.add((base / 64) as usize);
-                    }
-                    v
-                };
-                *dst = v;
+                let mut parts = (*st_in.ev.add(e)).parts();
+                if !parts.data.is_null() {
+                    let w = sift_gather_width(parts.r#type);
+                    parts.data = parts.data.byte_add((base as usize) * w);
+                }
+                if !parts.valid.is_null() {
+                    parts.valid = parts.valid.add((base / 64) as usize);
+                }
+                *dst = CSiftVec::from_parts(parts).unwrap_or(*st_in.ev.add(e));
             }
             if (xt.ncmps > 0 || xt.dim >= 0) && par_of != xt.stream {
                 buf.fill_parents(&offsets[..np_plus1]);

@@ -6,7 +6,7 @@ use crate::f2::scope::unnest::two::outer::{
     sift_two_stream_outer_reset,
 };
 use crate::scope::unnest::two::outer::StreamOuterBatchState;
-use crate::shared::CSiftVec;
+use crate::shared::{CSiftVec, CSiftVecParts};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -202,12 +202,17 @@ impl ParBatch {
     }
     fn bind_ptrs(&mut self, nkeys: usize, naggs: usize, averages: u32) {
         let make_vec = |data: *mut c_void, valid: *mut u64, ty: u32| {
-            let mut v: CSiftVec = FromZeros::new_zeroed();
-            v.data = data.cast();
-            v.valid = valid;
-            v.dense = true;
-            v.r#type = ty;
-            v
+            // SAFETY: `data` and `valid` belong to `self` with `len = 0`.
+            unsafe {
+                CSiftVec::from_parts(CSiftVecParts {
+                    data: data.cast(),
+                    valid,
+                    dense: true,
+                    r#type: ty,
+                    ..Default::default()
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
+            }
         };
         for k in 0..nkeys {
             self.keyvec[k] = make_vec(self.key_data[k].as_mut_ptr().cast(), self.key_valid[k].as_mut_ptr(), SVEC_I64);
@@ -230,16 +235,23 @@ impl ParBatch {
         self.rejected = false;
         self.has_overflow = false;
         for k in 0..nkeys {
-            self.keyvec[k].r#type = SVEC_I64;
-            self.keyvec[k].all_valid = false;
+            // SAFETY: `self.keyvec[k]` keeps its owned buffers with `len = 0`.
+            self.keyvec[k] = unsafe {
+                CSiftVec::from_parts(CSiftVecParts {
+                    r#type: SVEC_I64,
+                    all_valid: false,
+                    len: 0,
+                    ..self.keyvec[k].parts()
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64))
+            };
             self.key_valid[k].fill(0);
-            self.keyvec[k].len = 0;
         }
         for j in 0..naggs {
             self.argvec[j].all_valid = false;
             self.arg_valid[j].fill(0);
             self.keep[j].fill(0);
-            self.argvec[j].len = 0;
+            self.argvec[j].truncate(0);
             self.args[j] = ptr::null_mut();
         }
     }
@@ -291,11 +303,11 @@ pub(crate) fn word_type(t: u32) -> bool {
 }
 #[inline]
 pub(crate) fn vec_valid_at(v: &CSiftVec, r: u16) -> bool {
-    if v.all_valid || v.valid.is_null() {
+    if v.all_valid || v.valid_mut_ptr().is_null() {
         return true;
     }
     let idx = usize::from(r);
-    (unsafe { *v.valid.add(idx >> 6) } >> (idx & 63)) & 1 != 0
+    (unsafe { *v.valid_mut_ptr().add(idx >> 6) } >> (idx & 63)) & 1 != 0
 }
 #[inline]
 fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize, row: u16) -> i64 {

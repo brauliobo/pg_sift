@@ -514,9 +514,9 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let mask = 1u64 << (idx & 63);
             // SAFETY: the vector covers this row, including its possibly unaligned bitmap words.
             let valid = vec.all_valid
-                || (!vec.valid.is_null() && unsafe { vec.valid.add(idx >> 6).read_unaligned() } & mask != 0);
+                || (!vec.valid_mut_ptr().is_null() && unsafe { vec.valid_mut_ptr().add(idx >> 6).read_unaligned() } & mask != 0);
             let (d, nl) = if valid {
-                let value = match vec.r#type {
+                let value = match vec.ty() {
                     SVEC_F64 | SVEC_NUM128 | SVEC_DICT32 | SVEC_DATUM => {
                         native_datum_res(vec, row, col.typid, col.scale)?
                     }
@@ -527,7 +527,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     }
                 };
                 (value as u64, false)
-            } else if !vec.nan.is_null() && unsafe { vec.nan.add(idx >> 6).read_unaligned() } & mask != 0 {
+            } else if !vec.nan_ptr().is_null() && unsafe { vec.nan_ptr().add(idx >> 6).read_unaligned() } & mask != 0 {
                 // SAFETY: the guard catches PostgreSQL allocation errors.
                 (unsafe { pg_try_call(|| sift_col_nan_numeric() as u64) }?, false)
             } else {

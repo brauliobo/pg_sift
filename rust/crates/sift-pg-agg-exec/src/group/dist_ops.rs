@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_group_dist_group_rows(
         let v = &**argvec.add(j as usize);
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                if nxcols == 0 && v.r#type == SVEC_DICT32 {
+                if nxcols == 0 && v.ty() == SVEC_DICT32 {
                     return sift_r3_dist_dict_rows(g, set, j, argvec, n);
                 }
                 let flat = !dist_by_row(&*a);

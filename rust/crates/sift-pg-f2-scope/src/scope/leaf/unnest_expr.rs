@@ -456,7 +456,7 @@ pub(crate) unsafe fn u_pg_scope_row_wanted(
             idx = (idx + 1) & wr.mask;
         }
         let wanted = (*wr.entries.add(idx as usize)).count != 0;
-        if !wr.byval && { (*member).r#type } != SVEC_DATUM {
+        if !wr.byval && { (*member).ty() } != SVEC_DATUM {
             {
                 pg_pfree((v as *mut u8).cast())
             };

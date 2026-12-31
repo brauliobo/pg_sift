@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
         let (nkeys, naggs) = (p.info.nkeys as usize, p.info.naggs as usize);
         for k in 0..nkeys {
             let kv = &**keys.add(k);
-            if !kv.dense || !word_type(kv.r#type) {
+            if !kv.dense || !word_type(kv.ty()) {
                 *handled_out = false;
                 return Ok(());
             }
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
         for (j, &ap) in sift_pg_base::guard::opt_slice(args, naggs).iter().enumerate() {
             if !ap.is_null() {
                 let av = &*ap;
-                if !av.dense || (((p.info.averages >> j) & 1) != 0 && av.r#type != SVEC_F64) {
+                if !av.dense || (((p.info.averages >> j) & 1) != 0 && av.ty() != SVEC_F64) {
                     *handled_out = false;
                     return Ok(());
                 }

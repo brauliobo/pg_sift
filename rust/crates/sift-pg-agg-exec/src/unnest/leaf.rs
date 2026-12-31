@@ -6,7 +6,7 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_TEXT;
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::pg::externs::work_mem;
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::unnest::plan::sift_agg_elem_late;
@@ -453,14 +453,16 @@ pub unsafe fn sift_agg_unnest_cardinality(
         for (dst, &src) in vals.iter_mut().zip(lens.iter()) {
             *dst = src as i64;
         }
-        let mut v = CSiftVec::default();
-        v.r#type = SVEC_I64;
-        v.len = lay.n_parents as u16;
-        v.data = values.cast();
-        v.valid = valid.cast_mut();
-        v.all_valid = valid.is_null();
-        v.dense = true;
-        v
+        CSiftVec::from_parts(CSiftVecParts {
+            r#type: SVEC_I64,
+            len: lay.n_parents as u16,
+            data: values.cast(),
+            valid: valid.cast_mut(),
+            all_valid: valid.is_null(),
+            dense: true,
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64))
     }
 }
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */

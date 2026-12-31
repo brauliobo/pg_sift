@@ -3,7 +3,7 @@ use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW, allocate};
 use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
 use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::views::PipeView;
@@ -83,15 +83,17 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             let valid = b.valid.add(s * VEC_WORDS);
             let slot_type = slot_types[s];
             let slot_data = data_s[s];
-            let mut vec = CSiftVec {
+            let Ok(mut vec) = CSiftVec::from_parts(CSiftVecParts {
                 data: slot_data.cast(),
                 valid,
                 len: n as u16,
                 all_valid: false,
                 dense: true,
+                r#type: slot_type,
                 ..Default::default()
+            }) else {
+                continue;
             };
-            vec.r#type = slot_type;
             if slot_type == SVEC_STRVIEW {
                 sift_star_gather_str(dim, c, dim_row, n as u16, slot_data.cast(), valid);
             } else if slot_type == SVEC_DATUM && dim_ref.shape.pcls[c as usize] == SSC_STR {
@@ -142,7 +144,7 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         let nb_data = opt_slice(nb_ref.data, own_u);
         for (s, &dst_data) in nb_data.iter().enumerate() {
             let src = b_ref.vec.add(s);
-            if !(*src).data.is_null() {
+            if !(*src).data_mut_ptr().is_null() {
                 sift_vec_gather(nb_ref.vec.add(s), nb_ref.valid.add(s * VEC_WORDS), dst_data.cast(), src, idx, m);
                 sift_vec_gather_nan(nb_ref.vec.add(s), nb_ref.nan.add(s * VEC_WORDS), src, idx, m);
             }

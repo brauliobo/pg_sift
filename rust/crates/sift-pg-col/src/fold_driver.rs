@@ -116,7 +116,7 @@ unsafe fn load_vecs(
             let slot = c.slot as usize;
             let dst = &mut sift_pg_base::guard::opt_slice_mut(dst_vecs, slot + 1)[slot];
             *dst = opt_slice(src_vecs, slot + 1)[slot];
-            dst.sel = core::ptr::null_mut();
+            dst.clear_sel();
             if !c.nan_ok {
                 host_result!(granules::sift_cm_fold_refuse_nan(f, slot as u64))?;
             }

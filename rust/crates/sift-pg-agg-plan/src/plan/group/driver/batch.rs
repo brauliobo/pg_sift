@@ -45,7 +45,7 @@ fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bo
 }
 unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let d = &*kv.dict.cast::<CSiftGranuleDict>();
+        let d = &*kv.dict_ptr().cast::<CSiftGranuleDict>();
         let ncodes = d.n + 1;
         let mut ra = CGrpArgs { g, set, u32_a: u32::from(n).min(ncodes), ..CGrpArgs::default() };
         host_ht_reserve_batch(&mut ra)?;
@@ -57,7 +57,7 @@ unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftV
         }
         let grp = &mut *g;
         grp.code_epoch_cur = new_epoch;
-        let codes = kv.data.cast::<u32>();
+        let codes = kv.data_mut_ptr().cast::<u32>();
         let epochs = grp.code_epoch;
         let slots = grp.code_slots;
         for k in 0..n as usize {
@@ -65,7 +65,7 @@ unsafe fn code_slots_inner(g: *mut CSiftAggGroup, set: *mut CAggSet, kv: &CSiftV
             let c = if vec_valid_at(kv, row) { core::ptr::read_unaligned(codes.add(row)) } else { d.n };
             let ci = c as usize;
             if sift_pg_base::guard::opt_slice(epochs, ncodes as usize)[ci] != new_epoch {
-                let mut ua = CGrpArgs { g, set, ptr_a: kv.dict.cast_mut(), u32_a: c, ..CGrpArgs::default() };
+                let mut ua = CGrpArgs { g, set, ptr_a: kv.dict_ptr().cast_mut(), u32_a: c, ..CGrpArgs::default() };
                 host_code_upsert_slot(&mut ua)?;
                 sift_pg_base::guard::opt_slice_mut(slots, ncodes as usize)[ci] =
                     CAggCodeSlot { slot: ua.ptr_b.cast::<CSiftAggSlot64>(), hash: ua.u64_a };
@@ -90,7 +90,7 @@ pub unsafe fn grouped_slots_inner(
         let keys = sift_pg_base::guard::opt_slice(keyvec, (&*grp.spec).keys.len());
         let k0_ptr = keys[st.kidx[0] as usize];
         let k0 = &*k0_ptr;
-        if st.wide && st.nk == 1 && k0.r#type == SVEC_DICT32 {
+        if st.wide && st.nk == 1 && k0.ty() == SVEC_DICT32 {
             code_slots_inner(g, set, k0, n)?;
             return Ok(grp.hash.as_ptr());
         }
@@ -112,7 +112,7 @@ pub unsafe fn grouped_slots_inner(
             host_ht_upsert_batch(&mut ua)?;
             return Ok(grp.hash.as_ptr());
         }
-        if st.wide && st.nk == 1 && k0.r#type == SVEC_STRVIEW {
+        if st.wide && st.nk == 1 && k0.ty() == SVEC_STRVIEW {
             let mut ua = CGrpArgs { g, set, ptr_a: k0_ptr.cast(), u32_a: u32::from(n), ..CGrpArgs::default() };
             host_str_batch_upsert(&mut ua)?;
             return Ok(grp.hash.as_ptr());
@@ -198,9 +198,9 @@ unsafe fn batch_rows_inner(
             return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         }
         if !set.lock.built {
-            sift_lock_set_build(&mut set.lock, (&raw const set.ht), set.packed, &set.pack, k0.r#type == SVEC_I64);
+            sift_lock_set_build(&mut set.lock, (&raw const set.ht), set.packed, &set.pack, k0.ty() == SVEC_I64);
         }
-        if !set.lock.usable || k0.r#type != SVEC_I64 {
+        if !set.lock.usable || k0.ty() != SVEC_I64 {
             return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         }
         let mut hit = [0u64; VEC_WORDS];

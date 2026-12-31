@@ -6,7 +6,7 @@ use crate::hooks::{
 use crate::plan::abi::unnest::{
     CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM, SIFT_AGG_MAX_COLS,
     SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR, key_bin_idx,
-    sift_vec_dense, xdim_key_is_col,
+    CSiftVecParts, xdim_key_is_col,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
@@ -110,21 +110,7 @@ pub unsafe extern "C" fn sift_un_month_column(
     mask: *const u64,
     cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftVec {
-    let empty = CSiftVec {
-        data: ptr::null_mut(),
-        valid: ptr::null_mut(),
-        sel: ptr::null_mut(),
-        len: 0,
-        all_valid: false,
-        dense: true,
-        r#type: SVEC_I64,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
-    };
+    let empty = CSiftVec::empty_typed(SVEC_I64);
     pg_call_ret(empty, || unsafe {
         let m = (&*em).months.cast::<SiftUnMonths>();
         let v = &*SiftUnMonths::col_ptr(m, i as usize);
@@ -135,9 +121,9 @@ pub unsafe extern "C" fn sift_un_month_column(
             let valid = crate::guard::opt_slice_mut(v.valid, SIFT_VEC_WORDS);
             valid.fill(0);
             let data = crate::guard::opt_slice_mut(v.data, n as usize);
-            let values = crate::guard::opt_slice::<i64>(src.data.cast(), n as usize);
+            let values = crate::guard::opt_slice::<i64>(src.data_mut_ptr().cast(), n as usize);
             let nwords = ((n + 63) / 64).max(0) as usize;
-            let src_valid = opt_slice(src.valid, nwords);
+            let src_valid = opt_slice(src.valid_mut_ptr(), nwords);
             for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords).iter().enumerate() {
                 let vw = if src.all_valid { mw } else { mw & src_valid[w] };
                 valid[w] = vw;
@@ -174,7 +160,14 @@ pub unsafe extern "C" fn sift_un_month_column(
                     data[r] = i64::from(m.value[at]);
                 }
             }
-            Ok(sift_vec_dense(v.data.cast(), v.valid, n as u16, SVEC_I64))
+            CSiftVec::from_parts(CSiftVecParts {
+                data: v.data.cast(),
+                valid: v.valid,
+                len: n as u16,
+                r#type: SVEC_I64,
+                dense: true,
+                ..Default::default()
+            })
         })();
         drop(_old_mcxt);
         res

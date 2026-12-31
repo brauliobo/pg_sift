@@ -450,9 +450,9 @@ pub unsafe fn sift_rs_group_dist_plain(
                     && nxcols == 0
                 {
                     let ds = dict_slot(g, set, slot)?;
-                    let kd = &*v.dict.cast::<CSiftKeyDict>();
+                    let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
                     let src = CSiftDictSrc { r#gen: kd.gen_id, n: kd.d.n, off: kd.d.off, bytes: kd.d.bytes.cast() };
-                    let valid_p = if v.all_valid { ptr::null() } else { v.valid };
+                    let valid_p = if v.all_valid { ptr::null() } else { v.valid_mut_ptr() };
                     if sift_r3_dist_dict_batch(ds, &src, codes, take, valid_p, n_raw)? {
                         return Ok(());
                     }

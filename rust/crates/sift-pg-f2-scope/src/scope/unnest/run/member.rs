@@ -1,7 +1,7 @@
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
 use crate::host::{sift_gather_width, sift_r3_rs_pull_payload, sift_r3_rs_pull_tag};
-use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
+use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec, CSiftVecParts};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -62,15 +62,15 @@ pub(crate) unsafe fn json_column(
         let bcols = opt_slice(b.col, ncols);
         let src = &bcols[i];
         let words = (b.n as usize).div_ceil(64);
-        let w = sift_gather_width(src.r#type);
+        let w = sift_gather_width(src.ty());
         let jdata = opt_slice(u.jdata, ncols)[i];
         let jvalid_ptr = opt_slice(u.jvalid, ncols)[i];
-        sift_pg_base::guard::copy_opt(src.data.cast::<u8>(), jdata.cast::<u8>(), (b.n as usize) * w);
+        sift_pg_base::guard::copy_opt(src.data_mut_ptr().cast::<u8>(), jdata.cast::<u8>(), (b.n as usize) * w);
         let jvalid = opt_slice_mut(jvalid_ptr, VEC_WORDS);
         if src.all_valid {
             jvalid[..words].fill(u64::MAX);
         } else {
-            let src_v = opt_slice(src.valid, words);
+            let src_v = opt_slice(src.valid_mut_ptr(), words);
             jvalid[..words].copy_from_slice(src_v);
         }
         let col_cls = opt_slice(u.cols, ncols)[i].cls;
@@ -128,9 +128,12 @@ pub(crate) unsafe fn json_column(
             }
         }
         let fv = &mut opt_slice_mut(u.fv, ncols)[i];
-        fv.data = jdata.cast();
-        fv.valid = jvalid_ptr;
-        fv.all_valid = false;
+        *fv = CSiftVec::from_parts(CSiftVecParts {
+            data: jdata.cast(),
+            valid: jvalid_ptr,
+            all_valid: false,
+            ..fv.parts()
+        })?;
         Ok(())
     }
 }
@@ -465,7 +468,7 @@ pub(crate) unsafe fn member_column(
         let streams = opt_slice(streams_p, nstreams);
         let es0_poison = opt_slice(streams[0].poison, words);
         let tids = opt_slice(b.tid, b.n as usize);
-        let leaf_valid = opt_slice(leaf.valid, words);
+        let leaf_valid = opt_slice(leaf.valid_mut_ptr(), words);
         for w in 0..words {
             let mut bits = bs.mask[w] & !es0_poison[w];
             while bits != 0 {
@@ -538,11 +541,11 @@ pub(crate) unsafe fn member_column(
                 } else {
                     let is_valid = leaf.all_valid || get_valid_bit(leaf_valid, ru);
                     if (c_copy.length || c_copy.ileaf) && is_valid {
-                        let val = leaf.data.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().read_unaligned();
+                        let val = leaf.data_mut_ptr().cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().read_unaligned();
                         jdata_i.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(val);
                         set_valid_bit(opt_slice_mut(jvalid_i, VEC_WORDS), ru);
                     } else if is_valid {
-                        let f = leaf.data.cast::<u8>().byte_add(ru * size_of::<f64>()).cast::<f64>().read_unaligned();
+                        let f = leaf.data_mut_ptr().cast::<u8>().byte_add(ru * size_of::<f64>()).cast::<f64>().read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;
@@ -560,7 +563,7 @@ pub(crate) unsafe fn member_column(
             }
         }
         let cls = opt_slice(u.cols, ncols)[i].cls;
-        opt_slice_mut(u.fv, ncols)[i] = CSiftVec {
+        opt_slice_mut(u.fv, ncols)[i] = CSiftVec::from_parts(CSiftVecParts {
             data: jdata_i.cast(),
             valid: jvalid_i,
             len: b.n,
@@ -568,7 +571,7 @@ pub(crate) unsafe fn member_column(
             dense: true,
             r#type: if cls == UN_CLS_F64 { SVEC_F64 } else { SVEC_I64 },
             ..Default::default()
-        };
+        })?;
         Ok(())
     }
 }

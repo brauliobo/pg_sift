@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftStrView, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW, host_alloc_in};
+use crate::abi::vec::{CSiftStrView, SVEC_DATUM, SVEC_STRVIEW, host_alloc_in};
 use crate::c::sift_host_free;
 #[cfg(feature = "host-pg")]
 pub use crate::filter::sip_pg::*;
@@ -229,12 +229,12 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
         if io_mask.is_null() {
             return 0;
         }
-        let n = usize::from(kv.len).min(VEC_LEN);
+        let n = kv.len().min(VEC_LEN);
         let nw = n.div_ceil(64);
         let (mask, rows_in) = {
             let mask = opt_slice_mut(io_mask, nw);
-            let ri = if !kv.all_valid && !kv.valid.is_null() {
-                sip_mask_and_valid(mask, opt_slice(kv.valid, nw))
+            let ri = if let Some(valid) = kv.valid_words() {
+                sip_mask_and_valid(mask, &valid[..nw])
             } else {
                 sip_mask_popcount(mask)
             };
@@ -249,13 +249,13 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
             return record_rows(st_opt, rows_in, 0);
         }
         let blocks = sip_blocks_slice(sip, f.n_blocks);
-        if kv.r#type == SVEC_STRVIEW || kv.r#type == SVEC_DATUM {
+        if kv.ty() == SVEC_STRVIEW || kv.ty() == SVEC_DATUM {
             if (flags & SIP_FLAG_HAS_BLOOM) == 0 {
                 return record_rows(st_opt, rows_in, rows_in);
             }
-            let left = if kv.r#type == SVEC_STRVIEW {
+            let left = if kv.ty() == SVEC_STRVIEW {
                 let svs = {
-                    let ptr: *const CSiftStrView = kv.data.cast();
+                    let ptr: *const CSiftStrView = kv.data_mut_ptr().cast();
                     opt_slice(ptr, n)
                 };
                 sip_filter_bits(mask, n, |r| {
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
                 })
             } else {
                 let datums = {
-                    let ptr: *const usize = kv.data.cast();
+                    let ptr: *const usize = kv.data_mut_ptr().cast();
                     opt_slice(ptr, n)
                 };
                 sip_filter_bits(mask, n, |r| {
@@ -278,15 +278,13 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
         let min_key = f.min_key.load(Ordering::Relaxed);
         let max_key = f.max_key.load(Ordering::Relaxed);
         let exact = &f.exact_keys[..usize::from(f.n_exact)];
-        let left = if kv.r#type == SVEC_I32 {
-            let xs = {
-                let ptr: *const i32 = kv.data.cast();
-                opt_slice(ptr, n)
-            };
+        let left = if let Some(xs) = kv.i32s() {
             sip_probe_ints_mask(flags, min_key, max_key, exact, blocks, f.n_blocks, mask, n, |r| i64::from(xs[r]))
+        } else if let Some(xs) = kv.i64s() {
+            sip_probe_ints_mask(flags, min_key, max_key, exact, blocks, f.n_blocks, mask, n, |r| xs[r])
         } else {
             let xs = {
-                let ptr: *const i64 = kv.data.cast();
+                let ptr: *const i64 = kv.data_mut_ptr().cast();
                 opt_slice(ptr, n)
             };
             sip_probe_ints_mask(flags, min_key, max_key, exact, blocks, f.n_blocks, mask, n, |r| xs[r])
@@ -314,7 +312,7 @@ pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
             return 0;
         }
         let rows_in = {
-            let n = usize::from((*keys).len).min(VEC_LEN);
+            let n = (*keys).len().min(VEC_LEN);
             sip_mask_popcount(opt_slice(io_mask, n.div_ceil(64)))
         };
         if st.vec_disabled && !st.reprobing {

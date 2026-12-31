@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::NUMERICOID;
-use sift_pg_agg_exec::{CSiftVec, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -491,7 +491,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 } else {
                     ptr::null()
                 };
-                let vec_i = vectors[i].write(CSiftVec {
+                let vec_i = vectors[i].write(CSiftVec::from_parts(CSiftVecParts {
                     data: kdata.cast(),
                     valid: ptr::null_mut(),
                     sel: ptr::null_mut(),
@@ -505,7 +505,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                });
+                })?);
                 pointers[i].write(vec_i);
                 if d < 0 {
                     continue;
@@ -527,9 +527,12 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     let dim_u32 = opt_slice(soar.dim_u32[du], total);
                     if all_pass && soar.dim_null_mask.is_null() && dict.n > 0 {
                         if dim_u32[base..base + nout].iter().all(|&c| c < dict.n) {
-                            vec_i.data = soar.dim_u32[du].add(base).cast();
-                            vec_i.all_valid = true;
-                            vec_i.valid = ptr::null_mut();
+                            *vec_i = CSiftVec::from_parts(CSiftVecParts {
+                                data: soar.dim_u32[du].add(base).cast(),
+                                all_valid: true,
+                                valid: ptr::null_mut(),
+                                ..vec_i.parts()
+                            })?;
                             continue;
                         }
                     }
@@ -547,9 +550,12 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     }
                 } else {
                     if all_pass && soar.dim_null_mask.is_null() && !has_bin_sl[i] {
-                        vec_i.data = soar.dim_i64[du].add(base).cast();
-                        vec_i.all_valid = true;
-                        vec_i.valid = ptr::null_mut();
+                        *vec_i = CSiftVec::from_parts(CSiftVecParts {
+                            data: soar.dim_i64[du].add(base).cast(),
+                            all_valid: true,
+                            valid: ptr::null_mut(),
+                            ..vec_i.parts()
+                        })?;
                         continue;
                     }
                     let dim_i64 = opt_slice(soar.dim_i64[du], total);
@@ -560,8 +566,11 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                         }
                     }
                 }
-                vec_i.all_valid = !*any_null;
-                vec_i.valid = if *any_null { valid.as_mut_ptr() } else { ptr::null_mut() };
+                *vec_i = CSiftVec::from_parts(CSiftVecParts {
+                    all_valid: !*any_null,
+                    valid: if *any_null { valid.as_mut_ptr() } else { ptr::null_mut() },
+                    ..vec_i.parts()
+                })?;
             }
             sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32)?;
         }

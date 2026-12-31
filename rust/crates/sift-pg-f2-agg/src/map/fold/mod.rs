@@ -162,7 +162,7 @@ pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
         let u = &*mr.u;
         let nel = u.nel.max(0) as usize;
         for c in 0..nel {
-            sift_pg_base::guard::opt_slice_mut(mr.ev[c].valid, VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut(mr.ev[c].valid_mut_ptr(), VEC_WORDS).fill(0);
         }
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
             let slot = *(*u.pipe).key_slot.add(mr.month_key_idx as usize) as usize;
@@ -349,8 +349,8 @@ unsafe fn fold_cell_enum_group(
         let nn = if mr.pb.enum_nn { Some(&*base.add(enum_off + 48).cast::<[u32; 4]>()) } else { None };
         let pd = &*mr.pb.enum_dict.cast::<CLivePartDict>();
         let (ec, nd) = (mr.pb.enum_group_col as usize, pd.n as usize);
-        let ev_data = mr.ev[ec].data.cast::<CSiftStrView>();
-        let ev_valid = mr.ev[ec].valid;
+        let ev_data = mr.ev[ec].data_mut_ptr().cast::<CSiftStrView>();
+        let ev_valid = mr.ev[ec].valid_mut_ptr();
         let offs = opt_slice(pd.off, nd + 1);
         for s in 0..4 {
             let cnt = u64::from(match nn {

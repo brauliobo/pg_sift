@@ -103,11 +103,11 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         } else {
             (None, None)
         };
-        let valid = (!vec.valid.is_null()).then(|| crate::guard::opt_slice(vec.valid, words));
-        let (d32, d64) = if vec.r#type == SVEC_I32 {
+        let valid = (!vec.valid_mut_ptr().is_null()).then(|| crate::guard::opt_slice(vec.valid_mut_ptr(), words));
+        let (d32, d64) = if vec.ty() == SVEC_I32 {
             (
                 Some({
-                    let ptr: *const i32 = vec.data.cast();
+                    let ptr: *const i32 = vec.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, n_u)
                 }),
                 None,
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
             (
                 None,
                 Some({
-                    let ptr: *const i64 = vec.data.cast();
+                    let ptr: *const i64 = vec.data_mut_ptr().cast();
                     crate::guard::opt_slice(ptr, n_u)
                 }),
             )

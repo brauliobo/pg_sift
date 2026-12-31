@@ -94,7 +94,7 @@ pub(super) unsafe fn dist_nan(
         let g_ref = &*g;
         let a = (*g_ref.spec).calls.as_ptr().add(agg as usize);
         let vref = &*v;
-        if vref.nan.is_null() || (take.is_null() && group_dist_tiers(g_ref) && call_fusable(&*a)) {
+        if vref.nan_ptr().is_null() || (take.is_null() && group_dist_tiers(g_ref) && call_fusable(&*a)) {
             return Ok(());
         }
         if !take.is_null() {

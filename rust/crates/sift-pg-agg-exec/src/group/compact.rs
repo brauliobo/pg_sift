@@ -190,30 +190,33 @@ unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftComp
         return Ok(ptr::null_mut());
     }
     let cx = g.cx;
-    let spec = unsafe { &*g.spec };
-    let c_ptr = unsafe { pg_alloc_bytes(cx, size_of::<CSiftCompact>(), 8, true)? }.cast::<CSiftCompact>();
-    let c = unsafe { &mut *c_ptr };
-    c.cx = cx;
-    if !unsafe { compact_plan(g, set, c) } {
-        unsafe { sift_host_free(c_ptr) };
-        return Ok(ptr::null_mut());
+    // SAFETY: `g.spec` is live and `cx` owns all compact-table allocations.
+    unsafe {
+        let spec = &*g.spec;
+        let c_ptr = pg_alloc_bytes(cx, size_of::<CSiftCompact>(), 8, true)?.cast::<CSiftCompact>();
+        let c = &mut *c_ptr;
+        c.cx = cx;
+        if !compact_plan(g, set, c) {
+            sift_host_free(c_ptr);
+            return Ok(ptr::null_mut());
+        }
+        let naggs = spec.calls.len();
+        c.word = pg_alloc_bytes(cx, naggs.max(1), 8, false)?.cast::<i8>();
+        let mut w = c.sum0;
+        for j in 0..naggs {
+            let words = state_words(&spec.calls[j]);
+            *c.word.add(j) = if words > 0 { w as i8 } else { -1 };
+            w += words;
+        }
+        if c.strk >= 0 && c.kw >= 2 {
+            c.rowk = pg_alloc_bytes(cx, VEC_LEN * (c.kw as usize) * 8, 8, false)?.cast();
+        }
+        let cap = cap_for(g, c.sw);
+        if !cmp_init(c, cap) {
+            return Err(SiftError::oom("out of memory initializing compact group table", ""));
+        }
+        Ok(c_ptr)
     }
-    let naggs = spec.calls.len();
-    c.word = unsafe { pg_alloc_bytes(cx, naggs.max(1), 8, false)? }.cast::<i8>();
-    let mut w = c.sum0;
-    for j in 0..naggs {
-        let words = state_words(&spec.calls[j]);
-        unsafe { *c.word.add(j) = if words > 0 { w as i8 } else { -1 } };
-        w += words;
-    }
-    if c.strk >= 0 && c.kw >= 2 {
-        c.rowk = unsafe { pg_alloc_bytes(cx, VEC_LEN * (c.kw as usize) * 8, 8, false)? }.cast();
-    }
-    let cap = unsafe { cap_for(g, c.sw) };
-    if !unsafe { cmp_init(c, cap) } {
-        return Err(SiftError::oom("out of memory initializing compact group table", ""));
-    }
-    Ok(c_ptr)
 }
 unsafe fn codes_of_part(c: &mut CSiftCompact, g: &CSiftAggGroup, kd: &CSiftKeyDict) -> Result<(), SiftError> {
     if kd.gen_id != 0 && kd.gen_id == c.map_gen && kd.d.n == c.map_n {
@@ -266,9 +269,9 @@ impl<'a> TextKeys<'a> {
     /// # Safety
     /// The first `rows` lanes of `kv` are initialized, and its dictionary is valid when it has codes.
     unsafe fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
-        match unsafe { SvecSlice::from_raw(kv.r#type, kv.data, rows) }? {
+        match unsafe { SvecSlice::from_raw(kv.ty(), kv.data_mut_ptr(), rows) }? {
             SvecSlice::Dict32(codes) => {
-                let dict = unsafe { DictView::new(&*kv.dict.cast::<CSiftGranuleDict>()) };
+                let dict = unsafe { DictView::new(&*kv.dict_ptr().cast::<CSiftGranuleDict>()) };
                 Some(Self::Codes(codes, dict))
             }
             SvecSlice::StrView(views) => Some(Self::Views(views)),
@@ -302,7 +305,7 @@ unsafe fn compact_str_fits(
     if keys.is_none() && g.sel[..n].iter().any(|&r| unsafe { vec_is_valid(kv, usize::from(r)) }) {
         return Err(SiftError::invariant("invalid compact text vector"));
     }
-    let d_ptr = if kv.r#type == SVEC_DICT32 { kv.dict.cast::<CSiftKeyDict>() } else { ptr::null() };
+    let d_ptr = if kv.ty() == SVEC_DICT32 { kv.dict_ptr().cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
         unsafe { codes_of_part(c, g, kd)? };
@@ -432,8 +435,8 @@ pub unsafe fn sift_rs_group_compact_batch(
     }
     let budget = if g.budget == u64::MAX { u64::MAX } else { g.budget - g.dist_budget };
     let first = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
-    let groups = if c.strm && first.r#type == SVEC_DICT32 {
-        u64::from(u32::from(n).min(unsafe { (*first.dict.cast::<CSiftGranuleDict>()).n }))
+    let groups = if c.strm && first.ty() == SVEC_DICT32 {
+        u64::from(u32::from(n).min(unsafe { (*first.dict_ptr().cast::<CSiftGranuleDict>()).n }))
     } else {
         u64::from(n)
     };
@@ -458,10 +461,10 @@ pub unsafe fn sift_rs_group_compact_batch(
         c.rows += u64::from(n);
         return Ok((0, 1));
     }
-    if c.kw == 1 && c.strk < 0 && first.all_valid && (first.r#type == SVEC_I32 || first.r#type == SVEC_I64) {
-        let is_i32 = first.r#type == SVEC_I32;
-        let data_i32 = first.data.cast::<i32>();
-        let data_u64 = first.data.cast::<u64>();
+    if c.kw == 1 && c.strk < 0 && first.all_valid && (first.ty() == SVEC_I32 || first.ty() == SVEC_I64) {
+        let is_i32 = first.ty() == SVEC_I32;
+        let data_i32 = first.data_mut_ptr().cast::<i32>();
+        let data_u64 = first.data_mut_ptr().cast::<u64>();
         let tab = c.tab;
         let sw = c.sw as usize;
         let mask = c.mask;

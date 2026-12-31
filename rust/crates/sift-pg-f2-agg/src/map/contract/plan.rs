@@ -853,7 +853,7 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
             elem_col_leaf: (*spec.ext).elem.col_leaf.as_ptr(),
             agg_kinds: kinds.as_ptr(),
             agg_fclause: fcl.as_ptr(),
-            ev_is_strview: col >= 0 && mr.ev[col as usize].r#type == SVEC_STRVIEW,
+            ev_is_strview: col >= 0 && mr.ev[col as usize].ty() == SVEC_STRVIEW,
             has_eev: !mr.eev.is_null(),
             enum_direct: (*pb).enum_direct,
             enum_group_col: (*pb).enum_group_col,

@@ -28,7 +28,7 @@ use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_collect, sift_rs_two_hash_probe,
@@ -39,7 +39,6 @@ use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -56,8 +55,8 @@ pub(crate) unsafe fn sift_two_put_int(v: *mut CSiftVec, n: u32, x: i64) -> Resul
     };
     unsafe {
         let nu = n as usize;
-        SvecMut::from_raw(vr.r#type, vr.data, nu + 1)?.write_scalar(nu, x as u64)?;
-        set_valid_bit(vr.valid, n);
+        SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?.write_scalar(nu, x as u64)?;
+        set_valid_bit(vr.valid_mut_ptr(), n);
     }
     Ok(())
 }
@@ -77,9 +76,9 @@ pub(crate) unsafe fn two_preagg_put_attr_val(
             if ((grp.dim_null_mask >> (du as u32)) & 1) != 0 {
                 return Ok(());
             }
-            if (&*v).r#type == TWO_SVEC_STRVIEW {
+            if (&*v).ty() == TWO_SVEC_STRVIEW {
                 sift_agg_preagg_dict_str_vec(v, &pb.dict[du], grp.keys[du], n)?;
-                set_valid_bit((&*v).valid, n);
+                set_valid_bit((&*v).valid_mut_ptr(), n);
             } else {
                 let cd = &*(&(&*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc);
                 let val =
@@ -110,18 +109,18 @@ pub(crate) unsafe fn sift_two_put_payload(
     unsafe {
         let vr = &mut *v;
         let nu = n as usize;
-        let mut dst = SvecMut::from_raw(vr.r#type, vr.data, nu + 1)?;
+        let mut dst = SvecMut::from_raw(vr.ty(), vr.data_mut_ptr(), nu + 1)?;
         if let SvecMut::StrView(xs) = dst {
             let Some(sv) = crate::preagg::elem_month::star_gather_str_one(dim, pay, row1) else {
                 return Ok(());
             };
             xs[nu].write(sv);
-            set_valid_bit(vr.valid, n);
+            set_valid_bit(vr.valid_mut_ptr(), n);
         } else {
             let Some(mut val) = crate::preagg::elem_month::star_gather_bits_one(dim, pay, row1) else {
                 return Ok(());
             };
-            if vr.r#type == TWO_SVEC_DATUM && (&*dim).shape.pcls[pay as usize] == SSC_STR {
+            if vr.ty() == TWO_SVEC_DATUM && (&*dim).shape.pcls[pay as usize] == SSC_STR {
                 let mut nn = [0u64; TWO_VEC_WORDS];
                 sift_star_gather_datum(dim, pay, &row1, 1, &mut val, nn.as_mut_ptr());
                 if (nn[0] & 1) == 0 {
@@ -129,7 +128,7 @@ pub(crate) unsafe fn sift_two_put_payload(
                 }
             }
             dst.write_scalar(nu, val)?;
-            set_valid_bit(vr.valid, n);
+            set_valid_bit(vr.valid_mut_ptr(), n);
         }
         Ok(())
     }
@@ -223,7 +222,7 @@ pub(super) unsafe fn eval_two_jexpr(
         for c in 0..nin {
             valid[c].write([0u64]);
             buf[c].write(CTwoKeyValue::default());
-            let vp = in_v[c].write(CSiftVec {
+            let vp = in_v[c].write(CSiftVec::from_parts(CSiftVecParts {
                 data: buf[c].as_mut_ptr().cast(),
                 valid: valid[c].as_mut_ptr().cast::<u64>(),
                 len: 1,
@@ -233,8 +232,8 @@ pub(super) unsafe fn eval_two_jexpr(
                 typbyval: false,
                 typlen: 0,
                 typid: 0,
-                ..FromZeros::new_zeroed()
-            });
+                ..Default::default()
+            })?);
             let dim = ctx.sp.jexpr[jidx].in_dim[c];
             let idx = ctx.sp.jexpr[jidx].in_idx[c];
             if dim < 0 {
@@ -326,9 +325,11 @@ pub unsafe fn sift_rs_two_preagg_const_keys(ctx: *mut CTwoPreaggCtx, err: *mut S
                 if kp.kind == TWO_KEY_CONST {
                     let c = ext.consts[kp.idx as usize];
                     let mut valid = 0u64;
-                    let mut key = *cr.keyvec[i];
-                    key.data = (&raw mut cr.sp.const_key[i]).cast();
-                    key.valid = &raw mut valid;
+                    let mut key = CSiftVec::from_parts(CSiftVecParts {
+                        data: (&raw mut cr.sp.const_key[i]).cast(),
+                        valid: &raw mut valid,
+                        ..(*cr.keyvec[i]).parts()
+                    })?;
                     let mut isnull = false;
                     let _ = sift_f2pg_two_eval_expr(
                         cr,
@@ -459,11 +460,14 @@ fn extract_spine_key(
 ) -> Result<bool, SiftError> {
     unsafe {
         let kp = (&*ctx.ext).spine_keys[s];
-        let mut tmp: CSiftVec = FromZeros::new_zeroed();
-        tmp.data = core::ptr::from_mut(val).cast();
-        tmp.valid = ok as *mut u64;
-        tmp.dense = true;
-        tmp.r#type = vtype;
+        let mut tmp = CSiftVec::from_parts(CSiftVecParts {
+            data: core::ptr::from_mut(val).cast(),
+            valid: ok as *mut u64,
+            dense: true,
+            r#type: vtype,
+            ..Default::default()
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(vtype));
         *ok = 0;
         match kp.kind {
             TWO_KEY_RDIM_PAY => {
@@ -555,7 +559,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 let typid = sift_f2pg_two_tupdesc_atttypid(ext.arm_desc.cast(), att);
                 let vt = match kp.kind {
                     TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => sift_agg_vec_type_of(typid),
-                    TWO_KEY_ELEM => ctx.ev[kp.idx as usize].r#type,
+                    TWO_KEY_ELEM => ctx.ev[kp.idx as usize].ty(),
                     TWO_KEY_RDIM_PAY => {
                         sift_agg_preagg_star_vec_type((&*(&*ctx.u).pipe).dim[ctx.range_dim as usize], kp.idx)
                     }

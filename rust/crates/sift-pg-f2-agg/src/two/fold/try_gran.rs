@@ -120,11 +120,11 @@ impl RsTwoFoldHost<'_> {
                 }
             }
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
-                opt_slice_mut(self.ctx.ev[c].valid, TWO_VEC_WORDS).fill(0);
+                opt_slice_mut(self.ctx.ev[c].valid_mut_ptr(), TWO_VEC_WORDS).fill(0);
             }
             for i in 0..(&*self.ctx.outer_spec).keys.len() {
-                if !self.ctx.kv_buf[i].valid.is_null() {
-                    opt_slice_mut(self.ctx.kv_buf[i].valid, TWO_VEC_WORDS).fill(0);
+                if !self.ctx.kv_buf[i].valid_mut_ptr().is_null() {
+                    opt_slice_mut(self.ctx.kv_buf[i].valid_mut_ptr(), TWO_VEC_WORDS).fill(0);
                 }
                 if self.ctx.rpay[i] >= 0 {
                     self.ctx.rvec[i].all_valid = false;
@@ -139,10 +139,21 @@ impl RsTwoFoldHost<'_> {
     unsafe fn prep_batch_sel(&mut self, n: u32, bs: &mut CSiftBatchSel) {
         unsafe {
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
-                self.ctx.ev[c].len = n as u16;
+                if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                    len: n as u16,
+                    ..self.ctx.ev[c].parts()
+                }) {
+                    self.ctx.ev[c] = v;
+                }
             }
             for i in 0..(&*self.ctx.outer_spec).keys.len() {
-                (&mut *self.ctx.keyvec[i]).len = n as u16;
+                let kv = &mut *self.ctx.keyvec[i];
+                if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                    len: n as u16,
+                    ..kv.parts()
+                }) {
+                    *kv = v;
+                }
             }
             *bs = FromZeros::new_zeroed();
             bs.n_raw = n as u16;
@@ -216,7 +227,7 @@ impl RsTwoFoldHost<'_> {
                     grp.keys[d as usize],
                     n,
                 )?;
-                set_valid_bit(self.ctx.ev[c].valid, n);
+                set_valid_bit(self.ctx.ev[c].valid_mut_ptr(), n);
             }
             if !self.ctx.ext.is_null() {
                 let use_cached_period = self.period_cache.active();
@@ -250,14 +261,14 @@ impl RsTwoFoldHost<'_> {
                     continue;
                 }
                 let d = self.ctx.pb.cdim[c as usize];
-                if self.ctx.kv_buf[i].r#type != TWO_SVEC_I32 || ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
+                if self.ctx.kv_buf[i].ty() != TWO_SVEC_I32 || ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
                 }
                 ptr::write_unaligned(
-                    self.ctx.kv_buf[i].data.cast::<i32>().add(n as usize),
+                    self.ctx.kv_buf[i].data_mut_ptr().cast::<i32>().add(n as usize),
                     grp.keys[d as usize] as i32,
                 );
-                set_valid_bit(self.ctx.kv_buf[i].valid, n);
+                set_valid_bit(self.ctx.kv_buf[i].valid_mut_ptr(), n);
             }
             if self.ctx.has_period_row {
                 if self.period_cache.active() {
@@ -319,7 +330,12 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 );
             } else {
                 for fg in &mut self.fused_dist {
-                    fg.vec.len = n as u16;
+                    if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        len: n as u16,
+                        ..fg.vec.parts()
+                    }) {
+                        fg.vec = v;
+                    }
                     set_argvec(self.ctx, &fg.aggs, &raw mut fg.vec);
                 }
                 let _ = sift_rs_cells_update_with_dist(SiftRsCellsUpdateWithDistArgs {
@@ -340,7 +356,12 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         unsafe {
             let mut bs = FromZeros::new_zeroed();
             self.prep_batch_sel(n, &mut bs);
-            self.ctx.dv.len = n as u16;
+            if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                len: n as u16,
+                ..self.ctx.dv.parts()
+            }) {
+                self.ctx.dv = v;
+            }
             let dv_ptr = &raw mut self.ctx.dv;
             set_argvec(self.ctx, aggs, dv_ptr);
             if bs.n_active > 0 {
@@ -536,15 +557,15 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 let nkeys = (&*self.ctx.outer_spec).keys.len();
                 for k in 0..nkeys {
                     let v = &mut *self.ctx.keyvec[k];
-                    if !get_valid_bit(v.valid, n) {
+                    if !get_valid_bit(v.valid_mut_ptr(), n) {
                         continue;
                     }
-                    let spread = SvecMut::from_raw(v.r#type, v.data, (n + take) as usize)
+                    let spread = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), (n + take) as usize)
                         .and_then(|mut dst| (n + 1..n + take).try_for_each(|r| dst.copy_lane(n as usize, r as usize)));
                     if result_to_status(self.err, spread) != SiftStatus::Ok {
                         return;
                     }
-                    (n + 1..n + take).for_each(|r| set_valid_bit(v.valid, r));
+                    (n + 1..n + take).for_each(|r| set_valid_bit(v.valid_mut_ptr(), r));
                 }
             }
             let val_sl = opt_slice(vals, take as usize);
@@ -553,7 +574,15 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
     }
     fn dist_set_vtype(&mut self, vtype: u32) {
-        self.ctx.dv.r#type = vtype;
+        // SAFETY: `self.ctx.dv` holds a pre-allocated buffer; only its type tag is updated.
+        if let Ok(v) = unsafe {
+            sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                r#type: vtype,
+                ..self.ctx.dv.parts()
+            })
+        } {
+            self.ctx.dv = v;
+        }
     }
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64> {
         unsafe {

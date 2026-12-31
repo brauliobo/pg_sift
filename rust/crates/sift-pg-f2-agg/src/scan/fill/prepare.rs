@@ -351,13 +351,16 @@ pub(crate) unsafe fn fold_prepare_impl(
                         let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
                         let cr = &mut *c;
                         cr.valid.fill(0);
-                        cr.vec.data = buf.cast();
-                        cr.vec.valid = cr.valid.as_mut_ptr();
-                        cr.vec.nan = ptr::null_mut();
-                        cr.vec.all_valid = false;
-                        cr.vec.len = nu as u16;
-                        cr.vec.dense = true;
-                        cr.vec.sel = ptr::null_mut();
+                        cr.vec = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                            data: buf.cast(),
+                            valid: cr.valid.as_mut_ptr(),
+                            nan: ptr::null(),
+                            all_valid: false,
+                            len: nu as u16,
+                            dense: true,
+                            sel: ptr::null_mut(),
+                            ..cr.vec.parts()
+                        })?;
                         continue;
                     }
                     ensure_col_leaves_impl(s, i as i32, gated.as_ptr(), true)?;

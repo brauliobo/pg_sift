@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftVxOut;
 use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::value_cache::{ValueCache, ValueKey};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, make_strview};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts, make_strview};
 use sift_pg_base::abi::sift_types::SiftGranuleDict;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
@@ -45,7 +45,7 @@ impl<'a> Evaluation<'a> {
         // SAFETY: the caller passes one vector pointer for each input, and the cache lives as long as `x`.
         let (inputs, detoasts_input) = unsafe {
             let inputs = opt_slice(inputs, (x.nin.max(0) as usize).min(MAX_COLS));
-            let native = |v: &*const CSiftVec| matches!((**v).r#type, SVEC_STRVIEW | SVEC_DICT32);
+            let native = |v: &*const CSiftVec| matches!((**v).ty(), SVEC_STRVIEW | SVEC_DICT32);
             let text = x.val_cache.as_ref().is_some_and(ValueCache::is_text);
             (inputs, text && inputs.first().is_some_and(|v| !native(v)))
         };
@@ -114,9 +114,14 @@ impl<'a> Evaluation<'a> {
         let (v, row) = (self.input(0), usize::from(r));
         if !text {
             // SAFETY: `new` requires values for every row that is evaluated.
-            return Ok(Some(ValueKey::Int(match v.r#type {
-                SVEC_I32 => i64::from(unsafe { v.data.cast::<i32>().add(row).read_unaligned() }),
-                SVEC_I64 => unsafe { v.data.cast::<i64>().add(row).read_unaligned() },
+            let val = match v.ty() {
+                SVEC_I32 | SVEC_I64 => unsafe {
+                    if v.ty() == SVEC_I32 {
+                        i64::from(v.data_mut_ptr().cast::<i32>().add(row).read_unaligned())
+                    } else {
+                        v.data_mut_ptr().cast::<i64>().add(row).read_unaligned()
+                    }
+                },
                 _ => {
                     let val = self.first_input_datum(r)?.0;
                     match self.x.inputs[0].typid {
@@ -125,14 +130,18 @@ impl<'a> Evaluation<'a> {
                         _ => val as i64,
                     }
                 }
-            })));
+            };
+            return Ok(Some(ValueKey::Int(val)));
         }
-        let bytes: &'a [u8] = match v.r#type {
+        let bytes: &'a [u8] = match v.ty() {
             // SAFETY: as above; the bytes of a view and of a dictionary live as long as the vector.
-            SVEC_STRVIEW => unsafe { (*v.data.cast::<CSiftStrView>().add(row)).as_bytes() },
-            SVEC_DICT32 => unsafe {
-                let dict = &*v.dict.cast::<SiftGranuleDict>();
-                dict.value(v.data.cast::<u32>().add(row).read_unaligned())
+            SVEC_STRVIEW | SVEC_DICT32 => unsafe {
+                if v.ty() == SVEC_STRVIEW {
+                    (*v.data_mut_ptr().cast::<CSiftStrView>().add(row)).as_bytes()
+                } else {
+                    let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
+                    dict.value(v.data_mut_ptr().cast::<u32>().add(row).read_unaligned())
+                }
             },
             _ => {
                 let cx = executor::tuple_memory(self.x.econtext.cast());
@@ -195,20 +204,20 @@ impl ExprEvalHost for Evaluation<'_> {
     }
     fn vec_valid_at(&self, in_idx: usize, r: u16) -> bool {
         let v = self.input(in_idx);
-        v.all_valid || bit(v.valid, r)
+        v.all_valid || bit(v.valid_mut_ptr(), r)
     }
     fn vec_nan_at(&self, in_idx: usize, r: u16) -> bool {
-        bit(self.input(in_idx).nan, r)
+        bit(self.input(in_idx).nan_ptr(), r)
     }
     fn vec_valid_word(&self, in_idx: usize, w: usize) -> u64 {
         let v = self.input(in_idx);
         if v.all_valid {
             u64::MAX
-        } else if v.valid.is_null() {
+        } else if v.valid_mut_ptr().is_null() {
             0
         } else {
             // SAFETY: the bitmap has a bit for each row of a batch.
-            unsafe { *v.valid.add(w) }
+            unsafe { *v.valid_mut_ptr().add(w) }
         }
     }
     fn coal_eval_vec_row(&mut self, in_idx: usize, r: u16, nan: bool) -> Result<u64, SiftError> {
@@ -218,7 +227,7 @@ impl ExprEvalHost for Evaluation<'_> {
         // SAFETY: the result context lives as long as the expression.
         let _mcxt = unsafe { PgMcxtGuard::switch(self.x.result_cx.cast()) };
         let val = if nan { executor::numeric_nan()? } else { self.native_datum(in_idx, r)? };
-        if self.input(in_idx).r#type == SVEC_DATUM {
+        if self.input(in_idx).ty() == SVEC_DATUM {
             return executor::copy_datum(val, 0, self.typlen());
         }
         Ok(val)
@@ -226,8 +235,8 @@ impl ExprEvalHost for Evaluation<'_> {
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
         let v = self.input(in_idx);
         let copied =
-            matches!(v.r#type, SVEC_STRVIEW | SVEC_DICT32 | SVEC_F64 | SVEC_I64 | SVEC_I32 | SVEC_BOOL | SVEC_DATUM);
-        v.nan.is_null() && if self.x.res_native { copied } else { v.r#type == SVEC_DATUM && v.typid == self.x.restype }
+            matches!(v.ty(), SVEC_STRVIEW | SVEC_DICT32 | SVEC_F64 | SVEC_I64 | SVEC_I32 | SVEC_BOOL | SVEC_DATUM);
+        v.nan_ptr().is_null() && if self.x.res_native { copied } else { v.ty() == SVEC_DATUM && v.typid == self.x.restype }
     }
     fn coal_put_const_batch(&mut self, val: u64, mask: &[u64], nw: usize) -> Result<(), SiftError> {
         rows_of(&mask[..nw]).try_for_each(|r| self.put_row(val, r))
@@ -237,10 +246,10 @@ impl ExprEvalHost for Evaluation<'_> {
     }
     fn coal_put_vec_word(&mut self, in_idx: usize, take: u64, w: u16) -> Result<(), SiftError> {
         let v = self.input(in_idx);
-        if v.r#type == SVEC_DATUM {
+        if v.ty() == SVEC_DATUM {
             return word_rows(usize::from(w), take).try_for_each(|r| {
                 // SAFETY: `new` requires values for every row that is evaluated.
-                let val = unsafe { v.data.cast::<usize>().add(r).read_unaligned() };
+                let val = unsafe { v.data_mut_ptr().cast::<usize>().add(r).read_unaligned() };
                 self.put_row(val as u64, r as u16)
             });
         }
@@ -392,7 +401,7 @@ unsafe fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: *mut u8) {
         (first, rows, take): (usize, usize, u64),
         conv: impl FnMut(S) -> D,
     ) {
-        let values: *const S = v.data.cast();
+        let values: *const S = v.data_mut_ptr().cast();
         // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides.
         let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.cast(), rows)) };
         scatter_masked_slice(src, dst, first, take, conv);
@@ -400,10 +409,10 @@ unsafe fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: *mut u8) {
     let rows = (first, rows, take);
     // SAFETY: the type tag of the vector names the type of its values.
     unsafe {
-        match v.r#type {
+        match v.ty() {
             SVEC_STRVIEW => copy::<CSiftStrView, _>(v, out, rows, |x| x),
             SVEC_DICT32 => {
-                let dict = &*v.dict.cast::<SiftGranuleDict>();
+                let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
                 copy::<u32, _>(v, out, rows, |code| make_strview(dict.value(code)));
             }
             SVEC_F64 => copy::<f64, _>(v, out, rows, |x| x),
@@ -423,20 +432,25 @@ pub(super) fn publish_result(
     out: &mut CSiftVxOut,
 ) {
     let native = x.res_native;
-    out.vec = CSiftVec {
-        data: out.data,
-        valid: out.valid.as_mut_ptr(),
-        sel: ptr::null_mut(),
-        len: sel.n_raw,
-        all_valid,
-        dense: true,
-        r#type: if native { res_vec_type } else { SVEC_DATUM },
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: if native { 0 } else { x.restype },
-        typlen: x.res_typlen,
-        typbyval: x.res_typbyval,
+    let r#type = if native { res_vec_type } else { SVEC_DATUM };
+    // SAFETY: `out.data` and `out.valid` are initialized for `sel.n_raw` lanes by the caller.
+    out.vec = unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: out.data,
+            valid: out.valid.as_mut_ptr(),
+            sel: ptr::null_mut(),
+            len: sel.n_raw,
+            all_valid,
+            dense: true,
+            r#type,
+            scale: 0,
+            dict: ptr::null(),
+            nan: ptr::null(),
+            typid: if native { 0 } else { x.restype },
+            typlen: x.res_typlen,
+            typbyval: x.res_typbyval,
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(r#type))
     };
 }
 /// Leaves the value of row `r` in `x`.

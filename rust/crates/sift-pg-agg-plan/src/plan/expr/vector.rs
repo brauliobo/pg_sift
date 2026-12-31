@@ -8,7 +8,6 @@ use crate::plan::consts::{
     VEXPR_NEG_ID as VEXPR_NEG, VEXPR_SUB_ID as VEXPR_SUB,
 };
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::agg::SVEC_DICT32;
 use sift_agg_vexpr::ext::{
     SubstrPlan, cmp_bytes_with_op, concat_strict_valid, copy_valid_masked, drop_dead_valid, like_ascii_ic,
@@ -16,14 +15,14 @@ use sift_agg_vexpr::ext::{
 };
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::make_strview;
-use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_sys::pg::pg_mblen;
 use sift_shred::has_high_byte;
 const E_SUBSTR: u8 = 9;
 #[inline]
 fn vec_valid_opt(v: &CSiftVec, nw: usize) -> Option<&[u64]> {
-    if v.all_valid || v.valid.is_null() { None } else { Some(unsafe { opt_slice(v.valid, nw) }) }
+    if v.all_valid || v.valid_mut_ptr().is_null() { None } else { Some(unsafe { opt_slice(v.valid_mut_ptr(), nw) }) }
 }
 #[inline]
 fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
@@ -38,21 +37,21 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
         let nw = words_for_rows(n);
         let tail = tail_mask_u16(n);
         let out = {
-            let ptr: *mut CSiftStrView = dst.data.cast();
+            let ptr: *mut CSiftStrView = dst.data_mut_ptr().cast();
             opt_slice_mut(ptr, n as usize)
         };
         dst.all_valid = s.all_valid;
         if s.all_valid {
-            dst.valid = ptr::null_mut();
+            dst.clear_valid();
         } else {
-            let (dv, sv) = (opt_slice_mut(dst.valid, nw), opt_slice(s.valid, nw));
+            let (dv, sv) = (opt_slice_mut(dst.valid_mut_ptr(), nw), opt_slice(s.valid_mut_ptr(), nw));
             copy_valid_masked(dv, sv, n);
         }
-        if s.r#type == SVEC_DICT32 || !s.dict.is_null() {
+        if s.ty() == SVEC_DICT32 || !s.dict_ptr().is_null() {
             let (dict, codes, s_valid) = (
-                &*s.dict.cast::<CSiftGranuleDict>(),
+                &*s.dict_ptr().cast::<CSiftGranuleDict>(),
                 {
-                    let ptr: *const u32 = s.data.cast();
+                    let ptr: *const u32 = s.data_mut_ptr().cast();
                     opt_slice(ptr, n as usize)
                 },
                 vec_valid_opt(s, nw),
@@ -67,7 +66,7 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
             }
         } else if n > 0 {
             let src_views = {
-                let ptr: *const CSiftStrView = s.data.cast();
+                let ptr: *const CSiftStrView = s.data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
             out.copy_from_slice(src_views);
@@ -77,10 +76,9 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
 pub unsafe fn vx_ext_load_str_const(d: *mut CSiftVec, sv: *const CSiftStrView, n: u16) {
     unsafe {
         let (dst, val) = (&mut *d, *sv);
-        dst.all_valid = true;
-        dst.valid = ptr::null_mut();
+        dst.clear_valid();
         let out = {
-            let ptr: *mut CSiftStrView = dst.data.cast();
+            let ptr: *mut CSiftStrView = dst.data_mut_ptr().cast();
             opt_slice_mut(ptr, n as usize)
         };
         out.fill(val);
@@ -151,8 +149,9 @@ pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: &CVexprFa
         let nw = words_for_rows(n);
         let (sv, out) = (vec_valid_opt(dst, nw), opt_slice_mut(buf, nw));
         drop_dead_valid(sv, out, fail.row, n);
-        dst.valid = buf;
-        dst.all_valid = false;
+        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { valid: buf, all_valid: false, ..dst.parts() }) {
+            *dst = v;
+        }
     }
 }
 pub unsafe fn sift_rs_vx_cmp_str_byte(
@@ -171,7 +170,7 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         let n_u = n as usize;
         let (av_vec, av, a_valid, bv, b_valid, bc_bytes, act_s, out_s) = {
             let av_s = {
-                let ptr: *const CSiftStrView = av_v.data.cast();
+                let ptr: *const CSiftStrView = av_v.data_mut_ptr().cast();
                 opt_slice(ptr, n_u)
             };
             let a_val = vec_valid_opt(av_v, nw);
@@ -181,7 +180,7 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
                 let bv_v = &*b;
                 (
                     {
-                        let ptr: *const CSiftStrView = bv_v.data.cast();
+                        let ptr: *const CSiftStrView = bv_v.data_mut_ptr().cast();
                         opt_slice(ptr, n_u)
                     },
                     vec_valid_opt(bv_v, nw),
@@ -221,23 +220,23 @@ pub unsafe fn sift_rs_vx_str_substr(
         let n_u = n as usize;
         let (inp, st, ln, out, chk_s, fail) = (
             {
-                let ptr: *const CSiftStrView = a.data.cast();
+                let ptr: *const CSiftStrView = a.data_mut_ptr().cast();
                 opt_slice(ptr, n_u)
             },
             {
-                let ptr: *const i32 = start.data.cast();
+                let ptr: *const i32 = start.data_mut_ptr().cast();
                 opt_slice(ptr, n_u)
             },
             if has_cnt {
                 {
-                    let ptr: *const i32 = cnt.data.cast();
+                    let ptr: *const i32 = cnt.data_mut_ptr().cast();
                     opt_slice(ptr, n_u)
                 }
             } else {
                 &[]
             },
             {
-                let ptr: *mut CSiftStrView = (*d).data.cast();
+                let ptr: *mut CSiftStrView = (*d).data_mut_ptr().cast();
                 opt_slice_mut(ptr, n_u)
             },
             opt_slice(chk, nw),
@@ -306,16 +305,15 @@ pub unsafe fn sift_rs_vx_concat_valid(dst: &mut CSiftVec, av: &CSiftVec, bv: &CS
         if strict {
             dst.all_valid = av.all_valid && bv.all_valid;
             if dst.all_valid {
-                dst.valid = ptr::null_mut();
+                dst.clear_valid();
             } else {
                 let nw = words_for_rows(n);
                 let (a_val, b_val, d_val) =
-                    (vec_valid_opt(av, nw), vec_valid_opt(bv, nw), opt_slice_mut(dst.valid, nw));
+                    (vec_valid_opt(av, nw), vec_valid_opt(bv, nw), opt_slice_mut(dst.valid_mut_ptr(), nw));
                 concat_strict_valid(a_val, b_val, d_val, n);
             }
         } else {
-            dst.all_valid = true;
-            dst.valid = ptr::null_mut();
+            dst.clear_valid();
         }
     }
 }

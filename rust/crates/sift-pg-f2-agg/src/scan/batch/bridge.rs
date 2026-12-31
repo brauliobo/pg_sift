@@ -26,7 +26,7 @@ use sift_pg_agg_exec::inset::CSiftAggInSet;
 pub(crate) use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 use sift_pg_agg_exec::sip::sift_sip_probe_granule;
 use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
-use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::{CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
@@ -228,7 +228,7 @@ pub(crate) struct CF2Src {
     pub(super) par_have_px: bool,
 }
 #[inline]
-pub(crate) const fn agg_in_vec(
+pub(crate) fn agg_in_vec(
     ic: &CSiftAggInCol,
     data: *mut u8,
     valid: *mut u64,
@@ -238,20 +238,24 @@ pub(crate) const fn agg_in_vec(
     typbyval: bool,
 ) -> CSiftVec {
     let datum = ic.r#type == SVEC_DATUM;
-    CSiftVec {
-        data: data.cast(),
-        valid,
-        sel: ptr::null_mut(),
-        len: n,
-        all_valid: false,
-        dense: true,
-        r#type: ic.r#type,
-        scale: ic.scale,
-        nan,
-        dict: ptr::null(),
-        typid: if datum { ic.typid } else { 0 },
-        typlen: if datum { typlen } else { 0 },
-        typbyval: datum && typbyval,
+    // SAFETY: caller provides `data`, `valid`, and `nan` covering `n` rows of `ic.r#type`.
+    unsafe {
+        CSiftVec::from_parts(CSiftVecParts {
+            data: data.cast(),
+            valid,
+            sel: ptr::null_mut(),
+            len: n,
+            all_valid: false,
+            dense: true,
+            r#type: ic.r#type,
+            scale: ic.scale,
+            nan,
+            dict: ptr::null(),
+            typid: if datum { ic.typid } else { 0 },
+            typlen: if datum { typlen } else { 0 },
+            typbyval: datum && typbyval,
+        })
+        .unwrap_or_else(|_| CSiftVec::empty_typed(ic.r#type))
     }
 }
 pub(crate) unsafe fn morsel_next_impl(

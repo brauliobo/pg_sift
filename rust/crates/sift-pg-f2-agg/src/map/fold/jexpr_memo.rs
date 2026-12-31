@@ -23,10 +23,10 @@ fn type_hashable(t: u32) -> bool {
 unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
         true
-    } else if v.valid.is_null() {
+    } else if v.valid_mut_ptr().is_null() {
         false
     } else {
-        ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
+        ((unsafe { *v.valid_mut_ptr().add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
 
@@ -102,8 +102,8 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
 
 unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) -> Result<(), SiftError> {
     let n = usize::from(bs.n_raw);
-    let mut data = unsafe { SvecMut::from_raw(out.r#type, out.data, n) }?;
-    let fast_valid = (out.all_valid || out.valid.is_null()) && out.nan.is_null();
+    let mut data = unsafe { SvecMut::from_raw(out.ty(), out.data_mut_ptr(), n) }?;
+    let fast_valid = (out.all_valid || out.valid_mut_ptr().is_null()) && out.nan_ptr().is_null();
     if bs.all_active && fast_valid {
         for (r, &ds) in dup_src[..n].iter().enumerate() {
             let src = usize::from(ds);
@@ -126,19 +126,19 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
                 continue;
             }
             unsafe {
-                if !out.all_valid && !out.valid.is_null() {
-                    let sv = ((*out.valid.add(src >> 6) >> (src & 63)) & 1) != 0;
+                if !out.all_valid && !out.valid_mut_ptr().is_null() {
+                    let sv = ((*out.valid_mut_ptr().add(src >> 6) >> (src & 63)) & 1) != 0;
                     if sv {
-                        *out.valid.add(r >> 6) |= 1u64 << (r & 63);
+                        *out.valid_mut_ptr().add(r >> 6) |= 1u64 << (r & 63);
                         data.copy_lane(src, r)?;
                     }
                 } else {
                     data.copy_lane(src, r)?;
                 }
-                if !out.nan.is_null() {
-                    let sn = ((*out.nan.add(src >> 6) >> (src & 63)) & 1) != 0;
+                if !out.nan_ptr().is_null() {
+                    let sn = ((*out.nan_ptr().add(src >> 6) >> (src & 63)) & 1) != 0;
                     if sn {
-                        *out.nan.cast_mut().add(r >> 6) |= 1u64 << (r & 63);
+                        *out.nan_ptr().cast_mut().add(r >> 6) |= 1u64 << (r & 63);
                     }
                 }
             }
@@ -181,7 +181,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(m: *mut CMapPreagg, bs: *const CSiftBatc
             let can_memo = n_active >= 4
                 && nin > 0
                 && nin <= MAX_MEMO_INS
-                && ins[..nin].iter().all(|&vp| !vp.is_null() && (*vp).nan.is_null() && type_hashable((*vp).r#type));
+                && ins[..nin].iter().all(|&vp| !vp.is_null() && (*vp).nan_ptr().is_null() && type_hashable((*vp).ty()));
             if !can_memo {
                 crate::common::or_err(
                     err,

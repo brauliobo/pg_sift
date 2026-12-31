@@ -88,14 +88,14 @@ unsafe fn fill_native_key(c: &mut CAggCol, head: &CColView, off: c_int, n: c_int
                     c.nan[w] |= 1u64 << b;
                 }
             } else if num {
-                ptr::write_unaligned(v.data.cast::<i64>().add(i), *head.i.add(r));
+                ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(i), *head.i.add(r));
             } else {
                 let sp = (*head.s.add(r)).cast::<u8>();
                 let mut hi_b = [0u8; 8];
                 let mut lo_b = [0u8; 8];
                 sift_pg_base::guard::copy_opt(sp, hi_b.as_mut_ptr(), 8);
                 sift_pg_base::guard::copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
-                *v.data.cast::<[u64; 2]>().add(i) = [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
+                *v.data_mut_ptr().cast::<[u64; 2]>().add(i) = [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
             }
             if !isnull {
                 c.valid[w] |= 1u64 << b;
@@ -104,14 +104,19 @@ unsafe fn fill_native_key(c: &mut CAggCol, head: &CColView, off: c_int, n: c_int
         }) {
             return false;
         }
-        v.r#type = if num { SVEC_NUM64 } else { SVEC_UUID };
-        v.scale = i16::from(def.scale);
-        v.nan = if num { c.nan.as_ptr() } else { ptr::null() };
-        v.valid = c.valid.as_mut_ptr();
-        v.all_valid = false;
-        v.len = n as u16;
-        v.dense = true;
-        v.sel = ptr::null_mut();
+        if let Ok(next) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            r#type: if num { SVEC_NUM64 } else { SVEC_UUID },
+            scale: i16::from(def.scale),
+            nan: if num { c.nan.as_ptr() } else { ptr::null() },
+            valid: c.valid.as_mut_ptr(),
+            all_valid: false,
+            len: n as u16,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..v.parts()
+        }) {
+            *v = next;
+        }
         true
     }
 }
@@ -147,7 +152,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
             return;
         }
         let v = &mut c.vec;
-        let out = v.data.cast::<usize>();
+        let out = v.data_mut_ptr().cast::<usize>();
         let kind: c_int = if c.is_table {
             1
         } else if c.json && c.typid == JSONBOID {
@@ -195,13 +200,18 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         if !ok_all {
             return;
         }
-        v.r#type = SVEC_DATUM;
-        v.valid = c.valid.as_mut_ptr();
-        v.nan = ptr::null();
-        v.all_valid = false;
-        v.len = n as u16;
-        v.dense = true;
-        v.sel = ptr::null_mut();
+        if let Ok(next) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+            r#type: SVEC_DATUM,
+            valid: c.valid.as_mut_ptr(),
+            nan: ptr::null(),
+            all_valid: false,
+            len: n as u16,
+            dense: true,
+            sel: ptr::null_mut(),
+            ..v.parts()
+        }) {
+            *v = next;
+        }
     }
 }
 pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_int) -> *mut c_int {

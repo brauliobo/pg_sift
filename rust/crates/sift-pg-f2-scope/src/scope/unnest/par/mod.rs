@@ -6,7 +6,7 @@ use crate::host::{
     sift_gather_width, sift_par_group_create, sift_par_pool_threads, sift_par_unnest_shape, sift_rs_par_run,
 };
 use crate::shared::{
-    CParCfg, CParOps, CSiftAggSpec, CSiftF2ElemStream, CSiftParGroupHooks, CSiftParWordShape, CSiftVec,
+    CParCfg, CParOps, CSiftAggSpec, CSiftF2ElemStream, CSiftParGroupHooks, CSiftParWordShape, CSiftVec, CSiftVecParts,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -89,28 +89,35 @@ impl UnParState {
             if es.child_type[c] == SVEC_DICT32 && !es.child_dict[c].is_null() {
                 continue;
             }
-            let v = CSiftVec {
-                data: es.child_data[c] as *mut _,
-                valid: es.child_valid[c].cast_mut(),
-                sel: ptr::null_mut(),
-                len: 0,
-                all_valid: false,
-                dense: true,
-                r#type: self.types[self.ncols + c],
-                scale: 0,
-                dict: ptr::null(),
-                nan: ptr::null(),
-                typid: 0,
-                typlen: 0,
-                typbyval: false,
+            // SAFETY: `es.child_data[c]` and `es.child_valid[c]` belong to the live batch; `len = 0`.
+            let v = unsafe {
+                CSiftVec::from_parts(CSiftVecParts {
+                    data: es.child_data[c] as *mut _,
+                    valid: es.child_valid[c].cast_mut(),
+                    sel: ptr::null_mut(),
+                    len: 0,
+                    all_valid: false,
+                    dense: true,
+                    r#type: self.types[self.ncols + c],
+                    scale: 0,
+                    dict: ptr::null(),
+                    nan: ptr::null(),
+                    typid: 0,
+                    typlen: 0,
+                    typbyval: false,
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(self.types[self.ncols + c]))
             };
             bytes += string_bytes(&v, elem);
         }
         bytes
     }
     fn next_chunk(&mut self, chunk: &mut UnChunk) -> bool {
-        let b = unsafe { &*self.cursor.batch };
-        let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
+        // SAFETY: `self.cursor.batch` and its element stream stay live for this batch.
+        let (b, es) = unsafe {
+            let b = &*self.cursor.batch;
+            (b, &*b.elem.cast::<CSiftF2ElemStream>())
+        };
         let n = u32::from(b.n);
         let mut bytes = 0usize;
         let mut progress = false;
@@ -225,11 +232,11 @@ impl UnParState {
             for (i, src_col) in sift_pg_base::guard::opt_slice(self.cursor.cols, self.ncols).iter().enumerate() {
                 let w = self.widths[i];
                 sift_pg_base::guard::copy_opt(
-                    src_col.data.cast::<u8>(),
+                    src_col.data_mut_ptr().cast::<u8>(),
                     sl.base.data[i].cast::<u8>(),
                     (n as usize) * w,
                 );
-                sl.base.col[i] = CSiftVec {
+                sl.base.col[i] = CSiftVec::from_parts(CSiftVecParts {
                     data: sl.base.data[i].cast(),
                     valid: sl.base.valid[i],
                     sel: ptr::null_mut(),
@@ -243,13 +250,14 @@ impl UnParState {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                };
+                })
+                .unwrap_or_else(|_| CSiftVec::empty_typed(self.types[i]));
                 let dst_words = (n as usize).div_ceil(64) + 1;
                 let dst_sl = sift_pg_base::guard::opt_slice_mut(sl.base.valid[i], dst_words);
-                let src_sl = if src_col.valid.is_null() {
+                let src_sl = if src_col.valid_mut_ptr().is_null() {
                     None
                 } else {
-                    Some(crate::guard::opt_slice(src_col.valid, (n as usize).div_ceil(64)))
+                    Some(crate::guard::opt_slice(src_col.valid_mut_ptr(), (n as usize).div_ceil(64)))
                 };
                 copy_valid_bits(dst_sl, src_sl, src_col.all_valid, 0, n as usize);
             }

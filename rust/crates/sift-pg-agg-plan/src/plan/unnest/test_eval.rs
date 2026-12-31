@@ -36,7 +36,7 @@ use sift_pg_agg_abi::agg::{
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
-use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_agg_abi::vector::{CSiftVec, CSiftVecParts};
 use sift_pg_sys::pg::OpExpr;
 use sift_vec::VEC_LEN;
 #[repr(C)]
@@ -252,21 +252,21 @@ unsafe fn eval_step_cb(
                 let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {
                     let e = &crate::guard::opt_slice(ev, st.pcol[i] as usize + 1)[st.pcol[i] as usize];
-                    in_v[i] = CSiftVec {
-                        data: e.data.byte_add(at as usize * sift_gather_width(e.r#type)).cast(),
-                        valid: e.valid.add((at / 64) as usize),
+                    in_v[i] = CSiftVec::from_parts(CSiftVecParts {
+                        data: e.data_mut_ptr().byte_add(at as usize * sift_gather_width(e.ty())).cast(),
+                        valid: e.valid_mut_ptr().add((at / 64) as usize),
                         sel: ptr::null_mut(),
                         len: cnt as u16,
                         all_valid: false,
                         dense: true,
-                        r#type: e.r#type,
+                        r#type: e.ty(),
                         scale: 0,
                         dict: ptr::null(),
                         nan: ptr::null(),
                         typid: 0,
                         typlen: 0,
                         typbyval: false,
-                    };
+                    })?;
                     inp[i] = &raw const in_v[i];
                 }
                 pgexpr_eval(st.pg, inp.as_ptr(), &bs)?;
@@ -287,11 +287,16 @@ unsafe fn eval_step_cb(
                 let mut bits = [0u64; SIFT_VEC_WORDS];
                 for v in 0..st.nvec as usize {
                     let e = &crate::guard::opt_slice(ev, st.ecol[v] as usize + 1)[st.ecol[v] as usize];
-                    ee.r#in[v] = *e;
-                    ee.r#in[v].data = e.data.byte_add(at as usize * sift_gather_width(e.r#type)).cast();
-                    ee.r#in[v].valid =
-                        if e.valid.is_null() { ptr::null_mut() } else { e.valid.add((at / 64) as usize) };
-                    ee.r#in[v].len = cnt as u16;
+                    ee.r#in[v] = CSiftVec::from_parts(CSiftVecParts {
+                        data: e.data_mut_ptr().byte_add(at as usize * sift_gather_width(e.ty())).cast(),
+                        valid: if e.valid_mut_ptr().is_null() {
+                            ptr::null_mut()
+                        } else {
+                            e.valid_mut_ptr().add((at / 64) as usize)
+                        },
+                        len: cnt as u16,
+                        ..e.parts()
+                    })?;
                 }
                 sift_clause_eval(&st.clause, ee.inp.as_ptr(), cnt, ptr::null(), bits.as_mut_ptr());
                 for (word, mask) in crate::guard::opt_slice_mut(chunk, words).iter_mut().zip(bits) {

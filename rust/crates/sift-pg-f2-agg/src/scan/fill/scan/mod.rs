@@ -117,13 +117,14 @@ pub(crate) unsafe fn bin_keys_impl(s: *mut CAggScan, bs: *const CSiftBatchSel) -
                     call_eb(|eb| leaf::preaggregate::datebin_raise(rc as c_int, eb))?;
                 }
             }
-            b.vec = *b.src;
-            b.vec.data = b.out.cast();
-            b.vec.r#type = SVEC_I64;
+            let mut parts = (*b.src).parts();
+            parts.data = b.out.cast();
+            parts.r#type = SVEC_I64;
             if bsr.n_active == 0 {
-                b.vec.valid = b.nulls;
-                b.vec.all_valid = false;
+                parts.valid = b.nulls;
+                parts.all_valid = false;
             }
+            b.vec = sift_pg_agg_exec::CSiftVec::from_parts(parts)?;
         }
         Ok(())
     }
@@ -276,16 +277,19 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
                     let col = sr.cols.add(i);
                     let buf = call_eb(|e| ensure_col_buf(s, col, &mut *e))?;
                     let v = &mut (&mut *col).vec;
-                    v.data = buf.cast();
                     ptr::write_unaligned(buf.cast::<i64>(), z.min);
                     ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
-                    v.r#type = SVEC_I64;
-                    v.valid = ptr::null_mut();
-                    v.nan = ptr::null();
-                    v.all_valid = true;
-                    v.len = 2;
-                    v.dense = true;
-                    v.sel = ptr::null_mut();
+                    *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
+                        data: buf.cast(),
+                        r#type: SVEC_I64,
+                        valid: ptr::null_mut(),
+                        nan: ptr::null(),
+                        all_valid: true,
+                        len: 2,
+                        dense: true,
+                        sel: ptr::null_mut(),
+                        ..v.parts()
+                    })?;
                 }
                 sr.bs.mask.fill(0);
                 sr.bs.mask[0] = 3;

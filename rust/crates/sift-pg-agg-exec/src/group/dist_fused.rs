@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_group_dist_fused_group_arms(
                 continue;
             }
             if !vec_is_valid(vref, usize::from(r)) {
-                if !vref.nan.is_null() && ((*vref.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
+                if !vref.nan_ptr().is_null() && ((*vref.nan_ptr().add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
                     let mut am = mask;
                     while am != 0 {
                         let bit = am.trailing_zeros() as usize;

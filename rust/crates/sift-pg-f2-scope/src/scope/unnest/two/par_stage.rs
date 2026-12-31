@@ -4,7 +4,7 @@ use crate::f2::scope::unnest::two::par_fold::{
     pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
 };
 use crate::scope::unnest::two::outer::StreamOuterBatchState;
-use crate::shared::CSiftVec;
+use crate::shared::{CSiftVec, CSiftVecParts};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
@@ -296,7 +296,9 @@ impl StreamParState {
                         dst.key_valid[k][i >> 6] |= 1u64 << (i & 63);
                     }
                 }
-                dst.keyvec[k].len = n;
+                if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { len: n, ..dst.keyvec[k].parts() }) {
+                    dst.keyvec[k] = v;
+                }
             }
             for j in 0..naggs {
                 if !src.args[j].is_null() {
@@ -310,7 +312,9 @@ impl StreamParState {
                             dst.arg_valid[j][i >> 6] |= 1u64 << (i & 63);
                         }
                     }
-                    dst.argvec[j].len = n;
+                    if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { len: n, ..dst.argvec[j].parts() }) {
+                        dst.argvec[j] = v;
+                    }
                 }
                 for i in 0..n_u {
                     let sr = usize::from(src.rows[ts + i]);
@@ -340,11 +344,11 @@ impl StreamParState {
             if !b.bulk_loaded {
                 b.nraw = tail_start;
                 for k in 0..(self.info.nkeys as usize) {
-                    b.keyvec[k].len = tail_start;
+                    b.keyvec[k].truncate(tail_start);
                 }
                 for j in 0..(self.info.naggs as usize) {
                     if !b.args[j].is_null() {
-                        b.argvec[j].len = tail_start;
+                        b.argvec[j].truncate(tail_start);
                     }
                 }
             }
@@ -402,17 +406,22 @@ impl StreamParState {
             }
             for k in 0..(self.info.nkeys as usize) {
                 let kv = &**keys.add(k);
-                let w = crate::host::sift_gather_width(kv.r#type);
-                b.keyvec[k].r#type = kv.r#type;
-                b.keyvec[k].all_valid = kv.all_valid;
-                b.keyvec[k].len = nraw;
+                let w = crate::host::sift_gather_width(kv.ty());
+                if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                    r#type: kv.ty(),
+                    all_valid: kv.all_valid,
+                    len: nraw,
+                    ..b.keyvec[k].parts()
+                }) {
+                    b.keyvec[k] = v;
+                }
                 sift_pg_base::guard::copy_opt(
-                    kv.data.cast::<u8>(),
+                    kv.data_mut_ptr().cast::<u8>(),
                     b.key_data[k].as_mut_ptr().cast::<u8>(),
                     usize::from(nraw) * w,
                 );
-                if !kv.all_valid && !kv.valid.is_null() {
-                    let vsrc = crate::guard::opt_slice(kv.valid, vwords);
+                if !kv.all_valid && !kv.valid_mut_ptr().is_null() {
+                    let vsrc = crate::guard::opt_slice(kv.valid_mut_ptr(), vwords);
                     b.key_valid[k][..vwords].copy_from_slice(vsrc);
                 }
             }
@@ -421,17 +430,22 @@ impl StreamParState {
                 if !ap.is_null() {
                     let av = &*ap;
                     b.args[j] = ptr::addr_of_mut!(b.argvec[j]);
-                    b.argvec[j].all_valid = av.all_valid;
-                    b.argvec[j].len = nraw;
+                    if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+                        all_valid: av.all_valid,
+                        len: nraw,
+                        ..b.argvec[j].parts()
+                    }) {
+                        b.argvec[j] = v;
+                    }
                     if ((self.info.averages >> j) & 1) != 0 {
                         let dsrc = {
-                            let ptr: *const f64 = av.data.cast();
+                            let ptr: *const f64 = av.data_mut_ptr().cast();
                             crate::guard::opt_slice(ptr, usize::from(nraw))
                         };
                         b.arg_data[j][..usize::from(nraw)].copy_from_slice(dsrc);
                     }
-                    if !av.all_valid && !av.valid.is_null() {
-                        let vsrc = crate::guard::opt_slice(av.valid, vwords);
+                    if !av.all_valid && !av.valid_mut_ptr().is_null() {
+                        let vsrc = crate::guard::opt_slice(av.valid_mut_ptr(), vwords);
                         b.arg_valid[j][..vwords].copy_from_slice(vsrc);
                     }
                 } else {
@@ -476,7 +490,11 @@ impl StreamParState {
                         b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
                     }
                 }
-                b.keyvec[k].len = (base + cnt) as u16;
+                if let Ok(v) =
+                    CSiftVec::from_parts(CSiftVecParts { len: (base + cnt) as u16, ..b.keyvec[k].parts() })
+                {
+                    b.keyvec[k] = v;
+                }
             }
             for (j, keep_in) in in_keep.iter().enumerate().take(self.info.naggs as usize) {
                 let ap = *args.add(j);
@@ -488,12 +506,16 @@ impl StreamParState {
                         let dr = base + i;
                         if vec_valid_at(av, sr) {
                             if ((self.info.averages >> j) & 1) != 0 {
-                                b.arg_data[j][dr] = av.data.cast::<f64>().add(usize::from(sr)).read_unaligned();
+                                b.arg_data[j][dr] = av.data_mut_ptr().cast::<f64>().add(usize::from(sr)).read_unaligned();
                             }
                             b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
                         }
                     }
-                    b.argvec[j].len = (base + cnt) as u16;
+                    if let Ok(v) =
+                        CSiftVec::from_parts(CSiftVecParts { len: (base + cnt) as u16, ..b.argvec[j].parts() })
+                    {
+                        b.argvec[j] = v;
+                    }
                 }
                 for i in 0..cnt {
                     let sr = usize::from(rows[r0 + i]);

@@ -234,7 +234,7 @@ pub(crate) unsafe fn bind_dims_rs(
             if ((mr.dims >> c) & 1) == 0 {
                 continue;
             }
-            let ev_t = mr.ev[c].r#type;
+            let ev_t = mr.ev[c].ty();
             let want = if ev_t == SVEC_STRVIEW { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
             let d = col_dim_rs(&*(m), &*o, &*cd, &*(pb), c as i32);
             pbr.cdim[c] = d;
@@ -361,7 +361,7 @@ pub(crate) unsafe fn bind_bins_rs(
                 || cdr.bin_meas == 0
                 || c_int::from(cdr.meas_leaf[(cdr.bin_meas - 1) as usize])
                     != (*o).offer_leaf((*spec.ext).elem.col_leaf[c])
-                || mr.ev[c].r#type != want
+                || mr.ev[c].ty() != want
             {
                 return false;
             }

@@ -22,7 +22,7 @@ use core::ptr;
 use sift_abi::{PgList, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::{two_join_zero_key_ok, two_plan_mult_invariant};
 use sift_host::SiftError;
-use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggBin, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{CTwoHash, sift_two_hash_has_match, sift_two_hash_spilled};
@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(
             .cast::<u64>();
             let iu = i as usize;
             let cr = &mut *ctx;
-            cr.kv_buf[iu] = CSiftVec {
+            cr.kv_buf[iu] = CSiftVec::from_parts(CSiftVecParts {
                 data: data.cast(),
                 valid,
                 len: 0,
@@ -90,8 +90,8 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(
                 typbyval: datum && typbyval,
                 typlen: if datum { typlen } else { 0 },
                 typid: if datum { base } else { 0 },
-                ..cr.kv_buf[iu]
-            };
+                ..cr.kv_buf[iu].parts()
+            })?;
             cr.keyvec[iu] = &raw mut cr.kv_buf[iu];
             Ok(())
         })
