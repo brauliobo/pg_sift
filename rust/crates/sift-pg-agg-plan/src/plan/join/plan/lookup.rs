@@ -210,6 +210,8 @@ struct JoinStmt<'a> {
     cut: *mut sift_abi::PgNode,
     /// The lookup tables of `sh` that were joined into another one.
     merged: &'a [CSiftAggJoinDim],
+    /// Whether `sh` joins only lookup tables: no unnested array, no split and no test with tables of its own.
+    only_dims: bool,
 }
 fn has_join_conds(x: &CSiftAggExt) -> bool {
     if !x.resid.is_null() || !x.jexpr.is_null() || !x.kexpr.is_null() {
@@ -269,15 +271,13 @@ fn prune_keys(
     }
     Ok(())
 }
-impl FactPaths for JoinStmt<'_> {
-    fn compile(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
+impl JoinStmt<'_> {
+    fn compile_tests(&self, p: &mut CAggPlan, allow_tests: bool) -> Result<bool, SiftError> {
         unsafe {
             let js = self;
             let sh = &*js.sh;
             let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
             let p3 = join_host::structs::tail::aggregate_flags(p)?;
-            let allow_tests =
-                star_allow_row_tests(js.topk, (p3[0] & 1) != 0, ((p3[0] >> 3) & 1) != 0, ((p3[0] >> 4) & 1) != 0);
             join_host::ext::tail::set_plan_input(
                 p,
                 js.input_rel,
@@ -306,6 +306,22 @@ impl FactPaths for JoinStmt<'_> {
             }
             Ok(!x.unnest || join_host::ext::unnest_ready(p)? != 0)
         }
+    }
+}
+impl FactPaths for JoinStmt<'_> {
+    /// A table reads the rows of its tests from the heap, so it tests rows only for what its columns cannot answer.
+    fn compile(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
+        let flags = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?[0];
+        let has = |bit: u32| (flags >> bit) & 1 != 0;
+        let allow_tests = star_allow_row_tests(self.topk, p.is_table, has(3), has(4));
+        if allow_tests && p.is_table && self.only_dims {
+            let before = *p;
+            if self.compile_tests(p, false)? {
+                return Ok(true);
+            }
+            *p = before;
+        }
+        self.compile_tests(p, allow_tests)
     }
     fn add(&self, p: &mut CAggPlan) -> Result<(), SiftError> {
         unsafe {
@@ -446,6 +462,7 @@ fn try_fact(
     js.lift_rows = join_charge_and_lift(u64_p(fact), u64_p(output_rel), guess, skew, in_rows, js.charge)?;
     js.sh = &raw const sh;
     js.merged = &merged;
+    js.only_dims = sh.elem.is_null() && sh.splits.is_null() && sh.test_dims.is_null();
     fact_paths(root.cast(), fact, output_rel, &js)
 }
 fn try_facts(
@@ -516,6 +533,7 @@ pub(crate) fn join_rows_paths(
         lift_rows: 0.0,
         cut,
         merged: &[],
+        only_dims: false,
     };
     try_facts(root, output_rel, &stmt)
 }
@@ -559,6 +577,7 @@ pub(crate) fn lookup_paths_impl(
             lift_rows: 0.0,
             cut,
             merged: &[],
+            only_dims: false,
         };
         try_facts(r, out_r, &stmt)?;
     }

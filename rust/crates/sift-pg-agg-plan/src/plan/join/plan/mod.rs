@@ -497,6 +497,7 @@ pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoi
         }
     }
     let fbri = crate::pg::node_ptr(join_host::structs::relation(sh.fact.cast())?[2]);
+    let without_semi = *sh;
     for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fbri.cast()) } {
         let mut trial = *sh;
         if sh.elem.is_null()
@@ -529,7 +530,9 @@ pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoi
                     f64::from_bits(cc.0),
                     f64::from_bits(cc.1),
                 ) {
-                    return Ok(false);
+                    // The semi-join would run before a condition that may raise: the scan tests its rows in order instead.
+                    *sh = without_semi;
+                    break;
                 }
             }
         }

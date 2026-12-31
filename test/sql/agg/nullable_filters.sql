@@ -52,6 +52,7 @@ SELECT sift_helpers.assert_parity(
 	'normal'
 );
 -- A jsonpath test as the condition of the derived table and as the filter of an aggregate, over days that have no row.
+-- A table of format 1 has no column that answers it: the scan would read each row from the heap again, and PostgreSQL's plan is cheaper.
 SELECT sift_helpers.assert_parity(
 	'calendar derived jsonpath filter',
 	$q$SELECT d.day, count(DISTINCT f.id) AS n, count(DISTINCT f.id) FILTER (WHERE f.actor IS TRUE) AS actor
@@ -61,9 +62,9 @@ SELECT sift_helpers.assert_parity(
 	     WHERE f.deleted_at IS NULL AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "type_a")')
 	   ) f ON f.day = d.day
 	   GROUP BY 1$q$,
-	ARRAY['f2_col', 'f1_col', 'f2_tbl', 'f1_tbl'],
-	'pushed'
-);
+	flavors,
+	plan
+) FROM (VALUES (ARRAY['f2_col', 'f1_col', 'f2_tbl'], 'pushed'), (ARRAY['f1_tbl'], 'normal')) AS expected(flavors, plan);
 -- A computed test that is true for an absent input is NULL for the calendar's empty days, as the placeholder of the nullable input is: the scan runs it.
 SELECT sift_helpers.assert_parity(
 	'calendar absent input null flag (col plan)',
