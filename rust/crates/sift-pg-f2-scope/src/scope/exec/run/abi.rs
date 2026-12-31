@@ -210,6 +210,8 @@ impl CScopeStateTail {
             return Ok(());
         }
         if self.npending == self.cap_pending {
+            // Buffer capacity survives period resets. Cube payloads are copied after this guard drops.
+            let _rows = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.rcx) };
             const { assert!(SIFT_SCOPE_DIM_JOIN_MAX_KEYS <= i32::MAX as usize / 2) };
             let cap = if idx == 0 { 16 } else { idx * 2 };
             let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
