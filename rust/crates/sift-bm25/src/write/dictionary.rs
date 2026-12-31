@@ -10,7 +10,7 @@ use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POS
 use crate::segment::header::SegmentHeader;
 use sift_abi::ffi::CSiftSectionRef;
 
-const BLOCK_MAX: u32 = u16::MAX as u32;
+const DICT_BLOCK_MAX: u32 = u16::MAX as u32;
 const TREE_CHUNK: usize = 4096;
 
 /// The terms of a segment and where their postings are.
@@ -74,12 +74,12 @@ impl<S: Spool> Dictionary<S> {
     }
 
     pub(super) fn add(&mut self, term: &[u8], meta: &DecodedTermMeta, positions: &[u8]) -> Result<(), SiftError> {
-        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), BLOCK_MAX)
+        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), DICT_BLOCK_MAX)
     }
 
     /// Returns how many terms have postings outside the dictionary.
     pub(super) fn finish<B: ByteSink>(mut self, sink: &mut B, header: &mut SegmentHeader) -> Result<u32, SiftError> {
-        self.state.flush_block(&mut self.parts, BLOCK_MAX)?;
+        self.state.flush_block(&mut self.parts, DICT_BLOCK_MAX)?;
         header.nterms = self.state.nterms;
         header.dict = section(sink, &self.parts.blocks)?;
         header.dict_index = section(sink, &self.parts.index)?;

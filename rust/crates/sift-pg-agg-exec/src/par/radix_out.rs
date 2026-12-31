@@ -9,7 +9,7 @@ pub const SIFT_RADIX_PARTS: usize = 1 << SIFT_RADIX_BITS;
 const LINE_WORDS: usize = SIFT_RADIX_LINE / WORD;
 const WORD: usize = size_of::<u64>();
 const BLOCK_FIRST: u32 = 4096;
-const BLOCK_MAX: u32 = 65_536;
+const RADIX_BLOCK_MAX: u32 = 65_536;
 /// The words of a block follow its header.
 #[repr(C)]
 #[derive(Debug)]
@@ -109,7 +109,7 @@ impl RadixOut {
         self.arena = arena;
         // SAFETY: the caller gives a live arena.
         let scaled = unsafe { (*arena).cap } / (SIFT_RADIX_PARTS * 8);
-        self.block_max = scaled.clamp(BLOCK_FIRST as usize, BLOCK_MAX as usize) as u32;
+        self.block_max = scaled.clamp(BLOCK_FIRST as usize, RADIX_BLOCK_MAX as usize) as u32;
     }
     /// Whether the arena surely has room for records of `bytes` bytes, whatever their partitions are.
     #[inline]
