@@ -56,7 +56,6 @@ pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
 pub(crate) use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED};
 pub(crate) use crate::abi::consts_shared::SIFT_API_BM25;
 pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
-pub(crate) use crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 pub(crate) use crate::consts::SHRINK_BLOCKED_BY_LOCK;
 pub(crate) use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
 pub(crate) use crate::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
@@ -67,6 +66,7 @@ pub(crate) use crate::store::space_steps::{
     f1s_run_chain_step_rs, f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     space_step_cb_dispatch,
 };
+pub(crate) use sift_abi::engine::JOB_PROMOTE as SIFT_JOB_PROMOTE;
 pub(crate) use sift_f1_store::store_space_relocation_records::{
     CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL,
     PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SHRINK_BLOCKED_BY_STANDBY,

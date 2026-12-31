@@ -6,8 +6,9 @@ use crate::consts::{
 };
 use crate::dispatch::pg_check_interrupts;
 use crate::seg_abi::CItemPointerData;
+use crate::text_index::TextIndex;
 use core::cell::Cell;
-use sift_abi::HostRel;
+use sift_abi::HostCallInfo;
 use sift_abi::bytes::{PageBytes, put_u16_at, u16_at};
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::SIFT_MAX_FIELDS;
@@ -93,12 +94,12 @@ sift_pg_base::pg_backend_local! {
     static TEST_WBUF_WALKS: Cell<u64> = const { Cell::new(0) };
 }
 /// Reads the documents of a write buffer.
-pub(crate) struct WbufReader {
-    pages: WbufPages,
+pub(crate) struct WbufReader<'r> {
+    pages: WbufPages<'r>,
     docs: WbufReaderDriver,
 }
-struct WbufPages {
-    index: *mut HostRel,
+struct WbufPages<'r> {
+    index: &'r TextIndex,
     entry: SiftSegEntry,
     lanes: LaneCursor,
     page: Box<PageBytes>,
@@ -107,16 +108,23 @@ struct WbufPages {
 fn page_data(page: &PageBytes) -> &[u8] {
     &page[SIFT_PAGE_DATA_OFFSET..]
 }
-impl WbufPageHost for WbufPages {
+impl WbufPageHost for WbufPages<'_> {
     fn next_page(&mut self, filter: PageFilter<'_>, totals: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
         let format = u16::from(self.entry.format);
         let hs = hdr_size(format);
         loop {
             let mut skip =
                 |page: &PageBytes| Ok(WbufBloom::of_page(page_data(page)).is_some_and(|bloom| !filter(bloom)));
-            // SAFETY: `WbufReader::open` requires a relation that stays open while the reader exists.
+            // SAFETY: the index stays open while the reader exists.
             let read = unsafe {
-                sift_lane_next(self.index, self.entry.seg_gen, &mut self.lanes, &mut self.page, hs, Some(&mut skip))
+                sift_lane_next(
+                    self.index.as_ptr(),
+                    self.entry.seg_gen,
+                    &mut self.lanes,
+                    &mut self.page,
+                    hs,
+                    Some(&mut skip),
+                )
             }?;
             let Some(skipped) = read else {
                 return Ok(None);
@@ -140,12 +148,10 @@ impl WbufPageHost for WbufPages {
         &page_data(&self.page)[hs..hs + self.used]
     }
 }
-impl WbufReader {
-    /// # Safety
-    /// `index` is an open relation, and stays open while the reader exists.
-    pub(crate) unsafe fn open(index: *mut HostRel, entry: &SiftSegEntry, need_pos: bool) -> Result<Self, SiftError> {
-        // SAFETY: the caller's.
-        let lanes = unsafe { sift_lane_open(index, &(*entry).into()) }?;
+impl<'r> WbufReader<'r> {
+    pub(crate) fn open(index: &'r TextIndex, entry: &SiftSegEntry, need_pos: bool) -> Result<Self, SiftError> {
+        // SAFETY: the index is open.
+        let lanes = unsafe { sift_lane_open(index.as_ptr(), &(*entry).into()) }?;
         let page = Box::new([0; BLCKSZ]);
         let pages = WbufPages { index, entry: *entry, lanes, page, used: 0 };
         Ok(Self { pages, docs: WbufReaderDriver::new(entry.seg_gen, need_pos) })
@@ -165,17 +171,16 @@ impl WbufReader {
     pub(crate) fn note_walked(&self) -> Result<(), SiftError> {
         let (pages, t) = (&self.pages, self.totals());
         if pages.entry.kind == SIFT_SEG_WBUF_OPEN {
-            super::maint::maint_wbuf_walked(pages.index, pages.entry.seg_gen, t.nwalked, t.ndocs)?;
+            super::maint::note_walked(pages.index, pages.entry.seg_gen, t.nwalked, t.ndocs)?;
         }
         Ok(())
     }
 }
-pub(crate) fn wbuf_has_docs(index: *mut HostRel, entry: &SiftSegEntry) -> Result<bool, SiftError> {
-    // SAFETY: the caller holds the relation open.
-    Ok(unsafe { WbufReader::open(index, entry, false) }?.next()?.is_some())
+pub(crate) fn wbuf_has_docs(index: &TextIndex, entry: &SiftSegEntry) -> Result<bool, SiftError> {
+    Ok(WbufReader::open(index, entry, false)?.next()?.is_some())
 }
 fn live_docs(page: &PageBytes, hs: usize, docs: &mut Vec<(usize, CItemPointerData)>) -> Result<(), SiftError> {
-    let recs = page_data(page).get(hs..page_used(page)).unwrap_or_default();
+    let recs = page_data(page).get(hs..page_used(&page[..])).unwrap_or_default();
     let found = wbuf_collect_page_docs(recs, hs).map_err(SiftError::corrupt_index)?;
     docs.extend(
         found.into_iter().map(|(at, [bi_hi, bi_lo, ip_posid])| (at, CItemPointerData { bi_hi, bi_lo, ip_posid })),
@@ -190,9 +195,9 @@ fn flag_deleted(page: &mut PageBytes, doc: usize) {
     }
 }
 /// # Safety
-/// `index` is an open relation, `dead` can be called with its state, and `stats` is null or valid.
+/// `dead` can be called with its state, and `stats` is null or valid.
 pub(crate) unsafe fn wbuf_bulkdelete(
-    index: *mut HostRel,
+    index: &TextIndex,
     entry: &SiftSegEntry,
     dead: DeadRows,
     stats: *mut sift_abi::handles::SiftAggScanStats,
@@ -200,39 +205,29 @@ pub(crate) unsafe fn wbuf_bulkdelete(
     let hs = hdr_size(u16::from(entry.format));
     let mut records = |page: &PageBytes, docs: &mut Vec<_>| live_docs(page, hs, docs);
     // SAFETY: the caller's.
-    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
+    unsafe { sift_lane_bulkdelete(index.as_ptr(), &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
 }
 /// Checks every page and returns the number of live documents.
-pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u64, SiftError> {
+pub(crate) fn wbuf_verify(index: &TextIndex, entry: &SiftSegEntry) -> Result<u64, SiftError> {
     let (hs, fields) = (hdr_size(u16::from(entry.format)), u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS);
     let mut live = 0u64;
     let mut check = |page: &PageBytes, blk| {
-        let docs = wbuf_verify_page(page_data(page), page_used(page), hs, fields, entry.seg_gen, blk);
+        let docs = wbuf_verify_page(page_data(page), page_used(&page[..]), hs, fields, entry.seg_gen, blk);
         live += docs.map_err(SiftError::corrupt_index)?;
         Ok(())
     };
-    // SAFETY: the caller holds the relation open.
-    unsafe { sift_lane_verify(index, &(*entry).into(), hs, &mut check) }?;
+    // SAFETY: the index is open.
+    unsafe { sift_lane_verify(index.as_ptr(), &(*entry).into(), hs, &mut check) }?;
     Ok(live)
 }
 /// The number of documents and the sum of their lengths, from the page headers.
-pub(crate) fn wbuf_walk_totals(index: *mut HostRel, entry: &SiftSegEntry) -> Result<(u64, u64), SiftError> {
+pub(crate) fn wbuf_walk_totals(index: &TextIndex, entry: &SiftSegEntry) -> Result<(u64, u64), SiftError> {
     #[cfg(feature = "testing")]
     TEST_WBUF_WALKS.with(|c| c.set(c.get() + 1));
-    // SAFETY: the caller holds the relation open.
-    let mut r = unsafe { WbufReader::open(index, entry, false) }?;
+    let mut r = WbufReader::open(index, entry, false)?;
     while r.next_in(&mut |_| false)?.is_some() {}
     Ok((r.totals().ndocs, r.totals().sum_dl))
 }
-pub(crate) fn sql_test_wbuf_walk_calls(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
-    let c = host::bool_arg(fcinfo);
-    let val = TEST_WBUF_WALKS.with(|w| {
-        let v = w.get();
-        if c {
-            w.set(0);
-        }
-        v
-    });
-    unsafe { *out = val };
-    Ok(())
+pub(super) fn walk_calls(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    Ok(Some(TEST_WBUF_WALKS.with(|walks| if host::bool_arg(call) { walks.take() } else { walks.get() })))
 }

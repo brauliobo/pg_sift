@@ -10,6 +10,7 @@ use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pg_check_interrupts;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::planner_maintenance::write_buffer;
+use crate::text_index::TextIndex;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -103,7 +104,7 @@ fn recsize_pos(nterms: usize, termbytes: usize, nfields: usize, posbytes: u32, h
 fn term_pos_len(term: &SiftTermFreq<'_>) -> u16 {
     term.positions().map_or(0, <[u8]>::len).try_into().ok().filter(|&len| len <= WBUF_POS_LEN_MASK).unwrap_or(0)
 }
-fn new_format(index: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
+fn new_format(index: &TextIndex) -> Result<u16, SiftError> {
     let r = hook_dispatch::buffer_options(index)?;
     if r.narrow {
         return Ok(0);
@@ -113,7 +114,7 @@ fn new_format(index: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
     }
     Ok(if r.fields { SIFT_WBUF_FORMAT_FIELDS } else { SIFT_WBUF_FORMAT_WIDE })
 }
-pub(super) fn limit_pages(index: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
+pub(super) fn limit_pages(index: &TextIndex) -> Result<u32, SiftError> {
     let r = host::wbuf_limit(index);
     if r.unique {
         return Ok((2 * SIFT_LANES) as u32);
@@ -121,64 +122,42 @@ pub(super) fn limit_pages(index: *mut sift_abi::HostRel) -> Result<u32, SiftErro
     let lim = (r.limit * 1024 / BLCKSZ as u64) as u32;
     Ok(lim.max((2 * SIFT_LANES) as u32))
 }
-fn stamp_sealed_summary(index: *mut sift_abi::HostRel, seg_gen: u64, entry: &SiftSegEntry) -> Result<(), SiftError> {
-    if seg_gen == 0 || !super::step::claim(index, seg_gen, false)? {
-        return Ok(());
+/// Keeps the totals of a write buffer that takes no more documents. Whoever works on it does so otherwise.
+fn stamp_sealed(index: &TextIndex, seg_gen: u64, entry: &SiftSegEntry) -> Result<u64, SiftError> {
+    if seg_gen != 0 && super::step::claim(index, seg_gen, false)? {
+        wbuf_stamp_summary(index, entry)?;
+        super::step::unclaim(index, seg_gen)?;
     }
-    let res = wbuf_stamp_summary(index, entry);
-    let _ = super::step::unclaim(index, seg_gen);
-    res
-}
-pub(crate) fn wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> Result<u64, SiftError> {
-    let fmt = new_format(index)?;
-    let lim = limit_pages(index)?;
-    let mut sealed = SiftSegEntry::default();
-    let r = write_buffer::seal_lane(
-        index,
-        (&raw mut sealed).cast(),
-        hdr_size(fmt) as u64,
-        u64::from(fmt),
-        u64::from(lim),
-        force,
-    )?;
-    let seg_gen = r;
-    stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
+}
+fn seal(index: &TextIndex, pages: u32, force: bool) -> Result<u64, SiftError> {
+    let mut sealed = SiftSegEntry::default();
+    let seg_gen = write_buffer::seal_lane(index, &mut sealed, new_format(index)?, pages, force)?;
+    stamp_sealed(index, seg_gen, &sealed)
+}
+/// Closes the open write buffer when it has grown to its limit, or with `force`. Returns its generation.
+pub(crate) fn wbuf_seal(index: &TextIndex, force: bool) -> Result<u64, SiftError> {
+    seal(index, limit_pages(index)?, force)
+}
+pub(crate) fn wbuf_seal_vacuum(index: &TextIndex) -> Result<u64, SiftError> {
+    seal(index, WBUF_VACUUM_SEAL_PAGES, false)
 }
 #[cfg(feature = "testing")]
-pub(crate) fn wbuf_rotate(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    let fmt = new_format(index)?;
+pub(crate) fn wbuf_rotate(index: &TextIndex) -> Result<u64, SiftError> {
     let mut sealed = SiftSegEntry::default();
-    let r = write_buffer::rotate_lane(index, (&raw mut sealed).cast(), hdr_size(fmt) as u64, u64::from(fmt))?;
-    let seg_gen = r;
-    stamp_sealed_summary(index, seg_gen, &sealed)?;
-    Ok(seg_gen)
+    let seg_gen = write_buffer::rotate_lane(index, &mut sealed, new_format(index)?)?;
+    stamp_sealed(index, seg_gen, &sealed)
 }
-pub(crate) fn wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
-    let fmt = new_format(index)?;
-    let mut sealed = SiftSegEntry::default();
-    let r = write_buffer::seal_lane(
-        index,
-        (&raw mut sealed).cast(),
-        hdr_size(fmt) as u64,
-        u64::from(fmt),
-        u64::from(WBUF_VACUUM_SEAL_PAGES),
-        false,
-    )?;
-    let seg_gen = r;
-    stamp_sealed_summary(index, seg_gen, &sealed)?;
-    Ok(seg_gen)
-}
-pub(super) fn get_hint(index: *mut sift_abi::HostRel) -> Result<*mut WbufHint, SiftError> {
+pub(super) fn get_hint(index: &TextIndex) -> Result<*mut WbufHint, SiftError> {
     let r = host::wbuf_cache(index, size_of::<WbufHint>() as u64)?;
     Ok(r.cast())
 }
-pub(super) fn lock_open_tail(index: *mut sift_abi::HostRel, h: &mut WbufHint) -> Result<(i32, i32), SiftError> {
+pub(super) fn lock_open_tail(index: &TextIndex, h: &mut WbufHint) -> Result<(i32, i32), SiftError> {
     loop {
         unsafe { host_status!(pg_check_interrupts) }?;
         if h.seg_gen == 0 {
             // SAFETY: the caller holds the index open.
-            let cfg = unsafe { index_analyzer_config(index) }?;
+            let cfg = unsafe { index_analyzer_config(index.as_ptr()) }?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(
                 index,
@@ -380,7 +359,7 @@ pub(super) fn with_term_sizes<R>(terms: &[SiftTermFreq<'_>], f: impl FnOnce(&[Wb
 }
 #[allow(clippy::too_many_arguments)]
 fn write_doc(
-    index: *mut sift_abi::HostRel,
+    index: &TextIndex,
     h: &WbufHint,
     lane: i32,
     mut cur: i32,
@@ -496,14 +475,14 @@ fn write_doc(
                 i += n_u;
             }
         }
-        let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
+        let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
         wbuf_open_add(&loc, h.seg_gen, 1, u64::from(dl))?;
         let fin = hook_dispatch::release_block(i64::from(cur))?;
         Ok((crossed, fin as u32))
     })
 }
 pub(super) fn wbuf_append(
-    index: *mut sift_abi::HostRel,
+    index: &TextIndex,
     tid: [u16; 3],
     terms: &[SiftTermFreq<'_>],
     dl: u32,

@@ -119,7 +119,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
     pub(crate) sift_crt_pg_result_row(p0: *mut HostCallInfo, p1: *mut u64, p2: *mut bool) -> usize => sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(p0.cast(), p1.cast(), p2) as usize;
     pub(crate) sift_crt_pg_lwlock_acquire(p0: *mut sift_pg_sys::pg::LWLock, i1: i64) -> () => externs::sift_shm_host_lwlock_acq(p0.cast(), i1 == 0);
-    pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::sift_rel_must_exist(u0 as u32);
+    pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::bm25a_rel_must_exist(u0 as u32);
     pub(crate) sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(externs::get_rel_relkind(u0 as u32)), externs::get_rel_name(u0 as u32));
     pub(crate) sift_crt_pg_access_denied(u0: u64) -> () => server::aclcheck_error(1, bm25_pg::get_relkind_objtype(externs::get_rel_relkind(u0 as u32)), externs::get_rel_name(u0 as u32));
     pub(crate) sift_crt_pg_lock_oid(u0: u64, i1: i64) -> () => { sift_pg_sys::pg::LockRelationOid(u0 as u32, i1 as c_int); };

@@ -7,9 +7,9 @@ use crate::index_access::requests::{LockConflicts, Request};
 use crate::index_access::sorted_docs::SortedDocs;
 use crate::index_access::visible_rows::item_pointer;
 use crate::index_access::{check_interrupts, unpack_tid};
+use crate::text_index::TextIndex;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::pg::server::sift_vis_nblocks;
@@ -20,16 +20,12 @@ const SNAPSHOT_DOCS: u32 = 256;
 const WINDOW_SMALLEST: usize = 64;
 const WINDOW_FIRST: usize = 256;
 const WINDOW_LARGEST: usize = 16384;
-const KNOB_NO_HEAP_POSITIONS: i32 = 1;
+pub(crate) const KNOB_NO_HEAP_POSITIONS: i32 = 1;
 
 unsafe extern "C-unwind" {
     fn sift_bm25_stages_rows(table: Relation) -> bool;
     fn sift_bm25_fetches_in_order(table: Relation) -> bool;
     fn sift_bm25_fetch_order(fetch: *mut IndexFetchTableData, tid: *mut ItemPointerData) -> u64;
-    #[cfg(feature = "testing")]
-    fn sift_test_wait(gate: i32);
-    #[cfg(feature = "testing")]
-    static sift_test_worker_gate: bool;
 }
 
 /// What reads one row of the indexed table.
@@ -93,15 +89,12 @@ pub(crate) struct RowTerms<'t> {
 }
 
 /// The analyzer options of an index whose positions come from the table, else `None`.
-///
-/// # Safety
-/// `index` must be open.
-unsafe fn row_analyzer(index: *mut HostRel) -> Result<Option<(SiftAnalyzerConfig, u32)>, SiftError> {
+fn row_analyzer(index: &TextIndex) -> Result<Option<(SiftAnalyzerConfig, u32)>, SiftError> {
     let mut info = Bm25aIndexInfo::default();
-    // SAFETY: the caller holds the index open.
+    // SAFETY: the index is open.
     let config = unsafe {
-        bm25a_index_info(index, &mut info);
-        index_analyzer_config(index)
+        bm25a_index_info(index.as_ptr(), &mut info);
+        index_analyzer_config(index.as_ptr())
     }?;
     let reads = bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) == 0 && info.positions && !config.keyword;
     Ok(reads.then_some((config, info.heap_relid)))
@@ -118,15 +111,11 @@ fn other_writers(table: u32, wait: bool) -> Result<bool, SiftError> {
 }
 
 /// Tells if another transaction writes the table of `index` whose rows this one could not read yet.
-///
-/// # Safety
-/// `index` must be open.
-pub(crate) unsafe fn writers_busy(index: *mut HostRel) -> Result<bool, SiftError> {
+pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     if !has_transaction_id() {
         return Ok(false);
     }
-    // SAFETY: the caller holds the index open.
-    let Some((_, table)) = unsafe { row_analyzer(index) }? else {
+    let Some((_, table)) = row_analyzer(index)? else {
         return Ok(false);
     };
     // SAFETY: the table is open for the question.
@@ -137,16 +126,6 @@ pub(crate) unsafe fn writers_busy(index: *mut HostRel) -> Result<bool, SiftError
         stages
     })?;
     Ok(stages && other_writers(table, false)?)
-}
-
-#[cfg(feature = "testing")]
-fn wait_at_test_gate() -> Result<(), PgError> {
-    // SAFETY: reads two flags of this backend, and the guard catches a canceled wait.
-    guard(|| unsafe {
-        if sift_test_worker_gate && pg::MyBackendType == pg::BackendType::B_BG_WORKER {
-            sift_test_wait(7);
-        }
-    })
 }
 
 impl Source {
@@ -186,22 +165,18 @@ fn analyze<'t>(
 impl<'a> RowTexts<'a> {
     /// Opens the table of `index` when its positions come from there. With `waits_for_writers`, the first
     /// row that is missing waits for the transactions that write the table. A window reads ahead.
-    ///
-    /// # Safety
-    /// `index` must be an index that stays open for `'a`.
-    pub(crate) unsafe fn open(
-        index: *mut HostRel,
+    pub(crate) fn open(
+        index: &'a TextIndex,
         waits_for_writers: bool,
         windowed: bool,
         cx: McxtRef<'a>,
     ) -> Result<Option<Self>, PgError> {
-        // SAFETY: the caller holds the index open.
-        let Some((config, table)) = unsafe { row_analyzer(index) }? else {
+        let Some((config, table)) = row_analyzer(index)? else {
             return Ok(None);
         };
         #[cfg(feature = "testing")]
-        wait_at_test_gate()?;
-        // SAFETY: as above, and every part is made in `cx`.
+        crate::index_access::test_gate::Gate::RowTexts.wait()?;
+        // SAFETY: every part is made in `cx`.
         let (source, blocks, stages, ordered) = cx.switch(|| {
             guard(|| unsafe {
                 let table = pg::table_open(table, pg::AccessShareLock);
@@ -214,7 +189,7 @@ impl<'a> RowTexts<'a> {
             })
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
-        let keys = unsafe { KeyValues::open(index, source.slot, cx) }?;
+        let keys = unsafe { KeyValues::open(index.as_ptr(), source.slot, cx) }?;
         let mut analyzer = RsAnalyzer::open(config)?;
         analyzer.set_positions(true);
         let one_key = keys.keys().len() == 1;

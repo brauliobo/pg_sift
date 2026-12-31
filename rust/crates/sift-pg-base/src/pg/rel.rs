@@ -353,6 +353,14 @@ impl OpenRel {
     pub unsafe fn from_open(rel: *mut HostRel) -> Option<Self> {
         NonNull::new(rel).map(|rel| Self { rel, unlock: LockMode::NO_LOCK, kind: PhantomData })
     }
+
+    /// Takes over a relation that a function of ours opened. `None` for null.
+    ///
+    /// # Safety
+    /// `rel` must be null, or open and locked in `lock`, and nobody else may close it.
+    pub unsafe fn from_raw(rel: *mut HostRel, lock: LockMode) -> Option<Self> {
+        NonNull::new(rel).map(|rel| Self { rel, unlock: lock, kind: PhantomData })
+    }
 }
 
 impl<R: RelKind> Deref for OpenRel<R> {

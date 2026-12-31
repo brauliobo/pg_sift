@@ -14,7 +14,10 @@ use sift_abi::HostRel;
 #[cfg(feature = "testing")]
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_host::pg_consts::SIFT_SKIP_WRITE;
 
+use super::wread::hdr_size;
+use crate::SiftSegEntry;
 #[cfg(feature = "testing")]
 use crate::SiftTermInfo;
 use crate::bm25::{
@@ -39,14 +42,14 @@ use crate::inv_api::tid_to_key;
 use crate::pg::server::sift_page_edit_end;
 use crate::planner_maintenance::exports::{bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, sift_wbuf_has_docs};
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentSubTransactionId, ROW_EXCLUSIVE_LOCK,
-    SIFT_MAINT_LOCK_BLKNO, UnlockPage, index_close, memory_context_alloc_zero, pg_try, relation_close,
-    sift_maint_after_seal, sift_maint_make_room, sift_maint_self_promote, try_relation_open,
+    GetCurrentSubTransactionId, memory_context_alloc_zero, pg_try, sift_maint_after_seal, sift_maint_make_room,
+    sift_maint_self_promote,
 };
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
 use crate::posting_tf_api::sift_post_group_tf;
+use crate::text_index::TextIndex;
 use sift_bm25::planner_maintenance_write_buffer_records::RsWbufHint;
 pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
@@ -67,31 +70,24 @@ pub(super) struct InsertState {
 static OOS_SENTINEL: u8 = 0;
 pg_function!(unlock(buffer: i64) -> () => UnlockReleaseBuffer(buffer as i32));
 pub(super) fn seal_lane(
-    index: *mut HostRel,
-    options: *mut c_void,
-    size: u64,
-    format: u64,
-    fields: u64,
+    index: &TextIndex,
+    sealed: &mut SiftSegEntry,
+    format: u16,
+    pages: u32,
     force: bool,
 ) -> Result<u64, SiftError> {
-    pg_try(|| unsafe {
-        sift_lane_seal_ex(
-            index,
-            force,
-            size as usize,
-            format as u16,
-            0,
-            fields as u32,
-            (sift_wbuf_has_docs as *const u8).cast(),
-            options.cast(),
-        )
-    })
+    let (has_docs, sealed) = ((sift_wbuf_has_docs as *const u8).cast(), ptr::from_mut(sealed).cast());
+    // SAFETY: the index is open, and the function describes the buffer in `sealed`.
+    pg_try(|| unsafe { sift_lane_seal_ex(index.as_ptr(), force, hdr_size(format), format, 0, pages, has_docs, sealed) })
 }
 #[cfg(feature = "testing")]
-pg_function!(rotate_lane(index: *mut HostRel, options: *mut c_void, size: u64, format: u64) -> u64 =>
-    crate::bm25::sift_lane_rotate_ex(index, size as usize, format as u16, 0, options.cast()));
+pub(super) fn rotate_lane(index: &TextIndex, sealed: &mut SiftSegEntry, format: u16) -> Result<u64, SiftError> {
+    let sealed = ptr::from_mut(sealed).cast();
+    // SAFETY: as in `seal_lane`.
+    pg_try(|| unsafe { crate::bm25::sift_lane_rotate_ex(index.as_ptr(), hdr_size(format), format, 0, sealed) })
+}
 pub(super) fn open_lane(
-    index: *mut HostRel,
+    index: &TextIndex,
     options: *mut c_void,
     block: u64,
     size: u64,
@@ -100,7 +96,7 @@ pub(super) fn open_lane(
     pg_try(|| unsafe {
         let (mut g, mut h, mut rf) = (0u64, u32::MAX, 0u16);
         sift_lane_refresh(
-            index,
+            index.as_ptr(),
             block as u32,
             c"analyzer options".as_ptr(),
             size as usize,
@@ -115,19 +111,25 @@ pub(super) fn open_lane(
         OpenLane { generation: g, header: u64::from(h), format: u64::from(rf) }
     })
 }
-pub(super) fn lock_tail(index: *mut HostRel, entry: *mut c_void, generation: u64) -> Result<LockTail, SiftError> {
+pub(super) fn lock_tail(index: &TextIndex, entry: *mut c_void, generation: u64) -> Result<LockTail, SiftError> {
     pg_try(|| unsafe {
         let mut lane: c_int = 0;
         LockTail {
-            buffer: i64::from(sift_lane_lock_tail(index, generation, entry.cast(), SIFT_LANES as c_int, &mut lane)),
+            buffer: i64::from(sift_lane_lock_tail(
+                index.as_ptr(),
+                generation,
+                entry.cast(),
+                SIFT_LANES as c_int,
+                &mut lane,
+            )),
             lane: i64::from(lane),
         }
     })
 }
-pg_function!(end_edit(index: *mut HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit.cast(), 1));
+pg_function!(end_edit(index: &TextIndex, edit: *mut c_void) -> () => sift_page_edit_end(index.as_ptr(), edit.cast(), 1));
 #[allow(clippy::too_many_arguments)]
 pub(super) fn link_lane(
-    index: *mut HostRel,
+    index: &TextIndex,
     arg: *mut c_void,
     generation: u64,
     header: u64,
@@ -141,7 +143,7 @@ pub(super) fn link_lane(
     pg_try(|| unsafe {
         LinkLane {
             buffer: i64::from(sift_lane_link(
-                index,
+                index.as_ptr(),
                 generation,
                 header as u32,
                 lane as c_int,
@@ -161,27 +163,25 @@ pub(super) fn link_lane(
     })
 }
 pg_function!(init_page(page: *mut c_void, size: u64) -> () => sift_lane_init_page(page.cast(), size as usize));
-pub(super) fn quarantined(index: *mut HostRel) -> Result<bool, SiftError> {
+pub(super) fn quarantined(index: &TextIndex) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
     pg_try(|| unsafe {
-        output_value = sift_index_quarantined(index);
+        output_value = sift_index_quarantined(index.as_ptr());
         if output_value {
-            sift_quarantine_stopped(index, 0 /* SIFT_SKIP_WRITE */);
+            sift_quarantine_stopped(index.as_ptr(), SIFT_SKIP_WRITE);
         }
     })?;
     Ok(output_value)
 }
-pg_function!(after_seal(index: *mut HostRel, force: bool) -> () => sift_maint_after_seal(index, force));
-pg_function!(open_relation(oid: u64) -> *mut HostRel => try_relation_open(oid as u32, ROW_EXCLUSIVE_LOCK));
-pg_function!(close_relation(index: *mut HostRel) -> () => relation_close(index, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()));
+pg_function!(after_seal(index: &TextIndex, force: bool) -> () => sift_maint_after_seal(index.as_ptr(), force));
 pub(super) fn touch() -> Result<(), SiftError> {
     pg_try(|| sift_xact_touch())
 }
 /// The arguments of `aminsert`.
 #[derive(Clone, Copy)]
-pub(super) struct InsertCall {
-    pub index: *mut HostRel,
-    pub heap: *mut HostRel,
+pub(super) struct InsertCall<'a> {
+    pub index: &'a TextIndex,
+    pub heap: &'a HostRel,
     pub values: *const usize,
     pub nulls: *const bool,
     pub tid: *mut c_void,
@@ -206,33 +206,33 @@ pub(super) enum Prepared<'s> {
     Write(Insertion<'s>),
 }
 /// Tells if an index that takes no writes may skip the row.
-unsafe fn skip_insert(call: &InsertCall) -> Result<bool, SiftError> {
+unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, whose index and values stay valid.
     let row = unsafe {
-        KeyColumns::open(call.index, McxtRef::from_raw(pg_mcxt_current()))?.row(call.values.cast(), call.nulls)
+        KeyColumns::open(call.index.as_ptr(), McxtRef::from_raw(pg_mcxt_current()))?.row(call.values.cast(), call.nulls)
     };
     if row.is_indexed() {
         // SAFETY: as above.
         pg_try(|| unsafe {
             host::set_insert_cache(call.info, crate::host::ffi_input(&raw const OOS_SENTINEL));
-            sift_quarantine_stopped(call.index, 0 /* SIFT_SKIP_WRITE */);
+            sift_quarantine_stopped(call.index.as_ptr(), SIFT_SKIP_WRITE);
         })?;
     }
     Ok(!row.is_indexed())
 }
-unsafe fn begin_inserts(call: &InsertCall, info: &host::InsertInfo) -> Result<*mut c_void, SiftError> {
+unsafe fn begin_inserts(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<*mut c_void, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
     unsafe {
-        let mut config = index_analyzer_config(call.index)?;
+        let mut config = index_analyzer_config(call.index.as_ptr())?;
         let wide = pg_try(|| {
             let mut hint = info.amcache;
             if hint.is_null() {
                 hint = memory_context_alloc_zero(info.index_context, size_of::<RsWbufHint>()).cast();
-                host::set_index_cache(call.index, hint.cast());
+                host::set_index_cache(call.index.as_ptr(), hint.cast());
             }
             let hint = &mut *hint.cast::<RsWbufHint>();
             if !hint.has_bm25_64bit {
-                hint.bm25_64bit = sift_store_meta_has_flag(call.index, SIFT_META_BM25_64BIT);
+                hint.bm25_64bit = sift_store_meta_has_flag(call.index.as_ptr(), SIFT_META_BM25_64BIT);
                 hint.has_bm25_64bit = true;
             }
             hint.bm25_64bit
@@ -241,7 +241,7 @@ unsafe fn begin_inserts(call: &InsertCall, info: &host::InsertInfo) -> Result<*m
         config.set_prefix_len(0);
         let state = context.own(InsertState {
             analyzer: RsAnalyzer::open(config)?,
-            keys: KeyColumns::open(call.index, context)?,
+            keys: KeyColumns::open(call.index.as_ptr(), context)?,
             prober: ptr::null_mut(),
             layout,
             stmt_docs: 0,
@@ -259,14 +259,14 @@ unsafe fn begin_inserts(call: &InsertCall, info: &host::InsertInfo) -> Result<*m
 /// # Safety
 /// `call` must hold the arguments of `aminsert`, and the state is borrowed once at a time.
 pub(super) unsafe fn insert_state<'a>(
-    call: &InsertCall,
+    call: &InsertCall<'_>,
 ) -> Result<Result<(PgOwned<'a, InsertState>, host::InsertInfo), bool>, SiftError> {
     // SAFETY: the caller passes the arguments of `aminsert`.
     unsafe {
         let (info, stopped) = pg_try(|| {
-            let info = host::insert_info(call.index, call.info);
+            let info = host::insert_info(call.index.as_ptr(), call.info);
             let stopped = info.cache == crate::host::ffi_input(&raw const OOS_SENTINEL);
-            (info, stopped || sift_index_quarantined(call.index))
+            (info, stopped || sift_index_quarantined(call.index.as_ptr()))
         })?;
         if stopped {
             return skip_insert(call).map(Err);
@@ -282,7 +282,7 @@ pub(super) unsafe fn insert_state<'a>(
 pub(super) unsafe fn prepare_insert<'s>(
     state: &'s mut InsertState,
     info: &host::InsertInfo,
-    call: &InsertCall,
+    call: &InsertCall<'_>,
 ) -> Result<Prepared<'s>, SiftError> {
     let InsertCall { index, heap, values, nulls, tid, check, .. } = *call;
     let InsertState { analyzer, prober, lengths, .. } = state;
@@ -298,7 +298,7 @@ pub(super) unsafe fn prepare_insert<'s>(
         // SAFETY: the caller passes the arguments of `aminsert`, and the prober belongs to its statement.
         unsafe {
             if prober.is_null() {
-                *prober = Prober::begin(heap, index, info.context)?;
+                *prober = Prober::begin(heap.as_ptr(), index.as_ptr(), info.context)?;
             }
             (**prober).check(values.cast(), nulls, tid_to_key(tid.cast()), check, key, layout)
         }
@@ -316,7 +316,7 @@ pub(super) unsafe fn prepare_insert<'s>(
     field_lengths(document.terms, lengths);
     let unique = checked.map_or(Ok(true), is_unique)?;
     // SAFETY: as above.
-    let stage = !info.speculating || pg_try(|| host::heap_committed(heap, tid))?;
+    let stage = !info.speculating || pg_try(|| host::heap_committed(heap.as_ptr(), tid))?;
     state.stmt_docs += 1;
     Ok(Prepared::Write(Insertion {
         document,
@@ -336,32 +336,17 @@ pub(super) unsafe fn prepare_insert<'s>(
 /// `call` must hold the arguments of `aminsert`.
 pub(super) unsafe fn finish_insert(
     state: &mut InsertState,
-    call: &InsertCall,
+    call: &InsertCall<'_>,
     unique_key: Option<u64>,
 ) -> Result<(), SiftError> {
     state.analyzer.reset();
     match unique_key.filter(|_| call.check != UNIQUE_CHECK_NO) {
         // SAFETY: the caller holds the index open.
-        Some(key) => unsafe { release_key(call.index, key) },
+        Some(key) => unsafe { release_key(call.index.as_ptr(), key) },
         None => Ok(()),
     }
 }
-pg_function!(promote(index: *mut HostRel) -> () => sift_maint_self_promote(index));
-pub(super) fn close_index(index: *mut HostRel, exclusive: bool) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
-        index_close(index, if exclusive { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
-    })
-}
-pub(super) fn maintenance_busy(index: *mut HostRel) -> Result<bool, SiftError> {
-    let mut output_value: bool = Default::default();
-    pg_try(|| unsafe {
-        output_value = !ConditionalLockPage(index, SIFT_MAINT_LOCK_BLKNO, EXCLUSIVE_LOCK);
-        if !output_value {
-            UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, EXCLUSIVE_LOCK);
-        }
-    })?;
-    Ok(output_value)
-}
+pg_function!(promote(index: &TextIndex) -> () => sift_maint_self_promote(index.as_ptr()));
 #[cfg(feature = "testing")]
 #[derive(Default)]
 pub(super) struct BlobStats {
@@ -369,12 +354,12 @@ pub(super) struct BlobStats {
     pub total: u64,
 }
 #[cfg(feature = "testing")]
-pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStats, SiftError> {
+pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, SiftError> {
     let mut result: BlobStats = Default::default();
     pg_try(|| {
         // SAFETY: walks posting blob in testing mode inside `SIFT_HOST_TRY`.
         unsafe {
-            let args = host::walk_args(fcinfo);
+            let args = crate::host::unwrap_or_raise(host::walk_args(call));
             let raw_ptr = args.data.cast::<u8>();
             let len = args.len as usize;
             let mut info = SiftTermInfo::default();

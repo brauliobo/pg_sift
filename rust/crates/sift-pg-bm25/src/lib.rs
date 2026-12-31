@@ -94,6 +94,8 @@ pub mod segment;
 pub(crate) mod stream;
 pub mod tail;
 pub mod terms;
+#[cfg(feature = "host-pg")]
+mod text_index;
 pub mod views;
 pub mod walk_api;
 pub mod walk_driver;

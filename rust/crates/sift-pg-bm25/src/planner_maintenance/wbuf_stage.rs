@@ -9,11 +9,13 @@ use super::{hook_dispatch, host};
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
 use crate::planner_maintenance::write_buffer::{self, InsertCall, Prepared};
+use crate::text_index::TextIndex;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_bm25::wbuf_codec::{wbuf_fit_piece, wbuf_terms_pos_inlineable};
 use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_stage_take};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, OpenRel};
 /* ---- Statement-level page staging ---- */
 fn stage_info(page: &mut StagePageBuf) -> Result<(usize, *mut u8), SiftError> {
     let r = host::page_view(page.0.as_mut_ptr().cast());
@@ -23,7 +25,7 @@ fn stage_clear(page: &mut StagePageBuf) -> Result<(), SiftError> {
     write_buffer::init_page(page.0.as_mut_ptr().cast(), STAGE_HDR as u64)?;
     Ok(())
 }
-fn flush_stage_slot(index: *mut sift_abi::HostRel, s: &mut WbufStageSlot) -> Result<bool, SiftError> {
+fn flush_stage_slot(index: &TextIndex, s: &mut WbufStageSlot) -> Result<bool, SiftError> {
     let (used, pdata) = stage_info(&mut s.page)?;
     let total = used.saturating_sub(STAGE_HDR);
     if total == 0 {
@@ -43,7 +45,7 @@ fn flush_stage_slot(index: *mut sift_abi::HostRel, s: &mut WbufStageSlot) -> Res
     let rslice = unsafe { opt_slice(recs_ptr, total) };
     let (take_bytes, take_docs, take_dl) = wbuf_stage_take(rslice, broom);
     let sh_bloom = unsafe { (*pdata.cast::<WbufPageHeader>()).bloom };
-    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
     if take_bytes > 0 {
         let rem = total - take_bytes;
         let ed = host::edit_page(u64::from(hint.format), i64::from(buf))?;
@@ -141,14 +143,16 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     result
 }
 fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
-    let open = write_buffer::open_relation(u64::from(s.relid))?;
-    if open.is_null() {
-        return Ok(());
+    let Some(open) = OpenRel::existing(s.relid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
+    if let Some(index) = TextIndex::of(&open) {
+        // SAFETY: the index is open.
+        let now = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
+        if now == s.locator {
+            flush_stage_slot(index, s)?;
+        }
     }
-    let cur_loc = unsafe { *crate::dispatch::io::pg_rel_locator(open) };
-    let result = if cur_loc == s.locator { flush_stage_slot(open, s).map(|_| ()) } else { Ok(()) };
-    let close = write_buffer::close_relation(open);
-    result.and(close)
+    open.keep_lock();
+    Ok(())
 }
 pub(crate) fn flush_all_stages() -> Result<(), SiftError> {
     let n = STAGES.with(|st| st.borrow().slots.len());
@@ -178,7 +182,7 @@ pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: 
 }
 #[allow(clippy::too_many_arguments)]
 fn stage_append(
-    index: *mut sift_abi::HostRel,
+    index: &TextIndex,
     relid: u32,
     loc: CRelFileLocator,
     subid: u32,
@@ -317,7 +321,7 @@ fn stage_append(
 }
 /// # Safety
 /// `call` must hold the arguments of `aminsert`.
-pub(super) unsafe fn aminsert(call: &InsertCall) -> Result<bool, SiftError> {
+pub(super) unsafe fn aminsert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     // SAFETY: the caller passes the arguments of `aminsert`, and nothing else uses the state meanwhile.
     let (mut state, info) = match unsafe { write_buffer::insert_state(call) }? {
         Ok(state) => state,
@@ -333,7 +337,7 @@ pub(super) unsafe fn aminsert(call: &InsertCall) -> Result<bool, SiftError> {
     let (terms, dl, lengths) = (&*row.document.terms, row.document.length, row.lengths);
     let (unique, unique_key, stmt_docs, mut defer) = (row.unique, row.unique_key, row.stmt_docs, row.deferred_seals);
     // SAFETY: the caller holds the index open and passes the address of the row.
-    let (tid, loc) = unsafe { (*call.tid.cast::<[u16; 3]>(), *crate::dispatch::io::pg_rel_locator(index)) };
+    let (tid, loc) = unsafe { (*call.tid.cast::<[u16; 3]>(), *crate::dispatch::io::pg_rel_locator(index.as_ptr())) };
     let crossed = if unique_key.is_some() || !row.stage {
         wbuf_append(index, tid, terms, dl, lengths)?
     } else {

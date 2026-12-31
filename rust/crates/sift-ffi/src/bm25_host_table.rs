@@ -367,6 +367,12 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     maint_unlock_mode: sift_pg_runtime::maint::core::maint_unlock_mode,
     #[cfg(feature = "host-pg")]
+    sift_cwbuf_decoded: sift_pg_runtime::crt::reads::sift_cwbuf_decoded,
+    #[cfg(feature = "host-pg")]
+    sift_maint_kind_backoff_ms: |meta, p0| unsafe {
+        sift_pg_runtime::maint::core_ops_req::sift_maint_kind_backoff_ms(meta.cast(), p0)
+    },
+    #[cfg(feature = "host-pg")]
     sift_maint_register_worker: sift_pg_runtime::maint::core_ops_req::sift_maint_register_worker,
     #[cfg(feature = "host-pg")]
     sift_maint_replace: sift_pg_runtime::maint::core_ops_req::sift_maint_replace,

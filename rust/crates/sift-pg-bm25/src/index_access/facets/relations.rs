@@ -5,7 +5,7 @@ use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_index_info};
 use crate::index_access::sqlstate::{
     FEATURE_NOT_SUPPORTED, INVALID_PARAMETER_VALUE, OBJECT_NOT_IN_PREREQUISITE_STATE, WRONG_OBJECT_TYPE,
 };
-use crate::planner_maintenance::pg_syms::sift_rel_must_exist;
+use crate::planner_maintenance::pg_syms::bm25a_rel_must_exist;
 use sift_abi::HostRel;
 use sift_pg_base::pg::{PgError, guard};
 use sift_pg_base::sys::pg::{self, Relation};
@@ -27,7 +27,7 @@ impl FacetIndex {
         let mut info = Bm25aIndexInfo::default();
         // SAFETY: the relation is open when its properties are read.
         let relation = guard(|| unsafe {
-            let relation = pg::index_open(sift_rel_must_exist(id), pg::AccessShareLock);
+            let relation = pg::index_open(bm25a_rel_must_exist(id), pg::AccessShareLock);
             bm25a_index_info(relation.cast(), &raw mut info);
             relation
         })?;

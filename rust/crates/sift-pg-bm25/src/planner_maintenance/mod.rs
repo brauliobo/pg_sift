@@ -17,137 +17,95 @@ macro_rules! pg_function {
         }
     };
 }
+mod budget;
+mod directory;
 pub mod exports;
 pub mod exports_plan;
 pub mod hook_callbacks;
 pub mod hook_dispatch;
+mod host;
 pub mod maint;
-pub mod maintenance;
+pub(crate) mod merge_ranges;
+mod open_segment;
 pub mod pg_syms;
 pub mod plan;
 pub mod plan_match;
 pub mod planner;
 pub mod planner_costs;
+mod promotion;
+mod run_step;
 pub mod seg_sql;
 #[cfg(feature = "testing")]
 pub mod seg_test;
 pub mod seg_verify;
 #[cfg(feature = "testing")]
 pub mod segment_diagnostics;
-pub mod sql_workers;
+mod sql_open;
+mod sql_row;
 pub mod step;
 pub mod wbuf;
 pub mod wbuf_open;
 pub mod wbuf_stage;
 pub mod wread;
 pub mod write_buffer;
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub(crate) const COL_I64: u8 = 0;
-pub(crate) const COL_I32: u8 = 1;
-pub(crate) const COL_BOOL: u8 = 2;
-pub(crate) const COL_F64: u8 = 3;
-pub(crate) const COL_CSTR: u8 = 4;
-pub(crate) const COL_TS: u8 = 5;
-#[cfg(feature = "testing")]
-pub(crate) const COL_RAW: u8 = 6;
-#[cfg(feature = "testing")]
-pub(crate) const COL_F32: u8 = 7;
-mod host;
-unsafe extern "C" {
-    fn bm25_pg_row(
-        fcinfo: *mut sift_abi::HostCallInfo,
-        kinds: *const u8,
-        values: *const u64,
-        nulls: *const bool,
-        count: i32,
-        result: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-pub(crate) fn pg_emit_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    kinds: &[u8],
-    vals: &[u64],
-    nulls: &[bool],
-) -> Result<(), SiftError> {
-    unsafe {
-        host_status!(
-            bm25_pg_row,
-            fcinfo,
-            kinds.as_ptr(),
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            kinds.len() as i32,
-            ptr::null_mut()
-        )
+
+/// Runs a function of SQL. `None` is null; a function that returns a set has put its rows before.
+fn sql_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    match id {
+        1 => wread::walk_calls(call),
+        4 => seg_sql::segments(call),
+        5 => seg_sql::index_info(call),
+        6 => seg_sql::worker_state(call),
+        7 => seg_sql::worker_history(call),
+        8 => seg_sql::segment_postings(call),
+        9 => seg_verify::verify(call),
+        10 => seg_verify::test_legacy_summary(call),
+        #[cfg(feature = "testing")]
+        _ => test_function(id, call),
+        #[cfg(not(feature = "testing"))]
+        _ => Err(SiftError::invariant(format!("unknown function {id} of the text index"))),
     }
 }
-pub(crate) fn pg_result_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    kinds: &[u8],
-    vals: &[u64],
-    nulls: &[bool],
-) -> Result<u64, SiftError> {
-    let mut out = 0;
-    unsafe {
-        host_status!(bm25_pg_row, fcinfo, kinds.as_ptr(), vals.as_ptr(), nulls.as_ptr(), kinds.len() as i32, &mut out)
-    }?;
-    Ok(out)
+
+#[cfg(feature = "testing")]
+fn test_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    match id {
+        2 => step::merge_work(call),
+        3 => step::merge_claim(call),
+        11 => seg_test::postings(call),
+        12 => seg_test::segment_parts(call),
+        13 => seg_test::attributes(call),
+        14 => seg_test::segment_formats(call),
+        15 => seg_test::upgrade_format(call),
+        16 => seg_test::check_blob(call),
+        17 => seg_test::term_blob(call),
+        18 => seg_test::walk_blob(call),
+        19 => segment_diagnostics::position_blocks(call),
+        20 => segment_diagnostics::bridge_search(call),
+        21 => segment_diagnostics::read_stats(call),
+        22 => segment_diagnostics::buffer_reads(call),
+        23 => segment_diagnostics::seal_buffer(call),
+        _ => Err(SiftError::invariant(format!("unknown function {id} of the text index"))),
+    }
 }
+
+/// # Safety
+/// `call` must be the running call, and the other pointers valid.
 pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
     id: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    call: *mut HostCallInfo,
     out: *mut u64,
     isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: the caller's.
     unsafe {
-        let _f = || {
-            let (o, n) = (&mut *out, &mut *isnull);
-            *o = 0;
-            *n = false;
-            match id {
-                1 => wread::sql_test_wbuf_walk_calls(fcinfo, o),
-                2 => step::sql_test_merge_work(fcinfo, o),
-                3 => step::sql_test_merge_claim(fcinfo, o),
-                4 => seg_sql::sql_sift_segments(fcinfo),
-                5 => seg_sql::sql_sift_index_info(fcinfo, o),
-                6 => seg_sql::sql_sift_worker_state_dir(fcinfo, o, n),
-                7 => seg_sql::sql_sift_worker_history_dir(fcinfo, o, n),
-                8 => seg_sql::sql_sift_segment_postings(fcinfo),
-                9 => seg_sql::sql_sift_verify(fcinfo, o),
-                10 => seg_sql::sql_test_wbuf_legacy_summary(fcinfo, o),
-                #[cfg(feature = "testing")]
-                11 => seg_test::sql_test_postings(fcinfo),
-                #[cfg(feature = "testing")]
-                12 => seg_test::sql_test_segment_parts(fcinfo),
-                #[cfg(feature = "testing")]
-                13 => seg_test::sql_test_attr_dump(fcinfo),
-                #[cfg(feature = "testing")]
-                14 => seg_test::sql_test_segment_formats(fcinfo),
-                #[cfg(feature = "testing")]
-                15 => seg_test::sql_test_bm25_upgrade_format(fcinfo, o),
-                #[cfg(feature = "testing")]
-                16 => seg_test::sql_test_blob_op(0, fcinfo, o, n),
-                #[cfg(feature = "testing")]
-                17 => seg_test::sql_test_blob_op(1, fcinfo, o, n),
-                #[cfg(feature = "testing")]
-                18 => seg_test::sql_test_blob_op(2, fcinfo, o, n),
-                #[cfg(feature = "testing")]
-                19 => seg_test::sql_test_posblk(fcinfo, o),
-                #[cfg(feature = "testing")]
-                20 => seg_test::sql_test_bridge_search(fcinfo),
-                #[cfg(feature = "testing")]
-                21 => seg_test::sql_test_read_stats(fcinfo),
-                #[cfg(feature = "testing")]
-                22 => seg_test::sql_test_wbuf_reads(fcinfo, o),
-                #[cfg(feature = "testing")]
-                23 => seg_test::sql_test_bm25_wbuf_seal(fcinfo, o),
-                _ => Err(SiftError::invariant(format!("unknown bm25_sql_entry id {id}"))),
-            }
-        };
-        crate::guard::run_ffi(err, _f)
+        crate::guard::run_ffi(err, || {
+            let returned = sql_function(id, &*call)?;
+            (*out, *isnull) = (returned.unwrap_or(0), returned.is_none());
+            Ok(())
+        })
     }
 }

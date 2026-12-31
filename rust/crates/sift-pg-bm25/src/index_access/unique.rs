@@ -15,6 +15,7 @@ use crate::index_access::host::system::{
 use crate::index_access::{check_interrupts, guarded_call, pack_tid, unpack_tid, with_mcxt};
 use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::CSiftSegment;
+use crate::text_index::TextIndex;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -100,8 +101,9 @@ fn scan_wbuf_candidates(
     hash: u32,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    // SAFETY: the caller holds the relation open.
-    let mut docs = unsafe { WbufReader::open(index, entry, false) }?;
+    // SAFETY: the caller holds the index open.
+    let index = unsafe { TextIndex::from_raw(index) };
+    let mut docs = WbufReader::open(index, entry, false)?;
     while let Some(doc) = docs.next_in(&mut |bloom| bloom.has(hash))? {
         check_interrupts()?;
         if !doc.deleted && doc.has_term(hash, term) {

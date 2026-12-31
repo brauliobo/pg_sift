@@ -46,7 +46,7 @@ typedef struct FailureNoteCb {
 extern void bm25_stamp_failure(uint32 *flags, uint32 *total);
 extern void bm25_flush_stages(void);
 extern void bm25_stage_subxact(bool commit, bool aborting, uint32 mine, uint32 parent);
-extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg, ErrorData **rethrow);
+extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg);
 extern void bm25_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern void bm25_join_paths(PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinType kind, JoinPathExtraData *extra);
 #define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[6])
@@ -66,8 +66,6 @@ int sift_filter_pushdown = SIFT_PUSHDOWN_ON;
 int sift_test_build_peak = 0, sift_test_page_text = 0, sift_test_fail_merge = 0, sift_test_fail_who = 0, sift_test_phase_gate = 0;
 #endif
 static _Thread_local SiftPageEdit pg_b_ed;
-static _Thread_local SiftMemTracker pg_b_mt, pg_b_mt_promote, pg_b_mt_merge, pg_b_mt_inner;
-static _Thread_local SiftMaintInputs pg_b_mi;
 static int pg_b_speculating = 0;
 static ExecutorRun_hook_type prev_run;
 static ProcessUtility_hook_type prev_utility;
@@ -381,11 +379,6 @@ BM25_TRY(bm25_pg_worker_connect, (uint64 arg, int64 kind, WorkerConnect *result,
 	Oid oid = sift_maint_worker_connect((Datum) arg, &errctx);
 	*result = (WorkerConnect) {.start = GetCurrentTimestamp(), .relid = oid, .stay = sift_maint_stay_begin(oid, (SiftWorkerKind) kind)};
 } BM25_END
-BM25_TRY(bm25_pg_worker_tracker, (MemoryContext context, uint64 budget, void **result, SiftErrBuf *err)) {
-	sift_mem_init_sub(&pg_b_mt, "maint_worker_step", context, false, (Size) budget);
-	*result = &pg_b_mt;
-}
-BM25_END
 BM25_TRY(bm25_pg_record_failure, (Relation index, ErrorData *error, SiftErrBuf *err)) {
 	FailureNoteCb fn = {.err = error, .p0_drain = sift_maint_f1_has_sealed(index)};
 	sift_meta_update(index, stamp_failure_tramp, &fn);
@@ -403,13 +396,6 @@ BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *ca
 	*result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
 }
 BM25_END
-BM25_TRY(bm25_pg_inner_tracker, (MemoryContext context, uint64 budget, void **result, SiftErrBuf *err)) {
-	sift_mem_init_sub(&pg_b_mt_inner, "bm25_merge", context, false, (Size) budget);
-#ifdef SIFT_TESTING
-	mem_watch_tracker(&pg_b_mt_inner);
-#endif
-	*result = &pg_b_mt_inner;
-} BM25_END
 typedef struct {
 	void *shared;
 	void *index;
@@ -455,18 +441,6 @@ BM25_TRY(bm25_pg_release_segment, (Relation index, uint64 generation, SiftErrBuf
 	LockRelease(&tag, ExclusiveLock, false);
 } BM25_END
 typedef struct {
-	void *tracker;
-	int64 temp_limit;
-	bool positions;
-} PromoteTracker;
-BM25_TRY(bm25_pg_promote_tracker, (MemoryContext context, uint64 budget, PromoteTracker *result, SiftErrBuf *err)) {
-	sift_mem_init_sub(&pg_b_mt_promote, "bm25_promote", context, false, (Size) budget);
-	*result = (PromoteTracker){.tracker = &pg_b_mt_promote,
-							   .temp_limit = temp_file_limit,
-							   .positions = !TEST_KNOB(sift_test_no_heap_positions, 0)};
-}
-BM25_END
-typedef struct {
 	int64 fanin;
 	int64 rewrite_pct;
 	int64 vacuum_segments;
@@ -491,47 +465,16 @@ BM25_LEAF(int64, bm25_pg_merge_bound, (int64 fanin, int64 readers)) {
 	return (int64) sift_resource_bound(sift_resource_id(bm25_merge_step_select, inputs_segments, segments), &inp).value;
 }
 BM25_LEAF(void, bm25_pg_visit_merge_phase, (bool claim)) { sift_phase_visit(claim ? sift_resource_id(bm25_merge_choose, claim_all_visits, count) : sift_resource_id(bm25_merge_choose, merge_locked_visits, count)); }
+#ifdef SIFT_TESTING
 typedef struct {
-	void *tracker;
-	void *inputs;
-	double k1;
-	double b;
-} MergeTracker;
-BM25_TRY(bm25_pg_merge_tracker, (Relation index, MemoryContext context, uint64 budget, MergeTracker *result, SiftErrBuf *err)) {
-	const SiftOptions *o = sift_index_options(index);
-	sift_mem_init_sub(&pg_b_mt_merge, "bm25_merge", context, false, (Size) budget);
-	SIFT_TEST_GATE(sift_test_merge_gate && MyBackendType == B_BG_WORKER, 4);
-	*result = (MergeTracker) {.tracker = &pg_b_mt_merge, .inputs = &pg_b_mi, .k1 = (double) (float4) o->k1, .b = (double) (float4) o->b};
-} BM25_END
-typedef struct {
-	int64 hits;
-	int64 reads;
-	int64 dirtied;
-	int64 written;
-	int64 temp_reads;
-	int64 allocated;
-	uint64 temp_writes;
-	uint64 wal;
+	int64 counts[7];
 } IoUsage;
-BM25_LEAF(IoUsage, bm25_pg_io_usage, (MemoryContext context)) {
-	return (IoUsage){.hits = pgBufferUsage.shared_blks_hit,
-					 .reads = pgBufferUsage.shared_blks_read,
-					 .dirtied = pgBufferUsage.shared_blks_dirtied,
-					 .written = pgBufferUsage.shared_blks_written,
-					 .temp_reads = pgBufferUsage.temp_blks_read,
-					 .allocated = context != NULL ? (int64) (MemoryContextMemAllocated(context, false) +
-															 sizeof(SiftMergeQueue) + sizeof(SiftSegReadPlan) +
-															 sizeof(SiftPhaseInputs) + sizeof(BufferUsage) +
-															 sizeof(WalUsage) + 128)
-												  : 0,
-					 .temp_writes = (uint64) pgBufferUsage.temp_blks_written,
-					 .wal = (uint64) pgWalUsage.wal_bytes};
+BM25_LEAF(IoUsage, bm25_pg_io_usage, (void)) {
+	return (IoUsage){{pgBufferUsage.shared_blks_hit, pgBufferUsage.shared_blks_read, pgBufferUsage.shared_blks_dirtied,
+					  pgBufferUsage.shared_blks_written, pgBufferUsage.temp_blks_read, pgBufferUsage.temp_blks_written,
+					  (int64) pgWalUsage.wal_bytes}};
 }
-typedef struct {
-	int64 entries;
-	int64 irreducible;
-} QueueLimits;
-BM25_LEAF(QueueLimits, bm25_pg_queue_limits, (Relation index, SiftMergeQueue *queue)) { return (QueueLimits) {.entries = SIFT_MERGE_ENTRIES(sift_index_options(index)->merge_fanin), .irreducible = queue ? queue->irreducible : 0}; }
+#endif
 BM25_TRY(bm25_pg_warn_exhausted, (Relation index, uint64 bytes, int64 count, int64 total, SiftErrBuf *err)) {
 	ereport(
 		WARNING,
@@ -539,15 +482,6 @@ BM25_TRY(bm25_pg_warn_exhausted, (Relation index, uint64 bytes, int64 count, int
 				RelationGetRelationName(index), (int) count, (int) total, (unsigned long long) bytes),
 		 errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the " "merge size cap."),
 		 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));
-}
-BM25_END
-typedef struct {
-	void *index;
-	uint64 generation;
-} OpenClaim;
-BM25_TRY(bm25_pg_open_claim, (FunctionCallInfo fcinfo, OpenClaim *result, SiftErrBuf *err)) {
-	*result = (OpenClaim){.index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock),
-						  .generation = (uint64) PG_GETARG_INT64(1)};
 }
 BM25_END
 typedef struct {
@@ -648,13 +582,7 @@ void sift_bm25_maint_init(void) {
 	sift_mops_register(&bm25_ops);
 	sift_wbuf_stage_init();
 }
-SiftStepResult run_step(Relation i, bool prop, StepFn fn, const void *arg) {
-	ErrorData *rethrow = NULL;
-	int32 result = bm25_run_step(i, prop, fn, arg, &rethrow);
-	if (rethrow)
-		sift_subxact_rethrow(rethrow);
-	return (SiftStepResult) result;
-}
+SiftStepResult run_step(Relation i, bool prop, StepFn fn, const void *arg) { return (SiftStepResult) bm25_run_step(i, prop, fn, arg); }
 PGDLLEXPORT void sift_merge_worker(dsm_segment *seg, shm_toc *toc);
 void sift_merge_worker(dsm_segment *seg, shm_toc *toc) { sift_rs_bm25_merge_worker(seg, toc); }
 void bm25_run_with_agg_force(void (*cb) (void *), void *ctx) {

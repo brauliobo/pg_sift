@@ -27,10 +27,10 @@ use crate::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, CreateExprContext, ExecDropSingleTupleTableSlot, ExecEndNode, ExplainPropertyBool,
     ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FreeExprContext,
-    MemoryContextDelete, copyObjectImpl, index_close, index_open, lappend, lappend_int, lappend_oid,
-    list_append_unique, list_concat, list_concat_copy, list_copy, makeTargetEntry, palloc, pfree,
-    pg_detoast_datum_packed, pull_var_clause, sift_rel_must_exist, table_close, table_open, table_slot_create,
-    tuplestore_end, tuplestore_rescan,
+    MemoryContextDelete, bm25a_rel_must_exist, copyObjectImpl, index_close, index_open, lappend, lappend_int,
+    lappend_oid, list_append_unique, list_concat, list_concat_copy, list_copy, makeTargetEntry, palloc, pfree,
+    pg_detoast_datum_packed, pull_var_clause, table_close, table_open, table_slot_create, tuplestore_end,
+    tuplestore_rescan,
 };
 use crate::planner_maintenance::plan::ast::node_inspect;
 use crate::query_api::{sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any};
@@ -336,7 +336,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             let mut cfg = SiftAnalyzerConfig::default();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
             if idx_oid != 0 {
-                let ix = index_open(sift_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK);
+                let ix = index_open(bm25a_rel_must_exist(idx_oid), ACCESS_SHARE_LOCK);
                 cfg = unwrap_or_raise(index_analyzer_options(idx_oid));
                 let kb = requests::BindClause::run_checked(|r| {
                     r.action = -1;

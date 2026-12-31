@@ -87,6 +87,10 @@ rs_unsafe fn sift_agg_upper_paths(
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_strip_relabel(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
+c_unsafe fn sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const sift_abi::handles::SiftMetaPageData, gen_id: u64) -> u64;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_maint_kind_backoff_ms(meta: *const sift_abi::handles::SiftMetaPageData, p0: bool) -> i64;
+#[cfg(feature = "host-pg")]
 c_unsafe fn sift_lane_init_page(page: *mut u8, hdrsize: usize);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_live2_bounds_header(

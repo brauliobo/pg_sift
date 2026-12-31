@@ -13,7 +13,7 @@ use sift_pg_bm25::livebounds_walk::{
     SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_doc_rank,
     sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
 };
-use sift_pg_bm25::merge::sift_rs_merge_irreducible;
+use sift_pg_bm25::merge::irreducible_segments;
 use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
 use sift_pg_bm25::{SIFT_CT_AUTO, SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo};
 
@@ -83,8 +83,7 @@ fn merge_pos_and_livebounds_ffi() {
         SiftSegEntry { kind: 1, bytes: 200, ..SiftSegEntry::default() },
         SiftSegEntry { kind: 1, bytes: 950, ..SiftSegEntry::default() },
     ];
-    // SAFETY: `segs` is valid.
-    let irred = unsafe { sift_rs_merge_irreducible(opt_slice(segs.as_ptr(), 3), 1000) };
+    let irred = irreducible_segments(&segs, 1000);
     assert_eq!(irred, 1);
 
     // LEB128 position record: first=5, count=3 (gaps 1, 2 -> positions 5, 7, 10)

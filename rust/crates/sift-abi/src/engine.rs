@@ -3,6 +3,7 @@
 pub const SIFT_GOAL_BACKGROUND: i32 = 1;
 pub const GOAL_REWRITE: i32 = 3;
 pub const SIFT_GOAL_VACUUM: i32 = 2;
+pub const JOB_PROMOTE: i32 = 1;
 pub const JOB_MERGE: i32 = 2;
 pub const JOB_REWRITE: i32 = 3;
 pub const SIFT_STEP_FAILED: i32 = 2;

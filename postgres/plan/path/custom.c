@@ -52,7 +52,7 @@ typedef struct Bm25VerifyWrap {
 	const SiftSegEntry *seg;
 	MemoryContext cxt;
 	Snapshot snapshot;
-	void *rs_vctx;
+	void *seen;
 	SiftErrCtx errctx;
 } Bm25VerifyWrap;
 #define bm25_returning_lookup_rs ((Node *(*)(Node *node, List **seen, List *tlist)) sift_vtbl_bm25_host_pg[0])
@@ -709,30 +709,15 @@ BM25_TRY(bm25_pg_verify_args, (FunctionCallInfo fcinfo, VerifyArgs *result, Sift
 	bool is_col = sift_col_is_index_oid(oid);
 	*result = (VerifyArgs) {.result = is_col ? (uint64) sift_col_verify(fcinfo) : 0, .oid = oid, .columnar = is_col, .heap = PG_GETARG_BOOL(1)};
 } BM25_END
-typedef struct {
-	uint64 docs;
-	uint64 length;
-} Corpus;
-BM25_LEAF(Corpus, bm25_pg_corpus, (SiftDirSnapshot *snap)) { return (Corpus) {.docs = ((const SiftDirSnapshot *) snap)->meta.ndocs, .length = ((const SiftDirSnapshot *) snap)->meta.sum_dl}; }
-BM25_LEAF(uint64, bm25_pg_first_arg, (FunctionCallInfo fcinfo)) { return fcinfo->args[0].value; }
-typedef struct {
-	uint64 minor;
-	uint64 high_water;
-	uint64 docs;
-	uint64 length;
-} Metadata;
-BM25_LEAF(Metadata, bm25_pg_metadata, (SiftDirSnapshot * snap)) {
-	return (Metadata){.minor = ((const SiftDirSnapshot *) snap)->meta.format_minor,
-					  .high_water = ((const SiftDirSnapshot *) snap)->meta.high_water,
-					  .docs = ((const SiftDirSnapshot *) snap)->meta.ndocs,
-					  .length = ((const SiftDirSnapshot *) snap)->meta.sum_dl};
-}
-BM25_TRY(bm25_pg_verify, (void *check, Relation index, MemoryContext context, bool heap, SiftErrBuf *err)) {
+BM25_LEAF(uint64, bm25_pg_arg, (FunctionCallInfo fcinfo, uint32 position)) { return position < (uint32) fcinfo->nargs ? fcinfo->args[position].value : 0; }
+BM25_TRY(bm25_pg_verify, (void *check, Relation index, void *seen, bool heap, SiftErrBuf *err)) {
 	Bm25VerifyWrap *bv = palloc0(sizeof(*bv));
-	*bv = (Bm25VerifyWrap) {.index = index, .rs_vctx = context};
+	*bv = (Bm25VerifyWrap) {.index = index, .seen = seen};
 	sift_f1_verify_run(check, index, heap, &bm25_vops, bv, &bv->snap, &bv->seg, &bv->cxt, &bv->snapshot, &bv->errctx);
 } BM25_END
-BM25_TRY(bm25_pg_heap_check, (Relation index, void *heap, IndexInfo *info, void *snapshot, IndexBuildCallback callback, void *state, SiftErrBuf *err)) {
+BM25_TRY(bm25_pg_heap_check, (Relation index, void *heap, void *snapshot, IndexBuildCallback callback, void *state, SiftErrBuf *err)) {
+	IndexInfo  *info = BuildIndexInfo(index);
+
 	info->ii_Concurrent = true;
 	table_index_build_scan(heap, index, info, true, false, callback, state, table_beginscan_strat(heap, snapshot, 0, NULL, true, false));
 } BM25_END
@@ -751,27 +736,7 @@ BM25_TRY(bm25_pg_check_options, (Relation index, void *snapshot, void *config, u
 							: 0,
 						errhint("REINDEX the index after changing k1, b or analyzer options.")));
 } BM25_END
-typedef struct {
-	int64 code;
-	int64 timestamp;
-	int64 retry;
-	uint64 failures;
-	void *message;
-} WorkerHistory;
-BM25_LEAF(WorkerHistory, bm25_pg_worker_history, (void *snapshot, bool success)) {
-	const SiftDirSnapshot *s = snapshot;
-	if (success)
-		return (WorkerHistory) {.code = s->meta.maint_ok_at, .timestamp = s->meta.maint_ok_ms, .retry = s->meta.maint_ok_job, .failures = s->meta.failures_total};
-	else {
-		static char msg[SIFT_MAINT_ERRMSG_LEN];
-		uint32 fails = s->meta.flags & SIFT_META_FAILURES_MASK;
-		memcpy(msg, s->meta.maint_errmsg, sizeof(msg));
-		msg[sizeof(msg) - 1] = '\0';
-		return (WorkerHistory) {.message = msg, .code = s->meta.maint_errcode, .timestamp = s->meta.maint_failed_at, .retry = fails ? s->meta.maint_requested_at + backoff_ms(&s->meta) * INT64CONST(1000) : 0, .failures = fails};
-	}
-}
 #ifdef SIFT_TESTING
-BM25_TRY(bm25_pg_test_index, (FunctionCallInfo fcinfo, bool exclusive, void **result, SiftErrBuf *err)) { *result = sift_test_open_index_am(PG_GETARG_OID(0), exclusive ? RowExclusiveLock : AccessShareLock, "sift"); } BM25_END
 typedef struct {
 	void *data;
 	uint64 len;
@@ -884,5 +849,3 @@ BM25_TRY(bm25_pg_row, (FunctionCallInfo fcinfo, const uint8 *kd, const uint64 *r
   tuplestore_putvalues(rs->setResult, rs->setDesc, v, (bool *) nl);
  }
 } BM25_END
-BM25_LEAF(uint64, bm25_pg_decoded, (Relation index, SiftDirSnapshot *snap, uint64 generation)) { return sift_cwbuf_decoded(index, &((const SiftDirSnapshot *) snap)->meta, generation); }
-BM25_LEAF(void, bm25_pg_advance_version, (SiftDirSnapshot *snap)) { snap->version++; }

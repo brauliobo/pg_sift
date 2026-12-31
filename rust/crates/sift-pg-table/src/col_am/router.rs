@@ -8,9 +8,8 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::sys::pg::IndexBulkDeleteResult;
 static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
-const SIFT_SKIP_WRITE: c_int = 0;
-const SIFT_SKIP_VACUUM: c_int = 1;
 use crate::host::{sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format};
+use sift_host::pg_consts::{SIFT_SKIP_VACUUM, SIFT_SKIP_WRITE};
 use sift_pg_col::am::index_maintenance::{
     CostEstimateOut, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
     sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
@@ -146,7 +145,7 @@ pub unsafe fn sift_rs_col_route_aminsert(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut skip = false;
-        sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_WRITE, &mut skip);
+        sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_WRITE as c_int, &mut skip);
         let mut inserted = false;
         if !skip {
             host_result!(sift_r3_col_aminsert_run_try(
@@ -171,7 +170,7 @@ unsafe fn route_vacuum_common(
     run: impl FnOnce() -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError>,
 ) -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError> {
     let mut skip = false;
-    unsafe { sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_VACUUM, &mut skip) };
+    unsafe { sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_VACUUM as c_int, &mut skip) };
     if skip { unsafe { sift_r3_col_vacuum_stats_try(stats).map(|p| p.cast()) } } else { run() }
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(

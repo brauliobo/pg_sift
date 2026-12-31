@@ -368,7 +368,7 @@ pg_try_res_fns! {
     pub(super) push_active_snapshot() -> () => bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
     pub(super) pop_active_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
     pub(super) commit_transaction() -> () => sift_pg_sys::pg::CommitTransactionCommand();
-    pub(super) rel_must_exist_open(oid: u32) -> *mut HostRel => server::relation_open(bm25_pg::sift_rel_must_exist(oid), ACCESS_SHARE_LOCK);
+    pub(super) rel_must_exist_open(oid: u32) -> *mut HostRel => server::relation_open(bm25_pg::bm25a_rel_must_exist(oid), ACCESS_SHARE_LOCK);
     pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
     pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";
 }

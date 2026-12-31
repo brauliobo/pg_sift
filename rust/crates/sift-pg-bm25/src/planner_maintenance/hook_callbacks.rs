@@ -1,16 +1,16 @@
 use super::host;
+use super::run_step::StepError;
 use crate::bm25::{
     sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level, sift_agg_refuse_leave_level,
     sift_agg_upper_paths, sift_query_touches_sift,
 };
-use crate::dispatch::live::index_analyzer_config;
 use crate::planner_maintenance::pg_syms::{
     CopyErrorData, GetTransactionSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::planner_maintenance::plan::ast::{list_iter, list_len};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr::{self, NonNull};
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::plan::AGG_REFUSE_NO_SOURCE;
@@ -97,20 +97,9 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
             AbortCurrentTransaction();
             e
         })?;
-        super::maint::maint_worker_failed_after_abort(kind.cast(), oid, name.cast(), err)
-    });
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
-    crate::index_access::pg_call(ptr::null_mut(), || {
-        let idx = unsafe { *bv_raw.cast::<*mut sift_abi::HostRel>() };
-        pg_try(|| unsafe {
-            crate::bm25::sift_store_verify(idx);
-            let snap = crate::bm25::sift_dir_read(idx);
-            *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
-            let cfg = crate::host::unwrap_or_raise(index_analyzer_config(idx));
-            host::check_options(idx, snap.cast(), crate::host::ffi_input(cfg.tsconfig.as_ptr()), u64::from(cfg.hash));
-        })
+        let error = NonNull::new(err).ok_or_else(|| SiftError::invariant("a worker failed without an error"))?;
+        // SAFETY: the copy lives in the context of the worker, and the names as long as the call.
+        unsafe { StepError::from_raw(error.cast()).report_worker(CStr::from_ptr(kind), CStr::from_ptr(name), oid) }
     });
 }
 pub unsafe extern "C" fn bm25_returning_lookup_rs(

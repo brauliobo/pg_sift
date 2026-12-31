@@ -98,13 +98,11 @@ pub(crate) fn build_progress_phase_rs(phase: c_int, is_worker: bool) -> Result<(
         })
     }
 }
-pub(crate) fn build_progress_docs_rs(delta: u64) {
-    let _ = unsafe {
-        guarded_call(|| {
-            sift_progress_build_rows(delta as u32);
-            pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, delta as i64);
-        })
-    };
+pub(crate) fn build_progress_docs_rs(delta: u64) -> Result<(), SiftError> {
+    guarded_call(|| unsafe {
+        sift_progress_build_rows(delta as u32);
+        pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, delta as i64);
+    })
 }
 pub(crate) fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftError> {
     unsafe {
@@ -245,16 +243,14 @@ pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut sift_abi::HostParallelLeade
         })
     }
 }
-pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
-    let _ = unsafe {
-        guarded_call(|| {
-            sift_progress_checkpoint();
-            requests::AddCounts::run_infallible(|r| {
-                r.shared = shared.cast();
-                r.count_worker = true;
-            });
-        })
-    };
+pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) -> Result<(), SiftError> {
+    guarded_call(|| unsafe {
+        sift_progress_checkpoint();
+        requests::AddCounts::run_infallible(|r| {
+            r.shared = shared.cast();
+            r.count_worker = true;
+        });
+    })
 }
 /* ---- Unique & Funcs Rust implementations ---- */
 pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut HostSlot, estate: *mut sift_abi::PgExecutorState) {

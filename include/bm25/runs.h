@@ -498,16 +498,6 @@ typedef struct SiftTermCut
 #define SIFT_MERGE_FANIN		8		/* segments of a tier that trigger a merge (the default of a host that lets it be set) */
 #define SIFT_MERGE_MAX_SEGMENTS	32		/* more directory entries than this trigger a merge of the smallest segments (2 * fanin from a fanin of 16 up) */
 #define SIFT_MERGE_ENTRIES(fanin)	Max(SIFT_MERGE_MAX_SEGMENTS, 2 * (fanin))
-typedef struct SiftMergeQueue
-{
-	const SiftSegEntry **order;
-	int			n;
-	int			eligible;
-	int			irreducible;
-	int			count;
-	int			first;
-	uint64		cap;
-} SiftMergeQueue;
 typedef struct SiftMergePolicy
 {
 	uint64		tier_base;		/* bytes: segments below tier_base * fanin are tier 0, then every fanin-fold of size is a tier */
@@ -516,7 +506,6 @@ typedef struct SiftMergePolicy
 	int			dead_pct;		/* a lone segment with this percent or more of its documents dead is rewritten (1 to 100; 0 = SIFT_MERGE_DEAD_PCT) */
 	uint64		max_merge_bytes;	/* 0 for an uncapped host */
 	bool		subtier_ratio;	/* keep tier-0 merges within one fanin-fold ratio in bytes and docs */
-	SiftMergeQueue *queue;		/* retained by a caller that applies the published replacements */
 } SiftMergePolicy;
 #define sift_merge_pick ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)) sift_vtbl_bm25_host[15])
 #define sift_merge_pick_dead ((int (*)(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel)) sift_vtbl_bm25_host[16])

@@ -408,7 +408,7 @@ pub(crate) unsafe fn run_worker_body_rs(
                 };
                 if (pc as i64) > 0 {
                     ws.res = 1;
-                    pg::raw::worker_ok(idx.cast(), crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE.into(), began, &mut eb);
+                    pg::raw::worker_ok(idx.cast(), sift_abi::engine::JOB_PROMOTE.into(), began, &mut eb);
                 } else {
                     let mc = match pg::run(|eb| pg::raw::mops_merge_step(idx.cast(), eb)) {
                         Ok(v) => v,

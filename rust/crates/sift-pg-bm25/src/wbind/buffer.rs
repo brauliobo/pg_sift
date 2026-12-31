@@ -7,6 +7,7 @@ use crate::eval_abi::{
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
+use crate::text_index::TextIndex;
 use crate::views::{Bm25PlanView, EvalNodeView, QNodeView};
 use core::mem::size_of;
 use core::ops::Range;
@@ -272,7 +273,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
             }
             let entry = &*eval_dir_seg(dir, opt_slice(p.wbufno, nwbuf)[wi]);
             let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
-            let mut docs = WbufReader::open(index, entry, p.nphr > 0)?;
+            let mut docs = WbufReader::open(TextIndex::from_raw(index), entry, p.nphr > 0)?;
             let mut seen = 0u64;
             loop {
                 let Some(doc) = docs.next_in(&mut |bloom| !filtered || page_wanted(p, bloom))? else {

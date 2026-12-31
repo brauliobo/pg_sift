@@ -1,31 +1,32 @@
-#[cfg(feature = "testing")]
-use super::COL_CSTR;
+use super::directory::IndexDirectory;
 use super::maint::open_buffer_due;
+use super::sql_open::{test_index, wrong_object};
+use super::sql_row::{ResultSet, Value, result};
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
-use super::{COL_BOOL, COL_F32, COL_I32, COL_I64, COL_RAW, hook_dispatch, host, pg_emit_row, pg_result_row};
+use super::{hook_dispatch, host};
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
-use crate::dispatch::io::pg_dir_segs;
-use crate::dispatch::{pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
+use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_pfree};
 use crate::eval::{
     sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
-use crate::planner_maintenance::{maintenance, write_buffer};
+use crate::index_access::in_context;
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
 use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
 use crate::rank::sift_rs_r3_rank_end;
+use crate::rank_abi::Ranker;
 use crate::rank_bounds::sift_rs_r3_rank_begin;
 use crate::rank_search::sift_rs_r3_rank_next;
+use crate::text_index::{self, TextIndex};
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
-#[cfg(feature = "testing")]
 use core::cell::RefCell;
-#[cfg(feature = "testing")]
-use core::ffi::CStr;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, McxtRef};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_finalize;
 struct Xoshiro {
@@ -53,9 +54,9 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     }
     out.push(v as u8);
 }
-pub(crate) fn sql_test_posblk(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
+pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     unsafe {
-        let args = host::position_args(fcinfo);
+        let args = host::position_args(call);
         let mut rng = Xoshiro::new(args.value);
         let (n, mut bad) = (args.count as i32, 0i64);
         let mcxt = pg_mcxt_current();
@@ -163,279 +164,219 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64
             }
             host_status!(pg_check_interrupts)?;
         }
-        *out = bad as u64;
-        Ok(())
+        Ok(Some(bad as u64))
     }
 }
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
-pub(crate) fn sql_test_bm25_wbuf_seal(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
-    let r = host::test_index(fcinfo, true)?;
-    let index = r;
-    let sealed = wbuf_seal(index, true);
-    let _ = write_buffer::close_index(index, true);
-    unsafe { *out = u64::from(sealed? != 0) };
-    Ok(())
+pub(super) fn seal_buffer(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    let index = test_index(call, true)?;
+    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
+    let sealed = wbuf_seal(text, true)?;
+    Ok(Some(u64::from(sealed != 0)))
 }
-pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut sift_abi::HostCallInfo, out: *mut u64) -> Result<(), SiftError> {
-    let r = host::test_index(fcinfo, false)?;
-    let index = r;
-    let snap = maintenance::read_dir(index)?.snap;
-    let mut nsegs: c_int = 0;
-    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
-    let res = (|| -> Result<u64, SiftError> {
-        let mut decoded = 0u64;
-        let mut ndocs_out = 0u64;
-        let mut fmt = 0i32;
-        for e in &segs {
-            if e.kind == SIFT_SEG_WBUF_OPEN {
-                let (nd, _, _) = wbuf_summary(index, e)?;
-                decoded = host::decoded(index, snap, e.seg_gen);
-                ndocs_out = nd;
-                fmt = i32::from(e.format);
-            }
-        }
-        let due = open_buffer_due(index, true)?;
-        const SQL_TEST_WBUF_READS_KINDS: [u8; 4] = [COL_I64, COL_I64, COL_BOOL, COL_I32];
-        pg_result_row(
-            fcinfo,
-            &SQL_TEST_WBUF_READS_KINDS,
-            &[decoded, ndocs_out, u64::from(due), fmt as u64],
-            &[false; 4],
-        )
-    })();
-    let _ = write_buffer::close_index(index, false);
-    unsafe { *out = res? };
-    Ok(())
-}
-pub(crate) fn sql_test_read_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    #[cfg(feature = "testing")]
-    {
-        let reset = host::bool_arg(fcinfo);
-        let st = crate::dispatch::stats::snapshot_read_stats(reset);
-        let rs_vals: [(&CStr, u64); 38] = [
-            (c"dict_block_probes", st.dict_probes),
-            (c"dict_scan_blocks", st.dict_scan_blocks),
-            (c"dict_fst_queries", st.dict_fst_queries),
-            (c"dict_fst_bytes", st.dict_fst_bytes_seen),
-            (c"cursors", st.cursors),
-            (c"cursor_buffer_bytes", st.curbuf_bytes),
-            (c"blobs", st.blobs),
-            (c"blob_bytes", st.blob_bytes),
-            (c"blob_hits", st.blob_hits),
-            (c"inverted_segs", st.inverted_segs),
-            (c"bridge_docmap_skips", st.bridge_docmap_skips),
-            (c"tail_settled", st.tail_settled),
-            (c"tail_widened", st.tail_widened),
-            (c"tail_direct", st.tail_direct),
-            (c"tail_unioned", st.tail_unioned),
-            (c"tail_trimmed", st.tail_trimmed),
-            (c"floor_searches", st.floor_searches),
-            (c"bmw_window_skips", st.bmw_window_skips),
-            (c"bmw_unit_skips", st.bmw_unit_skips),
-            (c"bmw_kid_skips", st.bmw_kid_skips),
-            (c"pos_ckpt_bytes", st.pos_ckpt_bytes),
-            (c"stream_groups", st.stream_groups),
-            (c"stream_docs", st.stream_docs),
-            (c"zone_drops", st.zone_drops),
-            (c"group_tf", st.group_tf),
-            (c"rank_streams", st.rank_streams),
-            (c"metadata_groups", st.metadata_groups),
-            (c"metadata_windows", st.metadata_windows),
-            (c"metadata_bytes", st.metadata_bytes),
-            (c"resident_groups", st.resident_groups),
-            (c"stream_cursor_bytes", st.stream_cursor_bytes),
-            (c"block_tf", st.block_tf),
-            (c"tf_decoded_postings", st.tf_decoded_postings),
-            (c"prefix_passes", st.prefix_passes),
-            (c"prefix_dict_scans", st.prefix_dict_scans),
-            (c"prefix_windows", st.prefix_windows),
-            (c"prefix_direct", st.prefix_direct),
-            (c"prefix_peak_postings", st.prefix_peak),
-        ];
-        let mut ext = [0u64; 59];
-        hook_dispatch::stats(fcinfo, ext.as_mut_ptr().cast(), reset)?;
-        const EXT_NAMES: [&CStr; 59] = [
-            c"facet_binds",
-            c"facet_chunks",
-            c"facet_dict_chunks",
-            c"facet_superblocks",
-            c"facet_opens",
-            c"facet_docs",
-            c"facet_terms",
-            c"facet_ordered",
-            c"facet_consumed",
-            c"facet_order_mem_kb",
-            c"facet_order_disk_kb",
-            c"facet_peak_bytes",
-            c"facet_f2_chunks",
-            c"facet_f2_sbs",
-            c"facet_partials",
-            c"facet_visits",
-            c"facet_comparisons",
-            c"facet_emitted",
-            c"facet_nulls",
-            c"facet_sort_kb",
-            c"facet_handoff_bytes",
-            c"facet_partial_disk_kb",
-            c"facet_final_disk_kb",
-            c"f2_facets",
-            c"f2_facet_fallbacks",
-            c"uniq_bloom_stores",
-            c"uniq_bloom_hits",
-            c"docdir_loads",
-            c"docdir_hits",
-            c"docdir_bytes_read",
-            c"semi_cache_hits",
-            c"segcache_bytes",
-            c"cache_bytes",
-            c"segcache_evicted",
-            c"segcache_refused",
-            c"preagg_source_traversals",
-            c"preagg_gran_reads",
-            c"preagg_payload_cache_hits",
-            c"preagg_cell_allocs",
-            c"preagg_cell_borrows",
-            c"preagg_fold_scratch_allocs",
-            c"preagg_whole_part_folds",
-            c"preagg_lookup_qual_parses",
-            c"preagg_lookup_qual_hits",
-            c"preagg_stored_opens",
-            c"preagg_stored_reuses",
-            c"preagg_shared_pass_hits",
-            c"preagg_shared_dim_hits",
-            c"preagg_shared_dist_hits",
-            c"preagg_shared_comp_hits",
-            c"preagg_cell_pass_evals",
-            c"preagg_worker_reduced_cells",
-            c"preagg_worker_reduced_groups",
-            c"preagg_spine_probe_hits",
-            c"preagg_spine_probe_misses",
-            c"preagg_rank_sort_skips",
-            c"preagg_soa_cells_decoded",
-            c"preagg_rollup_priced",
-            c"preagg_rollup_priced_pages",
-        ];
-        const SQL_TEST_READ_STATS_KINDS: [u8; 2] = [COL_CSTR, COL_I64];
-        for (i, name) in EXT_NAMES.iter().enumerate() {
-            pg_emit_row(fcinfo, &SQL_TEST_READ_STATS_KINDS, &[name.as_ptr() as usize as u64, ext[i]], &[false; 2])?;
-        }
-        for (k, v) in rs_vals {
-            pg_emit_row(fcinfo, &SQL_TEST_READ_STATS_KINDS, &[k.as_ptr() as usize as u64, v], &[false; 2])?;
-        }
-        Ok(())
+
+pub(super) fn buffer_reads(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    let index = test_index(call, false)?;
+    let text = TextIndex::of(&index).ok_or_else(|| wrong_object(&index, "is not a sift index", None))?;
+    let dir = IndexDirectory::read(text)?;
+    let (mut decoded, mut docs, mut format) = (0, 0, 0);
+    for entry in dir.segs.iter().filter(|entry| entry.kind == SIFT_SEG_WBUF_OPEN) {
+        docs = wbuf_summary(text, entry)?.0;
+        decoded = dir.decoded(text, entry.seg_gen);
+        format = i32::from(entry.format);
     }
-    #[cfg(not(feature = "testing"))]
-    {
-        let _ = fcinfo;
-        Ok(())
-    }
+    let due = open_buffer_due(text, true)?;
+    let row = result(call, [Value::count(decoded), Value::count(docs), Value::Bool(due), Value::Int4(format)])?;
+    Ok(row)
 }
-unsafe extern "C" fn bridge_vis_cb(
-    arg: *mut c_void,
+
+pub(super) fn read_stats(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    let reset = host::bool_arg(call);
+    let rows = ResultSet::begin(call)?;
+    let st = crate::dispatch::stats::snapshot_read_stats(reset);
+    let rs_vals: [(&CStr, u64); 38] = [
+        (c"dict_block_probes", st.dict_probes),
+        (c"dict_scan_blocks", st.dict_scan_blocks),
+        (c"dict_fst_queries", st.dict_fst_queries),
+        (c"dict_fst_bytes", st.dict_fst_bytes_seen),
+        (c"cursors", st.cursors),
+        (c"cursor_buffer_bytes", st.curbuf_bytes),
+        (c"blobs", st.blobs),
+        (c"blob_bytes", st.blob_bytes),
+        (c"blob_hits", st.blob_hits),
+        (c"inverted_segs", st.inverted_segs),
+        (c"bridge_docmap_skips", st.bridge_docmap_skips),
+        (c"tail_settled", st.tail_settled),
+        (c"tail_widened", st.tail_widened),
+        (c"tail_direct", st.tail_direct),
+        (c"tail_unioned", st.tail_unioned),
+        (c"tail_trimmed", st.tail_trimmed),
+        (c"floor_searches", st.floor_searches),
+        (c"bmw_window_skips", st.bmw_window_skips),
+        (c"bmw_unit_skips", st.bmw_unit_skips),
+        (c"bmw_kid_skips", st.bmw_kid_skips),
+        (c"pos_ckpt_bytes", st.pos_ckpt_bytes),
+        (c"stream_groups", st.stream_groups),
+        (c"stream_docs", st.stream_docs),
+        (c"zone_drops", st.zone_drops),
+        (c"group_tf", st.group_tf),
+        (c"rank_streams", st.rank_streams),
+        (c"metadata_groups", st.metadata_groups),
+        (c"metadata_windows", st.metadata_windows),
+        (c"metadata_bytes", st.metadata_bytes),
+        (c"resident_groups", st.resident_groups),
+        (c"stream_cursor_bytes", st.stream_cursor_bytes),
+        (c"block_tf", st.block_tf),
+        (c"tf_decoded_postings", st.tf_decoded_postings),
+        (c"prefix_passes", st.prefix_passes),
+        (c"prefix_dict_scans", st.prefix_dict_scans),
+        (c"prefix_windows", st.prefix_windows),
+        (c"prefix_direct", st.prefix_direct),
+        (c"prefix_peak_postings", st.prefix_peak),
+    ];
+    let ext = hook_dispatch::stats(reset)?;
+    const EXT_NAMES: [&CStr; 59] = [
+        c"facet_binds",
+        c"facet_chunks",
+        c"facet_dict_chunks",
+        c"facet_superblocks",
+        c"facet_opens",
+        c"facet_docs",
+        c"facet_terms",
+        c"facet_ordered",
+        c"facet_consumed",
+        c"facet_order_mem_kb",
+        c"facet_order_disk_kb",
+        c"facet_peak_bytes",
+        c"facet_f2_chunks",
+        c"facet_f2_sbs",
+        c"facet_partials",
+        c"facet_visits",
+        c"facet_comparisons",
+        c"facet_emitted",
+        c"facet_nulls",
+        c"facet_sort_kb",
+        c"facet_handoff_bytes",
+        c"facet_partial_disk_kb",
+        c"facet_final_disk_kb",
+        c"f2_facets",
+        c"f2_facet_fallbacks",
+        c"uniq_bloom_stores",
+        c"uniq_bloom_hits",
+        c"docdir_loads",
+        c"docdir_hits",
+        c"docdir_bytes_read",
+        c"semi_cache_hits",
+        c"segcache_bytes",
+        c"cache_bytes",
+        c"segcache_evicted",
+        c"segcache_refused",
+        c"preagg_source_traversals",
+        c"preagg_gran_reads",
+        c"preagg_payload_cache_hits",
+        c"preagg_cell_allocs",
+        c"preagg_cell_borrows",
+        c"preagg_fold_scratch_allocs",
+        c"preagg_whole_part_folds",
+        c"preagg_lookup_qual_parses",
+        c"preagg_lookup_qual_hits",
+        c"preagg_stored_opens",
+        c"preagg_stored_reuses",
+        c"preagg_shared_pass_hits",
+        c"preagg_shared_dim_hits",
+        c"preagg_shared_dist_hits",
+        c"preagg_shared_comp_hits",
+        c"preagg_cell_pass_evals",
+        c"preagg_worker_reduced_cells",
+        c"preagg_worker_reduced_groups",
+        c"preagg_spine_probe_hits",
+        c"preagg_spine_probe_misses",
+        c"preagg_rank_sort_skips",
+        c"preagg_soa_cells_decoded",
+        c"preagg_rollup_priced",
+        c"preagg_rollup_priced_pages",
+    ];
+    let mut counters = EXT_NAMES.into_iter().zip(ext).chain(rs_vals);
+    counters.try_for_each(|(name, count)| rows.put([Value::Text(name), Value::count(count)]))?;
+    Ok(Some(0))
+}
+
+const fn key_of(tid: CItemPointerData) -> u64 {
+    ((tid.bi_hi as u64) << 32) | ((tid.bi_lo as u64) << 16) | tid.ip_posid as u64
+}
+
+unsafe extern "C" fn row_is_listed(
+    keys: *mut c_void,
     tid: *mut CItemPointerData,
     _want_doc: bool,
     _doc: *mut *mut sift_abi::handles::Varlena,
 ) -> bool {
-    let (keys, t) = unsafe { (&*arg.cast::<Vec<u64>>(), *tid) };
-    let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-    let key = (u64::from(blk) << 16) | u64::from(t.ip_posid);
-    keys.binary_search(&key).is_ok()
+    // SAFETY: `search_listed` passes its sorted rows, and the search a row.
+    let (keys, tid) = unsafe { (&*keys.cast::<Vec<u64>>(), *tid) };
+    keys.binary_search(&key_of(tid)).is_ok()
 }
-pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let r = hook_dispatch::bridge(fcinfo)?;
-    let index = r.index;
-    let q_ptr = r.query.cast::<c_char>();
-    let q_len = r.len as c_int;
-    let tids = unsafe {
-        {
-            let ptr: *const CItemPointerData = r.tids.cast();
-            opt_slice(ptr, r.count.max(0) as usize)
-        }
-    };
-    let k = r.limit;
-    let bud = (r.flags as usize) * 1024;
-    let mut keys: Vec<u64> = tids
-        .iter()
-        .map(|t| {
-            let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-            (u64::from(blk) << 16) | u64::from(t.ip_posid)
-        })
-        .collect();
-    let cur = unsafe { pg_mcxt_current() };
-    let mut cx = ptr::null_mut();
-    unsafe { host_status!(pg_mcxt_create, cur, c"sift bridge test".as_ptr(), false, &raw mut cx) }?;
-    let outer = unsafe { pg_mcxt_current() };
-    let res = (|| -> Result<(), SiftError> {
-        let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
-        let br = unsafe { sift_tidbridge_create(cx, bud, SIFT_TBR_EXACT) };
-        for &key in &keys {
-            unsafe { sift_tidbridge_add_tid(br, key) };
-        }
-        unsafe { sift_tidbridge_finalize(br) };
-        keys.sort_unstable();
-        let mut st = ptr::null_mut();
-        unsafe { host_status!(sift_rs_r3_state_open_dir, index, cx, ptr::null(), &raw mut st) }?;
-        let mut qy = ptr::null_mut();
-        let sr = (|| -> Result<(), SiftError> {
-            unsafe { host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy) }?;
-            let mut pl = ptr::null_mut();
-            sift_pg_base::guard::call_host(|eb| unsafe {
-                sift_rs_r3_plan_bind(st, &raw mut qy, 1, SIFT_BIND_SCORE, ptr::null(), ptr::null(), &raw mut pl, eb)
-            })?;
-            unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
-            let mut rk = ptr::null_mut();
-            unsafe {
-                host_status!(
-                    sift_rs_r3_rank_begin,
-                    pl,
-                    k,
-                    Some(bridge_vis_cb),
-                    crate::host::ffi_input(&raw const keys),
-                    &raw mut rk
-                )
-            }?;
-            let rr = (|| -> Result<(), SiftError> {
-                let mut nret = 0i64;
-                let mut tid = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
-                let mut sc = 0.0f32;
-                const SQL_TEST_BRIDGE_SEARCH_KINDS: [u8; 2] = [COL_RAW, COL_F32];
-                loop {
-                    if k > 0 && nret >= k {
-                        break;
-                    }
-                    let mut ok = false;
-                    unsafe { host_status!(sift_rs_r3_rank_next, rk, &raw mut tid, &raw mut sc, &raw mut ok) }?;
-                    if !ok {
-                        break;
-                    }
-                    nret += 1;
-                    let er = {
-                        let _outer = unsafe { crate::dispatch::PgMcxtGuard::switch(outer) };
-                        pg_emit_row(
-                            fcinfo,
-                            &SQL_TEST_BRIDGE_SEARCH_KINDS,
-                            &[(&raw const tid) as usize as u64, u64::from(sc.to_bits())],
-                            &[false; 2],
-                        )
-                    };
-                    er?;
-                }
-                Ok(())
-            })();
-            unsafe { sift_rs_r3_rank_end(rk) };
-            rr
-        })();
-        unsafe { sift_state_close(st) };
-        sr
-    })();
+
+/// Searches among the rows of a list, as a scan does that gets them from another index.
+pub(super) fn bridge_search(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
+    let rows = ResultSet::begin(call)?;
+    let args = host::bridge_args(call)?;
+    let index = text_index::open_named(args.oid as u32, LockMode::ACCESS_SHARE)?;
+    // SAFETY: the third argument is an array of `tid`.
+    let tids = unsafe { hook_dispatch::array_tids(args.array) }?;
+    in_context(c"sift bridge test", false, |cx| search_listed(&index, &args, &tids, cx, &rows))?;
+    Ok(Some(0))
+}
+
+fn search_listed(
+    index: &HostRel,
+    args: &host::BridgeArgs,
+    tids: &[CItemPointerData],
+    cx: McxtRef<'_>,
+    rows: &ResultSet<'_>,
+) -> Result<(), SiftError> {
+    let mut keys: Vec<u64> = tids.iter().copied().map(key_of).collect();
+    let (mut state, mut query, mut plan, mut rank) =
+        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    // SAFETY: the index is open, and everything that is made here lives in `cx` until the end of the search.
     unsafe {
-        pg_mcxt_delete(cx);
+        let bridge = sift_tidbridge_create(cx.as_ptr(), (args.flags as usize) * 1024, SIFT_TBR_EXACT);
+        keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
+        sift_tidbridge_finalize(bridge);
+        keys.sort_unstable();
+        host_status!(sift_rs_r3_state_open_dir, index.as_ptr(), cx.as_ptr(), ptr::null(), &raw mut state)?;
+        let found = (|| {
+            host_status!(sift_rs_r3_state_query, state, args.query.cast(), args.len as c_int, &raw mut query)?;
+            let (one, none) = (&raw mut query, ptr::null());
+            host_status!(sift_rs_r3_plan_bind, state, one, 1, SIFT_BIND_SCORE, none, ptr::null(), &raw mut plan)?;
+            sift_plan_set_tidbridge(plan, bridge.cast());
+            let listed = ptr::from_ref(&keys).cast_mut().cast();
+            host_status!(sift_rs_r3_rank_begin, plan, args.limit, Some(row_is_listed), listed, &raw mut rank)?;
+            let ranked = put_ranked(rank, args.limit, rows);
+            sift_rs_r3_rank_end(rank);
+            ranked
+        })();
+        sift_state_close(state);
+        found
     }
-    let _ = write_buffer::close_index(index, false);
-    res
+}
+
+/// # Safety
+/// `rank` must be a search that has begun.
+unsafe fn put_ranked(rank: *mut Ranker, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
+    let (mut tid, mut score, mut found) = (CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }, 0.0, false);
+    let mut count = 0;
+    while limit <= 0 || count < limit {
+        // SAFETY: the caller's.
+        unsafe { host_status!(sift_rs_r3_rank_next, rank, &raw mut tid, &raw mut score, &raw mut found) }?;
+        if !found {
+            break;
+        }
+        rows.put([Value::Tid(&tid), Value::Float4(score)])?;
+        count += 1;
+    }
+    Ok(())
 }
 /* ---- Build memory sampling & fail_merge hooks (`bm25_test.c` section 3) ---- */
-#[cfg(feature = "testing")]
 #[derive(Copy, Clone)]
 struct MemWatchState {
     root: *mut sift_abi::HostPlannerInfo,
@@ -444,17 +385,14 @@ struct MemWatchState {
     slot: i32,
     merges: i32,
 }
-#[cfg(feature = "testing")]
 impl Default for MemWatchState {
     fn default() -> Self {
         Self { root: ptr::null_mut(), tracker: ptr::null_mut(), shared: ptr::null_mut(), slot: -1, merges: 0 }
     }
 }
-#[cfg(feature = "testing")]
 thread_local! {
     static MEM_WATCH: RefCell<MemWatchState> = RefCell::new(MemWatchState::default());
 }
-#[cfg(feature = "testing")]
 pub(crate) fn mem_track_rs(shared: *mut c_void, slot: c_int) {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
@@ -462,17 +400,14 @@ pub(crate) fn mem_track_rs(shared: *mut c_void, slot: c_int) {
         st.slot = slot;
     });
 }
-#[cfg(feature = "testing")]
 pub(crate) fn mem_clear_rs() {
     MEM_WATCH.with(|m| *m.borrow_mut() = MemWatchState::default());
 }
-#[cfg(feature = "testing")]
 pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
     let st = MEM_WATCH.with(|m| *m.borrow());
     hook_dispatch::sample(st.root.cast(), st.tracker, st.shared, i64::from(st.slot))?;
     Ok(())
 }
-#[cfg(feature = "testing")]
 pub(crate) fn mem_watch_rs(root: *mut sift_abi::HostPlannerInfo, tracker: *mut c_void) -> Result<(), SiftError> {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
@@ -483,7 +418,6 @@ pub(crate) fn mem_watch_rs(root: *mut sift_abi::HostPlannerInfo, tracker: *mut c
     host::watch_merge(root.cast());
     Ok(())
 }
-#[cfg(feature = "testing")]
 pub(crate) fn mem_watch_gone_rs(arg: *mut c_void) -> bool {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
@@ -496,7 +430,6 @@ pub(crate) fn mem_watch_gone_rs(arg: *mut c_void) -> bool {
         }
     })
 }
-#[cfg(feature = "testing")]
 pub(crate) fn test_merge_term_rs(nterms: u32, df: u64) -> Result<(), SiftError> {
     if df >= 64 {
         mem_sample_rs()?;

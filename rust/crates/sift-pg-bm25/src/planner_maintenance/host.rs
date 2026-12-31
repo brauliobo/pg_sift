@@ -1,9 +1,10 @@
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use sift_abi::{
-    HostCallInfo, HostIndexOptInfo, HostMemCtx, HostMemTracker, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
-    HostWriteTarget, PgBitmapset, PgErrorData, PgList, PgNode, SiftErrBuf, SiftStatus,
+    HostCallInfo, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap, HostWriteTarget,
+    PgBitmapset, PgList, PgNode, SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftDirSnapshot;
 use sift_pg_base::{pg, sys};
 macro_rules! record {
     ($name:ident, $($field:ident: $ty:ty),+ $(,)?) => {
@@ -24,8 +25,9 @@ macro_rules! leaf {
     };
 }
 macro_rules! guarded {
-    ($func:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?) => {
-        pub(crate) fn $func($($arg: $ty),*) -> Result<guarded!(@type $($ret)?), SiftError> {
+    (unsafe $func:ident $($rest:tt)*) => { guarded!(@fn [unsafe] $func $($rest)*); };
+    (@fn [$($unsafe:tt)?] $func:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?) => {
+        pub(crate) $($unsafe)? fn $func($($arg: $ty),*) -> Result<guarded!(@type $($ret)?), SiftError> {
             unsafe extern "C" {
                 #[link_name = concat!("bm25_pg_", stringify!($func))]
                 fn $func($($arg: $ty,)* $(out: *mut $ret,)? err: *mut SiftErrBuf) -> SiftStatus;
@@ -39,6 +41,7 @@ macro_rules! guarded {
     (@type $ret:ty) => { $ret };
     (@out) => { () };
     (@out $v:ident $ret:ty) => { $v };
+    ($func:ident $($rest:tt)*) => { guarded!(@fn [] $func $($rest)*); };
 }
 macro_rules! checked {
     ($func:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)?) => {
@@ -60,18 +63,19 @@ leaf!(node_info(node: *mut PgNode) -> NodeInfo);
 record!(JoinWbuf, base: *mut c_void, stride: u64);
 guarded!(join_wbuf() -> JoinWbuf);
 record!(ReadLane, data: *mut c_void, buffer: i64, page_type: u64, generation: u64, used: u64, valid: bool);
-guarded!(read_lane(index: *mut HostRel, block: u64, mode: i64) -> ReadLane);
+guarded!(read_lane(index: &HostRel, block: u64, mode: i64) -> ReadLane);
 record!(ReadHeader, data: *mut c_void, buffer: i64, page_type: u64, pages: u64, used: u64, valid: bool);
-guarded!(read_header(index: *mut HostRel, block: u64, generation: u64) -> ReadHeader);
-guarded!(write_summary(index: *mut HostRel, summary: *mut c_void, buffer: i64, extend: bool));
-leaf!(bool_arg(fcinfo: *mut HostCallInfo) -> bool);
+guarded!(read_header(index: &HostRel, block: u64, generation: u64) -> ReadHeader);
+guarded!(write_summary(index: &HostRel, summary: *mut c_void, buffer: i64, extend: bool));
+leaf!(bool_arg(fcinfo: &HostCallInfo) -> bool);
 record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields: bool);
-leaf!(wbuf_options(index: *mut HostRel) -> WbufOptions);
+leaf!(wbuf_options(index: &HostRel) -> WbufOptions);
 record!(WbufLimit, limit: u64, unique: bool);
-leaf!(wbuf_limit(index: *mut HostRel) -> WbufLimit);
-pub(crate) fn wbuf_cache(index: *mut HostRel, size: u64) -> Result<*mut c_void, SiftError> {
+leaf!(wbuf_limit(index: &HostRel) -> WbufLimit);
+pub(crate) fn wbuf_cache(index: &HostRel, size: u64) -> Result<*mut c_void, SiftError> {
     // SAFETY: `index` is a live `Relation`; `rd_amcache` and `rd_indexcxt` offsets come from `pg_layout`.
     unsafe {
+        let index = index.as_ptr();
         let slot = index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>();
         let cur = slot.read();
         if !cur.is_null() {
@@ -128,50 +132,10 @@ pub(crate) fn set_index_cache(index: *mut HostRel, cache: *mut c_void) {
     }
 }
 checked!(heap_committed(relation: *mut HostRel, tid: *mut c_void) -> bool);
-leaf!(decoded(index: *mut HostRel, snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, generation: u64) -> u64);
 record!(NoteDecoded, now: i64, naptime: i64, oid: u64, enabled: bool);
-guarded!(note_decoded(index: *mut HostRel, generation: u64, docs: u64) -> NoteDecoded);
+guarded!(note_decoded(index: &HostRel, generation: u64, docs: u64) -> NoteDecoded);
 record!(WorkerConnect, start: i64, relid: u64, stay: bool);
 guarded!(worker_connect(arg: u64, kind: i64) -> WorkerConnect);
-checked!(worker_tracker(context: *mut c_void, budget: u64) -> *mut HostMemTracker);
-checked!(record_failure(index: *mut HostRel, error: *mut PgErrorData));
-unsafe extern "C" {
-    fn bm25_pg_warn_failure(
-        kind: *const u8,
-        name: *const u8,
-        index: *mut HostRel,
-        error: *mut PgErrorData,
-        damaged: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-pub(crate) fn warn_index(index: *mut HostRel, error: *mut PgErrorData) -> Result<(), SiftError> {
-    // SAFETY: `index` is a live `Relation` and `error` is a live `ErrorData`.
-    unsafe {
-        let name = pg::externs::sift_r3_host_rel_name(index);
-        host_status!(bm25_pg_warn_failure, c"sift".as_ptr().cast(), name.cast(), index, error, false)
-    }
-}
-pub(crate) fn warn_failure(
-    kind: *mut c_void,
-    name: *mut c_void,
-    index: *mut HostRel,
-    error: *mut PgErrorData,
-    damaged: bool,
-) {
-    // SAFETY: Caller supplies valid C strings and live PG handles.
-    unsafe {
-        crate::query_api::checked_call(|eb| bm25_pg_warn_failure(kind.cast(), name.cast(), index, error, damaged, eb));
-    }
-}
-checked!(
-    run_subxact(
-        index: *mut HostRel,
-        writer: *mut HostWriteTarget,
-        callback: *mut c_void,
-        arg: *mut c_void,
-    ) -> *mut PgErrorData
-);
 record!(WorkerLimits, workers: i64, restricted: bool);
 pub(crate) fn worker_limits() -> WorkerLimits {
     unsafe extern "C" {
@@ -201,32 +165,30 @@ pub(crate) fn range_bytes() -> i64 {
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) fn watch_memory(context: *mut HostMemCtx) {
-    // SAFETY: `context` is a live `MemoryContext`.
-    unsafe { crate::planner_maintenance::exports_plan::mem_watch(context) };
+pub(crate) fn watch_memory(context: pg::McxtRef<'_>) -> Result<(), SiftError> {
+    // SAFETY: the context lives until it takes itself out of the watch.
+    pg::guard(|| unsafe { super::exports_plan::mem_watch(context.as_ptr()) })?;
+    Ok(())
 }
-checked!(inner_tracker(context: *mut c_void, budget: u64) -> *mut HostMemTracker);
 record!(WorkerBegin, shared: *mut c_void, index: *mut HostRel);
-checked!(worker_begin(worker: *mut c_void, toc: *mut c_void, segment: *mut c_void) -> WorkerBegin);
+guarded!(worker_begin(worker: *mut c_void, toc: *mut c_void, segment: *mut c_void) -> WorkerBegin);
 leaf!(shared_size() -> u64);
 checked!(
     init_shared(
         leader: *mut sift_abi::HostParallelLeader,
         index: *mut HostRel,
         writer: *mut HostWriteTarget,
-        entries: *mut c_void,
-        cuts: *mut c_void,
+        entries: *const crate::SiftSegEntry,
+        cuts: *const c_void,
         nsegs: i64,
         ncuts: i64,
         workers: i64,
     ) -> *mut c_void
 );
-guarded!(claim_segment(index: *mut HostRel, generation: u64, wait: bool) -> bool);
-guarded!(release_segment(index: *mut HostRel, generation: u64));
-record!(PromoteTracker, tracker: *mut HostMemTracker, temp_limit: i64, positions: bool);
-checked!(promote_tracker(context: *mut c_void, budget: u64) -> PromoteTracker);
+guarded!(claim_segment(index: &HostRel, generation: u64, wait: bool) -> bool);
+guarded!(release_segment(index: &HostRel, generation: u64));
 record!(MergeLimits, temp_limit: i64, max_bytes: u64, wide: bool);
-pub(crate) fn merge_limits(index: *mut HostRel) -> Result<MergeLimits, SiftError> {
+pub(crate) fn merge_limits(index: &HostRel) -> Result<MergeLimits, SiftError> {
     #[cfg(feature = "testing")]
     unsafe extern "C" {
         static sift_test_merge_max_kb: core::ffi::c_int;
@@ -241,27 +203,31 @@ pub(crate) fn merge_limits(index: *mut HostRel) -> Result<MergeLimits, SiftError
     unsafe {
         let temp_limit = i64::from(pg::externs::temp_file_limit);
         let wide = pg::pg_try_call(|| {
-            crate::bm25::sift_store_meta_has_flag(index, sift_pg_base::abi::consts::SIFT_META_BM25_64BIT)
+            crate::bm25::sift_store_meta_has_flag(index.as_ptr(), sift_pg_base::abi::consts::SIFT_META_BM25_64BIT)
         })?;
         Ok(MergeLimits { temp_limit, max_bytes, wide })
     }
 }
 record!(MergeOptions, fanin: i64, rewrite_pct: i64, vacuum_segments: i64, input_limit: i64, buffer_limit: u64, budget: u64);
-leaf!(merge_options(index: *mut HostRel, goal: i64) -> MergeOptions);
+leaf!(merge_options(index: &HostRel, goal: i64) -> MergeOptions);
+/// More segments than this ask for a merge.
+pub(crate) const fn merge_entries(fanin: i64) -> usize {
+    let entries = if fanin > 16 { 2 * fanin } else { 32 };
+    entries as usize
+}
 leaf!(merge_bound(fanin: i64, readers: i64) -> i64);
-leaf!(advance_version(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot) -> ());
 leaf!(visit_merge_phase(claim: bool) -> ());
-record!(MergeTracker, tracker: *mut HostMemTracker, inputs: *mut c_void, k1: f64, b: f64);
-checked!(merge_tracker(index: *mut HostRel, context: *mut c_void, budget: u64) -> MergeTracker);
 #[cfg(feature = "testing")]
-record!(IoUsage, hits: i64, reads: i64, dirtied: i64, written: i64, temp_reads: i64, allocated: i64, temp_writes: u64, wal: u64);
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+struct IoUsage([i64; 7]);
+/// Shared buffers hit, read, dirtied and written, temporary blocks read and written, and bytes of WAL.
 #[cfg(feature = "testing")]
-leaf!(io_usage(context: *mut HostMemCtx) -> IoUsage);
-record!(QueueLimits, entries: i64, irreducible: i64);
-leaf!(queue_limits(index: *mut HostRel, queue: *mut c_void) -> QueueLimits);
-checked!(warn_exhausted(index: *mut HostRel, bytes: u64, count: i64, total: i64));
-record!(OpenClaim, index: *mut HostRel, generation: u64);
-guarded!(open_claim(call_info: *mut HostCallInfo) -> OpenClaim);
+pub(crate) fn io_usage() -> [i64; 7] {
+    leaf!(io_usage() -> IoUsage);
+    io_usage().0
+}
+guarded!(warn_exhausted(index: &HostRel, bytes: u64, count: i64, total: i64));
 pub(crate) fn list_len(list: *mut PgList) -> usize {
     // SAFETY: `list` is NIL or a live PostgreSQL `List`.
     unsafe { sift_pg_base::pg::list_len(list) }
@@ -545,54 +511,42 @@ leaf!(cte_query(cte: *mut PgNode) -> *mut c_void);
 record!(InspectTarget, target: *mut c_void, exprs: *mut PgList, shared: bool);
 checked!(inspect_target(path: *mut PgNode, copy: bool) -> InspectTarget);
 record!(VerifyArgs, result: u64, oid: u64, columnar: bool, heap: bool);
-guarded!(verify_args(call_info: *mut HostCallInfo) -> VerifyArgs);
-record!(Corpus, docs: u64, length: u64);
-leaf!(corpus(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot) -> Corpus);
-leaf!(first_arg(fcinfo: *mut HostCallInfo) -> u64);
-record!(Metadata, minor: u64, high_water: u64, docs: u64, length: u64);
-leaf!(metadata(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot) -> Metadata);
-checked!(verify(check: *mut c_void, index: *mut HostRel, context: *mut c_void, heap: bool));
+guarded!(verify_args(call_info: &HostCallInfo) -> VerifyArgs);
+leaf!(arg(call: &HostCallInfo, position: u32) -> u64);
+guarded!(unsafe verify(check: *mut c_void, index: &HostRel, seen: *mut c_void, heap: bool));
 pub(super) type HeapCheckCallback =
     unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut usize, *mut bool, bool, *mut c_void);
-checked!(
-    heap_check(
-        index: *mut HostRel,
-        heap: *mut HostRel,
-        info: *mut c_void,
-        snapshot: *mut HostSnap,
-        callback: HeapCheckCallback,
-        state: *mut c_void,
-    )
+guarded!(
+    unsafe heap_check(index: &HostRel, heap: &HostRel, snapshot: &HostSnap, callback: HeapCheckCallback, state: *mut c_void)
 );
-checked!(check_options(index: *mut HostRel, snapshot: *mut HostSnap, config: *mut c_void, layout: u64));
-record!(WorkerHistory, code: i64, timestamp: i64, retry: i64, failures: u64, message: *mut c_void);
-leaf!(worker_history(snapshot: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, success: bool) -> WorkerHistory);
-#[cfg(feature = "testing")]
-guarded!(test_index(call_info: *mut HostCallInfo, exclusive: bool) -> *mut HostRel);
+guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, config: *const c_char, layout: u64));
 #[cfg(feature = "testing")]
 record!(BlobArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
-guarded!(blob_arg(call_info: *mut HostCallInfo) -> BlobArg);
+guarded!(blob_arg(call_info: &HostCallInfo) -> BlobArg);
 #[cfg(feature = "testing")]
 record!(TextArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
-guarded!(text_arg(call_info: *mut HostCallInfo) -> TextArg);
+guarded!(text_arg(call_info: &HostCallInfo) -> TextArg);
 #[cfg(feature = "testing")]
 record!(PositionArgs, count: i64, value: u64);
 #[cfg(feature = "testing")]
-leaf!(position_args(call_info: *mut HostCallInfo) -> PositionArgs);
+leaf!(position_args(call_info: &HostCallInfo) -> PositionArgs);
 #[cfg(feature = "testing")]
-guarded!(bytea(data: *mut c_void, len: u64) -> u64);
+pub(crate) fn bytea(bytes: &[u8]) -> Result<u64, SiftError> {
+    guarded!(bytea(data: *const u8, len: u64) -> u64);
+    bytea(bytes.as_ptr(), bytes.len() as u64)
+}
 #[cfg(feature = "testing")]
 record!(WalkArgs, data: *mut c_void, a: i64, b: i64, c: i64, d: i64, len: u64);
 #[cfg(feature = "testing")]
-checked!(walk_args(call_info: *mut HostCallInfo) -> WalkArgs);
+guarded!(walk_args(call_info: &HostCallInfo) -> WalkArgs);
 #[cfg(feature = "testing")]
 record!(BridgeArgs, query: *mut c_void, array: *mut c_void, limit: i64, oid: u64, len: u64, flags: u64);
 #[cfg(feature = "testing")]
-checked!(bridge_args(call_info: *mut HostCallInfo) -> BridgeArgs);
+guarded!(bridge_args(call_info: &HostCallInfo) -> BridgeArgs);
 #[cfg(feature = "testing")]
-leaf!(read_stats(output: *mut c_void, reset: bool) -> ());
+leaf!(read_stats(output: &mut [u64; super::hook_dispatch::READ_COUNTERS], reset: bool) -> ());
 #[cfg(feature = "testing")]
 leaf!(build_peak(shared: *mut c_void, bytes: u64, peak: u64, part: i64) -> ());
 #[cfg(feature = "testing")]
@@ -604,4 +558,4 @@ leaf!(watch_merge(context: *mut c_void) -> ());
 #[cfg(feature = "testing")]
 guarded!(cancel_merge());
 record!(ScoreOptions, k1: f32, b: f32);
-leaf!(score_options(index: *mut HostRel) -> ScoreOptions);
+leaf!(score_options(index: &HostRel) -> ScoreOptions);

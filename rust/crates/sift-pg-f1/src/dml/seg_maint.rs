@@ -1,5 +1,5 @@
 use crate::abi::src::SiftDirSnapshotC;
-use crate::bm25::caches_api::sift_merge_pick;
+use crate::bm25::merge::sift_merge_pick;
 use crate::consts::SIFT_MERGE_FANIN;
 use crate::dml::c_prims::{default_mcxt, window_mcxt};
 use crate::dml::core::refresh;

@@ -8,11 +8,11 @@ use crate::bm25::{
 use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::pos_text_slice;
 use crate::planner_maintenance::pg_syms::{
-    add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
-    create_empty_pathtarget, exprCollation, get_func_namespace, get_opfamily_member, get_typlenbyval, index_close,
-    index_open, lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const, make_opclause,
-    makeTargetEntry, makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause,
-    set_opfuncid, set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
+    add_column_to_pathtarget, bm25a_relid_is_sift_table, bms_overlap, clause_selectivity, construct_array,
+    copyObjectImpl, create_empty_pathtarget, exprCollation, get_func_namespace, get_opfamily_member, get_typlenbyval,
+    index_close, index_open, lappend, list_append_unique, list_concat, list_concat_copy, list_copy, make_const,
+    make_opclause, makeTargetEntry, makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try,
+    pull_var_clause, set_opfuncid, set_pathtarget_cost_width, sift_agg_semi_paths,
 };
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_iter, list_len, list_ptr_at, node_inspect,
@@ -191,7 +191,7 @@ pub(super) fn fetch_pages_cost(
             (inf.pages as u32, inf.oid as u32, inf.tablespace as u32, inf.index_pages as f64);
         let (rel_rows, rel_tuples, total_table_pages) = (inf.rows, inf.tuples, inf.total_pages);
         let cl = estimate.max(rel_rows).min(rel_tuples.max(1.0));
-        let fc = sift_agg_fetch_cost(sift_relid_is_sift_table(rel_tbl_oid));
+        let fc = sift_agg_fetch_cost(bm25a_relid_is_sift_table(rel_tbl_oid));
         let (mut rc, mut sc) = (0.0f64, 0.0f64);
         get_tablespace_page_costs(rel_spc, &mut rc, &mut sc);
         let pages_arg = (rel_pages as f64).min((total_table_pages + ii_pages).max(1.0)) as u32;

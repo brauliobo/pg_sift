@@ -1,13 +1,11 @@
 pub(crate) use crate::bm25::{sift_agg_adaptive_branch, sift_agg_refuse, sift_agg_semi_paths};
-pub(crate) use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::index_access::guarded_call;
 #[cfg(feature = "testing")]
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub(crate) use crate::pg::externs::{
-    BufferGetBlockNumber, ConditionalLockPage, FreeErrorData, FreeExecutorState, GetCurrentSubTransactionId,
-    GetCurrentTimestamp, MemoryContextDelete, RecoveryInProgress, UnlockPage, bms_is_member, bms_is_subset,
-    clamp_row_est, construct_array, get_element_type, get_op_opfamily_strategy, get_opclass_family, get_rel_name,
-    get_rel_relkind, index_close, pfree, relation_close, table_close, try_relation_open,
+    BufferGetBlockNumber, ConditionalLockPage, FreeExecutorState, GetCurrentSubTransactionId, MemoryContextDelete,
+    bms_is_member, bms_is_subset, clamp_row_est, construct_array, get_element_type, get_op_opfamily_strategy,
+    get_opclass_family, get_rel_name, get_rel_relkind, index_close, pfree, relation_close, table_close,
 };
 pub(crate) use crate::pg::server::{
     ChangeVarNodes, CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
@@ -21,9 +19,7 @@ pub(crate) use crate::pg::server::{
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::pg::BYTEAOID;
 use sift_host::SiftError;
-pub(crate) use sift_pg_base::abi::consts::{
-    ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_LOCK_BLKNO, TIDOID,
-};
+pub(crate) use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, TIDOID};
 pub(crate) use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
 pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
@@ -105,7 +101,6 @@ unsafe extern "C" {
         sjinfo: *mut c_void,
     ) -> f64;
     pub(crate) fn bm25_pg_start_xact_cmd();
-    pub(crate) fn GetAccessStrategy(btype: c_int) -> *mut c_void;
     pub(crate) fn deconstruct_array(
         array: *mut sift_pg_base::sys::pg::ArrayType,
         elmtype: u32,
@@ -151,26 +146,13 @@ unsafe extern "C" {
     pub(crate) fn bm25_pg_tbm_calculate_entries(maxbytes: usize) -> u64;
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
     pub(crate) fn sift_attr_datum(typid: u32, d: usize) -> i64;
-    pub(crate) fn bm25a_rel_must_exist(relid: u32) -> u32;
+    pub fn bm25a_rel_must_exist(relid: u32) -> u32;
     pub(crate) fn bm25a_relid_is_sift_table(relid: u32) -> bool;
     pub(crate) fn sift_maint_after_seal(index: *mut sift_abi::HostRel, async_ok: bool);
     pub(crate) fn sift_maint_self_promote(index: *mut sift_abi::HostRel);
     pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
-#[inline]
-#[allow(non_snake_case)]
-pub(crate) unsafe fn AllocSetContextCreateInternal(
-    parent: *mut sift_abi::HostMemCtx,
-    name: *const c_char,
-    min_size: usize,
-    init_size: usize,
-    max_size: usize,
-) -> *mut sift_abi::HostMemCtx {
-    unsafe {
-        crate::pg::server::AllocSetContextCreateInternal(parent.cast(), name, min_size, init_size, max_size).cast()
-    }
-}
 pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
 #[inline]
 pub(crate) fn palloc(size: usize) -> *mut u8 {
@@ -232,31 +214,6 @@ pub(crate) unsafe fn shm_mq_receive(
     nowait: bool,
 ) -> c_int {
     unsafe { crate::pg::server::shm_mq_receive(mqh, nbytesp, datap, nowait) as c_int }
-}
-#[inline]
-pub(crate) fn unpack_sql_state(sql_state: c_int) -> *mut c_char {
-    unsafe {
-        let mut code = sql_state as u32;
-        let buf = palloc(6).cast::<u8>();
-        for i in 0..5 {
-            *buf.add(i) = ((code & 0x3F) as u8).wrapping_add(b'0');
-            code >>= 6;
-        }
-        *buf.add(5) = 0;
-        buf.cast()
-    }
-}
-#[inline]
-pub fn sift_rel_must_exist(relid: u32) -> u32 {
-    unsafe { bm25a_rel_must_exist(relid) }
-}
-#[inline]
-pub(crate) fn sift_relid_is_sift_table(relid: u32) -> bool {
-    unsafe { bm25a_relid_is_sift_table(relid) }
-}
-#[inline]
-pub(crate) fn sift_vacuum_delay_point() {
-    unsafe { vacuum_delay_point(false) };
 }
 #[inline]
 pub(crate) fn pg_try<T>(f: impl FnMut() -> T) -> Result<T, SiftError> {

@@ -23,6 +23,8 @@ pub(crate) mod sorted_docs;
 pub(crate) mod sqlstate;
 pub(crate) mod stored;
 pub(crate) mod temp_file;
+#[cfg(feature = "testing")]
+pub(crate) mod test_gate;
 pub mod ts;
 pub(crate) mod unique;
 pub(crate) mod visible_rows;
@@ -31,6 +33,7 @@ use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 use core::ffi::{c_char, c_int};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 #[inline]
 pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
@@ -97,12 +100,36 @@ fn create_child_mcxt(
     unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
 }
 pub(crate) fn child_context<'p>(
-    parent: sift_pg_base::pg::McxtRef<'p>,
+    parent: McxtRef<'p>,
     name: &'static core::ffi::CStr,
-) -> Result<sift_pg_base::pg::PgMemCtx<'p>, SiftError> {
-    let cx = create_child_mcxt(parent.as_ptr(), name, true)?;
+) -> Result<PgMemCtx<'p>, SiftError> {
+    new_context(parent, name, true)
+}
+/// `tracked` is for contexts that hold much; the others have small blocks.
+fn new_context<'p>(
+    parent: McxtRef<'p>,
+    name: &'static core::ffi::CStr,
+    tracked: bool,
+) -> Result<PgMemCtx<'p>, SiftError> {
+    let cx = create_child_mcxt(parent.as_ptr(), name, tracked)?;
     // SAFETY: the new context belongs to this owner, and its parent lives for `'p`.
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
+    unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
+}
+/// Runs `body` with the memory context that is current.
+pub(crate) fn with_current<T>(body: impl FnOnce(McxtRef<'_>) -> T) -> T {
+    // SAFETY: the context that is current stays alive until the caller of this function returns.
+    body(unsafe { McxtRef::from_raw(core::ptr::null_mut()) })
+}
+/// Runs `body` in a new memory context, which is deleted after it.
+pub(crate) fn in_context<T>(
+    name: &'static core::ffi::CStr,
+    tracked: bool,
+    body: impl FnOnce(McxtRef<'_>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    with_current(|parent| {
+        let cx = new_context(parent, name, tracked)?;
+        cx.mcxt().switch(|| body(cx.mcxt()))
+    })
 }
 #[inline]
 pub(crate) fn with_mcxt<T>(cx: *mut HostMemCtx, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {

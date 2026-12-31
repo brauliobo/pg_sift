@@ -3,6 +3,7 @@ use super::wread::wbuf_walk_totals;
 use crate::SiftSegEntry;
 use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_OPEN, SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF};
 use crate::planner_maintenance::write_buffer;
+use crate::text_index::TextIndex;
 use core::cell::Cell;
 use sift_abi::ffi::CRelFileLocator;
 use sift_bm25::wbuf_open_table::{
@@ -72,8 +73,8 @@ pub(super) unsafe fn read_summary_from_page(page_data: *const u8, used: usize) -
     let slice = unsafe { sift_pg_base::guard::opt_slice(page_data, used) };
     decode_wbuf_summary(slice, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUF_SUMMARY_MAGIC)
 }
-pub(crate) fn wbuf_stamp_summary(index: *mut sift_abi::HostRel, entry: &SiftSegEntry) -> Result<(), SiftError> {
-    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
+pub(crate) fn wbuf_stamp_summary(index: &TextIndex, entry: &SiftSegEntry) -> Result<(), SiftError> {
+    let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
     let r1 = host::read_lane(index, u64::from(entry.header_blk), i64::from(BUFFER_LOCK_SHARE))?;
     let already = if r1.valid && r1.page_type == u64::from(SIFT_PT_WBUFHEADER) && r1.generation == entry.seg_gen {
         unsafe { read_summary_from_page(r1.data.cast(), r1.used as usize) }
@@ -106,13 +107,13 @@ pub(crate) fn wbuf_stamp_summary(index: *mut sift_abi::HostRel, entry: &SiftSegE
     write_res?;
     wbuf_open_clear(&loc, entry.seg_gen)
 }
-pub(crate) fn wbuf_summary(index: *mut sift_abi::HostRel, entry: &SiftSegEntry) -> Result<(u64, u64, u64), SiftError> {
+pub(crate) fn wbuf_summary(index: &TextIndex, entry: &SiftSegEntry) -> Result<(u64, u64, u64), SiftError> {
     let r = host::read_header(index, u64::from(entry.header_blk), entry.seg_gen)?;
     let npages = r.pages;
     let have = unsafe { read_summary_from_page(r.data.cast(), r.used as usize) };
     write_buffer::unlock(r.buffer)?;
     if entry.kind == SIFT_SEG_WBUF_OPEN {
-        let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index) };
+        let loc = unsafe { *crate::dispatch::io::pg_rel_locator(index.as_ptr()) };
         if let Some((ond, odl)) = wbuf_open_totals(&loc, entry.seg_gen)? {
             let (base_d, base_dl) = have.map_or((0, 0), |s| (s.ndocs, s.sum_dl));
             return Ok((base_d + ond, base_dl + odl, npages));

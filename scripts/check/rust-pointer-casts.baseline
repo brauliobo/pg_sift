@@ -207,9 +207,6 @@ rust/crates/sift-pg-agg-plan/src/plan/unnest/path_filter.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/unnest/recordset.rs	2
 rust/crates/sift-pg-bm25/src/entry/cache_api.rs	2
 rust/crates/sift-pg-bm25/src/planner_maintenance/hook_dispatch.rs	1
-rust/crates/sift-pg-bm25/src/planner_maintenance/seg_sql.rs	5
-rust/crates/sift-pg-bm25/src/planner_maintenance/seg_test.rs	7
-rust/crates/sift-pg-bm25/src/planner_maintenance/segment_diagnostics.rs	3
 rust/crates/sift-pg-bm25/src/wmemo_prefix_api.rs	1
 rust/crates/sift-pg-col/src/am/index_maintenance.rs	1
 rust/crates/sift-pg-col/src/host/types/f2_abi.rs	1

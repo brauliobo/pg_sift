@@ -33,8 +33,8 @@ use sift_maint::orch::{
 };
 pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 use sift_pg_base::abi::engine::CSiftSegEntry;
+pub use sift_abi::engine::JOB_PROMOTE as SIFT_JOB_PROMOTE;
 use sift_pg_base::pg::check_interrupts;
-pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 const MAX_MOPS_KINDS: usize = 4;
 static MAINT_WRITTEN: AtomicU64 = AtomicU64::new(0);
 struct MopsRegistry {

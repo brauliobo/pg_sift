@@ -1,37 +1,39 @@
 use super::host;
 use crate::analyze_api::config_of_options;
 use crate::bm25::{
-    sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_damage_caught, sift_db_has_extension, sift_par_enter,
-    sift_par_launch, sift_par_setup, sift_recycle, sift_store_meta_has_flag, sift_store_new_gen, sift_store_ops_any,
-    sift_subxact_must_rethrow, sift_try_open_index, sift_wt_abort, sift_wt_begin,
+    sift_agg_path_has_sift_op, sift_agg_rels_have_index, sift_db_has_extension, sift_store_meta_has_flag,
+    sift_store_ops_any,
 };
+#[cfg(feature = "testing")]
+use crate::guard::opt_slice;
 use crate::host::rs_register_drop;
 use crate::host::unwrap_or_raise;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, BufferGetBlockNumber, GetTransactionSnapshot, PushActiveSnapshot,
-    adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member,
+    BufferGetBlockNumber, adjust_appendrel_attrs_multilevel, bm25_pg_tbm_calculate_entries, bms_add_member,
     bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
     deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr,
-    get_typlenbyvalalign, index_close, lappend, list_member, pg_try,
+    get_typlenbyvalalign, lappend, list_member, pg_try,
 };
 #[cfg(feature = "testing")]
-use crate::planner_maintenance::pg_syms::{
-    InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc, sift_rel_must_exist,
-};
+use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID, cstring_to_text};
 use crate::planner_maintenance::plan::ast::list_iter;
 use crate::planner_maintenance::plan::bm25_scans_only;
+use crate::text_index::TextIndex;
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::abi::consts::{SIFT_META_BM25_64BIT, SIFT_WRITE_SHARED};
+use sift_pg_base::abi::consts::SIFT_META_BM25_64BIT;
 use sift_pg_base::pg::SysCacheId;
 use sift_pg_base::pg::catalog::{release_syscache, search_syscache3};
 use sift_pg_base::sys::pg_layout;
-use sift_pg_sys::pg::{CommitTransactionCommand, GetCurrentTransactionId, PopActiveSnapshot, UnlockReleaseBuffer};
+use sift_pg_sys::pg::UnlockReleaseBuffer;
 use std::cell::RefCell;
+#[cfg(feature = "testing")]
+pub(super) const READ_COUNTERS: usize = 59;
 #[derive(Copy, Clone)]
 struct JoinSourcesCache {
     root: *mut sift_abi::HostPlannerInfo,
@@ -96,10 +98,10 @@ pub(super) struct BufferOptions {
     pub positions: bool,
     pub fields: bool,
 }
-pub(super) fn buffer_options(index: *mut sift_abi::HostRel) -> Result<BufferOptions, SiftError> {
+pub(super) fn buffer_options(index: &TextIndex) -> Result<BufferOptions, SiftError> {
     pg_try(|| unsafe {
         let inf = host::wbuf_options(index);
-        let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
+        let mut pos = sift_store_meta_has_flag(index.as_ptr(), SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
             pos = !unwrap_or_raise(config_of_options(inf.options.cast(), None)).keyword;
         }
@@ -112,28 +114,6 @@ pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
         let block = u64::from(BufferGetBlockNumber(buf));
         UnlockReleaseBuffer(buf);
         block
-    })
-}
-pub(super) fn report_exhaustion(
-    index: *mut sift_abi::HostRel,
-    snapshot: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
-    queue: *mut c_void,
-    bytes: u64,
-) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
-        let mut nsegs: c_int = 0;
-        let _ = crate::dispatch::live::pg_dir_segs(snapshot, &mut nsegs);
-        let lim = host::queue_limits(index, queue);
-        if i64::from(nsegs) > lim.entries {
-            let irred = if !queue.is_null() {
-                lim.irreducible as c_int
-            } else {
-                crate::caches_api::sift_merge_irreducible(snapshot, bytes)
-            };
-            if irred > 0 {
-                host::warn_exhausted(index, bytes, i64::from(irred), i64::from(nsegs));
-            }
-        }
     })
 }
 pub(super) fn index_correlation(
@@ -260,99 +240,6 @@ pub(super) fn qual_range(
     })?;
     Ok(result)
 }
-pub(super) fn worker_failure(
-    label: *mut c_void,
-    relname: *mut c_void,
-    error: *mut sift_abi::PgErrorData,
-    index_oid: u64,
-) -> Result<bool, SiftError> {
-    pg_try(|| unsafe {
-        let (kind, name, err_p, oid) = (label, relname, error, index_oid as u32);
-        let damaged = sift_damage_caught(err_p);
-        bm25_pg_start_xact_cmd();
-        let idx = sift_try_open_index(oid, ACCESS_SHARE_LOCK);
-        host::warn_failure(kind, name, idx, err_p, damaged);
-        if !idx.is_null() {
-            index_close(idx, ACCESS_SHARE_LOCK);
-        }
-        CommitTransactionCommand();
-        damaged
-    })
-}
-pub(super) struct StepTransaction {
-    pub rethrow: bool,
-    pub damaged: bool,
-    pub error: *mut sift_abi::PgErrorData,
-}
-pub(super) fn step_transaction(
-    index: *mut sift_abi::HostRel,
-    callback: *mut c_void,
-    arg: *mut c_void,
-) -> Result<StepTransaction, SiftError> {
-    pg_try(|| unsafe {
-        sift_recycle(index);
-        let wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
-        let e = host::run_subxact(index, wt, callback, arg);
-        if !e.is_null() {
-            sift_wt_abort(wt);
-        }
-        StepTransaction {
-            error: e,
-            rethrow: !e.is_null() && sift_subxact_must_rethrow(e),
-            damaged: !e.is_null() && sift_damage_caught(e),
-        }
-    })
-}
-#[derive(Default)]
-pub(super) struct LaunchRanges {
-    pub launched: bool,
-    pub leader: *mut sift_abi::HostParallelLeader,
-    pub shared: *mut c_void,
-    pub generation: u64,
-}
-pub(super) fn launch_ranges(
-    index: *mut sift_abi::HostRel,
-    writer: *mut sift_abi::HostWriteTarget,
-    entries: *mut c_void,
-    ranges: *mut c_void,
-    live: i64,
-    count: i64,
-    workers: i64,
-) -> Result<LaunchRanges, SiftError> {
-    let mut result: LaunchRanges = Default::default();
-    pg_try(|| unsafe {
-        let (nlive, ncuts, nw) = (live as c_int, count as c_int, workers as c_int);
-        let _ = GetCurrentTransactionId();
-        PushActiveSnapshot(GetTransactionSnapshot());
-        let ldr = sift_par_enter(false);
-        let sh_sz = host::shared_size() as usize;
-        if !sift_par_setup(ldr, c"sift_merge_worker".as_ptr(), nw, sh_sz, size_of::<c_int>(), ptr::null_mut()) {
-            PopActiveSnapshot();
-            result.launched = false;
-            return;
-        }
-        let sh = host::init_shared(
-            ldr,
-            index,
-            writer,
-            entries.cast(),
-            ranges,
-            i64::from(nlive),
-            i64::from(ncuts),
-            i64::from(nw),
-        );
-        if !sift_par_launch(ldr, c"sift merge for".as_ptr(), index, nw, ptr::null_mut()) {
-            PopActiveSnapshot();
-            result.launched = false;
-            return;
-        }
-        result.leader = ldr;
-        result.shared = sh;
-        result.generation = sift_store_new_gen(index);
-        result.launched = true;
-    })?;
-    Ok(result)
-}
 pub(super) fn adjust_attrs(
     root: *mut sift_abi::HostPlannerInfo,
     node: *mut sift_abi::PgNode,
@@ -460,21 +347,21 @@ pub(super) fn inheritance(
     result.inherit = rinfo.inherit;
     Ok(result)
 }
+/// The counters of reads that other parts keep, in the order of their names in `read_stats`.
 #[cfg(feature = "testing")]
-pub(super) fn stats(fcinfo: *mut sift_abi::HostCallInfo, data: *mut u8, reset: bool) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
-        let (fcinfo, o, reset) = (fcinfo, data.cast::<u64>(), reset);
-        InitMaterializedSRF(fcinfo, 0);
-        let (mut us, mut uh) = (0u64, 0u64);
-        crate::bm25::sift_uniq_persist_stats(&mut us, &mut uh);
-        host::read_stats(o.cast(), reset);
-        let facets = crate::index_access::facets::stats::read(reset);
-        o.copy_from_nonoverlapping(facets.as_ptr(), facets.len());
-        *o.add(25) = us;
-        *o.add(26) = uh;
-        *o.add(31) = crate::entry::cache_api::sift_segcache_bytes() as u64;
-        *o.add(32) = crate::bm25::sift_cache_total_bytes() as u64;
-    })
+pub(super) fn stats(reset: bool) -> Result<[u64; READ_COUNTERS], SiftError> {
+    let mut counters = [0; READ_COUNTERS];
+    host::read_stats(&mut counters, reset);
+    let facets = crate::index_access::facets::stats::read(reset);
+    counters[..facets.len()].copy_from_slice(&facets);
+    let (mut scans, mut hits) = (0, 0);
+    // SAFETY: the function writes two counts.
+    pg_try(|| unsafe { crate::bm25::sift_uniq_persist_stats(&mut scans, &mut hits) })?;
+    (counters[25], counters[26]) = (scans, hits);
+    counters[31] = crate::entry::cache_api::sift_segcache_bytes() as u64;
+    // SAFETY: reads a counter.
+    counters[32] = unsafe { crate::bm25::sift_cache_total_bytes() } as u64;
+    Ok(counters)
 }
 #[cfg(feature = "testing")]
 pub(super) fn sample(
@@ -491,41 +378,19 @@ pub(super) fn sample(
         host::build_peak(shared, local as u64, (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64, slot);
     })
 }
+/// The rows that an array of `tid` names.
+///
+/// # Safety
+/// `array` must be such an array.
 #[cfg(feature = "testing")]
-pub(super) struct Bridge {
-    pub count: i64,
-    pub limit: i64,
-
-    pub index: *mut sift_abi::HostRel,
-    pub query: *mut c_void,
-    pub tids: *mut c_void,
-    pub len: u64,
-    pub flags: u64,
-}
-#[cfg(feature = "testing")]
-pub(super) fn bridge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Bridge, SiftError> {
+pub(super) unsafe fn array_tids(array: *mut c_void) -> Result<Vec<CItemPointerData>, SiftError> {
+    let (mut items, mut count) = (ptr::null_mut(), 0);
+    // SAFETY: the caller's.
     pg_try(|| unsafe {
-        InitMaterializedSRF(fcinfo, 0);
-        let args = host::bridge_args(fcinfo);
-        let idx = index_open(sift_rel_must_exist(args.oid as u32), ACCESS_SHARE_LOCK);
-        let mut el = ptr::null_mut();
-        let mut n: c_int = 0;
-        deconstruct_array(args.array.cast(), TIDOID, 6, false, b's' as c_char, &mut el, ptr::null_mut(), &mut n);
-        let tids = palloc((n.max(1) as usize) * 6).cast::<u8>();
-        for i in 0..(n.max(0) as usize) {
-            let src = (*el.add(i)) as *const u8;
-            sift_pg_base::guard::copy_opt(src, tids.add(i * 6), 6);
-        }
-        Bridge {
-            index: idx,
-            query: args.query,
-            tids: tids.cast(),
-            count: i64::from(n),
-            limit: args.limit,
-            len: args.len,
-            flags: args.flags,
-        }
-    })
+        deconstruct_array(array.cast(), TIDOID, 6, false, b's' as c_char, &mut items, ptr::null_mut(), &mut count);
+    })?;
+    // SAFETY: the function returns `count` addresses of rows.
+    Ok(unsafe { opt_slice(items, count.max(0) as usize).iter().map(|&at| *(at as *const CItemPointerData)).collect() })
 }
 #[cfg(feature = "testing")]
 pg_function!(text_datum(data: *mut c_void) -> u64 => cstring_to_text(data.cast()) as usize as u64);
