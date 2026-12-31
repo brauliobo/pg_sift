@@ -7,7 +7,6 @@
 1	const	COL_CMP_LT
 1	const	F2T_COLS_F8
 1	const	F2T_KP_ARRAY16
-1	const	FC_SHARDS
 1	const	PG_MAX_BLOCK_NUMBER
 1	const	POLICY_NO_LOCK
 1	const	SIFT_COMPACT_AUTOVACUUM
@@ -24,50 +23,30 @@
 7	fn	chain_after_compact
 7	fn	cur_from_c
 4	fn	datum_bytea
+3	fn	del
 7	fn	delta_work_remains
 5	fn	elem_size
 14	fn	entry_to_info
-14	fn	file_put_tramp
 13	fn	fold_high_cd
+4	fn	get
+10	fn	list
 5	fn	lock_compact
 8	fn	pack_tails
 10	fn	part_read_tids_rs
 4	fn	partition_dead_due
 4	fn	pend_del_ready
-14	fn	pread_exact
-23	fn	remote_load_v2
+2	fn	pin
+4	fn	quota_set
+1	fn	quota_total
+9	fn	read
+8	fn	read_resident
 3	fn	request_tier
 2	fn	run_rel_subxact
-12	fn	s3_get_batch_c
-14	fn	s3_get_c
-12	fn	s3_head_c
-12	fn	s3_list_c
-15	fn	s3_multipart_c
-14	fn	s3_put_c
-7	fn	sift_fc_dir_next_seg_id
-13	fn	sift_fc_shm_remove_seg
-9	fn	sift_r3_be_del_try
-12	fn	sift_r3_be_get_batch_try
-12	fn	sift_r3_be_head_try
-12	fn	sift_r3_be_list_try
-10	fn	sift_r3_file_head
+14	fn	sift_curl_multi_step
 12	fn	sift_rs_curl_multi_cancel
-17	fn	sift_rs_fc_shm_unpin_locked
-7	fn	sift_rs_s3_del
-9	fn	sift_rs_tier_cache_forget
-12	fn	sift_tier_cache_has_range
-14	fn	sift_tier_cache_prime
-16	fn	sift_tier_cache_read_batch_staged
-12	fn	sift_tier_cache_slot_gen
-12	fn	sift_tier_mark_exists
-10	fn	sift_tier_pf_read
-4	fn	sift_tier_quota_recalibrate
-9	fn	sift_tier_remote_open
-12	fn	sift_tier_remote_read
-16	fn	sift_tier_sweep_key
+14	fn	sift_tier_remote_open
 4	fn	single_dead_l0
 4	fn	slab_flush_at
-11	fn	slot_to_state
 4	fn	sql_clear_meta_flags
 5	fn	sql_f2_alloc
 11	fn	sql_f2_alloc_stream
@@ -81,27 +60,17 @@
 11	fn	sql_plan_cache
 2	fn	track_seal_step
 2	fn	try_lock
-28	fn	verify_run_ranges
+9	fn	write_dirs
 5	struct	BufTierSrc
 24	struct	CCurlReq
 17	struct	CF2ScanStats
 5	struct	CF2tSourcePage
-6	struct	CFcLoc
 9	struct	CPlanCacheStats
 19	struct	CPreaggCubeDescV2
 10	struct	CRouteStats
 7	struct	CScopeRef
-15	struct	CSiftTierCache
-5	struct	CTierAsyncDone
-11	struct	CTierCacheStats
 7	struct	CTierIdxLeafCache
-5	struct	CTierListing
-6	struct	CTierRangeGet
 5	struct	CTierSrc
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
-1	text	% is not an object name
 1	text	% is not an object name
 1	text	% is not an object name
 1	text	% is not an object name
@@ -116,7 +85,6 @@
 1	text	initialization of the multipart upload
 1	text	interval out of range
 1	text	interval out of range
-1	text	locking the cache directory %: %
 1	text	match the captured part list
 1	text	no memory for the async transfe
 1	text	no part of generation %
@@ -134,4 +102,3 @@
 1	text	the response is longer than expected
 1	text	the transfer failed: %
 1	text	the transfer was interrupted
-1	text	ytes % to % of the stream of object % are in no range with a

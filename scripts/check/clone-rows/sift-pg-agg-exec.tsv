@@ -185,7 +185,6 @@
 2	fn	put_miss_row
 6	fn	pwt_guard_exit
 11	fn	pwt_type
-6	fn	query_slot
 8	fn	query_slot
 7	fn	radix_relief_cb
 11	fn	radix_reserve
@@ -217,7 +216,6 @@
 4	fn	sift_ht_ext
 14	fn	sift_ht_upsert_wide_lazy
 13	fn	sift_r3_first_sorts_before_held
-2	fn	sift_r3_gpu_pid_gone
 10	fn	sift_r3_gtopk_call_value_cmp
 9	fn	sift_r3_rows_text_datum
 13	fn	sift_r3_rw_init_slot
@@ -250,7 +248,6 @@
 8	fn	slot_new
 5	fn	spill_flush
 6	fn	spill_row
-5	fn	stage_ptr
 4	fn	stats_prepare
 2	fn	stats_put_row
 5	fn	stats_read_limit
@@ -277,7 +274,6 @@
 11	fn	wants_candidate
 11	fn	winx_emit_cb
 6	fn	word_at
-10	fn	write_cstr
 9	struct	CAggDictSlot
 5	struct	CAggDistBatch
 14	struct	CAggDistState
@@ -322,7 +318,7 @@
 7	struct	CSiftAggScanArm
 6	struct	CSiftAggSplitQuals
 15	struct	CSiftAggStreamSpec
-6	struct	CSiftAggTopNDevice
+7	struct	CSiftAggTopNDevice
 19	struct	CSiftAggWindowSpec
 6	struct	CSiftArena
 6	struct	CSiftBytes
@@ -332,7 +328,6 @@
 7	struct	CSiftErr
 5	struct	CSiftFusedIter
 14	struct	CSiftGpuEmit
-24	struct	CSiftGpuRun
 14	struct	CSiftGpuShm
 19	struct	CSiftGpuSlot
 7	struct	CSiftGpuUnit
@@ -411,7 +406,6 @@
 5	struct	FusedBucket
 5	struct	FusedSpillWrap
 8	struct	HashRow
-6	struct	PaddedDictView
 6	struct	RowCand
 17	struct	S1Io
 16	struct	ScopeKey

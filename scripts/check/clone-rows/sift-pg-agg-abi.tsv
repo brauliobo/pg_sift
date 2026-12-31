@@ -4,5 +4,4 @@
 24	fn	entry_pg_quarantine_area
 9	fn	entry_pg_quarantine_info
 8	struct	CSiftSourceParState
-5	struct	PgConfigEnumEntry
 5	struct	PgMemCtxCallback

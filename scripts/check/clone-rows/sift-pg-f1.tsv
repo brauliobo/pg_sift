@@ -137,6 +137,7 @@
 4	fn	dir_bytes_rs
 3	fn	dir_pressure_rs
 2	fn	doc_type
+2	fn	entry_key
 5	fn	f1c_err_format_newer_rs
 7	fn	f1s_run_shift_step_rs
 8	fn	f1s_run_shrink_step_rs

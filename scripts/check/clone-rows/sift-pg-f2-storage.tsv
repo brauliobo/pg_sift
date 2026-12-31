@@ -301,7 +301,6 @@
 3	fn	from
 16	fn	from
 16	fn	from
-16	fn	from
 2	fn	from_shape
 7	fn	fsst_hash
 12	fn	gather_column
@@ -818,7 +817,6 @@
 16	struct	CTail
 22	struct	CTailRelSnap
 14	struct	CTierPartRef
-5	struct	CTierReadReq
 8	struct	CUniqFilterHdr
 16	struct	CVacuumMaintRequest
 6	struct	CWalk

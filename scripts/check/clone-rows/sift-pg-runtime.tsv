@@ -64,6 +64,7 @@
 12	fn	host_promote_next_try
 17	fn	hybrid_intersect
 3	fn	ident_char
+5	fn	init_shm_budget
 4	fn	insert
 3	fn	is_mvcc_snap
 6	fn	job_prepare
@@ -78,7 +79,6 @@
 15	fn	qual_saop_inspect
 8	fn	reads_paid_oid
 8	fn	reg_hor_cbs
-6	fn	register
 9	fn	rescan_begin_scan
 7	fn	resource
 4	fn	run_want

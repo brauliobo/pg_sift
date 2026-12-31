@@ -107,7 +107,6 @@
 7	struct	Bm25Params
 5	struct	Bm25aColDesc
 6	struct	Bm25aDirMeta
-6	struct	Bm25aScanKey
 9	struct	CDfClassStats
 5	struct	CGroupBounds
 7	struct	CGroupScore
@@ -224,6 +223,7 @@
 1	text	offset width out of range
 1	text	offset width out of range
 1	text	oost must be a non-negative numbe
+1	text	orrupt posblk posting
 1	text	shorter than its entries
 1	text	shorter than its entries
 1	text	shorter than its heade
