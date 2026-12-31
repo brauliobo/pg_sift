@@ -43,29 +43,29 @@ impl F1PathWbuf {
 
 /// One cached point-fetch `SiftTblGroupScan` entry in the 256-slot LRU.
 #[derive(Copy, Clone, Debug)]
-pub struct F1FetchSlot {
-    pub scan_ptr: usize,
+pub struct F1FetchSlot<G = usize> {
+    pub scan_ptr: G,
     pub cache_sb: u32,
     pub used: u64,
 }
 
 /// Unified per-relation Format 1 cache.
 #[derive(Debug)]
-pub struct F1GroupCache {
-    pub schemas_by_gen: HashMap<u64, usize>,
-    pub schemas_by_hash: HashMap<u64, usize>,
+pub struct F1GroupCache<S = usize, G = usize> {
+    pub schemas_by_gen: HashMap<u64, S>,
+    pub schemas_by_hash: HashMap<u64, S>,
     pub ver_groups: HashMap<u64, Rc<F1VerGroup>>,
     pub path_key: Option<u64>,
     pub path_ncols: usize,
     pub path_wbuf: HashMap<u64, F1PathWbuf>,
-    pub fetch_slots: Vec<Option<F1FetchSlot>>,
+    pub fetch_slots: Vec<Option<F1FetchSlot<G>>>,
     pub fetch_clock: u64,
     pub fetch_version: u32,
     pub fetch_xmin: u32,
-    pub dropped_scans: Vec<usize>,
+    pub dropped_scans: Vec<G>,
 }
 
-impl Default for F1GroupCache {
+impl<S, G> Default for F1GroupCache<S, G> {
     fn default() -> Self {
         Self {
             schemas_by_gen: HashMap::new(),
@@ -74,7 +74,7 @@ impl Default for F1GroupCache {
             path_key: None,
             path_ncols: 0,
             path_wbuf: HashMap::new(),
-            fetch_slots: vec![None; SIFT_TBL_FETCH_SCANS],
+            fetch_slots: (0..SIFT_TBL_FETCH_SCANS).map(|_| None).collect(),
             fetch_clock: 0,
             fetch_version: 0,
             fetch_xmin: 0,
@@ -83,18 +83,18 @@ impl Default for F1GroupCache {
     }
 }
 
-impl F1GroupCache {
+impl<S: Copy, G: Copy> F1GroupCache<S, G> {
     #[must_use]
-    pub fn schema_by_gen(&self, gen_id: u64) -> Option<usize> {
+    pub fn schema_by_gen(&self, gen_id: u64) -> Option<S> {
         self.schemas_by_gen.get(&gen_id).copied()
     }
 
     #[must_use]
-    pub fn schema_by_hash(&self, hash: u64) -> Option<usize> {
+    pub fn schema_by_hash(&self, hash: u64) -> Option<S> {
         self.schemas_by_hash.get(&hash).copied()
     }
 
-    pub fn insert_schema(&mut self, gen_id: u64, hash: u64, schema_ptr: usize) {
+    pub fn insert_schema(&mut self, gen_id: u64, hash: u64, schema_ptr: S) {
         self.schemas_by_gen.insert(gen_id, schema_ptr);
         self.schemas_by_hash.entry(hash).or_insert(schema_ptr);
     }
@@ -179,7 +179,7 @@ impl F1GroupCache {
     }
 
     /// Drains all cached fetch slots, returning their scan pointers.
-    pub fn fetch_drain_all(&mut self) -> Vec<usize> {
+    pub fn fetch_drain_all(&mut self) -> Vec<G> {
         let mut out = Vec::new();
         for slot in &mut self.fetch_slots {
             if let Some(s) = slot.take() {
@@ -190,7 +190,7 @@ impl F1GroupCache {
     }
 
     /// Finds an existing cached fetch scan for `sb`, updating its LRU clock.
-    pub fn fetch_find_sb(&mut self, sb: u32) -> Option<usize> {
+    pub fn fetch_find_sb(&mut self, sb: u32) -> Option<G> {
         let mut found = None;
         for (i, slot) in self.fetch_slots.iter().enumerate() {
             if let Some(s) = slot
@@ -245,12 +245,12 @@ impl F1GroupCache {
     }
 
     /// Removes and returns the scan pointer at `idx`, if occupied.
-    pub fn fetch_take_slot(&mut self, idx: usize) -> Option<usize> {
+    pub fn fetch_take_slot(&mut self, idx: usize) -> Option<G> {
         self.fetch_slots.get_mut(idx).and_then(Option::take).map(|s| s.scan_ptr)
     }
 
     /// Installs a newly opened fetch scan into `idx` and updates clock/version/xmin.
-    pub fn fetch_install_slot(&mut self, idx: usize, scan_ptr: usize, sb: u32, dir_version: u32, tx_xmin: u32) {
+    pub fn fetch_install_slot(&mut self, idx: usize, scan_ptr: G, sb: u32, dir_version: u32, tx_xmin: u32) {
         self.fetch_clock = self.fetch_clock.wrapping_add(1);
         self.fetch_version = dir_version;
         self.fetch_xmin = tx_xmin;
@@ -259,11 +259,11 @@ impl F1GroupCache {
         }
     }
 
-    pub fn push_dropped_scan(&mut self, scan_ptr: usize) {
+    pub fn push_dropped_scan(&mut self, scan_ptr: G) {
         self.dropped_scans.push(scan_ptr);
     }
 
-    pub fn sweep_dropped_scans(&mut self, mut should_free: impl FnMut(usize) -> bool) -> Vec<usize> {
+    pub fn sweep_dropped_scans(&mut self, mut should_free: impl FnMut(G) -> bool) -> Vec<G> {
         let mut freed = Vec::new();
         self.dropped_scans.retain(|&ptr| {
             if should_free(ptr) {

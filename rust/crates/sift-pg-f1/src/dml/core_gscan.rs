@@ -1,7 +1,8 @@
+use crate::dml::load_exec::LoadState;
 use crate::xact;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
+use core::ptr::NonNull;
 use sift_abi::xid::xid_precedes;
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_entry;
@@ -9,7 +10,7 @@ use sift_table_f1::core_gscan_engine::{
     F1LoadRegistry, F1XidFinalMemo, build_gscan_src_map, gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
 sift_pg_base::pg_backend_local! {
-    static F1_LOADS: RefCell<F1LoadRegistry> = RefCell::new(F1LoadRegistry::default());
+    static F1_LOADS: RefCell<F1LoadRegistry<NonNull<LoadState>>> = RefCell::new(F1LoadRegistry::default());
 }
 pub(crate) fn sift_rs_f1_gscan_win_bounds(pos: u32, win_rows: u32, unit_nrows: u32, lo_out: &mut u32, n_out: &mut u32) {
     let (lo, n) = gscan_win_bounds(pos, win_rows, unit_nrows);
@@ -56,20 +57,19 @@ impl CF1XidFinal {
 pub(crate) fn sift_rs_f1_xid_final(arg: &mut CF1XidFinal, xmin: u32, _cmin: u32) -> Result<bool, SiftError> {
     arg.check(xmin)
 }
-pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> *mut c_void {
-    (F1_LOADS.with(|r| r.borrow().find(relid).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+pub(crate) fn sift_rs_f1_load_reg_find(relid: u32) -> Option<NonNull<LoadState>> {
+    F1_LOADS.with(|r| r.borrow().find(relid))
 }
-pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: *mut c_void, subid: u32) {
-    F1_LOADS.with(|r| r.borrow_mut().insert(relid, load_ptr as usize, subid));
+pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: NonNull<LoadState>, subid: u32) {
+    F1_LOADS.with(|r| r.borrow_mut().insert(relid, load_ptr, subid));
 }
 pub(crate) fn sift_rs_f1_load_reg_del(relid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().remove(relid));
 }
-pub(crate) fn sift_rs_f1_load_reg_snap(by_sub: bool, subid: u32) -> Vec<*mut c_void> {
+pub(crate) fn sift_rs_f1_load_reg_snap(by_sub: bool, subid: u32) -> Vec<NonNull<LoadState>> {
     F1_LOADS.with(|r| {
         let reg = r.borrow();
-        let list = if by_sub { reg.snapshot_subxact(subid) } else { reg.snapshot_all() };
-        list.into_iter().map(|p| (p as *mut u8).cast()).collect()
+        if by_sub { reg.snapshot_subxact(subid) } else { reg.snapshot_all() }
     })
 }
 pub(crate) fn sift_rs_f1_load_row_tid(first_vb: u64, unit_idx: u32, row_idx: u32, vb_out: &mut u32, off_out: &mut u16) {

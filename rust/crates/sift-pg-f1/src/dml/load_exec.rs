@@ -29,7 +29,7 @@ use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, PgTupleDesc};
@@ -110,9 +110,9 @@ impl LoadState {
 pub(crate) fn load_refused_c_rs(ld: &LoadState) -> bool {
     ld.refused
 }
-unsafe fn drop_load_rs(ld: *mut LoadState) -> Result<(), SiftError> {
+unsafe fn drop_load_rs(ld: NonNull<LoadState>) -> Result<(), SiftError> {
     // SAFETY: `ld` is live until its owning context `cxt` is deleted below.
-    let (relid, cxt) = unsafe { ((*ld).relid, (*ld).cxt) };
+    let (relid, cxt) = unsafe { (ld.as_ref().relid, ld.as_ref().cxt) };
     sift_rs_f1_load_reg_del(relid);
     unsafe { mcxt_delete(cxt) }
 }
@@ -424,23 +424,22 @@ fn flush_load_rs(ld: &mut LoadState, rel: &HostRel, parallel: bool) -> Result<()
     };
     finish_pub_batch(rel, st, pub_out)
 }
-pub(crate) unsafe fn load_publish_c_rs(ld: *mut LoadState) -> Result<(), SiftError> {
+pub(crate) unsafe fn load_publish_c_rs(ld: NonNull<LoadState>) -> Result<(), SiftError> {
     // SAFETY: caller passes a live `LoadState` from the backend load registry.
-    if !load_refused_c_rs(unsafe { &*ld }) {
+    if !load_refused_c_rs(unsafe { ld.as_ref() }) {
         unsafe { flush_and_drop_rs(ld)? };
     }
     Ok(())
 }
-unsafe fn flush_and_drop_rs(ld: *mut LoadState) -> Result<(), SiftError> {
+unsafe fn flush_and_drop_rs(mut ld: NonNull<LoadState>) -> Result<(), SiftError> {
     // SAFETY: `ld` is a live `LoadState` from the per-backend load registry.
-    let relid = unsafe { (*ld).relid };
+    let relid = unsafe { ld.as_ref().relid };
     let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
     let res = if !rel.is_null() {
         // SAFETY: `rel` is open and `ld` is live until `drop_load_rs`.
-        let r = if !load_refused_c_rs(unsafe { &*ld }) {
-            flush_load_rs(unsafe { &mut *ld }, unsafe { &*rel }, false)
-        } else {
-            Ok(())
+        let r = unsafe {
+            let ld_ref = ld.as_mut();
+            if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, &*rel, false) } else { Ok(()) }
         };
         let _ = crate::table::f2::pg::close_table(rel, 0);
         r
@@ -467,9 +466,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut
                     }
                     for ld in snap {
                         if ev == 5 || ev == 6 {
-                            flush_and_drop_rs(ld.cast())?;
+                            flush_and_drop_rs(ld)?;
                         } else {
-                            drop_load_rs(ld.cast())?;
+                            drop_load_rs(ld)?;
                         }
                     }
                 }
@@ -493,9 +492,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
                     }
                     for ld in snap {
                         if ev == 3 {
-                            flush_and_drop_rs(ld.cast())?;
+                            flush_and_drop_rs(ld)?;
                         } else {
-                            drop_load_rs(ld.cast())?;
+                            drop_load_rs(ld)?;
                         }
                     }
                 }
@@ -507,10 +506,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32
 pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Result<bool, SiftError> {
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
-    let existing = sift_rs_f1_load_reg_find(relid);
-    if !existing.is_null() {
+    if let Some(existing) = sift_rs_f1_load_reg_find(relid) {
         // SAFETY: `existing` is a live `LoadState` in the backend registry.
-        return Ok(!load_refused_c_rs(unsafe { &*existing.cast() }));
+        return Ok(!load_refused_c_rs(unsafe { existing.as_ref() }));
     }
     let reg = !LOAD_CBS_REG.swap(true, Ordering::Relaxed);
     let in_rec = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 5) != 0;
@@ -572,7 +570,8 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     };
     // SAFETY: `cxt` was just allocated above.
     let ld = box_in_mcxt(unsafe { cxt.cast::<HostMemCtx>().as_ref() }, state)?;
-    sift_rs_f1_load_reg_put(relid, ld.cast(), subid);
+    let ld_nn = NonNull::new(ld).ok_or_else(|| SiftError::invariant("box_in_mcxt returned null"))?;
+    sift_rs_f1_load_reg_put(relid, ld_nn, subid);
     Ok(!refused)
 }
 pub(crate) fn load_row_rs(
@@ -585,8 +584,10 @@ pub(crate) fn load_row_rs(
 ) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+    let mut ld_nn =
+        sift_rs_f1_load_reg_find(relid).ok_or_else(|| SiftError::invariant("missing load state for relation"))?;
     // SAFETY: `load_wanted_rs` registered a live `LoadState` for `relid`.
-    let ld = unsafe { &mut *sift_rs_f1_load_reg_find(relid).cast::<LoadState>() };
+    let ld = unsafe { ld_nn.as_mut() };
     let lg = load_groups_rs(rel, st);
     let datasize = crate::table::f2::pg::data_size(
         ld.desc.cast(),
@@ -659,19 +660,17 @@ pub(crate) fn load_row_rs(
 }
 pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
-    let ld = sift_rs_f1_load_reg_find(relid);
-    if ld.is_null() {
+    let Some(mut ld) = sift_rs_f1_load_reg_find(relid) else {
         return Ok(());
-    }
+    };
     let active_snap = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 6) != 0;
     // SAFETY: `ld` is live until `drop_load_rs` and `rel` is open.
-    let res = if !load_refused_c_rs(unsafe { &*ld.cast() }) {
-        flush_load_rs(unsafe { &mut *ld.cast::<LoadState>() }, rel, active_snap)
-    } else {
-        Ok(())
+    let res = unsafe {
+        let ld_ref = ld.as_mut();
+        if !load_refused_c_rs(ld_ref) { flush_load_rs(ld_ref, rel, active_snap) } else { Ok(()) }
     };
     // SAFETY: `ld` is being removed from the registry and its context freed.
-    let _ = unsafe { drop_load_rs(ld.cast()) };
+    let _ = unsafe { drop_load_rs(ld) };
     res
 }
 pub unsafe extern "C" fn sift_tbl_load_worker_rs(_seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {

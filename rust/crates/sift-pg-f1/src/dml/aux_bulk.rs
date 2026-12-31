@@ -48,9 +48,9 @@ const ACLCHECK_OK: u64 = 0;
 sift_pg_base::pg_backend_local! {
     static PLS_CACHE: RefCell<HashMap<usize, (u64, Vec<u8>)>> = RefCell::new(HashMap::new());
 }
-pub(crate) fn pls_cache_drop(st: *mut c_void) {
+pub(crate) fn pls_cache_drop(key: usize) {
     PLS_CACHE.with(|m| {
-        m.borrow_mut().remove(&(st as usize));
+        m.borrow_mut().remove(&key);
     });
 }
 use crate::dml::core::st_opts;
@@ -684,7 +684,7 @@ pub(crate) fn path_stats_rs(
                 continue;
             }
             let nr = page_nrows(&copy);
-            if !sift_rs_f1_pwb_needs_page(st_raw, seg.gen_id, p, nr, nc as c_int) {
+            if !sift_rs_f1_pwb_needs_page(st, seg.gen_id, p, nr, nc as c_int) {
                 continue;
             }
             povf.fill(false);
@@ -719,11 +719,11 @@ pub(crate) fn path_stats_rs(
                 }
                 Ok(())
             })?;
-            sift_rs_f1_pwb_finish_page(st_raw, seg.gen_id, p, nr, &povf[..nc], &pjnull[..nc], nc as c_int);
-            sift_rs_f1_pwb_merge(st_raw, seg.gen_id, &mut wovf[..nc], &mut wjnull[..nc], nc as c_int);
+            sift_rs_f1_pwb_finish_page(st, seg.gen_id, p, nr, &povf[..nc], &pjnull[..nc], nc as c_int);
+            sift_rs_f1_pwb_merge(st, seg.gen_id, &mut wovf[..nc], &mut wjnull[..nc], nc as c_int);
         }
     }
-    sift_rs_f1_pwb_retain(st_raw, &live);
+    sift_rs_f1_pwb_retain(st, &live);
     let _ = (size_of::<CSiftSegEntry>(), list_free as unsafe extern "C" fn(*mut sift_abi::PgList));
     Ok(())
 }

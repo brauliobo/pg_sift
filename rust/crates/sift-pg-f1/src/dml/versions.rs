@@ -50,20 +50,20 @@ impl SegmentVersions {
         dir: &SiftDirSnapshotC,
         cxt: &HostMemCtx,
     ) -> Result<*mut Self, SiftError> {
-        let (st_raw, segs, current) = (st.as_host(), segs_of(dir), st.dir_segs_copy());
+        let (segs, current) = (segs_of(dir), st.dir_segs_copy());
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
-            let units = match with_gcache(st_raw, |gc| gc.ver_group(entry.generation).cloned()) {
+            let units = match with_gcache(st, |gc| gc.ver_group(entry.generation).cloned()) {
                 Some(units) => units,
                 None => {
                     let group = read_group(rel, entry)?;
-                    with_gcache(st_raw, |gc| gc.insert_ver_group(group))
+                    with_gcache(st, |gc| gc.insert_ver_group(group))
                 }
             };
             groups.push(VersionGroup { entry: *entry, units });
         }
         let live: Vec<u64> = segs.iter().chain(&current).map(|s| s.generation).collect();
-        with_gcache(st_raw, |gc| gc.retain_ver_groups(&live));
+        with_gcache(st, |gc| gc.retain_ver_groups(&live));
         let versions = Self {
             rel: rel.as_ptr(),
             cxt: cxt.as_ptr(),

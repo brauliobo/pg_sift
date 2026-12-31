@@ -55,14 +55,12 @@ pub unsafe fn sift_tbl_promote(
     unsafe { tbl_pg_val(rel, || promote_rs(&*rel, F1TblRel::from_host(st), oldest, vacuum)) }
 }
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
-    let ld = sift_rs_f1_load_reg_find(relid);
-    // SAFETY: `sift_rs_f1_load_reg_find` returns null or a live `LoadState` in the backend registry.
-    !ld.is_null() && !load_refused_c_rs(unsafe { &*ld.cast() })
+    // SAFETY: `sift_rs_f1_load_reg_find` returns a live `LoadState` in the backend registry.
+    sift_rs_f1_load_reg_find(relid).is_some_and(|ld| !load_refused_c_rs(unsafe { ld.as_ref() }))
 }
 pub fn sift_tbl_bulk_load_publish(relid: u32) {
-    let ld = sift_rs_f1_load_reg_find(relid);
-    if !ld.is_null() {
-        // SAFETY: `ld` is a live `LoadState` popped/published from the backend registry.
-        unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_c_rs(ld.cast())) };
+    if let Some(ld) = sift_rs_f1_load_reg_find(relid) {
+        // SAFETY: `ld` is a live `LoadState` published from the backend registry.
+        unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_c_rs(ld)) };
     }
 }

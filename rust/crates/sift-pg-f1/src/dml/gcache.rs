@@ -1,16 +1,20 @@
+use crate::dml::core_orch::F1TblRel;
+use crate::dml::gscan_exec::GscanState;
+use crate::table::col::api::SiftColSchema;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::HostTableState;
+use core::ptr::{self, NonNull};
 use sift_table_f1::gcache_engine::{F1GroupCache, SIFT_TBL_FETCH_SCANS};
 use std::collections::HashMap;
+type PgGroupCache = F1GroupCache<NonNull<SiftColSchema>, NonNull<GscanState>>;
 sift_pg_base::pg_backend_local! {
-    static F1_GCACHES: RefCell<HashMap<usize, F1GroupCache>> = RefCell::new(HashMap::new());
+    static F1_GCACHES: RefCell<HashMap<usize, PgGroupCache>> = RefCell::new(HashMap::new());
 }
-pub(crate) fn with_gcache<R>(st: *const HostTableState, f: impl FnOnce(&mut F1GroupCache) -> R) -> R {
+pub(crate) fn with_gcache<R>(st: &F1TblRel, f: impl FnOnce(&mut PgGroupCache) -> R) -> R {
+    let key = ptr::from_ref(st).addr();
     F1_GCACHES.with(|m| {
         let mut map = m.borrow_mut();
-        let entry = map.entry(st.addr()).or_default();
+        let entry = map.entry(key).or_default();
         f(entry)
     })
 }
@@ -18,53 +22,29 @@ pub extern "C" fn sift_rs_f1_gcache_drop(st: *mut c_void) {
     if st.is_null() {
         return;
     }
-    let key = st as usize;
+    let key = st.addr();
     F1_GCACHES.with(|m| {
         m.borrow_mut().remove(&key);
     });
     crate::dml::mvcc::clear_chain_hops_for_st(key);
-    #[cfg(feature = "host-pg")]
-    crate::dml::aux_bulk::pls_cache_drop(st);
+    crate::dml::aux_bulk::pls_cache_drop(key);
 }
-pub fn sift_rs_f1_gcache_schema_by_gen(st: *const HostTableState, gen_id: u64) -> *mut c_void {
-    if st.is_null() {
-        return ptr::null_mut();
-    }
-    (with_gcache(st, |gc| gc.schema_by_gen(gen_id).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+pub(crate) fn sift_rs_f1_gcache_schema_by_gen(st: &F1TblRel, gen_id: u64) -> Option<NonNull<SiftColSchema>> {
+    with_gcache(st, |gc| gc.schema_by_gen(gen_id))
 }
-pub fn sift_rs_f1_gcache_schema_by_hash(st: *const HostTableState, hash: u64) -> *mut c_void {
-    if st.is_null() {
-        return ptr::null_mut();
-    }
-    (with_gcache(st, |gc| gc.schema_by_hash(hash).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+pub(crate) fn sift_rs_f1_gcache_schema_by_hash(st: &F1TblRel, hash: u64) -> Option<NonNull<SiftColSchema>> {
+    with_gcache(st, |gc| gc.schema_by_hash(hash))
 }
-pub fn sift_rs_f1_gcache_schema_put(
-    st: *const HostTableState,
-    gen_id: u64,
-    hash: u64,
-    schema: *mut sift_abi::handles::SiftColSchema,
-) {
-    if st.is_null() || schema.is_null() {
-        return;
-    }
+pub(crate) fn sift_rs_f1_gcache_schema_put(st: &F1TblRel, gen_id: u64, hash: u64, schema: NonNull<SiftColSchema>) {
     with_gcache(st, |gc| {
-        gc.insert_schema(gen_id, hash, schema as usize);
+        gc.insert_schema(gen_id, hash, schema);
     });
 }
-pub fn sift_rs_f1_pwb_needs_page(
-    st: *const HostTableState,
-    gen_id: u64,
-    page_idx: u32,
-    nrows: u16,
-    ncols: c_int,
-) -> bool {
-    if st.is_null() {
-        return true;
-    }
+pub(crate) fn sift_rs_f1_pwb_needs_page(st: &F1TblRel, gen_id: u64, page_idx: u32, nrows: u16, ncols: c_int) -> bool {
     with_gcache(st, |gc| gc.path_wbuf_needs_page(gen_id, page_idx as usize, nrows, ncols.max(0) as usize))
 }
-pub fn sift_rs_f1_pwb_finish_page(
-    st: *const HostTableState,
+pub(crate) fn sift_rs_f1_pwb_finish_page(
+    st: &F1TblRel,
     gen_id: u64,
     page_idx: u32,
     nrows: u16,
@@ -72,122 +52,86 @@ pub fn sift_rs_f1_pwb_finish_page(
     jnull: &[bool],
     ncols: c_int,
 ) {
-    if st.is_null() {
-        return;
-    }
     let _n = ncols.max(0) as usize;
     with_gcache(st, |gc| {
         gc.path_wbuf_finish_page(gen_id, page_idx as usize, nrows, ovf, jnull);
     });
 }
-pub fn sift_rs_f1_pwb_merge(
-    st: *const HostTableState,
-    gen_id: u64,
-    wovf: &mut [bool],
-    wjnull: &mut [bool],
-    ncols: c_int,
-) {
-    if st.is_null() {
-        return;
-    }
+pub(crate) fn sift_rs_f1_pwb_merge(st: &F1TblRel, gen_id: u64, wovf: &mut [bool], wjnull: &mut [bool], ncols: c_int) {
     let _n = ncols.max(0) as usize;
     with_gcache(st, |gc| {
         gc.path_wbuf_merge_into(gen_id, wovf, wjnull);
     });
 }
-pub fn sift_rs_f1_pwb_retain(st: *const HostTableState, live_gens: &[u64]) {
-    if st.is_null() {
-        return;
-    }
+pub(crate) fn sift_rs_f1_pwb_retain(st: &F1TblRel, live_gens: &[u64]) {
     with_gcache(st, |gc| gc.retain_path_wbuf(live_gens));
 }
-pub fn sift_rs_f1_fcache_valid(
-    st: *const HostTableState,
+pub(crate) fn sift_rs_f1_fcache_valid(
+    st: &F1TblRel,
     dir_version: u32,
     tx_xmin: u32,
     live_ver: impl FnOnce() -> u32,
 ) -> bool {
-    if st.is_null() {
-        return false;
-    }
     with_gcache(st, |gc| gc.fetch_is_valid(dir_version, tx_xmin, live_ver))
 }
-pub fn sift_rs_f1_fcache_find(st: *const HostTableState, sb: u32) -> *mut c_void {
-    if st.is_null() {
-        return ptr::null_mut();
-    }
-    (with_gcache(st, |gc| gc.fetch_find_sb(sb).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+pub(crate) fn sift_rs_f1_fcache_find(st: &F1TblRel, sb: u32) -> Option<NonNull<GscanState>> {
+    with_gcache(st, |gc| gc.fetch_find_sb(sb))
 }
-pub fn sift_rs_f1_fcache_drain_all(st: *const HostTableState) -> Vec<*mut c_void> {
-    if st.is_null() {
-        return Vec::new();
-    }
-    with_gcache(st, |gc| gc.fetch_drain_all().into_iter().map(|s| (s as *mut u8).cast()).collect())
+pub(crate) fn sift_rs_f1_fcache_drain_all(st: &F1TblRel) -> Vec<NonNull<GscanState>> {
+    with_gcache(st, |gc| gc.fetch_drain_all())
 }
-pub fn sift_rs_f1_fcache_slots(st: *const HostTableState) -> [*mut c_void; SIFT_TBL_FETCH_SCANS] {
-    let mut out = [ptr::null_mut(); SIFT_TBL_FETCH_SCANS];
-    if st.is_null() {
-        return out;
-    }
+pub(crate) fn sift_rs_f1_fcache_slots(st: &F1TblRel) -> [Option<NonNull<GscanState>>; SIFT_TBL_FETCH_SCANS] {
+    let mut out = [None; SIFT_TBL_FETCH_SCANS];
     with_gcache(st, |gc| {
         for (d, slot) in out.iter_mut().zip(&gc.fetch_slots) {
-            *d = slot.map_or(ptr::null_mut(), |s| (s.scan_ptr as *mut u8).cast());
+            *d = slot.map(|s| s.scan_ptr);
         }
     });
     out
 }
-pub fn sift_rs_f1_fcache_pick(
-    st: *const HostTableState,
+pub(crate) fn sift_rs_f1_fcache_pick(
+    st: &F1TblRel,
     bytes: &[u64; SIFT_TBL_FETCH_SCANS],
     budget: u64,
     begin: bool,
 ) -> c_int {
-    if st.is_null() {
-        return 0;
-    }
     with_gcache(st, |gc| match gc.fetch_pick_slot(bytes, budget, begin) {
         Ok(idx) => idx as i32,
         Err(victim) => -(victim as i32) - 1,
     })
 }
-pub fn sift_rs_f1_fcache_take(st: *const HostTableState, idx: c_int) -> *mut c_void {
-    if st.is_null() || idx < 0 {
-        return ptr::null_mut();
+pub(crate) fn sift_rs_f1_fcache_take(st: &F1TblRel, idx: c_int) -> Option<NonNull<GscanState>> {
+    if idx < 0 {
+        return None;
     }
-    (with_gcache(st, |gc| gc.fetch_take_slot(idx as usize).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+    with_gcache(st, |gc| gc.fetch_take_slot(idx as usize))
 }
-pub fn sift_rs_f1_fcache_install(
-    st: *const HostTableState,
+pub(crate) fn sift_rs_f1_fcache_install(
+    st: &F1TblRel,
     idx: c_int,
-    scan: *mut sift_abi::HostIndexScan,
+    scan: NonNull<GscanState>,
     sb: u32,
     dir_version: u32,
     tx_xmin: u32,
 ) {
-    if st.is_null() || idx < 0 || scan.is_null() {
+    if idx < 0 {
         return;
     }
     with_gcache(st, |gc| {
-        gc.fetch_install_slot(idx as usize, scan as usize, sb, dir_version, tx_xmin);
+        gc.fetch_install_slot(idx as usize, scan, sb, dir_version, tx_xmin);
     });
 }
-pub fn sift_rs_f1_fcache_push_dropped(st: *const HostTableState, scan: *mut sift_abi::HostIndexScan) {
-    if st.is_null() || scan.is_null() {
-        return;
-    }
-    with_gcache(st, |gc| gc.push_dropped_scan(scan as usize));
+pub(crate) fn sift_rs_f1_fcache_push_dropped(st: &F1TblRel, scan: NonNull<GscanState>) {
+    with_gcache(st, |gc| gc.push_dropped_scan(scan));
 }
-pub fn sift_rs_f1_fcache_sweep_dropped(
-    st: *const HostTableState,
+pub(crate) fn sift_rs_f1_fcache_sweep_dropped(
+    st: &F1TblRel,
     all: bool,
-    mut can_free: impl FnMut(*mut c_void) -> bool,
-    mut free_cb: impl FnMut(*mut c_void),
+    mut can_free: impl FnMut(NonNull<GscanState>) -> bool,
+    mut free_cb: impl FnMut(NonNull<GscanState>),
 ) {
-    if st.is_null() {
-        return;
-    }
-    let to_free = with_gcache(st, |gc| gc.sweep_dropped_scans(|ptr| all || can_free((ptr as *mut u8).cast())));
+    let to_free = with_gcache(st, |gc| gc.sweep_dropped_scans(|ptr| all || can_free(ptr)));
     for ptr in to_free {
-        free_cb((ptr as *mut u8).cast());
+        free_cb(ptr);
     }
 }
