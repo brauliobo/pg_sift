@@ -13,14 +13,12 @@ use crate::f2::storage::l0::del::{
     CPartTailViewBuf, CPartitionEntryBuf, CSlabDue, del_manifest_find_entry, sift_r3_del_part_tail_read_try,
 };
 use crate::f2::storage::l0::delvec::{CXidHorizonCacheBuf, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try};
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_href_rows;
+use crate::f2::storage::l0::ops::pg::href::href_rows;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabPage, SlabRefs, slab_heads};
-use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_publish, slab_entry_tids};
+use crate::f2::storage::l0::ops::slab::{slab_entry_tids, slab_publish};
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_lock_release,
 };
-use crate::f2::storage::l0::rowbuf::RowBufGuard;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CChainStamp;
 use core::ffi::c_int;
 use core::ptr;
@@ -29,6 +27,7 @@ use sift_f2_l0::del_route::del_slab_hits;
 use sift_f2_l0::pend_del::{PendDelRec, SIFT_PD_TID_MASK, SIFT_PEND_DEL_FOLD_PAGES};
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, SIFT_BOUND_BYTES, xid_is_normal};
 use sift_host::SiftError;
+use sift_pg_table::rows::new_rows;
 struct PdelIdxGuard(*mut CPendDelIndex);
 impl Drop for PdelIdxGuard {
     fn drop(&mut self) {
@@ -97,7 +96,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
             recs.iter().map(|r| PendDelRec { tid: r.tid, xmax: r.xmax, cmax: r.cmax }).collect();
         let kind = SlabKind::of(&*rel, part_id as u32, tail)?;
         if kind.directory || !kind.refs {
-            let mut tids = slab_entry_tids(rel, part_id, tail, &*spec)?;
+            let mut tids = slab_entry_tids(&*rel, part_id, tail, &*spec)?;
             tids.sort_unstable();
             let (nhit, _) = del_slab_hits(&tids, &pd_recs);
             return Ok(if nhit > 0 { SIFT_DEL_SLAB_BUSY } else { -1 });
@@ -116,29 +115,16 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let lock_guard = FlushLockGuard { rel, part_id, held: true };
         let mut settled = vec![false; nu];
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
-        let mut rb_ptr = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
-        let rb_guard = RowBufGuard(rb_ptr);
-        let (refs, count) = (slab.refs.as_mut_ptr(), slab.refs.len() as u32);
-        sift_r3_href_rows(rel, ptr::null_mut(), px_guard.0.cast(), refs, count, rb_ptr.cast(), ptr::null())?;
-        let mut pub_ok = false;
-        sift_r3_l0_slab_publish(
-            rel,
-            part_id,
-            key_lo,
-            spec,
-            rb_ptr.cast(),
-            slab.pages.as_ptr(),
-            slab.pages.len() as c_int,
-            ptr::null(),
-            &mut pub_ok,
-        )?;
+        let (rel_ref, spec) = (&*rel, &*spec);
+        let mut rows = new_rows(spec)?;
+        let gone = href_rows(rel_ref, spec, ptr::null_mut(), px_guard.0, &mut slab.refs, None, &mut rows)?;
+        slab_publish(rel_ref, part_id, key_lo, spec, &mut rows, gone, &slab.pages, None)?;
         for i in 0..nu {
             done[i] |= settled[i];
         }
         let mut entry = CPartitionEntryBuf([0; 192]);
         let have_entry = del_manifest_find_entry(rel, part_id, key_lo, &mut entry)?;
-        drop(rb_guard);
+        drop(rows);
         drop(px_guard);
         drop(lock_guard);
         if have_entry {

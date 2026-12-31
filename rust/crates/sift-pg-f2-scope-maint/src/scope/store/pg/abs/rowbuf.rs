@@ -392,30 +392,6 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     }
     Ok(ok)
 }
-pub(crate) unsafe fn sift_pg_w5a_href_rows(
-    rel: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    want_tids: &[u64],
-    count: u32,
-    rb: *mut CRowBuf,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut refs =
-            vec![L0HeapRef { ctid_hi: 0, ctid_lo: 0, ctid_pos: 0, _pad: 0, xmin: 0 }; (count as usize).max(1)];
-        for (q, &tid) in (want_tids).iter().enumerate() {
-            let blk = (tid >> 16) as u32;
-            refs[q].ctid_hi = (blk >> 16) as u16;
-            refs[q].ctid_lo = blk as u16;
-            refs[q].ctid_pos = (tid & 0xFFFF) as u16;
-        }
-        let refs_ptr = refs.as_mut_ptr();
-        let st = crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_href_rows(rel, snap, ptr::null_mut(), refs_ptr.cast(), count, rb.cast(), ptr::null_mut());
-        });
-        drop(refs);
-        st
-    }
-}
 pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     rel: *mut HostRel,
     f: *const c_void,

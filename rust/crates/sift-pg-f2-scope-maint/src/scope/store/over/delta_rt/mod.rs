@@ -1,3 +1,4 @@
+use crate::host::show_slab;
 use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
@@ -25,9 +26,9 @@ use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CCachedSlabRef, CChainStamp, scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash,
-    sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent,
-    sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
+    sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pend_del_stamp,
+    sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
+    sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
 };
 use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
@@ -557,7 +558,9 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         let (mut rb, mut href) = (ptr::null_mut(), false);
         crate::pg_try_fn(p.rel, || {
             sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)?;
-            sift_pg_w5a_l0_slab_read(p.rel, e.part_id, tv.l0_head, rb, p.store.cast(), p.snap, &mut href)
+            let spec = &(*p.store).spec;
+            href = show_slab(&*p.rel, e.part_id, tv.l0_head, spec, p.snap, None, false, rb.cast())?;
+            Ok(())
         });
         if can_cache {
             cache_slab_entry(p_ptr, px, rb, &key, href, settled, settled_after);

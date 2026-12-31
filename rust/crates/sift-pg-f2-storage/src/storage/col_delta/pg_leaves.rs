@@ -12,7 +12,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
-use crate::f2::storage::l0::batch_codec::sift_rs_l0_batch_tids;
+use crate::f2::storage::l0::rows::SlabGranules;
 use crate::f2::storage::store::types::CSiftGranuleView;
 use crate::host::{CSiftColDeltaDiskReader, CSiftColDeltaPageReader};
 use core::ffi::{c_char, c_int, c_void};
@@ -20,11 +20,14 @@ use core::ptr;
 use sift_abi::bytes::{u16_at, u32_at};
 use sift_abi::{HostRel, HostSnap, SIFT_RS_BLCKSZ};
 use sift_f2_l0::l0_wire::{L0SlabPageHeader, SIFT_L0_HEAPREF_CAP};
+use sift_f2_l0::rows::batch::batch_tids;
 use sift_f2_l0::slab_read::{SlabBatches, slab_refs};
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
 pub use sift_pg_table::leaf::CColHostVis;
+use sift_pg_table::rows::layout_of;
 use sift_pg_table::types::CTxnStage;
+use std::rc::Rc;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CDeltaWriterOps {
@@ -509,6 +512,9 @@ pub(crate) unsafe fn visit_slab_tids(
         unsafe { pg_try_call(|| seen.iter_mut().zip(refs.clone()).for_each(|(seen, r)| *seen = inserted(r.xmin, 0))) }?;
         return refs.zip(seen).filter(|&(_, seen)| seen).try_for_each(|(r, _)| on_tid(r.tid()));
     }
+    // SAFETY: the caller promises the spec.
+    let layout = Rc::new(layout_of(unsafe { &*spec }));
+    let mut granules = SlabGranules::new(&layout);
     for batch in SlabBatches::of(page)? {
         let batch = batch?;
         let (nrows, xmin, cmin) = (usize::from(u16_at(batch, 0)), u32_at(batch, 8), u32_at(batch, 12));
@@ -521,10 +527,7 @@ pub(crate) unsafe fn visit_slab_tids(
             let msg = std::ffi::CString::new(msg).unwrap_or_default();
             return Err(super::cd_corrupt(index, msg.as_ptr(), 0, false));
         }
-        let mut tids = [0u64; SIFT_L0_MICRO_MIN];
-        // SAFETY: the batch is a whole record of at most as many rows, and the caller promises the spec.
-        unsafe { sift_rs_l0_batch_tids(index, batch.as_ptr(), spec, tids.as_mut_ptr()) }?;
-        tids[..nrows].iter().try_for_each(|&tid| on_tid(tid))?;
+        batch_tids(batch, &layout, &mut granules)?.into_iter().try_for_each(&mut on_tid)?;
     }
     Ok(())
 }

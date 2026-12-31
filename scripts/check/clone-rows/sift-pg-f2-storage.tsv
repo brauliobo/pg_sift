@@ -238,6 +238,7 @@
 1	const	ZONE_SIZE
 1	const	Z_ALL
 1	const	Z_NONE
+5	enum	ChunkValues
 6	enum	SiftCfResult
 9	fn	agg_class
 3	fn	alloc_in
@@ -319,7 +320,6 @@
 4	fn	int_may_match
 5	fn	join_children
 3	fn	journal_attr_bit
-7	fn	kept_rows
 3	fn	key_marks_hi
 5	fn	key_marks_lo
 11	fn	kll_f2_index_with_col
@@ -551,11 +551,8 @@
 4	fn	sift_r3_l0_note_slab_flush
 6	fn	sift_r3_l0_part_lock_release
 7	fn	sift_r3_l0_spool_write_top_try
-7	fn	sift_r3_l0h_heap_fetch_try
-9	fn	sift_r3_l0h_heap_hit_try
 3	fn	sift_r3_l0h_io_rdunlock
 14	fn	sift_r3_l0h_spare_release_try
-9	fn	sift_r3_l0h_vis_pend_del_try
 4	fn	sift_r3_p1_cdict_disown
 8	fn	sift_r3_pa_spool_read_try
 8	fn	sift_r3_pa_spool_write_try
@@ -1004,7 +1001,6 @@
 1	text	Run the statement again.
 1	text	Run the statement again.
 1	text	Run the statement again.
-1	text	Run the statement again.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off: the heap decid
 1	text	Run the statement with sift.enable_agg = off: the heap decid
@@ -1211,10 +1207,6 @@
 1	text	sift: a coded string is past the end of its chunk
 1	text	sift: a coded string is past the end of its chunk
 1	text	sift: a coded string is past the end of its chunk
-1	text	sift: a compact slab batch ends inside an address
-1	text	sift: a compact slab batch ends inside its null bits
-1	text	sift: a compact slab batch holds % elements in % bytes
-1	text	sift: a compact slab batch holds a cell of state %
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a dictionary code is past its dictionary
 1	text	sift: a dictionary code is past its dictionary
@@ -1239,7 +1231,6 @@
 1	text	sift: column % is not in the granule
 1	text	sift: column % is not in the granule
 1	text	sift: expected a newly initialized manifest
-1	text	sift: invalid slab batch of % rows
 1	text	sift: p1 sample truncated
 1	text	sift: retry budget exhausted
 1	text	sift: staged build slice header corrupt
@@ -1293,7 +1284,6 @@
 1	text	the key marks have flags this build does not know
 1	text	the key marks have flags this build does not know
 1	text	the lookup dependencies string pool bounds are invalid
-1	text	the micro-slab of partition % is gone
 1	text	the orphans are over half of the index and no restart or fai
 1	text	the orphans are over half of the index and no restart or fai
 1	text	the pending deletes chain loops

@@ -120,9 +120,6 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(data: *const u8, len: c_int) -> Re
     unsafe { r.open_result()? };
     Ok(r.result)
 }
-pub unsafe fn sift_f2d_phase_stage_decode(which: c_int) {
-    unsafe { StoreLayout::run(7, 40 + which.clamp(0, 3)) };
-}
 const SIFT_L0_GC_PAYLOAD_OFF: usize = 128;
 pub(crate) struct CL0GcReq {
     locator: CRelFileLocator,

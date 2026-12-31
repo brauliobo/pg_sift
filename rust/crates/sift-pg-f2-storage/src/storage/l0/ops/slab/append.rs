@@ -12,75 +12,43 @@ use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::l0::ops::PartLock;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::pg::slab::slab_commit_batches;
-use crate::f2::storage::l0::rows::slab_batches;
+use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
+use crate::f2::storage::l0::rows::{slab_batches, write_l0_part};
 
-pub unsafe fn sift_r3_l0_slab_write_part(
-    rel: *mut sift_abi::HostRel,
+/// Writes the rows of a slab as a part, or gives one without a header when there are none. Returns `None` when
+/// `admission` refuses it. `gone` says that the slab had rows which are not in `rows`.
+///
+/// # Safety
+/// `rel` must be open, `spec` that of its parts and `rows` made for it.
+pub(crate) unsafe fn slab_write_part(
+    rel: &HostRel,
     part_id: u64,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb_ptr: *mut CRowBuf,
-    d: *mut CPartDesc,
-    admission: *const CPartAdmission,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    spec: &CSiftPartSpec,
+    rows: &mut Rows,
+    gone: bool,
+    admission: Option<&CPartAdmission>,
+) -> Result<Option<CPartDesc>, SiftError> {
+    let host_rel = ptr::from_ref(rel).cast_mut();
+    // SAFETY: the caller promises it.
     unsafe {
-        let rb = &*rb_ptr.cast::<CRowBuf>();
-        let tier = if rb.n >= SIFT_L0_TO_L1_DIRECT_ROWS { SIFT_TIER_WARM_L1 } else { SIFT_TIER_HOT_L0 };
-        let mut ok = true;
-        if rb.n == 0 {
-            (*d).header_blk = INVALID_BLOCK_NUMBER;
-            if !admission.is_null() {
-                let mut acc = false;
-                sift_r3_part_admission_accept(rel, admission, 0, &mut acc)?;
-                if !acc {
-                    ok = false;
-                }
+        let part = if rows.is_empty() {
+            let mut accepted = true;
+            if let Some(admission) = admission {
+                sift_r3_part_admission_accept(host_rel, admission, 0, &mut accepted)?;
             }
+            accepted.then(|| CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..CPartDesc::new_zeroed() })
         } else {
-            let ncols = (*spec.cast::<c_int>()).max(1) as usize;
-            let cols = scope_alloc(ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(), false)?;
-            let res: Result<(), SiftError> = (|| {
-                let _ = sift_rowbuf_sort(rb_ptr.cast(), spec.cast());
-                let mut moved = false;
-                sift_r3_rowbuf_cluster_ex(
-                    rb_ptr.cast(),
-                    spec.cast(),
-                    tier,
-                    ptr::null_mut(),
-                    ptr::null(),
-                    true,
-                    ptr::null_mut(),
-                    &mut moved,
-                )?;
-                let mut rows = sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast());
-                rows.admission = admission.cast();
-                let pgen = if admission.is_null() { sift_r3_pf_manifest_new_gen_try(rel)? } else { 0 };
-                let level = if tier == SIFT_TIER_WARM_L1 { 1u16 } else { 0u16 };
-                sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-                    rel,
-                    part_id: part_id as u32,
-                    part_gen: pgen,
-                    level,
-                    tier,
-                    rows: (&raw const rows).cast(),
-                    memory: ptr::null_mut(),
-                    out: d,
-                })?;
-                if (*d).header_blk == INVALID_BLOCK_NUMBER {
-                    ok = false;
-                } else if tier == SIFT_TIER_WARM_L1 {
-                    sift_r3_l0c_note_direct_l1();
-                }
-                Ok(())
-            })();
-            scope_free(cols);
-            res?;
+            let part = write_l0_part(rel, part_id, spec, rows, false, admission)?;
+            let written = part.header_blk != INVALID_BLOCK_NUMBER;
+            if written && rows.len() >= SIFT_L0_TO_L1_DIRECT_ROWS as usize {
+                sift_r3_sf_note_direct_l1();
+            }
+            written.then_some(part)
+        };
+        if part.is_some() && gone {
+            sift_r3_l0c_slab_dropped_refs_conflict_try(host_rel)?;
         }
-        if ok && rb.dropped_refs {
-            sift_r3_l0c_slab_dropped_refs_conflict_try(rel)?;
-        }
-        write_opt(out, ok);
-        Ok(())
+        Ok(part)
     }
 }
 /// A slab that takes more batches, with the partition it belongs to held.
@@ -209,5 +177,4 @@ pub(crate) unsafe fn slab_append(
     }
 }
 
-pub use super::hooks::sift_r3_l0c_slab_publish_try as sift_r3_l0_slab_publish;
 pub(crate) use crate::f2::storage::l0::ops::pg::slab::slab_append_deleting;

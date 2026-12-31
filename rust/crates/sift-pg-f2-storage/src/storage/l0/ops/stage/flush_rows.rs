@@ -21,16 +21,13 @@ use super::runs::{DelRun, sort_dels};
 use super::{free_parts, part_of, rows_of, sift_r3_stg_bulk_budget};
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec, sift_f2d_mcxt_create};
-use crate::f2::storage::abi::consts::{SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1};
+use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
-use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
-use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::common::{corrupt_err, pg_mcxt_delete};
-use crate::f2::storage::granule::part::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::del::del_manifest_find_entry;
 use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range};
 use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
@@ -45,7 +42,7 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageDel, PartLock, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS,
     SIFT_STAGE_VALUES, sift_r3_l0_mem_release_os,
 };
-use crate::f2::storage::l0::rows::{cluster, disown_wide, lend, note_orphans, release_wide, spill_wide};
+use crate::f2::storage::l0::rows::{disown_wide, note_orphans, release_wide, spill_wide, write_l0_part};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
@@ -139,27 +136,11 @@ unsafe fn write_part(
 ) -> Result<Written, SiftError> {
     unsafe {
         let compressed = rows.len() >= SIFT_L0_TO_L1_DIRECT_ROWS as usize;
-        let (level, tier) = if compressed { (1, SIFT_TIER_WARM_L1) } else { (0, SIFT_TIER_HOT_L0) };
         let spec = &(*st).spec;
-        rows.sort()?;
-        cluster(rows, spec, tier, None, true, None)?;
-        let mut lent = lend(rows, spec)?;
-        lent.bulk_tail = (*st).bulk_rows > 0 && rows.len() >= sift_f2d_granule_rows() as usize;
+        let mut part = write_l0_part(&*rel, range.part_id, spec, rows, (*st).bulk_rows > 0, None)?;
         if compressed {
             sift_r3_sf_note_direct_l1();
         }
-        let part_gen = sift_r3_bld_manifest_new_gen_try(rel, 1)?;
-        let mut part = CPartDesc::new_zeroed();
-        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
-            rel,
-            part_id: range.part_id as u32,
-            part_gen,
-            level,
-            tier,
-            rows: ptr::from_ref(&*lent).cast(),
-            memory: ptr::null_mut(),
-            out: &mut part,
-        })?;
         let publish = |part: &mut CPartDesc| -> Result<Option<(bool, bool)>, SiftError> {
             let (mut now, mut locked) = (CSiftPartitionEntry::new_zeroed(), false);
             let (lo, hi) = (range.key_lo.as_ptr(), range.key_hi.as_ptr());

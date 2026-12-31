@@ -34,15 +34,6 @@ pub(crate) struct AbsFindCtx {
     pub(crate) found: *mut bool,
 }
 #[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct L0HeapRef {
-    pub(crate) ctid_hi: u16,
-    pub(crate) ctid_lo: u16,
-    pub(crate) ctid_pos: u16,
-    pub(crate) _pad: u16,
-    pub(crate) xmin: u32,
-}
-#[repr(C)]
 pub(crate) struct RowBufWritable {
     pub(crate) ncols: i32,
     pub(crate) kinds: *mut c_void,

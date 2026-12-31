@@ -12,7 +12,6 @@ use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::stage_exports::{
     SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
 };
-use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
@@ -33,7 +32,9 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
+use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_table::rows::new_rows;
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
 use super::alloc::*;
@@ -108,11 +109,10 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             return SqlRet::text("none");
         }
         let spec = slab_spec(rel.raw())?;
-        let rb = sift_rowbuf_new((&raw const spec).cast());
+        let mut rows = new_rows(&spec)?;
         let snap = pg_xact_ctx(8)?.snap;
-        let spec_ptr = &raw const spec;
-        let read = read_slab(&*rel.raw(), e.part_id, l0_head, rb, spec_ptr, snap, 0, ptr::null())?;
-        let (np, nrows) = (read.pages.len(), (*rb).n);
+        let read = read_slab(&*rel.raw(), e.part_id, l0_head, &spec, snap, &Pick::default(), &mut rows)?;
+        let (np, nrows) = (read.pages.len(), rows.len());
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }

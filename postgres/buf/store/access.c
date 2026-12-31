@@ -42,29 +42,14 @@ typedef struct CF2StatusFill {
 	int16		stale_scopes;
 	int64		struct_pending_blocks;
 } CF2StatusFill;
-typedef struct SlabDirCbCtx {
-	void	   *ctx;
-	void		(*cb) (void *, uint32, BlockNumber);
-} SlabDirCbCtx;
-typedef struct SlabWideCbCtx {
-	Relation	rel;
-	const SiftF2HostOps *host;
-	SiftExtVec *wide;
-} SlabWideCbCtx;
 typedef struct ScopeCowDeadAcc {
 	bool		done;
 	uint64		dead_bytes, total_bytes;
 } ScopeCowDeadAcc;
-#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[291])
-#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[293])
-#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[289])
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[290])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[292])
+#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[288])
 static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) { return sift_rs_ios_next_block_cb(priv, pb); }
-static void walk_slab_dir_cb(void *ctx, BlockNumber blk, const char *pg pg_attribute_unused()) {
-	((SlabDirCbCtx *) ctx)->cb(((SlabDirCbCtx *) ctx)->ctx, SIFT_BLK_SLAB, blk);
-}
-static void walk_slab_wide_cb(const SiftRowBuf *rb pg_attribute_unused(), int col pg_attribute_unused(), int row pg_attribute_unused(), const char *b, uint32 len, void *arg) {
-	((SlabWideCbCtx *) arg)->host->release_wide_ref(((SlabWideCbCtx *) arg)->rel, b, len, ((SlabWideCbCtx *) arg)->wide);
-}
 static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), const SiftPartDesc *part, void *arg) {
 	ScopeCowDeadAcc *acc = arg;
 	if (!acc->done) {
@@ -72,9 +57,8 @@ static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), 
 		sift_scope_cow_dead_bytes(rel, part, &acc->dead_bytes, &acc->total_bytes);
 	}
 }
-static void copy_extents_out(MemoryContext old, MemoryContext open_cx, const SiftExtent *src, int n, void **out_p, int64 *out_n, bool rel_os)
+static void copy_extents_out(MemoryContext old, MemoryContext open_cx, const SiftExtent *src, int n, void **out_p, int64 *out_n)
 {
-	uint64		smem;
 	Assert(old != open_cx);	/* the copy must outlive the reset below */
 	MemoryContextSwitchTo(old);
 	if (n > 0 && src != NULL) {
@@ -82,10 +66,7 @@ static void copy_extents_out(MemoryContext old, MemoryContext open_cx, const Sif
 		memcpy(*out_p, src, (Size) n * sizeof(SiftExtent));
 		*out_n = n;
 	}
-	smem = rel_os ? MemoryContextMemAllocated(open_cx, true) : 0;
 	MemoryContextReset(open_cx);
-	if (smem > 0)
-		sift_mem_release_os(smem);
 }
 static void emit_part_row(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
 {
@@ -231,7 +212,7 @@ SIFT_PG_LEAF(sift_cf2_pg_store_context, (void *arg_p1, void *arg_p2, void *arg_p
 	SiftExtent *tmp = part->is_packed ? NULL : (arg_n0 == SIFT_BLK_SCOPE ? sift_scope_part_blocks(arg_p0, part, NULL, false, &n) : sift_part_blocks(part, &n));
 	(*arg_b0) = part->is_packed;
 	(*arg_n3) = part->header_blk;
-	copy_extents_out(old, arg_p1, tmp, n, &(*arg_p3), &(*arg_i0), false);
+	copy_extents_out(old, arg_p1, tmp, n, &(*arg_p3), &(*arg_i0));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_store_open, (void *arg_p0, void *arg_p1, void *arg_p2, uint32 arg_n0, void **arg_p3, int64 *arg_i0, SiftErrBuf *err)) {
 	SiftF2Store *store = sift_f2_store_open(arg_p0);
@@ -241,7 +222,7 @@ SIFT_PG_LEAF(sift_cf2_pg_store_open, (void *arg_p0, void *arg_p1, void *arg_p2, 
 		SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(arg_p0, store, arg_p2, arg_n0));
 		sift_part_wide_extents(arg_p0, store, pin, &wide);
 		sift_f2_pin_unhold(pin);
-		copy_extents_out(old, arg_p1, wide.ext, wide.n, &(*arg_p3), &(*arg_i0), false);
+		copy_extents_out(old, arg_p1, wide.ext, wide.n, &(*arg_p3), &(*arg_i0));
 	}
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_delta_extents, (void *arg_p0, uint32 arg_n0, bool *arg_b0, void *arg_p1, void **arg_p2, int64 *arg_i0, SiftErrBuf *err)) {
@@ -253,25 +234,6 @@ SIFT_PG_LEAF(sift_cf2_pg_delta_extents, (void *arg_p0, uint32 arg_n0, bool *arg_
 		(*arg_p2) = sift_col_delta_chain_extents(&chain, &n);
 		(*arg_i0) = n;
 		sift_col_delta_chain_free(&chain);
-	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_store_extents, (void *arg_p0, bool arg_b0, uint64 arg_u0, uint32 arg_n0, void *arg_p2, void *arg_p3, void *arg_p1, void **arg_p4, int64 *arg_i0, SiftErrBuf *err)) {
-	SiftF2Store *store = sift_f2_store_open(arg_p0);
-	if (arg_b0)
-		sift_l0_dir_pages(arg_p0, arg_u0, arg_n0, walk_slab_dir_cb, &(SlabDirCbCtx) {arg_p2, arg_p3});
-	if (store->host->reclaim_dead_blobs != NULL && store->host->release_wide_ref != NULL) {
-		SiftExtVec	wide = {0};
-		SlabWideCbCtx wc = {arg_p0, store->host, &wide};
-		MemoryContext old = MemoryContextSwitchTo(arg_p1);
-		SiftRowBuf *rb = sift_rowbuf_new(&store->spec); /* check-memory: allow bounded to one micro-slab */
-		BlockNumber *pages = NULL;
-		int			np = 0;
-		sift_l0_slab_read(arg_p0, arg_u0, arg_n0, rb, &store->spec, InvalidSnapshot, &pages, &np);
-		sift_rowbuf_visit_wide(rb, 0, rb->n, walk_slab_wide_cb, &wc);
-		sift_rowbuf_free(rb);
-		if (pages != NULL)
-			pfree(pages);
-		copy_extents_out(old, arg_p1, wide.ext, wide.n, &(*arg_p4), &(*arg_i0), true);
 	}
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_ledger, (void *arg_p0, void *arg_p1, void **arg_p2, int64 *arg_i0, void **arg_p3, int64 *arg_i1, uint32 *arg_n0, SiftErrBuf *err)) {

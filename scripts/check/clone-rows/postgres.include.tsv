@@ -63,7 +63,6 @@
 26	struct	SiftGranVecCursor
 7	struct	SiftGranuleColDigest
 18	struct	SiftGranuleIn
-6	struct	SiftHrefVis
 7	struct	SiftHugeBytes
 15	struct	SiftHybClassItem
 16	struct	SiftLiveCubeKey

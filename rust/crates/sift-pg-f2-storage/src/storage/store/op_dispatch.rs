@@ -12,7 +12,10 @@ use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE
 use sift_abi::col::SIFT_COL_CMP_SHAPE;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
+use sift_f2_l0::rows::Rows;
+use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_table::rows::new_rows;
 /// Mirror of `SiftF2PinSlot` (`src/col/f2/part/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -414,29 +417,23 @@ pub(super) fn build_map(
         })
     }
 }
-pub(super) fn read_slab(
+/// The rows of a slab with the columns of `want`, or `None` when they take more memory than the statement may use.
+pub(super) fn slab_rows_within_budget(
     rel: *mut sift_abi::HostRel,
-    spec: *mut sift_pg_base::abi::CSiftPartSpec,
-    want: *mut c_void,
+    spec: &sift_pg_base::abi::CSiftPartSpec,
+    want: &[bool],
     part_id: u64,
-    head: u64,
-) -> Result<(*mut c_void, u64), SiftError> {
+    head: u32,
+) -> Result<Option<Rows>, SiftError> {
+    let mut rows = new_rows(spec)?;
+    // SAFETY: the relation is open, and the snapshot is that of the statement.
     unsafe {
-        let (rows, snap, budget) = pg_try(move || {
-            let rows = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast());
-            let budget = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64;
-            (rows, super::types::sift_store_snapshot(), budget)
+        let (snap, budget) = pg_try(|| {
+            let budget = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
+            (super::types::sift_store_snapshot(), budget)
         })?;
-        slab::read_slab(&*rel, part_id, head as u32, rows.cast(), spec, snap, 0, want.cast())?;
-        Ok((rows.cast(), budget))
-    }
-}
-pub(super) fn free_rows(rows: *mut c_void, bytes: u64) -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(rows.cast());
-            crate::host::sift_mem_release_os(bytes as usize);
-        })
+        slab::read_slab(&*rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, &mut rows)?;
+        Ok((rows.mem_bytes() <= budget).then_some(rows))
     }
 }
 pub(super) fn close_reader(reader: *mut c_void) -> Result<(), SiftError> {

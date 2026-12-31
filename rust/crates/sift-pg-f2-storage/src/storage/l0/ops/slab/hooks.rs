@@ -1,91 +1,81 @@
-use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
-use core::ffi::{c_int, c_void};
 use core::ptr;
+
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftStatus};
-use sift_pg_base::zero::FromZeros;
-#[inline]
-pub unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::l0::uniq::CRelFileLocator) {
-    unsafe { crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc) };
-}
+use sift_f2_l0::rows::Rows;
+use sift_host::SiftError;
+
+use super::{CPartAdmission, CPartDesc, slab_write_part};
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, sift_f2d_rel_locator};
+use crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet;
 use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_manifest_publish_try;
-use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
-#[inline]
-pub unsafe fn sift_r3_l0c_note_direct_l1() {
-    unsafe { sift_r3_sf_note_direct_l1() };
+use crate::f2::storage::l0::ops::sift_r3_l0_hot_flush_post_try;
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+
+unsafe fn note_orphans(rel: *mut HostRel) {
+    let mut locator = CRelFileLocator::default();
+    // SAFETY: the caller has the relation open.
+    unsafe {
+        sift_f2d_rel_locator(rel, &mut locator);
+        sift_fsm_note_orphans(&locator);
+    }
 }
-pub unsafe fn sift_r3_l0c_slab_publish_try(
-    rel: *mut HostRel,
+
+/// Puts a part with the rows of a slab in its place, and gives its `pages` back. A flush that `started` from this count
+/// of appends takes place only while nothing was added since. Returns whether it did.
+///
+/// # Safety
+/// `rel` must be open, `key_lo` the lowest key of the partition, `spec` that of its parts and `rows` made for it.
+pub(crate) unsafe fn slab_publish(
+    rel: &HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    rb: *mut c_void,
-    pages: *const u32,
-    npages: c_int,
-    started: *const u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let mut d: CPartDesc = FromZeros::new_zeroed();
-        let adm = CPartAdmission {
-            before_write: None,
-            arg: ptr::null_mut(),
-            started: if !started.is_null() { *started as i64 } else { 0 },
+    spec: &CSiftPartSpec,
+    rows: &mut Rows,
+    gone: bool,
+    pages: &[u32],
+    started: Option<u64>,
+) -> Result<bool, SiftError> {
+    let admission =
+        started.map(|started| CPartAdmission { before_write: None, arg: ptr::null_mut(), started: started as i64 });
+    let host_rel = ptr::from_ref(rel).cast_mut();
+    // SAFETY: the caller promises it.
+    unsafe {
+        let part = slab_write_part(rel, part_id, spec, rows, gone, admission.as_ref());
+        let Some(mut part) = part.inspect_err(|_| note_orphans(host_rel))? else {
+            return Ok(false);
         };
-        let adm_p = if !started.is_null() { &adm as *const CPartAdmission } else { ptr::null() };
-        let mut admitted = false;
-        let st = crate::guard::run_ffi(err, || {
-            sift_r3_l0_slab_write_part(rel, part_id, spec, rb.cast(), &mut d, adm_p, &mut admitted)
-        });
-        if st != SiftStatus::Ok {
-            let loc = crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel);
-            sift_fsm_note_orphans(&loc);
-            return st;
-        }
-        if admitted {
-            let np = npages.max(0) as usize;
-            let exts: Vec<crate::f2::storage::abi::base::CExtent> =
-                (0..np).map(|i| crate::f2::storage::abi::base::CExtent { start: *pages.add(i), nblocks: 1 }).collect();
-            let has_part = d.header_blk != INVALID_BLOCK_NUMBER;
-            let key_sig = crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec);
-            let (mut committed, mut is_table) = (false, false);
-            let st = sift_r3_l0c_manifest_publish_try(
-                rel,
+        let pages: Vec<CExtent> = pages.iter().map(|&start| CExtent { start, nblocks: 1 }).collect();
+        let has_part = part.header_blk != INVALID_BLOCK_NUMBER;
+        let new_part = if has_part { ptr::from_ref::<CPartDesc>(&part) } else { ptr::null() };
+        let (mut committed, mut is_table) = (false, false);
+        sift_pg_base::guard::call_host(|err| {
+            sift_r3_l0c_manifest_publish_try(
+                host_rel,
                 part_id,
                 key_lo,
-                if has_part { &d } else { ptr::null() },
-                key_sig,
-                exts.as_ptr(),
-                npages,
+                new_part,
+                sift_f2_spec_key_sig(spec),
+                pages.as_ptr(),
+                pages.len() as i32,
                 &mut committed,
                 &mut is_table,
                 err,
-            );
-            if st != SiftStatus::Ok {
-                if has_part && !committed {
-                    crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet(
-                        rel,
-                        part_id,
-                        (&raw mut d).cast(),
-                        1,
-                    );
-                } else if !has_part {
-                    let loc = crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel);
-                    sift_fsm_note_orphans(&loc);
-                }
-                return st;
+            )
+        })
+        .inspect_err(|_| {
+            if !has_part {
+                note_orphans(host_rel);
+            } else if !committed {
+                sift_f2d_compact_release_outputs_quiet(host_rel, part_id, (&raw mut part).cast(), 1);
             }
-            if has_part {
-                crate::host::sift_col_plan_synopsis_refresh(rel, is_table, true);
-                let _ = crate::f2::storage::l0::ops::sift_r3_l0_hot_flush_post_try(
-                    rel,
-                    part_id,
-                    true,
-                    (d.level & 0xFF) as u8,
-                );
-            }
+        })?;
+        if has_part {
+            crate::host::sift_col_plan_synopsis_refresh(host_rel, is_table, true);
+            let _ = sift_r3_l0_hot_flush_post_try(host_rel, part_id, true, (part.level & 0xFF) as u8);
         }
-        *out = admitted;
-        SiftStatus::Ok
-    })
+        Ok(true)
+    }
 }

@@ -2,6 +2,7 @@ use super::*;
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::host::sift_pin_cache_unpin;
+use crate::host::{show_heap_rows, show_slab};
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::base_measures_of;
@@ -19,9 +20,9 @@ use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CCachedSlabRef, CScopeAdded, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read,
-    sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free,
-    sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass, slot_part_open,
+    CCachedSlabRef, CScopeAdded, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask,
+    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass,
+    slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
@@ -47,7 +48,7 @@ unsafe fn cached_slab_cells_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
-        let (a, sref) = (&*p.added, sref_ptr);
+        let (a, sref, spec) = (&*p.added, sref_ptr, &(*p.store).spec);
         let mut rb = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)?;
         let cnt = count.max(0) as usize;
@@ -56,7 +57,7 @@ unsafe fn cached_slab_cells_inner(
             let want_tids: Vec<u64> = (0..cnt).map(|q| *a.tid.add((*(*order.add(q))).row as usize)).collect();
             let mut at_arr = vec![0u32; cnt.max(1)];
             let mut missing_tid = 0u64;
-            sift_pg_w5a_href_rows(p.rel, p.snap, opt_slice(want_tids.as_ptr(), (cnt as u32) as usize), cnt as u32, rb)?;
+            show_heap_rows(&*p.rel, spec, p.snap, &want_tids, rb.cast())?;
             let rb_tid = (*rb).tid.cast_const();
             if !sift_rs_f2b_match_slab_tids(
                 opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
@@ -79,8 +80,7 @@ unsafe fn cached_slab_cells_inner(
                 )?;
             }
         } else {
-            let mut href = false;
-            sift_pg_w5a_l0_slab_read(p.rel, sref.part_id, sref.slab_blk, rb, p.store.cast(), p.snap, &mut href)?;
+            show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())?;
             let order_s = sift_pg_base::guard::opt_slice(order, cnt);
             for q in 0..cnt {
                 let raw_r = *a.row.add((*(order_s[q])).row as usize);

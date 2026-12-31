@@ -4,7 +4,6 @@ use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows};
 pub use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::gc_retire::sift_l0_gc_submit;
-use crate::f2::storage::l0::ops::href_fetch::{CHrefHeap, CHrefTuple, CHrefVis};
 use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, sift_r3_l0_shard_apply};
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
@@ -301,47 +300,6 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
         ..StageRows::new(0, 5, rel)
     };
     unsafe { r.flush_result() }
-}
-pub unsafe fn sift_r3_l0h_vis_xid_status_try(
-    vis: *const CHrefVis,
-    xid: u32,
-    out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows { oid: xid, ..StageRows::new(4, 1, vis) };
-    unsafe { r.append_result()? };
-    *out = r.result_code;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0h_vis_pend_del_try(
-    vis: *const CHrefVis,
-    href: *const CL0HeapRef,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(href), ..StageRows::new(4, 2, vis) };
-    unsafe { r.append_result()? };
-    *out = r.result_code != 0;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0h_heap_fetch_try(
-    heap: *const CHrefHeap,
-    href: *const CL0HeapRef,
-    out: *mut CHrefTuple,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(href), ..StageRows::new(4, 3, heap) };
-    r.page = out.cast();
-    unsafe { r.append_result()? };
-    *ok_out = r.result_code != 0;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0h_heap_hit_try(
-    heap: *const CHrefHeap,
-    href: *const CL0HeapRef,
-    xmin: u32,
-    cmin: u32,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(href), oid: xmin, block: cmin, ..StageRows::new(4, 4, heap) };
-    unsafe { r.append_result() }
 }
 pub use crate::pg::externs::sift_r3_host_read_next_fxid as sift_r3_l0h_next_fxid;
 pub fn sift_r3_l0h_xid_fxid_at(next: u64, xid: u32) -> u64 {

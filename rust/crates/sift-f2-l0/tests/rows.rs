@@ -13,7 +13,7 @@ use sift_host::SiftError;
 struct SameRows(Rows);
 
 impl GranuleReader for SameRows {
-    fn rows(&mut self, _: &[u8], _: &Pick<'_>) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError> {
+    fn rows<'a>(&'a mut self, _: &'a [u8], _: &'a Pick<'_>) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError> {
         Ok((heads(&self.0), ByColumn { rows: &self.0, short: None }))
     }
     fn tids(&mut self, _: &[u8]) -> Result<Vec<u64>, SiftError> {

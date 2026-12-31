@@ -1,23 +1,30 @@
 //! Values too wide for a part: their pages belong to the rows until these are written.
 
+use core::ffi::c_char;
 use core::ptr;
 
 use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_f2_l0::rows::Rows;
+use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::guard;
 use sift_pg_table::leaf::wide_spill::spill_wide_values;
 use sift_pg_table::leaf::{CExtVec, CSiftF2HostOps};
+use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CSiftF2Store;
 
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_F2_HOST_TABLE;
+use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
+use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator;
 use crate::f2::storage::store::store_open_impl;
+
+type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec);
 
 /// The store of a relation and what its access method does for it.
 ///
@@ -74,23 +81,51 @@ pub unsafe fn release_wide(rel: *mut HostRel, rows: &mut Rows) {
 }
 
 unsafe fn release_pages(rel: *mut HostRel, rows: &Rows) -> Result<(), SiftError> {
-    let mut extents = CExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
-    // SAFETY: `rel` is open, and the host fills `extents` with memory of the current context.
+    // SAFETY: the caller promises it.
     unsafe {
         let Some(release) = host_of(rel)?.1.release_wide_ref else {
             return Ok(());
         };
+        release_inner(rel, &extents_of(rel, release, rows)?, 0)
+    }
+}
+
+/// The pages that the wide values of `rows` take.
+///
+/// # Safety
+/// `rel` must be open, and `release` the function of its access method.
+unsafe fn extents_of(rel: *mut HostRel, release: ReleaseWideRef, rows: &Rows) -> Result<Vec<CSiftExtent>, SiftError> {
+    let mut extents = CExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
+    // SAFETY: the caller promises it; the host fills `extents` with memory of the current context.
+    unsafe {
         let to = &raw mut extents;
         let found = rows
             .payloads_of(SIFT_COLTAG_WIDE_BLOB)
             .try_for_each(|(_, value)| guard(|| release(rel, value.as_ptr().cast(), value.len() as u32, to)));
-        let released = found
-            .map_err(SiftError::from)
-            .and_then(|()| release_inner(rel, opt_slice(extents.ext, extents.n.max(0) as usize), 0));
+        let list = opt_slice(extents.ext, extents.n.max(0) as usize).to_vec();
         if !extents.ext.is_null() {
             sift_host_free(extents.ext);
         }
-        released
+        found?;
+        Ok(list)
+    }
+}
+
+/// The pages that the wide values in the slab at `head` take.
+///
+/// # Safety
+/// As for [`host_of`].
+pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Result<Vec<CSiftExtent>, SiftError> {
+    let host_rel = ptr::from_ref(rel).cast_mut();
+    // SAFETY: the caller promises it.
+    unsafe {
+        let (store, host) = host_of(host_rel)?;
+        let (Some(_), Some(release)) = (host.reclaim_dead_blobs, host.release_wide_ref) else {
+            return Ok(Vec::new());
+        };
+        let (spec, mut rows) = (&(*store).spec, new_rows(&(*store).spec)?);
+        read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), &mut rows)?;
+        extents_of(host_rel, release, &rows)
     }
 }
 

@@ -109,6 +109,7 @@ fn row_cmp_ord(rb: &SiftRowBuf, cols: &[u16], flags: &[u8; SIFT_KEY_ORDER_MAX], 
         tids[r1].cmp(&tids[r2])
     }
 }
+#[inline]
 pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2: c_int) -> c_int {
     if rb.is_null() || c < 0 || r1 < 0 || r2 < 0 {
         return 0;

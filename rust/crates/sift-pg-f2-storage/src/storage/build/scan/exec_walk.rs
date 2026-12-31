@@ -243,14 +243,19 @@ pub(crate) unsafe fn scan_slab_impl(
         let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
         let mut all_used = false;
         sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used);
-        let rb = {
+        let cols = (!all_used).then(|| crate::guard::opt_slice(used, nc));
+        let rows = {
             let _mg = McxtRestoreGuard::switch_to(slab_cx);
-            super::op_dispatch_ops::scan_read_l0_slab_rows(rel, f, e, l0_head, snap, all_used, used)?
+            super::op_dispatch_ops::scan_slab_rows(rel, &*f, e, l0_head, snap, cols)?
         };
-        let bmask = super::op_dispatch_ops::scan_rowbuf_views(s, f, rb, views, all_used, used)?;
+        for col in (0..rows.cols.len()).filter(|&col| cols.is_none_or(|cols| cols[col])) {
+            *views.add(col) = rows.view(col);
+        }
+        let rbn = rows.nrows.max(0) as usize;
+        let tids = crate::guard::opt_slice(rows.tid, rbn);
+        let bmask = super::op_dispatch_ops::scan_slab_bridge(s, tids)?;
         let info = CScanPgInfo::load(s);
         let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
-        let rbn = { (*rb).n }.max(0) as usize;
         for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
             if p.op == COL_CMP_KEY_EXISTS {
                 let cv = &mut *views.add(p.col as usize);
@@ -272,7 +277,6 @@ pub(crate) unsafe fn scan_slab_impl(
         } else {
             (ptr::null_mut(), ptr::null_mut())
         };
-        let tids = crate::guard::opt_slice((*rb).tid, rbn);
         let bm_opt = if bmask.is_null() { None } else { Some(crate::guard::opt_slice(bmask, nwords)) };
         let mut live_rows = vec![0i32; rbn];
         let nlive = filter_slab_live_rows(
@@ -293,7 +297,7 @@ pub(crate) unsafe fn scan_slab_impl(
             sift_scan_pg_gran_stat(s, GSTAT_L0_SLABS, 1);
             let mut batch = CScanBatchView {
                 views,
-                tid: { (*rb).tid },
+                tid: tids.as_ptr(),
                 live,
                 scores: info.bscores,
                 maybe,

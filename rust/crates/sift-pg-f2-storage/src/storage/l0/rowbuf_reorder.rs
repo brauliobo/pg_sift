@@ -3,7 +3,7 @@ use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
-use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start};
+use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 pub type SiftRowDrop = unsafe fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;
 #[inline]
@@ -115,54 +115,6 @@ fn move_row(rb: &mut SiftRowBuf, dst: usize, src: usize) {
         }
     }
 }
-#[repr(C)]
-struct SubMove {
-    sub: u32,
-    to: u32,
-}
-unsafe fn sub_drops(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool {
-    unsafe {
-        let (buf, m) = (&mut *rb, &*arg.cast::<SubMove>());
-        let slot = &mut *buf.subxid.add(r as usize);
-        if *slot != m.sub {
-            return false;
-        }
-        if m.to == 0 {
-            return true;
-        }
-        *slot = m.to;
-        false
-    }
-}
-pub unsafe fn sift_rowbuf_drop_sub(rb: *mut SiftRowBuf, sub: u32, to: u32, ordered: bool) -> c_int {
-    unsafe {
-        if rb.is_null() {
-            return 0;
-        }
-        if !ordered {
-            let mut m = SubMove { sub, to };
-            return sift_rowbuf_drop_if(rb, Some(sub_drops), (&raw mut m).cast());
-        }
-        let buf = &mut *rb;
-        let n = buf.n.max(0) as usize;
-        let subxids = raw_slice_mut(buf.subxid, n);
-        let first = trailing_sub_run_start(subxids, sub);
-        if to != 0 {
-            subxids[first..n].fill(to);
-            return 0;
-        }
-        let dropped = (n - first) as i32;
-        if dropped == 0 {
-            return 0;
-        }
-        for gi in 0..buf.ngroups.max(0) as usize {
-            let g = *buf.groups.add(gi) as usize;
-            *buf.nelem.add(g) = *(*buf.estart.add(g)).add(first);
-        }
-        buf.n = first as i32;
-        dropped
-    }
-}
 pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftRowDrop>, arg: *mut c_void) -> c_int {
     unsafe {
         let Some(drop_fn) = drop else {
@@ -217,20 +169,6 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: *mut SiftRowBuf, drop: Option<SiftR
         }
         dropped
     }
-}
-pub unsafe fn sift_rowbuf_drop_at(rb: *mut SiftRowBuf, row: c_int) {
-    if rb.is_null() || row < 0 {
-        return;
-    }
-    let buf = unsafe { &mut *rb };
-    if row >= buf.n {
-        return;
-    }
-    let last = buf.n - 1;
-    if row != last {
-        move_row(buf, row as usize, last as usize);
-    }
-    buf.n -= 1;
 }
 unsafe fn permute_slice<T: Copy>(
     cx: *mut sift_abi::HostMemCtx,

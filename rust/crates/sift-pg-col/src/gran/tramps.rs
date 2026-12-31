@@ -1,6 +1,7 @@
 use crate::host::f2_part::sift_rs_granule_encode;
-use crate::host::f2_part::{sift_r3_dict_enc_build, sift_r3_part_write_rows, sift_rs_promo_strs};
+use crate::host::f2_part::{sift_r3_dict_enc_build, sift_rs_promo_strs};
 use crate::host::types::CGranuleDesc as PartGranuleDesc;
+use crate::host::types::CGranuleDesc;
 use crate::{host::f2_part::sift_exc_reader_close, host::f2_part::sift_rs_granule_tids_head};
 use crate::{
     host::f2_part::sift_r3_cfilt_compile, host::f2_part::sift_r3_dict_pred_prepare,
@@ -33,15 +34,14 @@ use crate::{
     host::f2_part::sift_rs_granule_str_codes_runs,
 };
 use crate::{host::types::CExcReader, host::types::CGranuleView};
-use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
 use crate::{host::types::CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::{
     SiftCfiltPred, SiftChunk, SiftChunkOpts, SiftColIn, SiftColPred, SiftDictEnc, SiftDictPredCache, SiftFfiFrame,
-    SiftFsstChunk, SiftGranVecCursor, SiftGranuleView, SiftLazyGranule, SiftPart, SiftRows, SiftStrMemo,
-    SiftVariantExcStream, SiftVec,
+    SiftFsstChunk, SiftGranVecCursor, SiftGranuleView, SiftLazyGranule, SiftPart, SiftStrMemo, SiftVariantExcStream,
+    SiftVec,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_extern! {
@@ -186,19 +186,6 @@ pub unsafe extern "C" fn sift_lazy_granule_open(
 ) {
     let d = unsafe { sift_part_read_gdesc(r.cast(), p.cast(), g) };
     unsafe { sift_lazy_granule_open_desc(r, p, g, &d, lg) };
-}
-pub unsafe extern "C" fn sift_part_rows_in_memory(
-    rel: *mut HostRel,
-    part_id: u32,
-    tier: c_int,
-    rows: *const SiftRows,
-    d: *mut CPartDesc,
-) -> *mut SiftPart {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |go| {
-            sift_r3_part_write_rows(rel, part_id, 0, 0, tier, rows.cast(), core::ptr::from_mut(go).cast(), d)
-        })
-    }
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_24_tramps: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

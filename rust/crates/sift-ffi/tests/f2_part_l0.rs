@@ -34,7 +34,7 @@ use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
 use sift_pg_f2_storage::storage::l0::rdep::{SiftRdepEncodeCompositeArgs, sift_rdep_encode_composite};
-use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute};
+use sift_pg_f2_storage::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use sift_pg_f2_storage::storage::l0::rowbuf_sort::{
     SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort, sift_rowbuf_sort_perm,
 };
@@ -475,17 +475,11 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     let sorted_i = unsafe { core::slice::from_raw_parts(*rb.i, rb.n as usize) };
     assert_eq!(sorted_i, &[10, 10, 20, 30]);
 
-    // Reverse permute & drop_sub / drop_at
     let rev = [3, 2, 1, 0];
     // SAFETY: valid permutation.
     unsafe { sift_rowbuf_permute(&mut rb, rev.as_ptr()) };
-    // SAFETY: drop unordered subxid=2 rows.
-    let dropped = unsafe { sift_rowbuf_drop_sub(&mut rb, 2, 0, false) };
-    assert_eq!(dropped, 2);
-    assert_eq!(rb.n, 2);
-    // SAFETY: drop index 0.
-    unsafe { sift_rowbuf_drop_at(&mut rb, 0) };
-    assert_eq!(rb.n, 1);
+    // SAFETY: inspects permuted column 0.
+    assert_eq!(unsafe { core::slice::from_raw_parts(*rb.i, rb.n as usize) }, &[30, 20, 10, 10]);
 
     // SAFETY: frees all arrays owned by `rb`.
     unsafe {

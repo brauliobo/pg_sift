@@ -1,19 +1,18 @@
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8, SIFT_SEC_VARIANT_EXC, StoreMcxtGuard,
+    CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_SEC_VARIANT_EXC, StoreMcxtGuard,
     partentry_disk_tail_blk, pg_alloc_huge, pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
 use super::{store_from_oid_impl, store_open_impl};
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CExcReader;
-use crate::f2::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRowBuf,
-};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::storage::store::pg::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_l0::rows::Values;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_f2_part::store::cover::{PathCoverage, PathKey, paths_covered};
 use sift_f2_part::store::scan::{
@@ -235,56 +234,21 @@ fn l0_paths_covered(
                 }
             }
         }
-        let (op_buffer, op_budget) = super::op_dispatch::read_slab(
-            rel,
-            spec_ptr.cast_mut(),
-            want.as_ptr().cast_mut().cast(),
-            e.part_id,
-            u64::from(l0_head),
-        )?;
-        let rb = op_buffer.cast::<CSiftRowBuf>();
-        let (budget, rb_ref) = (op_budget as usize, &*rb);
-        let rb_bytes = rb_ref.mem_bytes as usize;
-        let mut ok = rb_bytes <= budget;
-        for &leaf in leaves {
-            if !ok {
-                break;
-            }
-            let l = leaf as usize;
-            ok = {
-                let par = if rb_ref.parent.is_null() { -1 } else { *rb_ref.parent.add(l) };
-                let n = if par >= 0 {
-                    *(*rb_ref.estart.add(par as usize)).add(rb_ref.n as usize) as usize
-                } else {
-                    rb_ref.n as usize
-                };
-                let tags_p = if rb_ref.tag.is_null() { ptr::null() } else { *rb_ref.tag.add(l) };
-                if let Some(lim) = limit {
-                    if (*rb_ref.kinds.add(l)) as u32 != SIFT_CELL_F8 {
-                        false
-                    } else if n == 0 {
-                        true
-                    } else {
-                        let vals_p = *rb_ref.f.add(l);
-                        if vals_p.is_null() {
-                            false
-                        } else {
-                            let vs = crate::guard::opt_slice(vals_p, n);
-                            let ns_p = if rb_ref.isnull.is_null() { ptr::null() } else { *rb_ref.isnull.add(l) };
-                            let ns = (!ns_p.is_null()).then(|| crate::guard::opt_slice(ns_p, n));
-                            let ts = (!tags_p.is_null()).then(|| crate::guard::opt_slice(tags_p, n));
-                            col_float8_all_bounded(vs, ns, ts, lim)
-                        }
-                    }
-                } else if tags_p.is_null() {
-                    true
-                } else {
-                    col_tags_all_exact(crate::guard::opt_slice(tags_p, n), leaf == strict_leaf)
+        let rows = super::op_dispatch::slab_rows_within_budget(rel, &*spec_ptr, &want, e.part_id, l0_head)?;
+        let Some(rows) = rows else {
+            return Ok(false);
+        };
+        Ok(leaves.iter().all(|&leaf| {
+            let column = rows.column(leaf as usize);
+            let tags = (!column.tags().is_empty()).then(|| column.tags());
+            match (limit, column.values()) {
+                (Some(limit), Values::Float(values)) => {
+                    col_float8_all_bounded(values, Some(column.nulls()), tags, limit)
                 }
-            };
-        }
-        let _ = super::op_dispatch::free_rows(rb.cast(), rb_bytes as u64);
-        Ok(ok)
+                (Some(_), _) => false,
+                (None, _) => tags.is_none_or(|tags| col_tags_all_exact(tags, leaf == strict_leaf)),
+            }
+        }))
     }
 }
 struct SealedHost<'a> {

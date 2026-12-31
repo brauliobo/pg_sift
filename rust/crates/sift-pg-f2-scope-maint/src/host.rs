@@ -115,7 +115,6 @@ pub use sift_pg_f2_storage::storage::granule::part::read::{sift_part_granule_fit
 pub use sift_pg_f2_storage::storage::granule::vec::layout::{
     sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
 };
-pub use sift_pg_f2_storage::storage::l0::batch_codec::unzigzag;
 pub use sift_pg_f2_storage::storage::l0::del::pend::stamp::{sift_pdel_idx_build, sift_pdel_idx_chain};
 pub use sift_pg_f2_storage::storage::l0::del::sift_pend_del_stamp;
 pub use sift_pg_f2_storage::storage::l0::delvec::api::{
@@ -125,8 +124,7 @@ pub use sift_pg_f2_storage::storage::l0::delvec::api::{
 pub use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_dv_granule_equal};
 pub use sift_pg_f2_storage::storage::l0::delvec::fxid_precedes;
 pub use sift_pg_f2_storage::storage::l0::delvec_wire::{sift_dv_cov_check_stream, sift_dvd_check_stream};
-pub use sift_pg_f2_storage::storage::l0::ops::l0_api::sift_href_rows;
-pub use sift_pg_f2_storage::storage::l0::ops::slab::{sift_l0_slab_read, sift_l0_slab_stamp};
+pub use sift_pg_f2_storage::storage::l0::ops::slab::{show_heap_rows, show_slab, sift_l0_slab_stamp};
 pub use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;
 pub use sift_pg_f2_storage::storage::l0::rdep::{
     sift_rdep_add_i64, sift_rdep_builder_finish, sift_rdep_builder_free, sift_rdep_builder_init,

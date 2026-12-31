@@ -50,7 +50,6 @@ typedef struct SiftL0BatchHeader
 	uint8		key_hi[SIFT_BOUND_BYTES];
 } SiftL0BatchHeader;
 StaticAssertDecl(sizeof(SiftL0BatchHeader) == 96, "SiftL0BatchHeader must be 96 bytes");
-#define sift_l0_slab_read ((bool (*)(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)) sift_vtbl_f2_storage_host_pg[217])
 typedef struct SiftStageDel SiftStageDel;
 typedef enum SiftStageEvent
 {
@@ -465,7 +464,7 @@ typedef enum SiftCompactAction
 	SIFT_COMPACT_JOIN_ONLY,
 	SIFT_COMPACT_PURGE_DEAD
 } SiftCompactAction;
-#define sift_partition_compact_opts ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)) sift_vtbl_f2_storage_host_pg[245])
+#define sift_partition_compact_opts ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res)) sift_vtbl_f2_storage_host_pg[244])
 #define sift_compact_pack_tails ((int (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[39])
 #ifdef SIFT_TESTING
 extern void sift_compact_note(const SiftCompactResult *res, bool join_only, bool done);

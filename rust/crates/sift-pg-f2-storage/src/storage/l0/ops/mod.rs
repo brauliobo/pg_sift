@@ -1,6 +1,5 @@
 pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
-use crate::f2::storage::common::pg_mcxt_delete;
 pub use crate::f2::storage::part::vis::sift_vis_deleted;
 pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
@@ -18,8 +17,10 @@ pub mod stage;
 pub mod xlog;
 pub use crate::f2::consts::SIFT_L0_COMPACT_HDR;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 pub use crate::storage::l0::ops::stage::del::*;
 pub use crate::storage::l0::ops::stage::flush::*;
+use crate::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use core::ffi::{c_int, c_void};
 pub use hot::*;
 pub use href::*;
@@ -27,7 +28,9 @@ pub use href_fetch::*;
 pub use shard_dir::*;
 use sift_abi::HostRel;
 pub use sift_abi::range::SIFT_BOUND_TID_MAX;
+use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_table::rows::new_rows;
 pub use slab::*;
 pub use slab_flush::*;
 pub use stage::*;
@@ -194,43 +197,14 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     head: u32,
     started: *const u64,
 ) -> Result<bool, SiftError> {
-    use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-    use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
-    use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
-    use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+    // SAFETY: the caller has the relation open, and gives the spec of its parts and a live key.
     unsafe {
-        let cur = sift_r3_mcxt_current();
-        let cx = sift_r3_dv_alloc_scratch_cx(cur, c"sift l0 slab flush".as_ptr())?;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let res = (|| -> Result<bool, SiftError> {
-            let mut rb = core::ptr::null_mut();
-            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb))?;
-            let inner = (|| -> Result<bool, SiftError> {
-                let (snap, all) = (core::ptr::null_mut(), core::ptr::null());
-                let pages = slab::read_slab(&*rel, part_id, head, rb, spec, snap, 0, all)?.pages;
-                let mut out = false;
-                let npages = pages.len() as c_int;
-                slab::sift_r3_l0_slab_publish(
-                    rel,
-                    part_id,
-                    key_lo,
-                    spec,
-                    rb.cast(),
-                    pages.as_ptr(),
-                    npages,
-                    started,
-                    &mut out,
-                )?;
-                Ok(out)
-            })();
-            sift_r3_l0_rowbuf_free(rb.cast());
-            inner
-        })();
-        let freed = sift_r3_p1_ctx_mem_allocated(cx.cast());
-        drop(_mcxt);
-        pg_mcxt_delete(cx.cast());
-        sift_r3_p1_mem_release_os(freed);
-        res
+        let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift l0 slab flush".as_ptr())?;
+        let (rel, spec) = (&*rel, &*spec);
+        let mut rows = new_rows(spec)?;
+        let read = slab::read_slab(rel, part_id, head, spec, core::ptr::null_mut(), &Pick::default(), &mut rows)?;
+        let started = started.as_ref().copied();
+        slab::slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
     }
 }
 pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(

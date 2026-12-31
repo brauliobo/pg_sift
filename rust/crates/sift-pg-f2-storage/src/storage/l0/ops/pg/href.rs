@@ -1,22 +1,23 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
-use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED};
+use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SNAPSHOT_MVCC, XACT_ABORTED};
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
-use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
-use crate::f2::storage::l0::ops::href_fetch::{
-    CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup, sift_href_unique_blocks,
-};
-use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_add};
+use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal};
+use crate::f2::storage::l0::del::pend::CPendDelIndex;
+use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, sift_href_sort_dedup, sift_href_unique_blocks};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata, stor_rel_info};
-use crate::host::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
+use crate::host::{
+    CXidCache, CXidHorizonCache, input_ptr, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
+    sift_xid_horizon_status,
+};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_table::rows::HostRow;
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
@@ -57,9 +58,9 @@ impl HeapRows {
                 kind: 1,
                 mode: if staged { 2 } else { 0 },
                 heap: self.index.cast(),
-                index: crate::host::input_ptr(self.f),
+                index: input_ptr(self.f),
                 info: self.rowcxt.cast(),
-                state: crate::host::input_ptr(ptr::from_ref(tid)),
+                state: input_ptr(ptr::from_ref(tid)),
                 slot: self.values.cast(),
                 fetch: self.isnull.cast(),
                 context: self.cells.as_mut_ptr().cast(),
@@ -80,7 +81,7 @@ unsafe fn open_cur_state(
     index: *mut HostRel,
     snap: *mut HostSnap,
     snap_any: bool,
-    want_cols: *const bool,
+    want_cols: Option<&[bool]>,
     blks: *mut u32,
     nblks: u32,
 ) -> Result<HeapRows, SiftError> {
@@ -93,11 +94,11 @@ unsafe fn open_cur_state(
         let ncols = { (*f).ncols } as usize;
         let mut want_att = [false; 32];
         let mut pruned = false;
-        if !want_cols.is_null() {
+        if let Some(want_cols) = want_cols {
             let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
             let natts = stor_rel_info(index, ptr::null_mut()).count;
             for col in 0..ncols {
-                if *want_cols.add(col) {
+                if want_cols[col] {
                     let a = i32::from((*(*schema).cols.add(col)).attno);
                     if a >= 1 && a <= natts {
                         want_att[(a - 1) as usize] = true;
@@ -146,7 +147,7 @@ pub unsafe fn stage_values(
     rows: &mut Rows,
 ) -> Result<usize, SiftError> {
     unsafe {
-        let mut heap = open_cur_state(index, ptr::null_mut(), true, ptr::null(), ptr::null_mut(), 0)?;
+        let mut heap = open_cur_state(index, ptr::null_mut(), true, None, ptr::null_mut(), 0)?;
         let pushed = BuildRuntime::run(2, 5).result_code == 0;
         if pushed {
             StageRows::op(2, 2).flush_result()?;
@@ -158,11 +159,8 @@ pub unsafe fn stage_values(
                 }
                 sift_pg_base::pg::check_interrupts()?;
                 let tid = CItemPointerData::from_u64(refs.tids()[next]);
-                let mut fetch = StageRows {
-                    result_code: 1,
-                    rows: crate::host::input_ptr(&raw const tid),
-                    ..StageRows::new(0, 2, heap.cur)
-                };
+                let mut fetch =
+                    StageRows { result_code: 1, rows: input_ptr(&raw const tid), ..StageRows::new(0, 2, heap.cur) };
                 fetch.flush_result()?;
                 if fetch.count != 0 {
                     let (xmin, cmin, subxid) = (refs.xmins()[next], refs.cmins()[next], refs.subxids()[next]);
@@ -183,101 +181,96 @@ pub unsafe fn stage_values(
         taken
     }
 }
-pub unsafe fn sift_r3_l0h_href_rows_try(
-    index: *mut HostRel,
+/// Appends the rows that `refs` stand for, those `snap` can see or, without one, all that are not aborted, except the
+/// deleted ones of `deleted`. `cols` says which columns are read. Returns whether rows of an earlier flush are gone.
+///
+/// # Safety
+/// `index` must be open and `spec` that of its parts, which has as many columns as `cols`; `snap` and `deleted` must be
+/// live or null.
+pub unsafe fn href_rows(
+    index: &HostRel,
+    spec: &CSiftPartSpec,
     snap: *mut HostSnap,
-    px: *const c_void,
-    refs: *mut CL0HeapRef,
-    n_in: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    want_cols: *const bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    deleted: *const CPendDelIndex,
+    refs: &mut [CL0HeapRef],
+    cols: Option<&[bool]>,
+    rows: &mut Rows,
+) -> Result<bool, SiftError> {
+    let index = ptr::from_ref(index).cast_mut();
+    // SAFETY: the caller promises it; the cursor stays open until the last row is projected.
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let mvcc = if snap.is_null() {
-                false
-            } else {
-                let mut sr = StorageMetadata::new(4, 0, snap);
+        let refs = visible_refs(snap, deleted, refs)?;
+        let gone = snap.is_null() && !deleted.is_null();
+        if refs.is_empty() {
+            return Ok(gone);
+        }
+        let active = BuildRuntime::run(2, 5);
+        let pushed = active.result_code == 0 && (active.count == 0 || active.detail != 0);
+        if pushed {
+            StageRows::op(2, 2).flush_result()?;
+        }
+        let mut blks = vec![0; refs.len()];
+        let nblks = sift_href_unique_blocks(refs.as_ptr(), refs.len() as u32, blks.as_mut_ptr());
+        let mut heap = open_cur_state(index, snap, false, cols, blks.as_mut_ptr(), nblks)?;
+        let mut found = 0;
+        for href in &*refs {
+            let mut fetch = StageRows { rows: input_ptr(&raw const href.ctid), ..StageRows::new(0, 2, heap.cur) };
+            fetch.flush_result()?;
+            if fetch.count == 0 {
+                continue;
+            }
+            let own = StorageMetadata::run_oid(5, 0, href.xmin).mode != 0;
+            let xmin = if fetch.detail != 0 { FROZEN_XID } else { href.xmin };
+            let head = RowHead { tid: href.ctid.to_u64(), xmin, cmin: if own { fetch.oid } else { 0 }, subxid: 0 };
+            heap.project(&href.ctid, false, |heap| {
+                rows.push(head, heap.key, &HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast()))
+            })?;
+            found += 1;
+        }
+        drop(heap);
+        if pushed {
+            BuildRuntime::run(1, 13);
+        }
+        Ok(gone || snap.is_null() && found < refs.len())
+    }
+}
 
-                sr.inspect();
-                sr.mode == SNAPSHOT_MVCC
-            };
-            let mut xc: CXidCache = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut hc: crate::host::CXidHorizonCache = sift_pg_base::zero::FromZeros::new_zeroed();
+/// The references whose rows are to be fetched, in the order of the heap and one for each address.
+unsafe fn visible_refs(
+    snap: *mut HostSnap,
+    deleted: *const CPendDelIndex,
+    refs: &mut [CL0HeapRef],
+) -> Result<&mut [CL0HeapRef], SiftError> {
+    // SAFETY: the caller of `href_rows` promises live arguments, and each cache is set up before it is asked.
+    unsafe {
+        let mvcc = !snap.is_null() && {
+            let mut kind = StorageMetadata::new(4, 0, snap);
+            kind.inspect();
+            kind.mode == SNAPSHOT_MVCC
+        };
+        let (mut seen, mut horizon) = (CXidCache::new_zeroed(), CXidHorizonCache::new_zeroed());
+        if mvcc {
+            sift_xid_cache_init(&mut seen, snap);
+        } else {
+            sift_xid_horizon_init(&mut horizon, CFullTransactionId { value: 0 });
+        }
+        let mut is_there = |xid| {
             if mvcc {
-                sift_xid_cache_init(&mut xc, snap);
+                !matches!(sift_xid_cache_status(&mut seen, xid), XACT_ABORTED | SIFT_XSTAT_NOT_SEEN)
             } else {
-                crate::host::sift_xid_horizon_init(&mut hc, CFullTransactionId { value: 0 });
+                sift_xid_horizon_status(&mut horizon, xid) != SIFT_H_ABORTED
             }
-            if snap.is_null() && !px.is_null() {
-                (*rb.cast::<CRowBuf>()).dropped_refs = true;
+        };
+        let mut count = 0;
+        for at in 0..refs.len() {
+            let href = refs[at];
+            let there = !xid_is_normal(href.xmin) || is_there(href.xmin);
+            if there && (deleted.is_null() || !sift_f2d_pdel_idx_has(deleted.cast(), href.ctid.to_u64())) {
+                refs[count] = href;
+                count += 1;
             }
-            let n1 = href_prefilter_direct(
-                opt_slice_mut(refs, n_in as usize),
-                mvcc,
-                |xid| {
-                    Ok(if mvcc {
-                        sift_xid_cache_status(&mut xc, xid)
-                    } else if crate::host::sift_xid_horizon_status(&mut hc, xid) == SIFT_H_ABORTED {
-                        XACT_ABORTED
-                    } else {
-                        SIFT_XSTAT_COMMITTED
-                    })
-                },
-                |r| {
-                    if px.is_null() {
-                        return Ok(false);
-                    }
-                    let tid = &r.ctid;
-                    let t64 = ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-                    Ok(sift_f2d_pdel_idx_has(px.cast(), t64))
-                },
-            )?;
-            let n = sift_href_sort_dedup(opt_slice_mut(refs, n1 as usize));
-            if n > 0 {
-                let sr = BuildRuntime::run(2, 5);
-                let pushed = sr.result_code == 0 && (sr.count == 0 || sr.detail != 0);
-                if pushed {
-                    StageRows::op(2, 2).flush_result()?;
-                }
-                let mut blks = vec![0u32; n as usize];
-                let nblks = sift_href_unique_blocks(refs, n, blks.as_mut_ptr());
-                let mut st = open_cur_state(index, snap, false, want_cols, blks.as_mut_ptr(), nblks)?;
-                let cur = st.cur;
-                let resolved = href_resolve_direct(
-                    opt_slice_mut(refs, n as usize),
-                    |href| {
-                        let mut fr = StageRows::new(0, 2, cur);
-                        let tid = href.ctid;
-                        fr.rows = crate::host::input_ptr(&raw const tid);
-                        fr.flush_result()?;
-                        if fr.count != 0 {
-                            Ok(Some(CHrefTuple { frozen: fr.detail != 0, _pad: [0; 3], cmin: fr.oid }))
-                        } else {
-                            Ok(None)
-                        }
-                    },
-                    |xid| StorageMetadata::run_oid(5, 0, xid).mode != 0,
-                    |href, xmin, cmin| {
-                        let tid = href.ctid;
-                        st.project(&tid, false, |row| {
-                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rb.cast::<CRowBuf>()).cx.cast());
-                            let (cells, elem) = (row.cells.as_ptr(), row.elem.as_ptr().cast());
-                            sift_r3_rowbuf_add(rb.cast(), tid.to_u64(), xmin, cmin, 0, row.key.as_ptr(), cells, elem)
-                        })
-                    },
-                )?;
-                if resolved < n && snap.is_null() {
-                    (*rb.cast::<CRowBuf>()).dropped_refs = true;
-                }
-                drop(st);
-                if pushed {
-                    BuildRuntime::run(1, 13);
-                }
-            }
-            Ok(())
-        })();
-        unit_to_status(res, err)
+        }
+        let count = sift_href_sort_dedup(&mut refs[..count]) as usize;
+        Ok(&mut refs[..count])
     }
 }

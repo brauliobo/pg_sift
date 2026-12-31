@@ -153,8 +153,8 @@ typedef struct SiftLazyFilter
 	void	   *ctx;
 	SiftLfStats stats;
 } SiftLazyFilter;
-#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[219])
-#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[218])
+#define sift_lf_init ((void (*)(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)) sift_vtbl_f2_storage_host_pg[218])
+#define sift_lf_granule ((SiftLfResult (*)(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)) sift_vtbl_f2_storage_host_pg[217])
 typedef enum SiftTailKind
 {
 	TAIL_PART = 0,				/* a base part with its deletion vector */

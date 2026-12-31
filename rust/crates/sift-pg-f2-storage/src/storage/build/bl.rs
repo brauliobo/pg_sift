@@ -70,6 +70,7 @@ pub struct BuildRuntime {
 }
 const _: () = assert!(size_of::<BuildRuntime>() == 224);
 impl BuildRuntime {
+    #[inline]
     pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
         let mut r = Self { kind, mode, ..Default::default() };
         unsafe { r.inspect() };
@@ -176,6 +177,7 @@ impl StageRows {
     pub(crate) fn op(kind: i32, mode: i32) -> Self {
         Self { kind, mode, ..Default::default() }
     }
+    #[inline]
     pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
         Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
     }

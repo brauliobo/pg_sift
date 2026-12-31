@@ -1,202 +1,137 @@
+use core::ffi::c_void;
+use core::ptr;
+
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_col_am::am_orch::make_sqlstate;
+use sift_f2_l0::rows::Rows;
+use sift_f2_l0::rows::batch::Pick;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_table::rows::new_rows;
+use sift_pg_table::types::CSiftF2Store;
+
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::consts::SIFT_TIER_HOT_L0;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::granule::part::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
 use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
-use crate::f2::storage::l0::rowbuf::CRowBuf;
-use crate::f2::storage::l0::rowbuf::buf_granule::{
-    sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
-};
-use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
-use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
+use crate::f2::storage::l0::rows::lend;
+use crate::f2::storage::part::vis::sift_vis_inserted_cached;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
-unsafe fn slab_env(
-    store: *const sift_pg_table::types::CSiftF2Store,
-) -> Result<(*const c_void, *mut sift_abi::HostSnap, bool), SiftError> {
-    let (mut spec_out, mut snapshot_out, mut recovery_out) = (ptr::null_mut(), ptr::null_mut(), false);
-    unsafe { host_result!(f2e_slab_info(store.cast_mut(), &mut spec_out, &mut snapshot_out, &mut recovery_out)) }?;
-    Ok((spec_out, snapshot_out, recovery_out))
+use crate::host::{CXidCache, sift_xid_cache_init};
+
+/// How a statement reads the slabs of a relation.
+struct SlabReads<'a> {
+    spec: &'a CSiftPartSpec,
+    snap: *mut HostSnap,
+    in_recovery: bool,
 }
-unsafe fn copy_rowbuf_filtered(
-    rb: *const CRowBuf,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    snap: *mut sift_abi::HostSnap,
-) -> Result<*mut CRowBuf, SiftError> {
+
+unsafe fn slab_reads<'a>(store: *const CSiftF2Store) -> Result<SlabReads<'a>, SiftError> {
+    let (mut spec, mut snap, mut in_recovery) = (ptr::null_mut(), ptr::null_mut(), false);
+    // SAFETY: the caller has the store open, and its spec lives as long.
     unsafe {
-        let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
-        })?;
-        let nr = (*rb).n.max(0);
-        let mut keep = if !snap.is_null() && nr > 0 {
-            let mut k = vec![0u8; nr as usize];
-            if let Err(e) =
-                sift_pg_base::host_result!(f2e_slab_visible(snap, (*rb).xmin, (*rb).cmin, k.as_mut_ptr(), nr))
-            {
-                sift_rowbuf_free(copy);
-                return Err(e);
-            }
-            k
-        } else {
-            Vec::new()
-        };
-        for r in 0..nr {
-            if !keep.is_empty() && keep[r as usize] == 0 {
-                continue;
-            }
-            let ru = r as usize;
-            if let Err(e) =
-                sift_r3_rowbuf_copy_row(copy, rb, r, *(*rb).xmin.add(ru), *(*rb).cmin.add(ru), *(*rb).subxid.add(ru))
-            {
-                sift_rowbuf_free(copy);
-                return Err(e);
-            }
-        }
-        keep.clear();
-        Ok(copy)
+        host_result!(f2e_slab_info(store.cast_mut(), &mut spec, &mut snap, &mut in_recovery))?;
+        Ok(SlabReads { spec: &*spec.cast(), snap, in_recovery })
     }
 }
 
-pub(super) unsafe fn slab_read_rs(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+pub(super) fn slab_error(what: &str, part_id: u64) -> SiftError {
+    SiftError::host_sqlstate(
+        make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
+        format!("the micro-slab of partition {part_id} {what}"),
+    )
+    .with_hint("Run the statement again.")
+}
+
+/// The rows of a slab which the statement sees, sorted; `expected` says how many there have to be.
+///
+/// # Safety
+/// `store` must be that of the open relation `rel`.
+pub(super) unsafe fn slab_visible_rows(
+    rel: &HostRel,
+    store: *const CSiftF2Store,
     part_id: u64,
     head: u32,
-    limit: c_int,
-    tid: u64,
-    rb_out: &mut *mut c_void,
-    nrows_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+    expected: Option<u64>,
+) -> Result<Rows, SiftError> {
+    // SAFETY: the caller promises it, and the cache is set up before it is asked.
     unsafe {
-        let (spec, snap, in_rec) = slab_env(store)?;
-        let mut rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
-        })?;
-        let read_res = read_slab(&*rel, part_id, head, rb, spec.cast(), snap, tid, ptr::null());
-        if let Err(e) = read_res {
-            sift_rowbuf_free(rb);
-            return Err(e);
+        let SlabReads { spec, snap, in_recovery } = slab_reads(store)?;
+        let mut rows = new_rows(spec)?;
+        read_slab(rel, part_id, head, spec, snap, &Pick::default(), &mut rows)?;
+        if in_recovery && !snap.is_null() {
+            let mut cache = CXidCache::new_zeroed();
+            sift_xid_cache_init(&mut cache, snap);
+            let cache = ptr::from_mut(&mut cache).cast();
+            rows.drop_if(|rows, row| !sift_vis_inserted_cached(cache, rows.xmins()[row], rows.cmins()[row]))?;
         }
-        if tid == 0 && in_rec {
-            match copy_rowbuf_filtered(rb, spec.cast(), snap) {
-                Ok(seen) => {
-                    sift_rowbuf_free(rb);
-                    rb = seen;
-                }
-                Err(e) => {
-                    sift_rowbuf_free(rb);
-                    return Err(e);
-                }
-            }
+        if expected.is_some_and(|count| count != rows.len() as u64) {
+            return Err(slab_error("changed while the statement read it", part_id));
         }
-        let nr = (*rb).n;
-        if limit >= 0 && nr != limit {
-            sift_rowbuf_free(rb);
-            return Err(SiftError::host_sqlstate(
-                sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-                format!("the micro-slab of partition {part_id} changed while the statement read it"),
-            )
-            .with_hint("Run the statement again."));
-        }
-        *rb_out = rb.cast();
-        *nrows_out = nr;
-        Ok(())
+        rows.sort()?;
+        Ok(rows)
     }
 }
 
-pub(super) unsafe fn slab_build_part_rs(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+/// The rows of a slab as a part in the current memory context, and what describes it.
+///
+/// # Safety
+/// `store` must be that of the open relation `rel`, and `rows` made for its spec and not empty.
+pub(super) unsafe fn slab_part(
+    rel: &HostRel,
+    store: *const CSiftF2Store,
     part_id: u64,
-    rb_in: *mut c_void,
-    copy_first: bool,
-    d_out: *mut CSiftPartDesc,
-    part_out: *mut *mut CSiftPart,
-) -> Result<(), sift_host::SiftError> {
+    rows: &Rows,
+) -> Result<(*mut CSiftPart, CSiftPartDesc), SiftError> {
+    let mut part = ptr::null_mut();
+    let mut desc = CPartDesc::new_zeroed();
+    // SAFETY: the caller promises it, and the lent rows live until the part is made.
     unsafe {
-        let (spec, _, _) = slab_env(store)?;
-        let use_rb: *mut CRowBuf =
-            if copy_first { copy_rowbuf_filtered(rb_in.cast(), spec.cast(), ptr::null_mut())? } else { rb_in.cast() };
-        let mut part: *mut CSiftPart = ptr::null_mut();
-        if (*use_rb).n > 0 {
-            let _ = sift_rowbuf_sort(use_rb.cast(), spec.cast());
-            let (mut cross, mut moved) = (false, false);
-            sift_r3_rowbuf_cluster_ex(
-                use_rb,
-                spec.cast(),
-                0,
-                ptr::null_mut(),
-                ptr::null(),
-                true,
-                &mut cross,
-                &mut moved,
-            )?;
-            let part_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                f2e_slab_part(
-                    rel,
-                    crate::host::input_ptr(spec),
-                    use_rb.cast(),
-                    d_out.cast(),
-                    part_id as u32,
-                    output,
-                    eb,
-                )
-            })?;
-            part = part_out;
-        }
-        if !part_out.is_null() {
-            if part.is_null() {
-                return Err(SiftError::host_sqlstate(
-                    sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
-                    format!("the micro-slab of partition {} is gone", part_id as u32),
-                )
-                .with_hint("Run the statement again."));
-            }
-            *part_out = part;
-        }
-        Ok(())
+        let lent = lend(rows, slab_reads(store)?.spec)?;
+        sift_r3_part_write_rows(SiftR3PartWriteRowsArgs {
+            rel: ptr::from_ref(rel).cast_mut(),
+            part_id: part_id as u32,
+            part_gen: 0,
+            level: 0,
+            tier: SIFT_TIER_HOT_L0,
+            rows: ptr::from_ref(&*lent).cast(),
+            memory: &raw mut part,
+            out: &mut desc,
+        })?;
+        Ok((part.cast(), *ptr::from_ref(&desc).cast()))
     }
 }
+
 pub(super) unsafe fn slab_locate_rs(
     rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: *const CSiftF2Store,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     tid: u64,
     loc_out: *mut CSiftF2Loc,
     found_out: *mut bool,
 ) -> Result<(), SiftError> {
+    // SAFETY: the caller has the relation and its store open, and gives a place for the answer.
     unsafe {
-        let (spec, snap, _) = slab_env(store)?;
-        let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
-        })?;
-        let res = (|| {
-            read_slab(&*rel, (*e).part_id, l0_head, rb, spec.cast(), snap, tid, ptr::null())?;
-            let tids = sift_pg_base::guard::opt_slice((*rb).tid, (*rb).n.max(0) as usize);
-            if let Some(r) = tids.iter().position(|&t| t == tid) {
-                let mut gb = ptr::null_mut();
-                sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r as c_int, &mut gb)?;
-                let loc = &mut *loc_out.cast::<CSiftF2Loc>();
-                *loc = FromZeros::new_zeroed();
-                loc.entry = *e;
-                loc.gb = gb;
-                *found_out = true;
-            } else {
-                *found_out = false;
-            }
-            Ok(())
-        })();
-        sift_rowbuf_free(rb);
-        res
+        let SlabReads { spec, snap, .. } = slab_reads(store)?;
+        let (pick, mut rows) = (Pick { tid: Some(tid), cols: None }, new_rows(spec)?);
+        read_slab(&*rel, (*e).part_id, l0_head, spec, snap, &pick, &mut rows)?;
+        let row = rows.tids().iter().position(|&at| at == tid);
+        *found_out = row.is_some();
+        if let Some(row) = row {
+            let gb = sift_r3_gbuf_single_row(rel, e.cast(), l0_head, &rows, row)?;
+            *loc_out = CSiftF2Loc { entry: *e, gb, ..CSiftF2Loc::new_zeroed() };
+        }
+        Ok(())
     }
 }
 pub(super) unsafe fn slab_hydrated_rs(
@@ -220,18 +155,16 @@ pub(super) unsafe fn slab_hydrated_rs(
 }
 pub(super) unsafe fn slab_flush_part_rs(
     rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: *const CSiftF2Store,
     e: *const CSiftPartitionEntry,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (spec, _, _) = slab_env(store)?;
-        sift_r3_l0_slab_flush_at(rel, (*e).part_id, (*e).key_lo.as_ptr(), spec.cast(), INVALID_BLOCK_NUMBER, ok_out)
+        let spec = slab_reads(store)?.spec;
+        sift_r3_l0_slab_flush_at(rel, (*e).part_id, (*e).key_lo.as_ptr(), spec, INVALID_BLOCK_NUMBER, ok_out)
     }
 }
 sift_pg_base::pg_status! {
     fn f2e_slab_plan(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx, matches: *mut c_void, arg: *mut c_void, plan: *mut *mut c_void);
-    fn f2e_slab_part(rel: *mut HostRel, spec: *mut sift_abi::handles::SiftAggSpec, buffer: *mut c_void, desc: *mut sift_abi::PgTupleDesc, part_id: u32, part: *mut *mut sift_pg_col::host::types::CSiftPart);
-    fn f2e_slab_visible(snap: *mut sift_abi::HostSnap, xmin: *const u32, cmin: *const u32, visible: *mut u8, rows: i32);
-    pub(super) fn f2e_slab_info(store: *mut sift_pg_table::types::CSiftF2Store, spec: *mut *mut c_void, snapshot: *mut *mut sift_abi::HostSnap, recovery: *mut bool);
+    pub(super) fn f2e_slab_info(store: *mut CSiftF2Store, spec: *mut *mut c_void, snapshot: *mut *mut sift_abi::HostSnap, recovery: *mut bool);
 }

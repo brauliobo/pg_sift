@@ -13,11 +13,6 @@ pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: &mut CRe
         sift_pg_base::guard::copy_opt(loc, loc_out, 1);
     }
 }
-pub(super) use crate::storage::root::scan::slab::slab_build_part_rs as sift_f2s3_slab_build_part_try;
-pub(super) use crate::storage::root::scan::slab::slab_read_rs as sift_f2s3_slab_read_try;
-pub(super) unsafe fn sift_f2s3_slab_free_rb(rb: *mut c_void) {
-    unsafe { crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(rb.cast()) };
-}
 pub(super) use crate::storage::root::scan::slab::slab_hydrated_rs as sift_f2s3_slab_hydrated_try;
 pub(super) use crate::storage::root::scan::slab::slab_locate_rs as sift_f2s3_slab_locate_try;
 pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: *const CSiftPlanSnapshot, idx: c_int) -> u32 {

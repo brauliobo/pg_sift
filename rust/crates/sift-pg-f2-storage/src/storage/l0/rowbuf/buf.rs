@@ -293,6 +293,7 @@ pub(crate) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell)
         Ok(())
     }
 }
+#[inline]
 pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CSiftCell {
     unsafe {
         let mut cell = CSiftCell {

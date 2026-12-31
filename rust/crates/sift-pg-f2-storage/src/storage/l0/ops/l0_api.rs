@@ -1,9 +1,7 @@
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_href_rows;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::xlog::{sift_r3_l0_xlog_desc, sift_r3_l0_xlog_redo};
-use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{c_char, c_void};
 use sift_abi::handles::*;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -72,18 +70,5 @@ pub unsafe fn sift_l0_lock_range(
         sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
             sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, e, ok)
         })
-    }
-}
-pub unsafe fn sift_href_rows(
-    index: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-    px: *const c_void,
-    refs: *mut CL0HeapRef,
-    n: u32,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    want_cols: *const bool,
-) {
-    unsafe {
-        pg_result(index, || sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols));
     }
 }

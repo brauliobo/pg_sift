@@ -2,9 +2,13 @@ use super::op_dispatch::*;
 use super::types::{CConjunctInit, CPartPreds, CScanOp, CScanPgInfo, CSiftCfiltPred};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::l0::ops::slab::read_slab;
+use crate::f2::storage::l0::rows::{LentRows, lend};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_f2_l0::rows::Rows;
+use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_table::rows::new_rows;
 pub(super) fn scan_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -616,46 +620,26 @@ pub(super) fn scan_pinned_frontier(
         })
     }
 }
-pub(super) fn scan_read_l0_slab_rows(
+/// The rows of the slab of a partition with the columns of `cols`.
+pub(super) fn scan_slab_rows<'a>(
     rel: *mut sift_abi::HostRel,
-    f: *const CSiftF2Rel,
+    f: &'a CSiftF2Rel,
     e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
     l0_head: u32,
     snap: *mut sift_abi::HostSnap,
-    all_used: bool,
-    used: *const bool,
-) -> Result<*mut CSiftRowBuf, SiftError> {
+    cols: Option<&[bool]>,
+) -> Result<LentRows<'a, Rows>, SiftError> {
+    let mut rows = new_rows(&f.spec)?;
+    // SAFETY: the scan has the relation, the entry and the snapshot open.
     unsafe {
-        let spec = &raw const (*f).spec;
-        let (rows, head) = pg_try(move || {
-            let rows = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast());
-            (rows, if l0_head != PG_INVALID_BLOCK { l0_head } else { part_l0_head(rel, e) })
-        })?;
-        let want_cols = if all_used { ptr::null() } else { used };
-        read_slab(&*rel, (*e).part_id, head, rows.cast(), spec, snap, 0, want_cols)?;
-        Ok(rows.cast())
+        let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel, e))? } else { l0_head };
+        read_slab(&*rel, (*e).part_id, head, &f.spec, snap, &Pick { tid: None, cols }, &mut rows)?;
     }
+    lend(rows, &f.spec)
 }
-pub(super) fn scan_rowbuf_views(
-    s: *mut sift_abi::HostF2Scan,
-    f: *const CSiftF2Rel,
-    rb: *const CSiftRowBuf,
-    views: *mut crate::f2::storage::abi::structs::CColView,
-    all_used: bool,
-    used: *const bool,
-) -> Result<*mut u64, SiftError> {
-    unsafe {
-        pg_try(move || {
-            let f = &*f;
-            let rb = &*rb;
-            for c in 0..f.ncols {
-                if all_used || *used.add(c as usize) {
-                    *views.add(c as usize) = crate::f2::storage::root::view::sift_f2_rowbuf_view(rb, c);
-                }
-            }
-            crate::host::sift_f2_scan_slab_bridge(s, rb.tid, rb.n).cast()
-        })
-    }
+pub(super) fn scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: &[u64]) -> Result<*mut u64, SiftError> {
+    // SAFETY: the scan is open.
+    unsafe { pg_try(|| crate::host::sift_f2_scan_slab_bridge(s, tids.as_ptr(), tids.len() as i32).cast()) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_walk_units_frontier(

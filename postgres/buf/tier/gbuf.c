@@ -111,7 +111,7 @@ PG_FUNCTION_INFO_V1(sift_approx_percentile);
 PG_FUNCTION_INFO_V1(sift_approx_quantiles);
 PG_FUNCTION_INFO_V1(sift_proj_handler);
 
-#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[283])
+#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[282])
 Datum sift_approx_percentile(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, true); }
 Datum sift_approx_quantiles(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, false); }
 
@@ -134,9 +134,9 @@ sift_proj_handler(PG_FUNCTION_ARGS) {
 
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
-#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[310])
-#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[278])
-#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[279])
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[309])
+#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[277])
+#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[278])
 #define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])
 #define sift_rs_test_uniq_shm_reserve_one ((bool (*)(int32 stripe, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[14])
 const void *
@@ -401,11 +401,6 @@ void sift_pg_f2_stor_fast2_wide(StoreLayout *r) {
 #endif
 		if (s == 30)
 			sift_phase_visit(sift_resource_id(col_compact_plan, marks_overlap_visits, count));
-		else if (s >= 40 && s <= 43)
-			sift_phase_visit(s == 40   ? sift_resource_id(col_stage_decode, l0_batch_tids_visits, count)
-							 : s == 41 ? sift_resource_id(col_stage_decode, skip_compact_row_visits, count)
-							 : s == 42 ? sift_resource_id(col_stage_decode, compact_children_visits, count)
-									   : sift_resource_id(col_stage_decode, l0_batch_tid_bounds_visits, count));
 		else if (s == 50 || s == 51)
 			sift_phase_visit(s == 50 ? sift_resource_id(col_unique_fold, refresh_refs_visits, count) : sift_resource_id(col_unique_probe, candidate_parts_visits, count));
 	}

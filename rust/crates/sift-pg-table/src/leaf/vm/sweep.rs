@@ -334,7 +334,7 @@ pub unsafe fn vm_io_try(
                             sift_f2s3_chk_mcxt_create_try(c"sift vm unsettled".as_ptr(), output, eb)
                         })?;
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
-                        let tids = slab_tids(c.rel, cur.part_id, tv.l0_head, &(*c.store).spec);
+                        let tids = slab_tids(&*c.rel, cur.part_id, tv.l0_head, &(*c.store).spec);
                         drop(_old_mcxt);
                         sift_mem_release_os(0);
                         pg_mcxt_delete(tmp);

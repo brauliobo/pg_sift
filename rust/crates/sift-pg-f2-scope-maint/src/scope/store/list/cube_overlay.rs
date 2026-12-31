@@ -2,6 +2,7 @@ use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_
 use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeGranRefC, SiftScopeL2RootC};
 use crate::f2::cube::object::{sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
+use crate::host::{show_heap_rows, show_slab};
 use crate::host::{sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_new};
 use crate::scope::store::dv_rt::sift_f2b_hook_slot_dirty_run;
 use crate::scope::store::ent_rt::sift_f2s_owns;
@@ -14,9 +15,7 @@ use crate::scope::store::list::cube_overlay_scan::{
 };
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
-use crate::scope::store::slot_abi::{
-    sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new,
-};
+use crate::scope::store::slot_abi::{sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new};
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, ScopeHandle};
@@ -362,8 +361,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                                 false
                             } else {
                                 let want_tids: Vec<u64> = items.iter().map(|&(idx, _, _)| *af.tid.add(idx)).collect();
-                                if sift_pg_w5a_href_rows(p.rel, p.snap, &want_tids, want_tids.len() as u32, rb).is_err()
-                                {
+                                if show_heap_rows(&*p.rel, &(*p.store).spec, p.snap, &want_tids, rb.cast()).is_err() {
                                     false
                                 } else {
                                     let rb_tid = (*rb).tid.cast_const();
@@ -388,17 +386,9 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                                 }
                             }
                         } else {
-                            let mut href = false;
-                            sift_pg_w5a_l0_slab_read(
-                                p.rel,
-                                sref.part_id,
-                                sref.slab_blk,
-                                rb,
-                                p.store.cast(),
-                                p.snap,
-                                &mut href,
-                            )
-                            .is_ok()
+                            let spec = &(*p.store).spec;
+                            show_slab(&*p.rel, sref.part_id, sref.slab_blk, spec, p.snap, None, false, rb.cast())
+                                .is_ok()
                                 && items.iter().all(|&(idx, m, tb)| {
                                     extract_and_add_rowbuf(
                                         p_ptr,

@@ -84,7 +84,7 @@ pub(super) unsafe fn loc_slab_check_rs(
                 f2e_slab_info(store.cast_mut(), &mut spec, &mut snapshot_out, output, eb)
             })?;
             (*stamp_inout, *tid_min_inout, *tid_max_inout) =
-                crate::f2::storage::l0::ops::slab::slab_tid_bounds(&*rel, e.part_id, lh, spec.cast())?;
+                crate::f2::storage::l0::ops::slab::slab_tid_bounds(&*rel, e.part_id, lh, &*spec.cast())?;
             *head_inout = lh;
             *known_inout = true;
         }

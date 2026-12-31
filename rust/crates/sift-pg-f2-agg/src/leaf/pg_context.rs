@@ -38,9 +38,8 @@ use sift_pg_f2_storage::storage::l0::delvec::api::sift_dv_mask64;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::l0::gbuf::dv::{sift_f2_pin_dv, sift_f2_pin_dv_granule};
 use sift_pg_f2_storage::storage::l0::gbuf::gbuf::sift_f2_pin_tidx;
-use sift_pg_f2_storage::storage::l0::ops::slab::read_slab;
+use sift_pg_f2_storage::storage::l0::ops::slab::show_slab;
 use sift_pg_f2_storage::storage::l0::rowbuf::api::sift_rowbuf_new;
-use sift_pg_f2_storage::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use sift_pg_f2_storage::storage::root::trampolines::{
     sift_f2_pin_daymask, sift_f2_pin_exc, sift_f2_pin_point, sift_f2_pin_zones,
 };
@@ -609,15 +608,14 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
         let mut ok = false;
         if !want.is_null() {
             let read = || {
-                ok = read_slab(&*rel, pid, l0_head, (*rb).cast(), spec.cast(), snap, 0, want)?.refs;
+                let spec = &*spec.cast::<sift_pg_base::abi::CSiftPartSpec>();
+                let want = sift_pg_base::guard::opt_slice(want, spec.ncols.max(0) as usize);
+                ok = show_slab(&*rel, pid, l0_head, spec, snap, Some(want), sort_rb, (*rb).cast())?;
                 Ok(())
             };
             if sift_pg_base::guard::run_ffi(err, read) != SiftStatus::Ok {
                 return false;
             }
-        }
-        if sort_rb && try_pg_err(err, || sift_rowbuf_sort((*rb).cast(), spec.cast())).0 != SiftStatus::Ok {
-            return false;
         }
         ok
     }

@@ -101,7 +101,7 @@ rs_try fn sift_r3_gbuf_decode(
 rs_unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void,
     out: *mut *const u64) -> Result<(), sift_host::SiftError>;
 rs_try fn sift_r3_l0_pace_pay_try();
-rs_unsafe fn slab_tids(rel: *mut HostRel,
+rs_unsafe fn slab_tids(rel: &HostRel,
     part_id: u64,
     head: u32,
     spec: &sift_pg_base::abi::CSiftPartSpec) -> Result<Vec<u64>, sift_host::SiftError>;

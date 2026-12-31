@@ -276,7 +276,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 let n = if cb.is_null() && !probe_l0 {
                     slab_rows(&*rel, (*e).part_id as u32, l0_head)?
                 } else {
-                    let tids = slab_entry_tids(rel, (*e).part_id, l0_head, &*spec)?;
+                    let tids = slab_entry_tids(&*rel, (*e).part_id, l0_head, &*spec)?;
                     wr_check_tids_cb(cb, cb_state, &tids, &mut dead, probe_l0)?;
                     dead.drain_pending(env.probe.as_mut())?;
                     tids.len() as u64

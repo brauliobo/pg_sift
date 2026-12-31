@@ -639,21 +639,8 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 		}
 		else if (k == 4) {
 			const SiftL0PageIO *io = BL_C(SiftL0PageIO, r->relation);
-			if (s <= 5)
-				s == 1 ? (void) (r->result_code = (int) BL_C(SiftHrefVis, r->relation)
-													->xid_status(BL_C(SiftHrefVis, r->relation)->ctx, r->oid))
-				: s == 2 ? (void) (r->result_code = BL_C(SiftHrefVis, r->relation)
-													->pend_deleted(BL_C(SiftHrefVis, r->relation)->ctx,
-																   BL_C(SiftL0HeapRef, r->rows)))
-				: s == 3
-					? (void) (r->result_code = BL_C(SiftHrefHeap, r->relation)
-											   ->fetch(BL_C(SiftHrefHeap, r->relation)->ctx,
-													   BL_C(SiftL0HeapRef, r->rows), BL_M(SiftHrefTuple, r->page)))
-				: s == 4 ? BL_C(SiftHrefHeap, r->relation)
-							   ->hit(BL_C(SiftHrefHeap, r->relation)->ctx, BL_C(SiftL0HeapRef, r->rows), r->oid,
-									 r->block)
-						 : ((SiftL0AnchorFn) r->relation)(r->rows, r->oid,
-													  (SiftL0Totals){.pages = r->block, .rows = r->value});
+			if (s == 5)
+				((SiftL0AnchorFn) r->relation)(r->rows, r->oid, (SiftL0Totals){.pages = r->block, .rows = r->value});
 			else if (s <= 12)
 				s == 6	  ? (void) (r->oid = io->alloc(io->ctx))
 				: s == 7  ? (void) (r->count = io->alloc_pooled(io->ctx, BL_M(BlockNumber, r->rows), r->result_code))

@@ -1,4 +1,3 @@
-pub mod batch_codec;
 pub mod del;
 pub mod delvec;
 pub mod delvec_wire;

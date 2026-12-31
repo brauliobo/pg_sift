@@ -222,18 +222,16 @@ pub unsafe fn sift_f2d_check_l0_try(
         crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry.cast(), &mut tv)?;
         let part_id = (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id;
         if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
-            let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
-                crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), out, err)
-            })?;
+            let (spec, snap) = (&*spec, ptr::null_mut());
+            let mut rows = sift_pg_table::rows::new_rows(spec)?;
             crate::f2::storage::l0::ops::slab::read_slab(
                 &*rel,
                 part_id,
                 tv.l0_head(),
-                rb,
                 spec,
-                ptr::null_mut(),
-                0,
-                ptr::null(),
+                snap,
+                &sift_f2_l0::rows::batch::Pick::default(),
+                &mut rows,
             )?;
         }
         if tv.pd_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {

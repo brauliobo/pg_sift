@@ -95,7 +95,6 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_l0_slab_read(rel: *mut HostRel, part_id: u64, head: u32, rb: *mut CRowBuf, store: *const CF2Store, snap: *mut sift_abi::HostSnap, href_out: &mut bool) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *href_out = crate::host::sift_l0_slab_read(rel, part_id, head, rb.cast(), (&raw const (*store).spec).cast(), snap, ptr::null_mut(), ptr::null_mut(),) });
     pub(crate) sift_pg_w5a_rowbuf_new(store: *const CF2Store, out: &mut *mut CRowBuf) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_rowbuf_new((&raw const (*store).spec)) });
 }
 #[inline]

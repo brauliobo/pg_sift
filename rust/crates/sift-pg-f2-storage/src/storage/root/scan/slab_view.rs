@@ -1,19 +1,25 @@
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
-use crate::f2::storage::root::tail::prims::{sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_alloc_in_try};
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::guard::run_ffi;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::rows::Rows;
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mcxt::pg_own_box;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::rc::Rc;
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct SlabKey {
     spc_oid: u32,
@@ -24,70 +30,55 @@ struct SlabKey {
     nrows: u64,
 }
 sift_pg_base::pg_backend_local! {
-    static SLAB_ROWS: RefCell<HashMap<SlabKey, Vec<*mut c_void>>> = RefCell::new(HashMap::new());
+    static SLAB_ROWS: RefCell<HashMap<SlabKey, Vec<Rc<Rows>>>> = RefCell::new(HashMap::new());
 }
 use crate::storage::root::scan::prims::{
-    sift_f2s3_slab_build_part_try, sift_f2s3_slab_flush_part_try, sift_f2s3_slab_free_rb,
-    sift_f2s3_slab_gate_reread_try, sift_f2s3_slab_hydrated_try, sift_f2s3_slab_locate_try, sift_f2s3_slab_read_try,
-    sift_f2s3_slab_rel_loc, sift_f2s3_slab_tail_head, sift_f2s3_slab_visit_keep,
+    sift_f2s3_slab_flush_part_try, sift_f2s3_slab_gate_reread_try, sift_f2s3_slab_hydrated_try,
+    sift_f2s3_slab_locate_try, sift_f2s3_slab_rel_loc, sift_f2s3_slab_tail_head, sift_f2s3_slab_visit_keep,
 };
+use crate::storage::root::scan::slab::{slab_error, slab_part, slab_visible_rows};
 #[inline]
 fn sift_r3_host_recovery_in_progress() -> bool {
     unsafe { crate::pg::externs::sift_r3_host_recovery_in_progress() }
 }
-struct SlabRowGuard {
+/// Rows that stay until the memory context which owns this is reset.
+struct KeptRows {
     key: SlabKey,
-    rb: *mut c_void,
+    rows: Rc<Rows>,
 }
-impl Drop for SlabRowGuard {
+impl Drop for KeptRows {
     fn drop(&mut self) {
-        let (key, rb) = (self.key, self.rb);
-        SLAB_ROWS.with(|m| {
-            let mut map = m.borrow_mut();
-            if let Some(v) = map.get_mut(&key) {
-                if let Some(pos) = v.iter().rposition(|&p| p == rb) {
-                    v.remove(pos);
+        SLAB_ROWS.with(|kept| {
+            let mut kept = kept.borrow_mut();
+            if let Entry::Occupied(mut of_slab) = kept.entry(self.key) {
+                if let Some(at) = of_slab.get().iter().rposition(|rows| Rc::ptr_eq(rows, &self.rows)) {
+                    of_slab.get_mut().remove(at);
                 }
-                if v.is_empty() {
-                    map.remove(&key);
+                if of_slab.get().is_empty() {
+                    of_slab.remove();
                 }
             }
         });
     }
 }
-unsafe fn keep_rows(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    nrows: u64,
-    rb: *mut c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> Result<(), SiftError> {
+unsafe fn slab_key(rel: *mut HostRel, part_id: u64, head: u32, nrows: u64) -> SlabKey {
+    let mut loc = CRelFileLocator::default();
+    // SAFETY: the caller has the relation open.
+    unsafe { sift_f2s3_slab_rel_loc(rel, &mut loc) };
+    SlabKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, head, part_id, nrows }
+}
+unsafe fn keep_rows(key: SlabKey, rows: Rows, mcxt: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    let rows = Rc::new(rows);
+    // SAFETY: the caller gives a live memory context.
     unsafe {
         sift_f2s3_slab_visit_keep();
-        let mut loc = CRelFileLocator::default();
-        sift_f2s3_slab_rel_loc(rel, &mut loc);
-        let key =
-            SlabKey { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number, head, part_id, nrows };
-        let _ = sift_pg_base::pg::mcxt::pg_own_box(mcxt, SlabRowGuard { key, rb })?;
-        SLAB_ROWS.with(|m| {
-            m.borrow_mut().entry(key).or_default().push(rb);
-        });
-        Ok(())
+        pg_own_box(mcxt, KeptRows { key, rows: Rc::clone(&rows) })?;
     }
+    SLAB_ROWS.with(|kept| kept.borrow_mut().entry(key).or_default().push(rows));
+    Ok(())
 }
-unsafe fn kept_rows(rel: *mut HostRel, d: &CSiftPartDesc, part_id: u64) -> *mut c_void {
-    let mut loc = CRelFileLocator::default();
-    unsafe { sift_f2s3_slab_rel_loc(rel, &mut loc) };
-    let key = SlabKey {
-        spc_oid: loc.spc_oid,
-        db_oid: loc.db_oid,
-        rel_number: loc.rel_number,
-        head: d.header_blk,
-        part_id,
-        nrows: d.nrows,
-    };
-    SLAB_ROWS.with(|m| m.borrow().get(&key).and_then(|v| v.last().copied()).unwrap_or(ptr::null_mut()))
+fn kept_rows(key: &SlabKey) -> Option<Rc<Rows>> {
+    SLAB_ROWS.with(|kept| kept.borrow().get(key).and_then(|rows| rows.last().cloned()))
 }
 pub unsafe extern "C" fn sift_f2_slab_part(
     rel: *mut HostRel,
@@ -96,39 +87,20 @@ pub unsafe extern "C" fn sift_f2_slab_part(
     part_id: u32,
 ) -> *mut CSiftPart {
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            run_ffi(eb, || {
-                let dr = &*d;
-                let kept = kept_rows(rel, dr, u64::from(part_id));
-                let (rb, copy_first) = if !kept.is_null() {
-                    (kept, true)
-                } else {
+        pg_result_out(rel, ptr::null_mut(), |part| {
+            let (rel_ref, desc, part_id) = (&*rel, &*d, u64::from(part_id));
+            let rows = match kept_rows(&slab_key(rel, part_id, desc.header_blk, desc.nrows)) {
+                Some(rows) => rows,
+                None => {
                     sift_pg_base::host_result!(sift_f2s3_slab_gate_reread_try())?;
-                    let mut rb_ptr = ptr::null_mut();
-                    let mut nrows: c_int = 0;
-                    sift_f2s3_slab_read_try(
-                        rel,
-                        store,
-                        u64::from(part_id),
-                        dr.header_blk,
-                        dr.nrows as i32,
-                        0,
-                        &mut rb_ptr,
-                        &mut nrows,
-                    )?;
-                    (rb_ptr, false)
-                };
-                let mut made: CSiftPartDesc = FromZeros::new_zeroed();
-                let mut part = ptr::null_mut();
-                sift_f2s3_slab_build_part_try(rel, store, u64::from(part_id), rb, copy_first, &mut made, &mut part)?;
-                if part.is_null() {
-                    return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
-                        msg: format!("the micro-slab of partition {part_id} is gone"),
-                    }));
+                    Rc::new(slab_visible_rows(rel_ref, store, part_id, desc.header_blk, Some(desc.nrows))?)
                 }
-                *out = part;
-                Ok(())
-            })
+            };
+            if rows.is_empty() {
+                return Err(slab_error("is gone", part_id));
+            }
+            *part = slab_part(rel_ref, store, part_id, &rows)?.0;
+            Ok(())
         })
     }
 }
@@ -141,28 +113,14 @@ unsafe fn slab_desc_read_impl(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        let mut rb = ptr::null_mut();
-        let mut nrows: c_int = 0;
-        if let Err(e) = sift_f2s3_slab_read_try(rel, store, e.part_id, l0_head, -1, 0, &mut rb, &mut nrows) {
-            drop(_mcxt_caller);
-            return Err(e);
-        }
-        if nrows == 0 {
-            drop(_mcxt_caller);
-            sift_f2s3_slab_free_rb(rb);
+        let rel_ref = &*rel;
+        let rows = slab_visible_rows(rel_ref, store, e.part_id, l0_head, None)?;
+        if rows.is_empty() {
             return Ok(false);
         }
-        drop(_mcxt_caller);
-        let mut scratch = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch))?;
-        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        let mut part = ptr::null_mut();
-        let res = sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part);
-        drop(_mcxt_old);
-        pg_mcxt_delete(scratch);
-        res?;
-        keep_rows(rel, e.part_id, l0_head, nrows as u64, rb, mcxt)?;
+        let _scratch = ScratchTopCx::enter(ptr::null_mut(), c"sift f2 slab view".as_ptr())?;
+        *d = slab_part(rel_ref, store, e.part_id, &rows)?.1;
+        keep_rows(slab_key(rel, e.part_id, l0_head, rows.len() as u64), rows, mcxt)?;
         d.header_blk = l0_head;
         d.ext_flags |= SIFT_PART_EXT_SLAB;
         Ok(true)

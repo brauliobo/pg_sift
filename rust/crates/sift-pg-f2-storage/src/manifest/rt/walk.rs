@@ -1,4 +1,7 @@
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc};
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
+use crate::f2::storage::l0::ops::slab::BufGuard;
+use crate::f2::storage::l0::rows::slab_wide_extents;
 use crate::manifest::core_io::{sift_rs_block_walk_dedup, sift_rs_block_walk_lost_pool, sift_rs_block_walk_mark_pool};
 use crate::manifest::core_walk_meta::{
     sift_rs_bw_read_tail, sift_rs_bw_walk_allocator, sift_rs_bw_walk_chain, sift_rs_bw_walk_journal,
@@ -24,10 +27,11 @@ use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_fsm::wire::SIFT_FSM_POOL_SPAN;
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftPageType};
 use sift_host::SiftError;
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
@@ -105,7 +109,7 @@ impl CSiftF2BlockWalk {
 use crate::manifest::core_f2_wrap_f2r::{
     sift_f2r_pg_am_is_derived, sift_f2r_pg_emit_try, sift_f2r_pg_vacuum_delay_try, sift_f2r_pg_walk_delta_try,
     sift_f2r_pg_walk_derived_try, sift_f2r_pg_walk_dv_try, sift_f2r_pg_walk_open_part_try,
-    sift_f2r_pg_walk_part_wide_try, sift_f2r_pg_walk_slab_try,
+    sift_f2r_pg_walk_part_wide_try,
 };
 struct WalkRun<'a> {
     w: &'a mut CSiftF2BlockWalk,
@@ -133,9 +137,6 @@ pub(crate) unsafe fn bw_emit_blk_inner(ctx: *mut c_void, kind: u32, generation: 
         }
         pg_call_res(w.rel, || sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks));
     }
-}
-unsafe extern "C" fn on_slab_page_cb(ctx: *mut c_void, kind: u32, blk: u32) {
-    unsafe { bw_emit_blk_inner(ctx, kind, 0, blk, 1) };
 }
 unsafe extern "C" fn on_owner_cb(arg: *mut c_void, blk: u32) {
     unsafe { bw_emit_blk_inner(arg, SIFT_BLK_DIR, 0, blk, 1) };
@@ -267,32 +268,48 @@ fn walk_slab(w: &mut CSiftF2BlockWalk, e: &SiftPartitionEntry, l0_head: u32) -> 
         if l0_head >= rel_nblocks(w.rel)? {
             return fail_walk(w, c"a page reference lies past the end of the file".as_ptr());
         }
-        let w_ptr = core::ptr::from_mut(w).cast();
-        let (is_dir, bad, wext, wn) =
-            sift_f2r_pg_walk_slab_try(w.rel, w.open_cx, e.part_id, l0_head, w_ptr, on_slab_page_cb)?;
-        if bad {
-            free_opt(wext);
+        let rel = &*w.rel;
+        let Some(is_dir) = slab_head_kind(rel, l0_head)? else {
             return fail_walk(w, c"a page is not what its reference says".as_ptr());
-        }
-        if !is_dir
-            && !walk_chain(
-                w,
-                SIFT_BLK_SLAB,
-                l0_head,
-                SiftPageType::L0Slab as u16,
-                SIFT_L0_SLAB_MAGIC,
-                false,
-                12,
-                4,
-                SIFT_L0_SLAB_SHARD_DIR,
-            )?
-        {
-            free_opt(wext);
+        };
+        if is_dir {
+            for page in SlabWalk::new(rel, e.part_id as u32, l0_head) {
+                let blk = page?.blk;
+                emit_one(w, SIFT_BLK_SLAB, 0, blk, 1)?;
+            }
+        } else if !walk_chain(
+            w,
+            SIFT_BLK_SLAB,
+            l0_head,
+            SiftPageType::L0Slab as u16,
+            SIFT_L0_SLAB_MAGIC,
+            false,
+            12,
+            4,
+            SIFT_L0_SLAB_SHARD_DIR,
+        )? {
             return Ok(false);
         }
-        emit_extents(w, SIFT_BLK_WIDE, 0, wext, wn)?;
+        for extent in slab_wide_extents(rel, e.part_id, l0_head)? {
+            emit_one(w, SIFT_BLK_WIDE, 0, extent.start, extent.nblocks)?;
+        }
         Ok(true)
     }
+}
+
+/// Whether the slab page at `blk` is a directory; `None` when it is no page of a slab.
+fn slab_head_kind(rel: &HostRel, blk: u32) -> Result<Option<bool>, SiftError> {
+    let buf = BufGuard::read_share(rel, blk)?;
+    let page = buf.page();
+    let half = |at: usize| u16::from_ne_bytes([page[at], page[at + 1]]);
+    let (lower, upper, special) = (half(12), half(14), half(16));
+    let header = L0SlabPageHeader::of(page);
+    let sound = (24..=upper).contains(&lower)
+        && upper <= special
+        && usize::from(special) == SIFT_PAGE_SPECIAL_OFFSET
+        && half(SIFT_PAGE_SPECIAL_OFFSET) == SiftPageType::L0Slab as u16
+        && header.magic == SIFT_L0_SLAB_MAGIC;
+    Ok(sound.then(|| header.is_dir()))
 }
 fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool, SiftError> {
     unsafe {

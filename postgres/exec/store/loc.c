@@ -580,21 +580,6 @@ SiftStatus f2e_slab_info(const SiftF2Store *store, const SiftPartSpec **spec, Sn
 		*snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 		*recovery = RecoveryInProgress();
 	); }
-SiftStatus f2e_slab_visible(Snapshot snap, const TransactionId *xmin, const CommandId *cmin, uint8 *visible, int rows, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		SiftXidCache cache;
-		sift_xid_cache_init(&cache, snap);
-		for (int i = 0; i < rows; i++)
-			visible[i] = sift_vis_inserted_cached(&cache, xmin[i], cmin[i]);
-	); }
-SiftStatus f2e_slab_part(Relation rel, const SiftPartSpec *spec, SiftRowBuf *buffer, SiftPartDesc *desc, uint32 part_id, SiftPart **part, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		SiftColIn *cols = palloc_array(SiftColIn, Max(spec->ncols, 1));
-		SiftRows rows = sift_rowbuf_rows(buffer, cols, spec);
-		*part = sift_part_rows_in_memory(rel, part_id, SIFT_TIER_HOT_L0, &rows, desc);
-	); }
 SiftStatus f2e_slab_plan(Relation rel, MemoryContext cx, SiftPlanPartMatch match, void *arg, const SiftPlanSnapshot **plan, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*plan = match ? sift_plan_hydrated_get_matching(rel, cx, match, arg)
 					  : sift_plan_hydrated_get(rel, cx);

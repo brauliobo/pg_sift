@@ -923,10 +923,6 @@ col.scan.schedule|f2_store_par_plan.visits|count|observed|col_scan/schedule|
 col.scan.schedule|store_part_wanted.visits|count|observed|col_scan/schedule|
 col.scan.schedule|stream_partition.visits|count|observed|col_scan/schedule|
 col.slab.grace|slab_grace.visits|count|observed|col_slab/grace|
-col.stage.decode|compact_children.visits|count|observed|col_stage/decode|
-col.stage.decode|l0_batch_tid_bounds.visits|count|observed|col_stage/decode|
-col.stage.decode|l0_batch_tids.visits|count|observed|col_stage/decode|
-col.stage.decode|skip_compact_row.visits|count|observed|col_stage/decode|
 col.stage.delete|index_deletes.visits|count|observed|col_stage/delete|
 col.stage.delete|pdel_lookup.visits|count|observed|col_stage/delete|
 col.stage.delete|stage_del_index_reset.visits|count|observed|col_stage/delete|
@@ -1495,7 +1491,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite|
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending|
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe|
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe|
-(1077 rows)
+(1073 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

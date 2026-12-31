@@ -1,31 +1,22 @@
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, write_opt};
-use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
 use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabWalk, slab_stamp};
-use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
 use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab};
-use crate::f2::storage::l0::rowbuf::CRowBuf;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+use crate::f2::storage::l0::rows::SlabGranules;
 use crate::f2::storage::l0::uniq::pg::sift_r3_uniq_rel_spec_snap_try;
 use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
-use crate::guard::{opt_slice, opt_slice_mut};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, l0_slab_sum_ok, slab_page_lsn,
 };
+use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_f2_wire::page::{PageReader, SiftPageType};
 use sift_f2_wire::page_ops::{page_get_used, page_opaque_gen};
-struct UniqRowBufGuard(*mut CRowBuf);
-impl Drop for UniqRowBufGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { sift_r3_l0_rowbuf_free(self.0.cast()) };
-        }
-    }
-}
-
+use sift_pg_table::rows::{layout_of, new_rows};
+use std::rc::Rc;
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     index: *mut HostRel,
     part_id: u64,
@@ -137,11 +128,10 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         write_opt(skip_out, false);
         write_opt(matched_out, false);
         let (spec, snap) = sift_r3_uniq_rel_spec_snap_try(index, !rev)?;
-        let mut rb_ptr = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
-        let _rb_guard = UniqRowBufGuard(rb_ptr);
-        let mut from_row = 0u32;
-        if rev {
+        let spec = &*spec.cast::<CSiftPartSpec>();
+        let added = if rev {
+            let layout = Rc::new(layout_of(spec));
+            let (mut granules, mut added) = (SlabGranules::new(&layout), Vec::new());
             let (mut tail_gen, mut tail_batches, mut tail_used) = (0u64, 0u32, 0u32);
             let mut matched = false;
             for page in SlabWalk::new(&*index, part_id as u32, tail) {
@@ -155,7 +145,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 matched =
                     s_stamped && page.blk == s_blk && generation == s_pgen && batches >= s_nrefs && used >= s_pused;
                 for batch in page.batches()?.skip(if matched { s_nrefs as usize } else { 0 }) {
-                    sift_rs_l0_decode_batch_cols(index, rb_ptr.cast(), spec, batch?.as_ptr(), 0, ptr::null())?;
+                    added.extend(batch_tids(batch?, &layout, &mut granules)?);
                 }
                 if matched {
                     break;
@@ -166,6 +156,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             write_opt(out_pgen, tail_gen);
             write_opt(out_nrefs, tail_batches);
             write_opt(out_pused, tail_used);
+            added
         } else {
             let fwd_stamp = slab_stamp(&*index, part_id as u32, tail)?;
             if s_stamped
@@ -177,28 +168,24 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                 write_opt(skip_out, true);
                 return Ok(());
             }
-            read_slab(&*index, part_id, tail, rb_ptr, spec, snap, 0, ptr::null())?;
-            let rbn = (*rb_ptr).n.max(0) as u32;
-            let matched = s_stamped && s_blk == tail && rbn >= s_nrefs;
-            from_row = if matched { s_nrefs } else { 0 };
+            let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
+            let pick = Pick { tid: None, cols: Some(&no_col) };
+            read_slab(&*index, part_id, tail, spec, snap, &pick, &mut rows)?;
+            let count = rows.len() as u32;
+            let matched = s_stamped && s_blk == tail && count >= s_nrefs;
             write_opt(matched_out, matched);
             write_opt(out_blk, tail);
-            write_opt(out_nrefs, rbn);
+            write_opt(out_nrefs, count);
             write_opt(out_stamp, fwd_stamp);
-        }
-        let rbn = (*rb_ptr).n.max(0) as u32;
-        if rbn > from_row {
-            let cnt = (rbn - from_row) as usize;
-            let tids_p = scope_alloc(cnt * core::mem::size_of::<CItemPointerData>(), false)?.cast::<CItemPointerData>();
-            let src = opt_slice((*rb_ptr).tid.add(from_row as usize), cnt);
-            let dst = opt_slice_mut(tids_p, cnt);
-            for (d, &t) in dst.iter_mut().zip(src.iter()) {
-                let blk = (t >> 16) as u32;
-                let off = (t & 0xFFFF) as u16;
-                *d = CItemPointerData::new(blk, off);
+            rows.tids()[if matched { s_nrefs as usize } else { 0 }..].to_vec()
+        };
+        if !added.is_empty() {
+            let tids = scope_alloc(size_of_val(&added[..]), false)?.cast::<CItemPointerData>();
+            for (at, &tid) in added.iter().enumerate() {
+                tids.add(at).write(CItemPointerData::from_u64(tid));
             }
-            write_opt(tids_out, tids_p);
-            write_opt(ntids_out, cnt as u32);
+            write_opt(tids_out, tids);
+            write_opt(ntids_out, added.len() as u32);
         }
         Ok(())
     }

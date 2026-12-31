@@ -254,10 +254,6 @@
 	X(col_stage_flush_reroute_visits, col_stage_flush, count, observed, sum, visit, "reroute.visits", NULL, "report", "col/f2/l0/stage_flush.c@reroute", "") \
 	X(col_stage_flush_write_deletes_visits, col_stage_flush, count, observed, sum, visit, "write_deletes.visits", NULL, "report", "col/f2/l0/stage_flush.c@write_deletes", "") \
 	X(col_stage_flush_write_stage_visits, col_stage_flush, count, observed, sum, visit, "write_stage.visits", NULL, "report", "col/f2/l0/stage_flush.c@write_stage", "") \
-	X(col_stage_decode_compact_children_visits, col_stage_decode, count, observed, sum, visit, "compact_children.visits", NULL, "report", "col/f2/l0/batch_codec.c@compact_children", "") \
-	X(col_stage_decode_l0_batch_tid_bounds_visits, col_stage_decode, count, observed, sum, visit, "l0_batch_tid_bounds.visits", NULL, "report", "col/f2/l0/batch_codec.c@sift_l0_batch_tid_bounds", "") \
-	X(col_stage_decode_l0_batch_tids_visits, col_stage_decode, count, observed, sum, visit, "l0_batch_tids.visits", NULL, "report", "col/f2/l0/batch_codec.c@sift_l0_batch_tids", "") \
-	X(col_stage_decode_skip_compact_row_visits, col_stage_decode, count, observed, sum, visit, "skip_compact_row.visits", NULL, "report", "col/f2/l0/batch_codec.c@skip_compact_row", "") \
 	X(col_stage_update_drain_updates_visits, col_stage_update, count, observed, sum, visit, "drain_updates.visits", NULL, "report", "col/f2/l0/stage_part.c@sift_stage_drain_updates", "") \
 	X(col_stage_update_flush_part_visits, col_stage_update, count, observed, sum, visit, "flush_part.visits", NULL, "report", "table/f2/col_delta/flush.c@flush_part", "") \
 	X(col_stage_update_queue_update_visits, col_stage_update, count, observed, sum, visit, "queue_update.visits", NULL, "report", "col/f2/l0/stage_part.c@sift_stage_queue_update", "") \

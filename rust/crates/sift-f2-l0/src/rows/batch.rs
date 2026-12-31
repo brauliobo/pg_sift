@@ -27,7 +27,11 @@ pub type GranuleBatch = Option<(usize, BudgetVec<u8>)>;
 /// Reads the batches which hold a granule instead of compact rows.
 pub trait GranuleReader {
     /// The heads of the rows which `pick` takes from `batch`, and their values.
-    fn rows(&mut self, batch: &[u8], pick: &Pick<'_>) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError>;
+    fn rows<'a>(
+        &'a mut self,
+        batch: &'a [u8],
+        pick: &'a Pick<'_>,
+    ) -> Result<(Vec<RowHead>, impl ColumnSource), SiftError>;
     fn tids(&mut self, batch: &[u8]) -> Result<Vec<u64>, SiftError>;
 }
 

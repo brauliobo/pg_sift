@@ -5,7 +5,7 @@ pub(super) use crate::f2::consts::{PG_INVALID_BLOCK, SIFT_DICT_KIND_STR};
 use crate::f2::manifest::rt::io_meta::f2_pages;
 pub(super) use crate::f2::storage::abi::base::CGranuleDesc;
 pub(super) use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
-pub(super) use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftRowBuf};
+pub(super) use crate::f2::storage::abi::structs::CSiftF2Rel;
 pub(super) use crate::f2::storage::compact::runner::pg_try::{part_l0_head, pg_try};
 use crate::f2::storage::store::op_dispatch::{pdel_has, pred_nleaves};
 use crate::f2::storage::store::op_dispatch_scan::skip_kind_is_bloom;

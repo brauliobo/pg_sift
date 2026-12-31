@@ -1,9 +1,8 @@
 use crate::f2::storage::abi::base::{
-    CColPred, CRowVer, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_GRANULE_ROWS, pg_alloc, sift_f2d_part_read_sec_try,
-    sift_f2d_part_section,
+    CColPred, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, sift_f2d_part_read_sec_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
-use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::l0::uniq::{sift_fmix64, uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag};
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
@@ -15,15 +14,12 @@ use crate::f2::storage::part::marks::CKeySpec;
 use crate::host::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_reset, sift_cost_class_ns};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostMemCtx, HostRel};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
 const SIFT_LF_EXT_REMOTE: u8 = 1 << 0;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_PROBES;
-use crate::f2::storage::abi::consts::{
-    SIFT_L0_BATCH_HDR_SIZE, SIFT_PARTHDR_VERSION_2_3, SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION,
-};
+use crate::f2::storage::abi::consts::{SIFT_PARTHDR_VERSION_2_3, SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
 const SIFT_UNIQ_BLOOM_BPK: u32 = 8;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_BLOCK_BYTES;
 use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
@@ -33,15 +29,6 @@ use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
 struct W5KeyMarksCache {
     blob: *mut c_void,
     km: SiftKeyMarksC,
-}
-#[repr(C)]
-struct CL0BatchKeyHeader {
-    nrows: u32,
-    bytes: u32,
-    xmin: u32,
-    cmin: u32,
-    key_lo: [u8; SIFT_BOUND_BYTES],
-    key_hi: [u8; SIFT_BOUND_BYTES],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -198,98 +185,6 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
             sift_afilt_reset(afr, init.as_ptr(), afr.io_cold);
             Ok(())
         }
-    }
-}
-/* ---- Batch codec hooks ---- */
-unsafe fn open_l0_granule_batch(
-    b: *const u8,
-    v_out: &mut CGranuleView,
-) -> Result<(u32, u32, u32), sift_host::SiftError> {
-    unsafe {
-        let hdr = &*b.cast::<CL0BatchKeyHeader>();
-        crate::f2::storage::granule::core::sift_rs_granule_open(
-            b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
-            hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
-            ptr::null(),
-            v_out,
-        )?;
-        let vnrows = u32::from((*v_out.hdr).nrows);
-        if vnrows != hdr.nrows {
-            return Err(sift_host::SiftError::corrupt_data(format!(
-                "sift: a slab batch of {} rows holds a granule of {}",
-                hdr.nrows, vnrows
-            )));
-        }
-        Ok((hdr.nrows, hdr.xmin, hdr.cmin))
-    }
-}
-pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
-    _rel: *mut HostRel,
-    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    b: *const u8,
-    tid: u64,
-    want_cols: *const bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (nrows, xmin, cmin) = open_l0_granule_batch(b, &mut v)?;
-        if tid != 0 {
-            let mut tids = [0u64; SIFT_GRANULE_ROWS];
-            crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids.as_mut_ptr())?;
-            if let Some(r) = tids[..nrows as usize].iter().position(|&t| t == tid) {
-                let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
-                vers[r] = CRowVer { xmin, cmin };
-                return crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
-                    rb.cast(),
-                    ptr::addr_of!(v),
-                    vers.as_ptr(),
-                    spec.cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    r as c_int,
-                    (r + 1) as c_int,
-                    ptr::null(),
-                );
-            }
-            return Ok(());
-        }
-        if !want_cols.is_null() {
-            return crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
-                rb.cast(),
-                ptr::addr_of!(v),
-                ptr::null(),
-                spec.cast(),
-                ptr::null(),
-                ptr::null(),
-                0,
-                nrows as c_int,
-                want_cols,
-            );
-        }
-        let vers = vec![CRowVer { xmin, cmin }; nrows as usize];
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
-            rb.cast(),
-            ptr::addr_of!(v),
-            vers.as_ptr(),
-            spec.cast(),
-            ptr::null(),
-            ptr::null(),
-            0,
-            nrows as c_int,
-            ptr::null(),
-        )
-    }
-}
-pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
-    _rel: *mut HostRel,
-    b: *const u8,
-    tids: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (nrows, _, _) = open_l0_granule_batch(b, &mut v)?;
-        crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
     }
 }
 /* ---- Uniq bloom filter hooks ---- */

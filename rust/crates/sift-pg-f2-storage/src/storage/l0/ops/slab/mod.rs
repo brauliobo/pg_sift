@@ -1,11 +1,9 @@
 pub mod append;
 pub mod read;
-pub use self::append::*;
+pub(crate) use self::append::*;
 pub use self::read::*;
 use crate::c::{sift_host_buf_read, sift_host_buf_release};
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::common::{scope_alloc, scope_free, write_opt};
-use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::l0::ops::hot::{sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_settle};
@@ -21,11 +19,6 @@ use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT,
     SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
-use crate::f2::storage::l0::rowbuf::CRowBuf;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
-use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
-use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -36,10 +29,10 @@ use sift_f2_l0::l0_wire::{
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
-use crate::f2::storage::abi::consts::{SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1};
+use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 pub mod hooks;
 pub use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_slab_dropped_refs_conflict_try;
-pub use hooks::{sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try};
+pub(crate) use hooks::slab_publish;
 pub(crate) struct BufGuard(pub(crate) HostBuf);
 impl BufGuard {
     pub(crate) fn read_share(rel: &HostRel, blk: u32) -> Result<Self, SiftError> {

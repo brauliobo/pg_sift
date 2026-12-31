@@ -224,7 +224,7 @@ impl<'a> WireSlice<'a> {
         self.pos += dst.len();
     }
 }
-pub(crate) use crate::host::unzigzag as wire_unzig;
+pub(crate) use sift_abi::varint::unzigzag as wire_unzig;
 /* ---- Accounting ---- */
 fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
     unsafe {

@@ -217,7 +217,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `e6eb33ed46d1bf56169eb9dda774abf69bd8d7b8826f9c1edfc05631009669c0`.
+Schema 1, `82f65e933042183b2f0894ba98c3b9081acf06a52adee72ebeff55562a2c767a`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -753,10 +753,6 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.flush` | `reroute.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@reroute` | `col_stage/flush` |
 | `col.stage.flush` | `write_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@write_deletes` | `col_stage/flush` |
 | `col.stage.flush` | `write_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@write_stage` | `col_stage/flush` |
-| `col.stage.decode` | `compact_children.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@compact_children` | `col_stage/decode` |
-| `col.stage.decode` | `l0_batch_tid_bounds.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@sift_l0_batch_tid_bounds` | `col_stage/decode` |
-| `col.stage.decode` | `l0_batch_tids.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@sift_l0_batch_tids` | `col_stage/decode` |
-| `col.stage.decode` | `skip_compact_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@skip_compact_row` | `col_stage/decode` |
 | `col.stage.update` | `drain_updates.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_drain_updates` | `col_stage/update` |
 | `col.stage.update` | `flush_part.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/flush.c@flush_part` | `col_stage/update` |
 | `col.stage.update` | `queue_update.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_queue_update` | `col_stage/update` |

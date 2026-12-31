@@ -18,9 +18,7 @@ use sift_pg_sys::pg::{InterruptHoldoffCount, ReleaseBuffer, UnlockReleaseBuffer}
 use std::collections::HashSet;
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;
-use crate::abi::consts::SIFT_PT_L0_SLAB;
 use crate::f2::consts::SIFT_BULK_PAGES;
-use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
 /* ---- `f2_rt_walk`, `f2_rt_bulk`, `f2_rt_io_meta` wrappers (`sift_f2r_pg_*`) ---- */
 #[inline]
@@ -104,44 +102,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     }
 }
 
-pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
-    rel: *mut HostRel,
-    open_cx: *mut HostMemCtx,
-    part_id: u64,
-    l0_head: u32,
-    emit_ctx: *mut c_void,
-    on_slab_page: unsafe extern "C" fn(*mut c_void, u32, u32),
-) -> Result<(bool, bool, *mut CSiftExtent, c_int), sift_host::SiftError> {
-    unsafe {
-        let (mut buf, mut page) = (INVALID_BUFFER, ptr::null_mut());
-        sift_pg_base::host_result!(sift_f2_pg_blk_read_try(rel, l0_head, 1, &mut buf, &mut page))?;
-        let mut pg = [0u8; SIFT_RS_BLCKSZ];
-        sift_pg_base::guard::copy_opt(page, pg.as_mut_ptr(), SIFT_RS_BLCKSZ);
-        UnlockReleaseBuffer(buf);
-        let pd_lower = u16::from_ne_bytes([pg[12], pg[13]]) as usize;
-        let pd_upper = u16::from_ne_bytes([pg[14], pg[15]]) as usize;
-        let pd_special = u16::from_ne_bytes([pg[16], pg[17]]) as usize;
-        let ptype = u16::from_ne_bytes([
-            pg[sift_f2_wire::page::SIFT_PAGE_SPECIAL_OFFSET],
-            pg[sift_f2_wire::page::SIFT_PAGE_SPECIAL_OFFSET + 1],
-        ]);
-        let magic = u32::from_ne_bytes([pg[24], pg[25], pg[26], pg[27]]);
-        if pd_upper == 0
-            || pd_lower < 24
-            || pd_lower > pd_upper
-            || pd_upper > pd_special
-            || pd_special != sift_f2_wire::page::SIFT_PAGE_SPECIAL_OFFSET
-            || ptype != SIFT_PT_L0_SLAB
-            || magic != SIFT_L0_SLAB_MAGIC
-        {
-            return Ok((false, true, ptr::null_mut(), 0));
-        }
-        let is_dir = crate::f2::storage::l0::ops::shard_dir::scan::sift_l0_page_is_dir(pg.as_ptr().cast());
-        let mut a = pg_leaf!(Cf2StoreExtents; p3: (on_slab_page as usize) as *mut u8, p2: emit_ctx, p1: open_cx, p0: rel, u0: part_id, n0: l0_head, b0: is_dir);
-        a.try_call()?;
-        Ok((is_dir, false, a.p4.cast(), a.i0 as c_int))
-    }
-}
 pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
