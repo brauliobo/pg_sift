@@ -452,6 +452,6 @@ pub(crate) fn flush_page(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     }
     bs.docs.clear();
     bs.text.clear();
-    progress_docs(bs, false);
+    progress_docs(bs, false)?;
     check_interrupts()
 }

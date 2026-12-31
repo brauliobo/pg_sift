@@ -46,8 +46,8 @@ pub(crate) unsafe fn pg_spool_delete(
     fileset: *mut sift_pg_base::sys::pg::FileSet,
     name: *const c_char,
     storage: CSiftSpoolRef,
-) {
-    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage)) };
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage)) }
 }
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {

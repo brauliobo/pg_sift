@@ -127,7 +127,7 @@ pub unsafe fn sift_runs_cuts(
             pg_spool_close(pool);
             plan.starts = spool_export(offsets.cast())?;
             if ncuts == 0 {
-                pg_spool_delete(first_run.arena, first_run.fileset, name, plan.starts);
+                pg_spool_delete(first_run.arena, first_run.fileset, name, plan.starts)?;
             }
             #[cfg(feature = "testing")]
             {

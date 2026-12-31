@@ -459,7 +459,9 @@ extern void sift_test_phase_wait_id(int phase);
 	X(SIFT_F2_GATE_MANIFEST_CHECK_OWNERS, 145)	/* manifest check read its snapshot and is about to verify packed owners */ \
 	X(SIFT_F2_GATE_VACUUM_INTERIM, 146)	/* VACUUM published an interim relfrozenxid and has more partitions to do */ \
 	X(SIFT_F2_GATE_DEVICE_READ, 147)	/* the device answered for its parts and the scan of the rest has not begun */ \
-	X(SIFT_F2_GATE_DEVICE_PLAN, 148)	/* a top-N has opened its scan and the device has not chosen its parts */
+	X(SIFT_F2_GATE_DEVICE_PLAN, 148)	/* a top-N has opened its scan and the device has not chosen its parts */ \
+	X(SIFT_TEST_PHASE_BM25_UNIQUE_TAKE, 149)	/* a worker of a bm25 build is about to take a partition of keys */ \
+	X(SIFT_TEST_PHASE_BM25_UNIQUE_READ, 150)	/* the leader of a bm25 build read the keys of a partition and has not deleted them */
 #define SIFT_PHASE_ALIASES(X) \
 	X(SIFT_F2_GATE_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_SCAN) \
 	X(SIFT_F2_GATE_BUILD_WRITE, SIFT_TEST_PHASE_COL_BUILD_WRITE)

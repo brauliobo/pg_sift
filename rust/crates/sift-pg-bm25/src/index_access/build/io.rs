@@ -212,7 +212,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                     emit(emit_ctx, r.cast());
                 }
                 pg_spool_close(mf);
-                pg_spool_delete(arena.cast(), fs.cast(), sift_run_file(w, -1), pt.runs);
+                unwrap_or_raise(pg_spool_delete(arena.cast(), fs.cast(), sift_run_file(w, -1), pt.runs));
             }
             let _ = rng_field(sh, 9, |c| c.index = 4);
         })
@@ -293,7 +293,32 @@ pub(crate) unsafe fn read_unique_part(
             add(row.key, row.blk, row.off)?;
         }
         pg_spool_close(spool);
-        pg_spool_delete(arena.cast(), fs.cast(), name, href);
-        Ok(())
+        #[cfg(feature = "testing")]
+        hold_at_unique_gate(UniqueGate::KeysRead)?;
+        pg_spool_delete(arena.cast(), fs.cast(), name, href)
     }
+}
+/// Where a test holds a participant of a parallel build that checks keys, by the number of the phase.
+#[cfg(feature = "testing")]
+#[derive(Copy, Clone, PartialEq)]
+pub(crate) enum UniqueGate {
+    /// A worker is about to take a partition.
+    Take = 149,
+    /// The leader read the keys of a partition and has not deleted them. It takes no messages while it waits.
+    KeysRead = 150,
+}
+#[cfg(feature = "testing")]
+pub(crate) fn hold_at_unique_gate(gate: UniqueGate) -> Result<(), SiftError> {
+    use sift_pg_base::pg::externs::{ParallelWorkerNumber, sift_test_phase_wait};
+    use sift_pg_sys::pg::InterruptHoldoffCount;
+    // SAFETY: the counter returns to its value, and an error of the wait resets it.
+    let wait = || unsafe {
+        let is_leader = ParallelWorkerNumber < 0;
+        if is_leader == (gate == UniqueGate::KeysRead) {
+            InterruptHoldoffCount += u32::from(is_leader);
+            sift_test_phase_wait(gate as c_int);
+            InterruptHoldoffCount -= u32::from(is_leader);
+        }
+    };
+    Ok(guard(wait)?)
 }

@@ -130,13 +130,14 @@ pub(crate) fn progress_phase(bs: &mut BuildCtx<'_>, phase: c_int) -> Result<(), 
     }
     build_progress_phase_rs(phase, false)
 }
-pub(crate) fn progress_docs(bs: &mut BuildCtx<'_>, all: bool) {
+pub(crate) fn progress_docs(bs: &mut BuildCtx<'_>, all: bool) -> Result<(), SiftError> {
     let delta = bs.indexed - bs.reported;
     if delta < if all { 1.0 } else { PROGRESS_DOCS as f64 } {
-        return;
+        return Ok(());
     }
-    build_progress_docs_rs(delta as u64);
+    build_progress_docs_rs(delta as u64)?;
     bs.reported = bs.indexed;
+    Ok(())
 }
 fn build_analyzer(config: SiftAnalyzerConfig, positions: bool, budget: usize) -> Result<RsAnalyzer, SiftError> {
     let mut analyzer = RsAnalyzer::open(config)?;
@@ -362,7 +363,7 @@ fn build_cb_impl(
     });
     unsafe { bm25a_mcxt_reset(bs.tmpcxt) };
     tmp_res?;
-    progress_docs(bs, false);
+    progress_docs(bs, false)?;
     if bm25a_testing_knob(KNOB_PAGE_TEXT) > 0 {
         bm25a_mem_sample();
     }
@@ -419,7 +420,7 @@ pub(crate) fn build_scan(
         bm25a_mem_sample();
         bm25a_mcxt_delete(bs.scancxt);
         bs.scancxt = ptr::null_mut();
-        progress_docs(bs, true);
+        progress_docs(bs, true)?;
         Ok(reltuples)
     }
 }

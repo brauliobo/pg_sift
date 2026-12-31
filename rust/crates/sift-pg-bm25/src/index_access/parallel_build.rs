@@ -159,7 +159,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
                 build_mem_tracker_rs(0, root.cast(), ptr::null(), 0, 0, &mut _t)?;
                 bm25a_mem_sample();
             }
-            build_worker_signal_scanned_rs(shared);
+            build_worker_signal_scanned_rs(shared)?;
             ranges_worker_impl(shared, heap, index, seg)?;
             bm25a_mem_sample();
             Ok(())

@@ -159,15 +159,16 @@ pub(crate) unsafe fn run_open_read_res(run: *mut CSiftRun) -> Result<*mut c_void
         Ok(run.spool)
     }
 }
-fn run_close_local(run: &mut CSiftRun) {
+fn run_close_local(run: &mut CSiftRun) -> Result<(), SiftError> {
     unsafe {
         if !run.spool.is_null() {
             pg_spool_close(run.spool);
         }
         if !run.fileset.is_null() {
             let name = fmt_run_file_stack(run.worker, run.id);
-            pg_spool_delete(run.arena, run.fileset, name.as_ptr().cast(), run.storage);
+            pg_spool_delete(run.arena, run.fileset, name.as_ptr().cast(), run.storage)?;
         }
+        Ok(())
     }
 }
 pub unsafe fn runs_run_release(run: *mut CSiftRun) {
@@ -223,7 +224,7 @@ unsafe fn merge_to_run_res(
                         .resident_used
                         .saturating_sub(sift_pg_core::sys::runtime::spool::sift_spool_resident(r.storage));
                 }
-                run_close_local(r);
+                run_close_local(r)?;
                 pg_pfree(r_ptr);
             }
             if home_ref.resident_budget != 0 {
@@ -365,7 +366,7 @@ pub unsafe fn sift_runs_write_tracked(
             sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
             sift_segw_finish(mo.sw.cast(), entry);
             for &r in opt_slice(runs, nruns.max(0) as usize) {
-                run_close_local(&mut *r);
+                run_close_local(&mut *r)?;
             }
             Ok(())
         });
@@ -387,11 +388,12 @@ pub unsafe extern "C" fn sift_runs_write(
         sift_runs_write_tracked(runs, nruns, budget, wt, seg_gen, ref_p, entry, None, ptr::null_mut());
     }
 }
-pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
+pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) -> Result<(), SiftError> {
     unsafe {
         for &r in opt_slice(runs, nruns.max(0) as usize) {
-            run_close_local(&mut *r);
+            run_close_local(&mut *r)?;
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_runs_splittable(runs: &[*mut CSiftRun]) -> bool {

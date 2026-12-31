@@ -1,5 +1,7 @@
 use crate::SiftSegEntry;
 use crate::consts::{MAX_MERGE_FANIN, WAIT_RANGE_FIN};
+#[cfg(feature = "testing")]
+use crate::index_access::build::io::{UniqueGate, hold_at_unique_gate};
 use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::host::build::{
@@ -42,6 +44,8 @@ fn check_unique_loop(
         let mut sinfo = Bm25aSharedInfo::default();
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);
         loop {
+            #[cfg(feature = "testing")]
+            hold_at_unique_gate(UniqueGate::Take)?;
             let part = bm25a_ranges_spin_op(shared, SPIN_TAKE_UNIQUE_PART, 0);
             if part >= sinfo.unique_partitions {
                 return Ok(());

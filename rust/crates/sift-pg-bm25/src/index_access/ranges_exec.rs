@@ -176,7 +176,7 @@ unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
                 a.flag = false;
             });
             let mut nm = [0u8; 48];
-            pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut nm, g, i, 'e'), er);
+            unwrap_or_raise(pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut nm, g, i, 'e'), er));
         }
     }
 }
@@ -410,7 +410,7 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
                 a.value = wpost;
             });
             rclose_ent(sh, g, i, ent);
-            pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut pnm, g, i, 'p'), pr);
+            unwrap_or_raise(pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut pnm, g, i, 'p'), pr));
         })
     }
 }
@@ -437,7 +437,7 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
             }
             sift_segw_finish(sw.cast(), entry_out);
             if external_fst {
-                pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut fnm, g, 0, 'f'), fref);
+                unwrap_or_raise(pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut fnm, g, 0, 'f'), fref));
             }
         })
     }
@@ -582,7 +582,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     let mq = receiver.mq;
                     queue_call(|| shm_mq_detach(mq));
                 }
-                sift_runs_close(rs, nruns);
+                unwrap_or_raise(sift_runs_close(rs, nruns));
                 sift_segw_finish(sw, entry);
             } else {
                 if has_attrs {
@@ -590,7 +590,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     ranges_publish_impl(sh, ncuts, writers, false);
                 }
                 unwrap_or_raise(crate::index_access::build::ranges::ranges_stitch_impl(sh, idx, sw.cast(), entry));
-                sift_runs_close(rs, nruns);
+                unwrap_or_raise(sift_runs_close(rs, nruns));
                 bm25a_ranges_info(sh, &mut rinfo);
             }
             let mut starts_ref = CSiftSpoolRef::default();
@@ -635,7 +635,12 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 );
             }
             let mut nm = [0u8; 48];
-            pg_spool_delete(arena.cast(), fs.cast(), fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'), starts_ref);
+            unwrap_or_raise(pg_spool_delete(
+                arena.cast(),
+                fs.cast(),
+                fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'),
+                starts_ref,
+            ));
             pg_mcxt_delete(cx);
         })
     }
