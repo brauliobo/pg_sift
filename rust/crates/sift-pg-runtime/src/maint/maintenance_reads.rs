@@ -28,7 +28,7 @@ safe_reads! {
     config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const raw::ConfigReloadPending) != 0);
     proc_exit_inprogress() -> u64 => u64::from(sift_pg_agg_exec::abi::pg_sys::proc_exit_inprogress);
     my_beentry() -> u64 => u64::from(!raw::MyBEEntry.is_null());
-    my_proc() -> u64 => u64::from(!sift_pg_agg_exec::abi::pg_sys::MyProc.is_null());
+    my_proc() -> u64 => u64::from(!sift_pg_sys::pg::MyProc.is_null());
     max_backends() -> u64 => raw::MaxBackends as i64 as u64;
     async_maintenance() -> u64 => u64::from(crate::crt::host::pg_syms::sift_async_maintenance);
     maintenance_naptime() -> u64 => crate::crt::entry::sift_maintenance_naptime as i64 as u64;

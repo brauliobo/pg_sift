@@ -31,7 +31,6 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub static MyProc: *mut sift_abi::handles::PgProc;
     pub static MyLatch: *mut c_void;
     pub static parallel_setup_cost: f64;
     pub static parallel_tuple_cost: f64;

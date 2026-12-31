@@ -4,9 +4,9 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    BarrierArriveAndWait, MyProc, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try,
-    fast_lock_init, fast_worker, fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach,
-    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
+    BarrierArriveAndWait, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit, c_try, fast_lock_init,
+    fast_worker, fast_workers, invariant_check, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach, shm_mq_create,
+    shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
 };
 use crate::host::{
     sift_mem_raw_bytes, sift_rs_par_budget_chunks, sift_rs_par_coord_size, sift_rs_par_coord_size_custom,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_par_coord_init(
             let mq_sz = c.mq_size;
             for w in 0..nw {
                 let q = c.queue(w as u32);
-                c_try(|| shm_mq_set_receiver(shm_mq_create(q.cast(), mq_sz), MyProc))?;
+                c_try(|| shm_mq_set_receiver(shm_mq_create(q.cast(), mq_sz), sift_pg_sys::pg::MyProc.cast()))?;
             }
             Ok(c.as_ptr())
         })
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut
             let mq = c.queue(wn as u32);
             c_try(|| SharedFileSetAttach(c.files().cast(), seg.cast()))?;
             c_try(|| {
-                shm_mq_set_sender(mq.cast(), MyProc);
+                shm_mq_set_sender(mq.cast(), sift_pg_sys::pg::MyProc.cast());
                 shm_mq_attach(mq.cast(), seg.cast(), ptr::null_mut()).cast()
             })
         })
