@@ -1,4 +1,5 @@
 use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
+use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_leaf_name};
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 use crate::root::choices_cube_exports::sift_rs_ch_kind_bit;
 use crate::seg::SiftColLeafStatsC;
@@ -72,17 +73,14 @@ pub(crate) unsafe fn sift_rs_ch_find_msg_row(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
     mcxt: *mut HostMemCtx,
-    index: *mut HostRel,
-    heap: *mut HostRel,
+    index: &HostRel,
+    heap: Option<&HostRel>,
     defs: *const SiftColDef,
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
     al: bool,
     ga: bool,
     gl_raw: *const c_char,
-    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    group_reason_cb: unsafe fn(heap: *mut HostRel, index: *mut HostRel, col: *const c_char) -> *const c_char,
     out_val: &mut *mut c_char,
     out_cost: &mut *mut c_char,
     out_minor: &mut c_int,
@@ -103,7 +101,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
                 if !nm.is_empty() {
                     nm.push_str(", ");
                 }
-                let lname = cstr(leaf_name_cb(index, defs.add(c)));
+                let lname = cstr(sift_cpg_ch_leaf_name(index, defs.add(c)));
                 nm.push_str(lname);
                 if s.gord_rows <= s.gord_grp_rows {
                     if s.gord_ends_rows > 0.0 {
@@ -112,7 +110,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
                         nm.push_str(" (second order only)");
                     }
                 }
-                if chunks_cb(index, c as i32, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
+                if sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_SEEK | SIFT_CGORD_POS, false) > 0 {
                     has_seek = true;
                 }
             }
@@ -129,13 +127,13 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         let gl = cstr(gl_raw).trim_start_matches(' ');
         if ga && !gl.is_empty() {
             let tok = gl.split([',', ';']).next().unwrap_or("");
-            let reason = if heap.is_null() {
-                "hint"
-            } else {
+            let reason = if let Some(heap) = heap {
                 let mut cbuf = Vec::with_capacity(tok.len() + 1);
                 cbuf.extend_from_slice(tok.as_bytes());
                 cbuf.push(0);
-                cstr(group_reason_cb(heap, index, cbuf.as_ptr().cast::<c_char>()))
+                cstr(sift_cpg_ch_grp_reason(heap, index, cbuf.as_ptr().cast::<c_char>()))
+            } else {
+                "hint"
             };
             let _ = write!(nm, " (second order by {tok}: {reason})");
         }
@@ -155,13 +153,11 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
     mcxt: *mut HostMemCtx,
-    index: *mut HostRel,
+    index: &HostRel,
     defs: *const SiftColDef,
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
     explicit_opt: bool,
-    leaf_name_cb: unsafe fn(index: *mut HostRel, def: *const SiftColDef) -> *const c_char,
-    chunks_cb: unsafe fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
     out_val: &mut *mut c_char,
     out_cost: &mut *mut c_char,
     out_minor: &mut c_int,
@@ -173,7 +169,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
             if s.gord_rows <= 0.0 {
                 continue;
             }
-            let nm = cstr(leaf_name_cb(index, defs.add(c)));
+            let nm = cstr(sift_cpg_ch_leaf_name(index, defs.add(c)));
             if !out.is_empty() {
                 out.push_str(", ");
             }
@@ -182,7 +178,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
             }
             if s.gord_compact_blocks > 0.0 {
                 any = true;
-                let cc = chunks_cb(index, c as i32, SIFT_CGORD_COMPACT, true) as f64;
+                let cc = sift_cpg_ch_chunks(index, c as i32, SIFT_CGORD_COMPACT, true) as f64;
                 let _ = write!(out, "{nm} compact in {:.0}% of chunks", 100.0 * cc / s.gord_chunks);
             } else {
                 let _ = write!(out, "{nm} exact");

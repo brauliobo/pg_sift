@@ -7,9 +7,7 @@ use crate::build::choices_orch::{
     sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
 };
 use crate::build::pg::choices_par;
-use crate::build::pg::choices_par::{
-    sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
-};
+use crate::build::pg::choices_par::sift_cpg_ch_help_row;
 use crate::build::ranges::sift_rs_col_volatile_name;
 use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
@@ -37,8 +35,8 @@ struct FoundItem {
     value: CString,
     cost: Option<CString>,
 }
-struct DeriveState {
-    index: *mut HostRel,
+struct DeriveState<'a> {
+    index: &'a HostRel,
     kinds: c_int,
     mcxt: *mut HostMemCtx,
     rows_ptr: *const SiftMsgRowC,
@@ -50,7 +48,7 @@ struct DeriveState {
     minor_choice: *const c_char,
     out: Vec<FoundItem>,
 }
-impl DeriveState {
+impl DeriveState<'_> {
     fn msg_row(&self, id: &CStr) -> Result<*const SiftMsgRowC, SiftError> {
         let r = unsafe { sift_rs_ch_find_msg_row(self.rows_ptr, self.nrows, id.as_ptr()) };
         if r.is_null() {
@@ -83,7 +81,7 @@ impl DeriveState {
     }
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
-            self.ls = choices_par::invalidate_and_stats(unsafe { &*self.index })?;
+            self.ls = choices_par::invalidate_and_stats(self.index)?;
         }
         Ok(self.ls)
     }
@@ -94,7 +92,7 @@ impl DeriveState {
             2 => 6,
             _ => 8,
         };
-        unsafe { crate::root::pg_callbacks::opt_str(self.index, w) }
+        unsafe { crate::root::pg_callbacks::opt_str(self.index.as_ptr(), w) }
     }
 }
 fn after_auto(opt: *const c_char) -> Option<*const c_char> {
@@ -107,7 +105,7 @@ unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *cons
     if ctx.is_null() || id.is_null() {
         return;
     }
-    let (d, id_c) = unsafe { (&mut *ctx.cast::<DeriveState>(), CStr::from_ptr(id)) };
+    let (d, id_c) = unsafe { (&mut *ctx.cast::<DeriveState<'_>>(), CStr::from_ptr(id)) };
     let val_c = to_cstring(cstr_opt(val));
     let _ = d.add(id_c, val_c, None);
 }
@@ -119,7 +117,7 @@ fn derive_all(
     unsafe {
         let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index)?;
         let mut d = DeriveState {
-            index: index.as_ptr(),
+            index,
             kinds,
             mcxt,
             rows_ptr,
@@ -204,17 +202,14 @@ fn derive_all(
             let mut minor: c_int = 0;
             if sift_rs_ch_derive_order_arrays(
                 d.mcxt,
-                index.as_ptr(),
-                heap.map_or(ptr::null_mut(), HostRel::as_ptr),
+                index,
+                heap,
                 d.defs_cols,
                 d.defs_ncols,
                 ls,
                 al,
                 ga,
                 gl,
-                sift_cpg_ch_leaf_name,
-                sift_cpg_ch_chunks,
-                sift_cpg_ch_grp_reason,
                 &mut val,
                 &mut cost,
                 &mut minor,
@@ -228,13 +223,11 @@ fn derive_all(
                 let mut lminor: c_int = 0;
                 if sift_rs_ch_derive_order_layout(
                     d.mcxt,
-                    index.as_ptr(),
+                    index,
                     d.defs_cols,
                     d.defs_ncols,
                     ls,
                     explicit_layout,
-                    sift_cpg_ch_leaf_name,
-                    sift_cpg_ch_chunks,
                     &mut lval,
                     &mut lcost,
                     &mut lminor,

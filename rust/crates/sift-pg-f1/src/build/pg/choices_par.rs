@@ -86,8 +86,8 @@ pub unsafe extern "C" fn sift_col_index_ref(index: *mut HostRel) -> *const c_cha
     out
 }
 
-pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: *mut HostRel, def: *const SiftColDef) -> *const c_char {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx, p2: def.cast_mut());
+pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: &HostRel, def: *const SiftColDef) -> *const c_char {
+    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx.as_ptr(), p2: def.cast_mut());
     // SAFETY: calls `sift_col_leaf_name` via `f1_pg_root_hooks.c` op 2, k=6.
     unsafe {
         let _ = r.try_call();
@@ -95,20 +95,16 @@ pub(crate) unsafe fn sift_cpg_ch_leaf_name(idx: *mut HostRel, def: *const SiftCo
     r.p1.cast()
 }
 
-pub(crate) unsafe fn sift_cpg_ch_chunks(idx: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64 {
+pub(crate) unsafe fn sift_cpg_ch_chunks(idx: &HostRel, col: c_int, flags: u32, any: bool) -> u64 {
     // SAFETY: calls `col_gorder_chunks_impl` directly in Rust.
-    unsafe { col_gorder_chunks_impl(idx, col, flags, any) }.map(|v| v as u64).unwrap_or(0)
+    unsafe { col_gorder_chunks_impl(idx.as_ptr(), col, flags, any) }.map(|v| v as u64).unwrap_or(0)
 }
 
-pub(crate) unsafe fn sift_cpg_ch_grp_reason(
-    heap: *mut HostRel,
-    idx: *mut HostRel,
-    col: *const c_char,
-) -> *const c_char {
+pub(crate) unsafe fn sift_cpg_ch_grp_reason(heap: &HostRel, idx: &HostRel, col: *const c_char) -> *const c_char {
     let mut out = ptr::null();
     let mut eb = SiftErrBuf::default();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
-    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_col_group_reason(&*heap, &*idx, col, &mut out)) };
+    let _ = unsafe { crate::guard::run_ffi(&mut eb, || sift_rs_col_group_reason(heap, idx, col, &mut out)) };
     out
 }
 
