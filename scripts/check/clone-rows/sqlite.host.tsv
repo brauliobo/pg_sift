@@ -25,9 +25,6 @@
 1	text	Liveness header counts % dead of % rows.
 1	text	Run sift.merge() on the index to rewrite the segment without
 1	text	Slot % of a table of %.
-1	text	Use PostgreSQL host for compressed column chunks.
-1	text	Use PostgreSQL host for compressed column chunks.
-1	text	Use PostgreSQL host for compressed column chunks.
 1	text	ould not seek temporary spill file
 1	text	out of memory allocating % bytes
 1	text	sift: no shared file sets in this host

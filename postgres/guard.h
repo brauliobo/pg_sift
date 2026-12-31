@@ -9,4 +9,7 @@ extern SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err);
 extern SiftStatus sift_status_report(Relation rel, SiftStatus st, SiftErrBuf *err);
 /* Set while a Rust destructor runs in a reset: it must not call PostgreSQL. */
 extern bool sift_in_destructor;
+#ifdef SIFT_TESTING
+extern SiftStatus sift_test_fail_and_clean_up(SiftErrBuf *err);
+#endif
 #endif

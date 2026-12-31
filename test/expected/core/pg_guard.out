@@ -370,6 +370,25 @@ SELECT sift._test_guard(2) AS usable;
       1
 (1 row)
 
+-- A cleanup that fails while an error is on its way does not take its place, also after a notice.
+SELECT sift._test_guard(47);
+WARNING:  sift: the cleanup of a memory context failed
+DETAIL:  the cleanup failed
+ERROR:  the first error
+DETAIL:  Its detail.
+DO $$ BEGIN RAISE NOTICE 'a notice'; END $$;
+NOTICE:  a notice
+SELECT sift._test_guard(47);
+WARNING:  sift: the cleanup of a memory context failed
+DETAIL:  the cleanup failed
+ERROR:  the first error
+DETAIL:  Its detail.
+SELECT sift._test_guard(2) AS usable;
+ usable 
+--------
+      1
+(1 row)
+
 -- Savepoints.
 CREATE TABLE guarded (id int);
 BEGIN;

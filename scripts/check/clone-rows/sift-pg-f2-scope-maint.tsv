@@ -10,7 +10,6 @@
 15	block	sift_rs_f2a_scope_load_l1_node_state
 10	block	sift_rs_f2a_scube_merge
 11	block	sift_rs_f2a_smonth_get
-14	block	sift_rs_f2b_lz4_pack
 13	block	sift_scope_absorbed_set_cells
 22	block	slc_scan_grp
 11	block	stitch_roots_and_topk
@@ -231,7 +230,6 @@
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
-4	fn	si_append
 10	fn	sift_derived_bind
 12	fn	sift_derived_bound
 9	fn	sift_derived_lock_inputs

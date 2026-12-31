@@ -34,7 +34,6 @@
 11	fn	journal_make_lock_check
 4	fn	leaf_overflow
 8	fn	list_set
-10	fn	new
 8	fn	notice_err
 6	fn	pairs_multiset_index
 5	fn	palloc_array

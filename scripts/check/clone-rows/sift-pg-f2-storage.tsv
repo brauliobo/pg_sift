@@ -234,7 +234,6 @@
 1	const	WIRE_COMPACT
 1	const	WIRE_LEGACY_V2
 1	const	WIRE_SOA
-1	const	ZEROS
 1	const	ZERO_BOUND
 1	const	ZONE_SIZE
 1	const	Z_ALL

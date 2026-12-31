@@ -121,7 +121,6 @@
 5	fn	row_at
 2	fn	seek_upgrade
 3	fn	settle_unlock
-4	fn	si_append
 14	fn	sift_cddir_chain_entries
 9	fn	sift_cddir_cov_page_items
 9	fn	sift_cddir_read_entries

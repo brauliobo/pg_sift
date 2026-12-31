@@ -34,6 +34,7 @@ unsafe extern "C-unwind" {
     static TopTransactionResourceOwner: *mut u8;
     static mut CurrentResourceOwner: *mut u8;
     static mut CurrentMemoryContext: *mut HostMemCtx;
+    fn sift_test_fail_and_clean_up(err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 /// The arguments of `sift._test_guard`: a function to call, its argument, and one that raises.
@@ -632,6 +633,11 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         41 => i64::from(open_relations()?),
         45 => fields_kept(calls),
         46 => i64::from(built_values(calls)?),
+        47 => {
+            // SAFETY: the buffer outlives the call.
+            crate::guard::call_host(|err| unsafe { sift_test_fail_and_clean_up(err) })?;
+            0
+        }
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         27 => i64::from(scan_state(calls.arg as u32)?),
