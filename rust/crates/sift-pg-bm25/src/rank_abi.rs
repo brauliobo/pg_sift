@@ -8,7 +8,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
-pub use sift_bm25::rank_records::CSiftParHit;
+use crate::parallel::Searcher;
+pub use sift_bm25::rank_records::{CSiftParHit, CUnit};
 pub(crate) use sift_bm25::rank_records::{
     LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB,
 };
@@ -20,16 +21,6 @@ pub struct CSiftGroupBounds {
     pub gid: u32,
     pub bound: u8,
     pub blk_bound: [u8; SIFT_BLKS_PER_SB],
-}
-/// C-ABI mirror of `Unit` (stored in DSA shared memory for parallel scans).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUnit {
-    pub seg: c_int,
-    pub gid: u32,
-    pub maxub: f32,
-    pub nblk: c_int,
-    pub ub: [f32; SIFT_BLKS_PER_SB],
 }
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CandIter {
@@ -233,21 +224,32 @@ pub(crate) type VerifyFn = Option<
     ) -> bool,
 >;
 #[derive(Debug)]
+pub enum Units {
+    Own(Vec<CUnit>),
+    Shared(&'static [CUnit]),
+}
+impl Ranker {
+    pub(crate) fn units(&self) -> &[CUnit] {
+        match &self.units {
+            Some(Units::Own(units)) => units,
+            Some(Units::Shared(units)) => units,
+            None => &[],
+        }
+    }
+}
+#[derive(Debug)]
 pub struct Ranker {
     pub plan: *mut CSiftPlan,
     pub verify: VerifyFn,
     pub arg: *mut c_void,
     pub tmpcx: *mut sift_abi::HostMemCtx,
     pub(crate) seg: Vec<RankSeg>,
-    pub unit_own: Vec<CUnit>,
-    pub unit_ptr: *mut CUnit,
-    pub nunit: i64,
-    pub units_built: bool,
+    /// The units of the search, the best first, once something asked for them.
+    pub units: Option<Units>,
     pub windowed: bool,
     pub floor: f32,
     pub deferred: bool,
     pub mode: c_int,
-    pub by_maxub: bool,
     pub(crate) wk: Box<RankWork>,
     pub leafub: Vec<f32>,
     pub ord: Vec<c_int>,
@@ -276,7 +278,7 @@ pub struct Ranker {
     pub complete: bool,
     pub ties: bool,
     pub group_floor: *mut f32,
-    pub par: *mut c_void,
+    pub par: Option<Searcher<'static>>,
     pub par_active: bool,
     pub par_seg: bool,
     pub phrpos: *mut c_void,
@@ -354,14 +356,11 @@ pub(crate) unsafe fn term_blk_bounds(
     *disk
 }
 pub(crate) fn rank_theta_rs(r: &Ranker, tk: &SiftTopK) -> f32 {
-    unsafe {
-        let theta = super::kernels::sift_kern_topk_theta(tk);
-        if r.par_active {
-            let pt = crate::par_api::sift_par_theta(r.par.cast());
-            if pt > theta { pt } else { theta }
-        } else {
-            theta
-        }
+    // SAFETY: `tk` is a live reference.
+    let theta = unsafe { super::kernels::sift_kern_topk_theta(tk) };
+    match r.par {
+        Some(par) if r.par_active && par.board().theta() > theta => par.board().theta(),
+        _ => theta,
     }
 }
 #[inline]

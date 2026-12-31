@@ -4,21 +4,21 @@ use crate::entry::cache_api::{
     HitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish, sift_hitspill_next, sift_hitspill_put,
 };
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
-use crate::eval_abi::{CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan};
+use crate::eval_abi::{CSiftFilter, CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan};
 use crate::eval_api::{
     sift_dir_export, sift_eval_count_grouped, sift_eval_count_ranges, sift_iter_begin, sift_iter_next, sift_plan_docs,
     sift_plan_export, sift_state_open, sift_state_open_dir,
 };
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset, pg_pfree};
+use crate::host::{alloc_typed, pg_mcxt_delete, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aScanStats;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::iter::{sift_iter_end, sift_iter_ranges};
-use crate::par_api::{
-    CSiftPar, sift_par_estimate, sift_par_filter_attach, sift_par_filter_claim, sift_par_filter_publish,
-    sift_par_get_bind, sift_par_init, sift_par_next_range, sift_par_reinit, sift_par_set_bind,
+use crate::parallel::{
+    CSiftPar, sift_par_estimate, sift_par_get_bind, sift_par_init, sift_par_next_range, sift_par_reinit,
+    sift_par_set_bind,
 };
 use crate::phrase_api::{sift_plan_eval_doc, sift_plan_recheck_needed};
 use crate::rank_api::{
@@ -26,6 +26,7 @@ use crate::rank_api::{
     sift_rank_next, sift_rank_parallel, sift_rank_reopen, sift_rank_ties,
 };
 use crate::seg_abi::{CItemPointerData, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::views::FilterView;
 use crate::wbind::scoring::sift_shared_dir;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -126,14 +127,17 @@ pub(crate) unsafe fn cscan_start_op_rs(
         guarded_status(err, || {
             let h = &mut *pg_handles;
             if op == 0 {
-                let par = &mut *h.par_ptr;
-                if par.sh.is_null() {
-                    h.filter = csc_op20(0, |a| a.scan = pg_handles.cast()).state.cast();
-                } else if sift_par_filter_claim(par) {
-                    h.filter = csc_op20(0, |a| a.scan = pg_handles.cast()).state.cast();
-                    sift_par_filter_publish(par, h.filter.cast());
+                let par = (*h.par_ptr).participant();
+                if let Some(par) = par.filter(|par| !par.board().filter.claim()) {
+                    let filter = unwrap_or_raise(alloc_typed::<CSiftFilter>(h.cxt, 1, true, false));
+                    filter.write(unwrap_or_raise(par.filter()));
+                    h.filter = filter.cast();
                 } else {
-                    h.filter = sift_par_filter_attach(par, h.cxt).cast();
+                    h.filter = csc_op20(0, |a| a.scan = pg_handles.cast()).state.cast();
+                    let filter = h.filter.cast::<CSiftFilter>();
+                    if let (Some(par), Some(view)) = (par, FilterView::from_raw(filter)) {
+                        unwrap_or_raise(par.publish_filter(&*filter, &view));
+                    }
                 }
                 *empty_io = h.filter.is_null() || (*h.filter).nsb == 0;
             } else if op == 1 {
@@ -333,7 +337,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                 drop(old);
                 pg_mcxt_delete(tmp.cast());
             } else {
-                let dir = crate::host::unwrap_or_raise(eval_dir_read(h.index));
+                let dir = unwrap_or_raise(eval_dir_read(h.index));
                 let mut len = 0usize;
                 let b = sift_dir_export(dir, &mut len);
                 sift_par_set_bind(par.sh.cast(), par.area.cast(), b.cast(), len);

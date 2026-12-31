@@ -4,8 +4,8 @@ use crate::eval_abi::{
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
-    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, rank_par_units_grow,
-    rank_post_bounds, rank_post_window_seek, term_blk_bounds,
+    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, rank_post_bounds,
+    rank_post_window_seek, term_blk_bounds,
 };
 use crate::seg_abi::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release};
 use core::cmp::Ordering;
@@ -373,7 +373,8 @@ unsafe fn leaf_bounds_list(
         Ok(out)
     }
 }
-pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), SiftError> {
+/// The units of all segments, the best first.
+pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftError> {
     unsafe {
         let p = &*r.plan;
         let nl = p.nleaves as usize;
@@ -459,35 +460,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), Sif
             }
             seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
-        if !r.par.is_null() {
-            let n = collected.len() as i64;
-            if n > 0 {
-                let ptr_out = rank_par_units_grow(r.par, 0, n);
-                sift_pg_base::guard::write_slice(ptr_out, collected.as_ref());
-                r.unit_ptr = ptr_out;
-            } else {
-                r.unit_ptr = ptr::null_mut();
-            }
-            r.nunit = n;
-        } else {
-            r.nunit = collected.len() as i64;
-            r.unit_own = collected;
-            r.unit_ptr = r.unit_own.as_mut_ptr();
-        }
-        r.units_built = true;
+        sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
+        Ok(collected)
     }
-    Ok(())
-}
-pub(crate) unsafe fn rank_sort_units_rs(r: &mut Ranker) -> Result<(), SiftError> {
-    unsafe {
-        if !r.units_built {
-            rank_materialize_units_rs(r)?;
-        }
-        if !r.by_maxub && r.nunit > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
-            sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
-        }
-        r.by_maxub = true;
-    }
-    Ok(())
 }

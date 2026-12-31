@@ -9,12 +9,12 @@ use crate::rank::{
     block_live_rs, block_terms_rs, rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs, term_locate_bound,
 };
 use crate::rank_abi::{
-    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, rank_budget_check, rank_cur_is_at_gid,
+    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_cur_is_at_gid,
     rank_cur_reset_ops, rank_cur_set_or_kids, rank_doc_pass_score, rank_hitspill_begin, rank_hitspill_end,
     rank_hitspill_next_pair, rank_hitspill_put, rank_post_clone, rank_stat_inc, rank_theta_rs, rank_visit_phase,
     rank_work_mem_kb, unit_block_mask, unit_mask_pages,
 };
-use crate::rank_bounds::rank_sort_units_rs;
+use crate::rank_bounds::rank_make_units;
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
 use crate::seg_abi::{
     CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_cur_seek, seg_sr_release,
@@ -486,8 +486,8 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     let key = (u64::from(blk) << 16) | ((slot % SIFT_KERN_SLOTS + 1) as u64);
                     rank_candidate(r, stg, key, val, u.seg)?;
                 }
-                if r.par_active {
-                    crate::par_api::sift_par_raise_theta(r.par.cast(), sift_kern_topk_theta(&raw const stg.tk));
+                if let Some(par) = r.par.filter(|_| r.par_active) {
+                    par.board().raise_theta(sift_kern_topk_theta(&raw const stg.tk));
                 }
             }
             Ok(())
@@ -567,11 +567,13 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Res
             return rank_zero_rs(r, stg);
         }
         rank_wbuf_rs(r, stg)?;
-        if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.by_maxub) {
-            rank_sort_units_rs(r)?;
-            let (nunit, mut u, mut size) = (r.nunit as usize, 0usize, RANK_FIRST_BATCH);
+        if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.units.is_some()) {
+            if r.units.is_none() {
+                r.units = Some(Units::Own(rank_make_units(r)?));
+            }
+            let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
             if u < nunit {
-                let u0 = *r.unit_ptr.add(u);
+                let u0 = r.units()[u];
                 if u0.maxub > sift_kern_topk_theta(&raw const stg.tk) {
                     u += 1;
                     rank_ready_unit(r, stg, &u0)?;
@@ -582,13 +584,13 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Res
                     break;
                 }
                 let theta = sift_kern_topk_theta(&raw const stg.tk);
-                if (*r.unit_ptr.add(u)).maxub <= theta {
+                if r.units()[u].maxub <= theta {
                     break;
                 }
                 let end = (u + size).min(nunit);
                 let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
                 for idx in u..end {
-                    let cur = *r.unit_ptr.add(idx);
+                    let cur = r.units()[idx];
                     if cur.maxub > sift_kern_topk_theta(&raw const stg.tk) {
                         batch.push(cur);
                     } else {
@@ -602,9 +604,7 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Res
                 }
                 size = RANK_BATCH;
             }
-            for idx in u..nunit {
-                (*r.plan).stats.blocks_skipped += i64::from((*r.unit_ptr.add(idx)).nblk);
-            }
+            (*r.plan).stats.blocks_skipped += r.units()[u..].iter().map(|unit| i64::from(unit.nblk)).sum::<i64>();
         } else {
             rank_visit_phase(PHASE_RANK_UNITS_STREAMED);
             let seed = if r.k > 0 { rank_seed_units_rs(r) } else { Vec::new() };

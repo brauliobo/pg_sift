@@ -1,11 +1,12 @@
 use crate::eval_abi::CSiftPlan;
-use crate::host::pg_alloc;
+use crate::host::{pg_alloc, unwrap_or_raise};
+use crate::parallel::CSiftPar;
 use crate::query_api::{check_r3, checked_call};
 use crate::rank::{
     sift_rs_r3_rank_drop, sift_rs_r3_rank_end, sift_rs_r3_rank_group_floor, sift_rs_r3_rank_tied, sift_rs_r3_rank_ties,
 };
 use crate::rank_abi::Ranker;
-use crate::rank_bounds::{sift_rs_r3_rank_begin, sift_rs_r3_rank_parallel};
+use crate::rank_bounds::{rank_parallel, sift_rs_r3_rank_begin};
 use crate::rank_search::{
     sift_rs_r3_rank_dead_tid, sift_rs_r3_rank_feedback, sift_rs_r3_rank_max_score, sift_rs_r3_rank_next,
     sift_rs_r3_rank_reopen,
@@ -13,7 +14,6 @@ use crate::rank_search::{
 use crate::seg_abi::CItemPointerData;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::handles::SiftPar;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Debug)]
@@ -62,8 +62,8 @@ pub unsafe extern "C" fn sift_rank_end(r: *mut RankHandle) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle, par: *mut SiftPar) {
-    unsafe { checked_call(|eb| sift_rs_r3_rank_parallel((*r).rs, par.cast(), eb)) };
+pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle, par: *const CSiftPar) {
+    unwrap_or_raise(unsafe { rank_parallel(&mut *(*r).rs, &*par) });
 }
 pub unsafe extern "C" fn sift_rank_ties(r: *mut RankHandle) {
     unsafe { sift_rs_r3_rank_ties(&mut *(*r).rs) };

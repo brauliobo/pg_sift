@@ -58,7 +58,7 @@ pub mod livestream;
 pub(crate) mod lru_cache;
 pub mod matcher;
 pub mod merge;
-pub mod par_api;
+pub mod parallel;
 #[cfg(feature = "host-pg")]
 pub mod planner_maintenance;
 #[cfg(feature = "host-pg")]

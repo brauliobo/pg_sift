@@ -280,6 +280,7 @@ scan_free(Scan *s)
 	for (int i = 0; i < Min(s->vt->parallel, PAR_MAX); i++)
 		free(s->hits[i]);
 	free(s->hits);
+	sift_par_free(s->par.sh, s->par.area);
 	free(s->nhits);
 	free(s->err);
 	pthread_mutex_destroy(&s->lock);

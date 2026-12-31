@@ -1,11 +1,12 @@
-use super::units::{cand_sb_count_rs, rank_materialize_units_rs, unit_cmp_rs};
+use super::units::{cand_sb_count_rs, rank_make_units};
 use crate::eval_abi::{CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf_ub_weight, eval_posctx_create};
 use crate::host::{alloc_typed, check_interrupts_err, mcxt_create, res_to_status};
 use crate::iter::{seg_cursor_rs, sift_rs_r3_seg_rank_cursor};
+use crate::parallel::CSiftPar;
 use crate::rank_abi::{
     BLK_SLOTS, CUnit, RankSeg, RankWork, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE,
-    SIFT_RM_MAXSCORE_SB, rank_has_live_bounds, rank_limit_batch_leaves, rank_limit_batch_units, rank_note_stream,
-    rank_post_bounds, rank_stat_inc, rank_test_mode, rank_work_mem_kb,
+    SIFT_RM_MAXSCORE_SB, Units, rank_has_live_bounds, rank_limit_batch_leaves, rank_limit_batch_units,
+    rank_note_stream, rank_post_bounds, rank_stat_inc, rank_test_mode, rank_work_mem_kb,
 };
 use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_TERM_INLINE, seg_sr_release};
 use crate::tail::{
@@ -284,11 +285,7 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
         let ns = p.nsegs.max(0) as usize;
         let segs = opt_slice(p.seg, ns);
         r.seg = (0..ns).map(|_| RankSeg::default()).collect();
-        r.unit_own.clear();
-        r.unit_ptr = ptr::null_mut();
-        r.nunit = 0;
-        r.units_built = false;
-        r.by_maxub = false;
+        r.units = None;
         r.windowed = false;
         host_result!(crate::eval::sift_rs_r3_plan_prefetch_blobs(r.plan))?;
         for (s, &seg) in segs.iter().enumerate() {
@@ -335,15 +332,11 @@ pub unsafe fn sift_rs_r3_rank_begin(
                     arg,
                     tmpcx,
                     seg: Vec::new(),
-                    unit_own: Vec::new(),
-                    unit_ptr: ptr::null_mut(),
-                    nunit: 0,
-                    units_built: false,
+                    units: None,
                     windowed: false,
                     floor: f32::NEG_INFINITY,
                     deferred: false,
                     mode: SIFT_RM_BATCH_BMW,
-                    by_maxub: false,
                     wk,
                     leafub: vec![0.0; nl],
                     ord: vec![0; nl],
@@ -372,7 +365,7 @@ pub unsafe fn sift_rs_r3_rank_begin(
                     complete: false,
                     ties: false,
                     group_floor: ptr::null_mut(),
-                    par: ptr::null_mut(),
+                    par: None,
                     par_active: false,
                     par_seg: false,
                     phrpos: ptr::null_mut(),
@@ -406,47 +399,28 @@ pub unsafe fn sift_rs_r3_rank_begin(
         )
     }
 }
-pub unsafe fn sift_rs_r3_rank_parallel(r: *mut Ranker, par: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        res_to_status(
-            (|| -> Result<(), SiftError> {
-                let r = &mut *r;
-                let p = &*r.plan;
-                if p.complement {
-                    r.par = par;
-                    crate::par_api::sift_par_attach(par.cast());
-                    if crate::par_api::sift_par_units_claim(par.cast()) {
-                        crate::par_api::sift_par_units_publish(par.cast(), 0);
-                    } else {
-                        crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit);
-                    }
-                    return Ok(());
-                }
-                if r.deferred {
-                    rank_widen_rs(r, f32::NEG_INFINITY)?;
-                }
-                r.par = par;
-                crate::par_api::sift_par_attach(par.cast());
-                let f21 = p.nsegs > 0 && !(*(*p.seg)).hdr.is_null() && (*(*p.seg)).entry.format >= SIFT_SEGFMT_F21;
-                if r.windowed || f21 {
-                    r.par_seg = true;
-                    return Ok(());
-                }
-                if crate::par_api::sift_par_units_claim(par.cast()) {
-                    rank_materialize_units_rs(r)?;
-                    if r.nunit > 1 {
-                        let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
-                        sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
-                    }
-                    crate::par_api::sift_par_units_publish(par.cast(), r.nunit);
-                } else {
-                    r.unit_ptr = crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit).cast();
-                    r.units_built = true;
-                }
-                r.by_maxub = true;
-                Ok(())
-            })(),
-            err,
-        )
+/// # Safety
+/// The ranker is live, and the search of `par` outlives it.
+pub(crate) unsafe fn rank_parallel(r: &mut Ranker, par: &CSiftPar) -> Result<(), SiftError> {
+    // SAFETY: the caller's.
+    let Some(mut par) = (unsafe { par.participant() }) else { return Ok(()) };
+    // SAFETY: a ranker keeps its plan.
+    let p = unsafe { &*r.plan };
+    if !p.complement && r.deferred {
+        // SAFETY: as above.
+        unsafe { rank_widen_rs(r, f32::NEG_INFINITY)? };
     }
+    par.attach()?;
+    r.par = Some(par);
+    if p.complement {
+        return Ok(());
+    }
+    // SAFETY: the first of the segments of a live plan.
+    let f21 = p.nsegs > 0 && unsafe { !(**p.seg).hdr.is_null() && (**p.seg).entry.format >= SIFT_SEGFMT_F21 };
+    r.par_seg = r.windowed || f21;
+    if !r.par_seg {
+        // SAFETY: as above.
+        r.units = Some(Units::Shared(par.units(|| unsafe { rank_make_units(r) })?));
+    }
+    Ok(())
 }

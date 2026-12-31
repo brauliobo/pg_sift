@@ -75,11 +75,11 @@ pub unsafe extern "C" fn sift_iter_ranges(
 ) {
     unsafe { sift_pg_bm25::iter::sift_iter_ranges(a0.cast(), a1, a2) }
 }
-pub use sift_pg_bm25::par_api::sift_par_estimate;
+pub use sift_pg_bm25::parallel::sift_par_estimate;
 pub unsafe extern "C" fn sift_par_get_bind(a0: *const SiftPar, a1: *mut usize) -> *const core::ffi::c_void {
-    unsafe { sift_pg_bm25::par_api::sift_par_get_bind(a0.cast(), a1) }
+    unsafe { sift_pg_bm25::parallel::sift_par_get_bind(a0.cast(), a1) }
 }
-pub use sift_pg_bm25::par_api::{sift_par_init, sift_par_reinit, sift_par_set_bind};
+pub use sift_pg_bm25::parallel::{sift_par_init, sift_par_reinit, sift_par_set_bind};
 pub use sift_pg_bm25::pg_b::exports_plan::{
     is_partition, rel_secured, scan_limit, score_exprs, score_outputs, sift_is_score_expr, sift_query_estimate,
     sorted_by_score,

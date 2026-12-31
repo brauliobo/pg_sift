@@ -3,8 +3,7 @@ use super::host::check_interrupts_err;
 use super::kernels::{SiftTopK, sift_kern, sift_kern_topk_theta};
 use super::rank_abi::{
     CUnit, LeafBoundCur, RANK_SEED, RankSeg, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_CONJUNCTIVE, UnitStream,
-    rank_apply_live_bounds, rank_group_bound, rank_par_nplanned, rank_post_window_seek, rank_stat_inc,
-    rank_visit_phase, term_blk_bounds,
+    rank_apply_live_bounds, rank_group_bound, rank_post_window_seek, rank_stat_inc, rank_visit_phase, term_blk_bounds,
 };
 use super::rank_bounds::{
     cand_iter_init_rs, cand_iter_next_rs, cand_sb_count_rs, leaf_bound_at_rs, unit_cmp_rs, unit_make_rs,
@@ -699,7 +698,7 @@ pub(crate) fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
         if nsegs <= 0 {
             return (0, 1);
         }
-        let nplanned = if !r.par.is_null() { rank_par_nplanned(r.par.cast()) } else { 1 };
+        let nplanned = r.par.map_or(1, |par| par.board().planned() as c_int);
         let nchunks = if nsegs < 4 * nplanned { ((4 * nplanned + nsegs - 1) / nsegs).clamp(1, 16) } else { 1 };
         (i64::from(nsegs) * i64::from(nchunks), nchunks)
     }

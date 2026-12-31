@@ -88,9 +88,7 @@ with block-max pruning, SiftQL, evaluator, merge policy) unmodified, against the
   each reader checks inside a read transaction that `count(*)` equals `sift_count`, ranks are ordered, highlights are
   well formed, `LIMIT` is honoured, then the index is integrity-checked.
   - TSan (multi-thread and serialized, 4 readers; one shared connection; parallel scans on): clean after fixing one race
-    in the loader (the global `sqlite3_api`). One benign race inside the unmodified `bm25/parallel.c` is suppressed
-    (`tests/tsan.supp`): the emitting participant reads the attach count without its lock, and a participant that attaches
-    after the work is gone publishes an empty slot.
+    in the loader (the global `sqlite3_api`).
   - ASan+UBSan (stress with parallel scans, both test files, FTS5 differential): clean. The engine's `qsort(NULL, 0, ...)` in
     `sift_rank_begin` trips `-fsanitize=nonnull-attribute`, which the sanitizer build turns off (harmless in glibc).
   - Bugs found by them or by the new tests: the page cache kept deleted-document edits after a rollback; a blob handle kept

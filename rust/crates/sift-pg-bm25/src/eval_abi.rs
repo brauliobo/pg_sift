@@ -168,15 +168,7 @@ pub struct CPhraseCheck {
 }
 
 pub use sift_bm25::eval_wire_types::{CSharedHit, CSiftPlanStats};
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftFilterSB {
-    pub sb: u32,
-    pub row: u32,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
-    pub lossy: [u64; SIFT_PAGEMASK_WORDS],
-}
+pub use sift_bm25::rank_records::CSiftFilterSB;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

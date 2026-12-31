@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 
 use core::ffi::CStr;
-use core::sync::atomic::AtomicU64;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
@@ -17,9 +16,7 @@ use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_ready;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_unpin;
 use sift_pg_core::sys::shm::bm25_cache::{SiftRsSegcacheLookupPinArgs, sift_rs_segcache_lookup_pin};
 use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob, sift_rs_par_estimate,
-    sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task, sift_rs_par_next_units,
-    sift_rs_par_units_claimed,
+    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
 };
 use sift_pg_core::sys::shm::bm25_runs::{
     CRunSample, CSegReadPlan, CTermCut, runs_choose_cuts, sift_rs_merge_term_bytes, sift_rs_run_file_fmt,
@@ -87,36 +84,7 @@ fn bm25_runs_cuts_plan_and_shrink() {
 }
 
 #[test]
-fn bm25_eval_par_and_pg_caches() {
-    assert_eq!(sift_rs_par_morsel_size(100, 4), 6);
-    assert_eq!(sift_rs_par_estimate(128, 32, 3), 256);
-    let next = AtomicU64::new(0);
-    let mut lo = 0u32;
-    let mut hi = 0u32;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(sift_rs_par_next_range(&next, 4, 10, &mut lo, &mut hi));
-        assert_eq!((lo, hi), (0, 4));
-        assert!(sift_rs_par_next_range(&next, 4, 10, &mut lo, &mut hi));
-        assert_eq!((lo, hi), (4, 8));
-        assert!(sift_rs_par_next_range(&next, 4, 10, &mut lo, &mut hi));
-        assert_eq!((lo, hi), (8, 10));
-        assert!(!sift_rs_par_next_range(&next, 4, 10, &mut lo, &mut hi));
-    }
-    let next_u = AtomicU64::new(0);
-    let mut ulo = 0i64;
-    let mut uhi = 0i64;
-    let mut task = 0i64;
-    // SAFETY: valid pointers.
-    unsafe {
-        assert!(sift_rs_par_next_units(&next_u, 2, 10, &mut ulo, &mut uhi));
-        assert_eq!(sift_rs_par_units_claimed(&next_u, 2, 10), uhi);
-        let next_t = AtomicU64::new(0);
-        assert!(sift_rs_par_next_task(&next_t, 1, &mut task));
-        assert_eq!(task, 0);
-        assert!(!sift_rs_par_next_task(&next_t, 1, &mut task));
-    }
-
+fn bm25_leaf_estimates_and_pg_caches() {
     let mut est = CEstimate::default();
     let nterms = [2i32];
     let ldfs = [10u32, 20u32];

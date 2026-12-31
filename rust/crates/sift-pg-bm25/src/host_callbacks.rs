@@ -15,7 +15,7 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<67> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<63> = sift_pg_base::FnTable([
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyzer_config_from_options as *const (),
     crate::analyze_api::sift_analyzer_create as *const (),
@@ -33,15 +33,11 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<67> = sift_pg_base::FnTabl
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::merge::sift_merge_pick as *const (),
     crate::merge::sift_merge_pick_dead as *const (),
-    crate::par_api::sift_par_attach as *const (),
-    crate::par_api::sift_par_collect as *const (),
-    crate::par_api::sift_par_estimate as *const (),
-    crate::par_api::sift_par_finish as *const (),
-    crate::par_api::sift_par_init as *const (),
-    crate::par_api::sift_par_next_units as *const (),
-    crate::par_api::sift_par_publish as *const (),
-    crate::par_api::sift_par_reinit as *const (),
-    crate::par_api::sift_par_set_bind as *const (),
+    crate::parallel::sift_par_estimate as *const (),
+    crate::parallel::sift_par_free as *const (),
+    crate::parallel::sift_par_init as *const (),
+    crate::parallel::sift_par_reinit as *const (),
+    crate::parallel::sift_par_set_bind as *const (),
     crate::eval_api::sift_plan_bind_shared as *const (),
     crate::eval_api::sift_plan_export as *const (),
     crate::posting_tf_api::sift_post_bounds as *const (),

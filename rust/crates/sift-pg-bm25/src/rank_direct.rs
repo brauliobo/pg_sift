@@ -10,13 +10,12 @@ use crate::dispatch::stats::{pg_post_stats_pop, pg_post_stats_push};
 use crate::eval_abi::CSiftPlan;
 use crate::host::{pg_mcxt_current, pg_pfree};
 use crate::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
-use crate::par_api::{CSiftPar, sift_par_units_grow};
 use crate::phrase_api::doc_pass;
 use crate::posting_api::{
     CSiftPostingCursor, sift_post_clone, sift_post_cursor, sift_post_window_bound, sift_post_window_seek,
 };
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_tf};
-use crate::rank_abi::{BlockMask, CSiftGroupBounds, CUnit};
+use crate::rank_abi::{BlockMask, CSiftGroupBounds};
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -218,13 +217,4 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
 #[inline]
 pub(crate) unsafe fn rank_doc_pass_score(plan: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
     unsafe { doc_pass(plan, doc.cast(), score) }
-}
-/* ---- Direct Rust parallel coordination calls ---- */
-#[inline]
-pub(crate) unsafe fn rank_par_nplanned(par: *const CSiftPar) -> c_int {
-    unsafe { crate::dispatch::par::par_nplanned((&*par).sh.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn rank_par_units_grow(par: *mut c_void, cur_n: i64, new_cap: i64) -> *mut CUnit {
-    unsafe { sift_par_units_grow(par.cast(), cur_n, new_cap, core::mem::size_of::<CUnit>()).cast() }
 }

@@ -141,7 +141,7 @@ tsan:
 
 # the stress test on the TSan build: separate connections, one shared connection, with and without parallel scans (2 at a time)
 tsan-run: tsan
-	@tsan_run() { TSAN_OPTIONS="suppressions=$(CURDIR)/tests/tsan.supp exitcode=66" build-tsan/stress -s 10 $$1; }; \
+	@tsan_run() { TSAN_OPTIONS="exitcode=66" build-tsan/stress -s 10 $$1; }; \
 	tsan_run "-m multi -r 4" & p1=$$!; tsan_run "-m serialized -r 4" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
 	tsan_run "-c -r 4" & p1=$$!; tsan_run "-m multi -r 3 -p 3" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
 	tsan_run "-c -r 3 -p 3"

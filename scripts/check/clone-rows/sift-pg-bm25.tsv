@@ -48,7 +48,6 @@
 8	fn	compile_one_regex
 5	fn	count_row
 7	fn	dl_row_rs
-3	fn	dsa_free
 5	fn	ensure_room
 15	fn	epq_next_trampoline
 7	fn	eval_index_k1_b
@@ -68,12 +67,6 @@
 4	fn	node_match
 3	fn	packed_bytes
 4	fn	packed_w_of
-8	fn	par_attach_raw
-9	fn	par_call_emit_try
-8	fn	par_stream_alloc_slot_try
-5	fn	par_stream_consume_chunk
-6	fn	par_stream_mark_eof
-3	fn	par_theta_raise
 2	fn	pg_bulkdelete_stats_add
 8	fn	pg_dir_segs
 8	fn	pg_dir_version
@@ -99,6 +92,7 @@
 8	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
 14	fn	select_gt_scalar_rs
+2	fn	shared
 4	fn	sift_cur_count
 8	fn	sift_cur_gids
 4	fn	sift_cur_peek_pages
@@ -107,8 +101,6 @@
 8	fn	sift_deadkeys_note
 17	fn	sift_eval_pages
 5	fn	sift_inv_spill_fileset
-8	fn	sift_par_needs_stream
-3	fn	sift_par_next_task
 13	fn	sift_plan_bind_bridge
 12	fn	sift_plan_bind_shared
 9	fn	sift_plan_eval_doc
@@ -155,12 +147,10 @@
 7	struct	CSiftEstimate
 7	struct	CSiftFieldDlTrailer
 12	struct	CSiftFilter
-6	struct	CSiftFilterSB
 5	struct	CSiftFstHeader
 5	struct	CSiftGroupBounds
 10	struct	CSiftGroupCounts
 8	struct	CSiftLive2BoundsHdr
-5	struct	CSiftPar
 55	struct	CSiftPlan
 22	struct	CSiftQNode
 6	struct	CSiftQuery
@@ -168,7 +158,6 @@
 15	struct	CSiftSegHeaderData
 7	struct	CSiftSegStats
 14	struct	CSiftSegment
-7	struct	CUnit
 6	struct	CWbufHit
 8	struct	CWbufTfs
 5	struct	EvalMultiRange

@@ -1,9 +1,6 @@
-use sift_abi::handles::SiftAtomicBound;
-use sift_pg_base::sys::pg::ConditionVariable;
 pub mod eval;
 pub mod io;
 pub mod live;
-pub mod par;
 pub mod seg;
 pub mod stats;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -122,7 +119,6 @@ sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErr
 sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p1: *mut sift_abi::ffi::CRelFileLocator, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool, in i1: i64, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void);
 sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, out i1: i64, out u0: u64, out u1: u64, out f0: f64, out f1: f64, in i2: i64);
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
-sift_pg_base::pg_leaf!(Bm25Parallel, sift_bm25_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut c_void, out p1: *mut SiftAtomicBound, out p2: *mut c_void, out p3: *mut ConditionVariable, out p4: *mut u8, out p5: *mut ConditionVariable, out p6: *mut c_void, out p7: *mut ConditionVariable, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64, in i1: i64, out f0: f64);
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg::PgMcxtGuard;
 #[cfg(feature = "host-pg")]
