@@ -10,14 +10,13 @@ use crate::dml::gscan_exec::{
 };
 use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
-use crate::dml::open_table::F1Table;
+use crate::dml::open_table::{F1Table, in_context};
 use crate::dml::scan::{
     sift_rs_f1_scan_close_state, sift_rs_f1_scan_free, sift_rs_f1_scan_in_groups, sift_rs_f1_scan_new,
     sift_rs_f1_scan_next_ver, sift_rs_f1_scan_open_state,
 };
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
 use crate::dml::versions::SegmentVersions;
-use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::table::common::{
@@ -445,21 +444,16 @@ pub(crate) fn scan_next_stored_rs(
 ) -> Result<bool, SiftError> {
     let rel: *mut sift_abi::HostRel = unsafe { rd_at(scan, scan_off::BASE_RS_RD) };
     let rs: *mut c_void = unsafe { rd_at(scan, scan_off::scan(scan_off::SCAN_RS)) };
-    let mut errctx = [0u64; 25];
-    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
-    unsafe { sift_errctx_push(errctx.as_mut_ptr().cast(), relid) };
-    let mut found = false;
-    let res: Result<(), SiftError> = (|| {
+    // SAFETY: the scan keeps its table open.
+    in_context(unsafe { &*rel }, || {
+        let mut found = false;
         unsafe { sift_rs_f1_scan_next_ver(rs.cast(), scan, rv as *mut CSiftTblRowVer, &mut found) }?;
         if found {
             let in_groups = unsafe { sift_rs_f1_scan_in_groups(rs.cast()) };
             rv.tuple = scan_version_tuple_rs(rel, scan.cast(), in_groups, rv)?.cast();
         }
-        Ok(())
-    })();
-    unsafe { sift_errctx_pop(errctx.as_mut_ptr().cast()) };
-    res?;
-    Ok(found)
+        Ok(found)
+    })
 }
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
 pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(

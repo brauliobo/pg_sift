@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_V43};
 use crate::abi::consts::{DEPENDENCY_NORMAL, RELKIND_INDEX};
-use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ParallelBuild, ParallelWorker, RootDescriptor, RootFormat,
     RootOptions,
@@ -12,10 +11,8 @@ use crate::conn::decl::{sift_conn_parse, sift_conn_specs_free};
 use crate::conn::{
     SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG, SIFT_TOMB_TAG_SHIFT, SiftConnSpecC, SiftConnSpecsC, conn_key_tag,
 };
-use crate::host::{
-    sift_catalog, sift_col_int_datum, sift_errctx_pop, sift_errctx_push, sift_keymap_column_refusal, sift_keymap_type,
-    sift_member_hash,
-};
+use crate::dml::open_table::in_context;
+use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, sift_keymap_type, sift_member_hash};
 use crate::leaf::pg;
 use crate::root::am::sift_col_stmt_cid;
 use crate::root::pg_callbacks::{
@@ -35,7 +32,6 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 pub(crate) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(crate) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
 #[repr(C)]
@@ -73,18 +69,14 @@ pub(crate) unsafe fn journal_lineage(index: *mut HostRel) -> Result<u64, SiftErr
     if r.b1 {
         return Ok(r.u64s_1);
     }
-    let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = FromZeros::new_zeroed();
-    unsafe { sift_errctx_push(&mut ctx, im.oid) };
-    let read_res = (|| -> Result<CSiftTombKeys, SiftError> {
+    // SAFETY: the caller passes an open index.
+    let k = in_context(unsafe { &*index }, || {
         let (mut k, _, cov) = unsafe { peek_keys(index)? };
         if !cov {
             k = CSiftTombKeys::default();
         }
         Ok(k)
-    })();
-    unsafe { sift_errctx_pop(&mut ctx) };
-    let k = read_res?;
+    })?;
     let tagatt = (k.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i32;
     let _rset = unsafe {
         pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: index, u64s_0: k.lineage, i32s_2: tagatt, b0: true)

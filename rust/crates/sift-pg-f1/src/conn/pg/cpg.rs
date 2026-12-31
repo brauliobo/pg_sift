@@ -1,6 +1,5 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::consts::{DEPENDENCY_NORMAL, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK};
-use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ParallelBuild, RootArgument, RootDescriptor, RootFormat, RootOptions,
 };
@@ -16,7 +15,7 @@ use crate::conn::pg::io::{
     SiftDependScanC, check_key, conn_children_vec, conn_depend_impl, conn_index_column_impl, conn_rel_info,
     conn_relation_oid_impl, conn_text_impl, has_sift_index, journal_lineage, journal_make, opt_connect, quote_ident,
 };
-use crate::host::{sift_errctx_pop, sift_errctx_push};
+use crate::dml::open_table::in_context;
 use crate::leaf::pg;
 use crate::root::am::flush_held_impl;
 use crate::root::pg_callbacks::{
@@ -40,7 +39,6 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn parent_relations(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -367,7 +365,6 @@ pub(crate) unsafe fn create_journal(
     tag_att: i16,
 ) -> Result<u64, SiftError> {
     let hm = unsafe { rel_meta_info(heap)? };
-    let im = unsafe { rel_meta_info(index)? };
     let mut eb2 = SiftErrBuf::default();
     check_host_st(unsafe { sift_rs_col_drain_writers(hm.oid, SHARE_LOCK, &mut eb2) }, &eb2)?;
     let _rlk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 0, u32s_0: hm.oid).try_run()? };
@@ -381,26 +378,19 @@ pub(crate) unsafe fn create_journal(
     } else {
         0
     };
-    let mut ctx: CErrCtx = FromZeros::new_zeroed();
-    unsafe { sift_errctx_push(&mut ctx, im.oid) };
-    let mk_res = unsafe { journal_make(index, trim, tag_att) };
-    unsafe { sift_errctx_pop(&mut ctx) };
-    mk_res
+    // SAFETY: the caller passes an open index.
+    unsafe { in_context(&*index, || journal_make(index, trim, tag_att)) }
 }
 pub(crate) unsafe fn directory_snapshot(
     index: *mut sift_abi::HostRel,
 ) -> Result<(*mut c_void, *const SiftSegEntry, usize, u32), SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = FromZeros::new_zeroed();
-    unsafe { sift_errctx_push(&mut ctx, im.oid) };
-    let r = (|| -> Result<(*mut c_void, *const SiftSegEntry, usize, u32), SiftError> {
+    // SAFETY: the caller passes an open index.
+    in_context(unsafe { &*index }, || {
         flush_held_impl()?;
         let snap = unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_read(index))? };
         let s = unsafe { &*snap };
         Ok((snap.cast(), unsafe { s.segs_ptr().cast() }, s.nsegs.max(0) as usize, s.meta_u32(700)))
-    })();
-    unsafe { sift_errctx_pop(&mut ctx) };
-    r
+    })
 }
 pub(crate) unsafe fn init_fill_srf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let _r = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()? };

@@ -22,6 +22,7 @@ use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CErrCtx;
+use sift_pg_base::pg::{OnRelation, PgError};
 use sift_pg_base::zero::FromZeros;
 use sift_table_f1::core_gscan_engine::{ChainEndAction, eval_chain_end_step};
 const CHAIN_TRIES: i64 = 1_048_576;
@@ -31,6 +32,16 @@ pub(crate) struct TombStamp {
     pub(crate) xid: u32,
     pub(crate) cid: u32,
     pub(crate) kind: i32,
+}
+/// Runs `f` with `rel` named in the context of its errors.
+pub(crate) fn in_context<R>(rel: &HostRel, f: impl FnOnce() -> Result<R, SiftError>) -> Result<R, SiftError> {
+    let mut context: CErrCtx = FromZeros::new_zeroed();
+    // SAFETY: the context outlives its place on the stack of PostgreSQL, which the second call removes.
+    unsafe { sift_errctx_push((&raw mut context).cast(), sift_r3_host_rel_oid(ptr::from_ref(rel).cast_mut())) };
+    let result = f().on_relation(rel).map_err(|error| PgError::from(error).in_current_context().into());
+    // SAFETY: as above.
+    unsafe { sift_errctx_pop((&raw mut context).cast()) };
+    result
 }
 /// An open table and its cached state.
 #[derive(Debug)]
@@ -68,13 +79,7 @@ impl<'r> F1Table<'r> {
     }
     /// Runs `f` with the table named in the context of its errors.
     pub(crate) fn in_context<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R, SiftError>) -> Result<R, SiftError> {
-        let mut context: CErrCtx = FromZeros::new_zeroed();
-        // SAFETY: the context outlives its place on the stack of PostgreSQL, which the second call removes.
-        unsafe { sift_errctx_push((&raw mut context).cast(), sift_r3_host_rel_oid(self.rel())) };
-        let result = f(self);
-        // SAFETY: as above.
-        unsafe { sift_errctx_pop((&raw mut context).cast()) };
-        result
+        in_context(self.rel, || f(self))
     }
     pub(crate) fn name(&self) -> String {
         rel_name_string(self.rel())

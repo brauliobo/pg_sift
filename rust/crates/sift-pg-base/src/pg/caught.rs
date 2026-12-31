@@ -109,6 +109,12 @@ impl PgError {
         self.edit(|report| report.add_context(context.as_ref()))
     }
 
+    /// Completes the report here, with what the error contexts of PostgreSQL add now. A caught error has them already.
+    #[cold]
+    pub fn in_current_context(self) -> Self {
+        if self.report().is_some() { self } else { self.edit(|_| ()) }
+    }
+
     /// Edits the error as PostgreSQL reports it.
     fn edit(self, change: impl FnOnce(&mut HostReport)) -> Self {
         let report = self.report().cloned().or_else(|| report_of(&self.0, None));

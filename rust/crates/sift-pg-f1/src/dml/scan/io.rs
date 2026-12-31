@@ -10,16 +10,14 @@ use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::CF1ScanIo;
 use crate::dml::scan::exec::{ensure_scan_gscan_rs, scan_copy, scan_store_rs, seg_map_rs};
-use crate::dml::scan::orch::CF1ScanHostOp;
 use crate::dml::scan::reader::{
     sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_scan_find_vblock_seg,
     sift_rs_f1_scan_resolve_ordinal,
 };
 use crate::dml::scan::sift_rs_f1_scan_in_range;
-use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::store::pages::f1_pages;
 use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
-use crate::table::f2::leaf::{Q_REL_OID, heap_freetuple, tbl_q};
+use crate::table::f2::leaf::heap_freetuple;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -34,46 +32,6 @@ unsafe extern "C" {
     static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
     static SnapshotAnyData: c_void;
-}
-fn push_errctx_box(rel: *mut sift_abi::HostRel) -> *mut c_void {
-    let ctx = Box::into_raw(Box::new([0u64; 25]));
-    let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
-    unsafe { sift_errctx_push(ctx.cast(), relid) };
-    ctx.cast()
-}
-fn pop_errctx_box(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe {
-            sift_errctx_pop(p.cast());
-            sift_pg_base::guard::drop_raw_box(p.cast::<[u64; 25]>());
-        }
-    }
-}
-pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
-    match op {
-        1 => {
-            let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
-            let desc: *mut c_void = unsafe { rd_at(io.p1, scan_off::SLOT_DESC) };
-            unsafe { wr_at(io.p0, scan_off::scan(scan_off::SCAN_DESC), desc) };
-            io.p2 = push_errctx_box(rel);
-        }
-        2 => pop_errctx_box(io.p0.cast()),
-        3 => {
-            let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
-            let rowcxt: *mut c_void = unsafe { rd_at(io.p0, scan_off::scan(scan_off::SCAN_ROWCXT)) };
-            io.p1 = rowcxt;
-            io.p2 = push_errctx_box(rel);
-        }
-        4 => {
-            pop_errctx_box(io.p1.cast());
-        }
-        5 => {
-            let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
-            io.p2 = push_errctx_box(rel);
-        }
-        _ => {}
-    }
-    Ok(())
 }
 pub(crate) fn scan_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> Result<(), SiftError> {
     match op {

@@ -1,5 +1,4 @@
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::ParallelBuild;
 use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
@@ -17,7 +16,8 @@ use crate::conn::{
     sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::host::{sift_errctx_pop, sift_errctx_push, sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
+use crate::dml::open_table::in_context;
+use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op};
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tombs_flush_impl;
@@ -41,7 +41,7 @@ use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
 pub(crate) struct ConnWalkHandle {
     cx: *mut HostMemCtx,
-    relid: u32,
+    index: *mut HostRel,
     walk: CSiftTombKeyWalk,
     pages: *mut CSiftJournalWalk,
     mt: SiftMemTrackerC,
@@ -61,10 +61,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
     log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let im = rel_meta_info(index)?;
-        let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_errctx_push(&mut ctx, im.oid);
-        let inner = (|| -> Result<(), SiftError> {
+        in_context(&*index, || {
             let rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap).try_run()?;
             let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s_0, rsi.b0, rsi.b1);
             let next_xid = xid_op(3)?;
@@ -100,9 +97,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
                 *log_out = log_p;
             }
             Ok(())
-        })();
-        sift_errctx_pop(&mut ctx);
-        inner
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_conn_gen_of(
@@ -110,10 +105,8 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
     gen_out: *mut SiftConnGenC,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
-    let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_errctx_push(&mut ctx, im.oid) };
-    let inner = (|| -> Result<(), SiftError> {
+    // SAFETY: the caller passes an open index.
+    in_context(unsafe { &*index }, || {
         tombs_flush_impl()?;
         let (k, n, cov) = unsafe { crate::conn::pg::io::peek_keys(index)? };
         unsafe {
@@ -121,9 +114,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
             *ok_out = cov && k.lineage != 0;
         }
         Ok(())
-    })();
-    unsafe { sift_errctx_pop(&mut ctx) };
-    inner
+    })
 }
 pub(crate) unsafe fn sift_r3_conn_walk_begin(
     index: *mut HostRel,
@@ -135,19 +126,16 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
     walk_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let im = rel_meta_info(index)?;
         let walkcx = mcxt_create(cur_mcxt(), c"sift key journal walk", true)?;
         let mut h = Box::new(ConnWalkHandle {
             cx: walkcx,
-            relid: im.oid,
+            index,
             walk: sift_pg_base::zero::FromZeros::new_zeroed(),
             pages: ptr::null_mut(),
             mt: SiftMemTrackerC::default(),
             i: 0,
         });
-        let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_errctx_push(&mut ctx, im.oid);
-        let inner = (|| -> Result<(), SiftError> {
+        let inner = in_context(&*index, || {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
             let mut eb2 = SiftErrBuf::default();
             if !tags.is_null() || adds {
@@ -166,8 +154,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
                 )?;
             }
             Ok(())
-        })();
-        sift_errctx_pop(&mut ctx);
+        });
         if let Err(e) = inner {
             mcxt_delete(walkcx);
             return Err(e);
@@ -182,17 +169,15 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     has_out: &mut bool,
 ) -> Result<(), SiftError> {
     let h = unsafe { &mut *walk };
-    let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { sift_errctx_push(&mut ctx, h.relid) };
     let mut rec_p = ptr::null();
-    let mut eb2 = SiftErrBuf::default();
-    let st = if !h.pages.is_null() {
-        unsafe { sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut eb2) }
-    } else {
-        unsafe { crate::guard::run_ffi(&mut eb2, || sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p)) }
-    };
-    unsafe { sift_errctx_pop(&mut ctx) };
-    check_host_st(st, &eb2)?;
+    // SAFETY: the index stays open while its journal is walked, and the handle has one of the two walks.
+    in_context(unsafe { &*h.index }, || unsafe {
+        if h.pages.is_null() {
+            return sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p);
+        }
+        let mut damage = SiftErrBuf::default();
+        check_host_st(sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut damage), &damage)
+    })?;
     if rec_p.is_null() {
         *has_out = false;
     } else {

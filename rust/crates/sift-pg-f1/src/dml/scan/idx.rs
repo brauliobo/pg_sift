@@ -4,16 +4,14 @@ use crate::dml::fetch::{BuildRules, IndexedAs};
 use crate::dml::gscan_exec::{GscanState, gscan_want_rs};
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
-use crate::dml::open_table::F1Table;
+use crate::dml::open_table::{F1Table, in_context};
 use crate::dml::scan::exec::{scan_store_rs, sift_tbl_scan_begin, sift_tbl_scan_end};
 use crate::dml::scan::reader::build_verdict;
 use crate::dml::scan::{
     sift_rs_f1_scan_analyze_blk, sift_rs_f1_scan_bitmap_emit, sift_rs_f1_scan_bitmap_page, sift_rs_f1_scan_next_ver,
 };
-use crate::guard::call_host;
-use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::table::common::tbl_pg_val;
-use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
+use crate::table::f2::leaf::tbl_q;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostSnap;
@@ -84,17 +82,12 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
     unsafe {
         let rel: *mut sift_abi::HostRel = rd_at(scan, scan_off::BASE_RS_RD);
         let rs: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS));
-        let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
         tbl_pg_val(rel, || {
             loop {
                 let no_vis = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 4) != 0;
                 let bulk_rows = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 5) as u32;
-                let mut errctx = [0u64; 25];
-                sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let mut found = false;
-                let em = sift_rs_f1_scan_bitmap_emit(rs.cast(), scan.cast(), slot, no_vis, &mut found);
-                sift_errctx_pop(errctx.as_mut_ptr().cast());
-                em?;
+                in_context(&*rel, || sift_rs_f1_scan_bitmap_emit(rs.cast(), scan.cast(), slot, no_vis, &mut found))?;
                 if found {
                     return Ok(true);
                 }
@@ -107,15 +100,10 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 let lossy = it.lossy;
                 let rc = it.recheck;
                 let n = it.count;
-                sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let (rows, count) = if lossy { (ptr::null(), -1) } else { (offsets.as_ptr(), n) };
-                let pg = call_host(|eb| {
-                    crate::guard::run_ffi(eb, || {
-                        sift_rs_f1_scan_bitmap_page(rs.cast(), scan.cast(), blk, rows, count, true, bulk_rows, no_vis)
-                    })
-                });
-                sift_errctx_pop(errctx.as_mut_ptr().cast());
-                pg?;
+                in_context(&*rel, || {
+                    sift_rs_f1_scan_bitmap_page(rs.cast(), scan.cast(), blk, rows, count, true, bulk_rows, no_vis)
+                })?;
                 if lossy {
                     *lossy_pages += 1;
                 } else {
