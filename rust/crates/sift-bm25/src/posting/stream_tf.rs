@@ -41,7 +41,12 @@ impl PostStreamState {
     ) -> Result<CListRestart, SiftError> {
         let mut raw = [0u8; 24];
         read_meta(host, self.list_restarts + u64::from(idx) * 24, &mut raw)?;
-        Ok(decode_list_restart(&raw))
+        let restart = decode_list_restart(&raw);
+        let in_blocks = (self.list_head_len..=self.codec_len).contains(&restart.codec_off);
+        if !in_blocks || restart.prev_key >> self.list_ob > u64::from(u32::MAX) {
+            return Err(corrupt_blob(self.post_off));
+        }
+        Ok(restart)
     }
 
     pub fn load_list_spans<H: PostStreamHost>(

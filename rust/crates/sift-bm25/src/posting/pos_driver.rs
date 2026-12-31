@@ -332,19 +332,19 @@ impl PosCache {
             return Ok(());
         }
         let recs = meta.recs_len();
-        let ckpt = meta.read_ckpts(host, rank >> SIFT_POS_SHIFT, 1)?[0];
-        let off = ckpt;
+        let off = meta.read_ckpts(host, rank >> SIFT_POS_SHIFT, 1)?[0];
+        let left = recs.checked_sub(off).ok_or_else(|| corrupt_pos(meta.post_off))?;
         let skip = rank & ((SIFT_POS_EVERY as u32) - 1);
         let mut want = 512usize;
         loop {
-            let req = want.min((recs - off) as usize);
+            let req = want.min(left as usize);
             let slice = self.win.ensure(host, meta, off, req)?;
             if let Some((roff, rlen, n)) = pos_find_record(slice, skip) {
                 out.resize(n as usize, 0);
                 pos_decode_into(&slice[roff..roff + rlen], out);
                 return Ok(());
             }
-            if (slice.len() as u64) >= recs - off {
+            if (slice.len() as u64) >= left {
                 return Err(corrupt_pos(meta.post_off));
             }
             want = want.saturating_mul(2);
