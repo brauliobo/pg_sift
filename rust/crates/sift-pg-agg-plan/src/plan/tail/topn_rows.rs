@@ -31,6 +31,7 @@ use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
+use crate::plan::order::jsonb::json_cast_order_ok_impl;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
@@ -255,8 +256,7 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
         && rows_served(p)?
         && (!crate::plan::qual::jsonb::eval::json_type_clash((&raw const ap.spec))?
             || agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut()))
-        && (crate::plan::order::jsonb::json_cast_order_ok_impl(p.cast())?
-            || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
+        && (unsafe { json_cast_order_ok_impl(ap) }? || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
 }
 pub fn rows_index_price_impl(
     root: *mut sift_abi::PgNode,

@@ -502,7 +502,8 @@ pub fn group_exprs_of(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::plan::pb::core::group_exprs_of_rs(a.cast())
 }
 pub fn json_cast_order_ok(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::order::jsonb::json_cast_order_ok_impl(a.cast())?))
+    // SAFETY: `a` is a live `CAggPlan`.
+    Ok(u64::from(unsafe { crate::plan::order::jsonb::json_cast_order_ok_impl(&*a.cast())? }))
 }
 pub fn two_dead_left_dim(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(i64::from(crate::plan::unnest::cells::two_dead::two_dead_left_dim_impl(a.cast())?) as u64)

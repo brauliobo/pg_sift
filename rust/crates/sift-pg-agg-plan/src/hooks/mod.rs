@@ -69,7 +69,6 @@ pub use crate::hooks::exec_window::*;
 pub use crate::hooks::pg::*;
 pub use crate::hooks::sys::crt::*;
 pub use crate::hooks::sys::crt_host::*;
-pub use crate::hooks::sys::crt_osa::*;
 pub use crate::hooks::sys::csys::*;
 pub use crate::hooks::sys::maint::*;
 pub use crate::hooks::sys::root::*;

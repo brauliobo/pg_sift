@@ -251,7 +251,7 @@ pub fn compile_on_impl(
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
         } else if crate::plan::qual::jsonb::eval::json_type_clash(&raw const ap.spec)? {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
-        } else if !crate::plan::order::jsonb::json_cast_order_ok_impl(ptr::from_mut(ap).cast())? {
+        } else if !unsafe { crate::plan::order::jsonb::json_cast_order_ok_impl(ap) }? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())
         } else {
             true

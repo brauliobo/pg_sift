@@ -58,15 +58,18 @@ fn buf_limit(td: &SiftTDigest) -> u32 {
     let lim = (td.compression * 5.0) as u32;
     lim.max(TDIGEST_BUF_MIN as u32)
 }
-fn ensure_cents(td: &mut SiftTDigest, need: u32) {
+unsafe fn ensure_cents(td: &mut SiftTDigest, need: u32) {
+    // SAFETY: caller guarantees `td.cxt` and `td.cents[..td.cap_cents]` are valid.
     unsafe { host_regrow_in(td.cxt, &mut td.cents, td.ncents, &mut td.cap_cents, need, 64) };
 }
-fn ensure_buf(td: &mut SiftTDigest, need: u32) {
+unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) {
+    // SAFETY: caller guarantees `td.cxt` and `td.buf[..td.cap_buf]` are valid.
     unsafe {
         host_regrow_in(td.cxt, &mut td.buf, td.nbuf, &mut td.cap_buf, need, TDIGEST_BUF_MIN as u32);
     }
 }
-fn load_tdigest(td: &SiftTDigest) -> TDigest {
+unsafe fn load_tdigest(td: &SiftTDigest) -> TDigest {
+    // SAFETY: caller guarantees `td.cents[..td.ncents]` and `td.buf[..td.nbuf]` are initialized.
     let (cents_s, buf_s) = unsafe { (c_slice(td.cents, td.ncents as usize), c_slice(td.buf, td.nbuf as usize)) };
     let cents = cents_s.iter().map(|c| TDigestCentroid { mean: c.mean, weight: c.weight }).collect();
     TDigest::from_raw(FromRawArgs {
@@ -81,7 +84,8 @@ fn load_tdigest(td: &SiftTDigest) -> TDigest {
         buf: buf_s.to_vec(),
     })
 }
-fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
+unsafe fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
+    // SAFETY: caller guarantees `td` buffers and memory context are valid.
     unsafe {
         td.compression = src.compression();
         td.total_weight = src.total_weight();
@@ -118,15 +122,19 @@ fn store_tdigest(td: &mut SiftTDigest, src: &TDigest) {
         }
     }
 }
-fn compress_in_place(t: &mut SiftTDigest) {
+unsafe fn compress_in_place(t: &mut SiftTDigest) {
     if (t.nbuf == 0 && t.ncents <= (t.compression * 1.5) as u32) || (t.ncents == 0 && t.nbuf == 0) {
         return;
     }
-    let mut rs = load_tdigest(t);
-    rs.compress();
-    store_tdigest(t, &rs);
+    // SAFETY: caller guarantees `t` buffers and memory context are valid.
+    unsafe {
+        let mut rs = load_tdigest(t);
+        rs.compress();
+        store_tdigest(t, &rs);
+    }
 }
-fn add_one(t: &mut SiftTDigest, x: f64) {
+unsafe fn add_one(t: &mut SiftTDigest, x: f64) {
+    // SAFETY: caller guarantees `t` buffers and memory context are valid.
     unsafe {
         let mut meta = t.meta();
         if meta.record_special(x) {
@@ -196,8 +204,11 @@ pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
     }
 }
 pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
-    if let Some(t) = unsafe { td.as_mut() } {
-        add_one(t, x);
+    // SAFETY: caller guarantees `td` is null or an initialized `SiftTDigest`.
+    unsafe {
+        if let Some(t) = td.as_mut() {
+            add_one(t, x);
+        }
     }
 }
 pub unsafe extern "C" fn sift_tdigest_add_batch_f64(td: *mut SiftTDigest, vals: *const f64, valid: *const u64, n: u16) {
@@ -277,13 +288,16 @@ pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 
     }
 }
 pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
-    let Some(t) = (unsafe { td.as_mut() }) else {
-        return 0;
-    };
-    if t.nbuf > 0 {
-        compress_in_place(t);
+    // SAFETY: caller guarantees `td` is null or an initialized `SiftTDigest`.
+    unsafe {
+        let Some(t) = td.as_mut() else {
+            return 0;
+        };
+        if t.nbuf > 0 {
+            compress_in_place(t);
+        }
+        TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
     }
-    TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
 }
 pub unsafe extern "C" fn sift_tdigest_encode(td: *mut SiftTDigest, dst: *mut u8, cap: usize) -> usize {
     unsafe {

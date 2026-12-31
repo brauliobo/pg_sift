@@ -135,7 +135,8 @@ pub fn copy_transition_value(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Resul
 pub fn reset_mode_table(a0: *mut PgNode) -> Result<(), SiftError> {
     let md = fd_ptr(a0, FD_AGGGENAGG_MODE);
     if !md.is_null() {
-        mode_free_res(md.cast());
+        // SAFETY: `md` was stored by `open_mode_table` from `agg_mode_new`.
+        unsafe { mode_free_res(md.cast()) };
     }
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, ptr::null_mut::<PgNode>());
     fd_set_ptr(a0, FD_AGGGENAGG_MODE, ptr::null_mut::<PgNode>());
@@ -330,7 +331,8 @@ pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError
     Ok(())
 }
 pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(mode_take_count_res(a0, (a1 as usize as u64) as u32, a2 as usize, 1)?))
+    // SAFETY: `a0` is a live `AggGenAgg` holding a mode handle from `open_mode_table`.
+    Ok(u64::from(unsafe { mode_take_count_res(a0, (a1 as usize as u64) as u32, a2 as usize, 1)? }))
 }
 pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
     unsafe { agg_mode_finish(a0.cast(), a1.cast(), crate::pg::u64_ptr(a2), a3 as u32) }

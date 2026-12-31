@@ -1,122 +1,91 @@
 use crate::c::sift_host_log;
-use crate::hooks::{
-    osa_mode_canonical_f8, osa_mode_count_run, osa_mode_countable, osa_mode_drop_inner, osa_mode_finish_run,
-    osa_mode_new_inner, osa_mode_spill_run, osa_ship_drop_inner, osa_ship_new_inner, osa_ship_note_pair_inner,
-    osa_ship_pos_get_inner, osa_ship_pos_set_inner, osa_ship_take_hdr_inner, sift_cache_cx_bytes,
-};
+use crate::hooks::sift_cache_cx_bytes;
 use crate::plan::node::ca;
 use crate::plan::node::{FLOAT8OID, pg_free, pg_mcxt_create, rs_void};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::acc::Acc;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_col_am::osa::{ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, SpillPos};
-use sift_pg_core::sys::crt::osa_order::{
-    OSA_MODE_CMP, OSA_MODE_COPY, OSA_MODE_EQ, OSA_MODE_HASH, OSA_MODE_INTR, OSA_MODE_KEEP, OSA_MODE_MEM, OSA_MODE_SPILL,
-};
 
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
 
 /* ---- 7. OSA mode & ship (agg/osa/{mode,ship}.h) ---- */
 
-#[derive(Debug)]
-struct ModeTbl(*mut sift_abi::PgNode);
-
-impl Drop for ModeTbl {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` was created by `osa_mode_new_inner` and is uniquely owned here.
-            unsafe { osa_mode_drop_inner(self.0.cast()) };
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct RsAggMode {
+#[derive(Copy, Clone, Debug)]
+struct ModeMeta {
     cx: *mut HostMemCtx,
     typid: u32,
     typlen: i16,
     typbyval: bool,
     order: *mut sift_abi::PgNode,
-    tbl: ModeTbl,
 }
 
-struct ModeCbCtx<'a> {
-    m: &'a RsAggMode,
+impl ModeMeta {
+    #[inline]
+    fn canonical(&self, v: u64) -> u64 {
+        if self.typid == FLOAT8OID { mode_canonical_f8(v) } else { v }
+    }
+}
+
+#[derive(Debug)]
+pub struct RsAggMode {
+    meta: ModeMeta,
+    tbl: ModeTable,
+}
+
+struct ModeCtx<'a> {
+    meta: ModeMeta,
     agen: *mut sift_abi::PgNode,
     ga: *mut sift_abi::PgNode,
     accs: &'a [*mut Acc],
 }
 
-#[inline]
-fn mode_canonical(m: &RsAggMode, v: usize) -> usize {
-    if m.typid != FLOAT8OID {
-        return v;
+impl ModeHost for ModeCtx<'_> {
+    fn pair_hash(&mut self, sid: u32, value: u64) -> Result<u32, SiftError> {
+        let m = &self.meta;
+        Ok(ca::image_hash(m.typbyval, i32::from(m.typlen), m.canonical(value), sid)? as u32)
     }
-    osa_mode_canonical_f8(v as u64) as usize
-}
 
-unsafe extern "C" fn mode_cb(
-    arg: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `osa_mode_*_run` passes `&ModeCbCtx` live for the call and writable `out`/`err`.
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let ctx = &*arg.cast::<ModeCbCtx<'_>>();
-            let (m, mut res) = (ctx.m, 0u64);
-            match op {
-                OSA_MODE_HASH => {
-                    res = ca::image_hash(
-                        m.typbyval,
-                        i32::from(m.typlen),
-                        mode_canonical(m, b as usize) as u64,
-                        a as u32,
-                    )?;
-                }
-                OSA_MODE_EQ => {
-                    res = ca::image_eq(
-                        m.typbyval,
-                        i32::from(m.typlen),
-                        mode_canonical(m, a as usize) as u64,
-                        mode_canonical(m, b as usize) as u64,
-                    )?;
-                }
-                OSA_MODE_COPY => {
-                    res = McxtRef::from_raw(m.cx)
-                        .switch(|| crate::plan::node::direct::datum_copy(a, m.typbyval, m.typlen))?;
-                }
-                OSA_MODE_MEM => {
-                    res = sift_cache_cx_bytes(m.cx) as u64;
-                }
-                OSA_MODE_CMP => {
-                    res = i64::from(ca::compare(m.order, a, b)?) as u64;
-                }
-                OSA_MODE_INTR => {
-                    sift_pg_base::pg::check_interrupts()?;
-                }
-                OSA_MODE_SPILL => {
-                    ca::weighted(false, c, ctx.ga, b, a as u32)?;
-                }
-                OSA_MODE_KEEP => {
-                    let acc = ctx.accs[a as usize];
-                    ca::keep(ctx.agen, ctx.ga, acc.cast(), b)?;
-                }
-                _ => {}
-            }
-            *out = res;
-            Ok(())
-        })
+    fn same_value(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
+        let m = &self.meta;
+        Ok(ca::image_eq(m.typbyval, i32::from(m.typlen), m.canonical(a), m.canonical(b))? != 0)
+    }
+
+    fn copy_value(&mut self, value: u64) -> Result<u64, SiftError> {
+        let m = &self.meta;
+        // SAFETY: `m.cx` is the live child memory context created in `agg_mode_new`.
+        unsafe { McxtRef::from_raw(m.cx) }.switch(|| crate::plan::node::direct::datum_copy(value, m.typbyval, m.typlen))
+    }
+
+    fn cx_mem_bytes(&mut self) -> Result<u64, SiftError> {
+        // SAFETY: `self.meta.cx` is the live mode memory context.
+        Ok(unsafe { sift_cache_cx_bytes(self.meta.cx) } as u64)
+    }
+
+    fn cmp_value(&mut self, a: u64, b: u64) -> Result<i32, SiftError> {
+        ca::compare(self.meta.order, a, b)
+    }
+
+    fn check_interrupts(&mut self) -> Result<(), SiftError> {
+        sift_pg_base::pg::check_interrupts()
+    }
+
+    fn spill_entry(&mut self, sid: u32, value: u64, count: i64) -> Result<(), SiftError> {
+        ca::weighted(false, count, self.ga, value, sid)?;
+        Ok(())
+    }
+
+    fn keep_result(&mut self, sid: u32, value: u64) -> Result<(), SiftError> {
+        let acc = self.accs[sid as usize];
+        ca::keep(self.agen, self.ga, acc.cast(), value)?;
+        Ok(())
     }
 }
 
@@ -136,19 +105,19 @@ pub unsafe fn agg_mode_new(
     let (typid, collid, sortop) = (info.oid2, info.oid3, info.oid4);
     let tc = ca::type_info(typid, ptr::null_mut(), ptr::null_mut())?;
     let dc = ca::column_op(1, 0, 0, collid, 0, 0)?;
-    if !osa_mode_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
+    if !mode_type_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
         return Ok(ptr::null_mut());
     }
     let mcx = pg_mcxt_create(0, cx, c"sift agg mode")?;
     let ss = ca::sort_support(cx.cast(), collid, sortop)?;
-    let tbl = ModeTbl(osa_mode_new_inner(mem_kb).cast());
-    let mode = RsAggMode { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss, tbl };
+    let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss };
+    let mode = RsAggMode { meta, tbl: ModeTable::new(mem_kb) };
     // SAFETY: `mcx` is a freshly created live child memory context of `cx`.
     let owned = unsafe { McxtRef::from_raw(mcx) }.own(mode)?;
     Ok(owned.as_opaque().cast())
 }
 
-pub fn mode_free_res(m: *mut RsAggMode) {
+pub unsafe fn mode_free_res(m: *mut RsAggMode) {
     if m.is_null() {
         return;
     }
@@ -157,7 +126,7 @@ pub fn mode_free_res(m: *mut RsAggMode) {
         if let Ok(owned) = PgOwned::<RsAggMode>::from_opaque(m.cast())
             && let Some(mode) = owned.take()
         {
-            let cx = mode.cx;
+            let cx = mode.meta.cx;
             drop(mode);
             sift_r3_mcxt_delete(cx);
         }
@@ -171,8 +140,8 @@ unsafe fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         {
             let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
             let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-            let mut ctx = ModeCbCtx { m, agen: ptr::null_mut(), ga, accs: &[] };
-            osa_mode_spill_run(m.tbl.0.cast(), (&raw mut ctx).cast(), mode_cb)?;
+            let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga, accs: &[] };
+            m.tbl.spill(&mut ctx)?;
         }
         mode_free_res(raw.cast());
     }
@@ -180,16 +149,19 @@ unsafe fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn mode_take_count_res(ga: *mut sift_abi::PgNode, sid: u32, value: usize, count: i64) -> Result<bool, SiftError> {
+pub unsafe fn mode_take_count_res(
+    ga: *mut sift_abi::PgNode,
+    sid: u32,
+    value: usize,
+    count: i64,
+) -> Result<bool, SiftError> {
     let raw = ga_mode_info(ga.cast())?.arg1;
     // SAFETY: `raw` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`).
     let kept = unsafe {
         let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-        let mut ctx = ModeCbCtx { m, agen: ptr::null_mut(), ga, accs: &[] };
-        let mut kept = false;
-        osa_mode_count_run(m.tbl.0.cast(), (&raw mut ctx).cast(), mode_cb, sid, value as u64, count, &mut kept)?;
-        kept
+        let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga, accs: &[] };
+        m.tbl.count_pair(&mut ctx, sid, value as u64, count)?
     };
     if kept {
         return Ok(true);
@@ -213,8 +185,8 @@ pub unsafe fn agg_mode_finish(
     unsafe {
         let mut owned = PgOwned::<RsAggMode>::from_opaque(info.arg1.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-        let mut ctx = ModeCbCtx { m, agen: agen.cast(), ga: ga.cast(), accs: opt_slice(accs, nsid as usize) };
-        osa_mode_finish_run(m.tbl.0.cast(), (&raw mut ctx).cast(), mode_cb, nsid)
+        let mut ctx = ModeCtx { meta: m.meta, agen: agen.cast(), ga: ga.cast(), accs: opt_slice(accs, nsid as usize) };
+        m.tbl.finish(&mut ctx, nsid)
     }
 }
 
@@ -228,24 +200,12 @@ struct PairHead {
 sift_abi::record!(PairHead { count: i64, len: u32 });
 
 #[derive(Debug)]
-struct ShipState(*mut sift_abi::PgNode);
-
-impl Drop for ShipState {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` was created by `osa_ship_new_inner` and is uniquely owned here.
-            unsafe { osa_ship_drop_inner(self.0.cast()) };
-        }
-    }
-}
-
-#[derive(Debug)]
 struct RsOsaHeld {
     cx: *mut HostMemCtx,
     pairs: SpillFile,
     typlen: i16,
     typbyval: bool,
-    rs: ShipState,
+    rs: OsaShipState,
 }
 
 pub(crate) fn osa_shippable(a: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -258,11 +218,9 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value
         rs_void(|| {
             let mut owned = PgOwned::<RsOsaHeld>::from_opaque(arg)?;
             let h = owned.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
-            let mut need_tell = false;
-            osa_ship_note_pair_inner(h.rs.0.cast(), sid, &mut need_tell);
-            if need_tell {
+            if h.rs.note_pair_start(sid) {
                 let pos = h.pairs.position()?;
-                osa_ship_pos_set_inner(h.rs.0.cast(), sid, pos.part, pos.at, 0, false);
+                h.rs.set_pos(sid, pos.part, pos.at, None);
             }
             let (buf_p, _, len) = ca::serialize(h.typbyval, ptr::null_mut(), i32::from(h.typlen), value as u64, 2)?;
             let buf = buf_p.cast::<u8>();
@@ -292,9 +250,16 @@ pub(crate) unsafe fn osa_hold_impl(
         let cx_ref = McxtRef::from_raw(cx);
         cx_ref.switch(|| -> Result<(), SiftError> {
             let pairs = SpillFile::for_query()?;
-            let rs = ShipState(osa_ship_new_inner(nsid).cast());
             let tc = ca::type_info(info.oid2, ptr::null_mut(), ptr::null_mut())?;
-            let h = cx_ref.own(RsOsaHeld { cx, pairs, typlen: tc.index0 as i16, typbyval: tc.flag2, rs })?.as_opaque();
+            let h = cx_ref
+                .own(RsOsaHeld {
+                    cx,
+                    pairs,
+                    typlen: tc.index0 as i16,
+                    typbyval: tc.flag2,
+                    rs: OsaShipState::new(nsid),
+                })?
+                .as_opaque();
             crate::plan::node::snapshot::hold_pairs(ga.cast(), h.cast())?;
             if !info.arg1.is_null() {
                 mode_spill_res(ga.cast())?;
@@ -320,8 +285,8 @@ pub unsafe fn agg_osa_put(
         let mut owned = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())?;
         let h = owned.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
         let header = (*buf).len;
-        let (mut file, mut off, mut left) = (0i32, 0i64, 0u64);
-        if !osa_ship_pos_get_inner(h.rs.0.cast(), sid, &mut file, &mut off, &mut left) {
+        let (file, off, mut left) = h.rs.get_pos(sid);
+        if left == 0 {
             (*out).v1 = 0;
             return Ok(false);
         }
@@ -345,7 +310,7 @@ pub unsafe fn agg_osa_put(
             }
         }
         let pos = h.pairs.position()?;
-        osa_ship_pos_set_inner(h.rs.0.cast(), sid, pos.part, pos.at, left, true);
+        h.rs.set_pos(sid, pos.part, pos.at, Some(left));
         let dst = (*buf).buf.add(header);
         sift_pg_base::guard::copy_opt(npairs.to_ne_bytes().as_ptr(), dst, 4);
         (*out).v1 = 1;
@@ -364,9 +329,15 @@ pub unsafe fn agg_osa_take(
         let info = ga_mode_info(ga)?;
         let ginfo = ca::gen_info(true, 0, agen.cast(), ptr::null_mut(), 0)?;
         let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
+        let hdr = opt_slice(tail.cast::<u8>(), 4);
+        let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
         let mut v1 = (*dst).v1 as u64;
-        let (mut nsid, mut sid) = (info.oid5, 0u32);
-        let npairs = osa_ship_take_hdr_inner(opt_slice(tail.cast::<u8>(), 4), &mut v1, &mut nsid, &mut sid);
+        let mut nsid = info.oid5;
+        if npairs > 0 && v1 == 0 {
+            nsid = nsid.wrapping_add(1);
+            v1 = u64::from(nsid);
+        }
+        let sid = v1.saturating_sub(1) as u32;
         (*dst).v1 = v1 as i64;
         ca::gen_info(false, 4, ga.cast(), ptr::null_mut(), nsid)?;
         tail = tail.add(4);
