@@ -140,7 +140,6 @@
 2	fn	db_worker_count_raw
 2	fn	def_arrlen_lane
 6	fn	def_is_image
-9	fn	def_shape
 12	fn	default
 15	fn	default
 11	fn	from

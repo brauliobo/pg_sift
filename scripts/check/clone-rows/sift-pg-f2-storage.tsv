@@ -257,7 +257,6 @@
 11	fn	chunk_cc_open_impl
 4	fn	chunk_row_valid
 6	fn	claim_held
-6	fn	col_def_shape
 9	fn	col_def_shape_lane
 5	fn	col_f8_key
 9	fn	col_op_of
@@ -397,7 +396,6 @@
 17	fn	scan_seed_filter
 18	fn	scan_skip_probe_kind
 8	fn	set_high_water_inner
-4	fn	set_meets_i64
 3	fn	sfbs_blk_cache_evict_all_cb
 5	fn	sift_blk_covered
 9	fn	sift_bulk_abort

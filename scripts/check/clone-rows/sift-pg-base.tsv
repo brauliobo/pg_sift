@@ -33,6 +33,7 @@
 11	fn	opt_slice_mut
 5	fn	pg_try_eb_or
 6	fn	pg_try_out
+7	fn	shape
 6	fn	wide
 2	fn	write_error
 5	struct	CAtomicSiftCpu

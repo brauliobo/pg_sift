@@ -101,7 +101,6 @@
 7	fn	pg_ymd_to_days
 7	fn	rel_sjs_isolated
 3	fn	scope_word_type
-14	fn	sort_dedup_i64
 9	struct	CScopeDimFilter
 6	struct	CScopeListCubeFilter
 7	struct	CSiftScopeLayoutDim

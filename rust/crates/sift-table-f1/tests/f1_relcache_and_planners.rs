@@ -65,6 +65,35 @@ fn inline_row_cannot_be_longer_than_its_stored_bytes() {
 }
 
 #[test]
+fn record_at_the_end_of_its_page() {
+    const RECORD_HEADER: usize = 24;
+    const HEADER_AT_END: u16 = (SIFT_RS_BLCKSZ - 24 - 16 - RECORD_HEADER) as u16;
+    let past = Err("sift_table write buffer page holds a record that reaches past the page");
+    let misaligned = Err("sift_table write buffer page holds a record at a misaligned offset");
+    for (slot, inline_len, row_len, want) in [
+        (64, 16, 16, Ok(true)),
+        (64, 16, 17, past),
+        (64, 0, 8192, past),
+        (0, 0, 0, Ok(false)),
+        (65532, 0, 0, past),
+        (100, 60000, 60000, past),
+        (HEADER_AT_END - 100, 100, 100, Ok(true)),
+        (HEADER_AT_END, 0, 0, Ok(true)),
+        (HEADER_AT_END - 96, 100, 100, past),
+        (HEADER_AT_END + 4, 0, 0, past),
+        (HEADER_AT_END - 99, 100, 100, misaligned),
+    ] {
+        let mut page = make_wbuf_page(42, 1, 0, slot, inline_len);
+        let record = 24 + usize::from(slot);
+        if slot != 0 && record + RECORD_HEADER <= SIFT_RS_BLCKSZ - 16 {
+            page[record..record + 4].copy_from_slice(&u32::to_le_bytes(row_len));
+        }
+        let found = find_page_rec_offset(&page, 42, 1).map(|at| at.is_some()).map_err(|e| e.to_string());
+        assert_eq!(found.as_ref().map(|&found| found).map_err(String::as_str), want, "slot {slot} inline {inline_len}");
+    }
+}
+
+#[test]
 fn minimal_tuple_length_matches_its_bytes() {
     let tuple = |stated: u32, held: usize| {
         let mut bytes = vec![0u8; held];

@@ -132,7 +132,7 @@
 11	fn	cvals_shrink
 7	fn	datum_head
 20	fn	decode_chunk_i64_inner
-2	fn	def_arrlen_head
+2	fn	def_arrlen_lane
 17	fn	default
 4	fn	dir_bytes_rs
 3	fn	dir_pressure_rs
@@ -224,7 +224,6 @@
 2	fn	segw_blob_mem
 3	fn	segw_put8
 10	fn	set_kept_for
-4	fn	set_meets_i64
 7	fn	set_release_cb
 6	fn	sift_agg_key_bin_ptr
 12	fn	sift_b3_zone_compile

@@ -45,7 +45,6 @@
 11	fn	reserve_elems
 8	fn	scope_spec_count
 11	fn	scope_users_vec
-4	fn	set_meets_i64
 8	fn	shred_leaf_slot
 10	fn	shred_scalar_target
 8	fn	sift_col_key_preds

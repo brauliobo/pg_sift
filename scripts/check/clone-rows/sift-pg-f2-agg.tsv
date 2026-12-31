@@ -68,12 +68,11 @@
 5	fn	all_rows_sel
 9	fn	batch_start
 5	fn	bound_upper
-8	fn	budget_try_reserve
+9	fn	budget_try_reserve
 5	fn	cell_day
 8	fn	cells_flush
 2	fn	col_def_array_image
 10	fn	col_def_info
-6	fn	col_def_shape
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
 2	fn	collation_eq_ok
@@ -142,7 +141,6 @@
 2	fn	rfl_eq
 6	fn	scan_slot_raising_cb
 11	fn	schema_zone_const_col_ok
-4	fn	set_meets_i64
 6	fn	set_valid_bit
 5	fn	sf_json_array_length
 6	fn	sf_json_array_length_raise
@@ -257,12 +255,9 @@
 14	fn	sift_r3_rs_store_prefetch_morsel
 18	fn	sift_rs_derived_list_granule_current
 55	fn	sift_rs_two_shared_try_whole_cb
-7	fn	spec_fvec
 5	fn	spec_int_keys_rs
 13	fn	spec_uses_no_lookup_elem_keys
-3	fn	star_pay_len
-5	fn	star_pay_len
-4	fn	star_pay_null
+9	fn	star_gather_bits_one
 9	fn	stored_is_day_for_leaf_rs
 15	fn	top_fetch_cb
 15	fn	totals_spec_agg

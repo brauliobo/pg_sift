@@ -615,7 +615,6 @@
 6	fn	sorts_all
 8	fn	spec_column
 4	fn	spec_counts
-4	fn	spec_fvec
 3	fn	spec_intern_filter
 5	fn	spec_read_key
 10	fn	spec_source_attno
@@ -627,11 +626,7 @@
 1	fn	star_dim_lim
 2	fn	star_dim_split
 7	fn	star_hash_bytes64
-5	fn	star_pay_len
-6	fn	star_pay_null
 9	fn	star_probe
-7	fn	star_row_null_key
-18	fn	star_rows_equal
 13	fn	step
 9	fn	store_open
 13	fn	strip_nulling_cb

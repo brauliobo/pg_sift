@@ -100,7 +100,6 @@
 6	fn	lookup
 50	fn	plan_handoff_v3_runs
 4	fn	remove
-10	fn	sort_dedup
 11	fn	union
 7	struct	AbsorbedCellRec
 5	struct	CHandoffLen

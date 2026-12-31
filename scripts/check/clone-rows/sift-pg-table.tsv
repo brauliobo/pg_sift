@@ -69,16 +69,12 @@
 8	fn	coarse_modes
 8	fn	col_f64
 8	fn	col_isnull_slice
-5	fn	col_shape_of
 8	fn	col_str
 7	fn	col_str_of
 3	fn	cpoint_pos
 3	fn	crun_key
 2	fn	def_has_kinds
 6	fn	def_is_image
-7	fn	def_is_present
-3	fn	def_shape
-6	fn	def_shape
 10	fn	default
 11	fn	default
 18	fn	default

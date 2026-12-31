@@ -101,7 +101,6 @@
 4	fn	agg_gen_state_put_entry
 4	fn	agg_gen_state_stream
 3	fn	agg_is_ext
-4	fn	agg_xvec
 5	fn	aggk_hash1
 8	fn	alloc_column_sources
 2	fn	approx_deserialize
@@ -109,12 +108,11 @@
 4	fn	approx_transition_info
 2	fn	approx_vector_info
 3	fn	batch_active
-11	fn	bind_batch_vecs
+12	fn	bind_batch_vecs
 3	fn	bit_at
 3	fn	bound_type
 6	fn	bound_value
 12	fn	buckets_reduce
-18	fn	budget_update
 4	fn	cache_touch
 3	fn	cal_bit
 14	fn	cal_cover_dates
@@ -253,8 +251,6 @@
 5	fn	spill_flush
 6	fn	spill_row
 5	fn	stage_ptr
-10	fn	star_pay_bits
-4	fn	star_pay_null
 4	fn	stats_prepare
 2	fn	stats_put_row
 5	fn	stats_read_limit

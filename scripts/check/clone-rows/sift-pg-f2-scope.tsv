@@ -2,7 +2,6 @@
 9	block	emit_map_each_group
 27	block	fold_cont_batch
 9	block	read_member_partial
-9	block	same_dim_keys
 9	block	save_distinct
 10	block	sift_rs_two_scope_build_group_acc
 1	const	BOUND_EMPTY
@@ -70,13 +69,9 @@
 2	fn	sift_two_stream_outer_add_words
 4	fn	slot_col
 4	fn	spec_key_bin
-6	fn	spec_nvec
 3	fn	spine_next_group
 3	fn	star_dimension_pointer
 13	fn	star_parent_left
-6	fn	star_pay_bits
-5	fn	star_pay_null
-5	fn	star_row_null_key
 11	fn	stream_work_cb
 11	fn	t_pg_arm_unwrap
 6	fn	t_pg_fold_direct_inputs

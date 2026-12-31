@@ -122,7 +122,6 @@
 4	fn	clear_all
 6	fn	clip_span
 134	fn	coalesce_carried_runs
-7	fn	col_def_is_present
 11	fn	col_ints
 12	fn	collect_base_part_cb
 2	fn	comp_dim
@@ -454,7 +453,6 @@
 11	fn	sift_spm_patched
 8	fn	slab_owns_any_cb
 8	fn	slice_at
-10	fn	sort_dedup_i64_raw
 7	fn	sort_entity_leaf
 6	fn	span_meets
 2	fn	span_month_local
