@@ -48,12 +48,12 @@ pub(super) fn lc_check_month_buckets(
     Ok(true)
 }
 
-unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
+fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
     match restype {
         FLOAT8OID => Ok(val.to_bits() as Datum),
         INT8OID => Ok((val.round_ties_even() as i64) as Datum),
-        INT4OID => Ok((val.round_ties_even() as i32 as u32) as Datum),
-        INT2OID => Ok((val.round_ties_even() as i16 as u16) as Datum),
+        INT4OID => Ok(sift_abi::datum::from_i32(val.round_ties_even() as i32)),
+        INT2OID => Ok(sift_abi::datum::from_i16(val.round_ties_even() as i16)),
         FLOAT4OID | NUMERICOID => {
             let op = if restype == FLOAT4OID { 1 } else { 2 };
             call_host_init(0usize, |out, err| unsafe { f2s_pg_datum_op(op, val, 0, 0, 0, 0, 0, ptr::null(), out, err) })

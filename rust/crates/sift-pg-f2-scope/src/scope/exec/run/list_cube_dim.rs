@@ -9,7 +9,6 @@ use crate::scope::exec::run::pg::{
 use crate::shared::{CScopeSpec, SCOPE_LAYOUT_LC_STR};
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::pg::{BOOLOID, INT2OID, INT4OID};
 use sift_f2_agg::scope::exec::{
     FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
     LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC,
@@ -412,13 +411,7 @@ fn raw_dim_to_datum(
         if raw_val == SLCD_DIM_INT_NULL {
             return Ok((0, true));
         }
-        let d = match typid {
-            INT2OID => (raw_val as i16 as u16) as Datum,
-            INT4OID => (raw_val as i32 as u32) as Datum,
-            BOOLOID => usize::from(raw_val != 0),
-            _ => raw_val as Datum,
-        };
-        Ok((d, false))
+        Ok((sift_abi::datum::from_int(typid, raw_val), false))
     } else if raw_val < 0 || (raw_val as usize) >= dim_dict.len() {
         Ok((0, true))
     } else {
