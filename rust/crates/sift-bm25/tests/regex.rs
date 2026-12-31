@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use sift_bm25::regex::{REG_ADVANCED, REG_NOSUB, RegMatch, Regex, RegexError, error_message};
 
 fn compile_sift(pat: &str, flags: i32) -> Result<Regex, RegexError> {
@@ -164,34 +162,23 @@ fn redos_linear_scaling() {
         let w64: Vec<u32> = make_word(64).chars().map(u32::from).collect();
         let w256: Vec<u32> = make_word(256).chars().map(u32::from).collect();
 
-        let t0 = Instant::now();
-        for _ in 0..20 {
-            let matched = match rx.exec(&w64, 0, &mut []) {
-                Ok(()) => true,
-                Err(RegexError::NoMatch) => false,
-                Err(e) => panic!("unexpected error on {pat:?} L=64: {e:?}"),
-            };
-            assert_eq!(matched, want, "pat={pat:?} L=64");
-        }
-        let d64 = t0.elapsed().as_secs_f64();
+        let (res64, s64) = rx.exec_counted(&w64, 0, &mut []);
+        let matched64 = match res64 {
+            Ok(()) => true,
+            Err(RegexError::NoMatch) => false,
+            Err(e) => panic!("unexpected error on {pat:?} L=64: {e:?}"),
+        };
+        assert_eq!(matched64, want, "pat={pat:?} L=64");
 
-        let t1 = Instant::now();
-        for _ in 0..20 {
-            let matched = match rx.exec(&w256, 0, &mut []) {
-                Ok(()) => true,
-                Err(RegexError::NoMatch) => false,
-                Err(e) => panic!("unexpected error on {pat:?} L=256: {e:?}"),
-            };
-            assert_eq!(matched, want, "pat={pat:?} L=256");
-        }
-        let d256 = t1.elapsed().as_secs_f64();
+        let (res256, s256) = rx.exec_counted(&w256, 0, &mut []);
+        let matched256 = match res256 {
+            Ok(()) => true,
+            Err(RegexError::NoMatch) => false,
+            Err(e) => panic!("unexpected error on {pat:?} L=256: {e:?}"),
+        };
+        assert_eq!(matched256, want, "pat={pat:?} L=256");
 
-        // Allow generous slack for tiny sub-millisecond timings, while catching exponential blowup.
-        assert!(
-            d256 < d64.max(1e-3) * 16.0,
-            "super-linear growth on {pat:?}: L=64 {:.3}ms, L=256 {:.3}ms",
-            d64 * 1e3,
-            d256 * 1e3
-        );
+        assert!(s64 > 0 && s256 > 0, "expected positive step counts on {pat:?}: s64={s64}, s256={s256}");
+        assert!(s256 <= s64 * 5, "super-linear step growth on {pat:?}: L=64 {s64} steps, L=256 {s256} steps");
     }
 }

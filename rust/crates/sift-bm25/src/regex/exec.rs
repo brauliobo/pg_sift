@@ -4,7 +4,7 @@ use super::{AssertKind, CharClass, CharSet, NCC, Op, Regex, RegexError, flip, lo
 
 const MAXSTACK: usize = 1 << 20;
 const MAXMEMO: usize = 1 << 28;
-const BUDGET: i64 = 5_000_000;
+const BUDGET: u64 = 5_000_000;
 const MAXGEN: usize = 1 << 22;
 
 const R_FAIL: isize = -1;
@@ -17,22 +17,10 @@ pub struct RegMatch {
     pub rm_eo: isize,
 }
 
-const ALL_CLASSES: [CharClass; NCC] = [
-    CharClass::Alnum,
-    CharClass::Alpha,
-    CharClass::Ascii,
-    CharClass::Blank,
-    CharClass::Cntrl,
-    CharClass::Digit,
-    CharClass::Graph,
-    CharClass::Lower,
-    CharClass::Print,
-    CharClass::Punct,
-    CharClass::Space,
-    CharClass::Upper,
-    CharClass::Xdigit,
-    CharClass::Word,
-];
+const ALL_CLASSES: [CharClass; NCC] = {
+    use CharClass::*;
+    [Alnum, Alpha, Ascii, Blank, Cntrl, Digit, Graph, Lower, Print, Punct, Space, Upper, Xdigit, Word]
+};
 
 /// C-locale (ASCII-only) character class test matching PostgreSQL's C collation.
 #[inline]
@@ -61,7 +49,7 @@ pub(crate) const fn ccis(k: CharClass, c: u32) -> bool {
 struct ExecState<'a> {
     rx: &'a mut Regex,
     s: &'a [u32],
-    steps: i64,
+    steps: u64,
     nest: usize,
     look_gen: u32,
 }
@@ -317,15 +305,24 @@ impl Regex {
     /// Returns `Err(RegexError::NoMatch)` on no match, or `Err(RegexError::ESpace)`
     /// if the memoization or step budget is exceeded.
     pub fn exec(&mut self, data: &[u32], search_start: usize, matches: &mut [RegMatch]) -> Result<(), RegexError> {
+        self.exec_counted(data, search_start, matches).0
+    }
+
+    /// Executes the compiled regex and returns the result alongside the VM step count.
+    pub fn exec_counted(
+        &mut self,
+        data: &[u32],
+        start: usize,
+        matches: &mut [RegMatch],
+    ) -> (Result<(), RegexError>, u64) {
         let len = data.len();
         self.stk.clear();
         self.slots.fill(-1);
 
         if self.memo {
-            let bits = self.prog.len().checked_mul(len + 1).ok_or(RegexError::ESpace)?;
-            if bits > MAXMEMO {
-                return Err(RegexError::ESpace);
-            }
+            let Some(bits) = self.prog.len().checked_mul(len + 1).filter(|&b| b <= MAXMEMO) else {
+                return (Err(RegexError::ESpace), 0);
+            };
             let bytes = bits.div_ceil(8);
             if bytes > self.seen.len() {
                 self.seen.resize(bytes, 0);
@@ -333,25 +330,26 @@ impl Regex {
             self.seen[..bytes].fill(0);
         }
 
-        if self.start_anchored && search_start > 0 {
-            return Err(RegexError::NoMatch);
+        if self.start_anchored && start > 0 {
+            return (Err(RegexError::NoMatch), 0);
         }
         let max_start = if self.start_anchored { 0 } else { len };
-        let mut st = search_start;
+        let mut st = start;
         let mut end = R_FAIL;
-        {
+        let steps = {
             let mut state = ExecState { rx: self, s: data, steps: 0, nest: 0, look_gen: 0 };
             while st <= max_start && end < 0 {
                 end = state.run(0, st, -1);
                 if end == R_BUDGET {
-                    return Err(RegexError::ESpace);
+                    return (Err(RegexError::ESpace), state.steps);
                 }
                 st += 1;
             }
-        }
+            state.steps
+        };
 
         if end < 0 {
-            return Err(RegexError::NoMatch);
+            return (Err(RegexError::NoMatch), steps);
         }
 
         for (i, m) in matches.iter_mut().enumerate() {
@@ -364,6 +362,6 @@ impl Regex {
                 m.rm_eo = if set { self.slots[2 * i + 1] as isize } else { -1 };
             }
         }
-        Ok(())
+        (Ok(()), steps)
     }
 }
