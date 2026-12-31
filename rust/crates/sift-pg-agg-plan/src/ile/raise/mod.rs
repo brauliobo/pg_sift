@@ -560,7 +560,7 @@ pub(super) fn init_plan_is_quiet(root: Root<'_>, plan: Plan<'_>) -> Found {
     }
 }
 /// Whether the rows of a hashed subplan can be looked up without running it for each row.
-pub(super) fn hashed_plan_is_quiet(root: Root<'_>, plan: Plan<'_>) -> Found {
+pub(crate) fn hashed_plan_is_quiet(root: Root<'_>, plan: Plan<'_>) -> Found {
     let mut walk = RaiseWalk { inits: None, ..RaiseWalk::planned(root) };
     Ok(plan.sub_link_type() == SubLinkType::ANY_SUBLINK
         && plan.use_hash_table()

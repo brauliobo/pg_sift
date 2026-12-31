@@ -186,7 +186,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                     dj.filter_exprs = u2p(lappend((dj.filter_exprs) as usize as u64, cp)?);
                     dj.nfilters += 1;
                     if dr.left {
-                        let ne = null_expr(plan.root.as_ptr().cast(), rid, filter.cast_mut())?;
+                        let ne = null_expr(rid, filter.cast_mut())?;
                         plan.dim_flt_null_exprs = u2p(lappend((plan.dim_flt_null_exprs) as usize as u64, ne)?);
                     }
                 }

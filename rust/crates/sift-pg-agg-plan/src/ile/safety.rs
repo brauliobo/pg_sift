@@ -243,8 +243,18 @@ pub unsafe extern "C" fn initplan_ok(root: *mut HostPlannerInfo, param: *mut PgN
 pub(crate) fn subplan_ok_impl(planner: *mut HostPlannerInfo, plan: *mut PgNode) -> Found {
     borrow(plan).map_or(Ok(false), |plan| raise::hashed_plan_is_quiet(root(planner)?, plan))
 }
-pub unsafe fn lut_subplan_ok(root: *mut HostPlannerInfo, plan: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { subplan_ok_impl(root, plan) })
+pub(crate) use super::raise::hashed_plan_is_quiet;
+
+pub(crate) fn lookup_alternative<'a>(
+    root: Root<'_>,
+    choices: PgRef<'a, sys::AlternativeSubPlan>,
+) -> Result<Option<PgRef<'a, sys::SubPlan>>, SiftError> {
+    for plan in choices.subplans().of::<sys::SubPlan>() {
+        if hashed_plan_is_quiet(root, plan)? {
+            return Ok(Some(plan));
+        }
+    }
+    Ok(None)
 }
 
 /* What may raise */

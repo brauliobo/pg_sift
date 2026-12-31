@@ -159,19 +159,14 @@ pub fn compile_scan_fact(
         let typid = u64::from(key.vartype());
         let typmod = i64::from(key.vartypmod()) as u64;
         let dummy = cat::make_const(typid, u64::from(key.varcollid()), nodes::type_len(typid)?, 0, 1, typmod)?;
+        let mask = cat::Rewrite::Column {
+            relation: key.varno() as u32,
+            attribute: key.varattno(),
+            value: unsafe { sift_pg_base::pg::planner::live(dummy)? },
+        };
         let mut_mask = |node: u64| -> Result<u64, SiftError> {
-            Ok(cat::cat_ap_var_mut_cb(
-                node,
-                2,
-                key.varno() as u64,
-                i64::from(key.varattno()) as u64,
-                dummy,
-                0,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                0,
-            )?
-            .0)
+            let expr = unsafe { PgRef::from_raw(u2p(node)) };
+            Ok(expr.map(|expr| mask.apply(expr)).transpose()?.map_or(0, |expr| p2u(expr.as_ptr())))
         };
         let _ = cat::tail::planner_parse(root.cast(), mut_mask(saved_tlist)?)?;
         let mt = cat::copy_target(saved_target)?;

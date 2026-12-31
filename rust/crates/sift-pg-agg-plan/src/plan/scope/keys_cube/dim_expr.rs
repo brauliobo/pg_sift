@@ -1,5 +1,6 @@
 //! Expressions that need only dimensions of a summary.
 
+use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative};
 use crate::plan::abi::scope::ScopePlan;
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::pg::{cat, nodes};
@@ -38,22 +39,6 @@ fn dim_ref(plan: &ScopePlan<'_>, expr: Expr<'_>) -> Result<Option<DimRef>, SiftE
     Ok(exprs::is_deterministic(value.collation)?.then_some(DimRef { dim, value }))
 }
 
-fn is_usable(plan: &ScopePlan<'_>, subplan: Expr<'_>) -> Result<bool, SiftError> {
-    Ok(nodes::lookup_subplan_ok(p2u(plan.root.as_ptr()), p2u(subplan.as_ptr()))? != 0)
-}
-
-fn usable_subplan<'a>(
-    plan: &ScopePlan<'_>,
-    alternatives: PgRef<'a, AlternativeSubPlan>,
-) -> Result<Option<Expr<'a>>, SiftError> {
-    for subplan in alternatives.subplans().iter().flatten() {
-        if is_usable(plan, subplan)? {
-            return Ok(Some(subplan));
-        }
-    }
-    Ok(None)
-}
-
 #[derive(Default)]
 struct DimWalk {
     refs: Vec<DimRef>,
@@ -87,12 +72,12 @@ impl DimWalk {
         if let Some(subplan) = expr.cast::<SubPlan>() {
             let outer = self.params.len();
             self.params.extend(subplan.param_ids().iter());
-            let ok = is_usable(plan, expr)? && self.parts_only_dims(plan, expr)?;
+            let ok = hashed_plan_is_quiet(plan.root, subplan)? && self.parts_only_dims(plan, expr)?;
             self.params.truncate(outer);
             return Ok(ok);
         }
         if let Some(alternatives) = expr.cast::<AlternativeSubPlan>() {
-            return usable_subplan(plan, alternatives)?.map_or(Ok(false), |subplan| self.only_dims(plan, subplan));
+            return lookup_alternative(plan.root, alternatives)?.map(PgRef::node).map_or(Ok(false), |subplan| self.only_dims(plan, subplan));
         }
         let reads_rows = matches!(
             expr.tag(),
@@ -136,7 +121,7 @@ fn collect<'a>(
     replaced: &mut Vec<(Expr<'a>, Expr<'a>)>,
 ) -> Result<bool, SiftError> {
     if let Some(alternatives) = expr.cast::<AlternativeSubPlan>() {
-        let Some(subplan) = usable_subplan(plan, alternatives)? else { return Ok(false) };
+        let Some(subplan) = lookup_alternative(plan.root, alternatives)?.map(PgRef::node) else { return Ok(false) };
         let Some(subplan) = over_scan_columns(plan, subplan)? else { return Ok(false) };
         replaced.push((expr, subplan));
         return Ok(true);
@@ -154,11 +139,10 @@ fn over_scan_columns<'a>(plan: &ScopePlan<'_>, expr: Expr<'a>) -> Result<Option<
     if !collect(plan, copy, &mut replaced)? {
         return Ok(None);
     }
-    let (parts, values): (Vec<_>, Vec<_>) =
-        replaced.iter().map(|(part, value)| (part.as_ptr().cast(), value.as_ptr().cast())).unzip();
-    let changed = cat::rewrite_expr_pairs(copy.as_ptr().cast(), &parts, &values)?;
-    // SAFETY: the call gives a live expression in the memory of the copy.
-    Ok(unsafe { PgRef::from_raw(changed.cast()) })
+    if replaced.is_empty() {
+        return Ok(Some(copy));
+    }
+    cat::Rewrite::Pairs(&replaced).apply(copy).map(Some)
 }
 
 /// A copy of `expr` that reads its dimensions from the columns of the scan.

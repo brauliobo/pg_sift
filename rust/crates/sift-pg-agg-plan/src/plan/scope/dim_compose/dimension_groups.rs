@@ -1,5 +1,6 @@
 use super::*;
 use crate::guard;
+use crate::pg::p2u;
 use crate::plan::host::client::read;
 use crate::plan::pb::cost;
 use crate::plan::scope::columns::DocumentLeaf;
@@ -48,25 +49,14 @@ pub fn json_measure<'p>(plan: &ScopePlan<'p>, arg: PgRef<'_, Node>) -> Result<Op
     Ok(plan.document_leaf(copy.cast(), true)?.map(|leaf| DocumentLeaf { typid, ..leaf }))
 }
 pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
-    let cp = copy_obj(n)?;
-    Ok(cat::cat_ap_var_mut_cb(cp, 0, 0, 0, core::ptr::null_mut(), 0, core::ptr::null_mut(), core::ptr::null_mut(), 0)?
-        .0)
+    let expr = unsafe { PgRef::<Node>::from_raw(u2p(n)) };
+    let copy = expr.map(|expr| cat::Rewrite::StripNullingRels.apply(expr)).transpose()?;
+    Ok(copy.map_or(0, |expr| p2u(expr.as_ptr())))
 }
-pub fn null_expr(_root: *mut PgNode, relid: u32, e: *mut PgNode) -> Result<u64, SiftError> {
-    let cp = copy_obj((e) as usize as u64)?;
-    let out = cat::cat_ap_var_mut_cb(
-        cp,
-        1,
-        u64::from(relid),
-        0,
-        core::ptr::null_mut(),
-        0,
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        0,
-    )?
-    .0;
-    let _ = nodes::fix_ops(out)?;
+pub fn null_expr(relid: u32, e: *mut PgNode) -> Result<u64, SiftError> {
+    let expr = unsafe { sift_pg_base::pg::planner::live(e)? };
+    let out = p2u(cat::Rewrite::NullRelation(relid).apply(expr)?.as_ptr());
+    nodes::fix_ops(out)?;
     Ok(out)
 }
 pub fn expr_hashable_det(g: *mut PgNode) -> Result<bool, SiftError> {
@@ -600,7 +590,7 @@ pub fn register_dim_out_expr(
         };
         if is_left {
             let dr_id = scope_pg::relation_base(drel.cast())?.0 as u32;
-            let ne = null_expr(pl.root.as_ptr().cast(), dr_id, e)?;
+            let ne = null_expr(dr_id, e)?;
             pl.dim_null_exprs = u2p(lappend((pl.dim_null_exprs) as usize as u64, ne)?);
         }
         let slot = sift_agg_scope_add_dim_group(pl);

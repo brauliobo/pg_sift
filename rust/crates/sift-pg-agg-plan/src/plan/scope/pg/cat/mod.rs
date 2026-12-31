@@ -1,7 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::cat_ops;
-use super::cat_walk::{VarMutCtx, match_lax_jsonpath_filter, var_mut};
+pub use super::cat_walk::Rewrite;
+use super::cat_walk::match_lax_jsonpath_filter;
 use super::u2p;
 use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
@@ -12,53 +13,6 @@ use crate::plan::host::scope::summary;
 use core::ptr;
 
 use sift_host::SiftError;
-pub fn rewrite_expr_pairs(
-    expr: *mut sift_abi::PgNode,
-    origs: &[*mut sift_abi::PgNode],
-    vals: &[*mut sift_abi::PgNode],
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if origs.is_empty() {
-        return Ok(expr);
-    }
-    let mut mcx = VarMutCtx {
-        mode: 4,
-        varno: 0,
-        attno: 0,
-        repl: ptr::null_mut(),
-        row: ptr::null(),
-        origs: origs.as_ptr().cast(),
-        vals: vals.as_ptr().cast(),
-        npairs: origs.len() as i32,
-        ok: true,
-    };
-    let res = var_mut(expr, &mut mcx)?;
-    Ok(res.cast())
-}
-pub fn cat_ap_var_mut_cb(
-    a: u64,
-    b: u64,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: u64,
-    value4: *mut sift_abi::PgNode,
-    value5: *mut sift_abi::PgNode,
-    value6: u64,
-) -> Result<(u64, u64), SiftError> {
-    let mut mcx = VarMutCtx {
-        mode: b as i32,
-        varno: value0 as u32,
-        attno: value1 as i16,
-        repl: value2.cast(),
-        row: u2p(value3).cast_const().cast(),
-        origs: value4.cast(),
-        vals: value5.cast(),
-        npairs: value6 as i32,
-        ok: true,
-    };
-    let res = var_mut(u2p(a), &mut mcx)?;
-    Ok(((res) as usize as u64, u64::from(mcx.ok)))
-}
 pub fn make_var(
     a: u64,
     value0: u64,

@@ -99,13 +99,6 @@ pub fn agg(a: *mut PgNode) -> Result<u64, SiftError> {
     let ca = pg::ast_agg(pa)?;
     if ca != 0 { Ok(1) } else { pg::ast_window(pa) }
 }
-pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pa = p_u64::<c_void>(a);
-    let pb = p_u64::<c_void>(b);
-    host_op!(ap, scope_catalog, u = [6, a, 46], i = [6], p = [pa.cast::<PgNode>(), pb.cast::<PgNode>()])?;
-    Ok(ap.action)
-}
 pub fn planned_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     if !a.is_null() { checks::planned_raises(PgPtr::new(a), PgPtr::new(b)) } else { checks::may_raise(PgPtr::new(b)) }
 }

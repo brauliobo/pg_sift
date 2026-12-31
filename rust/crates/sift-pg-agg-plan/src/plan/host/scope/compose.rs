@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::sift_api_check_desc;
-use crate::ile::safety::lut_subplan_ok;
 use crate::pg::externs::hash_destroy;
 use crate::plan::cte::cols_api;
 use crate::plan::expr::compile::strip_zero_interval;
@@ -49,7 +48,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
         };
         return Ok(true);
     }
-    if sub == 6 && a.kind == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 46 | 50) {
+    if sub == 6 && a.kind == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 50) {
         a.action = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),
             33 => u64::from(crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det(p0.cast())?),
@@ -57,7 +56,6 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             40 => u64::from(crate::ile::safety::planned_dim_may_raise_impl(p0.cast(), p1.cast())?),
             41 => u64::from(crate::ile::safety::planned_query_may_raise_impl(p0.cast())?),
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(p0.cast())?),
-            46 => unsafe { pg_try_call(|| u64::from(lut_subplan_ok(p0.cast(), p1.cast()))) }?,
             _ => strip_zero_interval(p0.cast())? as usize as u64,
         };
         return Ok(true);

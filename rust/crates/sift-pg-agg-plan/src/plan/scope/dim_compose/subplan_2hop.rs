@@ -1,17 +1,13 @@
 use super::*;
-use crate::ile::safety::{lut_subplan_ok, node_quiet_impl, planned_dim_may_raise_impl};
-use crate::plan::abi::rewrite::{
-    REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
-};
+use crate::ile::safety::{hashed_plan_is_quiet, lookup_alternative, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::plan::abi::scope::{CScopeLookupKey, CScopeLookupRel, SCOPE_LOOKUP_MAX_KEYS_C};
-use crate::plan::bridge::pg::tag_of;
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
 };
 use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields::{
-    FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE,
+    FD_PLANNERINFO_JOIN_INFO_LIST, FD_RESTRICTINFO_CLAUSE, FD_SPECIALJOININFO_JOINTYPE,
     FD_SPECIALJOININFO_OJRELID,
 };
 use crate::plan::host::pg as host_pg;
@@ -22,56 +18,26 @@ use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty, raw};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::exprs;
-use sift_pg_sys::pg::Var;
+use sift_pg_sys::pg::{AlternativeSubPlan, Node, PlannerInfo, SubLink, SubPlan, Var};
+use sift_pg_base::pg::tree::any_child;
 use sift_scope_plan::lookup::op_matches_key_types;
 
-fn lookup_subplans_ok(root: *mut PgNode, n: *mut PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(true);
-    }
-    let t = tag_of(n);
-    if t == TAG_SUBLINK {
+fn lookup_subplans_ok(root: PgRef<'_, PlannerInfo>, node: Expr<'_>) -> Result<bool, SiftError> {
+    if node.cast::<SubLink>().is_some() {
         return Ok(false);
     }
-    if t == TAG_SUBPLAN {
-        if !unsafe { lut_subplan_ok(root.cast(), n) } {
+    let expr = if let Some(choices) = node.cast::<AlternativeSubPlan>() {
+        let Some(plan) = lookup_alternative(root, choices)? else { return Ok(false) };
+        plan.node()
+    } else {
+        if let Some(plan) = node.cast::<SubPlan>() && !hashed_plan_is_quiet(root, plan)? {
             return Ok(false);
         }
-        let kids = host_pg::walk_expr_children(n)?;
-        for i in 0..pg_list_len(kids) {
-            if !lookup_subplans_ok(root, pg_list_nth(kids, i))? {
-                return Ok(false);
-            }
-        }
-        return Ok(true);
-    }
-    if t == TAG_ALT_SUBPLAN {
-        let sps = fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS);
-        for i in 0..pg_list_len(sps) {
-            let sp = pg_list_nth(sps, i);
-            if unsafe { lut_subplan_ok(root.cast(), sp) } {
-                let kids = host_pg::walk_expr_children(sp)?;
-                for j in 0..pg_list_len(kids) {
-                    if !lookup_subplans_ok(root, pg_list_nth(kids, j))? {
-                        return Ok(false);
-                    }
-                }
-                return Ok(true);
-            }
-        }
-        return Ok(false);
-    }
-    let kids = host_pg::walk_expr_children(n)?;
-    for i in 0..pg_list_len(kids) {
-        if !lookup_subplans_ok(root, pg_list_nth(kids, i))? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+        node
+    };
+    Ok(!any_child(expr, |child| Ok(!lookup_subplans_ok(root, child)?))?)
 }
 
-/// Like `nodes::node_quiet(n) != 0`, but also permits pure read-only lookup
-/// `SubPlan` / `AlternativeSubPlan` nodes verified by `lut_subplan_ok`.
 pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(true);
@@ -82,56 +48,37 @@ pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result
     if root.is_null() || host_pg::ast_volatile(n)? != 0 || planned_dim_may_raise_impl(root.cast(), n)? {
         return Ok(false);
     }
-    lookup_subplans_ok(root, n)
+    unsafe { lookup_subplans_ok(sift_pg_base::pg::planner::live(root)?, sift_pg_base::pg::planner::live(n)?) }
 }
 
-fn collect_alt_subplan_rewrites(
-    root: *mut PgNode,
-    n: *mut PgNode,
-    origs: &mut Vec<*mut PgNode>,
-    vals: &mut Vec<*mut PgNode>,
+type Expr<'a> = PgRef<'a, Node>;
+
+fn collect_rewrites<'a>(
+    root: PgRef<'_, PlannerInfo>,
+    node: Expr<'a>,
+    pairs: &mut Vec<(Expr<'a>, Expr<'a>)>,
 ) -> Result<bool, SiftError> {
-    if n.is_null() {
-        return Ok(true);
-    }
-    if tag_of(n) == TAG_ALT_SUBPLAN {
-        let sps = fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS);
-        for i in 0..pg_list_len(sps) {
-            let sp = pg_list_nth(sps, i);
-            if unsafe { lut_subplan_ok(root.cast(), sp) } {
-                let cp = host_pg::make_or_copy(0, sp)?;
-                let (mut o2, mut v2) = (Vec::new(), Vec::new());
-                if !collect_alt_subplan_rewrites(root, cp, &mut o2, &mut v2)? {
-                    return Ok(false);
-                }
-                let repl = cat::rewrite_expr_pairs(cp, &o2, &v2)?;
-                origs.push(n);
-                vals.push(repl);
-                return Ok(true);
-            }
-        }
-        return Ok(false);
-    }
-    let kids = host_pg::walk_expr_children(n)?;
-    for i in 0..pg_list_len(kids) {
-        if !collect_alt_subplan_rewrites(root, pg_list_nth(kids, i), origs, vals)? {
+    if let Some(choices) = node.cast::<AlternativeSubPlan>() {
+        let Some(plan) = lookup_alternative(root, choices)? else { return Ok(false) };
+        let copy = exprs::copy(plan.node())?;
+        let mut nested = Vec::new();
+        if !collect_rewrites(root, copy, &mut nested)? {
             return Ok(false);
         }
+        let replacement = if nested.is_empty() { copy } else { cat::Rewrite::Pairs(&nested).apply(copy)? };
+        pairs.push((node, replacement));
+        return Ok(true);
     }
-    Ok(true)
+    Ok(!any_child(node, |child| Ok(!collect_rewrites(root, child, pairs)?))?)
 }
 
-/// Replaces any `AlternativeSubPlan` in `expr` with its `lut_subplan_ok` `SubPlan`.
-pub fn rewrite_lookup_subplans(root: *mut PgNode, expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if expr.is_null() || root.is_null() || host_pg::ast_subplans(expr)? == 0 {
+pub fn rewrite_lookup_subplans<'p>(root: PgRef<'_, PlannerInfo>, expr: Expr<'p>) -> Result<Expr<'p>, SiftError> {
+    let mut pairs = Vec::new();
+    if !sift_pg_base::pg::planner::has_subplans(Some(expr))? || !collect_rewrites(root, expr, &mut pairs)? || pairs.is_empty() {
         return Ok(expr);
     }
-    let (mut origs, mut vals) = (Vec::new(), Vec::new());
-    if !collect_alt_subplan_rewrites(root, expr, &mut origs, &mut vals)? || origs.is_empty() {
-        return Ok(expr);
-    }
-    let out = cat::rewrite_expr_pairs(expr, &origs, &vals)?;
-    let _ = host_pg::ast_fix_ops(out)?;
+    let out = cat::Rewrite::Pairs(&pairs).apply(expr)?;
+    host_pg::ast_fix_ops(out.as_ptr().cast())?;
     Ok(out)
 }
 

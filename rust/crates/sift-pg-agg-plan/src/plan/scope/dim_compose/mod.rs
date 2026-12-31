@@ -27,6 +27,7 @@ use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_scope_plan::dim::{arr_flag_path_matches, dim_rel_budget_ok};
 use sift_scope_plan::join_graph::{RelLeftJoin, RtiSpan, SpecialJoinDesc, classify_rel_left_join, facts_joininfo_ok};
 use sift_scope_plan::plan_core::measure_json_retry_cast;
@@ -401,25 +402,23 @@ pub fn dim_extract_pred(
 pub fn dim_build_join_path(pl: &ScopePlan<'_>, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     let dr_s = &pl.dim_rels()[k as usize];
     let dj = &pl.spec.dim_joins()[k as usize];
-    let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = (
+    let (root, dr, pk_att, pk_type) = (
         pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
         dr_s.rel,
         dr_s.pk_att,
         dr_s.pk_type,
-        (dj.out_exprs) as usize as u64,
-        (dj.filter_exprs) as usize as u64,
     );
     let dr_id = scope_pg::relation_base(dr.cast())?.0;
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
-    for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
-        let e = rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
-        let _ = cat::add_column(pt, e)?;
-    }
-    for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
-        let e = crate::pg::node_ptr(strip_nullingrels(item)?);
-        let _ = cat::add_column(pt, e)?;
+    for (list, output) in [(dj.out_exprs, true), (dj.filter_exprs, false)] {
+        let items = unsafe { PgListRef::<sift_pg_sys::Node>::from_raw(list.cast()) };
+        for item in items.iter().flatten() {
+            let expr = cat::Rewrite::StripNullingRels.apply(item)?;
+            let expr = if output { rewrite_lookup_subplans(pl.root, expr)? } else { expr };
+            cat::add_column(pt, expr.as_ptr().cast())?;
+        }
     }
     let _ = cat::cost_target(root.cast(), pt)?;
     let ch = scope_pg::relation_shape(dr.cast())?.3;

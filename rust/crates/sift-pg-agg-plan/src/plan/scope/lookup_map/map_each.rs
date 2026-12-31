@@ -204,18 +204,7 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: *mut sift_abi::PgNode, require_var: b
 }
 pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> Result<u64, SiftError> {
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
-    let sub = cat::cat_ap_var_mut_cb(
-        copy_obj(expr)?,
-        2,
-        u64::from(map_relid),
-        1,
-        kc,
-        0,
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        0,
-    )?
-    .0;
+    let sub = replace_map_key(expr, map_relid, kc)?;
     eval_const_node(sub, expr)
 }
 pub fn map_prepare_cands(
