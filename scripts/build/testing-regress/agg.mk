@@ -265,6 +265,7 @@ TESTING_REGRESS += agg/migrated_misc
 TESTING_REGRESS += agg/mode_counts
 TESTING_REGRESS += agg/multi_arm_overlap_groups
 TESTING_REGRESS += agg/multi_dim_star_preagg
+TESTING_REGRESS += agg/negative_datum
 TESTING_REGRESS += agg/neon_small_fixes
 TESTING_REGRESS += agg/nested_cte_uncond_hoist
 TESTING_REGRESS += agg/null_zone
