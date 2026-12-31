@@ -396,10 +396,6 @@ fn sbbf_nblocks(nd: u32, bpk: u32) -> u32 {
     let nb = bits.div_ceil(256);
     (nb as u32).max(1)
 }
-#[inline]
-fn skip_hash_trigram(t: u32) -> u64 {
-    unsafe { sift_sbbf_hash_i64(t as i64) }
-}
 static EMPTY_BYTE: u8 = 0;
 fn km_save_prev(w: &CStreamWriterPtr, last: &[CKeyVal; SIFT_KEY_COLS_MAX]) -> Result<(), SiftError> {
     unsafe {

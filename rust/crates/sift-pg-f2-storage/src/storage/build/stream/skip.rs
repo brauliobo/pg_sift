@@ -1,6 +1,7 @@
 use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use crate::storage::build::stream::*;
 use sift_granule::granule_algo::{SkipIntCompact, analyze_skip_int_col, collect_str_trigrams, skip_gen_tab_insert};
+use sift_granule::skip::skip_hash_trigram;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Result<(), SiftError> {
     unsafe {

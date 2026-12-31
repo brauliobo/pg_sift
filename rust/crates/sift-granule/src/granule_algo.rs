@@ -1,6 +1,7 @@
 //! Safe granule bitmask, sorted-dictionary search/matching, array-layout prefix-sum,
 //! and string-dictionary encoding helpers.
 
+use crate::skip::skip_trigram;
 use core::cmp::Ordering;
 
 /// Inverts the lowest `n` bits of `bits` and masks off unused tail bits (`cfs_invert_impl`).
@@ -448,7 +449,7 @@ pub fn analyze_skip_int_col(
     SkipIntCompact::ExactSet(uniq.into_iter().map(|x| x as u64).collect())
 }
 
-/// Extracts unique 3-byte trigrams from `s` into `(tri_tab, tris, nt)`, returning
+/// Extracts unique 3-byte trigrams with ASCII case folding from `s` into `(tri_tab, tris, nt)`, returning
 /// `false` if saturation limit `saturate` is reached.
 pub fn collect_str_trigrams(s: &[u8], tri_tab: &mut [u32], tris: &mut [u32], nt: &mut usize, saturate: usize) -> bool {
     if s.len() < 3 || tri_tab.is_empty() {
@@ -456,7 +457,7 @@ pub fn collect_str_trigrams(s: &[u8], tri_tab: &mut [u32], tris: &mut [u32], nt:
     }
     let mask = tri_tab.len() - 1;
     for w in s.windows(3) {
-        let t = (((w[0] as u32) << 16) | ((w[1] as u32) << 8) | (w[2] as u32)) + 1;
+        let t = skip_trigram([w[0], w[1], w[2]]) + 1;
         let mut at = (t.wrapping_mul(0x9E37_79B1) >> 17) as usize & mask;
         while tri_tab[at] != 0 && tri_tab[at] != t {
             at = (at + 1) & mask;

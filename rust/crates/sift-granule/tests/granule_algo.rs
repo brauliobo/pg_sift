@@ -7,6 +7,7 @@ use sift_granule::granule_algo::{
     fsst_live_decode_cap, invert_bits, set_doc_valid_all, skip_gen_tab_insert, str_total_bytes,
     validate_key_present_rows,
 };
+use sift_granule::skip::skip_trigram;
 
 #[test]
 fn bitmask_fsst_and_dict_matching() {
@@ -121,6 +122,8 @@ fn array_layout_key_present_and_skip_helpers() {
     let mut nt = 0usize;
     assert!(collect_str_trigrams(b"abcab", &mut tri_tab, &mut tris, &mut nt, 16));
     assert_eq!(nt, 3); // "abc", "bca", "cab"
+    assert!(collect_str_trigrams(b"ABCab", &mut tri_tab, &mut tris, &mut nt, 16));
+    assert_eq!(tris[..nt], [*b"abc", *b"bca", *b"cab"].map(skip_trigram));
     assert!(!collect_str_trigrams(b"defghijk", &mut tri_tab, &mut tris, &mut nt, 4));
 
     let mut gtab = [0u64; 16];
