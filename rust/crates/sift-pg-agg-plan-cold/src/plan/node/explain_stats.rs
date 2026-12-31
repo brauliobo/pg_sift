@@ -4,8 +4,9 @@ use super::explain::{
 };
 use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_strdup_cx, rs_void};
 use crate::guard::opt_slice;
+use crate::plan::group::root::cstr_opt;
 use crate::plan::node::ca::{self, Request};
-use crate::plan::node::explain_parallel::build_explain_ops_from_c;
+use crate::plan::node::explain_parallel::{ExplainStrings, build_explain_ops_from_c};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_vexpr::explain::{ExplainFlags, VET_NWHY, build_heap_checks_ops, format_topn_key_label};
@@ -17,6 +18,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
     spec_ptr: *const CSiftAggSpec,
     es: *mut sift_abi::PgExplainState,
 ) {
+    // SAFETY: C entry point called from `postgres/exec/agg/pipe.c` with valid `spec_ptr` and `ExplainState`.
     unsafe {
         rs_void(|| {
             let spec = require_ref(spec_ptr, "spec")?;
@@ -81,6 +83,7 @@ pub unsafe extern "C" fn sift_agg_explain_heap_checks(
         let (is_text, _, _, _) = explain_meta(es)?;
         let mut w = [0u64; VET_NWHY];
         if !why.is_null() {
+            // SAFETY: caller passes null or an array of `VET_NWHY` `u64` counters.
             w.copy_from_slice(unsafe { opt_slice(why, VET_NWHY) });
         }
         let ops = build_heap_checks_ops(is_text, blocks, dead, &w);
@@ -101,29 +104,42 @@ pub unsafe extern "C" fn sift_agg_explain(
     workers_launched: c_int,
     workers_planned: c_int,
 ) {
-    unsafe {
-        rs_void(|| {
+    rs_void(|| {
+        // SAFETY: C entry point called with valid `st_ptr` and optional NUL-terminated C strings.
+        let (s, simd_s, group_mode, par_strategy, fallback_reason) = unsafe {
             let s = require_ref(st_ptr, "explain_stats")?;
-            let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
-            let need_names = (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0) && (sift_wanted || !is_text);
-            let pname = if need_names { rel_name_opt(s.planned_preagg_oid)? } else { None };
-            let aoid = if s.derived_preagg_used {
-                if s.actual_preagg_oid != 0 { s.actual_preagg_oid } else { s.planned_preagg_oid }
-            } else {
-                0
-            };
-            let aname = if need_names { rel_name_opt(aoid)? } else { None };
-            let flags = ExplainFlags { is_text, verbose, sift_wanted };
-            let ops = build_explain_ops_from_c(
+            (
                 s,
-                simd,
-                pname.as_deref(),
-                aname.as_deref(),
-                workers_launched,
-                workers_planned,
-                flags,
-            );
-            emit_explain_ops(es, &ops)
-        });
-    }
+                cstr_opt(simd).unwrap_or(""),
+                cstr_opt(s.group_mode),
+                cstr_opt(s.par_strategy),
+                cstr_opt(s.fallback_reason),
+            )
+        };
+        let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
+        let need_names = (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0) && (sift_wanted || !is_text);
+        let pname = if need_names { rel_name_opt(s.planned_preagg_oid)? } else { None };
+        let aoid = if s.derived_preagg_used {
+            if s.actual_preagg_oid != 0 { s.actual_preagg_oid } else { s.planned_preagg_oid }
+        } else {
+            0
+        };
+        let aname = if need_names { rel_name_opt(aoid)? } else { None };
+        let flags = ExplainFlags { is_text, verbose, sift_wanted };
+        let ops = build_explain_ops_from_c(
+            s,
+            ExplainStrings {
+                simd: simd_s,
+                group_mode,
+                par_strategy,
+                fallback_reason,
+                planned_name: pname.as_deref(),
+                actual_name: aname.as_deref(),
+            },
+            workers_launched,
+            workers_planned,
+            flags,
+        );
+        emit_explain_ops(es, &ops)
+    });
 }

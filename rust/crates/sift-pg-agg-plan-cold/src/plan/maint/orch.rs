@@ -253,7 +253,7 @@ pub fn sift_rs_mops_rewrite_ex(ops: &HostMaintOps, index: &HostRel) -> Result<(c
     if first_step == SIFT_STEP_DONE {
         n = 1;
         let goal = if all { SIFT_GOAL_REWRITE } else { SIFT_GOAL_ANY };
-        while n < SIFT_DIR_POLICY_MAX {
+        for _ in 1..SIFT_DIR_POLICY_MAX {
             check_interrupts()?;
             let mut r = SIFT_STEP_IDLE;
             let _ = host_with_page_lock(index, true, mode, &mut || {

@@ -1,7 +1,15 @@
-use crate::plan::group::root::cstr_opt;
 use core::ffi::{c_char, c_int};
 use sift_agg_vexpr::explain::{ExplainFlags, ExplainOp, ExplainStats, build_explain_ops, explain_parallel_strategy};
 use sift_pg_agg_abi::agg::CSiftAggExplainStats;
+#[derive(Copy, Clone, Debug)]
+pub struct ExplainStrings<'a> {
+    pub simd: &'a str,
+    pub group_mode: Option<&'a str>,
+    pub par_strategy: Option<&'a str>,
+    pub fallback_reason: Option<&'a str>,
+    pub planned_name: Option<&'a str>,
+    pub actual_name: Option<&'a str>,
+}
 fn cbuf_to_string(buf: &[c_char]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     let bytes: Vec<u8> = buf[..len].iter().map(|&c| c as u8).collect();
@@ -17,19 +25,14 @@ pub fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
         _ => core::ptr::null(),
     }
 }
-pub unsafe fn build_explain_ops_from_c(
+pub fn build_explain_ops_from_c(
     s: &CSiftAggExplainStats,
-    simd: *const c_char,
-    planned_name: Option<&str>,
-    actual_name: Option<&str>,
+    strings: ExplainStrings<'_>,
     workers_launched: c_int,
     workers_planned: c_int,
     flags: ExplainFlags,
 ) -> Vec<ExplainOp> {
     let cov_reason = cbuf_to_string(&s.coverage.reason);
-    let (simd_s, gmode, pstrat, freason) = unsafe {
-        (cstr_opt(simd).unwrap_or(""), cstr_opt(s.group_mode), cstr_opt(s.par_strategy), cstr_opt(s.fallback_reason))
-    };
     let stats = ExplainStats {
         parts_scanned: s.parts_scanned,
         parts_pruned_key: s.parts_pruned_key,
@@ -69,8 +72,8 @@ pub unsafe fn build_explain_ops_from_c(
         cache_misses: s.cache.misses,
         has_planned_preagg: s.planned_preagg_oid != 0,
         has_actual_preagg: s.actual_preagg_oid != 0,
-        planned_preagg_name: planned_name,
-        actual_preagg_name: actual_name,
+        planned_preagg_name: strings.planned_name,
+        actual_preagg_name: strings.actual_name,
         actual_preagg_cube: s.actual_preagg_cube,
         actual_preagg_cube_set: s.actual_preagg_cube_set,
         cfilt_grans_total: s.cfilt_grans_total,
@@ -112,20 +115,20 @@ pub unsafe fn build_explain_ops_from_c(
         heap_vet_blocks: s.heap_vet_blocks,
         heap_rows_dead: s.heap_rows_dead,
         heap_vet_why: s.heap_vet_why,
-        group_mode: gmode,
-        par_strategy: pstrat,
+        group_mode: strings.group_mode,
+        par_strategy: strings.par_strategy,
         par_morsels_stolen: s.par_morsels_stolen,
         par_radix_parts: s.par_radix_parts,
         par_partial_recs: s.par_partial_recs,
         par_partial_bytes: s.par_partial_bytes,
         par_ran: s.par_ran,
         par_escalated: s.par_escalated,
-        fallback_reason: freason,
+        fallback_reason: strings.fallback_reason,
         dict_shared_hits: s.dict_shared_hits,
         dict_shared_misses: s.dict_shared_misses,
         dict_mat_elems: s.dict_mat_elems,
         xtest_elems_tested: s.xtest_elems_tested,
         dim_probes: s.dim_probes,
     };
-    build_explain_ops(flags, &stats, simd_s, workers_launched, workers_planned)
+    build_explain_ops(flags, &stats, strings.simd, workers_launched, workers_planned)
 }

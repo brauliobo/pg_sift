@@ -48,6 +48,8 @@ pub unsafe extern "C" fn sift_rs_test_card_est(
     out: *mut SiftRsCardTestOut,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: C test entry point called from `postgres/test/agg.c` with `nrows`-element column arrays,
+    // NUL-terminated `pred_text`, and writable `out`/`err`.
     unsafe {
         run_ffi(err, || {
             let n = nrows as usize;
@@ -56,7 +58,7 @@ pub unsafe extern "C" fn sift_rs_test_card_est(
             let (dn, pr) = (c_slice(doc_null, n), c_slice(present, n));
             let text = if pred_text.is_null() { "" } else { CStr::from_ptr(pred_text).to_str().unwrap_or("") };
             let res = eval_card_est_test(cols, nulls, dn, pr, text, granule_rows, granules_per_part, sample_want)
-                .map_err(|msg| SiftError::invalid(msg))?;
+                .map_err(SiftError::invalid)?;
             write_opt(out, SiftRsCardTestOut::from(res));
             Ok(())
         })
