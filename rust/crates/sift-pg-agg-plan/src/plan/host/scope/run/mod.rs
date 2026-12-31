@@ -128,7 +128,7 @@ use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
 use crate::plan::s1::exports::sift_agg_pgexpr_item;
-use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
+use crate::plan::unnest::exists::plan::{unnest_exists_compile_inner, unnest_exists_seed_inner};
 use crate::plan::unnest::plan::unnest_match_type_impl;
 use sift_pg_agg_abi::externs::{
     InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, get_attname, get_func_namespace,
@@ -579,9 +579,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                     let ur = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_RUN);
                     if bound
                         && ur != 0
-                        && unsafe {
-                            pg_try_call(|| u64::from(sift_agg_unnest_exists_seed(f.cast(), (in_u(0)).cast())))
-                        }? != 0
+                        && unsafe { unnest_exists_seed_inner(&mut *f.cast(), in_u(0).cast()) }?
                     {
                         let ext = fd_ptr(fd_addr(f, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
                         let ti = fd_get(ext, FD_SIFTAGGEXT_TEST_INITS);

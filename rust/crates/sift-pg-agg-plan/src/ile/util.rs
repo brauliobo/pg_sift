@@ -201,9 +201,6 @@ pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftErr
     }
     Ok(native::store_stats(3, ops, u64::from(indexoid), col as i64 as u64, 0, 0, 0)? as i64 as i32)
 }
-pub unsafe fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
-    ile_pg_entry!(-1, { rel_card_leaf_impl(indexoid, col) })
-}
 pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
     let ops = store_ops_for_oid(relid, true)?;
     if ops.is_null() {

@@ -28,7 +28,6 @@ pub use crate::ile::bounds_exists::agg_interval_day_bounds;
 pub use crate::ile::dim_keys::{sift_agg_dim_join_paths, sift_agg_dim_keys_join, sift_agg_dim_path};
 pub use crate::ile::exists_split::{
     sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause, sift_agg_exists_split,
-    sift_agg_exists_test_dim_of,
 };
 pub use crate::ile::host_spec::{sift_agg_spec_pack, sift_agg_spec_unpack};
 pub use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
@@ -99,9 +98,7 @@ pub use crate::plan::star::run_exports::sift_agg_star_budget;
 pub use crate::plan::tail::lateral_arms::{sift_agg_is_lateral_arm_case, sift_agg_short_mutator};
 pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
 pub use crate::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim;
-pub use crate::plan::unnest::exists::plan::{
-    sift_agg_unnest_exists_seed, sift_agg_unnest_test_ri,
-};
+pub use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 pub use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
 

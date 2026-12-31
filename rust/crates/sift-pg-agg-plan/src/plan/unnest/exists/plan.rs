@@ -30,7 +30,7 @@ use crate::plan::unnest::path::{unnest_path_array_inner, unnest_path_fn_inner, u
 use crate::plan::unnest::path_filter::unnest_path_quals_inner;
 use crate::plan::unnest::plan::{unnest_compile_inner, unnest_matches_native_inner, unnest_where_inner};
 use crate::plan::unnest::plan_cost::unnest_read_share_inner;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
@@ -593,9 +593,6 @@ pub unsafe fn unnest_exists_seed_inner(p: &mut CAggPlan, extra: *mut sift_abi::P
         p.batch_ok = batch_ok;
     }
     Ok(seeded)
-}
-pub unsafe fn sift_agg_unnest_exists_seed(p: *mut CAggPlan, extra: *mut c_void) -> bool {
-    pg_call_ret(false, || unsafe { unnest_exists_seed_inner(&mut *p, extra.cast()) })
 }
 
 pub unsafe fn unnest_exists_compile_inner(

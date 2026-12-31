@@ -127,7 +127,8 @@ pub fn arm_refused_rows(a: *mut sift_abi::PgNode, value1: u64) -> Result<u64, Si
     Ok(0)
 }
 pub fn unnest_exists_seed(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| u64::from(sift_agg_unnest_exists_seed(a.cast(), b.cast()))) }?;
+    // SAFETY: caller provides live `CAggPlan`.
+    unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(&mut *a.cast(), b) }?;
     Ok(0)
 }
 pub fn scope_route_price(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {

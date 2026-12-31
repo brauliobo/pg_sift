@@ -5,7 +5,6 @@ use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_CONST, TAG_PARAM, TAG_SUBPLAN,
     list_append, list_first, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr,
 };
-use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::star_preserves_dim;
 use crate::plan::consts::{IS_TRUE_WORD as IS_TRUE, NOT_EXPR_WORD as NOT_EXPR};
@@ -82,18 +81,12 @@ pub(crate) fn exists_test_dim_of_impl(
     }
     Ok(ptr::null())
 }
-pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
-    test_dims: *const PgList,
-    r#where: *const sift_abi::PgNode,
-) -> *const CSiftAggExistsTestDim {
-    ile_pg_entry!(ptr::null(), { exists_test_dim_of_impl(test_dims, r#where) })
-}
 fn closing_dimension(shape: &CSiftAggJoinShape) -> i32 {
     let main = if shape.semi || !shape.test_dims.is_null() { shape.nmain } else { shape.nd };
     let keeps = |dim: &CSiftAggJoinDim| dim.closing && star_preserves_dim(dim.mode);
     shape.dim[..main.max(0) as usize].iter().rposition(keeps).map_or(-1, |at| at as i32)
 }
-fn test_dim_of_sp_impl(
+pub(crate) fn test_dim_of_sp_impl(
     test_dims: *const PgList,
     sp: *const sift_abi::PgNode,
 ) -> Result<*const CSiftAggExistsTestDim, SiftError> {
@@ -103,12 +96,6 @@ fn test_dim_of_sp_impl(
         }
     }
     Ok(ptr::null())
-}
-pub unsafe extern "C" fn sift_agg_exists_test_dim_of_sp(
-    test_dims: *const PgList,
-    sp: *const sift_abi::PgNode,
-) -> *const CSiftAggExistsTestDim {
-    ile_pg_entry!(ptr::null(), { test_dim_of_sp_impl(test_dims, sp) })
 }
 fn exists_subplan_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {

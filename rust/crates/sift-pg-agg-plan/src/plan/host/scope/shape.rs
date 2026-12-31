@@ -2,8 +2,7 @@
 use super::u2p;
 use crate::hooks::{sift_col_eq_pred, sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
 use crate::ile::exists_split::{
-    sift_agg_exists_filters_late, sift_agg_exists_split_values, sift_agg_exists_test_dim_of,
-    sift_agg_exists_test_dim_of_sp,
+    exists_test_dim_of_impl, sift_agg_exists_filters_late, sift_agg_exists_split_values, test_dim_of_sp_impl,
 };
 use crate::ile::jsonb::{sift_agg_has_jsonb_srf, sift_agg_quiet_param, sift_agg_strip_safe_json_casts};
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
@@ -277,8 +276,8 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 37 => a.action = u64::from(placeholder_is_expr(p0.cast(), p1.cast())?),
                 38 => a.root = sift_vn_rewrite_target_opts(p0.cast(), true)?.cast(),
                 39 => a.root = vn_rewrite_aggs_opts_impl(p0.cast(), true)?.cast(),
-                41 => a.root = (pair(sift_agg_exists_test_dim_of as *mut _)?).cast(),
-                42 => a.root = (pair(sift_agg_exists_test_dim_of_sp as *mut _)?).cast(),
+                41 => a.root = exists_test_dim_of_impl(p0.cast(), p1.cast())?.cast_mut().cast(),
+                42 => a.root = test_dim_of_sp_impl(p0.cast(), p1.cast())?.cast_mut().cast(),
                 43 => {
                     a.action =
                         unsafe { sift_agg_exists_filters_late((p0).cast_const().cast(), p1.cast()) }.map(u64::from)?
