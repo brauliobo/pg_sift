@@ -432,7 +432,6 @@
 6	struct	SiftIndexStatsC
 5	struct	SiftLanePageHeadC
 13	struct	SiftLeafClustC
-13	struct	SiftLikeNeedleC
 10	struct	SiftLiveAuditC
 5	struct	SiftLiveUnitC
 14	struct	SiftMsgRowC

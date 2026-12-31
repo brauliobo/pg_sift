@@ -153,6 +153,7 @@
 3	fn	slot_disc_val
 7	fn	strip_relabel
 3	fn	table_const_type
+6	fn	tid_dynamic
 10	fn	with_scan_leader
 6	fn	write_out_res
 3	fn	zero_shm_err
@@ -168,7 +169,6 @@
 6	struct	CConstInfoOut
 6	struct	CDirectoryHead
 6	struct	CExtra
-10	struct	CFcShmViewOut
 5	struct	CFreeExtent
 6	struct	CLimitTableInfo
 7	struct	CMaintOptions

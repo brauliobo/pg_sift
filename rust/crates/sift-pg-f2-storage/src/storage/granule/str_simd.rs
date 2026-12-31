@@ -4,7 +4,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
     SIFT_CENC_STR_VIEW, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
-    SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, like_needle_zeroed, sift_cfstr_memo_active,
+    SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, sift_cfstr_memo_active,
     sift_r3_arena_scoped, sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
 use crate::f2::storage::common::{
@@ -18,9 +18,7 @@ use crate::f2::storage::granule::frame::sift_rs_frame_strs;
 use crate::f2::storage::granule::fsst::{
     sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
 };
-use crate::shred::{
-    SiftLikeNeedle, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_needle_borrow, sift_like_test,
-};
+use crate::shred::{SiftLikeNeedle, SiftLikeVerdict};
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -157,8 +155,9 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
             );
             return Ok(a != b);
         }
+        let hay = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         if o.utf8_ic {
-            let lv = sift_like_test(&o.nd, s.cast::<u8>(), len);
+            let lv = o.nd.test(hay);
             if lv != SiftLikeVerdict::Maybe {
                 return Ok(lv == SiftLikeVerdict::Yes);
             }
@@ -170,7 +169,7 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
             sift_pg_base::host_result!(sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, len, &mut hit))?;
             return Ok(hit);
         }
-        let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
+        let found = o.nd.find(hay).is_some();
         Ok(found == (o.op != (SIFT_COL_CMP_NOTCONTAINS as i32)))
     }
 }
@@ -211,9 +210,10 @@ fn src_bits(o: &mut StrOp, src: &StrSrc, nn: u32, dense_live: *const u64, dense:
             }
         } else if !src.offs.is_null() && o.op != (SIFT_COL_CMP_NE as i32) {
             let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
-            let mb = if o.utf8_ic { maybe.as_mut_ptr() } else { ptr::null_mut() };
-            sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense.as_mut_ptr(), mb);
-            if !mb.is_null() {
+            let offs = sift_pg_base::guard::opt_slice(src.offs, nn as usize + 1);
+            let bytes = sift_pg_base::guard::opt_slice(src.bytes, offs.last().copied().unwrap_or(0) as usize);
+            o.nd.dict(offs, bytes, dense, o.utf8_ic.then_some(&mut maybe[..nw]));
+            if o.utf8_ic {
                 for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
                     let mut bits = mw;
                     while bits != 0 {
@@ -454,10 +454,10 @@ pub(crate) fn cfstr_bits_live_in_impl(
             unsure: false,
             lit,
             litlen,
-            nd: like_needle_zeroed(),
+            nd: SiftLikeNeedle::zero(),
         };
         if pr.op != (SIFT_COL_CMP_NE as i32) {
-            sift_like_needle_borrow(&mut o.nd, lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
+            o.nd = SiftLikeNeedle::from_raw(lit.cast::<u8>(), litlen, pr.op == (SIFT_COL_CMP_ICONTAINS as i32));
         }
         let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 { dense_live } else { ptr::null() };
         match c.enc {

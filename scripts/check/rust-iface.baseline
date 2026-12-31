@@ -39,7 +39,7 @@ sift-f2-preagg many_args 32
 sift-f2-preagg out_param 52
 sift-f2-scope-store many_args 31
 sift-f2-scope-store out_param 15
-sift-f2-tier many_args 2
+sift-f2-tier many_args 1
 sift-f2-wire many_args 1
 sift-f2-wire out_param 11
 sift-ffi extern_c 47
@@ -74,7 +74,7 @@ sift-pg-agg-plan-cold raw_ptr 75
 sift-pg-base extern_c 19
 sift-pg-base many_args 3
 sift-pg-base out_param 17
-sift-pg-base raw_ptr 555
+sift-pg-base raw_ptr 557
 sift-pg-bm25 extern_c 386
 sift-pg-bm25 many_args 120
 sift-pg-bm25 out_param 346

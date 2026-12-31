@@ -22,7 +22,7 @@ use crate::seg::core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
 use crate::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::seg::unitbuf::sift_cseg_unit_release;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
-use crate::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow, sift_like_shape_holds};
+use crate::shred::{SiftLikeNeedle, SiftLikeShape};
 use crate::table::col::dict::SiftColValueC;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::col::runs::sift_crun_entries;
@@ -33,7 +33,6 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -57,13 +56,13 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
             let mut off = ptr::null_mut();
             let bytes: *mut c_char =
                 host_out(ptr::null_mut(), |output, err| sift_rs_cchunk_strs(ch, cur, &mut off, output, err))?;
-            let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
-            sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false);
-            let nd = nd;
+            let nd = SiftLikeNeedle::from_raw(cr.v as *const u8, cr.len, false);
             let bits_sl = opt_slice_mut(bits, nw);
+            let off_sl = opt_slice(off, chr.n as usize + 1);
+            let bytes_sl = opt_slice(bytes.cast::<u8>(), off_sl.last().copied().unwrap_or(0) as usize);
             if op == SIFT_COL_CMP_CONTAINS as i32 {
                 let mut matched = vec![0u64; nw.max(1)];
-                sift_like_dict(&nd, chr.n, off, bytes.cast::<u8>(), matched.as_mut_ptr(), ptr::null_mut());
+                nd.dict(off_sl, bytes_sl, &mut matched, None);
                 let nulls_sl = opt_slice(chr.nulls, nw);
                 let ovf_sl = opt_slice(chr.ovf, nw);
                 for (w, slot) in bits_sl.iter_mut().enumerate() {
@@ -80,7 +79,6 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                 } else {
                     SiftLikeShape::Equal
                 };
-                let off_sl = opt_slice(off, chr.n as usize + 1);
                 for (w, slot) in bits_sl.iter_mut().enumerate() {
                     let mut m = *slot;
                     while m != 0 {
@@ -94,8 +92,8 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                         let drop_row = if is_nul {
                             true
                         } else {
-                            let (o0, o1) = (off_sl[r as usize], off_sl[r as usize + 1]);
-                            let holds = sift_like_shape_holds(shape, &nd, bytes.cast::<u8>().add(o0 as usize), o1 - o0);
+                            let (o0, o1) = (off_sl[r as usize] as usize, off_sl[r as usize + 1] as usize);
+                            let holds = nd.shape_holds(shape, bytes_sl.get(o0..o1).unwrap_or(&[]));
                             holds == negate
                         };
                         if drop_row {

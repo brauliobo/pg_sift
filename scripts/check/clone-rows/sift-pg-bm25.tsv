@@ -37,7 +37,6 @@
 3	fn	andnot_into
 8	fn	attr_datum_rs
 17	fn	attr_get_val
-20	fn	bm25_sel_avx512
 5	fn	bm25_v_step_heap
 4	fn	bm25_v_step_totals
 12	fn	bm25a_doctext_fetch_any_try
@@ -77,7 +76,9 @@
 6	fn	list_set_nth_int
 6	fn	match_text_impl
 14	fn	matches
+7	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs
+15	fn	max_merge_slices
 14	fn	merge_stream_runs
 4	fn	node_match
 3	fn	packed_bytes
@@ -95,8 +96,8 @@
 13	fn	post_group_read
 6	fn	postw_end_term
 4	fn	progress_write
-7	fn	prune_gt_avx512
 12	fn	prune_gt_scalar_rs
+13	fn	prune_gt_slices
 10	fn	put_uvarint
 7	fn	put_varint
 9	fn	query_array
@@ -165,8 +166,6 @@
 3	fn	still_there
 5	fn	swar_popcount64
 13	fn	term_mask
-9	fn	ub_accum_avx512
-4	fn	ub_accum_neon
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
 5	fn	wbuf_rotate

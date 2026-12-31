@@ -117,7 +117,6 @@
 25	struct	CSiftGpuQueryFull
 5	struct	CSiftGpuZoneCmp
 14	struct	CSiftIxScan
-13	struct	CSiftLikeNeedle
 5	struct	CSiftPartReadPage
 7	struct	CSiftPfPlan
 6	struct	CSiftShredCol

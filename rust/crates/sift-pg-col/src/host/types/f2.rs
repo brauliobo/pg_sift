@@ -15,44 +15,7 @@ use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREA
 use sift_f2_wire::daymask::SiftDaymaskGran;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftLikeNeedle` (`src/col/like/simd.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLikeNeedle {
-    pub bytes: *mut u8,
-    pub len: u32,
-    pub fold: bool,
-    pub has_ik: bool,
-    pub first: u8,
-    pub last: u8,
-    pub first_or: u8,
-    pub last_or: u8,
-    pub tw_periodic: bool,
-    pub tw_ell: i32,
-    pub tw_per: u32,
-}
-#[cfg(feature = "host-pg")]
-sift_pg_base::from_zeros!(CSiftLikeNeedle);
-
-#[cfg(feature = "host-pg")]
-impl CSiftLikeNeedle {
-    #[inline]
-    pub const fn zero() -> Self {
-        Self {
-            bytes: ptr::null_mut(),
-            len: 0,
-            fold: false,
-            has_ik: false,
-            first: 0,
-            last: 0,
-            first_or: 0,
-            last_or: 0,
-            tw_periodic: false,
-            tw_ell: 0,
-            tw_per: 0,
-        }
-    }
-}
+pub use sift_pg_core::shred::SiftLikeNeedle as CSiftLikeNeedle;
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPreaggDecl` in `src/col/f2/preagg/v2.h`.

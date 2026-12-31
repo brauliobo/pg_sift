@@ -11,8 +11,8 @@ use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLikeNeedle {
-    pub bytes: *mut u8,
-    pub len: u32,
+    bytes: *mut u8,
+    len: u32,
     pub fold: bool,
     pub has_ik: bool,
     pub first: u8,
@@ -24,6 +24,148 @@ pub struct SiftLikeNeedle {
     pub tw_per: u32,
 }
 sift_pg_base::from_zeros!(SiftLikeNeedle);
+
+impl SiftLikeNeedle {
+    #[inline]
+    pub const fn zero() -> Self {
+        Self {
+            bytes: ptr::null_mut(),
+            len: 0,
+            fold: false,
+            has_ik: false,
+            first: 0,
+            last: 0,
+            first_or: 0,
+            last_or: 0,
+            tw_periodic: false,
+            tw_ell: 0,
+            tw_per: 0,
+        }
+    }
+
+    #[inline]
+    fn build(slice: &[u8], len: u32, fold: bool) -> Self {
+        let (first, last) = (slice.first().copied().unwrap_or(0), slice.last().copied().unwrap_or(0));
+        Self {
+            bytes: if len == 0 { ptr::null_mut() } else { slice.as_ptr().cast_mut() },
+            len,
+            fold,
+            has_ik: fold && slice.iter().any(|&b| b == b'i' || b == b'k'),
+            first,
+            last,
+            first_or: if fold && !slice.is_empty() { fold_or(first) } else { 0 },
+            last_or: if fold && !slice.is_empty() { fold_or(last) } else { 0 },
+            tw_periodic: false,
+            tw_ell: 0,
+            tw_per: 1,
+        }
+    }
+
+    /// Checked constructor borrowing an already-folded slice; returns `None` if `folded.len() > u32::MAX`.
+    #[inline]
+    pub fn borrow(folded: &[u8], fold: bool) -> Option<Self> {
+        let len = u32::try_from(folded.len()).ok()?;
+        Some(Self::build(folded, len, fold))
+    }
+
+    /// Checked raw-pointer constructor; invalid `(null, >0)` falls back to an empty needle.
+    #[inline]
+    pub unsafe fn from_raw(folded: *const u8, len: u32, fold: bool) -> Self {
+        let slice = unsafe { opt_bytes(folded, len as usize) }.unwrap_or(&[]);
+        Self::build(slice, slice.len() as u32, fold)
+    }
+
+    #[inline]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub const fn as_ptr(&self) -> *const u8 {
+        self.bytes.cast_const()
+    }
+
+    #[inline]
+    pub(crate) fn bytes_checked(&self) -> Option<&[u8]> {
+        unsafe { opt_bytes(self.bytes, self.len as usize) }
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        self.bytes_checked().unwrap_or(&[])
+    }
+
+    #[inline]
+    pub fn find(&self, hay: &[u8]) -> Option<usize> {
+        let m = self.len as usize;
+        if m == 0 {
+            return Some(0);
+        }
+        if hay.len() < m {
+            return None;
+        }
+        let r = unsafe { (like_active_ops().find)(self, hay.as_ptr(), hay.len()) };
+        usize::try_from(r).ok()
+    }
+
+    #[inline]
+    pub fn test(&self, hay: &[u8]) -> SiftLikeVerdict {
+        if self.find(hay).is_some() {
+            SiftLikeVerdict::Yes
+        } else if self.has_ik && like_has_high(hay) {
+            SiftLikeVerdict::Maybe
+        } else {
+            SiftLikeVerdict::No
+        }
+    }
+
+    #[inline]
+    pub fn shape_holds(&self, shape: SiftLikeShape, hay: &[u8]) -> bool {
+        match shape {
+            SiftLikeShape::Contains => self.find(hay).is_some(),
+            SiftLikeShape::Prefix => self.bytes_checked().is_some_and(|n| hay.starts_with(n)),
+            SiftLikeShape::Suffix => self.bytes_checked().is_some_and(|n| hay.ends_with(n)),
+            SiftLikeShape::Equal | SiftLikeShape::Other => self.bytes_checked().is_some_and(|n| hay == n),
+        }
+    }
+
+    pub fn dict(&self, offs: &[u32], bytes: &[u8], matches: &mut [u64], mut maybe: Option<&mut [u64]>) -> u32 {
+        matches.fill(0);
+        if let Some(mb) = maybe.as_deref_mut() {
+            mb.fill(0);
+        }
+        let count = offs.len().saturating_sub(1);
+        if count == 0 {
+            return 0;
+        }
+        if self.is_empty() {
+            for i in 0..count {
+                if let Some(slot) = matches.get_mut(i >> 6) {
+                    *slot |= 1u64 << (i & 63);
+                }
+            }
+            return count as u32;
+        }
+        let Some(needle) = self.bytes_checked() else {
+            return 0;
+        };
+        like_dict_slice(
+            self,
+            needle,
+            offs,
+            bytes,
+            matches,
+            maybe,
+            |h| self.find(h).map_or(-1, |p| p as i64),
+            like_has_high,
+        )
+    }
+}
 /// C-ABI mirror of `SiftLikeSimdOps` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -108,26 +250,10 @@ pub(crate) fn like_verify_or_fallback(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_like_needle_borrow(nd: *mut SiftLikeNeedle, folded: *const u8, len: u32, fold: bool) {
-    if nd.is_null() {
-        return;
-    }
     unsafe {
-        let slice = opt_bytes(folded, len as usize).unwrap_or(&[]);
-        let (first, last) = (slice.first().copied().unwrap_or(0), slice.last().copied().unwrap_or(0));
-        let out = SiftLikeNeedle {
-            bytes: folded.cast_mut(),
-            len,
-            fold,
-            has_ik: fold && slice.iter().any(|&b| b == b'i' || b == b'k'),
-            first,
-            last,
-            first_or: if fold && !slice.is_empty() { fold_or(first) } else { 0 },
-            last_or: if fold && !slice.is_empty() { fold_or(last) } else { 0 },
-            tw_periodic: false,
-            tw_ell: 0,
-            tw_per: 1,
-        };
-        ptr::write(nd, out);
+        if !nd.is_null() {
+            ptr::write(nd, SiftLikeNeedle::from_raw(folded, len, fold));
+        }
     }
 }
 pub unsafe fn sift_like_find_twoway(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
@@ -293,6 +419,20 @@ pub extern "C" fn sift_like_simd_init() {
 fn like_active_ops() -> &'static SiftLikeSimdOps {
     like_ops_for(sift_simd::cpu_state().active_level())
 }
+#[inline]
+pub fn like_has_high(bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    unsafe { (like_active_ops().has_high)(bytes.as_ptr(), bytes.len()) }
+}
+#[inline]
+pub fn like_fold_ascii_inplace(bytes: &mut [u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    unsafe { (like_active_ops().fold_ascii)(bytes.as_ptr(), bytes.as_mut_ptr(), bytes.len()) }
+}
 pub unsafe extern "C" fn sift_like_find(nd: *const SiftLikeNeedle, hay: *const u8, hlen: usize) -> i64 {
     unsafe {
         let Some(n) = nd.as_ref() else {
@@ -313,39 +453,6 @@ pub unsafe extern "C" fn sift_like_has_high(p: *const u8, len: usize) -> bool {
 }
 pub unsafe extern "C" fn sift_like_fold_ascii(src: *const u8, dst: *mut u8, len: usize) -> bool {
     unsafe { (like_active_ops().fold_ascii)(src, dst, len) }
-}
-pub unsafe fn sift_like_test(nd: *const SiftLikeNeedle, s: *const u8, len: u32) -> SiftLikeVerdict {
-    unsafe {
-        let Some(n) = nd.as_ref() else {
-            return SiftLikeVerdict::No;
-        };
-        if sift_like_find(nd, s, len as usize) >= 0 {
-            SiftLikeVerdict::Yes
-        } else if n.has_ik && sift_like_has_high(s, len as usize) {
-            SiftLikeVerdict::Maybe
-        } else {
-            SiftLikeVerdict::No
-        }
-    }
-}
-pub unsafe fn sift_like_shape_holds(shape: SiftLikeShape, lit: *const SiftLikeNeedle, s: *const u8, len: u32) -> bool {
-    unsafe {
-        let Some(l) = lit.as_ref() else {
-            return false;
-        };
-        if matches!(shape, SiftLikeShape::Contains) {
-            return sift_like_find(lit, s, len as usize) >= 0;
-        }
-        let (Some(needle), Some(hay)) = (opt_bytes(l.bytes, l.len as usize), opt_bytes(s, len as usize)) else {
-            return false;
-        };
-        match shape {
-            SiftLikeShape::Prefix => hay.starts_with(needle),
-            SiftLikeShape::Suffix => hay.ends_with(needle),
-            SiftLikeShape::Equal | SiftLikeShape::Other => hay == needle,
-            SiftLikeShape::Contains => false,
-        }
-    }
 }
 fn like_dict_slice(
     needle_meta: &SiftLikeNeedle,
@@ -409,39 +516,30 @@ pub unsafe extern "C" fn sift_like_dict(
     if nd.is_null() || match_bits.is_null() {
         return 0;
     }
-    let (count, nw, ops) = (n as usize, (n as usize).div_ceil(64), like_active_ops());
+    let (count, nw) = (n as usize, (n as usize).div_ceil(64));
     unsafe {
         let matches = opt_slice_mut(match_bits, nw);
-        let mut maybe = (!maybe_bits.is_null()).then(|| opt_slice_mut(maybe_bits, nw));
-        matches.fill(0);
-        if let Some(mb) = maybe.as_deref_mut() {
-            mb.fill(0);
-        }
+        let maybe = (!maybe_bits.is_null()).then(|| opt_slice_mut(maybe_bits, nw));
         let needle_meta = &*nd;
-        let m = needle_meta.len as usize;
-        if count == 0 {
+        if count == 0 || (!needle_meta.is_empty() && (off.is_null() || bytes.is_null())) {
+            matches.fill(0);
+            if let Some(mb) = maybe {
+                mb.fill(0);
+            }
             return 0;
         }
-        if m == 0 {
+        if needle_meta.is_empty() {
+            matches.fill(0);
+            if let Some(mb) = maybe {
+                mb.fill(0);
+            }
             for i in 0..count {
                 matches[i >> 6] |= 1u64 << (i & 63);
             }
             return n;
         }
-        let Some(needle) = opt_bytes(needle_meta.bytes, m).filter(|_| !off.is_null() && !bytes.is_null()) else {
-            return 0;
-        };
         let offs = opt_slice(off, count + 1);
-        like_dict_slice(
-            needle_meta,
-            needle,
-            offs,
-            opt_slice(bytes, offs[count] as usize),
-            matches,
-            maybe,
-            |h| (ops.find)(nd, h.as_ptr(), h.len()),
-            |h| (ops.has_high)(h.as_ptr(), h.len()),
-        )
+        needle_meta.dict(offs, opt_slice(bytes, offs[count] as usize), matches, maybe)
     }
 }
 #[unsafe(no_mangle)]

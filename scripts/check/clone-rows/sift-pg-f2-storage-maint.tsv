@@ -36,7 +36,6 @@
 10	fn	part_read_tids_rs
 4	fn	partition_dead_due
 4	fn	pend_del_ready
-2	fn	pin
 4	fn	quota_set
 1	fn	quota_total
 9	fn	read
@@ -60,7 +59,6 @@
 8	fn	sql_part_versions
 11	fn	sql_plan_cache
 2	fn	track_seal_step
-9	fn	write_dirs
 5	struct	BufTierSrc
 24	struct	CCurlReq
 17	struct	CF2ScanStats

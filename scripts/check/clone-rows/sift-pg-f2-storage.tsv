@@ -355,6 +355,7 @@
 6	fn	pg_list_nth_int
 9	fn	pg_rs_call_result
 5	fn	pg_sqlstate_err
+2	fn	pin
 10	fn	pin_exc
 4	fn	plan_manifest_matches_shm
 3	fn	plannable
@@ -382,6 +383,7 @@
 8	fn	release
 24	fn	remap_is_current_impl
 5	fn	remap_own_end
+2	fn	remove
 9	fn	repalloc_cur
 4	fn	reuse_class
 14	fn	route_view_fields_of
@@ -665,7 +667,6 @@
 7	fn	uniq_bloom_put
 8	fn	unlink
 8	fn	varint_size
-8	fn	vblock_set_scalar
 9	fn	vec_cell_size
 10	fn	why_to_u8
 24	fn	wide

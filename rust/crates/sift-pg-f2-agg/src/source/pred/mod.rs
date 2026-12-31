@@ -19,7 +19,7 @@ use sift_abi::col::{
 };
 use sift_f2_agg::select::{Cell, Compare, LeafKind, NullTest, Verdict, retain_ints};
 use sift_host::SiftError;
-use sift_pg_core::shred::{sift_like_find, sift_like_has_high, sift_like_needle_borrow, sift_like_test};
+use sift_pg_core::shred::{SiftLikeVerdict, sift_like_has_high};
 pub use sift_pg_f2_storage::consts::{V_MAYBE, V_NO, V_YES};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_vec::rows::retain_rows;

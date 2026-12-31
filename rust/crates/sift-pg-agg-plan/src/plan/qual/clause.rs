@@ -1,6 +1,6 @@
 use crate::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
+use crate::hooks::sift_like_parse;
 use crate::hooks::{pg_fields, sift_in_set_build};
-use crate::hooks::{sift_like_needle_borrow, sift_like_parse};
 use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
 use crate::plan::expr::compile;
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
@@ -19,6 +19,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SIFT_LIKE_PREFIX: u32 = 2;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
@@ -386,7 +387,7 @@ impl FBuild {
                                     pred.op = SPO_LIKE;
                                     pred.kind = SPK_STR;
                                     pred.s.bytes = lit;
-                                    sift_like_needle_borrow(&mut pred.needle, lit, pred.s.len, false);
+                                    pred.needle = SiftLikeNeedle::from_raw(lit, pred.s.len, false);
                                     pred.vec = self.fcol_idx(a0)?;
                                     ok = pred.vec >= 0;
                                 }

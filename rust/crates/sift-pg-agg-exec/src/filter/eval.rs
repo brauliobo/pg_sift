@@ -12,7 +12,7 @@ use sift_agg_exec::filter::{
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
-use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, sift_like_shape_holds};
+use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
 use sift_simd::agg::f8_cmp;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const FILTER_SPO_EQ: u32 = 0;
@@ -284,7 +284,7 @@ fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
     }
     let bytes = v.str_at(r);
     if p.op == SPO_LIKE {
-        return unsafe { sift_like_shape_holds(p.like, &p.needle, bytes.as_ptr(), bytes.len() as u32) };
+        return p.needle.shape_holds(p.like, bytes);
     }
     let eq = bytes.len() == p.s.len as usize
         && (bytes.is_empty() || {

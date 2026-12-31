@@ -3,8 +3,8 @@ use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, cstr_opt, sift_vexpr_const_s
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use crate::guard::call_host;
 use crate::hooks::{
-    sift_in_set_build, sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow, sift_like_parse,
-    sift_vexpr_compile, sift_vexpr_value_type, sift_vx_strview,
+    like_fold_ascii_inplace, like_has_high, sift_in_set_build, sift_like_parse, sift_vexpr_compile,
+    sift_vexpr_value_type, sift_vx_strview,
 };
 use crate::plan::expr::vector_runtime::CSiftVexprPat;
 use core::ffi::{c_char, c_int, c_void};
@@ -17,7 +17,6 @@ use sift_col_am::vexpr_eval::{ExtFuncKind, ExtOpKind, classify_ext_func, classif
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
-use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_core::shred::SiftLikeNeedle;
@@ -199,7 +198,7 @@ impl ConvCtx {
         pr.is_regex = rx;
         pr.icase = ic;
         pr.pat_text = pattern_result.cast();
-        pr.nd = CSiftLikeNeedle::zero();
+        pr.nd = SiftLikeNeedle::zero();
         if rx {
             pr.cflags = pattern_flags as c_int;
         } else {
@@ -210,15 +209,14 @@ impl ConvCtx {
             pr.litlen = ll;
             pr.c_ctype = c_ctype;
             if pr.shape != SIFT_LIKE_OTHER {
-                let has_hi = unsafe { sift_like_has_high(lit.cast_const(), ll as usize) };
+                let lit_sl = unsafe { sift_pg_base::guard::opt_slice_mut(lit, ll as usize) };
+                let has_hi = like_has_high(lit_sl);
                 pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
                 if pr.ascii_fast {
                     if ic {
-                        unsafe { sift_like_fold_ascii(lit.cast_const(), lit, ll as usize) };
+                        like_fold_ascii_inplace(lit_sl);
                     }
-                    unsafe {
-                        sift_like_needle_borrow((&raw mut pr.nd).cast::<SiftLikeNeedle>(), lit.cast_const(), ll, ic);
-                    }
+                    pr.nd = SiftLikeNeedle::borrow(lit_sl, ic).unwrap_or_else(SiftLikeNeedle::zero);
                 }
             }
         }

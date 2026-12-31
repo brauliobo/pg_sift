@@ -2,7 +2,6 @@ use super::*;
 use crate::common::{PG_MAX_ALLOC_SIZE, fmix64, host_alloc_in, host_free_ptr, host_realloc_ptr, pg_f8_cmp};
 #[cfg(feature = "testing")]
 use crate::proj::merge::proj_phase_visit as pred_phase_visit;
-use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -286,56 +285,58 @@ pub(crate) unsafe fn pred_in_str_inner(
         )
     }
 }
-unsafe fn pred_needle(
+unsafe fn pred_needle<'a>(
     ps: *mut CSiftPredSet,
     p: &SiftColPred,
     fold: bool,
-    tmp: &mut CSiftLikeNeedle,
-) -> *const CSiftLikeNeedle {
+    tmp: &'a mut CSiftLikeNeedle,
+) -> &'a CSiftLikeNeedle {
     unsafe {
         let v0 = &*p.vals;
         let pat = v0.v.s.cast::<u8>();
         if !ps.is_null() {
             let psr = &mut *ps;
             if !psr.needle_built {
-                sift_like_needle_borrow(ptr::from_mut(&mut psr.needle).cast(), pat, v0.len, fold);
+                psr.needle = CSiftLikeNeedle::from_raw(pat, v0.len, fold);
                 psr.needle_built = true;
             }
-            return &raw const psr.needle;
+            return &psr.needle;
         }
-        sift_like_needle_borrow(ptr::from_mut(tmp).cast(), pat, v0.len, fold);
+        *tmp = CSiftLikeNeedle::from_raw(pat, v0.len, fold);
         tmp
     }
 }
 pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s: *const c_char, len: u32) -> bool {
     unsafe {
-        if nd.is_null() {
+        let Some(ndr) = nd.as_ref() else {
             return false;
-        }
-        let ndr = &*nd;
-        if ndr.len == 0 {
+        };
+        if ndr.is_empty() {
             return true;
         }
-        run_pg_res(false, || call_eb(|eb| sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, eb)))
+        run_pg_res(false, || {
+            call_eb(|eb| sift_f2e_pg_icontains_utf8(collid, ndr.as_ptr(), ndr.len() as u32, s, len, eb))
+        })
     }
 }
 unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, false, &mut tmp);
-        (*nd).len == 0 || sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0
+        nd.is_empty() || nd.find(sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)).is_some()
     }
 }
 unsafe fn str_icontains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
+        let hay = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         if p.collid == 0 || run_pg_res(false, || ctype_is_c(p.collid)) {
-            return sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0;
+            return nd.find(hay).is_some();
         }
-        let lv = sift_like_test(nd.cast(), s.cast::<u8>(), len) as u32;
-        if lv != SIFT_LIKE_MAYBE {
-            return lv == SIFT_LIKE_YES;
+        let lv = nd.test(hay);
+        if lv != SiftLikeVerdict::Maybe {
+            return lv == SiftLikeVerdict::Yes;
         }
         sift_f2_icontains_utf8(p.collid, nd, s, len)
     }

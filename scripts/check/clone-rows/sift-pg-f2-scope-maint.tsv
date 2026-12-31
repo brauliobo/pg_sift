@@ -1,6 +1,5 @@
 13	block	collect_live_member_days
 14	block	merge_lookup_part_build_exec
-15	block	open_granule_filtered
 12	block	patch_desc_section
 12	block	read_excl_month_range_stored
 10	block	refresh_try_delta_journal
@@ -63,6 +62,7 @@
 1	const	SIFT_LOOKUP_ROUTE_MAGIC
 1	const	SIFT_LOOKUP_ROUTE_VERSION
 1	const	SIFT_LOOKUP_SNAPSHOT
+1	const	SIFT_MK_SCOPE_REFRESH
 1	const	SIFT_MLU_DIRTY
 1	const	SIFT_MLU_ROUTE_ONLY
 1	const	SIFT_MLU_UNUSABLE
@@ -237,7 +237,6 @@
 9	fn	sift_em_dm_add_row
 15	fn	sift_f2_scope_fuse_begin
 10	fn	sift_f2_scope_fuse_finish
-5	fn	sift_f2_scope_keymap
 32	fn	sift_f2_scope_move_chunk
 12	fn	sift_f2_scope_open_part
 8	fn	sift_f2a_cow_call_scan_cb
@@ -274,7 +273,7 @@
 22	fn	sift_f2b_hook_map_slab_check_exact
 7	fn	sift_f2b_hook_px_slot_state
 12	fn	sift_f2s_absorb
-52	fn	sift_f2s_added_rows
+54	fn	sift_f2s_added_rows
 13	fn	sift_f2s_build_pairs
 12	fn	sift_f2s_commit_scopes
 8	fn	sift_f2s_cursor_find
@@ -295,7 +294,6 @@
 11	fn	sift_f2s_lineage_retired_lossless
 16	fn	sift_f2s_lists_want
 14	fn	sift_f2s_map_accum_cells
-12	fn	sift_f2s_map_part_exact
 7	fn	sift_f2s_maps_append
 10	fn	sift_f2s_maps_count
 13	fn	sift_f2s_maps_decode
@@ -309,11 +307,8 @@
 16	fn	sift_f2s_mem_translate_transient
 12	fn	sift_f2s_member_mask
 13	fn	sift_f2s_members_cubes
-8	fn	sift_f2s_object_pairs
+7	fn	sift_f2s_object_pairs
 15	fn	sift_f2s_overlay_open
-7	fn	sift_f2s_predicate_init
-12	fn	sift_f2s_predicate_slab
-9	fn	sift_f2s_predicate_want
 12	fn	sift_f2s_px_may_hit
 10	fn	sift_f2s_readiness_memo
 11	fn	sift_f2s_replacements
@@ -341,10 +336,8 @@
 55	fn	sift_opt_get_dim_sparse
 10	fn	sift_part_read_granule_into
 15	fn	sift_pck2_overlay_pairmap
-14	fn	sift_pg_base_readiness_eval
 15	fn	sift_pg_bridge_pin_rel
 5	fn	sift_pg_buffile_create_temp
-10	fn	sift_pg_cache_create_cx
 10	fn	sift_pg_call_write_append
 12	fn	sift_pg_call_write_at
 12	fn	sift_pg_call_write_mark
@@ -360,7 +353,6 @@
 15	fn	sift_pg_part_move_tail
 12	fn	sift_pg_part_open
 14	fn	sift_pg_part_read_sec
-13	fn	sift_pg_register_latest_snap
 14	fn	sift_pg_scan_build_try_preagg
 15	fn	sift_pg_scan_parts_add
 17	fn	sift_pg_scan_parts_new
@@ -369,12 +361,10 @@
 15	fn	sift_pg_scope_dirty_fast
 21	fn	sift_pg_scope_key_datum
 12	fn	sift_pg_source_next
-16	fn	sift_pg_split_ident
 21	fn	sift_pg_transform_find_lineage_ref
 13	fn	sift_pg_v3_all_pair_edits
 13	fn	sift_pg_v3_prebuilt_open
 15	fn	sift_pg_v3_range_resume_start
-10	fn	sift_pg_w4_try_index_open
 21	fn	sift_pg_w5a_build_col_map
 14	fn	sift_pg_w5a_part_granule_dir
 17	fn	sift_pg_w6a_scope_take
@@ -571,7 +561,6 @@
 7	struct	SiftScopeSecEntryC
 6	struct	SlabSlot
 19	struct	TransformEventHdr
-6	struct	VariantExcEntry
 1	text	FILTER must read supported base columns that fit in the inde
 1	text	INCLUDE columns must be supported numeric measures.
 1	text	Invalid compressed scope hot header.

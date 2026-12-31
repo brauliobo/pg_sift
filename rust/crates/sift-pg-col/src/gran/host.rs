@@ -131,13 +131,13 @@ pub unsafe fn sift_r3_cc_decode_strs_dict_try(
 #[inline]
 pub unsafe fn sift_r3_f2_icontains_utf8_try(
     collid: u32,
-    nd: *const SiftLikeNeedle,
+    nd: &SiftLikeNeedle,
     s: *const c_char,
     len: u32,
     out: &mut bool,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd.cast(), s, len) };
+    unsafe { *out = crate::host::f2::sift_f2_icontains_utf8(collid, nd, s, len) };
     SiftStatus::Ok
 }
 #[inline]

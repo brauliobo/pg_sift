@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CColIn, CColPred};
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
 };
-use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::SiftStrView;
 pub use sift_abi::agg::{
@@ -58,10 +57,6 @@ pub(crate) fn fsst_chunk_zeroed() -> CFsstChunk {
 }
 #[inline]
 pub(crate) fn granule_dict_zeroed() -> CGranuleDict {
-    FromZeros::new_zeroed()
-}
-#[inline]
-pub(crate) fn like_needle_zeroed() -> SiftLikeNeedle {
     FromZeros::new_zeroed()
 }
 #[inline]

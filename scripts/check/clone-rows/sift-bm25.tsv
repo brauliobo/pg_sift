@@ -92,7 +92,6 @@
 12	fn	list_tf_seek
 4	fn	load_tail
 8	fn	make_byte_bm
-10	fn	om_scan
 12	fn	parse_alt
 27	fn	plan_spool_end
 3	fn	push_varint

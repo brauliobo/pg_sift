@@ -1,5 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut, write_error};
-use crate::hooks::{sift_col_nan_numeric, sift_col_w128_to_decimal, sift_like_shape_holds, sift_like_test};
+use crate::hooks::{sift_col_nan_numeric, sift_col_w128_to_decimal};
 use crate::plan::expr::strings::{self, CaseRule};
 use crate::plan::expr::vector::{
     sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead, sift_rs_vx_like_ascii_ic,
@@ -24,7 +24,7 @@ use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
-use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict};
+use sift_pg_core::shred::{SiftLikeShape, SiftLikeVerdict};
 use sift_vec::VEC_WORDS;
 const E_HOST: u8 = 10;
 use crate::plan::consts::{SIFT_LIKE_OTHER, VEXPR_FLAG_NEGATE};
@@ -457,9 +457,9 @@ unsafe fn run_str_match(
                         4 => SiftLikeShape::Equal,
                         _ => SiftLikeShape::Other,
                     };
-                    sift_like_shape_holds(sh, (&raw const pat.nd).cast::<SiftLikeNeedle>(), sb.as_ptr(), sl)
+                    pat.nd.shape_holds(sh, sb)
                 } else if pat.shape == SIFT_LIKE_CONTAINS {
-                    let lv = { sift_like_test((&raw const pat.nd).cast::<SiftLikeNeedle>(), sb.as_ptr(), sl) };
+                    let lv = pat.nd.test(sb);
                     if lv != SiftLikeVerdict::Maybe {
                         lv == SiftLikeVerdict::Yes
                     } else if pat.c_ctype {
@@ -472,13 +472,7 @@ unsafe fn run_str_match(
                         }
                     }
                 } else {
-                    let rc = sift_rs_vx_like_ascii_ic(
-                        pat.shape,
-                        pat.c_ctype,
-                        pat.nd.has_ik,
-                        opt_slice(pat.nd.bytes.cast_const(), pat.nd.len as usize),
-                        opt_slice(sb.as_ptr(), sl as usize),
-                    );
+                    let rc = sift_rs_vx_like_ascii_ic(pat.shape, pat.c_ctype, pat.nd.has_ik, pat.nd.as_bytes(), sb);
                     if rc < 0 {
                         match like_pg_fb_row(bcx, pat, sb, &mut *f, eb) {
                             Ok(Some(v)) => v,

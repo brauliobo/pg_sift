@@ -20,11 +20,11 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
     SIFT_COL_CMP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT,
     SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP,
-    SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed, granule_dict_zeroed,
-    like_needle_zeroed, sift_cc_close, sift_cc_rs_handle, sift_cfstr_memo_active, sift_f2_undecided, sift_fsst_decode,
-    sift_fsst_encode, sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
-    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
-    sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
+    SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed, granule_dict_zeroed, sift_cc_close,
+    sift_cc_rs_handle, sift_cfstr_memo_active, sift_f2_undecided, sift_fsst_decode, sift_fsst_encode,
+    sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add,
+    sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try,
+    sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
 };
 use crate::f2::storage::codec::cfilt::cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
@@ -48,7 +48,7 @@ use crate::f2::storage::granule::str_simd::{
     SiftR3CfstrBitsLiveInArgs, cfs_invert_impl, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
 };
 use crate::host::sift_ctest_key;
-use crate::shred::{sift_like_dict, sift_like_needle_borrow};
+use crate::shred::SiftLikeNeedle;
 use crate::sketches::sift_bits_scatter_valid;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
@@ -225,14 +225,18 @@ pub(crate) fn dict_pred_prepare_impl(
                     };
                     let maybe =
                         if utf8_ic { scope_alloc_t::<u64>(nwords64 as usize + 1, true)? } else { ptr::null_mut() };
-                    let mut nd = like_needle_zeroed();
-                    sift_like_needle_borrow(
-                        &mut nd,
+                    let nd = SiftLikeNeedle::from_raw(
                         core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize),
                         v.len,
                         p.op == (SIFT_COL_CMP_ICONTAINS as i32),
                     );
-                    sift_like_dict(&nd, n, off, bytes.cast::<u8>(), r.bits, maybe);
+                    let bytes_sl = sift_pg_base::guard::opt_slice(
+                        bytes.cast::<u8>(),
+                        offsets.last().copied().unwrap_or(0) as usize,
+                    );
+                    let mb_sl =
+                        (!maybe.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(maybe, nwords64 as usize));
+                    nd.dict(offsets, bytes_sl, sift_pg_base::guard::opt_slice_mut(r.bits, nwords64 as usize), mb_sl);
                     if !maybe.is_null() {
                         let words = sift_pg_base::guard::opt_slice(maybe, nwords64 as usize);
                         if worker {

@@ -32,7 +32,7 @@ use sift_pg_core::kll_wire::{
 use sift_pg_core::shred::{
     SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_find_scalar,
     sift_like_find_twoway, sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow, sift_like_parse,
-    sift_like_shape_holds, sift_like_simd_init, sift_like_test,
+    sift_like_simd_init,
 };
 use sift_pg_core::sketches::{
     sift_bits_scatter_valid, sift_sbbf_blocks_for, sift_sbbf_fpr, sift_sbbf_hash_bytes, sift_sbbf_hash_i64,
@@ -373,21 +373,21 @@ fn like_ffi_simd_and_dict_parity() {
         let nd = nd.assume_init();
         assert!(nd.has_ik);
 
+        assert_eq!(nd.as_bytes(), b"hospital");
         let hay = b"Welcome to the Grand HOSPITALITY Resort and Spa!";
         assert_eq!(sift_like_find(&nd, hay.as_ptr(), hay.len()), 21);
+        assert_eq!(nd.find(hay), Some(21));
         assert_eq!(sift_like_find_scalar(&nd, hay.as_ptr(), hay.len()), 21);
         assert_eq!(sift_like_find_twoway(&nd, hay.as_ptr(), hay.len()), 21);
-        assert_eq!(sift_like_test(&nd, hay.as_ptr(), hay.len() as u32), SiftLikeVerdict::Yes);
+        assert_eq!(nd.test(hay), SiftLikeVerdict::Yes);
 
         let uni = "HOSP\u{0130}TAL".as_bytes();
         assert!(sift_like_has_high(uni.as_ptr(), uni.len()));
-        assert_eq!(sift_like_test(&nd, uni.as_ptr(), uni.len() as u32), SiftLikeVerdict::Maybe);
+        assert_eq!(nd.test(uni), SiftLikeVerdict::Maybe);
 
-        let mut exact_nd = MaybeUninit::<SiftLikeNeedle>::uninit();
-        sift_like_needle_borrow(exact_nd.as_mut_ptr(), b"abc".as_ptr(), 3, false);
-        let exact_nd = exact_nd.assume_init();
-        assert!(sift_like_shape_holds(SiftLikeShape::Prefix, &exact_nd, b"abcdef".as_ptr(), 6));
-        assert!(sift_like_shape_holds(SiftLikeShape::Suffix, &exact_nd, b"zzabc".as_ptr(), 5));
+        let exact_nd = SiftLikeNeedle::borrow(b"abc", false).expect("short needle");
+        assert!(exact_nd.shape_holds(SiftLikeShape::Prefix, b"abcdef"));
+        assert!(exact_nd.shape_holds(SiftLikeShape::Suffix, b"zzabc"));
 
         let dict = b"alphaHOSPITALbetaHOSP\xc4\xb0TALgamma";
         let offs = [0u32, 13, 26, 31];
@@ -395,6 +395,10 @@ fn like_ffi_simd_and_dict_parity() {
         let mut mb = [0u64; 1];
         let found = sift_like_dict(&nd, 3, offs.as_ptr(), dict.as_ptr(), m.as_mut_ptr(), mb.as_mut_ptr());
         assert_eq!(found, 2);
+        assert_eq!(m[0], 0b001);
+        assert_eq!(mb[0], 0b010);
+        let found2 = nd.dict(&offs, dict, &mut m, Some(&mut mb));
+        assert_eq!(found2, 2);
         assert_eq!(m[0], 0b001);
         assert_eq!(mb[0], 0b010);
     }

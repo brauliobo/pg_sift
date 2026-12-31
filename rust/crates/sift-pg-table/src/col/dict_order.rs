@@ -8,8 +8,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
-use sift_pg_core::shred::{sift_like_find, sift_like_needle_borrow};
+use sift_pg_core::shred::SiftLikeNeedle;
 const DICT_SORT_AFTER: u32 = 16;
 const DICT_SORT_AFTER_SHARED: u32 = 1;
 const DICT_SORT_MIN: u32 = 1024;
@@ -161,9 +160,8 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let c0 = &*c;
         let fold = op as u32 == SIFT_COL_CMP_ICONTAINS;
         let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
-        let mut needle_buf = needle_bytes.to_vec();
-        let mut nd = FromZeros::new_zeroed();
-        sift_like_needle_borrow(&raw mut nd, needle_buf.as_mut_ptr(), needle_buf.len() as u32, fold);
+        let needle_buf = needle_bytes.to_vec();
+        let nd = SiftLikeNeedle::borrow(&needle_buf, fold).unwrap_or_else(SiftLikeNeedle::zero);
         let mut scratch = Vec::new();
         let (c1, c2) = if nvals >= 3 {
             let v1 = &*c.add(1);
@@ -186,8 +184,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
             let (o0, o1) = (*off.add(s_idx) as usize, *off.add(s_idx + 1) as usize);
             let slen = o1 - o0;
             let hay = if slen == 0 || bytes.is_null() { &[][..] } else { opt_slice(bytes.cast::<u8>().add(o0), slen) };
-            let mut matched =
-                if needle_buf.is_empty() { true } else { sift_like_find(&nd, hay.as_ptr(), hay.len()) >= 0 };
+            let mut matched = if needle_buf.is_empty() { true } else { nd.find(hay).is_some() };
             if let (Some(rep1), Some(rep2)) = (c1, c2) {
                 let has_special =
                     hay.windows(2).any(|w| w == [0xC4, 0xB0]) || hay.windows(3).any(|w| w == [0xE2, 0x84, 0xAA]);
@@ -206,7 +203,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
                             i += 1;
                         }
                     }
-                    matched = sift_like_find(&nd, scratch.as_ptr(), scratch.len()) >= 0;
+                    matched = nd.find(&scratch).is_some();
                 }
             }
             if matched && let Some(w) = out_words.get_mut(s_idx >> 6) {

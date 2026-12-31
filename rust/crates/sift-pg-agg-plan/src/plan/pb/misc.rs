@@ -4,7 +4,7 @@ use super::{
     TAG_SUBSCR, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_walk,
     pg_lappend, pg_palloc,
 };
-use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_holds};
+use crate::hooks::sift_like_parse;
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
@@ -16,6 +16,7 @@ use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::shred::SiftLikeShape;
 use sift_pg_sys::pg::Aggref;
 use sift_plan_ir::text_qual_op_classify;
@@ -266,7 +267,10 @@ pub fn text_qual_holds_rs(q: *const sift_abi::PgNode, p: *const u8, len: u32) ->
                 4 => SiftLikeShape::Equal,
                 _ => SiftLikeShape::Other,
             };
-            sift_like_shape_holds(shape_enum, needle.cast(), p, len)
+            needle
+                .cast::<SiftLikeNeedle>()
+                .as_ref()
+                .is_some_and(|n| n.shape_holds(shape_enum, crate::guard::opt_slice(p, len as usize)))
         } else if len != qlen {
             false
         } else if len == 0 {
@@ -339,7 +343,11 @@ pub fn text_qual_of_rs(
     let shape = unsafe { sift_like_parse(lit_bytes, lit_len, pat, &raw mut pat_len) } as u32;
     query::node_fields::write_text_qual(q, pat.cast(), 1 | if kind == 4 { 2 } else { 0 }, shape as u64, pat_len as u64);
     let tq = query::node_fields::text_qual_info(q);
-    unsafe { sift_like_needle_borrow(tq.needle.cast(), pat, pat_len, false) };
+    unsafe {
+        if let Some(slot) = tq.needle.cast::<SiftLikeNeedle>().as_mut() {
+            *slot = SiftLikeNeedle::from_raw(pat, pat_len, false);
+        }
+    }
     Ok(shape != SIFT_LIKE_OTHER)
 }
 fn oldest_memo_slot(ring_ptr: *const sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, usize), SiftError> {

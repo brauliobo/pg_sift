@@ -3,7 +3,6 @@
 1	const	IO_STREAM_ON
 1	const	IO_STREAM_ON
 8	fn	f2r_test_sql
-2	fn	sift_chunk_row_valid
 3	fn	sift_derived_btree_xmin_pending
 6	fn	sift_f2c_par_write_wide
 13	fn	sift_f2s3_tail_visit
