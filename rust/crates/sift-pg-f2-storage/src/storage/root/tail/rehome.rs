@@ -6,6 +6,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
+use crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below;
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
@@ -265,12 +266,8 @@ impl Host for RehomeHost {
                     if part.meta_hi == self.tail.high_water {
                         if any_moved {
                             let need = (u32::try_from(part.nstream).unwrap_or(0) / 512)
-                                .saturating_add(2)
-                                .saturating_add(SIFT_FSM_REHOME_SLACK.saturating_mul(2));
-                            if crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below(
-                                self.rel, cut, need, true,
-                            )? > 0
-                            {
+                                .saturating_add(2 + SIFT_FSM_REHOME_SLACK * 2);
+                            if sift_rs_fsm_meta_move_short_below(self.rel, cut, need, true)? > 0 {
                                 let _ = self.fsm_u64(3, 0, 0)?;
                                 any_moved = false;
                             }

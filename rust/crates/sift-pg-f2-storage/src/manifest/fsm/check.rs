@@ -23,7 +23,7 @@ where
     let eng = fsm_engine_for(rel, fn_name)?;
     f(&eng)
 }
-fn query_slab_dir<T, F>(rel: *mut HostRel, fn_name: &str, f: F) -> Result<T, SiftError>
+pub(crate) fn query_slab_dir<T, F>(rel: *mut HostRel, fn_name: &str, f: F) -> Result<T, SiftError>
 where
     F: FnOnce(&SlabDirectory, &FsmRootPage) -> T,
 {
@@ -35,12 +35,6 @@ where
 }
 pub fn sift_rs_fsm_is_meta_block(rel: *mut HostRel, blk: u32) -> Result<bool, SiftError> {
     query_slab_dir(rel, "sift_rs_fsm_is_meta_block", |dir, root| dir.find(root, BlockNo::new(blk)).is_some())
-}
-pub fn sift_rs_fsm_slab_run_start(rel: *mut HostRel, end: u32) -> Result<u32, SiftError> {
-    query_slab_dir(rel, "sift_rs_fsm_slab_run_start", |dir, root| dir.slab_run_start(root, end))
-}
-pub fn sift_rs_fsm_slab_ranges(rel: *mut HostRel) -> Result<Vec<(u32, u32)>, SiftError> {
-    query_slab_dir(rel, "sift_rs_fsm_slab_ranges", |dir, root| dir.slab_ranges(root))
 }
 pub fn sift_rs_fsm_slab_rehome_start(rel: *mut HostRel, end: u32) -> Result<u32, SiftError> {
     query_slab_dir(rel, "sift_rs_fsm_slab_rehome_start", |dir, root| {

@@ -19,7 +19,12 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u32) -> Result<(), SiftError> {
+pub(super) unsafe fn add_scopes(
+    rel: *mut HostRel,
+    t: &mut CTail,
+    ranges: &[(u32, u32)],
+    high_water: u32,
+) -> Result<(), SiftError> {
     unsafe {
         let mut nrefs: c_int = 0;
         let mut refs_ptr = ptr::null_mut();
@@ -66,7 +71,7 @@ pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u3
                         break;
                     }
                     let mv = movable_part(t, part);
-                    tail_add(rel, t, None, TAIL_SCOPE, item, ext, n, mv)?;
+                    tail_add(t, ranges, TAIL_SCOPE, item, opt_slice(ext, n), mv)?;
                 }
                 if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
                     if !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
@@ -104,7 +109,7 @@ pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u3
                                         ci.scope_header = de.header_blk;
                                         ci.inline_extents = inline_extents_of(&*ep);
                                         let mv = movable_part(t, ep);
-                                        tail_add(rel, t, None, TAIL_SCOPE_CHUNK, ci, cext, cn, mv)?;
+                                        tail_add(t, ranges, TAIL_SCOPE_CHUNK, ci, opt_slice(cext, cn), mv)?;
                                     }
                                     Ok(())
                                 })();
@@ -170,7 +175,7 @@ pub(super) unsafe fn add_scopes(rel: *mut HostRel, t: &mut CTail, high_water: u3
                         ci.scope_slot = j;
                         ci.inline_extents = inline_extents_of(&*chunk);
                         let mv = movable_part(t, chunk);
-                        let add_res = tail_add(rel, t, None, TAIL_SCOPE_CHUNK, ci, cext, cn, mv);
+                        let add_res = tail_add(t, ranges, TAIL_SCOPE_CHUNK, ci, opt_slice(cext, cn), mv);
                         drop(_tmp_mcxt);
                         drop(tmp_guard);
                         add_res?;

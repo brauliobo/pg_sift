@@ -6,7 +6,7 @@ use super::prims::{
     sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
     sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
-use crate::f2::manifest::fsm::check::{sift_rs_fsm_slab_ranges, sift_rs_fsm_slab_run_start};
+use crate::f2::manifest::fsm::check::{query_slab_dir, sift_rs_fsm_meta_move_short_below};
 use crate::f2::storage::abi::base::{CExtent, pg_free};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
@@ -34,44 +34,23 @@ pub(super) unsafe fn slab_run_start(rel: *mut HostRel, high_water: u32) -> Resul
     unsafe {
         sift_f2s3_tail_visit(1);
     }
-    sift_rs_fsm_slab_run_start(rel, high_water)
+    query_slab_dir(rel, "slab_run_start", |dir, root| dir.slab_run_start(root, high_water))
 }
 #[inline]
 fn range_contains(ranges: &[(u32, u32)], blk: u32) -> bool {
-    ranges
-        .binary_search_by(|&(start, end)| {
-            if blk < start {
-                core::cmp::Ordering::Greater
-            } else if blk >= end {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Equal
-            }
-        })
-        .is_ok()
+    let i = ranges.partition_point(|&(_, end)| end <= blk);
+    ranges.get(i).is_some_and(|&(start, _)| blk >= start)
 }
 use crate::f2::storage::root::rel::rel::alloc_in;
 pub(super) unsafe fn tail_add(
-    rel: *mut HostRel,
     t: &mut CTail,
-    ranges: Option<&[(u32, u32)]>,
+    ranges: &[(u32, u32)],
     kind: u32,
     it: CTailItem,
-    ext: *const Extent,
-    n: usize,
+    exts: &[Extent],
     mut part: CTailPart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let exts = opt_slice(ext, n);
-        let owned;
-        let ranges = match ranges {
-            Some(r) => r,
-            None if n > 0 => {
-                owned = sift_rs_fsm_slab_ranges(rel)?;
-                &owned
-            }
-            None => &[],
-        };
         let is_meta: Vec<bool> = exts.iter().map(|e| range_contains(ranges, e.start)).collect();
         let span = summarize_extents(kind, t.slab_lo, t.high_water, exts, &is_meta);
         if t.n == t.cap {
@@ -217,7 +196,7 @@ unsafe fn add_part(
             generation: d.part_gen,
             ..CTailItem::default()
         };
-        tail_add(rel, t, Some(ranges), TAIL_PART, item, exts.as_ptr(), exts.len(), m)?;
+        tail_add(t, ranges, TAIL_PART, item, &exts, m)?;
         pg_mcxt_reset(t.scan);
         Ok(true)
     }
@@ -273,7 +252,11 @@ pub(super) unsafe fn tail_collect(
         };
         let res = (|| -> Result<(), SiftError> {
             let resuming = !resume.is_null();
-            let ranges = if resuming { Vec::new() } else { sift_rs_fsm_slab_ranges(rel)? };
+            let ranges = if resuming {
+                Vec::new()
+            } else {
+                query_slab_dir(rel, "tail_collect", |dir, root| dir.slab_ranges(root))?
+            };
             let limit = if resuming {
                 let r = &mut *resume;
                 r.blocks = 0;
@@ -443,7 +426,7 @@ pub(super) unsafe fn tail_collect(
             t.complete = first && key[0] == 0 && all_lists;
             let do_scopes = if resuming { (*resume).directory_done } else { first };
             if do_scopes && nscopes > 0 {
-                add_scopes(rel, &mut t, high_water)?;
+                add_scopes(rel, &mut t, &ranges, high_water)?;
             }
             sample_tail(&t);
             Ok(())
@@ -490,16 +473,9 @@ pub(super) unsafe fn tail_rehome_manifest(
             }
             if any_rehomed {
                 let list_pages = if act == 1 { e.nparts.div_ceil(SIFT_PARTLIST_CAP as u32).max(1) } else { 0 };
-                let need = list_pages.saturating_add(SIFT_FSM_REHOME_SLACK.saturating_mul(2));
-                if crate::f2::manifest::fsm::check::sift_rs_fsm_meta_move_short_below(rel, lo, need, true)? > 0 {
-                    sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
-                        rel,
-                        3,
-                        0,
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut()
-                    ))?;
+                let need = list_pages.saturating_add(SIFT_FSM_REHOME_SLACK * 2);
+                if sift_rs_fsm_meta_move_short_below(rel, lo, need, true)? > 0 {
+                    let _ = fsm_action_u64(rel, 3, 0)?;
                 }
             }
             if act == 1 {
@@ -520,7 +496,7 @@ pub(super) unsafe fn tail_rehome_manifest(
             any_rehomed = true;
         }
         if any_rehomed {
-            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(rel, 3, 0, 0, ptr::null_mut(), ptr::null_mut()))?;
+            let _ = fsm_action_u64(rel, 3, 0)?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {
             let mut has_sdir = false;
