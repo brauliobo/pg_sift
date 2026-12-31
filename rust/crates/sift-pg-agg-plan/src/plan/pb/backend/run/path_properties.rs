@@ -523,12 +523,13 @@ pub(crate) enum ScopeText {
     ColumnIndex,
     Table,
 }
-pub(crate) fn scope_text(index: *mut sift_abi::PgNode, from: ScopeText) -> Result<*const core::ffi::c_char, SiftError> {
+pub(crate) fn scope_text(index: &sift_abi::HostRel, from: ScopeText) -> Result<*const core::ffi::c_char, SiftError> {
+    let raw = index.as_ptr();
     unsafe {
         pg_try_call(|| match from {
-            ScopeText::ScopeIndex => sift_scope_am_pairs(index.cast()).cast(),
-            ScopeText::ColumnIndex => sift_col_options_scope(index.cast()).cast(),
-            ScopeText::Table => crate::hooks::sift_table_scope_option(index.cast()).cast(),
+            ScopeText::ScopeIndex => sift_scope_am_pairs(raw.cast()).cast(),
+            ScopeText::ColumnIndex => sift_col_options_scope(raw.cast()).cast(),
+            ScopeText::Table => crate::hooks::sift_table_scope_option(raw.cast()).cast(),
         })
     }
 }
