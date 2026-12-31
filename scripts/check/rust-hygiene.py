@@ -40,6 +40,9 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rust_ratchet import over  # noqa: E402
+
 GENERATED_BINDINGS = "rust/crates/sift-pg-sys/bindings/"
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
@@ -610,13 +613,13 @@ def check_boundaries(tree, sources, used, update):
     limits = {crate: (int(raw), int(unnamed)) for crate, raw, unnamed in
               (row.split("\t") for row in path.read_text().splitlines() if not row.startswith("#"))}
     sites = boundary_sites(sources, production)
-    for crate, pair in sorted(sites.items()):
-        for found, limit, fix in zip(pair, limits.get(crate, (0, 0)), (
-                "[av] safe functions that dereference a raw pointer parameter: take a reference or slice, or require an unsafe caller",
-                "[ax] extern C functions that no production C names: use the Rust ABI and Rust types in the table or callback")):
-            if len(found) > limit:
-                print(f"{crate}: {len(found)} (baseline {limit}) {fix}. List them with --boundaries {crate}", file=sys.stderr)
-                ok = False
+    for column, fix in enumerate((
+            "[av] safe functions that dereference a raw pointer parameter: take a reference or slice, or require an unsafe caller",
+            "[ax] extern C functions that no production C names: use the Rust ABI and Rust types in the table or callback")):
+        counts = {crate: len(pair[column]) for crate, pair in sites.items()}
+        for crate, limit, n in over(counts, {crate: row[column] for crate, row in limits.items()}):
+            print(f"{crate}: {n} (baseline {limit}) {fix}. List them with --boundaries {crate}", file=sys.stderr)
+            ok = False
     for src in sources:
         for name, line in src.unverified_exports.items():
             if name not in used and name not in external:

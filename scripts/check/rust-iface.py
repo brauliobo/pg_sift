@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""C-style interfaces of the Rust crates may only go down. Counts per crate, over rust/crates/*/src/**/*.rs without sift-pg-sys:
+"""C-style interfaces of the Rust crates may only go down. Counts per crate, over rust/crates/*/src/**/*.rs without sift-pg-sys. sift-pg-base, where Rust
+meets PostgreSQL, may rise in a count that does not rise for all crates together (rust_ratchet.py):
 
   extern_c    functions defined with extern "C"
   raw_ptr     functions with a raw pointer in a parameter or in the result
@@ -7,7 +8,7 @@
   out_param   functions with a *mut or &mut parameter named out, out_* or *_out
 
   scripts/check/rust-iface.py                    the gate, against scripts/check/rust-iface.baseline
-  scripts/check/rust-iface.py --update-baseline  lower baseline rows (never raises)
+  scripts/check/rust-iface.py --update-baseline  lower baseline rows
   scripts/check/rust-iface.py --report           print the counts of this tree
   scripts/check/rust-iface.py --selftest
 """
@@ -18,6 +19,9 @@ from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rust_ratchet import lower, over  # noqa: E402
 
 BASELINE = "scripts/check/rust-iface.baseline"
 VERSION = "# rust interface baseline v1"
@@ -110,13 +114,17 @@ def write_baseline(path, rows):
     path.write_text("\n".join([VERSION, *(f"{crate} {kind} {n}" for (crate, kind), n in sorted(rows.items()) if n)]) + "\n")
 
 
+def of_kind(rows, kind):
+    return {crate: n for (crate, k), n in rows.items() if k == kind}
+
+
 def grown(now, base):
-    return [f"{crate}: {kind} {base.get((crate, kind), 0)} -> {n}: {ADVICE[kind]}"
-            for (crate, kind), n in sorted(now.items()) if n > base.get((crate, kind), 0)]
+    return [f"{crate}: {kind} {limit} -> {n}: {ADVICE[kind]}"
+            for kind in KINDS for crate, limit, n in over(of_kind(now, kind), of_kind(base, kind))]
 
 
 def lowered(now, base):
-    return {key: min(n, now.get(key, 0)) for key, n in base.items()}
+    return {(crate, kind): n for kind in KINDS for crate, n in lower(of_kind(now, kind), of_kind(base, kind)).items()}
 
 
 def selftest():
@@ -147,6 +155,9 @@ def selftest():
         assert now == {("one", "raw_ptr"): 2}
         assert grown(now, now) == [] and len(grown(now, {})) == 1 and len(grown(now, {("one", "raw_ptr"): 1})) == 1
         assert lowered(now, {("one", "raw_ptr"): 1}) == {("one", "raw_ptr"): 1}
+        edge = {("one", "raw_ptr"): 1, ("sift-pg-base", "raw_ptr"): 1}
+        assert grown(edge, now) == [] and lowered(edge, now) == edge, "the edge rises when the total does not"
+        assert len(grown({**now, ("sift-pg-base", "raw_ptr"): 1}, now)) == 1
         write_baseline(path, lowered(now, {("one", "raw_ptr"): 5, ("two", "raw_ptr"): 3}))
         assert read_baseline(path) == now
     print("rust-iface: selftest passed")
